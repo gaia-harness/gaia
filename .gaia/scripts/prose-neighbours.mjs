@@ -12,8 +12,9 @@
 //                (default 8): a literal common across the repo names nothing
 //   --max-lines  most neighbour lines printed (default 300); past it the
 //                output says `truncated`
-//   --timeout-seconds  how long each git call may run before it is killed and
-//                the script fails (default 100, under the audit's own bound)
+//   --timeout-seconds  one deadline for the git calls together, counted from
+//                the start: a call still running at it is killed and the script
+//                fails (default 100, under the audit's own bound; at most 3600)
 //
 // Literals come from the added AND the removed lines, since a removed name
 // leaves every line still naming it stale: Markdown lines through the
@@ -48,6 +49,8 @@ const DEFAULT_MAX_DF = 8;
 const DEFAULT_MAX_LINES = 300;
 // Under the audit driver's own bound, so a hung git is reported by this script.
 const DEFAULT_TIMEOUT_SECONDS = 100;
+// Past about 2147483 seconds Node's timer overflows and fires at once.
+const MAXIMUM_TIMEOUT_SECONDS = 3600;
 // A failing git can write without end; its first lines name the failure.
 const MAXIMUM_STDERR_LENGTH = 64 * 1024;
 // Shorter tokens are mostly ordinary words and short identifiers.
@@ -113,15 +116,21 @@ const parseArguments = (argv) => {
     else fail(2, `unknown argument ${flag}`);
   }
   if (options.root === '' || options.range === '') fail(2, '--root and --range are required');
+  if (options.timeoutSeconds > MAXIMUM_TIMEOUT_SECONDS) {
+    fail(2, `--timeout-seconds is at most ${MAXIMUM_TIMEOUT_SECONDS}`);
+  }
   return options;
 };
 
-const git = (root, args, timeoutSeconds) => {
+// A zero timeout means none to Node, so a passed deadline still gets 1 ms.
+const millisecondsUntil = (deadline) => Math.max(1, deadline - Date.now());
+
+const git = (root, args, deadline) => {
   // Unquoted, so a non-ASCII path reads as the file it names.
   const result = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], {
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
-    timeout: timeoutSeconds * 1000,
+    timeout: millisecondsUntil(deadline),
   });
   return result;
 };
@@ -137,7 +146,7 @@ const unquote = (quoted) =>
   );
 
 /** The range's changed lines: added lines with their new line numbers, removed lines' text. */
-const changedLines = (root, range, timeoutSeconds) => {
+const changedLines = (root, range, deadline) => {
   // The parse below needs git's stock shape, whatever the user's settings say.
   // A tree's `-diff` or `diff=<driver>` attribute would hide or convert lines.
   const diff = git(
@@ -147,7 +156,7 @@ const changedLines = (root, range, timeoutSeconds) => {
       'diff', '-U0', '--inter-hunk-context=0', '--no-color', '--no-renames', '--no-ext-diff',
       '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', range,
     ],
-    timeoutSeconds
+    deadline
   );
   if (diff.status !== 0) {
     fail(3, `git diff ${range} failed: ${diff.error?.message ?? diff.stderr.trim()}`);
@@ -244,13 +253,13 @@ const matcherFor = (literals) => {
 /**
  * Hands each line of `git`'s output to `onLine` as it arrives: the matches of a
  * common literal run past any buffer. `onLine` returns false to stop and kill
- * git, as `timeoutSeconds` does. Resolves with the exit status, null when
+ * git, as `deadline` does. Resolves with the exit status, null when
  * killed, and the start of stderr.
  */
-const gitLines = (root, args, timeoutSeconds, onLine) =>
+const gitLines = (root, args, deadline, onLine) =>
   new Promise((resolve) => {
     const child = spawn('git', ['-C', root, '-c', 'core.quotePath=false', ...args], {
-      timeout: timeoutSeconds * 1000,
+      timeout: millisecondsUntil(deadline),
     });
     // A line's chunks are joined once, at its end: re-copying the partial line
     // on every chunk is quadratic in its length.
@@ -296,7 +305,8 @@ const proseOf = (file, text) => {
 
 const main = async () => {
   const options = parseArguments(process.argv.slice(2));
-  const {added, removed} = changedLines(options.root, options.range, options.timeoutSeconds);
+  const deadline = Date.now() + options.timeoutSeconds * 1000;
+  const {added, removed} = changedLines(options.root, options.range, deadline);
   const literals = new Set();
   for (const line of [...added, ...removed]) {
     for (const literal of literalsOfLine(line)) literals.add(literal);
@@ -366,7 +376,7 @@ const main = async () => {
         'grep', '-z', '-n', '--no-column', '-I', '-F', '-w', '--no-color', '-f', patternFile,
         '--', '.', ...EXCLUDED_PATHSPECS,
       ],
-      options.timeoutSeconds,
+      deadline,
       readRow
     );
   } finally {

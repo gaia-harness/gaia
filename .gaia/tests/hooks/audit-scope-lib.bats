@@ -539,7 +539,7 @@ EOF
   done
 }
 
-@test "the shipped copy, without its maintainer keys, still audits the shipped node scripts" {
+@test "the shipped copy, without its maintainer keys, still audits the shipped audit machinery" {
   local classes="$BATS_TEST_TMPDIR/shipped-classes.json" path
   jq 'del(.maintainerAudited, .maintainerSpecialist)' "$REPO_ROOT/.gaia/audit/path-classes.json" >"$classes"
   # shellcheck source=/dev/null
@@ -548,7 +548,8 @@ EOF
   for path in .gaia/scripts/prose-neighbours.mjs \
     .gaia/scripts/cleanse/cross-file-blocks.mjs .gaia/audit/prompts/review.md \
     .gaia/audit/checklists/shell.md .claude/agents/pr-reviewer.md \
-    .claude/agents/security-test-writer.md; do
+    .claude/agents/security-test-writer.md .claude/agents/audit-refuter.md \
+    .claude/agents/worthiness-evaluator.md; do
     echo "case: $path"
     [ "$(audit_label_for_path "$path")" = audited ]
   done

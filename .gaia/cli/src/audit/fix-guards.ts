@@ -7,9 +7,10 @@ import path from 'node:path';
 import {porcelainZPaths} from '../util/git-status.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
+import {tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths, unprovableModePaths} from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
-import {isMachinery} from './signal.js';
+import {isMachinery, signalPathMatcher} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, showAt} from './step-helpers.js';
@@ -263,15 +264,16 @@ const needsCode = (why: string): FixAbandoned =>
 
 const unofferedMachinery = (why: string): FixAbandoned =>
   new FixAbandoned(
-    `the fix touches audit machinery no specialist audit was offered for: ${why}`,
-    'it touches audit machinery the branch does not change',
+    `the fix touches a path no specialist audit was offered for: ${why}`,
+    'it touches a path no specialist audit was offered for',
     {kind: 'unoffered-machinery', why}
   );
 
 /**
- * In a default audit whose specialist-audit signal did not fire, a fix made
- * after the signal may not touch audit machinery the signal never read: it
- * would change with no offer. A specialist run and a fired signal leave no
+ * In a default audit, a fix made after the specialist-audit signal may not
+ * change a path the signal fires on (audit machinery, an enforcement path, a
+ * `specialist` glob) unless the branch changed it when the signal read it: the
+ * offer a person answered, if any, never named it. A specialist run leaves no
  * offer to protect, and the signal reads what was fixed before it.
  */
 export const unofferedMachineryCheck: FixTreeCheck = (context) => {
@@ -279,12 +281,7 @@ export const unofferedMachineryCheck: FixTreeCheck = (context) => {
   const isBeforeSignal =
     route === 'default' && specialistAuditSignal === undefined;
 
-  if (
-    route === 'specialist' ||
-    route === 'light' ||
-    specialistAuditSignal?.isFired === true ||
-    isBeforeSignal
-  ) {
+  if (route === 'specialist' || route === 'light' || isBeforeSignal) {
     return undefined;
   }
 
@@ -300,15 +297,29 @@ export const unofferedMachineryCheck: FixTreeCheck = (context) => {
     context,
     `${context.base}...${signalHead ?? 'HEAD'}`
   );
+
+  if (offered === undefined) {
+    return unofferedMachinery('the offered paths could not be read');
+  }
+
+  const isSignalPath = signalPathMatcher(
+    context,
+    tryReadEnforcementPaths(context)
+  );
   const file = paths.find(
-    (candidate) => isMachinery(candidate) && !offered?.includes(candidate)
+    (candidate) => isSignalPath(candidate) && !offered.includes(candidate)
   );
 
-  return file === undefined ? undefined : (
-      unofferedMachinery(
-        `${file} is the audit's own machinery, which this branch does not change`
-      )
-    );
+  if (file === undefined) return undefined;
+
+  const kind =
+    isMachinery(file) ?
+      "the audit's own machinery"
+    : 'a path the specialist audit signals on';
+
+  return unofferedMachinery(
+    `${file} is ${kind}, which this branch does not change`
+  );
 };
 
 /**

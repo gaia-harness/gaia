@@ -30466,9 +30466,58 @@ var porcelainZPaths = (out) => {
   return paths;
 };
 
+// src/audit/fix-routing.ts
+import path21 from "node:path";
+var ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
+var ENFORCEMENT_LIST_PATH = ".gaia/scripts/audit-fix-verify-state-lib.sh";
+var tryReadEnforcementPaths = (context) => {
+  const { exitCode, stdout } = context.effects.run(
+    "bash",
+    [
+      "-c",
+      // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
+      '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
+      "enforcement-paths",
+      path21.join(context.machineryRoot, ENFORCEMENT_LIST_PATH)
+    ],
+    { timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS }
+  );
+  if (exitCode !== 0) {
+    logEvent(context, { exitCode, kind: "enforcement-paths-unread" });
+    return void 0;
+  }
+  return stdout.split("\n").filter((line) => line !== "");
+};
+var readEnforcementPaths = (context) => tryReadEnforcementPaths(context) ?? [];
+var enforcementPromptList = (enforcementPaths, machineryRoot) => enforcementPaths.join(", ") || `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path21.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
+var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((finding) => {
+  if (path21.isAbsolute(finding.file)) {
+    applyCannotFix(context, finding, {
+      protectedPath: "",
+      reason: "its file is outside the repository, which no fixer may edit"
+    });
+    return false;
+  }
+  if (context.isUnattendedAutonomy && finding.file !== "" && protectedPathStatus(context, finding.file) === "protected") {
+    applyCannotFix(context, finding, {
+      protectedPath: finding.file,
+      reason: "its file is a protected path, which an unattended fixer may not edit"
+    });
+    return false;
+  }
+  if (enforcementPaths.includes(finding.file)) {
+    applyCannotFix(context, finding, {
+      protectedPath: "",
+      reason: `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`
+    });
+    return false;
+  }
+  return true;
+});
+
 // src/audit/path-classes.ts
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import path21 from "node:path";
+import path22 from "node:path";
 var PATH_CLASSES_FILE = ".gaia/audit/path-classes.json";
 var LEGACY_SIGNAL_FILES = [
   ".gaia/audit/specialist-audit-signal.json",
@@ -30505,7 +30554,7 @@ var parseJson2 = (file2, text) => {
 var readLegacy = (effects, machineryRoot) => {
   const legacy = LEGACY_SIGNAL_FILES.map((file2) => ({
     file: file2,
-    text: effects.readFile(path21.join(machineryRoot, file2))
+    text: effects.readFile(path22.join(machineryRoot, file2))
   })).find((candidate2) => candidate2.text !== void 0);
   if (legacy?.text !== void 0) {
     const { file: file2, text } = legacy;
@@ -30532,7 +30581,7 @@ var readLegacy = (effects, machineryRoot) => {
   };
 };
 var readPathClasses = (effects, machineryRoot) => {
-  const text = effects.readFile(path21.join(machineryRoot, PATH_CLASSES_FILE));
+  const text = effects.readFile(path22.join(machineryRoot, PATH_CLASSES_FILE));
   if (text === void 0) return readLegacy(effects, machineryRoot);
   const parsedJson = parseJson2(PATH_CLASSES_FILE, text);
   if (!parsedJson.ok) return parsedJson.result;
@@ -31044,9 +31093,10 @@ var directiveKeys = (file2, stripped) => stripped.comments.flatMap(
     ].join("\0")
   ] : []
 ).toSorted((left, right) => left.localeCompare(right));
+var blockAtStart = (body) => /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(body)?.[0] ?? "";
 var frontmatterOf = (text = "") => {
   const body = text.codePointAt(0) === 65279 ? text.slice(1) : text;
-  return /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(body)?.[0] ?? "";
+  return [blockAtStart(body), blockAtStart(body.trimStart())].join("\0");
 };
 var whyNotProse = ({
   after,
@@ -31078,55 +31128,6 @@ var whyNotProse = ({
   return directiveKeys(file2, old).join("\n") === directiveKeys(file2, current).join("\n") ? void 0 : `${file2} changes a directive comment`;
 };
 
-// src/audit/fix-routing.ts
-import path22 from "node:path";
-var ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
-var ENFORCEMENT_LIST_PATH = ".gaia/scripts/audit-fix-verify-state-lib.sh";
-var tryReadEnforcementPaths = (context) => {
-  const { exitCode, stdout } = context.effects.run(
-    "bash",
-    [
-      "-c",
-      // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
-      '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
-      "enforcement-paths",
-      path22.join(context.machineryRoot, ENFORCEMENT_LIST_PATH)
-    ],
-    { timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS }
-  );
-  if (exitCode !== 0) {
-    logEvent(context, { exitCode, kind: "enforcement-paths-unread" });
-    return void 0;
-  }
-  return stdout.split("\n").filter((line) => line !== "");
-};
-var readEnforcementPaths = (context) => tryReadEnforcementPaths(context) ?? [];
-var enforcementPromptList = (enforcementPaths, machineryRoot) => enforcementPaths.join(", ") || `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path22.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
-var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((finding) => {
-  if (path22.isAbsolute(finding.file)) {
-    applyCannotFix(context, finding, {
-      protectedPath: "",
-      reason: "its file is outside the repository, which no fixer may edit"
-    });
-    return false;
-  }
-  if (context.isUnattendedAutonomy && finding.file !== "" && protectedPathStatus(context, finding.file) === "protected") {
-    applyCannotFix(context, finding, {
-      protectedPath: finding.file,
-      reason: "its file is a protected path, which an unattended fixer may not edit"
-    });
-    return false;
-  }
-  if (enforcementPaths.includes(finding.file)) {
-    applyCannotFix(context, finding, {
-      protectedPath: "",
-      reason: `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`
-    });
-    return false;
-  }
-  return true;
-});
-
 // src/audit/signal.ts
 var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === PATH_CLASSES_FILE || LEGACY_SIGNAL_FILES.includes(file2) || optionalMachineryPaths.includes(file2) || trustedMachineryPaths.some(
   (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
@@ -31141,14 +31142,14 @@ var specialistGlobs = (context) => {
   if (!result.ok) throw new Error(result.message);
   return result.classes.specialist;
 };
-var firedPathsOf = (context, enforcementPaths) => {
-  const changed2 = changedPaths2(context, `${context.base}...HEAD`);
-  if (changed2 === void 0) return void 0;
+var signalPathMatcher = (context, enforcementPaths) => {
   const configured = globMatcher(specialistGlobs(context));
   const enforced = new Set(enforcementPaths);
-  return changed2.filter(
-    (file2) => configured(file2) || enforced.has(file2) || isMachinery(file2)
-  );
+  return (file2) => configured(file2) || enforced.has(file2) || isMachinery(file2);
+};
+var firedPathsOf = (context, enforcementPaths) => {
+  const changed2 = changedPaths2(context, `${context.base}...HEAD`);
+  return changed2?.filter(signalPathMatcher(context, enforcementPaths));
 };
 var pathReasons = (fired) => {
   if (fired === void 0) return ["the changed paths could not be read"];
@@ -31319,14 +31320,14 @@ var needsCode = (why) => new FixAbandoned(
   { kind: "needs-code", why }
 );
 var unofferedMachinery = (why) => new FixAbandoned(
-  `the fix touches audit machinery no specialist audit was offered for: ${why}`,
-  "it touches audit machinery the branch does not change",
+  `the fix touches a path no specialist audit was offered for: ${why}`,
+  "it touches a path no specialist audit was offered for",
   { kind: "unoffered-machinery", why }
 );
 var unofferedMachineryCheck = (context) => {
   const { route, signalHead, specialistAuditSignal: specialistAuditSignal2 } = context.state;
   const isBeforeSignal = route === "default" && specialistAuditSignal2 === void 0;
-  if (route === "specialist" || route === "light" || specialistAuditSignal2?.isFired === true || isBeforeSignal) {
+  if (route === "specialist" || route === "light" || isBeforeSignal) {
     return void 0;
   }
   const paths = uncommittedPaths(context);
@@ -31337,11 +31338,20 @@ var unofferedMachineryCheck = (context) => {
     context,
     `${context.base}...${signalHead ?? "HEAD"}`
   );
-  const file2 = paths.find(
-    (candidate2) => isMachinery(candidate2) && !offered?.includes(candidate2)
+  if (offered === void 0) {
+    return unofferedMachinery("the offered paths could not be read");
+  }
+  const isSignalPath = signalPathMatcher(
+    context,
+    tryReadEnforcementPaths(context)
   );
-  return file2 === void 0 ? void 0 : unofferedMachinery(
-    `${file2} is the audit's own machinery, which this branch does not change`
+  const file2 = paths.find(
+    (candidate2) => isSignalPath(candidate2) && !offered.includes(candidate2)
+  );
+  if (file2 === void 0) return void 0;
+  const kind = isMachinery(file2) ? "the audit's own machinery" : "a path the specialist audit signals on";
+  return unofferedMachinery(
+    `${file2} is ${kind}, which this branch does not change`
   );
 };
 var proseOnlyCheck = (context) => {
@@ -31621,6 +31631,7 @@ var askedFindings = (session, targets, { files, lines: lines2 }) => {
     ].some((file2) => files.includes(file2))
   );
 };
+var unofferedReason = (why, targets) => `a fix would change a path no specialist audit was offered for${targets.some((finding) => finding.isSecurity) ? " (recorded locally)" : `: ${why}`}`.slice(0, 300);
 var settleAbandonedFix = (session, {
   error: error62,
   record: record2,
@@ -31652,6 +31663,9 @@ var settleAbandonedFix = (session, {
       "a fix would change maintainer-approved wording",
       asked
     );
+  }
+  if (error62.guard?.kind === "unoffered-machinery") {
+    throw new AuditStop("parked", unofferedReason(error62.guard.why, targets));
   }
 };
 

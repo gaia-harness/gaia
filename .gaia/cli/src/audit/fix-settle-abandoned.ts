@@ -30,10 +30,18 @@ const askedFindings = (
   );
 };
 
+// A security finding's paths stay out of the published park reason.
+const unofferedReason = (why: string, targets: readonly Finding[]): string =>
+  `a fix would change a path no specialist audit was offered for${
+    targets.some((finding) => finding.isSecurity) ?
+      ' (recorded locally)'
+    : `: ${why}`
+  }`.slice(0, 300);
+
 /**
  * Records `error` against the fix's `targets`. A fix that changed approved
- * wording parks here: only a person may change approved text, so no flow goes
- * on past it.
+ * wording, or a path no specialist audit was offered for, parks here: only a
+ * person may decide either, so no flow goes on past it.
  */
 export const settleAbandonedFix = (
   session: FixSession,
@@ -78,5 +86,9 @@ export const settleAbandonedFix = (
       'a fix would change maintainer-approved wording',
       asked
     );
+  }
+
+  if (error.guard?.kind === 'unoffered-machinery') {
+    throw new AuditStop('parked', unofferedReason(error.guard.why, targets));
   }
 };

@@ -130,13 +130,17 @@ const directiveKeys = (file: string, stripped: Stripped): string[] =>
     )
     .toSorted((left, right) => left.localeCompare(right));
 
+const blockAtStart = (body: string): string =>
+  /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(body)?.[0] ?? '';
+
 // Tools read Markdown frontmatter: an agent's tools and model, a rule's paths.
+// Loaders may or may not skip leading blank lines and spaces, so the block is
+// read both ways and a change to either reading counts. A byte order mark
+// alone precedes the opening line in both.
 const frontmatterOf = (text = ''): string => {
-  // Only a byte order mark may precede the opening line: a parser reads no
-  // frontmatter after a blank line or a space, so either one switches it off.
   const body = text.codePointAt(0) === 0xfe_ff ? text.slice(1) : text;
 
-  return /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(body)?.[0] ?? '';
+  return [blockAtStart(body), blockAtStart(body.trimStart())].join('\u0000');
 };
 
 /** One changed file, as the proof reads it: undefined text is an absent side. */

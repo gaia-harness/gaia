@@ -72,20 +72,24 @@ const specialistGlobs = (context: FlowContext): readonly string[] => {
   return result.classes.specialist;
 };
 
+/** Whether a changed path fires the offer on its own. */
+export const signalPathMatcher = (
+  context: FlowContext,
+  enforcementPaths: readonly string[] | undefined
+): ((file: string) => boolean) => {
+  const configured = globMatcher(specialistGlobs(context));
+  const enforced = new Set(enforcementPaths);
+
+  return (file) => configured(file) || enforced.has(file) || isMachinery(file);
+};
+
 const firedPathsOf = (
   context: FlowContext,
   enforcementPaths: readonly string[] | undefined
 ): string[] | undefined => {
   const changed = changedPaths(context, `${context.base}...HEAD`);
 
-  if (changed === undefined) return undefined;
-
-  const configured = globMatcher(specialistGlobs(context));
-  const enforced = new Set(enforcementPaths);
-
-  return changed.filter(
-    (file) => configured(file) || enforced.has(file) || isMachinery(file)
-  );
+  return changed?.filter(signalPathMatcher(context, enforcementPaths));
 };
 
 const pathReasons = (fired: readonly string[] | undefined): string[] => {

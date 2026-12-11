@@ -55,7 +55,7 @@ The driver checks the prose its own fix commits wrote, after the final gate on b
 
 After the audit's fix, the specialist-audit signal decides whether the specialist audit is offered. It fires when a changed path matches the `specialist` class of `.gaia/audit/path-classes.json` ([[Code Audit Team#Path classes]]), an enforcement path, or the audit's own machinery, when the changed paths or the enforcement list cannot be read, or when the review left a Critical or Major neither fixed nor refuted, or raised a security finding.
 
-- **A signal that did not fire closes audit machinery to the later fixes**: a final-gate repair, CI fix or prose fix that touches machinery the branch had not changed when the signal read it is abandoned, so machinery never changes with no offer.
+- **The signal closes its own paths to the later fixes**: a final-gate repair, CI fix or prose fix in a default audit that touches a path the signal fires on, and that the branch had not changed when the signal read it, is abandoned and the run parks naming it, so no such path changes with no offer. This holds whether or not the signal fired.
 - **A PR that edits `.gaia/audit/path-classes.json` fires the offer itself**: the file counts as machinery.
 - **An edit to the file applies only to audits after it merges.** The signal reads the file from the merge base, so a branch cannot switch off its own offer. A malformed file at the merge base refuses the audit before any model call; `--specialist` does not read it.
 

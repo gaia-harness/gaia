@@ -138,8 +138,8 @@ describe('the trusted machinery set', () => {
     }
   );
 
-  // An adopter's copy has no maintainer keys, so `audited` alone must claim a
-  // trusted path, or the merge gate's out-of-scope bypass clears an edit to it.
+  // An adopter's copy has no maintainer keys, so `audited` alone must claim
+  // every trusted path.
   test.each([...trustedMachineryPaths, ...optionalMachineryPaths])(
     "%s is in the shipped path classes' audited globs",
     (trusted) => {

@@ -94,7 +94,8 @@ listed() {
 }
 
 # fake_grep <script>: puts a `git` first on PATH that sources <script> in place
-# of `git grep` and passes every other command to the real git.
+# of `git grep` and passes every other command to the real git, `git diff` after
+# sourcing $BATS_TEST_TMPDIR/diff.sh when a test wrote one.
 fake_grep() {
   local real_git
   real_git="$(command -v git)"
@@ -102,7 +103,10 @@ fake_grep() {
   printf '%s\n' "$1" >"$BATS_TEST_TMPDIR/grep.sh"
   cat >"$BATS_TEST_TMPDIR/bin/git" <<SHIM
 #!/usr/bin/env bash
-case " \$* " in *" grep "*) . "$BATS_TEST_TMPDIR/grep.sh"; exit 0 ;; esac
+case " \$* " in
+  *" grep "*) . "$BATS_TEST_TMPDIR/grep.sh"; exit 0 ;;
+  *" diff "*) [ ! -f "$BATS_TEST_TMPDIR/diff.sh" ] || . "$BATS_TEST_TMPDIR/diff.sh" ;;
+esac
 exec "$real_git" "\$@"
 SHIM
   chmod +x "$BATS_TEST_TMPDIR/bin/git"
@@ -140,23 +144,42 @@ GREP
 @test "a file that cannot be read mid-stream exits 3 and leaves no pattern folder" {
   renamed_repo
   # `sub` is a directory, so reading it for help text fails while git still runs.
-  fake_grep "printf 'sub\x001\x00text\n'; exec sleep 5"
+  fake_grep "printf 'sub\x001\x00text\n'; exec sleep 60"
   local scratch="$BATS_TEST_TMPDIR/scratch"
   mkdir -p "$scratch"
+  local started="$SECONDS"
 
   TMPDIR="$scratch" run --separate-stderr node "$SCRIPT" --root "$REPO" --range HEAD~1..HEAD
   [ "$status" -eq 3 ]
   [[ "$stderr" == *"cannot read sub"* ]] || return 1
   [ -z "$(ls "$scratch")" ]
+  # An unkilled git would hold the script until its sleep ends.
+  [ "$((SECONDS - started))" -lt 30 ]
 }
 
 @test "a git grep that never ends is killed at the timeout and exits 3" {
   renamed_repo
   fake_grep 'exec sleep 30'
 
-  run --separate-stderr node "$SCRIPT" --root "$REPO" --range HEAD~1..HEAD --timeout-seconds 1
+  run --separate-stderr node "$SCRIPT" --root "$REPO" --range HEAD~1..HEAD --timeout-seconds 5
   [ "$status" -eq 3 ]
   [[ "$stderr" == *"killed by SIGTERM"* ]] || return 1
+}
+
+@test "one deadline covers git diff and git grep together" {
+  renamed_repo
+  # Each call fits the bound alone; the two in a row do not.
+  fake_grep 'exec sleep 4'
+  printf 'sleep 2\n' >"$BATS_TEST_TMPDIR/diff.sh"
+
+  run --separate-stderr node "$SCRIPT" --root "$REPO" --range HEAD~1..HEAD --timeout-seconds 5
+  [ "$status" -eq 3 ]
+  [[ "$stderr" == *"killed by SIGTERM"* ]] || return 1
+}
+
+@test "a timeout too large for Node's timer is a usage error" {
+  run node "$SCRIPT" --root "$REPO" --range HEAD~1..HEAD --timeout-seconds 3000000
+  [ "$status" -eq 2 ]
 }
 
 @test "a changed page with a space or non-ASCII name still yields its literals and hides its own lines" {
