@@ -161,10 +161,12 @@ no_jq_path() {
 }
 
 # glob_tree: spellings_tree with protected files a glob can reach from its
-# root, and an unprotected one beside them.
+# root, and an unprotected one beside them. The package descriptor lets the gate
+# read the protected set, which it otherwise refuses every write for.
 glob_tree() {
   spellings_tree
-  mkdir -p "$TREE/.claude/agents" "$TREE/out"
+  mkdir -p "$TREE/.claude/agents" "$TREE/out" "$TREE/apps/web"
+  cp "$REPO_ROOT/apps/web/gaia.package.json" "$TREE/apps/web/"
   touch "$TREE/CLAUDE.md" "$TREE/.claude/agents/a.md" "$TREE/out/x.log"
 }
 
@@ -172,6 +174,7 @@ glob_tree() {
 @test "under autonomy, a glob or brace word that can reach a protected path is denied, from the raw pre-filter on" {
   local command
   glob_tree
+  # `m*(.)` (a zsh qualifier) and `m@(d)?` (an extglob) reach the same `(` rule.
   for command in 'rm -f CLAUDE.m?' 'rm -f CLAUDE.[m]d' 'rm -f ?claude/agents/a.md' 'rm -f .c*/agents/a.md' \
     'rm -f .claude/agen*/a.md' 'rm -f .claude/nomatch*/a.md' 'rm -f {CLAUDE,README}.md' 'rm -f *' \
     'rm -f **/a.md' 'rm -f CLAUDE.m*(.)' 'echo x > CLAUDE.m?' 'cp out/x.log CLAUDE.m?' \
@@ -179,6 +182,7 @@ glob_tree() {
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied
+    [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
   done
 }
 

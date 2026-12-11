@@ -253,7 +253,7 @@ DENIED_BESIDE_READ_COMMANDS=(
     payload='{"session_id":"s1","cwd":"'"$cwd"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
     run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
     [ "$status" -eq 2 ]
-    [[ "$output" == *"jq is not on PATH"*"end this task"* ]] || return 1
+    [[ "$output" == *"jq is not on PATH"*"jq must be installed"*"end this task"*"Installing jq clears this"* ]] || return 1
   done
   payload='{"session_id":"s1","cwd":"'"$MAIN"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
   for state in '{enabled: true, expires_at: (now - 1 | todate), may_merge: false}' \
@@ -262,12 +262,15 @@ DENIED_BESIDE_READ_COMMANDS=(
     jq -n "$state" >"$SWITCH"
     run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
     [ "$status" -eq 2 ]
+    [[ "$output" == *"jq is not on PATH"*"end this task"* ]] || return 1
   done
-  echo "case: no switch file, so the switch is off and the question is allowed"
   rm "$SWITCH"
-  payload='{"session_id":"s1","cwd":"'"$MAIN"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
-  run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
-  [ "$status" -eq 0 ]
+  for cwd in "$MAIN" "$MAIN/apps" "$WORKTREE"; do
+    echo "case: no switch file, so the switch is off and the question is allowed, cwd $cwd"
+    payload='{"session_id":"s1","cwd":"'"$cwd"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
+    run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+    [ "$status" -eq 0 ]
+  done
   payload='{"session_id":"s1","cwd":"/x","tool_name":"Write","tool_input":{"file_path":"/x/.claude/settings.json"}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
   [ "$status" -eq 2 ]
