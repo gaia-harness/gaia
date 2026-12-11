@@ -266,13 +266,7 @@ autonomy_active "$cwd" || exit 0
 
 
 deny() {
-  jq -n --arg reason "Unattended run (the autonomy switch is live): $1" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }'
+  gaia_print_deny "Unattended run (the autonomy switch is live): $1"
   exit 0
 }
 

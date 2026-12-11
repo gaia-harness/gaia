@@ -55,11 +55,5 @@ file_path=$GAIA_HOOK_FILE_PATH
 git_internals_pattern=$'(^|[/\n])\\.[Gg][Ii][Tt]($|[/\n])'
 [[ "$file_path" =~ $git_internals_pattern ]] || exit 0
 
-jq -n --arg reason "Writing inside git's own directory ('$file_path') is denied: git runs commands named in its config and hook scripts on later git calls, its pointer files decide which repository git reads, and ordinary git calls run without a prompt here (wiki/concepts/Git Workflow.md). Change a repository setting with 'git config <key> <value>', which the git guard checks, or edit GAIA's tracked hooks under .githooks/. If this file truly needs a hand edit, ask the user to make it." '{
-  hookSpecificOutput: {
-    hookEventName: "PreToolUse",
-    permissionDecision: "deny",
-    permissionDecisionReason: $reason
-  }
-}' || { printf "BLOCKED: writing inside git's own directory ('%s') is denied.\n" "$file_path" >&2; exit 2; }
+gaia_print_deny "Writing inside git's own directory ('$file_path') is denied: git runs commands named in its config and hook scripts on later git calls, its pointer files decide which repository git reads, and ordinary git calls run without a prompt here (wiki/concepts/Git Workflow.md). Change a repository setting with 'git config <key> <value>', which the git guard checks, or edit GAIA's tracked hooks under .githooks/. If this file truly needs a hand edit, ask the user to make it."
 exit 0

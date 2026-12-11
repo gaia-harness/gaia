@@ -258,13 +258,7 @@ rm_flag_boundary="([^;&|]*[\\\"'[:space:]])?"
 rm_flag="(-[a-zA-Z]*[rRfF]|--recursive|--force|--no-preserve-root)"
 
 deny() {
-  jq -n --arg reason "$1" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }' || { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
+  gaia_print_deny "$1"
   exit 0
 }
 

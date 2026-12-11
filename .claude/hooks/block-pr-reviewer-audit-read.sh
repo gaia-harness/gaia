@@ -98,13 +98,7 @@ deny() {
       advice="Write only the output file the dispatch names."
       ;;
   esac
-  jq -n --arg reason "BLOCKED: pr-reviewer may not $action audit state: $1. $advice" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }' || { printf 'BLOCKED: pr-reviewer may not %s audit state: %s. %s\n' "$action" "$1" "$advice" >&2; exit 2; }
+  gaia_print_deny "BLOCKED: pr-reviewer may not $action audit state: $1. $advice"
   exit 0
 }
 

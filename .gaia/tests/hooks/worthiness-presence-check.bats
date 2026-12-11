@@ -616,7 +616,7 @@ run_merge_hook_library_absent() {
   PATH="$stub_directory:$PATH"
 
   run_merge_hook_library_absent "verb-arming.sh" "echo hi"
-  [ "$status" -eq 2 ] && grep -qF 'cannot load .claude/hooks/lib/verb-arming.sh' <<<"$output" ||
+  [ "$status" -eq 2 ] && grep -qF '.claude/hooks/lib/verb-arming.sh must exist' <<<"$output" ||
     { echo "row verb-arming-absent: status $status: $output" >&2; return 1; }
 
   run_merge_hook_staged_root "gaia-packages.sh"

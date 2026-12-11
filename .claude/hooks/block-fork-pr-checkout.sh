@@ -56,13 +56,7 @@ fi
 gaia_require_jq 'the fork pull request checkout guard' "$input" tool_input 'checkout' 'pull/'
 
 deny() {
-  jq -n --arg reason "$1" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }' || { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
+  gaia_print_deny "$1"
   exit 0
 }
 

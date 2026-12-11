@@ -129,13 +129,7 @@ if type command_targets_foreign_repo >/dev/null 2>&1 \
 fi
 
 deny() {
-  jq -n --arg reason "$1" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }' || { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
+  gaia_print_deny "$1"
   exit 0
 }
 

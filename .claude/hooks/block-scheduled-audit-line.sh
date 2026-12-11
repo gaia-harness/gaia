@@ -101,5 +101,5 @@ done <"$leaves_file"
 [ -n "$found" ] || exit 0
 
 reason="BLOCKED: only a human types an audit accept line (audit-accept <pr> <n>: <reason>). A prompt or message Claude schedules or sends never carries one, because it would reach the accept recorder as if typed. Claude: do not retry by another tool or spelling; ask the person to type it."
-jq -n --arg reason "$reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'
+gaia_print_deny "$reason"
 exit 0

@@ -299,13 +299,11 @@ assert_armed_bites() {
   [ -z "$failures" ] || return 1
 }
 
-# The stub fails only `jq -n`, the call that prints a deny decision.
 # bats test_tags=protected
 @test "a denied call is still refused when jq cannot print the decision" {
   local stub_directory="$BATS_TEST_TMPDIR/stub" row hook value failures=''
-  mkdir -p "$stub_directory"
-  printf '%s\n' '#!/bin/sh' '[ "$1" = -n ] && exit 1' "exec '$(command -v jq)' \"\$@\"" >"$stub_directory/jq"
-  chmod +x "$stub_directory/jq"
+  . "$BATS_TEST_DIRNAME/helpers/failing-deny-jq.sh"
+  write_failing_deny_jq "$stub_directory"
 
   local tool field agent
   # <hook>|<tool>|<tool_input field>|<sub-agent, empty for the main thread>|<denied value>
@@ -320,10 +318,15 @@ assert_armed_bites() {
     'block-git-internals-write|Write|file_path||/repo/.git/config' \
     'block-manifest-write|Write|file_path||/repo/.gaia/manifest.json' \
     'block-sensitive-read|Read|file_path||/repo/.env' \
-    'block-pr-reviewer-audit-read|Read|file_path|pr-reviewer|.gaia/local/audit/x'; do
+    'block-pr-reviewer-audit-read|Read|file_path|pr-reviewer|.gaia/local/audit/x' \
+    'block-scheduled-audit-line|ScheduleWakeup|prompt||audit-accept 12 1: by design' \
+    'block-audit-loop-write|Bash|command||touch .gaia/local/protected/x'; do
     IFS='|' read -r hook tool field agent value <<<"$row"
     PAYLOAD_AGENT=$agent
     write_payload "$tool" "$field" "$value"
+    # Control: with a working jq the row reaches the hook's deny.
+    run bash -c '"$0" "$1" <"$2"' bash "$HOOKS/$hook.sh" "$PAYLOAD_FILE"
+    is_denied || failures="$failures"$'\n'"not denied with a working jq, status $status output $output: $row"
     run env PATH="$stub_directory:$PATH" bash -c '"$0" "$1" <"$2"' bash "$HOOKS/$hook.sh" "$PAYLOAD_FILE"
     [ "$status" -eq 2 ] && grep -qF 'BLOCKED' <<<"$output" ||
       failures="$failures"$'\n'"status $status output $output: $row"

@@ -70,6 +70,16 @@ in_scope_pr() {
   reason | grep -qF -- "## Run the audit"
 }
 
+# bats test_tags=protected
+@test "a denied merge is still refused when jq cannot print the decision" {
+  in_scope_pr
+  . "$BATS_TEST_DIRNAME/helpers/failing-deny-jq.sh"
+  write_failing_deny_jq "$BATS_TEST_TMPDIR/stub"
+  PATH="$BATS_TEST_TMPDIR/stub:$PATH" mgf_run_merge
+  [ "$status" -eq 2 ] || { printf 'expected exit 2, got %s: %s\n' "$status" "$output" >&2; return 1; }
+  grep -qF -- "pull request 12 has no audit record for its head" <<<"$stderr"
+}
+
 # Each row plants records, then names the decision for `gh pr merge 12`.
 # stale-head: the record is for the head before the last push.
 # github-head: GitHub reports a head other than local HEAD, and only local

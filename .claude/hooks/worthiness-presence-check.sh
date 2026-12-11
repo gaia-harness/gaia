@@ -133,13 +133,7 @@ if [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/verb-armi
   fi
 fi
 if [ "$_verb_arming_ok" -ne 1 ]; then
-  jq -n --arg r "Worthiness presence gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the tool call is a gh pr merge at all, so it denies every Bash tool call rather than merge attempts alone. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry." '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $r
-    }
-  }' || { printf 'BLOCKED: Worthiness presence gate: cannot load .claude/hooks/lib/verb-arming.sh.\n' >&2; exit 2; }
+  gaia_print_deny "Worthiness presence gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the tool call is a gh pr merge at all, so it denies every Bash tool call rather than merge attempts alone. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry."
   exit 0
 fi
 
@@ -239,13 +233,7 @@ ledger="$(worthiness_ledger_path "$tree_root")" || exit 0
 # library or an unusable registry denies: an empty glob would let every
 # test through unjudged.
 deny_with_reason() {
-  jq -n --arg r "$1" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $r
-    }
-  }' || { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
+  gaia_print_deny "$1"
   exit 0
 }
 [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/gaia-packages.sh" ] && . "$_hook_library_directory/gaia-packages.sh"
@@ -363,12 +351,6 @@ To unblock:
 See wiki/decisions/Worthiness Presence Gate.md for the full contract."
 
 # --arg safely escapes $reason; never interpolate dynamic values into the JSON.
-jq -n --arg r "$reason" '{
-  hookSpecificOutput: {
-    hookEventName: "PreToolUse",
-    permissionDecision: "deny",
-    permissionDecisionReason: $r
-  }
-}' || { printf 'BLOCKED: %s\n' "$reason" >&2; exit 2; }
+gaia_print_deny "$reason"
 
 exit 0

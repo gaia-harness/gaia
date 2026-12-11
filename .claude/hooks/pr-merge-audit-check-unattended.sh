@@ -26,8 +26,13 @@
 # it, logs an allow, and prints the decision to the harness.
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
 _gate_log_unattended_merge() {
-  local decision
+  local exit_status=$? decision
   exec 1>&3 3>&-
+  # A refusal (exit 2, a deny jq could not print) is no allow to log.
+  if [ "$exit_status" -eq 2 ]; then
+    rm -f "$_gate_decision_file"
+    return
+  fi
   decision=$(cat "$_gate_decision_file" 2>/dev/null)
   rm -f "$_gate_decision_file"
   case "$decision" in
@@ -37,9 +42,7 @@ _gate_log_unattended_merge() {
         'Unattended merge' "Allowed by the PR merge gate: $(printf '%.300s' "$command_line")" "$_gate_payload_cwd"; then
         [ -z "$decision" ] || printf '%s\n' "$decision"
       else
-        jq -n --arg reason "Unattended run: the PR merge gate allows this merge but cannot append it to the decision log, so it denies. Park this run: bash $_gate_tree/.gaia/scripts/autonomy-park.sh --reason merge-ready --pr <n> --root $_gate_tree, then stop." '{
-          hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
-        }'
+        gaia_print_deny "Unattended run: the PR merge gate allows this merge but cannot append it to the decision log, so it denies. Park this run: bash $_gate_tree/.gaia/scripts/autonomy-park.sh --reason merge-ready --pr <n> --root $_gate_tree, then stop."
       fi
       ;;
   esac
@@ -50,23 +53,17 @@ case "$_gate_payload_cwd" in /*) ;; *) _gate_payload_cwd=$PWD ;; esac
 _gate_autonomy_library="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)/.gaia/scripts/autonomy-lib.sh"
 # shellcheck source=/dev/null
 if [ ! -f "$_gate_autonomy_library" ] || ! . "$_gate_autonomy_library" 2>/dev/null || ! type autonomy_log_decision >/dev/null 2>&1; then
-  jq -n --arg reason "PR merge gate: cannot load .gaia/scripts/autonomy-lib.sh, so it cannot tell whether an unattended run is merging, and it denies. Restore the library (it ships with the framework) and retry.${gate_arm_note}" '{
-    hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
-  }'
+  gaia_print_deny "PR merge gate: cannot load .gaia/scripts/autonomy-lib.sh, so it cannot tell whether an unattended run is merging, and it denies. Restore the library (it ships with the framework) and retry.${gate_arm_note}"
   exit 0
 fi
 if autonomy_active "$_gate_payload_cwd"; then
   _gate_tree=$(git -C "$_gate_payload_cwd" rev-parse --show-toplevel 2>/dev/null) || _gate_tree=$_gate_payload_cwd
   if [ "$(autonomy_field may_merge "$_gate_payload_cwd" 2>/dev/null)" != true ]; then
-    jq -n --arg reason "Unattended run (the autonomy switch is live) with may_merge false: only a human merges this PR. Park this run, with <n> the pull request this merge names: bash $_gate_tree/.gaia/scripts/autonomy-park.sh --reason merge-ready --pr <n> --root $_gate_tree, then stop. Do not retry the merge by another command or spelling.${gate_arm_note}" '{
-      hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
-    }'
+    gaia_print_deny "Unattended run (the autonomy switch is live) with may_merge false: only a human merges this PR. Park this run, with <n> the pull request this merge names: bash $_gate_tree/.gaia/scripts/autonomy-park.sh --reason merge-ready --pr <n> --root $_gate_tree, then stop. Do not retry the merge by another command or spelling.${gate_arm_note}"
     exit 0
   fi
   _gate_decision_file=$(mktemp "${TMPDIR:-/tmp}/pr-merge-gate.XXXXXX") || {
-    jq -n --arg reason "PR merge gate: cannot create a temporary file, so it cannot log this unattended merge, and it denies. Check TMPDIR and retry.${gate_arm_note}" '{
-      hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
-    }'
+    gaia_print_deny "PR merge gate: cannot create a temporary file, so it cannot log this unattended merge, and it denies. Check TMPDIR and retry.${gate_arm_note}"
     exit 0
   }
   exec 3>&1 1>"$_gate_decision_file"

@@ -194,3 +194,21 @@ gaia_require_jq() {
   printf 'BLOCKED: jq is not on PATH, so this call cannot be checked against %s. Fail-loud, not fail-open -- install jq and retry.\n' "$subject" >&2
   exit 2
 }
+
+# gaia_print_deny <reason>: print the PreToolUse deny decision for <reason>.
+# jq can be on PATH and still fail to print it (no free process or descriptor),
+# and a deny that prints nothing lets the call through. So on that failure the
+# reason goes to stderr and the hook exits 2, the exit-code contract above.
+# Returns 0 once the decision is printed; the caller exits 0 after it.
+gaia_print_deny() {
+  jq -n --arg reason "$1" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $reason
+    }
+  }' || {
+    printf 'BLOCKED: %s\n' "${1#BLOCKED: }" >&2
+    exit 2
+  }
+}

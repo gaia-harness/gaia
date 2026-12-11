@@ -70,13 +70,7 @@ gaia_hook_payload_read_or_refuse "$payload" block-worktree-path-mismatch.sh
 tool_name=$GAIA_HOOK_TOOL_NAME
 
 deny() {
-  jq -n --arg reason "$1" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }' || { printf '%s\n' "$1" >&2; exit 2; }
+  gaia_print_deny "$1"
   exit 0
 }
 

@@ -76,13 +76,7 @@ if [[ -n "$file_path" ]]; then
   [[ "$dotenv_base" == ".env" || "$dotenv_base" == .env.* ]] && is_dotenv=1
   shopt -u nocasematch
   if [[ "$is_env_example" -eq 0 && "$is_dotenv" -eq 1 ]]; then
-    jq -n --arg reason "BLOCKED: writes to '$file_path' are forbidden. .env files must remain gitignored and edited manually by the developer. They hold local secrets this session is kept from reading, so a write here would overwrite values it cannot see." '{
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: $reason
-      }
-    }' || { printf "BLOCKED: writes to '%s' are forbidden.\n" "$file_path" >&2; exit 2; }
+    gaia_print_deny "BLOCKED: writes to '$file_path' are forbidden. .env files must remain gitignored and edited manually by the developer. They hold local secrets this session is kept from reading, so a write here would overwrite values it cannot see."
     exit 0
   fi
 fi
@@ -98,13 +92,7 @@ content=$(jq -r '
 [[ -n "$content" && "$content" != $'\n\n\n' ]] || exit 0
 
 deny() {
-  jq -n --arg reason "$1" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }' || { printf '%s\n' "$1" >&2; exit 2; }
+  gaia_print_deny "$1"
   exit 0
 }
 

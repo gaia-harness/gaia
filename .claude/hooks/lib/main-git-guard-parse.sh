@@ -8,13 +8,7 @@
 # shellcheck disable=SC2154,SC2034  # main_root comes from, and the parse globals go to, block-main-destructive-git.sh
 
 deny() {
-  jq -n --arg reason "$1" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }' || { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
+  gaia_print_deny "$1"
   exit 0
 }
 
