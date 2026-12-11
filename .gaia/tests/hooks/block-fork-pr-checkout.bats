@@ -281,6 +281,7 @@ EOF
   local rows=(
     'gh pr checkout 12'
     'git fetch origin pull/12/head:pr-12'
+    $'echo x; gh pr \\\ncheckout 12'
   )
   mkdir -p "$scratch_hooks"
   cp -R "$REPO_ROOT/.claude/hooks/." "$scratch_hooks/"
@@ -493,21 +494,36 @@ EOF
 }
 
 @test "an escaped backslash straddling a 256-byte chunk boundary keeps its newline" {
-  local padding offset
-  for offset in 253 254 255 256 257; do
+  local prefix='gh pr checkout 12 ' padding offset
+  # Padding that walks the pair across the first 256-byte chunk boundary, one
+  # byte at a time.
+  for offset in $(seq $((253 - ${#prefix})) $((258 - ${#prefix}))); do
     padding=$(printf '%*s' "$offset" '' | tr ' ' 'a')
     : >"$GH_LOG"
-    run_guard "gh pr checkout 12 $padding"$'\\\\\ngh pr checkout 34'
+    run_guard "$prefix$padding"$'\\\\\ngh pr checkout 34'
     echo "offset $offset: $output"
     assert_denied_by_json
     assert_gh_asked_about 34
   done
 }
 
-@test "a fork checkout after 300 KB of continuations is denied within the hook timeout" {
+@test "a fork checkout after 100 KB of escaped-backslash line ends is denied within the hook timeout" {
   local payload_file="$BATS_TEST_TMPDIR/payload.json" command_file="$BATS_TEST_TMPDIR/command.txt"
   awk 'BEGIN { printf "echo a "; for (i = 0; i < 40000; i++) printf "\\\\\n"; printf "gh pr checkout 34" }' >"$command_file"
   [ "$(wc -c <"$command_file")" -ge 100000 ] || return 1
+  jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' "$command_file" >"$payload_file"
+
+  run env PATH="$STUB_DIRECTORY/bin:$PATH" bash -c 'cd "$1" && ulimit -t 45 && /bin/bash "$2" <"$3"' _ \
+    "$BATS_TEST_TMPDIR" "$HOOK" "$payload_file"
+
+  echo "status $status: $output"
+  assert_denied_by_json
+}
+
+@test "a fork checkout after a megabyte run of backslashes is denied within the hook timeout" {
+  local payload_file="$BATS_TEST_TMPDIR/payload.json" command_file="$BATS_TEST_TMPDIR/command.txt"
+  awk 'BEGIN { printf "echo "; for (i = 0; i < 1048576; i++) printf "\\"; printf "; gh pr checkout 34" }' >"$command_file"
+  [ "$(wc -c <"$command_file")" -ge 1048576 ] || return 1
   jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' "$command_file" >"$payload_file"
 
   run env PATH="$STUB_DIRECTORY/bin:$PATH" bash -c 'cd "$1" && ulimit -t 45 && /bin/bash "$2" <"$3"' _ \

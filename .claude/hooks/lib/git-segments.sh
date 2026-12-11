@@ -21,9 +21,11 @@ GAIA_GIT_SEGMENTS_SH=1
 # matches times length: a hook past its timeout does not block. A chunk's
 # trailing backslash is carried into the next chunk only when the chunk ends in
 # an odd run of them, so a pair is not split and an escaped pair is not lent a
-# byte.
+# byte. That matches the expansion exactly for the escaped-pair pattern, and for
+# a backslash-newline once escaped pairs are gone: with them still in, a
+# `\\<newline>` keeps its newline at a chunk boundary and loses it elsewhere.
 gaia_delete_matches_set() {
-  local text=$1 pattern=$2 carry='' block chunk piece offset chunk_offset length=${#1} run_length tail_index
+  local text=$1 pattern=$2 carry='' block chunk piece offset chunk_offset length=${#1} trailing_run
   GAIA_DELETE_RESULT=''
   for ((offset = 0; offset < length; offset += 4096)); do
     block=${text:offset:4096}
@@ -33,12 +35,9 @@ gaia_delete_matches_set() {
       carry=''
       case $chunk in
         *\\)
-          run_length=0
-          for ((tail_index = ${#chunk} - 1; tail_index >= 0 && run_length < 257; tail_index--)); do
-            [ "${chunk:tail_index:1}" = $'\\' ] || break
-            run_length=$((run_length + 1))
-          done
-          if [ $((run_length % 2)) -eq 1 ]; then carry=\\ chunk=${chunk%?}; fi
+          # One expansion over at most 257 bytes, not a loop per backslash.
+          trailing_run=${chunk##*[!\\]}
+          if [ $((${#trailing_run} % 2)) -eq 1 ]; then carry=\\ chunk=${chunk%?}; fi
           ;;
       esac
       piece+=${chunk//$pattern/}

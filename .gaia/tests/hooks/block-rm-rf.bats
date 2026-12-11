@@ -262,6 +262,8 @@ ME"' || failed=1
 es' || failed=1
   expect_rm_verdict "a continuation splitting .git mid-token is denied" deny 'rm -rf .gi\
 t' || failed=1
+  # An escaped backslash then a newline is two commands, not a continuation.
+  expect_rm_verdict "an rm after an escaped backslash ending a line is denied" deny $'echo \\\\\nrm -rf /' || failed=1
   [ "$failed" -eq 0 ]
 }
 

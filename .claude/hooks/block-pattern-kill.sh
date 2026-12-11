@@ -89,7 +89,10 @@ if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
 fi
 
 # Splice backslash-newline continuations, which bash removes before reading words.
-gaia_delete_matches_set "$GAIA_HOOK_COMMAND" $'\\\\\n'
+# Escaped-backslash pairs go first: in `\\<newline>` the newline ends a command.
+# The words below are read with backslashes dropped anyway.
+gaia_delete_matches_set "$GAIA_HOOK_COMMAND" $'\\\\\\\\'
+gaia_delete_matches_set "$GAIA_DELETE_RESULT" $'\\\\\n'
 command_line=$GAIA_DELETE_RESULT
 
 # A jq that cannot run prints no decision, so the refusal falls to exit 2.

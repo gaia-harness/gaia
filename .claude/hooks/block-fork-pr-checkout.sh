@@ -92,6 +92,14 @@ if type gaia_delete_matches_set >/dev/null 2>&1; then
   gaia_delete_matches_set "$GAIA_DELETE_RESULT" $'\\\\\n'
   gaia_delete_matches_set "$GAIA_DELETE_RESULT" '[\\]'
   command_line=$GAIA_DELETE_RESULT
+else
+  # The same strip by expansion, slower on bash 3.2: a call it arms is denied
+  # below for the missing library, and one split by a continuation must arm.
+  escaped_backslash=$'\\\\'
+  continuation=$'\\\n'
+  command_line=${command_line//"$escaped_backslash"/}
+  command_line=${command_line//"$continuation"/}
+  command_line=${command_line//\\/}
 fi
 
 checkout_fragment='gh[[:space:]]+pr[[:space:]]+checkout([[:space:]]|$)'

@@ -101,6 +101,13 @@ run_table() {
   [ "$elapsed" -lt 300 ] || return 1
 }
 
+# An escaped backslash then a newline is two commands, not a continuation.
+# bats test_tags=protected
+@test "a pattern kill after an escaped backslash at the end of a line is denied" {
+  run_hook $'echo \\\\\npkill -f node'
+  assert_denied_by_json
+}
+
 # bats test_tags=protected
 @test "a pattern kill after 300 KB of backslashes and a continuation is denied within the hook timeout" {
   local payload_file="$BATS_TEST_TMPDIR/payload.json"
