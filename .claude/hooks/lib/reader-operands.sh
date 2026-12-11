@@ -324,8 +324,9 @@ gaia_reader_operands() {
   local tokens
 
   segment_command=$(gaia_reader_strip_env_prefix "$segment")
-  # Not a here-string, which bash 3.2 fails to read when it cannot write its
-  # temp file, yielding no operands.
+  # Not a here-string, which bash fails to read when it cannot write its temp
+  # file (3.2 always writes one, 5.1 and later past a pipe's capacity),
+  # yielding no operands.
   read -r -a tokens < <(printf '%s\n' "$segment_command")
 
   if [ "${#tokens[@]}" -gt 0 ]; then

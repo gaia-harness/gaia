@@ -331,8 +331,9 @@ process_segment() {
   local tokens
 
   segment_command=$(gaia_reader_strip_env_prefix "$segment")
-  # Not a here-string, which bash 3.2 fails to read when it cannot write its
-  # temp file, leaving the segment unjudged.
+  # Not a here-string, which bash fails to read when it cannot write its temp
+  # file (3.2 always writes one, 5.1 and later past a pipe's capacity),
+  # leaving the segment unjudged.
   read -r -a tokens < <(printf '%s\n' "$segment_command")
 
   # An empty segment (e.g. between the two words of `true && cat .env.local`,

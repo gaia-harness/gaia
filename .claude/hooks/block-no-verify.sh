@@ -216,8 +216,9 @@ if [[ "$saw_commit" -eq 1 || "$saw_push" -eq 1 ]]; then
   if [[ "$command_line" =~ (^|[[:space:]])--no-verify([[:space:]]|=|$) ]]; then
     deny "$(floor_message '--no-verify')"
   fi
-  # Fed by process substitution: bash 3.2 writes a here-string to a temp file,
-  # and when that fails grep does not run, which reads as no match.
+  # Fed by process substitution: bash writes a here-string to a temp file (3.2
+  # always, 5.1 and later past a pipe's capacity), and when that fails grep
+  # does not run, which reads as no match.
   if grep -iqE -- '-c[[:space:]]+core\.hookspath=' < <(printf '%s\n' "$command_line"); then
     deny "$(floor_message '-c core.hooksPath override')"
   fi

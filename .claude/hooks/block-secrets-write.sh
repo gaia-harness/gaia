@@ -65,9 +65,6 @@ file_path=$GAIA_HOOK_FILE_PATH
 # `.env` or `.env.<anything>` is refused whatever it contains, and an empty
 # write is refused too. Only the basename `.env.example` passes through to the
 # scan below.
-#
-# The basename is matched case-insensitively, because the default macOS
-# filesystem is, so `.ENV` names the same file as `.env`.
 is_env_example=0
 if [[ -n "$file_path" ]]; then
   dotenv_base=$(basename -- "$file_path")
@@ -110,8 +107,9 @@ deny() {
 }
 
 # Every scan reads its text through process substitution, never a here-string:
-# bash 3.2 writes one to a temp file, and when that fails the command does not
-# run, which reads as no match.
+# bash writes one to a temp file (3.2 always, 5.1 and later past a pipe's
+# capacity), and when that fails the command does not run, which reads as no
+# match.
 #
 # grep answers 0 for a match and 1 for none. Any other status (an error, no
 # grep, a signal) means the scan did not run, so the write is refused. Each grep
