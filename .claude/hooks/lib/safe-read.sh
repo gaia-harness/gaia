@@ -47,7 +47,12 @@
 _GAIA_SAFE_READ_END=$'\036gaia-safe-read-end\036'
 
 gaia_safe_read_words() {
-  local IFS=$' \t\n' line="${1%%$'\n'*}" glob_was_off=0
+  # In a multibyte locale bash 3.2 cuts at the first newline in time quadratic
+  # in the text; a newline byte is part of no multibyte character, so the cut
+  # runs on bytes, and only when there is a newline to cut at.
+  local LC_ALL=C
+  local IFS=$' \t\n' line="$1" glob_was_off=0
+  case "$line" in *$'\n'*) line="${line%%$'\n'*}" ;; esac
   case $- in *f*) glob_was_off=1 ;; esac
   set -f
   # shellcheck disable=SC2206 # split at blanks on purpose, globbing off

@@ -70,52 +70,111 @@ gaia_write_target_strip_quotes() {
 # with GAIA_WRITE_TARGET_CARRY=0 when it never does, where an unclosed word
 # stands alone, since a stray word-start apostrophe in prose would otherwise
 # swallow the rest of the command.
+#
+# The walk is linear in the line on bash 3.2: each word's quotes are found by
+# pattern rather than read a character at a time, under LC_ALL=C (every quote
+# and opener is ASCII), and a run is joined without rebuilding the line per
+# run (_gaia_write_target_join_run). A walk that never closes reads to the end of the line, but
+# only twice at most: in it no later word holds the quote it opened, so the
+# next such walk must open the other quote, and a third has none left to open.
 gaia_write_target_join_quoted() {
-  local words=("$@") total=$# start=0 stop current quote word position character previous
+  local LC_ALL=C IFS=' '
+  local words=("$@") total=$# start=0 stop quote
+  # Cleared once copied: on bash 3.2 each function call made from here copies
+  # the caller's positional parameters, which would make every call cost the
+  # whole line.
+  set --
   local final_quote="$GAIA_WRITE_TARGET_QUOTE"
   GAIA_WRITE_TARGET_JOINED=()
   while [ "$start" -lt "$total" ]; do
-    current=""
     quote=""
     [ "$start" -eq 0 ] && quote="$GAIA_WRITE_TARGET_QUOTE"
     stop=$start
     while [ "$stop" -lt "$total" ]; do
-      word="${words[$stop]}"
-      current="${current:+$current }$word"
-      # Only a quote character changes the quote state: skip the walk without one.
-      position=${#word}
-      case "$word" in *[\"\']*) position=0 ;; esac
-      while [ "$position" -lt "${#word}" ]; do
-        character="${word:$position:1}"
-        if [ -z "$quote" ]; then
-          previous=""
-          [ "$position" -gt 0 ] && previous="${word:$((position - 1)):1}"
-          if [ "$position" -eq 0 ] || [ "$previous" = "=" ] || [ "$previous" = ">" ]; then
-            case "$character" in
-              \" | \') quote="$character" ;;
-            esac
-          fi
-        elif [ "$character" = "$quote" ]; then
-          quote=""
-        fi
-        position=$((position + 1))
-      done
+      # Only a quote character changes the quote state.
+      case "${words[$stop]}" in
+        *[\"\']*)
+          _gaia_write_target_quote_after "${words[$stop]}" "$quote"
+          quote="$_GAIA_WRITE_TARGET_QUOTE_AFTER"
+          ;;
+      esac
       [ -z "$quote" ] && break
       stop=$((stop + 1))
     done
     final_quote="$quote"
     if [ -n "$quote" ] && [ "$GAIA_WRITE_TARGET_CARRY" = 1 ]; then
-      GAIA_WRITE_TARGET_JOINED+=("$current")
+      _gaia_write_target_join_run "$start" "$((total - 1))"
+      GAIA_WRITE_TARGET_JOINED[${#GAIA_WRITE_TARGET_JOINED[@]}]="$_GAIA_WRITE_TARGET_RUN"
       start=$total
     elif [ -n "$quote" ]; then
-      GAIA_WRITE_TARGET_JOINED+=("${words[$start]}")
+      GAIA_WRITE_TARGET_JOINED[${#GAIA_WRITE_TARGET_JOINED[@]}]="${words[$start]}"
       start=$((start + 1))
     else
-      GAIA_WRITE_TARGET_JOINED+=("$current")
+      _gaia_write_target_join_run "$start" "$stop"
+      GAIA_WRITE_TARGET_JOINED[${#GAIA_WRITE_TARGET_JOINED[@]}]="$_GAIA_WRITE_TARGET_RUN"
       start=$((stop + 1))
     fi
   done
   GAIA_WRITE_TARGET_QUOTE="$final_quote"
+}
+
+# _gaia_write_target_join_run <first> <last>: set _GAIA_WRITE_TARGET_RUN to the
+# words from <first> to <last> of gaia_write_target_join_quoted's `words`,
+# joined by single spaces. A slice copies the whole array on every call, so
+# one per run is quadratic in the line; a short run is appended word by word
+# instead, and only a run longer than _GAIA_WRITE_TARGET_SLICE_WORDS is sliced,
+# which bounds the slices to one per that many words.
+_GAIA_WRITE_TARGET_SLICE_WORDS=64
+_gaia_write_target_join_run() {
+  local index="$1"
+  if [ "$(($2 - $1))" -ge "$_GAIA_WRITE_TARGET_SLICE_WORDS" ]; then
+    _GAIA_WRITE_TARGET_RUN="${words[*]:$1:$2-$1+1}"
+    return 0
+  fi
+  _GAIA_WRITE_TARGET_RUN="${words[$index]}"
+  while [ "$index" -lt "$2" ]; do
+    index=$((index + 1))
+    _GAIA_WRITE_TARGET_RUN="$_GAIA_WRITE_TARGET_RUN ${words[$index]}"
+  done
+}
+
+# A `=` or `>` with a quote right after it: where a quote opens inside a word.
+_GAIA_WRITE_TARGET_OPENER="[=>][\"']"
+
+# _gaia_write_target_quote_after <word> <quote>: set _GAIA_WRITE_TARGET_QUOTE_AFTER
+# to the quote still open after the word, entered with <quote> open (empty for
+# none), by gaia_write_target_join_quoted's rule: inside a quote only that
+# quote character closes it; outside, a quote opens only as the word's first
+# character or right after `=` or `>`.
+_gaia_write_target_quote_after() {
+  local rest="$1" quote="$2" prefix at_word_start=1
+  while :; do
+    if [ -n "$quote" ]; then
+      case "$rest" in
+        *"$quote"*) rest="${rest#*"$quote"}" ;;
+        *) break ;;
+      esac
+      quote=''
+      at_word_start=0
+      continue
+    fi
+    if [ "$at_word_start" -eq 1 ]; then
+      at_word_start=0
+      case "$rest" in
+        \"* | \'*)
+          quote="${rest:0:1}"
+          rest="${rest:1}"
+          continue
+          ;;
+      esac
+    fi
+    # shellcheck disable=SC2295 # a bracket expression, matched as a pattern
+    prefix="${rest%%$_GAIA_WRITE_TARGET_OPENER*}"
+    [ "${#prefix}" -lt "${#rest}" ] || break
+    quote="${rest:${#prefix}+1:1}"
+    rest="${rest:${#prefix}+2}"
+  done
+  _GAIA_WRITE_TARGET_QUOTE_AFTER="$quote"
 }
 
 # Return 0 when a token ends a statement, so a walk over the words after cp, mv,
@@ -140,7 +199,11 @@ gaia_write_target_tokenize_line() {
   [ "$GAIA_WRITE_TARGET_CARRY" = 1 ] || GAIA_WRITE_TARGET_QUOTE=""
   gaia_safe_read_words "$1" || GAIA_WRITE_TARGET_UNREAD=1
   line_tokens=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
-  gaia_write_target_join_quoted ${line_tokens[@]+"${line_tokens[@]}"}
+  # A line with no quote and no quote carried in joins nothing: skip the walk.
+  case "$GAIA_WRITE_TARGET_QUOTE$1" in
+    *[\"\']*) gaia_write_target_join_quoted ${line_tokens[@]+"${line_tokens[@]}"} ;;
+    *) GAIA_WRITE_TARGET_JOINED=(${line_tokens[@]+"${line_tokens[@]}"}) ;;
+  esac
   for word in ${GAIA_WRITE_TARGET_JOINED[@]+"${GAIA_WRITE_TARGET_JOINED[@]}"}; do
     bare="$word"
     case "$word" in
@@ -155,12 +218,13 @@ gaia_write_target_tokenize_line() {
         ;;
     esac
     if [ -z "$bare" ] || [ "$bare" = "$word" ]; then
-      tokens+=("$word")
+      tokens[${#tokens[@]}]="$word"
     else
-      tokens+=("$bare" ';')
+      tokens[${#tokens[@]}]="$bare"
+      tokens[${#tokens[@]}]=';'
     fi
   done
-  [ -n "$GAIA_WRITE_TARGET_QUOTE" ] || tokens+=(';')
+  [ -n "$GAIA_WRITE_TARGET_QUOTE" ] || tokens[${#tokens[@]}]=';'
 }
 
 # Tokenize every line, not just the first: a write vector on line 2+ of a
@@ -288,6 +352,10 @@ gaia_bash_command_writes_target() {
         ;;
     esac
 
+    # Nothing reads a token behind the walk, and on bash 3.2 reading element n
+    # of an array walks the n before it, so drop each token once passed: every
+    # read then starts near the head, and the walk stays linear.
+    unset 'tokens[i]'
     i=$((i + 1))
   done
 

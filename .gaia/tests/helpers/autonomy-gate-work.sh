@@ -34,12 +34,12 @@ GATE_BACKSTOP_SECONDS=120
 # cap_work_ceiling <cap>: the work ceiling for padded_past_cap's <cap> case.
 cap_work_ceiling() {
   case "$1" in
-    bound-values) echo 64000 ;;
-    combinations) echo 18000 ;;
-    characters) echo 109000 ;;
-    work-budget) echo 137000 ;;
-    work-budget-empty) echo 256000 ;;
-    expanded-command) echo 202000 ;;
+    bound-values) echo 52000 ;;
+    combinations) echo 15000 ;;
+    characters) echo 82000 ;;
+    work-budget) echo 57000 ;;
+    work-budget-empty) echo 118000 ;;
+    expanded-command) echo 47000 ;;
     *) return 1 ;;
   esac
 }

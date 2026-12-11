@@ -681,6 +681,46 @@ padded_past_cap() {
   done
 }
 
+# real_size_command <shape>: an ordinary write into a Claude worktree at the
+# size that once ran the gate past its scan deadline, so it was refused as
+# unverified: a 300-line cat heredoc, a 500-line python heredoc, and a 64 KB
+# single-line printf and jq program.
+real_size_command() {
+  local target=.claude/worktrees/x/apps/web/out.txt index text=''
+  case "$1" in
+    cat-heredoc)
+      for ((index = 0; index < 300; index++)); do text="${text}line $index: it's \"quoted\" > not a redirect"$'\n'; done
+      printf 'cat > %s <<EOF\n%s$HOME\nEOF' "$target" "$text"
+      ;;
+    python-heredoc)
+      for ((index = 0; index < 100; index++)); do
+        text="${text}x = 1"$'\n'"msg = 'it\\'s fine'"$'\n'"open(path, \"w\").write(msg)"$'\n'"# an apostrophe isn't a quote"$'\n'"print(x, file=sys.stderr)"$'\n'
+      done
+      printf "python3 - > %s <<'EOF'\nimport sys\npath = 'out/f.json'\n%sEOF" "$target" "$text"
+      ;;
+    printf-line)
+      for ((index = 0; index < 3120; index++)); do text="${text}abcdefghij klmnopqrs "; done
+      printf "printf '%%s' '%s' > %s" "$text" "$target"
+      ;;
+    jq-line)
+      for ((index = 0; index < 2340; index++)); do text="${text}{\"a\": .x, \"b\": [.y, .z]} | "; done
+      printf "jq -n '%s.' > %s" "$text" "$target"
+      ;;
+  esac
+}
+
+@test "an ordinary write at the size that once outran the scan deadline is read and passes" {
+  local shape command
+  switch_on
+  for shape in cat-heredoc python-heredoc printf-line jq-line; do
+    echo "case: $shape"
+    command=$(real_size_command "$shape")
+    [ "${#command}" -ge 10000 ]
+    bash_call "$command"
+    silent
+  done
+}
+
 # bats test_tags=protected
 @test "a command the gate cannot verify is denied with an Edit or Write retry and no park, while a protected write in a heredoc keeps the park denial" {
   local unverified protected

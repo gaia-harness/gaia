@@ -190,22 +190,21 @@ _gaia_autonomy_bind() {
 # `.claude/hooks`, counts), or for any
 # word expanded against those values (`rm $P$Q`). A word that names no
 # assigned name is left to the raw reading, so a read beside a write gains a
-# deny only through a variable. Words split at blanks and at newline ; & | ( )
-# < > and backtick (so the target of a glued redirect, `>"$D$F"`, is a word
-# of its own and is expanded), with globbing off. Past the
-# bound-value cap, when _gaia_autonomy_expansions declines a word, or when
-# safe-read.sh cannot run the split, it stops
+# deny only through a variable. The words are _gaia_autonomy_assignment_words
+# (so the target of a glued redirect, `>"$D$F"`, is a word of its own and is
+# expanded). Past the bound-value cap, when _gaia_autonomy_expansions
+# declines a word, or when safe-read.sh cannot run the split, it stops
 # reading (each <predicate> call may fork, and the hook must finish inside its
 # 10 s timeout) and returns 1, leaving the unverified refusal to the caller,
 # whose later readings run first so a protected write one of them sees gets
 # <deny>.
 _gaia_autonomy_assigned_values_gate() {
-  local text="$1" predicate="$2" deny="$3" separators=$'\n;&|()`<>' word name value candidate bound expansion
+  local text="$1" predicate="$2" deny="$3" word name value candidate bound expansion
   local bindings=$'\n' checked=$'\n' expanded_words=$'\n'
   local -a words candidates
   has_write_spelling "$text" || return 0
-  gaia_safe_read_words "${text//[$separators]/ }" || return 1
-  words=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
+  _gaia_autonomy_assignment_words "$text" || return 1
+  words=(${_GAIA_AUTONOMY_ASSIGNMENT_WORDS[@]+"${_GAIA_AUTONOMY_ASSIGNMENT_WORDS[@]}"})
   _GAIA_AUTONOMY_BOUND_NAMES=()
   _GAIA_AUTONOMY_BOUND_VALUES=()
   _GAIA_AUTONOMY_EXPANSION_TOTAL=0
@@ -247,6 +246,21 @@ _gaia_autonomy_assigned_values_gate() {
       [ "$expansion" != "$AUTONOMY_UNBRACED" ] || continue
       ! "$predicate" "$expansion" || "$deny"
     done
+  done
+}
+
+# _gaia_autonomy_assignment_words <text>: fills _GAIA_AUTONOMY_ASSIGNMENT_WORDS
+# with the text's words, split at blanks and at newline ; & | ( ) < > and
+# backtick, globbing off. One field split, not `${text//[...]/ }` and a blank
+# split: bash 3.2's pattern substitution is quadratic in the text, past the
+# gate's deadline on a few hundred lines. A non-blank separator leaves an empty
+# field where the blank split leaves none, so empty fields are dropped.
+_gaia_autonomy_assignment_words() {
+  local field
+  _GAIA_AUTONOMY_ASSIGNMENT_WORDS=()
+  gaia_safe_read_fields "$1" $' \t\n;&|()`<>' || return 1
+  for field in ${GAIA_SAFE_FIELDS[@]+"${GAIA_SAFE_FIELDS[@]}"}; do
+    [ -z "$field" ] || _GAIA_AUTONOMY_ASSIGNMENT_WORDS[${#_GAIA_AUTONOMY_ASSIGNMENT_WORDS[@]}]="$field"
   done
 }
 

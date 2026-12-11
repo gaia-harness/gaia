@@ -146,16 +146,30 @@ has_write_spelling() {
 # for quotes, and a quoted substitution runs commands this reading takes for
 # text, so on SCAN_SOUND=0 the caller falls back to the whole-text reading.
 #
-# The text is walked one line at a time, each line with its newline, so every
-# character read is a short substring: on bash 3.2 reading a character of a
-# long string costs time in proportion to the string. No lookahead reaches past
-# a newline, so the walk reads what a walk of the whole text reads. The last
-# line is walked one character past its end, the end of the text, as the whole
-# walk was.
+# The walk runs under LC_ALL=C. Every character it looks for is ASCII and a
+# multibyte character's bytes are all non-ASCII, so byte offsets cut where
+# character offsets would, and a word gets the same bytes either way.
+#
+# On bash 3.2 every `${text:i:1}` copies the whole of `text`, in any locale, so
+# a walk that reads a long line one character at a time is quadratic in the
+# line. The walk therefore reads each line through a window of at most
+# _SHELL_SCAN_WINDOW bytes, cut again from the line once the walk nears its
+# end, and takes a run of ordinary characters, or of quoted text up to what
+# can end it, in one step. A word and the bare text are appended a run at a
+# time, the bare text into pieces joined once at the end. No lookahead reaches
+# more than three characters or past a newline, so the walk reads what a walk
+# of the whole text reads. The last line is walked one character past its end,
+# the end of the text.
+_SHELL_SCAN_WINDOW=512
+# Characters that are always part of the word in hand outside quotes; anything
+# else (a quote, a backslash, a separator, `>`, `<`, `#`, a multibyte byte) is
+# read one at a time.
+_SHELL_SCAN_ORDINARY_RUN='[!A-Za-z0-9_./=,:+@%$*{}?~^-]'
 shell_scan() {
+  local LC_ALL=C
   local scanned_text i=0 character open_quote='' word='' inword=0 want=0
-  local line_number line_count text_length line_bare
-  local -a scan_lines bare_lines=()
+  local line_number line_count text_length window window_start rest run bare_piece=''
+  local -a scan_lines bare_pieces=()
   SCAN_WORDS=()
   SCAN_TARGETS=''
   SCAN_BARE=''
@@ -166,25 +180,66 @@ shell_scan() {
   }
   scan_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
   line_count=${#scan_lines[@]}
-  for ((line_number = 0; line_number < line_count; line_number++)); do
-  scanned_text="${scan_lines[line_number]}"
+  line_number=-1
+  # Iterated, not indexed: on bash 3.2 reading element n of an array walks n
+  # elements.
+  for scanned_text in ${scan_lines[@]+"${scan_lines[@]}"}; do
+  line_number=$((line_number + 1))
   [ "$line_number" -eq "$((line_count - 1))" ] || scanned_text="$scanned_text"$'\n'
   text_length=${#scanned_text}
   i=0
-  line_bare=''
+  window_start=0
+  window="${scanned_text:0:_SHELL_SCAN_WINDOW}"
+  # A line with none of the characters the walk acts on, entered with no quote
+  # open, no redirect target pending and no word carried by an escaped
+  # newline, is only words between blanks: split it at once.
+  if [ -z "$open_quote" ] && [ "$want" -eq 0 ] && [ "$inword" -eq 0 ]; then
+    case "$scanned_text" in
+      *[\"\'\\\#\<\>\;\&\|\(\)\`]*) ;;
+      *)
+        gaia_safe_read_all_words "$scanned_text"
+        for word in ${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"}; do
+          SCAN_WORDS[${#SCAN_WORDS[@]}]="$word"
+        done
+        word=''
+        bare_pieces[${#bare_pieces[@]}]="$bare_piece$scanned_text"
+        bare_piece=''
+        continue
+        ;;
+    esac
+  fi
   while [ "$i" -lt "$text_length" ] || { [ "$i" -eq "$text_length" ] && [ "$line_number" -eq "$((line_count - 1))" ]; }; do
-    character="${scanned_text:i:1}"
+    if [ "$((i - window_start))" -gt "$((_SHELL_SCAN_WINDOW - 8))" ]; then
+      window_start=$i
+      window="${scanned_text:i:_SHELL_SCAN_WINDOW}"
+    fi
+    if [ "${#bare_piece}" -gt "$_SHELL_SCAN_WINDOW" ]; then
+      bare_pieces[${#bare_pieces[@]}]="$bare_piece"
+      bare_piece=''
+    fi
+    character="${window:i-window_start:1}"
     if [ -n "$open_quote" ] && [ "$i" -lt "$text_length" ]; then
+      rest="${window:i-window_start}"
+      if [ "$open_quote" = '"' ]; then
+        run="${rest%%[\"\\\`\$]*}"
+      else
+        run="${rest%%\'*}"
+      fi
+      if [ -n "$run" ]; then
+        word="$word$run"
+        i=$((i + ${#run}))
+        continue
+      fi
       if [ "$character" = "$open_quote" ]; then
         open_quote=''
       elif [ "$open_quote" = '"' ] && [ "$character" = "\\" ]; then
         i=$((i + 1))
-        word="$word${scanned_text:i:1}"
+        word="$word${window:i-window_start:1}"
       else
         if [ "$open_quote" = '"' ]; then
           case "$character" in
             '`') SCAN_SOUND=0 ;;
-            '$') [ "${scanned_text:i+1:1}" != '(' ] || SCAN_SOUND=0 ;;
+            '$') [ "${window:i-window_start+1:1}" != '(' ] || SCAN_SOUND=0 ;;
           esac
         fi
         word="$word$character"
@@ -196,13 +251,13 @@ shell_scan() {
       "'" | '"')
         open_quote="$character"
         inword=1
-        line_bare="${line_bare}Q"
+        bare_piece="${bare_piece}Q"
         ;;
       "\\")
         i=$((i + 1))
-        word="$word${scanned_text:i:1}"
+        word="$word${window:i-window_start:1}"
         inword=1
-        line_bare="$line_bare$character${scanned_text:i:1}"
+        bare_piece="$bare_piece$character${window:i-window_start:1}"
         ;;
       '' | ' ' | $'\t' | $'\n' | ';' | '&' | '|' | '(' | ')' | '`' | '>')
         # The end of the text, or a character that ends the word in hand.
@@ -223,22 +278,22 @@ shell_scan() {
         fi
         word=''
         inword=0
-        line_bare="$line_bare$character"
+        bare_piece="$bare_piece$character"
         if [ "$character" = '>' ]; then
-          case "${scanned_text:i+1:1}" in
+          case "${window:i-window_start+1:1}" in
             '>' | '|')
               i=$((i + 1))
-              line_bare="$line_bare${scanned_text:i:1}"
+              bare_piece="$bare_piece${window:i-window_start:1}"
               ;;
           esac
-          if [ "${scanned_text:i+1:1}" = '&' ]; then
+          if [ "${window:i-window_start+1:1}" = '&' ]; then
             i=$((i + 1))
-            line_bare="$line_bare&"
-            case "${scanned_text:i+1:1}" in
+            bare_piece="$bare_piece&"
+            case "${window:i-window_start+1:1}" in
               [0-9-]) ;;
               *) want=1 ;;
             esac
-          elif [ "${scanned_text:i+1:1}" != '(' ]; then
+          elif [ "${window:i-window_start+1:1}" != '(' ]; then
             want=1
           fi
         fi
@@ -246,42 +301,48 @@ shell_scan() {
       '#')
         if [ "$inword" -eq 1 ]; then
           word="$word$character"
-          line_bare="$line_bare$character"
+          bare_piece="$bare_piece$character"
         else
           # A comment runs to the end of the line; its apostrophes are not
-          # quotes. The newline itself is read next, as a separator.
-          while [ "$((i + 1))" -lt "$text_length" ] && [ "${scanned_text:i+1:1}" != $'\n' ]; do
-            i=$((i + 1))
-          done
+          # quotes. The newline itself, the line's last character when it has
+          # one, is read next, as a separator.
+          case "$scanned_text" in
+            *$'\n') [ "$i" -ge "$((text_length - 2))" ] || i=$((text_length - 2)) ;;
+            *) [ "$i" -ge "$((text_length - 1))" ] || i=$((text_length - 1)) ;;
+          esac
         fi
         ;;
       '<')
         # `<<<` is a here-string; a bare `<<` opens a heredoc.
-        if [ "${scanned_text:i+1:2}" = '<<' ]; then
+        if [ "${window:i-window_start+1:2}" = '<<' ]; then
           i=$((i + 2))
           word="$word<<"
-          line_bare="$line_bare<<"
-        elif [ "${scanned_text:i+1:1}" = '<' ]; then
+          bare_piece="$bare_piece<<"
+        elif [ "${window:i-window_start+1:1}" = '<' ]; then
           SCAN_SOUND=0
         fi
         word="$word$character"
         inword=1
-        line_bare="$line_bare$character"
+        bare_piece="$bare_piece$character"
         ;;
       *)
-        word="$word$character"
+        # shellcheck disable=SC2295 # a bracket expression, matched as a pattern
+        run="${window:i-window_start}"
+        run="${run%%$_SHELL_SCAN_ORDINARY_RUN*}"
+        [ -n "$run" ] || run="$character"
+        word="$word$run"
         inword=1
-        line_bare="$line_bare$character"
+        bare_piece="$bare_piece$run"
+        i=$((i + ${#run}))
+        continue
         ;;
     esac
     i=$((i + 1))
   done
-  bare_lines[line_number]="$line_bare"
   done
-  # Joined once: on bash 3.2 each append copies the whole string, so appending
-  # every character to SCAN_BARE made the walk quadratic in the text.
+  bare_pieces[${#bare_pieces[@]}]="$bare_piece"
   local IFS=''
-  SCAN_BARE=${bare_lines[*]+"${bare_lines[*]}"}
+  SCAN_BARE="${bare_pieces[*]}"
   [ -z "$open_quote" ] || SCAN_SOUND=0
   return 0
 }
