@@ -151,7 +151,7 @@ type audit_labels_for_paths >/dev/null 2>&1 || library_load_failed
 type audit_local_base_reference >/dev/null 2>&1 || library_load_failed
 
 if ! audit_scope_init "$repo_root" 2>/dev/null; then
-  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (.gaia/scripts/audit-fix-verify-state-lib.sh); restore them from the copy GAIA ships (jq is required)" >&2
+  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); restore them from the copy GAIA ships (jq is required)" >&2
   exit 2
 fi
 
