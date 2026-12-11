@@ -183,11 +183,9 @@ audit_scope_init() {
   # The keys are joined with an explicit space, the separator the jq program
   # splits on: "${array[*]}" joins on the caller's IFS. jq's stderr never joins
   # the records; on failure a second run reads it for the message.
-  local readable=0 unknown_keys="" known_keys=""
+  local readable=0 unknown_keys="" known_keys
   records=""
-  if [ "${#_AUDIT_SCOPE_CLASS_KEYS[@]}" -gt 0 ]; then
-    known_keys="$(printf '%s ' "${_AUDIT_SCOPE_CLASS_KEYS[@]}")"
-  fi
+  known_keys="$(printf '%s ' ${_AUDIT_SCOPE_CLASS_KEYS[@]+"${_AUDIT_SCOPE_CLASS_KEYS[@]}"})"
   if [ -f "$classes_file" ] && command -v jq >/dev/null 2>&1; then
     records="$(jq -r --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>/dev/null)" && readable=1
     [ "$readable" -eq 1 ] || unknown_keys="$(jq -r --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>&1 >/dev/null | sed -n 's/.*unknown key //p' | head -n 1)"

@@ -275,7 +275,7 @@ gh() {
 # gate_emit_deny <reason>: print the deny decision for <reason> and exit.
 gate_scope_note=""
 gate_emit_deny() {
-  jq -n --arg reason "$1$gate_scope_note$gate_arm_note" '{
+  jq -n --arg reason "$1${gate_scope_note:-}$gate_arm_note" '{
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
