@@ -758,6 +758,33 @@ assert_position_preserving() {
   return 0
 }
 
+
+# A hook past its timeout does not block, so a slow deny is an allow. The payload
+# travels by file because Linux caps one argv string below this size. CPU time
+# and wall clock are both bounded: `ulimit -t` alone misses a cost paid in forked
+# children.
+# bats test_tags=protected
+@test "a home removal behind a quoted separator in a command of 300 KB or more is denied within the hook timeout" {
+  local command_file="$BATS_TEST_TMPDIR/command.txt" payload_file="$BATS_TEST_TMPDIR/payload.json"
+  local started elapsed command_bytes
+  # Quotes and quoted separators all the way through, so no stretch of the command
+  # is free of the bytes the guard has to read one at a time.
+  awk 'BEGIN { for (i = 0; i < 20000; i++) printf "echo \"a;b|c&d\" ; "; printf "rm -rf \";\" $HOME" }' >"$command_file"
+  command_bytes=$(wc -c <"$command_file")
+  [ "$command_bytes" -ge 307200 ] || return 1
+  jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' "$command_file" >"$payload_file"
+
+  started=$SECONDS
+  run bash -c 'ulimit -t 45 && /bin/bash "$1" <"$2"' _ "$HOOK_ABSOLUTE_PATH" "$payload_file"
+  elapsed=$((SECONDS - started))
+
+  echo "status $status after ${elapsed}s: $output"
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
+  grep -qF -- 'BLOCKED: rm -rf of $HOME / ~ is forbidden.' <<<"$output" || return 1
+  [ "$elapsed" -lt 60 ] || return 1
+}
+
 @test "the walk substitutes rather than deletes: a quoted r;m never closes into rm" {
   source_hook
   local neutralized_text

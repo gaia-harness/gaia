@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 
 # A call a guard denies stays denied when the shell cannot give the guard its
-# input: no here-string temp file, no working grep or sed, or no spare file
-# descriptor.
+# input: no here-string temp file, no working grep, sed or tr, no process
+# substitution, or no spare file descriptor.
 #
 # bash 3.2 writes every here-string to a temp file; bash 5.1 and later do so
 # below BASH_COMPAT=51, or for a value larger than a pipe holds. `ulimit -f 0`
@@ -212,6 +212,76 @@ assert_armed_bites() {
   [ -z "$failures" ] || return 1
 }
 
+# A `tr` that fails reads as an empty word list or key class.
+#
+# A descriptor limit is what stops bash creating a process substitution. It is
+# armed inside the running hook, because a limit in force from the start refuses
+# at an earlier step. Descriptors bats holds open are closed so the limit counts
+# only the hook's own. Only the `bash` on PATH runs this half: bash 3.2 loses
+# ordinary redirections at these limits before it loses a process substitution,
+# which is a different failure.
+# bats test_tags=protected
+@test "a denied call stays denied when tr fails or bash cannot create a process substitution" {
+  local stub_directory="$BATS_TEST_TMPDIR/stub" row hook value failures=''
+  local arm limit isolated=0 probe="$BATS_TEST_TMPDIR/probe.sh"
+  mkdir -p "$stub_directory"
+  printf '%s\n' '#!/bin/sh' 'exit 1' >"$stub_directory/tr"
+  chmod +x "$stub_directory/tr"
+
+  # The main thread's call, so no sub-agent rule answers first.
+  PAYLOAD_AGENT=''
+  # <hook>|<denied command>
+  for row in \
+    "block-no-verify|git -c 'core.hooksPath=/dev/null' commit -m x" \
+    'block-no-verify|git -c "core.hooksPath=/dev/null" commit -m x' \
+    'block-no-verify|git --config-env=core.hooksPath=HOOKS commit -m x' \
+    'block-no-verify|git --config-env core.hooksPath=HOOKS commit -m x' \
+    'block-main-destructive-git|git push origin main' \
+    'block-main-destructive-git|git push --force origin main' \
+    'block-main-destructive-git|git reset --hard HEAD~1' \
+    "block-main-destructive-git|git -c 'core.pager=sh' log"; do
+    IFS='|' read -r hook value <<<"$row"
+    write_payload Bash command "$value"
+    run env PATH="$stub_directory:$PATH" bash -c '"$0" "$1" <"$2"' bash "$HOOKS/$hook.sh" "$PAYLOAD_FILE"
+    is_denied || failures="$failures"$'\n'"status $status: $row"
+  done
+
+  # At least one limit must break a process substitution while a command
+  # substitution still works, or the rows below prove nothing about it.
+  # shellcheck disable=SC2016 # literal source text for the probed shell
+  printf '%s\n' 'ulimit -n "$1"' 'word=$(echo ok); [ "$word" = ok ] || exit 3' \
+    'word=; read -r word < <(echo ok); [ "$word" = ok ] || exit 4' >"$probe"
+  for limit in 4 5 6; do
+    run bash -c 'bash "$0" "$1" </dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-' "$probe" "$limit"
+    [ "$status" -ne 4 ] || isolated=1
+  done
+  [ "$isolated" -eq 1 ] || { echo 'no limit breaks only the process substitution'; return 1; }
+
+  # shellcheck disable=SC2016 # literal source text for the armed shell
+  printf '%s\n' 'set -T' \
+    'trap '\''case $BASH_COMMAND in $ARM_PATTERN) : >"$ARMED"; ulimit -n "$LIMIT" ;; esac'\'' DEBUG' >"$ARM"
+
+  # The second arm point is the last step before the guard walks the command.
+  for arm in "$AFTER_READ" 'walk_reset=*'; do
+    for value in 'git push origin main' 'git push --force origin main' 'git reset --hard HEAD~1'; do
+      write_payload Bash command "$value"
+      for limit in 4 5 6; do
+        rm -f "$ARMED"
+        run env BASH_ENV="$ARM" ARMED="$ARMED" ARM_PATTERN="$arm" LIMIT="$limit" \
+          bash -c 'cd "$2" && bash "$0" <"$1" 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-' \
+          "$HOOKS/block-main-destructive-git.sh" "$PAYLOAD_FILE" "$SOURCE_ROOT"
+        [ -f "$ARMED" ] || failures="$failures"$'\n'"limit never armed at $arm: $value"
+        # Exit 2 blocks a PreToolUse call too.
+        is_denied || [ "$status" -eq 2 ] ||
+          failures="$failures"$'\n'"limit $limit armed at $arm, status $status: $value"
+      done
+    done
+  done
+
+  echo "calls not refused:$failures"
+  [ -z "$failures" ] || return 1
+}
+
 # A command substitution is collapsed before the split, so a failed collapse
 # would leave the flag behind `$(…)` in a segment of its own.
 # bats test_tags=protected
@@ -244,6 +314,7 @@ assert_armed_bites() {
 
   # <hook>|<segment repeated 400 times>|<denied tail>
   for row in \
+    'block-main-destructive-git|git status; |git push origin main' \
     'block-pr-reviewer-audit-read|cat a/b; |cat .gaia/local/./runs/x' \
     'block-rm-rf|rm -rf dist; |rm -rf /' \
     'block-no-verify|git commit -m x; |git commit --no-verify' \

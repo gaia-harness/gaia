@@ -283,3 +283,51 @@ EOF
   [ "$status" -eq 2 ]
   grep -qF 'BLOCKED: block-fork-pr-checkout.sh cannot load lib/hook-payload.sh' <<<"$output"
 }
+
+# `ulimit -f 0` with XFSZ ignored fails every file write while pipes keep
+# working, and BASH_COMPAT=50 makes bash 5 back a heredoc with a temp file as
+# 3.2 does. The limit is armed from BASH_ENV after the payload read: a limit in
+# force from the start can refuse at that read, which proves nothing about the
+# lines that judge the call.
+# bats test_tags=protected
+@test "a fork checkout or pull/ fetch stays denied when grep fails or no heredoc temp file can be written" {
+  local interpreter command_text payload failures=''
+  local grep_directory="$BATS_TEST_TMPDIR/grep-stub"
+  local armed="$BATS_TEST_TMPDIR/armed" arm="$BATS_TEST_TMPDIR/arm.sh"
+  local after_read='GAIA_HOOK_COMMAND=*command*'
+  mkdir -p "$grep_directory"
+  printf '%s\n' '#!/bin/sh' 'exit 2' >"$grep_directory/grep"
+  chmod +x "$grep_directory/grep"
+  # shellcheck disable=SC2016 # literal source text for the armed shell
+  printf '%s\n' 'set -T' \
+    'trap '\''case $BASH_COMMAND in $ARM_PATTERN) : >"$ARMED"; trap "" XFSZ; ulimit -f 0 ;; esac'\'' DEBUG' >"$arm"
+
+  for interpreter in bash /bin/bash; do
+    # The limit proves nothing unless a heredoc fails under it.
+    rm -f "$armed"
+    run env BASH_COMPAT=50 BASH_ENV="$arm" ARMED="$armed" ARM_PATTERN='true' \
+      "$interpreter" -c $'true\ncat >/dev/null <<EOF\nproof\nEOF'
+    [ "$status" -ne 0 ] || return 1
+    [ -f "$armed" ] || return 1
+
+    for command_text in 'gh pr checkout 34' 'git fetch origin pull/34/head:pr-34'; do
+      payload="$(jq -n -c --arg command "$command_text" '{tool_name: "Bash", tool_input: {command: $command}}')"
+
+      run env PATH="$grep_directory:$STUB_DIRECTORY/bin:$PATH" \
+        bash -c 'printf %s "$1" | "$2" "$3"' _ "$payload" "$interpreter" "$HOOK"
+      (assert_denied_by_json) || failures="$failures"$'\n'"$interpreter, grep fails, status $status: $command_text"
+
+      # Fed from a file written here: nothing may need a write once armed.
+      printf '%s' "$payload" >"$BATS_TEST_TMPDIR/payload.json"
+      rm -f "$armed"
+      run env PATH="$STUB_DIRECTORY/bin:$PATH" BASH_COMPAT=50 BASH_ENV="$arm" ARMED="$armed" \
+        ARM_PATTERN="$after_read" \
+        bash -c '"$0" "$1" <"$2"' "$interpreter" "$HOOK" "$BATS_TEST_TMPDIR/payload.json"
+      [ -f "$armed" ] || failures="$failures"$'\n'"$interpreter, limit never armed: $command_text"
+      (assert_denied_by_json) || failures="$failures"$'\n'"$interpreter, no temp file, status $status: $command_text"
+    done
+  done
+
+  echo "calls not refused:$failures"
+  [ -z "$failures" ] || return 1
+}

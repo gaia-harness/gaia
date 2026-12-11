@@ -161,23 +161,49 @@
 #
 # Escaped quotes inside a quoted span are not tracked. The guard is a heuristic
 # matcher; mis-tracking there misplaces a space, which fails safe.
-neutralize_quoted_separators() {
-  local text=$1 neutralized_text='' quote='' character i length=${#1}
-  for ((i = 0; i < length; i++)); do
-    character=${text:i:1}
-    if [[ -n "$quote" ]]; then
-      if [[ "$character" == "$quote" ]]; then
-        quote=''
-      else
-        # sanctioned copy of .claude/hooks/lib/verb-arming-live-view.sh#GAIA_VERB_ARM_COMMAND_SEPARATORS
-        case "$character" in ';'|'&'|'|') character=' ' ;; esac
+#
+# The walk reads the text in blocks, then chunks of each block, because bash
+# computes the whole string's length on every substring: indexing the command
+# character by character grows with the square of its length, and a hook past its
+# timeout does not block. neutralize_quoted_separators_set leaves the result in
+# GAIA_NEUTRALIZED so the guard forks nothing; neutralize_quoted_separators
+# prints the same.
+neutralize_quoted_separators_set() {
+  local text=$1 quote='' character block chunk neutralized_block
+  local i offset chunk_offset length=${#1}
+  GAIA_NEUTRALIZED=''
+  for ((offset = 0; offset < length; offset += 4096)); do
+    block=${text:offset:4096}
+    neutralized_block=''
+    for ((chunk_offset = 0; chunk_offset < ${#block}; chunk_offset += 64)); do
+      chunk=${block:chunk_offset:64}
+      # Outside a span, a chunk with no quote byte is copied whole.
+      if [[ -z "$quote" && "$chunk" != *[\"\']* ]]; then
+        neutralized_block+=$chunk
+        continue
       fi
-    else
-      case "$character" in '"'|"'") quote=$character ;; esac
-    fi
-    neutralized_text+=$character
+      for ((i = 0; i < ${#chunk}; i++)); do
+        character=${chunk:i:1}
+        if [[ -n "$quote" ]]; then
+          if [[ "$character" == "$quote" ]]; then
+            quote=''
+          else
+            # sanctioned copy of .claude/hooks/lib/verb-arming-live-view.sh#GAIA_VERB_ARM_COMMAND_SEPARATORS
+            case "$character" in ';'|'&'|'|') character=' ' ;; esac
+          fi
+        else
+          case "$character" in '"'|"'") quote=$character ;; esac
+        fi
+        neutralized_block+=$character
+      done
+    done
+    GAIA_NEUTRALIZED+=$neutralized_block
   done
-  printf '%s' "$neutralized_text"
+}
+
+neutralize_quoted_separators() {
+  neutralize_quoted_separators_set "$1"
+  printf '%s' "$GAIA_NEUTRALIZED"
 }
 
 # The `rm` command word, matched the way bash RESOLVES it rather than the way it
@@ -202,10 +228,8 @@ neutralize_quoted_separators() {
 # and the set quietly loses the backslash: the pattern stays well-formed and only
 # `r\m` degrades to today's verdict.
 #
-# Both `rm`-matching sites share this rule: the segment match, which takes it as
-# an ERE, and the walk gate, which needs the glob spelling of it. Anything that
-# widens one has to widen the other in step, so the gate's comment states the tie
-# explicitly.
+# Both `rm`-matching sites share this rule, the segment match and the walk gate,
+# so widening it widens both.
 rm_word="[Rr][\\\"']*[Mm][\\\"']*"
 rm_anchor="(^|[^[:alnum:]_-])${rm_word}[[:space:]]+"
 
@@ -421,14 +445,15 @@ main() {
   # the same verdict on the walked command as on the unwalked one, which makes
   # skipping the walk a no-op by construction, not a judgment call.
   #
-  # The probe is the glob spelling of the command-word rule above, and it has to
-  # stay in step with it: drop the bytes bash's quote removal drops, then match `rm`
-  # case-insensitively. A gate that knows only the literal lowercase spelling skips
-  # the walk for `RM -rf ";" $HOME`, segment extraction then stops at the quoted `;`,
-  # and `$HOME` is never tokenized, so widening the segment match alone leaves
-  # this site blind and the whole fix hollow.
-  if [[ "${command//[\"\'\\]/}" == *[Rr][Mm]* && "$command" == *[\"\']* && "$command" == *[\;\&\|]* ]]; then
-    command=$(neutralize_quoted_separators "$command")
+  # The probe is the command-word rule above, `rm_word`, so the two stay in step. A
+  # gate that knows only the literal lowercase spelling skips the walk for
+  # `RM -rf ";" $HOME`, segment extraction then stops at the quoted `;`, and
+  # `$HOME` is never tokenized, so widening the segment match alone leaves this
+  # site blind and the whole fix hollow. A regex, not a strip of the quote bytes:
+  # bash 3.2's `${command//...}` grows with the square of the command's length.
+  if [[ "$command" =~ $rm_word && "$command" == *[\"\']* && "$command" == *[\;\&\|]* ]]; then
+    neutralize_quoted_separators_set "$command"
+    command=$GAIA_NEUTRALIZED
   fi
 
   # Short-circuit: only act on commands containing `rm` with `-rf`/`-fr`/`-r -f`/etc.

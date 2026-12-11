@@ -43,43 +43,54 @@ GAIA_GIT_SAFE_CONFIG_KEYS=(
   core.quotepath user.name user.email core.filemode commit.gpgsign color.ui
 )
 
-# gaia_git_config_key_class <key> [<value>]: print `hookspath` for
-# core.hooksPath, `runs-command` for a key in GAIA_GIT_COMMAND_CONFIG_KEYS that this value
-# makes run something, and nothing otherwise. A caller that cannot know the
-# value (`--config-env` names an environment variable) passes `!`, the value
-# that runs a command for every key. Value exemptions:
+# gaia_git_config_key_class_set <key> [<value>]: set GAIA_GIT_CONFIG_KEY_CLASS to
+# `hookspath` for core.hooksPath, `runs-command` for a key in
+# GAIA_GIT_COMMAND_CONFIG_KEYS that this value makes run something, and empty
+# otherwise. A guard uses it: it forks nothing, since a failed `tr` or command
+# substitution would read as no class. gaia_git_config_key_class prints the same.
+# A caller that cannot know the value (`--config-env` names an environment
+# variable) passes `!`, the value that runs a command for every key. Value
+# exemptions:
 #   - an alias runs a shell only through a leading `!`, but a plain alias is
 #     re-read as git's own options, so one carrying `-c` or `--config-env`
 #     reaches every key here too;
 #   - `pager.<command>` and core.fsmonitor also take a boolean, which runs
 #     nothing (or git's built-in monitor).
-gaia_git_config_key_class() {
-  local key value="${2-}" pattern
-  key=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-  if [ "$key" = core.hookspath ]; then
-    printf 'hookspath\n'
-    return 0
-  fi
-  for pattern in ${GAIA_GIT_COMMAND_CONFIG_KEYS[@]+"${GAIA_GIT_COMMAND_CONFIG_KEYS[@]}"}; do
-    # shellcheck disable=SC2053  # false positive: the unquoted right side is the list's glob
-    [[ $key == $pattern ]] || continue
-    case "$key" in
-      alias.*)
+gaia_git_config_key_class_set() {
+  local key=$1 value="${2-}" pattern restore_case='-u'
+  GAIA_GIT_CONFIG_KEY_CLASS=''
+  # bash 3.2 has no ${key,,}, so case is ignored through nocasematch, restored
+  # to the caller's setting before returning.
+  if shopt -q nocasematch; then restore_case='-s'; fi
+  shopt -s nocasematch
+  if [[ $key == core.hookspath ]]; then
+    GAIA_GIT_CONFIG_KEY_CLASS=hookspath
+  else
+    for pattern in ${GAIA_GIT_COMMAND_CONFIG_KEYS[@]+"${GAIA_GIT_COMMAND_CONFIG_KEYS[@]}"}; do
+      # shellcheck disable=SC2053  # false positive: the unquoted right side is the list's glob
+      [[ $key == $pattern ]] || continue
+      GAIA_GIT_CONFIG_KEY_CLASS=runs-command
+      if [[ $key == alias.* ]]; then
+        # The value's `-c` is case-sensitive: `-C` is another git option.
+        shopt -u nocasematch
         case "$value" in
           '!'* | -c\ * | *\ -c\ * | --config-env* | *\ --config-env*) ;;
-          *) return 0 ;;
+          *) GAIA_GIT_CONFIG_KEY_CLASS='' ;;
         esac
-        ;;
-      pager.* | core.fsmonitor)
-        case "$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')" in
-          true | false | yes | no | on | off | 1 | 0) return 0 ;;
+      elif [[ $key == pager.* || $key == core.fsmonitor ]]; then
+        case "$value" in
+          true | false | yes | no | on | off | 1 | 0) GAIA_GIT_CONFIG_KEY_CLASS='' ;;
         esac
-        ;;
-    esac
-    printf 'runs-command\n'
-    return 0
-  done
-  return 0
+      fi
+      break
+    done
+  fi
+  shopt "$restore_case" nocasematch
+}
+
+gaia_git_config_key_class() {
+  gaia_git_config_key_class_set "$@"
+  [ -z "$GAIA_GIT_CONFIG_KEY_CLASS" ] || printf '%s\n' "$GAIA_GIT_CONFIG_KEY_CLASS"
 }
 
 # gaia_git_config_section_runs_command <section>: 0 when a key in

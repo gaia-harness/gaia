@@ -91,7 +91,7 @@ set +e
 # shellcheck source=lib/git-command-config.sh
 [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/git-command-config.sh" ] && . "$_jq_library_directory/git-command-config.sh" 2>/dev/null
 set -e
-for _required in parse_git_globals:main-git-guard-parse gaia_git_config_key_class:git-command-config; do
+for _required in parse_git_globals:main-git-guard-parse gaia_git_config_key_class_set:git-command-config; do
   if ! type "${_required%%:*}" >/dev/null 2>&1; then
     printf 'BLOCKED: block-no-verify.sh cannot load lib/%s.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "${_required#*:}" >&2
     exit 2
@@ -203,7 +203,8 @@ for segment in ${segments[@]+"${segments[@]}"}; do
   # shellcheck disable=SC2154  # both arrays are set by parse_git_globals
   for config_setting in ${git_config_settings[@]+"${git_config_settings[@]}"} \
                         ${git_config_environment_settings[@]+"${git_config_environment_settings[@]}"}; do
-    if [ "$(gaia_git_config_key_class "${config_setting%%=*}")" = hookspath ]; then
+    gaia_git_config_key_class_set "${config_setting%%=*}"
+    if [ "$GAIA_GIT_CONFIG_KEY_CLASS" = hookspath ]; then
       deny "$(floor_message '-c core.hooksPath override')"
     fi
   done

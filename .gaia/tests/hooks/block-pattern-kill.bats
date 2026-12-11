@@ -81,6 +81,24 @@ run_table() {
   run_table deny $'cat <<EOF\nnote\nEOF\npkill x' $'cat <<END-OF\nnote\nEND-OF\npkill x' $'echo $((a<<b))\npkill x'
 }
 
+# CPU time and wall clock are both bounded: a hook past its timeout does not
+# block, and `ulimit -t` alone misses a cost paid in forked children.
+# bats test_tags=protected
+@test "a pattern kill behind 100000 short command segments is denied within the hook timeout" {
+  local payload_file="$BATS_TEST_TMPDIR/payload.json" started elapsed
+  awk 'BEGIN { for (i = 0; i < 100000; i++) printf "ls;"; printf "pkill -f node" }' |
+    jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' >"$payload_file"
+
+  started=$SECONDS
+  run bash -c 'ulimit -t 45 && /bin/bash "$1" <"$2"' _ "$HOOK_ABSOLUTE_PATH" "$payload_file"
+  elapsed=$((SECONDS - started))
+
+  echo "status $status after ${elapsed}s: $output"
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
+  [ "$elapsed" -lt 60 ] || return 1
+}
+
 @test "a Monitor command is judged as a Bash command" {
   run_hook 'pkill -f vitest' Monitor
   assert_denied_by_json

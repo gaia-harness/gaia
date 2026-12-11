@@ -463,20 +463,12 @@ check_message() {
   check_verdict example-shaped-tail deny
 }
 
-# A dash-leading path must not be read as an option: the hook takes the basename
-# by parameter expansion, and a `basename` call without `--` would put a usage
-# error on its stderr.
-
-# The needle has to cover BOTH basename flavors, because the VERDICT does not
-# move on such a call: an empty basename matches no exemption and the file
-# is scanned in full, so `assert_denied` passes either way and these two lines
-# are the only thing standing between the mutant and a green run. BSD says
-# `illegal option`, GNU says `invalid option` and points at `basename --help`,
-# so a BSD-only needle is inert on the ubuntu runner, which is the authoritative
-# gate (see .claude/rules/bats-assertions.md).
-@test "a dash-leading path is scanned without a basename usage error" {
+# `-.env.example` is not the exempt `.env.example`, so its content is scanned.
+# The needle names the content finding: a path deny would pass `assert_denied`
+# without the scan having run.
+@test "a dash-leading path is scanned, not exempted" {
   run_hook_write_path '-.env.example' "$(printf 'SESSION_SECRET=%s\n' 'local')"
-  grep -qiE -- 'illegal option|invalid option|usage: basename|basename --help' <<<"$output" && return 1
+  grep -qF -- 'SESSION_SECRET' <<<"$output" || return 1
   assert_denied
 }
 

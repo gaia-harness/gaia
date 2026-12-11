@@ -75,8 +75,12 @@ command_line=${GAIA_HOOK_COMMAND//\\$'\n'/}
 
 shopt -s nocasematch
 # Fast path, forking nothing: every denied form spells `kill` once quote and
-# backslash bytes are dropped, and this hook runs on every Bash call.
-[[ "${command_line//[\\\"\']/}" == *kill* ]] || exit 0
+# backslash bytes are dropped, and this hook runs on every Bash call. A regex,
+# not a strip of those bytes: bash 3.2's `${command//...}` grows with the square
+# of the command's length.
+quotes="[\\\"']*"
+kill_pattern="k${quotes}i${quotes}l${quotes}l"
+[[ "$command_line" =~ $kill_pattern ]] || exit 0
 
 set +e
 # shellcheck source=lib/git-segments.sh
@@ -100,10 +104,12 @@ deny() {
 
 allowed_alternative="Kill only a process you started: kill <pid> with the PID you launched (\$! after a background start), or stop your own background task with TaskStop. Bound a run that may hang up front with a timeout instead of killing it afterwards. Rule: .claude/rules/no-pattern-kill.md."
 
-# The bare word bash would run: quote and backslash bytes and any directory dropped.
-resolved_word() {
-  local word=${1//[\\\"\']/}
-  printf '%s' "${word##*/}"
+# Set resolved to the bare word bash would run: quote and backslash bytes and any
+# directory dropped. A variable, not stdout: a fork per segment fails or outruns
+# the hook timeout, and neither blocks the call.
+resolve_word() {
+  resolved=${1//[\\\"\']/}
+  resolved=${resolved##*/}
 }
 
 # Drop each heredoc body (the lines after a <<WORD, <<-WORD or quoted-delimiter
@@ -155,10 +161,10 @@ for segment in ${segments[@]+"${segments[@]}"}; do
   first_word=${words[0]:-}
   [ -n "$first_word" ] || continue
   arguments=(${words[@]+"${words[@]:1}"})
-  word=$(resolved_word "$first_word")
-  case "$word" in
+  resolve_word "$first_word"
+  case "$resolved" in
     pkill | killall)
-      deny "Pattern kill denied: '$word' picks processes by name or command line, so it also stops other sessions' and worktrees' processes. $allowed_alternative"
+      deny "Pattern kill denied: '$resolved' picks processes by name or command line, so it also stops other sessions' and worktrees' processes. $allowed_alternative"
       ;;
     xargs)
       xargs_arguments=(${arguments[@]+"${arguments[@]}"})
@@ -183,9 +189,10 @@ for segment in ${segments[@]+"${segments[@]}"}; do
       done
       shopt -s nocasematch
       if [ "$xargs_index" -lt "$xargs_count" ]; then
-        case "$(resolved_word "${xargs_arguments[$xargs_index]}")" in
+        resolve_word "${xargs_arguments[$xargs_index]}"
+        case "$resolved" in
           kill | pkill | killall)
-            deny "Pattern kill denied: 'xargs $(resolved_word "${xargs_arguments[$xargs_index]}")' kills whatever PIDs its input lists, and a process listing or lsof names other sessions' processes too. $allowed_alternative"
+            deny "Pattern kill denied: 'xargs $resolved' kills whatever PIDs its input lists, and a process listing or lsof names other sessions' processes too. $allowed_alternative"
             ;;
         esac
       fi

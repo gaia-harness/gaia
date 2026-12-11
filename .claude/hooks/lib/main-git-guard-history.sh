@@ -353,7 +353,8 @@ _history_config_command_reason() {
         return 0
       fi
     elif [ $((index + 1)) -lt "$count" ] \
-       && [ "$(gaia_git_config_key_class "$word" "${git_args[$((index + 1))]}")" = runs-command ]; then
+       && gaia_git_config_key_class_set "$word" "${git_args[$((index + 1))]}" \
+       && [ "$GAIA_GIT_CONFIG_KEY_CLASS" = runs-command ]; then
       history_reason="Setting '$word' makes git run its value as a command on later git calls, and ordinary git calls run without a permission prompt here, so that is an unprompted shell (wiki/concepts/Git Workflow.md). Run the command directly, where its own permission rule applies, or ask the user to set the key themselves."
       return 0
     fi
@@ -376,7 +377,8 @@ command_config_rule_reason() {
     key="${setting%%=*}"
     value=""
     case "$setting" in *=*) value="${setting#*=}" ;; esac
-    class=$(gaia_git_config_key_class "$key" "$value")
+    gaia_git_config_key_class_set "$key" "$value"
+    class=$GAIA_GIT_CONFIG_KEY_CLASS
     if [ "$class" = runs-command ] \
        || { [ "$class" = hookspath ] && [ "$value" != .githooks ] && [ "$value" != ./.githooks ]; }; then
       history_reason="'git -c $key=...' makes git run a program or a shell command from config, and ordinary git calls run without a permission prompt here, so that is an unprompted shell (wiki/concepts/Git Workflow.md). Run the command directly, where its own permission rule applies; for a pager, use 'git --no-pager'."
@@ -385,7 +387,8 @@ command_config_rule_reason() {
   done
   for setting in ${git_config_environment_settings[@]+"${git_config_environment_settings[@]}"}; do
     key="${setting%%=*}"
-    if [ -n "$(gaia_git_config_key_class "$key" '!')" ]; then
+    gaia_git_config_key_class_set "$key" '!'
+    if [ -n "$GAIA_GIT_CONFIG_KEY_CLASS" ]; then
       history_reason="'git --config-env=$key=...' sets a key git runs as a program or a shell command, from a variable this guard cannot read, and ordinary git calls run without a permission prompt here (wiki/concepts/Git Workflow.md). Run the command directly, where its own permission rule applies."
       return 0
     fi

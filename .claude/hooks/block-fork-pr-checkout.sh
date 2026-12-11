@@ -123,14 +123,43 @@ if [ "$cross_repo_loaded" -ne 1 ]; then
   deny "Fork pull request checkout guard: cannot load .claude/hooks/lib/cross-repo-refusal.sh, so it cannot tell whether this pull request comes from a fork. It denies rather than let a fork's head into this checkout. Restore the library (it ships with the framework) and retry."
 fi
 
-# Collect every pull request number the call names, one per line.
-pr_numbers=''
+# Every read below matches and splits in the shell: a grep that fails, a heredoc
+# whose temp file bash 3.2 cannot write and a substitution that cannot fork each
+# hand a loop nothing, which would allow the checkout.
+
+# gaia_matches <pattern> <text>: set GAIA_MATCHES to every non-overlapping match,
+# line by line, as `grep -oE` lists them.
+gaia_matches() {
+  local pattern="$1" rest anchor_guard line
+  local -a lines
+  GAIA_MATCHES=()
+  set -f
+  IFS=$'\n'
+  # shellcheck disable=SC2206 # split into lines on purpose
+  lines=($2)
+  unset IFS
+  set +f
+  for line in ${lines[@]+"${lines[@]}"}; do
+    rest=$line
+    anchor_guard=''
+    while [[ "$anchor_guard$rest" =~ $pattern ]]; do
+      GAIA_MATCHES+=("${BASH_REMATCH[0]}")
+      rest="$anchor_guard$rest"
+      rest=${rest#*"${BASH_REMATCH[0]}"}
+      # The remainder is not a line start, so `^` must not match ahead of it.
+      anchor_guard='x'
+    done
+  done
+}
+
+# Collect every pull request number the call names.
+pr_numbers=()
 unreadable_target=''
-url_repositories=''
+url_repositories=()
 
 if [ "$checkout_armed" -eq 1 ]; then
   # gh takes `-R`/`--repo` ahead of the subcommand too, where the occurrence
-  # grep below cannot see it. The arming mask blanks that flag, so a checkout
+  # match below cannot see it. The arming mask blanks that flag, so a checkout
   # the masked text holds and the raw text does not carried one, and is denied
   # as the trailing flag is.
   checkout_occurrence_pattern='gh[[:space:]]+pr[[:space:]]+checkout'
@@ -140,15 +169,27 @@ if [ "$checkout_armed" -eq 1 ]; then
   # checkout mid-sentence is not mistaken for one.
   checkout_command_start_pattern='(^|&&|;|\|\||\||\$\(|`|<\(|>\(|&|\)|\{[[:space:]]|![[:space:]]|(^|[[:space:];&|(])(if|then|do|else|elif|while|until|time|coproc)[[:space:]])[[:space:](]*'"$checkout_occurrence_pattern"
   gaia_verb_arm_mask "$command_line"
-  if [ "$(printf '%s\n' "$GAIA_VERB_ARM_MASKED" | grep -oE "$checkout_command_start_pattern" | wc -l)" -gt \
-    "$(printf '%s\n' "$command_line" | grep -oE "$checkout_command_start_pattern" | wc -l)" ]; then
+  gaia_matches "$checkout_command_start_pattern" "$GAIA_VERB_ARM_MASKED"
+  masked_count=${#GAIA_MATCHES[@]}
+  gaia_matches "$checkout_command_start_pattern" "$command_line"
+  if [ "$masked_count" -gt "${#GAIA_MATCHES[@]}" ]; then
     deny "Fork pull request checkout guard: this \`gh pr checkout\` names another repository (a repository flag before the subcommand), and this guard can only ask gh about pull requests in the repository of the working directory, so it denies. Check out that pull request from a clone of its own repository."
   fi
   # Each `gh pr checkout` occurrence up to the next separator; its first
   # positional is the target. The flags that take a separated value are the
   # ones gh documents for this subcommand.
-  while IFS= read -r occurrence; do
-    [ -n "$occurrence" ] || continue
+  set -f
+  IFS=$';&|\n'
+  # shellcheck disable=SC2206 # split at the separators on purpose
+  pieces=($command_line)
+  unset IFS
+  set +f
+  occurrences=()
+  for piece in ${pieces[@]+"${pieces[@]}"}; do
+    gaia_matches 'gh[[:space:]]+pr[[:space:]]+checkout([[:space:]]+.*)?' "$piece"
+    occurrences+=(${GAIA_MATCHES[@]+"${GAIA_MATCHES[@]}"})
+  done
+  for occurrence in ${occurrences[@]+"${occurrences[@]}"}; do
     set -f
     # shellcheck disable=SC2086 # word splitting is the tokenizer here
     set -- ${occurrence#gh*checkout}
@@ -175,30 +216,26 @@ if [ "$checkout_armed" -eq 1 ]; then
     case "$target" in
       '') unreadable_target='(none)' ;;
       \#*[!0-9]* | \#) unreadable_target="$target" ;;
-      \#*) pr_numbers="${pr_numbers}${target#\#}"$'\n' ;;
+      \#*) pr_numbers+=("${target#\#}") ;;
       *[!0-9]*)
         if [[ "$target" =~ ^https?://[^/]+/([^/]+/[^/]+)/pull/([0-9]+)(/|$|[?#]) ]]; then
-          url_repositories="${url_repositories}${BASH_REMATCH[1]}"$'\n'
-          pr_numbers="${pr_numbers}${BASH_REMATCH[2]}"$'\n'
+          url_repositories+=("${BASH_REMATCH[1]}")
+          pr_numbers+=("${BASH_REMATCH[2]}")
         else
           unreadable_target="$target"
         fi
         ;;
-      *) pr_numbers="${pr_numbers}${target}"$'\n' ;;
+      *) pr_numbers+=("$target") ;;
     esac
-  done <<EOF
-$(printf '%s\n' "$command_line" | grep -oE 'gh[[:space:]]+pr[[:space:]]+checkout([[:space:]]+[^;&|]*)?')
-EOF
+  done
 fi
 
 if [ "$fetch_armed" -eq 1 ]; then
-  while IFS= read -r reference; do
-    [ -n "$reference" ] || continue
+  gaia_matches "$pull_reference_pattern" "$command_line"
+  for reference in ${GAIA_MATCHES[@]+"${GAIA_MATCHES[@]}"}; do
     reference="${reference#pull/}"
-    pr_numbers="${pr_numbers}${reference%%/*}"$'\n'
-  done <<EOF
-$(printf '%s\n' "$command_line" | grep -oE "$pull_reference_pattern")
-EOF
+    pr_numbers+=("${reference%%/*}")
+  done
 fi
 
 if [ -n "$unreadable_target" ]; then
@@ -208,11 +245,10 @@ fi
 # A pull request URL names its own repository, but the number is asked about in
 # the repository of the working directory, so a URL naming any other repository
 # is denied, and so is one whose own repository cannot be read from gh.
-if [ -n "$url_repositories" ]; then
+if [ "${#url_repositories[@]}" -gt 0 ]; then
   current_repository=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null)
   current_repository=$(printf '%s' "$current_repository" | tr '[:upper:]' '[:lower:]')
-  while IFS= read -r url_repository; do
-    [ -n "$url_repository" ] || continue
+  for url_repository in ${url_repositories[@]+"${url_repositories[@]}"}; do
     url_repository=$(printf '%s' "$url_repository" | tr '[:upper:]' '[:lower:]')
     if [ -z "$current_repository" ]; then
       deny "Fork pull request checkout guard: this \`gh pr checkout\` names a pull request URL (${url_repository}), and gh could not say which repository this checkout belongs to, so the guard cannot tell whether the URL is another repository's. It denies. Check gh (gh auth status, the network) and retry, or name the pull request by number: \`gh pr checkout <number>\`."
@@ -220,14 +256,11 @@ if [ -n "$url_repositories" ]; then
     if [ "$url_repository" != "$current_repository" ]; then
       deny "Fork pull request checkout guard: this \`gh pr checkout\` names a pull request URL in ${url_repository}, not this repository (${current_repository}), and this guard can only ask gh about pull requests in the repository of the working directory, so it denies. Check out that pull request from a clone of its own repository."
     fi
-  done <<EOF
-$url_repositories
-EOF
+  done
 fi
 
 checked=' '
-while IFS= read -r pr_number; do
-  [ -n "$pr_number" ] || continue
+for pr_number in ${pr_numbers[@]+"${pr_numbers[@]}"}; do
   case "$checked" in *" $pr_number "*) continue ;; esac
   checked="${checked}${pr_number} "
   if fork_reason=$(gaia_cross_repo_deny_reason "$pr_number" '' \
@@ -236,8 +269,6 @@ while IFS= read -r pr_number; do
     "so it denies rather than let a fork's head into this checkout. Check gh (gh auth status, the network) and retry."); then
     deny "$fork_reason"
   fi
-done <<EOF
-$pr_numbers
-EOF
+done
 
 exit 0
