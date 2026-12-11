@@ -93,7 +93,7 @@ setup() {
 }
 
 # A quoted stem leaves the first set unread. With only the group's inside quoted,
-# the stem still widens to a pattern that matches CLAUDE.md, so it parks.
+# the word still widens to a pattern that matches CLAUDE.md, so it parks.
 QUOTED_GROUP_UNREAD_COMMANDS=('rm -f "CLAUDE".(md|)' "rm -f 'CLAUDE'.(md|)" 'cp out/x.log "CLAUDE".m@(d)')
 QUOTED_GROUP_PROTECTED_COMMANDS=('rm -f CLAUDE.(m"d"|)')
 
