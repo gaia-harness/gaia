@@ -34,9 +34,8 @@
 # unverified instead of parking the run.
 _PROTECTED_GLOB_MAXIMUM_PATTERNS=64
 # The characters after a `$` this reading takes to start a bash or zsh
-# expansion; before
-# anything else a `$` is literal (a regular expression's anchor), except an
-# unquoted `$'` or `$"`. A brace group holding a blank is not one the shell
+# expansion; before anything else this reading takes a `$` as literal (a
+# regular expression's anchor), except an unquoted `$'` or `$"`. A brace group holding a blank is not one the shell
 # expands. A `(` after `$`, `<`, `>` or `=` is a substitution, not a group.
 _PROTECTED_GLOB_PARAMETER_REGEX='^[A-Za-z0-9_({=~^+#[]'
 _PROTECTED_GLOB_EXPANSION_REGEX='\$[A-Za-z0-9_({=~^+#[]|`'
@@ -168,7 +167,7 @@ protected_glob_read_words() {
 # protected_glob_read_expansions <word>: set the caller's dollar and tilde to 1
 # when the shell would run that expansion in the word. A word the command does
 # not show whole, and any command with a heredoc (quotes in a body quote
-# nothing), is judged by the word's own characters, which refuses more.
+# nothing), is judged by the word's own characters.
 # shellcheck disable=SC2329 # called by protected_glob
 protected_glob_read_expansions() {
   local index found=0 command_text=${GAIA_HOOK_COMMAND-}
