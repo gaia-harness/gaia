@@ -98,7 +98,8 @@ read_run_folder_record() {
 # the merge hook's record check passes for that head. The hook's function runs in
 # a subshell with the hook-only pieces stubbed: there is no merge command to
 # read or bind here, and any deny, abort or unloadable file is a non-zero exit.
-# A deny prints its first line, which names what to do.
+# A deny prints its first line, the hook's reason; of the record denies, only
+# the base-branch one names a step there (a `git fetch`).
 # shellcheck disable=SC2329  # the stubs are invoked by the sourced function
 driver_record_clears() (
   # shellcheck source=../../.claude/hooks/pr-merge-audit-check-binding.sh

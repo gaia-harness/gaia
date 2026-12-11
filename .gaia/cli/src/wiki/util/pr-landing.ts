@@ -117,10 +117,11 @@ type QueueAutoMergeOptions = {
  * that refuses drafts) or reuse the one already open for it, require
  * `pr-review-gate.sh check` to pass (a complete PR review with no audit record
  * of the head, or an audit record of it that passes the merge check), post the
- * out-of-scope stamp unless the head already carries a `GAIA-Audit` status, mark
- * the PR ready, and queue auto-merge. Runs while still on the wiki branch so
- * `gh pr merge` targets its PR; once `push` succeeds the branch exists on the
- * remote and is left for the maintainer to resolve rather than force-reverted.
+ * out-of-scope stamp on a head that carries no `GAIA-Audit` status (a success is
+ * kept; any other state stops the land, below), mark the PR ready, and queue
+ * auto-merge. Runs while still on the wiki branch so `gh pr merge` targets its
+ * PR; once `push` succeeds the branch exists on the remote and is left for the
+ * maintainer to resolve rather than force-reverted.
  *
  * A gate refusal (an absent or incomplete review with no clean audit of the
  * head, or an audit record of it that does not pass the merge check) stops the
