@@ -74,7 +74,8 @@ export const capRows = (
   let used = 0;
 
   for (const row of rows.toReversed()) {
-    // Splitting a long line adds one newline, and one line, per piece.
+    // Splitting a long line adds one newline, and one line, per piece after the
+    // first; the row's length over the interval bounds that from above.
     const splits = Math.floor(row.text.length / READ_CHECK_INTERVAL);
     const characters =
       row.text.length +

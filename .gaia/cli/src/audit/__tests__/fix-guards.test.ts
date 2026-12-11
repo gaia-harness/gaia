@@ -695,7 +695,8 @@ describe('the tree checks', () => {
         }
       );
 
-      // The path was there to leak: the local record names it.
+      // The local record names the path, so the park reason's omission of it
+      // below is not vacuous.
       expect(
         events.split('\n').find((line) => line.includes('"fix-abandoned"'))
       ).toContain(OTHER_MACHINERY_SCRIPT);
