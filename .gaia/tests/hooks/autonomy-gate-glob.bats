@@ -157,7 +157,7 @@ quoted_group_refused() {
 # BASH_ENV hides globstar from the gate, as bash 3.2 lacks it, so every host
 # reaches that branch. The unverified cases show the hiding took.
 # bats test_tags=protected
-@test "under autonomy, a write through a ** word bash cannot expand is refused, parked when it names a guarded spelling and unverified otherwise" {
+@test "under autonomy, a write through a ** word bash cannot expand is refused, parked when it names a guarded spelling or another of its patterns reaches a protected path, and unverified otherwise" {
   local command tool
   glob_tree
   printf '%s\n' 'shopt() { case "$*" in *globstar*) return 1 ;; esac; builtin shopt "$@"; }' \
