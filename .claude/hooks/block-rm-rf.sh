@@ -448,6 +448,7 @@ main() {
   # false-deny surface: `git rm --cached -r .` now denies (the canonical
   # `git rm -r --cached .` already did), which is annoying but safe. Widen this
   # regex only with that asymmetry in mind.
+  #
   # The command reaches each read below through process substitution, never a
   # here-string: bash writes one to a temp file (3.2 always, 5.1 and later past
   # a pipe's capacity), and when that fails the read does not run, which here

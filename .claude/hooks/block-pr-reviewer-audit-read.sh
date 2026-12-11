@@ -83,8 +83,8 @@ done
 # Cheap discriminator first: anyone but the reviewer is allowed at once.
 gaia_payload_agent_read "$payload"
 [ "$GAIA_PAYLOAD_AGENT_TYPE" = 'pr-reviewer' ] || exit 0
-# The refusing read comes first: a payload jq cannot parse fails the
-# confirmation below too, and that must not read as "not the reviewer".
+# A payload jq cannot parse fails the confirmation too, and that must refuse,
+# never read as "not the reviewer".
 gaia_hook_payload_read_or_refuse "$payload" block-pr-reviewer-audit-read.sh
 confirmed_type=$(jq -r '.agent_type // "" | if type == "string" then . else "" end' <<<"$payload" 2>/dev/null) || gaia_hook_payload_refuse block-pr-reviewer-audit-read.sh
 [ "$confirmed_type" = 'pr-reviewer' ] || exit 0
