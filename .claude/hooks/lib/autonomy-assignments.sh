@@ -190,22 +190,21 @@ _gaia_autonomy_bind() {
 # `.claude/hooks`, counts), or for any
 # word expanded against those values (`rm $P$Q`). A word that names no
 # assigned name is left to the raw reading, so a read beside a write gains a
-# deny only through a variable. Words split at blanks and at newline ; & | ( )
-# < > and backtick (so the target of a glued redirect, `>"$D$F"`, is a word
-# of its own and is expanded), with globbing off. Past the
-# bound-value cap, when _gaia_autonomy_expansions declines a word, or when
-# safe-read.sh cannot run the split, it stops
+# deny only through a variable. The words are _gaia_autonomy_assignment_words
+# (so the target of a glued redirect, `>"$D$F"`, is a word of its own and is
+# expanded). Past the bound-value cap, when _gaia_autonomy_expansions
+# declines a word, or when safe-read.sh cannot run the split, it stops
 # reading (each <predicate> call may fork, and the hook must finish inside its
 # 10 s timeout) and returns 1, leaving the unverified refusal to the caller,
 # whose later readings run first so a protected write one of them sees gets
 # <deny>.
 _gaia_autonomy_assigned_values_gate() {
-  local text="$1" predicate="$2" deny="$3" separators=$'\n;&|()`<>' word name value candidate bound expansion
+  local text="$1" predicate="$2" deny="$3" word name value candidate bound expansion
   local bindings=$'\n' checked=$'\n' expanded_words=$'\n'
   local -a words candidates
   has_write_spelling "$text" || return 0
-  gaia_safe_read_words "${text//[$separators]/ }" || return 1
-  words=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
+  _gaia_autonomy_assignment_words "$text" || return 1
+  words=(${_GAIA_AUTONOMY_ASSIGNMENT_WORDS[@]+"${_GAIA_AUTONOMY_ASSIGNMENT_WORDS[@]}"})
   _GAIA_AUTONOMY_BOUND_NAMES=()
   _GAIA_AUTONOMY_BOUND_VALUES=()
   _GAIA_AUTONOMY_EXPANSION_TOTAL=0
@@ -221,6 +220,8 @@ _gaia_autonomy_assigned_values_gate() {
           candidates[${#candidates[@]}]="${_GAIA_AUTONOMY_BOUND_VALUES[bound]}$value"
       done
     fi
+    _gaia_autonomy_resolve_self "$name" ${candidates[@]+"${candidates[@]}"}
+    candidates=(${_GAIA_AUTONOMY_SELF_RESOLVED[@]+"${_GAIA_AUTONOMY_SELF_RESOLVED[@]}"})
     for candidate in ${candidates[@]+"${candidates[@]}"}; do
       case "$bindings" in *$'\n'"$name=$candidate"$'\n'*) continue ;; esac
       bindings="$bindings$name=$candidate"$'\n'
@@ -250,6 +251,21 @@ _gaia_autonomy_assigned_values_gate() {
   done
 }
 
+# _gaia_autonomy_assignment_words <text>: fills _GAIA_AUTONOMY_ASSIGNMENT_WORDS
+# with the text's words, split at blanks and at newline ; & | ( ) < > and
+# backtick, globbing off. One field split, not `${text//[...]/ }` and a blank
+# split: bash 3.2's pattern substitution is quadratic in the text, past the
+# gate's deadline on a few hundred lines. A non-blank separator leaves an empty
+# field where the blank split leaves none, so empty fields are dropped.
+_gaia_autonomy_assignment_words() {
+  local field
+  _GAIA_AUTONOMY_ASSIGNMENT_WORDS=()
+  gaia_safe_read_fields "$1" $' \t\n;&|()`<>' || return 1
+  for field in ${GAIA_SAFE_FIELDS[@]+"${GAIA_SAFE_FIELDS[@]}"}; do
+    [ -z "$field" ] || _GAIA_AUTONOMY_ASSIGNMENT_WORDS[${#_GAIA_AUTONOMY_ASSIGNMENT_WORDS[@]}]="$field"
+  done
+}
+
 # _gaia_autonomy_unbrace <text>: sets AUTONOMY_UNBRACED to the text with each
 # plain `${NAME}` rewritten to `$NAME`, so the splitter, which declines any
 # `${`, reads it and the expansion applies. A `${NAME}` followed by a name
@@ -265,4 +281,44 @@ _gaia_autonomy_unbrace() {
   done
   # shellcheck disable=SC2034 # read by gaia_autonomy_bash_gate in autonomy-statements.sh
   AUTONOMY_UNBRACED="$text$tail"
+}
+
+# _gaia_autonomy_resolve_self <name> <value>...: fill _GAIA_AUTONOMY_SELF_RESOLVED
+# with the values, each one that names its own `$NAME` (or `${NAME}`) written
+# once for every value the name is already bound to, the reference replaced
+# by it and its quotes removed. The shell reads `R="$R/x"` against the value R held before, and a
+# value expanded against itself never stops growing, so the expansion would
+# hit its cap and leave the command unverified. A value naming a name bound
+# nowhere earlier in the text stays as written, and still reaches that cap.
+_gaia_autonomy_resolve_self() {
+  local name="$1" value text rest tail bound
+  shift
+  _GAIA_AUTONOMY_SELF_RESOLVED=()
+  for value in "$@"; do
+    _gaia_autonomy_unbrace "$value"
+    text="$AUTONOMY_UNBRACED"
+    if ! [[ "$text" =~ \$$name([^A-Za-z0-9_]|$) ]]; then
+      _GAIA_AUTONOMY_SELF_RESOLVED[${#_GAIA_AUTONOMY_SELF_RESOLVED[@]}]="$value"
+      continue
+    fi
+    local resolved=0
+    for ((bound = 0; bound < ${#_GAIA_AUTONOMY_BOUND_NAMES[@]}; bound++)); do
+      [ "${_GAIA_AUTONOMY_BOUND_NAMES[bound]}" = "$name" ] || continue
+      # Replaced from the last reference back, so an inserted value is never
+      # read again for the name.
+      rest="$text"
+      tail=''
+      while [[ "$rest" =~ ^(.*)\$$name(([^A-Za-z0-9_].*)?)$ ]]; do
+        tail="${_GAIA_AUTONOMY_BOUND_VALUES[bound]}${BASH_REMATCH[2]}$tail"
+        rest="${BASH_REMATCH[1]}"
+      done
+      # Quotes removed as the shell removes them: kept, `R="$R/x"` resolves to
+      # the quoted text, which no protected path matches, so a write the
+      # unresolved value left unverified would pass.
+      rest="$rest$tail"
+      _GAIA_AUTONOMY_SELF_RESOLVED[${#_GAIA_AUTONOMY_SELF_RESOLVED[@]}]="${rest//[\"\']/}"
+      resolved=1
+    done
+    [ "$resolved" -eq 1 ] || _GAIA_AUTONOMY_SELF_RESOLVED[${#_GAIA_AUTONOMY_SELF_RESOLVED[@]}]="$value"
+  done
 }

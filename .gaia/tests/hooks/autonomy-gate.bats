@@ -681,12 +681,53 @@ padded_past_cap() {
   done
 }
 
+# real_size_command <shape>: an ordinary write into a Claude worktree at a size
+# a per-character walk on bash 3.2 runs past the scan deadline: a 300-line cat
+# heredoc, a 500-line python heredoc, and a 64 KB single-line printf and jq
+# program.
+real_size_command() {
+  local target=.claude/worktrees/x/apps/web/out.txt index text=''
+  case "$1" in
+    cat-heredoc)
+      for ((index = 0; index < 300; index++)); do text="${text}line $index: it's \"quoted\" > not a redirect"$'\n'; done
+      printf 'cat > %s <<EOF\n%s$HOME\nEOF' "$target" "$text"
+      ;;
+    python-heredoc)
+      for ((index = 0; index < 100; index++)); do
+        text="${text}x = 1"$'\n'"msg = 'it\\'s fine'"$'\n'"open(path, \"w\").write(msg)"$'\n'"# an apostrophe isn't a quote"$'\n'"print(x, file=sys.stderr)"$'\n'
+      done
+      printf "python3 - > %s <<'EOF'\nimport sys\npath = 'out/f.json'\n%sEOF" "$target" "$text"
+      ;;
+    printf-line)
+      for ((index = 0; index < 3120; index++)); do text="${text}abcdefghij klmnopqrs "; done
+      printf "printf '%%s' '%s' > %s" "$text" "$target"
+      ;;
+    jq-line)
+      for ((index = 0; index < 2340; index++)); do text="${text}{\"a\": .x, \"b\": [.y, .z]} | "; done
+      printf "jq -n '%s.' > %s" "$text" "$target"
+      ;;
+  esac
+}
+
+@test "an ordinary write of a few hundred heredoc lines or a 64 KB line is read inside the scan deadline and passes" {
+  local shape command
+  switch_on
+  for shape in cat-heredoc python-heredoc printf-line jq-line; do
+    echo "case: $shape"
+    command=$(real_size_command "$shape")
+    [ "${#command}" -ge 10000 ]
+    bash_call "$command"
+    silent
+  done
+}
+
 # bats test_tags=protected
 @test "a command the gate cannot verify is denied with an Edit or Write retry and no park, while a protected write in a heredoc keeps the park denial" {
   local unverified protected
   switch_on
-  # The heredoc line R="$R" binds R to itself, so its expansion passes the character cap.
-  unverified=$'R=.claude/worktrees/x/apps/web/app\npython3 - <<EOF\nR="$R"\nopen(R+"/a.ts","w").write("(v) => v")\nEOF'
+  # The heredoc line R="$R" binds R to itself with no earlier value to resolve
+  # it against, so its expansion passes the character cap.
+  unverified=$'python3 - <<EOF\nR="$R"\nopen(R+"/.claude/worktrees/x/apps/web/app/a.ts","w").write("(v) => v")\nEOF'
   bash_call "$unverified"
   denied
   [[ "$(reason)" == *"could not verify this command"*"Edit or Write"* ]]
@@ -708,6 +749,29 @@ padded_past_cap() {
   bash_call "$protected"
   denied
   [[ "$(reason)" == *".claude/hooks/h.sh governs the harness"*"autonomy-park.sh --reason question"* ]]
+}
+
+@test "a heredoc line binding a name to itself reads against the name's earlier value, so an app-file edit passes" {
+  local command
+  switch_on
+  command=$'R=.claude/worktrees/x/apps/web/app\npython3 - <<EOF\nR="$R"\nopen(R+"/a.ts","w").write("(v) => v")\nEOF'
+  bash_call "$command"
+  silent
+}
+
+# bats test_tags=protected
+@test "a self-binding that resolves into the protected set is denied as a protected write, not as unverified" {
+  local command
+  switch_on
+  for command in \
+    $'R=.claude\nbash <<EOF\nR="$R/hooks"\nrm "$R/h.sh"\nEOF' \
+    $'R=.claude\nbash <<EOF\nR="${R}/hooks"\nrm "${R}/h.sh"\nEOF' \
+    $'R=apps\nR=.claude\nbash <<EOF\nR=$R/hooks\nrm $R/h.sh\nEOF'; do
+    echo "case: $command"
+    bash_call "$command"
+    denied
+    [[ "$(reason)" == *"governs the harness"* ]]
+  done
 }
 
 # scan_deadline_value <hook>: the hook's AUTONOMY_GATE_SCAN_DEADLINE_SECONDS.

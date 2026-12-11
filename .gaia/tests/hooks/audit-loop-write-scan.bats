@@ -246,6 +246,7 @@ TR_STUBS=('tr() { echo ls; return 1; }' 'tr() { cat >/dev/null; }')
         eval "original_$(declare -f gaia_safe_read_lines)"
         gaia_safe_read_lines() { [ "$1" != "$SCAN_TARGETS" ] || return 1; original_gaia_safe_read_lines "$1"; }
         gaia_safe_read_words() { return 1; }
+        gaia_safe_read_fields() { return 1; }
         eval "$2" 2>/dev/null' _ "$LIBRARIES" "$check"
       [ "$output" = "${expectations[$index]}" ] || return 1
       index=$((index + 1))

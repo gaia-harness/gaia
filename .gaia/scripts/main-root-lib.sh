@@ -166,8 +166,100 @@ _gaia_main_root_fail() {
   return 3
 }
 
+# _gaia_physical_in_process <path>: set _GAIA_PHYSICAL to what
+# _gaia_physical_directory prints for <path>, without its subshell: the same
+# logical cd, a physical cd of `.` for `pwd -P`, then a logical cd back to
+# _GAIA_SAVED_PWD. rc 1 when <path> is unreachable, rc 2 when the way back
+# failed.
+_gaia_physical_in_process() {
+  _GAIA_PHYSICAL=''
+  builtin cd -- "$1" 2>/dev/null || return 1
+  builtin cd -P . 2>/dev/null && _GAIA_PHYSICAL=$PWD
+  builtin cd -- "$_GAIA_SAVED_PWD" 2>/dev/null && [ "$PWD" = "$_GAIA_SAVED_PWD" ] || return 2
+  [ -n "${_GAIA_PHYSICAL:-}" ]
+}
+
+# _gaia_resolve_main_root_shortcut <directory> <base>: set
+# _GAIA_MAIN_ROOT_SHORTCUT to the root the full sequence below would print,
+# with one rev-parse for its three values, one for the validation, and the
+# physical resolution in process. rc 1 leaves the answer, and any diagnostic,
+# to the full sequence: on any failure, and wherever the shortcut could read
+# differently (zsh, whose cd runs chpwd hooks; CDPATH, which makes cd print; a
+# $PWD that is not the working directory, which the way back relies on; a
+# common config that so much as mentions worktree; output that is not one
+# line per value). Restores OLDPWD on every path, and $PWD unless the way back
+# itself fails.
+_gaia_resolve_main_root_shortcut() {
+  local directory="$1" base="$2" output common_raw git_raw toplevel_raw common git_directory candidate path
+  local content oldpwd_was_set="${OLDPWD+set}" saved_oldpwd="${OLDPWD-}" shortcut_status=0
+  local -a git_command
+  _GAIA_MAIN_ROOT_SHORTCUT=''
+  [ -z "${ZSH_VERSION:-}" ] && [ -z "${CDPATH:-}" ] || return 1
+  [ -n "${PWD:-}" ] && [ "$PWD" -ef . ] || return 1
+  if [[ -n "$directory" ]]; then
+    git_command=(_gaia_git -C "$directory")
+  else
+    git_command=(_gaia_git)
+  fi
+  output="$("${git_command[@]}" rev-parse --git-common-dir --absolute-git-dir --show-toplevel 2>/dev/null)" || return 1
+  case "$output" in *$'\n'*$'\n'*$'\n'* | *$'\r'*) return 1 ;; *$'\n'*$'\n'*) ;; *) return 1 ;; esac
+  common_raw="${output%%$'\n'*}"
+  output="${output#*$'\n'}"
+  git_raw="${output%%$'\n'*}"
+  toplevel_raw="${output#*$'\n'}"
+  [[ -n "$common_raw" && -n "$git_raw" && -n "$toplevel_raw" ]] || return 1
+
+  _GAIA_SAVED_PWD=$PWD
+  case "$common_raw" in /*) path="$common_raw" ;; *) path="$base/$common_raw" ;; esac
+  _gaia_physical_in_process "$path" || shortcut_status=$?
+  common="$_GAIA_PHYSICAL"
+  if [ "$shortcut_status" -eq 0 ]; then
+    _gaia_physical_in_process "$git_raw" || shortcut_status=$?
+    git_directory="$_GAIA_PHYSICAL"
+  fi
+  if [ "$shortcut_status" -eq 0 ]; then
+    if [[ "$git_directory" == "$common" ]]; then
+      path="$toplevel_raw"
+    elif [ ! -e "$common/config" ]; then
+      path="$common/.."
+    elif [ -r "$common/config" ]; then
+      content=''
+      IFS= read -r -d '' content <"$common/config" || true
+      case "$content" in *[wW][oO][rR][kK][tT][rR][eE][eE]*) shortcut_status=1 ;; esac
+      path="$common/.."
+    else
+      shortcut_status=1
+    fi
+  fi
+  if [ "$shortcut_status" -eq 0 ]; then
+    _gaia_physical_in_process "$path" || shortcut_status=$?
+    candidate="$_GAIA_PHYSICAL"
+  fi
+  if [ "$shortcut_status" -eq 0 ]; then
+    output="$(_gaia_git -C "$candidate" rev-parse --show-toplevel --git-common-dir 2>/dev/null)" || shortcut_status=1
+    case "$output" in *$'\n'*$'\n'* | *$'\r'*) shortcut_status=1 ;; *$'\n'*) ;; *) shortcut_status=1 ;; esac
+  fi
+  if [ "$shortcut_status" -eq 0 ]; then
+    _gaia_physical_in_process "${output%%$'\n'*}" || shortcut_status=$?
+    [ "$shortcut_status" -ne 0 ] || [[ "$_GAIA_PHYSICAL" == "$candidate" ]] || shortcut_status=1
+  fi
+  if [ "$shortcut_status" -eq 0 ]; then
+    output="${output#*$'\n'}"
+    case "$output" in /*) path="$output" ;; *) path="$candidate/$output" ;; esac
+    _gaia_physical_in_process "$path" || shortcut_status=$?
+    [ "$shortcut_status" -ne 0 ] || [[ "$_GAIA_PHYSICAL" == "$common" ]] || shortcut_status=1
+  fi
+  if [ -n "$oldpwd_was_set" ]; then OLDPWD=$saved_oldpwd; else unset OLDPWD; fi
+  [ "$shortcut_status" -eq 0 ] || return 1
+  _GAIA_MAIN_ROOT_SHORTCUT="$candidate"
+}
+
 gaia_resolve_main_root() {
   local directory="${1:-}"
+  if _gaia_resolve_main_root_shortcut "$directory" "${directory:-$PWD}"; then
+    printf '%s\n' "$_GAIA_MAIN_ROOT_SHORTCUT"
+    return 0
+  fi
   local -a git_command
   if [[ -n "$directory" ]]; then
     git_command=(_gaia_git -C "$directory")
