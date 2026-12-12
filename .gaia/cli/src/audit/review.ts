@@ -214,11 +214,12 @@ const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
 };
 
 /**
- * Whether `entry` re-reports a finding this run already holds, by the id a
- * scoped review echoes from its prior findings. A re-reported fixed finding
- * is open again, since its fix did not hold; any other keeps its outcome.
+ * Takes `entry` into the finding this run already holds under the id a scoped
+ * review echoes from its prior findings, and returns whether it did. It
+ * reopens a re-reported fixed finding, since its fix did not hold; any other
+ * keeps its outcome.
  */
-const isReReport = (
+const absorbReReport = (
   findings: readonly Finding[],
   entry: Record<string, unknown>
 ): boolean => {
@@ -256,7 +257,7 @@ export const addFindings = (
       (entry): entry is Record<string, unknown> =>
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
-    .filter((entry) => !isReReport(findings, entry))
+    .filter((entry) => !absorbReReport(findings, entry))
     .map((entry): Finding => {
       count += 1;
 

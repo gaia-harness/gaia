@@ -29646,24 +29646,23 @@ var runSecuritySet = (findings) => {
     isEveryFile: security.some((finding) => finding.file.trim() === "")
   };
 };
+var isCoveredBy = (set2, finding) => set2.isEveryFile || set2.files.has(finding.file);
 var holdsSecurity = (findings) => runSecuritySet(findings).files.size > 0;
 var markRunSecurity = (findings, set2) => {
   for (const finding of findings) {
-    finding.isSecurity = isFlagged(finding) || set2.isEveryFile || set2.files.has(finding.file);
+    finding.isSecurity = isFlagged(finding) || isCoveredBy(set2, finding);
   }
   return findings;
 };
 var securityIds = (findings) => {
   const set2 = runSecuritySet(findings);
   return new Set(
-    findings.filter(
-      (finding) => finding.isSecurity || set2.isEveryFile || set2.files.has(finding.file)
-    ).map((finding) => finding.id)
+    findings.filter((finding) => finding.isSecurity || isCoveredBy(set2, finding)).map((finding) => finding.id)
   );
 };
 var publicRunText = (rulings, calls, findings) => {
   const ids = securityIds(findings);
-  const alternatives = [...ids].map((id) => id.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)).join("|");
+  const alternatives = [...ids].map(escapeRegExp).join("|");
   const idPattern = ids.size === 0 ? void 0 : new RegExp(String.raw`(?<![\w#-])(${alternatives})(?![\w#-])`, "g");
   return {
     calls: calls.map(
@@ -30811,7 +30810,7 @@ var repoRelative = ({ mainRoot, root }, file2) => {
   }
   return file2;
 };
-var isReReport = (findings, entry) => {
+var absorbReReport = (findings, entry) => {
   const original = findings.find((finding) => finding.id === entry.id);
   if (original === void 0) return false;
   if (original.outcome === "fixed") {
@@ -30828,7 +30827,7 @@ var addFindings = (context, source, raw) => {
   let count = findings.filter((finding) => finding.source === source).length;
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
-  ).filter((entry) => !isReReport(findings, entry)).map((entry) => {
+  ).filter((entry) => !absorbReReport(findings, entry)).map((entry) => {
     count += 1;
     return {
       category: stringOrEmpty(entry.category) || "defect",

@@ -7,6 +7,7 @@
  * another run: a pull request that ever raised a security finding is audited
  * in full from then on (`security-seen.ts`).
  */
+import {escapeRegExp} from '../util/escape-regexp.js';
 import type {Finding, ModelCallRecord, Ruling} from './state.js';
 
 /** The files of this run's security findings, or every file when one names none. */
@@ -32,6 +33,9 @@ export const runSecuritySet = (
   };
 };
 
+const isCoveredBy = (set: RunSecuritySet, finding: Finding): boolean =>
+  set.isEveryFile || set.files.has(finding.file);
+
 /** Whether this run holds a security finding a later stage must not narrow around. */
 export const holdsSecurity = (findings: readonly Finding[]): boolean =>
   runSecuritySet(findings).files.size > 0;
@@ -46,8 +50,7 @@ export const markRunSecurity = <Marked extends Finding>(
   set: RunSecuritySet
 ): Marked[] => {
   for (const finding of findings) {
-    finding.isSecurity =
-      isFlagged(finding) || set.isEveryFile || set.files.has(finding.file);
+    finding.isSecurity = isFlagged(finding) || isCoveredBy(set, finding);
   }
 
   return findings;
@@ -59,10 +62,7 @@ const securityIds = (findings: readonly Finding[]): ReadonlySet<string> => {
 
   return new Set(
     findings
-      .filter(
-        (finding) =>
-          finding.isSecurity || set.isEveryFile || set.files.has(finding.file)
-      )
+      .filter((finding) => finding.isSecurity || isCoveredBy(set, finding))
       .map((finding) => finding.id)
   );
 };
@@ -81,9 +81,7 @@ export const publicRunText = (
   const ids = securityIds(findings);
   // A label names a finding by its whole id: `review#1` must not match inside
   // `review#10` or `fix-review#1`.
-  const alternatives = [...ids]
-    .map((id) => id.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`))
-    .join('|');
+  const alternatives = [...ids].map(escapeRegExp).join('|');
   const idPattern =
     ids.size === 0 ?
       undefined
