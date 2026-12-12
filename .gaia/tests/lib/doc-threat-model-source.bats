@@ -25,7 +25,7 @@ commit_all() {
 }
 
 # forged_branch <folder> <text of both files at the merge base, empty for
-# neither file> [<default branch ref>] [set-head|no-head]
+# neither file> [<default branch name, main when omitted>] [set-head|no-head]
 # The branch commits forgeries and leaves a second forgery uncommitted.
 forged_branch() {
   local root="$1" base_text="$2" ref="refs/remotes/origin/${3:-main}" file
