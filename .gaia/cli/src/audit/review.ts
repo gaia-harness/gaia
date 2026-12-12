@@ -238,8 +238,8 @@ const absorbReReport = (
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
  * returns the ones it added (a re-report by id adds none); an unknown severity
- * reads as Major so it is challenged. Every
- * stage adds through here, so each applies this run's security set.
+ * reads as Major so it is challenged. Every stage adds through here, so each
+ * applies this run's security set.
  */
 export const addFindings = (
   context: FlowContext,

@@ -3,9 +3,9 @@
  * finding in a file that holds a non-refuted security finding of this run is
  * security, whatever its reviewer's own `security` flag said. It keeps
  * findings marked security out of the public summary when another reviewer,
- * earlier or later in the run, reports the same issue without the flag. The set is never carried to
- * another run: a pull request that ever raised a security finding is audited
- * in full from then on (`security-seen.ts`).
+ * earlier or later in the run, reports the same issue without the flag. The
+ * set is never carried to another run: a pull request that ever raised a
+ * security finding is audited in full from then on (`security-seen.ts`).
  */
 import {escapeRegExp} from '../util/escape-regexp.js';
 import type {Finding, ModelCallRecord, Ruling} from './state.js';

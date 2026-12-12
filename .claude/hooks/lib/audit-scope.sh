@@ -24,9 +24,9 @@
 # A third `audited` set is derived at init, never stored: each tracked
 # `wiki/**/*.md` page whose repo-relative path occurs, as a fixed string, in a
 # file an `instruction` glob matches. Claude executes such a page as an
-# instruction, so it is audited although `wiki/**` is out of scope. A caller
-# that names a page base adds that base's pages, so a named page the branch
-# deleted still counts.
+# instruction, so it is audited although `wiki/**` is out of scope. In
+# working-tree mode, a caller that names a page base adds that base's pages,
+# so a named page the branch deleted still counts.
 #
 # Consumers: the dispatch resolver (resolve-audit-members.sh) prints the label
 # set, the merge gate's bypasses read an empty set (out of scope) or exactly
@@ -34,8 +34,8 @@
 # full audit, and the PR review's fix routing names the label. They read one
 # definition, so a widening moves them all at once. The merge gate's
 # out-of-scope bypass alone reads it, and both owners, from the merge base, so
-# a branch that edits its own copy or shortens an owner cannot clear itself; where that disagrees with the
-# resolver, the audit record decides.
+# a branch that edits its own copy or shortens an owner cannot clear itself;
+# where that disagrees with the resolver, the audit record decides.
 #
 # `maintainerAudited` and `maintainerSpecialist` exist only in GAIA's own
 # repository: the release scrub strips them, so an adopter's copy classifies
