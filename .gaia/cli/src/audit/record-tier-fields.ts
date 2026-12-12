@@ -40,9 +40,8 @@ export const tierFields = (
   const carried =
     narrow === undefined || holdsSecurity(published.findings) ? []
     : narrow.tier === 'prose' ? narrow.priorFindings
-    : published.prReviewedHead === undefined ?
-      narrow.priorFindings.filter((finding) => finding.file === PR_BODY_FILE)
-    : [];
+    : published.hasPrReviewRun === true ? []
+    : narrow.priorFindings.filter((finding) => finding.file === PR_BODY_FILE);
 
   return {
     ...(narrow === undefined ? {} : {ancestor: narrow.ancestor}),

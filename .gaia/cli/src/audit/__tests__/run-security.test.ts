@@ -4,8 +4,9 @@ import type {AuditSummary} from '../comment.js';
 import {judgeFinding} from '../judge.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {publishVerdict} from '../publish.js';
+import {citedPath} from '../repo-relative.js';
 import {addFindings} from '../review.js';
-import {publicRunText} from '../run-security.js';
+import {comparableFile, publicRunText} from '../run-security.js';
 import {isUnfixedSecurity} from '../security-record.js';
 import type {Finding, FlowContext, ModelCallRecord} from '../state.js';
 import {emptyAuditState} from '../state.js';
@@ -782,6 +783,49 @@ describe('two paths that share a prefix up to a space or bracket', () => {
     ]);
 
     expect(added?.isSecurity).toBe(true);
+  });
+});
+
+describe('a cited file beside another file or a location', () => {
+  test.each([
+    ['README.md or CLAUDE.md', 'README.md'],
+    ['CLAUDE.md vs AGENTS.md', 'CLAUDE.md'],
+    ['README.md & CHANGELOG.md', 'README.md'],
+    ['`README.md or CLAUDE.md`', 'README.md'],
+    ['`a.ts and b.md`', 'a.ts'],
+    ['a.ts documented in README.md', 'a.ts'],
+    ['a.ts see README.md', 'a.ts'],
+    ['a.ts lines 3-5', 'a.ts'],
+    ['line 12 of a.ts', 'a.ts'],
+    ['see a.ts', 'a.ts'],
+  ])('reads %s as %s and keeps it out of the public summary', (cited, file) => {
+    const context = flowContext();
+
+    addFindings(context, 'review', [
+      {file, security: true, summary: 'the flagged report'},
+      {file: 'src/z.ts', summary: 'an unrelated note'},
+    ]);
+
+    addFindings(context, 'pr-review', [
+      {file: cited, summary: 'the plain report'},
+    ]);
+
+    const effects = published({
+      findings: context.state.findings,
+      reason: 'a park',
+      verdict: 'parked',
+    });
+    const comment = effects.files.get(`${FOLDER}/pr-comment.md`);
+
+    expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
+      'the plain report'
+    );
+    // The unrelated finding shows the comment does list findings.
+    expect(comment).toContain('path=src/z.ts');
+    expect(comment).not.toContain('the plain report');
+    expect(comment).not.toContain('the flagged report');
+    expect(citedPath(cited)).toBe(file);
+    expect(comparableFile(cited)).toBe(file);
   });
 });
 

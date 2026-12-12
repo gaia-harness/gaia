@@ -40,7 +40,7 @@ Before its first review, a run plans its tier, and anything the plan cannot esta
 
 A run is always full when:
 - the pull request has ever raised a security finding: the `security-seen-<pr>` marker in the records folder, written the moment a finding is marked security, a non-empty security record, or a security finding in the branch's [[PR Merge Workflow|PR review]] record for this pull request (an unreadable record counts);
-- a record for the pull request newer than the seed (this head's own, or one that cannot seed) leaves findings standing;
+- a record for the pull request newer than the seed (this head's own, or one that cannot seed) leaves findings standing that the seed's record does not hold;
 - a record for the pull request carries no `tier`: the driver that wrote it wrote no marker either;
 - a record in the records folder cannot be read or does not match the record schema, unless it names another pull request (the reason names the file);
 - a delta path is protected or an enforcement path, by the merge base's lists or HEAD's, or its class or either enforcement list cannot be read;

@@ -167,6 +167,8 @@ export type AuditState = {
   ciPreexisting: string[];
   findings: Finding[];
   fixes: FixRecord[];
+  /** This run's PR review finished, whether or not its head could be read. */
+  hasPrReviewRun?: boolean;
   /** The branch changes what records an accept, so no accept counts for it. */
   isAcceptUnavailable?: boolean;
   /** The requirement distiller failed twice, so the audit judged nothing. */

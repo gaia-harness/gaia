@@ -17,9 +17,16 @@ const FOLDER = '/f';
 type World = {
   diffFails?: boolean;
   fixPaths?: string[];
+  isDiffOptionUnknown?: boolean;
   isGitTooOld?: boolean;
   namesFail?: boolean;
   protectedPaths?: string[];
+};
+
+const hunkDiff = (world: World): ProcessResult => {
+  if (world.isDiffOptionUnknown === true) return fail('unknown option', 129);
+
+  return world.diffFails === true ? fail() : ok('@@ hunk @@\n');
 };
 
 const answer =
@@ -42,9 +49,7 @@ const answer =
     // HEAD's enforcement list.
     if (args.includes('show')) return ok('ENFORCEMENT_PATHS=(\n)\n');
 
-    if (args.includes('-W')) {
-      return world.diffFails === true ? fail() : ok('@@ hunk @@\n');
-    }
+    if (args.includes('-W')) return hunkDiff(world);
 
     if (args.includes('--name-only')) {
       if (world.namesFail === true) return fail();
@@ -154,6 +159,20 @@ describe('the first review', () => {
 
   test('a git too old for the narrowed scope widens to full and logs why', () => {
     const context = contextFor({isGitTooOld: true});
+
+    context.state.tier = delta();
+    firstReviewRange(context, {isSpecialist: false});
+
+    expect(context.state.tier).toMatchObject({tier: 'full'});
+    expect(
+      [...context.effects.files.values()].some((text) =>
+        text.includes('scope-git-too-old')
+      )
+    ).toBe(true);
+  });
+
+  test('a git that rejects only the diff attribute source logs why', () => {
+    const context = contextFor({isDiffOptionUnknown: true});
 
     context.state.tier = delta();
     firstReviewRange(context, {isSpecialist: false});
@@ -544,14 +563,21 @@ describe('the record fields', () => {
     ).toEqual([]);
   });
 
-  test.each<[string, string | undefined, string[]]>([
-    ['without a PR review carries', undefined, ['the body overclaims']],
-    ['with a PR review does not carry', 'd'.repeat(40), []],
+  test.each<[string, boolean, string | undefined, string[]]>([
+    ['without a PR review carries', false, undefined, ['the body overclaims']],
+    ['with a PR review does not carry', true, 'd'.repeat(40), []],
+    [
+      'with a PR review whose head was unreadable does not carry',
+      true,
+      undefined,
+      [],
+    ],
   ])(
     'a delta %s the PR-body findings its seed left',
-    (_kind, prReviewedHead, expected) => {
+    (_kind, hasPrReviewRun, prReviewedHead, expected) => {
       const fields = tierFields(
         summary({
+          hasPrReviewRun,
           prReviewedHead,
           reviewedHead: 'e'.repeat(40),
           tier: delta({

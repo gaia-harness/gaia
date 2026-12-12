@@ -634,6 +634,22 @@ describe('a narrow tier is planned', () => {
       plan({changed: ['src/a.ts'], securityRecord: '{"findings":[]}'}).tier
     ).toBe('delta');
   });
+
+  test('a newer interrupted record holding only what the seed left does not block it', () => {
+    expect(
+      plan({
+        changed: ['src/a.ts'],
+        records: [
+          {},
+          {
+            head: 'e'.repeat(40),
+            verdict: 'interrupted',
+            written_at: '2026-12-12T00:00:00.000Z',
+          },
+        ],
+      }).tier
+    ).toBe('delta');
+  });
 });
 
 describe('the prose tier is refused, leaving a delta', () => {
@@ -798,6 +814,7 @@ describe('the full audit is planned', () => {
         records: [
           {},
           {
+            findings: [{file: 'src/y.ts', severity: 'Minor', summary: 'new'}],
             head: HEAD,
             verdict: 'parked',
             written_at: '2026-12-12T00:00:00.000Z',
@@ -812,6 +829,7 @@ describe('the full audit is planned', () => {
         records: [
           {},
           {
+            findings: [{file: 'src/y.ts', severity: 'Minor', summary: 'new'}],
             head: 'e'.repeat(40),
             verdict: 'interrupted',
             written_at: '2026-12-12T00:00:00.000Z',

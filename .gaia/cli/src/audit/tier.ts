@@ -207,6 +207,9 @@ const findSeed = (
     );
 };
 
+const findingKey = ({file, line, severity, summary}: RecordFinding): string =>
+  JSON.stringify([file, line, severity, summary]);
+
 /** Why this run cannot narrow from `seed`, if it cannot. */
 const whySeedUnusable = (
   seed: AuditRecord,
@@ -216,12 +219,17 @@ const whySeedUnusable = (
   }: {isSpecialist: boolean; records: readonly AuditRecord[]}
 ): string | undefined => {
   // A newer record that could not seed (this head's own, an interrupted one)
-  // holds findings the seed never saw, and narrowing would drop them.
+  // can hold findings the seed never saw, and narrowing would drop them. One
+  // it only carried from the seed is re-checked from the seed.
+  const seen = new Set((seed.findings ?? []).map(findingKey));
+
   if (
     records.some(
       (record) =>
         record.written_at.localeCompare(seed.written_at) > 0 &&
-        (record.findings?.length ?? 0) > 0
+        (record.findings ?? []).some(
+          (finding) => !seen.has(findingKey(finding))
+        )
     )
   ) {
     return 'a newer record on this pull request than the one to start from leaves findings standing';

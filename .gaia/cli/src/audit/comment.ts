@@ -61,6 +61,8 @@ export type AuditSummary = {
   calls: readonly ModelCallRecord[];
   ciPreexisting: readonly string[];
   findings: readonly Finding[];
+  /** This run's PR review finished; see `AuditState`. */
+  hasPrReviewRun?: boolean;
   head: string;
   /** No accept counts for this branch; see `AuditState`. */
   isAcceptUnavailable?: boolean;

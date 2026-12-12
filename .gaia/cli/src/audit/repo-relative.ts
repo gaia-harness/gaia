@@ -5,6 +5,10 @@ import type {FlowContext} from './state.js';
 
 // Whatever can stand before a path: quotes, brackets and Claude's `@` mention.
 const BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
+// Location words written before the path (`see a.ts`, `line 12 of a.ts`).
+// Lower case only, so a Title Case page name keeps its first word.
+const LEADING_LOCATION =
+  /^[([]?(?:(?:see|also|in|at|per|from|file|lines?\s+\d+(?:\s*[-–]\s*\d+)?(?:\s+(?:of|in))?)[,:]?\s+)+/u;
 // A quoted path: the quotes bound it; location text inside them is still cut.
 const QUOTED_PATH = /^(?:([`"'])(.+?)\1|“(.+?)”|‘(.+?)’)/u;
 // The shortest prefix ending in a file extension that no path character
@@ -14,14 +18,19 @@ const EXTENSION_PATH =
   /^.*?\.[\p{L}\p{N}]+(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))/u;
 // A file name can hold an extension-like dot and then a space
 // (`Next.js Upgrade.md`), so the name goes on while what follows is more name
-// ending in an extension. Between quotes any words and extension are name;
-// unquoted, only words ending in a Markdown extension (the pages whose names
-// hold spaces) with no word that points somewhere else, so that
-// `a.ts documented in README.md` stays `a.ts`.
-const QUOTED_NAME_REST =
-  /^\s[^./:;,()[\]@#]*\.\p{L}[\p{L}\p{N}]*(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))/u;
-const BARE_NAME_REST =
-  /^(?:\s+(?!(?:and|at|by|from|in|lines?|per|see|via)(?![\p{L}\p{N}]))[^\s./:;,()[\]@#]+)+\.mdx?(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))/u;
+// ending in an extension. Between quotes any extension ends a name; unquoted,
+// only a Markdown one (the pages whose names hold spaces). Either way no word
+// may point to another file or a location, so that `README.md or CLAUDE.md`
+// and `a.ts documented in README.md` stay their first file. Cutting a real
+// name short is the safe direction: the security rule then covers more. The
+// words are matched in lower case, so a Title Case page name keeps its `And`.
+const nameRestPattern = (extension: string): RegExp =>
+  new RegExp(
+    String.raw`^(?:\s+(?!(?:(?:and|also|are|as|at|but|by|for|from|has|in|is|lines?|near|nor|of|on|or|per|see|than|then|to|versus|via|vs|with)(?![\p{L}\p{N}])|[&+|=<>]|->))[^\s./:;,()[\]@#]+)+\.${extension}(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))`,
+    'u'
+  );
+const QUOTED_NAME_REST = nameRestPattern(String.raw`\p{L}[\p{L}\p{N}]*`);
+const BARE_NAME_REST = nameRestPattern('mdx?');
 // An allowlist, since the punctuation that can follow a path has no end. `@`
 // stays for scoped folders unless a line number follows it.
 const PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
@@ -38,7 +47,7 @@ const PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
  * unscoped name.
  */
 export const citedPath = (cited: string): string => {
-  const trimmed = cited.trim();
+  const trimmed = cited.trim().replace(LEADING_LOCATION, '');
   const match = QUOTED_PATH.exec(trimmed);
   const quoted = match?.[2] ?? match?.[3] ?? match?.[4];
   const unwrapped = (quoted?.trim() ?? trimmed).replace(BEFORE_PATH, '');
