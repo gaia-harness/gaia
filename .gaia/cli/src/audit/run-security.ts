@@ -34,7 +34,7 @@ export const comparableFile = (file: string): string => {
 
 /**
  * The file findings compare a finding by: the tracked file it names, else its
- * cited path normalized. Both are repository paths, so the two forms compare.
+ * cited path normalized (`comparableFile`).
  */
 export const findingFile = (
   finding: Pick<Finding, 'file' | 'trackedFile'>

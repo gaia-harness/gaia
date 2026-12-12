@@ -74,8 +74,9 @@ export const citedPath = (cited: string): string => {
 // A character that can sit inside a path. A tracked path starts a match only
 // where none comes before it, so `ba.ts` never matches a tracked `a.ts`.
 const PATH_CHARACTER = /[\p{L}\p{M}\p{N}._/$~+-]/u;
-// What, after a match, means the cited path goes on: a path character, or a
-// `.` before one (a `.` that ends the sentence does not).
+// What, after a match, means the cited path goes on: a path character other
+// than `.`, or a `.` before a letter or digit (a `.` that ends the sentence
+// does not).
 const CONTINUES_PATH = /^(?:[\p{L}\p{M}\p{N}_/$~+-]|\.[\p{L}\p{N}])/u;
 
 // The longest tracked path starting at `start` that the cited path does not
@@ -120,8 +121,8 @@ export const trackedPath = (
 };
 
 /**
- * The files a finding can name: those tracked at HEAD and those the branch
- * deleted. Undefined when git cannot list them, which leaves each finding to
+ * The files a finding can name: those `git ls-files` lists and those the
+ * branch deleted. Undefined when git cannot list them, which leaves each finding to
  * its cited path.
  */
 export const trackedFiles = (
