@@ -56,7 +56,8 @@ export const runSecuritySet = (
     files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
     // file, so every finding counts as security for publication. So does any
-    // security finding once a finding was added while the tracked-file listing timed out.
+    // security finding while a finding added during a timed-out tracked-file
+    // listing still carries that mark; a later listing that answers lifts it.
     isEveryFile:
       security.length > 0 &&
       (security.some((finding) => findingFile(finding) === '') ||
