@@ -119,7 +119,12 @@ const shown = (world: World, spec = ''): ProcessResult => {
   const [revision = '', file = ''] = spec.split(':');
   const sides = world.files?.[file];
 
-  if (sides === undefined) return fail();
+  if (sides === undefined) {
+    // HEAD's enforcement list is readable unless a case says otherwise.
+    return file === '.gaia/scripts/audit-fix-verify-state-lib.sh' ?
+        ok('ENFORCEMENT_PATHS=(\n)\n')
+      : fail();
+  }
 
   return ok(revision === 'HEAD' ? sides[1] : sides[0]);
 };
@@ -378,10 +383,7 @@ test.each<ListedCase>([
 
       writeFileSync(
         path.join(root, list),
-        `${trap}${readFileSync(path.join(root, list), 'utf8')}`.replace(
-          '# gate\n',
-          `# gate\n  "$(touch '${marker}')"\n`
-        )
+        `${trap}${readFileSync(path.join(root, list), 'utf8')}"$(touch '${marker}')"\n`
       );
 
       run('init', '--quiet');
@@ -407,8 +409,48 @@ test.each<ListedCase>([
   }
 );
 
+test.each([
+  'double quoted entry',
+  'two entries on one line',
+  'commented closing line',
+])('a HEAD enforcement list with a %s forces a full audit', (kind) => {
+  const lists: Record<string, string> = {
+    'commented closing line': "  'src/a.ts'\n) # end\n",
+    'double quoted entry': '  "src/a.ts" # gate\n)\n',
+    'two entries on one line': "  'src/b.ts' 'src/a.ts'\n)\n",
+  };
+
+  expect(
+    plan({
+      changed: ['src/a.ts'],
+      files: {
+        '.gaia/scripts/audit-fix-verify-state-lib.sh': [
+          '',
+          `ENFORCEMENT_PATHS=(\n${lists[kind]}`,
+        ],
+      },
+    })
+  ).toEqual({
+    reason: 'the enforcement paths could not be read',
+    tier: 'full',
+  });
+});
+
 test.each(['render.spec.ts', 'render.bats', 'render.e2e.ts', 'test_render.py'])(
   'a page beside %s is not proven prose',
+  (testFile) => {
+    expect(
+      plan({
+        changed: ['src/render/expected.md'],
+        files: {'src/render/expected.md': PROSE_PAGE},
+        listed: ['src/render/expected.md', `src/render/${testFile}`],
+      }).tier
+    ).toBe('delta');
+  }
+);
+
+test.each(['test.ts', 'spec.js', 'render.test.sh'])(
+  'a page beside a test named %s is not proven prose',
   (testFile) => {
     expect(
       plan({

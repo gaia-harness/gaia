@@ -58,6 +58,32 @@ describe('whyNotProse: Markdown', () => {
       'Run:\n\n```bash\nrm -rf /\n```\n',
     ],
     ['inline code', 'Run `rm -rf build` now.\n', 'Run `rm -rf /` now.\n'],
+    [
+      'a fence in a blockquote',
+      '> ~~~\n> rm -rf build\n> ~~~\n',
+      '> ~~~\n> rm -rf /\n> ~~~\n',
+    ],
+    [
+      'a fence in a list item',
+      '- ~~~bash\n  rm -rf build\n  ~~~\n',
+      '- ~~~bash\n  rm -rf /\n  ~~~\n',
+    ],
+    ['a fence that never closes', '```\nrm -rf build\n', '```\nrm -rf /\n'],
+    [
+      'an indented code block',
+      'Run:\n\n    rm -rf build\n',
+      'Run:\n\n    rm -rf /\n',
+    ],
+    [
+      'an HTML pre block',
+      '<pre>\nrm -rf build\n</pre>\n',
+      '<pre>\nrm -rf /\n</pre>\n',
+    ],
+    [
+      'an HTML code element',
+      'Run <code>rm -rf build</code> now.\n',
+      'Run <code>rm -rf /</code> now.\n',
+    ],
   ])('a changed code sample is refused: %s', (_kind, before, after) => {
     expect(proven('docs/setup.md', before, after)).toBeDefined();
   });

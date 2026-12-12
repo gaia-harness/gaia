@@ -36,6 +36,9 @@ const answer =
 
     if (args.includes('check-attr')) return ok('');
 
+    // HEAD's enforcement list.
+    if (args.includes('show')) return ok('ENFORCEMENT_PATHS=(\n)\n');
+
     if (args.includes('-W')) {
       return world.diffFails === true ? fail() : ok('@@ hunk @@\n');
     }
@@ -207,6 +210,7 @@ describe('a fix review', () => {
     expect(
       context.effects.files.get(scoped.scope?.priorFindingsFile ?? '')
     ).toContain('review#1');
+    expect(scoped.scope?.isContextMissing).toBe(true);
   });
 
   test('a protected-path fix review is handed every non-security finding the run holds', () => {

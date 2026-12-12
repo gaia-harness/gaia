@@ -210,7 +210,7 @@ const findSeed = (
 // Matched against a file's base name: the common JavaScript, shell, Python, Go
 // and Ruby test file spellings.
 const TEST_FILE =
-  /(?:[._-](?:test|spec|e2e)\.[cm]?[jt]sx?|\.bats|^test_.*\.py|_test\.(?:py|go|rb|sh)|_spec\.rb)$/;
+  /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.py|_spec\.rb)$/;
 
 /**
  * Whether a test file sits in `file`'s own folder, where the Markdown beside it

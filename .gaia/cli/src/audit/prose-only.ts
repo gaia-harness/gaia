@@ -3,12 +3,13 @@
  * frontmatter and directive comments (the `gaia:` and `gaia-` marker
  * spellings among them), no fence, rule or other wordless line added, removed
  * or changed beyond its surrounding whitespace, nor a directive moved among
- * them, no line inside a code fence or inline code span changed, and no text
+ * them, no code line or inline code span changed, and no text
  * moved across a directive or a wordless line. Any other
  * file is refused: a comment-only code change takes a scoped review instead,
  * since a wrong "prose only" skips the code review of a change.
  */
 import {PAGE_RELATIVE_PATH as GENERATED_LABELS_PAGE} from '../labels/docs.js';
+import {codeLines, inlineCodeOf, isFenceLine} from './markdown-code.js';
 
 /** Comment text a tool parses: changing it changes behavior. */
 const DIRECTIVE =
@@ -65,11 +66,6 @@ type MarkdownDirectives = {
   words: string[];
 };
 
-// A backtick after the opening run makes it inline code, not a fence.
-const isFenceLine = (trimmed: string): boolean =>
-  trimmed.startsWith('~~~') ||
-  (trimmed.startsWith('```') && !trimmed.replace(/^`+/, '').includes('`'));
-
 // A fence line (its info string is not prose) and any line with no letter or
 // digit, such as a rule or table separator, carry no word the alignment could
 // see move, so each is a marker the text around it may not cross.
@@ -81,46 +77,6 @@ const isWordlessLine = (line: string): boolean => {
   );
 };
 
-/**
- * The indexes of the lines between a fence's opening and closing lines, to the
- * end of the page when it never closes. A fence may sit in a blockquote or a
- * list item.
- */
-const fencedLines = (lines: readonly string[]): ReadonlySet<number> => {
-  const fenced = new Set<number>();
-  let fence = '';
-
-  for (const [index, line] of lines.entries()) {
-    const trimmed = line.replace(/^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?/, '').trim();
-    const run = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0] ?? '';
-
-    if (fence === '') {
-      if (isFenceLine(trimmed)) fence = run;
-    } else if (run.startsWith(fence) && run === trimmed) {
-      fence = '';
-    } else {
-      fenced.add(index);
-    }
-  }
-
-  return fenced;
-};
-
-// A span runs from a backtick run to the next run of the same length, within
-// one paragraph.
-const inlineCodeOf = (
-  lines: readonly string[],
-  fenced: ReadonlySet<number>
-): string[] =>
-  lines
-    .map((line, index) => (fenced.has(index) ? '' : line))
-    .join('\n')
-    .split(/\n\s*\n/)
-    .flatMap((paragraph) => [
-      ...paragraph.matchAll(/(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g),
-    ])
-    .map((match) => (match[2] ?? '').replaceAll(/\s+/g, ' '));
-
 const wordsOf = (text: string): string[] =>
   text
     .split(/\s+/)
@@ -129,7 +85,7 @@ const wordsOf = (text: string): string[] =>
 
 const markdownDirectives = (text = ''): MarkdownDirectives => {
   const lines = text.split('\n');
-  const fenced = fencedLines(lines);
+  const fenced = codeLines(lines);
   const keys: string[] = [];
   const markerOffsets: number[] = [];
   const segments: string[] = [];

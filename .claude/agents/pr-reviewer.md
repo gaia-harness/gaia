@@ -16,7 +16,7 @@ The dispatch prompt carries two lines:
 - `Bundle: <absolute path of the bundle directory>`
 - `Output: <absolute path of the JSON file to write>`
 
-On a re-review it also carries a re-check instruction naming earlier findings; follow it, and add an `"id"` key only to a re-reported finding that has one there.
+On a re-review it also carries a re-check instruction naming earlier findings; follow it.
 
 Lead with a tool call, not prose: your first action is a Read of `bundle.md` in the bundle directory, then a Read of every file it lists. The bundle holds:
 
@@ -58,9 +58,9 @@ Your Bash runs no gh write verb: never gh pr edit, gh pr merge, gh pr comment, g
 
 ## Output
 
-Write exactly one JSON array to the `Output:` path with the Write tool, `[]` when you found nothing. The file is the result; a summary alone is never read as one. Each entry has exactly these keys:
+Write exactly one JSON array to the `Output:` path with the Write tool, `[]` when you found nothing. The file is the result; a summary alone is never read as one. Each entry has exactly these keys, plus `id` on a re-reported finding that has one in the re-check instruction's findings file, and on no other:
 
-- `file`: a path from `changed-files.txt`; `CHANGELOG.md` for a finding about the CHANGELOG, only when the bundle says it is present; or exactly `PR body` for a finding about the PR body.
+- `file`: a path from `changed-files.txt`; `CHANGELOG.md` for a finding about the CHANGELOG, only when the bundle says it is present; or exactly `PR body` for a finding about the PR body. A re-reported finding takes the `file` the re-check instruction says to give, even when `changed-files.txt` does not list it.
 - `line`: the line at HEAD, a positive integer, or `null` when the finding has no single line (a missing test, a PR body claim).
 - `severity`: `Critical`, `Major` or `Minor`.
 - `security`: `true` or `false`.

@@ -15,11 +15,11 @@ import {
   markRunSecurity,
   runSecuritySet,
 } from './run-security.js';
+import {scopePrompt} from './scope-prompt.js';
 import {markSecuritySeen} from './security-seen.js';
 import type {Finding, FlowContext, Severity} from './state.js';
-import {logEvent, severities} from './state.js';
+import {isCriticalOrMajor, logEvent, severities} from './state.js';
 import {callStep, git, parseArray, stringOrEmpty} from './step-helpers.js';
-import {DELTA_PROMPT} from './tier.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
 
@@ -139,14 +139,7 @@ const reviewPrompt = (
       ]
     : []),
     readPrompt(context, 'review', {}).trim(),
-    ...(scope === undefined ?
-      []
-    : [
-        readPrompt(context, DELTA_PROMPT, {
-          CONTEXT_FILE: scope.contextFile,
-          PRIOR_FINDINGS_FILE: scope.priorFindingsFile,
-        }).trim(),
-      ]),
+    ...(scope === undefined ? [] : [scopePrompt(context, scope)]),
     ...checklists.map(({body}) => body),
   ].join('\n\n');
 };
@@ -203,8 +196,9 @@ type ReReport = {
  * review echoes from its prior findings; undefined when it holds none, or when
  * the entry names another file without flagging security, since that is a new
  * finding under a reused id. It reopens a re-reported fixed finding, since its
- * fix did not hold; any other keeps its outcome. An unflagged original with no
- * file takes the re-report's. A security flag or a higher severity on the
+ * fix did not hold, and a settled one it raises to Critical or Major, which
+ * would otherwise stand with nothing left to act on it; any other keeps its
+ * outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
  * re-report carries over, and neither is ever taken back; an unknown severity, or any
  * on a finding the challenger downgraded, is ignored.
  */
@@ -252,6 +246,12 @@ const absorbReReport = (
     severities.indexOf(severity) < severities.indexOf(original.severity)
   ) {
     original.severity = severity;
+
+    // A protected one already parks at Critical or Major.
+    if (isCriticalOrMajor(original) && original.outcome !== 'protected') {
+      original.outcome = 'open';
+      delete original.refutation;
+    }
   }
 
   if (entry.security === true) original.isFlaggedSecurity = true;

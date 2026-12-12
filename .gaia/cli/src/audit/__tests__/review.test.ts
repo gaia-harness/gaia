@@ -313,6 +313,52 @@ test('addFindings numbers on from the findings a source already has', () => {
   ).toEqual(['fix-review-1#2']);
 });
 
+test.each(['recorded', 'polish', 'refuted'] as const)(
+  'a re-report raising a %s finding to Critical reopens it',
+  (outcome) => {
+    const {context} = setup();
+    const [held] = addFindings(context, 'review', [
+      {file: 'src/a.ts', severity: 'Minor', summary: 'a'},
+    ]);
+    held!.outcome = outcome;
+
+    addFindings(context, 'fix-review-1', [
+      {file: 'src/a.ts', id: held!.id, severity: 'Critical', summary: 'a'},
+    ]);
+
+    expect(held).toMatchObject({outcome: 'open', severity: 'Critical'});
+  }
+);
+
+test('a whole-range scope takes the re-check without the delta instruction', async () => {
+  const {context, effects, specs} = setup();
+
+  effects.files.set(
+    `${MACHINERY}/.gaia/audit/prompts/review-delta.md`,
+    readFileSync(
+      path.join(REPOSITORY_ROOT, '.gaia/audit/prompts/review-delta.md'),
+      'utf8'
+    )
+  );
+
+  await runReview(
+    context,
+    {
+      label: 'Fix review',
+      scope: {
+        contextFile: '/f/context.diff',
+        isWholeRange: true,
+        priorFindingsFile: '/f/prior.json',
+      },
+      step: 'fix-review-1',
+    },
+    'base-sha...HEAD'
+  );
+
+  expect(specs[0]?.prompt).toContain('/f/prior.json');
+  expect(specs[0]?.prompt).not.toContain('/f/context.diff');
+});
+
 // The fix verifier's own path check: the paths it refuses, one per line, or
 // nothing when it accepts every one.
 const verifierRefusals = (paths: readonly string[]): string =>

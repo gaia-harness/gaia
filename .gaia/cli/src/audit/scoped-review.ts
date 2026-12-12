@@ -131,13 +131,21 @@ export const fixReviewRange = (
   logEvent(context, {kind: 'scope-unreadable', step});
 
   const plan = context.state.tier;
-  // A narrow run's unreadable scope widens; a full run keeps the fix range it
-  // reviewed before scopes existed.
-  const isNarrowRun = plan !== undefined && plan.tier !== 'full';
 
-  return withPriorFindings(
-    context,
-    isNarrowRun ? wholeBranch(context) : {range},
-    {label: step, priorFindings}
-  );
+  if (plan !== undefined && plan.tier !== 'full') {
+    return withPriorFindings(context, wholeBranch(context), {
+      label: step,
+      priorFindings,
+    });
+  }
+
+  // A full run keeps the fix range, so the review is told to read the
+  // enclosing functions the scope would have carried.
+  return {
+    range,
+    scope: {
+      ...writeWholeRangeScope(context, {label: step, priorFindings}),
+      isContextMissing: true,
+    },
+  };
 };

@@ -5,7 +5,14 @@ import type {Finding, FlowContext} from './state.js';
 import {git} from './step-helpers.js';
 
 /** A scoped review's two inputs, written into the audit folder. */
-export type ReviewScope = {contextFile: string; priorFindingsFile: string};
+export type ReviewScope = {
+  contextFile: string;
+  /** No file holds the enclosing functions, so the reviewer reads them. */
+  isContextMissing?: boolean;
+  /** The review reads its whole range: only the re-check applies. */
+  isWholeRange?: boolean;
+  priorFindingsFile: string;
+};
 
 // git's built-in function-context drivers, so `diff -W` widens a hunk to its
 // whole section or function rather than to a blank-line-bounded guess.
@@ -172,13 +179,15 @@ export const writeWholeRangeScope = (
     label,
     priorFindings,
   }: {label: string; priorFindings: readonly PriorFinding[]}
-): ReviewScope =>
-  writeScopeFiles(context, {
+): ReviewScope => ({
+  ...writeScopeFiles(context, {
     content:
       '# The changes could not be narrowed, so this file limits nothing: review every change in the range this review names.\n',
     label,
     priorFindings,
-  });
+  }),
+  isWholeRange: true,
+});
 
 const toRecordFinding = ({
   file,
@@ -229,7 +238,8 @@ export const recheckFindings = (
 /**
  * Every non-security finding the run holds, settled ones included, with its id:
  * a fix review that re-reads the whole branch would otherwise raise each again
- * as new. A re-report by id leaves a settled finding settled.
+ * as new. A re-report by id reopens a settled finding only when it raises it to
+ * Critical or Major.
  */
 export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>
   findings

@@ -39,21 +39,27 @@ export const branchChangesSince = (
   return sinceHead.filter((file) => branchPaths.has(file));
 };
 
+// One single-quoted entry, with or without a trailing comment.
+const ENFORCEMENT_ENTRY = /^'([^']*)'(?:\s+#.*)?$/;
+
 // The entries of HEAD's own list, read as text so none of the branch's code
-// runs. A list that cannot be read adds nothing: its file is on the merge
-// base's list, so editing it already needs the full audit.
-const headEnforcementPaths = (context: FlowContext): string[] => {
+// runs. Undefined when the block is missing or holds a line this cannot read:
+// the branch may have changed the list before the reviewed head, so a dropped
+// entry would narrow the audit of a path it lists.
+const headEnforcementPaths = (context: FlowContext): string[] | undefined => {
   const source = showAt(context, 'HEAD', ENFORCEMENT_LIST_PATH) ?? '';
   const lines = source.split('\n').map((line) => line.trim());
   const start = lines.indexOf('ENFORCEMENT_PATHS=(');
   const end = lines.indexOf(')', start + 1);
 
-  if (start === -1 || end === -1) return [];
+  if (start === -1 || end === -1) return undefined;
 
-  return lines
+  const entries = lines
     .slice(start + 1, end)
-    .filter((line) => line.startsWith("'"))
-    .map((line) => line.split("'", 2)[1] ?? '');
+    .filter((line) => line !== '' && !line.startsWith('#'))
+    .map((line) => ENFORCEMENT_ENTRY.exec(line)?.[1]);
+
+  return entries.every((entry) => entry !== undefined) ? entries : undefined;
 };
 
 /**
@@ -65,13 +71,18 @@ export const fullAuditReasons = (
   context: FlowContext,
   files: readonly string[]
 ): string[] => {
+  // With no path there is nothing a list could name.
+  if (files.length === 0) return [];
+
   const enforcement = tryReadEnforcementPaths(context);
 
-  if (enforcement === undefined) {
+  const atHead = headEnforcementPaths(context);
+
+  if (enforcement === undefined || atHead === undefined) {
     return ['the enforcement paths could not be read'];
   }
 
-  const enforced = new Set([...enforcement, ...headEnforcementPaths(context)]);
+  const enforced = new Set([...enforcement, ...atHead]);
 
   return files.flatMap((file) => {
     if (enforced.has(file)) return [`${file} is an enforcement path`];

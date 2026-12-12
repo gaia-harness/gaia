@@ -57,9 +57,10 @@ const fixAndHold = async (
 };
 
 // `found` adds to a review's findings the ones its re-reports reopened (that fix
-// did not hold) or raised to Critical or Major. A reopened one was already
+// did not hold) or raised to Critical or Major. A reopened fixed one was already
 // judged worth fixing, so only the new and the raised are challenged; a Minor
-// was never challenged, so a reopened one that is raised is too.
+// was never challenged, so a reopened one that is raised is too, as is a settled
+// one the raise reopened.
 const withReopened = async (
   context: FlowContext,
   review: () => Promise<Finding[]>
@@ -70,9 +71,13 @@ const withReopened = async (
     (finding) => !isCriticalOrMajor(finding)
   );
   const fixedMinors = fixed.filter((finding) => !isCriticalOrMajor(finding));
+  const settled = findings.filter(
+    (finding) => finding.outcome !== 'open' && finding.outcome !== 'fixed'
+  );
   const added = await review();
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
+    ...openFindings(settled),
     ...added,
   ];
 

@@ -29718,29 +29718,12 @@ var publicRunText = (rulings, calls, findings) => {
   };
 };
 
-// src/audit/security-seen.ts
-import path18 from "node:path";
-var securitySeenName = (pr) => `security-seen-${pr}`;
-var markSecuritySeen = ({
-  effects,
-  mainRoot,
-  pr
-}) => {
-  const directory = recordDirectory(mainRoot);
-  effects.mkdir(directory);
-  effects.writeFile(
-    path18.join(directory, securitySeenName(pr)),
-    `${effects.now().toISOString()}
-`
-  );
-};
-
 // src/audit/tier.ts
 import path26 from "node:path";
 
 // src/audit/path-classes.ts
 var import_picomatch = __toESM(require_picomatch2(), 1);
-import path19 from "node:path";
+import path18 from "node:path";
 var PATH_CLASSES_FILE = ".gaia/audit/path-classes.json";
 var LEGACY_SIGNAL_FILES = [
   ".gaia/audit/specialist-audit-signal.json",
@@ -29812,7 +29795,7 @@ var parseJson2 = (file2, text) => {
 var readLegacy = (effects, machineryRoot) => {
   const legacy = LEGACY_SIGNAL_FILES.map((file2) => ({
     file: file2,
-    text: effects.readFile(path19.join(machineryRoot, file2))
+    text: effects.readFile(path18.join(machineryRoot, file2))
   })).find((candidate2) => candidate2.text !== void 0);
   if (legacy?.text !== void 0) {
     const { file: file2, text } = legacy;
@@ -29840,7 +29823,7 @@ var readLegacy = (effects, machineryRoot) => {
   };
 };
 var readPathClasses = (effects, machineryRoot) => {
-  const text = effects.readFile(path19.join(machineryRoot, PATH_CLASSES_FILE));
+  const text = effects.readFile(path18.join(machineryRoot, PATH_CLASSES_FILE));
   if (text === void 0) return readLegacy(effects, machineryRoot);
   const parsedJson = parseJson2(PATH_CLASSES_FILE, text);
   if (!parsedJson.ok) return parsedJson.result;
@@ -29882,7 +29865,7 @@ var EXIT_CODES = {
 
 // src/labels/registry.ts
 import { existsSync as existsSync3, readFileSync as readFileSync5 } from "node:fs";
-import path20 from "node:path";
+import path19 from "node:path";
 
 // src/schemas/labels.ts
 var LABEL_AXES = [
@@ -30019,10 +30002,10 @@ var summarizeZodError = (filePath, error62) => {
 };
 
 // src/labels/registry.ts
-var labelsRegistryPath = (repoRoot) => path20.join(repoRoot, ".gaia", "labels.json");
-var forensicsWorkflowPath = (repoRoot) => path20.join(repoRoot, ".github", "workflows", "forensics-triage.yml");
+var labelsRegistryPath = (repoRoot) => path19.join(repoRoot, ".gaia", "labels.json");
+var forensicsWorkflowPath = (repoRoot) => path19.join(repoRoot, ".github", "workflows", "forensics-triage.yml");
 var hasDependabot = (repoRoot) => ["dependabot.yml", "dependabot.yaml"].some(
-  (fileName) => existsSync3(path20.join(repoRoot, ".github", fileName))
+  (fileName) => existsSync3(path19.join(repoRoot, ".github", fileName))
 );
 var readRegistry = (repoRoot) => {
   const filePath = labelsRegistryPath(repoRoot);
@@ -30061,7 +30044,7 @@ var suggestedColorFor = (registry2, name) => {
   const family = registry2.labels.filter((entry) => entry.color !== null && entry.name.startsWith(prefix)).toSorted((a, b) => a.name.localeCompare(b.name));
   return family[0]?.color ?? null;
 };
-var resolveAudience = (repoRoot) => existsSync3(path20.join(repoRoot, ".gaia", "cli", "src")) ? "maintainer" : "adopter";
+var resolveAudience = (repoRoot) => existsSync3(path19.join(repoRoot, ".gaia", "cli", "src")) ? "maintainer" : "adopter";
 var resolveFeatures = (repoRoot) => {
   const features = ["tech-debt"];
   if (hasDependabot(repoRoot)) features.push("dependabot");
@@ -30074,6 +30057,48 @@ var maintainerMarker = (edge) => `<!-- gaia:maintainer-only:${edge} -->`;
 var MAINTAINER_START_MARKER = maintainerMarker("start");
 var MAINTAINER_END_MARKER = maintainerMarker("end");
 var PAGE_RELATIVE_PATH = "wiki/concepts/GitHub Labels.md";
+
+// src/audit/markdown-code.ts
+var isFenceLine = (trimmed) => trimmed.startsWith("~~~") || trimmed.startsWith("```") && !trimmed.replace(/^`+/, "").includes("`");
+var fencedLines = (lines2) => {
+  const fenced = /* @__PURE__ */ new Set();
+  let fence2 = "";
+  for (const [index, line] of lines2.entries()) {
+    const trimmed = line.replace(/^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?/, "").trim();
+    const run84 = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0] ?? "";
+    if (fence2 === "") {
+      if (isFenceLine(trimmed)) fence2 = run84;
+    } else if (run84.startsWith(fence2) && run84 === trimmed) {
+      fence2 = "";
+    } else {
+      fenced.add(index);
+    }
+  }
+  return fenced;
+};
+var INDENTED = /^(?: {0,3}>[ \t]?)*(?: {4}| {0,3}\t)/;
+var codeLines = (lines2) => {
+  const code = fencedLines(lines2);
+  let depth = 0;
+  for (const [index, line] of lines2.entries()) {
+    if (!code.has(index)) {
+      const tags = [
+        ...line.replaceAll(/(`+)[^`]*\1/g, "").matchAll(/<(\/?)(?:pre|code)\b/gi)
+      ];
+      const opens = tags.some((tag) => tag[1] === "");
+      if (depth > 0 || opens || INDENTED.test(line) && line.trim() !== "") {
+        code.add(index);
+      }
+      for (const tag of tags) {
+        depth = tag[1] === "" ? depth + 1 : Math.max(0, depth - 1);
+      }
+    }
+  }
+  return code;
+};
+var inlineCodeOf = (lines2, code) => lines2.map((line, index) => code.has(index) ? "" : line).join("\n").split(/\n\s*\n/).flatMap((paragraph) => [
+  ...paragraph.matchAll(/(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g)
+]).map((match) => (match[2] ?? "").replaceAll(/\s+/g, " "));
 
 // src/audit/prose-only.ts
 var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|\w:\s*(?:ignore|skip|disable)\b|\bnosem(?:grep)?\b|\bNOSONAR\b|kics-scan|\b(?:lgtm|codeql)\s*\[|\w-ignore\b|actionlint\s+ignore|\w(?:lint|check)[-:\s]*(?:disable|enable|ignore|allow)|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist|renovate:|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
@@ -30091,34 +30116,14 @@ var frontmatterOf = (text = "") => {
   return [blockAtStart(body), blockAtStart(body.trimStart())].join("\0");
 };
 var MARKDOWN_DIRECTIVE = /markdownlint-|^<!--\s*#?(?:end)?region\b|^<!--\s*gaia[:-]/;
-var isFenceLine = (trimmed) => trimmed.startsWith("~~~") || trimmed.startsWith("```") && !trimmed.replace(/^`+/, "").includes("`");
 var isWordlessLine = (line) => {
   const trimmed = line.trim();
   return trimmed !== "" && (isFenceLine(trimmed) || !/[\p{L}\p{N}]/u.test(trimmed));
 };
-var fencedLines = (lines2) => {
-  const fenced = /* @__PURE__ */ new Set();
-  let fence2 = "";
-  for (const [index, line] of lines2.entries()) {
-    const trimmed = line.replace(/^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?/, "").trim();
-    const run84 = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0] ?? "";
-    if (fence2 === "") {
-      if (isFenceLine(trimmed)) fence2 = run84;
-    } else if (run84.startsWith(fence2) && run84 === trimmed) {
-      fence2 = "";
-    } else {
-      fenced.add(index);
-    }
-  }
-  return fenced;
-};
-var inlineCodeOf = (lines2, fenced) => lines2.map((line, index) => fenced.has(index) ? "" : line).join("\n").split(/\n\s*\n/).flatMap((paragraph) => [
-  ...paragraph.matchAll(/(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g)
-]).map((match) => (match[2] ?? "").replaceAll(/\s+/g, " "));
 var wordsOf = (text) => text.split(/\s+/).map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "")).filter((word) => word !== "");
 var markdownDirectives = (text = "") => {
   const lines2 = text.split("\n");
-  const fenced = fencedLines(lines2);
+  const fenced = codeLines(lines2);
   const keys = [];
   const markerOffsets = [];
   const segments = [];
@@ -30260,7 +30265,7 @@ var whyNotProse = ({
 };
 
 // src/audit/security-record.ts
-import path21 from "node:path";
+import path20 from "node:path";
 var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed" && (finding.outcome !== "refuted" || isFlagged(finding));
 var isStandingSecurity = (finding) => isUnfixedSecurity(finding) && finding.outcome !== "refuted";
 var securityRecordName = (pr) => `security-${pr}.json`;
@@ -30280,7 +30285,7 @@ var writeSecurityRecord = ({
   mainRoot,
   pr
 }, head, findings) => {
-  const file2 = path21.join(recordDirectory(mainRoot), securityRecordName(pr));
+  const file2 = path20.join(recordDirectory(mainRoot), securityRecordName(pr));
   const text = isAdded ? effects.readFile(file2) : void 0;
   const earlier = writtenRecordSchema.safeParse(
     text === void 0 ? { findings: [] } : parseJson(text)
@@ -30313,6 +30318,23 @@ var writeSecurityRecord = ({
     ...earlier.data.findings,
     ...unfixed.filter((finding) => !kept.has(entryKey(finding)))
   ]);
+};
+
+// src/audit/security-seen.ts
+import path21 from "node:path";
+var securitySeenName = (pr) => `security-seen-${pr}`;
+var markSecuritySeen = ({
+  effects,
+  mainRoot,
+  pr
+}) => {
+  const directory = recordDirectory(mainRoot);
+  effects.mkdir(directory);
+  effects.writeFile(
+    path21.join(directory, securitySeenName(pr)),
+    `${effects.now().toISOString()}
+`
+  );
 };
 
 // src/audit/fix-commit.ts
@@ -30861,20 +30883,24 @@ var branchChangesSince = (context, head) => {
   const branchPaths = /* @__PURE__ */ new Set([...onBranch, ...onBranchThen]);
   return sinceHead.filter((file2) => branchPaths.has(file2));
 };
+var ENFORCEMENT_ENTRY = /^'([^']*)'(?:\s+#.*)?$/;
 var headEnforcementPaths = (context) => {
   const source = showAt(context, "HEAD", ENFORCEMENT_LIST_PATH) ?? "";
   const lines2 = source.split("\n").map((line) => line.trim());
   const start = lines2.indexOf("ENFORCEMENT_PATHS=(");
   const end = lines2.indexOf(")", start + 1);
-  if (start === -1 || end === -1) return [];
-  return lines2.slice(start + 1, end).filter((line) => line.startsWith("'")).map((line) => line.split("'", 2)[1] ?? "");
+  if (start === -1 || end === -1) return void 0;
+  const entries = lines2.slice(start + 1, end).filter((line) => line !== "" && !line.startsWith("#")).map((line) => ENFORCEMENT_ENTRY.exec(line)?.[1]);
+  return entries.every((entry) => entry !== void 0) ? entries : void 0;
 };
 var fullAuditReasons = (context, files) => {
+  if (files.length === 0) return [];
   const enforcement = tryReadEnforcementPaths(context);
-  if (enforcement === void 0) {
+  const atHead = headEnforcementPaths(context);
+  if (enforcement === void 0 || atHead === void 0) {
     return ["the enforcement paths could not be read"];
   }
-  const enforced = /* @__PURE__ */ new Set([...enforcement, ...headEnforcementPaths(context)]);
+  const enforced = /* @__PURE__ */ new Set([...enforcement, ...atHead]);
   return files.flatMap((file2) => {
     if (enforced.has(file2)) return [`${file2} is an enforcement path`];
     const status = protectedPathStatus(context, file2, { alsoRoot: context.root });
@@ -31015,7 +31041,7 @@ var findSeed = (context, { driver, records }) => {
     (record2) => isAncestor(context, record2.head) && isAncestor(context, record2.reviewed_head ?? record2.head)
   );
 };
-var TEST_FILE2 = /(?:[._-](?:test|spec|e2e)\.[cm]?[jt]sx?|\.bats|^test_.*\.py|_test\.(?:py|go|rb|sh)|_spec\.rb)$/;
+var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.py|_spec\.rb)$/;
 var isBesideTest = (context, file2) => {
   const folder = path26.posix.dirname(file2);
   const listed = git(context, "ls-files", "-z", "--", `:(literal)${folder}`);
@@ -31104,6 +31130,19 @@ var planTier = (context, { driver, isSpecialist }) => {
 };
 var widenedPlan = (reason) => full(reason);
 
+// src/audit/scope-prompt.ts
+var scopePrompt = (context, scope) => {
+  const prompt = readPrompt(context, DELTA_PROMPT, {
+    CONTEXT_FILE: scope.contextFile,
+    PRIOR_FINDINGS_FILE: scope.priorFindingsFile
+  }).trim();
+  if (scope.isWholeRange !== true) return prompt;
+  return [
+    ...scope.isContextMissing === true ? ["Read each changed hunk with its whole enclosing function or section."] : [],
+    ...prompt.split(/\n\s*\n/).slice(1)
+  ].join("\n\n");
+};
+
 // src/audit/review.ts
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
 var readChecklist = (context, fileName) => {
@@ -31167,12 +31206,7 @@ var reviewPrompt = (context, { range, scope, step }) => {
       }).trim()
     ] : [],
     readPrompt(context, "review", {}).trim(),
-    ...scope === void 0 ? [] : [
-      readPrompt(context, DELTA_PROMPT, {
-        CONTEXT_FILE: scope.contextFile,
-        PRIOR_FINDINGS_FILE: scope.priorFindingsFile
-      }).trim()
-    ],
+    ...scope === void 0 ? [] : [scopePrompt(context, scope)],
     ...checklists.map(({ body }) => body)
   ].join("\n\n");
 };
@@ -31219,6 +31253,10 @@ var absorbReReport = (context, entry) => {
   const severity = namedSeverity(entry.severity);
   if (severity !== void 0 && original.challenger !== "downgrade" && severities.indexOf(severity) < severities.indexOf(original.severity)) {
     original.severity = severity;
+    if (isCriticalOrMajor(original) && original.outcome !== "protected") {
+      original.outcome = "open";
+      delete original.refutation;
+    }
   }
   if (entry.security === true) original.isFlaggedSecurity = true;
   return { isElsewhere, original };
@@ -32648,10 +32686,13 @@ var writeReviewScope = (context, {
 var writeWholeRangeScope = (context, {
   label,
   priorFindings
-}) => writeScopeFiles(context, {
-  content: "# The changes could not be narrowed, so this file limits nothing: review every change in the range this review names.\n",
-  label,
-  priorFindings
+}) => ({
+  ...writeScopeFiles(context, {
+    content: "# The changes could not be narrowed, so this file limits nothing: review every change in the range this review names.\n",
+    label,
+    priorFindings
+  }),
+  isWholeRange: true
 });
 var toRecordFinding = ({
   file: file2,
@@ -33347,12 +33388,19 @@ var fixReviewRange = (context, step, fix) => {
   if (scope !== void 0) return { range, scope };
   logEvent(context, { kind: "scope-unreadable", step });
   const plan = context.state.tier;
-  const isNarrowRun = plan !== void 0 && plan.tier !== "full";
-  return withPriorFindings(
-    context,
-    isNarrowRun ? wholeBranch(context) : { range },
-    { label: step, priorFindings }
-  );
+  if (plan !== void 0 && plan.tier !== "full") {
+    return withPriorFindings(context, wholeBranch(context), {
+      label: step,
+      priorFindings
+    });
+  }
+  return {
+    range,
+    scope: {
+      ...writeWholeRangeScope(context, { label: step, priorFindings }),
+      isContextMissing: true
+    }
+  };
 };
 
 // src/audit/run.ts
@@ -33372,9 +33420,13 @@ var withReopened = async (context, review) => {
     (finding) => !isCriticalOrMajor(finding)
   );
   const fixedMinors = fixed.filter((finding) => !isCriticalOrMajor(finding));
+  const settled = findings.filter(
+    (finding) => finding.outcome !== "open" && finding.outcome !== "fixed"
+  );
   const added = await review();
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
+    ...openFindings(settled),
     ...added
   ];
   return {
