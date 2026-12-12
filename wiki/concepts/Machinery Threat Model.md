@@ -16,6 +16,8 @@ GAIA's harness: its hooks, scripts, CLI, audit driver, gates and configuration u
 
 Code that reads content from outside the repository is not machinery for this page, whatever its path: see `## Still adversarial`.
 
+An adopter's own hooks and skills are not machinery: they keep the full review lens, like the rest of the adopter's code.
+
 ## Actors
 
 - **The maintainer and the adopter** are trusted.
