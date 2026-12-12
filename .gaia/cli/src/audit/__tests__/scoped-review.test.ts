@@ -277,6 +277,25 @@ describe('a fix review', () => {
     });
   });
 
+  test.each<[string, World]>([
+    ['protected path', {protectedPaths: ['src/a.ts']}],
+    ['unreadable fix paths', {namesFail: true}],
+  ])(
+    'a whole-branch fix review in a run holding a security finding is handed no other finding either (%s)',
+    (_case, world) => {
+      const context = contextFor(world);
+
+      context.state.findings.push(
+        finding({isSecurity: true}),
+        finding({file: 'src/b.ts', id: 'review#2'})
+      );
+
+      expect(fixReviewRange(context, 'fix-review-1', fix)).toEqual({
+        range: `${BASE}...HEAD`,
+      });
+    }
+  );
+
   test.each<[string, Finding['outcome'], World]>([
     ['protected path, open', 'open', {protectedPaths: ['src/a.ts']}],
     ['protected path, fixed', 'fixed', {protectedPaths: ['src/a.ts']}],
