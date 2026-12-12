@@ -181,7 +181,7 @@ EOF
 }
 
 @test "route-fix routes each fix finding, an audit or human fix waits on its commit, and dropped records the member's evidence and makes the finding undecided again" {
-  local number
+  local number changelog_fix
   review_folder feat/review
   alf_set_line .claude/rules/maintainers/harness-triage-threshold.md 1 marker
   alf_commit marker
@@ -220,9 +220,12 @@ EOF
   [ "$status" -eq 0 ] || return 1
   record fixed --root "$ALF_ROOT" --id pr-4
   [ "$status" -eq 1 ] || return 1
-  record fixed --root "$ALF_ROOT" --id pr-4 --commit "$HEAD_SHA"
-  [ "$status" -eq 0 ] || return 1
-  [ "$(recorded '.review_fix_commits | join(",")')" = "$HEAD_SHA" ] || return 1
+  alf_set_line CHANGELOG.md 1 "entry"
+  alf_commit "add the entry"
+  changelog_fix="$ALF_COMMIT"
+  record fixed --root "$ALF_ROOT" --id pr-4 --commit "$changelog_fix"
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  [ "$(recorded '.review_fix_commits | join(",")')" = "$changelog_fix" ] || return 1
   record fixed --root "$ALF_ROOT" --id pr-1
   [ "$status" -eq 1 ] || return 1
   [ "$output" = "pr-1: a fix routed audit needs --commit <sha>" ] || return 1
@@ -242,6 +245,33 @@ EOF
   [ "$(recorded '.findings[4] | "\(.dropped_by)|\(.fix_state)|\(.disposition)"')" = "code-audit-frontend: the line is guarded two calls up|dropped|null" ] || return 1
   record dispose --id pr-5 --disposition dismiss --reason "the line is guarded two calls up"
   [ "$status" -eq 0 ] || return 1
+}
+
+# bats test_tags=protected
+@test "fixed takes only a commit after the reviewed head that changes the finding's file" {
+  local unrelated
+  review_folder feat/review
+  ran_review "$(entry src/a.sh 3 Major false)" || return 1
+  record dispose --id pr-1 --disposition fix
+  [ "$status" -eq 0 ] || return 1
+  record route-fix --root "$ALF_ROOT" --id pr-1
+  [ "$status" -eq 0 ] || return 1
+  cp "$RUN_FOLDER/pr-review.json" "$BATS_TEST_TMPDIR/before.json"
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$HEAD_SHA"
+  [ "$status" -eq 1 ] || return 1
+  [ "$output" = "pr-1: commit ${HEAD_SHA:0:12} is not a commit after the reviewed head" ] || return 1
+  alf_set_line README.md 1 "unrelated"
+  alf_commit "touch another file"
+  unrelated="$ALF_COMMIT"
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$unrelated"
+  [ "$status" -eq 1 ] || return 1
+  [ "$output" = "pr-1: commit ${unrelated:0:12} does not change src/a.sh" ] || return 1
+  cmp -s "$BATS_TEST_TMPDIR/before.json" "$RUN_FOLDER/pr-review.json" || return 1
+  alf_set_line src/a.sh 3 "repaired"
+  alf_commit "repair the line"
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$ALF_COMMIT"
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  [ "$(recorded '.review_fix_commits | join(",")')" = "$ALF_COMMIT" ] || return 1
 }
 
 # bats test_tags=protected

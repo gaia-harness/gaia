@@ -187,6 +187,16 @@ const postStatusAndHandOff = (
   }
 };
 
+// A run that parked on its own cause keeps it: a fix commit it has not pushed
+// yet moves the local head off the PR's on every such park.
+const movedHeadReason = (summary: AuditSummary, prHead: string): string => {
+  const mismatch = `the PR head ${prHead.slice(0, 9) || 'unknown'} is not the audited head`;
+
+  return summary.verdict === 'parked' && summary.reason !== '' ?
+      `${summary.reason}; ${mismatch}`
+    : mismatch;
+};
+
 /**
  * Publishes a verdict. Parked: the record, the comment, the build cost, the
  * status, then the park. Clean: the same steps then ready, with the clean
@@ -227,7 +237,7 @@ export const publishVerdict = (
     if (prHead !== summary.head) {
       published = {
         ...summary,
-        reason: `the PR head ${prHead.slice(0, 9) || 'unknown'} is not the audited head`,
+        reason: movedHeadReason(summary, prHead),
         verdict: 'parked',
       };
       statusHead = prHead || summary.head;

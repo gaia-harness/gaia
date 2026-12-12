@@ -598,6 +598,19 @@ describe('publishVerdict', () => {
     ).toEqual(expect.arrayContaining(['--reason', 'audit', '--pr', '12']));
   });
 
+  test('a park on a moved PR head keeps its own reason', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+    const published = publishVerdict(
+      contextFor(effects),
+      summary({reason: 'the prose fix left 2 unfixed', verdict: 'parked'})
+    );
+
+    expect(published.reason).toContain('the prose fix left 2 unfixed');
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      'the prose fix left 2 unfixed'
+    );
+  });
+
   test('an empty park reason still parks with a detail the park script accepts', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 

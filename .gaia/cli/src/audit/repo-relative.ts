@@ -1,7 +1,9 @@
 /** A reviewer's cited file as a repository-relative path. */
 import {realpathSync} from 'node:fs';
 import path from 'node:path';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {FlowContext} from './state.js';
+import {git} from './step-helpers.js';
 
 // Whatever can stand before a path: quotes, brackets and Claude's `@` mention.
 const BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
@@ -22,12 +24,8 @@ const EXTENSION_PATH =
 // ending in an extension. Between quotes any extension ends a name; unquoted,
 // only a Markdown one (the pages whose names hold spaces). Either way no word
 // may point to another file or a location, so that `README.md or CLAUDE.md`
-// and `a.ts documented in README.md` stay their first file. Cutting a name
-// short widens the security rule only when every spelling is cut alike: a
-// non-Markdown name with a space after an extension-like dot is cut short when
-// bare but kept whole when quoted, so its two spellings compare as different
-// files and the security rule does not carry from one to the other. The words
-// are matched in lower case, so a Title Case page name keeps its `And`.
+// and `a.ts documented in README.md` stay their first file. The words are
+// matched in lower case, so a Title Case page name keeps its `And`.
 const nameRestPattern = (extension: string): RegExp =>
   new RegExp(
     String.raw`^(?:\s+(?!(?:(?:and|also|are|as|at|but|by|for|from|has|in|is|lines?|near|nor|of|on|or|per|see|than|then|to|versus|via|vs|with)(?![\p{L}\p{N}])|[&+|=<>]|->))[^\s./:;,()[\]@#]+)+\.${extension}(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))`,
@@ -71,6 +69,81 @@ export const citedPath = (cited: string): string => {
   }
 
   return named;
+};
+
+// A character that can sit inside a path. A tracked path starts a match only
+// where none comes before it, so `ba.ts` never matches a tracked `a.ts`.
+const PATH_CHARACTER = /[\p{L}\p{M}\p{N}._/$~+-]/u;
+// What, after a match, means the cited path goes on: a path character, or a
+// `.` before one (a `.` that ends the sentence does not).
+const CONTINUES_PATH = /^(?:[\p{L}\p{M}\p{N}_/$~+-]|\.[\p{L}\p{N}])/u;
+
+// The longest tracked path starting at `start` that the cited path does not
+// go on past.
+const longestAt = (
+  cited: string,
+  start: number,
+  tracked: ReadonlySet<string>
+): string | undefined => {
+  for (let end = cited.length; end > start; end -= 1) {
+    const candidate = cited.slice(start, end);
+
+    if (tracked.has(candidate) && !CONTINUES_PATH.test(cited.slice(end))) {
+      return candidate;
+    }
+  }
+
+  return undefined;
+};
+
+/**
+ * The tracked file a cited value names: the earliest place a tracked path
+ * starts, taking the longest one there. Matching the files that exist needs
+ * no rule for where a path ends, which a spelling the rules did not foresee
+ * (quotes around a name with a space, a location note inside them) defeats.
+ */
+export const trackedPath = (
+  cited: string,
+  tracked: ReadonlySet<string> | undefined
+): string | undefined => {
+  if (tracked === undefined) return undefined;
+
+  for (let start = 0; start < cited.length; start += 1) {
+    const isPathStart =
+      start === 0 || !PATH_CHARACTER.test(cited.charAt(start - 1));
+    const found = isPathStart ? longestAt(cited, start, tracked) : undefined;
+
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+};
+
+/**
+ * The files a finding can name: those tracked at HEAD and those the branch
+ * deleted. Undefined when git cannot list them, which leaves each finding to
+ * its cited path.
+ */
+export const trackedFiles = (
+  context: Pick<FlowContext, 'base' | 'effects' | 'root'>
+): ReadonlySet<string> | undefined => {
+  const listed = git(context, ...gitZArgs('ls-files'));
+  const deleted = git(
+    context,
+    ...gitZArgs('diff', [
+      '--name-only',
+      '--no-renames',
+      '--diff-filter=D',
+      `${context.base}...HEAD`,
+    ])
+  );
+
+  if (listed.exitCode !== 0 || deleted.exitCode !== 0) return undefined;
+
+  return new Set([
+    ...splitZStream(listed.stdout),
+    ...splitZStream(deleted.stdout),
+  ]);
 };
 
 // The path resolved and, when it exists, its real path: a root with a

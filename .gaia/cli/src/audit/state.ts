@@ -92,6 +92,8 @@ export type Finding = {
   /** The step that raised it: a review, the PR review, CI. */
   source: string;
   summary: string;
+  /** The tracked file `file` names, when one matches (`trackedPath`). */
+  trackedFile?: string;
 };
 
 /** One leftover the audit recorded and did not fix, for `/gaia-residue`. */

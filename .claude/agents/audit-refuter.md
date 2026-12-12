@@ -21,7 +21,7 @@ Report exactly one verdict:
 - STANDS: no concrete counter-evidence found.
 - REQUIREMENT-CONFLICT: every repair of the finding breaks a stated requirement under the finding's condition; quote the requirement the finding rests on and the one any repair would break.
 
-Do not refute on intuition. If you cannot cite counter-evidence, the verdict is STANDS.
+Do not refute on intuition. If you cannot cite counter-evidence, the verdict is STANDS. Counter-evidence against the harm the finding argues, while the gap itself still occurs, is DOWNGRADE at most: an HttpOnly cookie keeps a value from page scripts, never from loader data, served HTML, responses or logs.
 
 **A dispute.** The fixer declined to repair the finding. Decide it from the recorded requirements alone, reading code only to locate what the finding names. Report exactly one verdict:
 - BRIEF-REQUIRES: quote the requirement that requires the fix.

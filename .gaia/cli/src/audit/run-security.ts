@@ -32,6 +32,14 @@ export const comparableFile = (file: string): string => {
     );
 };
 
+/**
+ * The file findings compare a finding by: the tracked file it names, else its
+ * cited path normalized. Both are repository paths, so the two forms compare.
+ */
+export const findingFile = (
+  finding: Pick<Finding, 'file' | 'trackedFile'>
+): string => finding.trackedFile ?? comparableFile(finding.file);
+
 /** The reviewer's own flag; a finding built without one counts its mark. */
 export const isFlagged = (finding: Finding): boolean =>
   finding.isFlaggedSecurity ?? finding.isSecurity;
@@ -45,17 +53,15 @@ export const runSecuritySet = (
   );
 
   return {
-    files: new Set(security.map((finding) => comparableFile(finding.file))),
+    files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
     // file, so every finding counts as security for publication.
-    isEveryFile: security.some(
-      (finding) => comparableFile(finding.file) === ''
-    ),
+    isEveryFile: security.some((finding) => findingFile(finding) === ''),
   };
 };
 
 const isCoveredBy = (set: RunSecuritySet, finding: Finding): boolean =>
-  set.isEveryFile || set.files.has(comparableFile(finding.file));
+  set.isEveryFile || set.files.has(findingFile(finding));
 
 /** Whether this run holds a security finding a later stage must not narrow around. */
 export const holdsSecurity = (findings: readonly Finding[]): boolean =>

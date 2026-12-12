@@ -720,12 +720,12 @@ describe('two paths that share a prefix up to a space or bracket', () => {
     ['wiki/decisions/Next.js upgrade.md', 'wiki/decisions/Next.js setup.md'],
   ])('a security finding in %s, beside one in %s', (flagged, plain) => {
     test.each([
-      (file: string) => file,
-      (file: string) => `${file}:12`,
-      (file: string) => `"${file}", line 12`,
+      ['bare', (file: string) => file],
+      ['with a line', (file: string) => `${file}:12`],
+      ['quoted with a line', (file: string) => `"${file}", line 12`],
     ])(
-      'keeps only the same whole file out of the public summary, spelled as %s',
-      (spelled) => {
+      'keeps only the same whole file out of the public summary, spelled %s',
+      (_label, spelled) => {
         const context = flowContext();
 
         addFindings(context, 'review', [
@@ -987,5 +987,76 @@ describe('the publish backstop keeps findings marked security out of the public 
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).not.toContain(
       'a plain CI note'
     );
+  });
+});
+
+describe('a cited file matched against the files the repository tracks', () => {
+  const TRACKED = [
+    'a.ts',
+    'src/Next.js',
+    'src/Next.js Upgrade.ts',
+    'src/a b.ts',
+    'src/a b.tsx',
+  ];
+  const DELETED = ['old/Gone.js Page.ts'];
+
+  const trackingContext = (): FlowContext & {effects: FakeEffects} => {
+    const context = flowContext();
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (call.args.includes('ls-files'))
+          return ok(`${TRACKED.join('\0')}\0`);
+
+        if (call.args.includes('--diff-filter=D')) {
+          return ok(`${DELETED.join('\0')}\0`);
+        }
+
+        return ok(`${HEAD}\n`);
+      },
+    });
+
+    return {...context, effects};
+  };
+
+  test.each([
+    [
+      'quoted and bare spellings',
+      '`src/Next.js Upgrade.ts`',
+      'src/Next.js Upgrade.ts',
+    ],
+    ['a bare name and its quoted location note', 'a.ts', '`see a.ts`'],
+    [
+      'spellings of a file the branch deleted',
+      '"old/Gone.js Page.ts"',
+      'old/Gone.js Page.ts:4',
+    ],
+  ])('%s match one file', (_label, flagged, plain) => {
+    const context = trackingContext();
+
+    addFindings(context, 'review', [
+      {file: flagged, security: true, summary: 'flagged'},
+    ]);
+
+    const [added] = addFindings(context, 'pr-review', [
+      {file: plain, summary: 'the plain report'},
+    ]);
+
+    expect(added?.isSecurity).toBe(true);
+  });
+
+  test('two tracked files sharing a prefix up to an extension stay apart', () => {
+    const context = trackingContext();
+
+    addFindings(context, 'review', [
+      {file: 'src/a b.tsx', security: true, summary: 'flagged'},
+    ]);
+
+    const [other, same] = addFindings(context, 'pr-review', [
+      {file: '`src/a b.ts`, line 3', summary: 'the other file'},
+      {file: 'src/a b.tsx:3', summary: 'the same file'},
+    ]);
+
+    expect(other?.isSecurity).toBe(false);
+    expect(same?.isSecurity).toBe(true);
   });
 });

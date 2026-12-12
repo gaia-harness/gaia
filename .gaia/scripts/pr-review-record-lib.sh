@@ -261,6 +261,17 @@ cmd_fixed() {
   fi
   if [ -n "$COMMIT" ]; then
     full_commit="$(_gaia_loop_git -C "$ROOT" rev-parse --verify --quiet "$COMMIT^{commit}")" || die_usage "--commit is not a commit: $COMMIT"
+    # The merge gate passes a listed fix commit as reviewed, so a mistyped or
+    # wrong sha would let an unreviewed commit through. The finding's file is
+    # a changed path exactly, as `outcome` checked it.
+    local reviewed_head file
+    reviewed_head="$(jq -r '.reviewed_head' "$RECORD_FILE")"
+    if [ "$full_commit" = "$reviewed_head" ] || ! _gaia_loop_git -C "$ROOT" merge-base --is-ancestor "$reviewed_head" "$full_commit" 2>/dev/null; then
+      refuse "$FINDING_ID: commit ${full_commit:0:12} is not a commit after the reviewed head"
+    fi
+    file="$(finding_field '.file')"
+    _gaia_loop_git -C "$ROOT" diff-tree --no-commit-id --name-only -r "$full_commit" | grep -qxF -- "$file" \
+      || refuse "$FINDING_ID: commit ${full_commit:0:12} does not change $file"
   fi
   jq --arg id "$FINDING_ID" --arg commit "$full_commit" '
     .findings |= map(if .id == $id then .fix_state = "fixed" | .fix_commits += (if $commit == "" then [] else [$commit] end) else . end)

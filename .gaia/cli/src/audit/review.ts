@@ -8,7 +8,7 @@ import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
 import {absorbReReport, namedSeverity} from './re-report.js';
-import {repoRelative} from './repo-relative.js';
+import {repoRelative, trackedFiles, trackedPath} from './repo-relative.js';
 import type {ReviewScope} from './review-scope.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {scopePrompt} from './scope-prompt.js';
@@ -188,6 +188,7 @@ export const addFindings = (
   const sha = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : '';
   let count = findings.filter((finding) => finding.source === source).length;
+  const tracked = raw.length === 0 ? undefined : trackedFiles(context);
   const reFlagged: Finding[] = [];
   const added = raw
     .filter(
@@ -195,7 +196,7 @@ export const addFindings = (
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
     .filter((entry) => {
-      const reReport = absorbReReport(context, entry);
+      const reReport = absorbReReport(context, entry, tracked);
 
       if (reReport === undefined) return true;
 
@@ -205,11 +206,13 @@ export const addFindings = (
     })
     .map((entry): Finding => {
       count += 1;
+      const file = repoRelative(context, stringOrEmpty(entry.file));
+      const trackedFile = trackedPath(file, tracked);
 
       return {
         category: stringOrEmpty(entry.category) || 'defect',
         failureScenario: stringOrEmpty(entry.failure_scenario),
-        file: repoRelative(context, stringOrEmpty(entry.file)),
+        file,
         id: `${source}#${count}`,
         isFlaggedSecurity: entry.security === true,
         isSecurity: entry.security === true,
@@ -220,6 +223,7 @@ export const addFindings = (
         severity: readSeverity(entry.severity),
         source,
         summary: stringOrEmpty(entry.summary),
+        ...(trackedFile === undefined ? {} : {trackedFile}),
       };
     });
 

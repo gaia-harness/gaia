@@ -29660,6 +29660,43 @@ var citedPath = (cited) => {
   }
   return named;
 };
+var PATH_CHARACTER = /[\p{L}\p{M}\p{N}._/$~+-]/u;
+var CONTINUES_PATH = /^(?:[\p{L}\p{M}\p{N}_/$~+-]|\.[\p{L}\p{N}])/u;
+var longestAt = (cited, start, tracked2) => {
+  for (let end = cited.length; end > start; end -= 1) {
+    const candidate2 = cited.slice(start, end);
+    if (tracked2.has(candidate2) && !CONTINUES_PATH.test(cited.slice(end))) {
+      return candidate2;
+    }
+  }
+  return void 0;
+};
+var trackedPath = (cited, tracked2) => {
+  if (tracked2 === void 0) return void 0;
+  for (let start = 0; start < cited.length; start += 1) {
+    const isPathStart = start === 0 || !PATH_CHARACTER.test(cited.charAt(start - 1));
+    const found = isPathStart ? longestAt(cited, start, tracked2) : void 0;
+    if (found !== void 0) return found;
+  }
+  return void 0;
+};
+var trackedFiles = (context) => {
+  const listed = git(context, ...gitZArgs("ls-files"));
+  const deleted = git(
+    context,
+    ...gitZArgs("diff", [
+      "--name-only",
+      "--no-renames",
+      "--diff-filter=D",
+      `${context.base}...HEAD`
+    ])
+  );
+  if (listed.exitCode !== 0 || deleted.exitCode !== 0) return void 0;
+  return /* @__PURE__ */ new Set([
+    ...splitZStream(listed.stdout),
+    ...splitZStream(deleted.stdout)
+  ]);
+};
 var spellings = (file2) => {
   const normal = path16.resolve(file2);
   try {
@@ -29690,21 +29727,20 @@ var comparableFile = (file2) => {
   const named = citedPath(file2);
   return named === "" ? "" : path17.posix.normalize(named).replace(/^[ab]\//, "").replace(/\/$/, "");
 };
+var findingFile = (finding) => finding.trackedFile ?? comparableFile(finding.file);
 var isFlagged = (finding) => finding.isFlaggedSecurity ?? finding.isSecurity;
 var runSecuritySet = (findings) => {
   const security = findings.filter(
     (finding) => isFlagged(finding) && finding.outcome !== "refuted"
   );
   return {
-    files: new Set(security.map((finding) => comparableFile(finding.file))),
+    files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
     // file, so every finding counts as security for publication.
-    isEveryFile: security.some(
-      (finding) => comparableFile(finding.file) === ""
-    )
+    isEveryFile: security.some((finding) => findingFile(finding) === "")
   };
 };
-var isCoveredBy = (set2, finding) => set2.isEveryFile || set2.files.has(comparableFile(finding.file));
+var isCoveredBy = (set2, finding) => set2.isEveryFile || set2.files.has(findingFile(finding));
 var holdsSecurity = (findings) => runSecuritySet(findings).files.size > 0;
 var clearOfSecurity = (findings) => {
   const set2 = runSecuritySet(findings);
@@ -29742,18 +29778,23 @@ var publicRunText = (rulings, calls, findings) => {
 var namedSeverity = (value) => severities.find(
   (tier) => typeof value === "string" && tier.toLowerCase() === value.toLowerCase()
 );
+var takeFile = (finding, file2, trackedFile) => {
+  finding.file = file2;
+  if (trackedFile !== void 0) finding.trackedFile = trackedFile;
+};
 var noteOnce = ({ notes }, text) => {
   if (!notes.includes(text)) notes.push(text);
 };
 var isReopenable = ({ file: file2, outcome, refutation }) => (outcome === "recorded" || outcome === "polish" || outcome === "refuted") && file2 !== PR_BODY_FILE && refutation?.by !== "Judge" && refutation?.by !== "Requirements";
-var absorbReReport = (context, entry) => {
+var absorbReReport = (context, entry, tracked2) => {
   const original = context.state.findings.find(
     (finding) => finding.id === entry.id
   );
   if (original === void 0) return void 0;
   const file2 = repoRelative(context, stringOrEmpty(entry.file));
-  const named = comparableFile(file2);
-  const originalNamed = comparableFile(original.file);
+  const trackedFile = trackedPath(file2, tracked2);
+  const named = trackedFile ?? comparableFile(file2);
+  const originalNamed = findingFile(original);
   const isElsewhere = named !== "" && originalNamed !== "" && named !== originalNamed;
   if (isElsewhere && entry.security !== true) return void 0;
   const summary = stringOrEmpty(entry.summary);
@@ -29765,7 +29806,7 @@ var absorbReReport = (context, entry) => {
     original.notes.push("re-reported after its fix");
   }
   if (originalNamed === "" && named !== "" && !isFlagged(original)) {
-    original.file = file2;
+    takeFile(original, file2, trackedFile);
   }
   const severity = namedSeverity(entry.severity);
   if (severity !== void 0 && original.challenger !== "downgrade" && severities.indexOf(severity) < severities.indexOf(original.severity)) {
@@ -31338,20 +31379,23 @@ var addFindings = (context, source, raw) => {
   const sha2 = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha2) ? sha2 : "";
   let count = findings.filter((finding) => finding.source === source).length;
+  const tracked2 = raw.length === 0 ? void 0 : trackedFiles(context);
   const reFlagged = [];
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
   ).filter((entry) => {
-    const reReport = absorbReReport(context, entry);
+    const reReport = absorbReReport(context, entry, tracked2);
     if (reReport === void 0) return true;
     if (entry.security === true) reFlagged.push(reReport.original);
     return reReport.isElsewhere;
   }).map((entry) => {
     count += 1;
+    const file2 = repoRelative(context, stringOrEmpty(entry.file));
+    const trackedFile = trackedPath(file2, tracked2);
     return {
       category: stringOrEmpty(entry.category) || "defect",
       failureScenario: stringOrEmpty(entry.failure_scenario),
-      file: repoRelative(context, stringOrEmpty(entry.file)),
+      file: file2,
       id: `${source}#${count}`,
       isFlaggedSecurity: entry.security === true,
       isSecurity: entry.security === true,
@@ -31361,7 +31405,8 @@ var addFindings = (context, source, raw) => {
       ...raisedAt === "" ? {} : { raisedAt },
       severity: readSeverity(entry.severity),
       source,
-      summary: stringOrEmpty(entry.summary)
+      summary: stringOrEmpty(entry.summary),
+      ...trackedFile === void 0 ? {} : { trackedFile }
     };
   });
   findings.push(...added);
@@ -35847,6 +35892,10 @@ var postStatusAndHandOff = (context, target, summary) => {
     }
   }
 };
+var movedHeadReason = (summary, prHead) => {
+  const mismatch = `the PR head ${prHead.slice(0, 9) || "unknown"} is not the audited head`;
+  return summary.verdict === "parked" && summary.reason !== "" ? `${summary.reason}; ${mismatch}` : mismatch;
+};
 var publishVerdict = (context, summary) => {
   const { auditFolder, base, driver, effects, mainRoot, pr } = context;
   const repository = repositoryName(context);
@@ -35868,7 +35917,7 @@ var publishVerdict = (context, summary) => {
     if (prHead !== summary.head) {
       published = {
         ...summary,
-        reason: `the PR head ${prHead.slice(0, 9) || "unknown"} is not the audited head`,
+        reason: movedHeadReason(summary, prHead),
         verdict: "parked"
       };
       statusHead = prHead || summary.head;
