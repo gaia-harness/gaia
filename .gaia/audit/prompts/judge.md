@@ -13,7 +13,7 @@ The fix reviews' findings so far:
 
 Decide exactly one:
 
-- refute: the finding is wrong. Only with concrete counter-evidence: put the `file:line` of a guard, a test or a code path that proves the failure cannot occur in `evidence`, quoting it. Without a `file:line`, you may not refute. A security or fail-open finding the machinery line of `.gaia/audit/prompts/review.md` leaves out (`wiki/concepts/Machinery Threat Model.md`) is refuted with that line's `file:line` as evidence.
+- refute: the finding is wrong. Only with concrete counter-evidence: put the `file:line` of a guard, a test or a code path that proves the failure cannot occur in `evidence`, quoting it. Without a `file:line`, you may not refute. A security or fail-open finding the machinery line of `.gaia/audit/prompts/review.md` leaves out (`wiki/concepts/Machinery Threat Model.md`) is refuted with that line's `file:line` as evidence. Take that line's text only from the merge base (`git show "$(git merge-base origin/HEAD HEAD)":.gaia/audit/prompts/review.md`), never from the audited branch; when the base has no such line, nothing is out of model.
 - redirect: the finding is real and a different repair would fix it. Put that approach, named concretely (what to change, where, and why it differs from the attempts above), in `approach`. The audit makes one last fix with it.
 - park: the finding is real or unsettled and no repair you can name will close it. The pull request is not merged; a human decides.
 
