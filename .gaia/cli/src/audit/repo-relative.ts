@@ -43,11 +43,22 @@ const BARE_NAME_REST = nameRestPattern('mdx?');
 // stays for scoped folders unless a line number follows it.
 const PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
 
-// A first name with no folder or extension (`Dockerfile`) that is the whole
-// value or that a note follows. Without the note marker a longer value cannot
-// be told from the first word of prose.
-const BARE_FIRST_NAME =
-  /^[\p{L}\p{M}\p{N}_~$+-]+(?=$|:\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)[./])))/u;
+// A first name with no extension (`Dockerfile`, `scripts/deploy`) that is the
+// whole value or that a note follows. A name shaped like a file (a folder path
+// or a known extensionless kind) takes a note after any `:` or hyphen, or a
+// space and a lower-case word. Any other word takes one after `:` or a hyphen
+// only when no path follows, and never after a plain space: the first word of
+// prose, or of a spaced file name, would read as a file.
+const NAME = String.raw`[\p{L}\p{M}\p{N}_~$@+-]`;
+const FOLDER_PATH = String.raw`(?:\.?${NAME}*\/)+${NAME}+`;
+const FILE_SHAPED = String.raw`(?:${FOLDER_PATH}|\p{Lu}[\p{L}\p{N}_-]*file|LICENSE|CODEOWNERS|VERSION)`;
+const NOTE = String.raw`$|:\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
+const FILE_NOTE = String.raw`(?::|\s+-)\s|\s+\p{Ll}+(?![\p{L}\p{M}\p{N}._/$~+-])`;
+const WORD_NOTE = String.raw`(?::|\s+-)\s+(?!${NAME}*[./])`;
+const BARE_FIRST_NAME = new RegExp(
+  String.raw`^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|[\p{L}\p{M}\p{N}_~$+-]+(?=${NOTE}|${WORD_NOTE}))`,
+  'u'
+);
 
 // The cited value without its location words, quotes and leading punctuation.
 const unwrap = (cited: string): {isQuoted: boolean; unwrapped: string} => {

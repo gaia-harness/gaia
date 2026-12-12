@@ -642,6 +642,30 @@ describe('publishVerdict', () => {
     );
   });
 
+  test('a long reason on a moved PR head does not cut the mismatch from the park detail', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        reason: `the prose fix left many unfixed: ${'long detail '.repeat(200)}`,
+        stoppingFindings: [{id: 'review#1'} as Finding],
+        verdict: 'parked',
+      })
+    );
+
+    const park = effects.runs.find((run) =>
+      run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
+    );
+    const detail = park?.args[park.args.indexOf('--detail') + 1];
+
+    expect(detail).toContain('is not the audited head');
+    expect(detail).toContain(
+      'run the audit again once the PR head is the audited head'
+    );
+    expect(detail).toContain('the prose fix left many unfixed');
+  });
+
   test('a park on a moved PR head says its stopping findings are not listed', () => {
     const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
     const published = publishVerdict(

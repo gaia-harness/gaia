@@ -85,6 +85,8 @@ export const statusDescription = ({
 const postStatusAndHandOff = (
   context: PublishContext,
   target: {
+    /** The reason as the park detail words it. */
+    parkReason: string;
     /** Reposts the summary, with the "What you can do" block, or with Unfixed leaving out the stopping findings the park comment quotes. */
     postSummary: (isWithParkBlock: boolean, isQuoted?: boolean) => void;
     repository: string;
@@ -95,7 +97,14 @@ const postStatusAndHandOff = (
   },
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
-  const {postSummary, repository, statusHead, statusReason, stopping} = target;
+  const {
+    parkReason,
+    postSummary,
+    repository,
+    statusHead,
+    statusReason,
+    stopping,
+  } = target;
   const {auditFolder, effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
@@ -104,7 +113,9 @@ const postStatusAndHandOff = (
   // Both checked before the failure status posts: a detail or a body the park
   // script refuses would leave that status with no park behind it.
   const detail =
-    summary.verdict === 'parked' ? checkedParkDetail(context, reason) : '';
+    summary.verdict === 'parked' ?
+      checkedParkDetail(context, scrubForGitHub(context, parkReason))
+    : '';
   const parkScript = path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh');
   const comment =
     summary.verdict === 'parked' ?
@@ -197,24 +208,33 @@ const postStatusAndHandOff = (
 // A park whose status lands off the audited head lists no stopping finding
 // (below), which the reason has to say since its own part can count them. An
 // unread PR head leaves the status on the audited head, so they stay listed.
+// The park detail is cut at a byte cap, so it takes the mismatch and next step
+// ahead of the run's own reason.
 const movedHeadReason = (
   summary: AuditSummary,
   prHead: string,
   statusHead: string
-): string => {
+): {parkReason: string; reason: string} => {
   const mismatch =
     prHead === '' ?
       'the PR head could not be read'
     : `the PR head ${prHead.slice(0, 9)} is not the audited head`;
 
-  if (summary.verdict !== 'parked') return mismatch;
+  if (summary.verdict !== 'parked') {
+    return {parkReason: mismatch, reason: mismatch};
+  }
 
   const unlisted =
     statusHead === summary.head || summary.stoppingFindings.length === 0 ?
       ''
     : ', so no stopping finding is listed to accept: run the audit again once the PR head is the audited head';
 
-  return `${[summary.reason, mismatch].filter(Boolean).join('; ')}${unlisted}`;
+  return {
+    parkReason: [`${mismatch}${unlisted}`, summary.reason]
+      .filter(Boolean)
+      .join('; '),
+    reason: `${[summary.reason, mismatch].filter(Boolean).join('; ')}${unlisted}`,
+  };
 };
 
 // The status cuts a long reason, and it sits on the PR head, so the note that
@@ -253,6 +273,7 @@ export const publishVerdict = (
   // local head that is not the PR head parks on the PR head, and the park script
   // then pushes the branch.
   let statusHead = summary.head;
+  let parkReason = summary.reason;
 
   if (summary.verdict !== 'interrupted') {
     const view = runBounded(context, GH_TIMEOUT_SECONDS, [
@@ -269,11 +290,10 @@ export const publishVerdict = (
 
     if (prHead !== summary.head) {
       statusHead = prHead || summary.head;
-      published = {
-        ...summary,
-        reason: movedHeadReason(summary, prHead, statusHead),
-        verdict: 'parked',
-      };
+      const moved = movedHeadReason(summary, prHead, statusHead);
+
+      parkReason = moved.parkReason;
+      published = {...summary, reason: moved.reason, verdict: 'parked'};
     }
   }
 
@@ -387,6 +407,7 @@ export const publishVerdict = (
   postStatusAndHandOff(
     context,
     {
+      parkReason,
       postSummary,
       repository,
       statusHead,

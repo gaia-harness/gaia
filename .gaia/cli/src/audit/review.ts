@@ -189,8 +189,9 @@ const runIndex = new WeakMap<
  * file a fix commit deletes or renames stays in it. A moved head adds the
  * files the branch changes, for those a fix commit created. A finding added
  * while git could not list takes its tracked file once it can, so all of a
- * run's findings compare by one key; it keeps its `isUnlisted` mark, so a
- * failed listing counts for the whole run.
+ * run's findings compare by one key. A failed listing marks every earlier
+ * finding `isUnlisted`, so it counts for the whole run even when the add it
+ * failed on creates none. An unread head lists again.
  */
 const runTrackedFiles = (
   context: FlowContext,
@@ -198,7 +199,7 @@ const runTrackedFiles = (
 ): TrackedListing => {
   const built = runIndex.get(context.state);
 
-  if (built !== undefined && (head === '' || head === built.head)) {
+  if (built !== undefined && head !== '' && head === built.head) {
     return {isUnlisted: false, tracked: built.tracked};
   }
 
@@ -206,6 +207,8 @@ const runTrackedFiles = (
     built === undefined ? trackedFiles(context) : branchFiles(context);
 
   if (listed === undefined) {
+    for (const finding of context.state.findings) finding.isUnlisted = true;
+
     return {isUnlisted: true, tracked: built?.tracked};
   }
 
@@ -245,7 +248,11 @@ export const addFindings = (
   // The commit the finding's `line` counts in, since a later fix shifts lines.
   const head = git(context, 'rev-parse', 'HEAD');
   const sha = head.stdout.trim();
-  const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : '';
+  // A SHA-1 or a SHA-256 object id.
+  const raisedAt =
+    head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha) ?
+      sha
+    : '';
   let count = findings.filter((finding) => finding.source === source).length;
   const {isUnlisted, tracked} =
     raw.length === 0 ?

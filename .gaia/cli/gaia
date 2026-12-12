@@ -29648,7 +29648,16 @@ var nameRestPattern = (extension) => new RegExp(
 var QUOTED_NAME_REST = nameRestPattern(String.raw`\p{L}[\p{L}\p{N}]*`);
 var BARE_NAME_REST = nameRestPattern("mdx?");
 var PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
-var BARE_FIRST_NAME = /^[\p{L}\p{M}\p{N}_~$+-]+(?=$|:\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)[./])))/u;
+var NAME = String.raw`[\p{L}\p{M}\p{N}_~$@+-]`;
+var FOLDER_PATH = String.raw`(?:\.?${NAME}*\/)+${NAME}+`;
+var FILE_SHAPED = String.raw`(?:${FOLDER_PATH}|\p{Lu}[\p{L}\p{N}_-]*file|LICENSE|CODEOWNERS|VERSION)`;
+var NOTE = String.raw`$|:\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
+var FILE_NOTE = String.raw`(?::|\s+-)\s|\s+\p{Ll}+(?![\p{L}\p{M}\p{N}._/$~+-])`;
+var WORD_NOTE = String.raw`(?::|\s+-)\s+(?!${NAME}*[./])`;
+var BARE_FIRST_NAME = new RegExp(
+  String.raw`^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|[\p{L}\p{M}\p{N}_~$+-]+(?=${NOTE}|${WORD_NOTE}))`,
+  "u"
+);
 var unwrap = (cited) => {
   const trimmed = cited.trim().replace(LEADING_LOCATION, "");
   const match = QUOTED_PATH.exec(trimmed);
@@ -31414,11 +31423,12 @@ var readSeverity = (value) => namedSeverity(value) ?? "Major";
 var runIndex = /* @__PURE__ */ new WeakMap();
 var runTrackedFiles = (context, head) => {
   const built = runIndex.get(context.state);
-  if (built !== void 0 && (head === "" || head === built.head)) {
+  if (built !== void 0 && head !== "" && head === built.head) {
     return { isUnlisted: false, tracked: built.tracked };
   }
   const listed = built === void 0 ? trackedFiles(context) : branchFiles(context);
   if (listed === void 0) {
+    for (const finding of context.state.findings) finding.isUnlisted = true;
     return { isUnlisted: true, tracked: built?.tracked };
   }
   const tracked2 = built?.tracked ?? { files: /* @__PURE__ */ new Set(), longest: 0 };
@@ -31437,7 +31447,7 @@ var addFindings = (context, source, raw) => {
   const { findings } = context.state;
   const head = git(context, "rev-parse", "HEAD");
   const sha2 = head.stdout.trim();
-  const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha2) ? sha2 : "";
+  const raisedAt = head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha2) ? sha2 : "";
   let count = findings.filter((finding) => finding.source === source).length;
   const { isUnlisted, tracked: tracked2 } = raw.length === 0 ? { isUnlisted: false, tracked: void 0 } : runTrackedFiles(context, raisedAt);
   const reFlagged = [];
@@ -35884,11 +35894,18 @@ var statusDescription = ({
   verdict
 }) => (verdict === "clean" ? `${gaiaVersion} audit clean ${head.slice(0, 9)}` : `parked: ${reason}`).slice(0, STATUS_DESCRIPTION_LIMIT);
 var postStatusAndHandOff = (context, target, summary) => {
-  const { postSummary, repository, statusHead, statusReason, stopping } = target;
+  const {
+    parkReason,
+    postSummary,
+    repository,
+    statusHead,
+    statusReason,
+    stopping
+  } = target;
   const { auditFolder, effects, machineryRoot, pr, root } = context;
   const gaiaVersion = (effects.readFile(path47.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
-  const detail = summary.verdict === "parked" ? checkedParkDetail(context, reason) : "";
+  const detail = summary.verdict === "parked" ? checkedParkDetail(context, scrubForGitHub(context, parkReason)) : "";
   const parkScript = path47.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
   const comment = summary.verdict === "parked" ? parkCommentArguments(context, parkScript, {
     head: summary.head,
@@ -35955,9 +35972,14 @@ var postStatusAndHandOff = (context, target, summary) => {
 };
 var movedHeadReason = (summary, prHead, statusHead) => {
   const mismatch = prHead === "" ? "the PR head could not be read" : `the PR head ${prHead.slice(0, 9)} is not the audited head`;
-  if (summary.verdict !== "parked") return mismatch;
+  if (summary.verdict !== "parked") {
+    return { parkReason: mismatch, reason: mismatch };
+  }
   const unlisted = statusHead === summary.head || summary.stoppingFindings.length === 0 ? "" : ", so no stopping finding is listed to accept: run the audit again once the PR head is the audited head";
-  return `${[summary.reason, mismatch].filter(Boolean).join("; ")}${unlisted}`;
+  return {
+    parkReason: [`${mismatch}${unlisted}`, summary.reason].filter(Boolean).join("; "),
+    reason: `${[summary.reason, mismatch].filter(Boolean).join("; ")}${unlisted}`
+  };
 };
 var movedStatusReason = (summary) => {
   const unlisted = summary.stoppingFindings.length === 0 ? "" : ", no finding listed to accept";
@@ -35969,6 +35991,7 @@ var publishVerdict = (context, summary) => {
   markRunSecurity([...summary.findings], runSecuritySet(summary.findings));
   let published = summary;
   let statusHead = summary.head;
+  let parkReason = summary.reason;
   if (summary.verdict !== "interrupted") {
     const view = runBounded(context, GH_TIMEOUT_SECONDS, [
       "gh",
@@ -35983,11 +36006,9 @@ var publishVerdict = (context, summary) => {
     const prHead = view.stdout.trim();
     if (prHead !== summary.head) {
       statusHead = prHead || summary.head;
-      published = {
-        ...summary,
-        reason: movedHeadReason(summary, prHead, statusHead),
-        verdict: "parked"
-      };
+      const moved = movedHeadReason(summary, prHead, statusHead);
+      parkReason = moved.parkReason;
+      published = { ...summary, reason: moved.reason, verdict: "parked" };
     }
   }
   const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings) : [];
@@ -36067,6 +36088,7 @@ var publishVerdict = (context, summary) => {
   postStatusAndHandOff(
     context,
     {
+      parkReason,
       postSummary,
       repository,
       statusHead,
