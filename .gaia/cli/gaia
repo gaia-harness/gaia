@@ -29636,6 +29636,7 @@ import path27 from "node:path";
 // src/audit/repo-relative.ts
 import { realpathSync as realpathSync3 } from "node:fs";
 import path16 from "node:path";
+var LISTING_TIMEOUT_SECONDS = 60;
 var BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
 var LEADING_LOCATION = /^[([]?(?:(?:see|also|in|at|per|from|file|lines?\s+\d+(?:\s*[-–]\s*\d+)?(?:\s+(?:of|in))?)[,:]?\s+)+/u;
 var QUOTED_PATH = /^(?:([`"'])(.+?)\1|“(.+?)”|‘(.+?)’)/u;
@@ -29669,7 +29670,17 @@ var startsAt = (cited, start) => {
   const rest = cited.slice(start);
   const current = CURRENT_FOLDER.exec(rest)?.[0].length ?? 0;
   const diff = DIFF_PREFIX.exec(rest.slice(current))?.[0].length ?? 0;
-  return [start, start + current, start + current + diff];
+  return [.../* @__PURE__ */ new Set([start, start + current, start + current + diff])];
+};
+var longestLengths = /* @__PURE__ */ new WeakMap();
+var longestLength = (tracked2) => {
+  let longest = longestLengths.get(tracked2);
+  if (longest === void 0) {
+    longest = 0;
+    for (const file2 of tracked2) longest = Math.max(longest, file2.length);
+    longestLengths.set(tracked2, longest);
+  }
+  return longest;
 };
 var longestAt = (cited, start, { longest, tracked: tracked2 }) => {
   for (let end = Math.min(cited.length, start + longest); end > start; end -= 1) {
@@ -29683,8 +29694,7 @@ var longestAt = (cited, start, { longest, tracked: tracked2 }) => {
 var trackedPath = (cited, tracked2) => {
   if (tracked2 === void 0) return void 0;
   const value = cited.replaceAll(REDUNDANT_SEPARATORS, "/");
-  let longest = 0;
-  for (const file2 of tracked2) longest = Math.max(longest, file2.length);
+  const longest = longestLength(tracked2);
   for (let start = 0; start < value.length; start += 1) {
     const isPathStart = start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
     for (const from of isPathStart ? startsAt(value, start) : []) {
@@ -29695,10 +29705,12 @@ var trackedPath = (cited, tracked2) => {
   return void 0;
 };
 var trackedFiles = (context) => {
-  const listed = git(context, ...gitZArgs("ls-files"));
-  const deleted = git(
-    context,
-    ...gitZArgs("diff", [
+  const list = (args) => context.effects.run("git", ["-C", context.root, ...args], {
+    timeoutSeconds: LISTING_TIMEOUT_SECONDS
+  });
+  const listed = list(gitZArgs("ls-files"));
+  const deleted = list(
+    gitZArgs("diff", [
       "--name-only",
       "--no-renames",
       "--diff-filter=D",
@@ -35918,11 +35930,11 @@ var postStatusAndHandOff = (context, target, summary) => {
     }
   }
 };
-var movedHeadReason = (summary, prHead) => {
+var movedHeadReason = (summary, prHead, statusHead) => {
   const mismatch = `the PR head ${prHead.slice(0, 9) || "unknown"} is not the audited head`;
-  if (summary.verdict !== "parked" || summary.reason === "") return mismatch;
-  const unlisted = summary.stoppingFindings.length === 0 ? "" : ", so no stopping finding is listed to accept: run the audit again once the PR head is the audited head";
-  return `${summary.reason}; ${mismatch}${unlisted}`;
+  if (summary.verdict !== "parked") return mismatch;
+  const unlisted = statusHead === summary.head || summary.stoppingFindings.length === 0 ? "" : ", so no stopping finding is listed to accept: run the audit again once the PR head is the audited head";
+  return `${[summary.reason, mismatch].filter(Boolean).join("; ")}${unlisted}`;
 };
 var publishVerdict = (context, summary) => {
   const { auditFolder, base, driver, effects, mainRoot, pr } = context;
@@ -35943,12 +35955,12 @@ var publishVerdict = (context, summary) => {
     ]);
     const prHead = view.stdout.trim();
     if (prHead !== summary.head) {
+      statusHead = prHead || summary.head;
       published = {
         ...summary,
-        reason: movedHeadReason(summary, prHead),
+        reason: movedHeadReason(summary, prHead, statusHead),
         verdict: "parked"
       };
-      statusHead = prHead || summary.head;
     }
   }
   const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings) : [];

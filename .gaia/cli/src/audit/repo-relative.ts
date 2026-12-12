@@ -3,7 +3,9 @@ import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {FlowContext} from './state.js';
-import {git} from './step-helpers.js';
+
+// A listing that hangs counts as one git could not give.
+const LISTING_TIMEOUT_SECONDS = 60;
 
 // Whatever can stand before a path: quotes, brackets and Claude's `@` mention.
 const BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
@@ -97,7 +99,24 @@ const startsAt = (cited: string, start: number): number[] => {
   const current = CURRENT_FOLDER.exec(rest)?.[0].length ?? 0;
   const diff = DIFF_PREFIX.exec(rest.slice(current))?.[0].length ?? 0;
 
-  return [start, start + current, start + current + diff];
+  return [...new Set([start, start + current, start + current + diff])];
+};
+
+// Measured once per set: one add matches many values against the same set.
+const longestLengths = new WeakMap<ReadonlySet<string>, number>();
+
+const longestLength = (tracked: ReadonlySet<string>): number => {
+  let longest = longestLengths.get(tracked);
+
+  if (longest === undefined) {
+    longest = 0;
+
+    for (const file of tracked) longest = Math.max(longest, file.length);
+
+    longestLengths.set(tracked, longest);
+  }
+
+  return longest;
 };
 
 // The longest tracked path starting at `start` that the cited path does not
@@ -136,9 +155,7 @@ export const trackedPath = (
   if (tracked === undefined) return undefined;
 
   const value = cited.replaceAll(REDUNDANT_SEPARATORS, '/');
-  let longest = 0;
-
-  for (const file of tracked) longest = Math.max(longest, file.length);
+  const longest = longestLength(tracked);
 
   for (let start = 0; start < value.length; start += 1) {
     const isPathStart =
@@ -163,10 +180,13 @@ export const trackedPath = (
 export const trackedFiles = (
   context: Pick<FlowContext, 'base' | 'effects' | 'root'>
 ): ReadonlySet<string> | undefined => {
-  const listed = git(context, ...gitZArgs('ls-files'));
-  const deleted = git(
-    context,
-    ...gitZArgs('diff', [
+  const list = (args: readonly string[]) =>
+    context.effects.run('git', ['-C', context.root, ...args], {
+      timeoutSeconds: LISTING_TIMEOUT_SECONDS,
+    });
+  const listed = list(gitZArgs('ls-files'));
+  const deleted = list(
+    gitZArgs('diff', [
       '--name-only',
       '--no-renames',
       '--diff-filter=D',

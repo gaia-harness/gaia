@@ -635,6 +635,42 @@ describe('publishVerdict', () => {
     expect(published.reason).toContain('no stopping finding is listed');
   });
 
+  test('a park with no reason on a moved PR head still says its stopping findings are not listed', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+    const published = publishVerdict(
+      contextFor(effects),
+      summary({
+        reason: '',
+        stoppingFindings: [{id: 'review#1'} as Finding],
+        verdict: 'parked',
+      })
+    );
+
+    expect(published.reason).toContain('no stopping finding is listed');
+  });
+
+  test('a park whose PR head cannot be read keeps its stopping findings listed', () => {
+    const answer = githubAt(HEAD);
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'pr', 'view') && call.args.includes('headRefOid') ?
+          fail()
+        : answer(call),
+    });
+    const published = publishVerdict(
+      contextFor(effects),
+      summary({
+        reason: 'the prose fix left 2 unfixed',
+        stoppingFindings: [{id: 'review#1'} as Finding],
+        verdict: 'parked',
+      })
+    );
+
+    expect(published.reason).toBe(
+      'the prose fix left 2 unfixed; the PR head unknown is not the audited head'
+    );
+  });
+
   test('an empty park reason still parks with a detail the park script accepts', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 

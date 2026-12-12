@@ -1113,6 +1113,21 @@ describe('a cited file matched against the files the repository tracks', () => {
     expect(added?.isSecurity).toBe(true);
   });
 
+  test('both tracked-file listings run under a deadline', () => {
+    const context = trackingContext();
+
+    addFindings(context, 'review', [{file: 'src/a.ts', summary: 'a note'}]);
+
+    const listings = context.effects.runs.filter(
+      ({args}) => args.includes('ls-files') || args.includes('--diff-filter=D')
+    );
+
+    expect(listings).toHaveLength(2);
+    expect(
+      listings.every(({options}) => (options?.timeoutSeconds ?? 0) > 0)
+    ).toBe(true);
+  });
+
   test('two tracked files sharing a prefix up to an extension stay apart', () => {
     const context = trackingContext();
 

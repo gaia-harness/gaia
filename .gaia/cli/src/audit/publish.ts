@@ -189,19 +189,24 @@ const postStatusAndHandOff = (
 
 // A park keeps its own reason ahead of the mismatch: a fix commit the PR head
 // does not show yet (its push failed, say) moves the audited head off the PR's.
-// Such a park lists no stopping finding (below), which the reason has to say
-// since its own part can count them.
-const movedHeadReason = (summary: AuditSummary, prHead: string): string => {
+// A park whose status lands off the audited head lists no stopping finding
+// (below), which the reason has to say since its own part can count them. An
+// unread PR head leaves the status on the audited head, so they stay listed.
+const movedHeadReason = (
+  summary: AuditSummary,
+  prHead: string,
+  statusHead: string
+): string => {
   const mismatch = `the PR head ${prHead.slice(0, 9) || 'unknown'} is not the audited head`;
 
-  if (summary.verdict !== 'parked' || summary.reason === '') return mismatch;
+  if (summary.verdict !== 'parked') return mismatch;
 
   const unlisted =
-    summary.stoppingFindings.length === 0 ?
+    statusHead === summary.head || summary.stoppingFindings.length === 0 ?
       ''
     : ', so no stopping finding is listed to accept: run the audit again once the PR head is the audited head';
 
-  return `${summary.reason}; ${mismatch}${unlisted}`;
+  return `${[summary.reason, mismatch].filter(Boolean).join('; ')}${unlisted}`;
 };
 
 /**
@@ -242,12 +247,12 @@ export const publishVerdict = (
     const prHead = view.stdout.trim();
 
     if (prHead !== summary.head) {
+      statusHead = prHead || summary.head;
       published = {
         ...summary,
-        reason: movedHeadReason(summary, prHead),
+        reason: movedHeadReason(summary, prHead, statusHead),
         verdict: 'parked',
       };
-      statusHead = prHead || summary.head;
     }
   }
 
