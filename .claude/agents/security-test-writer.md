@@ -28,7 +28,7 @@ Drive the guard into its failing state:
 
 Use the layer's real entry point: a route test calls the module's `loader` or `action` with a real `Request`; a real-server check uses the request fixture; a story test is a `.test()` on the story that renders the behavior's state. Read the code only to find the entry point and its names, never to decide what is correct. When the stated rule and the code disagree, the rule wins and the test fails.
 
-When a test cannot be written (the entry point does not exist, the rule does not say what must be refused, the layer has no way to drive the guard), do not guess and do not write a weaker test: report it `cannot_write` with the reason.
+When a test cannot be written (the entry point does not exist, the rule does not say what must be refused, the layer has no way to drive the guard, or the rule is on GAIA machinery (a path under `.claude/`, `.gaia/` or `.githooks/` whose code reads no content from outside the repository) and its failing state needs an input `wiki/concepts/Machinery Threat Model.md` puts out of scope), do not guess and do not write a weaker test: report it `cannot_write` with the reason.
 
 Before you report a TypeScript or JavaScript test `written`, run its package's typecheck (`pnpm -C <package> typecheck`; without that script but with a `<package>/tsconfig.json`, `pnpm -C <package> exec tsc --noEmit`; with neither, none) and its linter on your file (`pnpm -C <package> exec eslint --fix --max-warnings=0 <path from the package folder>`). Fix every type error and lint problem left in your file without loosening what the test asserts; when you cannot, report `cannot_write` with the reason.
 

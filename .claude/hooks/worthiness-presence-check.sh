@@ -45,7 +45,7 @@
 # in-scope file is fed through the signal helper once. Wall-clock therefore
 # scales with the in-scope test count; this axis is not made sub-linear.
 #
-# Fail-open vs fail-closed (threat model: a cooperative-but-fallible agent):
+# Fail-open vs fail-closed (threat model: wiki/concepts/Machinery Threat Model.md):
 #   - git / node / the test-signals lib / the classifier unavailable -> exit 0
 #     (allow). Sibling-hook posture; the gate enforces only where its tooling
 #     answers. A missing jq refuses loudly (exit 2) through lib/jq-availability.sh

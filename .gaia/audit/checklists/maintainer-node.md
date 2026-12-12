@@ -18,7 +18,7 @@ globs:
   - ".gaia/tests/**/*.mjs"
 audience: maintainer
 ---
-For GAIA's CLI TypeScript, its templates and snapshots, its build configuration and the framework's Node scripts, also check for these defects:
+For GAIA's CLI TypeScript, its templates and snapshots, its build configuration and the framework's Node scripts, also check for these defects. Report a security or fail-open defect here only when it names a plausible path to the failure through Claude's mistakes, its common workaround forms or the environment (`wiki/concepts/Machinery Threat Model.md`).
 
 1. A shell or `gh` command built by interpolating a variable into an `exec` or `execSync` string, or untrusted text passed as a flag value instead of a file, argv array or stdin.
 2. A failure path that exits 0 or reports success: an empty or logging-only catch, a swallowed rejection, a missing `await` before a checked result.

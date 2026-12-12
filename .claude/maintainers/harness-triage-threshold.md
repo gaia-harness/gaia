@@ -17,7 +17,7 @@
 
 Otherwise **workable**: the close names Claude's signal and recovery. No signal: criterion 5.
 
-**Order:** natural-vs-exotic first, except as **Untrusted input** says: an exotic-spelling miss is no finding under any criterion, 0 and 1 included, nor makes a guard's header or docs false (4) or silently narrow (5). Then 0 to 5. Other premises only rule out findings meeting none.
+**Order:** the threat model first: a security or fail-open finding on harness that reads no outside content names a plausible path to the failure through Claude's mistakes, its common workaround forms or the environment (`wiki/concepts/Machinery Threat Model.md`), or it is no finding under any criterion. Then natural-vs-exotic, except as **Untrusted input** says: an exotic-spelling miss is no finding under any criterion, 0 and 1 included, nor makes a guard's header or docs false (4) or silently narrow (5). Then 0 to 5. Other premises only rule out findings meeting none.
 
 ## Premises
 

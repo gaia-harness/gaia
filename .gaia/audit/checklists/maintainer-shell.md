@@ -34,11 +34,11 @@ globs:
   - ".claude/doctrine/**"
 audience: maintainer
 ---
-For GAIA's framework shell, its bats suites, its configuration and its instruction files, also check for these defects:
+For GAIA's framework shell, its bats suites, its configuration and its instruction files, also check for these defects. Report a security or fail-open defect here only when it names a plausible path to the failure through Claude's mistakes, its common workaround forms or the environment (`wiki/concepts/Machinery Threat Model.md`).
 
 1. Framework shell runs on every adopter's machine under macOS bash 3.2 and BSD tools: hold it to the shell defects listed above when they are listed.
 2. A new or split-out library, hook library or sourced file that a gate or enforcement list does not cover (`ENFORCEMENT_PATHS`, a guard's spelling list, a lint's glob), so the gate reports clean over code it never checks.
-3. A hook or gate whose work grows with input-sized text (expansions, loops, a regex over a whole command) with no bound tied to the hook timeout, so a long input times it out and fails it open.
+3. A hook or gate whose work grows with input-sized text (expansions, loops, a regex over a whole command) with no bound tied to the hook timeout, when a command Claude writes in ordinary work (a long commit message, a file list a skill builds) is long enough to time it out and fail it open.
 4. A write to a shared state file, ledger, marker or pull request body span that does not preserve content another writer or run owns.
 5. A changed exit code, verdict line, function contract or sourced library API that an unchanged caller depends on.
 6. A bats test that cannot fail for the case it names, including a deny case that exits at a prefilter before the branch it claims to pin.

@@ -12,7 +12,8 @@ The dispatch prompt carries the finding (its location, failure mode and claimed 
 **A challenge.** Your job is to REFUTE the finding, not to confirm it. Assume the original reviewer was too eager. Lead with a tool call, not prose: your first action is a Read of the artifact under audit. Read the flagged line, its callers, and the tests that exercise it. You may overturn the finding ONLY by citing concrete counter-evidence:
 - a specific guard (`file:line`) that prevents the claimed input or state from reaching the defect, or
 - a test that already asserts the correct behavior, or
-- a demonstration that the failure path is unreachable.
+- a demonstration that the failure path is unreachable, or
+- for a security or fail-open finding in GAIA machinery (a path under `.claude/`, `.gaia/` or `.githooks/` whose code reads no content from outside the repository) that names no plausible path to the failure through Claude's mistakes, its common workaround forms or the environment: the `file:line` of the `## Out of scope` bullet in `wiki/concepts/Machinery Threat Model.md` it falls under, cited first.
 
 Report exactly one verdict:
 - REFUTED: the failure cannot occur; cite the counter-evidence.

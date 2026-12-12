@@ -13,7 +13,7 @@ The fix reviews' findings so far:
 
 Decide exactly one:
 
-- refute: the finding is wrong. Only with concrete counter-evidence: put the `file:line` of a guard, a test or a code path that proves the failure cannot occur in `evidence`, quoting it. Without a `file:line`, you may not refute.
+- refute: the finding is wrong. Only with concrete counter-evidence: put the `file:line` of a guard, a test or a code path that proves the failure cannot occur in `evidence`, quoting it. Without a `file:line`, you may not refute. A security or fail-open finding in GAIA machinery (a path under `.claude/`, `.gaia/` or `.githooks/` whose code reads no content from outside the repository) that names no plausible path to the failure through Claude's mistakes, its common workaround forms or the environment is refuted with the `file:line` of the `## Out of scope` bullet in `wiki/concepts/Machinery Threat Model.md` it falls under.
 - redirect: the finding is real and a different repair would fix it. Put that approach, named concretely (what to change, where, and why it differs from the attempts above), in `approach`. The audit makes one last fix with it.
 - park: the finding is real or unsettled and no repair you can name will close it. The pull request is not merged; a human decides.
 
