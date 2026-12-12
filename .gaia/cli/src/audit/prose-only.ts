@@ -52,7 +52,7 @@ const MARKDOWN_DIRECTIVE =
   /markdownlint-|^<!--\s*#?(?:end)?region\b|^<!--\s*gaia[:-]/;
 
 type MarkdownDirectives = {
-  /** Each inline code span outside the fences, in order. */
+  /** Each inline code span outside the code lines, in order. */
   inlineCode: string[];
   /** Each directive comment in order, with its placement and its gap. */
   keys: string[];

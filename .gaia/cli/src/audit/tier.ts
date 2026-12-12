@@ -105,9 +105,9 @@ const whyPrReviewHistory = (context: FlowContext): string | undefined => {
 };
 
 /**
- * Why this pull request's security history forbids a narrow run: a run or the
- * PR review once raised a security finding, or a record that would hold one
- * cannot be read. Narrowing would mean carrying security findings across runs.
+ * Why this pull request's security history forbids a narrow run: a run once
+ * raised a security finding, or the security record holds one or cannot be
+ * read. Narrowing would mean carrying security findings across runs.
  */
 const whySecurityHistory = (
   context: FlowContext,

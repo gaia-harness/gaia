@@ -77,9 +77,9 @@ const narrowToDelta = (
     path.join(bundle, 'changed-files.txt'),
     `${paths.join('\n')}\n`
   );
-  // The bundle script names the merge base as the diff's base in bundle.md,
-  // which the reviewer reads first, and in meta.json. The reviewer's
-  // definition says this closing line overrides both.
+  // bundle.md, which the reviewer reads first, says diff.patch is the diff
+  // from the merge base; the reviewer's definition says this closing line
+  // overrides it.
   context.effects.appendFile(
     path.join(bundle, 'bundle.md'),
     `\ndiff.patch and changed-files.txt start at ${head}, not at the merge base above.\n`
