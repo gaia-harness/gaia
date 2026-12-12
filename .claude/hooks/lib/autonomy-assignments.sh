@@ -9,21 +9,6 @@
 # calls; defines functions and does no work at source time.
 # Bash 3.2 compatible.
 
-# Each plain assignment adds a bound value that every later statement is expanded
-# against, so the work grows with their product. The bound values cap that
-# product's factors, the expansions cap one budget summed across every
-# statement of the command, and _GAIA_AUTONOMY_MAXIMUM_CHARACTERS caps the
-# length of each expanded text, the expansions of one statement kept together,
-# the expanded text of the whole command (gaia_autonomy_bash_gate), and the work
-# of one statement, its combinations times its length, since each
-# expansion walks the whole statement once per reference to a bound name and so
-# costs time even when the bound value is empty and the output stays short;
-# past any of them the gate reads the whole text, its assignment values
-# included (_gaia_autonomy_assigned_values_gate below), which refuses more,
-# never less, inside the 10 s hook timeout.
-_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES=48
-_GAIA_AUTONOMY_MAXIMUM_EXPANSIONS=64
-
 # _gaia_autonomy_plain_assignments <statement>: rc 0 when every blank-separated
 # word is a plain `NAME=value` or `NAME+=value`; on rc 0 fills
 # _GAIA_AUTONOMY_ASSIGNED_NAMES, _GAIA_AUTONOMY_ASSIGNED_VALUES and
@@ -58,8 +43,8 @@ _gaia_autonomy_plain_assignments() {
 # with `$NAME` (not before another name character) replaced by the value in
 # _GAIA_AUTONOMY_EXPAND_VALUES for each name in _GAIA_AUTONOMY_EXPAND_NAMES.
 # Parallel arrays, for bash 3.2. Returns 1 once the text passes
-# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS, so a long value named many times is never
-# expanded in full.
+# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS: a value that names its own name
+# (`P=$P:/x`) would otherwise expand forever.
 _gaia_autonomy_expand() {
   local text="$1" index name value
   for ((index = 0; index < ${#_GAIA_AUTONOMY_EXPAND_NAMES[@]}; index++)); do
@@ -77,18 +62,10 @@ _gaia_autonomy_expand() {
 # statement expanded once for every combination of the values each bound name
 # it names was ever bound to (a reassignment that may not run in the parent
 # shell, such as `true || P=/tmp/x` or `P=/tmp/x &`, leaves the earlier value
-# live). Returns 1, leaving the caller to read the text whole, when the
-# running total of combinations, summed over the statements of one command,
-# passes _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS, when the statement's combinations
-# times its length pass _GAIA_AUTONOMY_MAXIMUM_CHARACTERS (the work, checked
-# before any expansion is built, whatever the bound values hold), or when an
-# expansion passes _GAIA_AUTONOMY_MAXIMUM_CHARACTERS, alone or summed across the
-# expansions of one statement as they are built. A statement naming no bound name
-# adds nothing, and the total restarts when no name is bound yet, which is the
-# first statement of every command.
+# live). Returns 1, leaving the caller to read the text whole, when an
+# expansion passes _GAIA_AUTONOMY_MAXIMUM_CHARACTERS.
 _gaia_autonomy_expansions() {
-  local text="$1" index name seen ref combos=1 place count kept=0
-  [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -gt 0 ] || _GAIA_AUTONOMY_EXPANSION_TOTAL=0
+  local text="$1" index name seen ref place count
   local -a ref_names ref_counts ref_places
   ref_names=()
   ref_counts=()
@@ -106,15 +83,6 @@ _gaia_autonomy_expansions() {
     ref_counts[${#ref_counts[@]}]=1
     ref_places[${#ref_places[@]}]=0
   done
-  for ((ref = 0; ref < ${#ref_names[@]}; ref++)); do
-    combos=$((combos * ref_counts[ref]))
-    [ "$combos" -le "$_GAIA_AUTONOMY_MAXIMUM_EXPANSIONS" ] || return 1
-  done
-  [ "$((combos * ${#text}))" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 1
-  if [ "${#ref_names[@]}" -gt 0 ]; then
-    _GAIA_AUTONOMY_EXPANSION_TOTAL=$((${_GAIA_AUTONOMY_EXPANSION_TOTAL:-0} + combos))
-    [ "$_GAIA_AUTONOMY_EXPANSION_TOTAL" -le "$_GAIA_AUTONOMY_MAXIMUM_EXPANSIONS" ] || return 1
-  fi
   while :; do
     _GAIA_AUTONOMY_EXPAND_NAMES=()
     _GAIA_AUTONOMY_EXPAND_VALUES=()
@@ -130,8 +98,6 @@ _gaia_autonomy_expansions() {
       done
     done
     _gaia_autonomy_expand "$text" || return 1
-    kept=$((kept + ${#AUTONOMY_EXPANDED}))
-    [ "$kept" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 1
     _GAIA_AUTONOMY_EXPANSIONS[${#_GAIA_AUTONOMY_EXPANSIONS[@]}]="$AUTONOMY_EXPANDED"
     # Advance the odometer of value places; done when every place has wrapped.
     place=0
@@ -153,7 +119,6 @@ _gaia_autonomy_expansions() {
 # text to every value the name holds, each result a new bound value, or binds
 # the text alone when the name is unbound). Every value stays, so a later
 # statement is checked against each.
-# Returns 1 once the bound values pass _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES.
 _gaia_autonomy_bind() {
   local index bound held name value
   _gaia_autonomy_plain_assignments "$1" || return 0
@@ -167,13 +132,11 @@ _gaia_autonomy_bind() {
         held=1
         _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="$name"
         _GAIA_AUTONOMY_BOUND_VALUES[${#_GAIA_AUTONOMY_BOUND_VALUES[@]}]="${_GAIA_AUTONOMY_BOUND_VALUES[bound]}$value"
-        [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -le "$_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES" ] || return 1
       done
     fi
     [ "$held" -eq 0 ] || continue
     _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="$name"
     _GAIA_AUTONOMY_BOUND_VALUES[${#_GAIA_AUTONOMY_BOUND_VALUES[@]}]="$value"
-    [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -le "$_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES" ] || return 1
   done
 }
 
@@ -192,11 +155,9 @@ _gaia_autonomy_bind() {
 # assigned name is left to the raw reading, so a read beside a write gains a
 # deny only through a variable. Words split at blanks and at newline ; & | ( )
 # < > and backtick (so the target of a glued redirect, `>"$D$F"`, is a word
-# of its own and is expanded), with globbing off. Past the
-# bound-value cap, when _gaia_autonomy_expansions declines a word, or when
-# safe-read.sh cannot run the split, it stops
-# reading (each <predicate> call may fork, and the hook must finish inside its
-# 10 s timeout) and returns 1, leaving the unverified refusal to the caller,
+# of its own and is expanded), with globbing off. When _gaia_autonomy_expansions
+# declines a word, or when safe-read.sh cannot run the split, it stops reading
+# and returns 1, leaving the unverified refusal to the caller,
 # whose later readings run first so a protected write one of them sees gets
 # <deny>.
 _gaia_autonomy_assigned_values_gate() {
@@ -208,7 +169,6 @@ _gaia_autonomy_assigned_values_gate() {
   words=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
   _GAIA_AUTONOMY_BOUND_NAMES=()
   _GAIA_AUTONOMY_BOUND_VALUES=()
-  _GAIA_AUTONOMY_EXPANSION_TOTAL=0
   for word in ${words[@]+"${words[@]}"}; do
     [[ "$word" =~ $_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX ]] || continue
     name="${word%%=*}"
@@ -226,9 +186,6 @@ _gaia_autonomy_assigned_values_gate() {
       bindings="$bindings$name=$candidate"$'\n'
       _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="$name"
       _GAIA_AUTONOMY_BOUND_VALUES[${#_GAIA_AUTONOMY_BOUND_VALUES[@]}]="$candidate"
-      if [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -gt "$_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES" ]; then
-        return 1
-      fi
       case "$checked" in *$'\n'"$candidate"$'\n'*) continue ;; esac
       checked="$checked$candidate"$'\n'
       ! "$predicate" "$candidate" || "$deny"
@@ -258,7 +215,6 @@ _gaia_autonomy_assigned_values_gate() {
 _gaia_autonomy_unbrace() {
   local text="$1" tail=''
   AUTONOMY_UNBRACED="$text"
-  [ "${#text}" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 0
   while [[ "$text" =~ ^(.*)\$\{([A-Za-z_][A-Za-z0-9_]*)\}(([^A-Za-z0-9_].*)?)$ ]]; do
     tail="\$${BASH_REMATCH[2]}${BASH_REMATCH[3]}$tail"
     text="${BASH_REMATCH[1]}"

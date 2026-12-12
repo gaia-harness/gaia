@@ -53,9 +53,9 @@
 # `.claude/hooks`). So
 # does a path one statement reads into a file another statement's writer reads,
 # as it would across two calls. A line the statement reading cannot split (its
-# header names the shapes), or one past an expansion cap, is read whole, its
+# header names the shapes), or one past the expansion bound, is read whole, its
 # assignment values and the words naming them included, so a read beside a
-# write there is still denied; once that reading passes its own caps, a command
+# write there is still denied; once that reading cannot finish, a command
 # that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling names one of
 # the guarded spellings (lib/autonomy-guarded-spellings.sh), so a symlink alias to a protected file passes on every arm. The spellings match case-sensitively, so on a case-insensitive filesystem a differently cased spelling of a protected path (`claude.local.md`) passes on every arm. A `git checkout
 # <ref> -- <file>`, `git restore` or `git apply` that rewrites a protected file

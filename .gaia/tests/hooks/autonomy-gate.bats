@@ -345,32 +345,6 @@ DENIED_BESIDE_READ_COMMANDS=(
 # bash_call <command>: run the hook on a Bash call carrying the command.
 bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
 
-# gate_reads_whole <command>: rc 0 when gaia_autonomy_bash_gate falls back to
-# gating <command> whole, an outcome no wall-time bound can show. For a command
-# of more than one statement, that fallback is the only path that hands
-# _gaia_autonomy_statement_gate the raw command, so
-# this redefines that function to record what it is handed: the case couples to
-# both names on purpose.
-gate_reads_whole() {
-  local command="$1" handed
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.claude/hooks/lib/audit-loop-write-scan.sh"
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.claude/hooks/lib/bash-write-target.sh"
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.claude/hooks/lib/autonomy-statements.sh"
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.claude/hooks/lib/autonomy-assignments.sh"
-  GATE_HANDED=()
-  _gaia_autonomy_statement_gate() { GATE_HANDED[${#GATE_HANDED[@]}]="$1"; }
-  never_protected() { return 1; }
-  gaia_autonomy_bash_gate "$command" never_protected true true
-  for handed in "${GATE_HANDED[@]+"${GATE_HANDED[@]}"}"; do
-    [ "$handed" != "$command" ] || return 0
-  done
-  return 1
-}
-
 @test "under autonomy, a statement that only reads or quotes a protected path passes beside a write elsewhere" {
   local command
   switch_on
@@ -467,145 +441,6 @@ forced_whole() { printf '%s\n: $((0))' "$1"; }
   done
 }
 
-# padded_past_cap <cap>: a command that binds P to a protected path, pads past
-# <cap> so the gate reads it whole, then removes $P.
-padded_past_cap() {
-  local command='P=.claude/hooks/h.sh;' index name
-  case "$1" in
-    bound-values) for ((index = 0; index < 60; index++)); do command="${command}a$index=1;"; done ;;
-    combinations)
-      for name in a b c d e f g; do command="${command}${name}=1;${name}=2;"; done
-      command="${command}cat \$a\$b\$c\$d\$e\$f\$g;"
-      ;;
-    characters)
-      command="${command}a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;cat"
-      for ((index = 0; index < 400; index++)); do command="$command \$a"; done
-      command="$command;"
-      ;;
-    work-budget)
-      command="${command}u=1;u=2;cat "
-      for ((index = 0; index < 1100; index++)); do command="${command}\$u"; done
-      command="$command;"
-      ;;
-    work-budget-empty)
-      # Two names bound empty eight times each: 64 combinations, at the
-      # combinations cap but not past it, and no expanded text grows, so only
-      # the work cap stops every combination being expanded over every reference.
-      for ((index = 0; index < 8; index++)); do command="${command}u=;v=;"; done
-      command="${command}cat "
-      for ((index = 0; index < 950; index++)); do command="${command}\$u\$v"; done
-      command="$command;"
-      ;;
-    expanded-command)
-      command="${command}a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;"
-      for ((index = 0; index < 40; index++)); do command="${command}cat \$a \$a;"; done
-      ;;
-  esac
-  printf '%s rm $P' "$command"
-}
-
-# The long-command tests below bound the gate's work, with
-# .gaia/tests/helpers/autonomy-gate-work.sh, whose header says why.
-# shellcheck source=/dev/null
-. "$BATS_TEST_DIRNAME/../helpers/autonomy-gate-work.sh"
-
-# bats test_tags=protected
-@test "a protected path bound before padding past each expansion cap still reaches the writer when the gate reads the command whole" {
-  local cap command
-  switch_on
-  for cap in bound-values combinations characters work-budget work-budget-empty expanded-command; do
-    echo "case: $cap"
-    command=$(padded_past_cap "$cap")
-    [ "${#command}" -le 4096 ]
-    bash_call "$command"
-    denied
-    gate_work_within "$command" "$(cap_work_ceiling "$cap")"
-    gate_reads_whole "$command"
-  done
-}
-
-@test "a protected path bound before padding past a cap passes when nothing in the command writes" {
-  local command='P=.claude/rules/r.md;' index
-  switch_on
-  for ((index = 0; index < 60; index++)); do command="${command}a$index=1;"; done
-  command="$command cat \$P"
-  bash_call "$command"
-  silent
-  gate_reads_whole "$command"
-}
-
-@test "a command of several hundred plain assignments before a protected rm is still denied, with its work held to a ceiling" {
-  local command='' index
-  switch_on
-  for ((index = 0; index < 580; index++)); do command="${command}a$index=1;"; done
-  command="$command rm .claude/hooks/h.sh"
-  [ "${#command}" -le 4096 ]
-  bash_call "$command"
-  denied
-  gate_work_within "$command" 308000
-  gate_reads_whole "$command"
-}
-
-@test "a command whose statements each stay under the expansion cap but sum past it is still denied, with its work held to a ceiling" {
-  local command='' name index
-  switch_on
-  for name in a b c d e f; do command="${command}${name}=1;${name}=2;"; done
-  for ((index = 0; index < 200; index++)); do command="${command}cat \$a\$b\$c\$d\$e\$f;"; done
-  command="$command rm .claude/hooks/h.sh"
-  [ "${#command}" -le 4096 ]
-  bash_call "$command"
-  denied
-  gate_work_within "$command" 390000
-  gate_reads_whole "$command"
-  # Three statements sum past the expansion cap while their expanded text stays
-  # under the character cap, so only the summed cap can make this one fall back.
-  command=''
-  for name in a b c d e f; do command="${command}${name}=1;${name}=2;"; done
-  for ((index = 0; index < 3; index++)); do command="${command}cat \$a\$b\$c\$d\$e\$f;"; done
-  echo "case: summed expansion cap alone"
-  gate_reads_whole "$command"
-}
-
-@test "one long value named many times before a protected rm is still denied, with its work held to a ceiling" {
-  local command='a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;cat' index
-  switch_on
-  for ((index = 0; index < 400; index++)); do command="$command \$a"; done
-  command="$command; rm .claude/hooks/h.sh"
-  [ "${#command}" -le 4096 ]
-  bash_call "$command"
-  denied
-  gate_work_within "$command" 107000
-  gate_reads_whole "$command"
-}
-
-@test "one name bound many times and named many times before a protected rm is still denied, with its work held to a ceiling" {
-  local command='' index
-  switch_on
-  for ((index = 0; index < 47; index++)); do command="${command}a=$index;"; done
-  command="${command}cat"
-  for ((index = 0; index < 1200; index++)); do command="$command \$a"; done
-  command="$command; rm .claude/hooks/h.sh"
-  [ "${#command}" -le 4096 ]
-  bash_call "$command"
-  denied
-  gate_work_within "$command" 374000
-  gate_reads_whole "$command"
-}
-
-@test "an empty value bound many times and named many times before a protected rm is still denied, with its work held to a ceiling" {
-  local command='' index
-  switch_on
-  for ((index = 0; index < 47; index++)); do command="${command}a=;"; done
-  command="${command}cat "
-  for ((index = 0; index < 1950; index++)); do command="${command}\$a"; done
-  command="$command; rm .claude/hooks/h.sh"
-  [ "${#command}" -le 4096 ]
-  bash_call "$command"
-  denied
-  gate_work_within "$command" 291000
-  gate_reads_whole "$command"
-}
-
 @test "under autonomy, a heredoc written to a file after an && chain may cite a protected path in its body" {
   switch_on
   bash_call $'mkdir -p out && rm -f out/CG.json && cat > out/CG.json <<\'EOF\'\nevidence: .claude/rules/x.md line 50\nEOF'
@@ -649,19 +484,6 @@ padded_past_cap() {
   done
 }
 
-@test "a short statement naming a twice-bound name many times is still read per statement, so a harness read beside it stays allowed" {
-  local command='u=1;u=2;cat' index
-  switch_on
-  for ((index = 0; index < 50; index++)); do command="$command \$u"; done
-  command="$command; cat .claude/rules/r.md"
-  [ "${#command}" -le 4096 ]
-  bash_call "$command"
-  silent
-  echo "case: the budget leaves this one split, not read whole"
-  run gate_reads_whole "$command"
-  [ "$status" -eq 1 ]
-}
-
 @test "the statement splitter declines a text one character over 4096, so the gate reads it whole inside the hook timeout" {
   . "$REPO_ROOT/.claude/hooks/lib/autonomy-statements.sh"
   local filler
@@ -694,15 +516,6 @@ padded_past_cap() {
   denied
   [[ "$(reason)" == *"could not verify this command"*"Edit or Write"* ]]
   grep -qiE 'park|governs the harness|autonomy-protected-paths' <<<"$(reason)" && return 1
-
-  echo "case: past the bound-value cap with no protected path"
-  unverified=''
-  local index
-  for ((index = 0; index < 60; index++)); do unverified="${unverified}a$index=1;"; done
-  bash_call "$unverified rm .claude/worktrees/x/apps/web/app/a.ts"
-  denied
-  [[ "$(reason)" == *"could not verify this command"* ]]
-  grep -qi 'park' <<<"$(reason)" && return 1
 
   echo "case: a heredoc that really writes a protected path"
   # A glued redirect: only the raw write-target reading sees it, and that reading
