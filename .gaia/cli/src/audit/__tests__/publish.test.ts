@@ -621,6 +621,27 @@ describe('publishVerdict', () => {
     );
   });
 
+  test('a long reason on a moved PR head does not cut the mismatch from the status', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        reason: `the prose fix left 2 unfixed: ${'long detail '.repeat(20)}`,
+        stoppingFindings: [{id: 'review#1'} as Finding],
+        verdict: 'parked',
+      })
+    );
+
+    expect(
+      effects.runs.find((run) => run.args.includes('context=GAIA-Audit'))?.args
+    ).toContainEqual(
+      expect.stringMatching(
+        /^description=parked: not the audited head, no finding listed to accept; the prose fix/u
+      )
+    );
+  });
+
   test('a park on a moved PR head says its stopping findings are not listed', () => {
     const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
     const published = publishVerdict(

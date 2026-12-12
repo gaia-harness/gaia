@@ -29699,31 +29699,26 @@ var trackedPath = (cited, tracked2) => {
   }
   return void 0;
 };
-var trackedFiles = (context) => {
-  const list = (args) => context.effects.run("git", ["-C", context.root, ...args], {
-    timeoutSeconds: LISTING_TIMEOUT_SECONDS
-  });
-  const listed = list(gitZArgs("ls-files"));
-  const deleted = list(
-    gitZArgs("diff", [
-      "--name-only",
-      "--no-renames",
-      "--diff-filter=D",
-      `${context.base}...HEAD`
-    ])
+var listPaths = ({ effects, root }, commands) => {
+  const results = commands.map(
+    (args) => effects.run("git", ["-C", root, ...args], {
+      timeoutSeconds: LISTING_TIMEOUT_SECONDS
+    })
   );
-  const isTimedOut = listed.exitCode === TIMED_OUT_EXIT2 || deleted.exitCode === TIMED_OUT_EXIT2;
-  if (listed.exitCode !== 0 || deleted.exitCode !== 0) {
-    return { files: void 0, isTimedOut };
-  }
-  return {
-    files: /* @__PURE__ */ new Set([
-      ...splitZStream(listed.stdout),
-      ...splitZStream(deleted.stdout)
-    ]),
-    isTimedOut
-  };
+  if (results.some(({ exitCode }) => exitCode !== 0)) return void 0;
+  return new Set(results.flatMap(({ stdout }) => splitZStream(stdout)));
 };
+var branchDiff = (base, filters) => gitZArgs("diff", [
+  "--name-only",
+  "--no-renames",
+  ...filters,
+  `${base}...HEAD`
+]);
+var trackedFiles = (context) => listPaths(context, [
+  gitZArgs("ls-files"),
+  branchDiff(context.base, ["--diff-filter=D"])
+]);
+var branchFiles = (context) => listPaths(context, [branchDiff(context.base, [])]);
 var spellings = (file2) => {
   const normal = path16.resolve(file2);
   try {
@@ -31402,26 +31397,24 @@ var lastJsonArray = (text) => {
   return text.startsWith("[") ? parseArray(text.slice(0, text.lastIndexOf("]") + 1)) : void 0;
 };
 var readSeverity = (value) => namedSeverity(value) ?? "Major";
-var listedAtHead = /* @__PURE__ */ new WeakMap();
+var runIndex = /* @__PURE__ */ new WeakMap();
 var runTrackedFiles = (context, head) => {
-  const { findings } = context.state;
-  const cached2 = listedAtHead.get(context.state);
-  if (head !== "" && cached2?.head === head) return cached2.listing;
-  const { files: listed, isTimedOut } = trackedFiles(context);
-  const seen = findings.flatMap(({ trackedFile }) => trackedFile ?? []);
-  if (listed === void 0 && seen.length === 0) {
-    return { isTimedOut, tracked: void 0 };
+  const built = runIndex.get(context.state);
+  if (built !== void 0 && (head === "" || head === built.head)) {
+    return { isUnlisted: false, tracked: built.tracked };
   }
-  const tracked2 = indexTracked([...listed ?? [], ...seen]);
-  for (const finding of findings) {
+  const listed = built === void 0 ? trackedFiles(context) : branchFiles(context);
+  if (listed === void 0) {
+    return { isUnlisted: true, tracked: built?.tracked };
+  }
+  const tracked2 = indexTracked([...built?.tracked.files ?? [], ...listed]);
+  runIndex.set(context.state, { head, tracked: tracked2 });
+  for (const finding of context.state.findings) {
     const trackedFile = finding.trackedFile ?? trackedPath(finding.file, tracked2);
     if (trackedFile !== void 0) finding.trackedFile = trackedFile;
-    if (listed !== void 0) delete finding.isUnlisted;
+    delete finding.isUnlisted;
   }
-  if (head !== "" && listed !== void 0) {
-    listedAtHead.set(context.state, { head, listing: { isTimedOut, tracked: tracked2 } });
-  }
-  return { isTimedOut, tracked: tracked2 };
+  return { isUnlisted: false, tracked: tracked2 };
 };
 var addFindings = (context, source, raw) => {
   const { findings } = context.state;
@@ -31429,7 +31422,7 @@ var addFindings = (context, source, raw) => {
   const sha2 = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha2) ? sha2 : "";
   let count = findings.filter((finding) => finding.source === source).length;
-  const { isTimedOut, tracked: tracked2 } = raw.length === 0 ? { isTimedOut: false, tracked: void 0 } : runTrackedFiles(context, raisedAt);
+  const { isUnlisted, tracked: tracked2 } = raw.length === 0 ? { isUnlisted: false, tracked: void 0 } : runTrackedFiles(context, raisedAt);
   const reFlagged = [];
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
@@ -31457,7 +31450,7 @@ var addFindings = (context, source, raw) => {
       source,
       summary: stringOrEmpty(entry.summary),
       ...trackedFile === void 0 ? {} : { trackedFile },
-      ...isTimedOut ? { isUnlisted: true } : {}
+      ...isUnlisted ? { isUnlisted: true } : {}
     };
   });
   findings.push(...added);
@@ -35874,7 +35867,7 @@ var statusDescription = ({
   verdict
 }) => (verdict === "clean" ? `${gaiaVersion} audit clean ${head.slice(0, 9)}` : `parked: ${reason}`).slice(0, STATUS_DESCRIPTION_LIMIT);
 var postStatusAndHandOff = (context, target, summary) => {
-  const { postSummary, repository, statusHead, stopping } = target;
+  const { postSummary, repository, statusHead, statusReason, stopping } = target;
   const { auditFolder, effects, machineryRoot, pr, root } = context;
   const gaiaVersion = (effects.readFile(path47.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
@@ -35899,7 +35892,7 @@ var postStatusAndHandOff = (context, target, summary) => {
         description: statusDescription({
           gaiaVersion,
           head: summary.head,
-          reason,
+          reason: statusReason === void 0 ? reason : scrubForGitHub(context, statusReason),
           verdict: summary.verdict
         }),
         repository,
@@ -35948,6 +35941,10 @@ var movedHeadReason = (summary, prHead, statusHead) => {
   if (summary.verdict !== "parked") return mismatch;
   const unlisted = statusHead === summary.head || summary.stoppingFindings.length === 0 ? "" : ", so no stopping finding is listed to accept: run the audit again once the PR head is the audited head";
   return `${[summary.reason, mismatch].filter(Boolean).join("; ")}${unlisted}`;
+};
+var movedStatusReason = (summary) => {
+  const unlisted = summary.stoppingFindings.length === 0 ? "" : ", no finding listed to accept";
+  return [`not the audited head${unlisted}`, summary.reason].filter(Boolean).join("; ");
 };
 var publishVerdict = (context, summary) => {
   const { auditFolder, base, driver, effects, mainRoot, pr } = context;
@@ -36056,6 +36053,9 @@ var publishVerdict = (context, summary) => {
       postSummary,
       repository,
       statusHead,
+      // An unread PR head leaves the status on the audited head, and a run
+      // that was not parked already has the mismatch as its whole reason.
+      statusReason: statusHead !== summary.head && summary.verdict === "parked" ? movedStatusReason(summary) : void 0,
       stopping
     },
     {

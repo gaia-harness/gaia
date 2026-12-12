@@ -9,6 +9,7 @@ import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
 import {absorbReReport, namedSeverity} from './re-report.js';
 import {
+  branchFiles,
   indexTracked,
   repoRelative,
   trackedFiles,
@@ -175,56 +176,52 @@ const lastJsonArray = (text: string): undefined | unknown[] => {
 const readSeverity = (value: unknown): Severity =>
   namedSeverity(value) ?? 'Major';
 
-type TrackedListing = {isTimedOut: boolean; tracked: TrackedIndex | undefined};
+type TrackedListing = {isUnlisted: boolean; tracked: TrackedIndex | undefined};
 
-// A run's last answered listing and the head it was taken at: git lists the
-// same files until a commit moves HEAD, and each finding matched against that
-// listing keeps its match, so a later add at the same head reuses it.
-const listedAtHead = new WeakMap<
+// The run's one index and the head it last took files at.
+const runIndex = new WeakMap<
   FlowContext['state'],
-  {head: string; listing: TrackedListing}
+  {head: string; tracked: TrackedIndex}
 >();
 
 /**
- * The tracked set for one add: git's listing plus every tracked file the run
- * has already matched, since a fix commit can delete or rename a file the
- * branch added and git then lists it nowhere. A finding added while the
- * listing failed takes its tracked file here, so all of a run's findings
- * compare by one key. A listing that answers in time re-matches them all, so
- * it lifts the mark a timed-out one left.
+ * The tracked set for one add, listed once per run and only ever grown, so a
+ * file a fix commit deletes or renames stays in it. A moved head adds the
+ * files the branch changes, for those a fix commit created. A finding added
+ * while git could not list takes its tracked file once it can, so all of a
+ * run's findings compare by one key, and that lifts its `isUnlisted` mark.
  */
 const runTrackedFiles = (
   context: FlowContext,
   head: string
 ): TrackedListing => {
-  const {findings} = context.state;
-  const cached = listedAtHead.get(context.state);
+  const built = runIndex.get(context.state);
 
-  if (head !== '' && cached?.head === head) return cached.listing;
-
-  const {files: listed, isTimedOut} = trackedFiles(context);
-  const seen = findings.flatMap(({trackedFile}) => trackedFile ?? []);
-
-  if (listed === undefined && seen.length === 0) {
-    return {isTimedOut, tracked: undefined};
+  if (built !== undefined && (head === '' || head === built.head)) {
+    return {isUnlisted: false, tracked: built.tracked};
   }
 
-  const tracked = indexTracked([...(listed ?? []), ...seen]);
+  const listed =
+    built === undefined ? trackedFiles(context) : branchFiles(context);
 
-  for (const finding of findings) {
+  if (listed === undefined) {
+    return {isUnlisted: true, tracked: built?.tracked};
+  }
+
+  const tracked = indexTracked([...(built?.tracked.files ?? []), ...listed]);
+
+  runIndex.set(context.state, {head, tracked});
+
+  for (const finding of context.state.findings) {
     const trackedFile =
       finding.trackedFile ?? trackedPath(finding.file, tracked);
 
     if (trackedFile !== undefined) finding.trackedFile = trackedFile;
 
-    if (listed !== undefined) delete finding.isUnlisted;
+    delete finding.isUnlisted;
   }
 
-  if (head !== '' && listed !== undefined) {
-    listedAtHead.set(context.state, {head, listing: {isTimedOut, tracked}});
-  }
-
-  return {isTimedOut, tracked};
+  return {isUnlisted: false, tracked};
 };
 
 /**
@@ -246,9 +243,9 @@ export const addFindings = (
   const sha = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : '';
   let count = findings.filter((finding) => finding.source === source).length;
-  const {isTimedOut, tracked} =
+  const {isUnlisted, tracked} =
     raw.length === 0 ?
-      {isTimedOut: false, tracked: undefined}
+      {isUnlisted: false, tracked: undefined}
     : runTrackedFiles(context, raisedAt);
   const reFlagged: Finding[] = [];
   const added = raw
@@ -285,7 +282,7 @@ export const addFindings = (
         source,
         summary: stringOrEmpty(entry.summary),
         ...(trackedFile === undefined ? {} : {trackedFile}),
-        ...(isTimedOut ? {isUnlisted: true} : {}),
+        ...(isUnlisted ? {isUnlisted: true} : {}),
       };
     });
 

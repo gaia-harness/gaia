@@ -2,7 +2,6 @@
 import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
-import {TIMED_OUT_EXIT} from './effects.js';
 import type {FlowContext} from './state.js';
 
 // A listing that hangs counts as one git could not give.
@@ -167,46 +166,51 @@ export const trackedPath = (
   return undefined;
 };
 
-/**
- * The files a finding can name: those `git ls-files` lists and those the
- * branch deleted. `files` is undefined when git cannot list them; the caller then matches
- * against the files the run has already matched, and only a finding none of
- * those names falls back to its cited path. A timeout is reported apart: a
- * slow checkout does track files, so the caller must not trust that fallback
- * to decide which findings share a security finding's file.
- */
-export const trackedFiles = (
-  context: Pick<FlowContext, 'base' | 'effects' | 'root'>
-): {files: ReadonlySet<string> | undefined; isTimedOut: boolean} => {
-  const list = (args: readonly string[]) =>
-    context.effects.run('git', ['-C', context.root, ...args], {
+type ListingContext = Pick<FlowContext, 'base' | 'effects' | 'root'>;
+
+// The paths every command lists, or undefined when any of them fails.
+const listPaths = (
+  {effects, root}: ListingContext,
+  commands: readonly (readonly string[])[]
+): ReadonlySet<string> | undefined => {
+  const results = commands.map((args) =>
+    effects.run('git', ['-C', root, ...args], {
       timeoutSeconds: LISTING_TIMEOUT_SECONDS,
-    });
-  const listed = list(gitZArgs('ls-files'));
-  const deleted = list(
-    gitZArgs('diff', [
-      '--name-only',
-      '--no-renames',
-      '--diff-filter=D',
-      `${context.base}...HEAD`,
-    ])
+    })
   );
 
-  const isTimedOut =
-    listed.exitCode === TIMED_OUT_EXIT || deleted.exitCode === TIMED_OUT_EXIT;
+  if (results.some(({exitCode}) => exitCode !== 0)) return undefined;
 
-  if (listed.exitCode !== 0 || deleted.exitCode !== 0) {
-    return {files: undefined, isTimedOut};
-  }
-
-  return {
-    files: new Set([
-      ...splitZStream(listed.stdout),
-      ...splitZStream(deleted.stdout),
-    ]),
-    isTimedOut,
-  };
+  return new Set(results.flatMap(({stdout}) => splitZStream(stdout)));
 };
+
+const branchDiff = (base: string, filters: readonly string[]): string[] =>
+  gitZArgs('diff', [
+    '--name-only',
+    '--no-renames',
+    ...filters,
+    `${base}...HEAD`,
+  ]);
+
+/**
+ * The files a finding can name: those `git ls-files` lists and those the
+ * branch deleted. Undefined when git cannot list both: the checkout does track
+ * files, so the caller must not trust a cited path's literal form to decide
+ * which findings share a security finding's file.
+ */
+export const trackedFiles = (
+  context: ListingContext
+): ReadonlySet<string> | undefined =>
+  listPaths(context, [
+    gitZArgs('ls-files'),
+    branchDiff(context.base, ['--diff-filter=D']),
+  ]);
+
+/** Every file the branch changes, which holds those a later commit added. */
+export const branchFiles = (
+  context: ListingContext
+): ReadonlySet<string> | undefined =>
+  listPaths(context, [branchDiff(context.base, [])]);
 
 // The path resolved and, when it exists, its real path: a root with a
 // trailing slash, or a checkout reached through a symlink, is otherwise

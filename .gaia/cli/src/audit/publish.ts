@@ -89,11 +89,13 @@ const postStatusAndHandOff = (
     postSummary: (isWithParkBlock: boolean, isQuoted?: boolean) => void;
     repository: string;
     statusHead: string;
+    /** Replaces the reason in the status description only. */
+    statusReason?: string;
     stopping: readonly StoppingFinding[];
   },
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
-  const {postSummary, repository, statusHead, stopping} = target;
+  const {postSummary, repository, statusHead, statusReason, stopping} = target;
   const {auditFolder, effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
@@ -130,7 +132,10 @@ const postStatusAndHandOff = (
         description: statusDescription({
           gaiaVersion,
           head: summary.head,
-          reason,
+          reason:
+            statusReason === undefined ? reason : (
+              scrubForGitHub(context, statusReason)
+            ),
           verdict: summary.verdict,
         }),
         repository,
@@ -210,6 +215,19 @@ const movedHeadReason = (
     : ', so no stopping finding is listed to accept: run the audit again once the PR head is the audited head';
 
   return `${[summary.reason, mismatch].filter(Boolean).join('; ')}${unlisted}`;
+};
+
+// The status cuts a long reason, and it sits on the PR head, so the note that
+// this is not the audited head goes first there.
+const movedStatusReason = (summary: AuditSummary): string => {
+  const unlisted =
+    summary.stoppingFindings.length === 0 ?
+      ''
+    : ', no finding listed to accept';
+
+  return [`not the audited head${unlisted}`, summary.reason]
+    .filter(Boolean)
+    .join('; ');
 };
 
 /**
@@ -372,6 +390,12 @@ export const publishVerdict = (
       postSummary,
       repository,
       statusHead,
+      // An unread PR head leaves the status on the audited head, and a run
+      // that was not parked already has the mismatch as its whole reason.
+      statusReason:
+        statusHead !== summary.head && summary.verdict === 'parked' ?
+          movedStatusReason(summary)
+        : undefined,
       stopping,
     },
     {
