@@ -7,7 +7,7 @@ export type MovedHead = {
   park: string;
   /** Empty for a run that was not parked: the mismatch is its whole reason. */
   runReason: string;
-  /** Absent when the status lands on the audited head. */
+  /** Absent when the run was not parked or the status lands on the audited head. */
   status?: string;
 };
 

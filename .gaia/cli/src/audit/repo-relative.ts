@@ -102,7 +102,8 @@ const extensionCut = (unwrapped: string, isQuoted: boolean): string => {
  * path is cut after the first file extension that no path character follows and
  * no further part of the name follows; a
  * path with no extension keeps its leading token, and a first name with no
- * folder or extension ends where a note follows it. The whole path is kept,
+ * extension (`Dockerfile`, `scripts/deploy`) ends where a note or line anchor
+ * follows it. The whole path is kept,
  * spaces and the `(` of a route group included: two files cut to one prefix
  * would count as one file. A leading `@` goes, so a scoped folder at the root
  * matches its unscoped name.

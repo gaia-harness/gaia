@@ -63,7 +63,7 @@ record() {
   run bash "$RECORD" "$@" --run-folder "$RUN_FOLDER"
 }
 
-# recorded_findings <jq-expression>: the expression over the record, as text.
+# recorded <jq-expression>: the expression over the record, as text.
 recorded() {
   jq -r "$1" "$RUN_FOLDER/pr-review.json"
 }
