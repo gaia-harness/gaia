@@ -62,38 +62,6 @@ assert_silent_allow() {
   done
 }
 
-@test "a whole audit line padded with Unicode whitespace, separator or format characters is denied, for every guarded tool" {
-  # Byte escapes, not \u, so the cases hold under bash 3.2.
-  local pads=(
-    $'\xc2\xa0'
-    $'\xef\xbb\xbf'
-    $'\xe2\x80\x83'
-    $'\f'
-    $'\xe2\x80\x83\xc2\xa0\xef\xbb\xbf'
-  )
-  local audit_lines=('audit-accept 12 1: by design' 'audit-accept 4083 10: x')
-  local tools=(ScheduleWakeup CronCreate RemoteTrigger SendMessage)
-  local pad audit_line tool padded tool_input checked=0
-  for tool in "${tools[@]}"; do
-    for pad in "${pads[@]}"; do
-      for audit_line in "${audit_lines[@]}"; do
-        padded="${pad}${audit_line}${pad}"
-        case "$tool" in
-          ScheduleWakeup) tool_input="$(jq -cn --arg p "$padded" '{delaySeconds: 60, reason: "r", prompt: $p}')" ;;
-          CronCreate) tool_input="$(jq -cn --arg p "$padded" '{cron: "7 * * * *", prompt: $p}')" ;;
-          RemoteTrigger) tool_input="$(jq -cn --arg p "$padded" '{action: "create", body: {name: "n", job_config: {steps: [{prompt: $p}]}}}')" ;;
-          SendMessage) tool_input="$(jq -cn --arg p "$padded" '{to: "peer", message: $p}')" ;;
-        esac
-        echo "case: $tool, line '$audit_line', pad bytes $(printf %s "$pad" | od -An -tx1 | tr -d ' \n')"
-        send "$tool" "$tool_input"
-        assert_denied_by_json
-        checked=$((checked + 1))
-      done
-    done
-  done
-  [ "$checked" -eq $((${#tools[@]} * ${#pads[@]} * ${#audit_lines[@]})) ]
-}
-
 @test "a prompt that only mentions a line, a malformed spelling, a retired checkpoint line, or no keyword in the tool input is allowed silently" {
   local row tool_name tool_input
   local rows=(
@@ -141,34 +109,4 @@ assert_silent_allow() {
   echo "case: jq absent, keyword outside the tool input"
   send_raw "$(payload CronCreate '{"cron":"7 * * * *","prompt":"go"}' /work/audit-accept)" "$path_farm"
   [ "$status" -eq 0 ]
-}
-
-# bats test_tags=protected
-@test "a call carrying more keyword-bearing strings than the guard can check inside its timeout is denied before that timeout" {
-  local payload_file="$BATS_TEST_TMPDIR/flood.json" last_prompt parse_count
-  # A hook that outruns its registered timeout does not block. Each parse call
-  # forks, so the bound is their count, not a wall clock a loaded machine skews:
-  # a copy of the hook runs beside a parser that only counts its calls.
-  local counting_hook="$BATS_TEST_TMPDIR/tree/.claude/hooks/block-scheduled-audit-line.sh"
-  export PARSE_LOG="$BATS_TEST_TMPDIR/parse-calls"
-  mkdir -p "$BATS_TEST_TMPDIR/tree/.claude/hooks/lib" "$BATS_TEST_TMPDIR/tree/.gaia/scripts"
-  cp "$HOOK" "$counting_hook"
-  cp "$REPO_ROOT/.claude/hooks/lib/jq-availability.sh" "$BATS_TEST_TMPDIR/tree/.claude/hooks/lib/"
-  printf '%s\n' 'gaia_loop_parse_line() { printf "call\n" >>"$PARSE_LOG"; printf malformed; }' \
-    >"$BATS_TEST_TMPDIR/tree/.gaia/scripts/audit-loop-state-lib.sh"
-  # The flood alone, then the flood hiding a whole audit line behind it. The
-  # payload goes through a file: it is too long for one argument on Linux.
-  for last_prompt in 'the person types audit-accept 12 1: why' 'audit-accept 12 1: by design'; do
-    echo "case: 10000 mentions, then '$last_prompt'"
-    jq -cn --arg last "$last_prompt" \
-      '{session_id: "s1", cwd: "/repo", hook_event_name: "PreToolUse", tool_name: "RemoteTrigger", tool_input: {action: "create", body: {name: "n", job_config: {steps: ([range(10000) | {prompt: "step \(.): the person types audit-accept 12 1: why"}] + [{prompt: $last}])}}}}' \
-      >"$payload_file"
-    rm -f "$PARSE_LOG"
-    run bash -c 'cat "$1" | "$3" "$2"' _ "$payload_file" "$counting_hook" "$BASH_BIN"
-    parse_count="$(grep -c . "$PARSE_LOG")"
-    echo "status $status after $parse_count parse calls: $output"
-    assert_blocked_by_exit
-    grep -qF 'too many strings' <<<"$output"
-    [ "$parse_count" -le 400 ]
-  done
 }

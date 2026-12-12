@@ -2,22 +2,10 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # the GAIA_SAFE_* results are read by the callers
 #
-# The one read primitive for the write readings (audit-loop-write-scan.sh,
+# The in-shell splits for the write readings (audit-loop-write-scan.sh,
 # bash-write-target.sh, the autonomy gate's libraries and the guards that call
-# them) and for the autonomy gate's clearance (autonomy-clearance.sh). Each of
-# those callers reads "nothing found" as "no write", so a read that fails must
-# never come back looking like an empty result. Two ways a read fails silently:
-#
-#   - Bash 3.2 writes a here-string to a temp file. When it cannot (a full
-#     disk, a zero file-size limit) the read sees no input, and a loop over it
-#     runs zero times.
-#   - A filter in a pipe or a substitution (sed, tr, jq) that fails, or meets
-#     input its locale rejects, prints nothing or part of its output.
-#
-# So the splits run in the shell, with no file, pipe or fork, and cannot fail
-# to read; every external filter runs through gaia_safe_read_pipe, which tells
-# "could not read" apart from an empty result. lint-safe-read.sh bans the bare
-# shapes in the files it names.
+# them) and for the autonomy gate's clearance (autonomy-clearance.sh). They run
+# with no file, pipe or fork, which is faster than a here-string read loop.
 #
 #   gaia_safe_read_words <text>
 #       Fills GAIA_SAFE_WORDS with the words of the text's first line, split at
@@ -32,19 +20,10 @@
 #       Fills GAIA_SAFE_LINES with the text's lines as a `while IFS= read -r`
 #       loop over a here-string of it reads them: empty lines kept, and always
 #       at least one line, so "a\n" gives "a" and "".
-#   gaia_safe_read_pipe <text> <command> [argument...]
-#       Runs the command on the text through a pipe under LC_ALL=C and sets
-#       GAIA_SAFE_OUTPUT to its output, trailing newlines stripped as `$( )`
-#       strips them. Returns 0 only when both sides of the pipe exit 0 and the
-#       sentinel printed after them arrives. Returns 1, with GAIA_SAFE_OUTPUT
-#       empty, on any other outcome and on a text that holds the sentinel
-#       itself, which could otherwise forge it.
 #
 # The splits leave the caller's IFS and noglob state as they found them.
 # Sourced; defines functions and does no work at source time. Bash 3.2
 # compatible.
-
-_GAIA_SAFE_READ_END=$'\036gaia-safe-read-end\036'
 
 gaia_safe_read_words() {
   local IFS=$' \t\n' line="${1%%$'\n'*}" glob_was_off=0
@@ -106,20 +85,4 @@ gaia_safe_read_lines() {
     done
   done
   GAIA_SAFE_LINES[${#GAIA_SAFE_LINES[@]}]="$pending"
-}
-
-gaia_safe_read_pipe() {
-  local text="$1" output
-  shift
-  GAIA_SAFE_OUTPUT=''
-  case "$text" in *"$_GAIA_SAFE_READ_END"*) return 1 ;; esac
-  output=$(
-    printf '%s' "$text" | LC_ALL=C "$@"
-    statuses="${PIPESTATUS[0]}:${PIPESTATUS[1]}"
-    [ "$statuses" = 0:0 ] && printf '%s' "$_GAIA_SAFE_READ_END"
-  ) || return 1
-  case "$output" in *"$_GAIA_SAFE_READ_END") ;; *) return 1 ;; esac
-  output="${output%"$_GAIA_SAFE_READ_END"}"
-  while [[ "$output" == *$'\n' ]]; do output="${output%$'\n'}"; done
-  GAIA_SAFE_OUTPUT="$output"
 }

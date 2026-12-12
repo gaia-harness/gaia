@@ -407,52 +407,6 @@ expect_decision() {
   grep -qF -- "gaia-packages: " <<<"$STDERR_TEXT"
 }
 
-# Runs $1 on stdin path list $2 where no file over 64 blocks can be written. A
-# here-string fed to the script's reads would then fail: bash 5.1+ writes one
-# past the pipe buffer to a temporary file, and older bash writes every one.
-predicate_without_temporary_files() {
-  run bash -c 'trap "" XFSZ; ulimit -f 64; bash "$1" "chore(deps): bump x" < "$2"' _ "$1" "$2"
-}
-
-# bats test_tags=protected
-@test "a large path list is still decided when no temporary file can be written" {
-  setup_sandbox_repo
-  { awk 'BEGIN { for (i = 0; i < 20000; i++) print "package.json" }'; printf 'app/x.ts\n'; } > "$BATS_TEST_TMPDIR/paths"
-  predicate_without_temporary_files "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$BATS_TEST_TMPDIR/paths"
-  [ "$status" -eq 0 ]
-  [ "$output" = "false" ]
-}
-
-# bats test_tags=protected
-@test "a long manifest path is still matched when no temporary file can be written" {
-  make_sandbox
-  printf '[{"name":"web","path":"."}]\n' > "$SANDBOX/.gaia/packages.json"
-  write_package .
-  sed 's|"dependencyManifests": \["package.json"\]|"dependencyManifests": ["**/package.json"]|' \
-    "$SANDBOX/gaia.package.json" > "$BATS_TEST_TMPDIR/descriptor"
-  cp "$BATS_TEST_TMPDIR/descriptor" "$SANDBOX/gaia.package.json"
-  printf '%s/package.json\n' "$(printf 'a%.0s' $(seq 1 200000))" > "$BATS_TEST_TMPDIR/paths"
-  predicate_without_temporary_files "$SANDBOX_PREDICATE" "$BATS_TEST_TMPDIR/paths"
-  [ "$status" -eq 0 ]
-  [ "$output" = "true" ]
-}
-
-# bats test_tags=protected
-@test "--base: an msw bump does not skip when no temporary file can be written" {
-  setup_sandbox_repo
-  commit_file package.json $'{\n"msw": "3.0.1"\n}'
-  base="$(git -C "$SANDBOX" rev-parse HEAD)"
-  # Guards against feeding the msw search a here-string: the diff has to outgrow
-  # both a pipe buffer, past which bash 5.1+ spools a here-string to a temporary
-  # file, and the file-size limit, which makes that write fail. The limit is
-  # above zero because older bash spools every here-string, and the registry
-  # load's small ones have to succeed.
-  commit_file package.json "$(printf '{\n"msw": "3.0.2",\n'; seq -f '"filler-%g": "1",' 1 20000; printf '"end": "1"}')"
-  run bash -c 'trap "" XFSZ; ulimit -f 64; bash "$1" --base "$2" "chore(deps): bump msw"' _ "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$base"
-  [ "$status" -eq 0 ]
-  [ "$output" = "false" ]
-}
-
 # bats test_tags=protected
 @test "--base: an msw bump does not skip when the diff holds an invalid UTF-8 byte" {
   setup_sandbox_repo

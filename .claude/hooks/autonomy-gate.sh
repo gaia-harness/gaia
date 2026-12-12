@@ -26,9 +26,9 @@
 # SELF-GOVERNING EDITS. Edit, Write, MultiEdit (`file_path`), NotebookEdit
 # (`notebook_path`) and a Bash or Monitor command that writes a path in the
 # protected set (autonomy_protected_globs) are denied with the park command.
-# A Bash or Monitor command stopped at a cap (autonomy-assignments.sh) in which
-# no reading finds a protected write is denied with a retry by Edit or Write
-# instead (deny_unverified).
+# A Bash or Monitor command stopped at the expansion bound or a self-naming
+# value (`P=$P`, autonomy-assignments.sh) in which no reading finds a protected
+# write is denied with a retry by Edit or Write instead (deny_unverified).
 # Each path is resolved physically (physical_path), then made relative to the
 # checkout holding it (autonomy_relative_path, then sibling_tree for a linked
 # worktree of the same main checkout outside it), so every linked worktree's
@@ -53,9 +53,10 @@
 # `.claude/hooks`). So
 # does a path one statement reads into a file another statement's writer reads,
 # as it would across two calls. A line the statement reading cannot split (its
-# header names the shapes), or one past an expansion cap, is read whole, its
+# header names the shapes), or one the expansion stops on (past its bound, or a
+# self-naming value such as `P=$P`), is read whole, its
 # assignment values and the words naming them included, so a read beside a
-# write there is still denied; once that reading passes its own caps, a command
+# write there is still denied; once that reading cannot finish, a command
 # that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling names one of
 # the guarded spellings (lib/autonomy-guarded-spellings.sh), so a symlink alias to a protected file passes on every arm. The spellings match case-sensitively, so on a case-insensitive filesystem a differently cased spelling of a protected path (`claude.local.md`) passes on every arm. A `git checkout
 # <ref> -- <file>`, `git restore` or `git apply` that rewrites a protected file
@@ -423,6 +424,7 @@ case "$GAIA_HOOK_TOOL_NAME" in
     ask_gate
     ;;
   Edit | Write | MultiEdit | NotebookEdit | Bash | Monitor)
+    load "$_gate_directory/lib/safe-read.sh" gaia_safe_read_lines
     load "$_gate_directory/lib/audit-loop-write-scan.sh" physical_path
     load "$_gate_directory/lib/bash-write-target.sh" gaia_bash_command_writes_target
     load "$_gate_directory/lib/autonomy-statements.sh" gaia_autonomy_bash_gate

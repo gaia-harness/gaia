@@ -4,8 +4,8 @@
 # the audited branch. Every instruction file under .claude/ and .gaia/audit/
 # that names wiki/concepts/Machinery Threat Model.md reads it itself unless it
 # is exempted below, and the challenger and judge also read the machinery line
-# of review.md, so this runs the git commands each one is told to run against a
-# branch that forged both.
+# of review.md, so this runs the merge-base and show commands each one is told
+# to run against a branch that forged both.
 #
 # Limit: it proves what the instructions say to run, not that a model obeys.
 
@@ -128,7 +128,8 @@ page_readers() {
     grep -qxF -- "$reader" <<<"$readers" ||
       { echo "$reader no longer names the page" >&2; return 1; }
     # No merge-base command may name a ref other than the default branch: the
-    # helper above skips such a command, a reader following the file would not.
+    # helper above runs any letters-only origin/<ref> and skips other refs, so it
+    # would not prove the default branch is read.
     git_commands "$REPO_ROOT/$reader" | grep -F -- 'merge-base' |
       grep -vE '^git merge-base HEAD origin/(HEAD|main|master)$' &&
       { echo "$reader takes a merge base off the default branch" >&2; return 1; }
@@ -148,7 +149,7 @@ page_readers() {
     [ "$output" = 'BASE page' ] || { echo "$reader read: $output" >&2; return 1; }
 
     # A base without the page yields git's refusal, never the branch's copy.
-    # Status 2 is the helper failing to find a command, which proves nothing.
+    # Status 2 is the helper failing to find or run a command, which proves nothing.
     run read_as_instructed "$file" "$BATS_TEST_TMPDIR/without-page" "$PAGE"
     [ "$status" -eq 128 ] || { echo "$reader, base without the page: $status $output" >&2; return 1; }
     grep -qF -- 'FORGED' <<<"$output" && return 1

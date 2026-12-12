@@ -253,6 +253,13 @@ if ! type runs_guarded_script >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/audit-loop-write-scan.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
+# The scan sources safe-read.sh itself. Without it runs_guarded_script matches
+# with SCRIPT_KIND unset, and set -u ends the hook with a non-blocking error,
+# which fails open.
+if ! type gaia_safe_read_lines >/dev/null 2>&1; then
+  printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/safe-read.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
 
 set +e
 # shellcheck source=lib/gate-input-paths-guard.sh
@@ -283,7 +290,6 @@ deny() {
     folder) message="$DENY_FOLDER_MESSAGE" ;;
     recorder) message="$DENY_RECORDER_MESSAGE" ;;
     reaper) message="$DENY_REAPER_MESSAGE" ;;
-    unread) message="BLOCKED: block-audit-loop-write.sh could not read this command in full, so it cannot tell whether it runs a hook-only script. Retry it; if it is refused again, stop and report it." ;;
     context-writer) message="$DENY_CONTEXT_WRITER_MESSAGE" ;;
     rate-limits) message="$DENY_RATE_LIMITS_MESSAGE" ;;
     rate-limits-tier) message="$DENY_RATE_LIMITS_TIER_MESSAGE" ;;

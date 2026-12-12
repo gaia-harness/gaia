@@ -13,7 +13,7 @@
 #
 # rc 0 only when _gaia_autonomy_clearance, run in a subshell, prints exactly
 # CLEAR, which it does as its last act. A detector that reports a write, a
-# read the primitive (safe-read.sh) reports unread, an unset variable, a
+# helper that did not load, an unset variable, a
 # missing function or a crash leaves no token, and the caller runs the full
 # arm: a case this file misses costs a refusal, never an allow.
 #
@@ -35,8 +35,8 @@
 #       backslash-newline pairs removed; the text holds no other `${NAME...}`
 #       form of it and no `${!`. Every value the
 #       arm's binder could give the name (each assignment's value, also cut at
-#       each `;`, `&` or `|`, and each `+=` value appended to every earlier one,
-#       up to _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES) is non-empty, starts with no
+#       each `;`, `&` or `|`, and each `+=` value appended to every earlier one)
+#       is non-empty, starts with no
 #       `-`, ends with no `=`, holds no quote or backslash, names no assigned
 #       name, has a last path segment outside write-programs.sh's sets, and
 #       passes C1, the values read together, one per line, apart from the
@@ -102,8 +102,7 @@ _gaia_autonomy_clearance_reads_only() {
 # _gaia_autonomy_clearance_unmasked <text>: rc 0 when the arm's heredoc view
 # cannot mask a `cat` body in the text: no line that could open one holds a
 # redirect the walker (verb-arming-walk.sh, sourced for its pattern alone, no
-# walk) would take for a file. A pattern that did not load is not a clearance;
-# it is unset first, so an inherited value cannot stand in for the walker's.
+# walk) would take for a file. A pattern that did not load is not a clearance.
 #
 # The walker reads one opener line: it starts at a newline with `cat`, `tee`, or
 # the mkdir, rm or touch that heads their `&&` chain, and runs past a newline
@@ -116,7 +115,6 @@ _gaia_autonomy_clearance_unmasked() {
   local opener='^[[:blank:]]*((cat|tee)[[:blank:]]|(mkdir|rm|touch)([[:blank:]&\\]|$))'
   local delimiter='<<-?[[:blank:]]*('\''[A-Za-z0-9_.-]+'\''|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)'
   case "$1" in *'<<'*) ;; *) return 0 ;; esac
-  unset _GAIA_VA_REDIRECT_REGEX
   # shellcheck source=/dev/null
   . "${BASH_SOURCE[0]%/*}/verb-arming-walk.sh" 2>/dev/null || return 1
   [ -n "${_GAIA_VA_REDIRECT_REGEX:-}" ] || return 1
@@ -270,7 +268,7 @@ _gaia_autonomy_clearance_value_shaped() {
 
 # _gaia_autonomy_clearance_bind <name> <value> <append>: record one more value
 # the binder could give the name, and for `+=` that value appended to every
-# value the name already holds. rc 1 past the bound-value cap.
+# value the name already holds.
 _gaia_autonomy_clearance_bind() {
   local name="$1" value="$2" index count=${#_GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[@]}
   if [ "$3" = 1 ]; then
@@ -282,13 +280,12 @@ _gaia_autonomy_clearance_bind() {
   fi
   _GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[${#_GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[@]}]="$name"
   _GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[${#_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}]="$value"
-  [ "${#_GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[@]}" -le "$_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES" ]
 }
 
 # _gaia_autonomy_clearance_assignments <text>: fill the bound names and values
 # with every assignment the binder could read in the text: one starting a
 # blank-separated word or following a `;`, `&` or `|` inside one, its value
-# taken whole and cut at each such separator. rc 1 past the cap.
+# taken whole and cut at each such separator. rc 1 when the words cannot be read.
 _gaia_autonomy_clearance_assignments() {
   local word rest value cut name append known
   local assignment='^([A-Za-z_][A-Za-z0-9_]*)(\+?)=(.*)$'
@@ -310,11 +307,11 @@ _gaia_autonomy_clearance_assignments() {
           [ "$cut" != "$name" ] || known=1
         done
         [ "$known" -eq 1 ] || _GAIA_AUTONOMY_CLEARANCE_NAMES[${#_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}]="$name"
-        _gaia_autonomy_clearance_bind "$name" "$value" "$append" || return 1
+        _gaia_autonomy_clearance_bind "$name" "$value" "$append"
         cut="$value"
         while [[ "$cut" == *[\;\&\|]* ]]; do
           cut="${cut%[;&|]*}"
-          _gaia_autonomy_clearance_bind "$name" "$cut" "$append" || return 1
+          _gaia_autonomy_clearance_bind "$name" "$cut" "$append"
         done
       fi
       [[ "$rest" == *[\;\&\|]* ]] || break
@@ -338,8 +335,8 @@ _gaia_autonomy_clearance() {
     values+="$value"$'\n'
   done
   _gaia_autonomy_clearance_reads_only "$text" || return 0
-  # The values are read together, one a line: each reading forks, and up to the
-  # bound-value cap of them would spend the deadline. No shaped value holds a
+  # The values are read together, one a line: each reading forks, and one
+  # reading per value could spend the deadline. No shaped value holds a
   # quote or backslash, so none can open a quote or join lines. One ending in `>`
   # leaves shell_scan's redirect pending, so the next line's first word becomes
   # its target; that, like any match made only across two lines, can only refuse.

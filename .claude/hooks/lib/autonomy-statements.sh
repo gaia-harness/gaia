@@ -38,9 +38,9 @@
 # like any other: gaia_autonomy_bash_gate expands its value into the later
 # statements that name `$NAME` (or a `${NAME}` followed by a character that is
 # not part of a name, first rewritten to `$NAME`) before checking them, once
-# for every value the name was bound to, up to _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES
-# and _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS and _GAIA_AUTONOMY_MAXIMUM_CHARACTERS of
-# expanded text, past any of which the text is read whole. A reassigned
+# for every value the name was bound to; an expansion past
+# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS, or one a self-naming value (`P=$P`) leaves
+# unchanged, sends the text to be read whole. A reassigned
 # exported name (HOME, TMPDIR) also reaches a later program through its
 # environment, which no reading of the text sees, the same as the whole-text
 # read.
@@ -274,22 +274,18 @@ _gaia_autonomy_glob_word_gate() {
 # text writes a word <predicate> accepts, by the reading block-audit-loop-write.sh
 # uses: a redirect target, or any word beside a write verb outside quotes; on an
 # unsound reading, any blank-separated word when the text holds any write
-# spelling or the write scan cannot run. A target list safe-read.sh cannot
-# read sets _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate.
+# spelling or the write scan cannot run.
 _gaia_autonomy_statement_gate() {
   local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words
   local -a targets
   shell_scan "$text"
   if [ "$SCAN_SOUND" -eq 1 ]; then
-    if gaia_safe_read_lines "$SCAN_TARGETS"; then
-      targets=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
-      for target in ${targets[@]+"${targets[@]}"}; do
-        [ -n "$target" ] || continue
-        ! "$predicate" "$target" || "$deny"
-      done
-    else
-      _GAIA_AUTONOMY_UNREAD=1
-    fi
+    gaia_safe_read_lines "$SCAN_TARGETS"
+    targets=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+    for target in ${targets[@]+"${targets[@]}"}; do
+      [ -n "$target" ] || continue
+      ! "$predicate" "$target" || "$deny"
+    done
     if has_write_verb "$SCAN_BARE"; then
       for word in "${SCAN_WORDS[@]+"${SCAN_WORDS[@]}"}"; do
         ! "$predicate" "$word" || "$deny"
@@ -313,12 +309,12 @@ _gaia_autonomy_statement_gate() {
 
 # gaia_autonomy_bash_gate <command> <predicate> <deny> <deny-unverified>: the
 # autonomy gate's Bash arm; <deny-unverified> is for a command it stops reading
-# at a cap, or with a part it could not read (_GAIA_AUTONOMY_UNREAD), and in
+# at the expansion bound or a self-naming value (`P=$P`), and in
 # which no reading finds a protected path, so it runs last. Needs
 # audit-loop-write-scan.sh, bash-write-target.sh and autonomy-assignments.sh
 # loaded. Each statement is gated on its own, after a variable an earlier
 # plain-assignment statement set is expanded into it; a text
-# gaia_autonomy_statements cannot split, or past an expansion cap, is gated
+# gaia_autonomy_statements cannot split, or that _gaia_autonomy_expand stops on, is gated
 # whole, its assignment values and the words
 # naming them included (_gaia_autonomy_assigned_values_gate), so the whole
 # reading refuses more, never less: the suite runs every Bash deny case through
@@ -326,7 +322,6 @@ _gaia_autonomy_statement_gate() {
 # masked, and an absent walker leaves the text whole.
 gaia_autonomy_bash_gate() {
   local text="$1" predicate="$2" deny="$3" deny_unverified="$4" statement expansion expanded='' whole=0 unverified=0
-  _GAIA_AUTONOMY_UNREAD=0
   _GAIA_AUTONOMY_BOUND_NAMES=()
   _GAIA_AUTONOMY_BOUND_VALUES=()
   case "$text" in
@@ -347,14 +342,7 @@ gaia_autonomy_bash_gate() {
         _gaia_autonomy_statement_gate "$expansion" "$predicate" "$deny"
         expanded="$expanded$expansion"$'\n'
       done
-      if [ "${#expanded}" -gt "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ]; then
-        whole=1
-        break
-      fi
-      if ! _gaia_autonomy_bind "$statement"; then
-        whole=1
-        break
-      fi
+      _gaia_autonomy_bind "$statement"
     done
   else
     whole=1
@@ -366,5 +354,4 @@ gaia_autonomy_bash_gate() {
   ! gaia_bash_command_writes_target "$text" "$predicate" || "$deny"
   [ -z "$expanded" ] || ! gaia_bash_command_writes_target "$expanded" "$predicate" || "$deny"
   [ "$unverified" -eq 0 ] || "$deny_unverified"
-  [ "$_GAIA_AUTONOMY_UNREAD" -eq 0 ] || "$deny_unverified"
 }

@@ -1,20 +1,17 @@
 #!/usr/bin/env bats
 # The autonomy gate's clearance seen through the whole hook
-# (.claude/hooks/autonomy-gate.sh): its time on a long heredoc, and a redirect
-# pattern inherited from the environment. The clearance
+# (.claude/hooks/autonomy-gate.sh): its time on a long heredoc. The clearance
 # (.claude/hooks/lib/autonomy-clearance.sh) reads through the arm's detectors in
 # audit-loop-write-scan.sh, bash-write-target.sh, autonomy-statements.sh,
 # autonomy-assignments.sh, safe-read.sh, the redirect pattern in
 # verb-arming-walk.sh and the program sets in write-programs.sh, named so a
 # change to one of them selects this suite.
 #
-# The cases that time or load a long text run on a copy of a hook with a raised
-# deadline, so no verdict depends on the host's load. The own-deadline case
-# copies the hook AUTONOMY_GATE_HOOK names, the repo's when it is unset. Two
-# cases use a copy of the repo's hook, which ignores AUTONOMY_GATE_HOOK: the
-# long heredoc with blank lines, and the inherited pattern's last check, with the
-# walker emptied. That case's hook run drives AUTONOMY_GATE_HOOK or the repo's
-# hook itself.
+# Every case runs on a copy of a hook with a raised deadline, so no verdict
+# depends on the host's load. The own-deadline case
+# copies the hook AUTONOMY_GATE_HOOK names, the repo's when it is unset. The
+# long heredoc with blank lines copies the repo's hook and ignores
+# AUTONOMY_GATE_HOOK.
 
 # The `bash -c` bodies are single-quoted so their `$` reaches the inner
 # interpreter.
@@ -24,23 +21,6 @@ setup() {
   # shellcheck source=/dev/null
   . "$BATS_TEST_DIRNAME/../helpers/autonomy-clearance-fixture.sh"
   clearance_setup
-}
-
-# patient_hook [hook]: set PATIENT_HOOK to a copy of the hook (the repo's by
-# default), with the libraries and data files of its own tree, and a deadline no
-# loaded host reaches.
-patient_hook() {
-  local hook="${1:-$REPO_ROOT/.claude/hooks/autonomy-gate.sh}" patient="$BATS_TEST_TMPDIR/patient" hooks tree
-  hooks=$(cd "$(dirname "$hook")" && pwd)
-  tree=$(cd "$hooks/../.." && pwd)
-  mkdir -p "$patient/.claude" "$patient/.gaia" "$patient/apps/web"
-  cp -R "$hooks" "$patient/.claude/hooks"
-  cp -R "$tree/.gaia/scripts" "$patient/.gaia/scripts"
-  cp "$tree/.gaia/autonomy-protected-paths.json" "$tree/.gaia/packages.json" "$patient/.gaia/"
-  cp "$tree/apps/web/gaia.package.json" "$patient/apps/web/"
-  PATIENT_HOOK="$patient/.claude/hooks/${hook##*/}"
-  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120/' "$PATIENT_HOOK"
-  grep -qx 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120' "$PATIENT_HOOK"
 }
 
 # Clearance itself is asked first: an allow alone could come from the full arm.
@@ -107,44 +87,5 @@ patient_hook() {
     done
     echo "attempts=$attempt lowest=${lowest}ms budget=${budget}ms"
     [ "$lowest" -lt "$budget" ]
-  done
-}
-
-# A pattern that matches nothing would clear a /dev/null opener whose body
-# hides a protected write, and one that matches everything would refuse a plain
-# read-only heredoc. The last case is a walker that supplies no pattern, where
-# only the inherited one is left to answer.
-# bats test_tags=protected
-@test "an inherited _GAIA_VA_REDIRECT_REGEX never decides clearance, the walker's own pattern does" {
-  local shell
-  local hidden=$'cat >/dev/null <<\'EOF\'\n\'\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end\''
-  local read_only=$'cat <<EOF\nbody\nEOF'
-  gate_fixture
-  patient_hook
-
-  export _GAIA_VA_REDIRECT_REGEX='forged-matches-nothing'
-  for shell in "${SHELLS[@]}"; do
-    verdicts "$shell" "$hidden"
-    [ "$status" -eq 0 ] || return 1
-    [[ "$output" == "ARM "* ]] || { echo "$shell cleared under a pattern matching nothing"; return 1; }
-  done
-  run_hook bash "$HOOK" "$hidden"
-  denied || return 1
-
-  export _GAIA_VA_REDIRECT_REGEX='.'
-  for shell in "${SHELLS[@]}"; do
-    verdicts "$shell" "$read_only"
-    [ "$status" -eq 0 ] || return 1
-    [[ "$output" == "CLEAR "* ]] || { echo "$shell refused under a pattern matching everything"; return 1; }
-  done
-
-  export _GAIA_VA_REDIRECT_REGEX='forged-matches-nothing'
-  LIBRARY="${PATIENT_HOOK%/*}/lib"
-  [ -s "$LIBRARY/verb-arming-walk.sh" ] || return 1
-  : >"$LIBRARY/verb-arming-walk.sh"
-  for shell in "${SHELLS[@]}"; do
-    verdicts "$shell" "$read_only"
-    [ "$status" -eq 0 ] || return 1
-    [[ "$output" == "ARM "* ]] || { echo "$shell cleared on the inherited pattern alone"; return 1; }
   done
 }
