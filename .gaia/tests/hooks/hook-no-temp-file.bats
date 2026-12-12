@@ -80,6 +80,6 @@ is_denied() {
     done
   done
 
-  echo "calls not refused:$failures"
+  echo "calls not denied:$failures"
   [ -z "$failures" ] || return 1
 }
