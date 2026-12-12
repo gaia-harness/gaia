@@ -159,8 +159,8 @@ _audit_scope_owner_records() {
 # Prints an `audited` record for each wiki page an instruction file names: the
 # working tree's tracked files, or the named tree-ish's. One `git grep` for
 # every page at once, matching fixed strings because page names hold spaces.
-# A name git quotes (a newline or control character in it) is left out, and so
-# is any matched text that is not a page, so the answer holds only real pages.
+# Any matched text that is not a page is left out, so the answer holds only
+# real pages.
 # Prints nothing outside a git repository or with no instruction glob; returns
 # 1 when git cannot list the pages or search the instruction files.
 _audit_scope_wiki_records() {
@@ -170,12 +170,17 @@ _audit_scope_wiki_records() {
   [ -n "$globs" ] || return 0
   git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || return 0
 
-  if [ -n "$treeish" ]; then
-    listing="$(git -C "$root" -c core.quotePath=false ls-tree -r --full-tree --name-only "$treeish" -- wiki/)" || return 1
-  else
-    listing="$(git -C "$root" -c core.quotePath=false ls-files -- ':(top)wiki/')" || return 1
-  fi
   pages_file="$(mktemp)" || return 1
+  if [ -n "$treeish" ]; then
+    git -C "$root" ls-tree -r -z --full-tree --name-only "$treeish" -- wiki/ > "$pages_file" || status=1
+  else
+    git -C "$root" ls-files -z -- ':(top)wiki/' > "$pages_file" || status=1
+  fi
+  # -z keeps a non-ASCII name unquoted; a name holding a newline splits here.
+  if [ "$status" -ne 0 ] || ! listing="$(tr '\0' '\n' < "$pages_file")"; then
+    rm -f "$pages_file"
+    return 1
+  fi
   printf '%s\n' "$listing" | awk '/^wiki\/.*\.md$/' > "$pages_file"
   if [ ! -s "$pages_file" ]; then
     rm -f "$pages_file"
@@ -187,13 +192,14 @@ _audit_scope_wiki_records() {
   done <<EOF
 $globs
 EOF
+  [ "${#pathspecs[@]}" -gt 0 ] || { rm -f "$pages_file"; return 0; }
 
   # Exit 1 is "no match"; anything above it is a search that did not run.
   local matches
   if [ -n "$treeish" ]; then
-    matches="$(git -C "$root" grep --no-color -ohF -f "$pages_file" "$treeish" -- "${pathspecs[@]}")" || status=$?
+    matches="$(git -C "$root" grep --no-color -ohF -f "$pages_file" "$treeish" -- ${pathspecs[@]+"${pathspecs[@]}"})" || status=$?
   else
-    matches="$(git -C "$root" grep --no-color -ohF -f "$pages_file" -- "${pathspecs[@]}")" || status=$?
+    matches="$(git -C "$root" grep --no-color -ohF -f "$pages_file" -- ${pathspecs[@]+"${pathspecs[@]}"})" || status=$?
   fi
   if [ "$status" -gt 1 ]; then
     rm -f "$pages_file"
