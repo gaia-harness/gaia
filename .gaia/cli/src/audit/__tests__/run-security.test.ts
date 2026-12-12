@@ -157,7 +157,7 @@ describe('a finding in a file holding this run security finding is security', ()
 });
 
 // A tracked name that only matching git's listing reads the same from both
-// spellings: the bare one and the quoted one share no other comparison.
+// spellings: the bare one and one led by a word share no other comparison.
 const SPACED_FILE = 'notes/Next.js setup.sh';
 
 type Listing = 'fails' | 'holds the file' | 'lacks the file';
@@ -209,7 +209,7 @@ describe('a security finding file stays security as git listings change', () => 
     head = 'e'.repeat(40);
     listing = later;
     const added = addFindings(context, 'fix-review-1', [
-      {file: `"${SPACED_FILE}"`, summary: 'the same issue, reported again'},
+      {file: `see ${SPACED_FILE}`, summary: 'the same issue, reported again'},
     ]);
     const findings = [...flagged, ...added];
 

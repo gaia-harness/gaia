@@ -249,7 +249,13 @@ EOF
 
 # bats test_tags=protected
 @test "fixed takes only a commit after the reviewed head that changes the finding's file" {
-  local unrelated
+  local unrelated earlier
+  # The commit that created src/a.sh ends up behind the reviewed head.
+  earlier="$HEAD_SHA"
+  alf_set_line src/a.sh 1 "more"
+  alf_commit "extend the feature"
+  HEAD_SHA="$ALF_COMMIT"
+  write_meta true
   review_folder feat/review
   ran_review "$(entry src/a.sh 3 Major false)" || return 1
   record dispose --id pr-1 --disposition fix
@@ -260,6 +266,9 @@ EOF
   record fixed --root "$ALF_ROOT" --id pr-1 --commit "$HEAD_SHA"
   [ "$status" -eq 1 ] || return 1
   [ "$output" = "pr-1: commit ${HEAD_SHA:0:12} is not a commit after the reviewed head" ] || return 1
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$earlier"
+  [ "$status" -eq 1 ] || return 1
+  [ "$output" = "pr-1: commit ${earlier:0:12} is not a commit after the reviewed head" ] || return 1
   alf_set_line README.md 1 "unrelated"
   alf_commit "touch another file"
   unrelated="$ALF_COMMIT"
