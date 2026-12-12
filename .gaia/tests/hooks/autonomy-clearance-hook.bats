@@ -23,23 +23,6 @@ setup() {
   clearance_setup
 }
 
-# patient_hook [hook]: set PATIENT_HOOK to a copy of the hook (the repo's by
-# default), with the libraries and data files of its own tree, and a deadline no
-# loaded host reaches.
-patient_hook() {
-  local hook="${1:-$REPO_ROOT/.claude/hooks/autonomy-gate.sh}" patient="$BATS_TEST_TMPDIR/patient" hooks tree
-  hooks=$(cd "$(dirname "$hook")" && pwd)
-  tree=$(cd "$hooks/../.." && pwd)
-  mkdir -p "$patient/.claude" "$patient/.gaia" "$patient/apps/web"
-  cp -R "$hooks" "$patient/.claude/hooks"
-  cp -R "$tree/.gaia/scripts" "$patient/.gaia/scripts"
-  cp "$tree/.gaia/autonomy-protected-paths.json" "$tree/.gaia/packages.json" "$patient/.gaia/"
-  cp "$tree/apps/web/gaia.package.json" "$patient/apps/web/"
-  PATIENT_HOOK="$patient/.claude/hooks/${hook##*/}"
-  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120/' "$PATIENT_HOOK"
-  grep -qx 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120' "$PATIENT_HOOK"
-}
-
 # Clearance itself is asked first: an allow alone could come from the full arm.
 @test "under autonomy, a long read-only heredoc with blank lines is allowed" {
   local body='' command index shell

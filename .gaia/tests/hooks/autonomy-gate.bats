@@ -528,16 +528,24 @@ forced_whole() { printf '%s\n: $((0))' "$1"; }
 
 # bats test_tags=protected
 @test "a write through a value that names only its own name is denied as unverifiable before the scan deadline" {
-  local deadline start
+  local deadline user system
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.gaia/tests/helpers/autonomy-clearance-fixture.sh"
   switch_on
   deadline=$(scan_deadline_value "$HOOK")
   [ -n "$deadline" ]
-  start=$SECONDS
-  bash_call 'P=$P; echo x > $P'
+  patient_hook "$HOOK"
+  HOOK="$PATIENT_HOOK"
+  # A looping expansion draws the same deny, from its killed scan child, so only
+  # the CPU it burned tells the two apart. CPU time, unlike wall time, does not
+  # grow with host load, and the limit ends a loop before the patient deadline.
+  ulimit -S -t $((deadline * 3))
+  local TIMEFORMAT='%3U %3S'
+  { time bash_call 'P=$P; echo x > $P'; } 2>"$BATS_TEST_TMPDIR/cpu-time"
+  read -r user system <"$BATS_TEST_TMPDIR/cpu-time"
+  [ $((10#${user/[.,]/} + 10#${system/[.,]/})) -lt $((deadline * 1000)) ]
   denied
-  [[ "$(reason)" == *"could not verify this command"* ]]
-  # A looping expansion draws the same deny, only at the deadline.
-  [ $((SECONDS - start)) -lt "$deadline" ]
+  [[ "$(reason)" == *"could not verify this command"* ]] || return 1
 }
 
 # scan_deadline_value <hook>: the hook's AUTONOMY_GATE_SCAN_DEADLINE_SECONDS.
