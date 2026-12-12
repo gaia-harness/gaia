@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse Edit|Write|MultiEdit hook: guard eslint.config.{js,cjs,mjs,ts}
-# at any path. The path gate matches on the filename, so it works wherever the
-# config lives (apps/web/eslint.config.mjs in GAIA).
+# at any path. The path gate matches on the filename, case-insensitively, so it
+# works wherever the config lives (apps/web/eslint.config.mjs in GAIA).
 #
 # The guard is a filename match, and what a match buys is a QUESTION rather than
 # a verdict: every edit to the file prompts the operator, whatever the edit does.
@@ -54,9 +54,10 @@
 # is reading the reason string above.
 #
 # Beyond an ordinary path-gate miss, one further case exits 0 silently and it is
-# not an exemption: a payload with no readable file_path says nothing about
-# whether the call even targets a config, so the path gate cannot fire on it.
-# Every payload that does name a config asks.
+# not an exemption: a payload with no file_path says nothing about whether the
+# call even targets a config, so the path gate cannot fire on it. Every payload
+# that does name a config asks. A payload lib/hook-payload.sh cannot read is
+# refused.
 set -euo pipefail
 
 payload=$(cat)
@@ -76,17 +77,27 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
 fi
 gaia_require_jq 'the ESLint flat-config guard' "$payload" tool_input
 
-file_path=$(jq -r '.tool_input.file_path // ""' <<<"$payload" 2>/dev/null) || file_path=""
+set +e
+# shellcheck source=lib/hook-payload.sh
+[ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/hook-payload.sh" ] && . "$_jq_library_directory/hook-payload.sh" 2>/dev/null
+set -e
+if ! type gaia_hook_payload_read >/dev/null 2>&1; then
+  printf 'BLOCKED: block-eslint-config-edit.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+gaia_hook_payload_read_or_refuse "$payload" block-eslint-config-edit.sh
+file_path=$GAIA_HOOK_FILE_PATH
 
-# Fed by herestring rather than through a pipe, deliberately. `file_path` comes
-# from the payload, so its length and line count are not bounded by anything a
-# real path obeys. Piped into `grep -q`, a match on an early line lets grep exit
-# and close the pipe while the writer still has more than a pipe buffer to
-# write; the writer dies on SIGPIPE, `pipefail` adopts its status, and `|| exit 0`
-# turns a match into an unprompted allow. A guard whose failure mode is "allows
-# what it matched" has to not have that mode at all, so the pipeline goes rather
-# than being bounded.
-grep -Eq '(^|/)eslint\.config\.(js|cjs|mjs|ts)$' <<<"$file_path" || exit 0
+# Matched in bash, never through grep: a pipe can SIGPIPE its writer on a long
+# payload value and a here-string can fail to create its temp file, and either
+# reads as no match, which is an unprompted allow. A newline bounds a match on
+# either side, so a name ending a line of a multi-line value still asks.
+# Case-insensitive, because the default macOS filesystem is, so
+# `ESLint.config.MJS` names the same file.
+eslint_config_pattern=$'(^|[/\n])eslint\\.config\\.(js|cjs|mjs|ts)($|\n)'
+shopt -s nocasematch
+[[ "$file_path" =~ $eslint_config_pattern ]] || exit 0
+shopt -u nocasematch
 
 jq -n --arg reason "CONFIRM: this hook asks on the filename alone, whatever the edit does, because no automatic test tells a lint error being silenced here apart from a legitimate config change. Most edits here are the first kind: fix the ESLint error in the source file where it occurs, not in this file. Some are not, and adding a '...lint.<group>' preset spread is one, including the '...lint.reactRouter' migration GAIA's CHANGELOG tells adopters to make. Approve only if you meant this edit; otherwise deny it, and do not disable this hook to get past it." '{
   hookSpecificOutput: {

@@ -148,6 +148,50 @@ run_tool() {
   assert_asked_by_json
 }
 
+# The same payload drives the other way a path match can be lost. A grep that
+# fails reads as no match. A here-string temp file that cannot be written does
+# too, and `ulimit -f 0` with SIGXFSZ ignored makes every file write fail while
+# leaving pipes usable. The size also matters here: bash 5.1 and later feed a
+# small here-string through a pipe and need a temp file only past its capacity.
+# bats test_tags=protected
+@test "asks on a megabyte config path without depending on grep or a here-string temp file" {
+  local row
+  local rows=(working-tools failing-grep no-temp-file)
+  { printf '%s\n' "$(write_config_fixture)"; head -c 1000000 /dev/zero | tr '\0' 'x'; } >"$TEMPORARY_DIRECTORY/path.txt"
+  jq -n --rawfile file_path "$TEMPORARY_DIRECTORY/path.txt" \
+    '{tool_name: "Edit", tool_input: {file_path: $file_path, old_string: "a", new_string: "b"}}' \
+    >"$TEMPORARY_DIRECTORY/payload.json"
+  mkdir -p "$TEMPORARY_DIRECTORY/stub"
+  printf '%s\n' '#!/bin/sh' 'exit 1' >"$TEMPORARY_DIRECTORY/stub/grep"
+  chmod +x "$TEMPORARY_DIRECTORY/stub/grep"
+
+  # Arms the no-temp-file row: a here-string of this size must fail under it.
+  run bash -c 'trap "" XFSZ; ulimit -f 0; value=$(cat "$1"); cat <<<"$value" >/dev/null' \
+    _ "$TEMPORARY_DIRECTORY/path.txt"
+  [ "$status" -ne 0 ] || return 1
+
+  for row in "${rows[@]}"; do
+    echo "case: $row"
+    case "$row" in
+      working-tools)
+        run bash -c 'bash "$2" <"$1"' _ "$TEMPORARY_DIRECTORY/payload.json" "$HOOK_ABSOLUTE_PATH"
+        ;;
+      failing-grep)
+        run env PATH="$TEMPORARY_DIRECTORY/stub:$PATH" \
+          bash -c 'bash "$2" <"$1"' _ "$TEMPORARY_DIRECTORY/payload.json" "$HOOK_ABSOLUTE_PATH"
+        ;;
+      no-temp-file)
+        run bash -c 'trap "" XFSZ; ulimit -f 0; bash "$2" <"$1"' \
+          _ "$TEMPORARY_DIRECTORY/payload.json" "$HOOK_ABSOLUTE_PATH"
+        ;;
+    esac
+    # `|| return 1`: a non-final row has to fail the test on its own.
+    # `||` switches errexit off inside the helper, so the status is checked here.
+    [ "$status" -eq 0 ] || return 1
+    assert_asked_by_json || return 1
+  done
+}
+
 # Every other fixture builds its path under $TEMPORARY_DIRECTORY, so all of them carry a slash
 # and only the `/` half of the pattern's `(^|/)` gets exercised. Without this
 # case, narrowing the group to `(/)` is undetected.
@@ -164,6 +208,28 @@ run_tool() {
   rules: {'no-empty-pattern': 'off'},"
     [ "$status" -eq 0 ] || return 1
     grep -qF -- '"permissionDecision": "ask"' <<<"$output" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "asks on a guarded config named in any capitalization" {
+  local name
+  local names=(
+    ESLint.config.mjs
+    Eslint.config.js
+    ESLINT.CONFIG.CJS
+    eslint.Config.mjs
+    eslint.config.MJS
+    eslint.config.Ts
+    apps/web/ESLint.Config.TS
+  )
+  for name in "${names[@]}"; do
+    echo "case: $name"
+    run_edit "$TEMPORARY_DIRECTORY/$name" 'a' 'b'
+    # `|| return 1`: a non-final row has to fail the test on its own.
+    # `||` switches errexit off inside the helper, so the status is checked here.
+    [ "$status" -eq 0 ] || return 1
+    assert_asked_by_json || return 1
   done
 }
 
@@ -275,15 +341,10 @@ export default"
 
 # --- a payload naming no file cannot be judged, and is not an exemption -----
 
-@test "a payload without a readable file path exits zero" {
-  local row
-  local rows=(no-file-path not-json)
-  for row in "${rows[@]}"; do
-    echo "case: $row"
-    case "$row" in
-      no-file-path) run_tool Edit '{"old_string": "a", "new_string": "b"}' ;;
-      not-json) run_hook 'not json at all' ;;
-    esac
-    assert_allowed_by_exit
-  done
+@test "a payload naming no file exits zero, and one that is not JSON is refused" {
+  run_tool Edit '{"old_string": "a", "new_string": "b"}'
+  assert_allowed_by_exit
+  run_hook 'not json at all'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED: block-eslint-config-edit.sh cannot read this call's hook payload"* ]]
 }

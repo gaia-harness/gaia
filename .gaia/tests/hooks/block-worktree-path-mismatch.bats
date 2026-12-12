@@ -514,6 +514,16 @@ use_real_registry() {
   assert_denied_by_json
 }
 
+# --- unreadable payload ---
+
+# bats test_tags=protected
+@test "a payload the hook cannot read is refused with exit 2" {
+  run bash -c 'printf %s "$1" | bash "$2"' _ \
+    '{"tool_name":"Edit","tool_input":{"file_path":"src/index.ts' "$HOOK_ABSOLUTE_PATH"
+  [ "$status" -eq 2 ] || return 1
+  grep -qF -- "BLOCKED: block-worktree-path-mismatch.sh cannot read this call's hook payload" <<<"$output" || return 1
+}
+
 # --- structural ---
 
 @test "block-worktree-path-mismatch.sh is executable" {
@@ -561,10 +571,12 @@ stage_hook_repo() {
   STAGED_HOOK="$REPO/.claude/hooks/block-worktree-path-mismatch.sh"
   cp "$HOOK_ABSOLUTE_PATH" "$STAGED_HOOK"
   chmod +x "$STAGED_HOOK"
-  # The jq-availability arm loads ahead of both libraries these cases degrade,
-  # and refuses when it cannot find its own, so a staging without it answers
-  # every case below with that refusal rather than the degrade under test.
-  cp "${HOOK_ABSOLUTE_PATH%/*}/lib/jq-availability.sh" "$REPO/.claude/hooks/lib/"
+  # The jq-availability arm and the payload reader load ahead of both libraries
+  # these cases degrade, and the hook refuses when it cannot load either, so a
+  # staging without them answers every case below with that refusal rather than
+  # the degrade under test.
+  cp "${HOOK_ABSOLUTE_PATH%/*}/lib/jq-availability.sh" "${HOOK_ABSOLUTE_PATH%/*}/lib/hook-payload.sh" \
+    "$REPO/.claude/hooks/lib/"
   stage_usable_libraries
   make_worktree "debt/lib-degrade" "debt/lib-degrade"
 }

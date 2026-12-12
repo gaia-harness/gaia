@@ -60,10 +60,9 @@
 #     comment, and that is accepted: this guard exists to stop an improvisation
 #     under pressure, not a determined bypass.
 #
-# FAIL-OPEN POSTURE. An unreadable payload resolves the command to the empty
-# string, which matches nothing and allows the call. A missing jq is the
-# opposite condition and refuses loudly, narrowed by the `gh pr` literal so the
-# command that installs jq is never caught by it.
+# FAIL-CLOSED POSTURE. A payload the reader cannot read is refused. A missing
+# jq refuses loudly too, narrowed by the `gh pr` literal so the command that
+# installs jq is never caught by it.
 
 payload=$(cat)
 
@@ -88,7 +87,7 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: block-handrolled-pr-poll.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_hook_payload_read "$payload" || exit 0
+gaia_hook_payload_read_or_refuse "$payload" block-handrolled-pr-poll.sh
 
 tool=$GAIA_HOOK_TOOL_NAME
 gaia_hook_is_command_tool "$tool" || exit 0

@@ -3,11 +3,12 @@
 # shellcheck disable=SC2034 # the GAIA_HOOK_* globals are this library's output, read by the sourcing hook
 #
 # hook-payload.sh: one-jq reader for the fixed set of payload fields most
-# Bash-path hooks need. Sourced, never executed; defines functions only and does no
-# work at source time. Bash 3.2 compatible.
+# hooks need. Sourced, never executed; defines functions only and does no work
+# at source time. Bash 3.2 compatible.
 #
 #   gaia_hook_payload_read <raw-payload>
 #   gaia_hook_payload_read_or_refuse <raw-payload> <hook name>
+#   gaia_hook_payload_refuse <hook name>
 #
 # Runs exactly one jq process and returns 0 with these globals set, or returns 1
 # with every one of them set to "":
@@ -45,10 +46,15 @@
 # from a pipe, not a here-string, which bash 3.2 writes to a temp file and
 # fails on when it cannot.
 #
-# gaia_hook_payload_read_or_refuse is the read for a hook that guards writes,
-# where an unread payload may name a protected write: an empty payload exits
-# 0, and one the reader cannot read exits 2 with a BLOCKED reason on stderr
-# (the exit-code contract, since the hook's own deny builds its JSON with jq).
+# gaia_hook_payload_read_or_refuse is the read for a blocking hook (one that
+# can stop a call: it exits 2 or emits a permissionDecision other than allow),
+# where an unread payload may name the call it refuses. A payload the
+# reader cannot read exits 2 with a BLOCKED reason on stderr (the exit-code
+# contract, since the hook's own deny builds its JSON with jq). An empty
+# payload exits 0: the runtime always sends a tool call's payload, so empty
+# input means the hook ran outside one, with no call to refuse.
+# gaia_hook_payload_refuse is that refusal alone, for a blocking hook whose own
+# jq read of a field outside the fixed set fails.
 #
 # CALLER CONTRACT.
 #   - Source it AFTER the jq-availability arm (`gaia_require_jq` in a blocking
@@ -58,7 +64,8 @@
 #   - Check the load with one function-presence test, `type
 #     gaia_hook_payload_read`, never a `bash -n` parse check, so the load adds no
 #     fork.
-#   - On return 1, do exactly what the hook's failed jq read did before.
+#   - A blocking hook reads through gaia_hook_payload_read_or_refuse; an
+#     advisory hook calls gaia_hook_payload_read and exits 0 on return 1.
 #   - A blocking hook that cannot load this file refuses with exit 2 and
 #     `BLOCKED: <hook> cannot load lib/hook-payload.sh, so this call cannot be
 #     checked. Fail-loud, not fail-open -- restore the library.`; an advisory
@@ -87,11 +94,15 @@ gaia_hook_is_command_tool() {
   esac
 }
 
+gaia_hook_payload_refuse() {
+  printf 'BLOCKED: %s cannot read this call'\''s hook payload, so it cannot check the call. Retry the call; if it is refused again, stop and report it.\n' "$1" >&2
+  exit 2
+}
+
 gaia_hook_payload_read_or_refuse() {
   gaia_hook_payload_read "$1" && return 0
   [ -n "$1" ] || exit 0
-  printf 'BLOCKED: %s cannot read this call'\''s hook payload, so it cannot check whether the call writes a protected path. Retry the call; if it is refused again, stop and report it.\n' "$2" >&2
-  exit 2
+  gaia_hook_payload_refuse "$2"
 }
 
 gaia_hook_payload_read() {

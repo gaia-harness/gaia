@@ -100,7 +100,7 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: pr-merge-audit-check.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_hook_payload_read "$input" || exit 0
+gaia_hook_payload_read_or_refuse "$input" pr-merge-audit-check.sh
 
 tool_name=$GAIA_HOOK_TOOL_NAME
 [ "$tool_name" = "Bash" ] || exit 0

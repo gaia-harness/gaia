@@ -391,7 +391,7 @@ main() {
     printf 'BLOCKED: block-rm-rf.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
     exit 2
   fi
-  gaia_hook_payload_read "$payload" || exit 0
+  gaia_hook_payload_read_or_refuse "$payload" block-rm-rf.sh
 
   command=$GAIA_HOOK_COMMAND
 
@@ -448,12 +448,15 @@ main() {
   # false-deny surface: `git rm --cached -r .` now denies (the canonical
   # `git rm -r --cached .` already did), which is annoying but safe. Widen this
   # regex only with that asymmetry in mind.
-  if ! grep -Eq "${rm_anchor}${rm_flag_boundary}${rm_flag}" <<<"$command"; then
+  # The command reaches each read below through process substitution, never a
+  # here-string: bash 3.2 writes one to a temp file, and when that fails the
+  # read does not run, which here would allow the command.
+  if ! grep -Eq "${rm_anchor}${rm_flag_boundary}${rm_flag}" < <(printf '%s\n' "$command"); then
     exit 0
   fi
 
   # 1. --no-preserve-root is always denied.
-  if grep -Eq -- '--no-preserve-root' <<<"$command"; then
+  if grep -Eq -- '--no-preserve-root' < <(printf '%s\n' "$command"); then
     deny "BLOCKED: rm with --no-preserve-root is forbidden. It switches off rm's own refusal to remove the filesystem root."
   fi
 
@@ -482,7 +485,7 @@ main() {
   # A flagged segment is unaffected: `rm -rf dist && rm -rf /` is still denied, and
   # so is a flagged `rm` sitting inside a quoted string. That false deny is the
   # deliberate one documented in the header, and narrowing by flag does not touch it.
-  rm_segments=$(grep -oE "${rm_anchor}${rm_flag_boundary}${rm_flag}[^;&|]*" <<<"$command" || true)
+  rm_segments=$(grep -oE "${rm_anchor}${rm_flag_boundary}${rm_flag}[^;&|]*" < <(printf '%s\n' "$command") || true)
   [[ -n "$rm_segments" ]] || exit 0
 
   # The registry-declared safe-scratch whitelist (block-rm-rf's only registry read),
@@ -520,13 +523,13 @@ main() {
   [[ "$temporary_root" == /tmp || "$temporary_root" == /tmp/* ]] && temporary_root_alias="/private$temporary_root"
   [[ -n "$user_id" ]] && scratchpad_hint="${temporary_root%/}/claude-$user_id/*/scratchpad/*"
 
-  # A here-string keeps the loop in the current shell, so deny()'s exit is the
-  # hook's exit rather than a subshell's.
+  # Process substitution keeps the loop in the current shell, so deny()'s exit is
+  # the hook's exit rather than a subshell's.
   while IFS= read -r rm_segment; do
     [[ -n "$rm_segment" ]] || continue
 
     # Tokenize and inspect non-flag args.
-    read -r -a tokens <<<"$rm_segment"
+    read -r -a tokens < <(printf '%s\n' "$rm_segment")
 
     # Start at index 1. Token 0 is the `rm` command word, and it is never an operand:
     # the anchor above begins every segment AT that word (after its leading boundary
@@ -806,7 +809,7 @@ main() {
           ;;
       esac
     done
-  done <<<"$rm_segments"
+  done < <(printf '%s\n' "$rm_segments")
 
   exit 0
 }
