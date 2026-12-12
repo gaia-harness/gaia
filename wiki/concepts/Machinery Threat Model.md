@@ -38,12 +38,12 @@ A failure that occurs only through one of these is not a defect:
 - A padded or oversized payload.
 - Fork, process or other resource exhaustion.
 - A half-loaded library.
-- Racing a check.
+- Racing a check on purpose. Two trusted sessions running at once is ordinary, so data lost that way is in scope.
 - Any other failure that needs an attacker.
 
 ## Still adversarial
 
-Content from outside keeps the full adversarial treatment wherever the code that reads it lives: fork pull request content, GitHub event text, downloaded advisories, release tarballs, dependency content.
+Content from outside keeps the full adversarial treatment wherever the code that reads it lives: fork pull request content, GitHub event text, downloaded advisories, release tarballs, dependency content. So is a guard on the commands of a Claude that has read such content, such as an audit child reading a fork diff.
 
 The adopter's application code, anything the adopter's users reach, keeps the full review lens. This page narrows nothing there.
 
