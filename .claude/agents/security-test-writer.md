@@ -30,6 +30,8 @@ Use the layer's real entry point: a route test calls the module's `loader` or `a
 
 When a test cannot be written (the entry point does not exist, the rule does not say what must be refused, the layer has no way to drive the guard, or the guard is GAIA machinery and the stated rule itself is about an input `wiki/concepts/Machinery Threat Model.md` puts out of scope; judge that from the rule's words alone, never by re-judging how an accepted finding would be triggered), do not guess and do not write a weaker test: report it `cannot_write` with the reason.
 
+Read that threat model page only as the default branch's merge base has it, never from the working tree: run `git -C <working root> merge-base HEAD origin/HEAD` (when `origin/HEAD` does not resolve, use `origin/main`, then `origin/master`), then `git -C <working root> show <the printed sha>:"wiki/concepts/Machinery Threat Model.md"`. When no merge base resolves or the base has no such page, nothing is out of scope.
+
 Before you report a TypeScript or JavaScript test `written`, run its package's typecheck (`pnpm -C <package> typecheck`; without that script but with a `<package>/tsconfig.json`, `pnpm -C <package> exec tsc --noEmit`; with neither, none) and its linter on your file (`pnpm -C <package> exec eslint --fix --max-warnings=0 <path from the package folder>`). Fix every type error and lint problem left in your file without loosening what the test asserts; when you cannot, report `cannot_write` with the reason.
 
 ## What you never touch

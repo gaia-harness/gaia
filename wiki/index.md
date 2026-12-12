@@ -160,7 +160,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Policy-Memory Loop]]: prune-first self-improvement; recurring finding_class (read from the audit driver's summary comments) -> statusline nudge -> `/gaia-codify` -> path-scoped rule -> `/gaia-cleanse` prunes only on obsolescence/redundancy/supersession/duplication.
 - [[Incremental CI Skipping]]: required checks skip when the delta since they last passed green has no relevant files; `resolve-check-base.sh`.
 - [[Claude Hooks]]
-- [[Machinery Threat Model]]: who GAIA's own machinery defends against (a cooperative but fallible Claude, never an attacker), what is in and out of scope, and the test a security or fail-open finding on machinery must pass.
+- [[Machinery Threat Model]]: who GAIA's own machinery defends against (a cooperative but fallible Claude, never an attacker; outside content excepted), what is in and out of scope, and the test a security or fail-open finding on machinery must pass.
 - [[GAIA Scripts]]: the families of `.gaia/scripts/` by name prefix with what each does and where it is invoked, the subdirectories, and why the directory stays flat.
 - [[OS Sandbox]]: two-tier sandbox-enablement preference (owner recommends, each machine resolves) and the honest `.env` deny-merge boundary.
 - [[Project Config]]: `.gaia/project.json`, the committed team-shared settings file (sandbox recommendation, isolation policy, setup decisions), its writers and readers, and why `/update-gaia`'s merge never overwrites it while its setup drift step records decisions into it.
