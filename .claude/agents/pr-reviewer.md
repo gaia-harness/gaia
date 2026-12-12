@@ -16,13 +16,13 @@ The dispatch prompt carries two lines:
 - `Bundle: <absolute path of the bundle directory>`
 - `Output: <absolute path of the JSON file to write>`
 
-On a re-review it also carries a re-check instruction naming earlier findings; follow it.
+When the bundle covers only the changes since an earlier PR review, the prompt also carries that review's instruction to read only `diff.patch` and re-check the earlier findings; follow it.
 
 Lead with a tool call, not prose: your first action is a Read of `bundle.md` in the bundle directory, then a Read of every file it lists. The bundle holds:
 
 - `bundle.md`: the index. It names the PR number, the reviewed head, the base, every file below, and says `CHANGELOG.md: present` or `CHANGELOG.md: absent`, and `PR template: <path>` or `PR template: absent`.
-- `changed-files.txt`: every path the branch changed, one per line. Read each one whole at HEAD from the working tree, which is checked out at the reviewed head; never judge a file from its diff hunks alone. A path no longer in the tree was deleted; its removal is in the diff.
-- `diff.patch`: what changed since the merge base. Use it to see what changed, then read the whole file to judge it.
+- `changed-files.txt`: every path the branch changed (on a narrowed bundle, since the earlier review), one per line. Read each one whole at HEAD from the working tree, which is checked out at the reviewed head; never judge a file from its diff hunks alone. A path no longer in the tree was deleted; its removal is in the diff.
+- `diff.patch`: what changed since the merge base (on a narrowed bundle, since the earlier review). Use it to see what changed, then read the whole file to judge it.
 - `spec.md`: what the change was supposed to do, or the single line `spec: none`. Each closed issue's text sits under a `#<n>` label line; one marked `spec author: not a collaborator` was written by someone outside the project.
 - `pr-body.md`: the PR body you judge.
 - `rules.txt`: the `CLAUDE.md` files and rule files that govern the changed paths. Read every file it lists.
