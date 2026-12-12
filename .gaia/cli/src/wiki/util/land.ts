@@ -74,10 +74,28 @@ export type OutOfScopeStampOptions = {
   runner: CommandRunner;
 };
 
-/** Whether the landing PR is ready for review after the stamp step. */
-export type OutOfScopeStampResult = 'flip-failed' | 'not-posted' | 'ready';
+/**
+ * Whether the landing PR is ready for review after the stamp step. `ready`
+ * carries the head the stamp step verified, the only one a merge may bind to.
+ */
+export type OutOfScopeStampResult =
+  | {headSha: string; state: 'ready'}
+  // `isRerunNext`: the printed next step is a rerun, not a manual merge.
+  | {isRerunNext?: boolean; state: 'flip-failed' | StampRefusal['state']};
 
 const OUT_OF_SCOPE_DESCRIPTION = 'skipped: out of scope';
+
+// A gh or git call that stalls must not hang the land: past this it reads as a
+// command that could not answer.
+export const NETWORK_TIMEOUT_MILLISECONDS = 60_000;
+
+/**
+ * What `resolve-audit-members.sh` prints (it exits 2, as for any query it cannot
+ * answer) when the path classes hold a key that is not a class: a configuration
+ * error a person fixes, so the stamp refuses instead of reporting a failed
+ * command.
+ */
+export const PATH_CLASSES_KEY_REFUSAL = 'hold a key that is not a class';
 
 const PullRequestRecordSchema = z.object({
   baseRefName: z.string().min(1),
@@ -101,7 +119,7 @@ const readPullRequestRecord = (
   const view = runner(
     'gh',
     ['pr', 'view', branch, '--json', 'files,headRefOid,baseRefName'],
-    {cwd}
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
   );
 
   if (!commandSucceeded(view)) {
@@ -123,12 +141,111 @@ const readPullRequestRecord = (
     : {reason: 'the pull request record is malformed'};
 };
 
+// `refused`: the pull request or the path-classes configuration does not
+// qualify, so a person has to act.
+// `unavailable`: a command (git, gh, the resolver, the status POST) failed,
+// timed out or gave an answer that does not parse, so the cause is not the pull
+// request.
+// `nextStep` replaces the PR Merge Workflow where that workflow would refuse
+// for the same cause.
+type StampRefusal = {
+  nextStep?: string;
+  reason: string;
+  state: 'refused' | 'unavailable';
+};
+
+/** Whether the PR is known to be open ready; an unreadable state is not. */
+export const isOpenedReady = (options: OutOfScopeStampOptions): boolean => {
+  const {branch, cwd, runner} = options;
+  const draftState = runner(
+    'gh',
+    ['pr', 'view', branch, '--json', 'isDraft', '--jq', '.isDraft'],
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
+  );
+
+  return (
+    commandSucceeded(draftState) &&
+    safeOutput(draftState.stdout).trim() === 'false'
+  );
+};
+
+/**
+ * Post the out-of-scope success on a head that carries no `GAIA-Audit` status,
+ * and return why not when it cannot. The combined status holds the latest state
+ * per context but pages its contexts, so every page is read. A success, the
+ * audit driver's own among them, is kept; any other state is a verdict this
+ * stamp must not cover, and a lookup that fails cannot rule one out.
+ */
+const stampUncarriedHead = (
+  options: OutOfScopeStampOptions,
+  headSha: string
+): StampRefusal | undefined => {
+  const {cwd, runner} = options;
+  const current = runner(
+    'gh',
+    [
+      'api',
+      '--paginate',
+      `repos/{owner}/{repo}/commits/${headSha}/status`,
+      '--jq',
+      '.statuses[] | select(.context == "GAIA-Audit") | .state',
+    ],
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
+  );
+
+  if (!commandSucceeded(current)) {
+    return {
+      reason: `could not read the head's statuses (${failureDetail(current)})`,
+      state: 'unavailable',
+    };
+  }
+
+  const currentState = safeOutput(current.stdout).trim();
+
+  if (currentState === 'success') return undefined;
+
+  if (currentState !== '') {
+    return {
+      reason: `the head already carries GAIA-Audit ${currentState}`,
+      state: 'refused',
+    };
+  }
+
+  const post = runner(
+    'gh',
+    [
+      'api',
+      '-X',
+      'POST',
+      `repos/{owner}/{repo}/statuses/${headSha}`,
+      '-f',
+      'state=success',
+      '-f',
+      'context=GAIA-Audit',
+      '-f',
+      `description=${OUT_OF_SCOPE_DESCRIPTION}`,
+    ],
+    // A POST that timed out may still have landed; the next run's lookup finds
+    // that success and keeps it, so the retry is safe.
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
+  );
+
+  return commandSucceeded(post) ? undefined : (
+      {
+        reason: `the status POST failed (${failureDetail(post)})`,
+        state: 'unavailable',
+      }
+    );
+};
+
 /**
  * Post the `GAIA-Audit` out-of-scope success status on the landing branch's
  * head, for the wiki-only PR the CLI merges itself with auto-merge, outside the
  * Claude Code merge hook that stamps every other bypass PR, then mark a draft
- * PR ready for review (a PR opened ready is left as is). Call it after
- * `gh pr create` and before the auto-merge step.
+ * PR ready for review (a PR opened ready is left as is). A head that already
+ * carries a `GAIA-Audit` success gets no post; one carrying any other
+ * `GAIA-Audit` state refuses. Call it after `gh pr create` and before the
+ * auto-merge step.
  *
  * The subject is the pull request, not the local checkout: the lander cuts
  * its branch from a local default branch that can carry commits origin never
@@ -146,27 +263,36 @@ const readPullRequestRecord = (
  *
  * The ready flip runs strictly after the status POST, so a reviewer is notified
  * only once the status exists. The result tells the caller whether the pull
- * request is now ready: `not-posted` leaves it a draft for the PR Merge
- * Workflow to flip, and `flip-failed` leaves a posted status on a still-draft
- * PR. Each prints its own next step, and the status is never rolled back.
+ * request is now ready, and every result but `ready` forbids queuing the merge:
+ * `refused` and `unavailable` (see `StampRefusal`) leave the PR unmerged, and
+ * `flip-failed` leaves a posted status on a still-draft PR.
+ * Each prints its own next step, and the status is never rolled back.
  */
 export const postOutOfScopeStamp = (
   options: OutOfScopeStampOptions
 ): OutOfScopeStampResult => {
   const {branch, cwd, prefix, runner} = options;
 
-  const refusePost = (reason: string): OutOfScopeStampResult => {
+  const stopPost = ({
+    nextStep,
+    reason,
+    state,
+  }: StampRefusal): OutOfScopeStampResult => {
     process.stderr.write(
-      `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; run the PR Merge Workflow on this pull request\n`
+      `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; ${nextStep ?? 'run the PR Merge Workflow on this pull request'}\n`
     );
 
-    return 'not-posted';
+    return {isRerunNext: nextStep !== undefined, state};
   };
+  const refusePost = (reason: string): OutOfScopeStampResult =>
+    stopPost({reason, state: 'refused'});
+  const failPost = (reason: string): OutOfScopeStampResult =>
+    stopPost({reason, state: 'unavailable'});
 
   const read = readPullRequestRecord(options);
 
   if ('reason' in read) {
-    return refusePost(read.reason);
+    return failPost(read.reason);
   }
 
   const {record} = read;
@@ -175,7 +301,7 @@ export const postOutOfScopeStamp = (
   const headSha = commandSucceeded(head) ? safeOutput(head.stdout).trim() : '';
 
   if (headSha === '') {
-    return refusePost('could not resolve the head commit');
+    return failPost('could not resolve the head commit');
   }
 
   if (record.headRefOid !== headSha) {
@@ -198,10 +324,11 @@ export const postOutOfScopeStamp = (
 
   const fetchBase = runner('git', ['fetch', 'origin', record.baseRefName], {
     cwd,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS,
   });
 
   if (!commandSucceeded(fetchBase)) {
-    return refusePost(
+    return failPost(
       `could not fetch origin/${record.baseRefName} (${failureDetail(fetchBase)})`
     );
   }
@@ -215,13 +342,21 @@ export const postOutOfScopeStamp = (
       '--base',
       `origin/${record.baseRefName}`,
     ],
-    {cwd}
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
   );
 
   if (!commandSucceeded(classes)) {
-    return refusePost(
-      `resolve-audit-members.sh could not answer (${failureDetail(classes)})`
-    );
+    // The audit's preflight refuses the same key, so the PR Merge Workflow is
+    // no next step for it.
+    return safeOutput(classes.stderr).includes(PATH_CLASSES_KEY_REFUSAL) ?
+        stopPost({
+          nextStep: 'then run gaia wiki chain finish again',
+          reason: failureDetail(classes),
+          state: 'refused',
+        })
+      : failPost(
+          `resolve-audit-members.sh could not answer (${failureDetail(classes)})`
+        );
   }
 
   const labels = safeOutput(classes.stdout)
@@ -235,51 +370,26 @@ export const postOutOfScopeStamp = (
     );
   }
 
-  const post = runner(
-    'gh',
-    [
-      'api',
-      '-X',
-      'POST',
-      `repos/{owner}/{repo}/statuses/${headSha}`,
-      '-f',
-      'state=success',
-      '-f',
-      'context=GAIA-Audit',
-      '-f',
-      `description=${OUT_OF_SCOPE_DESCRIPTION}`,
-    ],
-    {cwd}
-  );
+  const stampRefusal = stampUncarriedHead(options, headSha);
 
-  if (!commandSucceeded(post)) {
-    return refusePost(`the status POST failed (${failureDetail(post)})`);
-  }
+  if (stampRefusal !== undefined) return stopPost(stampRefusal);
 
   // A pull request opened ready (a private repository that refuses drafts) has
   // nothing to flip; an unreadable draft state falls through to the flip.
-  const draftState = runner(
-    'gh',
-    ['pr', 'view', branch, '--json', 'isDraft', '--jq', '.isDraft'],
-    {cwd}
-  );
+  if (isOpenedReady(options)) return {headSha, state: 'ready'};
 
-  if (
-    commandSucceeded(draftState) &&
-    safeOutput(draftState.stdout).trim() === 'false'
-  ) {
-    return 'ready';
-  }
-
-  const ready = runner('gh', ['pr', 'ready', branch], {cwd});
+  const ready = runner('gh', ['pr', 'ready', branch], {
+    cwd,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS,
+  });
 
   if (!commandSucceeded(ready)) {
     process.stderr.write(
       `${prefix}: GAIA-Audit status posted but the draft flip failed (${failureDetail(ready)}); run: gh pr ready ${branch}\n`
     );
 
-    return 'flip-failed';
+    return {state: 'flip-failed'};
   }
 
-  return 'ready';
+  return {headSha, state: 'ready'};
 };

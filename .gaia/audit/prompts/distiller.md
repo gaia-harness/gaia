@@ -7,6 +7,8 @@ Read {{INPUT_FILE}} to its end. One Read call returns only a bounded part from t
 - `# PR description`.
 - `# End of input`, whose last line is the end marker.
 
+`READ-CHECK-<n>-<hex>` lines close each section and recur within long ones. They are not content.
+
 You may read any repository file a capture or issue names, such as a brief, a spec or an issue file. Read it at the current checkout; it may already hold the work's own edits.
 
 A requirement is a statement by the user of what to build or change, or of how the result must behave. Apply these rules:
@@ -19,7 +21,7 @@ A requirement is a statement by the user of what to build or change, or of how t
 6. Write each requirement as one self-contained sentence a reviewer can check against the code. Keep the user's specifics: names, paths, numbers, limits. Merge duplicates.
 7. Never copy a secret, token, password or key into the list, even where the user pasted one.
 
-Return `endMarker`: the input's last line, copied exactly. It proves you read the whole input; never guess it.
+Return `endMarker`: the input's last line, copied exactly, and `readChecks`: every `READ-CHECK-` line, copied exactly, in input order. A missing one means you skipped part of the input, and the audit refuses your list; never guess one.
 
 Return the list in the structured output: `requirements`, each with:
 

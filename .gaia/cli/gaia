@@ -28983,53 +28983,107 @@ var approvedWording = (description) => {
 import { createHash } from "node:crypto";
 var INPUT_TOKEN_CAP = 15e4;
 var CHARACTERS_PER_TOKEN = 4;
-var ROW_FRAMING_CHARACTERS = 20;
+var READ_CHECK_INTERVAL = 4e3;
+var READ_CHECK_LINES = 1e3;
+var LINE_PIECE_CODE_POINTS = 1e3;
+var LINE_PIECE = new RegExp(
+  [
+    String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}$`,
+    String.raw`[\s\S]{0,${LINE_PIECE_CODE_POINTS - 1}}\s`,
+    String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}`
+  ].join("|"),
+  "gu"
+);
+var splitLongLine = (line) => line === "" ? [line] : Array.from(line.matchAll(LINE_PIECE), (match) => match[0]);
+var toLinePieces = (entry) => entry.split("\n").flatMap((line) => splitLongLine(line));
+var READ_CHECK_CHARACTERS = 30;
+var ROW_FRAMING_CHARACTERS = 19;
+var CAPTURES_HEADING = "# Captures, oldest first";
+var droppedNote = (count) => `(${count} oldest capture rows were left out to fit the input cap.)`;
+var DROPPED_NOTE_CHARACTERS = droppedNote(9999999).length + 2;
+var SECTION_RENUMBERING_CHARACTERS = 100;
 var capRows = (rows, fixedCharacters) => {
-  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters;
+  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters - DROPPED_NOTE_CHARACTERS - SECTION_RENUMBERING_CHARACTERS - 2 * Math.ceil(fixedCharacters / READ_CHECK_INTERVAL);
   const kept = [];
   let used = 0;
+  let sectionCharacters = CAPTURES_HEADING.length + 2 + DROPPED_NOTE_CHARACTERS;
+  let sectionLines = 4;
   for (const row of rows.toReversed()) {
-    used += row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
-    if (used > budget) break;
+    const pieces = toLinePieces(row.text);
+    let characters = row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
+    for (const piece of pieces) characters += piece.length + 1;
+    used += characters;
+    sectionCharacters += characters;
+    sectionLines += pieces.length + 3;
+    const checks = Math.floor(sectionCharacters / READ_CHECK_INTERVAL) + Math.floor(sectionLines / READ_CHECK_LINES);
+    if (used + checks * READ_CHECK_CHARACTERS > budget) break;
     kept.unshift(row);
   }
   return { dropped: rows.length - kept.length, kept };
 };
-var renderDistillerInput = (rows, context, droppedRows) => {
-  const sections = ["# Captures, oldest first", ""];
-  if (droppedRows > 0) {
-    sections.push(
-      `(${droppedRows} oldest capture rows were left out to fit the input cap.)`,
-      ""
-    );
-  }
+var renderSections = (rows, context, droppedRows) => {
+  const captures = [CAPTURES_HEADING, ""];
+  if (droppedRows > 0) captures.push(droppedNote(droppedRows), "");
   rows.forEach((row, index) => {
-    sections.push(
+    captures.push(
       `## ${index + 1}. ${row.kind} at ${row.ts}`,
       "",
       row.text,
       ""
     );
   });
-  if (rows.length === 0) sections.push("(no captures)", "");
-  for (const issue2 of context.issues) {
-    sections.push(
+  if (rows.length === 0) captures.push("(no captures)", "");
+  return [
+    captures,
+    ...context.issues.map((issue2) => [
       `# issue #${issue2.number}: ${issue2.title}`,
       "",
       issue2.body,
       ""
-    );
-  }
-  sections.push("# PR description", "", context.description || "(empty)", "");
-  return sections.join("\n");
+    ]),
+    ["# PR description", "", context.description || "(empty)", ""]
+  ];
 };
-var withEndMarker = (input2) => {
-  const marker = `END-${createHash("sha256").update(input2).digest("hex").slice(0, 16)}`;
-  return { marker, text: `${input2}
+var digest = (text) => createHash("sha256").update(text).digest("hex");
+var renderDistillerInput = (rows, context, droppedRows) => {
+  const sections = renderSections(rows, context, droppedRows);
+  const seed = digest(sections.flat().join("\n"));
+  const readChecks = [];
+  const lines2 = [];
+  const addCheck = () => {
+    const index = readChecks.length + 1;
+    const check3 = digest(`${seed}:${index}`).slice(0, 12);
+    const value = `READ-CHECK-${index}-${check3}`;
+    readChecks.push(value);
+    lines2.push(value, "");
+  };
+  for (const section of sections) {
+    let charactersSinceCheck = 0;
+    let linesSinceCheck = 0;
+    const sectionLines = section.flatMap((entry) => toLinePieces(entry));
+    for (const line of sectionLines) {
+      lines2.push(line);
+      charactersSinceCheck += line.length + 1;
+      linesSinceCheck += 1;
+      if (charactersSinceCheck >= READ_CHECK_INTERVAL || linesSinceCheck >= READ_CHECK_LINES) {
+        addCheck();
+        charactersSinceCheck = 0;
+        linesSinceCheck = 0;
+      }
+    }
+    if (linesSinceCheck > 0) addCheck();
+  }
+  const body = lines2.join("\n");
+  const marker = `END-${digest(body).slice(0, 16)}`;
+  return {
+    marker,
+    readChecks,
+    text: `${body}
 # End of input
 
 ${marker}
-` };
+`
+  };
 };
 
 // src/audit/brief.ts
@@ -29048,11 +29102,15 @@ var captureRowSchema = external_exports.looseObject({
   ts: external_exports.string()
 });
 var distilledSchema = external_exports.object({
-  /** The input's last line, echoed back: proof the distiller read to its end. */
+  /** The input's last line, echoed back: catches a distiller that stopped early. */
   endMarker: external_exports.string(),
+  /** Every read check in the input, echoed back: catches a skipped Read page. */
+  readChecks: external_exports.array(external_exports.string()).optional(),
   requirements: external_exports.array(requirementSchema)
 });
-var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(distilledSchema);
+var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(
+  distilledSchema.required({ readChecks: true })
+);
 var rowText = (row) => {
   if (row.kind !== "answer") return row.text ?? "";
   const answer = typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
@@ -29148,7 +29206,15 @@ ${requirements.map(requirementLine).join("\n")}
 ${rulings.join("\n")}
 `;
 };
-var distill = async (call, prompt, marker) => {
+var provesRead = (proof, reply) => {
+  if (proof.marker !== void 0 && reply.endMarker.trim() !== proof.marker) {
+    return false;
+  }
+  if (proof.readChecks === void 0) return true;
+  const echoed = new Set((reply.readChecks ?? []).map((check3) => check3.trim()));
+  return proof.readChecks.every((check3) => echoed.has(check3));
+};
+var distill = async (call, prompt, proof) => {
   const attempt = async (step, label) => {
     const result = await call({
       jsonSchema: DISTILLER_OUTPUT_SCHEMA,
@@ -29164,7 +29230,7 @@ var distill = async (call, prompt, marker) => {
     }
     const parsed = distilledSchema.safeParse(result.structured);
     if (!result.isOk || !parsed.success) return { kind: "invalid" };
-    return marker === void 0 || parsed.data.endMarker.trim() === marker ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
+    return provesRead(proof, parsed.data) ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
   };
   const first = await attempt("distiller-1", "Brief");
   const final = first.kind === "ok" ? first : await attempt("distiller-2", "Brief (retry)");
@@ -29186,7 +29252,7 @@ var buildBrief = async (input2, call) => {
   } = input2;
   const { rows, sessions } = readCaptureRows(effects, mainRoot, runFolder);
   const context = readPullRequest(effects, root, pr);
-  const fixed = renderDistillerInput([], context, 0).length;
+  const fixed = renderDistillerInput([], context, 0).text.length;
   const { dropped, kept } = capRows(rows, fixed);
   const sources = {
     captureRows: kept.length,
@@ -29206,9 +29272,7 @@ var buildBrief = async (input2, call) => {
     if (template === void 0) {
       throw new Error("cannot read .gaia/audit/prompts/distiller.md");
     }
-    const distillerInput = withEndMarker(
-      renderDistillerInput(kept, context, dropped)
-    );
+    const distillerInput = renderDistillerInput(kept, context, dropped);
     effects.writeFile(inputFile, distillerInput.text);
     requirements = redactSecrets(
       effects,
@@ -29217,8 +29281,11 @@ var buildBrief = async (input2, call) => {
         call,
         template.replaceAll("{{INPUT_FILE}}", inputFile),
         // The prompt comes from the merge base, and one that never asks for
-        // the marker would have the distiller guess it.
-        template.includes("endMarker") ? distillerInput.marker : void 0
+        // the marker or the read checks would have the distiller guess them.
+        {
+          marker: template.includes("endMarker") ? distillerInput.marker : void 0,
+          readChecks: template.includes("readChecks") ? distillerInput.readChecks : void 0
+        }
       )
     );
   }
@@ -30539,19 +30606,20 @@ var withoutNotes = (value) => typeof value === "object" && value !== null && !Ar
     ([key]) => key !== "$comment" && !key.startsWith("_")
   )
 ) : value;
+var pathClassesShape = {
+  app: globs,
+  audited: globs,
+  lightHardFull: globs,
+  maintainerAudited: globs,
+  maintainerSpecialist: globs,
+  outOfScope: globs,
+  releaseSkip: globs,
+  schema: external_exports.literal(1),
+  specialist: globs
+};
 var pathClassesSchema = external_exports.preprocess(
   withoutNotes,
-  external_exports.strictObject({
-    app: globs,
-    audited: globs,
-    lightHardFull: globs,
-    maintainerAudited: globs,
-    maintainerSpecialist: globs,
-    outOfScope: globs,
-    releaseSkip: globs,
-    schema: external_exports.literal(1),
-    specialist: globs
-  }).superRefine(({ audited, releaseSkip }, context) => {
+  external_exports.strictObject(pathClassesShape).superRefine(({ audited, releaseSkip }, context) => {
     for (const glob of releaseSkip ?? []) {
       if (!(audited ?? []).includes(glob)) {
         context.addIssue({
@@ -31145,7 +31213,7 @@ var settleAbandonedFix = (session, {
   targets
 }) => {
   const { context } = session;
-  record2.outcome = `not committed: ${error62.message}`;
+  record2.outcome = `not committed: ${error62.shownReason}`;
   const asked = error62.guard?.kind === "approved-wording" ? askedFindings(session, targets, {
     files: error62.lostFrom,
     lines: error62.guard.lines
@@ -48791,11 +48859,11 @@ var mergeAttributionCache = (cache, mergedPrsResult) => {
   }
   for (const pr of mergedPrsResult.prs) {
     const existing = updatedCache.prs[prCacheKey(pr.number)];
-    const digest = attributionBodyDigest(pr.body);
-    const attribution = existing?.headRefOid === pr.headRefOid && existing.bodyDigest === digest ? existing.attribution : attributeBody(pr.body);
+    const digest2 = attributionBodyDigest(pr.body);
+    const attribution = existing?.headRefOid === pr.headRefOid && existing.bodyDigest === digest2 ? existing.attribution : attributeBody(pr.body);
     updatedCache.prs[prCacheKey(pr.number)] = {
       attribution,
-      bodyDigest: digest,
+      bodyDigest: digest2,
       headRefOid: pr.headRefOid,
       mergedAt: pr.mergedAt
     };
@@ -59620,7 +59688,8 @@ import { spawnSync as spawnSync6 } from "node:child_process";
 var defaultRunner = (command, args, options) => spawnSync6(command, args, {
   cwd: options.cwd,
   encoding: "utf8",
-  stdio: ["ignore", "pipe", "pipe"]
+  stdio: ["ignore", "pipe", "pipe"],
+  timeout: options.timeout
 });
 var PROTECTED_BRANCHES = /* @__PURE__ */ new Set(["main", "master"]);
 var safeOutput = (value) => value ?? "";
@@ -59698,6 +59767,8 @@ var passthroughFailure = (options) => {
   return UNEXPECTED_EXIT10;
 };
 var OUT_OF_SCOPE_DESCRIPTION = "skipped: out of scope";
+var NETWORK_TIMEOUT_MILLISECONDS = 6e4;
+var PATH_CLASSES_KEY_REFUSAL = "hold a key that is not a class";
 var PullRequestRecordSchema = external_exports.object({
   baseRefName: external_exports.string().min(1),
   files: external_exports.array(external_exports.object({ path: external_exports.string() })),
@@ -59712,7 +59783,7 @@ var readPullRequestRecord = (options) => {
   const view = runner(
     "gh",
     ["pr", "view", branch, "--json", "files,headRefOid,baseRefName"],
-    { cwd }
+    { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
   if (!commandSucceeded(view)) {
     return { reason: `could not read the pull request (${failureDetail(view)})` };
@@ -59726,65 +59797,41 @@ var readPullRequestRecord = (options) => {
   const record2 = PullRequestRecordSchema.safeParse(parsed);
   return record2.success ? { record: record2.data } : { reason: "the pull request record is malformed" };
 };
-var postOutOfScopeStamp = (options) => {
-  const { branch, cwd, prefix, runner } = options;
-  const refusePost = (reason) => {
-    process.stderr.write(
-      `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; run the PR Merge Workflow on this pull request
-`
-    );
-    return "not-posted";
-  };
-  const read = readPullRequestRecord(options);
-  if ("reason" in read) {
-    return refusePost(read.reason);
-  }
-  const { record: record2 } = read;
-  const head = runner("git", ["rev-parse", "HEAD"], { cwd });
-  const headSha2 = commandSucceeded(head) ? safeOutput2(head.stdout).trim() : "";
-  if (headSha2 === "") {
-    return refusePost("could not resolve the head commit");
-  }
-  if (record2.headRefOid !== headSha2) {
-    return refusePost(
-      "the pull request head is not the commit this checkout holds"
-    );
-  }
-  if (record2.files.length === 0 || record2.files.some((file2) => !file2.path.startsWith("wiki/"))) {
-    return refusePost("the pull request changes paths outside wiki/");
-  }
-  if (record2.baseRefName.startsWith("-")) {
-    return refusePost("the pull request base name is not a branch name");
-  }
-  const fetchBase = runner("git", ["fetch", "origin", record2.baseRefName], {
-    cwd
-  });
-  if (!commandSucceeded(fetchBase)) {
-    return refusePost(
-      `could not fetch origin/${record2.baseRefName} (${failureDetail(fetchBase)})`
-    );
-  }
-  const classes = runner(
-    "bash",
-    [
-      ".gaia/scripts/resolve-audit-members.sh",
-      "--root",
-      cwd,
-      "--base",
-      `origin/${record2.baseRefName}`
-    ],
-    { cwd }
+var isOpenedReady = (options) => {
+  const { branch, cwd, runner } = options;
+  const draftState = runner(
+    "gh",
+    ["pr", "view", branch, "--json", "isDraft", "--jq", ".isDraft"],
+    { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
-  if (!commandSucceeded(classes)) {
-    return refusePost(
-      `resolve-audit-members.sh could not answer (${failureDetail(classes)})`
-    );
+  return commandSucceeded(draftState) && safeOutput2(draftState.stdout).trim() === "false";
+};
+var stampUncarriedHead = (options, headSha2) => {
+  const { cwd, runner } = options;
+  const current = runner(
+    "gh",
+    [
+      "api",
+      "--paginate",
+      `repos/{owner}/{repo}/commits/${headSha2}/status`,
+      "--jq",
+      '.statuses[] | select(.context == "GAIA-Audit") | .state'
+    ],
+    { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
+  );
+  if (!commandSucceeded(current)) {
+    return {
+      reason: `could not read the head's statuses (${failureDetail(current)})`,
+      state: "unavailable"
+    };
   }
-  const labels = safeOutput2(classes.stdout).split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
-  if (labels.length > 0) {
-    return refusePost(
-      `the audit's path classes label this diff ${labels.join(", ")}`
-    );
+  const currentState = safeOutput2(current.stdout).trim();
+  if (currentState === "success") return void 0;
+  if (currentState !== "") {
+    return {
+      reason: `the head already carries GAIA-Audit ${currentState}`,
+      state: "refused"
+    };
   }
   const post = runner(
     "gh",
@@ -59800,28 +59847,101 @@ var postOutOfScopeStamp = (options) => {
       "-f",
       `description=${OUT_OF_SCOPE_DESCRIPTION}`
     ],
-    { cwd }
+    // A POST that timed out may still have landed; the next run's lookup finds
+    // that success and keeps it, so the retry is safe.
+    { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
-  if (!commandSucceeded(post)) {
-    return refusePost(`the status POST failed (${failureDetail(post)})`);
+  return commandSucceeded(post) ? void 0 : {
+    reason: `the status POST failed (${failureDetail(post)})`,
+    state: "unavailable"
+  };
+};
+var postOutOfScopeStamp = (options) => {
+  const { branch, cwd, prefix, runner } = options;
+  const stopPost = ({
+    nextStep,
+    reason,
+    state
+  }) => {
+    process.stderr.write(
+      `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; ${nextStep ?? "run the PR Merge Workflow on this pull request"}
+`
+    );
+    return { isRerunNext: nextStep !== void 0, state };
+  };
+  const refusePost = (reason) => stopPost({ reason, state: "refused" });
+  const failPost = (reason) => stopPost({ reason, state: "unavailable" });
+  const read = readPullRequestRecord(options);
+  if ("reason" in read) {
+    return failPost(read.reason);
   }
-  const draftState = runner(
-    "gh",
-    ["pr", "view", branch, "--json", "isDraft", "--jq", ".isDraft"],
-    { cwd }
+  const { record: record2 } = read;
+  const head = runner("git", ["rev-parse", "HEAD"], { cwd });
+  const headSha2 = commandSucceeded(head) ? safeOutput2(head.stdout).trim() : "";
+  if (headSha2 === "") {
+    return failPost("could not resolve the head commit");
+  }
+  if (record2.headRefOid !== headSha2) {
+    return refusePost(
+      "the pull request head is not the commit this checkout holds"
+    );
+  }
+  if (record2.files.length === 0 || record2.files.some((file2) => !file2.path.startsWith("wiki/"))) {
+    return refusePost("the pull request changes paths outside wiki/");
+  }
+  if (record2.baseRefName.startsWith("-")) {
+    return refusePost("the pull request base name is not a branch name");
+  }
+  const fetchBase = runner("git", ["fetch", "origin", record2.baseRefName], {
+    cwd,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS
+  });
+  if (!commandSucceeded(fetchBase)) {
+    return failPost(
+      `could not fetch origin/${record2.baseRefName} (${failureDetail(fetchBase)})`
+    );
+  }
+  const classes = runner(
+    "bash",
+    [
+      ".gaia/scripts/resolve-audit-members.sh",
+      "--root",
+      cwd,
+      "--base",
+      `origin/${record2.baseRefName}`
+    ],
+    { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
-  if (commandSucceeded(draftState) && safeOutput2(draftState.stdout).trim() === "false") {
-    return "ready";
+  if (!commandSucceeded(classes)) {
+    return safeOutput2(classes.stderr).includes(PATH_CLASSES_KEY_REFUSAL) ? stopPost({
+      nextStep: "then run gaia wiki chain finish again",
+      reason: failureDetail(classes),
+      state: "refused"
+    }) : failPost(
+      `resolve-audit-members.sh could not answer (${failureDetail(classes)})`
+    );
   }
-  const ready = runner("gh", ["pr", "ready", branch], { cwd });
+  const labels = safeOutput2(classes.stdout).split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
+  if (labels.length > 0) {
+    return refusePost(
+      `the audit's path classes label this diff ${labels.join(", ")}`
+    );
+  }
+  const stampRefusal = stampUncarriedHead(options, headSha2);
+  if (stampRefusal !== void 0) return stopPost(stampRefusal);
+  if (isOpenedReady(options)) return { headSha: headSha2, state: "ready" };
+  const ready = runner("gh", ["pr", "ready", branch], {
+    cwd,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS
+  });
   if (!commandSucceeded(ready)) {
     process.stderr.write(
       `${prefix}: GAIA-Audit status posted but the draft flip failed (${failureDetail(ready)}); run: gh pr ready ${branch}
 `
     );
-    return "flip-failed";
+    return { state: "flip-failed" };
   }
-  return "ready";
+  return { headSha: headSha2, state: "ready" };
 };
 
 // src/wiki/util/pr-review-gate.ts
@@ -59836,7 +59956,7 @@ var findOpenPullRequest = (options) => {
   const result = runner(
     "gh",
     ["pr", "view", branch, "--json", "number,url,state"],
-    { cwd }
+    { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
   if (!commandSucceeded(result)) return void 0;
   let parsed;
@@ -59862,7 +59982,8 @@ var checkPullRequestReview = (options) => {
       String(prNumber),
       "--out-of-scope"
     ],
-    { cwd }
+    // The script's own gh calls are unbounded, so this bound covers them.
+    { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
   if (commandSucceeded(result)) return { isComplete: true };
   const line = safeOutput3(result.stdout).trim();
@@ -59875,6 +59996,7 @@ var checkPullRequestReview = (options) => {
 };
 
 // src/wiki/util/pr-landing.ts
+var PUSH_TIMEOUT_MILLISECONDS = 6e5;
 var safeOutput4 = (value) => value ?? "";
 var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/u;
 var parsePrUrl = (text) => {
@@ -59900,19 +60022,35 @@ var openPullRequest = (options) => {
     "--body",
     prBody
   ];
+  const networkOptions = {
+    cwd: repoRoot,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS
+  };
   const visibility = runner(
     "gh",
     ["repo", "view", "--json", "visibility", "--jq", ".visibility"],
-    { cwd: repoRoot }
+    networkOptions
   );
   const isPrivate = commandSucceeded(visibility) && safeOutput4(visibility.stdout).trim() === "PRIVATE";
   const args = createArgs(!isPrivate);
-  const result = runner("gh", args, { cwd: repoRoot });
+  const result = runner("gh", args, networkOptions);
   if (commandSucceeded(result) || isPrivate || !DRAFT_UNSUPPORTED.test(safeOutput4(result.stderr))) {
     return { args, result };
   }
   const readyArgs = createArgs(false);
-  return { args: readyArgs, result: runner("gh", readyArgs, { cwd: repoRoot }) };
+  return { args: readyArgs, result: runner("gh", readyArgs, networkOptions) };
+};
+var reportUnqueued = (stamp, options) => {
+  const { branch } = options;
+  const { isRerunNext = false, state } = stamp;
+  const isFlipFailed = state === "flip-failed";
+  const isReady = !isFlipFailed && isOpenedReady(options);
+  const nextStep = isReady || isFlipFailed || isRerunNext ? "" : `; mark it ready before merging: gh pr ready ${branch}`;
+  process.stderr.write(
+    `chain finish: ${branch} stays an open ${isReady ? "PR" : "draft PR"} and auto-merge is not queued${nextStep}
+`
+  );
+  return state === "unavailable" ? UNEXPECTED_EXIT10 : EXIT_CODES.UNKNOWN_SUBCOMMAND;
 };
 var queueAutoMerge = (options) => {
   const { branch, prBody, prTitle, repoRoot, runner } = options;
@@ -59925,7 +60063,10 @@ var queueAutoMerge = (options) => {
     })
   });
   const pushArgs = ["push", "-u", "origin", branch];
-  const push = runner("git", pushArgs, { cwd: repoRoot });
+  const push = runner("git", pushArgs, {
+    cwd: repoRoot,
+    timeout: PUSH_TIMEOUT_MILLISECONDS
+  });
   if (!commandSucceeded(push)) return failure2(push, "git", pushArgs);
   const openPullRequestRecord = findOpenPullRequest({
     branch,
@@ -59967,21 +60108,15 @@ var queueAutoMerge = (options) => {
     prefix: "chain finish",
     runner
   });
-  if (stamp === "flip-failed") {
-    process.stderr.write(
-      `chain finish: ${branch} stays an open draft PR and auto-merge is not queued
-`
-    );
-    return { failureCode: EXIT_CODES.UNKNOWN_SUBCOMMAND };
-  }
-  const head = runner("git", ["rev-parse", "HEAD"], { cwd: repoRoot });
-  const headSha2 = commandSucceeded(head) ? safeOutput4(head.stdout).trim() : "";
-  if (headSha2 === "") {
-    process.stderr.write(
-      `chain finish: could not read the head commit of ${branch}; auto-merge is not queued
-`
-    );
-    return { failureCode: UNEXPECTED_EXIT10 };
+  if (stamp.state !== "ready") {
+    return {
+      failureCode: reportUnqueued(stamp, {
+        branch,
+        cwd: repoRoot,
+        prefix: "chain finish",
+        runner
+      })
+    };
   }
   const mergeArgs = [
     "pr",
@@ -59990,9 +60125,12 @@ var queueAutoMerge = (options) => {
     "--auto",
     "--delete-branch",
     "--match-head-commit",
-    headSha2
+    stamp.headSha
   ];
-  const merge2 = runner("gh", mergeArgs, { cwd: repoRoot });
+  const merge2 = runner("gh", mergeArgs, {
+    cwd: repoRoot,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS
+  });
   if (!commandSucceeded(merge2)) return failure2(merge2, "gh", mergeArgs);
   return { artifact };
 };
@@ -60404,10 +60542,12 @@ var HELP_TEXT68 = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [a
                                nothing changed; refuses non-wiki changes and
                                main/master.
   finish                       Push the wiki branch, open one PR, and enable
-                               auto-merge, staying on the branch. It requires a
-                               complete PR review (pr-review-gate.sh check) and
-                               exits 1 naming the gate line until one exists (2
-                               when the gate cannot run); the next run reuses
+                               auto-merge, staying on the branch. It requires
+                               pr-review-gate.sh check to pass (a complete PR
+                               review with no audit record of the head, or an
+                               audit record of it that passes the merge check)
+                               and exits 1 naming the gate line until it does
+                               (2 when the gate cannot run); the next run reuses
                                the open PR. The merge wait and local cleanup
                                follow the work lifecycle. Removes an empty wiki
                                branch held in place, and leaves one in a linked

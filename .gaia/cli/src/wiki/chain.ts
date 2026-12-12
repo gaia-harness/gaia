@@ -115,10 +115,12 @@ const HELP_TEXT = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [a
                                nothing changed; refuses non-wiki changes and
                                main/master.
   finish                       Push the wiki branch, open one PR, and enable
-                               auto-merge, staying on the branch. It requires a
-                               complete PR review (pr-review-gate.sh check) and
-                               exits 1 naming the gate line until one exists (2
-                               when the gate cannot run); the next run reuses
+                               auto-merge, staying on the branch. It requires
+                               pr-review-gate.sh check to pass (a complete PR
+                               review with no audit record of the head, or an
+                               audit record of it that passes the merge check)
+                               and exits 1 naming the gate line until it does
+                               (2 when the gate cannot run); the next run reuses
                                the open PR. The merge wait and local cleanup
                                follow the work lifecycle. Removes an empty wiki
                                branch held in place, and leaves one in a linked

@@ -91,6 +91,11 @@ _AUDIT_SCOPE_GLOB_AWK='
     }
 '
 
+# A key outside this list fails the read: a misspelled class would drop its
+# globs silently. A `$comment` or `_`-prefixed key is an adopter's note. The
+# driver's TypeScript reader keeps a verified copy of this list.
+_AUDIT_SCOPE_CLASS_KEYS=(app audited lightHardFull maintainerAudited maintainerSpecialist outOfScope releaseSkip schema specialist)
+
 # The jq program that flattens the definition into `<class>\t<glob>` records.
 # A schema other than 1, or a class that is not an array of non-empty strings
 # (an empty glob matches every path), fails the read: a definition this reader does not understand is unanswerable, never
@@ -98,6 +103,8 @@ _AUDIT_SCOPE_GLOB_AWK='
 # shellcheck disable=SC2016 # jq variables, not shell expansions
 _AUDIT_SCOPE_CLASSES_JQ='
   if .schema != 1 then error("schema") else . end
+  | ([keys_unsorted[] | select(. != "$comment" and (startswith("_") | not))] - ($known | split(" ") | map(select(. != "")))) as $unknown
+  | if ($unknown | length) > 0 then error("unknown key " + ($unknown | map(if . == "" then "\"\"" else . end) | join(", "))) else . end
   | . as $root
   | ["outOfScope", "audited", "maintainerAudited", "releaseSkip", "app", "lightHardFull"] as $keys
   | ($keys[] | . as $key | ($root[$key] // []) as $value
@@ -151,7 +158,7 @@ _audit_scope_owner_records() {
 # caller classifying by another copy of the definition names that copy's
 # owners too). Safe to call more than once: each call resets. Returns 1, with
 # one stderr line naming the file, when the definition is absent, a file does
-# not parse, or jq is missing: there is no fallback definition, and a caller
+# not parse or holds a key that is not a class, or jq is missing: there is no fallback definition, and a caller
 # reads that as "cannot answer", never as "nothing is in scope".
 
 audit_scope_init() {
@@ -173,14 +180,23 @@ audit_scope_init() {
 
   # A valid file may name no glob at all (every path audited), so success is
   # jq's exit status, never a non-empty answer.
-  local readable=0
+  # The keys are joined with an explicit space, the separator the jq program
+  # splits on: "${array[*]}" joins on the caller's IFS. jq's stderr never joins
+  # the records; on failure a second run reads it for the message.
+  local readable=0 unknown_keys="" known_keys
   records=""
+  known_keys="$(printf '%s ' ${_AUDIT_SCOPE_CLASS_KEYS[@]+"${_AUDIT_SCOPE_CLASS_KEYS[@]}"})"
   if [ -f "$classes_file" ] && command -v jq >/dev/null 2>&1; then
-    records="$(jq -r "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>/dev/null)" && readable=1
+    records="$(jq -r --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>/dev/null)" && readable=1
+    [ "$readable" -eq 1 ] || unknown_keys="$(jq -r --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>&1 >/dev/null | sed -n 's/.*unknown key //p' | head -n 1)"
   fi
   if [ "$readable" -ne 1 ]; then
     _audit_scope_release_reset 0
-    printf 'audit-scope: cannot read the path classes in %s; restore it from the copy GAIA ships (jq is required)\n' "$classes_file" >&2
+    if [ -n "$unknown_keys" ]; then
+      printf 'audit-scope: the path classes in %s hold a key that is not a class (%s); rename each to a class, or prefix it with _ to keep it as a note\n' "$classes_file" "$unknown_keys" >&2
+    else
+      printf 'audit-scope: cannot read the path classes in %s; restore it from the copy GAIA ships (jq is required)\n' "$classes_file" >&2
+    fi
     return 1
   fi
   if ! owner_records="$(_audit_scope_owner_records "$protected_file" "$enforcement_file")"; then

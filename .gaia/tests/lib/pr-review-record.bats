@@ -244,6 +244,33 @@ EOF
   [ "$status" -eq 0 ] || return 1
 }
 
+# bats test_tags=protected
+@test "fix-commit lists only a commit a finding's fixed record names, and its refusal names the audit" {
+  local repair unnamed
+  review_folder feat/review
+  ran_review "$(entry wiki/Foo.md 8 Major false)" || return 1
+  record dispose --id pr-1 --disposition fix
+  [ "$status" -eq 0 ] || return 1
+  record route-fix --root "$ALF_ROOT" --id pr-1
+  [ "$status" -eq 4 ] || return 1
+  alf_set_line wiki/Foo.md 1 "repaired"
+  alf_commit "repair the page"
+  repair="$ALF_COMMIT"
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$repair"
+  [ "$status" -eq 0 ] || return 1
+  alf_set_line wiki/Foo.md 2 "folded"
+  alf_commit "fold more in"
+  unnamed="$ALF_COMMIT"
+  cp "$RUN_FOLDER/pr-review.json" "$BATS_TEST_TMPDIR/before.json"
+  record fix-commit --sha "$unnamed"
+  [ "$status" -eq 1 ] || return 1
+  [ "$output" = "no finding's fixed record names ${unnamed:0:12}, so it is not a review fix. Record a routed finding's repair with \`fixed --root <root> --run-folder <run-folder> --id <finding> --commit <sha>\`; for any other commit, run the audit on the new head, \`<main checkout>/.gaia/cli/gaia audit run --pr 7\`, whose clean record clears the merge." ] || return 1
+  cmp -s "$BATS_TEST_TMPDIR/before.json" "$RUN_FOLDER/pr-review.json" || return 1
+  record fix-commit --sha "$repair"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(recorded '.review_fix_commits | join(",")')" = "$repair" ] || return 1
+}
+
 @test "route-fix takes no --repair-path" {
   review_folder feat/review
   ran_review "$(entry src/a.sh 3 Major false)" || return 1

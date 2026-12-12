@@ -232,7 +232,9 @@ describe('runProseCheck', () => {
         (error: unknown) => (error as Error).message
       );
 
-      expect(context.state.fixes[0]?.outcome).toContain(raw);
+      // The raw output stays in the local event; the fix record holds the label.
+      expect(context.state.fixes[0]?.outcome).toBe(`not committed: ${label}`);
+      expect(files.get(`${context.auditFolder}/events.jsonl`)).toContain(raw);
       expect(parked).toBe(`the prose fix committed nothing: ${label}`);
 
       const notes = context.state.findings.flatMap((entry) => entry.notes);
