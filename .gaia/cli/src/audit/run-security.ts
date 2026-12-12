@@ -56,8 +56,8 @@ export const runSecuritySet = (
     files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
     // file, so every finding counts as security for publication. So does any
-    // security finding once a finding is `isUnlisted`: added without a full
-    // listing, it may name a security finding's file in another spelling.
+    // security finding once a finding is `isUnlisted`: a listing failed during
+    // the run, so a finding may name a security finding's file in another spelling.
     isEveryFile:
       security.length > 0 &&
       (security.some((finding) => findingFile(finding) === '') ||
