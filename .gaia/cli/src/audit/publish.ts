@@ -197,7 +197,10 @@ const movedHeadReason = (
   prHead: string,
   statusHead: string
 ): string => {
-  const mismatch = `the PR head ${prHead.slice(0, 9) || 'unknown'} is not the audited head`;
+  const mismatch =
+    prHead === '' ?
+      'the PR head could not be read'
+    : `the PR head ${prHead.slice(0, 9)} is not the audited head`;
 
   if (summary.verdict !== 'parked') return mismatch;
 

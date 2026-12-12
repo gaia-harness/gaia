@@ -661,14 +661,25 @@ describe('publishVerdict', () => {
       contextFor(effects),
       summary({
         reason: 'the prose fix left 2 unfixed',
-        stoppingFindings: [{id: 'review#1'} as Finding],
+        stoppingFindings: [
+          {
+            file: 'a.ts',
+            id: 'review#1',
+            isSecurity: false,
+            severity: 'Major',
+            summary: 'a defect',
+          } as Finding,
+        ],
         verdict: 'parked',
       })
     );
 
     expect(published.reason).toBe(
-      'the prose fix left 2 unfixed; the PR head unknown is not the audited head'
+      'the prose fix left 2 unfixed; the PR head could not be read'
     );
+    expect(
+      effects.files.get('/main/.gaia/local/protected/audit/stopping-12.json')
+    ).toContain('review#1');
   });
 
   test('an empty park reason still parks with a detail the park script accepts', () => {

@@ -2,6 +2,7 @@
 import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {TIMED_OUT_EXIT} from './effects.js';
 import type {FlowContext} from './state.js';
 
 // A listing that hangs counts as one git could not give.
@@ -102,21 +103,17 @@ const startsAt = (cited: string, start: number): number[] => {
   return [...new Set([start, start + current, start + current + diff])];
 };
 
-// Measured once per set: one add matches many values against the same set.
-const longestLengths = new WeakMap<ReadonlySet<string>, number>();
+/** A tracked set and the length of its longest path, measured together. */
+export type TrackedIndex = {files: ReadonlySet<string>; longest: number};
 
-const longestLength = (tracked: ReadonlySet<string>): number => {
-  let longest = longestLengths.get(tracked);
+/** Copies `paths`, so no later change can outgrow the measured length. */
+export const indexTracked = (paths: Iterable<string>): TrackedIndex => {
+  const files = new Set(paths);
+  let longest = 0;
 
-  if (longest === undefined) {
-    longest = 0;
+  for (const file of files) longest = Math.max(longest, file.length);
 
-    for (const file of tracked) longest = Math.max(longest, file.length);
-
-    longestLengths.set(tracked, longest);
-  }
-
-  return longest;
+  return {files, longest};
 };
 
 // The longest tracked path starting at `start` that the cited path does not
@@ -125,7 +122,7 @@ const longestLength = (tracked: ReadonlySet<string>): number => {
 const longestAt = (
   cited: string,
   start: number,
-  {longest, tracked}: {longest: number; tracked: ReadonlySet<string>}
+  {files, longest}: TrackedIndex
 ): string | undefined => {
   for (
     let end = Math.min(cited.length, start + longest);
@@ -134,7 +131,7 @@ const longestAt = (
   ) {
     const candidate = cited.slice(start, end);
 
-    if (tracked.has(candidate) && !CONTINUES_PATH.test(cited.slice(end))) {
+    if (files.has(candidate) && !CONTINUES_PATH.test(cited.slice(end))) {
       return candidate;
     }
   }
@@ -150,19 +147,18 @@ const longestAt = (
  */
 export const trackedPath = (
   cited: string,
-  tracked: ReadonlySet<string> | undefined
+  tracked: TrackedIndex | undefined
 ): string | undefined => {
   if (tracked === undefined) return undefined;
 
   const value = cited.replaceAll(REDUNDANT_SEPARATORS, '/');
-  const longest = longestLength(tracked);
 
   for (let start = 0; start < value.length; start += 1) {
     const isPathStart =
       start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
 
     for (const from of isPathStart ? startsAt(value, start) : []) {
-      const found = longestAt(value, from, {longest, tracked});
+      const found = longestAt(value, from, tracked);
 
       if (found !== undefined) return found;
     }
@@ -175,11 +171,13 @@ export const trackedPath = (
  * The files a finding can name: those `git ls-files` lists and those the
  * branch deleted. Undefined when git cannot list them; the caller then matches
  * against the files the run has already matched, and only a finding none of
- * those names falls back to its cited path.
+ * those names falls back to its cited path. A timeout is reported apart: a
+ * slow checkout does track files, so the caller must not trust that fallback
+ * to decide which findings share a security finding's file.
  */
 export const trackedFiles = (
   context: Pick<FlowContext, 'base' | 'effects' | 'root'>
-): ReadonlySet<string> | undefined => {
+): {files: ReadonlySet<string> | undefined; isTimedOut: boolean} => {
   const list = (args: readonly string[]) =>
     context.effects.run('git', ['-C', context.root, ...args], {
       timeoutSeconds: LISTING_TIMEOUT_SECONDS,
@@ -194,12 +192,20 @@ export const trackedFiles = (
     ])
   );
 
-  if (listed.exitCode !== 0 || deleted.exitCode !== 0) return undefined;
+  const isTimedOut =
+    listed.exitCode === TIMED_OUT_EXIT || deleted.exitCode === TIMED_OUT_EXIT;
 
-  return new Set([
-    ...splitZStream(listed.stdout),
-    ...splitZStream(deleted.stdout),
-  ]);
+  if (listed.exitCode !== 0 || deleted.exitCode !== 0) {
+    return {files: undefined, isTimedOut};
+  }
+
+  return {
+    files: new Set([
+      ...splitZStream(listed.stdout),
+      ...splitZStream(deleted.stdout),
+    ]),
+    isTimedOut,
+  };
 };
 
 // The path resolved and, when it exists, its real path: a root with a

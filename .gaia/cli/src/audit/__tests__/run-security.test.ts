@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {challengeFindings} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
+import {TIMED_OUT_EXIT} from '../effects.js';
 import {judgeFinding} from '../judge.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {publishVerdict} from '../publish.js';
@@ -222,6 +223,148 @@ describe('a security finding file stays security as git listings change', () => 
       'judge a security finding',
     ]);
   });
+});
+
+// A listing that answers, hangs until its deadline, or fails outright.
+type ListingAnswer = 'fails' | 'succeeds' | 'times out';
+
+const UNRELATED_REASONING = 'the unrelated finding reasoning';
+
+const timedListingContext = (
+  current: () => {listing: ListingAnswer; verb: string}
+): FlowContext => {
+  const effects = fakeEffects({
+    onRun: ({args}) => {
+      const verb = ['ls-files', 'diff'].find((name) => args.includes(name));
+
+      if (verb === undefined) return ok(`${HEAD}\n`);
+
+      const answer = current();
+
+      if (verb === answer.verb && answer.listing === 'times out') {
+        return fail('timed out', TIMED_OUT_EXIT);
+      }
+
+      if (verb === answer.verb && answer.listing === 'fails') return fail();
+
+      return ok(verb === 'ls-files' ? `${SPACED_FILE}\0src/b.ts\0` : '');
+    },
+  });
+
+  return {...flowContext(), effects};
+};
+
+// What the run would publish about each finding: its ruling and its step label.
+const publishedAbout = (context: FlowContext) =>
+  publicRunText(
+    context.state.findings.map(({id}) => ({
+      findingId: id,
+      securityText: 'a security finding was ruled on',
+      text: `${id}: ${UNRELATED_REASONING}`,
+    })),
+    context.state.findings.map(
+      ({id}) => ({label: `judge ${id}`}) as ModelCallRecord
+    ),
+    context.state.findings
+  );
+
+const expectEveryFindingWithheld = (context: FlowContext): void => {
+  const published = publishedAbout(context);
+  const text = [
+    ...published.rulings,
+    ...published.calls.map(({label}) => label),
+  ].join('\n');
+
+  expect(text).not.toContain(UNRELATED_REASONING);
+
+  for (const {id} of context.state.findings) expect(text).not.toContain(id);
+
+  expect(context.state.findings.map((finding) => finding.isSecurity)).toEqual(
+    context.state.findings.map(() => true)
+  );
+};
+
+describe('a tracked-file listing that times out while findings are added', () => {
+  const security = {file: SPACED_FILE, security: true, summary: 'flagged'};
+  const unrelated = {file: 'src/b.ts', summary: 'unrelated'};
+
+  test.each(['ls-files', 'diff'])(
+    'withholds every finding when %s times out after the security finding',
+    (verb) => {
+      let listing: ListingAnswer = 'succeeds';
+      const context = timedListingContext(() => ({listing, verb}));
+
+      addFindings(context, 'review', [security]);
+      listing = 'times out';
+      addFindings(context, 'fix-review-1', [unrelated]);
+
+      expectEveryFindingWithheld(context);
+    }
+  );
+
+  test.each(['ls-files', 'diff'])(
+    'withholds every finding when %s times out on the add holding the security finding',
+    (verb) => {
+      const context = timedListingContext(() => ({
+        listing: 'times out',
+        verb,
+      }));
+
+      addFindings(context, 'review', [security, unrelated]);
+
+      expectEveryFindingWithheld(context);
+    }
+  );
+
+  test.each(['ls-files', 'diff'])(
+    'keeps withholding when %s times out and then fails as the security finding arrives',
+    (verb) => {
+      let listing: ListingAnswer = 'times out';
+      const context = timedListingContext(() => ({listing, verb}));
+
+      addFindings(context, 'review', [unrelated]);
+      listing = 'fails';
+      addFindings(context, 'fix-review-1', [security]);
+
+      expectEveryFindingWithheld(context);
+    }
+  );
+
+  test('withholds nothing for a refuted security finding', () => {
+    let listing: ListingAnswer = 'succeeds';
+    const context = timedListingContext(() => ({listing, verb: 'ls-files'}));
+
+    addFindings(context, 'review', [security]);
+
+    for (const raised of context.state.findings) raised.outcome = 'refuted';
+
+    listing = 'times out';
+    const [added] = addFindings(context, 'fix-review-1', [unrelated]);
+
+    expect(added?.isSecurity).toBe(false);
+  });
+
+  test.each(['ls-files', 'diff'])(
+    'releases only the other files once a listing succeeds after %s timed out',
+    (verb) => {
+      let listing: ListingAnswer = 'times out';
+      const context = timedListingContext(() => ({listing, verb}));
+
+      addFindings(context, 'review', [
+        {...security, file: `"${SPACED_FILE}"`},
+        {file: SPACED_FILE, summary: 'the same issue, reported again'},
+        unrelated,
+      ]);
+      listing = 'succeeds';
+      addFindings(context, 'fix-review-1', [
+        {file: 'src/b.ts', summary: 'a later one'},
+      ]);
+
+      expect(
+        context.state.findings.map((finding) => finding.isSecurity)
+      ).toEqual([true, true, false, false]);
+    }
+  );
 });
 
 // A model call wrapper that keeps each call's record, as the driver does.

@@ -55,8 +55,12 @@ export const runSecuritySet = (
   return {
     files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
-    // file, so every finding counts as security for publication.
-    isEveryFile: security.some((finding) => findingFile(finding) === ''),
+    // file, so every finding counts as security for publication. So does any
+    // security finding once a file went unmatched to a timed-out listing.
+    isEveryFile:
+      security.length > 0 &&
+      (security.some((finding) => findingFile(finding) === '') ||
+        findings.some((finding) => finding.isUnlisted)),
   };
 };
 

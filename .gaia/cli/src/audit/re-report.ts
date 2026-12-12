@@ -3,6 +3,7 @@
  * finding this run already holds.
  */
 import {repoRelative, trackedPath} from './repo-relative.js';
+import type {TrackedIndex} from './repo-relative.js';
 import {comparableFile, findingFile, isFlagged} from './run-security.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, severities} from './state.js';
@@ -63,7 +64,7 @@ type ReReport = {
 export const absorbReReport = (
   context: FlowContext,
   entry: Record<string, unknown>,
-  tracked: ReadonlySet<string> | undefined
+  tracked: TrackedIndex | undefined
 ): ReReport | undefined => {
   const original = context.state.findings.find(
     (finding) => finding.id === entry.id

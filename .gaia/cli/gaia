@@ -29672,20 +29672,16 @@ var startsAt = (cited, start) => {
   const diff = DIFF_PREFIX.exec(rest.slice(current))?.[0].length ?? 0;
   return [.../* @__PURE__ */ new Set([start, start + current, start + current + diff])];
 };
-var longestLengths = /* @__PURE__ */ new WeakMap();
-var longestLength = (tracked2) => {
-  let longest = longestLengths.get(tracked2);
-  if (longest === void 0) {
-    longest = 0;
-    for (const file2 of tracked2) longest = Math.max(longest, file2.length);
-    longestLengths.set(tracked2, longest);
-  }
-  return longest;
+var indexTracked = (paths) => {
+  const files = new Set(paths);
+  let longest = 0;
+  for (const file2 of files) longest = Math.max(longest, file2.length);
+  return { files, longest };
 };
-var longestAt = (cited, start, { longest, tracked: tracked2 }) => {
+var longestAt = (cited, start, { files, longest }) => {
   for (let end = Math.min(cited.length, start + longest); end > start; end -= 1) {
     const candidate2 = cited.slice(start, end);
-    if (tracked2.has(candidate2) && !CONTINUES_PATH.test(cited.slice(end))) {
+    if (files.has(candidate2) && !CONTINUES_PATH.test(cited.slice(end))) {
       return candidate2;
     }
   }
@@ -29694,11 +29690,10 @@ var longestAt = (cited, start, { longest, tracked: tracked2 }) => {
 var trackedPath = (cited, tracked2) => {
   if (tracked2 === void 0) return void 0;
   const value = cited.replaceAll(REDUNDANT_SEPARATORS, "/");
-  const longest = longestLength(tracked2);
   for (let start = 0; start < value.length; start += 1) {
     const isPathStart = start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
     for (const from of isPathStart ? startsAt(value, start) : []) {
-      const found = longestAt(value, from, { longest, tracked: tracked2 });
+      const found = longestAt(value, from, tracked2);
       if (found !== void 0) return found;
     }
   }
@@ -29717,11 +29712,17 @@ var trackedFiles = (context) => {
       `${context.base}...HEAD`
     ])
   );
-  if (listed.exitCode !== 0 || deleted.exitCode !== 0) return void 0;
-  return /* @__PURE__ */ new Set([
-    ...splitZStream(listed.stdout),
-    ...splitZStream(deleted.stdout)
-  ]);
+  const isTimedOut = listed.exitCode === TIMED_OUT_EXIT2 || deleted.exitCode === TIMED_OUT_EXIT2;
+  if (listed.exitCode !== 0 || deleted.exitCode !== 0) {
+    return { files: void 0, isTimedOut };
+  }
+  return {
+    files: /* @__PURE__ */ new Set([
+      ...splitZStream(listed.stdout),
+      ...splitZStream(deleted.stdout)
+    ]),
+    isTimedOut
+  };
 };
 var spellings = (file2) => {
   const normal = path16.resolve(file2);
@@ -29762,8 +29763,9 @@ var runSecuritySet = (findings) => {
   return {
     files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
-    // file, so every finding counts as security for publication.
-    isEveryFile: security.some((finding) => findingFile(finding) === "")
+    // file, so every finding counts as security for publication. So does any
+    // security finding once a file went unmatched to a timed-out listing.
+    isEveryFile: security.length > 0 && (security.some((finding) => findingFile(finding) === "") || findings.some((finding) => finding.isUnlisted))
   };
 };
 var isCoveredBy = (set2, finding) => set2.isEveryFile || set2.files.has(findingFile(finding));
@@ -31401,15 +31403,18 @@ var lastJsonArray = (text) => {
 var readSeverity = (value) => namedSeverity(value) ?? "Major";
 var runTrackedFiles = (context) => {
   const { findings } = context.state;
-  const listed = trackedFiles(context);
+  const { files: listed, isTimedOut } = trackedFiles(context);
   const seen = findings.flatMap(({ trackedFile }) => trackedFile ?? []);
-  if (listed === void 0 && seen.length === 0) return void 0;
-  const tracked2 = /* @__PURE__ */ new Set([...listed ?? [], ...seen]);
+  if (listed === void 0 && seen.length === 0) {
+    return { isTimedOut, tracked: void 0 };
+  }
+  const tracked2 = indexTracked([...listed ?? [], ...seen]);
   for (const finding of findings) {
     const trackedFile = finding.trackedFile ?? trackedPath(finding.file, tracked2);
     if (trackedFile !== void 0) finding.trackedFile = trackedFile;
+    if (listed !== void 0) delete finding.isUnlisted;
   }
-  return tracked2;
+  return { isTimedOut, tracked: tracked2 };
 };
 var addFindings = (context, source, raw) => {
   const { findings } = context.state;
@@ -31417,7 +31422,7 @@ var addFindings = (context, source, raw) => {
   const sha2 = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha2) ? sha2 : "";
   let count = findings.filter((finding) => finding.source === source).length;
-  const tracked2 = raw.length === 0 ? void 0 : runTrackedFiles(context);
+  const { isTimedOut, tracked: tracked2 } = raw.length === 0 ? { isTimedOut: false, tracked: void 0 } : runTrackedFiles(context);
   const reFlagged = [];
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
@@ -31444,7 +31449,8 @@ var addFindings = (context, source, raw) => {
       severity: readSeverity(entry.severity),
       source,
       summary: stringOrEmpty(entry.summary),
-      ...trackedFile === void 0 ? {} : { trackedFile }
+      ...trackedFile === void 0 ? {} : { trackedFile },
+      ...isTimedOut ? { isUnlisted: true } : {}
     };
   });
   findings.push(...added);
@@ -35931,7 +35937,7 @@ var postStatusAndHandOff = (context, target, summary) => {
   }
 };
 var movedHeadReason = (summary, prHead, statusHead) => {
-  const mismatch = `the PR head ${prHead.slice(0, 9) || "unknown"} is not the audited head`;
+  const mismatch = prHead === "" ? "the PR head could not be read" : `the PR head ${prHead.slice(0, 9)} is not the audited head`;
   if (summary.verdict !== "parked") return mismatch;
   const unlisted = statusHead === summary.head || summary.stoppingFindings.length === 0 ? "" : ", so no stopping finding is listed to accept: run the audit again once the PR head is the audited head";
   return `${[summary.reason, mismatch].filter(Boolean).join("; ")}${unlisted}`;

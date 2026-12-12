@@ -8,7 +8,13 @@ import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
 import {absorbReReport, namedSeverity} from './re-report.js';
-import {repoRelative, trackedFiles, trackedPath} from './repo-relative.js';
+import {
+  indexTracked,
+  repoRelative,
+  trackedFiles,
+  trackedPath,
+} from './repo-relative.js';
+import type {TrackedIndex} from './repo-relative.js';
 import type {ReviewScope} from './review-scope.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {scopePrompt} from './scope-prompt.js';
@@ -174,27 +180,32 @@ const readSeverity = (value: unknown): Severity =>
  * has already matched, since a fix commit can delete or rename a file the
  * branch added and git then lists it nowhere. A finding added while the
  * listing failed takes its tracked file here, so all of a run's findings
- * compare by one key.
+ * compare by one key. A listing that answers in time re-matches them all, so
+ * it lifts the mark a timed-out one left.
  */
 const runTrackedFiles = (
   context: FlowContext
-): ReadonlySet<string> | undefined => {
+): {isTimedOut: boolean; tracked: TrackedIndex | undefined} => {
   const {findings} = context.state;
-  const listed = trackedFiles(context);
+  const {files: listed, isTimedOut} = trackedFiles(context);
   const seen = findings.flatMap(({trackedFile}) => trackedFile ?? []);
 
-  if (listed === undefined && seen.length === 0) return undefined;
+  if (listed === undefined && seen.length === 0) {
+    return {isTimedOut, tracked: undefined};
+  }
 
-  const tracked = new Set([...(listed ?? []), ...seen]);
+  const tracked = indexTracked([...(listed ?? []), ...seen]);
 
   for (const finding of findings) {
     const trackedFile =
       finding.trackedFile ?? trackedPath(finding.file, tracked);
 
     if (trackedFile !== undefined) finding.trackedFile = trackedFile;
+
+    if (listed !== undefined) delete finding.isUnlisted;
   }
 
-  return tracked;
+  return {isTimedOut, tracked};
 };
 
 /**
@@ -216,7 +227,10 @@ export const addFindings = (
   const sha = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : '';
   let count = findings.filter((finding) => finding.source === source).length;
-  const tracked = raw.length === 0 ? undefined : runTrackedFiles(context);
+  const {isTimedOut, tracked} =
+    raw.length === 0 ?
+      {isTimedOut: false, tracked: undefined}
+    : runTrackedFiles(context);
   const reFlagged: Finding[] = [];
   const added = raw
     .filter(
@@ -252,6 +266,7 @@ export const addFindings = (
         source,
         summary: stringOrEmpty(entry.summary),
         ...(trackedFile === undefined ? {} : {trackedFile}),
+        ...(isTimedOut ? {isUnlisted: true} : {}),
       };
     });
 
