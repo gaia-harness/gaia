@@ -49,4 +49,8 @@ The adopter's application code, anything the adopter's users reach, keeps the fu
 
 ## The test
 
-A security or fail-open finding on machinery names a plausible path to the failure through Claude's mistakes, its common workaround forms or the environment. A finding that cannot name one is out of model and is dropped. The audit's machinery checklists, its challenger and judge, the security test writer and the maintainer's harness triage apply this test.
+A security or fail-open finding on machinery names a plausible path to the failure through Claude's mistakes, its common workaround forms or the environment. A finding that cannot name one is out of model and is dropped. The audit's review, its challenger and judge, and the security test writer apply this test.
+
+<!-- gaia:maintainer-only:start -->
+In GAIA's repository the harness triage threshold applies it too.
+<!-- gaia:maintainer-only:end -->
