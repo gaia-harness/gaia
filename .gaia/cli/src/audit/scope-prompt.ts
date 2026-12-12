@@ -4,9 +4,13 @@ import type {ReviewScope} from './review-scope.js';
 import type {FlowContext} from './state.js';
 import {DELTA_PROMPT} from './tier.js';
 
+// The prompt's own line ahead of its re-check instruction.
+const RECHECK_MARKER = '<!-- re-check -->';
+
 /**
- * The scoped-review prompt. A whole-range scope takes only the paragraphs after
- * the first, the re-check: the first narrows the review to the delta.
+ * The scoped-review prompt. A whole-range scope takes only what follows the
+ * marker, the re-check: what precedes it narrows the review to the delta. A
+ * prompt without the marker is taken whole, so the re-check is never dropped.
  */
 export const scopePrompt = (
   context: FlowContext,
@@ -23,6 +27,6 @@ export const scopePrompt = (
     ...(scope.isContextMissing === true ?
       ['Read each changed hunk with its whole enclosing function or section.']
     : []),
-    ...prompt.split(/\n\s*\n/).slice(1),
+    (prompt.split(RECHECK_MARKER)[1] ?? prompt).trim(),
   ].join('\n\n');
 };

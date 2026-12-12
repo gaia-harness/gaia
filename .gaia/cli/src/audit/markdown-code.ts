@@ -8,20 +8,91 @@ export const isFenceLine = (trimmed: string): boolean =>
   trimmed.startsWith('~~~') ||
   (trimmed.startsWith('```') && !trimmed.replace(/^`+/, '').includes('`'));
 
+// One blockquote or list item marker ahead of a line's content.
+const CONTAINER = /^ {0,3}(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]{1,4})/;
+
+// A fence line may sit this many columns past its container, or past the
+// opening line it closes; further in, it is not a fence line.
+const FENCE_INDENT = 3;
+
+type FenceLine = {
+  /** Where the content starts: the container markers and the indentation. */
+  column: number;
+  indent: number;
+  isListed: boolean;
+  quoteDepth: number;
+  trimmed: string;
+};
+
+const readFenceLine = (line: string): FenceLine => {
+  const spaced = line.replaceAll('\t', ' '.repeat(4));
+  let rest = spaced;
+  let isListed = false;
+  let quoteDepth = 0;
+  let marker = CONTAINER.exec(rest)?.[0];
+
+  while (marker !== undefined) {
+    if (marker.trim() === '>') quoteDepth += 1;
+    else isListed = true;
+
+    rest = rest.slice(marker.length);
+    marker = CONTAINER.exec(rest)?.[0];
+  }
+
+  const indent = rest.length - rest.trimStart().length;
+  const column = spaced.length - rest.length + indent;
+
+  return {column, indent, isListed, quoteDepth, trimmed: rest.trim()};
+};
+
+// Whether the line's container ended before the fence closed, which leaves
+// what follows impossible to place.
+const leavesContainer = (opener: FenceLine, line: FenceLine): boolean =>
+  line.quoteDepth < opener.quoteDepth ||
+  (opener.isListed && line.column < opener.column);
+
+const closesFence = (
+  opener: FenceLine,
+  line: FenceLine,
+  run: string
+): boolean =>
+  run.startsWith(/^(?:`+|~+)/.exec(opener.trimmed)?.[0] ?? '') &&
+  run === line.trimmed &&
+  !line.isListed &&
+  line.quoteDepth === opener.quoteDepth &&
+  line.column - opener.column <= FENCE_INDENT;
+
+const isUnplaceable = (
+  opener: FenceLine | undefined,
+  line: FenceLine,
+  run: string
+): boolean =>
+  opener === undefined ?
+    isFenceLine(line.trimmed) && line.indent > FENCE_INDENT
+  : run !== '' && leavesContainer(opener, line);
+
 // The lines between a fence's opening and closing lines, to the end of the
 // page when it never closes. A fence may sit in a blockquote or a list item.
+// A fence line that cannot be placed makes the rest of the page code, since a
+// wrong guess would swap code and prose from there on.
 const fencedLines = (lines: readonly string[]): Set<number> => {
   const fenced = new Set<number>();
-  let fence = '';
+  let opener: FenceLine | undefined;
 
   for (const [index, line] of lines.entries()) {
-    const trimmed = line.replace(/^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?/, '').trim();
-    const run = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0] ?? '';
+    const read = readFenceLine(line);
+    const run = /^(?:`{3,}|~{3,})/.exec(read.trimmed)?.[0] ?? '';
 
-    if (fence === '') {
-      if (isFenceLine(trimmed)) fence = run;
-    } else if (run.startsWith(fence) && run === trimmed) {
-      fence = '';
+    if (isUnplaceable(opener, read, run)) {
+      for (let rest = index; rest < lines.length; rest += 1) fenced.add(rest);
+
+      break;
+    }
+
+    if (opener === undefined) {
+      if (isFenceLine(read.trimmed)) opener = read;
+    } else if (closesFence(opener, read, run)) {
+      opener = undefined;
     } else {
       fenced.add(index);
     }

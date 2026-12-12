@@ -28247,6 +28247,7 @@ var usageBuckets = (modelUsage) => {
 // src/audit/state.ts
 import path9 from "node:path";
 var recordVerdicts = ["clean", "interrupted", "parked"];
+var PR_BODY_FILE = "PR body";
 var severities = ["Critical", "Major", "Minor"];
 var tiers = ["delta", "full", "prose"];
 var findingOutcomes = [
@@ -29718,6 +29719,50 @@ var publicRunText = (rulings, calls, findings) => {
   };
 };
 
+// src/audit/re-report.ts
+var namedSeverity = (value) => severities.find(
+  (tier) => typeof value === "string" && tier.toLowerCase() === value.toLowerCase()
+);
+var noteOnce = ({ notes }, text) => {
+  if (!notes.includes(text)) notes.push(text);
+};
+var isReopenable = ({ file: file2, outcome, refutation }) => (outcome === "recorded" || outcome === "polish" || outcome === "refuted") && file2 !== PR_BODY_FILE && refutation?.by !== "Judge" && refutation?.by !== "Requirements";
+var absorbReReport = (context, entry) => {
+  const original = context.state.findings.find(
+    (finding) => finding.id === entry.id
+  );
+  if (original === void 0) return void 0;
+  const file2 = repoRelative(context, stringOrEmpty(entry.file));
+  const named = comparableFile(file2);
+  const originalNamed = comparableFile(original.file);
+  const isElsewhere = named !== "" && originalNamed !== "" && named !== originalNamed;
+  if (isElsewhere && entry.security !== true) return void 0;
+  const summary = stringOrEmpty(entry.summary);
+  if (!isElsewhere && summary !== "" && summary !== original.summary) {
+    noteOnce(original, `re-reported as: ${summary}`);
+  }
+  if (original.outcome === "fixed") {
+    original.outcome = "open";
+    original.notes.push("re-reported after its fix");
+  }
+  if (originalNamed === "" && named !== "" && !isFlagged(original)) {
+    original.file = file2;
+  }
+  const severity = namedSeverity(entry.severity);
+  if (severity !== void 0 && original.challenger !== "downgrade" && severities.indexOf(severity) < severities.indexOf(original.severity)) {
+    original.severity = severity;
+    if (isCriticalOrMajor(original) && isReopenable(original)) {
+      original.outcome = "open";
+      delete original.challenger;
+      delete original.challengerText;
+      delete original.question;
+      delete original.refutation;
+    }
+  }
+  if (entry.security === true) original.isFlaggedSecurity = true;
+  return { isElsewhere, original };
+};
+
 // src/audit/tier.ts
 import path26 from "node:path";
 
@@ -30060,16 +30105,41 @@ var PAGE_RELATIVE_PATH = "wiki/concepts/GitHub Labels.md";
 
 // src/audit/markdown-code.ts
 var isFenceLine = (trimmed) => trimmed.startsWith("~~~") || trimmed.startsWith("```") && !trimmed.replace(/^`+/, "").includes("`");
+var CONTAINER = /^ {0,3}(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]{1,4})/;
+var FENCE_INDENT = 3;
+var readFenceLine = (line) => {
+  const spaced = line.replaceAll("	", " ".repeat(4));
+  let rest = spaced;
+  let isListed = false;
+  let quoteDepth = 0;
+  let marker = CONTAINER.exec(rest)?.[0];
+  while (marker !== void 0) {
+    if (marker.trim() === ">") quoteDepth += 1;
+    else isListed = true;
+    rest = rest.slice(marker.length);
+    marker = CONTAINER.exec(rest)?.[0];
+  }
+  const indent2 = rest.length - rest.trimStart().length;
+  const column = spaced.length - rest.length + indent2;
+  return { column, indent: indent2, isListed, quoteDepth, trimmed: rest.trim() };
+};
+var leavesContainer = (opener, line) => line.quoteDepth < opener.quoteDepth || opener.isListed && line.column < opener.column;
+var closesFence = (opener, line, run84) => run84.startsWith(/^(?:`+|~+)/.exec(opener.trimmed)?.[0] ?? "") && run84 === line.trimmed && !line.isListed && line.quoteDepth === opener.quoteDepth && line.column - opener.column <= FENCE_INDENT;
+var isUnplaceable = (opener, line, run84) => opener === void 0 ? isFenceLine(line.trimmed) && line.indent > FENCE_INDENT : run84 !== "" && leavesContainer(opener, line);
 var fencedLines = (lines2) => {
   const fenced = /* @__PURE__ */ new Set();
-  let fence2 = "";
+  let opener;
   for (const [index, line] of lines2.entries()) {
-    const trimmed = line.replace(/^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?/, "").trim();
-    const run84 = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0] ?? "";
-    if (fence2 === "") {
-      if (isFenceLine(trimmed)) fence2 = run84;
-    } else if (run84.startsWith(fence2) && run84 === trimmed) {
-      fence2 = "";
+    const read = readFenceLine(line);
+    const run84 = /^(?:`{3,}|~{3,})/.exec(read.trimmed)?.[0] ?? "";
+    if (isUnplaceable(opener, read, run84)) {
+      for (let rest = index; rest < lines2.length; rest += 1) fenced.add(rest);
+      break;
+    }
+    if (opener === void 0) {
+      if (isFenceLine(read.trimmed)) opener = read;
+    } else if (closesFence(opener, read, run84)) {
+      opener = void 0;
     } else {
       fenced.add(index);
     }
@@ -30884,12 +30954,17 @@ var branchChangesSince = (context, head) => {
   return sinceHead.filter((file2) => branchPaths.has(file2));
 };
 var ENFORCEMENT_ENTRY = /^'([^']*)'(?:\s+#.*)?$/;
+var ENFORCEMENT_WRITE = /(?<![\w#${])ENFORCEMENT_PATHS\b/;
 var headEnforcementPaths = (context) => {
   const source = showAt(context, "HEAD", ENFORCEMENT_LIST_PATH) ?? "";
   const lines2 = source.split("\n").map((line) => line.trim());
   const start = lines2.indexOf("ENFORCEMENT_PATHS=(");
   const end = lines2.indexOf(")", start + 1);
   if (start === -1 || end === -1) return void 0;
+  const isWrittenElsewhere = lines2.some(
+    (line, index) => (index < start || index > end) && !line.startsWith("#") && ENFORCEMENT_WRITE.test(line)
+  );
+  if (isWrittenElsewhere) return void 0;
   const entries = lines2.slice(start + 1, end).filter((line) => line !== "" && !line.startsWith("#")).map((line) => ENFORCEMENT_ENTRY.exec(line)?.[1]);
   return entries.every((entry) => entry !== void 0) ? entries : void 0;
 };
@@ -31041,7 +31116,7 @@ var findSeed = (context, { driver, records }) => {
     (record2) => isAncestor(context, record2.head) && isAncestor(context, record2.reviewed_head ?? record2.head)
   );
 };
-var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.py|_spec\.rb)$/;
+var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
 var isBesideTest = (context, file2) => {
   const folder = path26.posix.dirname(file2);
   const listed = git(context, "ls-files", "-z", "--", `:(literal)${folder}`);
@@ -31131,6 +31206,7 @@ var planTier = (context, { driver, isSpecialist }) => {
 var widenedPlan = (reason) => full(reason);
 
 // src/audit/scope-prompt.ts
+var RECHECK_MARKER = "<!-- re-check -->";
 var scopePrompt = (context, scope) => {
   const prompt = readPrompt(context, DELTA_PROMPT, {
     CONTEXT_FILE: scope.contextFile,
@@ -31139,7 +31215,7 @@ var scopePrompt = (context, scope) => {
   if (scope.isWholeRange !== true) return prompt;
   return [
     ...scope.isContextMissing === true ? ["Read each changed hunk with its whole enclosing function or section."] : [],
-    ...prompt.split(/\n\s*\n/).slice(1)
+    (prompt.split(RECHECK_MARKER)[1] ?? prompt).trim()
   ].join("\n\n");
 };
 
@@ -31222,45 +31298,7 @@ var lastJsonArray = (text) => {
   }
   return text.startsWith("[") ? parseArray(text.slice(0, text.lastIndexOf("]") + 1)) : void 0;
 };
-var namedSeverity = (value) => severities.find(
-  (tier) => typeof value === "string" && tier.toLowerCase() === value.toLowerCase()
-);
 var readSeverity = (value) => namedSeverity(value) ?? "Major";
-var noteOnce = ({ notes }, text) => {
-  if (!notes.includes(text)) notes.push(text);
-};
-var absorbReReport = (context, entry) => {
-  const original = context.state.findings.find(
-    (finding) => finding.id === entry.id
-  );
-  if (original === void 0) return void 0;
-  const file2 = repoRelative(context, stringOrEmpty(entry.file));
-  const named = comparableFile(file2);
-  const originalNamed = comparableFile(original.file);
-  const isElsewhere = named !== "" && originalNamed !== "" && named !== originalNamed;
-  if (isElsewhere && entry.security !== true) return void 0;
-  const summary = stringOrEmpty(entry.summary);
-  if (!isElsewhere && summary !== "" && summary !== original.summary) {
-    noteOnce(original, `re-reported as: ${summary}`);
-  }
-  if (original.outcome === "fixed") {
-    original.outcome = "open";
-    original.notes.push("re-reported after its fix");
-  }
-  if (originalNamed === "" && named !== "" && !isFlagged(original)) {
-    original.file = file2;
-  }
-  const severity = namedSeverity(entry.severity);
-  if (severity !== void 0 && original.challenger !== "downgrade" && severities.indexOf(severity) < severities.indexOf(original.severity)) {
-    original.severity = severity;
-    if (isCriticalOrMajor(original) && original.outcome !== "protected") {
-      original.outcome = "open";
-      delete original.refutation;
-    }
-  }
-  if (entry.security === true) original.isFlaggedSecurity = true;
-  return { isElsewhere, original };
-};
 var addFindings = (context, source, raw) => {
   const { findings } = context.state;
   const head = git(context, "rev-parse", "HEAD");
@@ -32249,7 +32287,6 @@ var fixerNeighbours = async (context, round) => {
 };
 
 // src/audit/fix.ts
-var PR_BODY_FILE = "PR body";
 var MAX_GATE_REPAIRS = 2;
 var BASELINE_TIMEOUT_SECONDS = 600;
 var openSession = async (context, round, findings) => {

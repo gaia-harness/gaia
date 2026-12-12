@@ -208,9 +208,9 @@ const findSeed = (
 };
 
 // Matched against a file's base name: the common JavaScript, shell, Python, Go
-// and Ruby test file spellings.
+// and Ruby test file spellings, Django's `tests.py` and pytest's `conftest.py`.
 const TEST_FILE =
-  /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.py|_spec\.rb)$/;
+  /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
 
 /**
  * Whether a test file sits in `file`'s own folder, where the Markdown beside it

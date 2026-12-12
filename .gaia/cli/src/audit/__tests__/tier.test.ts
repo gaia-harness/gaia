@@ -436,8 +436,53 @@ test.each([
   });
 });
 
+test.each(['+=', 'reassigned'])(
+  'a HEAD enforcement list extended (%s) outside its block forces a full audit',
+  (kind) => {
+    const extension =
+      kind === '+=' ?
+        "ENFORCEMENT_PATHS+=('src/a.ts')\n"
+      : "ENFORCEMENT_PATHS=('src/a.ts')\n";
+
+    expect(
+      plan({
+        changed: ['src/a.ts'],
+        files: {
+          '.gaia/scripts/audit-fix-verify-state-lib.sh': [
+            '',
+            `ENFORCEMENT_PATHS=(\n)\n${extension}`,
+          ],
+        },
+      })
+    ).toEqual({
+      reason: 'the enforcement paths could not be read',
+      tier: 'full',
+    });
+  }
+);
+
+test('no changed path reads no enforcement list', () => {
+  const effects = fakeEffects();
+
+  expect(fullAuditReasons({effects} as unknown as FlowContext, [])).toEqual([]);
+  expect(effects.runs).toEqual([]);
+});
+
 test.each(['render.spec.ts', 'render.bats', 'render.e2e.ts', 'test_render.py'])(
   'a page beside %s is not proven prose',
+  (testFile) => {
+    expect(
+      plan({
+        changed: ['src/render/expected.md'],
+        files: {'src/render/expected.md': PROSE_PAGE},
+        listed: ['src/render/expected.md', `src/render/${testFile}`],
+      }).tier
+    ).toBe('delta');
+  }
+);
+
+test.each(['test_render.rb', 'test_render.sh', 'tests.py', 'conftest.py'])(
+  'a page beside the test file %s is not proven prose',
   (testFile) => {
     expect(
       plan({

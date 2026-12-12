@@ -16,6 +16,9 @@ import type {TierPlan} from './tier.js';
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
 
+/** The `file` of a finding about the PR body: recorded, never fixed, since the fixer never edits the body. */
+export const PR_BODY_FILE = 'PR body';
+
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
 

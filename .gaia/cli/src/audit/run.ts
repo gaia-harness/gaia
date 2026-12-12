@@ -13,7 +13,6 @@
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
-import {PR_BODY_FILE} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -27,7 +26,7 @@ import {AuditStop} from './model.js';
 import {proseBudget} from './prose-check.js';
 import {firstReviewRange, fixReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent} from './state.js';
+import {isCriticalOrMajor, logEvent, PR_BODY_FILE} from './state.js';
 
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;

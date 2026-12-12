@@ -42,10 +42,15 @@ export const branchChangesSince = (
 // One single-quoted entry, with or without a trailing comment.
 const ENFORCEMENT_ENTRY = /^'([^']*)'(?:\s+#.*)?$/;
 
+// The list's name anywhere but in an expansion: an append, a reassignment or a
+// builtin that fills it, none of which the block read sees.
+const ENFORCEMENT_WRITE = /(?<![\w#${])ENFORCEMENT_PATHS\b/;
+
 // The entries of HEAD's own list, read as text so none of the branch's code
-// runs. Undefined when the block is missing or holds a line this cannot read:
-// the branch may have changed the list before the reviewed head, so a dropped
-// entry would narrow the audit of a path it lists.
+// runs. Undefined when the block is missing or holds a line this cannot read,
+// or another line writes the list: the branch may have changed the list before
+// the reviewed head, so a dropped entry would narrow the audit of a path it
+// lists.
 const headEnforcementPaths = (context: FlowContext): string[] | undefined => {
   const source = showAt(context, 'HEAD', ENFORCEMENT_LIST_PATH) ?? '';
   const lines = source.split('\n').map((line) => line.trim());
@@ -53,6 +58,15 @@ const headEnforcementPaths = (context: FlowContext): string[] | undefined => {
   const end = lines.indexOf(')', start + 1);
 
   if (start === -1 || end === -1) return undefined;
+
+  const isWrittenElsewhere = lines.some(
+    (line, index) =>
+      (index < start || index > end) &&
+      !line.startsWith('#') &&
+      ENFORCEMENT_WRITE.test(line)
+  );
+
+  if (isWrittenElsewhere) return undefined;
 
   const entries = lines
     .slice(start + 1, end)

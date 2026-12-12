@@ -6,7 +6,7 @@ import type {ProcessResult} from '../../util/run-process.js';
 import type {CallResult, CallSpec} from '../model.js';
 import {AuditStop} from '../model.js';
 import {addFindings, runReview} from '../review.js';
-import type {FlowContext} from '../state.js';
+import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
@@ -330,6 +330,53 @@ test.each(['recorded', 'polish', 'refuted'] as const)(
   }
 );
 
+test.each<[string, Partial<Finding>]>([
+  ['a PR body finding', {file: 'PR body', outcome: 'recorded'}],
+  ['a protected finding', {outcome: 'protected'}],
+  [
+    'a finding the requirements contradict',
+    {outcome: 'disputed', refutation: {by: 'Requirements', reason: 'r'}},
+  ],
+  [
+    'a finding the judge refuted',
+    {outcome: 'refuted', refutation: {by: 'Judge', reason: 'r'}},
+  ],
+])('a re-report raising %s does not reopen it', (_kind, settled) => {
+  const {context} = setup();
+  const [held] = addFindings(context, 'review', [
+    {file: settled.file ?? 'src/a.ts', severity: 'Minor', summary: 'a'},
+  ]);
+  Object.assign(held!, settled);
+
+  addFindings(context, 'fix-review-1', [
+    {file: held!.file, id: held!.id, severity: 'Critical', summary: 'a'},
+  ]);
+
+  expect(held).toMatchObject({...settled, severity: 'Critical'});
+});
+
+test('a reopened finding drops its earlier question and challenge', () => {
+  const {context} = setup();
+  const [held] = addFindings(context, 'review', [
+    {file: 'src/a.ts', severity: 'Minor', summary: 'a'},
+  ]);
+  Object.assign(held!, {
+    challenger: 'stands',
+    challengerText: 'STANDS',
+    outcome: 'recorded',
+    question: 'does it apply?',
+  });
+
+  addFindings(context, 'fix-review-1', [
+    {file: 'src/a.ts', id: held!.id, severity: 'Major', summary: 'a'},
+  ]);
+
+  expect(held).toMatchObject({outcome: 'open'});
+  expect(held).not.toHaveProperty('question');
+  expect(held).not.toHaveProperty('challenger');
+  expect(held).not.toHaveProperty('challengerText');
+});
+
 test('a whole-range scope takes the re-check without the delta instruction', async () => {
   const {context, effects, specs} = setup();
 
@@ -357,6 +404,43 @@ test('a whole-range scope takes the re-check without the delta instruction', asy
 
   expect(specs[0]?.prompt).toContain('/f/prior.json');
   expect(specs[0]?.prompt).not.toContain('/f/context.diff');
+  expect(specs[0]?.prompt).not.toContain('Read each changed hunk');
+});
+
+test('the re-check of a whole-range scope does not depend on the paragraph layout', async () => {
+  const {context, effects, specs} = setup();
+  const shipped = readFileSync(
+    path.join(REPOSITORY_ROOT, '.gaia/audit/prompts/review-delta.md'),
+    'utf8'
+  );
+
+  effects.files.set(
+    `${MACHINERY}/.gaia/audit/prompts/review-delta.md`,
+    shipped.replaceAll(/\n{2,}/g, '\n')
+  );
+
+  await runReview(
+    context,
+    {
+      label: 'Fix review',
+      scope: {
+        contextFile: '/f/context.diff',
+        isContextMissing: true,
+        isWholeRange: true,
+        priorFindingsFile: '/f/prior.json',
+      },
+      step: 'fix-review-1',
+    },
+    'base-sha...HEAD'
+  );
+
+  const prompt = specs[0]?.prompt ?? '';
+
+  expect(prompt).toContain(
+    'Read each changed hunk with its whole enclosing function or section.\n\nThen re-check'
+  );
+  expect(prompt).toContain('/f/prior.json');
+  expect(prompt).not.toContain('/f/context.diff');
 });
 
 // The fix verifier's own path check: the paths it refuses, one per line, or
