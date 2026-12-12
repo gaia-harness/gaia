@@ -10,7 +10,7 @@ import {AuditStop, readPrompt} from './model.js';
 import {absorbReReport, namedSeverity} from './re-report.js';
 import {
   branchFiles,
-  indexTracked,
+  growIndex,
   repoRelative,
   trackedFiles,
   trackedPath,
@@ -185,11 +185,12 @@ const runIndex = new WeakMap<
 >();
 
 /**
- * The tracked set for one add, listed once per run and only ever grown, so a
+ * The tracked set for one add, built once per run and only ever grown, so a
  * file a fix commit deletes or renames stays in it. A moved head adds the
  * files the branch changes, for those a fix commit created. A finding added
  * while git could not list takes its tracked file once it can, so all of a
- * run's findings compare by one key, and that lifts its `isUnlisted` mark.
+ * run's findings compare by one key; it keeps its `isUnlisted` mark, so a
+ * failed listing counts for the whole run.
  */
 const runTrackedFiles = (
   context: FlowContext,
@@ -208,17 +209,20 @@ const runTrackedFiles = (
     return {isUnlisted: true, tracked: built?.tracked};
   }
 
-  const tracked = indexTracked([...(built?.tracked.files ?? []), ...listed]);
+  const tracked = built?.tracked ?? {files: new Set<string>(), longest: 0};
+  const sizeBefore = tracked.files.size;
 
+  growIndex(tracked, listed);
   runIndex.set(context.state, {head, tracked});
 
-  for (const finding of context.state.findings) {
-    const trackedFile =
-      finding.trackedFile ?? trackedPath(finding.file, tracked);
+  // No new path means no unmatched finding can match now.
+  if (tracked.files.size > sizeBefore) {
+    for (const finding of context.state.findings) {
+      const trackedFile =
+        finding.trackedFile ?? trackedPath(finding.file, tracked);
 
-    if (trackedFile !== undefined) finding.trackedFile = trackedFile;
-
-    delete finding.isUnlisted;
+      if (trackedFile !== undefined) finding.trackedFile = trackedFile;
+    }
   }
 
   return {isUnlisted: false, tracked};

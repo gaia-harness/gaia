@@ -43,28 +43,46 @@ const BARE_NAME_REST = nameRestPattern('mdx?');
 // stays for scoped folders unless a line number follows it.
 const PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
 
+// A first name with no folder or extension (`Dockerfile`) that a note follows.
+// Without the note marker it cannot be told from the first word of prose.
+const BARE_FIRST_NAME =
+  /^[\p{L}\p{M}\p{N}_~$+-]+(?=$|:\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)[./])))/u;
+
+// The cited value without its location words, quotes and leading punctuation.
+const unwrap = (cited: string): {isQuoted: boolean; unwrapped: string} => {
+  const trimmed = cited.trim().replace(LEADING_LOCATION, '');
+  const match = QUOTED_PATH.exec(trimmed);
+  const quoted = match?.[2] ?? match?.[3] ?? match?.[4];
+
+  return {
+    isQuoted: quoted !== undefined,
+    unwrapped: (quoted?.trim() ?? trimmed).replace(BEFORE_PATH, ''),
+  };
+};
+
 /**
  * The path in a reviewer's cited file, without its quotes or location text:
  * reviewers write `a.ts:12`, `"a.ts", line 12` or `@a.ts`. Location text has no
  * fixed form, so a quoted path drops what follows its closing quote, and any
  * path is cut after the first file extension that no path character follows and
  * no further part of the name follows; a
- * path with no extension keeps its leading token. The whole path is kept, spaces and the
+ * path with no extension keeps its leading token, and a first name with neither
+ * a folder nor an extension that a note follows ends there. The whole path is kept, spaces and the
  * `(` of a route group included: two files cut to one prefix would count as
  * one file. A leading `@` goes, so a scoped folder at the root matches its
  * unscoped name.
  */
 export const citedPath = (cited: string): string => {
-  const trimmed = cited.trim().replace(LEADING_LOCATION, '');
-  const match = QUOTED_PATH.exec(trimmed);
-  const quoted = match?.[2] ?? match?.[3] ?? match?.[4];
-  const unwrapped = (quoted?.trim() ?? trimmed).replace(BEFORE_PATH, '');
+  const {isQuoted, unwrapped} = unwrap(cited);
+  const bareName = BARE_FIRST_NAME.exec(unwrapped)?.[0];
+
+  if (bareName !== undefined) return bareName;
 
   let named = EXTENSION_PATH.exec(unwrapped)?.[0];
 
   if (named === undefined) return PATH_TOKEN.exec(unwrapped)?.[0] ?? '';
 
-  const nameRest = quoted === undefined ? BARE_NAME_REST : QUOTED_NAME_REST;
+  const nameRest = isQuoted ? QUOTED_NAME_REST : BARE_NAME_REST;
 
   for (
     let rest = nameRest.exec(unwrapped.slice(named.length));
@@ -92,27 +110,35 @@ const REDUNDANT_SEPARATORS = /\/(?:\.?\/)+/gu;
 const CURRENT_FOLDER = /^(?:\.\/)+/u;
 const DIFF_PREFIX = /^[ab]\//u;
 
-// Where a path starting at `start` may begin: as written first, so a real
-// top-level `a/` or `b/` folder wins, then past each prefix.
+// Where a path starting at `start` may begin: past each prefix first. When a
+// top-level `a/x` and `x` are both tracked, a diff's `a/x` must compare as `x`,
+// or a security finding on `x` would not cover it; merging the two only
+// withholds more.
 const startsAt = (cited: string, start: number): number[] => {
   const rest = cited.slice(start);
   const current = CURRENT_FOLDER.exec(rest)?.[0].length ?? 0;
   const diff = DIFF_PREFIX.exec(rest.slice(current))?.[0].length ?? 0;
 
-  return [...new Set([start, start + current, start + current + diff])];
+  const offsets = [start + current + diff, start + current, start];
+
+  return [...new Set(offsets)];
 };
 
 /** A tracked set and the length of its longest path, measured together. */
-export type TrackedIndex = {files: ReadonlySet<string>; longest: number};
+export type TrackedIndex = {files: Set<string>; longest: number};
 
-/** Copies `paths`, so no later change can outgrow the measured length. */
-export const indexTracked = (paths: Iterable<string>): TrackedIndex => {
-  const files = new Set(paths);
-  let longest = 0;
-
-  for (const file of files) longest = Math.max(longest, file.length);
-
-  return {files, longest};
+/**
+ * Adds `paths` to the index in place. The only writer of `files`, so the set
+ * never outgrows the measured length.
+ */
+export const growIndex = (
+  index: TrackedIndex,
+  paths: Iterable<string>
+): void => {
+  for (const file of paths) {
+    index.files.add(file);
+    index.longest = Math.max(index.longest, file.length);
+  }
 };
 
 // The longest tracked path starting at `start` that the cited path does not
@@ -146,8 +172,9 @@ const PATH_WORD = /^[\p{L}\p{M}\p{N}._/$~+-]*(?:\/|\.[\p{L}\p{N}])/u;
  * starts, taking the longest one there. Matching the files that exist needs
  * no rule for where a path ends, which a spelling the rules did not foresee
  * (quotes around a name with a space, a location note inside them) defeats.
- * The first word that reads as a path ends the search: an untracked one keeps
- * its own key rather than taking a tracked file its note names.
+ * The first word that reads as a path, or a bare name a note follows, ends the
+ * search: an untracked one keeps its own key rather than taking a tracked file
+ * its note names.
  */
 export const trackedPath = (
   cited: string,
@@ -156,6 +183,7 @@ export const trackedPath = (
   if (tracked === undefined) return undefined;
 
   const value = cited.replaceAll(REDUNDANT_SEPARATORS, '/');
+  const bareName = BARE_FIRST_NAME.exec(unwrap(value).unwrapped)?.[0];
 
   for (let start = 0; start < value.length; start += 1) {
     const isPathStart =
@@ -167,7 +195,12 @@ export const trackedPath = (
       if (found !== undefined) return found;
     }
 
-    if (isPathStart && PATH_WORD.test(value.slice(start))) return undefined;
+    const isFirstPath =
+      isPathStart &&
+      (PATH_WORD.test(value.slice(start)) ||
+        (bareName !== undefined && value.startsWith(bareName, start)));
+
+    if (isFirstPath) return undefined;
   }
 
   return undefined;

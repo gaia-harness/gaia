@@ -29648,14 +29648,23 @@ var nameRestPattern = (extension) => new RegExp(
 var QUOTED_NAME_REST = nameRestPattern(String.raw`\p{L}[\p{L}\p{N}]*`);
 var BARE_NAME_REST = nameRestPattern("mdx?");
 var PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
-var citedPath = (cited) => {
+var BARE_FIRST_NAME = /^[\p{L}\p{M}\p{N}_~$+-]+(?=$|:\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)[./])))/u;
+var unwrap = (cited) => {
   const trimmed = cited.trim().replace(LEADING_LOCATION, "");
   const match = QUOTED_PATH.exec(trimmed);
   const quoted2 = match?.[2] ?? match?.[3] ?? match?.[4];
-  const unwrapped2 = (quoted2?.trim() ?? trimmed).replace(BEFORE_PATH, "");
+  return {
+    isQuoted: quoted2 !== void 0,
+    unwrapped: (quoted2?.trim() ?? trimmed).replace(BEFORE_PATH, "")
+  };
+};
+var citedPath = (cited) => {
+  const { isQuoted, unwrapped: unwrapped2 } = unwrap(cited);
+  const bareName = BARE_FIRST_NAME.exec(unwrapped2)?.[0];
+  if (bareName !== void 0) return bareName;
   let named = EXTENSION_PATH.exec(unwrapped2)?.[0];
   if (named === void 0) return PATH_TOKEN.exec(unwrapped2)?.[0] ?? "";
-  const nameRest = quoted2 === void 0 ? BARE_NAME_REST : QUOTED_NAME_REST;
+  const nameRest = isQuoted ? QUOTED_NAME_REST : BARE_NAME_REST;
   for (let rest = nameRest.exec(unwrapped2.slice(named.length)); rest !== null; rest = nameRest.exec(unwrapped2.slice(named.length))) {
     named += rest[0];
   }
@@ -29670,13 +29679,14 @@ var startsAt = (cited, start) => {
   const rest = cited.slice(start);
   const current = CURRENT_FOLDER.exec(rest)?.[0].length ?? 0;
   const diff = DIFF_PREFIX.exec(rest.slice(current))?.[0].length ?? 0;
-  return [.../* @__PURE__ */ new Set([start, start + current, start + current + diff])];
+  const offsets = [start + current + diff, start + current, start];
+  return [...new Set(offsets)];
 };
-var indexTracked = (paths) => {
-  const files = new Set(paths);
-  let longest = 0;
-  for (const file2 of files) longest = Math.max(longest, file2.length);
-  return { files, longest };
+var growIndex = (index, paths) => {
+  for (const file2 of paths) {
+    index.files.add(file2);
+    index.longest = Math.max(index.longest, file2.length);
+  }
 };
 var longestAt = (cited, start, { files, longest }) => {
   for (let end = Math.min(cited.length, start + longest); end > start; end -= 1) {
@@ -29691,13 +29701,15 @@ var PATH_WORD = /^[\p{L}\p{M}\p{N}._/$~+-]*(?:\/|\.[\p{L}\p{N}])/u;
 var trackedPath = (cited, tracked2) => {
   if (tracked2 === void 0) return void 0;
   const value = cited.replaceAll(REDUNDANT_SEPARATORS, "/");
+  const bareName = BARE_FIRST_NAME.exec(unwrap(value).unwrapped)?.[0];
   for (let start = 0; start < value.length; start += 1) {
     const isPathStart = start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
     for (const from of isPathStart ? startsAt(value, start) : []) {
       const found = longestAt(value, from, tracked2);
       if (found !== void 0) return found;
     }
-    if (isPathStart && PATH_WORD.test(value.slice(start))) return void 0;
+    const isFirstPath = isPathStart && (PATH_WORD.test(value.slice(start)) || bareName !== void 0 && value.startsWith(bareName, start));
+    if (isFirstPath) return void 0;
   }
   return void 0;
 };
@@ -29761,8 +29773,8 @@ var runSecuritySet = (findings) => {
     files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
     // file, so every finding counts as security for publication. So does any
-    // security finding while a finding is `isUnlisted`: matched against no
-    // full listing, it may name a security finding's file in another spelling.
+    // security finding once a finding is `isUnlisted`: added without a full
+    // listing, it may name a security finding's file in another spelling.
     isEveryFile: security.length > 0 && (security.some((finding) => findingFile(finding) === "") || findings.some((finding) => finding.isUnlisted))
   };
 };
@@ -31409,12 +31421,15 @@ var runTrackedFiles = (context, head) => {
   if (listed === void 0) {
     return { isUnlisted: true, tracked: built?.tracked };
   }
-  const tracked2 = indexTracked([...built?.tracked.files ?? [], ...listed]);
+  const tracked2 = built?.tracked ?? { files: /* @__PURE__ */ new Set(), longest: 0 };
+  const sizeBefore = tracked2.files.size;
+  growIndex(tracked2, listed);
   runIndex.set(context.state, { head, tracked: tracked2 });
-  for (const finding of context.state.findings) {
-    const trackedFile = finding.trackedFile ?? trackedPath(finding.file, tracked2);
-    if (trackedFile !== void 0) finding.trackedFile = trackedFile;
-    delete finding.isUnlisted;
+  if (tracked2.files.size > sizeBefore) {
+    for (const finding of context.state.findings) {
+      const trackedFile = finding.trackedFile ?? trackedPath(finding.file, tracked2);
+      if (trackedFile !== void 0) finding.trackedFile = trackedFile;
+    }
   }
   return { isUnlisted: false, tracked: tracked2 };
 };
@@ -60387,7 +60402,7 @@ var readShellFile = (path154, text) => {
 var LINE_COMMENT_LEADER_LENGTH = 2;
 var stringValue2 = (ts, node2) => ts.isStringLiteral(node2) || ts.isNoSubstitutionTemplateLiteral(node2) ? node2.text : void 0;
 var isWrapper = (ts, node2) => ts.isParenthesizedExpression(node2) || ts.isAsExpression(node2) || ts.isSatisfiesExpression(node2) || ts.isTypeAssertionExpression(node2) || ts.isNonNullExpression(node2);
-var unwrap = (ts, node2) => {
+var unwrap2 = (ts, node2) => {
   let current = node2;
   while (isWrapper(ts, current)) {
     current = current.expression;
@@ -60395,7 +60410,7 @@ var unwrap = (ts, node2) => {
   return current;
 };
 var stringArrayValues = (ts, node2) => {
-  const array2 = unwrap(ts, node2);
+  const array2 = unwrap2(ts, node2);
   if (!ts.isArrayLiteralExpression(array2)) {
     return void 0;
   }
@@ -60412,7 +60427,7 @@ var readConstArray = (ts, node2) => {
   if (!isConstDeclaration(ts, node2) || !ts.isIdentifier(node2.name) || !node2.initializer) {
     return void 0;
   }
-  const initializer3 = unwrap(ts, node2.initializer);
+  const initializer3 = unwrap2(ts, node2.initializer);
   const frozenArgument = isQualifiedCall(ts, initializer3, ["Object.freeze"]) && initializer3.arguments.length === 1 ? initializer3.arguments[0] : void 0;
   const values = stringArrayValues(ts, frozenArgument ?? initializer3);
   return values ? { name: node2.name.text, nameNode: node2.name, values } : void 0;

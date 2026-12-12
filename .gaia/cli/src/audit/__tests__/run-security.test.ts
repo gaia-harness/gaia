@@ -420,7 +420,7 @@ describe('a tracked-file listing that times out or fails while findings are adde
   });
 
   test.each(['ls-files', 'diff'])(
-    'releases only the other files once a listing succeeds after %s timed out',
+    'keeps withholding every file once a listing succeeds after %s timed out',
     (verb) => {
       let listing: ListingAnswer = 'times out';
       const context = timedListingContext(() => ({listing, verb}));
@@ -437,7 +437,58 @@ describe('a tracked-file listing that times out or fails while findings are adde
 
       expect(
         context.state.findings.map((finding) => finding.isSecurity)
-      ).toEqual([true, true, false, false]);
+      ).toEqual([true, true, true, true]);
+    }
+  );
+
+  // `ls-files` runs only for the run's first listing, so a failure after the
+  // head moves is the diff's alone.
+  test.each<{
+    answer: ListingAnswer;
+    failsOn: 'a moved head' | 'the first add';
+    securityArrives: 'after the listing succeeds' | 'with the failed add';
+    verb: 'diff' | 'ls-files';
+  }>(
+    (['times out', 'fails'] as const).flatMap((answer) =>
+      (['after the listing succeeds', 'with the failed add'] as const).flatMap(
+        (securityArrives) =>
+          (
+            [
+              {failsOn: 'the first add', verb: 'ls-files'},
+              {failsOn: 'the first add', verb: 'diff'},
+              {failsOn: 'a moved head', verb: 'diff'},
+            ] as const
+          ).map((listed) => ({...listed, answer, securityArrives}))
+      )
+    )
+  )(
+    'keeps withholding every file once a listing succeeds: $verb $answer on $failsOn, security finding $securityArrives',
+    ({answer, failsOn, securityArrives, verb}) => {
+      let head = HEAD;
+      let listing: ListingAnswer = 'succeeds';
+      const context = timedListingContext(() => ({head, listing, verb}));
+      // An empty add lists nothing, so the failed add is then the first one.
+      const earlier = {
+        'a moved head': [{file: 'src/b.ts', summary: 'an earlier report'}],
+        'the first add': [],
+      }[failsOn];
+      const arriving = {
+        'after the listing succeeds': {failed: [], recovered: [security]},
+        'with the failed add': {failed: [security], recovered: []},
+      }[securityArrives];
+
+      addFindings(context, 'review', earlier);
+      head = 'e'.repeat(40);
+      listing = answer;
+      addFindings(context, 'fix-review-1', [unrelated, ...arriving.failed]);
+      listing = 'succeeds';
+      head = 'f'.repeat(40);
+      addFindings(context, 'fix-review-2', [
+        {file: 'src/b.ts', summary: 'a later report'},
+        ...arriving.recovered,
+      ]);
+
+      expectEveryFindingWithheld(context);
     }
   );
 });
@@ -1279,12 +1330,14 @@ describe('a cited file matched against the files the repository tracks', () => {
   ];
   const DELETED = ['old/Gone.js Page.ts'];
 
-  const trackingContext = (): FlowContext & {effects: FakeEffects} => {
+  const trackingContext = (
+    alsoTracked: string[] = []
+  ): FlowContext & {effects: FakeEffects} => {
     const context = flowContext();
     const effects = fakeEffects({
       onRun: (call) => {
         if (call.args.includes('ls-files'))
-          return ok(`${TRACKED.join('\0')}\0`);
+          return ok(`${[...TRACKED, ...alsoTracked].join('\0')}\0`);
 
         if (call.args.includes('--diff-filter=D')) {
           return ok(`${DELETED.join('\0')}\0`);
@@ -1337,6 +1390,48 @@ describe('a cited file matched against the files the repository tracks', () => {
     expect(added?.trackedFile).toBeUndefined();
     expect(added?.isSecurity).toBe(true);
   });
+
+  test.each([
+    {name: 'src/a.test.ts', noted: '`src/a.test.ts` (no test for a.ts)'},
+    {name: 'Dockerfile', noted: 'Dockerfile (copies a.ts)'},
+    {name: 'Dockerfile', noted: '`Dockerfile` (copies a.ts)'},
+    {name: 'Dockerfile', noted: 'Dockerfile, which copies a.ts'},
+    {name: 'Dockerfile', noted: 'Dockerfile; copies a.ts'},
+    {name: 'Dockerfile', noted: 'Dockerfile — copies a.ts'},
+    {name: 'Dockerfile', noted: 'Dockerfile:12 copies a.ts'},
+    {name: 'Dockerfile', noted: 'Dockerfile line 12 copies a.ts'},
+  ])(
+    'an untracked first name keeps its own key over a tracked file its note names: $noted',
+    ({name, noted}) => {
+      const context = trackingContext();
+
+      addFindings(context, 'review', [
+        {file: name, security: true, summary: 'the flagged report'},
+        {file: 'src/z.ts', summary: 'an unrelated note'},
+      ]);
+
+      const [added] = addFindings(context, 'pr-review', [
+        {file: noted, summary: 'the plain report'},
+      ]);
+
+      expect(added?.trackedFile).toBeUndefined();
+      expect(added?.isSecurity).toBe(true);
+
+      const effects = published({
+        findings: context.state.findings,
+        reason: 'a park',
+        verdict: 'parked',
+      });
+      const comment = effects.files.get(`${FOLDER}/pr-comment.md`);
+
+      expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
+        'the plain report'
+      );
+      // The unrelated finding shows the comment does list findings.
+      expect(comment).toContain('path=src/z.ts');
+      expect(comment).not.toContain('the plain report');
+    }
+  );
 
   test('both tracked-file listings run under a deadline', () => {
     const context = trackingContext();
@@ -1406,19 +1501,31 @@ describe('a cited file matched against the files the repository tracks', () => {
   });
 
   test.each([
-    './src/Next.js Upgrade.ts',
-    'a/src/Next.js Upgrade.ts',
-    'b/src/Next.js Upgrade.ts',
-    'src//Next.js Upgrade.ts',
-    '`./a/src/Next.js Upgrade.ts:12`',
+    {alsoTracked: [], spelled: './src/Next.js Upgrade.ts'},
+    {alsoTracked: [], spelled: 'a/src/Next.js Upgrade.ts'},
+    {alsoTracked: [], spelled: 'b/src/Next.js Upgrade.ts'},
+    {alsoTracked: [], spelled: 'src//Next.js Upgrade.ts'},
+    {alsoTracked: [], spelled: '`./a/src/Next.js Upgrade.ts:12`'},
+    {
+      alsoTracked: ['a/src/Next.js Upgrade.ts'],
+      spelled: 'a/src/Next.js Upgrade.ts',
+    },
+    {
+      alsoTracked: ['b/src/Next.js Upgrade.ts'],
+      spelled: 'b/src/Next.js Upgrade.ts',
+    },
+    {
+      alsoTracked: ['a/src/Next.js Upgrade.ts'],
+      spelled: '`./a/src/Next.js Upgrade.ts:12`',
+    },
   ])(
-    '%s matches the bare spelling of the tracked file and stays out of the public summary',
-    (spelled) => {
+    '$spelled matches the bare spelling of the tracked file and stays out of the public summary, also tracked: $alsoTracked',
+    ({alsoTracked, spelled}) => {
       for (const [flagged, plain] of [
         [spelled, 'src/Next.js Upgrade.ts:12'],
         ['src/Next.js Upgrade.ts', spelled],
       ]) {
-        const context = trackingContext();
+        const context = trackingContext(alsoTracked);
 
         addFindings(context, 'review', [
           {file: flagged, security: true, summary: 'the flagged report'},
