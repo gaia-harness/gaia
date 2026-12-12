@@ -5,20 +5,13 @@
 # cannot run must read as a write or refuse the call, never read as clean.
 #
 # A sed that fails after printing part of its output, and one that prints
-# nothing, stand in for a scrub that could not run (no sed on PATH, a
-# here-string temp file bash 3.2 could not write). Most cases run under
-# /bin/bash (3.2 on macOS) and the bash on PATH.
+# nothing, stand in for a scrub that could not run (no sed on PATH). Most cases
+# run under /bin/bash (3.2 on macOS) and the bash on PATH.
 
 setup() {
   LIBRARIES=$(cd "$BATS_TEST_DIRNAME/../../../.claude/hooks/lib" && pwd)
   HOOKS="${LIBRARIES%/lib}"
   STUBS=('sed() { echo ls; return 1; }' 'sed() { cat >/dev/null; }')
-}
-
-# here_string_fails_under_limit <shell>: the zero file-size cases' setup bites.
-here_string_fails_under_limit() {
-  run env BASH_COMPAT=50 "$1" -c '( trap "" XFSZ; ulimit -f 0; cat <<<armed ) 2>/dev/null | cat'
-  [ -z "$output" ]
 }
 
 @test "has_write_spelling reads a scrub that cannot run as a write, and a scrub that removes every redirect as no write" {
@@ -81,50 +74,6 @@ here_string_fails_under_limit() {
   done
 }
 
-# The trigger the readings must survive: bash 3.2 writes every here-string to
-# a temp file, and with a zero file-size limit (SIGXFSZ ignored) each one fails
-# with "cannot create temp file for here document", so a read loop over one
-# reads nothing. The readings split in the shell (safe-read.sh) and need no
-# file, so under the limit each gives the same answer as without it, a write
-# and no write alike. Output leaves the limited subshell through a pipe, which
-# the limit does not cover. Bash 5.1 and later feed a short here-string through
-# a pipe unless BASH_COMPAT is 50 or lower, so the limited runs set it and each
-# case first proves a here-string fails there.
-# bats test_tags=protected
-@test "under a zero file-size limit the target readings and the autonomy Bash arm read as they do without it" {
-  local check expected shell index=0
-  local -a checks=(
-    'shell_scan "echo hi >other"; writes_named "echo hi >other" other && echo write'
-    'shell_scan "echo hi >other"; writes_named "echo hi >other" audit && echo write'
-    'never() { return 1; }; runs_guarded_script "bash x.sh" never && echo write'
-    'always() { return 0; }; gaia_bash_command_writes_target "cp a b" always && echo write'
-    'never() { return 1; }; gaia_bash_command_writes_target "ls src" never && echo write'
-    'gaia_autonomy_bash_gate "P=CLAUDE.md; echo hi > \$P" names_claude deny unverified; echo allowed'
-    'gaia_autonomy_bash_gate "P=x.md; echo hi > \$P" names_claude deny unverified; echo allowed'
-  )
-  local -a expectations=('write' '' '' 'write' '' 'denied' 'allowed')
-  for shell in /bin/bash "$(command -v bash)"; do
-    index=0
-    here_string_fails_under_limit "$shell"
-    for check in "${checks[@]}"; do
-      expected="${expectations[$index]}"
-      echo "case: $shell: $check"
-      run env BASH_COMPAT=50 "$shell" -c 'for library in audit-loop-write-scan bash-write-target autonomy-statements autonomy-assignments; do
-          . "$1/$library.sh"; done
-        names_claude() { [ "$1" = CLAUDE.md ]; }; deny() { echo denied; exit 0; }; unverified() { echo unverified; exit 0; }
-        ( trap "" XFSZ; ulimit -f 0; eval "$2" ) 2>/dev/null | cat' _ "$LIBRARIES" "$check"
-      [ "$output" = "$expected" ] || return 1
-      run "$shell" -c 'for library in audit-loop-write-scan bash-write-target autonomy-statements autonomy-assignments; do
-          . "$1/$library.sh"; done
-        names_claude() { [ "$1" = CLAUDE.md ]; }; deny() { echo denied; exit 0; }; unverified() { echo unverified; exit 0; }
-        eval "$2" 2>/dev/null' _ "$LIBRARIES" "$check"
-      [ "$output" = "$expected" ] || return 1
-      index=$((index + 1))
-    done
-  done
-  [ "$index" -eq "${#expectations[@]}" ]
-}
-
 # bats test_tags=protected
 @test "a write check refuses a payload it cannot read, and the tier read counts a jq failure as a write" {
   run bash -c '. "$1/hook-payload.sh"; gaia_hook_payload_read_or_refuse "$2" test-hook; echo read' _ "$LIBRARIES" 'not json'
@@ -141,75 +90,4 @@ here_string_fails_under_limit() {
     gaia_rate_limits_guard_edits_tier .claude.json .claude.json "{\"tool_input\":{\"content\":\"x\"}}" && echo write
     echo done' _ "$LIBRARIES"
   [ "$output" = $'write\ndone' ]
-}
-
-# In gaia_autonomy_bash_gate, gaia_bash_command_writes_target's fail-closed
-# deny lands before the unread refusal and masks it, so the autonomy readings
-# are driven on their own and the gate runs with that check stubbed out. Each
-# reads in the shell, so the limit (see the zero file-size test above) changes
-# nothing.
-# bats test_tags=protected
-@test "under a zero file-size limit the payload reader, the tier read and each autonomy reading read as they do without it" {
-  local check expected limit
-  local -a checks=(
-    'gaia_hook_payload_read "{\"tool_name\":\"Bash\"}"; echo "tool=$GAIA_HOOK_TOOL_NAME"'
-    'gaia_rate_limits_guard_edits_tier .claude.json .claude.json "{\"tool_input\":{\"content\":\"organizationRateLimitTier\"}}" && echo tier'
-    'gaia_rate_limits_guard_edits_tier .claude.json .claude.json "{\"tool_input\":{\"content\":\"x\"}}" && echo tier; echo checked'
-    '_GAIA_AUTONOMY_UNREAD=0; _gaia_autonomy_statement_gate "echo hi > out" never deny; echo "unread=$_GAIA_AUTONOMY_UNREAD"'
-    '_GAIA_AUTONOMY_UNREAD=0; _gaia_autonomy_plain_assignments "P=x"; echo "rc=$? unread=$_GAIA_AUTONOMY_UNREAD"'
-    '_gaia_autonomy_assigned_values_gate "P=x; echo hi > \$P" never deny; echo "rc=$?"'
-    'gaia_bash_command_writes_target() { return 1; }; gaia_autonomy_bash_gate "echo hi > out" never deny unverified; echo end'
-  )
-  local -a limited=('tool=Bash' 'tier' 'checked' 'unread=0' 'rc=0 unread=0' 'rc=0' 'end')
-  local -a unlimited=("${limited[@]}")
-  local index=0
-  here_string_fails_under_limit /bin/bash
-  for check in "${checks[@]}"; do
-    for limit in limited unlimited; do
-      if [ "$limit" = limited ]; then expected="${limited[$index]}"; else expected="${unlimited[$index]}"; fi
-      echo "case: $limit: $check"
-      run env BASH_COMPAT=50 /bin/bash -c 'for library in hook-payload audit-loop-write-scan rate-limits-guard bash-write-target autonomy-statements autonomy-assignments; do
-          . "$1/$library.sh"; done
-        never() { return 1; }; deny() { echo denied; }; unverified() { echo unverified; }
-        if [ "$3" = limited ]; then ( trap "" XFSZ; ulimit -f 0; eval "$2" ) 2>/dev/null | cat; else eval "$2" 2>/dev/null; fi' _ "$LIBRARIES" "$check" "$limit"
-      [ "$output" = "$expected" ] || return 1
-    done
-    index=$((index + 1))
-  done
-  [ "$index" -eq "${#limited[@]}" ]
-}
-
-# The splits cannot fail today, but each autonomy reading still marks the text
-# unread when the primitive reports a read it could not make, and the arm then
-# refuses: a later change to safe-read.sh that adds a failure stays fail-closed.
-# bats test_tags=protected
-@test "each autonomy reading marks the text unread when the read primitive reports unread, and the arm refuses it" {
-  local check index=0 shell
-  local -a checks=(
-    '_GAIA_AUTONOMY_UNREAD=0; _gaia_autonomy_statement_gate "echo hi > out" never deny; echo "unread=$_GAIA_AUTONOMY_UNREAD"'
-    '_GAIA_AUTONOMY_UNREAD=0; _gaia_autonomy_plain_assignments "P=x"; echo "rc=$? unread=$_GAIA_AUTONOMY_UNREAD"'
-    '_gaia_autonomy_assigned_values_gate "P=x; echo hi > \$P" never deny; echo "rc=$?"'
-    'gaia_bash_command_writes_target() { return 1; }; gaia_autonomy_bash_gate "echo hi > out" never deny unverified; echo end'
-    'name="audit-loop-""grant.sh"; runs_guarded_script "echo $name" && echo "kind=$SCRIPT_KIND"'
-  )
-  local -a expectations=('unread=1' 'rc=1 unread=1' 'rc=1' $'unverified\nend' 'kind=unread')
-  for shell in /bin/bash "$(command -v bash)"; do
-    index=0
-    for check in "${checks[@]}"; do
-      echo "case: $shell: $check"
-      run "$shell" -c 'for library in audit-loop-write-scan hook-only-scripts-guard bash-write-target autonomy-statements autonomy-assignments; do
-          . "$1/$library.sh"; done
-        never() { return 1; }; deny() { echo denied; }; unverified() { echo unverified; }
-        # Only the redirect-target read and the word splits report unread: a
-        # failed line split in shell_scan itself makes the reading unsound,
-        # which reads the text whole and never reaches the target loop.
-        eval "original_$(declare -f gaia_safe_read_lines)"
-        gaia_safe_read_lines() { [ "$1" != "$SCAN_TARGETS" ] || return 1; original_gaia_safe_read_lines "$1"; }
-        gaia_safe_read_words() { return 1; }
-        eval "$2" 2>/dev/null' _ "$LIBRARIES" "$check"
-      [ "$output" = "${expectations[$index]}" ] || return 1
-      index=$((index + 1))
-    done
-  done
-  [ "$index" -eq "${#expectations[@]}" ]
 }

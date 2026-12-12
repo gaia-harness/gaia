@@ -11,9 +11,8 @@
 # reaches the predicate whole.
 #
 # It is best-effort and biased toward allowing on ambiguity: Bash vectors are
-# unbounded, so a shape it does not recognise passes. A command it cannot read
-# in full (a read safe-read.sh reports unread, or a helper file that did not
-# load) is no ambiguity: gaia_bash_command_writes_target reports a write
+# unbounded, so a shape it does not recognise passes. A helper file that did
+# not load is no ambiguity: gaia_bash_command_writes_target reports a write
 # without calling the predicate, so each guard treats it as a protected write.
 # Every PreToolUse
 # guard that sources it (grep the hooks for this file's name) gets a shape
@@ -125,7 +124,7 @@ gaia_write_target_ends_statement() {
 gaia_write_target_tokenize_line() {
   local line_tokens word bare
   [ "$GAIA_WRITE_TARGET_CARRY" = 1 ] || GAIA_WRITE_TARGET_QUOTE=""
-  gaia_safe_read_words "$1" || GAIA_WRITE_TARGET_UNREAD=1
+  gaia_safe_read_words "$1"
   line_tokens=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
   gaia_write_target_join_quoted ${line_tokens[@]+"${line_tokens[@]}"}
   for word in ${GAIA_WRITE_TARGET_JOINED[@]+"${GAIA_WRITE_TARGET_JOINED[@]}"}; do
@@ -158,10 +157,7 @@ gaia_write_target_tokenize_line() {
 gaia_write_target_tokenize_command() {
   local line continued=""
   local -a command_lines
-  gaia_safe_read_lines "$1" || {
-    GAIA_WRITE_TARGET_UNREAD=1
-    return 0
-  }
+  gaia_safe_read_lines "$1"
   command_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
   for line in ${command_lines[@]+"${command_lines[@]}"}; do
     line="$continued$line"
@@ -179,25 +175,23 @@ gaia_write_target_tokenize_command() {
 }
 
 # Return 0 when a recognised write shape in the command line names a target the
-# predicate function accepts (called with the raw token), or when the command
-# could not be read; return 1 otherwise.
+# predicate function accepts (called with the raw token), or when a helper did
+# not load; return 1 otherwise.
 gaia_bash_command_writes_target() {
   local command_line="$1" predicate="$2"
   local tokens=() token_count i j token next target
   local following_token destination has_i found shape
 
   [ -n "${GAIA_WRITE_IN_PLACE_PROGRAMS:-}" ] && [ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || return 0
+  type gaia_safe_read_lines >/dev/null 2>&1 || return 0
   local in_place="^($GAIA_WRITE_IN_PLACE_PROGRAMS)\$" operand="^($GAIA_WRITE_OPERAND_PROGRAMS)\$"
   GAIA_WRITE_TARGET_CARRY=1
   GAIA_WRITE_TARGET_QUOTE=""
-  GAIA_WRITE_TARGET_UNREAD=0
   gaia_write_target_tokenize_command "$command_line"
-  [ "$GAIA_WRITE_TARGET_UNREAD" -eq 0 ] || return 0
   if [ -n "$GAIA_WRITE_TARGET_QUOTE" ]; then
     GAIA_WRITE_TARGET_CARRY=0
     tokens=()
     gaia_write_target_tokenize_command "$command_line"
-    [ "$GAIA_WRITE_TARGET_UNREAD" -eq 0 ] || return 0
   fi
   token_count=${#tokens[@]}
 

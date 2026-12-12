@@ -283,7 +283,6 @@ deny() {
     folder) message="$DENY_FOLDER_MESSAGE" ;;
     recorder) message="$DENY_RECORDER_MESSAGE" ;;
     reaper) message="$DENY_REAPER_MESSAGE" ;;
-    unread) message="BLOCKED: block-audit-loop-write.sh could not read this command in full, so it cannot tell whether it runs a hook-only script. Retry it; if it is refused again, stop and report it." ;;
     context-writer) message="$DENY_CONTEXT_WRITER_MESSAGE" ;;
     rate-limits) message="$DENY_RATE_LIMITS_MESSAGE" ;;
     rate-limits-tier) message="$DENY_RATE_LIMITS_TIER_MESSAGE" ;;

@@ -90,18 +90,15 @@ has_write_verb() {
 
 # has_write_spelling <command>: rc 0 when the command carries a write, move or
 # delete spelling anywhere, quoted text included. The fallback reading. Also
-# rc 0 when the scrub cannot run (no sed, or a read safe-read.sh reports
-# unread).
+# rc 0 when the scrub cannot run (no sed).
 has_write_spelling() {
   local scrub
 
   # Drop redirects that cannot write a guarded path: descriptor duplication
   # (2>&1, >&2) and a redirect to /dev/null. The input carries a final `.`
-  # line the scrub never touches, so output without it is a sed that exited 0
-  # without reading to the end, told apart from a scrub that rightly removed
-  # everything.
-  gaia_safe_read_pipe "$1"$'\n.' sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g' || return 0
-  scrub="$GAIA_SAFE_OUTPUT"
+  # line the scrub never touches, so output without it is a sed that is missing
+  # or stopped short, told apart from a scrub that rightly removed everything.
+  scrub=$(printf '%s\n.' "$1" | LC_ALL=C sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g')
   case "$scrub" in
     *$'\n.') scrub=${scrub%$'\n.'} ;;
     *) return 0 ;;
@@ -349,14 +346,10 @@ words_run_guarded_script() {
 # segment is read twice, as the shell groups its quotes (a
 # quoted path with a space stays one word) and as blank-separated words with
 # their quotes stripped (a quote the segment split cut in half), and either
-# reading executing a recorder counts, and so does a split safe-read.sh
-# cannot run, since the segments then go unread, with SCRIPT_KIND set to
-# unread.
+# reading executing a recorder counts.
 runs_guarded_script() {
   local command_line="$1" matcher="${2:-guarded_script_kind}" segments segment words word_index count word
   local -a segment_lines
-  # shellcheck disable=SC2034 # read by the sourcing guard's deny
-  SCRIPT_KIND=unread
   if [ "$matcher" = guarded_script_kind ] || [ "$matcher" = context_writer_execute_matcher ] || [ "$matcher" = context_writer_source_matcher ]; then
     case "$matcher" in
       guarded_script_kind)

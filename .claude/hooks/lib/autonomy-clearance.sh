@@ -13,7 +13,7 @@
 #
 # rc 0 only when _gaia_autonomy_clearance, run in a subshell, prints exactly
 # CLEAR, which it does as its last act. A detector that reports a write, a
-# read the primitive (safe-read.sh) reports unread, an unset variable, a
+# helper that did not load, an unset variable, a
 # missing function or a crash leaves no token, and the caller runs the full
 # arm: a case this file misses costs a refusal, never an allow.
 #

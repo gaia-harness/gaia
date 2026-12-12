@@ -423,6 +423,7 @@ case "$GAIA_HOOK_TOOL_NAME" in
     ask_gate
     ;;
   Edit | Write | MultiEdit | NotebookEdit | Bash | Monitor)
+    load "$_gate_directory/lib/safe-read.sh" gaia_safe_read_lines
     load "$_gate_directory/lib/audit-loop-write-scan.sh" physical_path
     load "$_gate_directory/lib/bash-write-target.sh" gaia_bash_command_writes_target
     load "$_gate_directory/lib/autonomy-statements.sh" gaia_autonomy_bash_gate

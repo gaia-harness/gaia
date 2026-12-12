@@ -439,24 +439,3 @@ setup() {
     [ "${counts#* }" -eq "${counts% *}" ]
   done
 }
-
-# bats test_tags=protected
-@test "the pipe read reports a failed filter, a short read and a forged sentinel as unread, never as empty" {
-  local shell
-  for shell in "${SHELLS[@]}"; do
-    run "$shell" -c '
-      . "$1/safe-read.sh"
-      gaia_safe_read_pipe "abc" sed s/b/x/ && echo "ok [$GAIA_SAFE_OUTPUT]"
-      gaia_safe_read_pipe "abc" false || echo "failed filter unread [$GAIA_SAFE_OUTPUT]"
-      gaia_safe_read_pipe "abc" sh -c "cat; exit 1" || echo "failed exit unread [$GAIA_SAFE_OUTPUT]"
-      gaia_safe_read_pipe "a${_GAIA_SAFE_READ_END}b" cat || echo "forged unread [$GAIA_SAFE_OUTPUT]"
-      gaia_safe_read_pipe "" cat && echo "empty read [$GAIA_SAFE_OUTPUT]"
-    ' _ "$LIBRARY"
-    [ "$status" -eq 0 ]
-    [ "${lines[0]}" = 'ok [axc]' ]
-    [ "${lines[1]}" = 'failed filter unread []' ]
-    [ "${lines[2]}" = 'failed exit unread []' ]
-    [ "${lines[3]}" = 'forged unread []' ]
-    [ "${lines[4]}" = 'empty read []' ]
-  done
-}

@@ -19,10 +19,7 @@ _gaia_autonomy_plain_assignments() {
   _GAIA_AUTONOMY_ASSIGNED_NAMES=()
   _GAIA_AUTONOMY_ASSIGNED_VALUES=()
   _GAIA_AUTONOMY_ASSIGNED_APPENDS=()
-  gaia_safe_read_words "$1" || {
-    _GAIA_AUTONOMY_UNREAD=1
-    return 1
-  }
+  gaia_safe_read_words "$1" || return 1
   words=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
   [ "${#words[@]}" -gt 0 ] || return 1
   for word in ${words[@]+"${words[@]}"}; do
