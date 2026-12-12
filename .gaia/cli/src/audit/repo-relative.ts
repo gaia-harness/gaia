@@ -9,7 +9,8 @@ const BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
 // Lower case only, so a Title Case page name keeps its first word.
 const LEADING_LOCATION =
   /^[([]?(?:(?:see|also|in|at|per|from|file|lines?\s+\d+(?:\s*[-–]\s*\d+)?(?:\s+(?:of|in))?)[,:]?\s+)+/u;
-// A quoted path: the quotes bound it; location text inside them is still cut.
+// A quoted path: the quotes bound it; location text after the path inside them
+// is still cut, but location words before it are not.
 const QUOTED_PATH = /^(?:([`"'])(.+?)\1|“(.+?)”|‘(.+?)’)/u;
 // The shortest prefix ending in a file extension that no path character
 // follows, so a space or bracket inside the name stays and location text after
@@ -21,9 +22,12 @@ const EXTENSION_PATH =
 // ending in an extension. Between quotes any extension ends a name; unquoted,
 // only a Markdown one (the pages whose names hold spaces). Either way no word
 // may point to another file or a location, so that `README.md or CLAUDE.md`
-// and `a.ts documented in README.md` stay their first file. Cutting a real
-// name short is the safe direction: the security rule then covers more. The
-// words are matched in lower case, so a Title Case page name keeps its `And`.
+// and `a.ts documented in README.md` stay their first file. Cutting a name
+// short widens the security rule only when every spelling is cut alike: a
+// non-Markdown name with a space after an extension-like dot is cut short when
+// bare but kept whole when quoted, so its two spellings compare as different
+// files and the security rule does not carry from one to the other. The words
+// are matched in lower case, so a Title Case page name keeps its `And`.
 const nameRestPattern = (extension: string): RegExp =>
   new RegExp(
     String.raw`^(?:\s+(?!(?:(?:and|also|are|as|at|but|by|for|from|has|in|is|lines?|near|nor|of|on|or|per|see|than|then|to|versus|via|vs|with)(?![\p{L}\p{N}])|[&+|=<>]|->))[^\s./:;,()[\]@#]+)+\.${extension}(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))`,
