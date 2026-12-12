@@ -327,7 +327,8 @@ export const whyNotProse = ({
 }: ProseCandidate): string | undefined => {
   if (!file.endsWith('.md')) return `${file} is not Markdown`;
 
-  // `labels docs --check` compares the generated page against the manifest.
+  // `labels docs --check` compares the page's generated span against
+  // `.gaia/labels.json`.
   return (
       file === GENERATED_LABELS_PAGE ||
         DATA_MARKDOWN.some((pattern) => pattern.test(file))

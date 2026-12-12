@@ -17,7 +17,8 @@ export type RunSecuritySet = {files: ReadonlySet<string>; isEveryFile: boolean};
 
 /**
  * A finding's file as findings compare it: the cited path (`citedPath`)
- * normalized, so `./a.ts`, `src//a.ts` and a diff's `b/a.ts` match `a.ts`. A
+ * normalized, so `./src/a.ts`, `src//a.ts` and a diff's `b/src/a.ts` match
+ * `src/a.ts`. A
  * real top-level `a/` or `b/` folder is stripped too.
  */
 export const comparableFile = (file: string): string => {

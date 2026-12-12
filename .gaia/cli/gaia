@@ -30723,7 +30723,7 @@ var commitAndPush = async (session, label, record2) => {
       "commit",
       "-q",
       "-m",
-      // A redirect's label ends in its finding's id, which a pushed commit
+      // A redirect's label carries its finding's id, which a pushed commit
       // would keep public if the finding is marked security later.
       `fix(audit): address ${label.replace(/^judge-redirect-.*/, "judge redirect").replaceAll("-", " ")} findings`
     ]
@@ -30974,7 +30974,7 @@ var whyNotProseTier = (context, {
     });
     if (why !== void 0) return why;
     if (isBesideTest(context, file2) !== false) {
-      return `${file2} sits beside a test file`;
+      return `${file2} sits beside a test file, or its folder cannot be listed`;
     }
   }
   return void 0;

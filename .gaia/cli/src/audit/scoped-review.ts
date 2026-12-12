@@ -68,7 +68,8 @@ export const firstReviewRange = (
 /**
  * A fix review's range: the whole branch when the fix touched a path that is
  * audited in full, else the fix's commits, scoped with the findings raised so
- * far when a scope applies and can be written.
+ * far when a scope applies; a scope that cannot be written widens to the whole
+ * branch, still re-checking those findings.
  */
 export const fixReviewRange = (
   context: FlowContext,

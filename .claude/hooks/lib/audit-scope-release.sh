@@ -55,8 +55,8 @@ _audit_scope_release_disarm() {
 }
 
 # _audit_scope_release_reset <skip-enabled>: called by audit_scope_init with 1
-# when any `audited` glob is skippable: one in `releaseSkip`, or one read from
-# an owner. Disarms whatever an earlier
+# when any `audited` glob is skippable: one in `releaseSkip`, one read from an
+# owner, or a derived wiki page. Disarms whatever an earlier
 # init or context call left, so a re-init never inherits another tree's owned
 # set.
 _audit_scope_release_reset() {

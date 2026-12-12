@@ -5,7 +5,7 @@ import type {FlowContext} from './state.js';
 
 // Whatever can stand before a path: quotes, brackets and Claude's `@` mention.
 const BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
-// A quoted path: the quotes bound it, spaces and brackets included.
+// A quoted path: the quotes bound it; the extension cut below still applies.
 const QUOTED_PATH = /^(?:([`"'])(.+?)\1|“(.+?)”|‘(.+?)’)/u;
 // The shortest prefix ending in a file extension that no path character
 // follows, so a space or bracket inside the name stays and location text after
@@ -19,9 +19,9 @@ const PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
 /**
  * The path in a reviewer's cited file, without its quotes or location text:
  * reviewers write `a.ts:12`, `"a.ts", line 12` or `@a.ts`. Location text has no
- * fixed form, so it is cut after the closing quote of a quoted path, else after
- * the first file extension that no path character follows; a path with no
- * extension keeps its leading token. The whole path is kept, spaces and the
+ * fixed form, so a quoted path drops what follows its closing quote, and any
+ * path is cut after the first file extension that no path character follows; a
+ * path with no extension keeps its leading token. The whole path is kept, spaces and the
  * `(` of a route group included: two files cut to one prefix would count as
  * one file. A leading `@` goes, so a scoped folder at the root matches its
  * unscoped name.

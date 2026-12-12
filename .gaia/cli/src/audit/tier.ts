@@ -236,7 +236,7 @@ const whyNotProseTier = (
     if (why !== undefined) return why;
 
     if (isBesideTest(context, file) !== false) {
-      return `${file} sits beside a test file`;
+      return `${file} sits beside a test file, or its folder cannot be listed`;
     }
   }
 
