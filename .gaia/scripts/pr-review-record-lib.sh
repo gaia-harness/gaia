@@ -256,7 +256,11 @@ cmd_fixed() {
   local route full_commit=""
   route="$(finding_field '.fix_route')"
   ROOT="$(audited_root)"
-  if [ "$route" != body ]; then
+  if [ "$route" = body ]; then
+    # A body fix edits no tracked file, so a commit listed for it would pass the
+    # merge gate as reviewed while nothing about it was.
+    [ -z "$COMMIT" ] || refuse "$FINDING_ID: a fix routed body takes no --commit"
+  else
     [ -n "$COMMIT" ] || refuse "$FINDING_ID: a fix routed $route needs --commit <sha>"
   fi
   if [ -n "$COMMIT" ]; then
@@ -264,14 +268,16 @@ cmd_fixed() {
     # The merge gate passes a listed fix commit as reviewed, so a mistyped or
     # wrong sha would let an unreviewed commit through. The finding's file is
     # the unquoted path `outcome` accepted, so diff-tree must list paths unquoted too (`-z`).
-    local reviewed_head file
+    local reviewed_head file changed_files
     reviewed_head="$(jq -r '.reviewed_head' "$RECORD_FILE")"
     if [ "$full_commit" = "$reviewed_head" ] || ! _gaia_loop_git -C "$ROOT" merge-base --is-ancestor "$reviewed_head" "$full_commit" 2>/dev/null; then
       refuse "$FINDING_ID: commit ${full_commit:0:12} is not a commit after the reviewed head"
     fi
     file="$(finding_field '.file')"
-    _gaia_loop_git -C "$ROOT" diff-tree -z --no-commit-id --name-only -r "$full_commit" | tr '\0' '\n' | grep -qxF -- "$file" \
-      || refuse "$FINDING_ID: commit ${full_commit:0:12} does not change $file"
+    # Listed in full before the search: `grep -q` stops at its first match, and
+    # under pipefail the writer it leaves on a full pipe would fail the check.
+    changed_files="$(_gaia_loop_git -C "$ROOT" diff-tree -z --no-commit-id --name-only -r "$full_commit" | tr '\0' '\n')"
+    grep -qxF -- "$file" <<<"$changed_files" || refuse "$FINDING_ID: commit ${full_commit:0:12} does not change $file"
   fi
   jq --arg id "$FINDING_ID" --arg commit "$full_commit" '
     .findings |= map(if .id == $id then .fix_state = "fixed" | .fix_commits += (if $commit == "" then [] else [$commit] end) else . end)

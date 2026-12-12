@@ -292,6 +292,39 @@ EOF
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
 }
 
+@test "fixed takes a repair commit whose changed-file list runs past a pipe buffer" {
+  local number
+  review_folder feat/review
+  ran_review "$(entry src/a.sh 3 Major false)" || return 1
+  record dispose --id pr-1 --disposition fix
+  [ "$status" -eq 0 ] || return 1
+  record route-fix --root "$ALF_ROOT" --id pr-1
+  [ "$status" -eq 0 ] || return 1
+  alf_set_line src/a.sh 3 "repaired"
+  mkdir -p "$ALF_ROOT/src/z-generated"
+  for number in $(seq 1 3000); do
+    printf '%s\n' "$number" >"$ALF_ROOT/src/z-generated/regenerated-fixture-file-number-$number.txt"
+  done
+  alf_commit "repair the line and regenerate the fixtures"
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$ALF_COMMIT"
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+}
+
+@test "fixed refuses a commit on a fix routed to the PR body" {
+  review_folder feat/review
+  ran_review "$(entry "PR body" null Minor false)" || return 1
+  record dispose --id pr-1 --disposition fix
+  [ "$status" -eq 0 ] || return 1
+  record route-fix --root "$ALF_ROOT" --id pr-1
+  [ "$output" = body ] || return 1
+  alf_set_line src/a.sh 3 "unrelated"
+  alf_commit "an unrelated commit"
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$ALF_COMMIT"
+  [ "$status" -eq 1 ] || return 1
+  [ "$output" = "pr-1: a fix routed body takes no --commit" ] || return 1
+  [ "$(recorded '.findings[0].fix_state')" = routed ] || return 1
+}
+
 # bats test_tags=protected
 @test "fix-commit lists only a commit a finding's fixed record names, and its refusal names the audit" {
   local repair unnamed
