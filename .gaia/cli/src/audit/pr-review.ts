@@ -6,7 +6,7 @@
  */
 import path from 'node:path';
 import {AuditStop, readPrompt} from './model.js';
-import {recheckFindings, writeReviewScope} from './review-scope.js';
+import {recheckRunFindings, writeReviewScope} from './review-scope.js';
 import {addFindings} from './review.js';
 import {holdsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
@@ -48,7 +48,7 @@ const narrowToDelta = (context: FlowContext, bundle: string): void => {
     from: since,
     label: 'pr-review',
     paths,
-    priorFindings: recheckFindings(context.state.findings),
+    priorFindings: recheckRunFindings(context.state.findings),
     to: 'HEAD',
   });
   const delta =

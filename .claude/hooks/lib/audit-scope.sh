@@ -154,16 +154,18 @@ _audit_scope_owner_records() {
   fi
 }
 
-# _audit_scope_wiki_records <root> <instruction-globs> [tree-ish]
+# _audit_scope_wiki_records <root> <instruction-globs> [tree-ish] [page-base]
 #
 # Prints an `audited` record for each wiki page an instruction file names: the
 # working tree's tracked files, or the named tree-ish's. One `git grep` for
 # every page at once, matching fixed strings because page names hold spaces.
-# Any matched text that is not a listed page name is left out.
+# Any matched text that is not a listed page name is left out. In working-tree
+# mode, <page-base>'s pages are candidates too, so a named page the branch
+# deleted or renamed away is still audited.
 # Prints nothing outside a git repository or with no instruction glob; returns
-# 1 when git cannot list the pages or search the instruction files.
+# 1 when git cannot list the pages, search the instruction files or match them.
 _audit_scope_wiki_records() {
-  local root="$1" globs="$2" treeish="${3:-}" pages_file listing glob status=0
+  local root="$1" globs="$2" treeish="${3:-}" page_base="${4:-}" pages_file listing glob status=0
   local -a pathspecs=()
 
   [ -n "$globs" ] || return 0
@@ -174,6 +176,9 @@ _audit_scope_wiki_records() {
     git -C "$root" ls-tree -r -z --full-tree --name-only "$treeish" -- wiki/ > "$pages_file" || status=1
   else
     git -C "$root" ls-files -z -- ':(top)wiki/' > "$pages_file" || status=1
+    if [ -n "$page_base" ]; then
+      git -C "$root" ls-tree -r -z --full-tree --name-only "$page_base" -- wiki/ >> "$pages_file" || status=1
+    fi
   fi
   # -z leaves every name unquoted, non-ASCII included; a name holding a newline
   # splits here, which can only widen the answer.
@@ -195,21 +200,25 @@ EOF
   [ "${#pathspecs[@]}" -gt 0 ] || { rm -f "$pages_file"; return 0; }
 
   # Exit 1 is "no match"; anything above it is a search that did not run.
-  local matches
+  # The -c pair overrides a user's grep.lineNumber or grep.column, which would
+  # prefix every match with a number that no page name equals.
+  local matches records
+  local -a grep_command=(git -c grep.lineNumber=false -c grep.column=false -C "$root" grep --no-color -ohF -f "$pages_file")
   if [ -n "$treeish" ]; then
-    matches="$(git -C "$root" grep --no-color -ohF -f "$pages_file" "$treeish" -- ${pathspecs[@]+"${pathspecs[@]}"})" || status=$?
+    matches="$("${grep_command[@]}" "$treeish" -- ${pathspecs[@]+"${pathspecs[@]}"})" || status=$?
   else
-    matches="$(git -C "$root" grep --no-color -ohF -f "$pages_file" -- ${pathspecs[@]+"${pathspecs[@]}"})" || status=$?
+    matches="$("${grep_command[@]}" -- ${pathspecs[@]+"${pathspecs[@]}"})" || status=$?
   fi
-  if [ "$status" -gt 1 ]; then
+  if [ "$status" -gt 1 ] \
+    || ! records="$(printf '%s\n' "$matches" | awk 'NR == FNR { page[$0] = 1; next } ($0 in page) && !seen[$0]++ { print "audited\t" $0 }' "$pages_file" -)"; then
     rm -f "$pages_file"
     return 1
   fi
-  printf '%s\n' "$matches" | awk 'NR == FNR { page[$0] = 1; next } ($0 in page) && !seen[$0]++ { print "audited\t" $0 }' "$pages_file" -
   rm -f "$pages_file"
+  [ -z "$records" ] || printf '%s\n' "$records"
 }
 
-# --- audit_scope_init <root> [classes-file] [protected-file] [enforcement-file] [wiki-tree-ish]
+# --- audit_scope_init <root> [classes-file] [protected-file] [enforcement-file] [wiki-tree-ish] [page-base]
 #
 # Reads <root>/.gaia/audit/path-classes.json (or the named file) and compiles
 # every class, plus the owner-read `audited` globs from
@@ -218,7 +227,9 @@ EOF
 # caller classifying by another copy of the definition names that copy's
 # owners too), and the wiki pages instruction files name, read from the working
 # tree or from <wiki-tree-ish> (the merge base, for a caller classifying by the
-# merge base's copies). Safe to call more than once: each call resets. Returns 1, with
+# merge base's copies). <page-base> adds its wiki pages to the working tree's
+# candidates (the diff base, for a caller that classifies a branch's changes in
+# its working tree). Safe to call more than once: each call resets. Returns 1, with
 # one stderr line, when the definition is absent, a file does not parse or
 # holds a key that is not a class, jq is missing, or git cannot list the wiki
 # pages or search the instruction files: there is no fallback definition, and a caller
@@ -280,7 +291,7 @@ audit_scope_init() {
 $records
 EOF
 
-  if ! wiki_records="$(_audit_scope_wiki_records "$root" "$instruction_globs" "${5:-}")"; then
+  if ! wiki_records="$(_audit_scope_wiki_records "$root" "$instruction_globs" "${5:-}" "${6:-}")"; then
     _audit_scope_release_reset 0
     printf 'audit-scope: cannot list the wiki pages or search the instruction files in %s\n' "$root" >&2
     return 1

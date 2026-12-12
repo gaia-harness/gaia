@@ -8,9 +8,11 @@ import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
 import type {Finding} from './state.js';
 
-/** A diverted security finding the run did not fix. */
+/** A diverted security finding the run did not fix or refute. */
 export const isUnfixedSecurity = (finding: Finding): boolean =>
-  finding.isSecurity && finding.outcome !== 'fixed';
+  finding.isSecurity &&
+  finding.outcome !== 'fixed' &&
+  finding.outcome !== 'refuted';
 
 /** The security record's file name for `pr`. */
 export const securityRecordName = (pr: number): string => `security-${pr}.json`;

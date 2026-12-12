@@ -152,16 +152,6 @@ set -e
 type audit_labels_for_paths >/dev/null 2>&1 || library_load_failed
 type audit_local_base_reference >/dev/null 2>&1 || library_load_failed
 
-# The refusal stays one stderr line: audit_scope_init's own reason (a key that
-# is not a class, say), read by a second run only on failure, names the file and
-# the fix, so it replaces the generic line below.
-if ! audit_scope_init "$repo_root" 2>/dev/null; then
-  scope_reason="$(audit_scope_init "$repo_root" 2>&1 >/dev/null | head -n 1)" || true
-  [ -z "$scope_reason" ] || { echo "resolve-audit-members: ${scope_reason#audit-scope: }" >&2; exit 2; }
-  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); restore them from the copy GAIA ships (jq is required)" >&2
-  exit 2
-fi
-
 # --- Resolve the diff base + changed files -----------------------------------
 
 # The base is the repository's advertised DEFAULT branch, deliberately, and not
@@ -182,6 +172,19 @@ resolve_base() {
 }
 
 base="$(resolve_base)"
+
+# The base is also the page base, so a wiki page an instruction file names that
+# this branch deleted or renamed away still gets its `audited` label. The
+# refusal stays one stderr line: audit_scope_init's own reason (a key that is
+# not a class, say), read by a second run only on failure, names the file and
+# the fix, so it replaces the generic line below.
+if ! audit_scope_init "$repo_root" "" "" "" "" "$base" 2>/dev/null; then
+  scope_reason="$(audit_scope_init "$repo_root" "" "" "" "" "$base" 2>&1 >/dev/null | head -n 1)" || true
+  [ -z "$scope_reason" ] || { echo "resolve-audit-members: ${scope_reason#audit-scope: }" >&2; exit 2; }
+  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); restore them from the copy GAIA ships (jq is required)" >&2
+  exit 2
+fi
+
 [ -n "$base" ] || exit 0
 
 # Armed against the same base the diff below reads, so a shipped file drops its

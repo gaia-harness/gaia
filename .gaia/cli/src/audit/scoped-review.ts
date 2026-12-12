@@ -6,7 +6,7 @@
  * does, so no scoped review is handed findings to re-check beside one.
  */
 import {changedPaths} from './path-classes.js';
-import {recheckFindings, writeReviewScope} from './review-scope.js';
+import {recheckRunFindings, writeReviewScope} from './review-scope.js';
 import type {ReviewScope} from './review-scope.js';
 import {holdsSecurity} from './run-security.js';
 import type {FlowContext} from './state.js';
@@ -92,7 +92,7 @@ export const fixReviewRange = (
     from: fix.before,
     label: step,
     paths,
-    priorFindings: recheckFindings(context.state.findings),
+    priorFindings: recheckRunFindings(context.state.findings),
     to: fix.after,
   });
 

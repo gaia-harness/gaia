@@ -29634,9 +29634,10 @@ import { realpathSync as realpathSync3 } from "node:fs";
 import path24 from "node:path";
 
 // src/audit/run-security.ts
+var isFlagged = (finding) => finding.isFlaggedSecurity ?? finding.isSecurity;
 var runSecuritySet = (findings) => {
   const security = findings.filter(
-    (finding) => finding.isSecurity && finding.outcome !== "refuted"
+    (finding) => isFlagged(finding) && finding.outcome !== "refuted"
   );
   return {
     files: new Set(security.map((finding) => finding.file)),
@@ -29648,11 +29649,30 @@ var runSecuritySet = (findings) => {
 var holdsSecurity = (findings) => runSecuritySet(findings).files.size > 0;
 var markRunSecurity = (findings, set2) => {
   for (const finding of findings) {
-    if (set2.isEveryFile || set2.files.has(finding.file)) {
-      finding.isSecurity = true;
-    }
+    finding.isSecurity = isFlagged(finding) || set2.isEveryFile || set2.files.has(finding.file);
   }
   return findings;
+};
+var securityIds = (findings) => {
+  const set2 = runSecuritySet(findings);
+  return new Set(
+    findings.filter(
+      (finding) => finding.isSecurity || set2.isEveryFile || set2.files.has(finding.file)
+    ).map((finding) => finding.id)
+  );
+};
+var publicRunText = (rulings, calls, findings) => {
+  const ids = securityIds(findings);
+  const alternatives = [...ids].map((id) => id.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)).join("|");
+  const idPattern = ids.size === 0 ? void 0 : new RegExp(String.raw`(?<![\w#-])(${alternatives})(?![\w#-])`, "g");
+  return {
+    calls: calls.map(
+      (call) => idPattern === void 0 ? call : { ...call, label: call.label.replace(idPattern, "a security finding") }
+    ),
+    rulings: rulings.map(
+      (ruling) => ids.has(ruling.findingId) ? ruling.securityText : ruling.text
+    )
+  };
 };
 
 // src/audit/security-seen.ts
@@ -29958,7 +29978,7 @@ var whyNotProse = ({
 
 // src/audit/security-record.ts
 import path18 from "node:path";
-var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed";
+var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed" && finding.outcome !== "refuted";
 var securityRecordName = (pr) => `security-${pr}.json`;
 var writeSecurityRecord = ({ effects, mainRoot, pr }, head, findings) => {
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
@@ -30791,6 +30811,15 @@ var repoRelative = ({ mainRoot, root }, file2) => {
   }
   return file2;
 };
+var isReReport = (findings, entry) => {
+  const original = findings.find((finding) => finding.id === entry.id);
+  if (original === void 0) return false;
+  if (original.outcome === "fixed") {
+    original.outcome = "open";
+    original.notes.push("re-reported after its fix");
+  }
+  return true;
+};
 var addFindings = (context, source, raw) => {
   const { findings } = context.state;
   const head = git(context, "rev-parse", "HEAD");
@@ -30799,13 +30828,14 @@ var addFindings = (context, source, raw) => {
   let count = findings.filter((finding) => finding.source === source).length;
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
-  ).map((entry) => {
+  ).filter((entry) => !isReReport(findings, entry)).map((entry) => {
     count += 1;
     return {
       category: stringOrEmpty(entry.category) || "defect",
       failureScenario: stringOrEmpty(entry.failure_scenario),
       file: repoRelative(context, stringOrEmpty(entry.file)),
       id: `${source}#${count}`,
+      isFlaggedSecurity: entry.security === true,
       isSecurity: entry.security === true,
       line: Number.isInteger(entry.line) ? entry.line : void 0,
       notes: [],
@@ -30816,7 +30846,6 @@ var addFindings = (context, source, raw) => {
       summary: stringOrEmpty(entry.summary)
     };
   });
-  markRunSecurity(added, runSecuritySet([...findings, ...added]));
   findings.push(...added);
   markRunSecurity(findings, runSecuritySet(findings));
   if (added.some((finding) => finding.isSecurity)) markSecuritySeen(context);
@@ -32101,9 +32130,11 @@ var judgeFinding = async (context, finding, why) => {
     reasoning: reply.reasoning ?? ""
   };
   const reasoning = ruling.reasoning.slice(0, RULING_REASONING_LIMIT);
-  context.state.rulings.push(
-    finding.isSecurity ? `Judge on a security finding: ${ruling.decision}.` : `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${reasoning}`
-  );
+  context.state.rulings.push({
+    findingId: finding.id,
+    securityText: `Judge on a security finding: ${ruling.decision}.`,
+    text: `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${reasoning}`
+  });
   logEvent(context, {
     asked: ruling.asked,
     decision: ruling.decision,
@@ -32206,7 +32237,9 @@ var toRecordFinding = ({
   severity,
   summary
 });
-var recheckFindings = (findings) => findings.filter((finding) => !finding.isSecurity && finding.outcome !== "refuted").map((finding) => toRecordFinding(finding));
+var isRecheckable = (finding) => !finding.isSecurity && (finding.outcome === "open" || finding.outcome === "fixed");
+var recheckFindings = (findings) => findings.filter(isRecheckable).map((finding) => toRecordFinding(finding));
+var recheckRunFindings = (findings) => findings.filter(isRecheckable).map((finding) => ({ id: finding.id, ...toRecordFinding(finding) }));
 
 // src/audit/pr-review.ts
 var ATTEMPTS = 2;
@@ -32223,7 +32256,7 @@ var narrowToDelta = (context, bundle) => {
     from: since,
     label: "pr-review",
     paths,
-    priorFindings: recheckFindings(context.state.findings),
+    priorFindings: recheckRunFindings(context.state.findings),
     to: "HEAD"
   });
   const delta = scope === void 0 ? void 0 : context.effects.readFile(scope.contextFile);
@@ -32843,7 +32876,7 @@ var fixReviewRange = (context, step, fix) => {
     from: fix.before,
     label: step,
     paths,
-    priorFindings: recheckFindings(context.state.findings),
+    priorFindings: recheckRunFindings(context.state.findings),
     to: fix.after
   });
   if (scope === void 0) {
@@ -35075,8 +35108,10 @@ var tierFields = (published) => {
   return {
     ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
     findings: [
-      // The prose tier runs no code review, so what the seed left still stands.
-      ...narrow?.tier === "prose" ? narrow.priorFindings : [],
+      // The prose tier runs no code review, so what the seed left still stands,
+      // unless this run raised a security finding: the seed's findings were
+      // never checked against it, and the next run is full anyway.
+      ...narrow?.tier === "prose" && !holdsSecurity(published.findings) ? narrow.priorFindings : [],
       ...recheckFindings(published.findings)
     ],
     pr_reviewed: prReviewedHead !== void 0,
@@ -35469,9 +35504,14 @@ var runAudit = async (effects, options, flow) => {
   removeChildSettings(effects, preflight.auditFolder);
   await progress.stop();
   const head = effects.run("git", ["-C", options.root, "rev-parse", "HEAD"]).stdout.trim();
+  const publicText = publicRunText(
+    session.state.rulings,
+    calls,
+    session.state.findings
+  );
   const summary = {
     ...session.state,
-    calls,
+    calls: publicText.calls,
     head,
     isSpecialistRequested: options.isSpecialist,
     pricedCalls: priceCalls(
@@ -35485,6 +35525,7 @@ var runAudit = async (effects, options, flow) => {
       effects.now().toISOString().slice(0, 10)
     ),
     reason: stop2.reason,
+    rulings: publicText.rulings,
     stoppingFindings: acceptableStopping(stop2.stopping, session.state.findings),
     verdict: stop2.verdict,
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1e3)

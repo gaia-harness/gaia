@@ -7,17 +7,21 @@
  * another run: a pull request that ever raised a security finding is audited
  * in full from then on (`security-seen.ts`).
  */
-import type {Finding} from './state.js';
+import type {Finding, ModelCallRecord, Ruling} from './state.js';
 
 /** The files of this run's security findings, or every file when one names none. */
 export type RunSecuritySet = {files: ReadonlySet<string>; isEveryFile: boolean};
 
-/** The set from this run's findings: each non-refuted security finding's file. */
+// The reviewer's own flag; a finding built without one counts its mark.
+const isFlagged = (finding: Finding): boolean =>
+  finding.isFlaggedSecurity ?? finding.isSecurity;
+
+/** The set from this run's findings: each non-refuted flagged finding's file. */
 export const runSecuritySet = (
   findings: readonly Finding[]
 ): RunSecuritySet => {
   const security = findings.filter(
-    (finding) => finding.isSecurity && finding.outcome !== 'refuted'
+    (finding) => isFlagged(finding) && finding.outcome !== 'refuted'
   );
 
   return {
@@ -33,18 +37,66 @@ export const holdsSecurity = (findings: readonly Finding[]): boolean =>
   runSecuritySet(findings).files.size > 0;
 
 /**
- * Marks as security every finding of `findings` the set covers, in place, and
- * returns them. Applied as findings enter state and again before publishing.
+ * Sets each finding's mark, in place, to its own flag or the set's cover, and
+ * returns them: a mark the set gave is taken back once the set no longer
+ * covers the file. Applied as findings enter state and again before publishing.
  */
 export const markRunSecurity = <Marked extends Finding>(
   findings: Marked[],
   set: RunSecuritySet
 ): Marked[] => {
   for (const finding of findings) {
-    if (set.isEveryFile || set.files.has(finding.file)) {
-      finding.isSecurity = true;
-    }
+    finding.isSecurity =
+      isFlagged(finding) || set.isEveryFile || set.files.has(finding.file);
   }
 
   return findings;
+};
+
+/** The ids of `findings` the set covers or that carry the security mark. */
+const securityIds = (findings: readonly Finding[]): ReadonlySet<string> => {
+  const set = runSecuritySet(findings);
+
+  return new Set(
+    findings
+      .filter(
+        (finding) =>
+          finding.isSecurity || set.isEveryFile || set.files.has(finding.file)
+      )
+      .map((finding) => finding.id)
+  );
+};
+
+/**
+ * The rulings and call labels as the public comment shows them, by the
+ * findings' final security marks: a ruling or a step label written before its
+ * finding was marked security would otherwise publish its id, location and
+ * reasoning.
+ */
+export const publicRunText = (
+  rulings: readonly Ruling[],
+  calls: readonly ModelCallRecord[],
+  findings: readonly Finding[]
+): {calls: ModelCallRecord[]; rulings: string[]} => {
+  const ids = securityIds(findings);
+  // A label names a finding by its whole id: `review#1` must not match inside
+  // `review#10` or `fix-review#1`.
+  const alternatives = [...ids]
+    .map((id) => id.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`))
+    .join('|');
+  const idPattern =
+    ids.size === 0 ?
+      undefined
+    : new RegExp(String.raw`(?<![\w#-])(${alternatives})(?![\w#-])`, 'g');
+
+  return {
+    calls: calls.map((call) =>
+      idPattern === undefined ? call : (
+        {...call, label: call.label.replace(idPattern, 'a security finding')}
+      )
+    ),
+    rulings: rulings.map((ruling) =>
+      ids.has(ruling.findingId) ? ruling.securityText : ruling.text
+    ),
+  };
 };

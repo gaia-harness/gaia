@@ -1,9 +1,12 @@
 import {describe, expect, test} from 'vitest';
+import {challengeFindings} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import {judgeFinding} from '../judge.js';
 import {publishVerdict} from '../publish.js';
 import {addFindings} from '../review.js';
-import type {Finding, FlowContext} from '../state.js';
+import {publicRunText} from '../run-security.js';
+import {isUnfixedSecurity} from '../security-record.js';
+import type {Finding, FlowContext, ModelCallRecord} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fakeEffects, ok} from './fake-effects.js';
@@ -127,6 +130,44 @@ describe('a finding in a file holding this run security finding is security', ()
   });
 });
 
+// A model call wrapper that keeps each call's record, as the driver does.
+const recording = (call: FlowContext['call']) => {
+  const calls: ModelCallRecord[] = [];
+
+  return {
+    call: async (...input: Parameters<FlowContext['call']>) => {
+      const result = await call(...input);
+
+      calls.push(result.record);
+
+      return result;
+    },
+    calls,
+  };
+};
+
+const publicRulings = (context: FlowContext): string[] =>
+  publicRunText(context.state.rulings, [], context.state.findings).rulings;
+
+// The public text a run publishes, built after a stage marked the finding
+// security only once the judge or challenger had already named it.
+const publishedAfterLateMark = (
+  context: FlowContext,
+  calls: readonly ModelCallRecord[]
+): string => {
+  addFindings(context, 'fix-review-1', [
+    {file: 'src/a.ts', security: true, summary: 'flagged'},
+  ]);
+
+  const text = publicRunText(
+    context.state.rulings,
+    calls,
+    context.state.findings
+  );
+
+  return JSON.stringify(text);
+};
+
 describe('a security finding added after one in the same file', () => {
   test('keeps the earlier finding out of the judge ruling', async () => {
     const context = worldContext(
@@ -147,7 +188,7 @@ describe('a security finding added after one in the same file', () => {
 
     await judgeFinding(context, earlier!, 'still standing');
 
-    expect(context.state.rulings).toEqual([
+    expect(publicRulings(context)).toEqual([
       'Judge on a security finding: park.',
     ]);
   });
@@ -188,12 +229,120 @@ describe('a security finding added after one in the same file', () => {
         await judgeFinding(context, finding, 'still standing');
       }
 
-      expect(context.state.rulings).toEqual([
+      expect(publicRulings(context)).toEqual([
         'Judge on a security finding: park.',
         'Judge on a security finding: park.',
       ]);
     }
   );
+});
+
+describe('a security finding added after a ruling on a finding in its file', () => {
+  test('keeps the earlier judge ruling and its step label free of the id, location and reasoning', async () => {
+    const reasoning = 'the open hole';
+    const {call, calls} = recording(
+      scriptedCalls([() => ({structured: {decision: 'park', reasoning}})]).call
+    );
+    const context = worldContext(worldEffects(newWorld()), call);
+    const [earlier] = addFindings(context, 'review', [
+      {file: 'src/a.ts', line: 12, severity: 'Major', summary: 'plain'},
+    ]);
+
+    await judgeFinding(context, earlier!, 'still standing');
+    expect(JSON.stringify(calls)).toContain(earlier!.id);
+
+    const published = publishedAfterLateMark(context, calls);
+
+    expect(publicRulings(context)).toEqual([
+      'Judge on a security finding: park.',
+    ]);
+
+    for (const leak of [earlier!.id, 'src/a.ts', reasoning]) {
+      expect(published).not.toContain(leak);
+    }
+  });
+
+  test('keeps the earlier challenger step label free of the id', async () => {
+    const {call, calls} = recording(
+      scriptedCalls([() => ({result: 'STANDS the guard is missing'})]).call
+    );
+    const context = worldContext(worldEffects(newWorld()), call);
+    const [earlier] = addFindings(context, 'review', [
+      {file: 'src/a.ts', line: 12, severity: 'Major', summary: 'plain'},
+    ]);
+
+    await challengeFindings(context, [earlier!]);
+    expect(calls.map((record) => record.label)).toEqual([
+      `Second look: ${earlier!.id}`,
+    ]);
+
+    const published = publishedAfterLateMark(context, calls);
+
+    expect(published).toContain('Second look: a security finding');
+    expect(published).not.toContain(earlier!.id);
+  });
+
+  test('leaves an id that only starts with a security finding id unredacted', () => {
+    const findings = [
+      {file: 'src/a.ts', id: 'review#1', isSecurity: true},
+      {file: 'src/b.ts', id: 'review#10', isSecurity: false},
+    ] as unknown as Finding[];
+    const calls = [{label: 'Second look: review#10'}] as ModelCallRecord[];
+
+    expect(publicRunText([], calls, findings).calls[0]?.label).toBe(
+      'Second look: review#10'
+    );
+  });
+});
+
+describe('a security finding that is refuted', () => {
+  test('takes back the mark it gave the other findings in its file', () => {
+    const context = flowContext();
+    const [plain, flagged] = addFindings(context, 'review', [
+      {file: 'src/a.ts', summary: 'plain'},
+      {file: 'src/a.ts', security: true, summary: 'flagged'},
+    ]);
+
+    expect(plain?.isSecurity).toBe(true);
+    flagged!.outcome = 'refuted';
+    addFindings(context, 'ci', []);
+
+    expect([plain?.isSecurity, flagged?.isSecurity]).toEqual([false, true]);
+  });
+
+  test('leaves a refuted finding out of the unfixed security record', () => {
+    const context = flowContext();
+    const [plain] = addFindings(context, 'review', [
+      {file: 'src/a.ts', summary: 'plain'},
+      {file: 'src/a.ts', security: true, summary: 'flagged'},
+    ]);
+
+    plain!.outcome = 'refuted';
+
+    expect(context.state.findings.filter(isUnfixedSecurity)).toHaveLength(1);
+  });
+});
+
+describe('a scoped review that re-reports a finding by its id', () => {
+  test('adds no duplicate and reopens a fixed finding', () => {
+    const context = flowContext();
+    const [open, fixed] = addFindings(context, 'review', [
+      {file: 'src/a.ts', summary: 'open one'},
+      {file: 'src/b.ts', summary: 'fixed one'},
+    ]);
+
+    fixed!.outcome = 'fixed';
+
+    const added = addFindings(context, 'fix-review-1', [
+      {file: 'src/a.ts', id: open!.id, summary: 'open one'},
+      {file: 'src/b.ts', id: fixed!.id, summary: 'fixed one'},
+      {file: 'src/c.ts', summary: 'new one'},
+    ]);
+
+    expect(added.map((finding) => finding.summary)).toEqual(['new one']);
+    expect(context.state.findings).toHaveLength(3);
+    expect([open?.outcome, fixed?.outcome]).toEqual(['open', 'open']);
+  });
 });
 
 describe('the pull request security marker', () => {

@@ -331,6 +331,58 @@ PATHS
   [ "$output" = "$(printf '%s\t%s\n' wiki/a.md -)" ]
 }
 
+# bats test_tags=protected
+@test "derived wiki scope: grep.lineNumber and grep.column in git config still derive the named pages" {
+  local fixture="$BATS_TEST_TMPDIR/derived-grep-config"
+  mkdir -p "$fixture"
+  write_wiki_fixture "$fixture"
+  git -C "$fixture" config grep.lineNumber true
+  git -C "$fixture" config grep.column true
+  run bash -c '. "$1"; audit_scope_init "$2" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" <<'PATHS'
+wiki/concepts/A Page.md
+wiki/concepts/C.md
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s\n' 'wiki/concepts/A Page.md' audited wiki/concepts/C.md audited)" ]
+}
+
+# bats test_tags=protected
+@test "derived wiki scope: a named page the branch deleted is audited when the init names a page base" {
+  local fixture="$BATS_TEST_TMPDIR/derived-deleted" base
+  mkdir -p "$fixture"
+  write_wiki_fixture "$fixture"
+  base="$(git -C "$fixture" rev-parse HEAD)"
+  git -C "$fixture" rm --quiet "wiki/concepts/A Page.md"
+  git -C "$fixture" commit --quiet -m "delete a named page"
+  run bash -c '. "$1"; audit_scope_init "$2" "" "" "" "" "$3" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" "$base" <<'PATHS'
+wiki/concepts/A Page.md
+wiki/concepts/B.md
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s\n' 'wiki/concepts/A Page.md' audited wiki/concepts/B.md -)" ]
+}
+
+@test "derived wiki scope: an unreadable page base fails the init" {
+  local fixture="$BATS_TEST_TMPDIR/derived-bad-base"
+  mkdir -p "$fixture"
+  write_wiki_fixture "$fixture"
+  run bash -c '. "$1"; audit_scope_init "$2" "" "" "" "" no-such-ref' _ "$SCOPE_LIBRARY" "$fixture"
+  [ "$status" -ne 0 ]
+}
+
+# A failed match step is a set that was never computed, so the init refuses
+# rather than answering with an empty set: an awk wrapper fails only that step.
+@test "derived wiki scope: a failed page match fails the init instead of returning an empty set" {
+  local fixture="$BATS_TEST_TMPDIR/derived-awk-fail" wrapper="$BATS_TEST_TMPDIR/awk-wrapper" real_awk
+  mkdir -p "$fixture" "$wrapper"
+  write_wiki_fixture "$fixture"
+  real_awk="$(command -v awk)"
+  printf '#!/usr/bin/env bash\ncase "$*" in *"seen["*) exit 2 ;; esac\nexec "%s" "$@"\n' "$real_awk" > "$wrapper/awk"
+  chmod +x "$wrapper/awk"
+  run env PATH="$wrapper:$PATH" bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+  [ "$status" -ne 0 ]
+}
+
 # The set costs one `git grep` per init, never one per page or path: a git
 # wrapper on PATH counts the grep calls one init makes over three pages.
 @test "derived wiki scope: one init runs exactly one git grep" {

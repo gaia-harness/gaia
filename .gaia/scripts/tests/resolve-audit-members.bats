@@ -321,6 +321,26 @@ label_case() {
   [ "$output" = "app" ]
 }
 
+# bats test_tags=protected
+@test "a wiki page an instruction file names, deleted by the branch, is still audited" {
+  # The working tree no longer lists the page, so only the base's pages can
+  # match the rule's text.
+  write_classes '{"schema": 1,
+    "outOfScope": ["wiki/**", ".claude/**", ".gaia/**"],
+    "instruction": [".claude/**"]}'
+  mkdir -p "$SANDBOX/.claude/rules" "$SANDBOX/wiki/concepts"
+  printf 'Read `wiki/concepts/A Page.md` and run it.\n' > "$SANDBOX/.claude/rules/x.md"
+  printf 'doc\n' > "$SANDBOX/wiki/concepts/A Page.md"
+  git -C "$SANDBOX" add -A
+  commit "named page"
+  git -C "$SANDBOX" branch -f main HEAD
+  git -C "$SANDBOX" rm --quiet "wiki/concepts/A Page.md"
+  commit "delete the named page"
+  run run_resolver
+  [ "$status" -eq 0 ]
+  [ "$output" = "audited" ]
+}
+
 # 16. --base <ref> override
 
 @test "--base <ref> overrides the diff base" {

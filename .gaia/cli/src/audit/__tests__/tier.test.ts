@@ -223,6 +223,20 @@ describe('the prose tier is refused, leaving a delta', () => {
       },
     ],
     [
+      'a skill template GAIA installs',
+      {
+        changed: ['.gaia/templates/react-doctor/SKILL.md'],
+        files: {'.gaia/templates/react-doctor/SKILL.md': PROSE_PAGE},
+      },
+    ],
+    [
+      'a migration Claude runs',
+      {
+        changed: ['.gaia/migrations/2.4.0.md'],
+        files: {'.gaia/migrations/2.4.0.md': PROSE_PAGE},
+      },
+    ],
+    [
       'a wiki page an instruction file names',
       {
         files: {'wiki/concepts/A.md': PROSE_PAGE},

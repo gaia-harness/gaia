@@ -70,7 +70,7 @@ export const writeReviewScope = (
     from: string;
     label: string;
     paths: readonly string[];
-    priorFindings: readonly RecordFinding[];
+    priorFindings: readonly PriorFinding[];
     to: string;
   }
 ): ReviewScope | undefined => {
@@ -158,13 +158,29 @@ const toRecordFinding = ({
 });
 
 /**
- * The findings a later review re-checks: every non-security one that was not
- * refuted. A `fixed` outcome is only the fixer's claim, which a review is
- * there to test. A security finding is never handed on.
+ * A finding a scoped review re-checks. Within one run it carries its id, which
+ * the review echoes on a re-report; a record's findings carry none, since the
+ * next run numbers its own.
  */
+export type PriorFinding = RecordFinding & {id?: string};
+
+// Open findings, and fixed ones: a `fixed` outcome is only the fixer's claim,
+// which a review is there to test. A settled outcome (recorded, disputed,
+// polish, protected) is not reopened, and a security finding is never handed on.
+const isRecheckable = (finding: Finding): boolean =>
+  !finding.isSecurity &&
+  (finding.outcome === 'open' || finding.outcome === 'fixed');
+
+/** The findings a later run's review re-checks. */
 export const recheckFindings = (
   findings: readonly Finding[]
 ): RecordFinding[] =>
+  findings.filter(isRecheckable).map((finding) => toRecordFinding(finding));
+
+/** The findings a scoped review in this run re-checks, with their ids. */
+export const recheckRunFindings = (
+  findings: readonly Finding[]
+): PriorFinding[] =>
   findings
-    .filter((finding) => !finding.isSecurity && finding.outcome !== 'refuted')
-    .map((finding) => toRecordFinding(finding));
+    .filter(isRecheckable)
+    .map((finding) => ({id: finding.id, ...toRecordFinding(finding)}));

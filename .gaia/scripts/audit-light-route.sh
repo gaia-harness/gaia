@@ -210,7 +210,7 @@ light_route_main() {
     paths_newline_separated="${paths_newline_separated}${LIGHT_DELTA_PATH[$index]}"$'\n'
     index=$((index + 1))
   done
-  audit_scope_init "$root" 2>/dev/null || _light_route_finish full unclassifiable-path
+  audit_scope_init "$root" "" "" "" "" "$merge_base" 2>/dev/null || _light_route_finish full unclassifiable-path
   audit_scope_release_context "$root" "$main_reference"
   local hard_full_globs
   hard_full_globs="$(audit_scope_light_hard_full)"

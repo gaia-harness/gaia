@@ -172,6 +172,27 @@ describe('a fix review', () => {
     expect(prior).not.toContain('refuted one');
   });
 
+  test('hands on only open and fixed findings, each with its id', () => {
+    const context = contextFor();
+    // subset of .gaia/cli/src/audit/state.ts#findingOutcomes
+    const settled = ['recorded', 'disputed', 'polish', 'protected'] as const;
+
+    context.state.findings.push(
+      finding({id: 'review#1', summary: 'still open'}),
+      finding({id: 'review#2', outcome: 'fixed', summary: 'claimed fixed'}),
+      ...settled.map((outcome, index) =>
+        finding({id: `review#${index + 3}`, outcome, summary: outcome})
+      )
+    );
+
+    const scoped = fixReviewRange(context, 'fix-review-1', fix);
+    const prior = JSON.parse(
+      context.effects.files.get(scoped.scope?.priorFindingsFile ?? '') ?? '[]'
+    ) as {id?: string}[];
+
+    expect(prior.map((entry) => entry.id)).toEqual(['review#1', 'review#2']);
+  });
+
   test('re-reviews the whole branch when the fix touched a protected path', () => {
     expect(
       fixReviewRange(
@@ -237,6 +258,18 @@ describe('the record fields', () => {
 
     expect(fields).toMatchObject({findings: [], reviewed: false, tier: 'full'});
     expect(fields.reviewed_head).toBeUndefined();
+  });
+
+  test('the prose tier carries nothing from its seed once the run raised a security finding', () => {
+    expect(
+      tierFields(
+        summary({
+          findings: [finding({isSecurity: true})],
+          reviewedHead: 'e'.repeat(40),
+          tier: delta({tier: 'prose'}),
+        })
+      ).findings
+    ).toEqual([]);
   });
 
   test('the prose tier carries what its seed left', () => {

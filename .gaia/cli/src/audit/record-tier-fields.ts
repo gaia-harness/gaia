@@ -2,6 +2,7 @@
 import type {AuditSummary} from './comment.js';
 import type {AuditRecord} from './record.js';
 import {recheckFindings} from './review-scope.js';
+import {holdsSecurity} from './run-security.js';
 
 /**
  * This run's tier and ancestor, whether its first review finished and the
@@ -35,8 +36,12 @@ export const tierFields = (
   return {
     ...(narrow === undefined ? {} : {ancestor: narrow.ancestor}),
     findings: [
-      // The prose tier runs no code review, so what the seed left still stands.
-      ...(narrow?.tier === 'prose' ? narrow.priorFindings : []),
+      // The prose tier runs no code review, so what the seed left still stands,
+      // unless this run raised a security finding: the seed's findings were
+      // never checked against it, and the next run is full anyway.
+      ...(narrow?.tier === 'prose' && !holdsSecurity(published.findings) ?
+        narrow.priorFindings
+      : []),
       ...recheckFindings(published.findings),
     ],
     pr_reviewed: prReviewedHead !== undefined,

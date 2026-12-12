@@ -67,6 +67,11 @@ export type Finding = {
   failureScenario: string;
   file: string;
   id: string;
+  /**
+   * The reviewer's own security flag. `isSecurity` is this flag or this run's
+   * shared-file rule (`run-security.ts`), recomputed as findings change.
+   */
+  isFlaggedSecurity?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
   line?: number;
@@ -88,7 +93,6 @@ export type Finding = {
 /** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
 export type Leftover = LeftoverEntry;
 
-/** One supervised model call, as the comment's cost table reads it. */
 export type ModelCallRecord = {
   /** The CLI's own figure, kept beside the ledger-priced one. */
   cliCostUsd: number;
@@ -107,6 +111,13 @@ export type ModelCallRecord = {
 };
 
 export type RecordVerdict = (typeof recordVerdicts)[number];
+
+/** One supervised model call, as the comment's cost table reads it. */
+/**
+ * A judge ruling: `text` is its public line while its finding is not security,
+ * `securityText` once it is, whenever in the run the mark arrives.
+ */
+export type Ruling = {findingId: string; securityText: string; text: string};
 
 /** One timed run of a stage that makes no model call, for the cost table. */
 export type StageTiming = {endMs: number; name: string; startMs: number};
@@ -182,7 +193,7 @@ export type AuditState = {
   reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
-  rulings: string[];
+  rulings: Ruling[];
   securityTests: SecurityTestRecord[];
   /** The head the specialist-audit signal read; set with the signal. */
   signalHead?: string;

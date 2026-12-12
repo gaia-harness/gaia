@@ -214,6 +214,27 @@ const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
 };
 
 /**
+ * Whether `entry` re-reports a finding this run already holds, by the id a
+ * scoped review echoes from its prior findings. A re-reported fixed finding
+ * is open again, since its fix did not hold; any other keeps its outcome.
+ */
+const isReReport = (
+  findings: readonly Finding[],
+  entry: Record<string, unknown>
+): boolean => {
+  const original = findings.find((finding) => finding.id === entry.id);
+
+  if (original === undefined) return false;
+
+  if (original.outcome === 'fixed') {
+    original.outcome = 'open';
+    original.notes.push('re-reported after its fix');
+  }
+
+  return true;
+};
+
+/**
  * Adds a reviewer's raw findings to the audit's state as open findings and
  * returns them; an unknown severity reads as Major so it is challenged. Every
  * stage adds through here, so each applies this run's security set.
@@ -234,6 +255,7 @@ export const addFindings = (
       (entry): entry is Record<string, unknown> =>
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
+    .filter((entry) => !isReReport(findings, entry))
     .map((entry): Finding => {
       count += 1;
 
@@ -242,6 +264,7 @@ export const addFindings = (
         failureScenario: stringOrEmpty(entry.failure_scenario),
         file: repoRelative(context, stringOrEmpty(entry.file)),
         id: `${source}#${count}`,
+        isFlaggedSecurity: entry.security === true,
         isSecurity: entry.security === true,
         line: Number.isInteger(entry.line) ? (entry.line as number) : undefined,
         notes: [],
@@ -253,12 +276,10 @@ export const addFindings = (
       };
     });
 
-  // The set includes `added` itself, so two findings of one answer that
-  // share a file agree.
-  markRunSecurity(added, runSecuritySet([...findings, ...added]));
   findings.push(...added);
-  // Earlier findings too: a later stage picks public or private wording from
-  // the flag, and that text is built before the publish backstop runs.
+  // Every finding, new and earlier: two findings of one answer that share a
+  // file agree, and a later stage picks public or private wording from the
+  // flag before the publish backstop runs.
   markRunSecurity(findings, runSecuritySet(findings));
 
   // Written before anything publishes, whatever the verdict.
