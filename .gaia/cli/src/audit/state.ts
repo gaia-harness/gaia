@@ -78,7 +78,7 @@ export type Finding = {
   isFlaggedSecurity?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
-  /** Set once any listing in the run fails, on every finding present then or added by that add, so a file may not match the one another spelling names. */
+  /** Set when a tracked-file listing fails, on every finding present then and every one `addFindings` adds in that call, so its file may not match the one another spelling names. */
   isUnlisted?: boolean;
   line?: number;
   /** What each step said about it, oldest first; the judge reads them. */
