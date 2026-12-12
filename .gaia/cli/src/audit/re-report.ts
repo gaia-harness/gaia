@@ -2,8 +2,9 @@
  * What a review's re-report, under the id a scoped review echoes, does to the
  * finding this run already holds.
  */
-import {repoRelative} from './repo-relative.js';
-import {comparableFile, isFlagged} from './run-security.js';
+import {repoRelative, trackedPath} from './repo-relative.js';
+import type {TrackedIndex} from './repo-relative.js';
+import {comparableFile, findingFile, isFlagged} from './run-security.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, severities} from './state.js';
 import {stringOrEmpty} from './step-helpers.js';
@@ -14,6 +15,17 @@ export const namedSeverity = (value: unknown): Severity | undefined =>
     (tier) =>
       typeof value === 'string' && tier.toLowerCase() === value.toLowerCase()
   );
+
+// The finding names the file a re-report cited, and the tracked file it matched.
+const takeFile = (
+  finding: Finding,
+  file: string,
+  trackedFile: string | undefined
+): void => {
+  finding.file = file;
+
+  if (trackedFile !== undefined) finding.trackedFile = trackedFile;
+};
 
 // A repeated note tells the judge nothing new.
 const noteOnce = ({notes}: Finding, text: string): void => {
@@ -51,7 +63,8 @@ type ReReport = {
  */
 export const absorbReReport = (
   context: FlowContext,
-  entry: Record<string, unknown>
+  entry: Record<string, unknown>,
+  tracked: TrackedIndex | undefined
 ): ReReport | undefined => {
   const original = context.state.findings.find(
     (finding) => finding.id === entry.id
@@ -60,8 +73,9 @@ export const absorbReReport = (
   if (original === undefined) return undefined;
 
   const file = repoRelative(context, stringOrEmpty(entry.file));
-  const named = comparableFile(file);
-  const originalNamed = comparableFile(original.file);
+  const trackedFile = trackedPath(file, tracked);
+  const named = trackedFile ?? comparableFile(file);
+  const originalNamed = findingFile(original);
   // A blank file on either side names no other place.
   const isElsewhere =
     named !== '' && originalNamed !== '' && named !== originalNamed;
@@ -82,7 +96,7 @@ export const absorbReReport = (
 
   // A fileless security finding covers every file; naming one would narrow it.
   if (originalNamed === '' && named !== '' && !isFlagged(original)) {
-    original.file = file;
+    takeFile(original, file, trackedFile);
   }
 
   const severity = namedSeverity(entry.severity);

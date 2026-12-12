@@ -8,7 +8,14 @@ import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
 import {absorbReReport, namedSeverity} from './re-report.js';
-import {repoRelative} from './repo-relative.js';
+import {
+  branchFiles,
+  growIndex,
+  repoRelative,
+  trackedFiles,
+  trackedPath,
+} from './repo-relative.js';
+import type {TrackedIndex} from './repo-relative.js';
 import type {ReviewScope} from './review-scope.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {scopePrompt} from './scope-prompt.js';
@@ -169,6 +176,61 @@ const lastJsonArray = (text: string): undefined | unknown[] => {
 const readSeverity = (value: unknown): Severity =>
   namedSeverity(value) ?? 'Major';
 
+type TrackedListing = {isUnlisted: boolean; tracked: TrackedIndex | undefined};
+
+// The run's one index and the head it last took files at.
+const runIndex = new WeakMap<
+  FlowContext['state'],
+  {head: string; tracked: TrackedIndex}
+>();
+
+/**
+ * The tracked set for one add, built once per run and only ever grown, so a
+ * file a fix commit deletes or renames stays in it. A moved head adds the
+ * files the branch changes, for those a fix commit created. A finding added
+ * while git could not list takes its tracked file once it can, so all of a
+ * run's findings compare by one key. A failed listing marks every earlier
+ * finding `isUnlisted`, so it counts for the whole run even when the add it
+ * failed on creates none. An unread head lists again.
+ */
+const runTrackedFiles = (
+  context: FlowContext,
+  head: string
+): TrackedListing => {
+  const built = runIndex.get(context.state);
+
+  if (built !== undefined && head !== '' && head === built.head) {
+    return {isUnlisted: false, tracked: built.tracked};
+  }
+
+  const listed =
+    built === undefined ? trackedFiles(context) : branchFiles(context);
+
+  if (listed === undefined) {
+    for (const finding of context.state.findings) finding.isUnlisted = true;
+
+    return {isUnlisted: true, tracked: built?.tracked};
+  }
+
+  const tracked = built?.tracked ?? {files: new Set<string>(), longest: 0};
+  const sizeBefore = tracked.files.size;
+
+  growIndex(tracked, listed);
+  runIndex.set(context.state, {head, tracked});
+
+  // No new path means no unmatched finding can match now.
+  if (tracked.files.size > sizeBefore) {
+    for (const finding of context.state.findings) {
+      const trackedFile =
+        finding.trackedFile ?? trackedPath(finding.file, tracked);
+
+      if (trackedFile !== undefined) finding.trackedFile = trackedFile;
+    }
+  }
+
+  return {isUnlisted: false, tracked};
+};
+
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
  * returns the ones it added. A re-report by id and file adds none; an entry
@@ -186,8 +248,16 @@ export const addFindings = (
   // The commit the finding's `line` counts in, since a later fix shifts lines.
   const head = git(context, 'rev-parse', 'HEAD');
   const sha = head.stdout.trim();
-  const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : '';
+  // A SHA-1 or a SHA-256 object id.
+  const raisedAt =
+    head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha) ?
+      sha
+    : '';
   let count = findings.filter((finding) => finding.source === source).length;
+  const {isUnlisted, tracked} =
+    raw.length === 0 ?
+      {isUnlisted: false, tracked: undefined}
+    : runTrackedFiles(context, raisedAt);
   const reFlagged: Finding[] = [];
   const added = raw
     .filter(
@@ -195,7 +265,7 @@ export const addFindings = (
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
     .filter((entry) => {
-      const reReport = absorbReReport(context, entry);
+      const reReport = absorbReReport(context, entry, tracked);
 
       if (reReport === undefined) return true;
 
@@ -205,11 +275,13 @@ export const addFindings = (
     })
     .map((entry): Finding => {
       count += 1;
+      const file = repoRelative(context, stringOrEmpty(entry.file));
+      const trackedFile = trackedPath(file, tracked);
 
       return {
         category: stringOrEmpty(entry.category) || 'defect',
         failureScenario: stringOrEmpty(entry.failure_scenario),
-        file: repoRelative(context, stringOrEmpty(entry.file)),
+        file,
         id: `${source}#${count}`,
         isFlaggedSecurity: entry.security === true,
         isSecurity: entry.security === true,
@@ -220,6 +292,8 @@ export const addFindings = (
         severity: readSeverity(entry.severity),
         source,
         summary: stringOrEmpty(entry.summary),
+        ...(trackedFile === undefined ? {} : {trackedFile}),
+        ...(isUnlisted ? {isUnlisted: true} : {}),
       };
     });
 

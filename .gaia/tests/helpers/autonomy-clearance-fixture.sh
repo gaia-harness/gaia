@@ -3,8 +3,8 @@
 #
 # Shared by the autonomy clearance suites (.gaia/tests/hooks/autonomy-clearance.bats
 # and autonomy-clearance-hook.bats) and autonomy-gate.bats: load the clearance
-# with the arm under a given shell, and run the gate hook under a live autonomy
-# switch.
+# with the arm under a given shell, run the gate hook under a live autonomy
+# switch, and copy the hook with a scan deadline no loaded host reaches.
 
 # clearance_setup: set REPO_ROOT, LIBRARY and SHELLS. On a Mac /bin/bash is bash
 # 3.2, whose splitting and here-strings differ; Linux CI runs bash 5 twice.

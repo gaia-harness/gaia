@@ -13,6 +13,7 @@ import {upsertSummaryComment} from '../publish-comments.js';
 import {publishVerdict, statusDescription, writeRecord} from '../publish.js';
 import {recordDirectory} from '../record.js';
 import type {AuditRecord} from '../record.js';
+import type {Finding} from '../state.js';
 import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import {
@@ -596,6 +597,135 @@ describe('publishVerdict', () => {
         run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
       )?.args
     ).toEqual(expect.arrayContaining(['--reason', 'audit', '--pr', '12']));
+  });
+
+  test('a park on a moved PR head keeps its own reason', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+    const published = publishVerdict(
+      contextFor(effects),
+      summary({reason: 'the prose fix left 2 unfixed', verdict: 'parked'})
+    );
+
+    expect(published.reason).toContain('the prose fix left 2 unfixed');
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      'the prose fix left 2 unfixed'
+    );
+
+    const events = (effects.files.get(`${FOLDER}/events.jsonl`) ?? '')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as {kind: string; reason?: string});
+
+    expect(events.find(({kind}) => kind === 'published')?.reason).toContain(
+      'the prose fix left 2 unfixed'
+    );
+  });
+
+  test('a long reason on a moved PR head does not cut the mismatch from the status', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        reason: `the prose fix left 2 unfixed: ${'long detail '.repeat(20)}`,
+        stoppingFindings: [{id: 'review#1'} as Finding],
+        verdict: 'parked',
+      })
+    );
+
+    expect(
+      effects.runs.find((run) => run.args.includes('context=GAIA-Audit'))?.args
+    ).toContainEqual(
+      expect.stringMatching(
+        /^description=parked: the prose fix.*; not the audited head, no finding listed to accept$/u
+      )
+    );
+  });
+
+  test('a long reason on a moved PR head does not cut the mismatch from the park detail', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        reason: `the prose fix left many unfixed: ${'long detail '.repeat(200)}`,
+        stoppingFindings: [{id: 'review#1'} as Finding],
+        verdict: 'parked',
+      })
+    );
+
+    const park = effects.runs.find((run) =>
+      run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
+    );
+    const detail = park?.args[park.args.indexOf('--detail') + 1];
+
+    expect(detail).toContain('is not the audited head');
+    expect(detail).toContain(
+      'run the audit again once the PR head is the audited head'
+    );
+    expect(detail).toContain('the prose fix left many unfixed');
+    expect(detail?.startsWith('the prose fix left many unfixed')).toBe(true);
+  });
+
+  test('a park on a moved PR head says its stopping findings are not listed', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+    const published = publishVerdict(
+      contextFor(effects),
+      summary({
+        reason: 'the prose fix left 2 unfixed',
+        stoppingFindings: [{id: 'review#1'} as Finding],
+        verdict: 'parked',
+      })
+    );
+
+    expect(published.reason).toContain('no stopping finding is listed');
+  });
+
+  test('a park with no reason on a moved PR head still says its stopping findings are not listed', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+    const published = publishVerdict(
+      contextFor(effects),
+      summary({
+        reason: '',
+        stoppingFindings: [{id: 'review#1'} as Finding],
+        verdict: 'parked',
+      })
+    );
+
+    expect(published.reason).toContain('no stopping finding is listed');
+  });
+
+  test('a park whose PR head cannot be read keeps its stopping findings listed', () => {
+    const answer = githubAt(HEAD);
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'pr', 'view') && call.args.includes('headRefOid') ?
+          fail()
+        : answer(call),
+    });
+    const published = publishVerdict(
+      contextFor(effects),
+      summary({
+        reason: 'the prose fix left 2 unfixed',
+        stoppingFindings: [
+          {
+            file: 'a.ts',
+            id: 'review#1',
+            isSecurity: false,
+            severity: 'Major',
+            summary: 'a defect',
+          } as Finding,
+        ],
+        verdict: 'parked',
+      })
+    );
+
+    expect(published.reason).toBe(
+      'the prose fix left 2 unfixed; the PR head could not be read'
+    );
+    expect(
+      effects.files.get('/main/.gaia/local/protected/audit/stopping-12.json')
+    ).toContain('review#1');
   });
 
   test('an empty park reason still parks with a detail the park script accepts', () => {

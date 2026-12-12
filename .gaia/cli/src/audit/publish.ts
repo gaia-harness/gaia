@@ -12,6 +12,8 @@ import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHub} from './comment.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
+import {movedHead, movedHeadFields} from './moved-head.js';
+import type {MovedHead} from './moved-head.js';
 import {parkCommentArguments} from './park-comment-arguments.js';
 import {parkBlock} from './park-comment.js';
 import {checkedParkDetail} from './park.js';
@@ -48,6 +50,7 @@ export type PublishContext = {
 
 // The park script pushes the branch, which runs the pre-push hook.
 const PARK_TIMEOUT_SECONDS = 600;
+const PARKED_PREFIX = 'parked: ';
 
 /** Writes `record-<head>.json`, validated against the record schema. */
 export const writeRecord = (
@@ -79,12 +82,14 @@ export const statusDescription = ({
 }): string =>
   (verdict === 'clean' ?
     `${gaiaVersion} audit clean ${head.slice(0, 9)}`
-  : `parked: ${reason}`
+  : `${PARKED_PREFIX}${reason}`
   ).slice(0, STATUS_DESCRIPTION_LIMIT);
 
 const postStatusAndHandOff = (
   context: PublishContext,
   target: {
+    /** Set when the PR head is not the audited head. */
+    moved?: MovedHead;
     /** Reposts the summary, with the "What you can do" block, or with Unfixed leaving out the stopping findings the park comment quotes. */
     postSummary: (isWithParkBlock: boolean, isQuoted?: boolean) => void;
     repository: string;
@@ -93,16 +98,24 @@ const postStatusAndHandOff = (
   },
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
-  const {postSummary, repository, statusHead, stopping} = target;
+  const {moved, postSummary, repository, statusHead, stopping} = target;
   const {auditFolder, effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
   ).trim();
   const reason = scrubForGitHub(context, summary.reason);
+  const fields =
+    moved &&
+    movedHeadFields(
+      {...moved, runReason: scrubForGitHub(context, moved.runReason)},
+      STATUS_DESCRIPTION_LIMIT - PARKED_PREFIX.length
+    );
   // Both checked before the failure status posts: a detail or a body the park
   // script refuses would leave that status with no park behind it.
   const detail =
-    summary.verdict === 'parked' ? checkedParkDetail(context, reason) : '';
+    summary.verdict === 'parked' ?
+      checkedParkDetail(context, fields?.parkReason ?? reason)
+    : '';
   const parkScript = path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh');
   const comment =
     summary.verdict === 'parked' ?
@@ -130,7 +143,7 @@ const postStatusAndHandOff = (
         description: statusDescription({
           gaiaVersion,
           head: summary.head,
-          reason,
+          reason: fields?.statusReason ?? reason,
           verdict: summary.verdict,
         }),
         repository,
@@ -210,6 +223,7 @@ export const publishVerdict = (
   // local head that is not the PR head parks on the PR head, and the park script
   // then pushes the branch.
   let statusHead = summary.head;
+  let moved: MovedHead | undefined;
 
   if (summary.verdict !== 'interrupted') {
     const view = runBounded(context, GH_TIMEOUT_SECONDS, [
@@ -225,12 +239,11 @@ export const publishVerdict = (
     const prHead = view.stdout.trim();
 
     if (prHead !== summary.head) {
-      published = {
-        ...summary,
-        reason: `the PR head ${prHead.slice(0, 9) || 'unknown'} is not the audited head`,
-        verdict: 'parked',
-      };
       statusHead = prHead || summary.head;
+      const result = movedHead(summary, prHead, statusHead);
+
+      ({moved} = result);
+      published = {...summary, reason: result.reason, verdict: 'parked'};
     }
   }
 
@@ -344,6 +357,7 @@ export const publishVerdict = (
   postStatusAndHandOff(
     context,
     {
+      moved,
       postSummary,
       repository,
       statusHead,

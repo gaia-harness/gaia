@@ -9,28 +9,33 @@ import {appendEvent} from './state.js';
 // `autonomy-park.sh` refuses an empty detail or one over 2000 characters with
 // exit 2. Counted in UTF-8 bytes, the most a character count under any locale
 // can be, so the cut holds whatever locale the script runs in.
-const PARK_DETAIL_MAX_BYTES = 2000;
+export const PARK_DETAIL_MAX_BYTES = 2000;
 
 /** Stands in for a detail the park script would refuse or could not be checked. */
 export const FALLBACK_PARK_DETAIL =
   'the audit parked; the audit summary comment on this pull request says why';
 
+/** The longest prefix of whole characters within `limit` UTF-8 bytes. */
+export const cutToBytes = (text: string, limit: number): string => {
+  let cut = '';
+  let bytes = 0;
+
+  for (const character of text) {
+    bytes += Buffer.byteLength(character);
+    if (bytes > limit) break;
+    cut += character;
+  }
+
+  return cut;
+};
+
 /** A park detail within the park script's limits: never empty, never over its cap. */
 const parkDetail = (reason: string): string => {
   const trimmed = reason.trim();
 
-  if (trimmed === '') return 'the audit parked without a reason';
-
-  let detail = '';
-  let bytes = 0;
-
-  for (const character of trimmed) {
-    bytes += Buffer.byteLength(character);
-    if (bytes > PARK_DETAIL_MAX_BYTES) break;
-    detail += character;
-  }
-
-  return detail;
+  return trimmed === '' ?
+      'the audit parked without a reason'
+    : cutToBytes(trimmed, PARK_DETAIL_MAX_BYTES);
 };
 
 /**

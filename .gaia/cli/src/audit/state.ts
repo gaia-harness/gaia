@@ -78,6 +78,8 @@ export type Finding = {
   isFlaggedSecurity?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
+  /** Set when a tracked-file listing fails, on every finding present then and every one `addFindings` adds in that call, so its file may not match the one another spelling names. */
+  isUnlisted?: boolean;
   line?: number;
   /** What each step said about it, oldest first; the judge reads them. */
   notes: string[];
@@ -92,6 +94,8 @@ export type Finding = {
   /** The step that raised it: a review, the PR review, CI. */
   source: string;
   summary: string;
+  /** The tracked file `file` names, when one matches (`trackedPath`). */
+  trackedFile?: string;
 };
 
 /** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
