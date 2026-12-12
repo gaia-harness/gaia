@@ -320,6 +320,24 @@ PATHS
   [ "$output" = "$(printf '%s\t%s' 'wiki/concepts/Why GAIA?.md' audited)" ]
 }
 
+@test "derived wiki scope: under a named tree-ish, a page the branch adds is audited when that commit's instruction files name it" {
+  local fixture="$BATS_TEST_TMPDIR/derived-treeish-added" base
+  mkdir -p "$fixture"
+  write_wiki_fixture "$fixture"
+  printf 'Read wiki/concepts/New.md first.\n' > "$fixture/.claude/rules/y.md"
+  git -C "$fixture" add -A
+  git -C "$fixture" commit --quiet -m "base names a page it lacks"
+  base="$(git -C "$fixture" rev-parse HEAD)"
+  printf 'doc\n' > "$fixture/wiki/concepts/New.md"
+  git -C "$fixture" add -A
+  git -C "$fixture" commit --quiet -m "branch adds the page"
+  run bash -c '. "$1"; audit_scope_init "$2" "" "" "" "$3" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" "$base" <<'PATHS'
+wiki/concepts/New.md
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s' wiki/concepts/New.md audited)" ]
+}
+
 @test "derived wiki scope: a named tree-ish derives from that commit's instruction files, not the working tree" {
   local fixture="$BATS_TEST_TMPDIR/derived-treeish" base
   mkdir -p "$fixture"
@@ -394,6 +412,17 @@ PATHS
   write_wiki_fixture "$fixture"
   real_awk="$(command -v awk)"
   printf '#!/usr/bin/env bash\ncase "$*" in *"seen["*) exit 2 ;; esac\nexec "%s" "$@"\n' "$real_awk" > "$wrapper/awk"
+  chmod +x "$wrapper/awk"
+  run env PATH="$wrapper:$PATH" bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+  [ "$status" -ne 0 ]
+}
+
+@test "derived wiki scope: a failed page-list filter fails the init instead of returning an empty set" {
+  local fixture="$BATS_TEST_TMPDIR/derived-filter-fail" wrapper="$BATS_TEST_TMPDIR/filter-awk-wrapper" real_awk
+  mkdir -p "$fixture" "$wrapper"
+  write_wiki_fixture "$fixture"
+  real_awk="$(command -v awk)"
+  printf '#!/usr/bin/env bash\ncase "$*" in *"^wiki"*) exit 2 ;; esac\nexec "%s" "$@"\n' "$real_awk" > "$wrapper/awk"
   chmod +x "$wrapper/awk"
   run env PATH="$wrapper:$PATH" bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
   [ "$status" -ne 0 ]

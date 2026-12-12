@@ -33,6 +33,7 @@ type World = {
   files?: Record<string, [string, string]>;
   hasDeltaPrompt?: boolean;
   hasMerge?: boolean;
+  hasPathClasses?: boolean;
   isListUnreadable?: boolean;
   /** Lines the instruction files hold that mention `wiki/`. */
   mentions?: string;
@@ -149,13 +150,15 @@ const plan = (
 ): TierPlan => {
   const effects = fakeEffects({onRun: answer(world)});
 
-  effects.files.set(
-    `${MACHINERY}/.gaia/audit/path-classes.json`,
-    readFileSync(
-      path.join(REPOSITORY_ROOT, '.gaia/audit/path-classes.json'),
-      'utf8'
-    )
-  );
+  if (world.hasPathClasses !== false) {
+    effects.files.set(
+      `${MACHINERY}/.gaia/audit/path-classes.json`,
+      readFileSync(
+        path.join(REPOSITORY_ROOT, '.gaia/audit/path-classes.json'),
+        'utf8'
+      )
+    );
+  }
 
   if (world.hasDeltaPrompt !== false) {
     effects.files.set(
@@ -288,6 +291,13 @@ describe('the prose tier is refused, leaving a delta', () => {
       },
     ],
     [
+      'a prompt a CI workflow feeds a model',
+      {
+        changed: ['.github/forensics/prompt.md'],
+        files: {'.github/forensics/prompt.md': PROSE_PAGE},
+      },
+    ],
+    [
       'a wiki page an instruction file names',
       {
         files: {'wiki/concepts/A.md': PROSE_PAGE},
@@ -357,6 +367,11 @@ describe('the full audit is planned', () => {
         ],
       },
       'an earlier run on this pull request predates the security-seen marker',
+    ],
+    [
+      'the merge base has no path classes',
+      {hasPathClasses: false},
+      'the merge base has no path classes',
     ],
     [
       'the merge base has no scoped review prompt',

@@ -24,9 +24,9 @@
 # A third `audited` set is derived at init, never stored: each tracked
 # `wiki/**/*.md` page whose repo-relative path occurs, as a fixed string, in a
 # file an `instruction` glob matches. Claude executes such a page as an
-# instruction, so it is audited although `wiki/**` is out of scope. In
-# working-tree mode, a caller that names a page base adds that base's pages,
-# so a named page the branch deleted still counts.
+# instruction, so it is audited although `wiki/**` is out of scope. A caller
+# that names a tree-ish or a page base adds that commit's pages to the working
+# tree's, so a named page the branch added or deleted still counts.
 #
 # Consumers: the dispatch resolver (resolve-audit-members.sh) prints the label
 # set, the merge gate's bypasses read an empty set (out of scope) or exactly
@@ -162,12 +162,13 @@ _audit_scope_owner_records() {
 # Prints an `audited` record for each wiki page an instruction file names: the
 # working tree's tracked files, or the named tree-ish's. One `git grep` for
 # every page at once, matching fixed strings because page names hold spaces.
-# Any matched text that is not a listed page name is left out. In working-tree
-# mode, <page-base>'s pages are candidates too, so a named page the branch
-# deleted or renamed away is still audited.
+# Any matched text that is not a listed page name is left out. The candidates
+# are the working tree's pages plus the tree-ish's or, in working-tree mode,
+# <page-base>'s, so a named page the branch added, deleted or renamed away is
+# still audited.
 # Prints nothing outside a git repository or with no instruction glob; returns
 # 1 when git cannot list the pages or search the instruction files, or the
-# match step fails.
+# filter or match step fails.
 _audit_scope_wiki_records() {
   local root="$1" globs="$2" treeish="${3:-}" page_base="${4:-}" pages_file listing glob status=0
   local -a pathspecs=()
@@ -176,13 +177,10 @@ _audit_scope_wiki_records() {
   git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || return 0
 
   pages_file="$(mktemp)" || return 1
-  if [ -n "$treeish" ]; then
-    git -C "$root" ls-tree -r -z --full-tree --name-only "$treeish" -- wiki/ > "$pages_file" || status=1
-  else
-    git -C "$root" ls-files -z -- ':(top)wiki/' > "$pages_file" || status=1
-    if [ -n "$page_base" ]; then
-      git -C "$root" ls-tree -r -z --full-tree --name-only "$page_base" -- wiki/ >> "$pages_file" || status=1
-    fi
+  local listed_commit="${treeish:-$page_base}"
+  git -C "$root" ls-files -z -- ':(top)wiki/' > "$pages_file" || status=1
+  if [ -n "$listed_commit" ]; then
+    git -C "$root" ls-tree -r -z --full-tree --name-only "$listed_commit" -- wiki/ >> "$pages_file" || status=1
   fi
   # -z leaves every name unquoted, non-ASCII included; a name holding a newline
   # splits here, which can only widen the answer.
@@ -190,7 +188,10 @@ _audit_scope_wiki_records() {
     rm -f "$pages_file"
     return 1
   fi
-  printf '%s\n' "$listing" | awk '/^wiki\/.*\.md$/' > "$pages_file"
+  if ! printf '%s\n' "$listing" | awk '/^wiki\/.*\.md$/' > "$pages_file"; then
+    rm -f "$pages_file"
+    return 1
+  fi
   if [ ! -s "$pages_file" ]; then
     rm -f "$pages_file"
     return 0

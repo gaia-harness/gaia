@@ -689,9 +689,10 @@ describe('accepts', () => {
       'worthiness',
       'CI wait',
     ]);
-    // The run records which tier ran; the stages an accept cut short run in full.
+    // The planner never runs here: its own reasons would name a record or
+    // the path classes, not the accept.
     expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
-      '"stage":"tier","tier":"full"'
+      '"reason":"the stages an accepted park cut short","stage":"tier","tier":"full"'
     );
   });
 
