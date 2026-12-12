@@ -170,6 +170,34 @@ const readSeverity = (value: unknown): Severity =>
   namedSeverity(value) ?? 'Major';
 
 /**
+ * The tracked set for one add: git's listing plus every tracked file the run
+ * has already matched, since a fix commit can delete or rename a file the
+ * branch added and git then lists it nowhere. A finding added while the
+ * listing failed takes its tracked file here, so all of a run's findings
+ * compare by one key.
+ */
+const runTrackedFiles = (
+  context: FlowContext
+): ReadonlySet<string> | undefined => {
+  const {findings} = context.state;
+  const listed = trackedFiles(context);
+  const seen = findings.flatMap(({trackedFile}) => trackedFile ?? []);
+
+  if (listed === undefined && seen.length === 0) return undefined;
+
+  const tracked = new Set([...(listed ?? []), ...seen]);
+
+  for (const finding of findings) {
+    const trackedFile =
+      finding.trackedFile ?? trackedPath(finding.file, tracked);
+
+    if (trackedFile !== undefined) finding.trackedFile = trackedFile;
+  }
+
+  return tracked;
+};
+
+/**
  * Adds a reviewer's raw findings to the audit's state as open findings and
  * returns the ones it added. A re-report by id and file adds none; an entry
  * reusing an id for another file is added, and one flagging security there
@@ -188,7 +216,7 @@ export const addFindings = (
   const sha = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : '';
   let count = findings.filter((finding) => finding.source === source).length;
-  const tracked = raw.length === 0 ? undefined : trackedFiles(context);
+  const tracked = raw.length === 0 ? undefined : runTrackedFiles(context);
   const reFlagged: Finding[] = [];
   const added = raw
     .filter(

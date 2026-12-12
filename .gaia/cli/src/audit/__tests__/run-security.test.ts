@@ -11,7 +11,7 @@ import {isUnfixedSecurity} from '../security-record.js';
 import type {Finding, FlowContext, ModelCallRecord} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
   newWorld,
   scriptedCalls,
@@ -152,6 +152,75 @@ describe('a finding in a file holding this run security finding is security', ()
     ]);
 
     expect(added.map((finding) => finding.isSecurity)).toEqual([true, true]);
+  });
+});
+
+// A tracked name that only matching git's listing reads the same from both
+// spellings: the bare one and the quoted one share no other comparison.
+const SPACED_FILE = 'notes/Next.js setup.sh';
+
+type Listing = 'fails' | 'holds the file' | 'lacks the file';
+
+const listingContext = (
+  current: () => {failing: string; listing: Listing}
+): FlowContext => {
+  const effects = fakeEffects({
+    onRun: ({args}) => {
+      const verb = ['ls-files', 'diff'].find((name) => args.includes(name));
+
+      if (verb === undefined) return ok(`${HEAD}\n`);
+
+      const {failing, listing} = current();
+
+      if (listing === 'fails' && verb === failing) return fail();
+
+      return ok(
+        listing === 'holds the file' && verb === 'ls-files' ?
+          `${SPACED_FILE}\0`
+        : ''
+      );
+    },
+  });
+
+  return {...flowContext(), effects};
+};
+
+describe('a security finding file stays security as git listings change', () => {
+  test.each<[string, string, Listing, Listing]>([
+    [
+      'the file leaves the listing',
+      'ls-files',
+      'holds the file',
+      'lacks the file',
+    ],
+    ['ls-files fails on a later add', 'ls-files', 'holds the file', 'fails'],
+    ['the diff fails on a later add', 'diff', 'holds the file', 'fails'],
+    ['ls-files fails on the first add', 'ls-files', 'fails', 'holds the file'],
+    ['the diff fails on the first add', 'diff', 'fails', 'holds the file'],
+  ])('when %s', (_name, failing, first, later) => {
+    let listing = first;
+    const context = listingContext(() => ({failing, listing}));
+    const flagged = addFindings(context, 'review', [
+      {file: SPACED_FILE, security: true, summary: 'flagged'},
+    ]);
+
+    listing = later;
+    const added = addFindings(context, 'fix-review-1', [
+      {file: `"${SPACED_FILE}"`, summary: 'the same issue, reported again'},
+    ]);
+    const findings = [...flagged, ...added];
+
+    expect(findings.map((finding) => finding.isSecurity)).toEqual([true, true]);
+
+    const published = publicRunText(
+      [],
+      added.map(({id}) => ({label: `judge ${id}`}) as ModelCallRecord),
+      context.state.findings
+    );
+
+    expect(published.calls.map(({label}) => label)).toEqual([
+      'judge a security finding',
+    ]);
   });
 });
 
@@ -1058,5 +1127,122 @@ describe('a cited file matched against the files the repository tracks', () => {
 
     expect(other?.isSecurity).toBe(false);
     expect(same?.isSecurity).toBe(true);
+  });
+
+  test.each([
+    './src/Next.js Upgrade.ts',
+    'a/src/Next.js Upgrade.ts',
+    'b/src/Next.js Upgrade.ts',
+    'src//Next.js Upgrade.ts',
+    '`./a/src/Next.js Upgrade.ts:12`',
+  ])(
+    '%s matches the bare spelling of the tracked file and stays out of the public summary',
+    (spelled) => {
+      for (const [flagged, plain] of [
+        [spelled, 'src/Next.js Upgrade.ts:12'],
+        ['src/Next.js Upgrade.ts', spelled],
+      ]) {
+        const context = trackingContext();
+
+        addFindings(context, 'review', [
+          {file: flagged, security: true, summary: 'the flagged report'},
+          {file: 'src/z.ts', summary: 'an unrelated note'},
+        ]);
+
+        const [added] = addFindings(context, 'pr-review', [
+          {file: plain, summary: 'the plain report'},
+        ]);
+
+        expect(added?.isSecurity).toBe(true);
+
+        const effects = published({
+          findings: context.state.findings,
+          reason: 'a park',
+          verdict: 'parked',
+        });
+        const comment = effects.files.get(`${FOLDER}/pr-comment.md`);
+
+        expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
+          'the plain report'
+        );
+        // The unrelated finding shows the comment does list findings.
+        expect(comment).toContain('path=src/z.ts');
+        expect(comment).not.toContain('the plain report');
+        expect(comment).not.toContain('the flagged report');
+        // The comment writes a space in a path as `-`.
+        expect(comment).not.toContain('Next.js-Upgrade');
+      }
+    }
+  );
+
+  test('a cited value far longer than any tracked path is matched at once', () => {
+    const context = trackingContext();
+
+    const [added] = addFindings(context, 'review', [
+      {file: `${'word '.repeat(20_000)}a.ts`, summary: 'long prose'},
+    ]);
+
+    expect(added?.trackedFile).toBe('a.ts');
+  });
+
+  test.each([
+    {after: {exitCode: 0, listed: ['a.ts']}, name: 'the file was renamed away'},
+    {after: {exitCode: 1, listed: []}, name: 'the listing failed'},
+  ])('keeps one key for a file once $name', ({after}) => {
+    let listing = {exitCode: 0, listed: TRACKED};
+    const context = {
+      ...flowContext(),
+      effects: fakeEffects({
+        onRun: (call) => {
+          if (call.args.includes('ls-files')) {
+            return {
+              ...ok(`${listing.listed.join('\0')}\0`),
+              exitCode: listing.exitCode,
+            };
+          }
+
+          return ok(call.args.includes('--diff-filter=D') ? '' : `${HEAD}\n`);
+        },
+      }),
+    };
+
+    addFindings(context, 'review', [
+      {file: 'src/Next.js Upgrade.ts', security: true, summary: 'flagged'},
+    ]);
+    listing = after;
+
+    const [added] = addFindings(context, 'pr-review', [
+      {file: 'src/Next.js Upgrade.ts:12', summary: 'the plain report'},
+    ]);
+
+    expect(added?.isSecurity).toBe(true);
+  });
+
+  test('a finding added while the listing failed takes its key once it succeeds', () => {
+    let exitCode = 1;
+    const context = {
+      ...flowContext(),
+      effects: fakeEffects({
+        onRun: (call) => {
+          if (call.args.includes('ls-files')) {
+            return {...ok(`${TRACKED.join('\0')}\0`), exitCode};
+          }
+
+          return ok(call.args.includes('--diff-filter=D') ? '' : `${HEAD}\n`);
+        },
+      }),
+    };
+    const [flagged] = addFindings(context, 'review', [
+      {file: 'src/Next.js Upgrade.ts', security: true, summary: 'flagged'},
+    ]);
+
+    exitCode = 0;
+
+    const [added] = addFindings(context, 'pr-review', [
+      {file: 'src/Next.js Upgrade.ts:12', summary: 'the plain report'},
+    ]);
+
+    expect(flagged?.trackedFile).toBe('src/Next.js Upgrade.ts');
+    expect(added?.isSecurity).toBe(true);
   });
 });

@@ -25,7 +25,11 @@ const EXTENSION_PATH =
 // only a Markdown one (the pages whose names hold spaces). Either way no word
 // may point to another file or a location, so that `README.md or CLAUDE.md`
 // and `a.ts documented in README.md` stay their first file. The words are
-// matched in lower case, so a Title Case page name keeps its `And`.
+// matched in lower case, so a Title Case page name keeps its `And`. For a name
+// that matches no tracked file, the only kind compared by this cut: a
+// non-Markdown name with a space after an extension-like dot is cut short when
+// bare but kept whole when quoted, so its two spellings compare as different
+// files and the security rule does not carry from one to the other.
 const nameRestPattern = (extension: string): RegExp =>
   new RegExp(
     String.raw`^(?:\s+(?!(?:(?:and|also|are|as|at|but|by|for|from|has|in|is|lines?|near|nor|of|on|or|per|see|than|then|to|versus|via|vs|with)(?![\p{L}\p{N}])|[&+|=<>]|->))[^\s./:;,()[\]@#]+)+\.${extension}(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))`,
@@ -79,14 +83,35 @@ const PATH_CHARACTER = /[\p{L}\p{M}\p{N}._/$~+-]/u;
 // does not).
 const CONTINUES_PATH = /^(?:[\p{L}\p{M}\p{N}_/$~+-]|\.[\p{L}\p{N}])/u;
 
+// Spellings of one path that a tracked name never holds: a doubled or `.`
+// separator, a leading `./`, and a diff's `a/` or `b/`.
+const REDUNDANT_SEPARATORS = /\/(?:\.?\/)+/gu;
+const CURRENT_FOLDER = /^(?:\.\/)+/u;
+const DIFF_PREFIX = /^[ab]\//u;
+
+// Where a path starting at `start` may begin: as written first, so a real
+// top-level `a/` or `b/` folder wins, then past each prefix.
+const startsAt = (cited: string, start: number): number[] => {
+  const rest = cited.slice(start);
+  const current = CURRENT_FOLDER.exec(rest)?.[0].length ?? 0;
+  const diff = DIFF_PREFIX.exec(rest.slice(current))?.[0].length ?? 0;
+
+  return [start, start + current, start + current + diff];
+};
+
 // The longest tracked path starting at `start` that the cited path does not
-// go on past.
+// go on past. No slice longer than `longest` is tried: a reviewer's value has
+// no length limit, and hashing every slice of one stalls the audit.
 const longestAt = (
   cited: string,
   start: number,
-  tracked: ReadonlySet<string>
+  {longest, tracked}: {longest: number; tracked: ReadonlySet<string>}
 ): string | undefined => {
-  for (let end = cited.length; end > start; end -= 1) {
+  for (
+    let end = Math.min(cited.length, start + longest);
+    end > start;
+    end -= 1
+  ) {
     const candidate = cited.slice(start, end);
 
     if (tracked.has(candidate) && !CONTINUES_PATH.test(cited.slice(end))) {
@@ -109,12 +134,20 @@ export const trackedPath = (
 ): string | undefined => {
   if (tracked === undefined) return undefined;
 
-  for (let start = 0; start < cited.length; start += 1) {
-    const isPathStart =
-      start === 0 || !PATH_CHARACTER.test(cited.charAt(start - 1));
-    const found = isPathStart ? longestAt(cited, start, tracked) : undefined;
+  const value = cited.replaceAll(REDUNDANT_SEPARATORS, '/');
+  let longest = 0;
 
-    if (found !== undefined) return found;
+  for (const file of tracked) longest = Math.max(longest, file.length);
+
+  for (let start = 0; start < value.length; start += 1) {
+    const isPathStart =
+      start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
+
+    for (const from of isPathStart ? startsAt(value, start) : []) {
+      const found = longestAt(value, from, {longest, tracked});
+
+      if (found !== undefined) return found;
+    }
   }
 
   return undefined;

@@ -189,12 +189,19 @@ const postStatusAndHandOff = (
 
 // A park keeps its own reason ahead of the mismatch: a fix commit the PR head
 // does not show yet (its push failed, say) moves the audited head off the PR's.
+// Such a park lists no stopping finding (below), which the reason has to say
+// since its own part can count them.
 const movedHeadReason = (summary: AuditSummary, prHead: string): string => {
   const mismatch = `the PR head ${prHead.slice(0, 9) || 'unknown'} is not the audited head`;
 
-  return summary.verdict === 'parked' && summary.reason !== '' ?
-      `${summary.reason}; ${mismatch}`
-    : mismatch;
+  if (summary.verdict !== 'parked' || summary.reason === '') return mismatch;
+
+  const unlisted =
+    summary.stoppingFindings.length === 0 ?
+      ''
+    : ', so no stopping finding is listed to accept: run the audit again once the PR head is the audited head';
+
+  return `${summary.reason}; ${mismatch}${unlisted}`;
 };
 
 /**

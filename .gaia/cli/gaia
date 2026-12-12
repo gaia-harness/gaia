@@ -29662,8 +29662,17 @@ var citedPath = (cited) => {
 };
 var PATH_CHARACTER = /[\p{L}\p{M}\p{N}._/$~+-]/u;
 var CONTINUES_PATH = /^(?:[\p{L}\p{M}\p{N}_/$~+-]|\.[\p{L}\p{N}])/u;
-var longestAt = (cited, start, tracked2) => {
-  for (let end = cited.length; end > start; end -= 1) {
+var REDUNDANT_SEPARATORS = /\/(?:\.?\/)+/gu;
+var CURRENT_FOLDER = /^(?:\.\/)+/u;
+var DIFF_PREFIX = /^[ab]\//u;
+var startsAt = (cited, start) => {
+  const rest = cited.slice(start);
+  const current = CURRENT_FOLDER.exec(rest)?.[0].length ?? 0;
+  const diff = DIFF_PREFIX.exec(rest.slice(current))?.[0].length ?? 0;
+  return [start, start + current, start + current + diff];
+};
+var longestAt = (cited, start, { longest, tracked: tracked2 }) => {
+  for (let end = Math.min(cited.length, start + longest); end > start; end -= 1) {
     const candidate2 = cited.slice(start, end);
     if (tracked2.has(candidate2) && !CONTINUES_PATH.test(cited.slice(end))) {
       return candidate2;
@@ -29673,10 +29682,15 @@ var longestAt = (cited, start, tracked2) => {
 };
 var trackedPath = (cited, tracked2) => {
   if (tracked2 === void 0) return void 0;
-  for (let start = 0; start < cited.length; start += 1) {
-    const isPathStart = start === 0 || !PATH_CHARACTER.test(cited.charAt(start - 1));
-    const found = isPathStart ? longestAt(cited, start, tracked2) : void 0;
-    if (found !== void 0) return found;
+  const value = cited.replaceAll(REDUNDANT_SEPARATORS, "/");
+  let longest = 0;
+  for (const file2 of tracked2) longest = Math.max(longest, file2.length);
+  for (let start = 0; start < value.length; start += 1) {
+    const isPathStart = start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
+    for (const from of isPathStart ? startsAt(value, start) : []) {
+      const found = longestAt(value, from, { longest, tracked: tracked2 });
+      if (found !== void 0) return found;
+    }
   }
   return void 0;
 };
@@ -31373,13 +31387,25 @@ var lastJsonArray = (text) => {
   return text.startsWith("[") ? parseArray(text.slice(0, text.lastIndexOf("]") + 1)) : void 0;
 };
 var readSeverity = (value) => namedSeverity(value) ?? "Major";
+var runTrackedFiles = (context) => {
+  const { findings } = context.state;
+  const listed = trackedFiles(context);
+  const seen = findings.flatMap(({ trackedFile }) => trackedFile ?? []);
+  if (listed === void 0 && seen.length === 0) return void 0;
+  const tracked2 = /* @__PURE__ */ new Set([...listed ?? [], ...seen]);
+  for (const finding of findings) {
+    const trackedFile = finding.trackedFile ?? trackedPath(finding.file, tracked2);
+    if (trackedFile !== void 0) finding.trackedFile = trackedFile;
+  }
+  return tracked2;
+};
 var addFindings = (context, source, raw) => {
   const { findings } = context.state;
   const head = git(context, "rev-parse", "HEAD");
   const sha2 = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha2) ? sha2 : "";
   let count = findings.filter((finding) => finding.source === source).length;
-  const tracked2 = raw.length === 0 ? void 0 : trackedFiles(context);
+  const tracked2 = raw.length === 0 ? void 0 : runTrackedFiles(context);
   const reFlagged = [];
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
@@ -35894,7 +35920,9 @@ var postStatusAndHandOff = (context, target, summary) => {
 };
 var movedHeadReason = (summary, prHead) => {
   const mismatch = `the PR head ${prHead.slice(0, 9) || "unknown"} is not the audited head`;
-  return summary.verdict === "parked" && summary.reason !== "" ? `${summary.reason}; ${mismatch}` : mismatch;
+  if (summary.verdict !== "parked" || summary.reason === "") return mismatch;
+  const unlisted = summary.stoppingFindings.length === 0 ? "" : ", so no stopping finding is listed to accept: run the audit again once the PR head is the audited head";
+  return `${summary.reason}; ${mismatch}${unlisted}`;
 };
 var publishVerdict = (context, summary) => {
   const { auditFolder, base, driver, effects, mainRoot, pr } = context;

@@ -126,6 +126,8 @@ It prints the route:
 <!-- gaia:maintainer-only:end -->
 - Exit 4, printing `PR review: fix needs a human on an unowned path: <path>`: no path class puts the path in scope. Stop `needs-human` with that line. A human repairs it and the main thread records `fixed --commit <sha>` with the repair commit, which keeps it out of the out-of-scope commit check. A further repair commit is cleared by an audit (step 1).
 
+The record accepts a `--commit` only when it comes after the reviewed head and changes the finding's own file. A repair that lands only in another file (a caller, a config) is not recorded: run `gaia audit run` on the new head, whose clean record clears the merge (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`).
+
 ## 7. Publish and confirm
 
 After every disposition change, and always before `gh pr merge`, rewrite the PR body's section from the record:

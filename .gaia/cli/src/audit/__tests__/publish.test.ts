@@ -13,6 +13,7 @@ import {upsertSummaryComment} from '../publish-comments.js';
 import {publishVerdict, statusDescription, writeRecord} from '../publish.js';
 import {recordDirectory} from '../record.js';
 import type {AuditRecord} from '../record.js';
+import type {Finding} from '../state.js';
 import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import {
@@ -609,6 +610,29 @@ describe('publishVerdict', () => {
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
       'the prose fix left 2 unfixed'
     );
+
+    const events = (effects.files.get(`${FOLDER}/events.jsonl`) ?? '')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as {kind: string; reason?: string});
+
+    expect(events.find(({kind}) => kind === 'published')?.reason).toContain(
+      'the prose fix left 2 unfixed'
+    );
+  });
+
+  test('a park on a moved PR head says its stopping findings are not listed', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+    const published = publishVerdict(
+      contextFor(effects),
+      summary({
+        reason: 'the prose fix left 2 unfixed',
+        stoppingFindings: [{id: 'review#1'} as Finding],
+        verdict: 'parked',
+      })
+    );
+
+    expect(published.reason).toContain('no stopping finding is listed');
   });
 
   test('an empty park reason still parks with a detail the park script accepts', () => {
