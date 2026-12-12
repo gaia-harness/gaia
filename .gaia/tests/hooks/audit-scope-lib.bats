@@ -811,6 +811,7 @@ EOF
 # A package path is labeled by the classes alone: audit-scope.sh reads no
 # package descriptor (the next test pins that), and apps/web/.claude/** and
 # apps/web/CLAUDE.md are `app`, so a package harness diff is never out of scope.
+# bats test_tags=whole-tree
 @test "package paths: apps/web/ paths are labeled app, harness files included" {
   run bash -c '. "$1"; audit_scope_init "$2" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$REPO_ROOT" <<'PATHS'
 apps/web/app/routes/x.tsx
