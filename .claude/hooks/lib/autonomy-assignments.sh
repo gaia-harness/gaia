@@ -62,8 +62,7 @@ _gaia_autonomy_expand() {
 # statement expanded once for every combination of the values each bound name
 # it names was ever bound to (a reassignment that may not run in the parent
 # shell, such as `true || P=/tmp/x` or `P=/tmp/x &`, leaves the earlier value
-# live). Returns 1, leaving the caller to read the text whole, when
-# _gaia_autonomy_expand does.
+# live). Returns 1 when _gaia_autonomy_expand does.
 _gaia_autonomy_expansions() {
   local text="$1" index name seen ref place count
   local -a ref_names ref_counts ref_places
