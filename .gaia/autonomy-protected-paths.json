@@ -20,7 +20,6 @@
     ".gaia/scripts/audit-loop-state-lib.sh",
     ".gaia/scripts/gaia-next.sh",
     ".gaia/audit/**",
-    "wiki/concepts/Machinery Threat Model.md",
     ".gaia/scripts/prose-neighbours.mjs",
     ".gaia/scripts/cleanse/cross-file-blocks.mjs",
     ".gaia/scripts/audit-code-review*.sh",
