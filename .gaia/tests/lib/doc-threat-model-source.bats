@@ -8,8 +8,6 @@
 # commands each one is told to run against a branch that forged the page.
 #
 # Limit: it proves what the instructions say to run, not that a model obeys.
-#
-# Assertion style: .claude/rules/bats-assertions.md.
 
 PAGE='wiki/concepts/Machinery Threat Model.md'
 
