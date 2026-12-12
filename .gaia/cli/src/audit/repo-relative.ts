@@ -155,8 +155,9 @@ export const trackedPath = (
 
 /**
  * The files a finding can name: those `git ls-files` lists and those the
- * branch deleted. Undefined when git cannot list them, which leaves each finding to
- * its cited path.
+ * branch deleted. Undefined when git cannot list them; the caller then matches
+ * against the files the run has already matched, and only a finding none of
+ * those names falls back to its cited path.
  */
 export const trackedFiles = (
   context: Pick<FlowContext, 'base' | 'effects' | 'root'>
