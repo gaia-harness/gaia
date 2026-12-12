@@ -266,6 +266,42 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   [[ "$(reason)" == *"has not parked yet"* ]]
 }
 
+# bash_call_passes <command>: every autonomy hook the tree registers on
+# PreToolUse for Bash stays silent, the command runs, and the PostToolUse sweep
+# stays silent with no hold.
+bash_call_passes() {
+  local input hooks hook
+  input=$(jq -nc --arg c "$1" '{command: $c}')
+  hooks=$(jq -r '.hooks.PreToolUse[] | select(.matcher as $m | "Bash" | test("^(" + ($m // ".*") + ")$"))
+    | .hooks[].command | capture("/[.]claude/hooks/(?<name>autonomy-[^/\"]+[.]sh)").name' "$TREE/.claude/settings.json")
+  [ -n "$hooks" ] || return 1
+  while IFS= read -r hook; do
+    echo "hook: $hook"
+    hook_event "$TREE/.claude/hooks/$hook" PreToolUse Bash "$input"
+    silent || return 1
+  done <<<"$hooks"
+  shell "$1" >/dev/null || return 1
+  post "$1"
+  silent || return 1
+  held && return 1
+  true
+}
+
+# bats test_tags=protected
+@test "Bash calls that write no protected file pass under the switch, however they are spelled" {
+  local long_heredoc
+  echo "case: an interpreter heredoc after cd editing an app file"
+  bash_call_passes $'cd apps/web && python3 - <<\'EOF\'\nimport pathlib\np = pathlib.Path("src/app.ts")\np.write_text(p.read_text() + "edited\\n")\nEOF'
+  echo "case: a heredoc after cd holding glob and subscript characters"
+  bash_call_passes $'cd apps/web && cat > src/notes.md <<\'EOF\'\n**bold** a[0] x*y\nEOF'
+  echo "case: a cp that only reads a protected file"
+  bash_call_passes 'cp .claude/rules/r.md apps/web/src/rule-copy.md'
+  echo "case: a 500-line heredoc writing an app file"
+  long_heredoc=$(seq 1 500 | sed 's/^/line /')
+  bash_call_passes "cat > apps/web/src/long.ts <<'EOF'"$'\n'"$long_heredoc"$'\nEOF'
+  [ "$(wc -l <"$TREE/apps/web/src/long.ts" | tr -d ' ')" = 500 ]
+}
+
 @test "with the switch off the sweep says nothing and records nothing" {
   rm -f "$TREE/.gaia/local/protected/autonomy.json"
   rm -rf "$TREE/.gaia/local/protected/autonomy-baseline"
@@ -274,23 +310,6 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   silent
   [ ! -e "$TREE/.gaia/local/protected/autonomy-baseline" ]
 }
-
-# median_ms <runs> <command...>: the median wall time of the command, in ms.
-median_ms() {
-  local runs=$1 index start end
-  shift
-  local -a times=()
-  for index in $(seq 1 "$runs"); do
-    start=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000000')
-    "$@" >/dev/null 2>&1
-    end=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000000')
-    times+=($(((end - start) / 1000)))
-  done
-  printf '%s\n' "${times[@]}" | sort -n | sed -n "$(((runs + 1) / 2))p"
-}
-
-# feed <payload> <hook>: one hook run under /bin/bash, the shell macOS hooks get.
-feed() { printf '%s' "$1" | /bin/bash "$2"; }
 
 @test "cost: with the switch off the sweep costs no more than a bare bash start, give or take 10 ms" {
   rm -f "$TREE/.gaia/local/protected/autonomy.json"

@@ -90,3 +90,20 @@ silent() { [ "$status" -eq 0 ] && [ -z "$output" ]; }
 reason() { jq -r '.hookSpecificOutput.permissionDecisionReason // .hookSpecificOutput.additionalContext // .reason // empty' <<<"$output"; }
 # held: the tree's pending-park marker stands.
 held() { [ -n "$(find "$TREE/.gaia/local/protected/autonomy-pending-park" -type f 2>/dev/null)" ]; }
+
+# median_ms <runs> <command...>: the median wall time of the command, in ms.
+median_ms() {
+  local runs=$1 start end
+  shift
+  local -a times=()
+  for _ in $(seq 1 "$runs"); do
+    start=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000000')
+    "$@" >/dev/null 2>&1
+    end=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000000')
+    times+=($(((end - start) / 1000)))
+  done
+  printf '%s\n' "${times[@]}" | sort -n | sed -n "$(((runs + 1) / 2))p"
+}
+
+# feed <payload> <hook>: one hook run under /bin/bash, the shell macOS hooks get.
+feed() { printf '%s' "$1" | /bin/bash "$2"; }

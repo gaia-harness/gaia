@@ -55,26 +55,6 @@ setup() {
 }
 
 # bats test_tags=protected
-@test "a write scan that cannot run denies a protected path in both of the autonomy gate's whole-text Bash readings" {
-  local shell stub gate
-  for shell in /bin/bash "$(command -v bash)"; do
-    for stub in "${STUBS[@]}"; do
-      for gate in _gaia_autonomy_statement_gate _gaia_autonomy_assigned_values_gate; do
-        echo "case: $shell, $stub, $gate"
-        run "$shell" -c 'for library in audit-loop-write-scan bash-write-target autonomy-statements autonomy-assignments; do
-            . "$1/$library.sh"; done
-          names_claude() { [ "$1" = CLAUDE.md ]; }; deny() { echo denied; }
-          "$3" "$2" names_claude deny; echo stubbed; eval "$4"; "$3" "$2" names_claude deny' _ "$LIBRARIES" \
-          $'P=CLAUDE.md; cat <<EOF\nCLAUDE.md $P\nEOF' "$gate" "$stub"
-        # With sed intact the same text reads as writing nothing.
-        [[ "${output%%stubbed*}" != *denied* ]] || return 1
-        [[ "${output#*stubbed}" == *denied* ]] || return 1
-      done
-    done
-  done
-}
-
-# bats test_tags=protected
 @test "a write check refuses a payload it cannot read, and the tier read counts a jq failure as a write" {
   run bash -c '. "$1/hook-payload.sh"; gaia_hook_payload_read_or_refuse "$2" test-hook; echo read' _ "$LIBRARIES" 'not json'
   [ "$status" -eq 2 ]

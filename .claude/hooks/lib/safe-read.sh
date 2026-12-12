@@ -3,8 +3,8 @@
 # shellcheck disable=SC2034 # the GAIA_SAFE_* results are read by the callers
 #
 # The in-shell splits for the write readings (audit-loop-write-scan.sh,
-# bash-write-target.sh, the autonomy gate's libraries and the guards that call
-# them) and for the autonomy gate's clearance (autonomy-clearance.sh). They run
+# bash-write-target.sh and the guards that call them) and for the autonomy
+# library's protected-set match. They run
 # with no file, pipe or fork, which is faster than a here-string read loop.
 #
 #   gaia_safe_read_words <text>

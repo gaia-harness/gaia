@@ -1255,8 +1255,15 @@ merge_log_lines() {
 # merge gate is the enforcement point: with may_merge false the merge parks.
 # bats test_tags=protected
 @test "unattended: a taken non-Merge option whose path ends in a merge parks at the merge gate with may_merge false" {
-  local gate_hook question_payload
-  gate_hook="$MGF_REPO_ROOT/.claude/hooks/autonomy-gate.sh"
+  local gate_hook question_payload gate_copy="$BATS_TEST_TMPDIR/gate-copy"
+  # The gate finds the switch from its own path, so it runs from a copy whose
+  # .gaia/local is the fixture's.
+  mkdir -p "$gate_copy/.claude" "$gate_copy/.gaia"
+  cp -R "$MGF_REPO_ROOT/.claude/hooks" "$gate_copy/.claude/hooks"
+  cp -R "$MGF_REPO_ROOT/.gaia/scripts" "$gate_copy/.gaia/scripts"
+  cp "$MGF_REPO_ROOT"/.gaia/autonomy-*.json "$gate_copy/.gaia/"
+  ln -s "$REPO/.gaia/local" "$gate_copy/.gaia/local"
+  gate_hook="$gate_copy/.claude/hooks/autonomy-gate.sh"
   in_scope_pr
   mgf_audit_record 12 clean >/dev/null
   # Positive control: attended, the cleared merge is allowed.
