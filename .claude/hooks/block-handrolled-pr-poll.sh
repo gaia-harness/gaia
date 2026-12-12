@@ -58,7 +58,8 @@
 #     path, the script's own bats suite, and any command that quotes the shape
 #     in a heredoc while writing about it. It is trivially forgeable by a
 #     comment, and that is accepted: this guard exists to stop an improvisation
-#     under pressure, not a determined bypass.
+#     under pressure, not a determined bypass
+#     (wiki/concepts/Machinery Threat Model.md).
 #
 # FAIL-CLOSED POSTURE. A payload the reader cannot read is refused. A missing
 # jq refuses loudly too, narrowed by the `gh pr` literal so the command that

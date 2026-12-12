@@ -55,11 +55,12 @@
 # `grep PATTERN FILE` puts a non-path in first position and `grep '.env'
 # .gitignore` must stay allowed. That grammar lives in lib/reader-operands.sh.
 #
-# HONEST LIMITS. This is heuristic defense-in-depth, not a sandbox: it
-# pattern-matches command text and can be evaded by determined obfuscation. It
-# does not reach MCP-mediated shell execution (an MCP server's own shell
-# tool), a subprocess that opens the file itself (a Node or
-# Python script reading it directly), or a deliberately obfuscated reader.
+# HONEST LIMITS (wiki/concepts/Machinery Threat Model.md). This is heuristic
+# defense-in-depth, not a sandbox: it pattern-matches command text and can be
+# evaded by determined obfuscation. It does not reach MCP-mediated shell
+# execution (an MCP server's own shell tool), a subprocess that opens the file
+# itself (a Node or Python script reading it directly), or a deliberately
+# obfuscated reader.
 #
 # ONE MORE SPELLING IS OPEN AND IS NONE OF THOSE. The operand walk splits a
 # segment on whitespace before quotes are stripped, so a quoted path CONTAINING

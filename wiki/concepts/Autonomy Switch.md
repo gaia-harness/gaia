@@ -96,7 +96,7 @@ With `may_merge` not `true`, `.claude/hooks/pr-merge-audit-check.sh` denies ever
 
 ## The guard and its accepted residuals
 
-`.claude/hooks/block-audit-loop-write.sh` guards everything under `.gaia/local/protected/` by placement, so it denies Claude's Edit, Write, MultiEdit, Bash and Monitor writes that name the switch, in the main-checkout and worktree spellings. The guard stops drift, not an adversary. These stay open on purpose:
+`.claude/hooks/block-audit-loop-write.sh` guards everything under `.gaia/local/protected/` by placement, so it denies Claude's Edit, Write, MultiEdit, Bash and Monitor writes that name the switch, in the main-checkout and worktree spellings. The guard stops drift, not an adversary. What machinery in general defends against: [[Machinery Threat Model]]. These stay open on purpose:
 
 - a path held in a variable
 - `cd` into the folder, then a relative name
