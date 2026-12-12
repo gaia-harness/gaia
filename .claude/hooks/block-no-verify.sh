@@ -60,7 +60,7 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: block-no-verify.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_hook_payload_read "$payload" || exit 0
+gaia_hook_payload_read_or_refuse "$payload" block-no-verify.sh
 
 command_line=$GAIA_HOOK_COMMAND
 
@@ -216,7 +216,9 @@ if [[ "$saw_commit" -eq 1 || "$saw_push" -eq 1 ]]; then
   if [[ "$command_line" =~ (^|[[:space:]])--no-verify([[:space:]]|=|$) ]]; then
     deny "$(floor_message '--no-verify')"
   fi
-  if grep -iqE -- '-c[[:space:]]+core\.hookspath=' <<<"$command_line"; then
+  # Fed by process substitution: bash 3.2 writes a here-string to a temp file,
+  # and when that fails grep does not run, which reads as no match.
+  if grep -iqE -- '-c[[:space:]]+core\.hookspath=' < <(printf '%s\n' "$command_line"); then
     deny "$(floor_message '-c core.hooksPath override')"
   fi
 fi

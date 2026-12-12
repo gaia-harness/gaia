@@ -67,7 +67,7 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: block-pattern-kill.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_hook_payload_read "$payload" || exit 0
+gaia_hook_payload_read_or_refuse "$payload" block-pattern-kill.sh
 
 # Splice backslash-newline continuations, which bash removes before reading words.
 command_line=${GAIA_HOOK_COMMAND//\\$'\n'/}
@@ -127,7 +127,7 @@ while IFS= read -r line; do
     heredoc_delimiter=${BASH_REMATCH[3]}
     if [ -n "${BASH_REMATCH[2]}" ]; then heredoc_strips_tabs=1; else heredoc_strips_tabs=0; fi
   fi
-done <<<"$command_line"
+done < <(printf '%s\n' "$command_line")
 command_line=$without_heredoc_bodies
 
 # Each `| & ; ( )` or newline starts a new command, so every line below begins
@@ -135,7 +135,7 @@ command_line=$without_heredoc_bodies
 # $(pgrep x)` yields the segment `kill $`, whose trailing `$` is the opener.
 while IFS= read -r segment; do
   stripped=$(gaia_segment_command_word "$segment")
-  read -r first_word remaining_words <<<"$stripped" || true
+  read -r first_word remaining_words < <(printf '%s\n' "$stripped") || true
   [ -n "${first_word:-}" ] || continue
   word=$(resolved_word "$first_word")
   case "$word" in
@@ -144,7 +144,7 @@ while IFS= read -r segment; do
       ;;
     xargs)
       xargs_arguments=()
-      read -r -a xargs_arguments <<<"${remaining_words:-}" || true
+      read -r -a xargs_arguments < <(printf '%s\n' "${remaining_words:-}") || true
       # Skip xargs' own options, plus the value a value-taking option takes as the
       # next word (`-n 1`, `-rn 1`, `--max-args 1`; `--eof` and `--max-lines` bind
       # one only with `=`), then judge only the command it runs, so
@@ -184,7 +184,7 @@ while IFS= read -r segment; do
       # Operands after the one signal spec: `-1` is every process the user
       # owns and `0` every process in the group, whatever the signal spelling.
       kill_words=()
-      read -r -a kill_words <<<"${remaining_words:-}" || true
+      read -r -a kill_words < <(printf '%s\n' "${remaining_words:-}") || true
       kill_index=0
       kill_count=${#kill_words[@]}
       if [ "$kill_index" -lt "$kill_count" ]; then

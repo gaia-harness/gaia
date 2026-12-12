@@ -576,6 +576,32 @@ class_sample() {
   [ "$cases" -eq 6 ]
 }
 
+# The base's protected set is the only owner that labels this change: its path
+# classes carry no maintainer key. Its blob is deleted, so the base lists the
+# file but cannot read it. Reading that as "the base has no copy" would unlabel
+# the change and fire the bypass.
+# bats test_tags=protected
+@test "a base owner copy git cannot read fires no bypass: the record check denies" {
+  local classes="$REPO/.gaia/audit/path-classes.json" protected="$REPO/.gaia/autonomy-protected-paths.json" blob unlisted
+  git -C "$REPO" checkout -q main
+  jq 'with_entries(select(.key | startswith("maintainer") | not))' "$classes" > "$BATS_TEST_TMPDIR/stripped.json"
+  cp "$BATS_TEST_TMPDIR/stripped.json" "$classes"
+  git -C "$REPO" commit -q -m "strip maintainer keys" .gaia/audit/path-classes.json
+  git -C "$REPO" push -q origin main
+  git -C "$REPO" checkout -q -B feature main
+  unlisted="$(jq -c '.root -= [".gaia/autonomy-*.json"]' "$protected")"
+  mgf_commit ".gaia/autonomy-protected-paths.json" "$unlisted"
+  mgf_record 12 false "chore: x" ".gaia/autonomy-protected-paths.json"
+  [ -z "$(bash "$REPO/.gaia/scripts/resolve-audit-members.sh" --root "$REPO")" ] || { echo "the branch copy still labels the change; the case proves nothing" >&2; return 1; }
+  blob="$(git -C "$REPO" rev-parse main:.gaia/autonomy-protected-paths.json)"
+  rm "$REPO/.git/objects/${blob:0:2}/${blob:2}" || { echo "fixture: the base copy is not a loose object" >&2; return 1; }
+  ! git -C "$REPO" cat-file -e "$blob" 2>/dev/null || { echo "fixture: the base copy is still readable" >&2; return 1; }
+  mgf_run_merge
+  assert_denied || return 1
+  reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
+  [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for an unreadable base owner" >&2; return 1; }
+}
+
 # The diff is docs-only, so the out-of-scope bypass would allow it with a
 # working resolver: here only the record check can decide.
 # bats test_tags=protected

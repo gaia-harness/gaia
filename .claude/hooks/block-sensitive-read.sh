@@ -193,9 +193,7 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: block-sensitive-read.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-# An empty or unreadable payload names nothing to guard, and the hook stands
-# down with status 0, as the per-field reads did for an empty payload.
-gaia_hook_payload_read "$payload" || exit 0
+gaia_hook_payload_read_or_refuse "$payload" block-sensitive-read.sh
 tool_name="$GAIA_HOOK_TOOL_NAME"
 
 DENY_DOTENV_TOOL="BLOCKED: reading '.env' / '.env.*' files is denied to protect local secrets. Only '.env.example' is readable. Next step: refer to the variable by its name, never its value; read '.env.example' for the list of keys; and ask the user for any value that is not secret. Never copy, grep or re-encode the file to get around this guard. This guard is heuristic defense-in-depth, not a sandbox."
@@ -333,7 +331,9 @@ process_segment() {
   local tokens
 
   segment_command=$(gaia_reader_strip_env_prefix "$segment")
-  read -r -a tokens <<<"$segment_command"
+  # Not a here-string, which bash 3.2 fails to read when it cannot write its
+  # temp file, leaving the segment unjudged.
+  read -r -a tokens < <(printf '%s\n' "$segment_command")
 
   # An empty segment (e.g. between the two words of `true && cat .env.local`,
   # which the |&;() split turns into an empty run) yields an empty tokens array.
