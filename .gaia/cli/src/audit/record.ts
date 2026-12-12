@@ -39,8 +39,9 @@ export const auditRecordSchema = z.strictObject({
   pr_reviewed_head: sha.optional(),
   reason: z.string(),
   /**
-   * The run's first review finished, so the pull request up to
-   * `reviewed_head` was reviewed and a later run may start there.
+   * The run's first review finished and it raised no security finding, so
+   * the pull request up to `reviewed_head` was reviewed and a later run may
+   * start there.
    */
   reviewed: z.boolean().optional(),
   reviewed_head: sha.optional(),

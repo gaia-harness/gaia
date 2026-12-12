@@ -8,6 +8,12 @@
 # through main-root-lib.sh (gaia_resolve_main_root); the record lives there,
 # never in the acting worktree.
 #
+# .gaia/scripts/pr-review-gate.sh sources it too, only to run
+# gate_require_clean_record: it stubs gate_merge_command_readable,
+# gate_merge_flags_bind_head, gate_gh_failure_hint, gate_emit_deny and
+# resolve_pr_record, and sets that function's globals itself. A rename of any
+# of them, or a new parent global the record check reads, breaks that caller.
+#
 # Bash 3.2 compatible (macOS-default bash).
 
 # shellcheck disable=SC2034,SC2154  # the gate globals cross files: the parent and the other siblings set and read them
@@ -277,10 +283,18 @@ gate_relay_record_decision() {
 # driver's own verdict for the same head. When an audit of local HEAD parked
 # or was interrupted, its failure stands and the merge denies; a record that
 # does not parse denies too. No record lets the bypass go on.
+# A clean record ends the bypass: gate_require_clean_record checks it in full
+# and allows or denies, with no PR review and no stamp, since the review covers
+# only the head it ran on and the driver posts its own status. This is how a
+# commit made after the review is cleared: the driver writes the record in the
+# protected folder, which block-audit-loop-write.sh denies to Claude's tools.
 gate_deny_unclean_bypass_record() {
   local record_file="${root}/.gaia/local/protected/audit/record-${sha}.json" record_verdict
   [ -f "$record_file" ] || return 0
   record_verdict="$(jq -r 'if type == "object" and (.verdict | type) == "string" then .verdict else "" end' "$record_file" 2>/dev/null)" || record_verdict=""
-  [ "$record_verdict" = clean ] && return 0
+  if [ "$record_verdict" = clean ]; then
+    gate_require_clean_record
+    exit 0
+  fi
   gate_emit_deny "PR merge gate: this pull request needs no audit, but an audit of its head ${sha:0:12} ended ${record_verdict:-with a record that does not parse} (${record_file}), and a bypass does not override that verdict. Report it to the user; do not merge. Fix and push the cause, or run the audit again until it ends clean, then retry."
 }

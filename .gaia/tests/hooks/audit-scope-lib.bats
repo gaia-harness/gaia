@@ -110,10 +110,10 @@ extract_function() {
   [ -f "$HOOK" ]
 }
 
-@test "resolve-audit-members.sh sources audit-scope.sh and calls audit_scope_init once" {
+@test "resolve-audit-members.sh sources audit-scope.sh and calls audit_scope_init once, and again only to read a failure's message" {
   grep -qF -- "audit-scope.sh" "$RESOLVER" || return 1
   count="$(count_invocations "$RESOLVER" audit_scope_init)"
-  [ "$count" -eq 1 ]
+  [ "$count" -eq 2 ]
 }
 
 # last_definition <file>: the name of the last function the file defines at top
@@ -161,10 +161,10 @@ last_definition() {
   [ "$probed_prov" = "$last_prov" ]
 }
 
-@test "pr-merge-audit-check.sh sources audit-scope.sh and calls audit_scope_init twice: the acting tree's classes, then the merge base's for the out-of-scope bypass" {
+@test "pr-merge-audit-check.sh sources audit-scope.sh and calls audit_scope_init for the acting tree's classes, again only to read a failure's message, and for the merge base's" {
   grep -qF -- "audit-scope.sh" "$HOOK_TEXT" || return 1
   count="$(count_invocations "$HOOK_TEXT" audit_scope_init)"
-  [ "$count" -eq 2 ]
+  [ "$count" -eq 3 ]
 }
 
 @test "no consumer calls the classifier once per path (no per-path source or init inside a changed-path loop)" {
@@ -671,13 +671,14 @@ EOF
 
 @test "audit_scope_init fails closed with a named reason on unreadable classes" {
   # There is no fallback definition: absent, unparseable, another schema, a
-  # class of the wrong shape or an empty glob (which would match every path)
-  # returns non-zero and names the file, and never
+  # class of the wrong shape, an empty glob (which would match every path) or
+  # a misspelled or empty class key (whose globs would silently drop) returns non-zero
+  # and names the file, and never
   # leaves classes behind from an earlier call: wiki/x.md, out of scope in the
   # committed classes read first, is audited afterwards, the over-review
   # direction.
   local fixture="$BATS_TEST_TMPDIR/unreadable" case_label
-  for case_label in absent unparseable schema-2 class-not-array empty-glob; do
+  for case_label in absent unparseable schema-2 class-not-array empty-glob misspelled-case misspelled-letters empty-key; do
     rm -rf "$fixture"
     mkdir -p "$fixture/.gaia/audit"
     case "$case_label" in
@@ -685,6 +686,9 @@ EOF
       schema-2) write_fixture_classes "$fixture" '{"schema": 2}' ;;
       class-not-array) write_fixture_classes "$fixture" '{"schema": 1, "app": "src/**"}' ;;
       empty-glob) write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": [""]}' ;;
+      misspelled-case) write_fixture_classes "$fixture" '{"schema": 1, "Audited": ["src/**"]}' ;;
+      misspelled-letters) write_fixture_classes "$fixture" '{"schema": 1, "specalist": ["src/**"]}' ;;
+      empty-key) write_fixture_classes "$fixture" '{"schema": 1, "": ["src/**"]}' ;;
     esac
     run bash -c '
       . "$1"
@@ -698,6 +702,46 @@ EOF
     grep -qxF audited <<<"$output" || { echo "$case_label: the earlier classes survived"; return 1; }
   done
   true
+}
+
+@test "audit_scope_init accepts a \$comment key and a _-prefixed key as notes" {
+  local fixture="$BATS_TEST_TMPDIR/notes"
+  write_fixture_classes "$fixture" '{"schema": 1, "$comment": "x", "_note": 1, "outOfScope": ["wiki/**"]}'
+  # shellcheck source=/dev/null
+  . "$SCOPE_LIBRARY"
+  audit_scope_init "$fixture"
+  [ -z "$(audit_label_for_path "wiki/x.md")" ]
+}
+
+@test "audit_scope_init names an empty class key in its refusal" {
+  local fixture="$BATS_TEST_TMPDIR/empty-key"
+  write_fixture_classes "$fixture" '{"schema": 1, "": ["src/**"]}'
+  run bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+  [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+  grep -qF 'hold a key that is not a class ("")' <<<"$output" || { echo "$output"; return 1; }
+  true
+}
+
+@test "audit_scope_init reads the class keys whatever the caller's IFS" {
+  local fixture="$BATS_TEST_TMPDIR/ifs"
+  write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": ["wiki/**"], "app": ["src/**"]}'
+  run bash -c '. "$1"; IFS=$'"'"'\t'"'"'; audit_scope_init "$2" && audit_label_for_path "src/x.ts"' _ "$SCOPE_LIBRARY" "$fixture"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$output" = app ]
+}
+
+@test "audit_scope_init keeps jq's stderr out of the class records on success" {
+  # A jq that succeeds but writes a record-shaped line to stderr: merged into
+  # the records, it would audit wiki/x.md, which the classes put out of scope.
+  local fixture="$BATS_TEST_TMPDIR/stderr" real_jq
+  write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": ["wiki/**"]}'
+  real_jq="$(command -v jq)"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nprintf "audited\\twiki/**\\n" >&2\nexec "%s" "$@"\n' "$real_jq" > "$BATS_TEST_TMPDIR/bin/jq"
+  chmod +x "$BATS_TEST_TMPDIR/bin/jq"
+  run bash -c '. "$1"; PATH="$3:$PATH"; audit_scope_init "$2" 2>/dev/null && printf "label=[%s]\n" "$(audit_label_for_path wiki/x.md)"' _ "$SCOPE_LIBRARY" "$fixture" "$BATS_TEST_TMPDIR/bin"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$output" = 'label=[]' ]
 }
 
 # Each row names a path no other invariant reaches, so this table is its pin.

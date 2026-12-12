@@ -238,8 +238,8 @@ out_of_scope_unbound=0
 # the path classes and of the owners it reads `audited` globs from (the
 # protected set and ENFORCEMENT_PATHS), and derive the wiki pages instruction
 # files name from $gate_base's tree, so a branch cannot shorten any of them to
-# clear itself. Returns 1 when the classes are absent or any copy is
-# unreadable; an owner the base does not have adds nothing, as in the tree.
+# clear itself. Returns 1 when the classes are absent, any copy is
+# unreadable, or the base's named wiki pages cannot be derived; an owner the base does not have adds nothing, as in the tree.
 gate_scope_init_from_base() {
   local base_copies owner status=0
   base_copies="$(mktemp -d)" || return 1

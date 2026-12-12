@@ -2,15 +2,22 @@ import type {SpawnSyncReturns} from 'node:child_process';
 import {EXIT_CODES} from '../../exit.js';
 import type {CommandRunner} from './branch.js';
 import {
+  isOpenedReady,
+  NETWORK_TIMEOUT_MILLISECONDS,
   passthroughFailure as passthroughFailureWithPrefix,
   postOutOfScopeStamp,
   commandSucceeded as stepOk,
   UNEXPECTED_EXIT,
 } from './land.js';
+import type {OutOfScopeStampOptions, OutOfScopeStampResult} from './land.js';
 import {checkPullRequestReview, findOpenPullRequest} from './pr-review-gate.js';
 
 /** A pull request `gh pr create` printed, parsed from its URL. */
 type GhArtifact = {number: number; repo?: string};
+
+// A repository's pre-push hook runs inside `git push`, so the push gets far
+// longer than a bare network call before it counts as stalled.
+const PUSH_TIMEOUT_MILLISECONDS = 600_000;
 
 // `SpawnSyncReturns.stdout` is typed as non-nullable `string`, but a spawn
 // failure can genuinely leave it `null`/`undefined` at runtime despite the
@@ -76,15 +83,19 @@ const openPullRequest = (
     '--body',
     prBody,
   ];
+  const networkOptions = {
+    cwd: repoRoot,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS,
+  };
   const visibility = runner(
     'gh',
     ['repo', 'view', '--json', 'visibility', '--jq', '.visibility'],
-    {cwd: repoRoot}
+    networkOptions
   );
   const isPrivate =
     stepOk(visibility) && safeOutput(visibility.stdout).trim() === 'PRIVATE';
   const args = createArgs(!isPrivate);
-  const result = runner('gh', args, {cwd: repoRoot});
+  const result = runner('gh', args, networkOptions);
 
   if (
     stepOk(result) ||
@@ -96,7 +107,32 @@ const openPullRequest = (
 
   const readyArgs = createArgs(false);
 
-  return {args: readyArgs, result: runner('gh', readyArgs, {cwd: repoRoot})};
+  return {args: readyArgs, result: runner('gh', readyArgs, networkOptions)};
+};
+
+/** Print the stop line for a stamp that was not `ready`; return the exit code. */
+const reportUnqueued = (
+  stamp: Exclude<OutOfScopeStampResult, {state: 'ready'}>,
+  options: OutOfScopeStampOptions
+): number => {
+  const {branch} = options;
+  const {isRerunNext = false, state} = stamp;
+  // A failed flip leaves a draft and already printed the `gh pr ready` command.
+  const isFlipFailed = state === 'flip-failed';
+  const isReady = !isFlipFailed && isOpenedReady(options);
+  // A rerun flips the draft itself, so only a manual merge needs the hint.
+  const nextStep =
+    isReady || isFlipFailed || isRerunNext ?
+      ''
+    : `; mark it ready before merging: gh pr ready ${branch}`;
+
+  process.stderr.write(
+    `chain finish: ${branch} stays an open ${isReady ? 'PR' : 'draft PR'} and auto-merge is not queued${nextStep}\n`
+  );
+
+  return state === 'unavailable' ? UNEXPECTED_EXIT : (
+      EXIT_CODES.UNKNOWN_SUBCOMMAND
+    );
 };
 
 export type QueueAutoMergeResult = {
@@ -114,18 +150,23 @@ type QueueAutoMergeOptions = {
 
 /**
  * Push the wiki branch, open its PR as a draft (ready on a private repository
- * that refuses drafts) or reuse the one already open for it, require a complete
- * PR review, post the out-of-scope stamp, mark the PR ready, and queue
+ * that refuses drafts) or reuse the one already open for it, require
+ * `pr-review-gate.sh check` to pass (a complete PR review with no audit record
+ * of the head, or an audit record of it that passes the merge check), post the
+ * out-of-scope stamp on a head that carries no `GAIA-Audit` status (a success is
+ * kept; any other state stops the land, below), mark the PR ready, and queue
  * auto-merge. Runs while still on the wiki branch so `gh pr merge` targets its
  * PR; once `push` succeeds the branch exists on the remote and is left for the
  * maintainer to resolve rather than force-reverted.
  *
- * An absent or incomplete review stops the land before the stamp and the merge
- * with the PR left open: the caller runs the review and finishes again, and the
- * second run reuses the open PR. A flip that failed stops the land before the
- * merge step with the PR still an open draft; a stamp that did not post goes on
- * to the merge step, where GitHub refuses auto-merge on the draft after the
- * refusal line has named the next step.
+ * A gate refusal (an absent or incomplete review with no clean audit of the
+ * head, or an audit record of it that does not pass the merge check) stops the
+ * land before the stamp and the merge with the PR left open: the caller
+ * completes the review, or runs `gaia audit run` to a clean record for the head,
+ * then finishes again on the open PR. A flip that failed stops the land before
+ * the merge step with the PR still an open draft. Any stamp that did not post
+ * stops the land before the merge step too, whether the PR is a draft or was
+ * opened ready where drafts are refused.
  */
 export const queueAutoMerge = (
   options: QueueAutoMergeOptions
@@ -145,7 +186,10 @@ export const queueAutoMerge = (
   });
 
   const pushArgs = ['push', '-u', 'origin', branch];
-  const push = runner('git', pushArgs, {cwd: repoRoot});
+  const push = runner('git', pushArgs, {
+    cwd: repoRoot,
+    timeout: PUSH_TIMEOUT_MILLISECONDS,
+  });
 
   if (!stepOk(push)) return failure(push, 'git', pushArgs);
 
@@ -205,29 +249,21 @@ export const queueAutoMerge = (
     runner,
   });
 
-  if (stamp === 'flip-failed') {
-    process.stderr.write(
-      `chain finish: ${branch} stays an open draft PR and auto-merge is not queued\n`
-    );
-
-    return {failureCode: EXIT_CODES.UNKNOWN_SUBCOMMAND};
+  if (stamp.state !== 'ready') {
+    return {
+      failureCode: reportUnqueued(stamp, {
+        branch,
+        cwd: repoRoot,
+        prefix: 'chain finish',
+        runner,
+      }),
+    };
   }
 
-  // Bound to the pushed head the stamp classified: auto-merge lands whatever
+  // Bound to the head the stamp step classified: auto-merge lands whatever
   // head the PR holds when its checks pass, so a later push to the branch
   // would otherwise merge a head nothing classified wherever GAIA-Audit is
-  // not a required context. No readable head means no unbound merge.
-  const head = runner('git', ['rev-parse', 'HEAD'], {cwd: repoRoot});
-  const headSha = stepOk(head) ? safeOutput(head.stdout).trim() : '';
-
-  if (headSha === '') {
-    process.stderr.write(
-      `chain finish: could not read the head commit of ${branch}; auto-merge is not queued\n`
-    );
-
-    return {failureCode: UNEXPECTED_EXIT};
-  }
-
+  // not a required context.
   const mergeArgs = [
     'pr',
     'merge',
@@ -235,9 +271,12 @@ export const queueAutoMerge = (
     '--auto',
     '--delete-branch',
     '--match-head-commit',
-    headSha,
+    stamp.headSha,
   ];
-  const merge = runner('gh', mergeArgs, {cwd: repoRoot});
+  const merge = runner('gh', mergeArgs, {
+    cwd: repoRoot,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS,
+  });
 
   if (!stepOk(merge)) return failure(merge, 'gh', mergeArgs);
 

@@ -21,14 +21,16 @@ import {porcelainZPaths} from '../../util/git-status.js';
 export type CommandRunner = (
   command: string,
   args: readonly string[],
-  options: {cwd: string}
+  options: {cwd: string; timeout?: number}
 ) => SpawnSyncReturns<string>;
 
+/** `timeout` is in milliseconds; a command it kills returns a spawn error. */
 export const defaultRunner: CommandRunner = (command, args, options) =>
   spawnSync(command, args as string[], {
     cwd: options.cwd,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: options.timeout,
   });
 
 const PROTECTED_BRANCHES = new Set(['main', 'master']);

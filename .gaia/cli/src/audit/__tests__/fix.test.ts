@@ -396,7 +396,9 @@ describe('runFix', () => {
     expect(target.outcome).toBe('open');
     expect(resets(effects.runs)).toBe(1);
     expect(commits(world)).toHaveLength(0);
-    expect(context.state.fixes[0]?.outcome).toMatch(/^not committed: verifier/);
+    expect(context.state.fixes[0]?.outcome).toBe(
+      'not committed: the fix verifier refused it'
+    );
   });
 
   test('a git add that refuses abandons the fix', async () => {

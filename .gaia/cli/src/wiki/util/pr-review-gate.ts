@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import type {CommandRunner} from './branch.js';
-import {commandSucceeded} from './land.js';
+import {commandSucceeded, NETWORK_TIMEOUT_MILLISECONDS} from './land.js';
 
 // A spawn failure can leave stdout/stderr null at runtime despite their type.
 const safeOutput = (value: null | string | undefined): string => value ?? '';
@@ -30,7 +30,7 @@ export const findOpenPullRequest = (
   const result = runner(
     'gh',
     ['pr', 'view', branch, '--json', 'number,url,state'],
-    {cwd}
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
   );
 
   if (!commandSucceeded(result)) return undefined;
@@ -70,7 +70,8 @@ export const checkPullRequestReview = (
       String(prNumber),
       '--out-of-scope',
     ],
-    {cwd}
+    // The script's own gh calls are unbounded, so this bound covers them.
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
   );
 
   if (commandSucceeded(result)) return {isComplete: true};

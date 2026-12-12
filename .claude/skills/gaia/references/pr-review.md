@@ -2,7 +2,7 @@
 
 Contents: Placeholders; 1. Skip a review that already ran; 2. Read the required checks once; 3. Build the bundle and open the record; 4. Dispatch the reviewer; 5. Dispose every finding; 6. Route each fix; 7. Publish and confirm; Unattended runs.
 
-This page owns the PR review's procedure for a pull request `gaia audit run` does not audit: one read-only, unanchored `pr-reviewer` dispatch per pull request, the record of its outcome, the main thread's disposition of each finding and the route each fix takes. Never run this page for a pull request `gaia audit run` audits: a specialist audit on its specialist route runs its own PR review, and the audit and the light route by design run none (`wiki/concepts/Audit Driver.md`, `## Routes`). The merge hook's bypasses and `gaia wiki chain finish` refuse until this page's review is complete. The reviewer's judgment is `.claude/agents/pr-reviewer.md`. Each script's header owns its arguments, output lines and exit codes; this page names the calls and their order.
+This page owns the PR review's procedure for a pull request `gaia audit run` does not audit: one read-only, unanchored `pr-reviewer` dispatch per pull request, the record of its outcome, the main thread's disposition of each finding and the route each fix takes. Never run this page for a pull request `gaia audit run` audits: a specialist audit on its specialist route runs its own PR review, and the audit and the light route by design run none (`wiki/concepts/Audit Driver.md`, `## Routes`). The merge hook's bypasses and `gaia wiki chain finish` refuse until this page's review is complete or a clean audit of the head stands in (step 7). The reviewer's judgment is `.claude/agents/pr-reviewer.md`. Each script's header owns its arguments, output lines and exit codes; this page names the calls and their order.
 
 ## Placeholders
 
@@ -10,13 +10,13 @@ This page owns the PR review's procedure for a pull request `gaia audit run` doe
 
 ## 1. Skip a review that already ran
 
-The review runs once per pull request and never re-runs on its own fixes or on a later HEAD. Read the record first:
+The review runs once per pull request and never re-runs on its own fixes or on a later HEAD. A later commit that is not a recorded fix needs an audit of that head (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`). Read the record first:
 
 ```bash
 bash .gaia/scripts/pr-review-record.sh read --run-folder <RUN_FOLDER>
 ```
 
-A record whose `pr` is `<N>` and whose `outcome` is `ran` means no dispatch: go to step 5 and continue from the first finding with no disposition, or the first `fix` finding not yet `fixed`. A record whose `outcome` is `not-run` is a stop a human decides (step 4's question). Exit 5 (unreadable, or findings changed after the outcome) stops `needs-human` with the printed line. No record, a record keyed to another PR, or one with no outcome yet (a session that ended mid-dispatch) continues at step 2. The PR body's section is never read as the record: the merge hook's bypasses and `gaia wiki chain finish` refuse a pull request with no local record, so a run from a clone that lacks it runs the review there (`wiki/decisions/PR Review Step.md`).
+A record whose `pr` is `<N>` and whose `outcome` is `ran` means no dispatch: go to step 5 and continue from the first finding with no disposition, or the first `fix` finding not yet `fixed`. A record whose `outcome` is `not-run` is a stop a human decides (step 4's question). Exit 5 (unreadable, or findings changed after the outcome) stops `needs-human` with the printed line. No record, a record keyed to another PR, or one with no outcome yet (a session that ended mid-dispatch) continues at step 2. The PR body's section is never read as the record: the merge hook's bypasses and `gaia wiki chain finish` refuse a pull request with neither a local record nor a clean audit of its head, so a run from a clone that lacks both runs the review there (`wiki/decisions/PR Review Step.md`).
 
 ## 2. Read the required checks once
 
@@ -77,7 +77,7 @@ A no-op (classifier exit 1) or a schema refusal on attempt 1 re-dispatches once,
 bash .gaia/scripts/pr-review-record.sh not-run --run-folder <RUN_FOLDER> --reason "reviewer silent twice"
 ```
 
-This departs from `.claude/rules/subagent-dispatch.md`'s inline ending on purpose: a review written by the main thread would be anchored on the audit ledger, so a human decides instead. An interactive run asks one `AskUserQuestion` with header `PR review`, naming the not-run line, with options `Hold (Recommended)` (leave the PR open and stop) and `Retry review` (rebuild the bundle, reopen the record with `open --retry`, and dispatch again from item 1). The merge hook's bypasses and `gaia wiki chain finish` stay refused while the record says not run.
+This departs from `.claude/rules/subagent-dispatch.md`'s inline ending on purpose: a review written by the main thread would be anchored on the audit ledger, so a human decides instead. An interactive run asks one `AskUserQuestion` with header `PR review`, naming the not-run line, with options `Hold (Recommended)` (leave the PR open and stop) and `Retry review` (rebuild the bundle, reopen the record with `open --retry`, and dispatch again from item 1). The merge hook's bypasses and `gaia wiki chain finish` stay refused while the record says not run and no clean audit covers the head.
 
 An `Agent` call refused because `pr-reviewer` is not a loaded agent dispatched nothing and is not a no-op. Record it and stop `needs-human`, telling the human to relaunch the session (Ctrl+C, then `claude`) so the agent definition loads:
 
@@ -124,7 +124,7 @@ It prints the route:
 <!-- gaia:maintainer-only:start -->
 - `changelog`: fix the entry with the CHANGELOG gate's correction commit (`wiki/concepts/PR Merge Workflow.md` `## CHANGELOG gate (maintainer-only)`), then record `fixed --commit <sha>`, which lists the commit as a review fix so the out-of-scope commit check never counts it.
 <!-- gaia:maintainer-only:end -->
-- Exit 4, printing `PR review: fix needs a human on an unowned path: <path>`: no path class puts the path in scope. Stop `needs-human` with that line. A human repairs it and the main thread records `fixed --commit <sha>` with the repair commit; a further repair commit with no finding of its own is recorded with `fix-commit --run-folder <RUN_FOLDER> --sha <sha>`. Either keeps the commit out of the out-of-scope commit check.
+- Exit 4, printing `PR review: fix needs a human on an unowned path: <path>`: no path class puts the path in scope. Stop `needs-human` with that line. A human repairs it and the main thread records `fixed --commit <sha>` with the repair commit, which keeps it out of the out-of-scope commit check. A further repair commit is cleared by an audit (step 1).
 
 ## 7. Publish and confirm
 
@@ -140,7 +140,7 @@ Then confirm, with `--out-of-scope` on a PR the merge hook's out-of-scope bypass
 bash .gaia/scripts/pr-review-gate.sh check --root <RESOLVED_ROOT> --pr <N> [--out-of-scope]
 ```
 
-Exit 0 ends the step. Exit 1 prints the one thing still owed; resolve it from the step that owns it. Exit 2 (root, `gh` or the PR unreadable) stops `needs-human` with the printed line. The merge hook's bypasses and `gaia wiki chain finish` read the same verdict and refuse until it passes.
+Exit 0 ends the step. `check` also exits 0 when the audit driver's clean record covers the PR's current head, which is how a commit after the review is cleared (step 1). A driver record for that head that does not pass the merge hook's record check (not clean, or clean for another pull request, head, base or driver) refuses even a complete review. When the printed line names a `git fetch` to run first, run it and rerun `check`; otherwise report it to the user and do not merge. Exit 1 prints one or two `PR review:` lines, a line about the audit record first when there is one; resolve each from the step that owns it. Exit 2 (root, `gh` or the PR unreadable, or a clean record whose record check is not loadable) stops `needs-human` with the printed line. The merge hook's bypasses and `gaia wiki chain finish` refuse until the review is complete or that clean record exists.
 
 ## Unattended runs
 

@@ -77,6 +77,5 @@
     "**/permissions/**",
     "**/secrets/**"
   ],
-  "maintainerSpecialist": [".gaia/cli/src/audit/**"],
-  "instruction": [".claude/**", "apps/*/.claude/**", "**/CLAUDE.md"]
+  "maintainerSpecialist": [".gaia/cli/src/audit/**"]
 }

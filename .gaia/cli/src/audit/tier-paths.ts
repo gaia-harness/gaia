@@ -2,7 +2,7 @@
  * What the tier plan asks of a set of changed paths: which changed since a
  * head, which need the full audit, which are instruction prose, and which the
  * prose proof cannot judge. Every answer that cannot be read is the one that
- * leads to the full audit.
+ * leads to the wider audit.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {protectedPathStatus} from './fix-commit.js';
