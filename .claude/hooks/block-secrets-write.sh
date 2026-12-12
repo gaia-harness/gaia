@@ -94,7 +94,7 @@ content=$(printf '%s' "$payload" | jq -r '
   ( .tool_input.new_string // "" ) + "\n" +
   ( .tool_input.content    // "" ) + "\n" +
   ( ( .tool_input.edits // [] ) | map(.new_string // "") | join("\n") )
-') || gaia_hook_payload_refuse block-secrets-write.sh
+' 2>/dev/null) || gaia_hook_payload_refuse block-secrets-write.sh
 
 [[ -n "$content" && "$content" != $'\n\n\n' ]] || exit 0
 

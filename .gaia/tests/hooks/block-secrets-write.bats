@@ -107,6 +107,15 @@ run_write_hook_edit() {
     '{"tool_name":"Write","tool_input":{"content":"x' "$HOOK_ABSOLUTE_PATH"
   [ "$status" -eq 2 ] || return 1
   grep -qF -- "BLOCKED: block-secrets-write.sh cannot read this call's hook payload" <<<"$output" || return 1
+
+  # The shared reader accepts this one; the hook's own content read fails on
+  # the non-string value. jq's error text stays out of the refusal.
+  run bash -c 'printf %s "$1" | bash "$2"' _ \
+    '{"tool_name":"Edit","tool_input":{"file_path":"a.ts","new_string":5}}' "$HOOK_ABSOLUTE_PATH"
+  [ "$status" -eq 2 ] || return 1
+  grep -qF -- "BLOCKED: block-secrets-write.sh cannot read this call's hook payload" <<<"$output" || return 1
+  grep -qF -- "jq: error" <<<"$output" && return 1
+  true
 }
 
 # --- The three secret-shaped patterns still deny ---

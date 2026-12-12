@@ -210,19 +210,36 @@ assert_refuses_unreadable() {
   [ -z "$missing" ] || return 1
 }
 
-# bats test_tags=protected
+# bats test_tags=protected,whole-tree
 @test "an advisory hook exits 0 with no output on a payload it cannot read" {
-  local payload row
-  # <hook>|<command naming the hook's own verb>
-  for row in 'capture-gh-artifact.sh|gh pr create' \
-    'classify-git-command.sh|git commit -m x' \
-    'debt-sentinel-touch.sh|gh issue create' \
-    'issue-claim-release.sh|gh pr merge 1' \
-    'pr-merge-cost.sh|gh pr merge 1'; do
-    payload=$(unreadable_payload Bash "${row#*|}")
-    run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/${row%%|*}"
-    echo "${row%%|*}: status $status, output $output"
+  local repository hook command payload advisory_count=0
+  repository=$(dirname "$(dirname "$HOOKS")")
+  . "$repository/.gaia/scripts/hook-registration-lib.sh"
+  # Every registered hook, on any event, that sources the shared reader and
+  # cannot block.
+  for hook in $(jq -r '.hooks[][].hooks[].command' "$repository/.claude/settings.json" |
+    grep -oE "$GAIA_HOOK_NAME_RE" | sed -e 's#^\.claude/hooks/##' | sort -u); do
+    grep -qE '^[^#]*\. .*hook-payload\.sh' "$HOOKS/$hook" || continue
+    gaia_hook_blocks "$HOOKS/$hook" && continue
+    advisory_count=$((advisory_count + 1))
+    # A command naming the hook's own verb.
+    case "$hook" in
+      capture-gh-artifact.sh) command='gh pr create' ;;
+      classify-git-command.sh) command='git commit -m x' ;;
+      debt-sentinel-touch.sh) command='gh issue create' ;;
+      issue-claim-release.sh | pr-merge-cost.sh) command='gh pr merge 1' ;;
+      *)
+        echo "advisory hook with no command here: $hook"
+        return 1
+        ;;
+    esac
+    payload=$(unreadable_payload Bash "$command")
+    run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/$hook"
+    echo "$hook: status $status, output $output"
     [ "$status" -eq 0 ] || return 1
     [ -z "$output" ] || return 1
   done
+  # A short derivation would leave advisory hooks unchecked.
+  echo "advisory hooks checked: $advisory_count"
+  [ "$advisory_count" -eq 5 ] || return 1
 }

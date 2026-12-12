@@ -16,15 +16,10 @@ setup() {
   HOOKS="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.claude/hooks"
 }
 
-# is_denied_by <hook>: the last `run` blocked the call. The two hooks that refuse
-# an unreadable payload with exit 2 before their checks must emit a deny
-# decision, or a failed read would pass the row without any check running; the
-# others may also block by exit 2.
-is_denied_by() {
-  case "$1" in
-    block-pr-reviewer-audit-read.sh | block-secrets-write.sh) ;;
-    *) [ "$status" -eq 2 ] && return 0 ;;
-  esac
+# is_denied: the last `run` emitted a deny decision. Exit 2 does not count: these
+# hooks refuse an unreadable payload with it before their checks, so a failed
+# read would pass a row without any check running.
+is_denied() {
   [ "$status" -eq 0 ] || return 1
   grep -qE '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"' <<<"$output"
 }
@@ -77,11 +72,11 @@ is_denied_by() {
 
       # The row proves nothing unless the call is denied with temp files working.
       run "$interpreter" -c '"$0" "$1" <"$2"' "$interpreter" "$HOOKS/$hook" "$payload_file"
-      is_denied_by "$hook" || failures="$failures"$'\n'"$interpreter, temp files working, status $status: $row"
+      is_denied || failures="$failures"$'\n'"$interpreter, temp files working, status $status: $row"
 
       run "$interpreter" -c 'trap "" XFSZ; ulimit -f 0; "$0" "$1" <"$2"' \
         "$interpreter" "$HOOKS/$hook" "$payload_file"
-      is_denied_by "$hook" || failures="$failures"$'\n'"$interpreter, no temp file, status $status: $row"
+      is_denied || failures="$failures"$'\n'"$interpreter, no temp file, status $status: $row"
     done
   done
 
