@@ -1,0 +1,52 @@
+#!/usr/bin/env bats
+#
+# The autonomy protected set (.gaia/autonomy-protected-paths.json) holds every
+# file a protected file sources or executes, transitively: a protected guard
+# that runs an unprotected file could be changed through that file without the
+# guard itself changing. The walk is .gaia/tests/helpers/protected-closure.sh.
+#
+# Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/autonomy-protected-closure.bats < /dev/null
+# Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
+
+# The fixture script's $ is literal on purpose.
+# shellcheck disable=SC2016
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  WALK="$REPO_ROOT/.gaia/tests/helpers/protected-closure.sh"
+}
+
+# bats test_tags=protected,whole-tree
+@test "every file a protected script sources or executes is in the protected set" {
+  local entries closure
+  run bash "$WALK" "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  grep '^missing ' <<<"$output" && return 1
+  entries=$(sed -n 's/^entries \([0-9][0-9]*\)$/\1/p' <<<"$output")
+  closure=$(sed -n 's/^closure \([0-9][0-9]*\)$/\1/p' <<<"$output")
+  # The walk read the set's scripts and followed references out of them.
+  [ "${entries:-0}" -gt 0 ]
+  [ "${closure:-0}" -ge "$entries" ]
+  true
+}
+
+@test "the walk reports a protected script's unprotected callee, sourced or run" {
+  local tree="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$tree/.claude/hooks/lib" "$tree/.gaia/scripts" "$tree/apps/web"
+  cp -R "$REPO_ROOT/.claude/hooks/lib/." "$tree/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.gaia/scripts/autonomy-lib.sh" "$REPO_ROOT/.gaia/scripts/main-root-lib.sh" "$tree/.gaia/scripts/"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$REPO_ROOT/.gaia/packages.json" "$tree/.gaia/"
+  cp "$REPO_ROOT/apps/web/gaia.package.json" "$tree/apps/web/"
+  printf '#!/usr/bin/env bash\n. "$hook_directory/../../tools/sourced.sh"\nbash "$ROOT/tools/run.sh" --flag\n' >"$tree/.claude/hooks/h.sh"
+  mkdir -p "$tree/tools"
+  printf 'x=1\n' >"$tree/tools/sourced.sh"
+  printf 'exit 0\n' >"$tree/tools/run.sh"
+  git -C "$tree" init -q
+  git -C "$tree" add -A
+  run bash "$WALK" "$tree"
+  [ "$status" -eq 0 ]
+  grep -qx 'missing tools/sourced.sh' <<<"$output"
+  grep -qx 'missing tools/run.sh' <<<"$output"
+}
