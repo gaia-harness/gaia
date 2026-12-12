@@ -207,12 +207,7 @@ EOF
   # The -c pair overrides a user's grep.lineNumber or grep.column, which would
   # prefix every match with a number that no page name equals.
   local matches records
-  local -a grep_command=(git -c grep.lineNumber=false -c grep.column=false -C "$root" grep --no-color -ohF -f "$pages_file")
-  if [ -n "$treeish" ]; then
-    matches="$("${grep_command[@]}" "$treeish" -- ${pathspecs[@]+"${pathspecs[@]}"})" || status=$?
-  else
-    matches="$("${grep_command[@]}" -- ${pathspecs[@]+"${pathspecs[@]}"})" || status=$?
-  fi
+  matches="$(git -c grep.lineNumber=false -c grep.column=false -C "$root" grep --no-color -ohF -f "$pages_file" ${treeish:+"$treeish"} -- ${pathspecs[@]+"${pathspecs[@]}"})" || status=$?
   if [ "$status" -gt 1 ] \
     || ! records="$(printf '%s\n' "$matches" | awk 'NR == FNR { page[$0] = 1; next } ($0 in page) && !seen[$0]++ { print "audited\t" $0 }' "$pages_file" -)"; then
     rm -f "$pages_file"
