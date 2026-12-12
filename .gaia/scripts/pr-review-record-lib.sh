@@ -276,7 +276,10 @@ cmd_fixed() {
     file="$(finding_field '.file')"
     # Listed in full before the search: `grep -q` stops at its first match, and
     # under pipefail the writer it leaves on a full pipe would fail the check.
-    changed_files="$(_gaia_loop_git -C "$ROOT" diff-tree -z --no-commit-id --name-only -r "$full_commit" | tr '\0' '\n')"
+    # A merge commit lists nothing without `-m`; its change is the one from its
+    # first parent, the branch it landed on.
+    changed_files="$(_gaia_loop_git -C "$ROOT" diff-tree -z -m --first-parent --no-commit-id --name-only -r "$full_commit" | tr '\0' '\n')" \
+      || refuse "$FINDING_ID: cannot list the files commit ${full_commit:0:12} changes"
     grep -qxF -- "$file" <<<"$changed_files" || refuse "$FINDING_ID: commit ${full_commit:0:12} does not change $file"
   fi
   jq --arg id "$FINDING_ID" --arg commit "$full_commit" '

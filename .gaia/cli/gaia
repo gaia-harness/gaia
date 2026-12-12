@@ -29764,8 +29764,8 @@ var runSecuritySet = (findings) => {
     files: new Set(security.map((finding) => findingFile(finding))),
     // A security finding with no file cannot say which findings share its
     // file, so every finding counts as security for publication. So does any
-    // security finding while a finding added during a timed-out tracked-file
-    // listing still carries that mark; a later listing that answers lifts it.
+    // security finding while a finding is `isUnlisted`: matched against no
+    // full listing, it may name a security finding's file in another spelling.
     isEveryFile: security.length > 0 && (security.some((finding) => findingFile(finding) === "") || findings.some((finding) => finding.isUnlisted))
   };
 };
@@ -31402,8 +31402,11 @@ var lastJsonArray = (text) => {
   return text.startsWith("[") ? parseArray(text.slice(0, text.lastIndexOf("]") + 1)) : void 0;
 };
 var readSeverity = (value) => namedSeverity(value) ?? "Major";
-var runTrackedFiles = (context) => {
+var listedAtHead = /* @__PURE__ */ new WeakMap();
+var runTrackedFiles = (context, head) => {
   const { findings } = context.state;
+  const cached2 = listedAtHead.get(context.state);
+  if (head !== "" && cached2?.head === head) return cached2.listing;
   const { files: listed, isTimedOut } = trackedFiles(context);
   const seen = findings.flatMap(({ trackedFile }) => trackedFile ?? []);
   if (listed === void 0 && seen.length === 0) {
@@ -31415,6 +31418,9 @@ var runTrackedFiles = (context) => {
     if (trackedFile !== void 0) finding.trackedFile = trackedFile;
     if (listed !== void 0) delete finding.isUnlisted;
   }
+  if (head !== "" && listed !== void 0) {
+    listedAtHead.set(context.state, { head, listing: { isTimedOut, tracked: tracked2 } });
+  }
   return { isTimedOut, tracked: tracked2 };
 };
 var addFindings = (context, source, raw) => {
@@ -31423,7 +31429,7 @@ var addFindings = (context, source, raw) => {
   const sha2 = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha2) ? sha2 : "";
   let count = findings.filter((finding) => finding.source === source).length;
-  const { isTimedOut, tracked: tracked2 } = raw.length === 0 ? { isTimedOut: false, tracked: void 0 } : runTrackedFiles(context);
+  const { isTimedOut, tracked: tracked2 } = raw.length === 0 ? { isTimedOut: false, tracked: void 0 } : runTrackedFiles(context, raisedAt);
   const reFlagged = [];
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)

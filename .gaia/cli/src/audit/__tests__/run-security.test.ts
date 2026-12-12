@@ -231,15 +231,15 @@ type ListingAnswer = 'fails' | 'succeeds' | 'times out';
 const UNRELATED_REASONING = 'the unrelated finding reasoning';
 
 const timedListingContext = (
-  current: () => {listing: ListingAnswer; verb: string}
+  current: () => {head?: string; listing: ListingAnswer; verb: string}
 ): FlowContext => {
   const effects = fakeEffects({
     onRun: ({args}) => {
       const verb = ['ls-files', 'diff'].find((name) => args.includes(name));
 
-      if (verb === undefined) return ok(`${HEAD}\n`);
-
       const answer = current();
+
+      if (verb === undefined) return ok(`${answer.head ?? HEAD}\n`);
 
       if (verb === answer.verb && answer.listing === 'times out') {
         return fail('timed out', TIMED_OUT_EXIT);
@@ -289,12 +289,14 @@ describe('a tracked-file listing that times out while findings are added', () =>
   const unrelated = {file: 'src/b.ts', summary: 'unrelated'};
 
   test.each(['ls-files', 'diff'])(
-    'withholds every finding when %s times out after the security finding',
+    'withholds every finding when %s times out at a head after the security finding',
     (verb) => {
+      let head = HEAD;
       let listing: ListingAnswer = 'succeeds';
-      const context = timedListingContext(() => ({listing, verb}));
+      const context = timedListingContext(() => ({head, listing, verb}));
 
       addFindings(context, 'review', [security]);
+      head = 'e'.repeat(40);
       listing = 'times out';
       addFindings(context, 'fix-review-1', [unrelated]);
 
@@ -1269,6 +1271,37 @@ describe('a cited file matched against the files the repository tracks', () => {
     expect(
       listings.every(({options}) => (options?.timeoutSeconds ?? 0) > 0)
     ).toBe(true);
+  });
+
+  test('the tracked files are listed once per head', () => {
+    let head = HEAD;
+    const context = {
+      ...flowContext(),
+      effects: fakeEffects({
+        onRun: (call) => {
+          if (call.args.includes('ls-files'))
+            return ok(`${TRACKED.join('\0')}\0`);
+
+          if (call.args.includes('--diff-filter=D')) {
+            return ok(`${DELETED.join('\0')}\0`);
+          }
+
+          return ok(`${head}\n`);
+        },
+      }),
+    };
+    const listings = (): number =>
+      context.effects.runs.filter(({args}) => args.includes('ls-files')).length;
+
+    addFindings(context, 'review', [{file: 'src/a.ts', summary: 'one'}]);
+    addFindings(context, 'pr-review', [{file: 'a.ts', summary: 'two'}]);
+
+    expect(listings()).toBe(1);
+
+    head = 'e'.repeat(40);
+    addFindings(context, 'pr-review', [{file: 'a.ts', summary: 'three'}]);
+
+    expect(listings()).toBe(2);
   });
 
   test('two tracked files sharing a prefix up to an extension stay apart', () => {

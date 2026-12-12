@@ -175,6 +175,16 @@ const lastJsonArray = (text: string): undefined | unknown[] => {
 const readSeverity = (value: unknown): Severity =>
   namedSeverity(value) ?? 'Major';
 
+type TrackedListing = {isTimedOut: boolean; tracked: TrackedIndex | undefined};
+
+// A run's last answered listing and the head it was taken at: git lists the
+// same files until a commit moves HEAD, and each finding matched against that
+// listing keeps its match, so a later add at the same head reuses it.
+const listedAtHead = new WeakMap<
+  FlowContext['state'],
+  {head: string; listing: TrackedListing}
+>();
+
 /**
  * The tracked set for one add: git's listing plus every tracked file the run
  * has already matched, since a fix commit can delete or rename a file the
@@ -184,9 +194,14 @@ const readSeverity = (value: unknown): Severity =>
  * it lifts the mark a timed-out one left.
  */
 const runTrackedFiles = (
-  context: FlowContext
-): {isTimedOut: boolean; tracked: TrackedIndex | undefined} => {
+  context: FlowContext,
+  head: string
+): TrackedListing => {
   const {findings} = context.state;
+  const cached = listedAtHead.get(context.state);
+
+  if (head !== '' && cached?.head === head) return cached.listing;
+
   const {files: listed, isTimedOut} = trackedFiles(context);
   const seen = findings.flatMap(({trackedFile}) => trackedFile ?? []);
 
@@ -203,6 +218,10 @@ const runTrackedFiles = (
     if (trackedFile !== undefined) finding.trackedFile = trackedFile;
 
     if (listed !== undefined) delete finding.isUnlisted;
+  }
+
+  if (head !== '' && listed !== undefined) {
+    listedAtHead.set(context.state, {head, listing: {isTimedOut, tracked}});
   }
 
   return {isTimedOut, tracked};
@@ -230,7 +249,7 @@ export const addFindings = (
   const {isTimedOut, tracked} =
     raw.length === 0 ?
       {isTimedOut: false, tracked: undefined}
-    : runTrackedFiles(context);
+    : runTrackedFiles(context, raisedAt);
   const reFlagged: Finding[] = [];
   const added = raw
     .filter(

@@ -310,6 +310,41 @@ EOF
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
 }
 
+@test "fixed takes a merge commit whose change from its first parent repairs the finding's file" {
+  review_folder feat/review
+  ran_review "$(entry src/a.sh 3 Major false)" || return 1
+  record dispose --id pr-1 --disposition fix
+  [ "$status" -eq 0 ] || return 1
+  record route-fix --root "$ALF_ROOT" --id pr-1
+  [ "$status" -eq 0 ] || return 1
+  alf_git checkout -q -b repair || return 1
+  alf_set_line src/a.sh 3 "repaired"
+  alf_commit "repair the line"
+  alf_git checkout -q feat/review || return 1
+  alf_git merge -q --no-ff -m "merge the repair" repair || return 1
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$(alf_git rev-parse HEAD)"
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+}
+
+@test "fixed refuses with its own line when git cannot list the commit's files" {
+  local tree
+  review_folder feat/review
+  ran_review "$(entry src/a.sh 3 Major false)" || return 1
+  record dispose --id pr-1 --disposition fix
+  [ "$status" -eq 0 ] || return 1
+  record route-fix --root "$ALF_ROOT" --id pr-1
+  [ "$status" -eq 0 ] || return 1
+  alf_set_line src/a.sh 3 "repaired"
+  alf_commit "repair the line"
+  tree="$(alf_git rev-parse "$ALF_COMMIT^{tree}")"
+  rm -f "$ALF_ROOT/.git/objects/${tree:0:2}/${tree:2}"
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$ALF_COMMIT"
+  [ "$status" -eq 1 ] || return 1
+  # git's own error comes first; the refusal is the last line.
+  [ "${output##*$'\n'}" = "pr-1: cannot list the files commit ${ALF_COMMIT:0:12} changes" ] || return 1
+  [ "$(recorded '.findings[0].fix_state')" = routed ] || return 1
+}
+
 @test "fixed refuses a commit on a fix routed to the PR body" {
   review_folder feat/review
   ran_review "$(entry "PR body" null Minor false)" || return 1
