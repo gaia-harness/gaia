@@ -73,7 +73,8 @@
 # against the hook is how these bugs actually get found; it is not the speculation
 # this policy bars. What the bar excludes is the ARGUMENT with no artifact behind
 # it. Bring either and it is worth fixing. Bring neither, and the correct response
-# to "this guard could be evaded" is yes, it could.
+# to "this guard could be evaded" is yes, it could
+# (wiki/concepts/Machinery Threat Model.md).
 #
 # One such hole sits at the seam between the two halves. When the command word is
 # not literally spelled (`$RMBIN`, an alias), no anchor matches, so the guard never
