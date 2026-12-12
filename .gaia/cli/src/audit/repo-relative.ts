@@ -169,7 +169,7 @@ export const trackedPath = (
 
 /**
  * The files a finding can name: those `git ls-files` lists and those the
- * branch deleted. Undefined when git cannot list them; the caller then matches
+ * branch deleted. `files` is undefined when git cannot list them; the caller then matches
  * against the files the run has already matched, and only a finding none of
  * those names falls back to its cited path. A timeout is reported apart: a
  * slow checkout does track files, so the caller must not trust that fallback

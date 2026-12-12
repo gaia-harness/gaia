@@ -78,7 +78,7 @@ export type Finding = {
   isFlaggedSecurity?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
-  /** Added while the tracked-file listing timed out, so its file is unmatched. */
+  /** Added while the tracked-file listing timed out, so its file may be matched only against files the run had already matched. */
   isUnlisted?: boolean;
   line?: number;
   /** What each step said about it, oldest first; the judge reads them. */
