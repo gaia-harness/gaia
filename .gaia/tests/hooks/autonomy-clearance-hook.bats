@@ -7,7 +7,7 @@
 # verb-arming-walk.sh and the program sets in write-programs.sh, named so a
 # change to one of them selects this suite.
 #
-# Both cases run on a copy of a hook with a raised deadline, so no verdict
+# Every case runs on a copy of a hook with a raised deadline, so no verdict
 # depends on the host's load. The own-deadline case
 # copies the hook AUTONOMY_GATE_HOOK names, the repo's when it is unset. The
 # long heredoc with blank lines copies the repo's hook and ignores
