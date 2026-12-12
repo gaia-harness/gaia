@@ -65,6 +65,7 @@
     ".claude/hooks/lib/audit-quick-classify-lines-lib.sh": "owned",
     ".claude/hooks/lib/audit-quick-classify-paths-lib.sh": "owned",
     ".claude/hooks/lib/audit-scope-release.sh": "owned",
+    ".claude/hooks/lib/audit-scope-wiki.sh": "owned",
     ".claude/hooks/lib/audit-scope.sh": "owned",
     ".claude/hooks/lib/autonomy-assignments.sh": "owned",
     ".claude/hooks/lib/autonomy-clearance.sh": "owned",
@@ -233,6 +234,7 @@
     ".gaia/audit/prompts/pr-review.md": "owned",
     ".gaia/audit/prompts/prose-check.md": "owned",
     ".gaia/audit/prompts/review-brief.md": "owned",
+    ".gaia/audit/prompts/review-delta.md": "owned",
     ".gaia/audit/prompts/review.md": "owned",
     ".gaia/audit/prompts/security-writer-gate.md": "owned",
     ".gaia/audit/prompts/security-writer-refused.md": "owned",
@@ -852,7 +854,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-12T04:04:33.991Z",
+  "generated": "2026-12-12T14:05:02.597Z",
   "regions": [],
   "version": "2.3.1"
 }

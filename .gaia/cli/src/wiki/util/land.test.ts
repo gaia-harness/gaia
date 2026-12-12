@@ -7,8 +7,10 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import type {SpawnSyncReturns} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import type {CommandRunner} from './branch.js';
-import {PATH_CLASSES_KEY_REFUSAL} from './land.js';
+import {PATH_CLASSES_REFUSALS} from './land.js';
 import {queueAutoMerge} from './pr-landing.js';
+
+const [PATH_CLASSES_KEY_REFUSAL] = PATH_CLASSES_REFUSALS;
 
 const BRANCH = 'wiki/2026-05-07-0532';
 const HEAD_SHA = 'a'.repeat(40);
@@ -112,8 +114,26 @@ describe('landing out-of-scope stamp', () => {
     expect(errors.join('')).not.toContain('gh pr ready');
   });
 
-  // The refusal is matched by its words, so they must be the classifier's.
-  test('the matched key refusal is the one the path classifier prints', () => {
+  test('a wildcard glob refuses too, rather than reading as a failed command', () => {
+    const landed = land(
+      landingRunner([], (line) =>
+        line.includes('resolve-audit-members.sh') ?
+          {
+            ...okResult(),
+            status: 2,
+            stderr: `audit-scope: the path classes in x.json ${PATH_CLASSES_REFUSALS[1]} (docs/?.md)`,
+          }
+        : undefined
+      )
+    );
+
+    expect(landed.failureCode).toBe(1);
+    expect(errors.join('')).toContain('then run gaia wiki chain finish again');
+    expect(errors.join('')).not.toContain('could not answer');
+  });
+
+  // Each refusal is matched by its words, so they must be the classifier's.
+  test('the matched refusals are the ones the path classifier prints', () => {
     const classifier = readFileSync(
       new URL(
         '../../../../../.claude/hooks/lib/audit-scope.sh',
@@ -122,7 +142,9 @@ describe('landing out-of-scope stamp', () => {
       'utf8'
     );
 
-    expect(classifier).toContain(PATH_CLASSES_KEY_REFUSAL);
+    for (const refusal of PATH_CLASSES_REFUSALS) {
+      expect(classifier).toContain(refusal);
+    }
   });
 
   test('every network call of a land is bounded', () => {

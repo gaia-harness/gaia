@@ -2,6 +2,7 @@
 import {publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {AuditStop} from './model.js';
+import {markRunSecurity, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
@@ -109,17 +110,22 @@ export const parkOnLeftovers = (context: FlowContext): void => {
  * last.
  */
 export const settleLeftovers = (context: FlowContext): void => {
+  const {findings, leftovers} = context.state;
+
+  // A refutation since the last add can end a file's cover; a mark left stale
+  // here would drop the finding from the leftovers that publish shows as public.
+  markRunSecurity(findings, runSecuritySet(findings));
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
 
-  for (const finding of context.state.findings) {
+  for (const finding of findings) {
     if (finding.outcome === 'open') finding.outcome = 'recorded';
 
     if (
       !finding.isSecurity &&
       ['polish', 'protected', 'recorded'].includes(finding.outcome)
     ) {
-      context.state.leftovers.push({
+      leftovers.push({
         class: `audit-${finding.outcome}`,
         line: finding.line ?? 0,
         path: finding.file || '-',

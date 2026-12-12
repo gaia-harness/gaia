@@ -23,10 +23,16 @@ export const LEGACY_SIGNAL_FILES = [
 ] as const;
 
 // Nullish, and `false` read as null, since the shell reader's jq `//` takes
-// both as an empty class.
+// both as an empty class. `?` and `[` are refused, as the shell reader refuses
+// them: git's `:(glob)` pathspec and picomatch read them as wildcards, the
+// shell glob compiler as literals.
+const classGlob = z
+  .string()
+  .min(1)
+  .refine((value) => !/[?[]/.test(value), 'holds ? or [');
 const globs = z.preprocess(
   (value) => (value === false ? null : value),
-  z.array(z.string().min(1)).nullish()
+  z.array(classGlob).nullish()
 );
 
 // A `$comment` or `_`-prefixed key is an adopter's note, never a class.
@@ -44,6 +50,7 @@ const withoutNotes = (value: unknown): unknown =>
 export const PATH_CLASS_KEYS = [
   'app',
   'audited',
+  'instruction',
   'lightHardFull',
   'maintainerAudited',
   'maintainerSpecialist',
@@ -56,6 +63,7 @@ export const PATH_CLASS_KEYS = [
 const pathClassesShape = {
   app: globs,
   audited: globs,
+  instruction: globs,
   lightHardFull: globs,
   maintainerAudited: globs,
   maintainerSpecialist: globs,
@@ -99,6 +107,8 @@ export type PathClassesResult =
   {classes: PathClasses; ok: true} | {message: string; ok: false};
 
 type PathClasses = {
+  /** The instruction files Claude reads and follows; empty from a legacy file. */
+  instruction: readonly string[];
   /** Read from a legacy signal file: only the specialist globs are known. */
   isLegacy: boolean;
   specialist: readonly string[];
@@ -160,6 +170,7 @@ const readLegacy = (
 
     return {
       classes: {
+        instruction: [],
         isLegacy: true,
         specialist: [
           ...parsed.data.paths,
@@ -171,7 +182,7 @@ const readLegacy = (
   }
 
   return {
-    classes: {isLegacy: true, specialist: []},
+    classes: {instruction: [], isLegacy: true, specialist: []},
     ok: true,
   };
 };
@@ -197,6 +208,7 @@ export const readPathClasses = (
 
   return {
     classes: {
+      instruction: parsed.data.instruction ?? [],
       isLegacy: false,
       specialist: [
         ...(parsed.data.specialist ?? []),

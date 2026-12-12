@@ -191,6 +191,7 @@ audit_decline_folder() {
   [ "$status" -ne 0 ] || return 1
 }
 
+# bats test_tags=whole-tree
 @test "the path classes leave a decline file unlabeled and label an app source file" {
   # shellcheck source=/dev/null
   source "$REPO_ROOT/.claude/hooks/lib/audit-scope.sh"

@@ -1142,7 +1142,7 @@ stage_hooks_copy() {
   stage_hooks_copy "$BATS_TEST_TMPDIR/staged-control"
   mgf_run_merge 'gh pr merge 12 --squash' "$BATS_TEST_TMPDIR/staged-control/.claude/hooks/pr-merge-audit-check.sh"
   assert_allowed || return 1
-  for library in audit-scope.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh cross-repo-refusal.sh audit-bypass-stamp.sh verb-arming.sh main-root-lib.sh; do
+  for library in audit-scope.sh audit-scope-wiki.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh cross-repo-refusal.sh audit-bypass-stamp.sh verb-arming.sh main-root-lib.sh; do
     echo "case: $library"
     stage="$BATS_TEST_TMPDIR/staged-$library"
     stage_hooks_copy "$stage"

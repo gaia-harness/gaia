@@ -248,6 +248,7 @@ describe('runProseCheck', () => {
         isSpecialistRequested: false,
         pricedCalls: [],
         reason: parked ?? '',
+        rulings: [],
         stoppingFindings: [],
         verdict: 'parked',
         wallSeconds: 1,

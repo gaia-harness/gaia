@@ -13,7 +13,6 @@
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
-import {PR_BODY_FILE} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -25,8 +24,9 @@ import {
 } from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import {proseBudget} from './prose-check.js';
+import {firstReviewRange, fixReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent} from './state.js';
+import {isCriticalOrMajor, logEvent, PR_BODY_FILE} from './state.js';
 
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;
@@ -40,7 +40,8 @@ const park = (reason: string, stopping: readonly Finding[] = []): AuditStop =>
 const openFindings = (findings: readonly Finding[]): Finding[] =>
   findings.filter((finding) => finding.outcome === 'open');
 
-type Flow = {context: FlowContext; heldOut: Finding[]; steps: FlowSteps};
+/** One flow's context, held-out findings and steps. */
+export type Flow = {context: FlowContext; heldOut: Finding[]; steps: FlowSteps};
 
 const fixAndHold = async (
   flow: Flow,
@@ -54,19 +55,53 @@ const fixAndHold = async (
   return fix;
 };
 
+// `found` adds to a review's findings the ones its re-reports reopened (that fix
+// did not hold) or raised to Critical or Major. A reopened fixed one was already
+// judged worth fixing, so only the new and the raised are challenged; a Minor
+// was never challenged, so a reopened one that is raised is too, as is a settled
+// one the raise reopened.
+const withReopened = async (
+  context: FlowContext,
+  review: () => Promise<Finding[]>
+): Promise<{found: Finding[]; unchallenged: Finding[]}> => {
+  const {findings} = context.state;
+  const fixed = findings.filter((finding) => finding.outcome === 'fixed');
+  const openMinors = openFindings(findings).filter(
+    (finding) => !isCriticalOrMajor(finding)
+  );
+  const fixedMinors = fixed.filter((finding) => !isCriticalOrMajor(finding));
+  const settled = findings.filter(
+    (finding) => finding.outcome !== 'open' && finding.outcome !== 'fixed'
+  );
+  const added = await review();
+  const unchallenged = [
+    ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
+    ...openFindings(settled),
+    ...added,
+  ];
+
+  return {
+    found: [...new Set([...openFindings(fixed), ...unchallenged])],
+    unchallenged,
+  };
+};
+
 // Reviews what `fix` committed and challenges what the review raised.
 const reviewFix = async (
   flow: Flow,
   step: string,
   fix: FixOutcome
 ): Promise<Finding[]> => {
-  const found = await flow.steps.runReview(
-    flow.context,
-    {label: 'Fix review', step},
-    `${fix.before}...${fix.after}`
+  const {range, scope} = fixReviewRange(flow.context, step, fix);
+  const {found, unchallenged} = await withReopened(flow.context, async () =>
+    flow.steps.runReview(
+      flow.context,
+      {label: 'Fix review', scope, step},
+      range
+    )
   );
 
-  await flow.steps.challengeFindings(flow.context, found);
+  await flow.steps.challengeFindings(flow.context, unchallenged);
 
   return found;
 };
@@ -93,7 +128,8 @@ const followRedirect = async (
   if (isProtectedCritical(finding)) parkProtectedCritical([finding]);
 
   const found = await reviewFix(flow, `${label}-fix-review`, fix);
-  const standing = confirmedFindings([...found, finding]);
+  // A re-report that reopens `finding` puts it in `found` too.
+  const standing = confirmedFindings([...new Set([...found, finding])]);
   const [stands] = standing;
 
   if (stands !== undefined) {
@@ -211,7 +247,8 @@ const boundedFix = async (
   );
 };
 
-const reviewOnce = async (
+/** One fix review of `fix`, then the judge for what still stands. */
+export const reviewOnce = async (
   flow: Flow,
   label: string,
   fix: FixOutcome
@@ -230,13 +267,15 @@ const reviewOnce = async (
 // Minors, polish and PR-body findings are recorded, never fixed.
 const prReviewPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
-  const found = await steps.runPrReview(context);
+  const {found, unchallenged} = await withReopened(context, async () =>
+    steps.runPrReview(context)
+  );
 
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = 'recorded';
   }
 
-  await steps.challengeFindings(context, openFindings(found));
+  await steps.challengeFindings(context, openFindings(unchallenged));
 
   for (const finding of openFindings(found)) {
     if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
@@ -271,11 +310,13 @@ const lightRoute = async (
   return true;
 };
 
-// A prose fixer is a full write-shaped fixer, so in this flow what it commits
-// gets a fix review like any other fix. That review's redirects commit too, so
-// the check runs again from the head it last read until it commits nothing,
-// every pass spending the same checks.
-const proseCheck = async (
+/**
+ * The prose check from `since`. A prose fixer is a full write-shaped fixer,
+ * so in this flow what it commits gets a fix review like any other fix. That
+ * review's redirects commit too, so the check runs again from the head it
+ * last read until it commits nothing, every pass spending the same checks.
+ */
+export const proseCheck = async (
   flow: Flow,
   label: string,
   since: string
@@ -301,8 +342,8 @@ const proseCheck = async (
   }
 };
 
-// A run that will park parks before the wait.
-const ciPath = async (flow: Flow): Promise<void> => {
+/** The CI wait, with one reviewed fix of new failures; a run that will park parks before it. */
+export const ciPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
 
   parkOnLeftovers(context);
@@ -367,11 +408,15 @@ export const runFlow = async (
   context.state.routeReason = routed.reason;
   logEvent(context, {kind: 'route', ...routed});
 
+  const {range, scope} = firstReviewRange(context, {isSpecialist: true});
   const findings = await steps.runReview(
     context,
-    {label: 'Review', step: 'review'},
-    `${context.base}...HEAD`
+    {label: 'Review', scope, step: 'review'},
+    range
   );
+
+  context.state.reviewedHead = context.preAuditHead;
+
   const isLightDone =
     routed.route === 'light' && (await lightRoute(flow, findings));
 

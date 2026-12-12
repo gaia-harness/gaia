@@ -16,10 +16,12 @@ import {
 import {buildBrief, DistillationStop} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
+import {runProseTier} from './prose-tier.js';
 import {runFlow, runStagesAfterAcceptedPark} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
+import {planTier} from './tier.js';
 import type {AuditFlow} from './index.js';
 
 // Read at the merge base, like the rest of the machinery: a branch that
@@ -165,7 +167,30 @@ export const auditFlow: AuditFlow = async (session) => {
     state,
   };
 
-  const flow = options.isSpecialist ? runFlow : runDefaultFlow;
+  // The rerun after an accepted park runs the stages it cut short in full.
+  if (accepted === undefined) {
+    state.tier = planTier(context, {
+      driver: options.recordedDriver ?? options.driver,
+      isSpecialist: options.isSpecialist,
+    });
+  }
+
+  // The tier is on a stage event: the start event is written before the brief
+  // and the plan exist.
+  appendEvent(effects, preflight.auditFolder, {
+    kind: 'stage',
+    reason: state.tier?.reason ?? 'the stages an accepted park cut short',
+    stage: 'tier',
+    tier: state.tier?.tier ?? 'full',
+    ...(state.tier === undefined || state.tier.tier === 'full' ?
+      {}
+    : {ancestor: state.tier.ancestor}),
+  });
+
+  const flow =
+    state.tier?.tier === 'prose' ? runProseTier
+    : options.isSpecialist ? runFlow
+    : runDefaultFlow;
 
   try {
     await (accepted === undefined ?

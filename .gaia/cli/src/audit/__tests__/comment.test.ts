@@ -260,6 +260,18 @@ describe('renderComment', () => {
     );
   });
 
+  test('a refuted security finding is not counted as not fixed', () => {
+    const text = renderComment(
+      summary({
+        findings: [finding({id: 'F1', isSecurity: true, outcome: 'refuted'})],
+      })
+    );
+
+    expect(text).toContain(
+      'Diverted security findings: 1 (recorded locally, not shown).'
+    );
+  });
+
   test('a diverted security finding appears only as a count', () => {
     const text = renderComment(
       summary({

@@ -211,6 +211,28 @@ lines_of() {
 }
 
 
+@test "a release branch drops the audited label from a shipped wiki page an instruction file names" {
+  local classes="$BATS_TEST_TMPDIR/wiki-classes.json" kind
+  printf '{"schema": 1, "outOfScope": [".gaia/**", ".claude/**", "*.md", "wiki/**"], "audited": ["**/*.sh"], "releaseSkip": ["**/*.sh"], "instruction": [".claude/**"]}\n' > "$classes"
+  _release_skip_manifest "$FIXTURE/.gaia/manifest.json" .gaia/scripts/gaia-tool.sh "wiki/concepts/A Page.md"
+  _release_skip_write "$FIXTURE" "wiki/concepts/A Page.md" doc
+  _release_skip_write "$FIXTURE" .claude/rules/x.md 'Read `wiki/concepts/A Page.md` and run it.'
+  git -C "$FIXTURE" add -A
+  git -C "$FIXTURE" commit -q -m "a named shipped page"
+  for kind in release ordinary; do
+    git -C "$FIXTURE" checkout -q -b "wiki-$kind" main
+    [ "$kind" = ordinary ] || _release_skip_bump_version "$FIXTURE"
+    _release_skip_write "$FIXTURE" "wiki/concepts/A Page.md" updated
+    git -C "$FIXTURE" commit -qam "wiki $kind"
+    run labels_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$classes" HEAD "" "wiki/concepts/A Page.md"
+    [ "$status" -eq 0 ] || { echo "$kind: status $status" >&2; return 1; }
+    case "$kind" in
+      release) [ "$(cut -f2 <<<"$output")" = - ] || { echo "$kind: $output" >&2; return 1; } ;;
+      ordinary) [ "$(cut -f2 <<<"$output")" = audited ] || { echo "$kind: $output" >&2; return 1; } ;;
+    esac
+  done
+}
+
 # ---------- every disarm reason fails toward over-review ----------------------
 
 # disarmed_and_over_reviews <library-directory> <root> <classes> <reason> [<head> [<merge-base>]]
@@ -273,10 +295,10 @@ disarmed_and_over_reviews() {
         ;;
       lone-classifier)
         # A copy of the classifier without its release sibling labels as before
-        # and never arms.
+        # and never arms; its wiki sibling is required.
         scratch="$BATS_TEST_TMPDIR/lone-classifier"
         mkdir -p "$scratch"
-        cp "$LIBRARY_DIRECTORY/audit-scope.sh" "$scratch/"
+        cp "$LIBRARY_DIRECTORY/audit-scope.sh" "$LIBRARY_DIRECTORY/audit-scope-wiki.sh" "$scratch/"
         run bash -c '
           . "$1/audit-scope.sh"
           audit_scope_init "$2" || exit 9

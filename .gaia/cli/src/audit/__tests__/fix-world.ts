@@ -283,7 +283,7 @@ export const worldEffects = (world: World): FakeEffects => {
       }
 
       if (command === 'bash' && args[2] === 'confirm-protected-path') {
-        return exit(world.protectedPaths.includes(args[5] ?? '') ? 0 : 1);
+        return exit(world.protectedPaths.includes(args.at(-1) ?? '') ? 0 : 1);
       }
 
       return undefined;

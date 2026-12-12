@@ -6,6 +6,7 @@ import {judgeFinding} from '../judge.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
+import {publicRunText} from '../run-security.js';
 import {runFlow} from '../run.js';
 import type {
   Finding,
@@ -170,7 +171,7 @@ const publishedSurfaces = ({calls, context, reason, verdict}: Audit) => {
   const effects = publishEffects();
   const summary: AuditSummary = {
     ...context.state,
-    calls,
+    ...publicRunText(context.state.rulings, calls, context.state.findings),
     head: HEAD,
     isSpecialistRequested: true,
     pricedCalls: [],

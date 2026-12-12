@@ -21,14 +21,21 @@
 # An owner file that is absent adds nothing; one that is present but cannot be
 # read fails the init, like an unreadable definition.
 #
+# A third `audited` set is derived at init, never stored: each tracked
+# `wiki/**/*.md` page whose repo-relative path occurs, as a fixed string, in a
+# file an `instruction` glob matches. Claude executes such a page as an
+# instruction, so it is audited although `wiki/**` is out of scope. A caller
+# that names a tree-ish or a page base adds that commit's pages to the working
+# tree's, so a named page the branch added or deleted still counts.
+#
 # Consumers: the dispatch resolver (resolve-audit-members.sh) prints the label
 # set, the merge gate's bypasses read an empty set (out of scope) or exactly
 # `app` (a chore(deps) bump), the light router sends any `audited` label to the
 # full audit, and the PR review's fix routing names the label. They read one
 # definition, so a widening moves them all at once. The merge gate's
 # out-of-scope bypass alone reads it, and both owners, from the merge base, so
-# a branch that edits its own copy or shortens an owner cannot clear itself; where that disagrees with the
-# resolver, the audit record decides.
+# a branch that edits its own copy or shortens an owner cannot clear itself;
+# where that disagrees with the resolver, the audit record decides.
 #
 # `maintainerAudited` and `maintainerSpecialist` exist only in GAIA's own
 # repository: the release scrub strips them, so an adopter's copy classifies
@@ -36,14 +43,15 @@
 #
 # Release-change skip: on a branch that changes .gaia/VERSION, a file GAIA
 # ships (manifest class `owned`) is not claimed by an `audited` glob that is
-# also in `releaseSkip`, nor by an owner-read glob, once a consumer arms the context with
-# audit_scope_release_context after its init; it falls through to the other
-# classes. The signal, and why every failure over-reviews:
-# audit-scope-release.sh's header. A copy of this file without that sibling
+# also in `releaseSkip`, nor by an owner-read glob or a derived wiki page, once
+# a consumer arms the context with audit_scope_release_context after its init;
+# it falls through to the other classes. The signal, and why every failure
+# over-reviews: audit-scope-release.sh's header. A copy of this file without that sibling
 # never arms.
 #
-# Glob semantics (matched against repo-relative POSIX paths), mirroring the
-# release scrub's globToRegex:
+# Glob semantics (matched against repo-relative POSIX paths); a class glob
+# holding `?` or `[` fails the read, and every other character is literal (a
+# derived wiki page name holding `?` matches itself):
 #   **/ -> (.*/)?  (any depth, INCLUDING zero segments, spanning /)
 #   **  -> .*
 #   *   -> [^/]*   (any run within one path segment, never crossing /)
@@ -64,6 +72,15 @@ if [ ! -f "$_audit_scope_release_library" ] || ! . "$_audit_scope_release_librar
   _audit_scope_release_path_owned() { return 1; }
 fi
 unset _audit_scope_release_library
+case "${BASH_SOURCE[0]}" in
+  */*) _audit_scope_wiki_library="${BASH_SOURCE[0]%/*}/audit-scope-wiki.sh" ;;
+  *) _audit_scope_wiki_library="audit-scope-wiki.sh" ;;
+esac
+# shellcheck source=/dev/null
+if [ ! -f "$_audit_scope_wiki_library" ] || ! . "$_audit_scope_wiki_library" 2>/dev/null; then
+  _audit_scope_wiki_records() { printf 'audit-scope: cannot load audit-scope-wiki.sh beside audit-scope.sh; restore it from the copy GAIA ships\n' >&2; return 1; }
+fi
+unset _audit_scope_wiki_library
 
 # The glob compiler every matcher here shares, so a class glob, a
 # lightHardFull glob and a floor glob can never disagree on the dialect.
@@ -73,6 +90,7 @@ _AUDIT_SCOPE_GLOB_AWK='
       gsub(/\\/, "\\\\", g)
       gsub(/\./, "\\.", g)
       gsub(/\+/, "\\+", g)
+      gsub(/\?/, "\\?", g)
       gsub(/\^/, "\\^", g)
       gsub(/\$/, "\\$", g)
       gsub(/\(/, "\\(", g)
@@ -94,11 +112,13 @@ _AUDIT_SCOPE_GLOB_AWK='
 # A key outside this list fails the read: a misspelled class would drop its
 # globs silently. A `$comment` or `_`-prefixed key is an adopter's note. The
 # driver's TypeScript reader keeps a verified copy of this list.
-_AUDIT_SCOPE_CLASS_KEYS=(app audited lightHardFull maintainerAudited maintainerSpecialist outOfScope releaseSkip schema specialist)
+_AUDIT_SCOPE_CLASS_KEYS=(app audited instruction lightHardFull maintainerAudited maintainerSpecialist outOfScope releaseSkip schema specialist)
 
 # The jq program that flattens the definition into `<class>\t<glob>` records.
 # A schema other than 1, or a class that is not an array of non-empty strings
-# (an empty glob matches every path), fails the read: a definition this reader does not understand is unanswerable, never
+# (an empty glob matches every path), or a glob holding `?` or `[` (git's
+# `:(glob)` pathspec and picomatch read them as wildcards, the compiler below as
+# literals), fails the read: a definition this reader does not understand is unanswerable, never
 # empty. `skip` marks an `audited` glob the release skip may drop.
 # shellcheck disable=SC2016 # jq variables, not shell expansions
 _AUDIT_SCOPE_CLASSES_JQ='
@@ -106,9 +126,11 @@ _AUDIT_SCOPE_CLASSES_JQ='
   | ([keys_unsorted[] | select(. != "$comment" and (startswith("_") | not))] - ($known | split(" ") | map(select(. != "")))) as $unknown
   | if ($unknown | length) > 0 then error("unknown key " + ($unknown | map(if . == "" then "\"\"" else . end) | join(", "))) else . end
   | . as $root
-  | ["outOfScope", "audited", "maintainerAudited", "releaseSkip", "app", "lightHardFull"] as $keys
+  | ["outOfScope", "audited", "maintainerAudited", "releaseSkip", "app", "lightHardFull", "instruction"] as $keys
   | ($keys[] | . as $key | ($root[$key] // []) as $value
       | if ($value | type) != "array" or ($value | all(type == "string" and length > 0) | not) then error($key) else . end
+      | ([$value[] | select(test("[?\\[]"))] | first) as $wildcard
+      | if $wildcard != null then error("wildcard glob " + $wildcard) else . end
       | $value[] | [$key, .]),
     (($root.releaseSkip // []) as $skip | ($root.audited // [])[] | select(. as $glob | $skip | index([$glob])) | ["skip", .])
   | @tsv
@@ -149,20 +171,25 @@ _audit_scope_owner_records() {
   fi
 }
 
-# --- audit_scope_init <root> [classes-file] [protected-file] [enforcement-file]
+# --- audit_scope_init <root> [classes-file] [protected-file] [enforcement-file] [wiki-tree-ish] [page-base]
 #
 # Reads <root>/.gaia/audit/path-classes.json (or the named file) and compiles
 # every class, plus the owner-read `audited` globs from
 # <root>/.gaia/autonomy-protected-paths.json and
 # <root>/.gaia/scripts/audit-fix-verify-state-lib.sh (or the named files; a
 # caller classifying by another copy of the definition names that copy's
-# owners too). Safe to call more than once: each call resets. Returns 1, with
-# one stderr line naming the file, when the definition is absent, a file does
-# not parse or holds a key that is not a class, or jq is missing: there is no fallback definition, and a caller
+# owners too), and the wiki pages instruction files name, read from the working
+# tree or from <wiki-tree-ish> (the merge base, for a caller classifying by the
+# merge base's copies). <page-base> adds its wiki pages to the working tree's
+# candidates (the diff base, for a caller that classifies a branch's changes in
+# its working tree). Safe to call more than once: each call resets. Returns 1, with
+# one stderr line, when the definition is absent, a file does not parse or
+# holds a key that is not a class, jq is missing, or git cannot list the wiki
+# pages or search the instruction files: there is no fallback definition, and a caller
 # reads that as "cannot answer", never as "nothing is in scope".
 
 audit_scope_init() {
-  local root="$1" classes_file="${2:-}" records class regex owner_records
+  local root="$1" classes_file="${2:-}" records class regex owner_records wiki_records
   local protected_file="${3:-${root}/.gaia/autonomy-protected-paths.json}"
   local enforcement_file="${4:-${root}/.gaia/scripts/audit-fix-verify-state-lib.sh}"
 
@@ -183,16 +210,23 @@ audit_scope_init() {
   # The keys are joined with an explicit space, the separator the jq program
   # splits on: "${array[*]}" joins on the caller's IFS. jq's stderr never joins
   # the records; on failure a second run reads it for the message.
-  local readable=0 unknown_keys="" known_keys
+  local readable=0 unknown_keys="" wildcard_glob="" read_error="" known_keys
   records=""
   known_keys="$(printf '%s ' ${_AUDIT_SCOPE_CLASS_KEYS[@]+"${_AUDIT_SCOPE_CLASS_KEYS[@]}"})"
   if [ -f "$classes_file" ] && command -v jq >/dev/null 2>&1; then
     records="$(jq -r --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>/dev/null)" && readable=1
-    [ "$readable" -eq 1 ] || unknown_keys="$(jq -r --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>&1 >/dev/null | sed -n 's/.*unknown key //p' | head -n 1)"
+    if [ "$readable" -ne 1 ]; then
+      read_error="$(jq -r --arg known "$known_keys" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>&1 >/dev/null)"
+      case "$read_error" in *'unknown key '*) unknown_keys="${read_error#*unknown key }" ;; esac
+      case "$read_error" in *'wildcard glob '*) wildcard_glob="${read_error#*wildcard glob }" ;; esac
+      unknown_keys="${unknown_keys%%$'\n'*}" wildcard_glob="${wildcard_glob%%$'\n'*}"
+    fi
   fi
   if [ "$readable" -ne 1 ]; then
     _audit_scope_release_reset 0
-    if [ -n "$unknown_keys" ]; then
+    if [ -n "$wildcard_glob" ]; then
+      printf 'audit-scope: the path classes in %s hold a glob with ? or [ (%s), which git and the audit driver read as wildcards; spell the path without them\n' "$classes_file" "$wildcard_glob" >&2
+    elif [ -n "$unknown_keys" ]; then
       printf 'audit-scope: the path classes in %s hold a key that is not a class (%s); rename each to a class, or prefix it with _ to keep it as a note\n' "$classes_file" "$unknown_keys" >&2
     else
       printf 'audit-scope: cannot read the path classes in %s; restore it from the copy GAIA ships (jq is required)\n' "$classes_file" >&2
@@ -206,15 +240,26 @@ audit_scope_init() {
   fi
   [ -z "$owner_records" ] || records="${records}"$'\n'"${owner_records}"
 
-  local skip_globs="" any_skippable=0
+  local skip_globs="" any_skippable=0 instruction_globs=""
   while IFS="$(printf '\t')" read -r class regex; do
     case "$class" in
       skip) skip_globs="${skip_globs}${regex}"$'\n' ;;
       lightHardFull) _AUDIT_SCOPE_LIGHT_HARD_FULL="${_AUDIT_SCOPE_LIGHT_HARD_FULL}${regex}"$'\n' ;;
+      instruction) instruction_globs="${instruction_globs}${regex}"$'\n' ;;
     esac
   done <<EOF
 $records
 EOF
+
+  if ! wiki_records="$(_audit_scope_wiki_records "$root" "$instruction_globs" "${5:-}" "${6:-}")"; then
+    _audit_scope_release_reset 0
+    printf 'audit-scope: cannot list the wiki pages or search the instruction files in %s\n' "$root" >&2
+    return 1
+  fi
+  if [ -n "$wiki_records" ]; then
+    records="${records}"$'\n'"${wiki_records}"
+    skip_globs="${skip_globs}${wiki_records//audited$'\t'/}"$'\n'
+  fi
 
   # One awk run compiles every glob; the skip set was read from the raw glob
   # above because skippability is decided on the glob's own spelling.

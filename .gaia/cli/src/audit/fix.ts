@@ -34,7 +34,7 @@ import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours} from './neighbours.js';
 import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
-import {logEvent, timeStage} from './state.js';
+import {logEvent, PR_BODY_FILE, timeStage} from './state.js';
 import {gitText, makeTempDirectory} from './step-helpers.js';
 
 export type FixOutcome = {
@@ -46,9 +46,6 @@ export type FixOutcome = {
   heldOut: Finding[];
   isCommitted: boolean;
 };
-
-/** The `file` of a finding about the PR body: recorded, never fixed, since the fixer never edits the body. */
-export const PR_BODY_FILE = 'PR body';
 
 // One repair per failing step, two per fix across steps: a third failure is
 // a fix that does not converge, and the judge rules on its findings instead.

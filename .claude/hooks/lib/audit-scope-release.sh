@@ -4,13 +4,13 @@
 # decides labels exactly as audit-scope.sh does, so the two always ship and
 # change together.
 #
-# An `audited` glob that is also in path-classes.json's `releaseSkip`, and a
-# glob audit-scope.sh reads from the protected set or ENFORCEMENT_PATHS, does
-# not claim a file GAIA itself ships (class `owned` in .gaia/manifest.json) on a
-# branch that applies a GAIA release. Such a file is reviewed in GAIA's own
-# repository; what an adopter wrote around it is still audited. The glob
-# dialect cannot exclude a path, which is why this is a class the classifier
-# reads rather than a glob.
+# An `audited` glob that is also in path-classes.json's `releaseSkip`, a glob
+# audit-scope.sh reads from the protected set or ENFORCEMENT_PATHS, and a wiki
+# page it derives from the instruction files do not claim a file GAIA itself
+# ships (class `owned` in .gaia/manifest.json) on a branch that applies a GAIA
+# release. Such a file is reviewed in GAIA's own repository; what an adopter
+# wrote around it is still audited. The glob dialect cannot exclude a path,
+# which is why this is a class the classifier reads rather than a glob.
 #
 # The release signal is a change to .gaia/VERSION between the branch's merge
 # base and its head. The updater writes that file last and no ordinary branch
@@ -55,8 +55,8 @@ _audit_scope_release_disarm() {
 }
 
 # _audit_scope_release_reset <skip-enabled>: called by audit_scope_init with 1
-# when any `audited` glob is skippable: one in `releaseSkip`, or one read from
-# an owner. Disarms whatever an earlier
+# when any `audited` glob is skippable: one in `releaseSkip`, one read from an
+# owner, or a derived wiki page. Disarms whatever an earlier
 # init or context call left, so a re-init never inherits another tree's owned
 # set.
 _audit_scope_release_reset() {

@@ -103,6 +103,24 @@ export const offerLines = (summary: AuditSummary): string[] => {
   return signal?.isFired ? [offerLine(signal)] : [];
 };
 
+/**
+ * What a narrow run reviewed: `changes since <sha>` for a delta, `prose only
+ * since <sha>` for the prose tier; nothing for a full audit.
+ */
+export const tierLines = (summary: AuditSummary): string[] => {
+  const plan = summary.tier;
+
+  if (plan === undefined || plan.tier === 'full') return [];
+
+  const since = `\`${plan.ancestor.slice(0, 9)}\``;
+
+  return [
+    plan.tier === 'delta' ?
+      `Re-audit of the changes since ${since}: an earlier run reviewed the rest.`
+    : `Re-audit, prose only since ${since}: every change is Markdown proven prose only, so no code review ran.`,
+  ];
+};
+
 /** The run line's `offered=` and `reasons=` fields. */
 export const offeredFields = (summary: AuditSummary): string => {
   const signal = summary.specialistAuditSignal;

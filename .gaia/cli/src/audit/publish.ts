@@ -22,9 +22,11 @@ import {
   repositoryName,
   upsertSummaryComment,
 } from './publish-comments.js';
+import {tierFields} from './record-tier-fields.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord} from './record.js';
-import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
+import {markRunSecurity, runSecuritySet} from './run-security.js';
+import {writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
@@ -198,6 +200,11 @@ export const publishVerdict = (
 ): AuditSummary => {
   const {auditFolder, base, driver, effects, mainRoot, pr} = context;
   const repository = repositoryName(context);
+
+  // The backstop to the marking at entry: an outcome set since the last add
+  // (a refuted security finding, say) changes the set, so every mark is
+  // recomputed before anything publishes.
+  markRunSecurity([...summary.findings], runSecuritySet(summary.findings));
   let published = summary;
   // The sha the status lands on: the host refuses one it has never seen, so a
   // local head that is not the PR head parks on the PR head, and the park script
@@ -254,6 +261,7 @@ export const publishVerdict = (
       route: published.route,
       route_reason: published.routeReason,
       schema: 1,
+      ...tierFields(published),
       verdict,
       written_at: effects.now().toISOString(),
     });
@@ -283,15 +291,10 @@ export const publishVerdict = (
     writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
   }
 
-  // A run on accepts that raised no unfixed security finding of its own would
-  // otherwise erase the park's record of the accepted ones.
-  if (
-    published.verdict !== 'interrupted' &&
-    (published.accepted.length === 0 ||
-      published.findings.some(isUnfixedSecurity))
-  ) {
+  // A run on accepts adds to the park's record, which holds the accepted ones.
+  if (published.verdict !== 'interrupted') {
     writeSecurityRecord(
-      {effects, mainRoot, pr},
+      {effects, isAdded: published.accepted.length > 0, mainRoot, pr},
       published.head,
       published.findings
     );

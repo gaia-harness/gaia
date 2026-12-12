@@ -1,0 +1,109 @@
+/**
+ * What a review's re-report, under the id a scoped review echoes, does to the
+ * finding this run already holds.
+ */
+import {repoRelative} from './repo-relative.js';
+import {comparableFile, isFlagged} from './run-security.js';
+import type {Finding, FlowContext, Severity} from './state.js';
+import {isCriticalOrMajor, PR_BODY_FILE, severities} from './state.js';
+import {stringOrEmpty} from './step-helpers.js';
+
+/** The severity `value` names, in any case; undefined when it names none. */
+export const namedSeverity = (value: unknown): Severity | undefined =>
+  severities.find(
+    (tier) =>
+      typeof value === 'string' && tier.toLowerCase() === value.toLowerCase()
+  );
+
+// A repeated note tells the judge nothing new.
+const noteOnce = ({notes}: Finding, text: string): void => {
+  if (!notes.includes(text)) notes.push(text);
+};
+
+// Whether a raised severity puts a settled finding back to work. A protected
+// one already parks at Critical or Major, a PR body finding is only recorded,
+// and a ruling by the requirements or the judge takes more than a new severity
+// to overturn.
+const isReopenable = ({file, outcome, refutation}: Finding): boolean =>
+  (outcome === 'recorded' || outcome === 'polish' || outcome === 'refuted') &&
+  file !== PR_BODY_FILE &&
+  refutation?.by !== 'Judge' &&
+  refutation?.by !== 'Requirements';
+
+/** What a re-report did to the finding this run already holds under its id. */
+type ReReport = {
+  /** The re-report names a file the original does not, and flags it. */
+  isElsewhere: boolean;
+  original: Finding;
+};
+
+/**
+ * Takes `entry` into the finding this run already holds under the id a scoped
+ * review echoes from its prior findings; undefined when it holds none, or when
+ * the entry names another file without flagging security, since that is a new
+ * finding under a reused id. It reopens a re-reported fixed finding, since its
+ * fix did not hold, and a settled one `isReopenable` allows that it raises to
+ * Critical or Major, which would otherwise stand with nothing left to act on
+ * it, dropping its earlier question and challenge; any other keeps its
+ * outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
+ * re-report carries over, and neither is ever taken back; an unknown severity, or any
+ * on a finding the challenger downgraded, is ignored.
+ */
+export const absorbReReport = (
+  context: FlowContext,
+  entry: Record<string, unknown>
+): ReReport | undefined => {
+  const original = context.state.findings.find(
+    (finding) => finding.id === entry.id
+  );
+
+  if (original === undefined) return undefined;
+
+  const file = repoRelative(context, stringOrEmpty(entry.file));
+  const named = comparableFile(file);
+  const originalNamed = comparableFile(original.file);
+  // A blank file on either side names no other place.
+  const isElsewhere =
+    named !== '' && originalNamed !== '' && named !== originalNamed;
+
+  if (isElsewhere && entry.security !== true) return undefined;
+
+  const summary = stringOrEmpty(entry.summary);
+
+  if (!isElsewhere && summary !== '' && summary !== original.summary) {
+    noteOnce(original, `re-reported as: ${summary}`);
+  }
+
+  // One note per reopening: the judge counts the fixes that did not hold.
+  if (original.outcome === 'fixed') {
+    original.outcome = 'open';
+    original.notes.push('re-reported after its fix');
+  }
+
+  // A fileless security finding covers every file; naming one would narrow it.
+  if (originalNamed === '' && named !== '' && !isFlagged(original)) {
+    original.file = file;
+  }
+
+  const severity = namedSeverity(entry.severity);
+
+  if (
+    severity !== undefined &&
+    original.challenger !== 'downgrade' &&
+    severities.indexOf(severity) < severities.indexOf(original.severity)
+  ) {
+    original.severity = severity;
+
+    if (isCriticalOrMajor(original) && isReopenable(original)) {
+      original.outcome = 'open';
+      delete original.challenger;
+      delete original.challengerText;
+      delete original.question;
+      delete original.refutation;
+    }
+  }
+
+  if (entry.security === true) original.isFlaggedSecurity = true;
+
+  return {isElsewhere, original};
+};

@@ -91,11 +91,14 @@ export const NETWORK_TIMEOUT_MILLISECONDS = 60_000;
 
 /**
  * What `resolve-audit-members.sh` prints (it exits 2, as for any query it cannot
- * answer) when the path classes hold a key that is not a class: a configuration
- * error a person fixes, so the stamp refuses instead of reporting a failed
- * command.
+ * answer) when the path classes hold a key that is not a class, or a wildcard
+ * glob: a configuration error a person fixes, so the stamp refuses instead of
+ * reporting a failed command.
  */
-export const PATH_CLASSES_KEY_REFUSAL = 'hold a key that is not a class';
+export const PATH_CLASSES_REFUSALS = [
+  'hold a key that is not a class',
+  'hold a glob with ? or [',
+] as const;
 
 const PullRequestRecordSchema = z.object({
   baseRefName: z.string().min(1),
@@ -346,9 +349,11 @@ export const postOutOfScopeStamp = (
   );
 
   if (!commandSucceeded(classes)) {
-    // The audit's preflight refuses the same key, so the PR Merge Workflow is
-    // no next step for it.
-    return safeOutput(classes.stderr).includes(PATH_CLASSES_KEY_REFUSAL) ?
+    // The audit's preflight refuses the same definition, so the PR Merge
+    // Workflow is no next step for it.
+    const stderr = safeOutput(classes.stderr);
+
+    return PATH_CLASSES_REFUSALS.some((refusal) => stderr.includes(refusal)) ?
         stopPost({
           nextStep: 'then run gaia wiki chain finish again',
           reason: failureDetail(classes),

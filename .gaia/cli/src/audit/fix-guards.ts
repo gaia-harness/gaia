@@ -105,9 +105,10 @@ const filesHolding = (
   line: string,
   {holds, patterns}: {holds: Holds; patterns: string[]}
 ): string[] => {
+  // Colour codes would stop the `HEAD:` prefix from being stripped.
   const found = git(
     context,
-    ...gitZArgs('grep', ['-l', '-I', ...patterns, 'HEAD'])
+    ...gitZArgs('grep', ['--no-color', '-l', '-I', ...patterns, 'HEAD'])
   );
 
   // Exit 1 is "no match".

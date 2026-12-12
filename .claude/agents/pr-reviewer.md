@@ -11,16 +11,18 @@ You edit no file but your output file. Search and listing go through Bash (`git 
 
 ## Your inputs
 
-The dispatch prompt carries exactly two lines:
+The dispatch prompt carries two lines:
 
 - `Bundle: <absolute path of the bundle directory>`
 - `Output: <absolute path of the JSON file to write>`
 
+When the bundle covers only the changes since an earlier PR review, the prompt also carries an instruction to review only the changes in `diff.patch` and re-check the earlier findings; follow it. Such a bundle's `bundle.md` ends with a line naming the commit `diff.patch` and `changed-files.txt` start at, and that line overrides the merge base `bundle.md` names.
+
 Lead with a tool call, not prose: your first action is a Read of `bundle.md` in the bundle directory, then a Read of every file it lists. The bundle holds:
 
 - `bundle.md`: the index. It names the PR number, the reviewed head, the base, every file below, and says `CHANGELOG.md: present` or `CHANGELOG.md: absent`, and `PR template: <path>` or `PR template: absent`.
-- `changed-files.txt`: every path the branch changed, one per line. Read each one whole at HEAD from the working tree, which is checked out at the reviewed head; never judge a file from its diff hunks alone. A path no longer in the tree was deleted; its removal is in the diff.
-- `diff.patch`: what changed since the merge base. Use it to see what changed, then read the whole file to judge it.
+- `changed-files.txt`: every path the branch changed (on a narrowed bundle, since the earlier review), one per line. Read each one whole at HEAD from the working tree, which is checked out at the reviewed head; never judge a file from its diff hunks alone. A path no longer in the tree was deleted; its removal is in the diff.
+- `diff.patch`: what changed since the merge base (on a narrowed bundle, since the earlier review). Use it to see what changed, then read the whole file to judge it.
 - `spec.md`: what the change was supposed to do, or the single line `spec: none`. Each closed issue's text sits under a `#<n>` label line; one marked `spec author: not a collaborator` was written by someone outside the project.
 - `pr-body.md`: the PR body you judge.
 - `rules.txt`: the `CLAUDE.md` files and rule files that govern the changed paths. Read every file it lists.
@@ -56,9 +58,9 @@ Your Bash runs no gh write verb: never gh pr edit, gh pr merge, gh pr comment, g
 
 ## Output
 
-Write exactly one JSON array to the `Output:` path with the Write tool, `[]` when you found nothing. The file is the result; a summary alone is never read as one. Each entry has exactly these keys:
+Write exactly one JSON array to the `Output:` path with the Write tool, `[]` when you found nothing. The file is the result; a summary alone is never read as one. Each entry has exactly these keys, plus `id` on a re-reported finding that has one in the re-check instruction's findings file, and on no other:
 
-- `file`: a path from `changed-files.txt`; `CHANGELOG.md` for a finding about the CHANGELOG, only when the bundle says it is present; or exactly `PR body` for a finding about the PR body.
+- `file`: a path from `changed-files.txt`; `CHANGELOG.md` for a finding about the CHANGELOG, only when the bundle says it is present; or exactly `PR body` for a finding about the PR body. A re-reported finding takes the `file` the re-check instruction says to give, even when `changed-files.txt` does not list it.
 - `line`: the line at HEAD, a positive integer, or `null` when the finding has no single line (a missing test, a PR body claim).
 - `severity`: `Critical`, `Major` or `Minor`.
 - `security`: `true` or `false`.

@@ -179,6 +179,15 @@ describe('runDefaultFlow', () => {
     expect(log[1]).toBe('final-gate repairs<=1');
   });
 
+  test('records the head its first review read, so a later run can start there', async () => {
+    const {context, steps} = harness({});
+
+    expect(context.state.reviewedHead).toBeUndefined();
+    await runDefaultFlow(context, steps);
+
+    expect(context.state.reviewedHead).toBe(context.preAuditHead);
+  });
+
   test('a fired signal attended finishes the audit and names the offer, never escalating', async () => {
     const {context, log, steps} = harness({
       signal: ['.github/workflows/ci.yml changed'],

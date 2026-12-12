@@ -55,7 +55,7 @@ mgf_init() {
   cp "$MGF_REPO_ROOT/.gaia/scripts/resolve-audit-members.sh" "$REPO/.gaia/scripts/"
   chmod +x "$REPO/.gaia/scripts/resolve-audit-members.sh"
   local library_file
-  for library_file in audit-scope.sh audit-machinery.sh audit-base-provenance.sh audit-branch-patch.sh; do
+  for library_file in audit-scope.sh audit-scope-wiki.sh audit-machinery.sh audit-base-provenance.sh audit-branch-patch.sh; do
     cp "$MGF_LIBRARY_DIRECTORY/$library_file" "$REPO/.claude/hooks/lib/$library_file"
   done
 
