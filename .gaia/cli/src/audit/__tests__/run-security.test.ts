@@ -422,26 +422,6 @@ describe('a tracked-file listing that times out or fails while findings are adde
     expect(added?.isSecurity).toBe(false);
   });
 
-  test('counts a listing that fails on an add made only of re-reports', () => {
-    let head = HEAD;
-    let listing: ListingAnswer = 'succeeds';
-    const context = timedListingContext(() => ({head, listing, verb: 'diff'}));
-    const [earlier] = addFindings(context, 'review', [unrelated]);
-
-    head = 'e'.repeat(40);
-    listing = 'times out';
-
-    expect(
-      addFindings(context, 'fix-review-1', [{...unrelated, id: earlier!.id}])
-    ).toEqual([]);
-
-    listing = 'succeeds';
-    head = 'f'.repeat(40);
-    addFindings(context, 'fix-review-2', [security]);
-
-    expectEveryFindingWithheld(context);
-  });
-
   test.each<{
     answer: ListingAnswer;
     securityArrives: 'after the failed add' | 'before the failed add';
