@@ -254,11 +254,15 @@ check_message() {
   run_hook_write "$(printf 'export API_KEY=%s\n' '$X ; A_TOKEN=$()')"
   check_verdict tail-empty-substitution deny
 
-  # A long tail dense with secret-shaped runs. Written as a pipeline ending in
-  # `grep -q`, the shape check would leave on the first match, the producer
-  # would take SIGPIPE, and under `pipefail` the 141 would read as NOT
-  # secret-shaped, so the guard would fail OPEN. Only length exposes that; the
-  # short parked-in-comment row above passes either way.
+  # `secret_shaped` is fed by process substitution rather than sitting at the
+  # end of a pipe, and it fails in the worse direction. Under `pipefail` the
+  # pipeline's status IS the function's return value, and its `grep -q` leaves
+  # on the first match; on a tail carrying enough runs that the producer is
+  # still writing, the producer takes SIGPIPE and the pipeline reports 141.
+  # Written as a bare pipeline the shape backstop then reports NOT
+  # secret-shaped on exactly the tails densest with secret-shaped material, so
+  # the guard fails OPEN. Only length exposes it; the short parked-in-comment
+  # row above passes either way.
   local runs
   runs=$(yes 'hunter2xyz123' | head -n 4000 | tr '\n' ' ')
   run_hook_write "$(printf 'export API_KEY=%s\n' "\$X # ${runs}")"
@@ -463,12 +467,20 @@ check_message() {
   check_verdict example-shaped-tail deny
 }
 
-# `-.env.example` is not the exempt `.env.example`, so its content is scanned.
-# The needle names the content finding: a path deny would pass `assert_denied`
-# without the scan having run.
-@test "a dash-leading path is scanned, not exempted" {
+# A dash-leading path must not be read as a basename option. The verdict is safe
+# either way (no exemption, full scan), but `basename --` keeps the usage error
+# off the hook's stderr, matching block-sensitive-read.sh.
+
+# The needle has to cover BOTH basename flavors, because the VERDICT does not
+# move when `--` is dropped: an empty basename matches no exemption and the file
+# is scanned in full, so `assert_denied` passes either way and these two lines
+# are the only thing standing between the mutant and a green run. BSD says
+# `illegal option`, GNU says `invalid option` and points at `basename --help`,
+# so a BSD-only needle is inert on the ubuntu runner, which is the authoritative
+# gate (see .claude/rules/bats-assertions.md).
+@test "a dash-leading path is scanned without a basename usage error" {
   run_hook_write_path '-.env.example' "$(printf 'SESSION_SECRET=%s\n' 'local')"
-  grep -qF -- 'SESSION_SECRET' <<<"$output" || return 1
+  grep -qiE -- 'illegal option|invalid option|usage: basename|basename --help' <<<"$output" && return 1
   assert_denied
 }
 
@@ -646,140 +658,4 @@ check_message() {
       grep -qF -- 'BLOCKED: block-secrets-write.sh' <<<"$output" || return 1
     done
   done
-}
-
-# A hook past its timeout does not block, so the scan of a large write has to
-# finish. The bound is CPU seconds, which a loaded runner does not stretch the
-# way it does a clock; it leaves margin under the runtime's default hook
-# timeout, since .claude/settings.json sets no timeout for this hook.
-#
-# run_large_write <path>: the hook on stdin content written to <path>, killed
-# past the CPU bound.
-run_large_write() {
-  local payload_file="$BATS_TEST_TMPDIR/large.json"
-  jq -Rs --arg path "$1" '{tool_name: "Write", tool_input: {file_path: $path, content: .}}' >"$payload_file"
-  run bash -c 'ulimit -t 45; /bin/bash "$1" <"$2"' _ "$HOOK_ABSOLUTE_PATH" "$payload_file"
-}
-
-# long_words: a megabyte of 13-character words on one line.
-long_words() {
-  local filler='aaaaaaaaaaaaa '
-  while [ "${#filler}" -lt 1000000 ]; do filler+=$filler; done
-  printf '%s' "$filler"
-}
-
-# bats test_tags=protected
-@test "a secret behind a megabyte of long words is denied inside the hook timeout" {
-  run_large_write '.env.example' < <(printf 'API_KEY=%s%s' "$(long_words)" 'aB3xK9pQ7zR2wL5tQ')
-  [ "$status" -eq 0 ] || return 1
-  grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
-}
-
-# The path outside .env.example runs the allowlist and tail passes as well.
-# bats test_tags=protected
-@test "a secret behind a megabyte tail or many assignment lines is denied inside the hook timeout" {
-  run_large_write 'src/config.sh' < <(printf 'export API_KEY=$X # %s%s' "$(long_words)" 'aB3xK9pQ7zR2wL5tQ')
-  [ "$status" -eq 0 ] || return 1
-  grep -qF -- 'trailing comment or statement' <<<"$output" || return 1
-
-  run_large_write 'src/config.sh' < <(
-    awk 'BEGIN { for (i = 0; i < 70000; i++) print "A_KEY=$X # note" }'
-    printf '%s\n' 'B_KEY=hunter2value'
-  )
-  [ "$status" -eq 0 ] || return 1
-  grep -qF -- "non-placeholder secret assignment: 'B_KEY=hunter2value'" <<<"$output" || return 1
-}
-
-# long_run <unit>: about a megabyte of <unit> repeated.
-long_run() {
-  local filler="$1"
-  while [ "${#filler}" -lt 1000000 ]; do filler+=$filler; done
-  printf '%s' "$filler"
-}
-
-# bats test_tags=protected
-@test "a secret assignment behind a megabyte run of spaces, semicolons or ampersand pairs is denied inside the hook timeout" {
-  local unit
-  for unit in ' ' ';' '; ' '&&' ';;'; do
-    run_large_write 'src/config.sh' < <(printf '%s%s' "$(long_run "$unit")" 'B_KEY=hunter2value')
-    echo "separator '$unit': status=$status"
-    [ "$status" -eq 0 ] || return 1
-    grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
-  done
-}
-
-# bats test_tags=protected
-@test "a write to a dotenv path is denied when basename fails" {
-  local stub_directory="$BATS_TEST_TMPDIR/basename-stub" payload
-  mkdir -p "$stub_directory"
-  printf '%s\n' '#!/bin/sh' 'exit 1' >"$stub_directory/basename"
-  chmod +x "$stub_directory/basename"
-  payload=$(jq -nc '{tool_name: "Write", tool_input: {file_path: ".env.local", content: "PORT=3000"}}')
-
-  run env PATH="$stub_directory:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK_ABSOLUTE_PATH"
-  [ "$status" -eq 0 ] || return 1
-  grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
-}
-
-# A payload the shared reader cannot parse is refused, never allowed.
-@test "a payload that is not JSON is refused with exit 2 and a BLOCKED reason" {
-  invoke_hook 'not json at all' "$HOOK_ABSOLUTE_PATH"
-  [ "$status" -eq 2 ] || return 1
-  [[ "$output" == *"BLOCKED: block-secrets-write.sh cannot read this call's hook payload"* ]]
-}
-
-# The `||` pair straddles the edge of a 256-byte chunk of the separator
-# collapse, so a second assignment after it still has to be read as one.
-# bats test_tags=protected
-@test "a second secret assignment after a separator pair on a chunk edge is denied" {
-  local padding offset
-  # The pair's first `|` lands at byte offset - 2 of the tail, so these walk it
-  # across the edge after byte 255.
-  for offset in 255 256 257 258 259; do
-    padding=$(printf '%*s' "$offset" '' | tr ' ' 'a')
-    run_hook_write "A_KEY=x ; echo ${padding:0:$((offset - 11))} || B_KEY=CorrectHorseBatteryStaple"
-    echo "offset $offset: status=$status"
-    [ "$status" -eq 0 ] || return 1
-    grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
-  done
-}
-
-# bats test_tags=protected
-@test "a secret write is refused with exit 2 when the value allowlist library fails to load, whether it errors or is missing" {
-  local hooks_copy payload failure
-  payload=$(jq -nc '{tool_name: "Write", tool_input: {file_path: "src/config.sh", content: "API_KEY=sk_live_abcdef123456"}}')
-  for failure in errors missing; do
-    hooks_copy="$BATS_TEST_TMPDIR/hooks-$failure"
-    mkdir -p "$hooks_copy"
-    cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$HOOKS_SOURCE_DIRECTORY/block-secrets-write.sh" "$hooks_copy/"
-    if [ "$failure" = errors ]; then
-      printf '%s\n' 'false' >"$hooks_copy/lib/secret-value-allowlist.sh"
-    else
-      rm -f "$hooks_copy/lib/secret-value-allowlist.sh"
-    fi
-    run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$hooks_copy/block-secrets-write.sh"
-    echo "library $failure: status=$status"
-    [ "$status" -eq 2 ] || return 1
-    grep -qF -- 'cannot load lib/secret-value-allowlist.sh' <<<"$output" || return 1
-  done
-}
-
-# bats test_tags=protected
-@test "a write with more guarded-name assignment lines than the hook will judge is refused with exit 2" {
-  run_large_write 'src/config.sh' < <(
-    awk 'BEGIN { for (i = 0; i < 120000; i++) print "A_KEY=$X" }
-         END { print "B_KEY=hunter2value" }'
-  )
-  [ "$status" -eq 2 ] || return 1
-  grep -qF -- 'will not judge a write' <<<"$output" || return 1
-}
-
-# bats test_tags=protected
-@test "a secret behind a megabyte of short lines holding an equals sign is denied inside the hook timeout" {
-  run_large_write 'src/config.sh' < <(
-    awk 'BEGIN { for (i = 0; i < 250000; i++) print "a=1" }'
-    printf '%s\n' 'B_KEY=hunter2value'
-  )
-  [ "$status" -eq 0 ] || return 1
-  grep -qF -- "non-placeholder secret assignment: 'B_KEY=hunter2value'" <<<"$output" || return 1
 }

@@ -51,8 +51,7 @@
 # shellcheck disable=SC2154  # the parse globals are set in lib/main-git-guard-parse.sh
 set -euo pipefail
 
-payload=''
-IFS= read -r -d '' payload || :
+payload=$(cat)
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract
 # the literals below satisfy, live in .claude/hooks/lib/jq-availability.sh.
@@ -90,7 +89,7 @@ set +e
 # shellcheck source=lib/git-segments.sh
 [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/git-segments.sh" ] && . "$_jq_library_directory/git-segments.sh" 2>/dev/null
 set -e
-if ! type gaia_collapsed_substitutions >/dev/null 2>&1 || ! type gaia_segment_command_word_set >/dev/null 2>&1; then
+if ! type gaia_collapsed_substitutions >/dev/null 2>&1 || ! type gaia_segment_command_word >/dev/null 2>&1; then
   printf 'BLOCKED: block-main-destructive-git.sh cannot load lib/git-segments.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
@@ -218,7 +217,7 @@ set +e
 # shellcheck source=lib/main-git-guard-stash.sh
 [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/main-git-guard-stash.sh" ] && . "$_jq_library_directory/main-git-guard-stash.sh" 2>/dev/null
 set -e
-for _required in history_rule_reason:main-git-guard-history push_refspec_targets_main:main-git-guard-history gaia_git_config_key_class_set:git-command-config stash_rule_reason:main-git-guard-stash; do
+for _required in history_rule_reason:main-git-guard-history push_refspec_targets_main:main-git-guard-history gaia_git_config_key_class:git-command-config stash_rule_reason:main-git-guard-stash; do
   if ! type "${_required%%:*}" >/dev/null 2>&1; then
     printf 'BLOCKED: block-main-destructive-git.sh cannot load lib/%s.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "${_required#*:}" >&2
     exit 2
@@ -281,8 +280,8 @@ if command_has_unquoted_group "$command"; then cd_tracking=0; fi
 # on the second reading, and a commit made before the command steps into
 # another checkout would be read against the checkout it steps into.
 #
-# The boundary travels in band, in the same segment list as the command text,
-# so its spelling is DERIVED per run rather than fixed. A fixed
+# The boundary travels in band, on the same line stream the command text
+# travels on, so its spelling is DERIVED per run rather than fixed. A fixed
 # word would be one the guarded command can write for itself, and the arm below
 # clears the tracked directory on any segment that matches: a command spelling
 # it between two separators takes its own `cd` off the walk, and the commit
@@ -291,28 +290,12 @@ if command_has_unquoted_group "$command"; then cd_tracking=0; fi
 # never fail in. The hook's pid and `$RANDOM` are both readable on bash 3.2 and
 # neither is reachable from the command text.
 #
-# The spelling carries none of `| & ; ( )`, so the split below leaves it
-# standing as a segment of its own, and it is not a command word any rule arms on.
+# The spelling carries none of `| & ; ( )`, so the `tr` below leaves it
+# standing on a line of its own, and it is not a command word any rule arms on.
 walk_reset="__gaia_walk_reset_${$}_${RANDOM}__"
-if ! collapsed=$(gaia_collapsed_substitutions "$command"); then
-  printf 'BLOCKED: block-main-destructive-git.sh cannot collapse the command substitutions (the sed in lib/git-segments.sh failed), so this call cannot be checked. Retry the call; if it is refused again, stop and report it.\n' >&2
-  exit 2
-fi
+collapsed=$(gaia_collapsed_substitutions "$command")
 
-# Split in the shell: a here-string, a pipe or a process substitution that
-# cannot be created hands the loop nothing, which would allow the command.
-# `set -f` stops the split from expanding globs.
-set -f
-IFS=$'|&;()\n'
-# shellcheck disable=SC2206 # split at the separators on purpose
-segments=($command)
-if [ -n "$collapsed" ]; then
-  # shellcheck disable=SC2206 # split at the separators on purpose
-  segments+=("$walk_reset" $collapsed)
-fi
-unset IFS
-set +f
-for segment in ${segments[@]+"${segments[@]}"}; do
+while IFS= read -r segment; do
   if [ "$segment" = "$walk_reset" ]; then
     lead_cd=""
     cd_ambiguous=0
@@ -320,8 +303,7 @@ for segment in ${segments[@]+"${segments[@]}"}; do
   fi
 
   # Command word = the first token past the prefixes lib/git-segments.sh strips.
-  gaia_segment_command_word_set "$segment"
-  segment_command=$GAIA_SEGMENT_COMMAND_WORD
+  segment_command=$(gaia_segment_command_word "$segment")
 
   # A target the scan cannot READ leaves the previously tracked directory
   # STANDING and marks the checkout ambiguous; it does not clear the target,
@@ -598,6 +580,9 @@ for segment in ${segments[@]+"${segments[@]}"}; do
       deny "This command names a directory this guard cannot read, so which checkout the push runs from is unknown, and one it could reach is on '$ambiguous_branch'. Plain 'git push' from main/master is forbidden (wiki/concepts/Git Workflow.md). Spell the directory literally so the guard can read it, or create a feature branch and open a PR. If this text only QUOTES a command rather than running one, the guard cannot tell the two apart: pass it through a file (--body-file, git commit -F) instead of an inline argument."
     fi
   fi
-done
+done < <({
+  printf '%s\n' "$command"
+  if [ -n "$collapsed" ]; then printf '%s\n%s\n' "$walk_reset" "$collapsed"; fi
+} | tr '|&;()' '\n')
 
 exit 0

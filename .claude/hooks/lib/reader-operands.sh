@@ -10,16 +10,12 @@
 # needs real argument grammar, separate from the predicates.
 #
 #   gaia_reader_operands <segment-text>
-#   gaia_reader_operands_collect <segment-text>
 #
-# gaia_reader_operands prints, one per line, every token in one already-split
-# command segment that a recognized reader would open. The collect form leaves
-# the same tokens in the GAIA_READER_OPERANDS array and forks nothing; the guard
-# uses it, since a process or substitution that cannot be created reads as no
-# operands. Prints nothing when the segment's command word is not a reader and
-# the segment carries no read redirect. Callers split the full command into
-# segments themselves, because the bare-env dump judgement belongs to
-# block-sensitive-read.sh, not this library.
+# Prints, one per line, every token in one already-split command segment that a
+# recognized reader would open. Prints nothing when the segment's command word
+# is not a reader and the segment carries no read redirect. Callers split the
+# full command into segments themselves, because the bare-env dump judgement
+# belongs to block-sensitive-read.sh, not this library.
 #
 # WHY grep NEEDS ITS OWN ARM. In `grep PATTERN FILE` the first operand is a
 # pattern, not a path. The blanket "every token is a candidate" treatment the
@@ -104,25 +100,18 @@ _GAIA_RO_LONG_SELECT='--include --glob --iglob'
 # pattern.
 _GAIA_RO_LONG_DISCARD='--regexp --file --exclude-from --ignore-file --max-count --after-context --before-context --context --binary-files --devices --directories --label --exclude --exclude-dir --group-separator --colors --type --type-not --type-add --replace --pre --sort --sortr --context-separator --path-separator --field-match-separator --encoding --engine --dfa-size-limit --regex-size-limit --max-columns --max-depth --max-filesize --threads'
 
-# Strip one matching pair of surrounding quotes from a token, into
-# GAIA_READER_UNQUOTED, without a fork, because a command substitution that
-# cannot be created would read as an empty token. PUBLIC, under the gaia_reader_
-# prefix: the hook calls it for the tokens it reads straight off the payload, so
-# a token reaches the predicate in the same shape whichever arm produced it. It
-# is one definition so a correction here (escaped quotes, a backtick pair,
+# Strip one matching pair of surrounding quotes from a token. PUBLIC, under the
+# gaia_reader_ prefix: the hook calls it for the tokens it reads straight off
+# the payload, so a token reaches the predicate in the same shape whichever arm
+# produced it. It is one definition so a correction here (escaped quotes, a backtick pair,
 # nesting) reaches every caller.
-gaia_reader_strip_quotes_set() {
-  _gaia_ro_unquote "$1"
-  # shellcheck disable=SC2034 # read by the sourcing hook
-  GAIA_READER_UNQUOTED=$_gaia_ro_unquoted
-}
-
-_gaia_ro_unquote() {
-  _gaia_ro_unquoted=$1
-  case "$_gaia_ro_unquoted" in
-    \"*\") _gaia_ro_unquoted=${_gaia_ro_unquoted#\"}; _gaia_ro_unquoted=${_gaia_ro_unquoted%\"} ;;
-    \'*\') _gaia_ro_unquoted=${_gaia_ro_unquoted#\'}; _gaia_ro_unquoted=${_gaia_ro_unquoted%\'} ;;
+gaia_reader_strip_quotes() {
+  local token="$1"
+  case "$token" in
+    \"*\") token=${token#\"}; token=${token%\"} ;;
+    \'*\') token=${token#\'}; token=${token%\'} ;;
   esac
+  printf '%s' "$token"
 }
 
 _gaia_ro_in_list() {
@@ -133,39 +122,26 @@ _gaia_ro_in_list() {
   return 1
 }
 
-GAIA_READER_OPERANDS=()
-
-# Emit one operand. An empty token is dropped, so a caller never has to
+# Emit one operand. An empty token is dropped rather than printed as a blank
+# line, so a caller can read the output with a plain line loop and never have to
 # re-check for emptiness that this function already ruled out.
 _gaia_ro_emit() {
-  _gaia_ro_unquote "$1"
-  if [ -n "$_gaia_ro_unquoted" ]; then GAIA_READER_OPERANDS+=("$_gaia_ro_unquoted"); fi
-}
-
-# Split <text> at the characters in <separators> into _gaia_ro_parts, in this
-# shell: a here-string or process substitution that cannot be created hands a
-# `read` nothing. Globbing is off for the split, so a glob element is never
-# expanded against the working directory; the caller's globbing setting is
-# restored after it.
-_gaia_ro_split() {
-  local IFS=$1 restore_glob=1
-  case $- in *f*) restore_glob=0 ;; esac
-  set -f
-  # shellcheck disable=SC2206 # split at the separators on purpose
-  _gaia_ro_parts=($2)
-  [ "$restore_glob" -eq 0 ] || set +f
+  local operand
+  operand=$(gaia_reader_strip_quotes "$1")
+  if [ -n "$operand" ]; then printf '%s\n' "$operand"; fi
 }
 
 # Emit each element of a select flag's comma-separated glob list, skipping the
 # negated ones.
 _gaia_ro_emit_select() {
-  local glob_element
+  local glob_list glob_element
   local parts=()
-  _gaia_ro_unquote "$1"
+  glob_list=$(gaia_reader_strip_quotes "$1")
   # An empty array expands as unbound under bash 3.2 with set -u.
-  [ -n "$_gaia_ro_unquoted" ] || return 0
-  _gaia_ro_split ',' "$_gaia_ro_unquoted"
-  parts=(${_gaia_ro_parts[@]+"${_gaia_ro_parts[@]}"})
+  [ -n "$glob_list" ] || return 0
+  # read -a rather than an unquoted IFS split, which would also pathname-expand
+  # a glob element against the working directory.
+  IFS=',' read -r -a parts < <(printf '%s\n' "$glob_list")
   for glob_element in ${parts[@]+"${parts[@]}"}; do
     case "$glob_element" in
       '!'* | '^'*) ;;
@@ -265,61 +241,19 @@ _gaia_ro_redirect_operand() {
     *'<'*) : ;;
     *) return 0 ;;
   esac
-  # A regex, not `##*<`: bash 3.2's longest-prefix strip takes minutes on a long
-  # segment whose last `<` is early, and a hook past its timeout does not block.
-  if [[ "$segment" =~ ^(.*\<)?([^\<]*)$ ]]; then
-    rest=${BASH_REMATCH[2]}
-  else
-    rest=$segment
-  fi
-  if [[ "$rest" =~ ^[[:space:]]+ ]]; then rest=${rest:${#BASH_REMATCH[0]}}; fi
-  candidate=${rest%%[[:space:])]*}
+  rest=$(printf '%s' "$segment" | sed -E 's/^.*<[[:space:]]*//')
+  candidate=$(printf '%s' "$rest" | sed -E 's/[[:space:])].*$//')
   if [ -n "$candidate" ]; then _gaia_ro_emit "$candidate"; fi
   return 0
 }
 
-# Strip leading NAME=value assignments, reserved words and redirections so the
-# real command word is exposed: `! cat x` and `then printenv` run the command
-# behind the word. The strip loads lib/git-segments.sh itself and refuses with
-# exit 2 when it cannot; that refusal stops the hook only through the in-shell
-# `_set` and `_collect` forms, since inside `$(...)` the exit ends a subshell and
-# the caller reads empty output.
+# Strip leading NAME=value assignments so the real command word is exposed.
 gaia_reader_strip_env_prefix() {
-  gaia_reader_strip_env_prefix_set "$1"
-  printf '%s' "$GAIA_READER_STRIPPED"
+  printf '%s' "$1" | sed -E 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*//'
 }
 
-# The same into GAIA_READER_STRIPPED, without a fork.
-gaia_reader_strip_env_prefix_set() {
-  local rest errexit_was_on library_directory="${BASH_SOURCE[0]%/*}"
-  [ "$library_directory" != "${BASH_SOURCE[0]}" ] || library_directory=.
-  if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
-    # A broken library must not abort the caller mid-source under its errexit.
-    case $- in *e*) errexit_was_on=1 ;; *) errexit_was_on=0 ;; esac
-    set +e
-    # shellcheck source=/dev/null
-    [ -f "$library_directory/git-segments.sh" ] && . "$library_directory/git-segments.sh" 2>/dev/null
-    [ "$errexit_was_on" -eq 1 ] && set -e
-  fi
-  if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
-    # Exit 2, not a status: any other non-zero exit lets the read through.
-    printf 'BLOCKED: lib/reader-operands.sh cannot load lib/git-segments.sh, so this read cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
-    exit 2
-  fi
-  gaia_segment_command_word_set "$1"
-  rest=$GAIA_SEGMENT_COMMAND_WORD
-  # The shared strip leaves a value holding a lone quote, so assignments are
-  # stripped again here. The whole run in one match: re-slicing per assignment grows with the square
-  # of the input, and a hook past its timeout does not block.
-  local assignment_run_pattern='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
-  if [[ "$rest" =~ $assignment_run_pattern ]]; then rest=${rest:${#BASH_REMATCH[0]}}; fi
-  GAIA_READER_STRIPPED=$rest
-}
-
-# Puts the full command text, with the body of each data-only heredoc masked,
-# into GAIA_READER_DATA_VIEW for the caller to split into segments afterwards. It
-# assigns rather than prints, because a command substitution that cannot be
-# created reads as empty. The decision of which body
+# Prints the full command text with the body of each data-only heredoc masked,
+# for the caller to split into segments afterwards. The decision of which body
 # is data belongs to gaia_verb_arm_view (lib/verb-arming-walk.sh's header lists
 # the conditions; this guard alone passes its `parameter-destination` opt-in)
 # and, for a commit or PR message heredoc, to gaia_message_heredoc_view
@@ -334,18 +268,15 @@ gaia_reader_strip_env_prefix_set() {
 # line that runs that script, is allowed here, since the body is masked as
 # data and the run is a separate command naming only the script's path. The
 # same goes for a subprocess that reads the body back.
-GAIA_READER_DATA_VIEW=''
-
-gaia_reader_drop_data_heredoc_bodies_set() {
+gaia_reader_drop_data_heredoc_bodies() {
   local command_text="$1"
   local library_directory="${BASH_SOURCE[0]%/*}"
   [ "$library_directory" != "${BASH_SOURCE[0]}" ] || library_directory=.
 
-  GAIA_READER_DATA_VIEW=''
   case "$command_text" in
     *'<<'*) ;;
     *)
-      GAIA_READER_DATA_VIEW=$command_text
+      printf '%s\n' "$command_text"
       return 0
       ;;
   esac
@@ -362,12 +293,11 @@ gaia_reader_drop_data_heredoc_bodies_set() {
     [ -f "$library_directory/verb-arming-walk.sh" ] && . "$library_directory/verb-arming-walk.sh" 2>/dev/null
   fi
   if ! type gaia_verb_arm_view >/dev/null 2>&1; then
-    GAIA_READER_DATA_VIEW=$command_text
+    printf '%s\n' "$command_text"
     return 0
   fi
   gaia_verb_arm_view "$command_text" parameter-destination || return 1
-  # shellcheck disable=SC2034 # read by the sourcing hook
-  GAIA_READER_DATA_VIEW=$GAIA_VERB_ARM_VIEW
+  printf '%s\n' "$GAIA_VERB_ARM_VIEW"
 }
 
 # Dispatch on a token list whose first element is the command word.
@@ -376,8 +306,7 @@ _gaia_ro_dispatch() {
   local command_word token
 
   [ "${#tokens[@]}" -gt 0 ] || return 0
-  _gaia_ro_unquote "${tokens[0]}"
-  command_word=$_gaia_ro_unquoted
+  command_word=$(gaia_reader_strip_quotes "${tokens[0]}")
 
   if _gaia_ro_in_list "$command_word" "$_GAIA_RO_GREP_READERS"; then
     _gaia_ro_grep_operands "${tokens[@]:1}"
@@ -390,21 +319,14 @@ _gaia_ro_dispatch() {
 }
 
 gaia_reader_operands() {
-  local operand
-  gaia_reader_operands_collect "$1"
-  for operand in ${GAIA_READER_OPERANDS[@]+"${GAIA_READER_OPERANDS[@]}"}; do
-    printf '%s\n' "$operand"
-  done
-}
-
-gaia_reader_operands_collect() {
   local segment="$1"
+  local segment_command
   local tokens
 
-  GAIA_READER_OPERANDS=()
-  gaia_reader_strip_env_prefix_set "$segment"
-  _gaia_ro_split $' \t\n' "$GAIA_READER_STRIPPED"
-  tokens=(${_gaia_ro_parts[@]+"${_gaia_ro_parts[@]}"})
+  segment_command=$(gaia_reader_strip_env_prefix "$segment")
+  # Not a here-string, which bash 3.2 fails to read when it cannot write its
+  # temp file, yielding no operands.
+  read -r -a tokens < <(printf '%s\n' "$segment_command")
 
   if [ "${#tokens[@]}" -gt 0 ]; then
     _gaia_ro_dispatch ${tokens[@]+"${tokens[@]}"}

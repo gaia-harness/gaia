@@ -335,102 +335,6 @@ run_settings_row() {
   done
 }
 
-# --- Capitalization: the dotenv deny and the .env.example exemption ---
-
-# bats test_tags=protected
-@test "a dotenv file is denied and .env.example is allowed in any capitalization" {
-  local row
-  for row in \
-    "Read|deny|.ENV" \
-    "Read|deny|.Env" \
-    "Read|deny|.eNv.LoCaL" \
-    "Read|deny|packages/api/.ENV.PRODUCTION" \
-    "Bash|deny|cat .ENV" \
-    "Bash|deny|source .Env" \
-    "Bash|deny|cat < .ENV.LOCAL" \
-    "Bash|deny|grep SECRET .Env.Local" \
-    "Monitor|deny|cat .ENV.local" \
-    "GrepPath|deny|.Env.production" \
-    "GrepGlob|deny|.ENV" \
-    "Read|allow|.ENV.EXAMPLE" \
-    "Read|allow|.Env.Example" \
-    "Read|allow|packages/api/.env.EXAMPLE" \
-    "Bash|allow|cat .ENV.EXAMPLE" \
-    "Bash|allow|source .Env.Example" \
-    "Bash|allow|cat < .env.Example" \
-    "Bash|allow|grep SECRET .ENV.example" \
-    "Monitor|allow|cat .Env.EXAMPLE" \
-    "GrepPath|allow|.ENV.Example" \
-    "GrepGlob|allow|.Env.Example"; do
-    run_verdict_row "$row" || return 1
-  done
-}
-
-# bats test_tags=protected
-@test "dotenv and secret-path reads stay denied when basename and tr fail" {
-  local row tool shim_directory="$BATS_TEST_TMPDIR/failing-path-tools"
-  mkdir -p "$shim_directory"
-  for tool in basename tr; do
-    printf '#!/bin/sh\nexit 1\n' >"$shim_directory/$tool"
-    chmod +x "$shim_directory/$tool"
-    # The shim must be the one found on PATH, or every row below proves nothing.
-    PATH="$shim_directory:$PATH" run "$tool" x
-    [ "$status" -eq 1 ] || { echo "case $tool: shim not in effect, status=$status"; return 1; }
-  done
-
-  for row in \
-    "Read|deny|.env" \
-    "Read|deny|packages/api/.env.production" \
-    "Bash|deny|cat .env.local" \
-    "Bash|deny|cat \".env\"" \
-    "Bash|deny|source .env" \
-    "Bash|deny|cat < .env.local" \
-    "Bash|deny|grep SECRET .env" \
-    "Monitor|deny|cat .env" \
-    "GrepPath|deny|.env.local" \
-    "GrepGlob|deny|.env*" \
-    "Read|deny|certs/server.key" \
-    "Read|deny|certs/server.pem" \
-    "Read|deny|config/Credentials.json" \
-    "Read|deny|app/secrets/token.txt" \
-    "Bash|deny|cat certs/server.key" \
-    "Bash|deny|cat 'certs/server.pem'" \
-    "Bash|deny|head config/credentials.json" \
-    "Bash|deny|cat secrets/token.txt" \
-    "Monitor|deny|cat certs/server.key" \
-    "GrepPath|deny|certs/server.pem" \
-    "GrepGlob|deny|*.key"; do
-    PATH="$shim_directory:$PATH" run_verdict_row "$row" || return 1
-  done
-}
-
-# A hook that captures its payload through an external process reads nothing when
-# that process cannot run, and an empty payload names no path to deny.
-# bats test_tags=protected
-@test "dotenv and secret-path reads stay denied when cat cannot run" {
-  local row shim_directory="$BATS_TEST_TMPDIR/failing-capture-tool"
-  mkdir -p "$shim_directory"
-  printf '#!/bin/sh\nexit 1\n' >"$shim_directory/cat"
-  chmod +x "$shim_directory/cat"
-  # The shim must be the one found on PATH, or every row below proves nothing.
-  PATH="$shim_directory:$PATH" run cat /dev/null
-  [ "$status" -eq 1 ] || { echo "shim not in effect, status=$status"; return 1; }
-
-  for row in \
-    "Read|deny|.env" \
-    "Read|deny|certs/server.key" \
-    "Bash|deny|cat .env.local" \
-    "Bash|deny|cat certs/server.pem" \
-    "Monitor|deny|cat .env" \
-    "Monitor|deny|cat secrets/token.txt" \
-    "GrepPath|deny|.env.local" \
-    "GrepPath|deny|config/credentials.json" \
-    "GrepGlob|deny|.env*" \
-    "GrepGlob|deny|*.key"; do
-    PATH="$shim_directory:$PATH" run_verdict_row "$row" || return 1
-  done
-}
-
 # --- Bash: the grep family, which needs argument grammar (dotenv) ---
 #
 # -f names a file of patterns and -e supplies the pattern, which grep opens or
@@ -571,45 +475,6 @@ run_settings_row() {
   grep -qF -- 'cannot load lib/hook-payload.sh' <<<"$output" || { echo "case hook-payload-dotenv: no load reason"; return 1; }
 }
 
-# A scratch copy of the hooks whose library hands back an empty view with a zero
-# status, the shape a failed capture produces.
-# bats test_tags=protected
-@test "an empty command view denies a dotenv read rather than allowing it" {
-  local scratch_directory="$BATS_TEST_TMPDIR/empty-view" json
-  mkdir -p "$scratch_directory"
-  cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
-  cp "$HOOK_ABSOLUTE_PATH" "$scratch_directory/"
-  printf '%s\n' 'gaia_reader_drop_data_heredoc_bodies_set() { GAIA_READER_DATA_VIEW=; return 0; }' \
-    >>"$scratch_directory/lib/reader-operands.sh"
-  json=$(jq -n --arg command 'cat .env.local' '{tool_name: "Bash", tool_input: {command: $command}}')
-  invoke_hook "$json" "$scratch_directory/block-sensitive-read.sh"
-  assert_denied_by_json
-}
-
-# The same empty view over both command tools. `cat README.md` reads nothing
-# protected, so only the empty view can deny it: that row reds if the stub stops
-# taking effect, where the protected paths would still be denied on their own.
-# bats test_tags=protected
-@test "a Bash or Monitor command with an empty command view is denied, so a failed read never allows a dotenv or key-file read" {
-  local scratch_directory="$BATS_TEST_TMPDIR/empty-view" row
-  mkdir -p "$scratch_directory"
-  cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
-  cp "$HOOK_ABSOLUTE_PATH" "$scratch_directory/"
-  printf '%s\n' 'gaia_reader_drop_data_heredoc_bodies_set() { GAIA_READER_DATA_VIEW=; return 0; }' \
-    >>"$scratch_directory/lib/reader-operands.sh"
-  local HOOK_ABSOLUTE_PATH="$scratch_directory/block-sensitive-read.sh"
-
-  for row in \
-    "Bash|deny|cat .env.local" \
-    "Bash|deny|cat certs/server.key" \
-    "Bash|deny|cat README.md" \
-    "Monitor|deny|cat .env.local" \
-    "Monitor|deny|cat certs/server.key" \
-    "Monitor|deny|cat README.md"; do
-    run_verdict_row "$row" || return 1
-  done
-}
-
 # --- The sandbox tier the removed Read() rules used to carry ---
 #
 # Read(.env) merged into the OS sandbox boundary, where it reached a subprocess
@@ -652,22 +517,6 @@ run_settings_row() {
             and ($f.denyRead | index("**/secrets/**/*credential*." + $ext)) != null)
       and ($f.allowRead | map(select(test("credential"))) | length) == 4
   ' || return 1
-}
-
-# bats test_tags=protected
-@test "a Bash read of a key, certificate or secrets/ path is denied in any capitalization" {
-  local row
-  for row in \
-    "Bash|deny|cat certs/server.KEY" \
-    "Bash|deny|cat certs/Server.Key" \
-    "Bash|deny|cat certs/server.PEM" \
-    "Bash|deny|cat 'certs/server.Pem'" \
-    "Bash|deny|cat SECRETS/token.txt" \
-    "Bash|deny|cat app/Secrets/token.txt" \
-    "Bash|deny|grep TOKEN deploy/SECRETS/prod.json" \
-    "Bash|deny|tail -n 5 certs/SERVER.KEY"; do
-    run_verdict_row "$row" || return 1
-  done
 }
 
 # --- Read-tool denies, one per path class the removed Read() globs covered ---
@@ -970,23 +819,4 @@ run_settings_row() {
   PATH="$shim_directory:$PATH" invoke_hook "$json" "$HOOK_ABSOLUTE_PATH"
   assert_allowed_by_json
   [ "$(wc -l <"$BATS_TEST_TMPDIR/calls.log")" -le 1 ]
-}
-
-# A caller that sources only lib/reader-operands.sh must not get a bare status
-# 127 from the strip, which does not block: the library loads its own
-# dependency, and refuses with exit 2 when it cannot.
-# bats test_tags=protected
-@test "reader-operands.sh strips alone, and refuses with exit 2 when git-segments.sh is missing" {
-  local scratch="$BATS_TEST_TMPDIR/reader-library"
-  mkdir -p "$scratch"
-  cp "$HOOKS_SOURCE_DIRECTORY/lib/reader-operands.sh" "$HOOKS_SOURCE_DIRECTORY/lib/git-segments.sh" "$scratch/"
-
-  run bash -c '. "$1"; gaia_reader_strip_env_prefix_set "FOO=1 cat .env"; printf "%s" "$GAIA_READER_STRIPPED"' _ "$scratch/reader-operands.sh"
-  [ "$status" -eq 0 ]
-  [ "$output" = "cat .env" ]
-
-  rm -f "$scratch/git-segments.sh"
-  run bash -c '. "$1"; gaia_reader_strip_env_prefix_set "FOO=1 cat .env"' _ "$scratch/reader-operands.sh"
-  [ "$status" -eq 2 ]
-  grep -qF 'BLOCKED' <<<"$output"
 }

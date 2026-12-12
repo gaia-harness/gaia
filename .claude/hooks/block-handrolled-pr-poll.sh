@@ -64,8 +64,7 @@
 # jq refuses loudly too, narrowed by the `gh pr` literal so the command that
 # installs jq is never caught by it.
 
-payload=''
-IFS= read -r -d '' payload || :
+payload=$(cat)
 
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract

@@ -25,8 +25,7 @@
 #     the path rule and the exemption.
 set -euo pipefail
 
-payload=''
-IFS= read -r -d '' payload || :
+payload=$(cat)
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract
 # the literals below satisfy, live in .claude/hooks/lib/jq-availability.sh.
@@ -76,7 +75,13 @@ tool_name="$GAIA_HOOK_TOOL_NAME"
 DENY_MESSAGE="BLOCKED: .gaia/manifest.json is release-generated and lists only files GAIA ships; feature work never adds to it. /gaia-fitness reads it to tell GAIA's files from yours, so an added entry can mark your own file GAIA-shipped and put it beyond the heal, and /update-gaia replaces the file wholesale from the release, discarding the edit."
 
 deny() {
-  gaia_print_deny "$1"
+  jq -n --arg reason "$1" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $reason
+    }
+  }'
   exit 0
 }
 

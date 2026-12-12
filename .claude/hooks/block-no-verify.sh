@@ -37,8 +37,7 @@
 # message can never let a real bypass slip. Policy: wiki/decisions/Quality Gate.md
 set -euo pipefail
 
-payload=''
-IFS= read -r -d '' payload || :
+payload=$(cat)
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract
 # the literals below satisfy, live in .claude/hooks/lib/jq-availability.sh.
@@ -76,7 +75,7 @@ set +e
 # shellcheck source=lib/git-segments.sh
 [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/git-segments.sh" ] && . "$_jq_library_directory/git-segments.sh" 2>/dev/null
 set -e
-if ! type gaia_collapsed_substitutions >/dev/null 2>&1 || ! type gaia_segment_command_word_set >/dev/null 2>&1; then
+if ! type gaia_collapsed_substitutions >/dev/null 2>&1 || ! type gaia_segment_command_word >/dev/null 2>&1; then
   printf 'BLOCKED: block-no-verify.sh cannot load lib/git-segments.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
@@ -91,7 +90,7 @@ set +e
 # shellcheck source=lib/git-command-config.sh
 [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/git-command-config.sh" ] && . "$_jq_library_directory/git-command-config.sh" 2>/dev/null
 set -e
-for _required in parse_git_globals:main-git-guard-parse gaia_git_config_key_class_set:git-command-config; do
+for _required in parse_git_globals:main-git-guard-parse gaia_git_config_key_class:git-command-config; do
   if ! type "${_required%%:*}" >/dev/null 2>&1; then
     printf 'BLOCKED: block-no-verify.sh cannot load lib/%s.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "${_required#*:}" >&2
     exit 2
@@ -129,7 +128,13 @@ if type command_targets_foreign_repo >/dev/null 2>&1 \
 fi
 
 deny() {
-  gaia_print_deny "$1"
+  jq -n --arg reason "$1" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $reason
+    }
+  }'
   exit 0
 }
 
@@ -143,32 +148,18 @@ floor_message() {
   echo "$message"
 }
 
-# Walk each command-position segment. Separators (`| & ; ( )`, newlines) split
-# the command into segments, so every segment begins at a command word; leading
-# env-var assignments and shell reserved words are stripped to expose it. A segment
+# Walk each command-position segment. Separators (`| & ; ( )`, newlines) become
+# line breaks so every line begins at a command word; leading env-var
+# assignments and shell reserved words are stripped to expose it. A segment
 # acts only when its command word is `git` and it carries a `commit` / `push`
 # subcommand token, so a `-n` that belongs to a different program on the same
 # command line (the `git commit && grep -n …` case) never trips the commit
 # branch.
 saw_commit=0
 saw_push=0
-if ! collapsed=$(gaia_collapsed_substitutions "$command_line"); then
-  printf 'BLOCKED: block-no-verify.sh cannot collapse the command substitutions (the sed in lib/git-segments.sh failed), so this call cannot be checked. Retry the call; if it is refused again, stop and report it.\n' >&2
-  exit 2
-fi
-# Split in the shell: a here-string, a pipe or a process substitution that
-# cannot be created hands the loop nothing, which would allow the command.
-# `set -f` stops the split from expanding globs.
-set -f
-IFS=$'|&;()\n'
-# shellcheck disable=SC2206 # split at the separators on purpose
-segments=($command_line $collapsed)
-unset IFS
-set +f
-for segment in ${segments[@]+"${segments[@]}"}; do
+while IFS= read -r segment; do
   # Command word = the first token past the prefixes lib/git-segments.sh strips.
-  gaia_segment_command_word_set "$segment"
-  segment_command=$GAIA_SEGMENT_COMMAND_WORD
+  segment_command=$(gaia_segment_command_word "$segment")
   [[ "$segment_command" =~ ^git([[:space:]]|$) ]] || continue
 
   is_commit=0
@@ -197,8 +188,7 @@ for segment in ${segments[@]+"${segments[@]}"}; do
   # shellcheck disable=SC2154  # both arrays are set by parse_git_globals
   for config_setting in ${git_config_settings[@]+"${git_config_settings[@]}"} \
                         ${git_config_environment_settings[@]+"${git_config_environment_settings[@]}"}; do
-    gaia_git_config_key_class_set "${config_setting%%=*}"
-    if [ "$GAIA_GIT_CONFIG_KEY_CLASS" = hookspath ]; then
+    if [ "$(gaia_git_config_key_class "${config_setting%%=*}")" = hookspath ]; then
       deny "$(floor_message '-c core.hooksPath override')"
     fi
   done
@@ -211,7 +201,7 @@ for segment in ${segments[@]+"${segments[@]}"}; do
      && [[ "$segment" =~ (^|[[:space:]])-[a-zA-Z]*n[a-zA-Z]*([[:space:]]|$) ]]; then
     deny "$(floor_message '-n (= --no-verify)')"
   fi
-done
+done < <({ printf '%s\n' "$command_line"; gaia_collapsed_substitutions "$command_line"; } | tr '|&;()' '\n')
 
 # Fail-closed safety net for the UNAMBIGUOUS tokens. Segment-splitting on a
 # `| & ; ( )` that is actually inside a quoted commit message could orphan a
@@ -226,13 +216,11 @@ if [[ "$saw_commit" -eq 1 || "$saw_push" -eq 1 ]]; then
   if [[ "$command_line" =~ (^|[[:space:]])--no-verify([[:space:]]|=|$) ]]; then
     deny "$(floor_message '--no-verify')"
   fi
-  # Matched in bash: a grep that fails reads as no match.
-  hooks_path_pattern='-c[[:space:]]+core\.hookspath='
-  shopt -s nocasematch
-  if [[ "$command_line" =~ $hooks_path_pattern ]]; then
+  # Fed by process substitution: bash 3.2 writes a here-string to a temp file,
+  # and when that fails grep does not run, which reads as no match.
+  if grep -iqE -- '-c[[:space:]]+core\.hookspath=' < <(printf '%s\n' "$command_line"); then
     deny "$(floor_message '-c core.hooksPath override')"
   fi
-  shopt -u nocasematch
 fi
 
 exit 0

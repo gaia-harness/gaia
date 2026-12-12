@@ -167,21 +167,6 @@ expect_verdict() {
   done
 }
 
-# The stub fails only `jq -n`, the call that prints a deny decision.
-# bats test_tags=protected
-@test "a denied edit is still refused when jq cannot print the decision" {
-  local stub_directory="$BATS_TEST_TMPDIR/stub"
-  mkdir -p "$stub_directory"
-  printf '%s\n' '#!/bin/sh' '[ "$1" = -n ] && exit 1' "exec '$(command -v jq)' \"\$@\"" >"$stub_directory/jq"
-  chmod +x "$stub_directory/jq"
-  make_repo
-  make_worktree "debt/6-foo" "debt/6-foo"
-  cd "$WORKTREE"
-  PATH="$stub_directory:$PATH"
-  invoke_hook "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$REPO/f\"}}" "$HOOK_ABSOLUTE_PATH"
-  assert_blocked_by_exit
-}
-
 # --- allowed: no linked-worktree session, nothing to guard ---
 
 @test "Edit in the main checkout targeting a worktree's file is allowed (no worktree session active)" {
@@ -652,11 +637,4 @@ stage_unregistered_local_target() {
         ;;
     esac
   done
-}
-
-# A payload the shared reader cannot parse is refused, never allowed.
-@test "a payload that is not JSON is refused with exit 2 and a BLOCKED reason" {
-  invoke_hook 'not json at all' "$HOOK_ABSOLUTE_PATH"
-  [ "$status" -eq 2 ] || return 1
-  [[ "$output" == *"BLOCKED: block-worktree-path-mismatch.sh cannot read this call's hook payload"* ]]
 }

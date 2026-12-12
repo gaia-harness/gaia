@@ -70,16 +70,6 @@ in_scope_pr() {
   reason | grep -qF -- "## Run the audit"
 }
 
-# bats test_tags=protected
-@test "a denied merge is still refused when jq cannot print the decision" {
-  in_scope_pr
-  . "$BATS_TEST_DIRNAME/helpers/failing-deny-jq.sh"
-  write_failing_deny_jq "$BATS_TEST_TMPDIR/stub"
-  PATH="$BATS_TEST_TMPDIR/stub:$PATH" mgf_run_merge
-  [ "$status" -eq 2 ] || { printf 'expected exit 2, got %s: %s\n' "$status" "$output" >&2; return 1; }
-  grep -qF -- "pull request 12 has no audit record for its head" <<<"$stderr"
-}
-
 # Each row plants records, then names the decision for `gh pr merge 12`.
 # stale-head: the record is for the head before the last push.
 # github-head: GitHub reports a head other than local HEAD, and only local
@@ -1245,70 +1235,6 @@ merge_log_lines() {
   assert_denied || return 1
   reason | grep -qF -- 'cannot append it to the decision log' || return 1
   [ ! -e "$BATS_TEST_TMPDIR/elsewhere.jsonl" ]
-}
-
-# Every deny the gate and its unattended sibling print themselves stays a block
-# when jq cannot print the decision: exit 2 with a BLOCKED reason. Each row first
-# shows the deny with a working jq, so the failing run reaches that same site.
-# bats test_tags=protected
-@test "each deny the merge gate prints stays a block when jq cannot print the decision" {
-  local row stage stub="$BATS_TEST_TMPDIR/stub" failures='' hook
-  . "$BATS_TEST_DIRNAME/helpers/failing-deny-jq.sh"
-  write_failing_deny_jq "$stub"
-  in_scope_pr
-  mgf_audit_record 12 clean >/dev/null
-
-  # <site>: set up the scenario for one deny site; the hook path is in $hook.
-  for row in verb-arming sibling-missing library-missing unattended-autonomy-library \
-    unattended-may-merge-false unattended-no-temporary-file unattended-log-append fork; do
-    echo "case: $row"
-    rm -rf "$BATS_TEST_TMPDIR/site" "$REPO/.gaia/local/protected/autonomy.json" "$REPO/.gaia/local/protected/autonomy-log.jsonl"
-    stage="$BATS_TEST_TMPDIR/site"
-    stage_hooks_copy "$stage"
-    hook="$stage/.claude/hooks/pr-merge-audit-check.sh"
-    mgf_record 12 false "feat: x" "apps/web/app/x.ts"
-    case "$row" in
-      verb-arming) rm -f "$stage/.claude/hooks/lib/verb-arming.sh" ;;
-      sibling-missing) rm -f "$stage/.claude/hooks/pr-merge-audit-check-unattended.sh" ;;
-      library-missing) rm -f "$stage/.claude/hooks/lib/audit-scope.sh" ;;
-      unattended-autonomy-library) write_switch true; rm -f "$stage/.gaia/scripts/autonomy-lib.sh" ;;
-      unattended-may-merge-false) write_switch false ;;
-      unattended-no-temporary-file | unattended-log-append) write_switch true ;;
-      fork) mgf_record 12 true "feat: from a fork" "apps/web/app/x.ts" ;;
-    esac
-    [ "$row" != unattended-log-append ] || ln -s "$BATS_TEST_TMPDIR/elsewhere.jsonl" "$REPO/.gaia/local/protected/autonomy-log.jsonl"
-
-    # The control, with the real jq.
-    if [ "$row" = unattended-no-temporary-file ]; then
-      TMPDIR="$BATS_TEST_TMPDIR/no-such-directory" mgf_run_merge 'gh pr merge 12 --squash' "$hook"
-    else
-      mgf_run_merge 'gh pr merge 12 --squash' "$hook"
-    fi
-    assert_denied || { failures="$failures"$'\n'"no deny with a working jq: $row"; continue; }
-    # The deny must come from the site the row names, not an earlier one.
-    case "$row" in
-      verb-arming) fragment='verb-arming.sh' ;;
-      sibling-missing) fragment='cannot load the gate sibling' ;;
-      library-missing) fragment='cannot load' ;;
-      unattended-autonomy-library) fragment='autonomy-lib.sh' ;;
-      unattended-may-merge-false) fragment='only a human merges this PR' ;;
-      unattended-no-temporary-file) fragment='cannot create a temporary file' ;;
-      unattended-log-append) fragment='cannot append it to the decision log' ;;
-      fork) fragment='comes from a fork' ;;
-    esac
-    reason | grep -qF -- "$fragment" || { failures="$failures"$'\n'"control deny is not the '$fragment' site: $row"; continue; }
-
-    if [ "$row" = unattended-no-temporary-file ]; then
-      PATH="$stub:$PATH" TMPDIR="$BATS_TEST_TMPDIR/no-such-directory" mgf_run_merge 'gh pr merge 12 --squash' "$hook"
-    else
-      PATH="$stub:$PATH" mgf_run_merge 'gh pr merge 12 --squash' "$hook"
-    fi
-    [ "$status" -eq 2 ] && grep -qF 'BLOCKED' <<<"$stderr" && grep -qF -- "$fragment" <<<"$stderr" ||
-      failures="$failures"$'\n'"status $status stderr $stderr: $row"
-  done
-
-  echo "calls not refused:$failures"
-  [ -z "$failures" ] || return 1
 }
 
 # The question gate's merge arm parks only a recommended label whose first

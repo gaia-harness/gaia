@@ -407,9 +407,7 @@ run_staged() {
   local hook_file_name
   for hook_file_name in block-no-verify.sh block-main-destructive-git.sh; do
     grep -q '^collapsed_substitutions()' "$HOOKS_SOURCE_DIRECTORY/$hook_file_name" && return 1
-    # The assignment-prefix expression, in whichever tool applies it (a bash
-    # regex or a `sed`), belongs to the library alone.
-    grep -qF '[A-Za-z_][A-Za-z0-9_]*\+?=' "$HOOKS_SOURCE_DIRECTORY/$hook_file_name" && return 1
+    grep -qF 'sed -E '"'"'s/^[[:space:]]*((' "$HOOKS_SOURCE_DIRECTORY/$hook_file_name" && return 1
     grep -qF 'gaia_collapsed_substitutions' "$HOOKS_SOURCE_DIRECTORY/$hook_file_name"
     grep -qF 'gaia_segment_command_word' "$HOOKS_SOURCE_DIRECTORY/$hook_file_name"
   done

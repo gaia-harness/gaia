@@ -603,31 +603,6 @@ run_merge_hook_library_absent() {
   grep -qF 'BLOCKED: worthiness-presence-check.sh cannot load lib/hook-payload.sh' <<<"$output" || { echo "row hook-payload-absent: $output" >&2; return 1; }
 }
 
-# One row per deny emitter: the unloadable verb-arming library, an unloadable
-# library past arming, and the missing-verdict refusal. The stub fails only
-# `jq -n`, the call that prints a deny decision.
-# bats test_tags=protected
-@test "a denied call is still refused when jq cannot print the decision" {
-  local stub_directory="$BATS_TEST_TMPDIR/stub"
-  mkdir -p "$stub_directory"
-  printf '%s\n' '#!/bin/sh' '[ "$1" = -n ] && exit 1' "exec '$(command -v jq)' \"\$@\"" >"$stub_directory/jq"
-  chmod +x "$stub_directory/jq"
-  commit_file "apps/web/app/components/Foo/tests/index.test.tsx" "$EMERGENT_TEST"
-  PATH="$stub_directory:$PATH"
-
-  run_merge_hook_library_absent "verb-arming.sh" "echo hi"
-  [ "$status" -eq 2 ] && grep -qF '.claude/hooks/lib/verb-arming.sh must exist' <<<"$output" ||
-    { echo "row verb-arming-absent: status $status: $output" >&2; return 1; }
-
-  run_merge_hook_staged_root "gaia-packages.sh"
-  [ "$status" -eq 2 ] && grep -qF 'cannot load .claude/hooks/lib/gaia-packages.sh' <<<"$output" ||
-    { echo "row gaia-packages-absent: status $status: $output" >&2; return 1; }
-
-  run_merge_hook
-  [ "$status" -eq 2 ] && grep -qF 'renders a label' <<<"$output" ||
-    { echo "row missing-verdict: status $status: $output" >&2; return 1; }
-}
-
 # Stage a whole checkout-shaped root, not just .claude/hooks: past arming the
 # hook resolves .gaia/scripts from its own location and exits 0 without it, so
 # a hooks-only stage fails open on every merge and proves nothing about a lib

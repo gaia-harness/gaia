@@ -40,8 +40,7 @@
 # the only line.
 set -euo pipefail
 
-payload=''
-IFS= read -r -d '' payload || :
+payload=$(cat)
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. This matcher cannot reach the jq
 # install itself, so the refusal is unconditional within it and the call below
@@ -70,7 +69,13 @@ gaia_hook_payload_read_or_refuse "$payload" block-worktree-path-mismatch.sh
 tool_name=$GAIA_HOOK_TOOL_NAME
 
 deny() {
-  gaia_print_deny "$1"
+  jq -n --arg reason "$1" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $reason
+    }
+  }'
   exit 0
 }
 

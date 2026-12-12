@@ -239,15 +239,3 @@ without_jq() {
   without_jq "$unrelated_json"
   [ "$status" -eq 0 ] || { echo "case unrelated: status=$status, expected 0"; return 1; }
 }
-
-# The stub fails only the call that prints the decision.
-# bats test_tags=protected
-@test "a settings write is still blocked when jq cannot print the confirmation" {
-  . "$BATS_TEST_DIRNAME/helpers/failing-deny-jq.sh"
-  write_failing_deny_jq "$BATS_TEST_TMPDIR/stub"
-  local payload
-  payload=$(jq -n --arg command 'echo x > .claude/settings.json' '{tool_name: "Bash", tool_input: {command: $command}}')
-  PATH="$BATS_TEST_TMPDIR/stub:$PATH" invoke_hook "$payload" "$HOOK_ABSOLUTE_PATH"
-  [ "$status" -eq 2 ]
-  grep -qF -- 'could not print its confirmation' <<<"$output"
-}

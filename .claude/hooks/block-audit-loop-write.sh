@@ -195,8 +195,7 @@
 # Bash 3.2 compatible.
 set -euo pipefail
 
-payload=''
-IFS= read -r -d '' payload || :
+payload=$(cat)
 
 # A missing jq-availability library refuses before the pre-filter below: the
 # pre-filter's silent allow is only sound while the arm it skips is loadable,
@@ -291,7 +290,13 @@ deny() {
     *) message="$DENY_STATE_MESSAGE" ;;
   esac
   [ "${2-}" != bash ] || message="$message $DENY_BASH_TRIGGER"
-  gaia_print_deny "$message"
+  jq -n --arg reason "$message" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $reason
+    }
+  }'
   exit 0
 }
 

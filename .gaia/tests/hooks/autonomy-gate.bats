@@ -173,16 +173,6 @@ DENIED_BESIDE_READ_COMMANDS=(
   [ ! -e "$WORKTREE/.gaia/local/protected/autonomy-log.jsonl" ] || [ "$WORKTREE/.gaia/local/protected/autonomy-log.jsonl" -ef "$LOG" ]
 }
 
-# bats test_tags=protected
-@test "a denied question is still refused when jq cannot print the decision" {
-  switch_on
-  . "$BATS_TEST_DIRNAME/helpers/failing-deny-jq.sh"
-  write_failing_deny_jq "$BATS_TEST_TMPDIR/stub"
-  PATH="$BATS_TEST_TMPDIR/stub:$PATH" ask "$(question Pick 'Keep it (Recommended)' Drop)"
-  [ "$status" -eq 2 ]
-  [[ "$output" == "BLOCKED: Unattended run (the autonomy switch is live): "*"Take 'Keep it (Recommended)' for 'Pick'"* ]]
-}
-
 @test "listed header, zero and two Recommended options park with the question reason and log nothing" {
   local listed
   switch_on

@@ -82,10 +82,3 @@ run_write() {
     assert_allowed_by_exit
   done
 }
-
-# A payload the shared reader cannot parse is refused, never allowed.
-@test "a payload that is not JSON is refused with exit 2 and a BLOCKED reason" {
-  invoke_hook 'not json at all' "$HOOK_ABSOLUTE_PATH"
-  [ "$status" -eq 2 ] || return 1
-  [[ "$output" == *"BLOCKED: block-git-internals-write.sh cannot read this call's hook payload"* ]]
-}

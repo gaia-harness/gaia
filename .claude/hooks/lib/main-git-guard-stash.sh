@@ -65,26 +65,6 @@ if ! declare -f gaia_branch_normalize >/dev/null 2>&1 && [ -n "$_stash_guard_dir
   . "$_stash_guard_directory/../../../.gaia/scripts/branch-name-lib.sh" 2>/dev/null || true
 fi
 
-# _stash_next_line: move the first line of _stash_remaining into _stash_line, rc
-# 1 once the listing is spent. An empty listing yields one empty line. The split
-# is in the shell: a here-string that cannot write its temp file reads no entry,
-# which would allow the verb.
-_stash_remaining=''
-_stash_spent=0
-_stash_next_line() {
-  [ "$_stash_spent" -eq 0 ] || return 1
-  case "$_stash_remaining" in
-    *$'\n'*)
-      _stash_line=${_stash_remaining%%$'\n'*}
-      _stash_remaining=${_stash_remaining#*$'\n'}
-      ;;
-    *)
-      _stash_line=$_stash_remaining
-      _stash_spent=1
-      ;;
-  esac
-}
-
 # _stash_git <directory> <git arguments...>: git in <directory>, or in this
 # process's directory when it is empty.
 _stash_git() {
@@ -164,22 +144,15 @@ stash_rule_reason() {
   esac
   _stash_git "$directory" rev-parse -q --verify refs/stash >/dev/null 2>&1 || return 0
   branch=$(_stash_git "$directory" symbolic-ref --short -q HEAD 2>/dev/null) || return 0
-  # An unreadable stack is refused, not read as empty: an empty listing compares
-  # no entry and lets the pop take another branch's.
-  if ! listing=$(_stash_git "$directory" log -g --format=%s refs/stash 2>/dev/null); then
-    _stash_deny "'git stash $verb' follows another stash command in this one command, which shifts the indexes it was checked against, and the stash stack could not be read. Run each stash command separately so the stack is re-read between them, or name the entry by its full hash."
-    return 0
-  fi
-  _stash_remaining=$listing _stash_spent=0
-  while _stash_next_line; do
-    line=$_stash_line
+  listing=$(_stash_git "$directory" log -g --format=%s refs/stash 2>/dev/null) || listing=""
+  while IFS= read -r line; do
     [ -n "$line" ] || continue
     entry_branch=$(stash_subject_branch "$line") || entry_branch=""
     if ! _stash_same_branch "$entry_branch" "$branch"; then
       _stash_deny "'git stash $verb' follows another stash command in this one command, which shifts the indexes it was checked against, and the stack holds an entry made on '${entry_branch:-no branch}', not on this checkout's branch '$branch'. Run each stash command separately so the stack is re-read between them, or name the entry by its full hash."
       return 0
     fi
-  done
+  done <<<"$listing"
   return 0
 }
 
@@ -209,15 +182,13 @@ _stash_rule_check() {
       _stash_deny "'git stash clear' was refused because the stash stack could not be read."
       return 0
     fi
-    _stash_remaining=$listing _stash_spent=0
-    while _stash_next_line; do
-      line=$_stash_line
+    while IFS= read -r line; do
       entry_branch=$(stash_subject_branch "$line") || entry_branch=""
       if ! _stash_same_branch "$entry_branch" "$branch"; then
         _stash_deny "'git stash clear' deletes every entry, and the stack holds one made on '${entry_branch:-no branch}', not on this checkout's branch '$branch'. If the user asked to clear it, tell them so and ask them to run it themselves with the ! prefix."
         return 0
       fi
-    done
+    done <<<"$listing"
     return 0
   fi
   operand=$(_stash_entry_operand)

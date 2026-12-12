@@ -80,8 +80,7 @@
 # Bash 3.2 compatible.
 set -euo pipefail
 
-payload=''
-IFS= read -r -d '' payload || :
+payload=$(cat)
 
 _gate_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gate_directory" != "${BASH_SOURCE[0]}" ] || _gate_directory=.
@@ -266,7 +265,13 @@ autonomy_active "$cwd" || exit 0
 
 
 deny() {
-  gaia_print_deny "Unattended run (the autonomy switch is live): $1"
+  jq -n --arg reason "Unattended run (the autonomy switch is live): $1" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $reason
+    }
+  }'
   exit 0
 }
 

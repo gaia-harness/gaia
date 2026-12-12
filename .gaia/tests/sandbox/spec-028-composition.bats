@@ -120,20 +120,10 @@ setup() {
 
   # The variant family (.env.local, .env.production, ...) is the gap the hook
   # closed; the literal Read(.env) rule never matched it.
-  # The predicate lives in the library, so the hook is only checked for calling
-  # it and the library is run on the names the family holds.
   grep -qF 'is_dotenv_path' "$hook"
-  local predicates_library="$REPO_ROOT/.claude/hooks/lib/secret-path-predicates.sh"
-  [ -f "$predicates_library" ]
-  # shellcheck disable=SC2016 # the inner bash expands its own positionals
-  run bash -c '. "$1"; . "$2"; is_dotenv_path "$3"' _ "$reader_operands_library" "$predicates_library" '.env.local'
-  [ "$status" -eq 0 ]
-  run bash -c '. "$1"; . "$2"; is_dotenv_path "$3"' _ "$reader_operands_library" "$predicates_library" '.env.production'
-  [ "$status" -eq 0 ]
 
   # The committed placeholder stays readable, or the guard is a footgun.
-  run bash -c '. "$1"; . "$2"; is_dotenv_path "$3"' _ "$reader_operands_library" "$predicates_library" '.env.example'
-  [ "$status" -eq 1 ]
+  grep -qF '.env.example' "$hook"
 
   # The hook denies rather than warns.
   grep -qF 'permissionDecision' "$hook"

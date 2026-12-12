@@ -101,8 +101,6 @@
     ".claude/hooks/lib/repo-scope.sh": "owned",
     ".claude/hooks/lib/run-state-inject.sh": "owned",
     ".claude/hooks/lib/safe-read.sh": "owned",
-    ".claude/hooks/lib/secret-path-predicates.sh": "owned",
-    ".claude/hooks/lib/secret-value-allowlist.sh": "owned",
     ".claude/hooks/lib/subagent-git-policy.sh": "owned",
     ".claude/hooks/lib/test-signals.sh": "owned",
     ".claude/hooks/lib/verb-arming-live-helpers.sh": "owned",
@@ -853,7 +851,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-11T19:45:24.624Z",
+  "generated": "2026-12-10T19:45:05.254Z",
   "regions": [],
   "version": "2.3.1"
 }

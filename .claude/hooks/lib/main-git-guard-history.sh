@@ -266,45 +266,31 @@ _history_rebase_names_main_branch() {
 # section unsets the key with it. Honest limit: an edit of `.git/config` by any
 # other route is not a `git config` invocation and is not read here.
 _history_config_reason() {
-  _history_ignoring_case _history_config_words_reason
-}
-
-# _history_ignoring_case <function>: run it with `case` and `[[ ]]` ignoring
-# case, then restore the caller's setting. bash 3.2 has no ${word,,}, and a
-# `tr` that fails would end the guard under errexit, which allows the call.
-_history_ignoring_case() {
-  local restore_case='-u'
-  if shopt -q nocasematch; then restore_case='-s'; fi
-  shopt -s nocasematch
-  "$1"
-  shopt "$restore_case" nocasematch
-}
-
-_history_config_words_reason() {
-  local argument key_seen=0 value_seen=0 value="" is_unset=0 section_edit=0 skip_next=0
+  local argument key_seen=0 value_seen=0 value="" lowered is_unset=0 section_edit=0 skip_next=0
   for argument in ${git_args[@]+"${git_args[@]}"}; do
     if [ "$skip_next" -eq 1 ]; then skip_next=0; continue; fi
-    case "$argument" in
+    lowered=$(printf '%s' "$argument" | tr '[:upper:]' '[:lower:]')
+    case "$lowered" in
       --*=*) ;;
-      --*) if _history_option_is "$argument" --comment; then skip_next=1; continue; fi ;;
+      --*) if _history_option_is "$lowered" --comment; then skip_next=1; continue; fi ;;
     esac
-    case "$argument" in
+    case "$lowered" in
       -l) return 0 ;;
     esac
     # A subcommand word counts only ahead of the key: after it, `get` is a value.
     if [ "$key_seen" -eq 0 ]; then
-      case "$argument" in
+      case "$lowered" in
         get | list) return 0 ;;
         unset) is_unset=1; continue ;;
         remove-section | rename-section) section_edit=1; continue ;;
       esac
     fi
-    if _history_option_is "$argument" --get --get-all --get-regexp --get-urlmatch --list; then
+    if _history_option_is "$lowered" --get --get-all --get-regexp --get-urlmatch --list; then
       return 0
     fi
-    if _history_option_is "$argument" --unset --unset-all; then is_unset=1; continue; fi
-    if _history_option_is "$argument" --remove-section --rename-section; then section_edit=1; continue; fi
-    if [ "$section_edit" -eq 1 ] && [[ $argument == core ]]; then
+    if _history_option_is "$lowered" --unset --unset-all; then is_unset=1; continue; fi
+    if _history_option_is "$lowered" --remove-section --rename-section; then section_edit=1; continue; fi
+    if [ "$section_edit" -eq 1 ] && [ "$lowered" = core ]; then
       key_seen=1
       is_unset=1
       break
@@ -316,7 +302,7 @@ _history_config_words_reason() {
       esac
       continue
     fi
-    if [[ $argument == core.hookspath ]]; then key_seen=1; fi
+    [ "$lowered" = core.hookspath ] && key_seen=1
   done
   [ "$key_seen" -eq 1 ] || return 0
   if [ "$is_unset" -eq 0 ] && { [ "$value" = .githooks ] || [ "$value" = ./.githooks ]; }; then
@@ -336,28 +322,25 @@ _history_config_words_reason() {
 # key, with the word after it as the value, so a value-taking option this
 # function does not know (`--default <v>`, `--file <f>`) cannot hide the key.
 _history_config_command_reason() {
-  _history_ignoring_case _history_config_command_words_reason
-}
-
-_history_config_command_words_reason() {
-  local index=0 count=${#git_args[@]} word operand_seen=0 rename=0 renamed_from=""
+  local index=0 count=${#git_args[@]} word lowered operand_seen=0 rename=0 renamed_from=""
   while [ "$index" -lt "$count" ]; do
     word="${git_args[$index]}"
-    case "$word" in
+    lowered=$(printf '%s' "$word" | tr '[:upper:]' '[:lower:]')
+    case "$lowered" in
       --*=*) ;;
-      --*) if _history_option_is "$word" --comment; then index=$((index + 2)); continue; fi ;;
+      --*) if _history_option_is "$lowered" --comment; then index=$((index + 2)); continue; fi ;;
     esac
-    if _history_option_is "$word" --get --get-all --get-regexp --get-urlmatch --list \
-       --unset --unset-all || [[ $word == -l ]]; then
+    if _history_option_is "$lowered" --get --get-all --get-regexp --get-urlmatch --list \
+       --unset --unset-all || [ "$lowered" = -l ]; then
       return 0
     fi
-    if _history_option_is "$word" --rename-section; then rename=1; index=$((index + 1)); continue; fi
+    if _history_option_is "$lowered" --rename-section; then rename=1; index=$((index + 1)); continue; fi
     case "$word" in
       -*) index=$((index + 1)); continue ;;
     esac
     if [ "$operand_seen" -eq 0 ]; then
       operand_seen=1
-      case "$word" in
+      case "$lowered" in
         get | list | unset) return 0 ;;
         rename-section) rename=1; index=$((index + 1)); continue ;;
       esac
@@ -370,8 +353,7 @@ _history_config_command_words_reason() {
         return 0
       fi
     elif [ $((index + 1)) -lt "$count" ] \
-       && gaia_git_config_key_class_set "$word" "${git_args[$((index + 1))]}" \
-       && [ "$GAIA_GIT_CONFIG_KEY_CLASS" = runs-command ]; then
+       && [ "$(gaia_git_config_key_class "$word" "${git_args[$((index + 1))]}")" = runs-command ]; then
       history_reason="Setting '$word' makes git run its value as a command on later git calls, and ordinary git calls run without a permission prompt here, so that is an unprompted shell (wiki/concepts/Git Workflow.md). Run the command directly, where its own permission rule applies, or ask the user to set the key themselves."
       return 0
     fi
@@ -394,8 +376,7 @@ command_config_rule_reason() {
     key="${setting%%=*}"
     value=""
     case "$setting" in *=*) value="${setting#*=}" ;; esac
-    gaia_git_config_key_class_set "$key" "$value"
-    class=$GAIA_GIT_CONFIG_KEY_CLASS
+    class=$(gaia_git_config_key_class "$key" "$value")
     if [ "$class" = runs-command ] \
        || { [ "$class" = hookspath ] && [ "$value" != .githooks ] && [ "$value" != ./.githooks ]; }; then
       history_reason="'git -c $key=...' makes git run a program or a shell command from config, and ordinary git calls run without a permission prompt here, so that is an unprompted shell (wiki/concepts/Git Workflow.md). Run the command directly, where its own permission rule applies; for a pager, use 'git --no-pager'."
@@ -404,8 +385,7 @@ command_config_rule_reason() {
   done
   for setting in ${git_config_environment_settings[@]+"${git_config_environment_settings[@]}"}; do
     key="${setting%%=*}"
-    gaia_git_config_key_class_set "$key" '!'
-    if [ -n "$GAIA_GIT_CONFIG_KEY_CLASS" ]; then
+    if [ -n "$(gaia_git_config_key_class "$key" '!')" ]; then
       history_reason="'git --config-env=$key=...' sets a key git runs as a program or a shell command, from a variable this guard cannot read, and ordinary git calls run without a permission prompt here (wiki/concepts/Git Workflow.md). Run the command directly, where its own permission rule applies."
       return 0
     fi

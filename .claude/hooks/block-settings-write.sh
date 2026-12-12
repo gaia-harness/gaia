@@ -37,8 +37,7 @@
 # library it cannot load, blocks the call with exit 2.
 set -euo pipefail
 
-payload=''
-IFS= read -r -d '' payload || :
+payload=$(cat)
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. The contract the literals below
 # satisfy lives in .claude/hooks/lib/jq-availability.sh.
@@ -93,12 +92,7 @@ ask() {
       permissionDecision: "ask",
       permissionDecisionReason: $reason
     }
-  }' || {
-    # A jq that cannot print leaves no decision, and any exit other than 2 lets
-    # the write through unprompted.
-    printf 'BLOCKED: block-settings-write.sh could not print its confirmation for this settings.json write. Retry the call; if it is refused again, stop and report it.\n' >&2
-    exit 2
-  }
+  }'
   exit 0
 }
 

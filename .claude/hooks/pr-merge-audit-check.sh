@@ -64,8 +64,7 @@
 # All error-prone commands are individually guarded (|| true, 2>/dev/null).
 set -uo pipefail
 
-input=''
-IFS= read -r -d '' input || :
+input=$(cat)
 
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract
@@ -135,7 +134,13 @@ if [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/verb-armi
   fi
 fi
 if [ "$_verb_arming_ok" -ne 1 ]; then
-  gaia_print_deny "PR merge gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the tool call is a gh pr merge at all, so it denies every Bash tool call rather than merge attempts alone. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry."
+  jq -n --arg reason "PR merge gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the tool call is a gh pr merge at all, so it denies every Bash tool call rather than merge attempts alone. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry." '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $reason
+    }
+  }'
   exit 0
 fi
 
@@ -169,7 +174,9 @@ else
   type _gate_log_unattended_merge >/dev/null 2>&1 || _gate_unattended_failure='it did not define _gate_log_unattended_merge'
 fi
 if [ -n "$_gate_unattended_failure" ]; then
-  gaia_print_deny "PR merge gate: cannot load the gate sibling '$_gate_unattended_file': $_gate_unattended_failure. Without it the gate cannot tell whether an unattended run is merging, so it denies. Restore it (it ships with the framework) and retry.${gate_arm_note}"
+  jq -n --arg reason "PR merge gate: cannot load the gate sibling '$_gate_unattended_file': $_gate_unattended_failure. Without it the gate cannot tell whether an unattended run is merging, so it denies. Restore it (it ships with the framework) and retry.${gate_arm_note}" '{
+    hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
+  }'
   exit 0
 fi
 
@@ -208,7 +215,9 @@ if [ -z "$_gate_missing_library" ] && [ ! -f "$_repository_root_directory/.gaia/
   _gate_missing_library='.gaia/scripts/main-root-lib.sh'
 fi
 if [ -n "$_gate_missing_library" ]; then
-  gaia_print_deny "PR merge gate: cannot load ${_gate_missing_library}, so it cannot decide this merge, and it denies. Restore it (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry.${gate_arm_note}"
+  jq -n --arg reason "PR merge gate: cannot load ${_gate_missing_library}, so it cannot decide this merge, and it denies. Restore it (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry.${gate_arm_note}" '{
+    hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
+  }'
   exit 0
 fi
 for _gate_library in audit-scope.sh audit-base-provenance.sh repo-scope.sh cross-repo-refusal.sh audit-bypass-stamp.sh; do
@@ -264,7 +273,13 @@ gh() {
 
 # gate_emit_deny <reason>: print the deny decision for <reason> and exit.
 gate_emit_deny() {
-  gaia_print_deny "$1$gate_arm_note"
+  jq -n --arg reason "$1$gate_arm_note" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $reason
+    }
+  }'
   exit 0
 }
 
@@ -309,7 +324,9 @@ if _fork_deny_reason=$(gaia_cross_repo_deny_reason "$_fork_check_reference" '' \
   "PR merge gate: cannot tell whether pull request ${_fork_check_reference:-for the current branch}" \
   "so it denies rather than risk merging one. $(gate_gh_failure_hint) Retry." \
   "$gate_arm_note"); then
-  gaia_print_deny "$_fork_deny_reason"
+  jq -n --arg reason "$_fork_deny_reason" '{
+    hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
+  }'
   exit 0
 fi
 
