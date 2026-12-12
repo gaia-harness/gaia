@@ -12,7 +12,7 @@ Who GAIA's own machinery defends against, and so which failures a review, a fix 
 
 ## What counts as machinery
 
-GAIA's harness: its hooks, scripts, CLI, audit driver, gates and configuration under `.claude/`, `.gaia/` and `.githooks/`, in GAIA's repository and in an adopter's. Its only entry point is Claude, acting for a trusted person.
+GAIA's harness: its hooks, scripts, CLI, audit driver, gates and configuration under `.claude/`, `.gaia/` and `.githooks/`, in GAIA's repository and in an adopter's. Its entry points are Claude and the trusted people it acts for; CI that runs it on outside content is covered under `## Still adversarial`.
 
 Code that reads content from outside the repository is not machinery for this page, whatever its path: see `## Still adversarial`.
 
