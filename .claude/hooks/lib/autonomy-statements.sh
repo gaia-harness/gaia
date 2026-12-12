@@ -38,8 +38,8 @@
 # like any other: gaia_autonomy_bash_gate expands its value into the later
 # statements that name `$NAME` (or a `${NAME}` followed by a character that is
 # not part of a name, first rewritten to `$NAME`) before checking them, once
-# for every value the name was bound to, up to _GAIA_AUTONOMY_MAXIMUM_CHARACTERS
-# of expanded text, past which the text is read whole. A reassigned
+# for every value the name was bound to; an expansion past
+# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS sends the text to be read whole. A reassigned
 # exported name (HOME, TMPDIR) also reaches a later program through its
 # environment, which no reading of the text sees, the same as the whole-text
 # read.
@@ -308,7 +308,7 @@ _gaia_autonomy_statement_gate() {
 
 # gaia_autonomy_bash_gate <command> <predicate> <deny> <deny-unverified>: the
 # autonomy gate's Bash arm; <deny-unverified> is for a command it stops reading
-# at the expansion bound, or with a part it could not read, and in
+# at the expansion bound, and in
 # which no reading finds a protected path, so it runs last. Needs
 # audit-loop-write-scan.sh, bash-write-target.sh and autonomy-assignments.sh
 # loaded. Each statement is gated on its own, after a variable an earlier
