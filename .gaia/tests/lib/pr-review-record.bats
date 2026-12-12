@@ -319,20 +319,53 @@ EOF
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
 }
 
-@test "fixed takes a merge commit whose change from its first parent repairs the finding's file" {
+@test "fixed judges a merge commit by its change from its first parent" {
+  local merge
   review_folder feat/review
   ran_review "$(entry src/a.sh 3 Major false)" || return 1
   record dispose --id pr-1 --disposition fix
   [ "$status" -eq 0 ] || return 1
   record route-fix --root "$ALF_ROOT" --id pr-1
   [ "$status" -eq 0 ] || return 1
-  alf_git checkout -q -b repair || return 1
+  # A merge that changes the file only against its second parent repairs nothing.
+  alf_git checkout -q -b side || return 1
+  alf_set_line README.md 1 "side"
+  alf_commit "touch another file"
+  alf_git checkout -q feat/review || return 1
   alf_set_line src/a.sh 3 "repaired"
   alf_commit "repair the line"
+  alf_git merge -q --no-ff -m "merge the side branch" side || return 1
+  merge="$(alf_git rev-parse HEAD)"
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$merge"
+  [ "$status" -eq 1 ] || return 1
+  [ "$output" = "pr-1: commit ${merge:0:12} does not change src/a.sh" ] || return 1
+  alf_git checkout -q -b repair || return 1
+  alf_set_line src/a.sh 3 "repaired again"
+  alf_commit "repair the line again"
   alf_git checkout -q feat/review || return 1
   alf_git merge -q --no-ff -m "merge the repair" repair || return 1
   record fixed --root "$ALF_ROOT" --id pr-1 --commit "$(alf_git rev-parse HEAD)"
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+}
+
+@test "fixed names the error when git cannot read the reviewed head" {
+  local missing
+  review_folder feat/review
+  ran_review "$(entry src/a.sh 3 Major false)" || return 1
+  record dispose --id pr-1 --disposition fix
+  [ "$status" -eq 0 ] || return 1
+  record route-fix --root "$ALF_ROOT" --id pr-1
+  [ "$status" -eq 0 ] || return 1
+  alf_set_line src/a.sh 3 "repaired"
+  alf_commit "repair the line"
+  missing="$(printf 'f%.0s' $(seq 1 40))"
+  jq --arg head "$missing" '.reviewed_head = $head' "$RUN_FOLDER/pr-review.json" >"$BATS_TEST_TMPDIR/record.json"
+  mv "$BATS_TEST_TMPDIR/record.json" "$RUN_FOLDER/pr-review.json"
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$ALF_COMMIT"
+  [ "$status" -eq 1 ] || return 1
+  # git's own error comes first; the refusal is the last line.
+  [ "${output##*$'\n'}" = "pr-1: cannot check commit ${ALF_COMMIT:0:12} against the reviewed head ${missing:0:12}" ] || return 1
+  [ "$(recorded '.findings[0].fix_state')" = routed ] || return 1
 }
 
 @test "fixed refuses with its own line when git cannot list the commit's files" {

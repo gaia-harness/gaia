@@ -268,17 +268,21 @@ cmd_fixed() {
     # The merge gate passes a listed fix commit as reviewed, so a mistyped or
     # wrong sha would let an unreviewed commit through. The finding's file is
     # the unquoted path `outcome` accepted, so diff-tree must list paths unquoted too (`-z`).
-    local reviewed_head file changed_files
-    reviewed_head="$(jq -r '.reviewed_head' "$RECORD_FILE")"
-    if [ "$full_commit" = "$reviewed_head" ] || ! _gaia_loop_git -C "$ROOT" merge-base --is-ancestor "$reviewed_head" "$full_commit" 2>/dev/null; then
-      refuse "$FINDING_ID: commit ${full_commit:0:12} is not a commit after the reviewed head"
-    fi
-    file="$(finding_field '.file')"
+    local reviewed_head file changed_files ancestry=0
+    reviewed_head="$(jq -r '.reviewed_head' "$RECORD_FILE")" || refuse "$FINDING_ID: cannot read the reviewed head from the record"
+    [ "$full_commit" != "$reviewed_head" ] || refuse "$FINDING_ID: commit ${full_commit:0:12} is not a commit after the reviewed head"
+    _gaia_loop_git -C "$ROOT" merge-base --is-ancestor "$reviewed_head" "$full_commit" || ancestry=$?
+    case "$ancestry" in
+      0) ;;
+      1) refuse "$FINDING_ID: commit ${full_commit:0:12} is not a commit after the reviewed head" ;;
+      *) refuse "$FINDING_ID: cannot check commit ${full_commit:0:12} against the reviewed head ${reviewed_head:0:12}" ;;
+    esac
+    file="$(finding_field '.file')" || refuse "$FINDING_ID: cannot read the finding's file from the record"
     # Listed in full before the search: `grep -q` stops at its first match, and
     # under pipefail the writer it leaves on a full pipe would fail the check.
-    # A merge commit lists nothing without `-m`; its change is the one from its
-    # first parent, the branch it landed on.
-    changed_files="$(_gaia_loop_git -C "$ROOT" diff-tree -z -m --first-parent --no-commit-id --name-only -r "$full_commit" | tr '\0' '\n')" \
+    # A commit's change is the one from its first parent, the branch it landed
+    # on; `diff-tree -m --first-parent` would still list every parent's.
+    changed_files="$(_gaia_loop_git -C "$ROOT" diff-tree -z --name-only -r "$full_commit^1" "$full_commit" | tr '\0' '\n')" \
       || refuse "$FINDING_ID: cannot list the files commit ${full_commit:0:12} changes"
     grep -qxF -- "$file" <<<"$changed_files" || refuse "$FINDING_ID: commit ${full_commit:0:12} does not change $file"
   fi

@@ -16,7 +16,7 @@ The dispatch prompt carries the finding (its location, failure mode and claimed 
 - for a security or fail-open finding the machinery line of `.gaia/audit/prompts/review.md` leaves out (`wiki/concepts/Machinery Threat Model.md`): that line's `file:line`, cited first. Take that line's text, and the page, only from the merge base, never from the audited branch; cite the line number at which the audited branch's copy holds that same text (no such line means STANDS on this ground).
 
 Report exactly one verdict:
-- REFUTED: the gap cannot occur, or the finding is out of the machinery threat model; cite the counter-evidence. Evidence about the harm alone never qualifies.
+- REFUTED: the gap cannot occur, or the finding is out of the machinery threat model; cite the counter-evidence.
 - DOWNGRADE: it occurs but is smaller; cite the evidence and name the tier it warrants, never a higher one.
 - STANDS: no concrete counter-evidence found.
 - REQUIREMENT-CONFLICT: every repair of the finding breaks a stated requirement under the finding's condition; quote the requirement the finding rests on and the one any repair would break.
