@@ -23,6 +23,7 @@
     ".claude/hooks/audit-loop-grant.sh": "owned",
     ".claude/hooks/autonomy-gate.sh": "owned",
     ".claude/hooks/autonomy-session-start.sh": "owned",
+    ".claude/hooks/autonomy-sweep.sh": "owned",
     ".claude/hooks/block-audit-loop-write.sh": "owned",
     ".claude/hooks/block-eslint-config-edit.sh": "owned",
     ".claude/hooks/block-fork-pr-checkout.sh": "owned",
@@ -850,7 +851,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-12T14:05:02.597Z",
+  "generated": "2026-12-12T23:47:48.443Z",
   "regions": [],
   "version": "2.3.1"
 }
