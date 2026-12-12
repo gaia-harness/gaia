@@ -4,7 +4,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {PATH_CLASSES_FILE} from '../path-classes.js';
+import {PATH_CLASS_KEYS, PATH_CLASSES_FILE} from '../path-classes.js';
 import {specialistAuditSignal} from '../signal.js';
 import type {Finding} from '../state.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
@@ -274,6 +274,63 @@ describe('specialistAuditSignal: changed paths', () => {
 
       expect(shell.status).toBe(0);
       expect(signalFor(['a/b.ts'], {signalFile}).isFired).toBe(false);
+    }
+  );
+
+  test.each(PATH_CLASS_KEYS.filter((key) => key !== 'schema'))(
+    'the class key %s is accepted by both readers',
+    (key) => {
+      const signalFile = JSON.stringify({[key]: [], schema: 1});
+      const directory = mkdtempSync(path.join(tmpdir(), 'path-classes-'));
+      const file = path.join(directory, 'path-classes.json');
+
+      writeFileSync(file, signalFile);
+
+      const shell = spawnSync(
+        'bash',
+        [
+          '-c',
+          'source "$1/.claude/hooks/lib/audit-scope.sh" && audit_scope_init "$1" "$2"',
+          'bash',
+          REPO_ROOT,
+          file,
+        ],
+        {encoding: 'utf8'}
+      );
+
+      rmSync(directory, {force: true, recursive: true});
+
+      expect(shell.status).toBe(0);
+      expect(() => signalFor(['a/b.ts'], {signalFile})).not.toThrow();
+    }
+  );
+
+  test.each(['Audited', 'specalist'])(
+    'a misspelled class key %s is refused by both readers',
+    (key) => {
+      const signalFile = JSON.stringify({[key]: ['a/**'], schema: 1});
+      const directory = mkdtempSync(path.join(tmpdir(), 'path-classes-'));
+      const file = path.join(directory, 'path-classes.json');
+
+      writeFileSync(file, signalFile);
+
+      const shell = spawnSync(
+        'bash',
+        [
+          '-c',
+          'source "$1/.claude/hooks/lib/audit-scope.sh" && audit_scope_init "$1" "$2"',
+          'bash',
+          REPO_ROOT,
+          file,
+        ],
+        {encoding: 'utf8'}
+      );
+
+      rmSync(directory, {force: true, recursive: true});
+
+      expect(shell.status).toBe(1);
+      expect(shell.stderr).toContain(`is not a class (${key})`);
+      expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow(key);
     }
   );
 

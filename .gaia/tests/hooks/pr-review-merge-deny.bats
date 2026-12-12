@@ -20,6 +20,7 @@ setup() {
   . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-path-classes.sh"
   . "$BATS_TEST_DIRNAME/helpers/merge-gate-fixture.sh"
   . "$BATS_TEST_DIRNAME/helpers/package-fixture.sh"
+  . "$BATS_TEST_DIRNAME/helpers/pr-review-fixture.sh"
   mgf_init
   write_builtin_descriptor "$REPO"
   row_fixture_used=0
@@ -49,40 +50,10 @@ finding_json() {
     dropped_by: null, fix_commits: []}'
 }
 
-# plant_review <outcome> <findings-json-array> [<body-section-from-another-record>]:
-# write the record for pull request 12 at the sandbox HEAD, and give the pull
-# request a body carrying the section rendered from the record (or, when a
-# third argument is given, from that other findings array).
-plant_review() {
-  local outcome="$1" findings="$2" section_findings="${3:-$2}" head record record_file section body
-  head="$(git -C "$REPO" rev-parse HEAD)"
-  record="$(jq -n -c --arg head "$head" --arg outcome "$outcome" --argjson findings "$findings" '{
-    version: 1, pr: 12, reviewed_head: $head, spec: "present",
-    spec_author_not_collaborator: false, changelog_present: true, attempts: [],
-    outcome: $outcome,
-    not_run_reason: (if $outcome == "not-run" then "reviewer silent twice" else null end),
-    findings: $findings, findings_sha256: "", review_fix_commits: []}')"
-  record="$(bash -c '. "$1"; jq -c --arg digest "$(pr_review_findings_digest "$2")" ".findings_sha256 = \$digest" <<<"$2"' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$record")"
-  record_file="$(bash -c '. "$1"; pr_review_record_path "$2" feature' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$REPO")"
-  mkdir -p "$(dirname "$record_file")"
-  printf '%s\n' "$record" > "$record_file"
-  section="$(bash -c '. "$1"; pr_review_render_section "$(jq -c --argjson findings "$3" ".findings = \$findings" <<<"$2")"' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$record" "$section_findings")"
-  body="Summary.
-
-${section}"
-  jq -c --arg body "$body" '.body = $body' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
-  mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
-}
-
 # strip_review_section: the pull request body with no PR review section.
 strip_review_section() {
   jq -c '.body = "Summary."' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
   mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
-}
-
-out_of_scope_pull_request() {
-  mgf_commit "wiki/page.md" "doc"
-  mgf_record 12 false "docs: page" "wiki/page.md"
 }
 
 chore_deps_pull_request() {
@@ -190,6 +161,59 @@ $(bash -c '. "$1"; pr_review_render_section "$(cat "$2")"' _ "$MGF_LIBRARY_DIREC
   mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
   mgf_run_merge "gh pr merge 12 --squash"
   assert_review_denied "BLOCKED: PR review: commits after the review on PR #12: ${label}" || { echo "row commit after review: wrong decision"; return 1; }
+}
+
+# bats test_tags=protected
+@test "a commit after the PR review on a bypassed pull request is cleared by the driver's clean record for the new head, and not by a record another driver wrote" {
+  local label record_file
+  local audit_hint='Run the audit on this head, `<main checkout>/.gaia/cli/gaia audit run --pr 12`'
+
+  # Row: out of scope, an ordinary commit after the review. With no audit it is
+  # denied and the refusal names the audit; with the driver's clean record for
+  # the new head it is allowed, and the gate posts no stamp of its own.
+  row_fixture out-of-scope-audited-fold || return 1
+  out_of_scope_pull_request
+  plant_review ran '[]'
+  label="$(commit_after_review "wiki/page.md" "doc, folded" "docs: page")"
+  mgf_run_merge "gh pr merge 12 --squash"
+  assert_review_denied "commits after the review on PR #12: ${label}" || { echo "row out-of-scope fold: wrong decision"; return 1; }
+  assert_review_denied "$audit_hint" || { echo "row out-of-scope fold: refusal names no audit"; return 1; }
+  mgf_audit_record 12 clean >/dev/null
+  mgf_run_merge "gh pr merge 12 --squash"
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row out-of-scope audited: not allowed: $output"; return 1; }
+  [ "$(mgf_post_count)" -eq 0 ] || { echo "row out-of-scope audited: the gate stamped over the driver's status"; return 1; }
+
+  # Row: a clean record for the new head that the main checkout's driver did
+  # not write is refused, as on any audited merge.
+  row_fixture out-of-scope-forged-record || return 1
+  out_of_scope_pull_request
+  plant_review ran '[]'
+  commit_after_review "wiki/page.md" "doc, folded" "docs: page" >/dev/null
+  record_file="$(mgf_audit_record 12 clean)"
+  jq -c '.driver = "/elsewhere/.gaia/cli/gaia"' "$record_file" > "$record_file.next" && mv "$record_file.next" "$record_file"
+  mgf_run_merge "gh pr merge 12 --squash"
+  assert_review_denied "was written by '/elsewhere/.gaia/cli/gaia', not the main checkout's own driver" || { echo "row forged record: wrong decision"; return 1; }
+
+  # Row: chore(deps), a commit after the review, cleared the same way.
+  row_fixture chore-deps-audited-fold || return 1
+  chore_deps_pull_request
+  plant_review ran '[]'
+  label="$(commit_after_review "package.json" '{"name":"x","version":"1.0.2"}' "chore(deps): bump x from 1.0.0 to 1.0.2")"
+  mgf_run_merge "gh pr merge 12 --squash"
+  assert_review_denied "commits after the review on PR #12: ${label}" || { echo "row chore(deps) fold: wrong decision"; return 1; }
+  mgf_audit_record 12 clean >/dev/null
+  mgf_run_merge "gh pr merge 12 --squash"
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row chore(deps) audited: not allowed: $output"; return 1; }
+  [ "$(mgf_post_count)" -eq 0 ] || { echo "row chore(deps) audited: the gate stamped over the driver's status"; return 1; }
+
+  # Row: chore(deps) in its usual flow, a complete review and no audit, is
+  # still allowed and stamped.
+  row_fixture chore-deps-usual || return 1
+  chore_deps_pull_request
+  plant_review ran '[]'
+  mgf_run_merge "gh pr merge 12 --squash"
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row chore(deps) usual: not allowed: $output"; return 1; }
+  [ "$(mgf_post_count)" -eq 1 ] || { echo "row chore(deps) usual: no stamp"; return 1; }
 }
 
 # review_record_json <pr> <reviewed-head> <outcome> <findings-json-array> [<review-fix-commits-json>]:
@@ -339,6 +363,22 @@ assert_review_allowed() {
   set_review_section "$record"
   fresh_merge
   assert_review_allowed || { echo "row fix fixed: not allowed"; return 1; }
+}
+
+@test "fix-commit on a sha no finding names is refused, and the merge stays denied for that commit" {
+  local label unnamed
+
+  out_of_scope_pull_request
+  plant_review ran "[$(finding_json fix fixed)]"
+  label="$(commit_after_review "wiki/page.md" "doc, folded" "docs: page")"
+  unnamed="$(git -C "$REPO" rev-parse HEAD)"
+
+  run bash "$MGF_REPO_ROOT/.gaia/scripts/pr-review-record.sh" fix-commit --run-folder "$REPO/.gaia/local/runs/feature" --sha "$unnamed"
+  [ "$status" -eq 1 ] || { echo "expected a refusal, got $status: $output"; return 1; }
+  grep -qF -- "no finding's fixed record names ${unnamed:0:12}" <<<"$output" || { echo "wrong reason: $output"; return 1; }
+
+  fresh_merge
+  assert_review_denied "BLOCKED: PR review: commits after the review on PR #12: ${label}"
 }
 
 # release_pull_request [<extra-path>]: a release commit on the feature branch

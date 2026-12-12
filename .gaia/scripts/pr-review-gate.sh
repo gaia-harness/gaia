@@ -8,10 +8,19 @@
 #   pr-review-gate.sh report  --run-folder <D>
 #   pr-review-gate.sh publish --root <R> --pr <N> [--body-in <file> --body-out <file>] [--branch <name>]
 #
-# check: exit 0 when the review is complete; exit 1 printing `PR review: <reason>.`
-# (no trailing period after the commit list); exit 2 when the root, `gh` or the
-# pull request cannot be read, never a pass. Every `gh` call runs in a subshell
-# at --root, so the repository never comes from the caller's directory.
+# check: exit 0 when the review is complete and the audit driver holds no record
+# for the pull request's current head, or when that record clears it by the
+# merge hook's own record check (gate_require_clean_record,
+# .claude/hooks/pr-merge-audit-check-binding.sh); exit 1 printing one or two
+# `PR review: <reason>.` lines (a line naming a record that does not clear comes
+# first, and for a clean record it ends with the merge hook's own reason; a
+# commits-after-the-review reason goes on, after its period, to name the
+# audit to run: `PR review: <reason>. Run <command> on this head: its clean
+# record clears this check.`); exit 2 when the root, `gh` or the pull request
+# cannot be read, or the merge hook's record check cannot be loaded for a clean
+# record, never a pass. Every `gh`
+# call runs in a subshell at --root, so the repository never comes from the
+# caller's directory.
 #
 # publish rewrites the section between its markers, or appends it after one blank
 # line, and keeps every byte outside the markers. The body travels through
@@ -21,6 +30,10 @@
 #
 # Exit: 0 done, 1 refusal (a record or marker problem), 2 usage or unreadable input.
 # Bash 3.2 compatible.
+
+# driver_record_clears sets `root` inside its own subshell, on purpose; the
+# script's $root is unaffected.
+# shellcheck disable=SC2031
 set -u
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -83,6 +96,32 @@ read_run_folder_record() {
   cat "$record_file"
 }
 
+# driver_record_clears <main-root> <pr> <head-sha> <base-ref>: exit 0 only when
+# the merge hook's record check passes for that head. The hook's function runs in
+# a subshell with the hook-only pieces stubbed: there is no merge command to
+# read or bind here, and any deny, abort or unloadable file is a non-zero exit.
+# A deny prints its first line, the hook's reason; of the record denies, only
+# the base-branch one names a command to run there (a `git fetch`). Exit 3 when
+# the record check cannot be loaded, which is not a deny.
+# shellcheck disable=SC2329  # the stubs are invoked by the sourced function
+driver_record_clears() (
+  # shellcheck source=../../.claude/hooks/pr-merge-audit-check-binding.sh
+  . "$script_directory/../../.claude/hooks/pr-merge-audit-check-binding.sh" || exit 3
+  command -v gate_require_clean_record >/dev/null 2>&1 || exit 3
+  gate_merge_command_readable() { return 0; }
+  gate_merge_flags_bind_head() { return 0; }
+  gate_gh_failure_hint() { :; }
+  gate_emit_deny() {
+    printf '%s\n' "${1%%$'\n'*}"
+    exit 1
+  }
+  resolve_pr_record() { :; }
+  # gate_require_clean_record reads these globals; they stay in this subshell.
+  # shellcheck disable=SC2030,SC2034
+  root="$1" GAIA_GH_MERGE_REFERENCE="$2" pr_record_read=yes pr_record_number="$2" pr_record_head="$3" pr_record_base="$4"
+  gate_require_clean_record
+)
+
 case "$action" in
   section)
     pr_review_render_section "$(read_run_folder_record)"
@@ -132,11 +171,39 @@ if [ "$action" = check ]; then
   base_name="$(printf '%s' "$pr_view_json" | jq -r '.baseRefName // ""')"
   base_tip=""
   [ -z "$base_name" ] || base_tip="$(git -C "$root" rev-parse --verify -q "refs/remotes/origin/$base_name" 2>/dev/null)" || base_tip=""
+  # As in the hook's gate_deny_unclean_bypass_record: a driver record for this
+  # head decides, whatever the review says. It must pass the full record check,
+  # so a parked, interrupted, unparseable or mismatched one stands.
+  audit_record="$main_root/.gaia/local/protected/audit/record-$head_sha.json"
   if reason="$(pr_review_verdict "$record" "$pr" "$body" "$out_of_scope" "$root" "$head_sha" "$base_tip")"; then
-    exit 0
+    [ -f "$audit_record" ] || exit 0
+    reason=""
   fi
+  clears_status=0
+  refusal="$(driver_record_clears "$main_root" "$pr" "$head_sha" "$base_name")" || clears_status=$?
+  [ "$clears_status" -ne 0 ] || exit 0
+  audit_verdict=""
+  if [ -f "$audit_record" ]; then
+    audit_verdict="$(jq -r 'if type == "object" and (.verdict | type) == "string" then .verdict else "" end' "$audit_record" 2>/dev/null)" || audit_verdict=""
+  fi
+  # Only a clean record is the record check's to decide; any other refusal has
+  # its own reason below.
+  if [ "$clears_status" -eq 3 ] && [ "$audit_verdict" = clean ]; then
+    printf 'pr-review-gate: cannot load .claude/hooks/pr-merge-audit-check-binding.sh\n' >&2
+    exit 2
+  fi
+  if [ -f "$audit_record" ]; then
+    if [ "$audit_verdict" = clean ]; then
+      refusal="${refusal#PR merge gate: }"
+      printf "PR review: the audit record of head %s does not pass the merge hook's record check, and a PR review does not override it.%s\n" "${head_sha:0:12}" "${refusal:+ $refusal}"
+    else
+      printf 'PR review: the audit of head %s ended %s, and a PR review does not override that verdict.\n' "${head_sha:0:12}" "${audit_verdict:-with a record that does not parse}"
+    fi
+  fi
+  # shellcheck disable=SC2016  # the backticks are literal Markdown around the command
   case "$reason" in
-    "commits after the review"*) printf 'PR review: %s\n' "$reason" ;;
+    "") [ -f "$audit_record" ] || printf 'PR review: the review verdict gave no reason, so the review does not pass.\n' ;;
+    "commits after the review"*) printf 'PR review: %s. Run `<main checkout>/.gaia/cli/gaia audit run --pr %s` on this head: its clean record clears this check.\n' "$reason" "$pr" ;;
     *) printf 'PR review: %s.\n' "$reason" ;;
   esac
   exit 1

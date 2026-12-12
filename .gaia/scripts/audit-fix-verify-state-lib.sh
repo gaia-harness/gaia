@@ -42,6 +42,7 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/pr-body-sections-lib.sh'     # the PR-body headings the audit writers and the review bundle share
   '.gaia/scripts/pr-review-record.sh'         # writes the PR review record
   '.gaia/scripts/pr-review-record-lib.sh'     # the PR review record writer's helpers
+  '.gaia/scripts/pr-review-gate.sh'           # whether a reviewed PR may merge or a wiki chain finish queues auto-merge, through the driver's record
   '.gaia/scripts/autonomy-lib.sh'             # whether the switch is live
   '.gaia/scripts/audit-triage-lib.sh'         # the requirement-quote check this verifier's check subcommand runs
   '.gaia/statusline/gaia-statusline.sh'       # writes the context reading the gate trusts

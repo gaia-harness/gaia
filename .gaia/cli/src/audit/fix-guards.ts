@@ -113,7 +113,7 @@ const filesHolding = (
   // Exit 1 is "no match".
   if (found.exitCode === 1) return [];
 
-  // The stderr stays in the local record: the shown reason is published.
+  // The stderr stays in the local event: the shown reason is recorded and published.
   if (found.exitCode !== 0) {
     throw new FixAbandoned(
       `git grep failed: ${found.stderr.trim()}`,
