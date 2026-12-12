@@ -32,6 +32,11 @@ describe('whyNotProse: Markdown', () => {
     '.gaia/tests/forensics/fixtures/a.md',
     '.gaia/cli/src/codify/__tests__/fixtures/a.md',
     'src/__tests__/a.md',
+    '.gaia/cli/test-fixtures/residue/recorded-residual-section.md',
+    'src/__fixtures__/a.md',
+    'src/__snapshots__/a.md',
+    'test/a.md',
+    '.gaia/tests/a.md',
     'CHANGELOG.md',
   ])('Markdown that code reads as data is refused: %s', (file) => {
     expect(proven(file, 'Old.\n', 'New.\n')).toBe(

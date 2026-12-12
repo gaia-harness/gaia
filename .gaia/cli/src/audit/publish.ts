@@ -26,7 +26,7 @@ import {tierFields} from './record-tier-fields.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord} from './record.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
-import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
+import {isStandingSecurity, writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
@@ -296,7 +296,7 @@ export const publishVerdict = (
   if (
     published.verdict !== 'interrupted' &&
     (published.accepted.length === 0 ||
-      published.findings.some(isUnfixedSecurity))
+      published.findings.some(isStandingSecurity))
   ) {
     writeSecurityRecord(
       {effects, mainRoot, pr},

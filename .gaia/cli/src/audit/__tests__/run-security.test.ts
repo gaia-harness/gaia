@@ -404,6 +404,39 @@ describe('a scoped review that re-reports a finding by its id', () => {
     expect(earlier?.notes).toEqual(['re-reported as: what is still wrong']);
   });
 
+  test('absorbs a re-report whose file is blank', () => {
+    const context = flowContext();
+    const [earlier] = addFindings(context, 'review', [
+      {file: 'src/a.ts', summary: 'the earlier one'},
+    ]);
+
+    earlier!.outcome = 'fixed';
+
+    const added = addFindings(context, 'fix-review-1', [
+      {file: ' ', id: earlier!.id},
+    ]);
+
+    expect(added).toEqual([]);
+    expect(earlier?.outcome).toBe('open');
+  });
+
+  test('notes a repeated re-report once', () => {
+    const context = flowContext();
+    const [earlier] = addFindings(context, 'review', [
+      {file: 'src/a.ts', summary: 'the earlier wording'},
+    ]);
+    const reReport = {
+      file: 'src/a.ts',
+      id: earlier!.id,
+      summary: 'what is still wrong',
+    };
+
+    addFindings(context, 'fix-review-1', [reReport]);
+    addFindings(context, 'fix-review-2', [reReport]);
+
+    expect(earlier?.notes).toEqual(['re-reported as: what is still wrong']);
+  });
+
   test('carries its security flag and higher severity onto the original', () => {
     const context = flowContext();
     const [earlier] = addFindings(context, 'review', [
@@ -506,6 +539,22 @@ describe('a security finding file spelled another way', () => {
     'src/a.ts#L12-L20',
     '/tree/src/a.ts',
     '/tree/src/a.ts:12',
+    ' /tree/src/a.ts',
+    'a/src/a.ts',
+    'b/src/a.ts',
+    'src/a.ts:12,40',
+    'src/a.ts:12, 40',
+    'src/a.ts#L12C5',
+    'src/a.ts (line 12)',
+    'src/a.ts, lines 12-20',
+    'src/a.ts/',
+    ' src/a.ts',
+    'src/a.ts(12,5)',
+    'src/a.ts:L12',
+    'src/a.ts line 12',
+    'src/a.ts (lines 12-20)',
+    'b/src/a.ts:12',
+    ' a/src/a.ts',
   ])(
     'keeps a finding out of the public summary when the same file is spelled %s',
     (spelled) => {

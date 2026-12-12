@@ -223,10 +223,10 @@ describe('a fix review', () => {
     });
   });
 
-  test('a fix scope that cannot be written reviews the plain fix range', () => {
+  test('a fix scope that cannot be written re-reviews the whole branch', () => {
     expect(
       fixReviewRange(contextFor({diffFails: true}), 'fix-review-1', fix)
-    ).toEqual({range: `${fix.before}...${fix.after}`});
+    ).toEqual({range: `${BASE}...HEAD`});
   });
 
   test('a merge base without the scoped prompt reviews the fix as before', () => {

@@ -19,6 +19,10 @@ export const isUnfixedSecurity = (finding: Finding): boolean =>
   finding.outcome !== 'fixed' &&
   (finding.outcome !== 'refuted' || isFlagged(finding));
 
+/** An unfixed security finding the challenger did not refute. */
+export const isStandingSecurity = (finding: Finding): boolean =>
+  isUnfixedSecurity(finding) && finding.outcome !== 'refuted';
+
 /** The security record's file name for `pr`. */
 export const securityRecordName = (pr: number): string => `security-${pr}.json`;
 

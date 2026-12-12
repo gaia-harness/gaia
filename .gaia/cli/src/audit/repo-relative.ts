@@ -22,8 +22,11 @@ const spellings = (file: string): string[] => {
 // checkout, so the other order would leave `.claude/worktrees/<name>/` on.
 export const repoRelative = (
   {mainRoot, root}: FlowContext,
-  file: string
+  cited: string
 ): string => {
+  // A leading space would hide an absolute path from the check below.
+  const file = cited.trim();
+
   if (!path.isAbsolute(file)) return file;
 
   const candidates = spellings(file);

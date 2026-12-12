@@ -14,15 +14,34 @@ import type {Finding, ModelCallRecord, Ruling} from './state.js';
 /** The files of this run's security findings, or every file when one names none. */
 export type RunSecuritySet = {files: ReadonlySet<string>; isEveryFile: boolean};
 
+// Location text a reviewer writes after a path: `:12`, `:L12`, `:12,40`,
+// `#L12C5`, `(12,5)`, ` (line 12)` or `, lines 12-20`.
+const LOCATION_SUFFIXES = [
+  /:\s*L?\d[\d\s,:CL-]*$/,
+  /#L\d[\dCL-]*$/,
+  /\((?:lines?\s|L?\d)[^()]*\)$/i,
+  /\slines?\s+\d[\d\s,-]*$/i,
+];
+
 /**
  * A finding's file as the security rule compares it: reviewers spell one path
- * as `./a.ts`, `src//a.ts`, `a.ts:12` or `a.ts#L12`, and a missed match
- * publishes it.
+ * as `./a.ts`, `src//a.ts`, a diff's `b/a.ts` or with location text after it,
+ * and a missed match publishes it. A real top-level `a/` or `b/` folder is
+ * stripped too, which can only mark more findings.
  */
 export const comparableFile = (file: string): string => {
-  const named = file.trim().replace(/(?::\d[\d:-]*|#L\d[\dL-]*)$/, '');
+  let named = file.trim();
 
-  return named === '' ? '' : path.posix.normalize(named);
+  for (const suffix of LOCATION_SUFFIXES) {
+    named = named.replace(suffix, '').trimEnd().replace(/,$/, '').trimEnd();
+  }
+
+  return named === '' ? '' : (
+      path.posix
+        .normalize(named)
+        .replace(/^[ab]\//, '')
+        .replace(/\/$/, '')
+    );
 };
 
 /** The reviewer's own flag; a finding built without one counts its mark. */

@@ -29643,7 +29643,8 @@ var spellings = (file2) => {
     return [normal];
   }
 };
-var repoRelative = ({ mainRoot, root }, file2) => {
+var repoRelative = ({ mainRoot, root }, cited) => {
+  const file2 = cited.trim();
   if (!path16.isAbsolute(file2)) return file2;
   const candidates = spellings(file2);
   for (const checkout of [root, mainRoot]) {
@@ -29659,9 +29660,18 @@ var repoRelative = ({ mainRoot, root }, file2) => {
 
 // src/audit/run-security.ts
 import path17 from "node:path";
+var LOCATION_SUFFIXES = [
+  /:\s*L?\d[\d\s,:CL-]*$/,
+  /#L\d[\dCL-]*$/,
+  /\((?:lines?\s|L?\d)[^()]*\)$/i,
+  /\slines?\s+\d[\d\s,-]*$/i
+];
 var comparableFile = (file2) => {
-  const named = file2.trim().replace(/(?::\d[\d:-]*|#L\d[\dL-]*)$/, "");
-  return named === "" ? "" : path17.posix.normalize(named);
+  let named = file2.trim();
+  for (const suffix of LOCATION_SUFFIXES) {
+    named = named.replace(suffix, "").trimEnd().replace(/,$/, "").trimEnd();
+  }
+  return named === "" ? "" : path17.posix.normalize(named).replace(/^[ab]\//, "").replace(/\/$/, "");
 };
 var isFlagged = (finding) => finding.isFlaggedSecurity ?? finding.isSecurity;
 var runSecuritySet = (findings) => {
@@ -30001,7 +30011,7 @@ var whyNotMarkdownProse = (file2, before, after) => {
   return isTextMovedAcross(old, current) ? `${file2} moves text across a directive comment or a wordless line` : void 0;
 };
 var DATA_MARKDOWN = [
-  /(?:^|\/)(?:fixtures|__tests__)\//,
+  /(?:^|\/)(?:[\w-]*fixtures?|__\w+__|tests?)\//,
   /(?:^|\/)CHANGELOG\.md$/
 ];
 var whyNotProse = ({
@@ -30016,6 +30026,7 @@ var whyNotProse = ({
 // src/audit/security-record.ts
 import path20 from "node:path";
 var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed" && (finding.outcome !== "refuted" || isFlagged(finding));
+var isStandingSecurity = (finding) => isUnfixedSecurity(finding) && finding.outcome !== "refuted";
 var securityRecordName = (pr) => `security-${pr}.json`;
 var writeSecurityRecord = ({ effects, mainRoot, pr }, head, findings) => {
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
@@ -30859,21 +30870,26 @@ var namedSeverity = (value) => severities.find(
   (tier) => typeof value === "string" && tier.toLowerCase() === value.toLowerCase()
 );
 var readSeverity = (value) => namedSeverity(value) ?? "Major";
+var noteOnce = ({ notes }, text) => {
+  if (!notes.includes(text)) notes.push(text);
+};
 var absorbReReport = (context, entry) => {
   const original = context.state.findings.find(
     (finding) => finding.id === entry.id
   );
   if (original === void 0) return void 0;
   const file2 = repoRelative(context, stringOrEmpty(entry.file));
-  const isElsewhere = file2 !== "" && comparableFile(file2) !== comparableFile(original.file);
+  const named = comparableFile(file2);
+  const originalNamed = comparableFile(original.file);
+  const isElsewhere = named !== "" && originalNamed !== "" && named !== originalNamed;
   if (isElsewhere && entry.security !== true) return void 0;
   const summary = stringOrEmpty(entry.summary);
   if (!isElsewhere && summary !== "" && summary !== original.summary) {
-    original.notes.push(`re-reported as: ${summary}`);
+    noteOnce(original, `re-reported as: ${summary}`);
   }
   if (original.outcome === "fixed") {
     original.outcome = "open";
-    original.notes.push("re-reported after its fix");
+    noteOnce(original, "re-reported after its fix");
   }
   const severity = namedSeverity(entry.severity);
   if (severity !== void 0 && original.challenger !== "downgrade" && severities.indexOf(severity) < severities.indexOf(original.severity)) {
@@ -32958,7 +32974,7 @@ var fixReviewRange = (context, step, fix) => {
   });
   if (scope === void 0) {
     logEvent(context, { kind: "scope-unreadable", step });
-    return { range };
+    return wholeBranch(context);
   }
   return { range, scope };
 };
@@ -34845,7 +34861,7 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
   const diverted = summary.findings.filter(
     (finding) => finding.isSecurity
   ).length;
-  const unfixedCount = summary.findings.filter(isUnfixedSecurity).length;
+  const unfixedCount = summary.findings.filter(isStandingSecurity).length;
   const unfixed = unfixedCount === 0 ? "" : `, ${unfixedCount} not fixed`;
   const lines2 = [
     SUMMARY_MARKER,
@@ -35366,7 +35382,7 @@ var publishVerdict = (context, summary) => {
   if (published.verdict === "parked") {
     writeStopping({ effects, mainRoot, pr }, stoppingTarget, stopping);
   }
-  if (published.verdict !== "interrupted" && (published.accepted.length === 0 || published.findings.some(isUnfixedSecurity))) {
+  if (published.verdict !== "interrupted" && (published.accepted.length === 0 || published.findings.some(isStandingSecurity))) {
     writeSecurityRecord(
       { effects, mainRoot, pr },
       published.head,

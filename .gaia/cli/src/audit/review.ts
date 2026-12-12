@@ -185,6 +185,11 @@ const namedSeverity = (value: unknown): Severity | undefined =>
 const readSeverity = (value: unknown): Severity =>
   namedSeverity(value) ?? 'Major';
 
+// The judge reads every note, so each is kept once.
+const noteOnce = ({notes}: Finding, text: string): void => {
+  if (!notes.includes(text)) notes.push(text);
+};
+
 /** What a re-report did to the finding this run already holds under its id. */
 type ReReport = {
   /** The re-report names a file the original does not, and flags it. */
@@ -212,20 +217,23 @@ const absorbReReport = (
   if (original === undefined) return undefined;
 
   const file = repoRelative(context, stringOrEmpty(entry.file));
+  const named = comparableFile(file);
+  const originalNamed = comparableFile(original.file);
+  // A blank file on either side names no other place.
   const isElsewhere =
-    file !== '' && comparableFile(file) !== comparableFile(original.file);
+    named !== '' && originalNamed !== '' && named !== originalNamed;
 
   if (isElsewhere && entry.security !== true) return undefined;
 
   const summary = stringOrEmpty(entry.summary);
 
   if (!isElsewhere && summary !== '' && summary !== original.summary) {
-    original.notes.push(`re-reported as: ${summary}`);
+    noteOnce(original, `re-reported as: ${summary}`);
   }
 
   if (original.outcome === 'fixed') {
     original.outcome = 'open';
-    original.notes.push('re-reported after its fix');
+    noteOnce(original, 're-reported after its fix');
   }
 
   const severity = namedSeverity(entry.severity);

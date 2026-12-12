@@ -184,6 +184,23 @@ describe('what an earlier park left behind', () => {
             reason: 'by design',
           },
         ],
+        // A new security finding the challenger refuted must not replace the
+        // record of the accepted ones.
+        findings: [
+          {
+            category: 'defect',
+            failureScenario: 'f',
+            file: 'src/b.ts',
+            id: 'review#2',
+            isFlaggedSecurity: true,
+            isSecurity: true,
+            notes: [],
+            outcome: 'refuted',
+            severity: 'Major',
+            source: 'review',
+            summary: 'a refuted one',
+          },
+        ],
       })
     );
 

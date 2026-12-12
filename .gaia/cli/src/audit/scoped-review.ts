@@ -97,13 +97,11 @@ export const fixReviewRange = (
     to: fix.after,
   });
 
-  // The plain fix range, as an unscoped run reads it: a git too old for the
-  // scope's options, or a binary file, would otherwise make every fix review
-  // re-read the whole branch.
+  // The plain fix range would re-check none of the earlier findings.
   if (scope === undefined) {
     logEvent(context, {kind: 'scope-unreadable', step});
 
-    return {range};
+    return wholeBranch(context);
   }
 
   return {range, scope};

@@ -314,7 +314,7 @@ export type ProseCandidate = {
 // Markdown that tests compare against or release tooling parses, so its wording
 // is behavior.
 const DATA_MARKDOWN = [
-  /(?:^|\/)(?:fixtures|__tests__)\//,
+  /(?:^|\/)(?:[\w-]*fixtures?|__\w+__|tests?)\//,
   /(?:^|\/)CHANGELOG\.md$/,
 ];
 

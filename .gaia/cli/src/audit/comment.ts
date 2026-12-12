@@ -33,7 +33,7 @@ import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {acceptedLines} from './park-comment.js';
 import type {PricedCall} from './price-calls.js';
-import {isUnfixedSecurity} from './security-record.js';
+import {isStandingSecurity} from './security-record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {
   Finding,
@@ -245,7 +245,7 @@ export const renderComment = (
   const diverted = summary.findings.filter(
     (finding) => finding.isSecurity
   ).length;
-  const unfixedCount = summary.findings.filter(isUnfixedSecurity).length;
+  const unfixedCount = summary.findings.filter(isStandingSecurity).length;
   const unfixed = unfixedCount === 0 ? '' : `, ${unfixedCount} not fixed`;
   const lines = [
     SUMMARY_MARKER,
