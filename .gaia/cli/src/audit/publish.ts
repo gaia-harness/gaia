@@ -201,9 +201,9 @@ export const publishVerdict = (
   const {auditFolder, base, driver, effects, mainRoot, pr} = context;
   const repository = repositoryName(context);
 
-  // The backstop to the marking at entry: a finding an earlier stage added
-  // before a later one raised a security finding in its file is marked now,
-  // which keeps findings marked security out of the public summary.
+  // The backstop to the marking at entry: an outcome set since the last add
+  // (a refuted security finding, say) changes the set, so every mark is
+  // recomputed before anything publishes.
   markRunSecurity([...summary.findings], runSecuritySet(summary.findings));
   let published = summary;
   // The sha the status lands on: the host refuses one it has never seen, so a

@@ -46,7 +46,7 @@ A run is always full when:
 
 Records carry no security finding forward.
 
-Within a run, each fix review reads the fix commits with their enclosing function or section, plus the run's non-security findings so far. It re-reviews the whole branch when a fix touches a protected or enforcement path. Once the run holds a security finding, fix reviews read the plain fix range and no earlier findings.
+Within a run, each fix review reads the fix commits with their enclosing function or section, plus the run's open and fixed non-security findings, each with its id; a finding the review re-reports by id is not added again, and a fixed one it re-reports reopens. It re-reviews the whole branch when a fix touches a protected or enforcement path. Once the run holds a security finding, fix reviews read the plain fix range and no earlier findings.
 
 A finding in a file that holds a non-refuted security finding from the same run is kept out of the public summary, whatever the reviewer's flag. This is checked as findings are added and again before publishing.
 

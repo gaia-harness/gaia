@@ -236,7 +236,8 @@ const isReReport = (
 
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
- * returns them; an unknown severity reads as Major so it is challenged. Every
+ * returns the ones it added (a re-report by id adds none); an unknown severity
+ * reads as Major so it is challenged. Every
  * stage adds through here, so each applies this run's security set.
  */
 export const addFindings = (
@@ -279,7 +280,7 @@ export const addFindings = (
   findings.push(...added);
   // Every finding, new and earlier: two findings of one answer that share a
   // file agree, and a later stage picks public or private wording from the
-  // flag before the publish backstop runs.
+  // mark before the publish backstop runs.
   markRunSecurity(findings, runSecuritySet(findings));
 
   // Written before anything publishes, whatever the verdict.

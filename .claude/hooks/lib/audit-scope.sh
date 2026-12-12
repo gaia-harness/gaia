@@ -24,7 +24,9 @@
 # A third `audited` set is derived at init, never stored: each tracked
 # `wiki/**/*.md` page whose repo-relative path occurs, as a fixed string, in a
 # file an `instruction` glob matches. Claude executes such a page as an
-# instruction, so it is audited although `wiki/**` is out of scope.
+# instruction, so it is audited although `wiki/**` is out of scope. A caller
+# that names a page base adds that base's pages, so a named page the branch
+# deleted still counts.
 #
 # Consumers: the dispatch resolver (resolve-audit-members.sh) prints the label
 # set, the merge gate's bypasses read an empty set (out of scope) or exactly
@@ -163,7 +165,8 @@ _audit_scope_owner_records() {
 # mode, <page-base>'s pages are candidates too, so a named page the branch
 # deleted or renamed away is still audited.
 # Prints nothing outside a git repository or with no instruction glob; returns
-# 1 when git cannot list the pages, search the instruction files or match them.
+# 1 when git cannot list the pages or search the instruction files, or the
+# match step fails.
 _audit_scope_wiki_records() {
   local root="$1" globs="$2" treeish="${3:-}" page_base="${4:-}" pages_file listing glob status=0
   local -a pathspecs=()

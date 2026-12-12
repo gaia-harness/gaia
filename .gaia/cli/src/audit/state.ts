@@ -69,7 +69,8 @@ export type Finding = {
   id: string;
   /**
    * The reviewer's own security flag. `isSecurity` is this flag or this run's
-   * shared-file rule (`run-security.ts`), recomputed as findings change.
+   * shared-file rule (`run-security.ts`), recomputed as findings are added and
+   * again before publishing.
    */
   isFlaggedSecurity?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
@@ -93,6 +94,7 @@ export type Finding = {
 /** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
 export type Leftover = LeftoverEntry;
 
+/** One supervised model call, as the comment's cost table reads it. */
 export type ModelCallRecord = {
   /** The CLI's own figure, kept beside the ledger-priced one. */
   cliCostUsd: number;
@@ -112,7 +114,6 @@ export type ModelCallRecord = {
 
 export type RecordVerdict = (typeof recordVerdicts)[number];
 
-/** One supervised model call, as the comment's cost table reads it. */
 /**
  * A judge ruling: `text` is its public line while its finding is not security,
  * `securityText` once it is, whenever in the run the mark arrives.

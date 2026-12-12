@@ -165,8 +165,8 @@ const toRecordFinding = ({
 export type PriorFinding = RecordFinding & {id?: string};
 
 // Open findings, and fixed ones: a `fixed` outcome is only the fixer's claim,
-// which a review is there to test. A settled outcome (recorded, disputed,
-// polish, protected) is not reopened, and a security finding is never handed on.
+// which a review is there to test. Any other outcome is settled and not handed
+// on, nor is a security finding.
 const isRecheckable = (finding: Finding): boolean =>
   !finding.isSecurity &&
   (finding.outcome === 'open' || finding.outcome === 'fixed');
