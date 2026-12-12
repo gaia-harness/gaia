@@ -43,8 +43,9 @@ const BARE_NAME_REST = nameRestPattern('mdx?');
 // stays for scoped folders unless a line number follows it.
 const PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
 
-// A first name with no folder or extension (`Dockerfile`) that a note follows.
-// Without the note marker it cannot be told from the first word of prose.
+// A first name with no folder or extension (`Dockerfile`) that is the whole
+// value or that a note follows. Without the note marker a longer value cannot
+// be told from the first word of prose.
 const BARE_FIRST_NAME =
   /^[\p{L}\p{M}\p{N}_~$+-]+(?=$|:\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)[./])))/u;
 
@@ -66,11 +67,11 @@ const unwrap = (cited: string): {isQuoted: boolean; unwrapped: string} => {
  * fixed form, so a quoted path drops what follows its closing quote, and any
  * path is cut after the first file extension that no path character follows and
  * no further part of the name follows; a
- * path with no extension keeps its leading token, and a first name with neither
- * a folder nor an extension that a note follows ends there. The whole path is kept, spaces and the
- * `(` of a route group included: two files cut to one prefix would count as
- * one file. A leading `@` goes, so a scoped folder at the root matches its
- * unscoped name.
+ * path with no extension keeps its leading token, and a first name with no
+ * folder or extension ends where a note follows it. The whole path is kept,
+ * spaces and the `(` of a route group included: two files cut to one prefix
+ * would count as one file. A leading `@` goes, so a scoped folder at the root
+ * matches its unscoped name.
  */
 export const citedPath = (cited: string): string => {
   const {isQuoted, unwrapped} = unwrap(cited);
