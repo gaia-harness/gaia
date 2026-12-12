@@ -526,6 +526,20 @@ forced_whole() { printf '%s\n: $((0))' "$1"; }
   [[ "$(reason)" == *".claude/hooks/h.sh governs the harness"*"autonomy-park.sh --reason question"* ]]
 }
 
+# bats test_tags=protected
+@test "a write through a value that names only its own name is denied as unverifiable before the scan deadline" {
+  local deadline start
+  switch_on
+  deadline=$(scan_deadline_value "$HOOK")
+  [ -n "$deadline" ]
+  start=$SECONDS
+  bash_call 'P=$P; echo x > $P'
+  denied
+  [[ "$(reason)" == *"could not verify this command"* ]]
+  # A looping expansion draws the same deny, only at the deadline.
+  [ $((SECONDS - start)) -lt "$deadline" ]
+}
+
 # scan_deadline_value <hook>: the hook's AUTONOMY_GATE_SCAN_DEADLINE_SECONDS.
 scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0-9]*\)$/\1/p' "$1"; }
 

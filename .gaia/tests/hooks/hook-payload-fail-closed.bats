@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 
 # Tests that a blocking hook refuses a non-empty payload the shared reader
-# (.claude/hooks/lib/hook-payload.sh) cannot read. One hook stands for every
-# blocking hook that calls gaia_hook_payload_read_or_refuse.
+# (.claude/hooks/lib/hook-payload.sh) cannot read. One hook runs that refusal for
+# every blocking hook that calls gaia_hook_payload_read_or_refuse; a static check
+# holds every registered hook to the read its blocking class requires.
 #
 # The payload is valid JSON whose field carries an escaped NUL, which bash
 # cannot hold, so the reader returns 1 while any jq read the hook runs before it
@@ -39,4 +40,30 @@ assert_refuses_unreadable() {
 # bats test_tags=protected
 @test "block-rm-rf.sh refuses a payload it cannot read" {
   assert_refuses_unreadable block-rm-rf.sh Bash 'rm -rf /'
+}
+
+# bats test_tags=protected,whole-tree
+@test "every registered hook reads its payload through the call its blocking class requires" {
+  local repository registered_count derived_count hook blocking_count=0 advisory_count=0 wrong=''
+  repository=$(dirname "$(dirname "$HOOKS")")
+  . "$repository/.gaia/scripts/hook-registration-lib.sh"
+  derived_count=$(gaia_pretooluse_hooks "$repository" | grep -c .)
+  registered_count=$(jq -r '.hooks.PreToolUse[].hooks[].command' "$repository/.claude/settings.json" | sort -u | grep -c .)
+  [ "$derived_count" -eq "$registered_count" ] || return 1
+  for hook in $(jq -r '.hooks[][].hooks[].command' "$repository/.claude/settings.json" |
+    grep -oE "$GAIA_HOOK_NAME_RE" | sed -e 's#^\.claude/hooks/##' | sort -u); do
+    if gaia_hook_blocks "$HOOKS/$hook"; then
+      # Parses with its own jq; its refusal case is in its own suite.
+      [ "$hook" = block-scheduled-audit-line.sh ] && continue
+      blocking_count=$((blocking_count + 1))
+      grep -qE '^[[:space:]]*gaia_hook_payload_read_or_refuse ' "$HOOKS/$hook" || wrong="$wrong $hook"
+    elif grep -qE '^[^#]*\. .*hook-payload\.sh' "$HOOKS/$hook"; then
+      advisory_count=$((advisory_count + 1))
+      grep -qE '^[[:space:]]*gaia_hook_payload_read "[^"]*" \|\| exit 0' "$HOOKS/$hook" || wrong="$wrong $hook"
+    fi
+  done
+  [ "$blocking_count" -gt 0 ] || return 1
+  [ "$advisory_count" -gt 0 ] || return 1
+  echo "hooks reading their payload the wrong way:$wrong"
+  [ -z "$wrong" ] || return 1
 }

@@ -28,7 +28,8 @@ setup() {
 @test "a value that names only its own name ends the expansion instead of looping" {
   local shell
   for shell in "${SHELLS[@]}"; do
-    in_shell "$shell" '_GAIA_AUTONOMY_EXPAND_NAMES=(P); _GAIA_AUTONOMY_EXPAND_VALUES=("\$P"); _gaia_autonomy_expand "ls \$P"; echo "expand=$?"'
+    # The CPU limit turns a looping expansion into a failure rather than a hang.
+    in_shell "$shell" 'ulimit -t 10; _GAIA_AUTONOMY_EXPAND_NAMES=(P); _GAIA_AUTONOMY_EXPAND_VALUES=("\$P"); _gaia_autonomy_expand "ls \$P"; echo "expand=$?"'
     [ "$output" = "expand=1" ] || { echo "$shell: $output"; return 1; }
   done
 }
