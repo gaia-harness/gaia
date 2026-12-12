@@ -1,7 +1,6 @@
 #!/usr/bin/env bats
 # The autonomy gate's clearance seen through the whole hook
-# (.claude/hooks/autonomy-gate.sh): its time on a long heredoc, and a redirect
-# pattern inherited from the environment. The clearance
+# (.claude/hooks/autonomy-gate.sh): its time on a long heredoc. The clearance
 # (.claude/hooks/lib/autonomy-clearance.sh) reads through the arm's detectors in
 # audit-loop-write-scan.sh, bash-write-target.sh, autonomy-statements.sh,
 # autonomy-assignments.sh, safe-read.sh, the redirect pattern in
@@ -10,11 +9,9 @@
 #
 # The cases that time or load a long text run on a copy of a hook with a raised
 # deadline, so no verdict depends on the host's load. The own-deadline case
-# copies the hook AUTONOMY_GATE_HOOK names, the repo's when it is unset. Two
-# cases use a copy of the repo's hook, which ignores AUTONOMY_GATE_HOOK: the
-# long heredoc with blank lines, and the inherited pattern's last check, with the
-# walker emptied. That case's hook run drives AUTONOMY_GATE_HOOK or the repo's
-# hook itself.
+# copies the hook AUTONOMY_GATE_HOOK names, the repo's when it is unset. The
+# long heredoc with blank lines copies the repo's hook and ignores
+# AUTONOMY_GATE_HOOK.
 
 # The `bash -c` bodies are single-quoted so their `$` reaches the inner
 # interpreter.
