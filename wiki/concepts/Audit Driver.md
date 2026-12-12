@@ -40,6 +40,7 @@ Before its first review, a run plans its tier, and anything the plan cannot esta
 
 A run is always full when:
 - the pull request has ever raised a security finding: the `security-seen-<pr>` marker in the records folder, written the moment a finding is marked security, or a non-empty security record;
+- a record for the pull request carries no `tier`: the driver that wrote it wrote no marker either;
 - a delta path is protected or an enforcement path, or its class cannot be read;
 - the merge base has no path classes or no `review-delta.md`;
 - it is the rerun after an accepted park.

@@ -104,16 +104,11 @@ const whySecurityHistory = (
 const isAncestor = (context: FlowContext, head: string): boolean =>
   git(context, 'merge-base', '--is-ancestor', head, 'HEAD').exitCode === 0;
 
-/**
- * The newest record the main checkout's driver wrote for this pull request on
- * a strict ancestor of HEAD whose first review finished, never an interrupted
- * one, and which carries its standing findings.
- */
-const findSeed = (
+/** The readable audit records of this pull request. */
+const readRecords = (
   context: FlowContext,
-  {driver, names}: {driver: string; names: readonly string[]}
-): AuditRecord | undefined => {
-  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+  names: readonly string[]
+): AuditRecord[] => {
   const directory = recordDirectory(context.mainRoot);
 
   return names
@@ -125,9 +120,23 @@ const findSeed = (
 
       return parsed.success ? parsed.data : undefined;
     })
+    .filter((record): record is AuditRecord => record?.pr === context.pr);
+};
+
+/**
+ * The newest record the main checkout's driver wrote for this pull request on
+ * a strict ancestor of HEAD whose first review finished, never an interrupted
+ * one, and which carries its standing findings.
+ */
+const findSeed = (
+  context: FlowContext,
+  {driver, records}: {driver: string; records: readonly AuditRecord[]}
+): AuditRecord | undefined => {
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+
+  return records
     .filter(
-      (record): record is AuditRecord =>
-        record?.pr === context.pr &&
+      (record) =>
         record.driver === driver &&
         record.verdict !== 'interrupted' &&
         record.head !== head &&
@@ -203,6 +212,16 @@ export const planTier = (
 
   if (securityHistory !== undefined) return full(securityHistory);
 
+  const records = readRecords(context, names);
+
+  // A driver that wrote no tier wrote no security-seen marker either, so a
+  // security finding its run raised and fixed left no trace.
+  if (records.some((record) => record.tier === undefined)) {
+    return full(
+      'an earlier run on this pull request predates its security-seen marker'
+    );
+  }
+
   const classes = readPathClasses(context.effects, context.machineryRoot);
 
   if (!classes.ok || classes.classes.isLegacy) {
@@ -213,7 +232,7 @@ export const planTier = (
     return full('the merge base has no scoped review prompt');
   }
 
-  const seed = findSeed(context, {driver, names});
+  const seed = findSeed(context, {driver, records});
 
   if (seed?.reviewed_head === undefined || seed.findings === undefined) {
     return full('no earlier reviewed record on this branch');

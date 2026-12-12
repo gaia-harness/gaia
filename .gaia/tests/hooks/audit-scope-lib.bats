@@ -304,6 +304,22 @@ PATHS
   [ "$output" = "$(printf '%s\t%s\n' 'wiki/concepts/A Page.md' audited wiki/concepts/B.md - wiki/concepts/C.md audited)" ]
 }
 
+# bats test_tags=protected
+@test "derived wiki scope: a named page whose file name holds ? is audited" {
+  local fixture="$BATS_TEST_TMPDIR/derived-question-mark"
+  mkdir -p "$fixture"
+  write_wiki_fixture "$fixture"
+  printf 'Read `wiki/concepts/Why GAIA?.md` first.\n' > "$fixture/.claude/rules/y.md"
+  printf 'doc\n' > "$fixture/wiki/concepts/Why GAIA?.md"
+  git -C "$fixture" add -A
+  git -C "$fixture" commit --quiet -m "question mark page"
+  run bash -c '. "$1"; audit_scope_init "$2" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" <<'PATHS'
+wiki/concepts/Why GAIA?.md
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s' 'wiki/concepts/Why GAIA?.md' audited)" ]
+}
+
 @test "derived wiki scope: a named tree-ish derives from that commit's instruction files, not the working tree" {
   local fixture="$BATS_TEST_TMPDIR/derived-treeish" base
   mkdir -p "$fixture"

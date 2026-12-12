@@ -291,6 +291,23 @@ describe('the full audit is planned', () => {
       'the security record could not be read',
     ],
     [
+      'an earlier run on this pull request wrote no tier, so its security history is unknown',
+      {
+        records: [
+          {},
+          {
+            findings: undefined,
+            head: 'e'.repeat(40),
+            reviewed: undefined,
+            reviewed_head: undefined,
+            tier: undefined,
+            written_at: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+      },
+      'an earlier run on this pull request predates its security-seen marker',
+    ],
+    [
       'the merge base has no scoped review prompt',
       {hasDeltaPrompt: false},
       'the merge base has no scoped review prompt',

@@ -80,6 +80,7 @@ _AUDIT_SCOPE_GLOB_AWK='
       gsub(/\\/, "\\\\", g)
       gsub(/\./, "\\.", g)
       gsub(/\+/, "\\+", g)
+      gsub(/\?/, "\\?", g)
       gsub(/\^/, "\\^", g)
       gsub(/\$/, "\\$", g)
       gsub(/\(/, "\\(", g)

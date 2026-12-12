@@ -30618,16 +30618,19 @@ var whySecurityHistory = (context, names) => {
   return parsed.data.findings.length > 0 ? "the security record holds a finding" : void 0;
 };
 var isAncestor = (context, head) => git(context, "merge-base", "--is-ancestor", head, "HEAD").exitCode === 0;
-var findSeed = (context, { driver, names }) => {
-  const head = git(context, "rev-parse", "HEAD").stdout.trim();
+var readRecords = (context, names) => {
   const directory = recordDirectory(context.mainRoot);
   return names.filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name)).map((name) => {
     const parsed = auditRecordSchema.safeParse(
       parseJson(context.effects.readFile(path23.join(directory, name)) ?? "")
     );
     return parsed.success ? parsed.data : void 0;
-  }).filter(
-    (record2) => record2?.pr === context.pr && record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && record2.reviewed === true && record2.reviewed_head !== void 0 && record2.findings !== void 0
+  }).filter((record2) => record2?.pr === context.pr);
+};
+var findSeed = (context, { driver, records }) => {
+  const head = git(context, "rev-parse", "HEAD").stdout.trim();
+  return records.filter(
+    (record2) => record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && record2.reviewed === true && record2.reviewed_head !== void 0 && record2.findings !== void 0
   ).toSorted(
     (first, second) => second.written_at.localeCompare(first.written_at)
   ).find(
@@ -30665,6 +30668,12 @@ var planTier = (context, { driver, isSpecialist }) => {
   if (names === void 0) return full("the audit records could not be listed");
   const securityHistory = whySecurityHistory(context, names);
   if (securityHistory !== void 0) return full(securityHistory);
+  const records = readRecords(context, names);
+  if (records.some((record2) => record2.tier === void 0)) {
+    return full(
+      "an earlier run on this pull request predates its security-seen marker"
+    );
+  }
   const classes = readPathClasses(context.effects, context.machineryRoot);
   if (!classes.ok || classes.classes.isLegacy) {
     return full("the merge base has no path classes");
@@ -30672,7 +30681,7 @@ var planTier = (context, { driver, isSpecialist }) => {
   if (!hasDeltaPrompt(context)) {
     return full("the merge base has no scoped review prompt");
   }
-  const seed = findSeed(context, { driver, names });
+  const seed = findSeed(context, { driver, records });
   if (seed?.reviewed_head === void 0 || seed.findings === void 0) {
     return full("no earlier reviewed record on this branch");
   }
@@ -52629,7 +52638,7 @@ var parseArguments4 = (argv) => {
   }
   return { parsed };
 };
-var readRecords = (repoRoot, mainRoot) => {
+var readRecords2 = (repoRoot, mainRoot) => {
   const projectConfig = readProjectConfig(repoRoot);
   if (projectConfig.status === "malformed") {
     structuredError({
@@ -52695,7 +52704,7 @@ var run46 = (argv, options = {}) => {
     });
     return EXIT_CODES.CONFIG_INVALID;
   }
-  const recordsResult = readRecords(repoRoot, mainRoot);
+  const recordsResult = readRecords2(repoRoot, mainRoot);
   if ("exitCode" in recordsResult) return recordsResult.exitCode;
   const { records } = recordsResult;
   const recorded = { machine: 0, project: 0 };
