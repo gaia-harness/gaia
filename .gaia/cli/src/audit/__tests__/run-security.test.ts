@@ -714,6 +714,53 @@ describe('two paths that share a prefix up to a space or bracket', () => {
     }
   );
 
+  describe.each([
+    ['wiki/decisions/Next.js Upgrade.md', 'wiki/decisions/Next.js Setup.md'],
+    ['wiki/decisions/Next.js upgrade.md', 'wiki/decisions/Next.js setup.md'],
+  ])('a security finding in %s, beside one in %s', (flagged, plain) => {
+    test.each([
+      (file: string) => file,
+      (file: string) => `${file}:12`,
+      (file: string) => `"${file}", line 12`,
+    ])(
+      'keeps only the same whole file out of the public summary, spelled as %s',
+      (spelled) => {
+        const context = flowContext();
+
+        addFindings(context, 'review', [
+          {file: flagged, security: true, summary: 'the flagged report'},
+        ]);
+
+        const [other, same] = addFindings(context, 'pr-review', [
+          {file: spelled(plain), summary: 'the other page report'},
+          {file: spelled(flagged), summary: 'the same page report'},
+        ]);
+
+        expect(other?.isSecurity).toBe(false);
+        expect(same?.isSecurity).toBe(true);
+
+        const effects = published({
+          findings: context.state.findings,
+          reason: 'a park',
+          verdict: 'parked',
+        });
+        const comment = effects.files.get(`${FOLDER}/pr-comment.md`);
+        const local = effects.files.get(`${RECORDS}/security-12.json`);
+
+        expect(local).toContain('the same page report');
+        expect(local).toContain('the flagged report');
+        expect(comment).toContain('the other page report');
+        expect(comment).not.toContain('the same page report');
+        expect(comment).not.toContain('the flagged report');
+        // The comment writes a space in a path as `-`.
+        expect(comment).toContain(
+          `path=${spelled(plain).replaceAll(' ', '-')}`
+        );
+        expect(comment).not.toContain(flagged.replaceAll(' ', '-'));
+      }
+    );
+  });
+
   test.each([
     '`wiki/concepts/GitHub Labels.md`',
     'wiki/concepts/GitHub Labels.md:12',

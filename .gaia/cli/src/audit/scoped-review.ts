@@ -15,7 +15,7 @@ import {
 import type {PriorFinding, ReviewScope} from './review-scope.js';
 import {clearOfSecurity, holdsSecurity} from './run-security.js';
 import type {FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, PR_BODY_FILE} from './state.js';
 import {fullAuditReasons} from './tier-paths.js';
 import {hasDeltaPrompt, widenedPlan} from './tier.js';
 
@@ -71,7 +71,10 @@ export const firstReviewRange = (
     from: plan.ancestor,
     label: 'review',
     paths: plan.paths,
-    priorFindings: plan.priorFindings,
+    // This reviewer cannot see the PR body; the PR review re-checks those.
+    priorFindings: plan.priorFindings.filter(
+      (finding) => finding.file !== PR_BODY_FILE
+    ),
     to: 'HEAD',
   });
 

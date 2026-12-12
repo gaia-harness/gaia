@@ -207,6 +207,32 @@ const findSeed = (
     );
 };
 
+/** Why this run cannot narrow from `seed`, if it cannot. */
+const whySeedUnusable = (
+  seed: AuditRecord,
+  {
+    isSpecialist,
+    records,
+  }: {isSpecialist: boolean; records: readonly AuditRecord[]}
+): string | undefined => {
+  // A newer record that could not seed (this head's own, an interrupted one)
+  // holds findings the seed never saw, and narrowing would drop them.
+  if (
+    records.some(
+      (record) =>
+        record.written_at.localeCompare(seed.written_at) > 0 &&
+        (record.findings?.length ?? 0) > 0
+    )
+  ) {
+    return 'a newer record on this pull request than the one to start from leaves findings standing';
+  }
+
+  // A specialist reads what a default run did not.
+  return isSpecialist && seed.route !== 'specialist' ?
+      'the earlier record was not a specialist audit'
+    : undefined;
+};
+
 // Matched against a file's base name: the common JavaScript, shell, Python, Go
 // and Ruby test file spellings, Django's `tests.py` and pytest's `conftest.py`.
 const TEST_FILE =
@@ -327,10 +353,9 @@ export const planTier = (
     return full('no earlier reviewed record on this branch');
   }
 
-  // A specialist reads what a default run did not.
-  if (isSpecialist && seed.route !== 'specialist') {
-    return full('the earlier record was not a specialist audit');
-  }
+  const unusable = whySeedUnusable(seed, {isSpecialist, records});
+
+  if (unusable !== undefined) return full(unusable);
 
   const ancestor = seed.reviewed_head;
   const since = ancestor.slice(0, 9);

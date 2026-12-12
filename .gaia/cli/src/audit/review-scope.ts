@@ -2,6 +2,7 @@
 import path from 'node:path';
 import type {RecordFinding} from './record.js';
 import type {Finding, FlowContext} from './state.js';
+import {logEvent} from './state.js';
 import {git} from './step-helpers.js';
 
 /** A scoped review's two inputs, written into the audit folder. */
@@ -21,6 +22,21 @@ const ATTRIBUTES = '*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n';
 // git's well-known empty tree: as the attribute source it holds no
 // `.gitattributes`.
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+// git's exit status for an option it does not know.
+const UNKNOWN_OPTION_EXIT = 129;
+
+// `check-attr --source` and `--attr-source` are newer than some installed
+// gits, where every narrow scope fails; the log names why.
+const logOldGit = (context: FlowContext, exitCode: number): void => {
+  if (exitCode !== UNKNOWN_OPTION_EXIT) return;
+
+  logEvent(context, {
+    kind: 'scope-git-too-old',
+    reason:
+      'this git rejects the attribute-source options a narrowed review needs; upgrade to git 2.41 or newer',
+  });
+};
 
 /**
  * The paths the repository marks `linguist-generated` at `revision`; undefined
@@ -45,7 +61,11 @@ const generatedPaths = (
     ...paths
   );
 
-  if (checked.exitCode !== 0) return undefined;
+  if (checked.exitCode !== 0) {
+    logOldGit(context, checked.exitCode);
+
+    return undefined;
+  }
 
   // `-z` prints a path, attribute, value triple per path.
   const fields = checked.stdout.split('\0');
@@ -142,7 +162,11 @@ export const writeReviewScope = (
         ...shown.map((file) => `:(literal)${file}`)
       );
 
-  if (diff !== undefined && diff.exitCode !== 0) return undefined;
+  if (diff !== undefined && diff.exitCode !== 0) {
+    logOldGit(context, diff.exitCode);
+
+    return undefined;
+  }
 
   // git's binary check (a NUL byte, UTF-16, or a `-diff` in
   // `$GIT_DIR/info/attributes`, which `--attr-source` does not replace) would

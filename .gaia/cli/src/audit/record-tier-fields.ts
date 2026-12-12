@@ -3,6 +3,7 @@ import type {AuditSummary} from './comment.js';
 import type {AuditRecord} from './record.js';
 import {recheckFindings} from './review-scope.js';
 import {holdsSecurity} from './run-security.js';
+import {PR_BODY_FILE} from './state.js';
 
 /**
  * This run's tier and ancestor, whether its first review finished and the
@@ -32,18 +33,20 @@ export const tierFields = (
   // A narrow run's chain keeps the earlier PR review's head when its own did
   // not run.
   const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
+  // The prose tier runs no code review, so what the seed left still stands. A
+  // delta's code review is not handed PR-body findings, so without a PR review
+  // of its own they still stand too. A run that raised a security finding
+  // carries none: they were never checked against it, and the next run is full.
+  const carried =
+    narrow === undefined || holdsSecurity(published.findings) ? []
+    : narrow.tier === 'prose' ? narrow.priorFindings
+    : published.prReviewedHead === undefined ?
+      narrow.priorFindings.filter((finding) => finding.file === PR_BODY_FILE)
+    : [];
 
   return {
     ...(narrow === undefined ? {} : {ancestor: narrow.ancestor}),
-    findings: [
-      // The prose tier runs no code review, so what the seed left still stands,
-      // unless this run raised a security finding: the seed's findings were
-      // never checked against it, and the next run is full anyway.
-      ...(narrow?.tier === 'prose' && !holdsSecurity(published.findings) ?
-        narrow.priorFindings
-      : []),
-      ...recheckFindings(published.findings),
-    ],
+    findings: [...carried, ...recheckFindings(published.findings)],
     pr_reviewed: prReviewedHead !== undefined,
     ...(prReviewedHead === undefined ? {} : {pr_reviewed_head: prReviewedHead}),
     reviewed: reviewedHead !== undefined,

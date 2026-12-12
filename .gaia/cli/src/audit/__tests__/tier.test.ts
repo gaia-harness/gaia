@@ -51,6 +51,8 @@ type World = {
   notAncestor?: boolean;
   /** A second listed record file; without `text` it cannot be read. */
   otherRecord?: {text?: string};
+  /** Replaces the repository's path-classes file. */
+  pathClasses?: string;
   protectedPaths?: string[];
   protectionUnknown?: boolean;
   /** The branch's PR review record, in its run folder. */
@@ -186,10 +188,11 @@ const plan = (
   if (world.hasPathClasses !== false) {
     effects.files.set(
       `${MACHINERY}/.gaia/audit/path-classes.json`,
-      readFileSync(
-        path.join(REPOSITORY_ROOT, '.gaia/audit/path-classes.json'),
-        'utf8'
-      )
+      world.pathClasses ??
+        readFileSync(
+          path.join(REPOSITORY_ROOT, '.gaia/audit/path-classes.json'),
+          'utf8'
+        )
     );
   }
 
@@ -698,6 +701,13 @@ describe('the prose tier is refused, leaving a delta', () => {
       'a merge commit in the delta',
       {files: {'wiki/concepts/A.md': PROSE_PAGE}, hasMerge: true},
     ],
+    [
+      'path classes that name no instruction file',
+      {
+        files: {'wiki/concepts/A.md': PROSE_PAGE},
+        pathClasses: '{"schema":1}',
+      },
+    ],
   ])('%s', (_kind, world) => {
     expect(plan(world).tier).toBe('delta');
   });
@@ -781,6 +791,34 @@ describe('the full audit is planned', () => {
       'the only record is for HEAD itself',
       {records: [{head: HEAD}]},
       'no earlier reviewed record on this branch',
+    ],
+    [
+      'this head has a newer record with findings standing',
+      {
+        records: [
+          {},
+          {
+            head: HEAD,
+            verdict: 'parked',
+            written_at: '2026-12-12T00:00:00.000Z',
+          },
+        ],
+      },
+      'a newer record on this pull request than the one to start from leaves findings standing',
+    ],
+    [
+      'a newer interrupted record has findings standing',
+      {
+        records: [
+          {},
+          {
+            head: 'e'.repeat(40),
+            verdict: 'interrupted',
+            written_at: '2026-12-12T00:00:00.000Z',
+          },
+        ],
+      },
+      'a newer record on this pull request than the one to start from leaves findings standing',
     ],
     [
       'the seed carries no findings',

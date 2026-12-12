@@ -240,6 +240,24 @@ describe('a narrow run', () => {
     expect(effects.files.get(prior)).toContain('review#1');
   });
 
+  test('hands the narrowed review the PR-body findings the seed left', async () => {
+    const {context, effects} = setup({git});
+
+    context.state.tier = {
+      ...narrowPlan,
+      priorFindings: [
+        {file: 'PR body', severity: 'Minor', summary: 'the body overclaims'},
+        {file: 'src/x.ts', severity: 'Minor', summary: 'a code finding'},
+      ],
+    };
+    await runPrReview(context);
+
+    const prior = effects.files.get(`${TEMP}/bundle/prior-findings.json`);
+
+    expect(prior).toContain('the body overclaims');
+    expect(prior).not.toContain('a code finding');
+  });
+
   test('a run holding a security finding reviews the whole pull request', async () => {
     const {context, effects} = setup({git});
 

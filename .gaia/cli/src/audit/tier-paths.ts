@@ -121,8 +121,6 @@ const instructionWikiMentions = (
   context: FlowContext,
   instructionGlobs: readonly string[]
 ): string | undefined => {
-  if (instructionGlobs.length === 0) return '';
-
   // Colour codes in the output would split a page path from its match.
   const result = git(
     context,
@@ -147,8 +145,9 @@ const instructionWikiMentions = (
 /**
  * Whether a file is instruction prose: an `instruction` glob, or a wiki page
  * whose whole path an instruction file names. Unreadable classes or
- * instruction files make every file instruction prose, so none is proven
- * prose only.
+ * instruction files, or classes naming no instruction glob (a file kept from
+ * before the class existed), make every file instruction prose, so none is
+ * proven prose only.
  */
 export const instructionProseFor = (
   context: FlowContext,
@@ -157,6 +156,9 @@ export const instructionProseFor = (
   if (!classes.ok) return () => true;
 
   const {instruction} = classes.classes;
+
+  if (instruction.length === 0) return () => true;
+
   const matches = globMatcher(instruction);
   const mentions = instructionWikiMentions(context, instruction);
 

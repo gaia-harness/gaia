@@ -17,6 +17,7 @@ const FOLDER = '/f';
 type World = {
   diffFails?: boolean;
   fixPaths?: string[];
+  isGitTooOld?: boolean;
   namesFail?: boolean;
   protectedPaths?: string[];
 };
@@ -34,7 +35,9 @@ const answer =
         : fail('', 1);
     }
 
-    if (args.includes('check-attr')) return ok('');
+    if (args.includes('check-attr')) {
+      return world.isGitTooOld === true ? fail('unknown option', 129) : ok('');
+    }
 
     // HEAD's enforcement list.
     if (args.includes('show')) return ok('ENFORCEMENT_PATHS=(\n)\n');
@@ -128,6 +131,39 @@ describe('the first review', () => {
     expect(
       context.effects.files.get(scoped.scope?.priorFindingsFile ?? '')
     ).toContain('standing');
+  });
+
+  test('a delta keeps PR-body findings from the code reviewer', () => {
+    const context = contextFor();
+
+    context.state.tier = delta({
+      priorFindings: [
+        {file: 'PR body', severity: 'Minor', summary: 'the body overclaims'},
+        {file: 'src/x.ts', severity: 'Minor', summary: 'standing'},
+      ],
+    });
+
+    const scoped = firstReviewRange(context, {isSpecialist: false});
+    const prior = context.effects.files.get(
+      scoped.scope?.priorFindingsFile ?? ''
+    );
+
+    expect(prior).toContain('standing');
+    expect(prior).not.toContain('the body overclaims');
+  });
+
+  test('a git too old for the narrowed scope widens to full and logs why', () => {
+    const context = contextFor({isGitTooOld: true});
+
+    context.state.tier = delta();
+    firstReviewRange(context, {isSpecialist: false});
+
+    expect(context.state.tier).toMatchObject({tier: 'full'});
+    expect(
+      [...context.effects.files.values()].some((text) =>
+        text.includes('scope-git-too-old')
+      )
+    ).toBe(true);
   });
 
   test.each<[string, World, boolean, string]>([
@@ -507,6 +543,33 @@ describe('the record fields', () => {
       ).findings
     ).toEqual([]);
   });
+
+  test.each<[string, string | undefined, string[]]>([
+    ['without a PR review carries', undefined, ['the body overclaims']],
+    ['with a PR review does not carry', 'd'.repeat(40), []],
+  ])(
+    'a delta %s the PR-body findings its seed left',
+    (_kind, prReviewedHead, expected) => {
+      const fields = tierFields(
+        summary({
+          prReviewedHead,
+          reviewedHead: 'e'.repeat(40),
+          tier: delta({
+            priorFindings: [
+              {
+                file: 'PR body',
+                severity: 'Minor',
+                summary: 'the body overclaims',
+              },
+              {file: 'src/x.ts', severity: 'Minor', summary: 'standing'},
+            ],
+          }),
+        })
+      );
+
+      expect(fields.findings?.map((entry) => entry.summary)).toEqual(expected);
+    }
+  );
 
   test('the prose tier carries what its seed left', () => {
     expect(

@@ -29639,13 +29639,21 @@ import path16 from "node:path";
 var BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
 var QUOTED_PATH = /^(?:([`"'])(.+?)\1|“(.+?)”|‘(.+?)’)/u;
 var EXTENSION_PATH = /^.*?\.[\p{L}\p{N}]+(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))/u;
+var QUOTED_NAME_REST = new RegExp("^\\s[^./:;,()[\\]@#]*\\.\\p{L}[\\p{L}\\p{N}]*(?=$|[^\\p{L}\\p{M}\\p{N}._/$~+-]|\\.(?![\\p{L}\\p{N}]))", "u");
+var BARE_NAME_REST = /^(?:\s+(?!(?:and|at|by|from|in|lines?|per|see|via)(?![\p{L}\p{N}]))[^\s./:;,()[\]@#]+)+\.mdx?(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))/u;
 var PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
 var citedPath = (cited) => {
   const trimmed = cited.trim();
   const match = QUOTED_PATH.exec(trimmed);
   const quoted2 = match?.[2] ?? match?.[3] ?? match?.[4];
   const unwrapped2 = (quoted2?.trim() ?? trimmed).replace(BEFORE_PATH, "");
-  return EXTENSION_PATH.exec(unwrapped2)?.[0] ?? PATH_TOKEN.exec(unwrapped2)?.[0] ?? "";
+  let named = EXTENSION_PATH.exec(unwrapped2)?.[0];
+  if (named === void 0) return PATH_TOKEN.exec(unwrapped2)?.[0] ?? "";
+  const nameRest = quoted2 === void 0 ? BARE_NAME_REST : QUOTED_NAME_REST;
+  for (let rest = nameRest.exec(unwrapped2.slice(named.length)); rest !== null; rest = nameRest.exec(unwrapped2.slice(named.length))) {
+    named += rest[0];
+  }
+  return named;
 };
 var spellings = (file2) => {
   const normal = path16.resolve(file2);
@@ -30990,7 +30998,6 @@ var fullAuditReasons = (context, files) => {
   });
 };
 var instructionWikiMentions = (context, instructionGlobs) => {
-  if (instructionGlobs.length === 0) return "";
   const result = git(
     context,
     "-c",
@@ -31011,6 +31018,7 @@ var instructionWikiMentions = (context, instructionGlobs) => {
 var instructionProseFor = (context, classes) => {
   if (!classes.ok) return () => true;
   const { instruction } = classes.classes;
+  if (instruction.length === 0) return () => true;
   const matches = globMatcher(instruction);
   const mentions = instructionWikiMentions(context, instruction);
   if (mentions === void 0) return () => true;
@@ -31122,6 +31130,17 @@ var findSeed = (context, { driver, records }) => {
     (record2) => isAncestor(context, record2.head) && isAncestor(context, record2.reviewed_head ?? record2.head)
   );
 };
+var whySeedUnusable = (seed, {
+  isSpecialist,
+  records
+}) => {
+  if (records.some(
+    (record2) => record2.written_at.localeCompare(seed.written_at) > 0 && (record2.findings?.length ?? 0) > 0
+  )) {
+    return "a newer record on this pull request than the one to start from leaves findings standing";
+  }
+  return isSpecialist && seed.route !== "specialist" ? "the earlier record was not a specialist audit" : void 0;
+};
 var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
 var isBesideTest = (context, file2) => {
   const folder = path26.posix.dirname(file2);
@@ -31185,9 +31204,8 @@ var planTier = (context, { driver, isSpecialist }) => {
   if (seed?.reviewed_head === void 0 || seed.findings === void 0) {
     return full("no earlier reviewed record on this branch");
   }
-  if (isSpecialist && seed.route !== "specialist") {
-    return full("the earlier record was not a specialist audit");
-  }
+  const unusable = whySeedUnusable(seed, { isSpecialist, records });
+  if (unusable !== void 0) return full(unusable);
   const ancestor = seed.reviewed_head;
   const since = ancestor.slice(0, 9);
   const paths = branchChangesSince(context, ancestor);
@@ -32644,6 +32662,14 @@ import path34 from "node:path";
 import path33 from "node:path";
 var ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
 var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+var UNKNOWN_OPTION_EXIT = 129;
+var logOldGit = (context, exitCode) => {
+  if (exitCode !== UNKNOWN_OPTION_EXIT) return;
+  logEvent(context, {
+    kind: "scope-git-too-old",
+    reason: "this git rejects the attribute-source options a narrowed review needs; upgrade to git 2.41 or newer"
+  });
+};
 var generatedPaths = (context, revision, paths) => {
   if (paths.length === 0) return /* @__PURE__ */ new Set();
   const checked = git(
@@ -32656,7 +32682,10 @@ var generatedPaths = (context, revision, paths) => {
     "--",
     ...paths
   );
-  if (checked.exitCode !== 0) return void 0;
+  if (checked.exitCode !== 0) {
+    logOldGit(context, checked.exitCode);
+    return void 0;
+  }
   const fields = checked.stdout.split("\0");
   return new Set(
     fields.filter(
@@ -32712,7 +32741,10 @@ var writeReviewScope = (context, {
     "--",
     ...shown.map((file2) => `:(literal)${file2}`)
   );
-  if (diff !== void 0 && diff.exitCode !== 0) return void 0;
+  if (diff !== void 0 && diff.exitCode !== 0) {
+    logOldGit(context, diff.exitCode);
+    return void 0;
+  }
   if (diff?.stdout.split("\n").some((line) => line.startsWith("Binary files "))) {
     return void 0;
   }
@@ -32775,7 +32807,11 @@ var narrowToDelta = (context, bundle) => {
     from: since,
     label: "pr-review",
     paths,
-    priorFindings: recheckRunFindings(context.state.findings),
+    priorFindings: [
+      ...recheckRunFindings(context.state.findings),
+      // Only this reviewer can see the body the seed's findings are about.
+      ...plan.priorFindings.filter((finding) => finding.file === PR_BODY_FILE)
+    ],
     to: "HEAD"
   });
   const delta = scope === void 0 ? void 0 : context.effects.readFile(scope.contextFile);
@@ -33404,7 +33440,10 @@ var firstReviewRange = (context, { isSpecialist }) => {
     from: plan.ancestor,
     label: "review",
     paths: plan.paths,
-    priorFindings: plan.priorFindings,
+    // This reviewer cannot see the PR body; the PR review re-checks those.
+    priorFindings: plan.priorFindings.filter(
+      (finding) => finding.file !== PR_BODY_FILE
+    ),
     to: "HEAD"
   });
   if (scope === void 0) {
@@ -35699,15 +35738,10 @@ var tierFields = (published) => {
   const narrow = plan.tier === "full" ? void 0 : plan;
   const reviewedHead = published.findings.some((finding) => finding.isSecurity) ? void 0 : published.reviewedHead;
   const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
+  const carried = narrow === void 0 || holdsSecurity(published.findings) ? [] : narrow.tier === "prose" ? narrow.priorFindings : published.prReviewedHead === void 0 ? narrow.priorFindings.filter((finding) => finding.file === PR_BODY_FILE) : [];
   return {
     ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
-    findings: [
-      // The prose tier runs no code review, so what the seed left still stands,
-      // unless this run raised a security finding: the seed's findings were
-      // never checked against it, and the next run is full anyway.
-      ...narrow?.tier === "prose" && !holdsSecurity(published.findings) ? narrow.priorFindings : [],
-      ...recheckFindings(published.findings)
-    ],
+    findings: [...carried, ...recheckFindings(published.findings)],
     pr_reviewed: prReviewedHead !== void 0,
     ...prReviewedHead === void 0 ? {} : { pr_reviewed_head: prReviewedHead },
     reviewed: reviewedHead !== void 0,
@@ -60867,7 +60901,10 @@ var passthroughFailure = (options) => {
 };
 var OUT_OF_SCOPE_DESCRIPTION = "skipped: out of scope";
 var NETWORK_TIMEOUT_MILLISECONDS = 6e4;
-var PATH_CLASSES_KEY_REFUSAL = "hold a key that is not a class";
+var PATH_CLASSES_REFUSALS = [
+  "hold a key that is not a class",
+  "hold a glob with ? or ["
+];
 var PullRequestRecordSchema = external_exports.object({
   baseRefName: external_exports.string().min(1),
   files: external_exports.array(external_exports.object({ path: external_exports.string() })),
@@ -61012,7 +61049,8 @@ var postOutOfScopeStamp = (options) => {
     { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
   if (!commandSucceeded(classes)) {
-    return safeOutput2(classes.stderr).includes(PATH_CLASSES_KEY_REFUSAL) ? stopPost({
+    const stderr = safeOutput2(classes.stderr);
+    return PATH_CLASSES_REFUSALS.some((refusal) => stderr.includes(refusal)) ? stopPost({
       nextStep: "then run gaia wiki chain finish again",
       reason: failureDetail(classes),
       state: "refused"

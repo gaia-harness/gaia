@@ -10,7 +10,7 @@ import {recheckRunFindings, writeReviewScope} from './review-scope.js';
 import {addFindings} from './review.js';
 import {holdsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, timeStage} from './state.js';
+import {logEvent, PR_BODY_FILE, timeStage} from './state.js';
 import {callStep, git, makeTempDirectory, parseArray} from './step-helpers.js';
 import {branchChangesSince} from './tier-paths.js';
 import {DELTA_PROMPT} from './tier.js';
@@ -53,7 +53,11 @@ const narrowToDelta = (
     from: since,
     label: 'pr-review',
     paths,
-    priorFindings: recheckRunFindings(context.state.findings),
+    priorFindings: [
+      ...recheckRunFindings(context.state.findings),
+      // Only this reviewer can see the body the seed's findings are about.
+      ...plan.priorFindings.filter((finding) => finding.file === PR_BODY_FILE),
+    ],
     to: 'HEAD',
   });
   const delta =
