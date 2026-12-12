@@ -80,9 +80,13 @@ const instructionWikiMentions = (
 ): string | undefined => {
   if (instructionGlobs.length === 0) return '';
 
+  // Colour codes in the output would split a page path from its match.
   const result = git(
     context,
+    '-c',
+    'color.ui=never',
     'grep',
+    '--no-color',
     '-h',
     '-F',
     '-e',

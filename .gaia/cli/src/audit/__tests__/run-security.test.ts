@@ -343,6 +343,21 @@ describe('a scoped review that re-reports a finding by its id', () => {
     expect(context.state.findings).toHaveLength(3);
     expect([open?.outcome, fixed?.outcome]).toEqual(['open', 'open']);
   });
+
+  test('carries its security flag and higher severity onto the original', () => {
+    const context = flowContext();
+    const [earlier] = addFindings(context, 'review', [
+      {file: 'src/a.ts', severity: 'Minor', summary: 'plain'},
+    ]);
+
+    addFindings(context, 'fix-review-1', [
+      {file: 'src/a.ts', id: earlier!.id, security: true, severity: 'Major'},
+    ]);
+
+    expect(context.state.findings).toHaveLength(1);
+    expect([earlier?.isSecurity, earlier?.severity]).toEqual([true, 'Major']);
+    expect(context.effects.files.has(SEEN)).toBe(true);
+  });
 });
 
 describe('the pull request security marker', () => {
@@ -396,6 +411,88 @@ const published = (overrides: Partial<AuditSummary>): FakeEffects => {
 
   return effects;
 };
+
+describe('a re-report of an earlier finding that flags it security', () => {
+  test.each([
+    {name: 'an open finding, same file', outcome: 'open', reported: 'src/a.ts'},
+    {
+      name: 'a fixed finding, same file',
+      outcome: 'fixed',
+      reported: 'src/a.ts',
+    },
+    {
+      name: 'an open finding, another file',
+      outcome: 'open',
+      reported: 'src/b.ts',
+    },
+    {
+      name: 'a fixed finding, another file',
+      outcome: 'fixed',
+      reported: 'src/b.ts',
+    },
+    {name: 'an open finding, no file', outcome: 'open', reported: ''},
+  ] as const)(
+    'marks it security in the public output and writes the marker: $name',
+    async ({outcome, reported}) => {
+      const reasoning = 'the open hole';
+      const upstream = worldEffects(newWorld());
+      const context = worldContext(
+        upstream,
+        scriptedCalls([() => ({structured: {decision: 'park', reasoning}})])
+          .call,
+        {pr: 12}
+      );
+      const [earlier] = addFindings(context, 'review', [
+        {file: 'src/a.ts', severity: 'Minor', summary: 'the earlier report'},
+        {file: 'src/z.ts', summary: 'an unrelated note'},
+      ]);
+
+      await judgeFinding(context, earlier!, 'still standing');
+      earlier!.outcome = outcome;
+
+      expect(upstream.files.has(SEEN)).toBe(false);
+      expect(publicRulings(context).join('\n')).toContain(reasoning);
+
+      addFindings(context, 'fix-review-1', [
+        {
+          file: reported,
+          id: earlier!.id,
+          security: true,
+          severity: 'Major',
+          summary: 'the earlier report',
+        },
+      ]);
+
+      expect([earlier!.isSecurity, earlier!.severity]).toEqual([true, 'Major']);
+      expect(upstream.files.has(SEEN)).toBe(true);
+
+      const rulings = publicRulings(context);
+      const effects = published({
+        findings: context.state.findings,
+        reason: 'a park',
+        rulings,
+        verdict: 'parked',
+      });
+      const comment = effects.files.get(`${FOLDER}/pr-comment.md`);
+
+      expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
+        'the earlier report'
+      );
+      // The unrelated finding shows the comment does list findings.
+      expect(comment).toContain('path=src/z.ts');
+
+      for (const leak of [
+        'the earlier report',
+        'path=src/a.ts',
+        `${earlier!.id} `,
+        reasoning,
+      ]) {
+        expect(comment).not.toContain(leak);
+        expect(rulings.join('\n')).not.toContain(leak);
+      }
+    }
+  );
+});
 
 describe('the publish backstop keeps findings marked security out of the public summary', () => {
   test('a finding added before a security finding in its file is kept local', () => {

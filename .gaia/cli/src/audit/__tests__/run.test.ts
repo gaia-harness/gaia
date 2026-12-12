@@ -211,6 +211,25 @@ describe('the specialist route', () => {
     expect(run.log.some((line) => line.startsWith('judge'))).toBe(false);
   });
 
+  test('a fixed finding a fix review reopens takes the next fix', async () => {
+    const run = harness({reviews: {review: [MAJOR]}});
+    const {runReview} = run.steps;
+
+    run.steps.runReview = async (context, request, range) => {
+      // What a re-report by id does to the finding this run already holds.
+      if (request.step === 'fix-review-1') {
+        for (const entry of context.state.findings) entry.outcome = 'open';
+      }
+
+      return runReview(context, request, range);
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.log).toContain('fix fix-review-1');
+    expect(run.log).toContain('review fix-review-2 c1...c2');
+  });
+
   test('a Major in each of two fix reviews goes to the judge at the cap', async () => {
     const run = harness({
       reviews: {

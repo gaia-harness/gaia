@@ -104,23 +104,28 @@ const whySecurityHistory = (
 const isAncestor = (context: FlowContext, head: string): boolean =>
   git(context, 'merge-base', '--is-ancestor', head, 'HEAD').exitCode === 0;
 
-/** The readable audit records of this pull request. */
+/**
+ * The audit records of this pull request; undefined when any record cannot be
+ * read, since it could be one of this pull request's.
+ */
 const readRecords = (
   context: FlowContext,
   names: readonly string[]
-): AuditRecord[] => {
+): AuditRecord[] | undefined => {
   const directory = recordDirectory(context.mainRoot);
-
-  return names
+  const parsed = names
     .filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name))
-    .map((name) => {
-      const parsed = auditRecordSchema.safeParse(
+    .map((name) =>
+      auditRecordSchema.safeParse(
         parseJson(context.effects.readFile(path.join(directory, name)) ?? '')
-      );
+      )
+    );
 
-      return parsed.success ? parsed.data : undefined;
-    })
-    .filter((record): record is AuditRecord => record?.pr === context.pr);
+  if (!parsed.every((result) => result.success)) return undefined;
+
+  return parsed
+    .map((result) => result.data)
+    .filter((record) => record.pr === context.pr);
 };
 
 /**
@@ -214,6 +219,8 @@ export const planTier = (
 
   const records = readRecords(context, names);
 
+  if (records === undefined) return full('a record could not be read');
+
   // A driver that wrote no tier wrote no security-seen marker either, so a
   // security finding its run raised and fixed left no trace.
   if (records.some((record) => record.tier === undefined)) {
@@ -267,7 +274,9 @@ export const planTier = (
     : {prReviewedHead: seed.pr_reviewed_head}),
   };
 
+  // The prose tier runs no PR review, which a specialist request asks for.
   if (
+    !isSpecialist &&
     seed.verdict === 'clean' &&
     whyNotProseTier(context, {ancestor, classes, paths}) === undefined
   ) {

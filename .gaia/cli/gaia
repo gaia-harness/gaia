@@ -30544,7 +30544,10 @@ var instructionWikiMentions = (context, instructionGlobs) => {
   if (instructionGlobs.length === 0) return "";
   const result = git(
     context,
+    "-c",
+    "color.ui=never",
     "grep",
+    "--no-color",
     "-h",
     "-F",
     "-e",
@@ -30620,12 +30623,13 @@ var whySecurityHistory = (context, names) => {
 var isAncestor = (context, head) => git(context, "merge-base", "--is-ancestor", head, "HEAD").exitCode === 0;
 var readRecords = (context, names) => {
   const directory = recordDirectory(context.mainRoot);
-  return names.filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name)).map((name) => {
-    const parsed = auditRecordSchema.safeParse(
+  const parsed = names.filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name)).map(
+    (name) => auditRecordSchema.safeParse(
       parseJson(context.effects.readFile(path23.join(directory, name)) ?? "")
-    );
-    return parsed.success ? parsed.data : void 0;
-  }).filter((record2) => record2?.pr === context.pr);
+    )
+  );
+  if (!parsed.every((result) => result.success)) return void 0;
+  return parsed.map((result) => result.data).filter((record2) => record2.pr === context.pr);
 };
 var findSeed = (context, { driver, records }) => {
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
@@ -30669,6 +30673,7 @@ var planTier = (context, { driver, isSpecialist }) => {
   const securityHistory = whySecurityHistory(context, names);
   if (securityHistory !== void 0) return full(securityHistory);
   const records = readRecords(context, names);
+  if (records === void 0) return full("a record could not be read");
   if (records.some((record2) => record2.tier === void 0)) {
     return full(
       "an earlier run on this pull request predates the security-seen marker"
@@ -30704,7 +30709,7 @@ var planTier = (context, { driver, isSpecialist }) => {
     priorFindings: seed.findings,
     ...seed.pr_reviewed_head === void 0 ? {} : { prReviewedHead: seed.pr_reviewed_head }
   };
-  if (seed.verdict === "clean" && whyNotProseTier(context, { ancestor, classes, paths }) === void 0) {
+  if (!isSpecialist && seed.verdict === "clean" && whyNotProseTier(context, { ancestor, classes, paths }) === void 0) {
     return { ...scope, reason: `prose only since ${since}`, tier: "prose" };
   }
   return { ...scope, reason: `changes since ${since}`, tier: "delta" };
@@ -30819,14 +30824,27 @@ var repoRelative = ({ mainRoot, root }, file2) => {
   }
   return file2;
 };
-var absorbReReport = (findings, entry) => {
-  const original = findings.find((finding) => finding.id === entry.id);
-  if (original === void 0) return false;
+var absorbReReport = (context, entry) => {
+  const original = context.state.findings.find(
+    (finding) => finding.id === entry.id
+  );
+  if (original === void 0) return void 0;
   if (original.outcome === "fixed") {
     original.outcome = "open";
     original.notes.push("re-reported after its fix");
   }
-  return true;
+  if (typeof entry.severity === "string") {
+    const severity = readSeverity(entry.severity);
+    if (severities.indexOf(severity) < severities.indexOf(original.severity)) {
+      original.severity = severity;
+    }
+  }
+  if (entry.security !== true) {
+    return { isElsewhere: false, original };
+  }
+  original.isFlaggedSecurity = true;
+  const file2 = repoRelative(context, stringOrEmpty(entry.file));
+  return { isElsewhere: file2 !== "" && file2 !== original.file, original };
 };
 var addFindings = (context, source, raw) => {
   const { findings } = context.state;
@@ -30834,9 +30852,15 @@ var addFindings = (context, source, raw) => {
   const sha2 = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha2) ? sha2 : "";
   let count = findings.filter((finding) => finding.source === source).length;
+  const reFlagged = [];
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
-  ).filter((entry) => !absorbReReport(findings, entry)).map((entry) => {
+  ).filter((entry) => {
+    const reReport = absorbReReport(context, entry);
+    if (reReport === void 0) return true;
+    if (entry.security === true) reFlagged.push(reReport.original);
+    return reReport.isElsewhere;
+  }).map((entry) => {
     count += 1;
     return {
       category: stringOrEmpty(entry.category) || "defect",
@@ -30856,7 +30880,9 @@ var addFindings = (context, source, raw) => {
   });
   findings.push(...added);
   markRunSecurity(findings, runSecuritySet(findings));
-  if (added.some((finding) => finding.isSecurity)) markSecuritySeen(context);
+  if ([...reFlagged, ...added].some((finding) => finding.isSecurity)) {
+    markSecuritySeen(context);
+  }
   return added;
 };
 var runReview = async (context, { label, scope, step }, range) => {
@@ -32246,7 +32272,14 @@ var toRecordFinding = ({
   summary
 });
 var isRecheckable = (finding) => !finding.isSecurity && (finding.outcome === "open" || finding.outcome === "fixed");
-var recheckFindings = (findings) => findings.filter(isRecheckable).map((finding) => toRecordFinding(finding));
+var LEFT_STANDING = [
+  "polish",
+  "protected",
+  "recorded"
+];
+var recheckFindings = (findings) => findings.filter(
+  (finding) => isRecheckable(finding) || !finding.isSecurity && LEFT_STANDING.includes(finding.outcome)
+).map((finding) => toRecordFinding(finding));
 var recheckRunFindings = (findings) => findings.filter(isRecheckable).map((finding) => ({ id: finding.id, ...toRecordFinding(finding) }));
 
 // src/audit/pr-review.ts
@@ -32904,12 +32937,22 @@ var fixAndHold = async (flow, label, findings) => {
   flow.heldOut.push(...fix.heldOut);
   return fix;
 };
+var withReopened = async (context, review) => {
+  const fixed = context.state.findings.filter(
+    (finding) => finding.outcome === "fixed"
+  );
+  const added = await review();
+  return [...fixed.filter((finding) => finding.outcome === "open"), ...added];
+};
 var reviewFix = async (flow, step, fix) => {
   const { range, scope } = fixReviewRange(flow.context, step, fix);
-  const found = await flow.steps.runReview(
+  const found = await withReopened(
     flow.context,
-    { label: "Fix review", scope, step },
-    range
+    async () => flow.steps.runReview(
+      flow.context,
+      { label: "Fix review", scope, step },
+      range
+    )
   );
   await flow.steps.challengeFindings(flow.context, found);
   return found;
@@ -32925,7 +32968,7 @@ var followRedirect = async (flow, finding, approach) => {
   }
   if (isProtectedCritical(finding)) parkProtectedCritical([finding]);
   const found = await reviewFix(flow, `${label}-fix-review`, fix);
-  const standing = confirmedFindings([...found, finding]);
+  const standing = confirmedFindings([.../* @__PURE__ */ new Set([...found, finding])]);
   const [stands] = standing;
   if (stands !== void 0) {
     throw park2(
@@ -33006,7 +33049,10 @@ var reviewOnce = async (flow, label, fix) => {
 };
 var prReviewPath = async (flow) => {
   const { context, steps } = flow;
-  const found = await steps.runPrReview(context);
+  const found = await withReopened(
+    context,
+    async () => steps.runPrReview(context)
+  );
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = "recorded";
   }

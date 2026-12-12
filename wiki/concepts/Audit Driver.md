@@ -36,18 +36,19 @@ Before its first review, a run plans its tier, and anything the plan cannot esta
 
 - **Full**: the whole branch, as above.
 - **Delta**: only what changed since an earlier run's reviewed head. The seed is the newest record for this pull request that the main checkout's driver wrote, that is not interrupted, whose first review finished, that names `reviewed_head`, and whose `reviewed_head` is an ancestor of HEAD. The delta is the paths changed since that head that the branch's own diff holds. The review reads each changed hunk with its whole enclosing function or section (`git diff -W` with GAIA's attribute file, selecting git's markdown and bash drivers, in place of the repository's `.gitattributes`; a file the merge base marks `linguist-generated` is listed by name only), plus the seed's non-security findings to re-check (`.gaia/audit/prompts/review-delta.md`). If the scope cannot be written, the run widens to full and logs `tier-widened`. A specialist run over a default seed is full. When the seed's chain ran a PR review, the PR review covers only the changes since the head that review read, unless the run holds a security finding.
-- **Prose**: a delta after a clean seed, with no merge commit since it, where every changed path is non-instruction Markdown that the driver proves prose only. It runs the final gate, the prose check and the CI wait, with no code review. A comment-only change to code is a delta.
+- **Prose**: a delta after a clean seed, with no merge commit since it, where every changed path is non-instruction Markdown that the driver proves prose only. It runs the final gate, the prose check and the CI wait, with no code review. A comment-only change to code is a delta, and a `--specialist` run never takes the prose tier.
 
 A run is always full when:
 - the pull request has ever raised a security finding: the `security-seen-<pr>` marker in the records folder, written the moment a finding is marked security, or a non-empty security record;
 - a record for the pull request carries no `tier`: the driver that wrote it wrote no marker either;
+- any record in the records folder cannot be read or does not match the record schema;
 - a delta path is protected or an enforcement path, or its class cannot be read;
 - the merge base has no path classes or no `review-delta.md`;
 - it is the rerun after an accepted park.
 
-Records carry no security finding forward.
+Records carry no security finding forward. They do carry the other findings a run leaves recorded, polish or protected, so the next narrow run re-checks them.
 
-Within a run, each fix review reads the fix commits with their enclosing function or section, plus the run's open and fixed non-security findings, each with its id; a finding the review re-reports by id is not added again, and a fixed one it re-reports reopens. It re-reviews the whole branch when a fix touches a protected or enforcement path. Once the run holds a security finding, fix reviews read the plain fix range and no earlier findings.
+Within a run, each fix review reads the fix commits with their enclosing function or section, plus the run's open and fixed non-security findings, each with its id; a finding the review re-reports by id is not added again (unless the re-report flags security in another file), a security flag or higher severity on it carries over, and a fixed one it re-reports reopens and takes the next fix. It re-reviews the whole branch when a fix touches a protected or enforcement path. Once the run holds a security finding, fix reviews read the plain fix range and no earlier findings.
 
 A finding in a file that holds a non-refuted security finding from the same run is kept out of the public summary, whatever the reviewer's flag. This is checked as findings are added and again before publishing.
 

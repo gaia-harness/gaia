@@ -248,6 +248,27 @@ describe('the record fields', () => {
     });
   });
 
+  test('carries what a run left standing, never a refuted or disputed finding', () => {
+    const fields = tierFields(
+      summary({
+        findings: [
+          finding({outcome: 'recorded', summary: 'recorded'}),
+          finding({outcome: 'polish', summary: 'polish'}),
+          finding({outcome: 'protected', summary: 'protected'}),
+          finding({outcome: 'disputed', summary: 'disputed'}),
+          finding({outcome: 'refuted', summary: 'refuted'}),
+        ],
+        reviewedHead: 'e'.repeat(40),
+      })
+    );
+
+    expect(fields.findings?.map((entry) => entry.summary)).toEqual([
+      'recorded',
+      'polish',
+      'protected',
+    ]);
+  });
+
   test('a run that raised a security finding is not reviewed for the next run', () => {
     const fields = tierFields(
       summary({

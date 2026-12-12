@@ -56,6 +56,20 @@ const fixAndHold = async (
   return fix;
 };
 
+// A review's findings, after any fixed one it reopened by re-reporting it: that
+// fix did not hold, so the next fix takes it again.
+const withReopened = async (
+  context: FlowContext,
+  review: () => Promise<Finding[]>
+): Promise<Finding[]> => {
+  const fixed = context.state.findings.filter(
+    (finding) => finding.outcome === 'fixed'
+  );
+  const added = await review();
+
+  return [...fixed.filter((finding) => finding.outcome === 'open'), ...added];
+};
+
 // Reviews what `fix` committed and challenges what the review raised.
 const reviewFix = async (
   flow: Flow,
@@ -63,10 +77,12 @@ const reviewFix = async (
   fix: FixOutcome
 ): Promise<Finding[]> => {
   const {range, scope} = fixReviewRange(flow.context, step, fix);
-  const found = await flow.steps.runReview(
-    flow.context,
-    {label: 'Fix review', scope, step},
-    range
+  const found = await withReopened(flow.context, async () =>
+    flow.steps.runReview(
+      flow.context,
+      {label: 'Fix review', scope, step},
+      range
+    )
   );
 
   await flow.steps.challengeFindings(flow.context, found);
@@ -96,7 +112,8 @@ const followRedirect = async (
   if (isProtectedCritical(finding)) parkProtectedCritical([finding]);
 
   const found = await reviewFix(flow, `${label}-fix-review`, fix);
-  const standing = confirmedFindings([...found, finding]);
+  // A re-report that reopens `finding` puts it in `found` too.
+  const standing = confirmedFindings([...new Set([...found, finding])]);
   const [stands] = standing;
 
   if (stands !== undefined) {
@@ -234,7 +251,9 @@ export const reviewOnce = async (
 // Minors, polish and PR-body findings are recorded, never fixed.
 const prReviewPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
-  const found = await steps.runPrReview(context);
+  const found = await withReopened(context, async () =>
+    steps.runPrReview(context)
+  );
 
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = 'recorded';

@@ -165,17 +165,31 @@ const toRecordFinding = ({
 export type PriorFinding = RecordFinding & {id?: string};
 
 // Open findings, and fixed ones: a `fixed` outcome is only the fixer's claim,
-// which a review is there to test. Any other outcome is settled and not handed
-// on, nor is a security finding.
+// which a review is there to test. A security finding is never handed on.
 const isRecheckable = (finding: Finding): boolean =>
   !finding.isSecurity &&
   (finding.outcome === 'open' || finding.outcome === 'fixed');
+
+// What a run leaves standing once it has settled its open findings. A later
+// run holds none of them in its own state, so the record must carry them.
+// subset of .gaia/cli/src/audit/state.ts#findingOutcomes
+const LEFT_STANDING: readonly Finding['outcome'][] = [
+  'polish',
+  'protected',
+  'recorded',
+];
 
 /** The findings a later run's review re-checks. */
 export const recheckFindings = (
   findings: readonly Finding[]
 ): RecordFinding[] =>
-  findings.filter(isRecheckable).map((finding) => toRecordFinding(finding));
+  findings
+    .filter(
+      (finding) =>
+        isRecheckable(finding) ||
+        (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome))
+    )
+    .map((finding) => toRecordFinding(finding));
 
 /** The findings a scoped review in this run re-checks, with their ids. */
 export const recheckRunFindings = (

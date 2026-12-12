@@ -213,33 +213,59 @@ const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
   return file;
 };
 
+/** What a re-report did to the finding this run already holds under its id. */
+type ReReport = {
+  /** The re-report names a file the original does not, and flags it. */
+  isElsewhere: boolean;
+  original: Finding;
+};
+
 /**
  * Takes `entry` into the finding this run already holds under the id a scoped
- * review echoes from its prior findings, and returns whether it did. It
+ * review echoes from its prior findings; undefined when it holds none. It
  * reopens a re-reported fixed finding, since its fix did not hold; any other
- * keeps its outcome.
+ * keeps its outcome. A security flag or a higher severity on the re-report
+ * carries over, and neither is ever taken back.
  */
 const absorbReReport = (
-  findings: readonly Finding[],
+  context: FlowContext,
   entry: Record<string, unknown>
-): boolean => {
-  const original = findings.find((finding) => finding.id === entry.id);
+): ReReport | undefined => {
+  const original = context.state.findings.find(
+    (finding) => finding.id === entry.id
+  );
 
-  if (original === undefined) return false;
+  if (original === undefined) return undefined;
 
   if (original.outcome === 'fixed') {
     original.outcome = 'open';
     original.notes.push('re-reported after its fix');
   }
 
-  return true;
+  if (typeof entry.severity === 'string') {
+    const severity = readSeverity(entry.severity);
+
+    if (severities.indexOf(severity) < severities.indexOf(original.severity)) {
+      original.severity = severity;
+    }
+  }
+
+  if (entry.security !== true) {
+    return {isElsewhere: false, original};
+  }
+
+  original.isFlaggedSecurity = true;
+  const file = repoRelative(context, stringOrEmpty(entry.file));
+
+  return {isElsewhere: file !== '' && file !== original.file, original};
 };
 
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
- * returns the ones it added (a re-report by id adds none); an unknown severity
- * reads as Major so it is challenged. Every stage adds through here, so each
- * applies this run's security set.
+ * returns the ones it added. A re-report by id adds none unless it flags
+ * security in another file, which the security set has to cover. An unknown
+ * severity reads as Major so it is challenged. Every stage adds through here,
+ * so each applies this run's security set.
  */
 export const addFindings = (
   context: FlowContext,
@@ -252,12 +278,21 @@ export const addFindings = (
   const sha = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : '';
   let count = findings.filter((finding) => finding.source === source).length;
+  const reFlagged: Finding[] = [];
   const added = raw
     .filter(
       (entry): entry is Record<string, unknown> =>
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
-    .filter((entry) => !absorbReReport(findings, entry))
+    .filter((entry) => {
+      const reReport = absorbReReport(context, entry);
+
+      if (reReport === undefined) return true;
+
+      if (entry.security === true) reFlagged.push(reReport.original);
+
+      return reReport.isElsewhere;
+    })
     .map((entry): Finding => {
       count += 1;
 
@@ -285,7 +320,9 @@ export const addFindings = (
   markRunSecurity(findings, runSecuritySet(findings));
 
   // Written before anything publishes, whatever the verdict.
-  if (added.some((finding) => finding.isSecurity)) markSecuritySeen(context);
+  if ([...reFlagged, ...added].some((finding) => finding.isSecurity)) {
+    markSecuritySeen(context);
+  }
 
   return added;
 };

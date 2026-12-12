@@ -1,10 +1,15 @@
 import {describe, expect, test} from 'vitest';
-import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
+import {realEffects} from '../effects.js';
+import type {PathClassesResult} from '../path-classes.js';
 import type {AuditRecord} from '../record.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
+import {instructionProseFor} from '../tier-paths.js';
 import {planTier} from '../tier.js';
 import type {TierPlan} from '../tier.js';
 import type {RunCall} from './fake-effects.js';
@@ -18,6 +23,7 @@ const BASE = 'b'.repeat(40);
 const SEED = 'a'.repeat(40);
 const READ = 'c'.repeat(40);
 const HEAD = 'f'.repeat(40);
+const OTHER = 'e'.repeat(40);
 
 type World = {
   /** Paths the branch changed since the seed's reviewed head. */
@@ -31,6 +37,8 @@ type World = {
   /** Lines the instruction files hold that mention `wiki/`. */
   mentions?: string;
   notAncestor?: boolean;
+  /** A second listed record file; without `text` it cannot be read. */
+  otherRecord?: {text?: string};
   protectedPaths?: string[];
   protectionUnknown?: boolean;
   records?: Partial<AuditRecord>[];
@@ -65,6 +73,7 @@ const listing = (world: World): ProcessResult => {
       ...(world.records ?? [record()]).map(
         (entry) => `record-${entry.head ?? SEED}.json`
       ),
+      ...(world.otherRecord === undefined ? [] : [`record-${OTHER}.json`]),
       ...(world.seen === true ? ['security-seen-12'] : []),
       ...(world.securityRecord === undefined ? [] : ['security-12.json']),
     ].join('\n')
@@ -99,8 +108,10 @@ const shown = (world: World, spec = ''): ProcessResult => {
 
 const gitAnswer = (
   world: World,
-  rest: readonly string[]
+  args: readonly string[]
 ): ProcessResult | undefined => {
+  // Drops a leading `-c <setting>`, so the verb comes first.
+  const rest = args[0] === '-c' ? args.slice(2) : args;
   const answers: Record<string, () => ProcessResult> = {
     grep: () =>
       world.mentions === undefined ? fail('', 1) : ok(world.mentions),
@@ -160,6 +171,13 @@ const plan = (
     );
   }
 
+  if (world.otherRecord?.text !== undefined) {
+    effects.files.set(
+      `${RECORDS}/record-${OTHER}.json`,
+      world.otherRecord.text
+    );
+  }
+
   if (world.securityRecord !== undefined) {
     effects.files.set(`${RECORDS}/security-12.json`, world.securityRecord);
   }
@@ -188,6 +206,36 @@ const plan = (
 };
 
 const PROSE_PAGE: [string, string] = ['Old sentence.\n', 'New sentence.\n'];
+
+test('a named wiki page is instruction prose with git colour forced on', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'tier-colour-'));
+
+  const run = (...args: string[]): void => {
+    expect(spawnSync('git', ['-C', root, ...args]).status).toBe(0);
+  };
+
+  try {
+    run('init', '--quiet');
+    run('config', 'user.email', 'audit@example.com');
+    run('config', 'user.name', 'audit');
+    run('config', 'color.ui', 'always');
+    writeFileSync(path.join(root, 'CLAUDE.md'), 'Read wiki/A Page.md.\n');
+    run('add', 'CLAUDE.md');
+    run('commit', '--quiet', '-m', 'base');
+
+    const isInstruction = instructionProseFor(
+      {base: 'HEAD', effects: realEffects, root} as FlowContext,
+      {
+        classes: {instruction: ['CLAUDE.md'], isLegacy: false, specialist: []},
+        ok: true,
+      } as unknown as PathClassesResult
+    );
+
+    expect(isInstruction('wiki/A Page.md')).toBe(true);
+  } finally {
+    rmSync(root, {force: true, recursive: true});
+  }
+});
 
 describe('a narrow tier is planned', () => {
   test('prose only, for a reworded non-instruction page after a clean record', () => {
@@ -385,5 +433,40 @@ describe('the full audit is planned', () => {
         {isSpecialist: true}
       ).tier
     ).toBe('delta');
+  });
+
+  test('a specialist run never takes the prose tier', () => {
+    expect(
+      plan(
+        {
+          files: {'wiki/concepts/A.md': PROSE_PAGE},
+          records: [{route: 'specialist'}],
+        },
+        {isSpecialist: true}
+      ).tier
+    ).toBe('delta');
+  });
+
+  test('a record that cannot be read', () => {
+    expect(
+      plan({records: [{}, {head: 'e'.repeat(40), schema: 2 as 1}]})
+    ).toEqual({reason: 'a record could not be read', tier: 'full'});
+  });
+
+  test.each<[string, {text?: string}]>([
+    ['its file cannot be read', {}],
+    ['it is empty', {text: ''}],
+    ['it is cut off mid-write', {text: '{"schema":1,"pr":12'}],
+    ['it is not JSON', {text: 'not json'}],
+    ['it is JSON of another shape', {text: '[]'}],
+    [
+      'it has an unknown schema version',
+      {text: JSON.stringify({...record({head: OTHER}), schema: 2})},
+    ],
+  ])('a record that cannot be read: %s', (_kind, otherRecord) => {
+    expect(plan({changed: ['src/a.ts'], otherRecord})).toEqual({
+      reason: 'a record could not be read',
+      tier: 'full',
+    });
   });
 });
