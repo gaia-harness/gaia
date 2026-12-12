@@ -156,8 +156,9 @@ describe('a finding in a file holding this run security finding is security', ()
   });
 });
 
-// A tracked name that only matching git's listing reads the same from both
-// spellings: the bare one and one led by a word share no other comparison.
+// A tracked name that only matching git's listing reads the same from its
+// quoted spelling and its bare one: with no listing, the bare one is cut short
+// after `.js`, as is the one led by a word.
 const SPACED_FILE = 'notes/Next.js setup.sh';
 
 type Listing = 'fails' | 'holds the file' | 'lacks the file';
@@ -175,11 +176,12 @@ const listingContext = (
 
       if (listing === 'fails' && verb === failing) return fail();
 
-      return ok(
-        listing === 'holds the file' && verb === 'ls-files' ?
-          `${SPACED_FILE}\0`
-        : ''
-      );
+      // A later add reads only the branch diff, so that is what drops the file.
+      if (verb === 'diff') {
+        return ok(listing === 'lacks the file' ? 'src/other.ts\0' : '');
+      }
+
+      return ok(listing === 'holds the file' ? `${SPACED_FILE}\0` : '');
     },
   });
 
@@ -194,7 +196,6 @@ describe('a security finding file stays security as git listings change', () => 
       'holds the file',
       'lacks the file',
     ],
-    ['ls-files fails on a later add', 'ls-files', 'holds the file', 'fails'],
     ['the diff fails on a later add', 'diff', 'holds the file', 'fails'],
     ['ls-files fails on the first add', 'ls-files', 'fails', 'holds the file'],
     ['the diff fails on the first add', 'diff', 'fails', 'holds the file'],
@@ -208,12 +209,19 @@ describe('a security finding file stays security as git listings change', () => 
 
     head = 'e'.repeat(40);
     listing = later;
+    // The quoted one needs the flagged finding matched to the tracked file; the
+    // one led by a word needs its own match, from the files listed before.
     const added = addFindings(context, 'fix-review-1', [
-      {file: `see ${SPACED_FILE}`, summary: 'the same issue, reported again'},
+      {file: `"${SPACED_FILE}"`, summary: 'the same issue, reported again'},
+      {file: `see ${SPACED_FILE}`, summary: 'and once more'},
     ]);
     const findings = [...flagged, ...added];
 
-    expect(findings.map((finding) => finding.isSecurity)).toEqual([true, true]);
+    expect(findings.map((finding) => finding.isSecurity)).toEqual([
+      true,
+      true,
+      true,
+    ]);
 
     const published = publicRunText(
       [],
@@ -222,6 +230,7 @@ describe('a security finding file stays security as git listings change', () => 
     );
 
     expect(published.calls.map(({label}) => label)).toEqual([
+      'judge a security finding',
       'judge a security finding',
     ]);
   });
