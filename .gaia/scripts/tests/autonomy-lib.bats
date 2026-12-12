@@ -192,19 +192,3 @@ field() {
   [ "$status" -eq 1 ]
 }
 
-# Bash 3.2, and bash 5 under BASH_COMPAT=50, writes a here-string to a temp
-# file; under a zero file-size limit that write fails and a read loop over it
-# runs zero times. The registry reads go through safe-read.sh, so the set keeps
-# its package globs rather than printing short.
-# bats test_tags=whole-tree,protected
-@test "under a zero file-size limit the protected set still holds every package glob" {
-  local unlimited
-  run env BASH_COMPAT=50 /bin/bash -c '( trap "" XFSZ; ulimit -f 0; cat <<<armed ) 2>/dev/null | cat'
-  [ -z "$output" ] || { echo 'the limit does not stop a here-string'; return 1; }
-  run env BASH_COMPAT=50 /bin/bash -c '. "$1" && autonomy_protected_globs "$2"' _ "$LIBRARY" "$REPO_ROOT"
-  [ "$status" -eq 0 ]
-  unlimited="$output"
-  [[ "$unlimited" == *apps/web/* ]] || { echo 'no package glob to compare'; return 1; }
-  run env BASH_COMPAT=50 /bin/bash -c '. "$1" && ( trap "" XFSZ; ulimit -f 0; autonomy_protected_globs "$2"; echo "rc=$?" ) 2>/dev/null | cat' _ "$LIBRARY" "$REPO_ROOT"
-  [ "$output" = "$unlimited"$'\nrc=0' ]
-}

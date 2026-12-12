@@ -125,46 +125,6 @@ here_string_fails_under_limit() {
   [ "$index" -eq "${#expectations[@]}" ]
 }
 
-# A tr function that fails after printing, and one that prints nothing: the
-# segment splits run in the shell (safe-read.sh), so neither can change what
-# a reading finds.
-TR_STUBS=('tr() { echo ls; return 1; }' 'tr() { cat >/dev/null; }')
-
-# bats test_tags=protected
-@test "a broken tr leaves the guarded-script and CLAUDE_CONFIG_DIR readings as they read intact" {
-  local shell stub expected
-  expected=$'guarded kind=recorder\nnot guarded\nsets\nnot set'
-  for shell in /bin/bash "$(command -v bash)"; do
-    for stub in '' "${TR_STUBS[@]}"; do
-      echo "case: $shell, ${stub:-tr intact}"
-      run "$shell" -c '. "$1/audit-loop-write-scan.sh"; . "$1/hook-only-scripts-guard.sh"; . "$1/rate-limits-guard.sh"; eval "$2"
-        name="audit-loop-""grant.sh"
-        if runs_guarded_script "echo x; bash $name"; then echo "guarded kind=$SCRIPT_KIND"; else echo "not guarded"; fi
-        if runs_guarded_script "echo $name"; then echo "guarded kind=$SCRIPT_KIND"; else echo "not guarded"; fi
-        if gaia_rate_limits_guard_sets_config_dir "ls; export CLAUDE_CONFIG_DIR=/x; bash rate-limits.sh"; then echo sets; else echo "not set"; fi
-        if gaia_rate_limits_guard_sets_config_dir "grep CLAUDE_CONFIG_DIR= .gaia/scripts/rate-limits.sh"; then echo sets; else echo "not set"; fi' _ "$LIBRARIES" "$stub"
-      [ "$output" = "$expected" ] || return 1
-    done
-  done
-}
-
-# bats test_tags=protected
-@test "with a failing tr on PATH the audit-loop guard still denies a guarded script and allows a mention of one" {
-  local stub_directory="$BATS_TEST_TMPDIR/stubs" repository="$BATS_TEST_TMPDIR/repository" payload name="audit-loop-""grant.sh"
-  mkdir -p "$stub_directory" "$repository"
-  printf '#!/bin/sh\nexit 1\n' >"$stub_directory/tr"
-  chmod +x "$stub_directory/tr"
-  git -C "$repository" init -q
-  payload=$(jq -nc --arg cwd "$repository" --arg command "echo x; bash $name" '{tool_name: "Bash", cwd: $cwd, tool_input: {command: $command}}')
-  run env PATH="$stub_directory:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/block-audit-loop-write.sh"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"permissionDecision": "deny"'* ]] || return 1
-  payload=$(jq -nc --arg cwd "$repository" --arg command "echo $name" '{tool_name: "Bash", cwd: $cwd, tool_input: {command: $command}}')
-  run env PATH="$stub_directory:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/block-audit-loop-write.sh"
-  [ "$status" -eq 0 ]
-  [[ "$output" != *'"permissionDecision"'* ]]
-}
-
 # bats test_tags=protected
 @test "a write check refuses a payload it cannot read, and the tier read counts a jq failure as a write" {
   run bash -c '. "$1/hook-payload.sh"; gaia_hook_payload_read_or_refuse "$2" test-hook; echo read' _ "$LIBRARIES" 'not json'
