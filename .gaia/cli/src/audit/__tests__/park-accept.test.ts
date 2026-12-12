@@ -191,7 +191,7 @@ describe('a park that stopped on findings', () => {
       findings: [
         finding({id: 'review#3', isSecurity: true, outcome: 'fixed'}),
         finding({id: 'review#4', isSecurity: true, outcome: 'recorded'}),
-        finding({id: 'review#5', outcome: 'recorded'}),
+        finding({file: 'src/b.ts', id: 'review#5', outcome: 'recorded'}),
       ],
     });
 
@@ -689,6 +689,11 @@ describe('accepts', () => {
       'worthiness',
       'CI wait',
     ]);
+    // The planner never runs here: its own reasons would name a record or
+    // the path classes, not the accept.
+    expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+      '"reason":"the stages an accepted park cut short","stage":"tier","tier":"full"'
+    );
   });
 
   test('an accept recorded after preflight read it does not end the run', async () => {

@@ -226,6 +226,15 @@ describe('specialistAuditSignal: changed paths', () => {
     );
   });
 
+  test.each([{instruction: ['docs/?.md']}, {audited: ['src/[ab].ts']}])(
+    'a glob holding ? or [ is a driver error: %j',
+    (classes) => {
+      const signalFile = JSON.stringify({...classes, schema: 1});
+
+      expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow('holds ? or [');
+    }
+  );
+
   test('a null class the shell reader takes as empty is accepted', () => {
     const signalFile = JSON.stringify({lightHardFull: null, schema: 1});
 

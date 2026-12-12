@@ -6,7 +6,8 @@ import {logEvent} from './state.js';
 
 const ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
 
-const ENFORCEMENT_LIST_PATH = '.gaia/scripts/audit-fix-verify-state-lib.sh';
+export const ENFORCEMENT_LIST_PATH =
+  '.gaia/scripts/audit-fix-verify-state-lib.sh';
 
 /**
  * The fix verifier's ENFORCEMENT_PATHS, read from its own definition in the

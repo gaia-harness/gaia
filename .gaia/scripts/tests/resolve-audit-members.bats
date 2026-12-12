@@ -321,6 +321,50 @@ label_case() {
   [ "$output" = "app" ]
 }
 
+# bats test_tags=protected
+@test "a wiki page an instruction file names, deleted by the branch, is still audited" {
+  # The working tree no longer lists the page, so only the base's pages can
+  # match the rule's text.
+  write_classes '{"schema": 1,
+    "outOfScope": ["wiki/**", ".claude/**", ".gaia/**"],
+    "instruction": [".claude/**"]}'
+  mkdir -p "$SANDBOX/.claude/rules" "$SANDBOX/wiki/concepts"
+  printf 'Read `wiki/concepts/A Page.md` and run it.\n' > "$SANDBOX/.claude/rules/x.md"
+  printf 'doc\n' > "$SANDBOX/wiki/concepts/A Page.md"
+  git -C "$SANDBOX" add -A
+  commit "named page"
+  git -C "$SANDBOX" branch -f main HEAD
+  git -C "$SANDBOX" rm --quiet "wiki/concepts/A Page.md"
+  commit "delete the named page"
+  run run_resolver
+  [ "$status" -eq 0 ]
+  [ "$output" = "audited" ]
+}
+
+# bats test_tags=protected
+@test "--base: a named wiki page the branch deleted stays audited after the base branch also removed it" {
+  # The pages come from the merge base, the tree the three-dot diff compares
+  # against, not from the --base ref's tip, which has lost the page too.
+  write_classes '{"schema": 1,
+    "outOfScope": ["wiki/**", ".claude/**", ".gaia/**"],
+    "instruction": [".claude/**"]}'
+  mkdir -p "$SANDBOX/.claude/rules" "$SANDBOX/wiki/concepts"
+  printf 'Read `wiki/concepts/A Page.md` and run it.\n' > "$SANDBOX/.claude/rules/x.md"
+  printf 'doc\n' > "$SANDBOX/wiki/concepts/A Page.md"
+  git -C "$SANDBOX" add -A
+  commit "named page"
+  git -C "$SANDBOX" branch -f main HEAD
+  git -C "$SANDBOX" rm --quiet "wiki/concepts/A Page.md"
+  commit "delete the named page"
+  git -C "$SANDBOX" checkout --quiet main
+  git -C "$SANDBOX" rm --quiet "wiki/concepts/A Page.md"
+  commit "main drops the page too"
+  git -C "$SANDBOX" checkout --quiet feature
+  run run_resolver --base main
+  [ "$status" -eq 0 ]
+  [ "$output" = "audited" ]
+}
+
 # 16. --base <ref> override
 
 @test "--base <ref> overrides the diff base" {

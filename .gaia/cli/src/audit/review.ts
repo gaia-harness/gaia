@@ -4,10 +4,15 @@ import picomatch from 'picomatch';
  * brief, the severity request and every checklist whose globs the range
  * touches appended, and its findings added to the audit's state.
  */
-import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
+import {absorbReReport, namedSeverity} from './re-report.js';
+import {repoRelative} from './repo-relative.js';
+import type {ReviewScope} from './review-scope.js';
+import {markRunSecurity, runSecuritySet} from './run-security.js';
+import {scopePrompt} from './scope-prompt.js';
+import {markSecuritySeen} from './security-seen.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {logEvent, severities} from './state.js';
 import {callStep, git, parseArray, stringOrEmpty} from './step-helpers.js';
@@ -112,8 +117,7 @@ const changedPathsOf = (
 
 const reviewPrompt = (
   context: FlowContext,
-  step: string,
-  range: string
+  {range, scope, step}: {range: string; scope?: ReviewScope; step: string}
 ): string => {
   const {briefFile, hasRequirements} = context;
   const checklists = matchedChecklists(
@@ -131,6 +135,7 @@ const reviewPrompt = (
       ]
     : []),
     readPrompt(context, 'review', {}).trim(),
+    ...(scope === undefined ? [] : [scopePrompt(context, scope)]),
     ...checklists.map(({body}) => body),
   ].join('\n\n');
 };
@@ -162,49 +167,15 @@ const lastJsonArray = (text: string): undefined | unknown[] => {
 };
 
 const readSeverity = (value: unknown): Severity =>
-  severities.find(
-    (tier) =>
-      typeof value === 'string' && tier.toLowerCase() === value.toLowerCase()
-  ) ?? 'Major';
-
-// The path resolved and, when it exists, its real path: a root with a
-// trailing slash, or a checkout reached through a symlink, is otherwise
-// missed and the next root matches.
-const spellings = (file: string): string[] => {
-  const normal = path.resolve(file);
-
-  try {
-    return [normal, realpathSync(file)];
-  } catch {
-    return [normal];
-  }
-};
-
-// A reviewer may cite a file by its absolute path, under the audited
-// worktree or under the main checkout, and the fix verifier refuses an
-// absolute path. The worktree root is tried first: it sits inside the main
-// checkout, so the other order would leave `.claude/worktrees/<name>/` on.
-const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
-  if (!path.isAbsolute(file)) return file;
-
-  const candidates = spellings(file);
-
-  for (const checkout of [root, mainRoot]) {
-    for (const prefix of spellings(checkout)) {
-      const inside = candidates.find((candidate) =>
-        candidate.startsWith(`${prefix}/`)
-      );
-
-      if (inside !== undefined) return inside.slice(prefix.length + 1);
-    }
-  }
-
-  return file;
-};
+  namedSeverity(value) ?? 'Major';
 
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
- * returns them; an unknown severity reads as Major so it is challenged.
+ * returns the ones it added. A re-report by id and file adds none; an entry
+ * reusing an id for another file is added, and one flagging security there
+ * also marks the original. An unknown
+ * severity reads as Major so it is challenged. Every stage adds through here,
+ * so each applies this run's security set.
  */
 export const addFindings = (
   context: FlowContext,
@@ -217,11 +188,21 @@ export const addFindings = (
   const sha = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : '';
   let count = findings.filter((finding) => finding.source === source).length;
+  const reFlagged: Finding[] = [];
   const added = raw
     .filter(
       (entry): entry is Record<string, unknown> =>
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
+    .filter((entry) => {
+      const reReport = absorbReReport(context, entry);
+
+      if (reReport === undefined) return true;
+
+      if (entry.security === true) reFlagged.push(reReport.original);
+
+      return reReport.isElsewhere;
+    })
     .map((entry): Finding => {
       count += 1;
 
@@ -230,6 +211,7 @@ export const addFindings = (
         failureScenario: stringOrEmpty(entry.failure_scenario),
         file: repoRelative(context, stringOrEmpty(entry.file)),
         id: `${source}#${count}`,
+        isFlaggedSecurity: entry.security === true,
         isSecurity: entry.security === true,
         line: Number.isInteger(entry.line) ? (entry.line as number) : undefined,
         notes: [],
@@ -242,17 +224,29 @@ export const addFindings = (
     });
 
   findings.push(...added);
+  // Every finding, new and earlier: two findings of one answer that share a
+  // file agree, and a later stage picks public or private wording from the
+  // mark before the publish backstop runs.
+  markRunSecurity(findings, runSecuritySet(findings));
+
+  // Written before anything publishes, whatever the verdict.
+  if ([...reFlagged, ...added].some((finding) => finding.isSecurity)) {
+    markSecuritySeen(context);
+  }
 
   return added;
 };
 
-/** Reviews `range` once, retrying an unreadable answer once before parking. */
+/**
+ * Reviews `range` once, retrying an unreadable answer once before parking;
+ * with a scope, only its hunks and the findings it re-checks.
+ */
 export const runReview = async (
   context: FlowContext,
-  {label, step}: {label: string; step: string},
+  {label, scope, step}: {label: string; scope?: ReviewScope; step: string},
   range: string
 ): Promise<Finding[]> => {
-  const prompt = reviewPrompt(context, step, range);
+  const prompt = reviewPrompt(context, {range, scope, step});
   const attempts = [
     {label, step},
     {label: `${label} (retry)`, step: `${step}-retry`},

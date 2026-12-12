@@ -74,7 +74,7 @@ _light_route_usage() {
 _light_route_load_libraries() {
   local library_directory library
   library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.claude/hooks/lib" 2>/dev/null && pwd)" || return 1
-  for library in audit-scope.sh audit-machinery.sh audit-branch-patch.sh audit-base-provenance.sh \
+  for library in audit-scope.sh audit-scope-wiki.sh audit-machinery.sh audit-branch-patch.sh audit-base-provenance.sh \
     audit-light-route-lib.sh audit-quick-classify-lib.sh; do
     [ -f "$library_directory/$library" ] || return 1
     # shellcheck source=/dev/null
@@ -210,7 +210,7 @@ light_route_main() {
     paths_newline_separated="${paths_newline_separated}${LIGHT_DELTA_PATH[$index]}"$'\n'
     index=$((index + 1))
   done
-  audit_scope_init "$root" 2>/dev/null || _light_route_finish full unclassifiable-path
+  audit_scope_init "$root" "" "" "" "" "$merge_base" 2>/dev/null || _light_route_finish full unclassifiable-path
   audit_scope_release_context "$root" "$main_reference"
   local hard_full_globs
   hard_full_globs="$(audit_scope_light_hard_full)"

@@ -211,6 +211,110 @@ describe('the specialist route', () => {
     expect(run.log.some((line) => line.startsWith('judge'))).toBe(false);
   });
 
+  test('a fixed finding a fix review reopens takes the next fix', async () => {
+    const run = harness({reviews: {review: [MAJOR]}});
+    const {runReview} = run.steps;
+
+    run.steps.runReview = async (context, request, range) => {
+      // What a re-report by id does to the finding this run already holds.
+      if (request.step === 'fix-review-1') {
+        for (const entry of context.state.findings) entry.outcome = 'open';
+      }
+
+      return runReview(context, request, range);
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.log).toContain('fix fix-review-1');
+    expect(run.log).toContain('review fix-review-2 c1...c2');
+  });
+
+  test('challenges a still-open Minor a fix review raises, and no reopened finding', async () => {
+    const run = harness({reviews: {review: [MAJOR, MINOR]}});
+    const {runFix, runReview} = run.steps;
+
+    run.steps.runFix = async (context, label, findings) => {
+      const outcome = await runFix(context, label, findings);
+
+      // The fix claimed for the Minor is not in the commit.
+      if (label === 'review') context.state.findings[1]!.outcome = 'open';
+
+      return outcome;
+    };
+
+    run.steps.runReview = async (context, request, range) => {
+      if (request.step === 'fix-review-1') {
+        const [reopened, stillOpen] = context.state.findings;
+
+        reopened!.outcome = 'open';
+        stillOpen!.severity = 'Major';
+      }
+
+      return runReview(context, request, range);
+    };
+
+    await runFlow(run.context, run.steps);
+
+    const review = run.log.indexOf('review fix-review-1 c0...c1');
+
+    expect(run.log[review + 1]).toBe('challenge review#2');
+    expect(run.log).toContain('fix fix-review-1');
+  });
+
+  test('challenges a fixed Minor a fix review reopens and raises', async () => {
+    const run = harness({reviews: {review: [MAJOR, MINOR]}});
+    const {runReview} = run.steps;
+
+    run.steps.runReview = async (context, request, range) => {
+      if (request.step === 'fix-review-1') {
+        const raised = context.state.findings[1]!;
+
+        raised.outcome = 'open';
+        raised.severity = 'Critical';
+      }
+
+      return runReview(context, request, range);
+    };
+
+    await runFlow(run.context, run.steps);
+
+    const review = run.log.indexOf('review fix-review-1 c0...c1');
+
+    expect(run.log[review + 1]).toBe('challenge review#2');
+  });
+
+  test('challenges a recorded finding a fix review reopens', async () => {
+    const run = harness({reviews: {review: [MAJOR, MINOR]}});
+    const {runFix, runReview} = run.steps;
+
+    run.steps.runFix = async (context, label, findings) => {
+      const outcome = await runFix(context, label, findings);
+
+      if (label === 'review') context.state.findings[1]!.outcome = 'recorded';
+
+      return outcome;
+    };
+
+    run.steps.runReview = async (context, request, range) => {
+      // What a re-report raising it to Critical does.
+      if (request.step === 'fix-review-1') {
+        const raised = context.state.findings[1]!;
+
+        raised.outcome = 'open';
+        raised.severity = 'Critical';
+      }
+
+      return runReview(context, request, range);
+    };
+
+    await runFlow(run.context, run.steps);
+
+    const review = run.log.indexOf('review fix-review-1 c0...c1');
+
+    expect(run.log[review + 1]).toBe('challenge review#2');
+  });
+
   test('a Major in each of two fix reviews goes to the judge at the cap', async () => {
     const run = harness({
       reviews: {

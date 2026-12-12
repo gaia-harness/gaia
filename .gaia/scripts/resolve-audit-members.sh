@@ -27,7 +27,8 @@
 #   unresolvable diff base, and an unknown flag, so consumers can parse stdout
 #   unconditionally there. Exit 2 means the query is UNANSWERABLE: the audited
 #   root does not resolve, from --root or from cwd, its
-#   .gaia/audit/path-classes.json or a present owner file cannot be read, or the
+#   .gaia/audit/path-classes.json or a present owner file cannot be read, git
+#   cannot derive the wiki pages instruction files name, or the
 #   classifier libraries in this checkout's .claude/hooks/lib do not load. Nothing lands on stdout
 #   and one diagnostic line lands on stderr. A caller must never read a
 #   non-zero exit as an empty set: "I could not answer" is not "nothing is in
@@ -52,7 +53,8 @@ Usage: resolve-audit-members.sh [--root <path>] [--base <ref>]
   Emits the audit label set (one label per line, sorted) for the current
   branch's diff. Empty output = entire diff out of scope. Exit 0 on every
   answerable query; exit 2 when the audited root does not resolve, its
-  .gaia/audit/path-classes.json or a present owner file cannot be read, or the
+  .gaia/audit/path-classes.json or a present owner file cannot be read, git
+  cannot derive the wiki pages instruction files name, or the
   classifier libraries in this checkout's .claude/hooks/lib do not load.
 USAGE
 }
@@ -150,16 +152,6 @@ set -e
 type audit_labels_for_paths >/dev/null 2>&1 || library_load_failed
 type audit_local_base_reference >/dev/null 2>&1 || library_load_failed
 
-# The refusal stays one stderr line: audit_scope_init's own reason (a key that
-# is not a class, say), read by a second run only on failure, names the file and
-# the fix, so it replaces the generic line below.
-if ! audit_scope_init "$repo_root" 2>/dev/null; then
-  scope_reason="$(audit_scope_init "$repo_root" 2>&1 >/dev/null | head -n 1)" || true
-  [ -z "$scope_reason" ] || { echo "resolve-audit-members: ${scope_reason#audit-scope: }" >&2; exit 2; }
-  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); restore them from the copy GAIA ships (jq is required)" >&2
-  exit 2
-fi
-
 # --- Resolve the diff base + changed files -----------------------------------
 
 # The base is the repository's advertised DEFAULT branch, deliberately, and not
@@ -180,6 +172,23 @@ resolve_base() {
 }
 
 base="$(resolve_base)"
+
+# The page base is the merge base, the tree the three-dot diff below compares
+# against, so a wiki page an instruction file names that this branch deleted or
+# renamed away still gets its `audited` label. A `--base` ref is taken as given
+# above, and its tip may have lost the page too. The refusal stays one stderr
+# line: audit_scope_init's own reason (a key that is not a class, say), read by
+# a second run only on failure, names the file and the fix, so it replaces the
+# generic line below.
+page_base="$base"
+[ -z "$base" ] || page_base="$(git -C "$repo_root" merge-base "$base" HEAD 2>/dev/null)" || page_base="$base"
+if ! audit_scope_init "$repo_root" "" "" "" "" "$page_base" 2>/dev/null; then
+  scope_reason="$(audit_scope_init "$repo_root" "" "" "" "" "$page_base" 2>&1 >/dev/null | head -n 1)" || true
+  [ -z "$scope_reason" ] || { echo "resolve-audit-members: ${scope_reason#audit-scope: }" >&2; exit 2; }
+  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); restore them from the copy GAIA ships (jq is required)" >&2
+  exit 2
+fi
+
 [ -n "$base" ] || exit 0
 
 # Armed against the same base the diff below reads, so a shipped file drops its

@@ -48,6 +48,7 @@
     ".gaia/tests/**/*.mjs"
   ],
   "releaseSkip": ["**/*.sh", "**/*.bats", ".gaia/scripts/**/*.mjs"],
+  "instruction": [".claude/**", "apps/*/.claude/**", "**/CLAUDE.md", ".gaia/templates/**/*.md", ".gaia/migrations/*.md", ".github/**/*.md"],
   "app": [
     "apps/**",
     "packages/**",

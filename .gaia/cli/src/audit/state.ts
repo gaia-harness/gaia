@@ -11,12 +11,19 @@ import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
+import type {TierPlan} from './tier.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
 
+/** The `file` of a finding about the PR body: recorded, never fixed, since the fixer never edits the body. */
+export const PR_BODY_FILE = 'PR body';
+
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
+
+/** How much of the pull request a run audits; `tier.ts` plans it. */
+export const tiers = ['delta', 'full', 'prose'] as const;
 
 /** A challenger's verdict on a Critical or Major finding. */
 type ChallengerVerdict =
@@ -63,6 +70,12 @@ export type Finding = {
   failureScenario: string;
   file: string;
   id: string;
+  /**
+   * The reviewer's own security flag. `isSecurity` is this flag or this run's
+   * shared-file rule (`run-security.ts`), recomputed as findings are added and
+   * again before publishing.
+   */
+  isFlaggedSecurity?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
   line?: number;
@@ -103,6 +116,12 @@ export type ModelCallRecord = {
 };
 
 export type RecordVerdict = (typeof recordVerdicts)[number];
+
+/**
+ * A judge ruling: `text` is its public line while its finding is not security,
+ * `securityText` once it is, whenever in the run the mark arrives.
+ */
+export type Ruling = {findingId: string; securityText: string; text: string};
 
 /** One timed run of a stage that makes no model call, for the cost table. */
 export type StageTiming = {endMs: number; name: string; startMs: number};
@@ -159,6 +178,7 @@ export type AuditState = {
   isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
+
   /**
    * No person is at the session: the autonomy switch is on, or the session
    * is not the terminal CLI. A park then comments on the PR.
@@ -166,10 +186,18 @@ export type AuditState = {
   isUnattended: boolean;
   leftovers: Leftover[];
   oracles: string;
+  /** The head this run's PR review read, set once it finished. */
+  prReviewedHead?: string;
   requirements: Requirement[];
+  /**
+   * The head the run's first review read, set once it finished (in the prose
+   * tier, once the prose check that stands in for it passed): a later run
+   * may review only what changed since.
+   */
+  reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
-  rulings: string[];
+  rulings: Ruling[];
   securityTests: SecurityTestRecord[];
   /** The head the specialist-audit signal read; set with the signal. */
   signalHead?: string;
@@ -182,6 +210,8 @@ export type AuditState = {
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
   testValue: TestValueRecord | undefined;
+  /** The planned tier, set before the first review; absent runs in full. */
+  tier?: TierPlan;
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */

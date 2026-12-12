@@ -281,7 +281,7 @@ describe('judgeFinding', () => {
     );
 
     expect(ruling).toMatchObject({asked: 'refute', decision: 'refute'});
-    expect(context.state.rulings).toEqual([
+    expect(context.state.rulings.map((entry) => entry.text)).toEqual([
       'Judge on review-1#1 (src/a.ts:12): refute (asked refute). because',
     ]);
   });
@@ -301,7 +301,7 @@ describe('judgeFinding', () => {
     );
 
     expect(ruling).toMatchObject({asked: 'refute', decision: 'park'});
-    expect(context.state.rulings[0]).toContain(': park (asked refute).');
+    expect(context.state.rulings[0]?.text).toContain(': park (asked refute).');
   });
 
   test('redirect with an approach stands; without one it reads as park', async () => {
@@ -343,7 +343,7 @@ describe('judgeFinding', () => {
   test('cuts the reasoning in the ruling line', async () => {
     const {context} = await judge(ruled('park', {reasoning: 'x'.repeat(900)}));
 
-    expect(context.state.rulings[0]).toMatch(/\(asked park\)\. x{600}$/);
+    expect(context.state.rulings[0]?.text).toMatch(/\(asked park\)\. x{600}$/);
   });
 
   test('a rate limit interrupts', async () => {

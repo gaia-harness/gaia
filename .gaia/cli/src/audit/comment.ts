@@ -26,14 +26,14 @@ import {
   plural,
   totalCost,
 } from './comment-format.js';
-import {offeredFields, offerLines} from './comment-offer.js';
+import {offeredFields, offerLines, tierLines} from './comment-offer.js';
 import {judgedAgainstLines} from './comment-sources.js';
 import {costSection, oracleSection, testsLines} from './comment-tables.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {acceptedLines} from './park-comment.js';
 import type {PricedCall} from './price-calls.js';
-import {isUnfixedSecurity} from './security-record.js';
+import {isStandingSecurity} from './security-record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {
   Finding,
@@ -47,6 +47,7 @@ import type {
   TestValueRecord,
 } from './state.js';
 import {appendEvent, findingOutcomes} from './state.js';
+import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
 
@@ -74,8 +75,12 @@ export type AuditSummary = {
   oracles: string;
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
   pricedCalls: readonly PricedCall[];
+  /** The head this run's PR review read; see `AuditState`. */
+  prReviewedHead?: string;
   reason: string;
   requirements: readonly Requirement[];
+  /** The head the first review read, once it finished; see `AuditState`. */
+  reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
   rulings: readonly string[];
@@ -88,6 +93,8 @@ export type AuditSummary = {
   stoppingFindings: readonly Finding[];
   tests: readonly string[];
   testValue: TestValueRecord | undefined;
+  /** The planned tier; absent runs in full. */
+  tier?: TierPlan;
   verdict: RecordVerdict;
   wallSeconds: number;
 };
@@ -238,7 +245,7 @@ export const renderComment = (
   const diverted = summary.findings.filter(
     (finding) => finding.isSecurity
   ).length;
-  const unfixedCount = summary.findings.filter(isUnfixedSecurity).length;
+  const unfixedCount = summary.findings.filter(isStandingSecurity).length;
   const unfixed = unfixedCount === 0 ? '' : `, ${unfixedCount} not fixed`;
   const lines = [
     SUMMARY_MARKER,
@@ -258,6 +265,7 @@ export const renderComment = (
         ...unfixedSection(summary, quoted),
         ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
       ]),
+    ...block(tierLines(summary)),
     ...block(offerLines(summary)),
     ...block(judgedAgainstLines(summary)),
     ...block(acceptedLines(summary.accepted)),

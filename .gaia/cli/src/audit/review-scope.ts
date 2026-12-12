@@ -1,0 +1,256 @@
+/** What a scoped review reads, and the findings a run leaves for the next. */
+import path from 'node:path';
+import type {RecordFinding} from './record.js';
+import type {Finding, FlowContext} from './state.js';
+import {git} from './step-helpers.js';
+
+/** A scoped review's two inputs, written into the audit folder. */
+export type ReviewScope = {
+  contextFile: string;
+  /** No file holds the enclosing functions, so the reviewer reads them. */
+  isContextMissing?: boolean;
+  /** The review reads its whole range: only the re-check applies. */
+  isWholeRange?: boolean;
+  priorFindingsFile: string;
+};
+
+// git's built-in function-context drivers, so `diff -W` widens a hunk to its
+// whole section or function rather than to a blank-line-bounded guess.
+const ATTRIBUTES = '*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n';
+
+// git's well-known empty tree: as the attribute source it holds no
+// `.gitattributes`.
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+/**
+ * The paths the repository marks `linguist-generated` at `revision`; undefined
+ * when git cannot answer.
+ */
+const generatedPaths = (
+  context: FlowContext,
+  revision: string,
+  paths: readonly string[]
+): Set<string> | undefined => {
+  // check-attr refuses an empty path list.
+  if (paths.length === 0) return new Set();
+
+  const checked = git(
+    context,
+    'check-attr',
+    '-z',
+    '--source',
+    revision,
+    'linguist-generated',
+    '--',
+    ...paths
+  );
+
+  if (checked.exitCode !== 0) return undefined;
+
+  // `-z` prints a path, attribute, value triple per path.
+  const fields = checked.stdout.split('\0');
+
+  return new Set(
+    fields.filter(
+      (_, index) =>
+        index % 3 === 0 && ['set', 'true'].includes(fields[index + 2] ?? '')
+    )
+  );
+};
+
+const writeScopeFiles = (
+  context: FlowContext,
+  {
+    content,
+    label,
+    priorFindings,
+  }: {
+    content: string;
+    label: string;
+    priorFindings: readonly PriorFinding[];
+  }
+): ReviewScope => {
+  const contextFile = path.join(context.auditFolder, `${label}-context.diff`);
+  const priorFindingsFile = path.join(
+    context.auditFolder,
+    `${label}-prior-findings.json`
+  );
+
+  context.effects.writeFile(contextFile, content);
+  context.effects.writeFile(
+    priorFindingsFile,
+    `${JSON.stringify(priorFindings, null, 2)}\n`
+  );
+
+  return {contextFile, priorFindingsFile};
+};
+
+/**
+ * Writes the changed hunks of `paths` between two revisions, each widened to
+ * its enclosing function or section, and the earlier findings, for a scoped
+ * review; files the merge base marks generated are listed by name only.
+ * Undefined when git cannot read the diff or the merge base's attributes, or
+ * reads a shown file as binary.
+ */
+export const writeReviewScope = (
+  context: FlowContext,
+  {
+    from,
+    label,
+    paths,
+    priorFindings,
+    to,
+  }: {
+    from: string;
+    label: string;
+    paths: readonly string[];
+    priorFindings: readonly PriorFinding[];
+    to: string;
+  }
+): ReviewScope | undefined => {
+  const attributesFile = path.join(context.auditFolder, 'scope-attributes');
+
+  context.effects.writeFile(attributesFile, ATTRIBUTES);
+
+  // The merge base's attributes, never the reviewed revision's: a branch that
+  // marks its own file generated would otherwise hide its content.
+  const generated = generatedPaths(context, context.base, paths);
+
+  if (generated === undefined) return undefined;
+
+  const shown = paths.filter((file) => !generated.has(file));
+  // With no path, git would diff the whole range.
+  const diff =
+    shown.length === 0 ?
+      undefined
+    : git(
+        context,
+        // The repository's own in-tree `-diff`, `binary` and `diff=<driver>`
+        // attributes would otherwise hide text files.
+        `--attr-source=${EMPTY_TREE}`,
+        '-c',
+        `core.attributesFile=${attributesFile}`,
+        'diff',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-color',
+        '--no-renames',
+        '-W',
+        from,
+        to,
+        '--',
+        ...shown.map((file) => `:(literal)${file}`)
+      );
+
+  if (diff !== undefined && diff.exitCode !== 0) return undefined;
+
+  // git's binary check (a NUL byte, UTF-16, or a `-diff` in
+  // `$GIT_DIR/info/attributes`, which `--attr-source` does not replace) would
+  // hide a text file's content, so a shown file git calls binary makes the
+  // scope unreadable and the caller falls back to a wider review.
+  if (
+    diff?.stdout.split('\n').some((line) => line.startsWith('Binary files '))
+  ) {
+    return undefined;
+  }
+
+  // A name is quoted, since git allows a newline in one.
+  const generatedList = [...generated]
+    .map(
+      (file) =>
+        `# Generated files changed (content not shown): ${JSON.stringify(file)}\n`
+    )
+    .join('');
+
+  return writeScopeFiles(context, {
+    content: `${diff?.stdout ?? ''}${generatedList}`,
+    label,
+    priorFindings,
+  });
+};
+
+/**
+ * The scope for a review whose changes could not be narrowed: the reviewer
+ * reads its whole range and still re-checks the earlier findings.
+ */
+export const writeWholeRangeScope = (
+  context: FlowContext,
+  {
+    label,
+    priorFindings,
+  }: {label: string; priorFindings: readonly PriorFinding[]}
+): ReviewScope => ({
+  ...writeScopeFiles(context, {
+    content:
+      '# The changes could not be narrowed, so this file limits nothing: review every change in the range this review names.\n',
+    label,
+    priorFindings,
+  }),
+  isWholeRange: true,
+});
+
+const toRecordFinding = ({
+  file,
+  line,
+  severity,
+  summary,
+}: Finding): RecordFinding => ({
+  file,
+  ...(line === undefined ? {} : {line}),
+  severity,
+  summary,
+});
+
+/**
+ * A finding a scoped review re-checks. Within one run it carries its id, which
+ * the review echoes on a re-report; a record's findings carry none, since the
+ * next run numbers its own.
+ */
+export type PriorFinding = RecordFinding & {id?: string};
+
+// Open findings, and fixed ones: a `fixed` outcome is only the fixer's claim,
+// which a review is there to test. A security finding is never handed on.
+const isRecheckable = (finding: Finding): boolean =>
+  !finding.isSecurity &&
+  (finding.outcome === 'open' || finding.outcome === 'fixed');
+
+// What a run leaves standing once it has settled its open findings. A later
+// run holds none of them in its own state, so the record must carry them.
+// subset of .gaia/cli/src/audit/state.ts#findingOutcomes
+const LEFT_STANDING: readonly Finding['outcome'][] = [
+  'polish',
+  'protected',
+  'recorded',
+];
+
+/** The findings a later run's review re-checks. */
+export const recheckFindings = (
+  findings: readonly Finding[]
+): RecordFinding[] =>
+  findings
+    .filter(
+      (finding) =>
+        isRecheckable(finding) ||
+        (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome))
+    )
+    .map((finding) => toRecordFinding(finding));
+
+/**
+ * Every non-security finding the run holds, settled ones included, with its id:
+ * a fix review that re-reads the whole branch would otherwise raise each again
+ * as new. A re-report by id reopens a settled finding only when it raises it to
+ * Critical or Major, and never a PR body, protected, requirements-contradicted
+ * or judge-refuted one.
+ */
+export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>
+  findings
+    .filter((finding) => !finding.isSecurity)
+    .map((finding) => ({id: finding.id, ...toRecordFinding(finding)}));
+
+/** The findings a scoped review in this run re-checks, with their ids. */
+export const recheckRunFindings = (
+  findings: readonly Finding[]
+): PriorFinding[] =>
+  findings
+    .filter(isRecheckable)
+    .map((finding) => ({id: finding.id, ...toRecordFinding(finding)}));

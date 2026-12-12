@@ -30,12 +30,17 @@ type Setup = {
 
 const setup = (options: {
   bundleExit?: number;
+  git?: (call: RunCall) => ReturnType<typeof ok> | undefined;
   guardCompare?: number;
   outputs?: (string | undefined)[];
 }): Setup => {
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
       if (call.command === 'mktemp') return ok(`${TEMP}\n`);
+
+      if (call.command === 'git' && options.git !== undefined) {
+        return options.git(call) ?? ok();
+      }
 
       if (call.args[0]?.endsWith('pr-review-bundle.sh')) {
         return (options.bundleExit ?? 0) === 0 ?
@@ -62,6 +67,10 @@ const setup = (options: {
   effects.files.set(
     `${MACHINERY}/.gaia/audit/prompts/pr-review.md`,
     'Bundle: {{BUNDLE}}\nOutput: {{OUTPUT}}\n'
+  );
+  effects.files.set(
+    `${MACHINERY}/.gaia/audit/prompts/review-delta.md`,
+    'Re-check {{PRIOR_FINDINGS_FILE}} against {{CONTEXT_FILE}}.\n'
   );
 
   const context: FlowContext = {
@@ -157,5 +166,107 @@ describe('runPrReview', () => {
     const {context} = setup({guardCompare: 1});
 
     await expect(runPrReview(context)).rejects.toThrow(/changed the tree/);
+  });
+});
+
+describe('a narrow run', () => {
+  const SINCE = 'd'.repeat(40);
+  const HEAD = 'e'.repeat(40);
+
+  const git = (call: RunCall): ReturnType<typeof ok> | undefined => {
+    if (call.args.includes('rev-parse')) return ok(`${HEAD}\n`);
+    if (call.args.includes('-W')) return ok('@@ the delta hunk @@\n');
+    if (call.args.includes('--name-only')) return ok('src/a.ts');
+
+    return undefined;
+  };
+  const narrowPlan = {
+    ancestor: 'c'.repeat(40),
+    isSpecialistSeed: true,
+    paths: ['src/a.ts'],
+    priorFindings: [],
+    prReviewedHead: SINCE,
+    reason: 'changes since c',
+    tier: 'delta' as const,
+  };
+
+  test('narrows the bundle to the changes since the last PR review', async () => {
+    const {context, effects} = setup({git});
+
+    context.state.tier = narrowPlan;
+    await runPrReview(context);
+
+    expect(effects.files.get(`${TEMP}/bundle/diff.patch`)).toBe(
+      '@@ the delta hunk @@\n'
+    );
+    expect(effects.files.get(`${TEMP}/bundle/spec.md`)).toContain(
+      `only the changes since ${SINCE.slice(0, 9)}`
+    );
+    expect(context.state.prReviewedHead).toBe(HEAD);
+  });
+
+  test('tells the bundle index its diff and file list start at the earlier review', async () => {
+    const {context, effects} = setup({git});
+
+    context.state.tier = narrowPlan;
+    await runPrReview(context);
+
+    expect(effects.files.get(`${TEMP}/bundle/bundle.md`)).toContain(
+      `diff.patch and changed-files.txt start at ${SINCE.slice(0, 9)}, not at the merge base`
+    );
+  });
+
+  test('hands the reviewer the earlier findings inside the bundle', async () => {
+    const {calls, context, effects} = setup({git});
+
+    context.state.tier = narrowPlan;
+    context.state.findings.push({
+      category: 'defect',
+      failureScenario: '',
+      file: 'src/a.ts',
+      id: 'review#1',
+      isSecurity: false,
+      notes: [],
+      outcome: 'open',
+      severity: 'Major',
+      source: 'review',
+      summary: 'still standing',
+    });
+    await runPrReview(context);
+
+    const prior = `${TEMP}/bundle/prior-findings.json`;
+
+    expect(calls[0]?.prompt).toContain(`Re-check ${prior}`);
+    expect(effects.files.get(prior)).toContain('review#1');
+  });
+
+  test('a run holding a security finding reviews the whole pull request', async () => {
+    const {context, effects} = setup({git});
+
+    context.state.tier = narrowPlan;
+    context.state.findings.push({
+      category: 'defect',
+      failureScenario: '',
+      file: 'src/a.ts',
+      id: 'review#1',
+      isSecurity: true,
+      notes: [],
+      outcome: 'open',
+      severity: 'Major',
+      source: 'review',
+      summary: 'a security finding',
+    });
+    await runPrReview(context);
+
+    expect(effects.files.has(`${TEMP}/bundle/diff.patch`)).toBe(false);
+  });
+
+  test('a seed chain with no PR review reviews the whole pull request', async () => {
+    const {context, effects} = setup({git});
+
+    context.state.tier = {...narrowPlan, prReviewedHead: undefined};
+    await runPrReview(context);
+
+    expect(effects.files.has(`${TEMP}/bundle/diff.patch`)).toBe(false);
   });
 });
