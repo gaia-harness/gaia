@@ -172,6 +172,28 @@ const findSeed = (
     );
 };
 
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
+
+/**
+ * Whether a test file sits in `file`'s own folder, where the Markdown beside it
+ * is likely an expected output; undefined when git cannot list the folder.
+ */
+const isBesideTest = (
+  context: FlowContext,
+  file: string
+): boolean | undefined => {
+  const folder = path.posix.dirname(file);
+  const listed = git(context, 'ls-files', '-z', '--', `:(literal)${folder}`);
+
+  if (listed.exitCode !== 0) return undefined;
+
+  return listed.stdout
+    .split('\0')
+    .some(
+      (entry) => path.posix.dirname(entry) === folder && TEST_FILE.test(entry)
+    );
+};
+
 /** Why the changes since `ancestor` are not proven prose only, if they are not. */
 const whyNotProseTier = (
   context: FlowContext,
@@ -212,6 +234,10 @@ const whyNotProseTier = (
     });
 
     if (why !== undefined) return why;
+
+    if (isBesideTest(context, file) !== false) {
+      return `${file} sits beside a test file`;
+    }
   }
 
   return undefined;

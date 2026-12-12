@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
+import type {AuditSummary} from '../comment.js';
 import {FALLBACK_PARK_DETAIL} from '../park.js';
 import {
   EARLIER_QUESTION_HEADLINE,
@@ -148,6 +149,23 @@ describe('the repost after an unattended park', () => {
 
 const RECORDS = '/main/.gaia/local/protected/audit';
 
+const raised = (
+  id: string,
+  outcome: 'fixed' | 'open' | 'refuted'
+): AuditSummary['findings'][number] => ({
+  category: 'defect',
+  failureScenario: 'f',
+  file: `src/${id}.ts`,
+  id,
+  isFlaggedSecurity: true,
+  isSecurity: true,
+  notes: [],
+  outcome,
+  severity: 'Major',
+  source: 'review',
+  summary: id,
+});
+
 describe('what an earlier park left behind', () => {
   test('a clean publish that fails keeps the stopping file, so the accepts still clear the rerun', () => {
     const effects = fakeEffects({
@@ -208,6 +226,117 @@ describe('what an earlier park left behind', () => {
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
       'Judged against nothing new; a person accepted every finding the last audit of this commit stopped on.'
     );
+  });
+
+  test.each<[string, AuditSummary['findings'], string[]]>([
+    [
+      'adds its own unfixed ones after them',
+      [
+        raised('standing', 'open'),
+        raised('refuted', 'refuted'),
+        raised('repaired', 'fixed'),
+      ],
+      ['standing', 'refuted'],
+    ],
+    ['keeps them when it has none of its own', [], []],
+    [
+      'keeps them when its own are all fixed',
+      [raised('repaired', 'fixed')],
+      [],
+    ],
+  ])(
+    "a run cleared by accepts keeps the park's security findings: %s",
+    (_title, findings, added) => {
+      const effects = fakeEffects({onRun: github()});
+      const recorded = (): {id: string}[] =>
+        (
+          JSON.parse(
+            effects.files.get(`${RECORDS}/security-12.json`) ?? '{}'
+          ) as {findings: {id: string}[]}
+        ).findings;
+
+      publishVerdict(
+        contextFor(effects),
+        summary({
+          findings: [raised('accepted', 'open'), raised('unlisted', 'open')],
+          reason: 'it stopped',
+          verdict: 'parked',
+        })
+      );
+      const parked = recorded();
+
+      expect(parked.map((entry) => entry.id)).toEqual(['accepted', 'unlisted']);
+
+      publishVerdict(
+        contextFor(effects),
+        summary({
+          accepted: [
+            {
+              finding: {
+                file: 'src/accepted.ts',
+                id: 'accepted',
+                isSecurity: true,
+                number: 1,
+                severity: 'Major',
+                summary: 'accepted',
+              },
+              reason: 'by design',
+            },
+          ],
+          findings,
+        })
+      );
+
+      expect(recorded().slice(0, parked.length)).toEqual(parked);
+      expect(
+        recorded()
+          .slice(parked.length)
+          .map((entry) => entry.id)
+      ).toEqual(added);
+    }
+  );
+
+  test("a run cleared by accepts adds its security findings to the park's record", () => {
+    const effects = fakeEffects({onRun: github()});
+
+    effects.files.set(
+      `${RECORDS}/security-12.json`,
+      JSON.stringify({
+        findings: [{file: 'src/a.ts', id: 'accepted', summary: 'a hole'}],
+        head: HEAD,
+        pr: 12,
+        schema: 1,
+      })
+    );
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        accepted: [
+          {
+            finding: {
+              file: 'src/a.ts',
+              id: 'accepted',
+              isSecurity: true,
+              number: 1,
+              severity: 'Major',
+              summary: 'a hole',
+            },
+            reason: 'by design',
+          },
+        ],
+        findings: [raised('standing', 'open'), raised('refuted', 'refuted')],
+      })
+    );
+
+    const written = JSON.parse(
+      effects.files.get(`${RECORDS}/security-12.json`) ?? ''
+    ) as {findings: {id: string}[]};
+
+    expect(written.findings.map((entry) => entry.id)).toEqual([
+      'accepted',
+      'standing',
+      'refuted',
+    ]);
   });
 
   test('a clean publish deletes the park comment, found under the marker the park script posts', () => {

@@ -26,7 +26,7 @@ import {tierFields} from './record-tier-fields.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord} from './record.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
-import {isStandingSecurity, writeSecurityRecord} from './security-record.js';
+import {writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
@@ -291,15 +291,10 @@ export const publishVerdict = (
     writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
   }
 
-  // A run on accepts that raised no unfixed security finding of its own would
-  // otherwise erase the park's record of the accepted ones.
-  if (
-    published.verdict !== 'interrupted' &&
-    (published.accepted.length === 0 ||
-      published.findings.some(isStandingSecurity))
-  ) {
+  // A run on accepts adds to the park's record, which holds the accepted ones.
+  if (published.verdict !== 'interrupted') {
     writeSecurityRecord(
-      {effects, mainRoot, pr},
+      {effects, isAdded: published.accepted.length > 0, mainRoot, pr},
       published.head,
       published.findings
     );

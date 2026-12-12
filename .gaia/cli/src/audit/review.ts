@@ -11,6 +11,7 @@ import {repoRelative} from './repo-relative.js';
 import type {ReviewScope} from './review-scope.js';
 import {
   comparableFile,
+  isFlagged,
   markRunSecurity,
   runSecuritySet,
 } from './run-security.js';
@@ -185,7 +186,7 @@ const namedSeverity = (value: unknown): Severity | undefined =>
 const readSeverity = (value: unknown): Severity =>
   namedSeverity(value) ?? 'Major';
 
-// The judge reads every note, so each is kept once.
+// A repeated note tells the judge nothing new.
 const noteOnce = ({notes}: Finding, text: string): void => {
   if (!notes.includes(text)) notes.push(text);
 };
@@ -202,8 +203,9 @@ type ReReport = {
  * review echoes from its prior findings; undefined when it holds none, or when
  * the entry names another file without flagging security, since that is a new
  * finding under a reused id. It reopens a re-reported fixed finding, since its
- * fix did not hold; any other keeps its outcome. A security flag or a higher severity on the re-report
- * carries over, and neither is ever taken back; an unknown severity, or any
+ * fix did not hold; any other keeps its outcome. An unflagged original with no
+ * file takes the re-report's. A security flag or a higher severity on the
+ * re-report carries over, and neither is ever taken back; an unknown severity, or any
  * on a finding the challenger downgraded, is ignored.
  */
 const absorbReReport = (
@@ -231,9 +233,15 @@ const absorbReReport = (
     noteOnce(original, `re-reported as: ${summary}`);
   }
 
+  // One note per reopening: the judge counts the fixes that did not hold.
   if (original.outcome === 'fixed') {
     original.outcome = 'open';
-    noteOnce(original, 're-reported after its fix');
+    original.notes.push('re-reported after its fix');
+  }
+
+  // A fileless security finding covers every file; naming one would narrow it.
+  if (originalNamed === '' && named !== '' && !isFlagged(original)) {
+    original.file = file;
   }
 
   const severity = namedSeverity(entry.severity);

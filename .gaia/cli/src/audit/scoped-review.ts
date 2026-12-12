@@ -6,7 +6,11 @@
  * is given findings to re-check beside one.
  */
 import {changedPaths} from './path-classes.js';
-import {recheckRunFindings, writeReviewScope} from './review-scope.js';
+import {
+  recheckRunFindings,
+  writeReviewScope,
+  writeWholeRangeScope,
+} from './review-scope.js';
 import type {ReviewScope} from './review-scope.js';
 import {holdsSecurity} from './run-security.js';
 import type {FlowContext} from './state.js';
@@ -89,20 +93,24 @@ export const fixReviewRange = (
     return {range};
   }
 
+  const priorFindings = recheckRunFindings(context.state.findings);
   const scope = writeReviewScope(context, {
     from: fix.before,
     label: step,
     paths,
-    priorFindings: recheckRunFindings(context.state.findings),
+    priorFindings,
     to: fix.after,
   });
 
+  if (scope !== undefined) return {range, scope};
+
   // The plain fix range would re-check none of the earlier findings.
-  if (scope === undefined) {
-    logEvent(context, {kind: 'scope-unreadable', step});
+  logEvent(context, {kind: 'scope-unreadable', step});
 
-    return wholeBranch(context);
-  }
-
-  return {range, scope};
+  return priorFindings.length === 0 ?
+      wholeBranch(context)
+    : {
+        ...wholeBranch(context),
+        scope: writeWholeRangeScope(context, {label: step, priorFindings}),
+      };
 };

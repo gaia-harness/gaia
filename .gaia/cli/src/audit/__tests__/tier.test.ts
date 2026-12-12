@@ -35,6 +35,8 @@ type World = {
   hasMerge?: boolean;
   hasPathClasses?: boolean;
   isListUnreadable?: boolean;
+  /** The tracked files `ls-files` lists. */
+  listed?: string[];
   /** Lines the instruction files hold that mention `wiki/`. */
   mentions?: string;
   notAncestor?: boolean;
@@ -116,6 +118,7 @@ const gitAnswer = (
   const answers: Record<string, () => ProcessResult> = {
     grep: () =>
       world.mentions === undefined ? fail('', 1) : ok(world.mentions),
+    'ls-files': () => ok((world.listed ?? []).join('\0')),
     'merge-base': () => (world.notAncestor === true ? fail('', 1) : ok()),
     'rev-list': () => ok(world.hasMerge === true ? 'm\n' : ''),
     'rev-parse': () => ok(`${HEAD}\n`),
@@ -311,6 +314,14 @@ describe('the prose tier is refused, leaving a delta', () => {
         files: {
           'src/a.ts': ['// old\nconst a = 1;\n', '// new\nconst a = 1;\n'],
         },
+      },
+    ],
+    [
+      'a page beside a test file',
+      {
+        changed: ['src/parse/expected.md'],
+        files: {'src/parse/expected.md': PROSE_PAGE},
+        listed: ['src/parse/expected.md', 'src/parse/parse.test.ts'],
       },
     ],
     [

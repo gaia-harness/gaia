@@ -51,6 +51,33 @@ const generatedPaths = (
   );
 };
 
+const writeScopeFiles = (
+  context: FlowContext,
+  {
+    content,
+    label,
+    priorFindings,
+  }: {
+    content: string;
+    label: string;
+    priorFindings: readonly PriorFinding[];
+  }
+): ReviewScope => {
+  const contextFile = path.join(context.auditFolder, `${label}-context.diff`);
+  const priorFindingsFile = path.join(
+    context.auditFolder,
+    `${label}-prior-findings.json`
+  );
+
+  context.effects.writeFile(contextFile, content);
+  context.effects.writeFile(
+    priorFindingsFile,
+    `${JSON.stringify(priorFindings, null, 2)}\n`
+  );
+
+  return {contextFile, priorFindingsFile};
+};
+
 /**
  * Writes the changed hunks of `paths` between two revisions, each widened to
  * its enclosing function or section, and the earlier findings, for a scoped
@@ -113,7 +140,7 @@ export const writeReviewScope = (
   // git's binary check (a NUL byte, UTF-16, or a `-diff` in
   // `$GIT_DIR/info/attributes`, which `--attr-source` does not replace) would
   // hide a text file's content, so a shown file git calls binary makes the
-  // scope unreadable and the review falls back to its unscoped range.
+  // scope unreadable and the caller falls back to a wider review.
   if (
     diff?.stdout.split('\n').some((line) => line.startsWith('Binary files '))
   ) {
@@ -127,23 +154,31 @@ export const writeReviewScope = (
         `# Generated files changed (content not shown): ${JSON.stringify(file)}\n`
     )
     .join('');
-  const contextFile = path.join(context.auditFolder, `${label}-context.diff`);
-  const priorFindingsFile = path.join(
-    context.auditFolder,
-    `${label}-prior-findings.json`
-  );
 
-  context.effects.writeFile(
-    contextFile,
-    `${diff?.stdout ?? ''}${generatedList}`
-  );
-  context.effects.writeFile(
-    priorFindingsFile,
-    `${JSON.stringify(priorFindings, null, 2)}\n`
-  );
-
-  return {contextFile, priorFindingsFile};
+  return writeScopeFiles(context, {
+    content: `${diff?.stdout ?? ''}${generatedList}`,
+    label,
+    priorFindings,
+  });
 };
+
+/**
+ * The scope for a review whose changes could not be narrowed: the reviewer
+ * reads its whole range and still re-checks the earlier findings.
+ */
+export const writeWholeRangeScope = (
+  context: FlowContext,
+  {
+    label,
+    priorFindings,
+  }: {label: string; priorFindings: readonly PriorFinding[]}
+): ReviewScope =>
+  writeScopeFiles(context, {
+    content:
+      '# The changes could not be narrowed, so this file limits nothing: review every change in the range this review names.\n',
+    label,
+    priorFindings,
+  });
 
 const toRecordFinding = ({
   file,

@@ -7,6 +7,7 @@
  * file is refused: a comment-only code change takes a scoped review instead,
  * since a wrong "prose only" skips the code review of a change.
  */
+import {PAGE_RELATIVE_PATH as GENERATED_LABELS_PAGE} from '../labels/docs.js';
 
 /** Comment text a tool parses: changing it changes behavior. */
 const DIRECTIVE =
@@ -314,8 +315,8 @@ export type ProseCandidate = {
 // Markdown that tests compare against or release tooling parses, so its wording
 // is behavior.
 const DATA_MARKDOWN = [
-  /(?:^|\/)(?:[\w-]*fixtures?|__\w+__|tests?)\//,
-  /(?:^|\/)CHANGELOG\.md$/,
+  /(?:^|\/)(?:[\w-]*fixtures?|__\w+__|tests?|specs?|testdata|snapshots?|e2e)\//i,
+  /(?:^|\/)CHANGELOG\.md$/i,
 ];
 
 /** Why one changed file is not prose only, or undefined when it is. */
@@ -326,7 +327,11 @@ export const whyNotProse = ({
 }: ProseCandidate): string | undefined => {
   if (!file.endsWith('.md')) return `${file} is not Markdown`;
 
-  return DATA_MARKDOWN.some((pattern) => pattern.test(file)) ?
+  // `labels docs --check` compares the generated page against the manifest.
+  return (
+      file === GENERATED_LABELS_PAGE ||
+        DATA_MARKDOWN.some((pattern) => pattern.test(file))
+    ) ?
       `${file} is Markdown that code reads as data`
     : whyNotMarkdownProse(file, before, after);
 };

@@ -420,6 +420,37 @@ describe('a scoped review that re-reports a finding by its id', () => {
     expect(earlier?.outcome).toBe('open');
   });
 
+  test('gives an original with no file the one an unflagged re-report names', () => {
+    const context = flowContext();
+    const [earlier] = addFindings(context, 'ci', [
+      {file: '', summary: 'the build fails'},
+    ]);
+
+    const added = addFindings(context, 'fix-review-1', [
+      {file: 'src/x.ts', id: earlier!.id},
+    ]);
+
+    expect(added).toEqual([]);
+    expect(earlier?.file).toBe('src/x.ts');
+  });
+
+  test('notes every reopening of a finding reported after its fix', () => {
+    const context = flowContext();
+    const [earlier] = addFindings(context, 'review', [
+      {file: 'src/a.ts', summary: 'the earlier one'},
+    ]);
+
+    for (const step of ['fix-review-1', 'fix-review-2']) {
+      earlier!.outcome = 'fixed';
+      addFindings(context, step, [{file: 'src/a.ts', id: earlier!.id}]);
+    }
+
+    expect(earlier?.notes).toEqual([
+      're-reported after its fix',
+      're-reported after its fix',
+    ]);
+  });
+
   test('notes a repeated re-report once', () => {
     const context = flowContext();
     const [earlier] = addFindings(context, 'review', [
@@ -673,6 +704,50 @@ describe('a re-report of an earlier finding that flags it security', () => {
         expect(comment).not.toContain(keptLocal);
         expect(rulings.join('\n')).not.toContain(keptLocal);
       }
+    }
+  );
+});
+
+describe('a re-report of a security finding that names no file', () => {
+  test.each([
+    {isFlaggedAgain: false, outcome: 'open'},
+    {isFlaggedAgain: true, outcome: 'open'},
+    {isFlaggedAgain: false, outcome: 'fixed'},
+    {isFlaggedAgain: true, outcome: 'fixed'},
+  ] as const)(
+    'names no file onto it, so it keeps covering every file: $outcome finding, re-report flagged $isFlaggedAgain',
+    ({isFlaggedAgain, outcome}) => {
+      const context = flowContext();
+      const [earlier] = addFindings(context, 'review', [
+        {security: true, summary: 'the flagged report'},
+      ]);
+
+      earlier!.outcome = outcome;
+
+      addFindings(context, 'fix-review-1', [
+        {file: 'src/x.ts', id: earlier!.id, security: isFlaggedAgain},
+      ]);
+
+      expect(earlier?.file).toBe('');
+
+      const [later] = addFindings(context, 'pr-review', [
+        {file: 'src/z.ts', summary: 'a plain report elsewhere'},
+      ]);
+
+      expect(later?.isSecurity).toBe(true);
+
+      const effects = published({
+        findings: context.state.findings,
+        reason: 'a park',
+        verdict: 'parked',
+      });
+      const comment = effects.files.get(`${FOLDER}/pr-comment.md`);
+
+      expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
+        'a plain report elsewhere'
+      );
+      expect(comment).not.toContain('a plain report elsewhere');
+      expect(comment).not.toContain('path=src/z.ts');
     }
   );
 });

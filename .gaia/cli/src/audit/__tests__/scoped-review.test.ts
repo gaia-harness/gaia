@@ -193,6 +193,22 @@ describe('a fix review', () => {
     expect(prior.map((entry) => entry.id)).toEqual(['review#1', 'review#2']);
   });
 
+  test('a whole-branch review for an unreadable fix scope still re-checks the earlier findings', () => {
+    const context = contextFor({diffFails: true});
+
+    context.state.findings.push(finding({id: 'review#1', outcome: 'fixed'}));
+
+    const scoped = fixReviewRange(context, 'fix-review-1', fix);
+
+    expect(scoped.range).toBe(`${BASE}...HEAD`);
+    expect(
+      context.effects.files.get(scoped.scope?.priorFindingsFile ?? '')
+    ).toContain('review#1');
+    expect(
+      context.effects.files.get(scoped.scope?.contextFile ?? '')
+    ).toContain('review every change');
+  });
+
   test('re-reviews the whole branch when the fix touched a protected path', () => {
     expect(
       fixReviewRange(

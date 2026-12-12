@@ -38,6 +38,13 @@ describe('whyNotProse: Markdown', () => {
     'test/a.md',
     '.gaia/tests/a.md',
     'CHANGELOG.md',
+    'src/Tests/golden.md',
+    'src/Fixtures/a.md',
+    'src/spec/a.md',
+    'packages/x/testdata/expected.md',
+    'src/snapshots/a.md',
+    'src/e2e/a.md',
+    'wiki/concepts/GitHub Labels.md',
   ])('Markdown that code reads as data is refused: %s', (file) => {
     expect(proven(file, 'Old.\n', 'New.\n')).toBe(
       `${file} is Markdown that code reads as data`
