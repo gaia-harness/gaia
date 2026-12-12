@@ -305,7 +305,7 @@ describe('the full audit is planned', () => {
           },
         ],
       },
-      'an earlier run on this pull request predates its security-seen marker',
+      'an earlier run on this pull request predates the security-seen marker',
     ],
     [
       'the merge base has no scoped review prompt',

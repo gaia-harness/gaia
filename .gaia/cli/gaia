@@ -30671,7 +30671,7 @@ var planTier = (context, { driver, isSpecialist }) => {
   const records = readRecords(context, names);
   if (records.some((record2) => record2.tier === void 0)) {
     return full(
-      "an earlier run on this pull request predates its security-seen marker"
+      "an earlier run on this pull request predates the security-seen marker"
     );
   }
   const classes = readPathClasses(context.effects, context.machineryRoot);

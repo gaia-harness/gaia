@@ -49,8 +49,8 @@
 # audit-scope-release.sh's header. A copy of this file without that sibling
 # never arms.
 #
-# Glob semantics (matched against repo-relative POSIX paths), mirroring the
-# release scrub's globToRegex:
+# Glob semantics (matched against repo-relative POSIX paths); every other
+# character, `?` included, is literal:
 #   **/ -> (.*/)?  (any depth, INCLUDING zero segments, spanning /)
 #   **  -> .*
 #   *   -> [^/]*   (any run within one path segment, never crossing /)

@@ -218,7 +218,7 @@ export const planTier = (
   // security finding its run raised and fixed left no trace.
   if (records.some((record) => record.tier === undefined)) {
     return full(
-      'an earlier run on this pull request predates its security-seen marker'
+      'an earlier run on this pull request predates the security-seen marker'
     );
   }
 
