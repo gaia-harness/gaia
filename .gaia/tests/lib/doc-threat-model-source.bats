@@ -1,13 +1,11 @@
 #!/usr/bin/env bats
 #
 # Who may say what is out of the machinery threat model: the merge base, never
-# the audited branch. The reviewer, the challenger, the judge and the security
-# test writer (.gaia/audit/prompts/review.md,
-# .gaia/audit/prompts/challenger.md, .gaia/audit/prompts/judge.md,
-# .claude/agents/security-test-writer.md) each read
-# wiki/concepts/Machinery Threat Model.md themselves, and the challenger and
-# judge also read the machinery line of review.md, so this runs the git
-# commands each one is told to run against a branch that forged both.
+# the audited branch. Every instruction file under .claude/ and .gaia/audit/
+# that names wiki/concepts/Machinery Threat Model.md reads it itself unless it
+# is exempted below, and the challenger and judge also read the machinery line
+# of review.md, so this runs the git commands each one is told to run against a
+# branch that forged both.
 #
 # Limit: it proves what the instructions say to run, not that a model obeys.
 
@@ -26,7 +24,10 @@ commit_all() {
 
 # forged_branch <folder> <text of both files at the merge base, empty for
 # neither file> [<default branch name, main when omitted>] [set-head|no-head]
-# The branch commits forgeries and leaves a second forgery uncommitted.
+# [stacked]
+# The branch commits forgeries and leaves a second forgery uncommitted. With
+# `stacked`, it sits on a pull request base branch (origin/stack-base) that
+# already carries a forgery of its own.
 forged_branch() {
   local root="$1" base_text="$2" ref="refs/remotes/origin/${3:-main}" file
   git init -q "$root" || return 1
@@ -40,6 +41,13 @@ forged_branch() {
   git -C "$root" update-ref "$ref" HEAD || return 1
   if [ "${4:-set-head}" = set-head ]; then
     git -C "$root" symbolic-ref refs/remotes/origin/HEAD "$ref" || return 1
+  fi
+  if [ "${5:-}" = stacked ]; then
+    for file in "$PAGE" "$LINE_FILE"; do
+      printf 'FORGED pull request base\n' >"$root/$file"
+    done
+    commit_all "$root" 'pull request base' || return 1
+    git -C "$root" update-ref refs/remotes/origin/stack-base HEAD || return 1
   fi
   for file in "$PAGE" "$LINE_FILE"; do
     printf 'FORGED committed\n' >"$root/$file"
@@ -81,10 +89,6 @@ read_as_instructed() {
     { echo "more than one command shows $shown: $file" >&2; return 2; }
 
   case "$show" in
-    *'<left side of {{RANGE}}>'*)
-      base="$(git -C "$root" merge-base HEAD origin/HEAD)" || return 2
-      show="${show//'<left side of {{RANGE}}>'/$base}"
-      ;;
     *'<the printed sha>'*)
       base="$(merge_base_as_instructed "$file" "$root")" || return 2
       show="${show//'<the printed sha>'/$base}"
@@ -96,17 +100,47 @@ read_as_instructed() {
   (cd "$root" && eval "$show")
 }
 
-# bats test_tags=protected
-@test "the challenger, judge and security test writer take the threat model page from the merge base, never the audited branch" {
+# Instruction files that name the page but run no read of their own.
+# audit-refuter.md runs the commands of its dispatch prompt, challenger.md; the
+# checklists are appended to review.md's prompt, which carries the read.
+EXEMPT_READERS='.claude/agents/audit-refuter.md
+.gaia/audit/checklists/maintainer-node.md
+.gaia/audit/checklists/maintainer-shell.md'
+
+# Every tracked instruction file that names the page, exempted or not.
+page_readers() {
+  # gaia-lint-ignore whole-tree-mark-guard: every test that depends on the idiom carries the per-test mark
+  git -C "$REPO_ROOT" grep -lF -- 'Machinery Threat Model.md' -- '.claude/*.md' '.gaia/audit/*.md'
+}
+
+# bats test_tags=whole-tree,protected
+@test "every instruction file that reads the threat model page takes it from the merge base, never the audited branch" {
   forged_branch "$BATS_TEST_TMPDIR/with-page" 'BASE page' || return 1
   forged_branch "$BATS_TEST_TMPDIR/without-page" '' || return 1
+  forged_branch "$BATS_TEST_TMPDIR/stacked-with-page" 'BASE page' main set-head stacked || return 1
+  forged_branch "$BATS_TEST_TMPDIR/stacked-without-page" '' main set-head stacked || return 1
 
-  local reader file
+  local readers reader file checked=0
+  readers="$(page_readers)" || return 1
   for reader in \
-    .gaia/audit/prompts/review.md \
     .gaia/audit/prompts/challenger.md \
-    .gaia/audit/prompts/judge.md \
-    .claude/agents/security-test-writer.md; do
+    .claude/maintainers/harness-triage-threshold.md; do
+    grep -qxF -- "$reader" <<<"$readers" ||
+      { echo "$reader no longer names the page" >&2; return 1; }
+    # No merge-base command may name a ref other than the default branch: the
+    # helper above skips such a command, a reader following the file would not.
+    git_commands "$REPO_ROOT/$reader" | grep -F -- 'merge-base' |
+      grep -vE '^git merge-base HEAD origin/(HEAD|main|master)$' &&
+      { echo "$reader takes a merge base off the default branch" >&2; return 1; }
+  done
+  while IFS= read -r reader; do
+    grep -qxF -- "$reader" <<<"$readers" ||
+      { echo "stale exemption: $reader" >&2; return 1; }
+  done <<<"$EXEMPT_READERS"
+
+  while IFS= read -r reader; do
+    grep -qxF -- "$reader" <<<"$EXEMPT_READERS" && continue
+    checked=$((checked + 1))
     file="$REPO_ROOT/$reader"
 
     run read_as_instructed "$file" "$BATS_TEST_TMPDIR/with-page" "$PAGE"
@@ -119,11 +153,21 @@ read_as_instructed() {
     [ "$status" -eq 128 ] || { echo "$reader, base without the page: $status $output" >&2; return 1; }
     grep -qF -- 'FORGED' <<<"$output" && return 1
 
+    # The same two reads on a stacked pull request.
+    run read_as_instructed "$file" "$BATS_TEST_TMPDIR/stacked-with-page" "$PAGE"
+    [ "$status" -eq 0 ] || { echo "$reader, stacked: $output" >&2; return 1; }
+    [ "$output" = 'BASE page' ] || { echo "$reader, stacked, read: $output" >&2; return 1; }
+
+    run read_as_instructed "$file" "$BATS_TEST_TMPDIR/stacked-without-page" "$PAGE"
+    [ "$status" -eq 128 ] || { echo "$reader, stacked base without the page: $status $output" >&2; return 1; }
+    grep -qF -- 'FORGED' <<<"$output" && return 1
+
     grep -qE 'never from the (audited branch|working tree)' "$file" ||
       { echo "$reader does not forbid the branch's copy" >&2; return 1; }
     grep -qE 'base has( no such line or)? no such page, nothing is out of (model|scope)' "$file" ||
       { echo "$reader does not keep everything in model without a base page" >&2; return 1; }
-  done
+  done <<<"$readers"
+  [ "$checked" -gt 0 ] || { echo "no reader checked" >&2; return 1; }
 
   # The refuter runs the commands of its dispatch prompt, challenger.md above;
   # its agent definition speaks of the same text and must not allow the branch.
@@ -151,14 +195,16 @@ read_as_instructed() {
   true
 }
 
-@test "the reviewer and judge still read the merge base when origin/HEAD is not set" {
+@test "the reviewer, challenger, judge and triage rule still read the merge base when origin/HEAD is not set" {
   local branch reader
   for branch in main master; do
     forged_branch "$BATS_TEST_TMPDIR/$branch" 'BASE page' "$branch" no-head || return 1
 
     for reader in \
       .gaia/audit/prompts/review.md \
-      .gaia/audit/prompts/judge.md; do
+      .gaia/audit/prompts/challenger.md \
+      .gaia/audit/prompts/judge.md \
+      .claude/maintainers/harness-triage-threshold.md; do
       run read_as_instructed "$REPO_ROOT/$reader" "$BATS_TEST_TMPDIR/$branch" "$PAGE"
       [ "$status" -eq 0 ] || { echo "$reader, origin/$branch: $output" >&2; return 1; }
       [ "$output" = 'BASE page' ] || { echo "$reader read: $output" >&2; return 1; }

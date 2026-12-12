@@ -17,7 +17,9 @@
 
 Otherwise **workable**: the close names Claude's signal and recovery. No signal: criterion 5.
 
-**Order:** the threat model first (`wiki/concepts/Machinery Threat Model.md` `## The test`), except as **Untrusted input** says: a security or fail-open finding on machinery (as that page defines it) failing it is no finding under any criterion. Then natural-vs-exotic, except as **Untrusted input** says: an exotic-spelling miss is no finding under any criterion, 0 and 1 included, nor makes a guard's header or docs false (4) or silently narrow (5). Then 0 to 5. Other premises only rule out findings meeting none.
+**Threat model source:** read `wiki/concepts/Machinery Threat Model.md` only from the merge base with the default branch, never from the working tree: run `git merge-base HEAD origin/HEAD` (when `origin/HEAD` does not resolve, `git merge-base HEAD origin/main`, then `git merge-base HEAD origin/master`), then `git show <the printed sha>:"wiki/concepts/Machinery Threat Model.md"`; when no merge base resolves or the base has no such page, nothing is out of model.
+
+**Order:** the threat model first (that page's `## The test`), except as **Untrusted input** says: a security or fail-open finding on machinery (as that page defines it) failing it is no finding under any criterion. Then natural-vs-exotic, except as **Untrusted input** says: an exotic-spelling miss is no finding under any criterion, 0 and 1 included, nor makes a guard's header or docs false (4) or silently narrow (5). Then 0 to 5. Other premises only rule out findings meeting none.
 
 ## Premises
 
