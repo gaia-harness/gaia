@@ -29660,17 +29660,11 @@ var repoRelative = ({ mainRoot, root }, cited) => {
 
 // src/audit/run-security.ts
 import path17 from "node:path";
-var LOCATION_SUFFIXES = [
-  /:\s*L?\d[\d\s,:CL-]*$/,
-  /#L\d[\dCL-]*$/,
-  /\((?:lines?\s|L?\d)[^()]*\)$/i,
-  /\slines?\s+\d[\d\s,-]*$/i
-];
+var BEFORE_PATH = /^[^\p{L}\p{N}._/$~@]+/u;
+var PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
 var comparableFile = (file2) => {
-  let named = file2.trim();
-  for (const suffix of LOCATION_SUFFIXES) {
-    named = named.replace(suffix, "").trimEnd().replace(/,$/, "").trimEnd();
-  }
+  const unwrapped2 = file2.trim().replace(BEFORE_PATH, "");
+  const named = PATH_TOKEN.exec(unwrapped2)?.[0] ?? "";
   return named === "" ? "" : path17.posix.normalize(named).replace(/^[ab]\//, "").replace(/\/$/, "");
 };
 var isFlagged = (finding) => finding.isFlaggedSecurity ?? finding.isSecurity;

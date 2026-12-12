@@ -586,6 +586,27 @@ describe('a security finding file spelled another way', () => {
     'src/a.ts (lines 12-20)',
     'b/src/a.ts:12',
     ' a/src/a.ts',
+    'src/a.ts:12–20',
+    'src/a.ts#L12–L20',
+    'src/a.ts:12 (line 12)',
+    'src/a.ts (in handleLogin)',
+    'src/a.ts:handleLogin',
+    'src/a.ts:',
+    'src/a.ts lines 12 and 20',
+    '`src/a.ts`',
+    '`src/a.ts:12`',
+    '"src/a.ts"',
+    "'src/a.ts'",
+    '“src/a.ts”',
+    '‘src/a.ts’',
+    '"src/a.ts":12',
+    "'src/a.ts' line 12",
+    '`src/a.ts` (line 12)',
+    '"src/a.ts", lines 12-20',
+    'src/a.ts[12]',
+    'src/a.ts@L12',
+    'src/a.ts;12',
+    'src/a.ts—line 12',
   ])(
     'keeps a finding out of the public summary when the same file is spelled %s',
     (spelled) => {
@@ -624,6 +645,26 @@ describe('a security finding file spelled another way', () => {
       }
     }
   );
+});
+
+describe('two paths cut short at a space onto the same prefix', () => {
+  test('marks the other file rather than publishing it', () => {
+    const context = flowContext();
+
+    addFindings(context, 'review', [
+      {
+        file: 'wiki/concepts/GitHub Labels.md',
+        security: true,
+        summary: 'flagged',
+      },
+    ]);
+
+    const [added] = addFindings(context, 'pr-review', [
+      {file: 'wiki/concepts/GitHub Actions.md', summary: 'another page'},
+    ]);
+
+    expect(added?.isSecurity).toBe(true);
+  });
 });
 
 describe('a re-report of an earlier finding that flags it security', () => {
