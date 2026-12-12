@@ -746,6 +746,7 @@
     "wiki/concepts/Issue Writing.md": "wiki-owned",
     "wiki/concepts/Local Bundle Sync (Concept).md": "wiki-owned",
     "wiki/concepts/Local Working State.md": "wiki-owned",
+    "wiki/concepts/Machinery Threat Model.md": "wiki-owned",
     "wiki/concepts/Migration Notes.md": "wiki-owned",
     "wiki/concepts/Notebook.md": "wiki-owned",
     "wiki/concepts/OS Sandbox.md": "wiki-owned",
@@ -852,7 +853,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-12T03:51:23.643Z",
+  "generated": "2026-12-12T04:04:33.991Z",
   "regions": [],
   "version": "2.3.1"
 }

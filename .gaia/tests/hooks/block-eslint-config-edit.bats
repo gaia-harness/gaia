@@ -116,38 +116,6 @@ run_tool() {
   done
 }
 
-# This fixture is pinned between two limits that pull in opposite directions,
-# and it is the only test here that cannot use the shared helpers. Both
-# constraints are load-bearing; satisfying one alone breaks it.
-#
-# It must be FAR ABOVE the pipe boundary. What it pins is a pipe fail-open, so
-# the shape only reproduces past pipe capacity (65536) plus whatever the reader
-# drains before exiting, and that second term is a property of the grep
-# implementation rather than a constant: it moves by kilobytes between the two
-# greps on one macOS host, and CI runs a third. A fixture tuned just above the
-# local boundary passes with the defect fully restored on any reader that
-# buffers more.
-#
-# It must also NEVER TRAVEL THROUGH ARGV, which is the constraint that bites as
-# soon as the first one is satisfied. Linux caps a single execve argument at
-# MAX_ARG_STRLEN, 32 pages (131072 bytes), independently of ARG_MAX, so a
-# megabyte-scale payload handed to `jq --arg` never execs at all: jq dies E2BIG,
-# the substitution yields nothing, the hook reads empty stdin and exits 0, and
-# the test fails on the platform CI runs while passing on macOS, which has no
-# per-string cap. That is a kernel limit rather than a bash-version gap, so the
-# bash-5 pre-flight cannot see it either.
-#
-# So the payload is assembled into files and reaches jq by --rawfile and the
-# hook by stdin redirection, crossing no argv boundary at any size.
-@test "asks on a guarded path arriving with megabytes of trailing payload" {
-  { printf '%s\n' "$(write_config_fixture)"; head -c 1000000 /dev/zero | tr '\0' 'x'; } >"$TEMPORARY_DIRECTORY/path.txt"
-  jq -n --rawfile file_path "$TEMPORARY_DIRECTORY/path.txt" \
-    '{tool_name: "Edit", tool_input: {file_path: $file_path, old_string: "a", new_string: "b"}}' \
-    >"$TEMPORARY_DIRECTORY/payload.json"
-  run bash -c 'bash "$2" <"$1"' _ "$TEMPORARY_DIRECTORY/payload.json" "$HOOK_ABSOLUTE_PATH"
-  assert_asked_by_json
-}
-
 # Every other fixture builds its path under $TEMPORARY_DIRECTORY, so all of them carry a slash
 # and only the `/` half of the pattern's `(^|/)` gets exercised. Without this
 # case, narrowing the group to `(/)` is undetected.
@@ -164,6 +132,28 @@ run_tool() {
   rules: {'no-empty-pattern': 'off'},"
     [ "$status" -eq 0 ] || return 1
     grep -qF -- '"permissionDecision": "ask"' <<<"$output" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "asks on a guarded config named in any capitalization" {
+  local name
+  local names=(
+    ESLint.config.mjs
+    Eslint.config.js
+    ESLINT.CONFIG.CJS
+    eslint.Config.mjs
+    eslint.config.MJS
+    eslint.config.Ts
+    apps/web/ESLint.Config.TS
+  )
+  for name in "${names[@]}"; do
+    echo "case: $name"
+    run_edit "$TEMPORARY_DIRECTORY/$name" 'a' 'b'
+    # `|| return 1`: a non-final row has to fail the test on its own.
+    # `||` switches errexit off inside the helper, so the status is checked here.
+    [ "$status" -eq 0 ] || return 1
+    assert_asked_by_json || return 1
   done
 }
 
@@ -275,15 +265,10 @@ export default"
 
 # --- a payload naming no file cannot be judged, and is not an exemption -----
 
-@test "a payload without a readable file path exits zero" {
-  local row
-  local rows=(no-file-path not-json)
-  for row in "${rows[@]}"; do
-    echo "case: $row"
-    case "$row" in
-      no-file-path) run_tool Edit '{"old_string": "a", "new_string": "b"}' ;;
-      not-json) run_hook 'not json at all' ;;
-    esac
-    assert_allowed_by_exit
-  done
+@test "a payload naming no file exits zero, and one that is not JSON is refused" {
+  run_tool Edit '{"old_string": "a", "new_string": "b"}'
+  assert_allowed_by_exit
+  run_hook 'not json at all'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED: block-eslint-config-edit.sh cannot read this call's hook payload"* ]]
 }

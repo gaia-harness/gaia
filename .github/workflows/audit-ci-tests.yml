@@ -326,6 +326,9 @@ jobs:
               # read by the suites that name them.
               - '.github/**'
               - '.gaia/audit/path-classes.json'
+              # doc-threat-model-source.bats (.gaia/tests/lib/) reads the
+              # commands these prompts tell the audit children to run.
+              - '.gaia/audit/prompts/**'
               # The INV-7 concurrency meter (.gaia/tests/concurrency/) and the
               # sources it drives. Most are already listed above -- it copies
               # .claude/hooks/**, .gaia/scripts/** and .gaia/statusline/**

@@ -99,6 +99,25 @@ run_write_hook_edit() {
 }
 
 
+# --- An unreadable payload is refused ---
+
+# bats test_tags=protected
+@test "a payload the hook cannot read is refused with exit 2" {
+  run bash -c 'printf %s "$1" | bash "$2"' _ \
+    '{"tool_name":"Write","tool_input":{"content":"x' "$HOOK_ABSOLUTE_PATH"
+  [ "$status" -eq 2 ] || return 1
+  grep -qF -- "BLOCKED: block-secrets-write.sh cannot read this call's hook payload" <<<"$output" || return 1
+
+  # The shared reader accepts this one; the hook's own content read fails on
+  # the non-string value. jq's error text stays out of the refusal.
+  run bash -c 'printf %s "$1" | bash "$2"' _ \
+    '{"tool_name":"Edit","tool_input":{"file_path":"a.ts","new_string":5}}' "$HOOK_ABSOLUTE_PATH"
+  [ "$status" -eq 2 ] || return 1
+  grep -qF -- "BLOCKED: block-secrets-write.sh cannot read this call's hook payload" <<<"$output" || return 1
+  grep -qF -- "jq: error" <<<"$output" && return 1
+  true
+}
+
 # --- The three secret-shaped patterns still deny ---
 
 # bats test_tags=protected
@@ -512,7 +531,8 @@ check_message() {
 # Every gate explains itself: the dotenv denial says why the write is blocked,
 # not only that the developer edits the file. The path message wins over the
 # content scan when both would deny.
-@test "dotenv path deny: Edit on .env.local, a nested .env, the reason, the path message first; .env.example passes to the content scan" {
+# bats test_tags=protected
+@test "dotenv path deny: .env and .env.* in any capitalization are refused, the path message first; .env.example in any capitalization passes to the shape scan" {
   run_write_hook_edit "Edit" ".env.local"
   check_verdict edit-env-local deny
   run_write_hook_edit "Write" ".env.example"
@@ -530,4 +550,63 @@ check_message() {
   run_hook_write_path 'packages/api/.env' 'PORT=3000'
   check_verdict nested-env deny
   check_message nested-env present "writes to 'packages/api/.env' are forbidden"
+
+  local path runner
+  for path in '.ENV' '.Env' '.eNv' '.ENV.local' '.env.LOCAL' '.Env.Production' 'packages/api/.ENV' '.ENV.EXAMPLE.local'; do
+    for runner in run_hook_write_path run_hook_edit_path run_hook_multiedit_path; do
+      "$runner" "$path" 'PORT=3000'
+      check_verdict "$runner $path" deny || return 1
+      check_message "$runner $path" present "writes to '$path' are forbidden" || return 1
+    done
+  done
+
+  # `local` is refused by the placeholder allowlist and clears the shape rule;
+  # the `your-` value is the reverse. Together they show which one judged it.
+  for path in '.ENV.EXAMPLE' '.Env.Example' '.env.EXAMPLE' 'packages/api/.ENV.Example'; do
+    for runner in run_hook_write_path run_hook_edit_path run_hook_multiedit_path; do
+      "$runner" "$path" "$(printf 'SESSION_SECRET=%s\n' 'local')"
+      check_verdict "$runner $path unshaped" allow || return 1
+      "$runner" "$path" "$(printf 'API_KEY=%s\n' 'your-aB3xK9pQ7zR2wL5t')"
+      check_verdict "$runner $path shaped" deny || return 1
+      check_message "$runner $path shaped" present 'secret-shaped' || return 1
+      check_message "$runner $path shaped" absent 'are forbidden' || return 1
+    done
+  done
+}
+
+# bats test_tags=protected
+@test "a secret scan whose grep exits above 1 refuses the write with exit 2" {
+  local stub_directory="$BATS_TEST_TMPDIR/grep-stub" fired="$BATS_TEST_TMPDIR/grep-fired"
+  local real_grep scan scan_status content payload
+  real_grep=$(type -P grep)
+  mkdir -p "$stub_directory"
+  # Fails only the grep whose arguments carry $FAIL_PATTERN, so every other
+  # scan still answers for itself.
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'for argument in "$@"; do' \
+    '  case "$argument" in *"$FAIL_PATTERN"*) : >"$FIRED"; cat >/dev/null; exit "$FAIL_STATUS" ;; esac' \
+    'done' \
+    "exec \"$real_grep\" \"\$@\"" >"$stub_directory/grep"
+  chmod +x "$stub_directory/grep"
+
+  local aws_id="AKIA""IOSFODNN7EXAMPLE"
+  local github_token="ghp""_0123456789abcdefghij"
+  local pem_header="-----BEGIN RSA PRIVATE ""KEY-----"
+  local assignment="DB_PASS""WORD=hunter2value"
+
+  # <fragment naming the scan's grep>|<secret that scan exists to catch>
+  for scan in "AKIA[|$aws_id" "ghp|$github_token" "PRIVATE KEY|$pem_header" "_PASSWORD|$assignment"; do
+    content=${scan#*|}
+    payload=$(jq -n --arg content "$content" \
+      '{tool_name: "Write", tool_input: {file_path: "src/config.ts", content: $content}}')
+    for scan_status in 2 127 137; do
+      rm -f "$fired"
+      run env PATH="$stub_directory:$PATH" FIRED="$fired" FAIL_PATTERN="${scan%%|*}" FAIL_STATUS="$scan_status" \
+        bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK_ABSOLUTE_PATH"
+      echo "case ${scan%%|*} grep exit $scan_status: status=$status output=$output"
+      [ -f "$fired" ] || return 1
+      [ "$status" -eq 2 ] || return 1
+      grep -qF -- 'BLOCKED: block-secrets-write.sh' <<<"$output" || return 1
+    done
+  done
 }

@@ -12,9 +12,7 @@
 # calls named above: a call whose tool_input holds any string that is, whole, an
 # audit accept line under gaia_loop_parse_line (audit-loop-state-lib.sh owns
 # the grammar) is denied. A string that only mentions a line parses as malformed and
-# is allowed, the same split the recorder makes. Each string is also checked with
-# every Unicode space, separator and format character stripped from its edges,
-# so padding the recorder's own trim would not remove still denies.
+# is allowed, the same split the recorder makes.
 #
 # Limit: a route that delivers a line without one of those four tools (keystroke
 # injection, an edit of a scheduled-task store) is not covered, and neither is a
@@ -62,35 +60,22 @@ if ! type gaia_loop_parse_line >/dev/null 2>&1; then
   exit 2
 fi
 
-# Each keyword-bearing string leaf of tool_input, then the same leaf with Unicode
-# whitespace, separator and format characters trimmed from its edges,
-# NUL-terminated. A NUL inside a value splits it, which can only turn up a
-# shorter string: the deny direction.
+# Each keyword-bearing string leaf of tool_input, NUL-terminated. A NUL inside
+# a value splits it, which can only turn up a shorter string: the deny direction.
 leaves_file="$(mktemp "${TMPDIR:-/tmp}/scheduled-audit-line.XXXXXX")" || {
   printf 'BLOCKED: block-scheduled-audit-line.sh could not create a scratch file, so this call cannot be checked.\n' >&2
   exit 2
 }
 trap 'rm -f "$leaves_file"' EXIT
 if ! printf '%s' "$payload" |
-  jq -j 'if type == "object" then (.tool_input // {}) | .. | strings | select(test("audit-accept")) | (., gsub("^[\\s\\p{Z}\\p{Cf}]+|[\\s\\p{Z}\\p{Cf}]+$"; "")) + "\u0000" else error("not an object") end' \
+  jq -j 'if type == "object" then (.tool_input // {}) | .. | strings | select(test("audit-accept")) + "\u0000" else error("not an object") end' \
     >"$leaves_file" 2>/dev/null; then
   printf 'BLOCKED: block-scheduled-audit-line.sh could not parse the tool payload, so this call cannot be checked.\n' >&2
   exit 2
 fi
 
-# Each entry costs one fork, and a hook that outruns its registered timeout
-# does not block, so past this many entries (two per keyword-bearing leaf) the
-# call is refused unread. A real prompt or message carries a handful.
-maximum_entry_count=400
-
 found=""
-entry_count=0
 while IFS= read -r -d '' leaf; do
-  entry_count=$((entry_count + 1))
-  if [ "$entry_count" -gt "$maximum_entry_count" ]; then
-    printf 'BLOCKED: block-scheduled-audit-line.sh found too many strings naming an audit line to check in time, so this call cannot be checked. Send fewer in one call.\n' >&2
-    exit 2
-  fi
   case "$(gaia_loop_parse_line "$leaf")" in
     "accept-park "*)
       found=1

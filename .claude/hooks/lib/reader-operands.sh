@@ -141,7 +141,7 @@ _gaia_ro_emit_select() {
   [ -n "$glob_list" ] || return 0
   # read -a rather than an unquoted IFS split, which would also pathname-expand
   # a glob element against the working directory.
-  IFS=',' read -r -a parts <<<"$glob_list"
+  IFS=',' read -r -a parts < <(printf '%s\n' "$glob_list")
   for glob_element in ${parts[@]+"${parts[@]}"}; do
     case "$glob_element" in
       '!'* | '^'*) ;;
@@ -324,7 +324,9 @@ gaia_reader_operands() {
   local tokens
 
   segment_command=$(gaia_reader_strip_env_prefix "$segment")
-  read -r -a tokens <<<"$segment_command"
+  # Not a here-string, which bash 3.2 fails to read when it cannot write its
+  # temp file, yielding no operands.
+  read -r -a tokens < <(printf '%s\n' "$segment_command")
 
   if [ "${#tokens[@]}" -gt 0 ]; then
     _gaia_ro_dispatch ${tokens[@]+"${tokens[@]}"}

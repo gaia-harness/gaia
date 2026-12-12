@@ -240,11 +240,15 @@ out_of_scope_unbound=0
 # files name from $gate_base's tree, so a branch cannot shorten any of them to
 # clear itself. Returns 1 when the classes are absent, any copy is
 # unreadable, or the base's named wiki pages cannot be derived; an owner the base does not have adds nothing, as in the tree.
+# Only an empty listing of the base's tree says it does not have one: a failed
+# existence probe (`git cat-file -e`) cannot tell a missing path from a read
+# error, and dropping an owner the base has unlabels what it would have labeled.
 gate_scope_init_from_base() {
-  local base_copies owner status=0
+  local base_copies owner owner_listing status=0
   base_copies="$(mktemp -d)" || return 1
   for owner in .gaia/autonomy-protected-paths.json .gaia/scripts/audit-fix-verify-state-lib.sh; do
-    git -C "$tree_root" cat-file -e "${gate_base}:${owner}" 2>/dev/null || continue
+    owner_listing="$(git -C "$tree_root" ls-tree "$gate_base" -- "$owner" 2>/dev/null)" || { status=1; break; }
+    [ -n "$owner_listing" ] || continue
     git -C "$tree_root" show "${gate_base}:${owner}" > "$base_copies/${owner##*/}" 2>/dev/null || status=1
   done
   if [ "$status" -ne 0 ] \

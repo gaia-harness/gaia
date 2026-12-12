@@ -61,7 +61,7 @@ fi
 # The detector reports a write when one of its own libraries did not load, which
 # would deny with the wrong reason. Each test names what that file defines last.
 unloaded_library=''
-type gaia_safe_read_pipe >/dev/null 2>&1 || unloaded_library=safe-read.sh
+type gaia_safe_read_lines >/dev/null 2>&1 || unloaded_library=safe-read.sh
 [ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || unloaded_library=write-programs.sh
 if [ -n "$unloaded_library" ]; then
   printf 'BLOCKED: block-manifest-write.sh cannot load lib/%s, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "$unloaded_library" >&2

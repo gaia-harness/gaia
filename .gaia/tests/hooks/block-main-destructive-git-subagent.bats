@@ -165,7 +165,7 @@ policy_list() {
   assert_subagent_denied
 }
 
-@test "a garbled identity is a restricted sub-agent; a lookalike in the command or a payload that is not JSON is not" {
+@test "a garbled identity is a restricted sub-agent, a lookalike in the command is not, and a payload that is not JSON is refused" {
   local agent
   for agent in '{"agent_id": 5, "agent_type": "audit-loop-unit"}' \
       '{"agent_id": "../x", "agent_type": "general-purpose"}' \
@@ -181,7 +181,8 @@ policy_list() {
   guard 'git commit -m "\"agent_type\":\"audit-loop-unit\""' "$EXECUTOR"
   assert_subagent_denied
   run_raw "$GUARD" '{"tool_name": "Bash", "agent_id": "a1", "tool_input": {"command": "git commit -m x"'
-  assert_allowed
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED: block-main-destructive-git.sh cannot read this call's hook payload"* ]]
 }
 
 @test "a missing policy or identity library blocks the call loudly" {

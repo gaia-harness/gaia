@@ -56,7 +56,7 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: block-machine-local-ref-gh-text.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_hook_payload_read "$payload" || exit 0
+gaia_hook_payload_read_or_refuse "$payload" block-machine-local-ref-gh-text.sh
 
 [ "$GAIA_HOOK_TOOL_NAME" = "Bash" ] || exit 0
 command_text=$GAIA_HOOK_COMMAND

@@ -45,12 +45,13 @@
 # in-scope file is fed through the signal helper once. Wall-clock therefore
 # scales with the in-scope test count; this axis is not made sub-linear.
 #
-# Fail-open vs fail-closed (threat model: a cooperative-but-fallible agent):
+# Fail-open vs fail-closed (threat model: wiki/concepts/Machinery Threat Model.md):
 #   - git / node / the test-signals lib / the classifier unavailable -> exit 0
 #     (allow). Sibling-hook posture; the gate enforces only where its tooling
 #     answers. A missing jq refuses loudly (exit 2) through lib/jq-availability.sh
 #     for a command that carries `gh`, and an unloadable jq-availability.sh or
-#     hook-payload.sh also exits 2.
+#     hook-payload.sh, or a non-empty payload hook-payload.sh cannot read, also
+#     exits 2.
 #   - a changed in-scope test file the signal helper cannot parse (mid-edit
 #     syntax error) -> that file is skipped, never denied. Fail-open.
 #   - the load and extractor failures deny through deny_with_reason below; the
@@ -99,7 +100,7 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: worthiness-presence-check.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_hook_payload_read "$input" || exit 0
+gaia_hook_payload_read_or_refuse "$input" worthiness-presence-check.sh
 
 tool_name=$GAIA_HOOK_TOOL_NAME
 [ "$tool_name" = "Bash" ] || exit 0

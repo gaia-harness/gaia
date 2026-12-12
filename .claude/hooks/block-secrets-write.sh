@@ -6,7 +6,8 @@
 #   - GitHub PATs:             ghp_, gho_, ghu_, ghs_, ghr_  (followed by token chars)
 #   - Private key headers:     -----BEGIN [A-Z ]*PRIVATE KEY-----
 #   - a target path whose basename is `.env` or `.env.<anything>`, refused
-#     before any content is read; `.env.example` is the one exemption
+#     before any content is read, in any capitalization, because the default
+#     macOS filesystem is case-insensitive; `.env.example` is the one exemption
 #   - dotenv-style assignment to suspicious names, with or without a leading
 #     export / declare / typeset / local / readonly and that keyword's own
 #     options. In a write whose destination is named `.env.example`, this rule
@@ -46,18 +47,36 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
 fi
 gaia_require_jq 'the secret-content write guard' "$payload" tool_input
 
+set +e
+# shellcheck source=lib/hook-payload.sh
+[ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/hook-payload.sh" ] && . "$_jq_library_directory/hook-payload.sh" 2>/dev/null
+set -e
+if ! type gaia_hook_payload_read >/dev/null 2>&1; then
+  printf 'BLOCKED: block-secrets-write.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+gaia_hook_payload_read_or_refuse "$payload" block-secrets-write.sh
 # The destination, read for the one path-scoped exemption in rule 4 below. Every
 # tool on this matcher (Edit, Write, MultiEdit) carries it; a payload without one
 # resolves to empty, matches no exemption, and is scanned in full.
-file_path=$(jq -r '.tool_input.file_path // empty' <<<"$payload")
+file_path=$GAIA_HOOK_FILE_PATH
 
 # Dotenv path deny, ahead of the content scan and independent of it: a write to
 # `.env` or `.env.<anything>` is refused whatever it contains, and an empty
 # write is refused too. Only the basename `.env.example` passes through to the
 # scan below.
+#
+# The basename is matched case-insensitively, because the default macOS
+# filesystem is, so `.ENV` names the same file as `.env`.
+is_env_example=0
 if [[ -n "$file_path" ]]; then
   dotenv_base=$(basename -- "$file_path")
-  if [[ "$dotenv_base" != ".env.example" && ( "$dotenv_base" == ".env" || "$dotenv_base" == .env.* ) ]]; then
+  is_dotenv=0
+  shopt -s nocasematch
+  [[ "$dotenv_base" == ".env.example" ]] && is_env_example=1
+  [[ "$dotenv_base" == ".env" || "$dotenv_base" == .env.* ]] && is_dotenv=1
+  shopt -u nocasematch
+  if [[ "$is_env_example" -eq 0 && "$is_dotenv" -eq 1 ]]; then
     jq -n --arg reason "BLOCKED: writes to '$file_path' are forbidden. .env files must remain gitignored and edited manually by the developer. They hold local secrets this session is kept from reading, so a write here would overwrite values it cannot see." '{
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
@@ -71,11 +90,11 @@ fi
 
 # Pull whichever field carries the new content (Edit uses new_string, Write uses content,
 # MultiEdit uses edits[].new_string). Concatenate so a single pattern scan covers all.
-content=$(jq -r '
+content=$(printf '%s' "$payload" | jq -r '
   ( .tool_input.new_string // "" ) + "\n" +
   ( .tool_input.content    // "" ) + "\n" +
   ( ( .tool_input.edits // [] ) | map(.new_string // "") | join("\n") )
-' <<<"$payload")
+' 2>/dev/null) || gaia_hook_payload_refuse block-secrets-write.sh
 
 [[ -n "$content" && "$content" != $'\n\n\n' ]] || exit 0
 
@@ -90,18 +109,40 @@ deny() {
   exit 0
 }
 
+# Every scan reads its text through process substitution, never a here-string:
+# bash 3.2 writes one to a temp file, and when that fails the command does not
+# run, which reads as no match.
+#
+# grep answers 0 for a match and 1 for none. Any other status (an error, no
+# grep, a signal) means the scan did not run, so the write is refused. Each grep
+# stays at the top level of the script, where its status can end the hook.
+require_scan() {
+  [ "$1" -le 1 ] && return 0
+  printf 'BLOCKED: block-secrets-write.sh cannot run its secret scan (grep failed), so this call cannot be checked. Retry the call; if it is refused again, stop and report it.\n' >&2
+  exit 2
+}
+
 # 1. AWS access keys.
-if grep -Eq 'AKIA[0-9A-Z]{16}' <<<"$content"; then
+scan_status=0
+grep -Eq 'AKIA[0-9A-Z]{16}' < <(printf '%s\n' "$content") || scan_status=$?
+require_scan "$scan_status"
+if [ "$scan_status" -eq 0 ]; then
   deny "BLOCKED: write contains an AWS access-key id (AKIA…). Use environment variables, never commit secrets."
 fi
 
 # 2. GitHub PATs.
-if grep -Eq '\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}' <<<"$content"; then
+scan_status=0
+grep -Eq '\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}' < <(printf '%s\n' "$content") || scan_status=$?
+require_scan "$scan_status"
+if [ "$scan_status" -eq 0 ]; then
   deny "BLOCKED: write contains a GitHub personal-access-token. Use environment variables, never commit secrets."
 fi
 
 # 3. Private key headers.
-if grep -Eq -- '-----BEGIN [A-Z ]*PRIVATE KEY-----' <<<"$content"; then
+scan_status=0
+grep -Eq -- '-----BEGIN [A-Z ]*PRIVATE KEY-----' < <(printf '%s\n' "$content") || scan_status=$?
+require_scan "$scan_status"
+if [ "$scan_status" -eq 0 ]; then
   deny "BLOCKED: write contains a PEM private-key header. Never commit private keys."
 fi
 
@@ -121,25 +162,41 @@ fi
 # close. `typeset` is bash's synonym for `declare` and belongs with the others.
 name_re='^[[:space:]]*((export|declare|typeset|local|readonly)[[:space:]]+(-[A-Za-z-]+[[:space:]]+)*)?[A-Za-z_][A-Za-z0-9_]*(_TOKEN|_SECRET|_KEY|_PASSWORD)[[:space:]]*='
 
-# Strip surrounding whitespace, then one matched pair of surrounding quotes.
+# Everything run once per matching line matches in bash and returns through a
+# variable: a command substitution, grep or sed per line adds processes, and a
+# hook that outruns its timeout does not block.
+surrounding_space_pattern='^[[:space:]]*(.*[^[:space:]])?[[:space:]]*$'
+double_quoted_pattern='^"(.*)"$'
+single_quoted_pattern="^'(.*)'\$"
+
+# Strip surrounding whitespace, then one matched pair of surrounding quotes,
+# into trimmed_value. A pattern that cannot match leaves the text as it was,
+# never empty, since an empty value is allowed.
 trim_value() {
-  sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/' <<<"$1"
+  trimmed_value=$1
+  if [[ "$trimmed_value" =~ $surrounding_space_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
+  if [[ "$trimmed_value" =~ $double_quoted_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
+  if [[ "$trimmed_value" =~ $single_quoted_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
 }
 
 # secret_shaped <text>: 0 when the text carries a run of 13+ alphanumerics
 # mixing letters and digits. Prose does not take that shape. Its honest limit:
 # an all-letter secret clears it, and so does anything under 13 characters.
-#
-# The consumer is fed by process substitution rather than sitting at the end of
-# a pipe, because under `pipefail` the pipeline's status IS this function's
-# return value and `grep -q` exits on its first match. On text carrying enough
-# runs that the producer is still writing, the producer takes SIGPIPE, the
-# pipeline reports 141, and the function reports NOT secret-shaped: a fail-OPEN
-# on exactly the densest material, and the wrong direction for a guard. Short
-# text never shows it, since the producer finishes before the consumer leaves.
+long_run_pattern='[A-Za-z0-9]{13,}'
 secret_shaped() {
-  grep -qE '[0-9].*[A-Za-z]|[A-Za-z].*[0-9]' < <(grep -oE '[A-Za-z0-9]{13,}' <<<"$1")
+  local remaining_text=$1 run
+  while [[ "$remaining_text" =~ $long_run_pattern ]]; do
+    run=${BASH_REMATCH[0]}
+    if [[ "$run" =~ [0-9] && "$run" =~ [A-Za-z] ]]; then return 0; fi
+    remaining_text=${remaining_text#*"$run"}
+  done
+  return 1
 }
+
+# The -i of the placeholder shapes is nocasematch, switched on for that one
+# match only, so the literal list above it stays case-sensitive.
+placeholder_pattern='^\$\{[A-Za-z_][A-Za-z0-9_]*\}$|^\$[A-Za-z_][A-Za-z0-9_]*$|^\$\([^)]+\)$|^<.+>$|^(your|fake|dummy)[-_]|^example'
+reference_pattern='^\$[0-9]$|^\$\{[0-9]+\}$|^\$\{[A-Za-z_][A-Za-z0-9_]*:?[-+?=]\}$|^(\$\{[A-Za-z_][A-Za-z0-9_]*\})+$|^\$\{[A-Za-z_][A-Za-z0-9_]*\}([/.][A-Za-z0-9_-]{1,12})+$'
 
 # value_allowed <value>: 0 when the value carries no literal secret. Every arm
 # is a shape heuristic, not a proof. The your-/fake-/dummy-/example prefix
@@ -150,7 +207,7 @@ secret_shaped() {
 # substitution arm admits both; separating them needs reading the command, and
 # this allowlist does not claim to.
 value_allowed() {
-  local candidate_value="$1"
+  local candidate_value="$1" is_placeholder=0
   if [ -z "$candidate_value" ]; then
     return 0
   fi
@@ -158,9 +215,10 @@ value_allowed() {
     x|xx|xxx|xxxx|changeme|CHANGEME|REPLACE_ME|TODO|PLACEHOLDER|placeholder)
       return 0 ;;
   esac
-  if grep -Eqi \
-    '^\$\{[A-Za-z_][A-Za-z0-9_]*\}$|^\$[A-Za-z_][A-Za-z0-9_]*$|^\$\([^)]+\)$|^<.+>$|^(your|fake|dummy)[-_]|^example' \
-    <<<"$candidate_value"; then
+  shopt -s nocasematch
+  if [[ "$candidate_value" =~ $placeholder_pattern ]]; then is_placeholder=1; fi
+  shopt -u nocasematch
+  if [ "$is_placeholder" -eq 1 ]; then
     return 0
   fi
   # A shell declaration (`export FOO_KEY=…`) reaches this rule too, and those
@@ -188,7 +246,7 @@ value_allowed() {
   # inside a substitution body would otherwise re-open the splice bypass the
   # `$(…)` arm above exists to close, since `$(echo ${X})<secret>` contains a
   # reference like any other.
-  if grep -Eq '^\$[0-9]$|^\$\{[0-9]+\}$|^\$\{[A-Za-z_][A-Za-z0-9_]*:?[-+?=]\}$|^(\$\{[A-Za-z_][A-Za-z0-9_]*\})+$|^\$\{[A-Za-z_][A-Za-z0-9_]*\}([/.][A-Za-z0-9_-]{1,12})+$' <<<"$candidate_value"; then
+  if [[ "$candidate_value" =~ $reference_pattern ]]; then
     return 0
   fi
   return 1
@@ -208,21 +266,31 @@ value_allowed() {
 # too, and is accepted rather than hidden: an ordinary value carrying a 13+
 # mixed run, say a hostname like `myapp123456789.example.com`, is refused here.
 #
-# The match is this exact basename, so any other file reaches the full
-# allowlist below as before (`.env` and `.env.*` never get that far: the dotenv
-# path deny above refuses them). `basename --`
-# because a path may begin with a dash, matching `block-sensitive-read.sh`.
-if [ "$(basename -- "${file_path:-}")" = ".env.example" ]; then
+# The match is this exact basename in any capitalization, so any other file
+# reaches the full allowlist below as before (`.env` and `.env.*` never get that
+# far: the dotenv path deny above refuses them).
+scan_status=0
+assignment_lines=$(grep -E "$name_re" < <(printf '%s\n' "$content")) || scan_status=$?
+require_scan "$scan_status"
+
+if [ "$is_env_example" -eq 1 ]; then
   while IFS= read -r line; do
-    if secret_shaped "$(sed -E 's/^[^=]*=//' <<<"$line")"; then
+    [ -n "$line" ] || continue
+    if secret_shaped "${line#*=}"; then
       deny "BLOCKED: write assigns secret-shaped material in .env.example: '$line'. That file carries placeholders; keep the real value in a gitignored .env."
     fi
-  done < <(grep -E "$name_re" <<<"$content" || true)
+  done < <(printf '%s\n' "$assignment_lines")
   exit 0
 fi
 
+# A tail opens at a separator preceded by whitespace; group 1 is the separator.
+tail_pattern='[[:space:]]+(#|[|][|]|&&|;).*$'
+comment_pattern='[[:space:]]+#.*$'
+statement_pattern='[[:space:]]+([|][|]|&&|;).*$'
+
 while IFS= read -r line; do
-  rest=$(sed -E 's/^[^=]*=//' <<<"$line")
+  [ -n "$line" ] || continue
+  rest=${line#*=}
 
   # Judge the value UNTRIMMED first, and only fall through to the tail handling
   # when nothing matches. A `;`, `&&`, `||`, or `#` can sit INSIDE the value
@@ -233,7 +301,8 @@ while IFS= read -r line; do
   # `||` leaves a value with no closing paren that no arm can match. Ordering
   # the untrimmed judgement first is what bounds the strip: it can turn a deny
   # into an allow, never an allow into a deny.
-  if value_allowed "$(trim_value "$rest")"; then
+  trim_value "$rest"
+  if value_allowed "$trimmed_value"; then
     continue
   fi
 
@@ -249,9 +318,9 @@ while IFS= read -r line; do
   # gets parked, so dropping it unexamined would trade the false positive above
   # for a hole. How it is read depends on which separator opened it, because the
   # two tails differ in kind and only one of them has structure worth reusing.
-  tail=$(grep -oE '[[:space:]]+(#|[|][|]|&&|;).*$' <<<"$rest" | head -1 || true)
-  if [ -n "$tail" ]; then
-    sep=$(sed -E 's/^[[:space:]]+//; s/^(#|[|][|]|&&|;).*$/\1/' <<<"$tail")
+  if [[ "$rest" =~ $tail_pattern ]]; then
+    tail=${BASH_REMATCH[0]}
+    sep=${BASH_REMATCH[1]}
     tail_has_assignment=0
     if [ "$sep" != "#" ]; then
       # An EXECUTABLE tail carrying an assignment is judged by the assignment
@@ -265,18 +334,24 @@ while IFS= read -r line; do
       # whole-tail test can never match and would silently downgrade every one
       # of these to the shape rule.
       #
-      # The operators collapse to `;` first so the split needs only `tr`, which
-      # keeps this portable to BSD `sed` (no `\n` in a replacement). The loop is
-      # fed by process substitution rather than a pipe so it runs in this shell
-      # and its flag survives.
-      while IFS= read -r frag; do
-        [ -n "$frag" ] || continue
-        grep -Eq "$name_re" <<<"$frag" || continue
+      # The operators collapse to `;`, then the shell splits on it with
+      # globbing off.
+      separated_tail=${tail//'||'/;}
+      separated_tail=${separated_tail//'&&'/;}
+      set -f
+      IFS=';'
+      # shellcheck disable=SC2206 # split at the separators on purpose
+      fragments=($separated_tail)
+      unset IFS
+      set +f
+      for frag in ${fragments[@]+"${fragments[@]}"}; do
+        [[ "$frag" =~ $name_re ]] || continue
         tail_has_assignment=1
-        if ! value_allowed "$(trim_value "$(sed -E 's/^[^=]*=//' <<<"$frag")")"; then
+        trim_value "${frag#*=}"
+        if ! value_allowed "$trimmed_value"; then
           deny "BLOCKED: write parks a secret assignment after a shell separator: '$line'. Use environment variables / .env (gitignored), not committed source."
         fi
-      done < <(sed -E 's/[|][|]/;/g; s/&&/;/g' <<<"$tail" | tr ';' '\n')
+      done
     fi
     # A comment tail, or an executable tail carrying no assignment at all, has
     # no structure to reuse, so it falls back to the shape rule.
@@ -287,11 +362,14 @@ while IFS= read -r line; do
 
   # Now the value itself, with the tail off. The comment separator has to be
   # preceded by whitespace so a `#` inside the value itself is not read as one.
-  assigned_value=$(trim_value "$(sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+([|][|]|&&|;).*$//' <<<"$rest")")
-  if value_allowed "$assigned_value"; then
+  assigned_value=$rest
+  if [[ "$assigned_value" =~ $comment_pattern ]]; then assigned_value=${assigned_value%"${BASH_REMATCH[0]}"}; fi
+  if [[ "$assigned_value" =~ $statement_pattern ]]; then assigned_value=${assigned_value%"${BASH_REMATCH[0]}"}; fi
+  trim_value "$assigned_value"
+  if value_allowed "$trimmed_value"; then
     continue
   fi
   deny "BLOCKED: write contains a non-placeholder secret assignment: '$line'. Use environment variables / .env (gitignored), not committed source."
-done < <(grep -E "$name_re" <<<"$content" || true)
+done < <(printf '%s\n' "$assignment_lines")
 
 exit 0

@@ -31,10 +31,11 @@
 # process cwd sits in; the target's own tree is compared against
 # it, not against main alone. wiki/concepts/Claude Hooks.md owns the contract.
 #
-# Fail-open, matching the other block-*.sh guards: any ambiguity (identity
-# undeterminable, a target directory that does not exist yet, `git` unavailable,
-# the resolver or registry unreachable) allows the call rather than blocking a
-# legitimate edit on an identity it could not confirm. Blocking a legitimate
+# Fail-open on identity: any ambiguity (identity undeterminable, a target
+# directory that does not exist yet, `git` unavailable, the resolver or registry
+# unreachable) allows the call rather than blocking a legitimate edit on an
+# identity it could not confirm. A payload lib/hook-payload.sh cannot read, or a
+# missing jq-availability.sh or hook-payload.sh, refuses instead. Blocking a legitimate
 # edit is the cheap-to-notice failure, and this guard is defense-in-depth, not
 # the only line.
 set -euo pipefail
@@ -56,7 +57,16 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
 fi
 gaia_require_jq 'the worktree path guard' "$payload" tool_input
 
-tool_name=$(jq -r '.tool_name // empty' <<<"$payload")
+set +e
+# shellcheck source=lib/hook-payload.sh
+[ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/hook-payload.sh" ] && . "$_jq_library_directory/hook-payload.sh" 2>/dev/null
+set -e
+if ! type gaia_hook_payload_read >/dev/null 2>&1; then
+  printf 'BLOCKED: block-worktree-path-mismatch.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+gaia_hook_payload_read_or_refuse "$payload" block-worktree-path-mismatch.sh
+tool_name=$GAIA_HOOK_TOOL_NAME
 
 deny() {
   jq -n --arg reason "$1" '{
@@ -75,7 +85,7 @@ case "$tool_name" in
   *) exit 0 ;;
 esac
 
-file_path=$(jq -r '.tool_input.file_path // empty' <<<"$payload")
+file_path=$GAIA_HOOK_FILE_PATH
 [[ -n "$file_path" ]] || exit 0
 
 # The shared resolver and the state-registry reader, sourced from this hook's

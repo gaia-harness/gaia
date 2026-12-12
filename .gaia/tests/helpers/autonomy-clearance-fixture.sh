@@ -2,8 +2,9 @@
 # shellcheck shell=bash
 #
 # Shared by the autonomy clearance suites (.gaia/tests/hooks/autonomy-clearance.bats
-# and autonomy-clearance-hook.bats): load the clearance with the arm under a given
-# shell, and run the gate hook under a live autonomy switch.
+# and autonomy-clearance-hook.bats) and autonomy-gate.bats: load the clearance
+# with the arm under a given shell, and run the gate hook under a live autonomy
+# switch.
 
 # clearance_setup: set REPO_ROOT, LIBRARY and SHELLS. On a Mac /bin/bash is bash
 # 3.2, whose splitting and here-strings differ; Linux CI runs bash 5 twice.
@@ -52,6 +53,24 @@ gate_fixture() {
   MAIN="$ALF_ROOT"
   mkdir -p "$MAIN/.gaia/local/protected"
   jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: false}' >"$MAIN/.gaia/local/protected/autonomy.json"
+}
+
+# patient_hook [hook]: set PATIENT_HOOK to a copy of the hook (the repo's by
+# default), with the libraries and data files of its own tree, and a deadline no
+# loaded host reaches.
+# shellcheck disable=SC2034 # PATIENT_HOOK is read by the suites
+patient_hook() {
+  local hook="${1:-$REPO_ROOT/.claude/hooks/autonomy-gate.sh}" patient="$BATS_TEST_TMPDIR/patient" hooks tree
+  hooks=$(cd "$(dirname "$hook")" && pwd)
+  tree=$(cd "$hooks/../.." && pwd)
+  mkdir -p "$patient/.claude" "$patient/.gaia" "$patient/apps/web"
+  cp -R "$hooks" "$patient/.claude/hooks"
+  cp -R "$tree/.gaia/scripts" "$patient/.gaia/scripts"
+  cp "$tree/.gaia/autonomy-protected-paths.json" "$tree/.gaia/packages.json" "$patient/.gaia/"
+  cp "$tree/apps/web/gaia.package.json" "$patient/apps/web/"
+  PATIENT_HOOK="$patient/.claude/hooks/${hook##*/}"
+  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120/' "$PATIENT_HOOK"
+  grep -qx 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120' "$PATIENT_HOOK"
 }
 
 # run_hook <shell> <hook> <command>: run the hook on a Bash call, stderr

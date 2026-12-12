@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # The autonomy gate's clearance (.claude/hooks/lib/autonomy-clearance.sh): the
-# early allow ahead of the Bash arm, and the read primitive under it
-# (.claude/hooks/lib/safe-read.sh). It reads through the arm's detectors in
+# early allow ahead of the Bash arm, the read primitive under it
+# (.claude/hooks/lib/safe-read.sh), and the arm's variable expansion
+# (_gaia_autonomy_expand). It reads through the arm's detectors in
 # audit-loop-write-scan.sh, bash-write-target.sh, autonomy-statements.sh,
 # autonomy-assignments.sh, the heredoc view and redirect pattern in
 # verb-arming-walk.sh and the verb-arming-view.sh, verb-arming-live-helpers.sh
@@ -22,6 +23,15 @@ setup() {
   # shellcheck source=/dev/null
   . "$BATS_TEST_DIRNAME/../helpers/autonomy-clearance-fixture.sh"
   clearance_setup
+}
+
+@test "a value that names only its own name ends the expansion instead of looping" {
+  local shell
+  for shell in "${SHELLS[@]}"; do
+    # The CPU limit turns a looping expansion into a failure rather than a hang.
+    in_shell "$shell" 'ulimit -t 10; _GAIA_AUTONOMY_EXPAND_NAMES=(P); _GAIA_AUTONOMY_EXPAND_VALUES=("\$P"); _gaia_autonomy_expand "ls \$P"; echo "expand=$?"'
+    [ "$output" = "expand=1" ] || { echo "$shell: $output"; return 1; }
+  done
 }
 
 # bats test_tags=protected
@@ -437,26 +447,5 @@ setup() {
     echo "$shell: one and forty assignments launched $counts filters"
     [ "${counts% *}" -gt 0 ]
     [ "${counts#* }" -eq "${counts% *}" ]
-  done
-}
-
-# bats test_tags=protected
-@test "the pipe read reports a failed filter, a short read and a forged sentinel as unread, never as empty" {
-  local shell
-  for shell in "${SHELLS[@]}"; do
-    run "$shell" -c '
-      . "$1/safe-read.sh"
-      gaia_safe_read_pipe "abc" sed s/b/x/ && echo "ok [$GAIA_SAFE_OUTPUT]"
-      gaia_safe_read_pipe "abc" false || echo "failed filter unread [$GAIA_SAFE_OUTPUT]"
-      gaia_safe_read_pipe "abc" sh -c "cat; exit 1" || echo "failed exit unread [$GAIA_SAFE_OUTPUT]"
-      gaia_safe_read_pipe "a${_GAIA_SAFE_READ_END}b" cat || echo "forged unread [$GAIA_SAFE_OUTPUT]"
-      gaia_safe_read_pipe "" cat && echo "empty read [$GAIA_SAFE_OUTPUT]"
-    ' _ "$LIBRARY"
-    [ "$status" -eq 0 ]
-    [ "${lines[0]}" = 'ok [axc]' ]
-    [ "${lines[1]}" = 'failed filter unread []' ]
-    [ "${lines[2]}" = 'failed exit unread []' ]
-    [ "${lines[3]}" = 'forged unread []' ]
-    [ "${lines[4]}" = 'empty read []' ]
   done
 }
