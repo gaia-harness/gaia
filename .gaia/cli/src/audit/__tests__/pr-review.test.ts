@@ -68,6 +68,10 @@ const setup = (options: {
     `${MACHINERY}/.gaia/audit/prompts/pr-review.md`,
     'Bundle: {{BUNDLE}}\nOutput: {{OUTPUT}}\n'
   );
+  effects.files.set(
+    `${MACHINERY}/.gaia/audit/prompts/review-delta.md`,
+    'Re-check {{PRIOR_FINDINGS_FILE}} against {{CONTEXT_FILE}}.\n'
+  );
 
   const context: FlowContext = {
     auditFolder: '/audit',
@@ -199,6 +203,30 @@ describe('a narrow run', () => {
       `only the changes since ${SINCE.slice(0, 9)}`
     );
     expect(context.state.prReviewedHead).toBe(HEAD);
+  });
+
+  test('hands the reviewer the earlier findings inside the bundle', async () => {
+    const {calls, context, effects} = setup({git});
+
+    context.state.tier = narrowPlan;
+    context.state.findings.push({
+      category: 'defect',
+      failureScenario: '',
+      file: 'src/a.ts',
+      id: 'review#1',
+      isSecurity: false,
+      notes: [],
+      outcome: 'open',
+      severity: 'Major',
+      source: 'review',
+      summary: 'still standing',
+    });
+    await runPrReview(context);
+
+    const prior = `${TEMP}/bundle/prior-findings.json`;
+
+    expect(calls[0]?.prompt).toContain(`Re-check ${prior}`);
+    expect(effects.files.get(prior)).toContain('review#1');
   });
 
   test('a run holding a security finding reviews the whole pull request', async () => {

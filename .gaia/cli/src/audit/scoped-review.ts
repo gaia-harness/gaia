@@ -7,11 +7,12 @@
  */
 import {changedPaths} from './path-classes.js';
 import {
+  heldRunFindings,
   recheckRunFindings,
   writeReviewScope,
   writeWholeRangeScope,
 } from './review-scope.js';
-import type {ReviewScope} from './review-scope.js';
+import type {PriorFinding, ReviewScope} from './review-scope.js';
 import {holdsSecurity} from './run-security.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -23,6 +24,22 @@ export type ScopedRange = {range: string; scope?: ReviewScope};
 const wholeBranch = (context: FlowContext): ScopedRange => ({
   range: `${context.base}...HEAD`,
 });
+
+/** `scoped`, handed the findings to re-check when there are any. */
+const withPriorFindings = (
+  context: FlowContext,
+  scoped: ScopedRange,
+  {
+    label,
+    priorFindings,
+  }: {label: string; priorFindings: readonly PriorFinding[]}
+): ScopedRange =>
+  priorFindings.length === 0 ?
+    scoped
+  : {
+      ...scoped,
+      scope: writeWholeRangeScope(context, {label, priorFindings}),
+    };
 
 const widen = (context: FlowContext, reason: string): ScopedRange => {
   // The whole branch is reviewed, so the record and comment must not say
@@ -67,9 +84,9 @@ export const firstReviewRange = (
 
 /**
  * A fix review's range: the whole branch when the fix touched a path that is
- * audited in full, else the fix's commits, scoped with the findings raised so
- * far when a scope applies; a scope that cannot be written widens to the whole
- * branch, still re-checking those findings.
+ * audited in full, handed every finding the run holds, else the fix's commits,
+ * scoped with the findings still to re-check. A scope that cannot be written
+ * keeps those findings, and a narrow run also widens to the whole branch.
  */
 export const fixReviewRange = (
   context: FlowContext,
@@ -84,15 +101,21 @@ export const fixReviewRange = (
       ['the fix paths could not be read']
     : fullAuditReasons(context, paths);
 
+  const isUnscoped =
+    !hasDeltaPrompt(context) || holdsSecurity(context.state.findings);
+
   if (paths === undefined || reasons.length > 0) {
     logEvent(context, {kind: 'fix-review-full', reasons, step});
 
-    return wholeBranch(context);
+    const held = isUnscoped ? [] : heldRunFindings(context.state.findings);
+
+    return withPriorFindings(context, wholeBranch(context), {
+      label: step,
+      priorFindings: held,
+    });
   }
 
-  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
-    return {range};
-  }
+  if (isUnscoped) return {range};
 
   const priorFindings = recheckRunFindings(context.state.findings);
   const scope = writeReviewScope(context, {
@@ -105,13 +128,16 @@ export const fixReviewRange = (
 
   if (scope !== undefined) return {range, scope};
 
-  // The plain fix range would re-check none of the earlier findings.
   logEvent(context, {kind: 'scope-unreadable', step});
 
-  return priorFindings.length === 0 ?
-      wholeBranch(context)
-    : {
-        ...wholeBranch(context),
-        scope: writeWholeRangeScope(context, {label: step, priorFindings}),
-      };
+  const plan = context.state.tier;
+  // A narrow run's unreadable scope widens; a full run keeps the fix range it
+  // reviewed before scopes existed.
+  const isNarrowRun = plan !== undefined && plan.tier !== 'full';
+
+  return withPriorFindings(
+    context,
+    isNarrowRun ? wholeBranch(context) : {range},
+    {label: step, priorFindings}
+  );
 };

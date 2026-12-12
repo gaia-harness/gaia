@@ -24,13 +24,32 @@ export const findingClass = (finding: Finding): string =>
 
 const PROTECTED_PATH_TIMEOUT_SECONDS = 60;
 
+// `$2` is the merge base's machinery, `$3` a tree whose own protected set also
+// counts (or empty), `$4` the file. That tree's two data files are read by the
+// merge base's library: a temporary data directory stands in for the library's
+// own, so none of the tree's code runs.
+const PROTECTED_PATH_SCRIPT = `. "$1" || exit 2
+globs=$(autonomy_protected_globs "$2") || exit 2
+autonomy_protected_match "$4" "$globs"
+status=$?
+[ "$status" -eq 1 ] && [ -n "$3" ] || exit "$status"
+data=$(mktemp -d) || exit 2
+trap 'rm -rf "$data"' EXIT
+mkdir "$data/.gaia" && ln -s "$2/.claude" "$data/.claude" || exit 2
+cp "$3/.gaia/autonomy-protected-paths.json" "$data/.gaia/" || exit 2
+_autonomy_data_directory="$data/.gaia"
+globs=$(autonomy_protected_globs "$3") || exit 2
+autonomy_protected_match "$4" "$globs"`;
+
 /**
- * Whether `.gaia/autonomy-protected-paths.json` protects `file`; `unknown`
- * when the protected set could not be read or the read timed out.
+ * Whether `.gaia/autonomy-protected-paths.json` protects `file`, by the merge
+ * base's set and, given `alsoRoot`, by that tree's set too; `unknown` when a
+ * protected set could not be read or the read timed out.
  */
 export const protectedPathStatus = (
   context: FlowContext,
-  file: string
+  file: string,
+  {alsoRoot = ''}: {alsoRoot?: string} = {}
 ): 'not-protected' | 'protected' | 'unknown' => {
   const relative =
     file.startsWith(`${context.root}/`) ?
@@ -45,12 +64,13 @@ export const protectedPathStatus = (
     'bash',
     [
       '-c',
-      '. "$1" || exit 2; globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"',
+      PROTECTED_PATH_SCRIPT,
       'confirm-protected-path',
       path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
-      // The merge base's copy, so the audited branch cannot place package
-      // globs through its own `.gaia/packages.json`.
+      // The merge base's copy, so the audited branch cannot shorten the set
+      // through its own `.gaia/packages.json`; `alsoRoot` only adds to it.
       context.machineryRoot,
+      alsoRoot,
       relative,
     ],
     {timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS}

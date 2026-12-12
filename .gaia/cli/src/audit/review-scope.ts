@@ -226,6 +226,16 @@ export const recheckFindings = (
     )
     .map((finding) => toRecordFinding(finding));
 
+/**
+ * Every non-security finding the run holds, settled ones included, with its id:
+ * a fix review that re-reads the whole branch would otherwise raise each again
+ * as new. A re-report by id leaves a settled finding settled.
+ */
+export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>
+  findings
+    .filter((finding) => !finding.isSecurity)
+    .map((finding) => ({id: finding.id, ...toRecordFinding(finding)}));
+
 /** The findings a scoped review in this run re-checks, with their ids. */
 export const recheckRunFindings = (
   findings: readonly Finding[]

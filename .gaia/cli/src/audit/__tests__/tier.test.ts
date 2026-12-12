@@ -1,15 +1,24 @@
 import {describe, expect, test} from 'vitest';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
 import {realEffects} from '../effects.js';
+import {protectedPathStatus} from '../fix-commit.js';
 import type {PathClassesResult} from '../path-classes.js';
 import type {AuditRecord} from '../record.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import {instructionProseFor} from '../tier-paths.js';
+import {fullAuditReasons, instructionProseFor} from '../tier-paths.js';
 import {planTier} from '../tier.js';
 import type {TierPlan} from '../tier.js';
 import type {RunCall} from './fake-effects.js';
@@ -44,7 +53,13 @@ type World = {
   otherRecord?: {text?: string};
   protectedPaths?: string[];
   protectionUnknown?: boolean;
+  /** The branch's PR review record, in its run folder. */
+  prReview?: string;
+  /** The PR review record is listed but its file cannot be read. */
+  prReviewFileUnreadable?: boolean;
   records?: Partial<AuditRecord>[];
+  /** The run folder that would hold the PR review record cannot be listed. */
+  runFolderUnlistable?: boolean;
   securityRecord?: string;
   seen?: boolean;
 };
@@ -140,6 +155,16 @@ const gitAnswer = (
 const answer =
   (world: World) =>
   ({args, command}: RunCall): ProcessResult | undefined => {
+    if (command === 'ls' && args.at(-1) === '/run') {
+      if (world.runFolderUnlistable === true) return fail();
+
+      return ok(
+        world.prReview === undefined && world.prReviewFileUnreadable !== true ?
+          ''
+        : 'pr-review.json'
+      );
+    }
+
     if (command === 'ls') return listing(world);
 
     if (command === 'bash') return bashAnswer(world, args);
@@ -184,6 +209,10 @@ const plan = (
     );
   }
 
+  if (world.prReview !== undefined) {
+    effects.files.set('/run/pr-review.json', world.prReview);
+  }
+
   if (world.securityRecord !== undefined) {
     effects.files.set(`${RECORDS}/security-12.json`, world.securityRecord);
   }
@@ -212,6 +241,253 @@ const plan = (
 };
 
 const PROSE_PAGE: [string, string] = ['Old sentence.\n', 'New sentence.\n'];
+
+test('a path only the tree protected set names is protected beside the merge base set', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'tier-protected-'));
+
+  try {
+    mkdirSync(path.join(root, '.gaia'));
+    writeFileSync(
+      path.join(root, '.gaia/autonomy-protected-paths.json'),
+      JSON.stringify({package: ['none/**'], root: ['src/new-gate.ts']})
+    );
+    // An empty registry: the tree declares no package of its own.
+    writeFileSync(path.join(root, '.gaia/packages.json'), '[]');
+
+    const context = {
+      effects: realEffects,
+      machineryRoot: REPOSITORY_ROOT,
+      root,
+    } as FlowContext;
+
+    expect(protectedPathStatus(context, 'src/new-gate.ts')).toBe(
+      'not-protected'
+    );
+    expect(
+      protectedPathStatus(context, 'src/new-gate.ts', {alsoRoot: root})
+    ).toBe('protected');
+  } finally {
+    rmSync(root, {force: true, recursive: true});
+  }
+});
+
+type ListedCase = [
+  listedBy: string,
+  file: string,
+  reasons: string[],
+  baseStatus: 'not-protected' | 'protected',
+];
+
+test.each<ListedCase>([
+  [
+    'the merge base protected set, which HEAD drops it from',
+    'src/base-gate.ts',
+    ['src/base-gate.ts is protected'],
+    'protected',
+  ],
+  [
+    'the merge base enforcement list, which HEAD drops it from',
+    'src/base-enforced.ts',
+    ['src/base-enforced.ts is an enforcement path'],
+    'not-protected',
+  ],
+  [
+    'only the HEAD protected set',
+    'src/new-gate.ts',
+    ['src/new-gate.ts is protected'],
+    'not-protected',
+  ],
+  [
+    'only the HEAD enforcement list',
+    'src/new-enforced.ts',
+    ['src/new-enforced.ts is an enforcement path'],
+    'not-protected',
+  ],
+  ['neither side', 'src/plain.ts', [], 'not-protected'],
+])(
+  'a path listed by %s is judged without running branch code',
+  (_listedBy, file, reasons, baseStatus) => {
+    const scratch = mkdtempSync(path.join(tmpdir(), 'tier-protected-'));
+    const machinery = path.join(scratch, 'machinery');
+    const root = path.join(scratch, 'branch');
+    const marker = path.join(scratch, 'branch-code-ran');
+
+    const write = (tree: string, name: string, text: string): void => {
+      mkdirSync(path.dirname(path.join(tree, name)), {recursive: true});
+      writeFileSync(path.join(tree, name), text);
+    };
+
+    const writeLists = (
+      tree: string,
+      lists: {enforced: string; guarded: string}
+    ): void => {
+      write(
+        tree,
+        '.gaia/autonomy-protected-paths.json',
+        JSON.stringify({package: ['none/**'], root: [lists.guarded]})
+      );
+      write(
+        tree,
+        '.gaia/scripts/audit-fix-verify-state-lib.sh',
+        `ENFORCEMENT_PATHS=(\n  '${lists.enforced}' # gate\n)\n`
+      );
+    };
+
+    const run = (...args: string[]): void => {
+      expect(
+        spawnSync('git', ['-C', root, ...args], {timeout: 10_000}).status
+      ).toBe(0);
+    };
+
+    try {
+      for (const name of [
+        '.gaia/scripts/autonomy-lib.sh',
+        '.gaia/scripts/main-root-lib.sh',
+        '.claude/hooks/lib',
+      ]) {
+        cpSync(path.join(REPOSITORY_ROOT, name), path.join(machinery, name), {
+          recursive: true,
+        });
+      }
+
+      writeLists(machinery, {
+        enforced: 'src/base-enforced.ts',
+        guarded: 'src/base-gate.ts',
+      });
+      writeLists(root, {
+        enforced: 'src/new-enforced.ts',
+        guarded: 'src/new-gate.ts',
+      });
+      // An empty registry: neither tree declares a package of its own.
+      write(machinery, '.gaia/packages.json', '[]');
+      write(root, '.gaia/packages.json', '[]');
+
+      // Every script of the branch's own leaves the marker if it is run.
+      const trap = `touch '${marker}'\n`;
+
+      for (const name of [
+        '.gaia/scripts/autonomy-lib.sh',
+        '.gaia/scripts/main-root-lib.sh',
+        '.claude/hooks/lib/safe-read.sh',
+        '.claude/hooks/lib/gaia-packages.sh',
+      ]) {
+        write(root, name, trap);
+      }
+
+      const list = '.gaia/scripts/audit-fix-verify-state-lib.sh';
+
+      writeFileSync(
+        path.join(root, list),
+        `${trap}${readFileSync(path.join(root, list), 'utf8')}`.replace(
+          '# gate\n',
+          `# gate\n  "$(touch '${marker}')"\n`
+        )
+      );
+
+      run('init', '--quiet');
+      run('config', 'user.email', 'audit@example.com');
+      run('config', 'user.name', 'audit');
+      run('config', 'commit.gpgsign', 'false');
+      run('config', 'core.hooksPath', '/dev/null');
+      run('add', '--all');
+      run('commit', '--quiet', '-m', 'head');
+
+      const context = {
+        effects: realEffects,
+        machineryRoot: machinery,
+        root,
+      } as FlowContext;
+
+      expect(fullAuditReasons(context, [file])).toEqual(reasons);
+      expect(protectedPathStatus(context, file)).toBe(baseStatus);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      rmSync(scratch, {force: true, recursive: true});
+    }
+  }
+);
+
+test.each(['render.spec.ts', 'render.bats', 'render.e2e.ts', 'test_render.py'])(
+  'a page beside %s is not proven prose',
+  (testFile) => {
+    expect(
+      plan({
+        changed: ['src/render/expected.md'],
+        files: {'src/render/expected.md': PROSE_PAGE},
+        listed: ['src/render/expected.md', `src/render/${testFile}`],
+      }).tier
+    ).toBe('delta');
+  }
+);
+
+test.each<[string, string, string]>([
+  [
+    'a security finding',
+    '{"pr":12,"findings":[{"security":true}]}',
+    'the PR review raised a security finding on this pull request',
+  ],
+  [
+    'an unreadable record',
+    'not json',
+    'the PR review record could not be read',
+  ],
+])('a PR review record with %s runs in full', (_kind, prReview, reason) => {
+  expect(plan({changed: ['src/a.ts'], prReview})).toEqual({
+    reason,
+    tier: 'full',
+  });
+});
+
+test.each<[string, World, string]>([
+  [
+    'a security finding',
+    {prReview: '{"pr":12,"findings":[{"security":true}]}'},
+    'the PR review raised a security finding on this pull request',
+  ],
+  [
+    'a security finding after a non-security one',
+    {prReview: '{"pr":12,"findings":[{"security":false},{"security":true}]}'},
+    'the PR review raised a security finding on this pull request',
+  ],
+  [
+    'text that is not JSON',
+    {prReview: 'not json'},
+    'the PR review record could not be read',
+  ],
+  ['no text', {prReview: ''}, 'the PR review record could not be read'],
+  [
+    'text cut off mid-write',
+    {prReview: '{"pr":12,"findings":[{"security":'},
+    'the PR review record could not be read',
+  ],
+  [
+    'JSON of another shape',
+    {prReview: '[]'},
+    'the PR review record could not be read',
+  ],
+  [
+    'a file that cannot be read',
+    {prReviewFileUnreadable: true},
+    'the PR review record could not be read',
+  ],
+  [
+    'a run folder that cannot be listed',
+    {runFolderUnlistable: true},
+    'the PR review record could not be read',
+  ],
+])('a PR review record with %s forces a full audit', (_kind, world, reason) => {
+  expect(plan({changed: ['src/a.ts'], ...world})).toEqual({
+    reason,
+    tier: 'full',
+  });
+});
+
+test.each([
+  '{"pr":12,"findings":[{"security":false}]}',
+  '{"pr":99,"findings":[{"security":true}]}',
+])('a PR review record %s still narrows', (prReview) => {
+  expect(plan({changed: ['src/a.ts'], prReview}).tier).toBe('delta');
+});
 
 test('a named wiki page is instruction prose with git colour forced on', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'tier-colour-'));
@@ -437,6 +713,19 @@ describe('the full audit is planned', () => {
     [
       'an enforcement path changed',
       {changed: ['src/a.ts'], enforcement: ['src/a.ts']},
+      'src/a.ts is an enforcement path',
+    ],
+    [
+      'a path the branch itself made an enforcement path changed',
+      {
+        changed: ['src/a.ts'],
+        files: {
+          '.gaia/scripts/audit-fix-verify-state-lib.sh': [
+            '',
+            "ENFORCEMENT_PATHS=(\n  'src/a.ts' # new gate\n)\n",
+          ],
+        },
+      },
       'src/a.ts is an enforcement path',
     ],
     [

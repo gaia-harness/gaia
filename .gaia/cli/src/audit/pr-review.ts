@@ -13,6 +13,7 @@ import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {callStep, git, makeTempDirectory, parseArray} from './step-helpers.js';
 import {branchChangesSince} from './tier-paths.js';
+import {DELTA_PROMPT} from './tier.js';
 
 const ATTEMPTS = 2;
 
@@ -21,11 +22,15 @@ const script = (context: FlowContext, name: string): string =>
 
 /**
  * A narrow run whose earlier records ran a PR review narrows the bundle to
- * the changes since the head that review read. Any other run, and a run that
+ * the changes since the head that review read, and returns the re-check
+ * instruction the reviewer's prompt takes. Any other run, and a run that
  * holds a security finding, reviews the whole pull request, as does one whose
  * delta cannot be written.
  */
-const narrowToDelta = (context: FlowContext, bundle: string): void => {
+const narrowToDelta = (
+  context: FlowContext,
+  bundle: string
+): string | undefined => {
   const plan = context.state.tier;
 
   if (
@@ -56,11 +61,18 @@ const narrowToDelta = (context: FlowContext, bundle: string): void => {
       context.effects.readFile(scope.contextFile)
     );
 
-  if (delta === undefined) return;
+  if (scope === undefined || delta === undefined) return;
 
   const head = since.slice(0, 9);
+  // Copied into the bundle: the reviewer may not read the audit folder.
+  const priorFindingsFile = path.join(bundle, 'prior-findings.json');
+  const diffFile = path.join(bundle, 'diff.patch');
 
-  context.effects.writeFile(path.join(bundle, 'diff.patch'), delta);
+  context.effects.writeFile(
+    priorFindingsFile,
+    context.effects.readFile(scope.priorFindingsFile) ?? '[]\n'
+  );
+  context.effects.writeFile(diffFile, delta);
   context.effects.writeFile(
     path.join(bundle, 'changed-files.txt'),
     `${paths.join('\n')}\n`
@@ -70,9 +82,17 @@ const narrowToDelta = (context: FlowContext, bundle: string): void => {
     `\n\nThis review covers only the changes since ${head}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.\n`
   );
   logEvent(context, {kind: 'pr-review-narrowed', since: head});
+
+  return readPrompt(context, DELTA_PROMPT, {
+    CONTEXT_FILE: diffFile,
+    PRIOR_FINDINGS_FILE: priorFindingsFile,
+  }).trim();
 };
 
-const buildBundle = (context: FlowContext, directory: string): string => {
+const buildBundle = (
+  context: FlowContext,
+  directory: string
+): {bundle: string; recheck: string | undefined} => {
   const bundle = path.join(directory, 'bundle');
   const built = context.effects.run('bash', [
     script(context, 'pr-review-bundle.sh'),
@@ -101,9 +121,9 @@ const buildBundle = (context: FlowContext, directory: string): string => {
   const brief = context.effects.readFile(context.briefFile) ?? '';
 
   context.effects.writeFile(path.join(bundle, 'spec.md'), brief);
-  narrowToDelta(context, bundle);
+  const recheck = narrowToDelta(context, bundle);
 
-  return bundle;
+  return {bundle, recheck};
 };
 
 const guard = (
@@ -139,7 +159,7 @@ const ownCallFiles = (context: FlowContext, step: string): string[] => [
 /** One reviewer call between a snapshot and a compare; the findings, if any. */
 const attemptReview = async (
   context: FlowContext,
-  paths: {bundle: string; directory: string},
+  paths: {bundle: string; directory: string; recheck: string | undefined},
   attempt: number
 ): Promise<undefined | unknown[]> => {
   const before = path.join(paths.directory, `guard-before-${attempt}.json`);
@@ -175,10 +195,13 @@ const attemptReview = async (
     agent: 'pr-reviewer',
     kind: 'pr-review',
     label: 'PR review',
-    prompt: readPrompt(context, 'pr-review', {
-      BUNDLE: paths.bundle,
-      OUTPUT: output,
-    }),
+    prompt: [
+      readPrompt(context, 'pr-review', {
+        BUNDLE: paths.bundle,
+        OUTPUT: output,
+      }),
+      ...(paths.recheck === undefined ? [] : [paths.recheck]),
+    ].join('\n'),
     shape: 'agentWrite',
     step,
   });
@@ -211,7 +234,7 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
   // The head the bundle holds, which the record keeps for the next PR review.
   const head = git(context, 'rev-parse', 'HEAD');
   const reviewedHead = head.exitCode === 0 ? head.stdout.trim() : '';
-  const bundle = await timeStage(context, 'PR review bundle', () =>
+  const {bundle, recheck} = await timeStage(context, 'PR review bundle', () =>
     buildBundle(context, directory)
   );
 
@@ -219,7 +242,11 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
     // Attempts are sequential on purpose: the second runs only after the first
     // wrote nothing.
     // eslint-disable-next-line no-await-in-loop -- a retry follows the failure
-    const raw = await attemptReview(context, {bundle, directory}, attempt);
+    const raw = await attemptReview(
+      context,
+      {bundle, directory, recheck},
+      attempt
+    );
 
     if (raw !== undefined) {
       const findings = addFindings(context, 'pr-review', raw);

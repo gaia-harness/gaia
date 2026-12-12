@@ -30096,9 +30096,29 @@ var isWordlessLine = (line) => {
   const trimmed = line.trim();
   return trimmed !== "" && (isFenceLine(trimmed) || !/[\p{L}\p{N}]/u.test(trimmed));
 };
+var fencedLines = (lines2) => {
+  const fenced = /* @__PURE__ */ new Set();
+  let fence2 = "";
+  for (const [index, line] of lines2.entries()) {
+    const trimmed = line.replace(/^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?/, "").trim();
+    const run84 = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0] ?? "";
+    if (fence2 === "") {
+      if (isFenceLine(trimmed)) fence2 = run84;
+    } else if (run84.startsWith(fence2) && run84 === trimmed) {
+      fence2 = "";
+    } else {
+      fenced.add(index);
+    }
+  }
+  return fenced;
+};
+var inlineCodeOf = (lines2, fenced) => lines2.map((line, index) => fenced.has(index) ? "" : line).join("\n").split(/\n\s*\n/).flatMap((paragraph) => [
+  ...paragraph.matchAll(/(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g)
+]).map((match) => (match[2] ?? "").replaceAll(/\s+/g, " "));
 var wordsOf = (text) => text.split(/\s+/).map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "")).filter((word) => word !== "");
 var markdownDirectives = (text = "") => {
   const lines2 = text.split("\n");
+  const fenced = fencedLines(lines2);
   const keys = [];
   const markerOffsets = [];
   const segments = [];
@@ -30112,11 +30132,13 @@ var markdownDirectives = (text = "") => {
       for (const word of wordsOf(segment.join("\n"))) words.push(word);
       segment = [];
     };
-    for (const line of text.slice(from, to).split("\n")) {
-      if (isWordlessLine(line)) {
+    const first = text.slice(0, from).split("\n").length - 1;
+    for (const [index, line] of text.slice(from, to).split("\n").entries()) {
+      const isFenced = fenced.has(first + index);
+      if (isFenced || isWordlessLine(line)) {
         closeSegment();
         markerOffsets.push(words.length);
-        skeleton.push(line.trim());
+        skeleton.push(isFenced ? line : line.trim());
       } else {
         segment.push(line);
       }
@@ -30138,7 +30160,8 @@ var markdownDirectives = (text = "") => {
     }
   }
   addWords(text.length);
-  return { keys, markerOffsets, segments, skeleton, words };
+  const inlineCode = inlineCodeOf(lines2, fenced);
+  return { inlineCode, keys, markerOffsets, segments, skeleton, words };
 };
 var MAXIMUM_WORD_EDITS = 4e3;
 var alignWords = (before, after) => {
@@ -30218,6 +30241,9 @@ var whyNotMarkdownProse = (file2, before, after) => {
   if (old.skeleton.join("\n") !== current.skeleton.join("\n")) {
     return `${file2} changes a wordless line or where a directive sits among them`;
   }
+  if (old.inlineCode.join("\n") !== current.inlineCode.join("\n")) {
+    return `${file2} changes inline code`;
+  }
   return isTextMovedAcross(old, current) ? `${file2} moves text across a directive comment or a wordless line` : void 0;
 };
 var DATA_MARKDOWN = [
@@ -30259,7 +30285,6 @@ var writeSecurityRecord = ({
   const earlier = writtenRecordSchema.safeParse(
     text === void 0 ? { findings: [] } : parseJson(text)
   );
-  if (!earlier.success) return;
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
     failureScenario: finding.failureScenario,
     file: finding.file,
@@ -30269,16 +30294,25 @@ var writeSecurityRecord = ({
     severity: finding.severity,
     summary: finding.summary
   }));
+  const write = (target, recorded) => {
+    effects.writeFile(
+      target,
+      `${JSON.stringify({ findings: recorded, head, pr, schema: 1 }, null, 2)}
+`
+    );
+  };
+  if (!earlier.success) {
+    const stamp = effects.now().toISOString().replaceAll(":", "-");
+    if (unfixed.length > 0) {
+      write(file2.replace(/\.json$/, `.${stamp}.json`), unfixed);
+    }
+    return;
+  }
   const kept = new Set(earlier.data.findings.map(entryKey));
-  const recorded = [
+  write(file2, [
     ...earlier.data.findings,
     ...unfixed.filter((finding) => !kept.has(entryKey(finding)))
-  ];
-  effects.writeFile(
-    file2,
-    `${JSON.stringify({ findings: recorded, head, pr, schema: 1 }, null, 2)}
-`
-  );
+  ]);
 };
 
 // src/audit/fix-commit.ts
@@ -30584,19 +30618,32 @@ var COMMIT_TIMEOUT_SECONDS = 1800;
 var PUSH_TIMEOUT_SECONDS = 600;
 var findingClass = (finding) => `defect/${finding.id}`;
 var PROTECTED_PATH_TIMEOUT_SECONDS = 60;
-var protectedPathStatus = (context, file2) => {
+var PROTECTED_PATH_SCRIPT = `. "$1" || exit 2
+globs=$(autonomy_protected_globs "$2") || exit 2
+autonomy_protected_match "$4" "$globs"
+status=$?
+[ "$status" -eq 1 ] && [ -n "$3" ] || exit "$status"
+data=$(mktemp -d) || exit 2
+trap 'rm -rf "$data"' EXIT
+mkdir "$data/.gaia" && ln -s "$2/.claude" "$data/.claude" || exit 2
+cp "$3/.gaia/autonomy-protected-paths.json" "$data/.gaia/" || exit 2
+_autonomy_data_directory="$data/.gaia"
+globs=$(autonomy_protected_globs "$3") || exit 2
+autonomy_protected_match "$4" "$globs"`;
+var protectedPathStatus = (context, file2, { alsoRoot = "" } = {}) => {
   const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
   if (relative === "" || relative.startsWith("/")) return "not-protected";
   const { exitCode } = context.effects.run(
     "bash",
     [
       "-c",
-      '. "$1" || exit 2; globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"',
+      PROTECTED_PATH_SCRIPT,
       "confirm-protected-path",
       path24.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
-      // The merge base's copy, so the audited branch cannot place package
-      // globs through its own `.gaia/packages.json`.
+      // The merge base's copy, so the audited branch cannot shorten the set
+      // through its own `.gaia/packages.json`; `alsoRoot` only adds to it.
       context.machineryRoot,
+      alsoRoot,
       relative
     ],
     { timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS }
@@ -30814,15 +30861,23 @@ var branchChangesSince = (context, head) => {
   const branchPaths = /* @__PURE__ */ new Set([...onBranch, ...onBranchThen]);
   return sinceHead.filter((file2) => branchPaths.has(file2));
 };
+var headEnforcementPaths = (context) => {
+  const source = showAt(context, "HEAD", ENFORCEMENT_LIST_PATH) ?? "";
+  const lines2 = source.split("\n").map((line) => line.trim());
+  const start = lines2.indexOf("ENFORCEMENT_PATHS=(");
+  const end = lines2.indexOf(")", start + 1);
+  if (start === -1 || end === -1) return [];
+  return lines2.slice(start + 1, end).filter((line) => line.startsWith("'")).map((line) => line.split("'", 2)[1] ?? "");
+};
 var fullAuditReasons = (context, files) => {
   const enforcement = tryReadEnforcementPaths(context);
   if (enforcement === void 0) {
     return ["the enforcement paths could not be read"];
   }
-  const enforced = new Set(enforcement);
+  const enforced = /* @__PURE__ */ new Set([...enforcement, ...headEnforcementPaths(context)]);
   return files.flatMap((file2) => {
     if (enforced.has(file2)) return [`${file2} is an enforcement path`];
-    const status = protectedPathStatus(context, file2);
+    const status = protectedPathStatus(context, file2, { alsoRoot: context.root });
     if (status === "protected") return [`${file2} is protected`];
     return status === "unknown" ? [`whether ${file2} is protected could not be read`] : [];
   });
@@ -30884,12 +30939,31 @@ var hasDeltaPrompt = (context) => context.effects.readFile(
 ) !== void 0;
 var full = (reason) => ({ reason, tier: "full" });
 var securityRecordSchema = external_exports.object({ findings: external_exports.array(external_exports.unknown()) });
+var PR_REVIEW_RECORD = "pr-review.json";
+var prReviewRecordSchema = external_exports.object({
+  findings: external_exports.array(external_exports.object({ security: external_exports.unknown() })).default([]),
+  pr: external_exports.number()
+});
 var listRecords = (context) => {
   const listed = context.effects.run("ls", [
     "-1",
     recordDirectory(context.mainRoot)
   ]);
   return listed.exitCode === 0 ? listed.stdout.split("\n").filter((name) => name !== "") : void 0;
+};
+var whyPrReviewHistory = (context) => {
+  const listed = context.effects.run("ls", ["-1", context.runFolder]);
+  if (listed.exitCode !== 0) return "the PR review record could not be read";
+  if (!listed.stdout.split("\n").includes(PR_REVIEW_RECORD)) return void 0;
+  const parsed = prReviewRecordSchema.safeParse(
+    parseJson(
+      context.effects.readFile(
+        path26.join(context.runFolder, PR_REVIEW_RECORD)
+      ) ?? ""
+    )
+  );
+  if (!parsed.success) return "the PR review record could not be read";
+  return parsed.data.pr === context.pr && parsed.data.findings.some((finding) => finding.security !== false) ? "the PR review raised a security finding on this pull request" : void 0;
 };
 var whySecurityHistory = (context, names) => {
   if (names.includes(securitySeenName(context.pr))) {
@@ -30941,13 +31015,13 @@ var findSeed = (context, { driver, records }) => {
     (record2) => isAncestor(context, record2.head) && isAncestor(context, record2.reviewed_head ?? record2.head)
   );
 };
-var TEST_FILE2 = /\.test\.[cm]?[jt]sx?$/;
+var TEST_FILE2 = /(?:[._-](?:test|spec|e2e)\.[cm]?[jt]sx?|\.bats|^test_.*\.py|_test\.(?:py|go|rb|sh)|_spec\.rb)$/;
 var isBesideTest = (context, file2) => {
   const folder = path26.posix.dirname(file2);
   const listed = git(context, "ls-files", "-z", "--", `:(literal)${folder}`);
   if (listed.exitCode !== 0) return void 0;
   return listed.stdout.split("\0").some(
-    (entry) => path26.posix.dirname(entry) === folder && TEST_FILE2.test(entry)
+    (entry) => path26.posix.dirname(entry) === folder && TEST_FILE2.test(path26.posix.basename(entry))
   );
 };
 var whyNotProseTier = (context, {
@@ -30982,7 +31056,7 @@ var whyNotProseTier = (context, {
 var planTier = (context, { driver, isSpecialist }) => {
   const names = listRecords(context);
   if (names === void 0) return full("the audit records could not be listed");
-  const securityHistory = whySecurityHistory(context, names);
+  const securityHistory = whySecurityHistory(context, names) ?? whyPrReviewHistory(context);
   if (securityHistory !== void 0) return full(securityHistory);
   const { records, unreadable: unreadable2 } = readRecords(context, names);
   if (unreadable2.length > 0) {
@@ -32599,6 +32673,7 @@ var LEFT_STANDING = [
 var recheckFindings = (findings) => findings.filter(
   (finding) => isRecheckable(finding) || !finding.isSecurity && LEFT_STANDING.includes(finding.outcome)
 ).map((finding) => toRecordFinding(finding));
+var heldRunFindings = (findings) => findings.filter((finding) => !finding.isSecurity).map((finding) => ({ id: finding.id, ...toRecordFinding(finding) }));
 var recheckRunFindings = (findings) => findings.filter(isRecheckable).map((finding) => ({ id: finding.id, ...toRecordFinding(finding) }));
 
 // src/audit/pr-review.ts
@@ -32620,9 +32695,15 @@ var narrowToDelta = (context, bundle) => {
     to: "HEAD"
   });
   const delta = scope === void 0 ? void 0 : context.effects.readFile(scope.contextFile);
-  if (delta === void 0) return;
+  if (scope === void 0 || delta === void 0) return;
   const head = since.slice(0, 9);
-  context.effects.writeFile(path34.join(bundle, "diff.patch"), delta);
+  const priorFindingsFile = path34.join(bundle, "prior-findings.json");
+  const diffFile = path34.join(bundle, "diff.patch");
+  context.effects.writeFile(
+    priorFindingsFile,
+    context.effects.readFile(scope.priorFindingsFile) ?? "[]\n"
+  );
+  context.effects.writeFile(diffFile, delta);
   context.effects.writeFile(
     path34.join(bundle, "changed-files.txt"),
     `${paths.join("\n")}
@@ -32636,6 +32717,10 @@ This review covers only the changes since ${head}: an earlier run reviewed the p
 `
   );
   logEvent(context, { kind: "pr-review-narrowed", since: head });
+  return readPrompt(context, DELTA_PROMPT, {
+    CONTEXT_FILE: diffFile,
+    PRIOR_FINDINGS_FILE: priorFindingsFile
+  }).trim();
 };
 var buildBundle = (context, directory) => {
   const bundle = path34.join(directory, "bundle");
@@ -32661,8 +32746,8 @@ var buildBundle = (context, directory) => {
   }
   const brief = context.effects.readFile(context.briefFile) ?? "";
   context.effects.writeFile(path34.join(bundle, "spec.md"), brief);
-  narrowToDelta(context, bundle);
-  return bundle;
+  const recheck = narrowToDelta(context, bundle);
+  return { bundle, recheck };
 };
 var guard = (context, args) => {
   const result = context.effects.run("bash", [
@@ -32711,10 +32796,13 @@ var attemptReview = async (context, paths, attempt) => {
     agent: "pr-reviewer",
     kind: "pr-review",
     label: "PR review",
-    prompt: readPrompt(context, "pr-review", {
-      BUNDLE: paths.bundle,
-      OUTPUT: output2
-    }),
+    prompt: [
+      readPrompt(context, "pr-review", {
+        BUNDLE: paths.bundle,
+        OUTPUT: output2
+      }),
+      ...paths.recheck === void 0 ? [] : [paths.recheck]
+    ].join("\n"),
     shape: "agentWrite",
     step
   });
@@ -32740,13 +32828,17 @@ var runPrReview = async (context) => {
   const directory = makeTempDirectory(context, "the PR review");
   const head = git(context, "rev-parse", "HEAD");
   const reviewedHead = head.exitCode === 0 ? head.stdout.trim() : "";
-  const bundle = await timeStage(
+  const { bundle, recheck } = await timeStage(
     context,
     "PR review bundle",
     () => buildBundle(context, directory)
   );
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    const raw = await attemptReview(context, { bundle, directory }, attempt);
+    const raw = await attemptReview(
+      context,
+      { bundle, directory, recheck },
+      attempt
+    );
     if (raw !== void 0) {
       const findings = addFindings(context, "pr-review", raw);
       if (reviewedHead !== "") context.state.prReviewedHead = reviewedHead;
@@ -33177,12 +33269,14 @@ var parkOnLeftovers = (context) => {
   }
 };
 var settleLeftovers = (context) => {
+  const { findings, leftovers } = context.state;
+  markRunSecurity(findings, runSecuritySet(findings));
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
-  for (const finding of context.state.findings) {
+  for (const finding of findings) {
     if (finding.outcome === "open") finding.outcome = "recorded";
     if (!finding.isSecurity && ["polish", "protected", "recorded"].includes(finding.outcome)) {
-      context.state.leftovers.push({
+      leftovers.push({
         class: `audit-${finding.outcome}`,
         line: finding.line ?? 0,
         path: finding.file || "-",
@@ -33198,6 +33292,13 @@ var settleLeftovers = (context) => {
 var wholeBranch = (context) => ({
   range: `${context.base}...HEAD`
 });
+var withPriorFindings = (context, scoped, {
+  label,
+  priorFindings
+}) => priorFindings.length === 0 ? scoped : {
+  ...scoped,
+  scope: writeWholeRangeScope(context, { label, priorFindings })
+};
 var widen = (context, reason) => {
   context.state.tier = widenedPlan(reason);
   logEvent(context, { kind: "tier-widened", reason });
@@ -33225,13 +33326,16 @@ var fixReviewRange = (context, step, fix) => {
   const range = `${fix.before}...${fix.after}`;
   const paths = changedPaths2(context, `${fix.before}..${fix.after}`);
   const reasons = paths === void 0 ? ["the fix paths could not be read"] : fullAuditReasons(context, paths);
+  const isUnscoped = !hasDeltaPrompt(context) || holdsSecurity(context.state.findings);
   if (paths === void 0 || reasons.length > 0) {
     logEvent(context, { kind: "fix-review-full", reasons, step });
-    return wholeBranch(context);
+    const held = isUnscoped ? [] : heldRunFindings(context.state.findings);
+    return withPriorFindings(context, wholeBranch(context), {
+      label: step,
+      priorFindings: held
+    });
   }
-  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
-    return { range };
-  }
+  if (isUnscoped) return { range };
   const priorFindings = recheckRunFindings(context.state.findings);
   const scope = writeReviewScope(context, {
     from: fix.before,
@@ -33242,10 +33346,13 @@ var fixReviewRange = (context, step, fix) => {
   });
   if (scope !== void 0) return { range, scope };
   logEvent(context, { kind: "scope-unreadable", step });
-  return priorFindings.length === 0 ? wholeBranch(context) : {
-    ...wholeBranch(context),
-    scope: writeWholeRangeScope(context, { label: step, priorFindings })
-  };
+  const plan = context.state.tier;
+  const isNarrowRun = plan !== void 0 && plan.tier !== "full";
+  return withPriorFindings(
+    context,
+    isNarrowRun ? wholeBranch(context) : { range },
+    { label: step, priorFindings }
+  );
 };
 
 // src/audit/run.ts
@@ -33264,9 +33371,16 @@ var withReopened = async (context, review) => {
   const openMinors = openFindings(findings).filter(
     (finding) => !isCriticalOrMajor(finding)
   );
+  const fixedMinors = fixed.filter((finding) => !isCriticalOrMajor(finding));
   const added = await review();
-  const unchallenged = [...openMinors.filter(isCriticalOrMajor), ...added];
-  return { found: [...openFindings(fixed), ...unchallenged], unchallenged };
+  const unchallenged = [
+    ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
+    ...added
+  ];
+  return {
+    found: [.../* @__PURE__ */ new Set([...openFindings(fixed), ...unchallenged])],
+    unchallenged
+  };
 };
 var reviewFix = async (flow, step, fix) => {
   const { range, scope } = fixReviewRange(flow.context, step, fix);

@@ -262,6 +262,28 @@ describe('the specialist route', () => {
     expect(run.log).toContain('fix fix-review-1');
   });
 
+  test('challenges a fixed Minor a fix review reopens and raises', async () => {
+    const run = harness({reviews: {review: [MAJOR, MINOR]}});
+    const {runReview} = run.steps;
+
+    run.steps.runReview = async (context, request, range) => {
+      if (request.step === 'fix-review-1') {
+        const raised = context.state.findings[1]!;
+
+        raised.outcome = 'open';
+        raised.severity = 'Critical';
+      }
+
+      return runReview(context, request, range);
+    };
+
+    await runFlow(run.context, run.steps);
+
+    const review = run.log.indexOf('review fix-review-1 c0...c1');
+
+    expect(run.log[review + 1]).toBe('challenge review#2');
+  });
+
   test('a Major in each of two fix reviews goes to the judge at the cap', async () => {
     const run = harness({
       reviews: {

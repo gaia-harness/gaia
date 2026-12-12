@@ -51,6 +51,17 @@ describe('whyNotProse: Markdown', () => {
     );
   });
 
+  test.each([
+    [
+      'a command inside a fence',
+      'Run:\n\n```bash\nrm -rf build\n```\n',
+      'Run:\n\n```bash\nrm -rf /\n```\n',
+    ],
+    ['inline code', 'Run `rm -rf build` now.\n', 'Run `rm -rf /` now.\n'],
+  ])('a changed code sample is refused: %s', (_kind, before, after) => {
+    expect(proven('docs/setup.md', before, after)).toBeDefined();
+  });
+
   test('a reworded Markdown page is prose only', () => {
     expect(proven('wiki/a.md', 'Old.\n', 'New.\n')).toBeUndefined();
   });

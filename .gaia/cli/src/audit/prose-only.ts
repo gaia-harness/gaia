@@ -3,7 +3,8 @@
  * frontmatter and directive comments (the `gaia:` and `gaia-` marker
  * spellings among them), no fence, rule or other wordless line added, removed
  * or changed beyond its surrounding whitespace, nor a directive moved among
- * them, and no text moved across a directive or a wordless line. Any other
+ * them, no line inside a code fence or inline code span changed, and no text
+ * moved across a directive or a wordless line. Any other
  * file is refused: a comment-only code change takes a scoped review instead,
  * since a wrong "prose only" skips the code review of a change.
  */
@@ -50,6 +51,8 @@ const MARKDOWN_DIRECTIVE =
   /markdownlint-|^<!--\s*#?(?:end)?region\b|^<!--\s*gaia[:-]/;
 
 type MarkdownDirectives = {
+  /** Each inline code span outside the fences, in order. */
+  inlineCode: string[];
   /** Each directive comment in order, with its placement and its gap. */
   keys: string[];
   /** The count of words before each directive comment and wordless line. */
@@ -78,6 +81,46 @@ const isWordlessLine = (line: string): boolean => {
   );
 };
 
+/**
+ * The indexes of the lines between a fence's opening and closing lines, to the
+ * end of the page when it never closes. A fence may sit in a blockquote or a
+ * list item.
+ */
+const fencedLines = (lines: readonly string[]): ReadonlySet<number> => {
+  const fenced = new Set<number>();
+  let fence = '';
+
+  for (const [index, line] of lines.entries()) {
+    const trimmed = line.replace(/^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?/, '').trim();
+    const run = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0] ?? '';
+
+    if (fence === '') {
+      if (isFenceLine(trimmed)) fence = run;
+    } else if (run.startsWith(fence) && run === trimmed) {
+      fence = '';
+    } else {
+      fenced.add(index);
+    }
+  }
+
+  return fenced;
+};
+
+// A span runs from a backtick run to the next run of the same length, within
+// one paragraph.
+const inlineCodeOf = (
+  lines: readonly string[],
+  fenced: ReadonlySet<number>
+): string[] =>
+  lines
+    .map((line, index) => (fenced.has(index) ? '' : line))
+    .join('\n')
+    .split(/\n\s*\n/)
+    .flatMap((paragraph) => [
+      ...paragraph.matchAll(/(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g),
+    ])
+    .map((match) => (match[2] ?? '').replaceAll(/\s+/g, ' '));
+
 const wordsOf = (text: string): string[] =>
   text
     .split(/\s+/)
@@ -86,6 +129,7 @@ const wordsOf = (text: string): string[] =>
 
 const markdownDirectives = (text = ''): MarkdownDirectives => {
   const lines = text.split('\n');
+  const fenced = fencedLines(lines);
   const keys: string[] = [];
   const markerOffsets: number[] = [];
   const segments: string[] = [];
@@ -102,11 +146,16 @@ const markdownDirectives = (text = ''): MarkdownDirectives => {
       segment = [];
     };
 
-    for (const line of text.slice(from, to).split('\n')) {
-      if (isWordlessLine(line)) {
+    const first = text.slice(0, from).split('\n').length - 1;
+
+    for (const [index, line] of text.slice(from, to).split('\n').entries()) {
+      const isFenced = fenced.has(first + index);
+
+      if (isFenced || isWordlessLine(line)) {
         closeSegment();
         markerOffsets.push(words.length);
-        skeleton.push(line.trim());
+        // A fenced line is code, so it must stay byte-identical.
+        skeleton.push(isFenced ? line : line.trim());
       } else {
         segment.push(line);
       }
@@ -138,7 +187,9 @@ const markdownDirectives = (text = ''): MarkdownDirectives => {
 
   addWords(text.length);
 
-  return {keys, markerOffsets, segments, skeleton, words};
+  const inlineCode = inlineCodeOf(lines, fenced);
+
+  return {inlineCode, keys, markerOffsets, segments, skeleton, words};
 };
 
 // The alignment's memory grows with the square of the words added and removed.
@@ -298,6 +349,10 @@ const whyNotMarkdownProse = (
 
   if (old.skeleton.join('\n') !== current.skeleton.join('\n')) {
     return `${file} changes a wordless line or where a directive sits among them`;
+  }
+
+  if (old.inlineCode.join('\n') !== current.inlineCode.join('\n')) {
+    return `${file} changes inline code`;
   }
 
   return isTextMovedAcross(old, current) ?

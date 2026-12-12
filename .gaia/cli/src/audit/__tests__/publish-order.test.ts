@@ -296,6 +296,40 @@ describe('what an earlier park left behind', () => {
     }
   );
 
+  test('a run cleared by accepts writes its own findings beside an unreadable record', () => {
+    const effects = fakeEffects({onRun: github()});
+
+    effects.files.set(`${RECORDS}/security-12.json`, '{"findings":[');
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        accepted: [
+          {
+            finding: {
+              file: 'src/a.ts',
+              id: 'review#1',
+              isSecurity: true,
+              number: 1,
+              severity: 'Major',
+              summary: 'a hole',
+            },
+            reason: 'by design',
+          },
+        ],
+        findings: [raised('standing', 'open')],
+      })
+    );
+
+    const beside = [...effects.files].find(([file]) =>
+      /\/security-12\.[\dTZ.-]+\.json$/.test(file)
+    );
+
+    expect(beside?.[1]).toContain('standing');
+    expect(effects.files.get(`${RECORDS}/security-12.json`)).toBe(
+      '{"findings":['
+    );
+  });
+
   test("a run cleared by accepts adds its security findings to the park's record", () => {
     const effects = fakeEffects({onRun: github()});
 

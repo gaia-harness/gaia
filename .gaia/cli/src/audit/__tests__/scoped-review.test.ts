@@ -17,6 +17,7 @@ const FOLDER = '/f';
 type World = {
   diffFails?: boolean;
   fixPaths?: string[];
+  namesFail?: boolean;
   protectedPaths?: string[];
 };
 
@@ -40,6 +41,8 @@ const answer =
     }
 
     if (args.includes('--name-only')) {
+      if (world.namesFail === true) return fail();
+
       return ok((world.fixPaths ?? ['src/a.ts']).join('\0'));
     }
 
@@ -193,9 +196,40 @@ describe('a fix review', () => {
     expect(prior.map((entry) => entry.id)).toEqual(['review#1', 'review#2']);
   });
 
+  test('a full run whose fix scope cannot be written keeps the fix range and re-checks', () => {
+    const context = contextFor({diffFails: true});
+
+    context.state.findings.push(finding({id: 'review#1', outcome: 'fixed'}));
+
+    const scoped = fixReviewRange(context, 'fix-review-1', fix);
+
+    expect(scoped.range).toBe(`${fix.before}...${fix.after}`);
+    expect(
+      context.effects.files.get(scoped.scope?.priorFindingsFile ?? '')
+    ).toContain('review#1');
+  });
+
+  test('a protected-path fix review is handed every non-security finding the run holds', () => {
+    const context = contextFor({protectedPaths: ['src/a.ts']});
+
+    context.state.findings.push(
+      finding({id: 'review#1', outcome: 'refuted'}),
+      finding({id: 'review#2', outcome: 'recorded'})
+    );
+
+    const scoped = fixReviewRange(context, 'fix-review-1', fix);
+    const prior = JSON.parse(
+      context.effects.files.get(scoped.scope?.priorFindingsFile ?? '') ?? '[]'
+    ) as {id?: string}[];
+
+    expect(scoped.range).toBe(`${BASE}...HEAD`);
+    expect(prior.map((entry) => entry.id)).toEqual(['review#1', 'review#2']);
+  });
+
   test('a whole-branch review for an unreadable fix scope still re-checks the earlier findings', () => {
     const context = contextFor({diffFails: true});
 
+    context.state.tier = delta();
     context.state.findings.push(finding({id: 'review#1', outcome: 'fixed'}));
 
     const scoped = fixReviewRange(context, 'fix-review-1', fix);
@@ -239,10 +273,33 @@ describe('a fix review', () => {
     });
   });
 
+  test.each<[string, Finding['outcome'], World]>([
+    ['protected path, open', 'open', {protectedPaths: ['src/a.ts']}],
+    ['protected path, fixed', 'fixed', {protectedPaths: ['src/a.ts']}],
+    ['protected path, refuted', 'refuted', {protectedPaths: ['src/a.ts']}],
+    ['unreadable fix paths, open', 'open', {namesFail: true}],
+    ['unreadable fix paths, refuted', 'refuted', {namesFail: true}],
+  ])(
+    'a whole-branch fix review is never handed a security finding (%s)',
+    (_case, outcome, world) => {
+      const context = contextFor(world);
+
+      context.state.findings.push(finding({isSecurity: true, outcome}));
+
+      expect(fixReviewRange(context, 'fix-review-1', fix)).toEqual({
+        range: `${BASE}...HEAD`,
+      });
+    }
+  );
+
   test('a fix scope that cannot be written re-reviews the whole branch', () => {
-    expect(
-      fixReviewRange(contextFor({diffFails: true}), 'fix-review-1', fix)
-    ).toEqual({range: `${BASE}...HEAD`});
+    const context = contextFor({diffFails: true});
+
+    context.state.tier = delta();
+
+    expect(fixReviewRange(context, 'fix-review-1', fix)).toEqual({
+      range: `${BASE}...HEAD`,
+    });
   });
 
   test('a merge base without the scoped prompt reviews the fix as before', () => {

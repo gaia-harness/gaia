@@ -11,10 +11,12 @@ You edit no file but your output file. Search and listing go through Bash (`git 
 
 ## Your inputs
 
-The dispatch prompt carries exactly two lines:
+The dispatch prompt carries two lines:
 
 - `Bundle: <absolute path of the bundle directory>`
 - `Output: <absolute path of the JSON file to write>`
+
+On a re-review it also carries a re-check instruction naming earlier findings; follow it, and add an `"id"` key only to a re-reported finding that has one there.
 
 Lead with a tool call, not prose: your first action is a Read of `bundle.md` in the bundle directory, then a Read of every file it lists. The bundle holds:
 

@@ -6,11 +6,11 @@
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {protectedPathStatus} from './fix-commit.js';
-import {tryReadEnforcementPaths} from './fix-routing.js';
+import {ENFORCEMENT_LIST_PATH, tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths, globMatcher} from './path-classes.js';
 import type {PathClassesResult} from './path-classes.js';
 import type {FlowContext} from './state.js';
-import {git} from './step-helpers.js';
+import {git, showAt} from './step-helpers.js';
 
 /**
  * Paths changed since `head` that the branch's own diff holds, now or at
@@ -39,9 +39,27 @@ export const branchChangesSince = (
   return sinceHead.filter((file) => branchPaths.has(file));
 };
 
+// The entries of HEAD's own list, read as text so none of the branch's code
+// runs. A list that cannot be read adds nothing: its file is on the merge
+// base's list, so editing it already needs the full audit.
+const headEnforcementPaths = (context: FlowContext): string[] => {
+  const source = showAt(context, 'HEAD', ENFORCEMENT_LIST_PATH) ?? '';
+  const lines = source.split('\n').map((line) => line.trim());
+  const start = lines.indexOf('ENFORCEMENT_PATHS=(');
+  const end = lines.indexOf(')', start + 1);
+
+  if (start === -1 || end === -1) return [];
+
+  return lines
+    .slice(start + 1, end)
+    .filter((line) => line.startsWith("'"))
+    .map((line) => line.split("'", 2)[1] ?? '');
+};
+
 /**
- * Why `files` need the full audit, none when they do not: each protected or
- * enforcement path, and any path whose protection could not be read.
+ * Why `files` need the full audit, none when they do not: each path the merge
+ * base or HEAD lists as protected or enforcement, and any path whose
+ * protection could not be read.
  */
 export const fullAuditReasons = (
   context: FlowContext,
@@ -53,12 +71,12 @@ export const fullAuditReasons = (
     return ['the enforcement paths could not be read'];
   }
 
-  const enforced = new Set(enforcement);
+  const enforced = new Set([...enforcement, ...headEnforcementPaths(context)]);
 
   return files.flatMap((file) => {
     if (enforced.has(file)) return [`${file} is an enforcement path`];
 
-    const status = protectedPathStatus(context, file);
+    const status = protectedPathStatus(context, file, {alsoRoot: context.root});
 
     if (status === 'protected') return [`${file} is protected`];
 

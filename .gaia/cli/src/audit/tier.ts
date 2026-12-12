@@ -57,6 +57,14 @@ const full = (reason: string): TierPlan => ({reason, tier: 'full'});
 
 const securityRecordSchema = z.object({findings: z.array(z.unknown())});
 
+// The PR review record `pr-review-record.sh` writes in the branch's run folder.
+// It stores a `security` value on every finding, so anything but `false` counts.
+const PR_REVIEW_RECORD = 'pr-review.json';
+const prReviewRecordSchema = z.object({
+  findings: z.array(z.object({security: z.unknown()})).default([]),
+  pr: z.number(),
+});
+
 /** The protected audit folder's file names; undefined when it cannot be listed. */
 const listRecords = (context: FlowContext): string[] | undefined => {
   const listed = context.effects.run('ls', [
@@ -69,10 +77,37 @@ const listRecords = (context: FlowContext): string[] | undefined => {
     : undefined;
 };
 
+/** Why the PR review's record forbids a narrow run, if it does. */
+const whyPrReviewHistory = (context: FlowContext): string | undefined => {
+  const listed = context.effects.run('ls', ['-1', context.runFolder]);
+
+  if (listed.exitCode !== 0) return 'the PR review record could not be read';
+
+  if (!listed.stdout.split('\n').includes(PR_REVIEW_RECORD)) return undefined;
+
+  const parsed = prReviewRecordSchema.safeParse(
+    parseJson(
+      context.effects.readFile(
+        path.join(context.runFolder, PR_REVIEW_RECORD)
+      ) ?? ''
+    )
+  );
+
+  if (!parsed.success) return 'the PR review record could not be read';
+
+  // The record is per branch, so it can be an earlier pull request's.
+  return (
+      parsed.data.pr === context.pr &&
+        parsed.data.findings.some((finding) => finding.security !== false)
+    ) ?
+      'the PR review raised a security finding on this pull request'
+    : undefined;
+};
+
 /**
- * Why this pull request's security history forbids a narrow run: a run once
- * raised a security finding, or the security record holds one or cannot be
- * read. Narrowing would mean carrying security findings across runs.
+ * Why this pull request's security history forbids a narrow run: a run or the
+ * PR review once raised a security finding, or a record that would hold one
+ * cannot be read. Narrowing would mean carrying security findings across runs.
  */
 const whySecurityHistory = (
   context: FlowContext,
@@ -172,7 +207,10 @@ const findSeed = (
     );
 };
 
-const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
+// Matched against a file's base name: the common JavaScript, shell, Python, Go
+// and Ruby test file spellings.
+const TEST_FILE =
+  /(?:[._-](?:test|spec|e2e)\.[cm]?[jt]sx?|\.bats|^test_.*\.py|_test\.(?:py|go|rb|sh)|_spec\.rb)$/;
 
 /**
  * Whether a test file sits in `file`'s own folder, where the Markdown beside it
@@ -190,7 +228,9 @@ const isBesideTest = (
   return listed.stdout
     .split('\0')
     .some(
-      (entry) => path.posix.dirname(entry) === folder && TEST_FILE.test(entry)
+      (entry) =>
+        path.posix.dirname(entry) === folder &&
+        TEST_FILE.test(path.posix.basename(entry))
     );
 };
 
@@ -252,7 +292,8 @@ export const planTier = (
 
   if (names === undefined) return full('the audit records could not be listed');
 
-  const securityHistory = whySecurityHistory(context, names);
+  const securityHistory =
+    whySecurityHistory(context, names) ?? whyPrReviewHistory(context);
 
   if (securityHistory !== undefined) return full(securityHistory);
 

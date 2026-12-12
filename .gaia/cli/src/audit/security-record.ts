@@ -49,7 +49,8 @@ const entryKey = ({
  * Writes `security-<pr>.json` for this head, replacing an earlier run's.
  * `isAdded` keeps the earlier entries ahead of these: a run cleared by accepts
  * holds only part of the accepted findings' detail. An earlier record that
- * cannot be parsed is then left as it is.
+ * cannot be parsed is then left as it is, and this run's own findings go to
+ * `security-<pr>.<time>.json` beside it.
  */
 export const writeSecurityRecord = (
   {
@@ -67,8 +68,6 @@ export const writeSecurityRecord = (
     text === undefined ? {findings: []} : parseJson(text)
   );
 
-  if (!earlier.success) return;
-
   const unfixed = findings.filter(isUnfixedSecurity).map((finding) => ({
     failureScenario: finding.failureScenario,
     file: finding.file,
@@ -79,14 +78,28 @@ export const writeSecurityRecord = (
     summary: finding.summary,
   }));
 
+  const write = (target: string, recorded: readonly object[]): void => {
+    effects.writeFile(
+      target,
+      `${JSON.stringify({findings: recorded, head, pr, schema: 1}, null, 2)}\n`
+    );
+  };
+
+  if (!earlier.success) {
+    // The unreadable record stays for a person, and keeps later runs full.
+    const stamp = effects.now().toISOString().replaceAll(':', '-');
+
+    if (unfixed.length > 0) {
+      write(file.replace(/\.json$/, `.${stamp}.json`), unfixed);
+    }
+
+    return;
+  }
+
   const kept = new Set(earlier.data.findings.map(entryKey));
-  const recorded = [
+
+  write(file, [
     ...earlier.data.findings,
     ...unfixed.filter((finding) => !kept.has(entryKey(finding))),
-  ];
-
-  effects.writeFile(
-    file,
-    `${JSON.stringify({findings: recorded, head, pr, schema: 1}, null, 2)}\n`
-  );
+  ]);
 };

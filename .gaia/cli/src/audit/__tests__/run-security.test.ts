@@ -2,6 +2,7 @@ import {describe, expect, test} from 'vitest';
 import {challengeFindings} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import {judgeFinding} from '../judge.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {publishVerdict} from '../publish.js';
 import {addFindings} from '../review.js';
 import {publicRunText} from '../run-security.js';
@@ -331,6 +332,21 @@ describe('a security finding that is refuted', () => {
     addFindings(context, 'ci', []);
 
     expect([plain?.isSecurity, flagged?.isSecurity]).toEqual([false, true]);
+  });
+
+  test('settles the leftover of a finding whose cover was refuted after the last add', () => {
+    const context = flowContext();
+    const [, flagged] = addFindings(context, 'review', [
+      {file: 'src/a.ts', severity: 'Minor', summary: 'plain'},
+      {file: 'src/a.ts', security: true, summary: 'flagged'},
+    ]);
+
+    flagged!.outcome = 'refuted';
+    settleLeftovers(context);
+
+    expect(context.state.leftovers.map((entry) => entry.summary)).toEqual([
+      'plain',
+    ]);
   });
 
   test('leaves a refuted finding out of the unfixed security record', () => {
