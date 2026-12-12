@@ -2,9 +2,9 @@
 
 # Tests that a blocking hook refuses a non-empty payload the shared reader
 # (.claude/hooks/lib/hook-payload.sh) cannot read. One hook's refusal is run here. A
-# static check holds every other registered hook that reads its payload through the
-# library to the call its blocking class requires (block-scheduled-audit-line.sh,
-# which parses with its own jq, is exempt); it does not prove that the call runs.
+# static check holds every registered blocking hook except block-scheduled-audit-line.sh
+# (which parses with its own jq), and every advisory hook that loads the library, to
+# the read call its class requires; it does not prove that the call runs.
 #
 # The payload is valid JSON whose field carries an escaped NUL, which bash
 # cannot hold, so the reader returns 1 while any jq read the hook runs before it
