@@ -216,6 +216,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **Snake-case API responses keep falsy bodies:** with snake-case conversion on, a response body of `false`, `0` or `""` reaches the caller as sent instead of as `null` (#3238)
 - **An audit fixer can no longer edit five more hook libraries the gates rely on:** the PR review verdict, the fork refusal, the package list behind the autonomy gate's protected paths, and the two libraries the autonomy gate loads to judge a Bash command are now on the audit's enforcement list, so the round's verifier refuses a fixer's unallowed edit to one (#3944)
 - **Refusal hooks fail closed on input they cannot read:** GAIA's refusal hooks refuse a call when they cannot read its input, instead of allowing it.
+- **`.env` write guard and ESLint config prompt match any capitalization:** a write to `.ENV` is refused and an edit to `ESLint.config.MJS` asks, as the default macOS filesystem treats those names as the same file.
 
 ### Security
 
