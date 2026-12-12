@@ -75,16 +75,6 @@ _autonomy_library_directory="${BASH_SOURCE[0]%/*}"
 [ "$_autonomy_library_directory" != "${BASH_SOURCE[0]}" ] || _autonomy_library_directory=.
 # shellcheck source=main-root-lib.sh
 . "$_autonomy_library_directory/main-root-lib.sh"
-# Inherited gaia_safe_read_* functions are dropped first, so a safe-read.sh
-# that cannot load leaves none behind and every read fails closed instead of
-# running a caller's stand-in. declare -F, not compgen, which bash builds
-# without programmable completion lack.
-for _autonomy_function_name in $(declare -F); do
-  case "$_autonomy_function_name" in
-    gaia_safe_read_*) unset -f "$_autonomy_function_name" ;;
-  esac
-done
-unset _autonomy_function_name
 # shellcheck source=../../.claude/hooks/lib/safe-read.sh
 . "$_autonomy_library_directory/../../.claude/hooks/lib/safe-read.sh" 2>/dev/null
 

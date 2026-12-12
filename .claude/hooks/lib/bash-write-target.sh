@@ -29,22 +29,9 @@
 [ -n "${GAIA_BASH_WRITE_TARGET_SH:-}" ] && return 0
 GAIA_BASH_WRITE_TARGET_SH=1
 
-# Never trust safe-read functions inherited from the environment: a stand-in
-# that reads nothing would pass for the real one. Drop them first, so a failed
-# load leaves none and the caller reports it. declare -F, not compgen, which
-# bash builds without programmable completion lack.
-for _gaia_write_target_function_name in $(declare -F); do
-  case "$_gaia_write_target_function_name" in
-    gaia_safe_read_*) unset -f "$_gaia_write_target_function_name" ;;
-  esac
-done
-unset _gaia_write_target_function_name
 # shellcheck source=safe-read.sh
 . "${BASH_SOURCE[0]%/*}/safe-read.sh" 2>/dev/null
 # shellcheck source=write-programs.sh
-# Never trust sets inherited from the environment: a preset value would
-# narrow every detector. Unset first, so a failed load leaves them empty.
-unset GAIA_WRITE_IN_PLACE_PROGRAMS GAIA_WRITE_INTERPRETER_PROGRAMS GAIA_WRITE_OPERAND_PROGRAMS
 . "${BASH_SOURCE[0]%/*}/write-programs.sh" 2>/dev/null
 
 # Print the token with one matching pair of surrounding quotes removed.

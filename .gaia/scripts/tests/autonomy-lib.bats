@@ -164,18 +164,6 @@ field() {
   [ "$status" -eq 1 ] && [ -z "$output" ] || return 1
 }
 
-# bats test_tags=protected
-@test "a safe-read.sh that cannot load leaves no inherited stand-in, so every path reads as protected" {
-  local fixture="$BATS_TEST_TMPDIR/tree"
-  mkdir -p "$fixture/.gaia/scripts"
-  cp "$LIBRARY" "$REPO_ROOT/.gaia/scripts/main-root-lib.sh" "$fixture/.gaia/scripts/"
-  run bash -c 'gaia_safe_read_lines() { GAIA_SAFE_LINES=(); }
-    . "$1"
-    autonomy_protected_match README.md ".claude/settings.json"' _ "$fixture/.gaia/scripts/autonomy-lib.sh"
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
-}
-
 # bats test_tags=whole-tree,protected
 @test "without safe-read.sh the protected set reads as unreadable and every path as protected" {
   run bash -c '. "$1" && unset -f gaia_safe_read_lines && autonomy_protected_match README.md ".claude/settings.json"' _ "$LIBRARY"

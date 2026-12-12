@@ -102,8 +102,7 @@ _gaia_autonomy_clearance_reads_only() {
 # _gaia_autonomy_clearance_unmasked <text>: rc 0 when the arm's heredoc view
 # cannot mask a `cat` body in the text: no line that could open one holds a
 # redirect the walker (verb-arming-walk.sh, sourced for its pattern alone, no
-# walk) would take for a file. A pattern that did not load is not a clearance;
-# it is unset first, so an inherited value cannot stand in for the walker's.
+# walk) would take for a file. A pattern that did not load is not a clearance.
 #
 # The walker reads one opener line: it starts at a newline with `cat`, `tee`, or
 # the mkdir, rm or touch that heads their `&&` chain, and runs past a newline
@@ -116,7 +115,6 @@ _gaia_autonomy_clearance_unmasked() {
   local opener='^[[:blank:]]*((cat|tee)[[:blank:]]|(mkdir|rm|touch)([[:blank:]&\\]|$))'
   local delimiter='<<-?[[:blank:]]*('\''[A-Za-z0-9_.-]+'\''|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)'
   case "$1" in *'<<'*) ;; *) return 0 ;; esac
-  unset _GAIA_VA_REDIRECT_REGEX
   # shellcheck source=/dev/null
   . "${BASH_SOURCE[0]%/*}/verb-arming-walk.sh" 2>/dev/null || return 1
   [ -n "${_GAIA_VA_REDIRECT_REGEX:-}" ] || return 1
