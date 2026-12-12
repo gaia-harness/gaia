@@ -175,8 +175,8 @@ _audit_scope_wiki_records() {
   else
     git -C "$root" ls-files -z -- ':(top)wiki/' > "$pages_file" || status=1
   fi
-  # -z leaves a quote, backslash or control character unquoted; a name holding
-  # a newline splits here, which can only widen the answer.
+  # -z leaves every name unquoted, non-ASCII included; a name holding a newline
+  # splits here, which can only widen the answer.
   if [ "$status" -ne 0 ] || ! listing="$(tr '\0' '\n' < "$pages_file")"; then
     rm -f "$pages_file"
     return 1
