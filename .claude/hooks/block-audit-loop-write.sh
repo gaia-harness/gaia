@@ -253,7 +253,8 @@ if ! type runs_guarded_script >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/audit-loop-write-scan.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-# The scan sources safe-read.sh itself, and without it the split reads nothing.
+# The scan sources safe-read.sh itself. Without it the split reports a guarded
+# script with no deny class set, and the hook would end on an unset variable.
 if ! type gaia_safe_read_lines >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/safe-read.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2

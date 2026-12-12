@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # The autonomy gate's clearance (.claude/hooks/lib/autonomy-clearance.sh): the
-# early allow ahead of the Bash arm, and the read primitive under it
-# (.claude/hooks/lib/safe-read.sh). It reads through the arm's detectors in
+# early allow ahead of the Bash arm, the read primitive under it
+# (.claude/hooks/lib/safe-read.sh), and the arm's variable expansion
+# (_gaia_autonomy_expand). It reads through the arm's detectors in
 # audit-loop-write-scan.sh, bash-write-target.sh, autonomy-statements.sh,
 # autonomy-assignments.sh, the heredoc view and redirect pattern in
 # verb-arming-walk.sh and the verb-arming-view.sh, verb-arming-live-helpers.sh

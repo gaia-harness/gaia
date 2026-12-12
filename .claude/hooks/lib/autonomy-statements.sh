@@ -39,7 +39,8 @@
 # statements that name `$NAME` (or a `${NAME}` followed by a character that is
 # not part of a name, first rewritten to `$NAME`) before checking them, once
 # for every value the name was bound to; an expansion past
-# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS sends the text to be read whole. A reassigned
+# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS, or one a self-naming value (`P=$P`) leaves
+# unchanged, sends the text to be read whole. A reassigned
 # exported name (HOME, TMPDIR) also reaches a later program through its
 # environment, which no reading of the text sees, the same as the whole-text
 # read.
