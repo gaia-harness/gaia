@@ -26,7 +26,8 @@
 #      feeds only STATE.md: it is neither posted nor scanned.
 #   4. writes the parked marker (the data file's `marker_file`) in the run
 #      folder: {schema, reason, branch, pr, head, parked_at}, branch null on
-#      a detached HEAD
+#      a detached HEAD, and removes the tree's pending-park marker
+#      (autonomy_pending_park_file), which a refused second park removes too
 #   5. prints one line telling Claude what to do next
 #
 # On the default branch or a detached HEAD there is no work branch to push and
@@ -86,6 +87,17 @@ park_usage() {
 . "$PARK_SCRIPT_DIRECTORY/branch-name-lib.sh" || park_fail "cannot load branch-name-lib.sh" 2
 # shellcheck source=/dev/null
 . "$PARK_SCRIPT_DIRECTORY/usage-lib.sh" || park_fail "cannot load usage-lib.sh" 2
+# shellcheck source=/dev/null
+. "$PARK_SCRIPT_DIRECTORY/autonomy-lib.sh" || park_fail "cannot load autonomy-lib.sh" 2
+
+# release_hold: remove the tree's pending-park marker, which holds every call
+# but a read and this script while the autonomy sweep waits for the run to park.
+release_hold() {
+  local hold_file
+  hold_file=$(autonomy_pending_park_file "$tree_root" 2>/dev/null) || return 0
+  rm -f "$hold_file" 2>/dev/null
+  return 0
+}
 
 reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file=""
 while [ "$#" -gt 0 ]; do
@@ -203,6 +215,7 @@ fi
 
 mkdir -p "$run_directory" || park_fail "cannot create the run folder $run_directory"
 if [ "$local_only" = 1 ] && [ -e "$marker_file" ]; then
+  release_hold
   park_fail "a park is already pending on $park_place ($marker_file), and this park would overwrite its saved question; an interactive /gaia-next takes it up and removes its marker" 2
 fi
 rm -f "$marker_file" || park_fail "cannot remove the earlier parked marker $marker_file"
@@ -266,6 +279,7 @@ jq -n --arg reason "$reason" --arg branch "$branch" --arg pr "$pr" --arg head "$
   '{schema: 1, reason: $reason, branch: (if $branch == "" then null else $branch end), pr: (if $pr == "" then null else ($pr | tonumber) end),
     head: $head, parked_at: $parked_at}' > "$scratch/marker.json" || park_fail "cannot write the parked marker"
 mv -f "$scratch/marker.json" "$marker_file" || park_fail "cannot save the parked marker $marker_file"
+release_hold
 
 printf 'Parked %s on %s%s. Next: send a PushNotification if that tool is available, then end this iteration and schedule no work on this item.\n' \
   "$reason" "${branch:-a detached HEAD at ${head_sha:0:12}}" "${pr:+ (PR #$pr)}"

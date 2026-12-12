@@ -70,6 +70,18 @@
 #   as `case` patterns: `*` and `**` both match any run, `/` included.
 #   Returns 1 when none matches. Returns 0 for every path when safe-read.sh
 #   did not load, so a caller that tests the status fails closed.
+#
+# The functions below serve the sweep, .claude/hooks/autonomy-sweep.sh, and
+# autonomy-park.sh.
+#
+# autonomy_tree_key <tree root>
+#   Prints one file-name-safe key per working tree: its physical path with
+#   every `/` written as `+`. Returns 1 when the path cannot be resolved.
+# autonomy_pending_park_file <tree root>
+#   Prints the tree's pending-park marker, <main>/.gaia/local/protected/
+#   autonomy-pending-park/<tree key>. While it exists the sweep refuses every
+#   call but a read and the park command; autonomy-park.sh removes it. Returns
+#   1 when the main checkout or the key cannot be resolved.
 
 _autonomy_library_directory="${BASH_SOURCE[0]%/*}"
 [ "$_autonomy_library_directory" != "${BASH_SOURCE[0]}" ] || _autonomy_library_directory=.
@@ -78,10 +90,24 @@ _autonomy_library_directory="${BASH_SOURCE[0]%/*}"
 # shellcheck source=../../.claude/hooks/lib/safe-read.sh
 . "$_autonomy_library_directory/../../.claude/hooks/lib/safe-read.sh" 2>/dev/null
 
+# _autonomy_main_root <directory>: set AUTONOMY_MAIN_ROOT to the directory's
+# main checkout, rc 1 when none resolves. The last answer is kept, so a hook
+# that reads the switch, the log and the pending-park marker for one tree
+# resolves it once. Called directly, never in $( ), or the kept answer is lost
+# with the subshell.
+AUTONOMY_MAIN_ROOT=''
+_autonomy_main_root_directory=''
+_autonomy_main_root() {
+  if [ -z "$AUTONOMY_MAIN_ROOT" ] || [ "$1" != "$_autonomy_main_root_directory" ]; then
+    AUTONOMY_MAIN_ROOT=$(gaia_resolve_main_root "$1" 2>/dev/null) || AUTONOMY_MAIN_ROOT=''
+    _autonomy_main_root_directory=$1
+  fi
+  [ -n "$AUTONOMY_MAIN_ROOT" ]
+}
+
 autonomy_file() {
-  local main_root
-  main_root=$(gaia_resolve_main_root "${1:-$PWD}" 2>/dev/null) || return 1
-  [ -n "$main_root" ] || return 1
+  _autonomy_main_root "${1:-$PWD}" || return 1
+  local main_root=$AUTONOMY_MAIN_ROOT
   printf '%s/.gaia/local/protected/autonomy.json\n' "$main_root"
 }
 
@@ -180,9 +206,8 @@ autonomy_usage_line() {
 _autonomy_data_directory="$_autonomy_library_directory/.."
 
 autonomy_log_file() {
-  local main_root
-  main_root=$(gaia_resolve_main_root "${1:-$PWD}" 2>/dev/null) || return 1
-  [ -n "$main_root" ] || return 1
+  _autonomy_main_root "${1:-$PWD}" || return 1
+  local main_root=$AUTONOMY_MAIN_ROOT
   printf '%s/.gaia/local/protected/autonomy-log.jsonl\n' "$main_root"
 }
 
@@ -274,6 +299,21 @@ autonomy_relative_path() {
     "$main_root"/*) printf '%s\n' "${path#"$main_root/"}" ;;
     *) return 1 ;;
   esac
+}
+
+autonomy_tree_key() {
+  local physical
+  physical=$(cd -P -- "${1-}" 2>/dev/null && pwd -P) || return 1
+  [ -n "$physical" ] || return 1
+  printf '%s\n' "${physical//\//+}"
+}
+
+autonomy_pending_park_file() {
+  local main_root key
+  _autonomy_main_root "${1-}" || return 1
+  main_root=$AUTONOMY_MAIN_ROOT
+  key=$(autonomy_tree_key "${1-}") || return 1
+  printf '%s/.gaia/local/protected/autonomy-pending-park/%s\n' "$main_root" "$key"
 }
 
 autonomy_protected_match() {

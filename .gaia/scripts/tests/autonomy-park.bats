@@ -18,7 +18,7 @@ setup() {
   export GH_STUB_FAIL=""
   mkdir -p "$WORK/.gaia/scripts" "$BIN"
   local library
-  for library in autonomy-park.sh main-root-lib.sh branch-name-lib.sh usage-lib.sh machine-local-ref-lib.sh; do
+  for library in autonomy-park.sh autonomy-lib.sh main-root-lib.sh branch-name-lib.sh usage-lib.sh machine-local-ref-lib.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$library" "$WORK/.gaia/scripts/$library"
   done
   cp "$REPO_ROOT/.gaia/autonomy-park-reasons.json" "$WORK/.gaia/autonomy-park-reasons.json"
