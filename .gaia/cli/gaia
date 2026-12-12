@@ -29635,6 +29635,17 @@ import path27 from "node:path";
 // src/audit/repo-relative.ts
 import { realpathSync as realpathSync3 } from "node:fs";
 import path16 from "node:path";
+var BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
+var QUOTED_PATH = /^(?:([`"'])(.+?)\1|“(.+?)”|‘(.+?)’)/u;
+var EXTENSION_PATH = /^.*?\.[\p{L}\p{N}]+(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))/u;
+var PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
+var citedPath = (cited) => {
+  const trimmed = cited.trim();
+  const match = QUOTED_PATH.exec(trimmed);
+  const quoted2 = match?.[2] ?? match?.[3] ?? match?.[4];
+  const unwrapped2 = (quoted2?.trim() ?? trimmed).replace(BEFORE_PATH, "");
+  return EXTENSION_PATH.exec(unwrapped2)?.[0] ?? PATH_TOKEN.exec(unwrapped2)?.[0] ?? "";
+};
 var spellings = (file2) => {
   const normal = path16.resolve(file2);
   try {
@@ -29645,8 +29656,9 @@ var spellings = (file2) => {
 };
 var repoRelative = ({ mainRoot, root }, cited) => {
   const file2 = cited.trim();
-  if (!path16.isAbsolute(file2)) return file2;
-  const candidates = spellings(file2);
+  const named = citedPath(file2);
+  if (!path16.isAbsolute(named)) return file2;
+  const candidates = spellings(named);
   for (const checkout of [root, mainRoot]) {
     for (const prefix of spellings(checkout)) {
       const inside = candidates.find(
@@ -29660,11 +29672,8 @@ var repoRelative = ({ mainRoot, root }, cited) => {
 
 // src/audit/run-security.ts
 import path17 from "node:path";
-var BEFORE_PATH = /^[^\p{L}\p{N}._/$~@]+/u;
-var PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
 var comparableFile = (file2) => {
-  const unwrapped2 = file2.trim().replace(BEFORE_PATH, "");
-  const named = PATH_TOKEN.exec(unwrapped2)?.[0] ?? "";
+  const named = citedPath(file2);
   return named === "" ? "" : path17.posix.normalize(named).replace(/^[ab]\//, "").replace(/\/$/, "");
 };
 var isFlagged = (finding) => finding.isFlaggedSecurity ?? finding.isSecurity;
@@ -29737,9 +29746,10 @@ var LEGACY_SIGNAL_FILES = [
   ".gaia/audit/specialist-audit-signal.json",
   ".gaia/audit/full-audit-signal.json"
 ];
+var classGlob = external_exports.string().min(1).refine((value) => !/[?[]/.test(value), "holds ? or [");
 var globs = external_exports.preprocess(
   (value) => value === false ? null : value,
-  external_exports.array(external_exports.string().min(1)).nullish()
+  external_exports.array(classGlob).nullish()
 );
 var withoutNotes = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(
   Object.entries(value).filter(

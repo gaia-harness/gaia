@@ -74,7 +74,7 @@ _light_route_usage() {
 _light_route_load_libraries() {
   local library_directory library
   library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.claude/hooks/lib" 2>/dev/null && pwd)" || return 1
-  for library in audit-scope.sh audit-machinery.sh audit-branch-patch.sh audit-base-provenance.sh \
+  for library in audit-scope.sh audit-scope-wiki.sh audit-machinery.sh audit-branch-patch.sh audit-base-provenance.sh \
     audit-light-route-lib.sh audit-quick-classify-lib.sh; do
     [ -f "$library_directory/$library" ] || return 1
     # shellcheck source=/dev/null

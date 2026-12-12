@@ -22,7 +22,7 @@ Each top-level key is one class, a list of globs:
 - `app`: application paths.
 - `lightHardFull`: paths that send a light-eligible diff to the full audit.
 - `specialist` and `maintainerSpecialist`: paths whose change offers the specialist audit.
-- `instruction`: the files Claude reads as instructions. The class labels nothing itself; it names the files the derived wiki set below is read from, and the audit driver reads it to keep instruction files, and the wiki pages they name, off the prose tier ([[Audit Driver#Re-audit tiers]]).
+- `instruction`: the files Claude reads as instructions. The class labels nothing itself; it names the files the derived wiki set below is read from, and the audit driver reads it to keep instruction files, and the wiki pages they name, off the prose tier ([[Audit Driver#Re-audit tiers]]). Beyond the `.claude/` folders and every `CLAUDE.md`, it names the Markdown Claude is handed to execute from elsewhere: skill templates, the migration notes `/update-gaia` follows, and the CI agents' prompts, so a wiki page those files name is audited too. A class glob may not hold `?` or `[`: git and the audit driver read them as wildcards, the shell reader as literals, so the readers would disagree on which files match.
 
 The `maintainer*` keys exist only in GAIA's own repository: the release scrub strips them. The file ships `shared`, so an adopter's tuned globs survive `/update-gaia`. Its globs are the one enumeration; every reader below reads this file and never keeps a copy.
 

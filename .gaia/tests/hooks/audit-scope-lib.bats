@@ -304,6 +304,19 @@ PATHS
   [ "$output" = "$(printf '%s\t%s\n' 'wiki/concepts/A Page.md' audited wiki/concepts/B.md - wiki/concepts/C.md audited)" ]
 }
 
+@test "derived wiki scope: a classifier copied without its wiki sibling refuses to init, naming it" {
+  local fixture="$BATS_TEST_TMPDIR/lone" scratch="$BATS_TEST_TMPDIR/lone-library" sibling
+  mkdir -p "$fixture" "$scratch"
+  write_wiki_fixture "$fixture"
+  cp "$SCOPE_LIBRARY" "$scratch/"
+  for sibling in absent unsourceable; do
+    [ "$sibling" = absent ] || printf 'return 1\n' > "$scratch/audit-scope-wiki.sh"
+    run bash -c '. "$1/audit-scope.sh"; audit_scope_init "$2"' _ "$scratch" "$fixture"
+    [ "$status" -eq 1 ] || { echo "$sibling: $status $output"; return 1; }
+    grep -qF 'audit-scope-wiki.sh' <<<"$output" || { echo "$sibling: $output"; return 1; }
+  done
+}
+
 # bats test_tags=protected
 @test "derived wiki scope: a named page whose file name holds ? is audited" {
   local fixture="$BATS_TEST_TMPDIR/derived-question-mark"
@@ -491,6 +504,7 @@ golden_setup() {
   cp "$RESOLVER" "$GREPO/.gaia/scripts/resolve-audit-members.sh"
   chmod +x "$GREPO/.gaia/scripts/resolve-audit-members.sh"
   cp "$SCOPE_LIBRARY" "$GREPO/.claude/hooks/lib/audit-scope.sh"
+  cp "$REPO_ROOT/.claude/hooks/lib/audit-scope-wiki.sh" "$GREPO/.claude/hooks/lib/audit-scope-wiki.sh"
   cp "$MACHINERY_LIBRARY" "$GREPO/.claude/hooks/lib/audit-machinery.sh"
   cp "$REPO_ROOT/.claude/hooks/lib/audit-base-provenance.sh" "$GREPO/.claude/hooks/lib/audit-base-provenance.sh"
 
@@ -817,6 +831,16 @@ EOF
   [ "$status" -eq 1 ] || { echo "$output"; return 1; }
   grep -qF 'hold a key that is not a class ("")' <<<"$output" || { echo "$output"; return 1; }
   true
+}
+
+@test "audit_scope_init refuses a class glob holding ? or [, naming it" {
+  local fixture="$BATS_TEST_TMPDIR/wildcard" glob
+  for glob in 'docs/?.md' 'src/[ab].ts'; do
+    write_fixture_classes "$fixture" "{\"schema\": 1, \"instruction\": [\"$glob\"]}"
+    run bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+    [ "$status" -eq 1 ] || { echo "$glob: $output"; return 1; }
+    grep -qF "($glob)" <<<"$output" || { echo "$glob: $output"; return 1; }
+  done
 }
 
 @test "audit_scope_init reads the class keys whatever the caller's IFS" {

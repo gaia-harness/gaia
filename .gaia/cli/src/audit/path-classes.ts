@@ -23,10 +23,16 @@ export const LEGACY_SIGNAL_FILES = [
 ] as const;
 
 // Nullish, and `false` read as null, since the shell reader's jq `//` takes
-// both as an empty class.
+// both as an empty class. `?` and `[` are refused, as the shell reader refuses
+// them: git's `:(glob)` pathspec and picomatch read them as wildcards, the
+// shell glob compiler as literals.
+const classGlob = z
+  .string()
+  .min(1)
+  .refine((value) => !/[?[]/.test(value), 'holds ? or [');
 const globs = z.preprocess(
   (value) => (value === false ? null : value),
-  z.array(z.string().min(1)).nullish()
+  z.array(classGlob).nullish()
 );
 
 // A `$comment` or `_`-prefixed key is an adopter's note, never a class.

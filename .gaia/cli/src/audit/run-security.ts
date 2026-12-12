@@ -9,30 +9,19 @@
  */
 import path from 'node:path';
 import {escapeRegExp} from '../util/escape-regexp.js';
+import {citedPath} from './repo-relative.js';
 import type {Finding, ModelCallRecord, Ruling} from './state.js';
 
 /** The files of this run's security findings, or every file when one names none. */
 export type RunSecuritySet = {files: ReadonlySet<string>; isEveryFile: boolean};
 
-// Whatever can stand before a path: quotes and brackets of any kind.
-const BEFORE_PATH = /^[^\p{L}\p{N}._/$~@]+/u;
-// An allowlist, since the punctuation that can follow a path has no end. `@`
-// stays for scoped folders unless a line number follows it.
-const PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
-
 /**
- * A finding's file as the security rule compares it: reviewers spell one path
- * as `./a.ts`, `src//a.ts`, a diff's `b/a.ts`, in quotes or with location text
- * after it, and a missed match publishes it. Location text has no fixed form,
- * so only the leading path token is kept. A path that holds another character
- * (a space, or the `(` of a route file) is cut short too, so two paths can
- * collide on their shared prefix; for the security rule that only marks more
- * findings, the fail-closed direction. A real top-level `a/` or `b/` folder is
- * stripped for the same reason.
+ * A finding's file as findings compare it: the cited path (`citedPath`)
+ * normalized, so `./a.ts`, `src//a.ts` and a diff's `b/a.ts` match `a.ts`. A
+ * real top-level `a/` or `b/` folder is stripped too.
  */
 export const comparableFile = (file: string): string => {
-  const unwrapped = file.trim().replace(BEFORE_PATH, '');
-  const named = PATH_TOKEN.exec(unwrapped)?.[0] ?? '';
+  const named = citedPath(file);
 
   return named === '' ? '' : (
       path.posix

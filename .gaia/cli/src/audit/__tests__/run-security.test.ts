@@ -21,6 +21,12 @@ import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
 const RECORDS = '/main/.gaia/local/protected/audit';
 const SEEN = `${RECORDS}/security-seen-12`;
 
+// Two files whose paths share everything up to a space or a route group's `(`.
+const PREFIX_SHARING_PAIRS = [
+  ['wiki/concepts/GitHub Labels.md', 'wiki/concepts/GitHub Actions.md'],
+  ['app/routes/($lang)._index.tsx', 'app/routes/(auth).login.tsx'],
+];
+
 const flowContext = (): FlowContext & {effects: FakeEffects} => {
   const effects = fakeEffects({onRun: () => ok(`${HEAD}\n`)});
 
@@ -391,6 +397,27 @@ describe('a scoped review that re-reports a finding by its id', () => {
     expect(earlier?.severity).toBe('Minor');
   });
 
+  test.each(PREFIX_SHARING_PAIRS)(
+    'adds an id reused from %s for %s as a new finding',
+    (first, second) => {
+      const context = flowContext();
+      const [earlier] = addFindings(context, 'review', [
+        {file: first, summary: 'the earlier one'},
+      ]);
+
+      earlier!.outcome = 'fixed';
+
+      const added = addFindings(context, 'fix-review-1', [
+        {file: second, id: earlier!.id, summary: 'another defect'},
+      ]);
+
+      expect(added.map((finding) => finding.summary)).toEqual([
+        'another defect',
+      ]);
+      expect(earlier?.outcome).toBe('fixed');
+    }
+  );
+
   test('notes what a re-report says on the original', () => {
     const context = flowContext();
     const [earlier] = addFindings(context, 'review', [
@@ -607,6 +634,12 @@ describe('a security finding file spelled another way', () => {
     'src/a.ts@L12',
     'src/a.ts;12',
     'src/a.ts—line 12',
+    '@src/a.ts',
+    '@src/a.ts:12',
+    'src/a.ts.',
+    'src/a.ts@line 12',
+    '"/tree/src/a.ts"',
+    '`/tree/src/a.ts:12`',
   ])(
     'keeps a finding out of the public summary when the same file is spelled %s',
     (spelled) => {
@@ -647,8 +680,30 @@ describe('a security finding file spelled another way', () => {
   );
 });
 
-describe('two paths cut short at a space onto the same prefix', () => {
-  test('marks the other file rather than publishing it', () => {
+describe('two paths that share a prefix up to a space or bracket', () => {
+  test.each(PREFIX_SHARING_PAIRS)(
+    'publishes the finding in %s apart from one flagged in %s',
+    (other, flagged) => {
+      const context = flowContext();
+
+      addFindings(context, 'review', [
+        {file: flagged, security: true, summary: 'flagged'},
+      ]);
+
+      const [added] = addFindings(context, 'pr-review', [
+        {file: `${other}:12`, summary: 'another page'},
+      ]);
+
+      expect(added?.isSecurity).toBe(false);
+    }
+  );
+
+  test.each([
+    '`wiki/concepts/GitHub Labels.md`',
+    'wiki/concepts/GitHub Labels.md:12',
+    'wiki/concepts/GitHub Labels.md (line 12)',
+    '"wiki/concepts/GitHub Labels.md", lines 12-20',
+  ])('matches the whole path spelled %s', (spelled) => {
     const context = flowContext();
 
     addFindings(context, 'review', [
@@ -660,7 +715,7 @@ describe('two paths cut short at a space onto the same prefix', () => {
     ]);
 
     const [added] = addFindings(context, 'pr-review', [
-      {file: 'wiki/concepts/GitHub Actions.md', summary: 'another page'},
+      {file: spelled, summary: 'the plain report'},
     ]);
 
     expect(added?.isSecurity).toBe(true);
