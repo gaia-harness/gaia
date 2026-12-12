@@ -274,6 +274,24 @@ EOF
   [ "$(recorded '.review_fix_commits | join(",")')" = "$ALF_COMMIT" ] || return 1
 }
 
+@test "fixed takes the repair of a file whose name holds a non-ASCII letter" {
+  review_folder feat/review
+  alf_fill "src/café.sh" 3 feature
+  alf_commit "add the file"
+  HEAD_SHA="$ALF_COMMIT"
+  write_meta true
+  printf 'src/café.sh\n' >>"$BUNDLE/changed-files.txt"
+  ran_review "$(entry "src/café.sh" 2 Major false)" || return 1
+  record dispose --id pr-1 --disposition fix
+  [ "$status" -eq 0 ] || return 1
+  record route-fix --root "$ALF_ROOT" --id pr-1
+  [ "$status" -eq 0 ] || return 1
+  alf_set_line "src/café.sh" 2 "repaired"
+  alf_commit "repair the line"
+  record fixed --root "$ALF_ROOT" --id pr-1 --commit "$ALF_COMMIT"
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+}
+
 # bats test_tags=protected
 @test "fix-commit lists only a commit a finding's fixed record names, and its refusal names the audit" {
   local repair unnamed

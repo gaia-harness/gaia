@@ -187,9 +187,8 @@ const postStatusAndHandOff = (
   }
 };
 
-// A park keeps its own reason ahead of the mismatch: the park script pushes a
-// run's fix commits only after publish, so every park that made one finds the
-// PR head behind the audited head.
+// A park keeps its own reason ahead of the mismatch: a fix commit the PR head
+// does not show yet (its push failed, say) moves the audited head off the PR's.
 const movedHeadReason = (summary: AuditSummary, prHead: string): string => {
   const mismatch = `the PR head ${prHead.slice(0, 9) || 'unknown'} is not the audited head`;
 

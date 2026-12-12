@@ -263,14 +263,14 @@ cmd_fixed() {
     full_commit="$(_gaia_loop_git -C "$ROOT" rev-parse --verify --quiet "$COMMIT^{commit}")" || die_usage "--commit is not a commit: $COMMIT"
     # The merge gate passes a listed fix commit as reviewed, so a mistyped or
     # wrong sha would let an unreviewed commit through. The finding's file is
-    # the exact path `outcome` accepted, so it matches diff-tree's output literally.
+    # the raw path `outcome` accepted, so diff-tree lists paths raw too (`-z`).
     local reviewed_head file
     reviewed_head="$(jq -r '.reviewed_head' "$RECORD_FILE")"
     if [ "$full_commit" = "$reviewed_head" ] || ! _gaia_loop_git -C "$ROOT" merge-base --is-ancestor "$reviewed_head" "$full_commit" 2>/dev/null; then
       refuse "$FINDING_ID: commit ${full_commit:0:12} is not a commit after the reviewed head"
     fi
     file="$(finding_field '.file')"
-    _gaia_loop_git -C "$ROOT" diff-tree --no-commit-id --name-only -r "$full_commit" | grep -qxF -- "$file" \
+    _gaia_loop_git -C "$ROOT" diff-tree -z --no-commit-id --name-only -r "$full_commit" | tr '\0' '\n' | grep -qxF -- "$file" \
       || refuse "$FINDING_ID: commit ${full_commit:0:12} does not change $file"
   fi
   jq --arg id "$FINDING_ID" --arg commit "$full_commit" '
