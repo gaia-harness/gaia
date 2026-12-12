@@ -40,15 +40,18 @@ _gaia_autonomy_plain_assignments() {
 # with `$NAME` (not before another name character) replaced by the value in
 # _GAIA_AUTONOMY_EXPAND_VALUES for each name in _GAIA_AUTONOMY_EXPAND_NAMES.
 # Parallel arrays, for bash 3.2. Returns 1 once the text passes
-# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS: a value that names its own name
-# (`P=$P:/x`) would otherwise expand forever.
+# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS, or when a replacement leaves it unchanged:
+# a value that names its own name would otherwise expand forever, growing
+# (`P=$P:/x`) or not (`P=$P`).
 _gaia_autonomy_expand() {
-  local text="$1" index name value
+  local text="$1" index name value previous
   for ((index = 0; index < ${#_GAIA_AUTONOMY_EXPAND_NAMES[@]}; index++)); do
     name="${_GAIA_AUTONOMY_EXPAND_NAMES[index]}"
     value="${_GAIA_AUTONOMY_EXPAND_VALUES[index]}"
     while [[ "$text" =~ ^(.*)\$$name(([^A-Za-z0-9_].*)?)$ ]]; do
+      previous="$text"
       text="${BASH_REMATCH[1]}$value${BASH_REMATCH[2]}"
+      [ "$text" != "$previous" ] || return 1
       [ "${#text}" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 1
     done
   done

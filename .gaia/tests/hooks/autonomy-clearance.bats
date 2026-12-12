@@ -24,6 +24,14 @@ setup() {
   clearance_setup
 }
 
+@test "a value that names only its own name ends the expansion instead of looping" {
+  local shell
+  for shell in "${SHELLS[@]}"; do
+    in_shell "$shell" '_GAIA_AUTONOMY_EXPAND_NAMES=(P); _GAIA_AUTONOMY_EXPAND_VALUES=("\$P"); _gaia_autonomy_expand "ls \$P"; echo "expand=$?"'
+    [ "$output" = "expand=1" ] || { echo "$shell: $output"; return 1; }
+  done
+}
+
 # bats test_tags=protected
 @test "a command that writes, or whose expansion can assemble a write, is not cleared" {
   local shell continued=$'F=CLAUDE; rm $F\\\n.md' line

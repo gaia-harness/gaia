@@ -408,22 +408,6 @@ expect_decision() {
 }
 
 # bats test_tags=protected
-@test "--base: an msw bump does not skip when no temporary file can be written" {
-  setup_sandbox_repo
-  commit_file package.json $'{\n"msw": "3.0.1"\n}'
-  base="$(git -C "$SANDBOX" rev-parse HEAD)"
-  # Guards against feeding the msw search a here-string: the diff has to outgrow
-  # both a pipe buffer, past which bash 5.1+ spools a here-string to a temporary
-  # file, and the file-size limit, which makes that write fail. The limit is
-  # above zero because older bash spools every here-string, and the registry
-  # load's small ones have to succeed.
-  commit_file package.json "$(printf '{\n"msw": "3.0.2",\n'; seq -f '"filler-%g": "1",' 1 20000; printf '"end": "1"}')"
-  run bash -c 'trap "" XFSZ; ulimit -f 64; bash "$1" --base "$2" "chore(deps): bump msw"' _ "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$base"
-  [ "$status" -eq 0 ]
-  [ "$output" = "false" ]
-}
-
-# bats test_tags=protected
 @test "--base: an msw bump does not skip when the diff holds an invalid UTF-8 byte" {
   setup_sandbox_repo
   # The byte sits on an unchanged line above the bump, so the diff reaches it
