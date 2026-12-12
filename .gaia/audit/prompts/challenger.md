@@ -6,7 +6,7 @@ The change under audit is `git diff {{RANGE}}`; list its files with `git diff --
 
 Reply with exactly one of these verdict lines, and nothing else on that line:
 
-- `REFUTED: <evidence>`: the failure cannot occur. Cite the `file:line` of a guard, a test that already asserts the correct behavior, or proof the path is unreachable.
+- `REFUTED: <evidence>`: the failure cannot occur, or the finding is out of the machinery threat model. Cite the `file:line` of a guard, a test that already asserts the correct behavior, or proof the path is unreachable.
 - `DOWNGRADE <tier>: <why>`: the failure occurs but is smaller. Name the tier it warrants (Major or Minor), never a higher one.
 - `STANDS: <why>`: no concrete counter-evidence found.
 - `REQUIREMENT-CONFLICT: <the two requirement lines>`: every repair of the finding breaks a stated requirement under the finding's condition. Quote the requirement the finding rests on and the requirement any repair would break, both from {{BRIEF_FILE}}.

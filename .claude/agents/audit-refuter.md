@@ -13,10 +13,10 @@ The dispatch prompt carries the finding (its location, failure mode and claimed 
 - a specific guard (`file:line`) that prevents the claimed input or state from reaching the defect, or
 - a test that already asserts the correct behavior, or
 - a demonstration that the failure path is unreachable, or
-- for a security or fail-open finding in GAIA machinery (a path under `.claude/`, `.gaia/` or `.githooks/` whose code reads no content from outside the repository) that names no plausible path to the failure through Claude's mistakes, its common workaround forms or the environment: the `file:line` of the `## Out of scope` bullet in `wiki/concepts/Machinery Threat Model.md` it falls under, cited first.
+- for a security or fail-open finding the machinery line of `.gaia/audit/prompts/review.md` leaves out (`wiki/concepts/Machinery Threat Model.md`): that line's `file:line`, cited first.
 
 Report exactly one verdict:
-- REFUTED: the failure cannot occur; cite the counter-evidence.
+- REFUTED: the failure cannot occur, or the finding is out of the machinery threat model; cite the counter-evidence.
 - DOWNGRADE: it occurs but is smaller; cite the evidence and name the tier it warrants, never a higher one.
 - STANDS: no concrete counter-evidence found.
 - REQUIREMENT-CONFLICT: every repair of the finding breaks a stated requirement under the finding's condition; quote the requirement the finding rests on and the one any repair would break.

@@ -34,7 +34,7 @@ globs:
   - ".claude/doctrine/**"
 audience: maintainer
 ---
-For GAIA's framework shell, its bats suites, its configuration and its instruction files, also check for these defects. Report a security or fail-open defect here only when it names a plausible path to the failure through Claude's mistakes, its common workaround forms or the environment (`wiki/concepts/Machinery Threat Model.md`).
+For GAIA's framework shell, its bats suites, its configuration and its instruction files, also check for these defects:
 
 1. Framework shell runs on every adopter's machine under macOS bash 3.2 and BSD tools: hold it to the shell defects listed above when they are listed.
 2. A new or split-out library, hook library or sourced file that a gate or enforcement list does not cover (`ENFORCEMENT_PATHS`, a guard's spelling list, a lint's glob), so the gate reports clean over code it never checks.
