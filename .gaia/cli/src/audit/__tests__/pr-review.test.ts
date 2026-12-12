@@ -205,6 +205,17 @@ describe('a narrow run', () => {
     expect(context.state.prReviewedHead).toBe(HEAD);
   });
 
+  test('tells the bundle index its diff and file list start at the earlier review', async () => {
+    const {context, effects} = setup({git});
+
+    context.state.tier = narrowPlan;
+    await runPrReview(context);
+
+    expect(effects.files.get(`${TEMP}/bundle/bundle.md`)).toContain(
+      `diff.patch and changed-files.txt start at ${SINCE.slice(0, 9)}, not at the merge base`
+    );
+  });
+
   test('hands the reviewer the earlier findings inside the bundle', async () => {
     const {calls, context, effects} = setup({git});
 

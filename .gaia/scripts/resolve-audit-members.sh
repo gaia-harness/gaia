@@ -173,13 +173,17 @@ resolve_base() {
 
 base="$(resolve_base)"
 
-# The base is also the page base, so a wiki page an instruction file names that
-# this branch deleted or renamed away still gets its `audited` label. The
-# refusal stays one stderr line: audit_scope_init's own reason (a key that is
-# not a class, say), read by a second run only on failure, names the file and
-# the fix, so it replaces the generic line below.
-if ! audit_scope_init "$repo_root" "" "" "" "" "$base" 2>/dev/null; then
-  scope_reason="$(audit_scope_init "$repo_root" "" "" "" "" "$base" 2>&1 >/dev/null | head -n 1)" || true
+# The page base is the merge base, the tree the three-dot diff below compares
+# against, so a wiki page an instruction file names that this branch deleted or
+# renamed away still gets its `audited` label. A `--base` ref is taken as given
+# above, and its tip may have lost the page too. The refusal stays one stderr
+# line: audit_scope_init's own reason (a key that is not a class, say), read by
+# a second run only on failure, names the file and the fix, so it replaces the
+# generic line below.
+page_base="$base"
+[ -z "$base" ] || page_base="$(git -C "$repo_root" merge-base "$base" HEAD 2>/dev/null)" || page_base="$base"
+if ! audit_scope_init "$repo_root" "" "" "" "" "$page_base" 2>/dev/null; then
+  scope_reason="$(audit_scope_init "$repo_root" "" "" "" "" "$page_base" 2>&1 >/dev/null | head -n 1)" || true
   [ -z "$scope_reason" ] || { echo "resolve-audit-members: ${scope_reason#audit-scope: }" >&2; exit 2; }
   echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); restore them from the copy GAIA ships (jq is required)" >&2
   exit 2

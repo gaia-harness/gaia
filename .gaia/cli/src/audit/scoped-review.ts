@@ -86,9 +86,11 @@ export const firstReviewRange = (
  * A fix review's range: the whole branch when the fix touched a path that is
  * audited in full, handed every finding the run holds that is clear of its
  * security set, else the fix's commits, scoped with the findings still to
- * re-check. Once the run holds a security finding, the fix's commits are not
- * scoped and are handed no findings. A scope that cannot be written keeps those
- * findings, and a narrow run also widens to the whole branch.
+ * re-check. While the run holds a security finding that is not refuted, or the
+ * merge base has no delta review prompt, the fix's commits are not scoped and
+ * are handed no findings; without that prompt the whole branch is handed none
+ * either. A scope that cannot be written keeps those findings, and a narrow run
+ * also widens to the whole branch.
  */
 export const fixReviewRange = (
   context: FlowContext,

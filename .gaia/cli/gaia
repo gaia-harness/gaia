@@ -32794,6 +32794,12 @@ var narrowToDelta = (context, bundle) => {
 `
   );
   context.effects.appendFile(
+    path34.join(bundle, "bundle.md"),
+    `
+diff.patch and changed-files.txt start at ${head}, not at the merge base above.
+`
+  );
+  context.effects.appendFile(
     path34.join(bundle, "spec.md"),
     `
 

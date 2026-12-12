@@ -16,7 +16,7 @@ The dispatch prompt carries two lines:
 - `Bundle: <absolute path of the bundle directory>`
 - `Output: <absolute path of the JSON file to write>`
 
-When the bundle covers only the changes since an earlier PR review, the prompt also carries an instruction to review only the changes in `diff.patch` and re-check the earlier findings; follow it.
+When the bundle covers only the changes since an earlier PR review, the prompt also carries an instruction to review only the changes in `diff.patch` and re-check the earlier findings; follow it. Such a bundle's `bundle.md` ends with a line naming the commit `diff.patch` and `changed-files.txt` start at, and that line overrides the merge base `bundle.md` and `meta.json` name.
 
 Lead with a tool call, not prose: your first action is a Read of `bundle.md` in the bundle directory, then a Read of every file it lists. The bundle holds:
 
