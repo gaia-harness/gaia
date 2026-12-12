@@ -213,6 +213,22 @@ describe('a fix review', () => {
     });
   });
 
+  test('a run holding a security finding still re-reviews the whole branch for a protected path', () => {
+    const context = contextFor({protectedPaths: ['src/a.ts']});
+
+    context.state.findings.push(finding({isSecurity: true}));
+
+    expect(fixReviewRange(context, 'fix-review-1', fix)).toEqual({
+      range: `${BASE}...HEAD`,
+    });
+  });
+
+  test('a fix scope that cannot be written reviews the plain fix range', () => {
+    expect(
+      fixReviewRange(contextFor({diffFails: true}), 'fix-review-1', fix)
+    ).toEqual({range: `${fix.before}...${fix.after}`});
+  });
+
   test('a merge base without the scoped prompt reviews the fix as before', () => {
     expect(
       fixReviewRange(

@@ -311,12 +311,22 @@ export type ProseCandidate = {
   file: string;
 };
 
+// Markdown that tests compare against or release tooling parses, so its wording
+// is behavior.
+const DATA_MARKDOWN = [
+  /(?:^|\/)(?:fixtures|__tests__)\//,
+  /(?:^|\/)CHANGELOG\.md$/,
+];
+
 /** Why one changed file is not prose only, or undefined when it is. */
 export const whyNotProse = ({
   after,
   before,
   file,
-}: ProseCandidate): string | undefined =>
-  file.endsWith('.md') ?
-    whyNotMarkdownProse(file, before, after)
-  : `${file} is not Markdown`;
+}: ProseCandidate): string | undefined => {
+  if (!file.endsWith('.md')) return `${file} is not Markdown`;
+
+  return DATA_MARKDOWN.some((pattern) => pattern.test(file)) ?
+      `${file} is Markdown that code reads as data`
+    : whyNotMarkdownProse(file, before, after);
+};

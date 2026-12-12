@@ -7,14 +7,26 @@
  * set is never carried to another run: a pull request that ever raised a
  * security finding is audited in full from then on (`security-seen.ts`).
  */
+import path from 'node:path';
 import {escapeRegExp} from '../util/escape-regexp.js';
 import type {Finding, ModelCallRecord, Ruling} from './state.js';
 
 /** The files of this run's security findings, or every file when one names none. */
 export type RunSecuritySet = {files: ReadonlySet<string>; isEveryFile: boolean};
 
-// The reviewer's own flag; a finding built without one counts its mark.
-const isFlagged = (finding: Finding): boolean =>
+/**
+ * A finding's file as the security rule compares it: reviewers spell one path
+ * as `./a.ts`, `src//a.ts`, `a.ts:12` or `a.ts#L12`, and a missed match
+ * publishes it.
+ */
+export const comparableFile = (file: string): string => {
+  const named = file.trim().replace(/(?::\d[\d:-]*|#L\d[\dL-]*)$/, '');
+
+  return named === '' ? '' : path.posix.normalize(named);
+};
+
+/** The reviewer's own flag; a finding built without one counts its mark. */
+export const isFlagged = (finding: Finding): boolean =>
   finding.isFlaggedSecurity ?? finding.isSecurity;
 
 /** The set from this run's findings: each non-refuted flagged finding's file. */
@@ -26,15 +38,17 @@ export const runSecuritySet = (
   );
 
   return {
-    files: new Set(security.map((finding) => finding.file)),
+    files: new Set(security.map((finding) => comparableFile(finding.file))),
     // A security finding with no file cannot say which findings share its
     // file, so every finding counts as security for publication.
-    isEveryFile: security.some((finding) => finding.file.trim() === ''),
+    isEveryFile: security.some(
+      (finding) => comparableFile(finding.file) === ''
+    ),
   };
 };
 
 const isCoveredBy = (set: RunSecuritySet, finding: Finding): boolean =>
-  set.isEveryFile || set.files.has(finding.file);
+  set.isEveryFile || set.files.has(comparableFile(finding.file));
 
 /** Whether this run holds a security finding a later stage must not narrow around. */
 export const holdsSecurity = (findings: readonly Finding[]): boolean =>

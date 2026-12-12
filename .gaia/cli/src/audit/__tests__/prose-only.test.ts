@@ -28,6 +28,17 @@ describe('whyNotProse: Markdown', () => {
     );
   });
 
+  test.each([
+    '.gaia/tests/forensics/fixtures/a.md',
+    '.gaia/cli/src/codify/__tests__/fixtures/a.md',
+    'src/__tests__/a.md',
+    'CHANGELOG.md',
+  ])('Markdown that code reads as data is refused: %s', (file) => {
+    expect(proven(file, 'Old.\n', 'New.\n')).toBe(
+      `${file} is Markdown that code reads as data`
+    );
+  });
+
   test('a reworded Markdown page is prose only', () => {
     expect(proven('wiki/a.md', 'Old.\n', 'New.\n')).toBeUndefined();
   });

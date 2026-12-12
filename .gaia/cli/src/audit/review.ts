@@ -4,12 +4,16 @@ import picomatch from 'picomatch';
  * brief, the severity request and every checklist whose globs the range
  * touches appended, and its findings added to the audit's state.
  */
-import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
+import {repoRelative} from './repo-relative.js';
 import type {ReviewScope} from './review-scope.js';
-import {markRunSecurity, runSecuritySet} from './run-security.js';
+import {
+  comparableFile,
+  markRunSecurity,
+  runSecuritySet,
+} from './run-security.js';
 import {markSecuritySeen} from './security-seen.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {logEvent, severities} from './state.js';
@@ -181,41 +185,6 @@ const namedSeverity = (value: unknown): Severity | undefined =>
 const readSeverity = (value: unknown): Severity =>
   namedSeverity(value) ?? 'Major';
 
-// The path resolved and, when it exists, its real path: a root with a
-// trailing slash, or a checkout reached through a symlink, is otherwise
-// missed and the next root matches.
-const spellings = (file: string): string[] => {
-  const normal = path.resolve(file);
-
-  try {
-    return [normal, realpathSync(file)];
-  } catch {
-    return [normal];
-  }
-};
-
-// A reviewer may cite a file by its absolute path, under the audited
-// worktree or under the main checkout, and the fix verifier refuses an
-// absolute path. The worktree root is tried first: it sits inside the main
-// checkout, so the other order would leave `.claude/worktrees/<name>/` on.
-const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
-  if (!path.isAbsolute(file)) return file;
-
-  const candidates = spellings(file);
-
-  for (const checkout of [root, mainRoot]) {
-    for (const prefix of spellings(checkout)) {
-      const inside = candidates.find((candidate) =>
-        candidate.startsWith(`${prefix}/`)
-      );
-
-      if (inside !== undefined) return inside.slice(prefix.length + 1);
-    }
-  }
-
-  return file;
-};
-
 /** What a re-report did to the finding this run already holds under its id. */
 type ReReport = {
   /** The re-report names a file the original does not, and flags it. */
@@ -225,9 +194,10 @@ type ReReport = {
 
 /**
  * Takes `entry` into the finding this run already holds under the id a scoped
- * review echoes from its prior findings; undefined when it holds none. It
- * reopens a re-reported fixed finding, since its fix did not hold; any other
- * keeps its outcome. A security flag or a higher severity on the re-report
+ * review echoes from its prior findings; undefined when it holds none, or when
+ * the entry names another file without flagging security, since that is a new
+ * finding under a reused id. It reopens a re-reported fixed finding, since its
+ * fix did not hold; any other keeps its outcome. A security flag or a higher severity on the re-report
  * carries over, and neither is ever taken back; an unknown severity, or any
  * on a finding the challenger downgraded, is ignored.
  */
@@ -240,6 +210,18 @@ const absorbReReport = (
   );
 
   if (original === undefined) return undefined;
+
+  const file = repoRelative(context, stringOrEmpty(entry.file));
+  const isElsewhere =
+    file !== '' && comparableFile(file) !== comparableFile(original.file);
+
+  if (isElsewhere && entry.security !== true) return undefined;
+
+  const summary = stringOrEmpty(entry.summary);
+
+  if (!isElsewhere && summary !== '' && summary !== original.summary) {
+    original.notes.push(`re-reported as: ${summary}`);
+  }
 
   if (original.outcome === 'fixed') {
     original.outcome = 'open';
@@ -256,20 +238,16 @@ const absorbReReport = (
     original.severity = severity;
   }
 
-  if (entry.security !== true) {
-    return {isElsewhere: false, original};
-  }
+  if (entry.security === true) original.isFlaggedSecurity = true;
 
-  original.isFlaggedSecurity = true;
-  const file = repoRelative(context, stringOrEmpty(entry.file));
-
-  return {isElsewhere: file !== '' && file !== original.file, original};
+  return {isElsewhere, original};
 };
 
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
- * returns the ones it added. A re-report by id adds none unless it flags
- * security in another file, which the security set has to cover. An unknown
+ * returns the ones it added. A re-report by id and file adds none; an entry
+ * reusing an id for another file is added, and one flagging security there
+ * also marks the original. An unknown
  * severity reads as Major so it is challenged. Every stage adds through here,
  * so each applies this run's security set.
  */

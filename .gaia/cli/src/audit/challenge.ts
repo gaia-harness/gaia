@@ -65,8 +65,10 @@ export const publicName = (finding: Finding): string =>
 
 /**
  * The finding's part of a step name or fix label, which reach the PR in an
- * interrupted reason and a commit message. A security finding takes its
- * position in the local record, unique without being its id.
+ * interrupted reason. A security finding takes its position in the local
+ * record, unique without being its id. A finding marked security only later
+ * keeps its id in an earlier interrupted reason; commit messages never carry a
+ * stem (`fix-commit.ts`).
  */
 export const publicStem = (context: FlowContext, finding: Finding): string =>
   finding.isSecurity ?

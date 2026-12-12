@@ -6,13 +6,18 @@
 import path from 'node:path';
 import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
+import {isFlagged} from './run-security.js';
 import type {Finding} from './state.js';
 
-/** A diverted security finding the run did not fix or refute. */
+/**
+ * A diverted security finding the run did not fix. A flagged one the
+ * challenger refuted counts, so a person can check the refutation; a refuted
+ * finding that was only marked by its file does not.
+ */
 export const isUnfixedSecurity = (finding: Finding): boolean =>
   finding.isSecurity &&
   finding.outcome !== 'fixed' &&
-  finding.outcome !== 'refuted';
+  (finding.outcome !== 'refuted' || isFlagged(finding));
 
 /** The security record's file name for `pr`. */
 export const securityRecordName = (pr: number): string => `security-${pr}.json`;

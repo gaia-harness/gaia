@@ -286,7 +286,9 @@ export const commitAndPush = async (
       'commit',
       '-q',
       '-m',
-      `fix(audit): address ${label.replaceAll('-', ' ')} findings`,
+      // A redirect's label ends in its finding's id, which a pushed commit
+      // would keep public if the finding is marked security later.
+      `fix(audit): address ${label.replace(/^judge-redirect-.*/, 'judge redirect').replaceAll('-', ' ')} findings`,
     ]
   );
 

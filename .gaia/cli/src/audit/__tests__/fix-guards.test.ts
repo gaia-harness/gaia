@@ -4,6 +4,7 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {approvedWording} from '../approved-wording.js';
+import {publicStem} from '../challenge.js';
 import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
 import {
@@ -449,6 +450,56 @@ describe('the tree checks', () => {
         commits: [`fix(audit): address ${label} findings`],
         refusal: undefined,
       });
+    }
+  );
+
+  test('a judge redirect commit never names its finding id', async () => {
+    const outcome = await runLaterFix(
+      {...context(''), base: 'HEAD'},
+      'judge-redirect-review-3',
+      () => {
+        write('src/a.ts', 'export const a = 2; // one\n');
+      }
+    );
+
+    expect(outcome.commits).toEqual([
+      'fix(audit): address judge redirect findings',
+    ]);
+  });
+
+  test.each(['', '-minors'])(
+    'no commit message of a judge redirect%s fix names the finding id',
+    async (suffix) => {
+      const redirected = finding({id: 'zebra#7'});
+      const flow = {...context(''), base: 'HEAD'};
+      const label = `judge-redirect-${publicStem(flow, redirected)}${suffix}`;
+      const before = realEffects
+        .run('git', ['-C', root, 'rev-parse', 'HEAD'])
+        .stdout.trim();
+
+      expect(label).toContain('zebra');
+
+      const outcome = await runLaterFix(
+        flow,
+        label,
+        () => {
+          write('src/a.ts', 'export const a = 2; // one\n');
+        },
+        {},
+        [redirected]
+      );
+      const messages = realEffects.run('git', [
+        '-C',
+        root,
+        'log',
+        '--format=%B',
+        `${before}..HEAD`,
+      ]).stdout;
+
+      expect(outcome.commits).toEqual([
+        'fix(audit): address judge redirect findings',
+      ]);
+      expect(messages).not.toContain('zebra');
     }
   );
 

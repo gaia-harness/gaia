@@ -2,8 +2,8 @@
  * The range and scope each review takes: the run's first review covers the
  * planned tier, and a fix review covers only the fix's commits unless the fix
  * touched a protected or enforcement path, which re-reviews the whole branch.
- * A run that holds a security finding reviews its fixes as an unscoped run
- * does, so no scoped review is handed findings to re-check beside one.
+ * A run that holds a security finding hands its fix reviews no scope, so none
+ * is given findings to re-check beside one.
  */
 import {changedPaths} from './path-classes.js';
 import {recheckRunFindings, writeReviewScope} from './review-scope.js';
@@ -62,8 +62,9 @@ export const firstReviewRange = (
 };
 
 /**
- * A fix review's range: the fix's commits with the findings raised so far,
- * or the whole branch when the fix touched a path that is audited in full.
+ * A fix review's range: the whole branch when the fix touched a path that is
+ * audited in full, else the fix's commits, scoped with the findings raised so
+ * far when a scope applies and can be written.
  */
 export const fixReviewRange = (
   context: FlowContext,
@@ -71,10 +72,6 @@ export const fixReviewRange = (
   fix: {after: string; before: string}
 ): ScopedRange => {
   const range = `${fix.before}...${fix.after}`;
-
-  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
-    return {range};
-  }
 
   const paths = changedPaths(context, `${fix.before}..${fix.after}`);
   const reasons =
@@ -88,6 +85,10 @@ export const fixReviewRange = (
     return wholeBranch(context);
   }
 
+  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
+    return {range};
+  }
+
   const scope = writeReviewScope(context, {
     from: fix.before,
     label: step,
@@ -96,11 +97,13 @@ export const fixReviewRange = (
     to: fix.after,
   });
 
-  // A fix review without its hunks and prior findings would re-check nothing.
+  // The plain fix range, as an unscoped run reads it: a git too old for the
+  // scope's options, or a binary file, would otherwise make every fix review
+  // re-read the whole branch.
   if (scope === undefined) {
     logEvent(context, {kind: 'scope-unreadable', step});
 
-    return wholeBranch(context);
+    return {range};
   }
 
   return {range, scope};

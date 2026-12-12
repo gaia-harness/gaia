@@ -119,6 +119,23 @@ describe('a finding in a file holding this run security finding is security', ()
     expect(added?.isSecurity).toBe(true);
   });
 
+  test.each(['./src/a.ts', 'src//a.ts', 'src/a.ts:12', 'src/a.ts:12-20'])(
+    'the same file spelled %s is covered',
+    (file) => {
+      const context = flowContext();
+
+      addFindings(context, 'review', [
+        {file: 'src/a.ts', security: true, summary: 'first'},
+      ]);
+
+      const [added] = addFindings(context, 'pr-review', [
+        {file, summary: 'again'},
+      ]);
+
+      expect(added?.isSecurity).toBe(true);
+    }
+  );
+
   test('two findings of one answer that share a file agree', () => {
     const context = flowContext();
     const added = addFindings(context, 'review', [
@@ -321,6 +338,17 @@ describe('a security finding that is refuted', () => {
 
     expect(context.state.findings.filter(isUnfixedSecurity)).toHaveLength(1);
   });
+
+  test('keeps a refuted flagged finding in the unfixed security record', () => {
+    const context = flowContext();
+    const [flagged] = addFindings(context, 'review', [
+      {file: 'src/a.ts', security: true, summary: 'flagged'},
+    ]);
+
+    flagged!.outcome = 'refuted';
+
+    expect(context.state.findings.filter(isUnfixedSecurity)).toEqual([flagged]);
+  });
 });
 
 describe('a scoped review that re-reports a finding by its id', () => {
@@ -342,6 +370,38 @@ describe('a scoped review that re-reports a finding by its id', () => {
     expect(added.map((finding) => finding.summary)).toEqual(['new one']);
     expect(context.state.findings).toHaveLength(3);
     expect([open?.outcome, fixed?.outcome]).toEqual(['open', 'open']);
+  });
+
+  test('adds an entry reusing an id for another file as a new finding', () => {
+    const context = flowContext();
+    const [earlier] = addFindings(context, 'review', [
+      {file: 'src/a.ts', severity: 'Minor', summary: 'the earlier one'},
+    ]);
+
+    const added = addFindings(context, 'fix-review-1', [
+      {
+        file: 'src/b.ts',
+        id: earlier!.id,
+        severity: 'Major',
+        summary: 'another defect',
+      },
+    ]);
+
+    expect(added.map((finding) => finding.summary)).toEqual(['another defect']);
+    expect(earlier?.severity).toBe('Minor');
+  });
+
+  test('notes what a re-report says on the original', () => {
+    const context = flowContext();
+    const [earlier] = addFindings(context, 'review', [
+      {file: 'src/a.ts', summary: 'the earlier wording'},
+    ]);
+
+    addFindings(context, 'fix-review-1', [
+      {file: 'src/a.ts', id: earlier!.id, summary: 'what is still wrong'},
+    ]);
+
+    expect(earlier?.notes).toEqual(['re-reported as: what is still wrong']);
   });
 
   test('carries its security flag and higher severity onto the original', () => {
@@ -431,6 +491,60 @@ const published = (overrides: Partial<AuditSummary>): FakeEffects => {
 
   return effects;
 };
+
+describe('a security finding file spelled another way', () => {
+  test.each([
+    './src/a.ts',
+    'src//a.ts',
+    'src/./a.ts',
+    'src/lib/../a.ts',
+    ' src/a.ts ',
+    'src/a.ts:12',
+    'src/a.ts:12-20',
+    'src/a.ts:12:5',
+    'src/a.ts#L12',
+    'src/a.ts#L12-L20',
+    '/tree/src/a.ts',
+    '/tree/src/a.ts:12',
+  ])(
+    'keeps a finding out of the public summary when the same file is spelled %s',
+    (spelled) => {
+      // The odd spelling on the plain report, then on the security one.
+      for (const [flaggedFile, plainFile] of [
+        ['src/a.ts', spelled],
+        [spelled, 'src/a.ts'],
+      ]) {
+        const context = flowContext();
+
+        addFindings(context, 'review', [
+          {file: flaggedFile, security: true, summary: 'the flagged report'},
+          {file: 'src/z.ts', summary: 'an unrelated note'},
+        ]);
+
+        const [added] = addFindings(context, 'pr-review', [
+          {file: plainFile, summary: 'the plain report'},
+        ]);
+
+        expect(added?.isSecurity).toBe(true);
+
+        const effects = published({
+          findings: context.state.findings,
+          reason: 'a park',
+          verdict: 'parked',
+        });
+        const comment = effects.files.get(`${FOLDER}/pr-comment.md`);
+
+        expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
+          'the plain report'
+        );
+        // The unrelated finding shows the comment does list findings.
+        expect(comment).toContain('path=src/z.ts');
+        expect(comment).not.toContain('the plain report');
+        expect(comment).not.toContain('the flagged report');
+      }
+    }
+  );
+});
 
 describe('a re-report of an earlier finding that flags it security', () => {
   test.each([
