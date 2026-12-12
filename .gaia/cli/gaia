@@ -30621,15 +30621,28 @@ var whySecurityHistory = (context, names) => {
   return parsed.data.findings.length > 0 ? "the security record holds a finding" : void 0;
 };
 var isAncestor = (context, head) => git(context, "merge-base", "--is-ancestor", head, "HEAD").exitCode === 0;
+var pullRequestSchema = external_exports.object({ pr: external_exports.number() });
 var readRecords = (context, names) => {
   const directory = recordDirectory(context.mainRoot);
-  const parsed = names.filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name)).map(
-    (name) => auditRecordSchema.safeParse(
-      parseJson(context.effects.readFile(path23.join(directory, name)) ?? "")
-    )
-  );
-  if (!parsed.every((result) => result.success)) return void 0;
-  return parsed.map((result) => result.data).filter((record2) => record2.pr === context.pr);
+  const records = [];
+  const unreadable2 = [];
+  for (const name of names.filter(
+    (entry) => /^record-[0-9a-f]{40}\.json$/.test(entry)
+  )) {
+    const json2 = parseJson(
+      context.effects.readFile(path23.join(directory, name)) ?? ""
+    );
+    const parsed = auditRecordSchema.safeParse(json2);
+    if (parsed.success) {
+      if (parsed.data.pr === context.pr) records.push(parsed.data);
+    } else {
+      const named = pullRequestSchema.safeParse(json2);
+      if (!named.success || named.data.pr === context.pr) {
+        unreadable2.push(name);
+      }
+    }
+  }
+  return { records, unreadable: unreadable2 };
 };
 var findSeed = (context, { driver, records }) => {
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
@@ -30672,8 +30685,10 @@ var planTier = (context, { driver, isSpecialist }) => {
   if (names === void 0) return full("the audit records could not be listed");
   const securityHistory = whySecurityHistory(context, names);
   if (securityHistory !== void 0) return full(securityHistory);
-  const records = readRecords(context, names);
-  if (records === void 0) return full("a record could not be read");
+  const { records, unreadable: unreadable2 } = readRecords(context, names);
+  if (unreadable2.length > 0) {
+    return full(`a record could not be read: ${unreadable2.join(", ")}`);
+  }
   if (records.some((record2) => record2.tier === void 0)) {
     return full(
       "an earlier run on this pull request predates the security-seen marker"
@@ -30800,9 +30815,10 @@ var lastJsonArray = (text) => {
   }
   return text.startsWith("[") ? parseArray(text.slice(0, text.lastIndexOf("]") + 1)) : void 0;
 };
-var readSeverity = (value) => severities.find(
+var namedSeverity = (value) => severities.find(
   (tier) => typeof value === "string" && tier.toLowerCase() === value.toLowerCase()
-) ?? "Major";
+);
+var readSeverity = (value) => namedSeverity(value) ?? "Major";
 var spellings = (file2) => {
   const normal = path24.resolve(file2);
   try {
@@ -30833,11 +30849,9 @@ var absorbReReport = (context, entry) => {
     original.outcome = "open";
     original.notes.push("re-reported after its fix");
   }
-  if (typeof entry.severity === "string") {
-    const severity = readSeverity(entry.severity);
-    if (severities.indexOf(severity) < severities.indexOf(original.severity)) {
-      original.severity = severity;
-    }
+  const severity = namedSeverity(entry.severity);
+  if (severity !== void 0 && original.challenger !== "downgrade" && severities.indexOf(severity) < severities.indexOf(original.severity)) {
+    original.severity = severity;
   }
   if (entry.security !== true) {
     return { isElsewhere: false, original };
@@ -31314,7 +31328,7 @@ var wholeLinePattern = (line) => {
 var filesHolding = (context, line, { holds, patterns }) => {
   const found = git(
     context,
-    ...gitZArgs("grep", ["-l", "-I", ...patterns, "HEAD"])
+    ...gitZArgs("grep", ["--no-color", "-l", "-I", ...patterns, "HEAD"])
   );
   if (found.exitCode === 1) return [];
   if (found.exitCode !== 0) {
@@ -32938,15 +32952,18 @@ var fixAndHold = async (flow, label, findings) => {
   return fix;
 };
 var withReopened = async (context, review) => {
-  const fixed = context.state.findings.filter(
-    (finding) => finding.outcome === "fixed"
+  const { findings } = context.state;
+  const fixed = findings.filter((finding) => finding.outcome === "fixed");
+  const openMinors = openFindings(findings).filter(
+    (finding) => !isCriticalOrMajor(finding)
   );
   const added = await review();
-  return [...fixed.filter((finding) => finding.outcome === "open"), ...added];
+  const unchallenged = [...openMinors.filter(isCriticalOrMajor), ...added];
+  return { found: [...openFindings(fixed), ...unchallenged], unchallenged };
 };
 var reviewFix = async (flow, step, fix) => {
   const { range, scope } = fixReviewRange(flow.context, step, fix);
-  const found = await withReopened(
+  const { found, unchallenged } = await withReopened(
     flow.context,
     async () => flow.steps.runReview(
       flow.context,
@@ -32954,7 +32971,7 @@ var reviewFix = async (flow, step, fix) => {
       range
     )
   );
-  await flow.steps.challengeFindings(flow.context, found);
+  await flow.steps.challengeFindings(flow.context, unchallenged);
   return found;
 };
 var followRedirect = async (flow, finding, approach) => {
@@ -33049,14 +33066,14 @@ var reviewOnce = async (flow, label, fix) => {
 };
 var prReviewPath = async (flow) => {
   const { context, steps } = flow;
-  const found = await withReopened(
+  const { found, unchallenged } = await withReopened(
     context,
     async () => steps.runPrReview(context)
   );
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = "recorded";
   }
-  await steps.challengeFindings(context, openFindings(found));
+  await steps.challengeFindings(context, openFindings(unchallenged));
   for (const finding of openFindings(found)) {
     if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
   }
@@ -33695,7 +33712,7 @@ var writeReadOnlySettings = (effects, {
 
 // src/audit/preflight.ts
 import path38 from "node:path";
-var pullRequestSchema = external_exports.object({
+var pullRequestSchema2 = external_exports.object({
   baseRefName: external_exports.string(),
   headRefOid: external_exports.string(),
   state: external_exports.string()
@@ -33779,7 +33796,7 @@ var checkPreflight = (effects, options) => {
     ["pr", "view", String(pr), "--json", "baseRefName,headRefOid,state"],
     { cwd: root }
   );
-  const parsed = pullRequestSchema.safeParse(
+  const parsed = pullRequestSchema2.safeParse(
     view.exitCode === 0 ? parseJson(view.stdout) : void 0
   );
   if (!parsed.success) return refuse(`cannot read PR ${pr} with gh`);

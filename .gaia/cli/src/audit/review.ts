@@ -172,11 +172,14 @@ const lastJsonArray = (text: string): undefined | unknown[] => {
     : undefined;
 };
 
-const readSeverity = (value: unknown): Severity =>
+const namedSeverity = (value: unknown): Severity | undefined =>
   severities.find(
     (tier) =>
       typeof value === 'string' && tier.toLowerCase() === value.toLowerCase()
-  ) ?? 'Major';
+  );
+
+const readSeverity = (value: unknown): Severity =>
+  namedSeverity(value) ?? 'Major';
 
 // The path resolved and, when it exists, its real path: a root with a
 // trailing slash, or a checkout reached through a symlink, is otherwise
@@ -225,7 +228,8 @@ type ReReport = {
  * review echoes from its prior findings; undefined when it holds none. It
  * reopens a re-reported fixed finding, since its fix did not hold; any other
  * keeps its outcome. A security flag or a higher severity on the re-report
- * carries over, and neither is ever taken back.
+ * carries over, and neither is ever taken back; an unknown severity, or any
+ * on a finding the challenger downgraded, is ignored.
  */
 const absorbReReport = (
   context: FlowContext,
@@ -242,12 +246,14 @@ const absorbReReport = (
     original.notes.push('re-reported after its fix');
   }
 
-  if (typeof entry.severity === 'string') {
-    const severity = readSeverity(entry.severity);
+  const severity = namedSeverity(entry.severity);
 
-    if (severities.indexOf(severity) < severities.indexOf(original.severity)) {
-      original.severity = severity;
-    }
+  if (
+    severity !== undefined &&
+    original.challenger !== 'downgrade' &&
+    severities.indexOf(severity) < severities.indexOf(original.severity)
+  ) {
+    original.severity = severity;
   }
 
   if (entry.security !== true) {

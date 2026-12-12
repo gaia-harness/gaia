@@ -56,18 +56,22 @@ const fixAndHold = async (
   return fix;
 };
 
-// A review's findings, after any fixed one it reopened by re-reporting it: that
-// fix did not hold, so the next fix takes it again.
+// `found` adds to a review's findings the ones its re-reports reopened (that fix
+// did not hold) or raised to Critical or Major. A reopened one was already
+// judged worth fixing, so only the new and the raised are challenged.
 const withReopened = async (
   context: FlowContext,
   review: () => Promise<Finding[]>
-): Promise<Finding[]> => {
-  const fixed = context.state.findings.filter(
-    (finding) => finding.outcome === 'fixed'
+): Promise<{found: Finding[]; unchallenged: Finding[]}> => {
+  const {findings} = context.state;
+  const fixed = findings.filter((finding) => finding.outcome === 'fixed');
+  const openMinors = openFindings(findings).filter(
+    (finding) => !isCriticalOrMajor(finding)
   );
   const added = await review();
+  const unchallenged = [...openMinors.filter(isCriticalOrMajor), ...added];
 
-  return [...fixed.filter((finding) => finding.outcome === 'open'), ...added];
+  return {found: [...openFindings(fixed), ...unchallenged], unchallenged};
 };
 
 // Reviews what `fix` committed and challenges what the review raised.
@@ -77,7 +81,7 @@ const reviewFix = async (
   fix: FixOutcome
 ): Promise<Finding[]> => {
   const {range, scope} = fixReviewRange(flow.context, step, fix);
-  const found = await withReopened(flow.context, async () =>
+  const {found, unchallenged} = await withReopened(flow.context, async () =>
     flow.steps.runReview(
       flow.context,
       {label: 'Fix review', scope, step},
@@ -85,7 +89,7 @@ const reviewFix = async (
     )
   );
 
-  await flow.steps.challengeFindings(flow.context, found);
+  await flow.steps.challengeFindings(flow.context, unchallenged);
 
   return found;
 };
@@ -251,7 +255,7 @@ export const reviewOnce = async (
 // Minors, polish and PR-body findings are recorded, never fixed.
 const prReviewPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
-  const found = await withReopened(context, async () =>
+  const {found, unchallenged} = await withReopened(context, async () =>
     steps.runPrReview(context)
   );
 
@@ -259,7 +263,7 @@ const prReviewPath = async (flow: Flow): Promise<void> => {
     finding.outcome = 'recorded';
   }
 
-  await steps.challengeFindings(context, openFindings(found));
+  await steps.challengeFindings(context, openFindings(unchallenged));
 
   for (const finding of openFindings(found)) {
     if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';

@@ -211,7 +211,9 @@ test('a named wiki page is instruction prose with git colour forced on', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'tier-colour-'));
 
   const run = (...args: string[]): void => {
-    expect(spawnSync('git', ['-C', root, ...args]).status).toBe(0);
+    expect(
+      spawnSync('git', ['-C', root, ...args], {timeout: 10_000}).status
+    ).toBe(0);
   };
 
   try {
@@ -219,6 +221,7 @@ test('a named wiki page is instruction prose with git colour forced on', () => {
     run('config', 'user.email', 'audit@example.com');
     run('config', 'user.name', 'audit');
     run('config', 'color.ui', 'always');
+    run('config', 'commit.gpgsign', 'false');
     writeFileSync(path.join(root, 'CLAUDE.md'), 'Read wiki/A Page.md.\n');
     run('add', 'CLAUDE.md');
     run('commit', '--quiet', '-m', 'base');
@@ -450,7 +453,21 @@ describe('the full audit is planned', () => {
   test('a record that cannot be read', () => {
     expect(
       plan({records: [{}, {head: 'e'.repeat(40), schema: 2 as 1}]})
-    ).toEqual({reason: 'a record could not be read', tier: 'full'});
+    ).toEqual({
+      reason: `a record could not be read: record-${'e'.repeat(40)}.json`,
+      tier: 'full',
+    });
+  });
+
+  test('another pull request record with an unknown field does not block', () => {
+    const text = JSON.stringify({
+      ...record({head: OTHER, pr: 99}),
+      cost_breakdown: 1,
+    });
+
+    expect(plan({changed: ['src/a.ts'], otherRecord: {text}}).tier).toBe(
+      'delta'
+    );
   });
 
   test.each<[string, {text?: string}]>([
@@ -465,7 +482,7 @@ describe('the full audit is planned', () => {
     ],
   ])('a record that cannot be read: %s', (_kind, otherRecord) => {
     expect(plan({changed: ['src/a.ts'], otherRecord})).toEqual({
-      reason: 'a record could not be read',
+      reason: `a record could not be read: record-${OTHER}.json`,
       tier: 'full',
     });
   });

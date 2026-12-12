@@ -176,6 +176,18 @@ describe('approvedWordingCheck', () => {
     ).toBeUndefined();
   });
 
+  test('finds the file holding an approved line with git colour forced on', () => {
+    git('config', 'color.ui', 'always');
+    write('wiki/page.md', '# Page\n\nThe audit reviews what changed.\n');
+
+    const problem = approvedWordingCheck(context(`> ${APPROVED_SENTENCE}\n`));
+
+    expect(problem?.guard).toEqual({
+      kind: 'approved-wording',
+      lines: [APPROVED_SENTENCE],
+    });
+  });
+
   test('fails when the fix rewords an approved line', () => {
     write('wiki/page.md', '# Page\n\nThe audit reviews what changed.\n');
 

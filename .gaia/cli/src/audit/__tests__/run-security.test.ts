@@ -358,6 +358,26 @@ describe('a scoped review that re-reports a finding by its id', () => {
     expect([earlier?.isSecurity, earlier?.severity]).toEqual([true, 'Major']);
     expect(context.effects.files.has(SEEN)).toBe(true);
   });
+
+  test('keeps the severity on an unknown value or after a downgrade', () => {
+    const context = flowContext();
+    const [unknown, downgraded] = addFindings(context, 'review', [
+      {file: 'src/a.ts', severity: 'Minor', summary: 'first'},
+      {file: 'src/b.ts', severity: 'Minor', summary: 'second'},
+    ]);
+
+    downgraded!.challenger = 'downgrade';
+
+    addFindings(context, 'fix-review-1', [
+      {file: 'src/a.ts', id: unknown!.id, severity: 'nit'},
+      {file: 'src/b.ts', id: downgraded!.id, severity: 'Major'},
+    ]);
+
+    expect([unknown?.severity, downgraded?.severity]).toEqual([
+      'Minor',
+      'Minor',
+    ]);
+  });
 });
 
 describe('the pull request security marker', () => {
@@ -432,7 +452,7 @@ describe('a re-report of an earlier finding that flags it security', () => {
     },
     {name: 'an open finding, no file', outcome: 'open', reported: ''},
   ] as const)(
-    'marks it security in the public output and writes the marker: $name',
+    'keeps it local and writes the marker: $name',
     async ({outcome, reported}) => {
       const reasoning = 'the open hole';
       const upstream = worldEffects(newWorld());
@@ -481,14 +501,14 @@ describe('a re-report of an earlier finding that flags it security', () => {
       // The unrelated finding shows the comment does list findings.
       expect(comment).toContain('path=src/z.ts');
 
-      for (const leak of [
+      for (const keptLocal of [
         'the earlier report',
         'path=src/a.ts',
         `${earlier!.id} `,
         reasoning,
       ]) {
-        expect(comment).not.toContain(leak);
-        expect(rulings.join('\n')).not.toContain(leak);
+        expect(comment).not.toContain(keptLocal);
+        expect(rulings.join('\n')).not.toContain(keptLocal);
       }
     }
   );

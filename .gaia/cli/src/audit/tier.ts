@@ -104,28 +104,41 @@ const whySecurityHistory = (
 const isAncestor = (context: FlowContext, head: string): boolean =>
   git(context, 'merge-base', '--is-ancestor', head, 'HEAD').exitCode === 0;
 
+const pullRequestSchema = z.object({pr: z.number()});
+
 /**
- * The audit records of this pull request; undefined when any record cannot be
- * read, since it could be one of this pull request's.
+ * The audit records of this pull request, and the files that cannot be read
+ * and could be one of them. A file naming another pull request is not one,
+ * whatever else it holds: another driver's records may carry other fields.
  */
 const readRecords = (
   context: FlowContext,
   names: readonly string[]
-): AuditRecord[] | undefined => {
+): {records: AuditRecord[]; unreadable: string[]} => {
   const directory = recordDirectory(context.mainRoot);
-  const parsed = names
-    .filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name))
-    .map((name) =>
-      auditRecordSchema.safeParse(
-        parseJson(context.effects.readFile(path.join(directory, name)) ?? '')
-      )
+  const records: AuditRecord[] = [];
+  const unreadable: string[] = [];
+
+  for (const name of names.filter((entry) =>
+    /^record-[0-9a-f]{40}\.json$/.test(entry)
+  )) {
+    const json = parseJson(
+      context.effects.readFile(path.join(directory, name)) ?? ''
     );
+    const parsed = auditRecordSchema.safeParse(json);
 
-  if (!parsed.every((result) => result.success)) return undefined;
+    if (parsed.success) {
+      if (parsed.data.pr === context.pr) records.push(parsed.data);
+    } else {
+      const named = pullRequestSchema.safeParse(json);
 
-  return parsed
-    .map((result) => result.data)
-    .filter((record) => record.pr === context.pr);
+      if (!named.success || named.data.pr === context.pr) {
+        unreadable.push(name);
+      }
+    }
+  }
+
+  return {records, unreadable};
 };
 
 /**
@@ -217,9 +230,11 @@ export const planTier = (
 
   if (securityHistory !== undefined) return full(securityHistory);
 
-  const records = readRecords(context, names);
+  const {records, unreadable} = readRecords(context, names);
 
-  if (records === undefined) return full('a record could not be read');
+  if (unreadable.length > 0) {
+    return full(`a record could not be read: ${unreadable.join(', ')}`);
+  }
 
   // A driver that wrote no tier wrote no security-seen marker either, so a
   // security finding its run raised and fixed left no trace.

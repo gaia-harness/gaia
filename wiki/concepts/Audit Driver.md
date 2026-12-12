@@ -41,14 +41,14 @@ Before its first review, a run plans its tier, and anything the plan cannot esta
 A run is always full when:
 - the pull request has ever raised a security finding: the `security-seen-<pr>` marker in the records folder, written the moment a finding is marked security, or a non-empty security record;
 - a record for the pull request carries no `tier`: the driver that wrote it wrote no marker either;
-- any record in the records folder cannot be read or does not match the record schema;
+- a record in the records folder cannot be read or does not match the record schema, unless it names another pull request (the reason names the file);
 - a delta path is protected or an enforcement path, or its class cannot be read;
 - the merge base has no path classes or no `review-delta.md`;
 - it is the rerun after an accepted park.
 
-Records carry no security finding forward. They do carry the other findings a run leaves recorded, polish or protected, so the next narrow run re-checks them.
+Records carry no security finding forward. They do carry the other findings a run leaves recorded, polish or protected, so the next delta run re-checks them; a prose run carries them forward without re-checking.
 
-Within a run, each fix review reads the fix commits with their enclosing function or section, plus the run's open and fixed non-security findings, each with its id; a finding the review re-reports by id is not added again (unless the re-report flags security in another file), a security flag or higher severity on it carries over, and a fixed one it re-reports reopens and takes the next fix. It re-reviews the whole branch when a fix touches a protected or enforcement path. Once the run holds a security finding, fix reviews read the plain fix range and no earlier findings.
+Within a run, each fix review reads the fix commits with their enclosing function or section, plus the run's open and fixed non-security findings, each with its id; a finding the review re-reports by id is not added again (unless the re-report flags security in another file), a security flag or higher severity on it carries over (an unknown severity is ignored, a finding the challenger downgraded keeps its severity, and a still-open one raised to Critical or Major is challenged), and a fixed one it re-reports reopens without a second challenge. In the bounded fix-review loop and after a judge redirect a reopened finding takes the next fix; after a final-gate, prose or CI fix review a reopened Critical or Major goes to the judge, and in the PR review to the fix path, while a reopened Minor from those is recorded, not fixed again. A fix review re-reviews the whole branch when a fix touches a protected or enforcement path. Once the run holds a security finding, fix reviews read the plain fix range and no earlier findings.
 
 A finding in a file that holds a non-refuted security finding from the same run is kept out of the public summary, whatever the reviewer's flag. This is checked as findings are added and again before publishing.
 
