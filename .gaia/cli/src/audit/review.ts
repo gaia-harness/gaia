@@ -257,6 +257,9 @@ export const addFindings = (
   // share a file agree.
   markRunSecurity(added, runSecuritySet([...findings, ...added]));
   findings.push(...added);
+  // Earlier findings too: a later stage picks public or private wording from
+  // the flag, and that text is built before the publish backstop runs.
+  markRunSecurity(findings, runSecuritySet(findings));
 
   // Written before anything publishes, whatever the verdict.
   if (added.some((finding) => finding.isSecurity)) markSecuritySeen(context);

@@ -30818,6 +30818,7 @@ var addFindings = (context, source, raw) => {
   });
   markRunSecurity(added, runSecuritySet([...findings, ...added]));
   findings.push(...added);
+  markRunSecurity(findings, runSecuritySet(findings));
   if (added.some((finding) => finding.isSecurity)) markSecuritySeen(context);
   return added;
 };

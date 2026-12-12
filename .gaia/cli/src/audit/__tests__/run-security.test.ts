@@ -1,11 +1,18 @@
 import {describe, expect, test} from 'vitest';
 import type {AuditSummary} from '../comment.js';
+import {judgeFinding} from '../judge.js';
 import {publishVerdict} from '../publish.js';
 import {addFindings} from '../review.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fakeEffects, ok} from './fake-effects.js';
+import {
+  newWorld,
+  scriptedCalls,
+  flowContext as worldContext,
+  worldEffects,
+} from './fix-world.js';
 import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
 
 const RECORDS = '/main/.gaia/local/protected/audit';
@@ -118,6 +125,75 @@ describe('a finding in a file holding this run security finding is security', ()
 
     expect(added.map((finding) => finding.isSecurity)).toEqual([true, true]);
   });
+});
+
+describe('a security finding added after one in the same file', () => {
+  test('keeps the earlier finding out of the judge ruling', async () => {
+    const context = worldContext(
+      worldEffects(newWorld()),
+      scriptedCalls([
+        () => ({structured: {decision: 'park', reasoning: 'the open hole'}}),
+      ]).call
+    );
+    const [earlier] = addFindings(context, 'review', [
+      {file: 'src/a.ts', line: 12, summary: 'the earlier plain report'},
+    ]);
+
+    expect(earlier?.isSecurity).toBe(false);
+    addFindings(context, 'fix-review-1', [
+      {file: 'src/a.ts', security: true, summary: 'flagged'},
+    ]);
+    expect(earlier?.isSecurity).toBe(true);
+
+    await judgeFinding(context, earlier!, 'still standing');
+
+    expect(context.state.rulings).toEqual([
+      'Judge on a security finding: park.',
+    ]);
+  });
+
+  test.each(STAGES)(
+    'raised by the %s stage, keeps the earlier findings out of the judge ruling',
+    async (stage) => {
+      const reasoning = 'the open hole';
+      const context = worldContext(
+        worldEffects(newWorld()),
+        scriptedCalls([
+          () => ({structured: {decision: 'park', reasoning}}),
+          () => ({structured: {decision: 'park', reasoning}}),
+        ]).call
+      );
+      const earlier = [
+        ...addFindings(context, 'review', [
+          {file: 'src/a.ts', line: 12, summary: 'the earlier plain report'},
+        ]),
+        ...addFindings(context, 'ci', [
+          {file: 'src/a.ts', line: 40, summary: 'a second plain report'},
+        ]),
+      ];
+
+      expect(earlier.map((finding) => finding.isSecurity)).toEqual([
+        false,
+        false,
+      ]);
+      addFindings(context, stage, [
+        {file: 'src/a.ts', security: true, summary: 'flagged'},
+      ]);
+      expect(earlier.map((finding) => finding.isSecurity)).toEqual([
+        true,
+        true,
+      ]);
+
+      for (const finding of earlier) {
+        await judgeFinding(context, finding, 'still standing');
+      }
+
+      expect(context.state.rulings).toEqual([
+        'Judge on a security finding: park.',
+        'Judge on a security finding: park.',
+      ]);
+    }
+  );
 });
 
 describe('the pull request security marker', () => {
