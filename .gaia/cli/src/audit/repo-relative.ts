@@ -83,8 +83,9 @@ const PATH_CHARACTER = /[\p{L}\p{M}\p{N}._/$~+-]/u;
 // does not).
 const CONTINUES_PATH = /^(?:[\p{L}\p{M}\p{N}_/$~+-]|\.[\p{L}\p{N}])/u;
 
-// Spellings of one path that a tracked name never holds: a doubled or `.`
-// separator, a leading `./`, and a diff's `a/` or `b/`.
+// Spellings of one path that git never lists: a doubled or `/./` separator, a
+// leading `./`, and a diff's `a/` or `b/` (which a real top-level folder can
+// share, so `startsAt` tries the path as written first).
 const REDUNDANT_SEPARATORS = /\/(?:\.?\/)+/gu;
 const CURRENT_FOLDER = /^(?:\.\/)+/u;
 const DIFF_PREFIX = /^[ab]\//u;
