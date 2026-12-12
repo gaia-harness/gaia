@@ -90,11 +90,11 @@ fi
 
 # Pull whichever field carries the new content (Edit uses new_string, Write uses content,
 # MultiEdit uses edits[].new_string). Concatenate so a single pattern scan covers all.
-content=$(jq -r '
+content=$(printf '%s' "$payload" | jq -r '
   ( .tool_input.new_string // "" ) + "\n" +
   ( .tool_input.content    // "" ) + "\n" +
   ( ( .tool_input.edits // [] ) | map(.new_string // "") | join("\n") )
-' <<<"$payload") || gaia_hook_payload_refuse block-secrets-write.sh
+') || gaia_hook_payload_refuse block-secrets-write.sh
 
 [[ -n "$content" && "$content" != $'\n\n\n' ]] || exit 0
 

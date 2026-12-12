@@ -514,6 +514,16 @@ use_real_registry() {
   assert_denied_by_json
 }
 
+# --- unreadable payload ---
+
+# bats test_tags=protected
+@test "a payload the hook cannot read is refused with exit 2" {
+  run bash -c 'printf %s "$1" | bash "$2"' _ \
+    '{"tool_name":"Edit","tool_input":{"file_path":"src/index.ts' "$HOOK_ABSOLUTE_PATH"
+  [ "$status" -eq 2 ] || return 1
+  grep -qF -- "BLOCKED: block-worktree-path-mismatch.sh cannot read this call's hook payload" <<<"$output" || return 1
+}
+
 # --- structural ---
 
 @test "block-worktree-path-mismatch.sh is executable" {

@@ -99,6 +99,16 @@ run_write_hook_edit() {
 }
 
 
+# --- An unreadable payload is refused ---
+
+# bats test_tags=protected
+@test "a payload the hook cannot read is refused with exit 2" {
+  run bash -c 'printf %s "$1" | bash "$2"' _ \
+    '{"tool_name":"Write","tool_input":{"content":"x' "$HOOK_ABSOLUTE_PATH"
+  [ "$status" -eq 2 ] || return 1
+  grep -qF -- "BLOCKED: block-secrets-write.sh cannot read this call's hook payload" <<<"$output" || return 1
+}
+
 # --- The three secret-shaped patterns still deny ---
 
 # bats test_tags=protected

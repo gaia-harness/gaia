@@ -86,7 +86,7 @@ gaia_payload_agent_read "$payload"
 # The refusing read comes first: a payload jq cannot parse fails the
 # confirmation below too, and that must not read as "not the reviewer".
 gaia_hook_payload_read_or_refuse "$payload" block-pr-reviewer-audit-read.sh
-confirmed_type=$(jq -r '.agent_type // "" | if type == "string" then . else "" end' <<<"$payload" 2>/dev/null) || gaia_hook_payload_refuse block-pr-reviewer-audit-read.sh
+confirmed_type=$(printf '%s' "$payload" | jq -r '.agent_type // "" | if type == "string" then . else "" end' 2>/dev/null) || gaia_hook_payload_refuse block-pr-reviewer-audit-read.sh
 [ "$confirmed_type" = 'pr-reviewer' ] || exit 0
 
 deny() {
@@ -331,7 +331,7 @@ case "$GAIA_HOOK_TOOL_NAME" in
     ;;
   Glob)
     # Glob's `path` and `pattern` are one search: judge each, then the join.
-    glob_pattern=$(jq -r '.tool_input.pattern // "" | if type == "string" then . else "" end' <<<"$payload" 2>/dev/null) || gaia_hook_payload_refuse block-pr-reviewer-audit-read.sh
+    glob_pattern=$(printf '%s' "$payload" | jq -r '.tool_input.pattern // "" | if type == "string" then . else "" end' 2>/dev/null) || gaia_hook_payload_refuse block-pr-reviewer-audit-read.sh
     check_text "$GAIA_HOOK_PATH"
     check_text "$glob_pattern"
     if [ -n "$GAIA_HOOK_PATH" ] && [ -n "$glob_pattern" ]; then

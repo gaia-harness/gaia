@@ -192,7 +192,7 @@ assert_refuses_unreadable() {
   assert_refuses_unreadable block-settings-write.sh Write '.claude/settings.json'
 }
 
-# bats test_tags=whole-tree
+# bats test_tags=protected,whole-tree
 @test "every registered blocking PreToolUse hook has a refusal case here" {
   local repository registered_count derived_count hook blocking_count=0 missing=''
   repository=$(dirname "$(dirname "$HOOKS")")
@@ -210,10 +210,19 @@ assert_refuses_unreadable() {
   [ -z "$missing" ] || return 1
 }
 
+# bats test_tags=protected
 @test "an advisory hook exits 0 with no output on a payload it cannot read" {
-  local payload
-  payload=$(unreadable_payload Bash 'git commit -m x')
-  run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/classify-git-command.sh"
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
+  local payload row
+  # <hook>|<command naming the hook's own verb>
+  for row in 'capture-gh-artifact.sh|gh pr create' \
+    'classify-git-command.sh|git commit -m x' \
+    'debt-sentinel-touch.sh|gh issue create' \
+    'issue-claim-release.sh|gh pr merge 1' \
+    'pr-merge-cost.sh|gh pr merge 1'; do
+    payload=$(unreadable_payload Bash "${row#*|}")
+    run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/${row%%|*}"
+    echo "${row%%|*}: status $status, output $output"
+    [ "$status" -eq 0 ] || return 1
+    [ -z "$output" ] || return 1
+  done
 }

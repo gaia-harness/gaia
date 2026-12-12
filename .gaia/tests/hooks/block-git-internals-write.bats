@@ -65,6 +65,14 @@ run_write() {
   assert_denied_by_json
 }
 
+# bats test_tags=protected
+@test "a payload the hook cannot read is refused with exit 2" {
+  run bash -c 'printf %s "$1" | bash "$2"' _ \
+    '{"tool_name":"Write","tool_input":{"file_path":".git/config' "$HOOK_ABSOLUTE_PATH"
+  [ "$status" -eq 2 ] || return 1
+  grep -qF -- "BLOCKED: block-git-internals-write.sh cannot read this call's hook payload" <<<"$output" || return 1
+}
+
 @test "a path that only resembles git's directory passes" {
   local path
   local -a paths=(
