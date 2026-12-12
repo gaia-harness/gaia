@@ -29648,14 +29648,15 @@ var nameRestPattern = (extension) => new RegExp(
 var QUOTED_NAME_REST = nameRestPattern(String.raw`\p{L}[\p{L}\p{N}]*`);
 var BARE_NAME_REST = nameRestPattern("mdx?");
 var PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
-var NAME = String.raw`[\p{L}\p{M}\p{N}_~$@+-]`;
+var PLAIN_NAME = String.raw`[\p{L}\p{M}\p{N}_~$+-]`;
+var NAME = String.raw`(?:${PLAIN_NAME}|@(?!L?\d))`;
 var FOLDER_PATH = String.raw`(?:\.?${NAME}*\/)+${NAME}+`;
 var FILE_SHAPED = String.raw`(?:${FOLDER_PATH}|\p{Lu}[\p{L}\p{N}_-]*file|LICENSE|CODEOWNERS|VERSION)`;
-var NOTE = String.raw`$|:\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
+var NOTE = String.raw`$|[:#@]L?\d|\s+L\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
 var FILE_NOTE = String.raw`(?::|\s+-)\s|\s+\p{Ll}+(?![\p{L}\p{M}\p{N}._/$~+-])`;
 var WORD_NOTE = String.raw`(?::|\s+-)\s+(?!${NAME}*[./])`;
 var BARE_FIRST_NAME = new RegExp(
-  String.raw`^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|[\p{L}\p{M}\p{N}_~$+-]+(?=${NOTE}|${WORD_NOTE}))`,
+  `^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|${PLAIN_NAME}+(?=${NOTE}|${WORD_NOTE}))`,
   "u"
 );
 var unwrap = (cited) => {
@@ -29667,10 +29668,7 @@ var unwrap = (cited) => {
     unwrapped: (quoted2?.trim() ?? trimmed).replace(BEFORE_PATH, "")
   };
 };
-var citedPath = (cited) => {
-  const { isQuoted, unwrapped: unwrapped2 } = unwrap(cited);
-  const bareName = BARE_FIRST_NAME.exec(unwrapped2)?.[0];
-  if (bareName !== void 0) return bareName;
+var extensionCut = (unwrapped2, isQuoted) => {
   let named = EXTENSION_PATH.exec(unwrapped2)?.[0];
   if (named === void 0) return PATH_TOKEN.exec(unwrapped2)?.[0] ?? "";
   const nameRest = isQuoted ? QUOTED_NAME_REST : BARE_NAME_REST;
@@ -29678,6 +29676,10 @@ var citedPath = (cited) => {
     named += rest[0];
   }
   return named;
+};
+var citedPath = (cited) => {
+  const { isQuoted, unwrapped: unwrapped2 } = unwrap(cited);
+  return BARE_FIRST_NAME.exec(unwrapped2)?.[0] ?? extensionCut(unwrapped2, isQuoted);
 };
 var PATH_CHARACTER = /[\p{L}\p{M}\p{N}._/$~+-]/u;
 var CONTINUES_PATH = /^(?:[\p{L}\p{M}\p{N}_/$~+-]|\.[\p{L}\p{N}])/u;
@@ -29706,17 +29708,27 @@ var longestAt = (cited, start, { files, longest }) => {
   }
   return void 0;
 };
+var longestFrom = (cited, start, tracked2) => {
+  for (const from of startsAt(cited, start)) {
+    const found = longestAt(cited, from, tracked2);
+    if (found !== void 0) return found;
+  }
+  return void 0;
+};
 var PATH_WORD = /^[\p{L}\p{M}\p{N}._/$~+-]*(?:\/|\.[\p{L}\p{N}])/u;
 var trackedPath = (cited, tracked2) => {
   if (tracked2 === void 0) return void 0;
   const value = cited.replaceAll(REDUNDANT_SEPARATORS, "/");
-  const bareName = BARE_FIRST_NAME.exec(unwrap(value).unwrapped)?.[0];
+  const { isQuoted, unwrapped: unwrapped2 } = unwrap(value);
+  if (isQuoted) {
+    const inner = unwrapped2.replace(LEADING_LOCATION, "").replace(BEFORE_PATH, "");
+    return longestFrom(inner, 0, tracked2);
+  }
+  const bareName = BARE_FIRST_NAME.exec(unwrapped2)?.[0];
   for (let start = 0; start < value.length; start += 1) {
     const isPathStart = start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
-    for (const from of isPathStart ? startsAt(value, start) : []) {
-      const found = longestAt(value, from, tracked2);
-      if (found !== void 0) return found;
-    }
+    const found = isPathStart ? longestFrom(value, start, tracked2) : void 0;
+    if (found !== void 0) return found;
     const isFirstPath = isPathStart && (PATH_WORD.test(value.slice(start)) || bareName !== void 0 && value.startsWith(bareName, start));
     if (isFirstPath) return void 0;
   }
@@ -29750,9 +29762,15 @@ var spellings = (file2) => {
     return [normal];
   }
 };
+var LOCATION_SUFFIX = /(?::\d|#L?\d|[,;]? lines? \d).*/u;
+var withoutLocation = (file2) => {
+  const nameStart = file2.lastIndexOf("/") + 1;
+  return file2.slice(0, nameStart) + file2.slice(nameStart).replace(LOCATION_SUFFIX, "");
+};
 var repoRelative = ({ mainRoot, root }, cited) => {
   const file2 = cited.trim();
-  const named = citedPath(file2);
+  const { isQuoted, unwrapped: unwrapped2 } = unwrap(file2);
+  const named = EXTENSION_PATH.test(unwrapped2) ? extensionCut(unwrapped2, isQuoted) : withoutLocation(unwrapped2);
   if (!path16.isAbsolute(named)) return file2;
   const candidates = spellings(named);
   for (const checkout of [root, mainRoot]) {
@@ -35690,6 +35708,71 @@ ${BUILD_COST_END}`;
   );
 };
 
+// src/audit/park.ts
+var PARK_DETAIL_MAX_BYTES = 2e3;
+var FALLBACK_PARK_DETAIL = "the audit parked; the audit summary comment on this pull request says why";
+var cutToBytes = (text, limit) => {
+  let cut = "";
+  let bytes = 0;
+  for (const character of text) {
+    bytes += Buffer.byteLength(character);
+    if (bytes > limit) break;
+    cut += character;
+  }
+  return cut;
+};
+var parkDetail = (reason) => {
+  const trimmed = reason.trim();
+  return trimmed === "" ? "the audit parked without a reason" : cutToBytes(trimmed, PARK_DETAIL_MAX_BYTES);
+};
+var checkedParkDetail = (context, reason) => {
+  const detail = parkDetail(reason);
+  const scan = scanMachineLocal(context, `${detail}
+`);
+  if (scan.exitCode === 0) return detail;
+  appendEvent(context.effects, context.auditFolder, {
+    exitCode: scan.exitCode,
+    kind: "park-detail-replaced"
+  });
+  return FALLBACK_PARK_DETAIL;
+};
+
+// src/audit/moved-head.ts
+var movedHead = (summary, prHead, statusHead) => {
+  const mismatch = prHead === "" ? "the PR head could not be read" : `the PR head ${prHead.slice(0, 9)} is not the audited head`;
+  if (summary.verdict !== "parked") {
+    return { moved: { park: mismatch, runReason: "" }, reason: mismatch };
+  }
+  const isOffHead = statusHead !== summary.head;
+  const hasUnlisted = isOffHead && summary.stoppingFindings.length > 0;
+  const unlisted = hasUnlisted ? ", so no stopping finding is listed to accept: run the audit again once the PR head is the audited head" : "";
+  const unlistedShort = hasUnlisted ? ", no finding listed to accept" : "";
+  return {
+    moved: {
+      park: `${mismatch}${unlisted}`,
+      runReason: summary.reason,
+      status: isOffHead ? `not the audited head${unlistedShort}` : void 0
+    },
+    reason: `${[summary.reason, mismatch].filter(Boolean).join("; ")}${unlisted}`
+  };
+};
+var reasonThenNote = (runReason, note, cut) => {
+  const suffix = runReason === "" ? note : `; ${note}`;
+  return `${cut(runReason, suffix.length)}${suffix}`;
+};
+var movedHeadFields = (moved, statusReasonLimit) => ({
+  parkReason: reasonThenNote(
+    moved.runReason,
+    moved.park,
+    (reason, taken) => cutToBytes(reason, PARK_DETAIL_MAX_BYTES - taken)
+  ),
+  statusReason: moved.status === void 0 ? void 0 : reasonThenNote(
+    moved.runReason,
+    moved.status,
+    (reason, taken) => reason.slice(0, statusReasonLimit - taken)
+  )
+});
+
 // src/audit/park-comment-arguments.ts
 import path45 from "node:path";
 var parkCommentArguments = (context, parkScript, park3) => {
@@ -35722,33 +35805,6 @@ var parkCommentArguments = (context, parkScript, park3) => {
   }
   effects.writeFile(bodyFile, body);
   return { flags: ["--body-file", bodyFile], isParkCommentRendered: true };
-};
-
-// src/audit/park.ts
-var PARK_DETAIL_MAX_BYTES = 2e3;
-var FALLBACK_PARK_DETAIL = "the audit parked; the audit summary comment on this pull request says why";
-var parkDetail = (reason) => {
-  const trimmed = reason.trim();
-  if (trimmed === "") return "the audit parked without a reason";
-  let detail = "";
-  let bytes = 0;
-  for (const character of trimmed) {
-    bytes += Buffer.byteLength(character);
-    if (bytes > PARK_DETAIL_MAX_BYTES) break;
-    detail += character;
-  }
-  return detail;
-};
-var checkedParkDetail = (context, reason) => {
-  const detail = parkDetail(reason);
-  const scan = scanMachineLocal(context, `${detail}
-`);
-  if (scan.exitCode === 0) return detail;
-  appendEvent(context.effects, context.auditFolder, {
-    exitCode: scan.exitCode,
-    kind: "park-detail-replaced"
-  });
-  return FALLBACK_PARK_DETAIL;
 };
 
 // src/audit/publish-comments.ts
@@ -35878,6 +35934,7 @@ var tierFields = (published) => {
 
 // src/audit/publish.ts
 var PARK_TIMEOUT_SECONDS = 600;
+var PARKED_PREFIX = "parked: ";
 var writeRecord = (effects, mainRoot, record2) => {
   const valid = auditRecordSchema.parse(record2);
   const directory = recordDirectory(mainRoot);
@@ -35892,20 +35949,17 @@ var statusDescription = ({
   head,
   reason,
   verdict
-}) => (verdict === "clean" ? `${gaiaVersion} audit clean ${head.slice(0, 9)}` : `parked: ${reason}`).slice(0, STATUS_DESCRIPTION_LIMIT);
+}) => (verdict === "clean" ? `${gaiaVersion} audit clean ${head.slice(0, 9)}` : `${PARKED_PREFIX}${reason}`).slice(0, STATUS_DESCRIPTION_LIMIT);
 var postStatusAndHandOff = (context, target, summary) => {
-  const {
-    parkReason,
-    postSummary,
-    repository,
-    statusHead,
-    statusReason,
-    stopping
-  } = target;
+  const { moved, postSummary, repository, statusHead, stopping } = target;
   const { auditFolder, effects, machineryRoot, pr, root } = context;
   const gaiaVersion = (effects.readFile(path47.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
-  const detail = summary.verdict === "parked" ? checkedParkDetail(context, scrubForGitHub(context, parkReason)) : "";
+  const fields = moved && movedHeadFields(
+    { ...moved, runReason: scrubForGitHub(context, moved.runReason) },
+    STATUS_DESCRIPTION_LIMIT - PARKED_PREFIX.length
+  );
+  const detail = summary.verdict === "parked" ? checkedParkDetail(context, fields?.parkReason ?? reason) : "";
   const parkScript = path47.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
   const comment = summary.verdict === "parked" ? parkCommentArguments(context, parkScript, {
     head: summary.head,
@@ -35926,7 +35980,7 @@ var postStatusAndHandOff = (context, target, summary) => {
         description: statusDescription({
           gaiaVersion,
           head: summary.head,
-          reason: statusReason === void 0 ? reason : scrubForGitHub(context, statusReason),
+          reason: fields?.statusReason ?? reason,
           verdict: summary.verdict
         }),
         repository,
@@ -35970,28 +36024,13 @@ var postStatusAndHandOff = (context, target, summary) => {
     }
   }
 };
-var movedHeadReason = (summary, prHead, statusHead) => {
-  const mismatch = prHead === "" ? "the PR head could not be read" : `the PR head ${prHead.slice(0, 9)} is not the audited head`;
-  if (summary.verdict !== "parked") {
-    return { parkReason: mismatch, reason: mismatch };
-  }
-  const unlisted = statusHead === summary.head || summary.stoppingFindings.length === 0 ? "" : ", so no stopping finding is listed to accept: run the audit again once the PR head is the audited head";
-  return {
-    parkReason: [`${mismatch}${unlisted}`, summary.reason].filter(Boolean).join("; "),
-    reason: `${[summary.reason, mismatch].filter(Boolean).join("; ")}${unlisted}`
-  };
-};
-var movedStatusReason = (summary) => {
-  const unlisted = summary.stoppingFindings.length === 0 ? "" : ", no finding listed to accept";
-  return [`not the audited head${unlisted}`, summary.reason].filter(Boolean).join("; ");
-};
 var publishVerdict = (context, summary) => {
   const { auditFolder, base, driver, effects, mainRoot, pr } = context;
   const repository = repositoryName(context);
   markRunSecurity([...summary.findings], runSecuritySet(summary.findings));
   let published = summary;
   let statusHead = summary.head;
-  let parkReason = summary.reason;
+  let moved;
   if (summary.verdict !== "interrupted") {
     const view = runBounded(context, GH_TIMEOUT_SECONDS, [
       "gh",
@@ -36006,9 +36045,9 @@ var publishVerdict = (context, summary) => {
     const prHead = view.stdout.trim();
     if (prHead !== summary.head) {
       statusHead = prHead || summary.head;
-      const moved = movedHeadReason(summary, prHead, statusHead);
-      parkReason = moved.parkReason;
-      published = { ...summary, reason: moved.reason, verdict: "parked" };
+      const result = movedHead(summary, prHead, statusHead);
+      ({ moved } = result);
+      published = { ...summary, reason: result.reason, verdict: "parked" };
     }
   }
   const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings) : [];
@@ -36088,13 +36127,10 @@ var publishVerdict = (context, summary) => {
   postStatusAndHandOff(
     context,
     {
-      parkReason,
+      moved,
       postSummary,
       repository,
       statusHead,
-      // An unread PR head leaves the status on the audited head, and a run
-      // that was not parked already has the mismatch as its whole reason.
-      statusReason: statusHead !== summary.head && summary.verdict === "parked" ? movedStatusReason(summary) : void 0,
       stopping
     },
     {

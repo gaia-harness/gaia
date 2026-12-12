@@ -1460,6 +1460,29 @@ describe('a cited file matched against the files the repository tracks', () => {
     {name: 'LICENSE', noted: 'LICENSE omits a.ts'},
     {name: 'scripts/deploy', noted: 'scripts/deploy (copies a.ts)'},
     {name: 'scripts/deploy', noted: 'scripts/deploy copies a.ts'},
+    {name: 'Dockerfile', noted: 'Dockerfile#L12 copies a.ts'},
+    {name: 'Dockerfile', noted: 'Dockerfile@L12 copies a.ts'},
+    {name: 'Dockerfile', noted: 'Dockerfile L12: copies a.ts'},
+    {name: 'Dockerfile', noted: 'Dockerfile:L12 copies a.ts'},
+    {name: 'Dockerfile', noted: 'Dockerfile L12 copies a.ts'},
+    {name: 'justfile', noted: 'justfile#L12 copies a.ts'},
+    {name: 'justfile', noted: 'justfile@L12 copies a.ts'},
+    {name: 'justfile', noted: 'justfile L12 copies a.ts'},
+    {name: 'justfile', noted: 'justfile:L12 copies a.ts'},
+    {name: 'scripts/deploy', noted: 'scripts/deploy#L12 copies a.ts'},
+    {name: 'scripts/deploy', noted: 'scripts/deploy@L12 copies a.ts'},
+    {name: 'scripts/deploy', noted: 'scripts/deploy L12 copies a.ts'},
+    {name: 'scripts/deploy', noted: 'scripts/deploy:L12 copies a.ts'},
+    {name: '`Copy of a.ts`', noted: '"Copy of a.ts"'},
+    {name: '"Copy of a.ts"', noted: '`Copy of a.ts`'},
+    {name: '"Copy of a.ts"', noted: "'Copy of a.ts'"},
+    {name: '"Copy of a.ts"', noted: '“Copy of a.ts”'},
+    {name: '"Copy of a.ts"', noted: '‘Copy of a.ts’'},
+    {name: '"Copy of a.ts"', noted: '"Copy of a.ts":12'},
+    {name: '"Copy of a.ts"', noted: '"Copy of a.ts", line 12'},
+    {name: '"Copy of a.ts"', noted: 'see "Copy of a.ts"'},
+    {name: '"Copy - a.ts"', noted: '`Copy - a.ts`'},
+    {name: '"Copy of src/a b.ts"', noted: '`Copy of src/a b.ts`'},
   ])(
     'an untracked first name keeps its own key over a tracked file its note names: $noted',
     ({name, noted}) => {
@@ -1490,6 +1513,69 @@ describe('a cited file matched against the files the repository tracks', () => {
       // The unrelated finding shows the comment does list findings.
       expect(comment).toContain('path=src/z.ts');
       expect(comment).not.toContain('the plain report');
+    }
+  );
+
+  test.each([
+    {
+      cited: '/OneDrive - Acme/repo/src/a b.ts:3',
+      tracked: 'src/a b.ts',
+    },
+    {
+      cited: '/OneDrive - Acme/repo/wiki/Stories as Tests.md',
+      tracked: 'wiki/Stories as Tests.md',
+    },
+    {
+      cited: '/OneDrive - Acme/repo/wiki/Next.js Upgrade.md',
+      tracked: 'wiki/Next.js Upgrade.md',
+    },
+    {
+      cited: '/OneDrive - Acme/repo/bin/Build Script',
+      tracked: 'bin/Build Script',
+    },
+    {
+      cited: '/work/repo/wiki/Stories as Tests.md',
+      root: '/work/repo',
+      tracked: 'wiki/Stories as Tests.md',
+    },
+    {
+      cited: '/OneDrive - Acme/repo/src/a.ts',
+      // The audited worktree is inside the main checkout, which is cited here.
+      mainRoot: '/OneDrive - Acme/repo/src',
+      root: '/OneDrive - Acme/repo/src/.claude/worktrees/x',
+      tracked: 'a.ts',
+    },
+  ])(
+    'stores the whole spaced path of the absolute citation $cited and keeps it out of the public summary',
+    ({cited, mainRoot = '/main', root = '/OneDrive - Acme/repo', tracked}) => {
+      const context = {...trackingContext([tracked]), mainRoot, root};
+
+      addFindings(context, 'review', [
+        {file: tracked, security: true, summary: 'the flagged report'},
+        {file: 'src/z.ts', summary: 'an unrelated note'},
+      ]);
+
+      const [added] = addFindings(context, 'pr-review', [
+        {file: cited, summary: 'the absolute report'},
+      ]);
+
+      expect(added?.file).toBe(tracked);
+      expect(added?.trackedFile).toBe(tracked);
+
+      const effects = published({
+        findings: context.state.findings,
+        reason: 'a park',
+        verdict: 'parked',
+      });
+      const comment = effects.files.get(`${FOLDER}/pr-comment.md`);
+
+      expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
+        'the absolute report'
+      );
+      // The unrelated finding shows the comment does list findings.
+      expect(comment).toContain('path=src/z.ts');
+      expect(comment).not.toContain('the absolute report');
+      expect(comment).not.toContain(tracked);
     }
   );
 

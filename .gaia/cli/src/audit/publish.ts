@@ -12,6 +12,8 @@ import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHub} from './comment.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
+import {movedHead, movedHeadFields} from './moved-head.js';
+import type {MovedHead} from './moved-head.js';
 import {parkCommentArguments} from './park-comment-arguments.js';
 import {parkBlock} from './park-comment.js';
 import {checkedParkDetail} from './park.js';
@@ -48,6 +50,7 @@ export type PublishContext = {
 
 // The park script pushes the branch, which runs the pre-push hook.
 const PARK_TIMEOUT_SECONDS = 600;
+const PARKED_PREFIX = 'parked: ';
 
 /** Writes `record-<head>.json`, validated against the record schema. */
 export const writeRecord = (
@@ -79,42 +82,39 @@ export const statusDescription = ({
 }): string =>
   (verdict === 'clean' ?
     `${gaiaVersion} audit clean ${head.slice(0, 9)}`
-  : `parked: ${reason}`
+  : `${PARKED_PREFIX}${reason}`
   ).slice(0, STATUS_DESCRIPTION_LIMIT);
 
 const postStatusAndHandOff = (
   context: PublishContext,
   target: {
-    /** The reason as the park detail words it. */
-    parkReason: string;
+    /** Set when the PR head is not the audited head. */
+    moved?: MovedHead;
     /** Reposts the summary, with the "What you can do" block, or with Unfixed leaving out the stopping findings the park comment quotes. */
     postSummary: (isWithParkBlock: boolean, isQuoted?: boolean) => void;
     repository: string;
     statusHead: string;
-    /** Replaces the reason in the status description only. */
-    statusReason?: string;
     stopping: readonly StoppingFinding[];
   },
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
-  const {
-    parkReason,
-    postSummary,
-    repository,
-    statusHead,
-    statusReason,
-    stopping,
-  } = target;
+  const {moved, postSummary, repository, statusHead, stopping} = target;
   const {auditFolder, effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
   ).trim();
   const reason = scrubForGitHub(context, summary.reason);
+  const fields =
+    moved &&
+    movedHeadFields(
+      {...moved, runReason: scrubForGitHub(context, moved.runReason)},
+      STATUS_DESCRIPTION_LIMIT - PARKED_PREFIX.length
+    );
   // Both checked before the failure status posts: a detail or a body the park
   // script refuses would leave that status with no park behind it.
   const detail =
     summary.verdict === 'parked' ?
-      checkedParkDetail(context, scrubForGitHub(context, parkReason))
+      checkedParkDetail(context, fields?.parkReason ?? reason)
     : '';
   const parkScript = path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh');
   const comment =
@@ -143,10 +143,7 @@ const postStatusAndHandOff = (
         description: statusDescription({
           gaiaVersion,
           head: summary.head,
-          reason:
-            statusReason === undefined ? reason : (
-              scrubForGitHub(context, statusReason)
-            ),
+          reason: fields?.statusReason ?? reason,
           verdict: summary.verdict,
         }),
         repository,
@@ -203,53 +200,6 @@ const postStatusAndHandOff = (
   }
 };
 
-// A park keeps its own reason ahead of the mismatch: a fix commit the PR head
-// does not show yet (its push failed, say) moves the audited head off the PR's.
-// A park whose status lands off the audited head lists no stopping finding
-// (below), which the reason has to say since its own part can count them. An
-// unread PR head leaves the status on the audited head, so they stay listed.
-// The park detail is cut at a byte cap, so it takes the mismatch and next step
-// ahead of the run's own reason.
-const movedHeadReason = (
-  summary: AuditSummary,
-  prHead: string,
-  statusHead: string
-): {parkReason: string; reason: string} => {
-  const mismatch =
-    prHead === '' ?
-      'the PR head could not be read'
-    : `the PR head ${prHead.slice(0, 9)} is not the audited head`;
-
-  if (summary.verdict !== 'parked') {
-    return {parkReason: mismatch, reason: mismatch};
-  }
-
-  const unlisted =
-    statusHead === summary.head || summary.stoppingFindings.length === 0 ?
-      ''
-    : ', so no stopping finding is listed to accept: run the audit again once the PR head is the audited head';
-
-  return {
-    parkReason: [`${mismatch}${unlisted}`, summary.reason]
-      .filter(Boolean)
-      .join('; '),
-    reason: `${[summary.reason, mismatch].filter(Boolean).join('; ')}${unlisted}`,
-  };
-};
-
-// The status cuts a long reason, and it sits on the PR head, so the note that
-// this is not the audited head goes first there.
-const movedStatusReason = (summary: AuditSummary): string => {
-  const unlisted =
-    summary.stoppingFindings.length === 0 ?
-      ''
-    : ', no finding listed to accept';
-
-  return [`not the audited head${unlisted}`, summary.reason]
-    .filter(Boolean)
-    .join('; ');
-};
-
 /**
  * Publishes a verdict. Parked: the record, the comment, the build cost, the
  * status, then the park. Clean: the same steps then ready, with the clean
@@ -273,7 +223,7 @@ export const publishVerdict = (
   // local head that is not the PR head parks on the PR head, and the park script
   // then pushes the branch.
   let statusHead = summary.head;
-  let parkReason = summary.reason;
+  let moved: MovedHead | undefined;
 
   if (summary.verdict !== 'interrupted') {
     const view = runBounded(context, GH_TIMEOUT_SECONDS, [
@@ -290,10 +240,10 @@ export const publishVerdict = (
 
     if (prHead !== summary.head) {
       statusHead = prHead || summary.head;
-      const moved = movedHeadReason(summary, prHead, statusHead);
+      const result = movedHead(summary, prHead, statusHead);
 
-      parkReason = moved.parkReason;
-      published = {...summary, reason: moved.reason, verdict: 'parked'};
+      ({moved} = result);
+      published = {...summary, reason: result.reason, verdict: 'parked'};
     }
   }
 
@@ -407,16 +357,10 @@ export const publishVerdict = (
   postStatusAndHandOff(
     context,
     {
-      parkReason,
+      moved,
       postSummary,
       repository,
       statusHead,
-      // An unread PR head leaves the status on the audited head, and a run
-      // that was not parked already has the mismatch as its whole reason.
-      statusReason:
-        statusHead !== summary.head && summary.verdict === 'parked' ?
-          movedStatusReason(summary)
-        : undefined,
       stopping,
     },
     {

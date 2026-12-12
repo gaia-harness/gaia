@@ -44,19 +44,21 @@ const BARE_NAME_REST = nameRestPattern('mdx?');
 const PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
 
 // A first name with no extension (`Dockerfile`, `scripts/deploy`) that is the
-// whole value or that a note follows. A name shaped like a file (a folder path
-// or a known extensionless kind) takes a note after any `:` or hyphen, or a
-// space and a lower-case word. Any other word takes one after `:` or a hyphen
-// only when no path follows, and never after a plain space: the first word of
-// prose, or of a spaced file name, would read as a file.
-const NAME = String.raw`[\p{L}\p{M}\p{N}_~$@+-]`;
+// whole value or that a note or line anchor (`:12`, `#L12`, `@L12`, `L12`)
+// follows. A name shaped like a file (a folder path or a known extensionless
+// kind) takes a note after any `:` or hyphen, or a space and a lower-case word.
+// Any other word takes one after `:` or a hyphen only when no path follows, and
+// never after a plain space: the first word of prose, or of a spaced file name,
+// would read as a file.
+const PLAIN_NAME = String.raw`[\p{L}\p{M}\p{N}_~$+-]`;
+const NAME = String.raw`(?:${PLAIN_NAME}|@(?!L?\d))`;
 const FOLDER_PATH = String.raw`(?:\.?${NAME}*\/)+${NAME}+`;
 const FILE_SHAPED = String.raw`(?:${FOLDER_PATH}|\p{Lu}[\p{L}\p{N}_-]*file|LICENSE|CODEOWNERS|VERSION)`;
-const NOTE = String.raw`$|:\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
+const NOTE = String.raw`$|[:#@]L?\d|\s+L\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
 const FILE_NOTE = String.raw`(?::|\s+-)\s|\s+\p{Ll}+(?![\p{L}\p{M}\p{N}._/$~+-])`;
 const WORD_NOTE = String.raw`(?::|\s+-)\s+(?!${NAME}*[./])`;
 const BARE_FIRST_NAME = new RegExp(
-  String.raw`^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|[\p{L}\p{M}\p{N}_~$+-]+(?=${NOTE}|${WORD_NOTE}))`,
+  `^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|${PLAIN_NAME}+(?=${NOTE}|${WORD_NOTE}))`,
   'u'
 );
 
@@ -70,6 +72,27 @@ const unwrap = (cited: string): {isQuoted: boolean; unwrapped: string} => {
     isQuoted: quoted !== undefined,
     unwrapped: (quoted?.trim() ?? trimmed).replace(BEFORE_PATH, ''),
   };
+};
+
+// `citedPath` without the bare-name cut, which reads a spaced name
+// (`Stories as Tests.md`, a checkout under `OneDrive - Acme`) as a name and a
+// note.
+const extensionCut = (unwrapped: string, isQuoted: boolean): string => {
+  let named = EXTENSION_PATH.exec(unwrapped)?.[0];
+
+  if (named === undefined) return PATH_TOKEN.exec(unwrapped)?.[0] ?? '';
+
+  const nameRest = isQuoted ? QUOTED_NAME_REST : BARE_NAME_REST;
+
+  for (
+    let rest = nameRest.exec(unwrapped.slice(named.length));
+    rest !== null;
+    rest = nameRest.exec(unwrapped.slice(named.length))
+  ) {
+    named += rest[0];
+  }
+
+  return named;
 };
 
 /**
@@ -86,25 +109,10 @@ const unwrap = (cited: string): {isQuoted: boolean; unwrapped: string} => {
  */
 export const citedPath = (cited: string): string => {
   const {isQuoted, unwrapped} = unwrap(cited);
-  const bareName = BARE_FIRST_NAME.exec(unwrapped)?.[0];
 
-  if (bareName !== undefined) return bareName;
-
-  let named = EXTENSION_PATH.exec(unwrapped)?.[0];
-
-  if (named === undefined) return PATH_TOKEN.exec(unwrapped)?.[0] ?? '';
-
-  const nameRest = isQuoted ? QUOTED_NAME_REST : BARE_NAME_REST;
-
-  for (
-    let rest = nameRest.exec(unwrapped.slice(named.length));
-    rest !== null;
-    rest = nameRest.exec(unwrapped.slice(named.length))
-  ) {
-    named += rest[0];
-  }
-
-  return named;
+  return (
+    BARE_FIRST_NAME.exec(unwrapped)?.[0] ?? extensionCut(unwrapped, isQuoted)
+  );
 };
 
 // A character that can sit inside a path. A tracked path starts a match only
@@ -176,6 +184,21 @@ const longestAt = (
   return undefined;
 };
 
+// The longest tracked path at the first of `start`'s spellings that has one.
+const longestFrom = (
+  cited: string,
+  start: number,
+  tracked: TrackedIndex
+): string | undefined => {
+  for (const from of startsAt(cited, start)) {
+    const found = longestAt(cited, from, tracked);
+
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+};
+
 // A word that reads as a path: it holds a folder separator or an extension.
 const PATH_WORD = /^[\p{L}\p{M}\p{N}._/$~+-]*(?:\/|\.[\p{L}\p{N}])/u;
 
@@ -186,7 +209,8 @@ const PATH_WORD = /^[\p{L}\p{M}\p{N}._/$~+-]*(?:\/|\.[\p{L}\p{N}])/u;
  * (quotes around a name with a space, a location note inside them) defeats.
  * The first word that reads as a path, or a bare name a note follows, ends the
  * search: an untracked one keeps its own key rather than taking a tracked file
- * its note names.
+ * its note names. A quoted value names a path only at its start, past any
+ * location words: `"Copy of README.md"` is one name, not its tracked tail.
  */
 export const trackedPath = (
   cited: string,
@@ -195,17 +219,25 @@ export const trackedPath = (
   if (tracked === undefined) return undefined;
 
   const value = cited.replaceAll(REDUNDANT_SEPARATORS, '/');
-  const bareName = BARE_FIRST_NAME.exec(unwrap(value).unwrapped)?.[0];
+  const {isQuoted, unwrapped} = unwrap(value);
+
+  if (isQuoted) {
+    const inner = unwrapped
+      .replace(LEADING_LOCATION, '')
+      .replace(BEFORE_PATH, '');
+
+    return longestFrom(inner, 0, tracked);
+  }
+
+  const bareName = BARE_FIRST_NAME.exec(unwrapped)?.[0];
 
   for (let start = 0; start < value.length; start += 1) {
     const isPathStart =
       start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
 
-    for (const from of isPathStart ? startsAt(value, start) : []) {
-      const found = longestAt(value, from, tracked);
+    const found = isPathStart ? longestFrom(value, start, tracked) : undefined;
 
-      if (found !== undefined) return found;
-    }
+    if (found !== undefined) return found;
 
     const isFirstPath =
       isPathStart &&
@@ -277,6 +309,19 @@ const spellings = (file: string): string[] => {
   }
 };
 
+// A line number or anchor and what follows it.
+const LOCATION_SUFFIX = /(?::\d|#L?\d|[,;]? lines? \d).*/u;
+
+// Cuts only in the last segment, so no folder name is read as a location.
+const withoutLocation = (file: string): string => {
+  const nameStart = file.lastIndexOf('/') + 1;
+
+  return (
+    file.slice(0, nameStart) +
+    file.slice(nameStart).replace(LOCATION_SUFFIX, '')
+  );
+};
+
 // A reviewer may cite a file by its absolute path, under the audited
 // worktree or under the main checkout, and the fix verifier refuses an
 // absolute path. The worktree root is tried first: it sits inside the main
@@ -287,7 +332,14 @@ export const repoRelative = (
 ): string => {
   const file = cited.trim();
   // Quotes or location text would hide an absolute path from the check below.
-  const named = citedPath(file);
+  // A note this leaves on an extensionless name is cut again at comparison.
+  const {isQuoted, unwrapped} = unwrap(file);
+  // With no extension to end it, only a location ends the path: a cut at the
+  // first space would break `OneDrive - Acme` or `bin/Build Script`.
+  const named =
+    EXTENSION_PATH.test(unwrapped) ?
+      extensionCut(unwrapped, isQuoted)
+    : withoutLocation(unwrapped);
 
   if (!path.isAbsolute(named)) return file;
 

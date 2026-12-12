@@ -637,7 +637,7 @@ describe('publishVerdict', () => {
       effects.runs.find((run) => run.args.includes('context=GAIA-Audit'))?.args
     ).toContainEqual(
       expect.stringMatching(
-        /^description=parked: not the audited head, no finding listed to accept; the prose fix/u
+        /^description=parked: the prose fix.*; not the audited head, no finding listed to accept$/u
       )
     );
   });
@@ -664,6 +664,7 @@ describe('publishVerdict', () => {
       'run the audit again once the PR head is the audited head'
     );
     expect(detail).toContain('the prose fix left many unfixed');
+    expect(detail?.startsWith('the prose fix left many unfixed')).toBe(true);
   });
 
   test('a park on a moved PR head says its stopping findings are not listed', () => {
