@@ -29687,6 +29687,7 @@ var longestAt = (cited, start, { files, longest }) => {
   }
   return void 0;
 };
+var PATH_WORD = /^[\p{L}\p{M}\p{N}._/$~+-]*(?:\/|\.[\p{L}\p{N}])/u;
 var trackedPath = (cited, tracked2) => {
   if (tracked2 === void 0) return void 0;
   const value = cited.replaceAll(REDUNDANT_SEPARATORS, "/");
@@ -29696,6 +29697,7 @@ var trackedPath = (cited, tracked2) => {
       const found = longestAt(value, from, tracked2);
       if (found !== void 0) return found;
     }
+    if (isPathStart && PATH_WORD.test(value.slice(start))) return void 0;
   }
   return void 0;
 };

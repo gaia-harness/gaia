@@ -11,4 +11,4 @@ Reply with exactly one of these verdict lines, and nothing else on that line:
 - `STANDS: <why>`: no concrete counter-evidence found.
 - `REQUIREMENT-CONFLICT: <the two requirement lines>`: every repair of the finding breaks a stated requirement under the finding's condition. Quote the requirement the finding rests on and the requirement any repair would break, both from {{BRIEF_FILE}}.
 
-Do not refute on intuition: without counter-evidence the verdict is STANDS. Counter-evidence against the harm the finding argues, while the gap itself still occurs, is DOWNGRADE at most.
+Do not refute on intuition: without counter-evidence the verdict is STANDS. Counter-evidence against the harm the finding argues, while the gap itself still occurs, is DOWNGRADE at most, unless the finding is out of the machinery threat model.

@@ -138,11 +138,16 @@ const longestAt = (
   return undefined;
 };
 
+// A word that reads as a path: it holds a folder separator or an extension.
+const PATH_WORD = /^[\p{L}\p{M}\p{N}._/$~+-]*(?:\/|\.[\p{L}\p{N}])/u;
+
 /**
  * The tracked file a cited value names: the earliest place a tracked path
  * starts, taking the longest one there. Matching the files that exist needs
  * no rule for where a path ends, which a spelling the rules did not foresee
  * (quotes around a name with a space, a location note inside them) defeats.
+ * The first word that reads as a path ends the search: an untracked one keeps
+ * its own key rather than taking a tracked file its note names.
  */
 export const trackedPath = (
   cited: string,
@@ -161,6 +166,8 @@ export const trackedPath = (
 
       if (found !== undefined) return found;
     }
+
+    if (isPathStart && PATH_WORD.test(value.slice(start))) return undefined;
   }
 
   return undefined;
@@ -194,7 +201,7 @@ const branchDiff = (base: string, filters: readonly string[]): string[] =>
 
 /**
  * The files a finding can name: those `git ls-files` lists and those the
- * branch deleted. Undefined when git cannot list both: the checkout does track
+ * branch deleted. Undefined when either listing fails: the checkout does track
  * files, so the caller must not trust a cited path's literal form to decide
  * which findings share a security finding's file.
  */

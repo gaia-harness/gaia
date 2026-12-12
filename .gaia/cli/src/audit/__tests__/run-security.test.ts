@@ -334,30 +334,13 @@ const expectEveryFindingWithheld = (context: FlowContext): void => {
   );
 };
 
-describe('a tracked-file listing that times out while findings are added', () => {
+describe('a tracked-file listing that times out or fails while findings are added', () => {
   const security = {
     file: SPACED_FILE,
     security: true,
     summary: 'the flagged report',
   };
   const unrelated = {file: 'src/b.ts', summary: 'the unrelated report'};
-
-  test('withholds every finding when the diff times out at a head after the security finding', () => {
-    let head = HEAD;
-    let listing: ListingAnswer = 'succeeds';
-    const context = timedListingContext(() => ({
-      head,
-      listing,
-      verb: 'diff',
-    }));
-
-    addFindings(context, 'review', [security]);
-    head = 'e'.repeat(40);
-    listing = 'times out';
-    addFindings(context, 'fix-review-1', [unrelated]);
-
-    expectEveryFindingWithheld(context);
-  });
 
   test.each<ListingAnswer>(['times out', 'fails'])(
     'withholds every finding when the diff %s at a head after the security finding',
@@ -1337,6 +1320,21 @@ describe('a cited file matched against the files the repository tracks', () => {
       {file: plain, summary: 'the plain report'},
     ]);
 
+    expect(added?.isSecurity).toBe(true);
+  });
+
+  test('an untracked first path keeps its own key over a tracked file its note names', () => {
+    const context = trackingContext();
+
+    addFindings(context, 'review', [
+      {file: 'src/a.test.ts', security: true, summary: 'flagged'},
+    ]);
+
+    const [added] = addFindings(context, 'pr-review', [
+      {file: '`src/a.test.ts` (no test for a.ts)', summary: 'the plain report'},
+    ]);
+
+    expect(added?.trackedFile).toBeUndefined();
     expect(added?.isSecurity).toBe(true);
   });
 
