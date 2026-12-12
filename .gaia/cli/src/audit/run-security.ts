@@ -61,6 +61,15 @@ const isCoveredBy = (set: RunSecuritySet, finding: Finding): boolean =>
 export const holdsSecurity = (findings: readonly Finding[]): boolean =>
   runSecuritySet(findings).files.size > 0;
 
+/** The findings the run's set neither covers nor carries the security mark for. */
+export const clearOfSecurity = (findings: readonly Finding[]): Finding[] => {
+  const set = runSecuritySet(findings);
+
+  return findings.filter(
+    (finding) => !finding.isSecurity && !isCoveredBy(set, finding)
+  );
+};
+
 /**
  * Sets each finding's mark, in place, to its own flag or the set's cover, and
  * returns them: a mark the set gave is taken back once the set no longer

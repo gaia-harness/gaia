@@ -29693,6 +29693,12 @@ var runSecuritySet = (findings) => {
 };
 var isCoveredBy = (set2, finding) => set2.isEveryFile || set2.files.has(comparableFile(finding.file));
 var holdsSecurity = (findings) => runSecuritySet(findings).files.size > 0;
+var clearOfSecurity = (findings) => {
+  const set2 = runSecuritySet(findings);
+  return findings.filter(
+    (finding) => !finding.isSecurity && !isCoveredBy(set2, finding)
+  );
+};
 var markRunSecurity = (findings, set2) => {
   for (const finding of findings) {
     finding.isSecurity = isFlagged(finding) || isCoveredBy(set2, finding);
@@ -33404,16 +33410,17 @@ var fixReviewRange = (context, step, fix) => {
   const range = `${fix.before}...${fix.after}`;
   const paths = changedPaths2(context, `${fix.before}..${fix.after}`);
   const reasons = paths === void 0 ? ["the fix paths could not be read"] : fullAuditReasons(context, paths);
-  const isUnscoped = !hasDeltaPrompt(context) || holdsSecurity(context.state.findings);
   if (paths === void 0 || reasons.length > 0) {
     logEvent(context, { kind: "fix-review-full", reasons, step });
-    const held = isUnscoped ? [] : heldRunFindings(context.state.findings);
+    const held = hasDeltaPrompt(context) ? heldRunFindings(clearOfSecurity(context.state.findings)) : [];
     return withPriorFindings(context, wholeBranch(context), {
       label: step,
       priorFindings: held
     });
   }
-  if (isUnscoped) return { range };
+  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
+    return { range };
+  }
   const priorFindings = recheckRunFindings(context.state.findings);
   const scope = writeReviewScope(context, {
     from: fix.before,

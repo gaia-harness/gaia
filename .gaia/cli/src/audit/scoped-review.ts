@@ -2,8 +2,8 @@
  * The range and scope each review takes: the run's first review covers the
  * planned tier, and a fix review covers only the fix's commits unless the fix
  * touched a protected or enforcement path, which re-reviews the whole branch.
- * A run that holds a security finding hands its fix reviews no scope, so none
- * is given findings to re-check beside one.
+ * A run that holds a security finding does not scope its fix commits, and a
+ * whole-branch fix review is handed no finding from a security finding's file.
  */
 import {changedPaths} from './path-classes.js';
 import {
@@ -13,7 +13,7 @@ import {
   writeWholeRangeScope,
 } from './review-scope.js';
 import type {PriorFinding, ReviewScope} from './review-scope.js';
-import {holdsSecurity} from './run-security.js';
+import {clearOfSecurity, holdsSecurity} from './run-security.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {fullAuditReasons} from './tier-paths.js';
@@ -84,11 +84,11 @@ export const firstReviewRange = (
 
 /**
  * A fix review's range: the whole branch when the fix touched a path that is
- * audited in full, handed every non-security finding the run holds, else the
- * fix's commits, scoped with the findings still to re-check. Once the run holds
- * a security finding, neither arm is handed findings and the fix's commits are
- * not scoped. A scope that cannot be written keeps those findings, and a narrow
- * run also widens to the whole branch.
+ * audited in full, handed every finding the run holds that is clear of its
+ * security set, else the fix's commits, scoped with the findings still to
+ * re-check. Once the run holds a security finding, the fix's commits are not
+ * scoped and are handed no findings. A scope that cannot be written keeps those
+ * findings, and a narrow run also widens to the whole branch.
  */
 export const fixReviewRange = (
   context: FlowContext,
@@ -103,13 +103,13 @@ export const fixReviewRange = (
       ['the fix paths could not be read']
     : fullAuditReasons(context, paths);
 
-  const isUnscoped =
-    !hasDeltaPrompt(context) || holdsSecurity(context.state.findings);
-
   if (paths === undefined || reasons.length > 0) {
     logEvent(context, {kind: 'fix-review-full', reasons, step});
 
-    const held = isUnscoped ? [] : heldRunFindings(context.state.findings);
+    const held =
+      hasDeltaPrompt(context) ?
+        heldRunFindings(clearOfSecurity(context.state.findings))
+      : [];
 
     return withPriorFindings(context, wholeBranch(context), {
       label: step,
@@ -117,7 +117,9 @@ export const fixReviewRange = (
     });
   }
 
-  if (isUnscoped) return {range};
+  if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
+    return {range};
+  }
 
   const priorFindings = recheckRunFindings(context.state.findings);
   const scope = writeReviewScope(context, {

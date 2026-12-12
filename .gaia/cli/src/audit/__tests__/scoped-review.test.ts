@@ -4,7 +4,7 @@ import {tierLines} from '../comment-offer.js';
 import {tierFields} from '../record-tier-fields.js';
 import {firstReviewRange, fixReviewRange} from '../scoped-review.js';
 import type {Finding, FlowContext} from '../state.js';
-import {emptyAuditState} from '../state.js';
+import {emptyAuditState, findingOutcomes} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
@@ -277,24 +277,127 @@ describe('a fix review', () => {
     });
   });
 
+  const wholeBranchTriggers: [string, World][] = [
+    ['protected path', {protectedPaths: ['src/a.ts']}],
+    ['unreadable fix paths', {namesFail: true}],
+  ];
+
+  test.for(
+    wholeBranchTriggers.flatMap(([trigger, world]) => [
+      ...findingOutcomes
+        .filter((outcome) => outcome !== 'refuted')
+        .map((outcome) => ({
+          handed: ['review#4'],
+          name: `${trigger}, ${outcome} security finding`,
+          outcome,
+          sameFile: 'src/a.ts',
+          securityFile: 'src/a.ts',
+          world,
+        })),
+      ...[
+        {sameFile: './src/a.ts', securityFile: 'src/a.ts'},
+        {sameFile: 'src/a.ts', securityFile: './src/a.ts'},
+        {sameFile: 'src//a.ts', securityFile: 'src/a.ts'},
+        {sameFile: 'src/a.ts', securityFile: 'b/src/a.ts'},
+      ].map((spelling) => ({
+        ...spelling,
+        handed: ['review#4'],
+        name: `${trigger}, security in ${spelling.securityFile}, finding in ${spelling.sameFile}`,
+        outcome: 'open' as const,
+        world,
+      })),
+      {
+        handed: [],
+        name: `${trigger}, security finding naming no file`,
+        outcome: 'open' as const,
+        sameFile: 'src/a.ts',
+        securityFile: '',
+        world,
+      },
+    ])
+  )(
+    'a whole-branch fix review is handed no finding from a file holding a non-refuted security finding ($name)',
+    ({handed, outcome, sameFile, securityFile, world}) => {
+      const context = contextFor(world);
+
+      context.state.findings.push(
+        finding({file: securityFile, isSecurity: true, outcome}),
+        // Neither is marked security; both share the security finding's file.
+        finding({file: sameFile, id: 'review#2', summary: 'withheld open'}),
+        finding({
+          file: sameFile,
+          id: 'review#3',
+          outcome: 'recorded',
+          summary: 'withheld recorded',
+        }),
+        finding({file: 'src/b.ts', id: 'review#4', summary: 'another file'})
+      );
+
+      const scoped = fixReviewRange(context, 'fix-review-1', fix);
+      const prior =
+        context.effects.files.get(scoped.scope?.priorFindingsFile ?? '') ??
+        '[]';
+
+      expect(scoped.range).toBe(`${BASE}...HEAD`);
+      expect((JSON.parse(prior) as {id?: string}[]).map(({id}) => id)).toEqual(
+        handed
+      );
+      expect([...context.effects.files.values()].join('\n')).not.toContain(
+        'withheld'
+      );
+    }
+  );
+
   test.each<[string, World]>([
     ['protected path', {protectedPaths: ['src/a.ts']}],
     ['unreadable fix paths', {namesFail: true}],
   ])(
-    'a whole-branch fix review in a run holding a security finding is handed no other finding either (%s)',
+    'a whole-branch fix review in a run holding a security finding is handed only the findings outside its file (%s)',
     (_case, world) => {
       const context = contextFor(world);
 
       context.state.findings.push(
         finding({isSecurity: true}),
-        finding({file: 'src/b.ts', id: 'review#2'})
+        finding({file: 'src/b.ts', id: 'review#2', outcome: 'refuted'}),
+        // Unmarked, but in the security finding's file.
+        finding({file: './src/a.ts', id: 'review#3'})
       );
 
-      expect(fixReviewRange(context, 'fix-review-1', fix)).toEqual({
-        range: `${BASE}...HEAD`,
-      });
+      const scoped = fixReviewRange(context, 'fix-review-1', fix);
+      const prior = JSON.parse(
+        context.effects.files.get(scoped.scope?.priorFindingsFile ?? '') ?? '[]'
+      ) as {id?: string}[];
+
+      expect(scoped.range).toBe(`${BASE}...HEAD`);
+      expect(prior.map((entry) => entry.id)).toEqual(['review#2']);
     }
   );
+
+  test('a whole-branch fix review is handed nothing when a security finding names no file', () => {
+    const context = contextFor({protectedPaths: ['src/a.ts']});
+
+    context.state.findings.push(
+      finding({file: '', isSecurity: true}),
+      finding({file: 'src/b.ts', id: 'review#2'})
+    );
+
+    expect(fixReviewRange(context, 'fix-review-1', fix)).toEqual({
+      range: `${BASE}...HEAD`,
+    });
+  });
+
+  test('a merge base without the scoped prompt hands a whole-branch fix review no findings', () => {
+    const context = contextFor(
+      {protectedPaths: ['src/a.ts']},
+      {hasDeltaPrompt: false}
+    );
+
+    context.state.findings.push(finding({}));
+
+    expect(fixReviewRange(context, 'fix-review-1', fix)).toEqual({
+      range: `${BASE}...HEAD`,
+    });
+  });
 
   test.each<[string, Finding['outcome'], World]>([
     ['protected path, open', 'open', {protectedPaths: ['src/a.ts']}],
