@@ -159,8 +159,7 @@ _audit_scope_owner_records() {
 # Prints an `audited` record for each wiki page an instruction file names: the
 # working tree's tracked files, or the named tree-ish's. One `git grep` for
 # every page at once, matching fixed strings because page names hold spaces.
-# Any matched text that is not a page is left out, so the answer holds only
-# real pages.
+# Any matched text that is not a listed page name is left out.
 # Prints nothing outside a git repository or with no instruction glob; returns
 # 1 when git cannot list the pages or search the instruction files.
 _audit_scope_wiki_records() {
@@ -176,7 +175,8 @@ _audit_scope_wiki_records() {
   else
     git -C "$root" ls-files -z -- ':(top)wiki/' > "$pages_file" || status=1
   fi
-  # -z keeps a non-ASCII name unquoted; a name holding a newline splits here.
+  # -z leaves a quote, backslash or control character unquoted; a name holding
+  # a newline splits here, which can only widen the answer.
   if [ "$status" -ne 0 ] || ! listing="$(tr '\0' '\n' < "$pages_file")"; then
     rm -f "$pages_file"
     return 1
