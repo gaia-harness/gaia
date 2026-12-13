@@ -62,7 +62,7 @@ export type FixSession = {
   /** The security writer's test files still in the tree. */
   securityPaths: string[];
   verifierScript: string;
-  /** Every file a security writer call changed and the tree still holds. */
+  /** The files the security writer's accepted calls and passing repairs changed, less any test reverted since. */
   writerPaths: Set<string>;
   /** Per written test file: its writer and the tree before it ran. */
   writers: Map<string, {prompt: string; session: string; snapshot: string}>;
