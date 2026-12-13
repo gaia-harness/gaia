@@ -32151,7 +32151,7 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
     if (sibling !== void 0) {
       if (!isStale2 && (changed2 === void 0 || changed2.has(file2))) {
         sibling.notes.push(
-          "the fixer reported it in code the pull request changes: left open"
+          "the fixer reported it in code the pull request changes, or git could not list those: left open"
         );
       } else {
         sibling.outcome = "recorded";

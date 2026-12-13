@@ -160,7 +160,7 @@ export const recordReportedSiblings = (
     if (sibling !== undefined) {
       if (!isStale && (changed === undefined || changed.has(file))) {
         sibling.notes.push(
-          'the fixer reported it in code the pull request changes: left open'
+          'the fixer reported it in code the pull request changes, or git could not list those: left open'
         );
       } else {
         sibling.outcome = 'recorded';
