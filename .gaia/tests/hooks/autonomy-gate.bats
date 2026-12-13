@@ -288,6 +288,20 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   [[ "$output" == *"BLOCKED: autonomy-gate.sh cannot load autonomy-lib.sh"* ]]
 }
 
+# bats test_tags=protected
+@test "a conflict hunk late in the autonomy library blocks the call instead of half-loading it" {
+  local library="$MAIN/.gaia/scripts/autonomy-lib.sh"
+  awk '/^autonomy_protected_match\(\) \{/ { print "<<<<<<< x" } { print }' "$library" >"$BATS_TEST_TMPDIR/late"
+  cp "$BATS_TEST_TMPDIR/late" "$library"
+  # The early functions still load, so only a check of every function the gate
+  # calls sees the library is half-loaded.
+  bash -c '. "$1" 2>/dev/null; type autonomy_active' _ "$library" >/dev/null 2>&1
+  switch_on
+  call Write "{\"file_path\":\"$MAIN/.claude/settings.json\"}"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"cannot load autonomy-lib.sh"* ]]
+}
+
 @test "a refusal on the default branch or a detached HEAD names a park command that parks there" {
   # An inherited GAIA_AUDIT_CHILD=1 would refuse every park in this test.
   unset GAIA_AUDIT_CHILD

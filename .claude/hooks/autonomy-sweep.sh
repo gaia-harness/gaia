@@ -3,8 +3,8 @@
 # to the protected set (.gaia/autonomy-protected-paths.json) on disk, never how
 # a command is spelled. It runs on PreToolUse for every tool, PostToolUse and
 # PostToolUseFailure for Bash, Stop, SubagentStop, SessionStart and
-# ConfigChange. With the switch off it exits before reading its payload or
-# loading a library. .githooks/pre-commit runs it with --commit-check, which
+# ConfigChange. With the switch off it drains its payload unparsed and exits
+# without loading a library. .githooks/pre-commit runs it with --commit-check, which
 # refuses Claude's commit of a protected change while the switch is live, so
 # one call cannot commit and push it before any sweep sees it.
 #
@@ -92,6 +92,27 @@ operation_in_progress() {
   return 1
 }
 
+# on_base <tree> <base> <ours> <theirs>: set ON_BASE to two throwaway commits
+# holding ours' and theirs' trees whose only common ancestor holds base's tree,
+# so merge-tree merges from that base. Its --merge-base flag needs git 2.40, and
+# Apple ships 2.39.
+ON_BASE=()
+on_base() {
+  local base ours theirs
+  base=$(synthetic_commit "$1" "$2") || return 1
+  ours=$(synthetic_commit "$1" "$3" -p "$base") || return 1
+  theirs=$(synthetic_commit "$1" "$4" -p "$base") || return 1
+  ON_BASE=("$ours" "$theirs")
+}
+# synthetic_commit <tree> <revision> [-p <parent>]: the identity is set here so
+# a checkout with none configured can still be judged.
+synthetic_commit() {
+  local tree=$1 revision=$2
+  shift 2
+  GIT_AUTHOR_NAME=gaia GIT_AUTHOR_EMAIL=gaia@localhost GIT_COMMITTER_NAME=gaia GIT_COMMITTER_EMAIL=gaia@localhost \
+    git -C "$tree" commit-tree --no-gpg-sign -m base "$@" "$revision^{tree}"
+}
+
 # operation_result <tree>: set OPERATION_SOURCE and OPERATION_TREE to the
 # commit the operation in progress brings in and the tree it merges to.
 OPERATION_SOURCE=''
@@ -104,8 +125,14 @@ operation_result() {
   done
   case "$reference" in
     MERGE_HEAD) arguments=(HEAD "$OPERATION_SOURCE") ;;
-    REVERT_HEAD) arguments=("--merge-base=$OPERATION_SOURCE" HEAD "$OPERATION_SOURCE^") ;;
-    *) arguments=("--merge-base=$OPERATION_SOURCE^" HEAD "$OPERATION_SOURCE") ;;
+    REVERT_HEAD)
+      on_base "$1" "$OPERATION_SOURCE" HEAD "$OPERATION_SOURCE^" || return 1
+      arguments=(${ON_BASE[@]+"${ON_BASE[@]}"})
+      ;;
+    *)
+      on_base "$1" "$OPERATION_SOURCE^" HEAD "$OPERATION_SOURCE" || return 1
+      arguments=(${ON_BASE[@]+"${ON_BASE[@]}"})
+      ;;
   esac
   output=$(git -C "$1" merge-tree --write-tree --no-messages ${arguments[@]+"${arguments[@]}"}) || status=$?
   [ "$status" -le 1 ] || return 1
@@ -126,7 +153,10 @@ commit_check() {
     printf 'BLOCKED: autonomy-lib.sh cannot be loaded, so this commit cannot be checked. Restore it.\n' >&2
     return 1
   fi
-  root=$(git rev-parse --show-toplevel) || return 1
+  if ! root=$(git rev-parse --show-toplevel); then
+    printf 'BLOCKED: the checkout cannot be resolved, so this commit cannot be checked.\n' >&2
+    return 1
+  fi
   autonomy_active "$root" || return 0
   if ! globs=$(autonomy_protected_globs "$root"); then
     printf 'BLOCKED: unattended run: the protected set cannot be read, so this commit cannot be checked.\n' >&2
@@ -136,9 +166,15 @@ commit_check() {
   for line in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     [ -z "$line" ] || specs+=(":(glob)$line")
   done
-  [ "${#specs[@]}" -gt 0 ] || return 1
+  if [ "${#specs[@]}" -eq 0 ]; then
+    printf 'BLOCKED: unattended run: the protected set is empty, so this commit cannot be checked.\n' >&2
+    return 1
+  fi
   if operation_in_progress "$root"; then
-    operation_result "$root" || return 1
+    if ! operation_result "$root"; then
+      printf 'BLOCKED: unattended run: the result of the merge, rebase, cherry-pick or revert in progress cannot be computed, so this commit cannot be checked.\n' >&2
+      return 1
+    fi
     operation=true
   fi
   while IFS= read -r -d '' path; do
@@ -157,8 +193,11 @@ if [ "${1-}" = --commit-check ]; then
   exit
 fi
 
-# Switch-off fast exit: no fork, no library, no payload read. Every tool call
-# pays this, so it is the hook's whole cost while the switch is off. The tree
+# Switch-off fast exit: no library, and the payload is only drained. A hook that
+# exits with a payload larger than the pipe buffer unread gives Claude Code an
+# EPIPE, which the registration's onFailure "block" may turn into a refused
+# call. Every tool call pays this, so it is the hook's whole cost while the
+# switch is off. The tree
 # is the one holding this script. Its own .gaia/local answers only when it is
 # the link to the main checkout's, or the tree is the main checkout (`.git` a
 # directory); any other tree takes the resolver below.
@@ -175,9 +214,14 @@ switch_cannot_be_live() {
   [[ ! "$content" =~ $live && "$content" != *\\* ]]
 }
 
+switch_off_exit() {
+  cat >/dev/null 2>&1
+  exit 0
+}
+
 if [ -L "$_sweep_root/.gaia/local" ] || { [ -d "$_sweep_root/.gaia/local" ] && [ -d "$_sweep_root/.git" ]; }; then
-  [ -e "$_sweep_switch" ] || exit 0
-  ! switch_cannot_be_live "$_sweep_switch" || exit 0
+  [ -e "$_sweep_switch" ] || switch_off_exit
+  ! switch_cannot_be_live "$_sweep_switch" || switch_off_exit
 fi
 
 payload=$(cat)
@@ -234,14 +278,10 @@ if [ ! -e "$_sweep_switch" ]; then
 fi
 
 # With jq missing, a read passes and every other call is refused through
-# refuse_plain; Stop, SubagentStop and SessionStart get a reason with no step to
-# leave undone. No park is offered: this hook refuses the park call and
+# refuse_plain. No park is offered: this hook refuses the park call and
 # autonomy-park.sh needs jq.
 if ! command -v jq >/dev/null 2>&1; then
   read_only_tool && exit 0
-  case "$_sweep_event" in
-    Stop | SubagentStop | SessionStart) refuse_plain "jq is not on PATH and the switch file is present, so the protected set cannot be checked. Install jq, or have a human remove the switch file." ;;
-  esac
   refuse_plain "jq is not on PATH, so the protected set cannot be checked and the run cannot be parked. Do not park or retry: leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop."
 fi
 # shellcheck source=/dev/null
@@ -614,7 +654,7 @@ baseline_write() {
       state=$(file_state "$tree" "$path" -w) || return 1
       stream="$stream$path"$'\t'"$state"$'\t- -\n'
     done < <(git -C "$tree" ls-files -z --others --ignored --exclude-standard -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
-    [ "$path" = "$SWEEP_LIST_END" ] || return 1
+    [ "${path-}" = "$SWEEP_LIST_END" ] || return 1
   fi
   jq -n --arg head "$head" --arg stream "$stream" 'def state: split(" ") | {blob: .[0], mode: .[1]};
     {
@@ -651,7 +691,7 @@ BUILD_BOUND_SECONDS=6
 # rc 3 when out of time: what is recorded stays, anchored under a building ref,
 # and the next build takes it from there.
 epoch_build() {
-  local building="$1" tree line key tips='' resumed=false stopped=false recorded=0
+  local building="$1" tree line key tips='' resumed=false stopped=false recorded=0 listed=false
   local -a names=(tips)
   ANCHOR="refs/gaia/autonomy-building/$EPOCH_NAME"
   if anchor_holds "$building/tips" 2>/dev/null; then
@@ -679,8 +719,10 @@ epoch_build() {
         printf '%s\n' "$key" >>"$building/trees" || return 1
         names+=("$key.json")
         ;;
+      "$SWEEP_LIST_END") listed=true ;;
     esac
-  done < <(git -C "$main_root" worktree list --porcelain)
+  done < <(git -C "$main_root" worktree list --porcelain && printf '%s\n' "$SWEEP_LIST_END")
+  [ "$listed" = true ] || return 1
   [ "$resumed" = true ] || printf '%s\n' "$tips" >"$building/tips" || return 1
   git -C "$main_root" update-ref -d "$ANCHOR" || return 1
   if [ "$stopped" = true ]; then
@@ -788,7 +830,8 @@ reproduced() {
     2)
       for original in $4; do
         git -C "$1" rev-parse -q --verify "$original^" >/dev/null 2>&1 || continue
-        merged_holds "$1" "$3" "$state" "--merge-base=$original^" "${parents[1]}" "$original" && return 0
+        on_base "$1" "$original^" "${parents[1]}" "$original" || return 1
+        merged_holds "$1" "$3" "$state" ${ON_BASE[@]+"${ON_BASE[@]}"} && return 0
       done
       return 1
       ;;
@@ -962,7 +1005,7 @@ sweep_once() {
     [ "$path" != "$SWEEP_LIST_END" ] || break
     case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
   done < <(git -C "$tree" ls-files -z --others --ignored --exclude-standard -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
-  [ "$path" = "$SWEEP_LIST_END" ] || return 1
+  [ "${path-}" = "$SWEEP_LIST_END" ] || return 1
 
   while IFS= read -r line; do
     [ -n "$line" ] || continue
@@ -976,7 +1019,7 @@ sweep_once() {
       [ "$path" != "$SWEEP_LIST_END" ] || break
       case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
     done < <(git -C "$tree" diff --name-only -z --no-renames "$base_head" "$head" -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
-    [ "$path" = "$SWEEP_LIST_END" ] || return 1
+    [ "${path-}" = "$SWEEP_LIST_END" ] || return 1
   fi
 
   while IFS= read -r path; do

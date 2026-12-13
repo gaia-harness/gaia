@@ -51,6 +51,25 @@ setup() {
   grep -qx 'missing tools/run.sh' <<<"$output"
 }
 
+@test "the walk reports an unprotected script a protected settings file's command runs" {
+  local tree="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$tree/.claude/hooks/lib" "$tree/.gaia/scripts" "$tree/apps/web" "$tree/tools"
+  cp -R "$REPO_ROOT/.claude/hooks/lib/." "$tree/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.gaia/scripts/autonomy-lib.sh" "$REPO_ROOT/.gaia/scripts/main-root-lib.sh" "$tree/.gaia/scripts/"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$REPO_ROOT/.gaia/packages.json" "$tree/.gaia/"
+  cp "$REPO_ROOT/apps/web/gaia.package.json" "$tree/apps/web/"
+  jq -n '{hooks: {Stop: [{hooks: [{type: "command", command: "\"$(git rev-parse --show-toplevel)/tools/hook.sh\""}]}]},
+    statusLine: {type: "command", command: "bash tools/line.sh --wide"}}' >"$tree/.claude/settings.json"
+  printf 'exit 0\n' >"$tree/tools/hook.sh"
+  printf 'exit 0\n' >"$tree/tools/line.sh"
+  git -C "$tree" init -q
+  git -C "$tree" add -A
+  run bash "$WALK" "$tree"
+  [ "$status" -eq 0 ]
+  grep -qx 'missing tools/hook.sh' <<<"$output"
+  grep -qx 'missing tools/line.sh' <<<"$output"
+}
+
 @test "the walk follows a callee behind a directory variable or a variable run, and reports one it cannot resolve" {
   local tree="$BATS_TEST_TMPDIR/tree"
   mkdir -p "$tree/.claude/hooks/lib" "$tree/.gaia/scripts" "$tree/apps/web" "$tree/tools"

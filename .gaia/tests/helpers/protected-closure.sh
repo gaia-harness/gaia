@@ -2,7 +2,8 @@
 # shellcheck shell=bash
 #
 # protected-closure.sh <repo root>: walk every tracked script in the autonomy
-# protected set, follow each file it sources or executes, transitively, and
+# protected set, and every `command` string in a protected Claude settings file,
+# follow each file they source or execute, transitively, and
 # print `missing <path>` for every file reached that the set does not hold,
 # then `entries <n>` and `closure <n>`. A protected file that runs an
 # unprotected one lets a run change the guard's behaviour without touching the
@@ -114,6 +115,21 @@ script_like() {
 
 queue=()
 entries=0
+# A settings file is no script, but every `command` string in it runs.
+while IFS= read -r file; do
+  case "$file" in *.claude/settings*.json) ;; *) continue ;; esac
+  autonomy_protected_match "$file" "$globs" || continue
+  commands=$(jq -r '.. | objects | .command? // empty | strings' "$root/$file") || exit 2
+  while IFS= read -r token; do
+    [ -n "$token" ] || continue
+    targets=$(resolve "$file" "${token#/}")
+    while IFS= read -r target; do
+      [ -z "$target" ] || queue+=("$target")
+    done <<<"$targets"
+  done < <(grep -o -E '[$A-Za-z0-9_{}./-]*(\.(sh|mjs|js|cjs)|\.gaia/cli/gaia(-maintainer)?)($|[^A-Za-z0-9_-])' <<<"$commands" |
+    sed -E 's#[^A-Za-z0-9_-]$##' | sort -u)
+done <<<"$tracked"
+
 while IFS= read -r file; do
   autonomy_protected_match "$file" "$globs" || continue
   script_like "$file" || continue

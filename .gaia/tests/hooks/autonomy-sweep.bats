@@ -350,6 +350,60 @@ bash_call_passes() {
   post 'printf x > .claude/rules/r.md'
   silent
   [ ! -e "$TREE/.gaia/local/protected/autonomy-baseline" ]
+  # A payload past the pipe buffer is taken whole: an unread one gives the
+  # writer an EPIPE, which the registration would treat as a hook failure.
+  run bash -c 'set -o pipefail; head -c 300000 /dev/zero | tr "\0" x | bash "$1"' _ "$SWEEP"
+  silent
+}
+
+# A git older than 2.40, which Apple ships, rejects merge-tree --merge-base.
+@test "on a git without merge-tree --merge-base, a rebase whose context changed still passes" {
+  local shim="$BATS_TEST_TMPDIR/shim" file=.claude/rules/long.md
+  mkdir -p "$shim"
+  printf '#!/bin/sh\ncase " $* " in *" --merge-base="*) exit 129 ;; esac\nexec %s "$@"\n' "$(command -v git)" >"$shim/git"
+  chmod +x "$shim/git"
+  seq 1 9 >"$TREE/$file"
+  git -C "$TREE" add "$file"
+  git -C "$TREE" commit -qm long
+  git -C "$TREE" push -q origin main
+  git -C "$TREE" checkout -q -b feature
+  seq 1 9 | sed 's/^5$/ours/' >"$TREE/$file"
+  git -C "$TREE" commit -qam ours
+  git -C "$TREE" checkout -q main
+  seq 1 9 | sed 's/^3$/theirs/' >"$TREE/$file"
+  git -C "$TREE" commit -qam theirs
+  git -C "$TREE" checkout -q feature
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  shell 'git rebase -q main'
+  hook_event "$SWEEP" PostToolUse Bash '{"command": "git rebase -q main"}' "$TREE" "$shim:$PATH"
+  silent
+  held && return 1
+  grep -qx ours "$TREE/$file"
+}
+
+# bats test_tags=protected
+@test "a listing git command that fails before printing anything refuses and parks" {
+  local shim="$BATS_TEST_TMPDIR/shim" pattern
+  mkdir -p "$shim"
+  # ls-files fails in the sweep, diff fails once HEAD has moved, then ls-files
+  # fails in a baseline build, which must come last: it leaves no baseline.
+  for pattern in "ls-files -z --others|same epoch" "diff --name-only -z|head moved" "ls-files -z --others|new epoch"; do
+    echo "case: $pattern"
+    printf '#!/bin/sh\ncase " $* " in *" %s "*) exit 128 ;; esac\nexec %s "$@"\n' "${pattern%|*}" "$(command -v git)" >"$shim/git"
+    chmod +x "$shim/git"
+    rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+    case "${pattern#*|}" in
+      "new epoch") new_epoch ;;
+      "head moved") git -C "$TREE" commit -q --allow-empty -m moved ;;
+    esac
+    hook_event "$SWEEP" PreToolUse Read '{"file_path": "x"}' "$TREE" "$shim:$PATH"
+    denied || return 1
+    [[ "$(reason)" == *"cannot verify the protected set"* ]] || return 1
+    held || return 1
+  done
+  true
 }
 
 @test "cost: with the switch off the sweep costs no more than a bare bash start, give or take 10 ms" {
@@ -423,7 +477,11 @@ bash_call_passes() {
   denied
   [[ "$(reason)" == *"ran past its time bound"* ]]
   held
-  [ "$(find "$TREE/.gaia/local/protected/autonomy-baseline" -path '*/.building-*' -name '*.json' | wc -l | tr -d ' ')" = 2 ]
+  # One tree or two, by where the second's start fell against the bound under
+  # load; never all three.
+  recorded=$(find "$TREE/.gaia/local/protected/autonomy-baseline" -path '*/.building-*' -name '*.json' | wc -l | tr -d ' ')
+  [ "$recorded" -ge 1 ]
+  [ "$recorded" -lt 3 ]
   rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
   pre Read '{"file_path": "x"}'
   silent
