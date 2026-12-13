@@ -182,11 +182,11 @@ fi
 # PostToolUseFailure for Bash, Stop, SubagentStop, SessionStart and
 # ConfigChange. With the switch off it drains its payload unparsed and exits;
 # only a tree whose own .gaia/local does not answer loads main-root-lib.sh
-# first, and refuses every write but the bare abort when that library or the
-# main checkout will not resolve. .githooks/pre-commit runs it with
-# --commit-check, which refuses Claude's commit of a protected change while
-# the switch is live, so one call cannot commit and push it before any sweep
-# sees it.
+# first, and refuses every call but a read and the bare abort when that
+# library will not load or the main checkout will not resolve.
+# .githooks/pre-commit runs it with --commit-check, which refuses Claude's
+# commit of a protected change while the switch is live, so one call cannot
+# commit and push it before any sweep sees it.
 #
 # EPOCH AND BASELINE. One (expires_at, may_merge) pair of a live switch file
 # is one epoch (epoch_locate); no other field is part of it. The first
