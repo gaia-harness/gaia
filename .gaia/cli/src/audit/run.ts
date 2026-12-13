@@ -68,9 +68,10 @@ const unjudged = (
 
 // `found` adds to a review's findings the ones its re-reports reopened (that fix
 // did not hold) or raised to Critical or Major. A reopened fixed one was already
-// judged worth fixing, whether this run or an earlier one fixed it, so only the
-// new and the raised are challenged; a Minor was never challenged, so a reopened
-// one that is raised is too, as is a settled one the raise reopened.
+// judged worth fixing, whether this run fixed it or an earlier one sent it to a
+// fix, so only the new and the raised are challenged; a Minor was never
+// challenged, so a reopened one that is raised is too, as is a settled one the
+// raise reopened.
 const withReopened = async (
   context: FlowContext,
   review: () => Promise<Finding[]>
