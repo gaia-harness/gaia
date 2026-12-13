@@ -3,6 +3,7 @@
  * started no session, the refusal retry and the gate repair, each checked for
  * lost tests.
  */
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {restoreFromTree, workingTreeId} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {restartNote} from './fixer-calls.js';
@@ -10,7 +11,7 @@ import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import type {FlowContext} from './state.js';
 import {timeStage} from './state.js';
-import {callStep, git, lines} from './step-helpers.js';
+import {callStep, git} from './step-helpers.js';
 
 /** A writer's opening prompt and its session id, `''` while it has none. */
 export type Writer = {prompt: string; session: string};
@@ -51,15 +52,16 @@ const changedSince = (
 ): string[] => {
   const now = workingTreeId(session, name);
 
-  return lines(
+  return splitZStream(
     git(
       session.context,
-      'diff-tree',
-      '-r',
-      '--name-only',
-      '--no-renames',
-      snapshot,
-      now
+      ...gitZArgs('diff-tree', [
+        '-r',
+        '--name-only',
+        '--no-renames',
+        snapshot,
+        now,
+      ])
     ).stdout
   );
 };
@@ -203,8 +205,9 @@ export const callWriterRepair = async (
     ),
     shape: 'agentWrite',
     // The failed step and the whole path: one fix can repair a file at two
-    // gate steps, and two folders can hold the same file name.
-    step: `security-${session.round}-gate-${session.attempts}-${failedStep}-${file.replaceAll('/', '_')}`,
+    // gate steps, and two folders can hold the same file name. Encoded, not
+    // flattened: `a/b_c` and `a_b/c` must not share a name.
+    step: `security-${session.round}-gate-${session.attempts}-${failedStep}-${encodeURIComponent(file)}`,
   });
 
   writer.session ||= repair.record.sessionId;

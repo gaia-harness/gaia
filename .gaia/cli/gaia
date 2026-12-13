@@ -28558,7 +28558,9 @@ var succeeded = (label, result) => {
   return result;
 };
 var lines = (text) => text.split("\n").filter((line) => line !== "");
-var trackedChanges = (context) => lines(git(context, "diff", "--name-only", "--no-renames", "HEAD").stdout);
+var trackedChanges = (context) => splitZStream(
+  git(context, ...gitZArgs("diff", ["--name-only", "--no-renames", "HEAD"])).stdout
+);
 var untrackedPaths = (context) => splitZStream(
   git(context, ...gitZArgs("ls-files", ["--others", "--exclude-standard"])).stdout
 );
@@ -30614,7 +30616,7 @@ import path23 from "node:path";
 // src/audit/result-carry.ts
 var items = (value) => Array.isArray(value) ? value : [];
 var itself = (item) => item;
-var findingKey = (entry) => isRecord(entry) ? JSON.stringify([entry.member, entry.finding_class, entry.path, entry.line]) : "";
+var findingKey = (entry) => isRecord(entry) ? entry.finding_class : "";
 var union2 = (later, earlier, key) => {
   const seen = new Set(items(later).map((item) => key(item)));
   return [...items(later), ...earlier.filter((item) => !seen.has(key(item)))];
@@ -30634,6 +30636,9 @@ var carryResult = (session, earlier) => {
   const stillChanged = (paths) => items(paths).filter(
     (file2) => typeof file2 === "string" && changed2.has(file2)
   );
+  const stillReverted = items(earlier.reverted_paths).filter(
+    (file2) => typeof file2 === "string" && !changed2.has(file2) && git(session.context, "cat-file", "-e", `HEAD:${file2}`).exitCode === 0
+  );
   const earlierEntries = items(earlier.results).map(
     (entry) => isRecord(entry) ? { ...entry, changed_paths: stillChanged(entry.changed_paths) } : entry
   );
@@ -30648,11 +30653,7 @@ var carryResult = (session, earlier) => {
         itself
       ),
       results: union2(later.results, earlierEntries, findingKey),
-      reverted_paths: union2(
-        later.reverted_paths,
-        items(earlier.reverted_paths),
-        itself
-      ),
+      reverted_paths: union2(later.reverted_paths, stillReverted, itself),
       security_behaviors: union2(
         later.security_behaviors,
         items(earlier.security_behaviors),
@@ -30713,12 +30714,20 @@ var restartFixer = async (session, followUp = "") => {
   const writerFiles = [
     .../* @__PURE__ */ new Set([...session.securityPaths, ...session.writerPaths])
   ];
-  const writerTests = writerFiles.length === 0 ? [] : [
+  const writerNote = writerFiles.length === 0 ? [] : [
     `The security writer wrote these, not an earlier fixer call: do not edit or declare them: ${writerFiles.join(", ")}`
+  ];
+  const helpers = writerFiles.filter(
+    (file2) => !session.securityPaths.includes(file2)
+  );
+  const helperNote = helpers.length === 0 ? [] : [
+    `Of those, the writer did not report these as tests: ${helpers.join(", ")}. When the message below asks you to repair a failure in one, edit it, and still do not declare it.`
   ];
   return callFixer(
     session,
-    [session.fixerPrompt, note, ...writerTests, followUp].join("\n")
+    [session.fixerPrompt, note, ...writerNote, ...helperNote, followUp].join(
+      "\n"
+    )
   );
 };
 var continueFixer = async (session, name, values) => {
@@ -30814,6 +30823,18 @@ var readResult = (session) => {
     })).filter((entry) => entry.behavior !== "")
   };
 };
+var writerDeclared = (session) => {
+  const changed2 = /* @__PURE__ */ new Set([
+    ...trackedChanges(session.context),
+    ...untrackedPaths(session.context)
+  ]);
+  return [
+    .../* @__PURE__ */ new Set([
+      ...session.securityPaths,
+      ...[...session.writerPaths].filter((file2) => changed2.has(file2))
+    ])
+  ];
+};
 var declaredPaths = (session) => {
   const result = readResult(session);
   return [
@@ -30821,7 +30842,7 @@ var declaredPaths = (session) => {
       ...result?.changedPaths ?? [],
       ...result?.revertedPaths ?? [],
       ...result?.entries.flatMap((entry) => entry.changedPaths) ?? [],
-      ...session.securityPaths
+      ...writerDeclared(session)
     ])
   ];
 };
@@ -32194,15 +32215,16 @@ var checkWriterDelta = async (session, snapshot) => {
 };
 var changedSince = (session, snapshot, name) => {
   const now = workingTreeId(session, name);
-  return lines(
+  return splitZStream(
     git(
       session.context,
-      "diff-tree",
-      "-r",
-      "--name-only",
-      "--no-renames",
-      snapshot,
-      now
+      ...gitZArgs("diff-tree", [
+        "-r",
+        "--name-only",
+        "--no-renames",
+        snapshot,
+        now
+      ])
     ).stdout
   );
 };
@@ -32298,8 +32320,9 @@ var callWriterRepair = async (session, writer, {
     ),
     shape: "agentWrite",
     // The failed step and the whole path: one fix can repair a file at two
-    // gate steps, and two folders can hold the same file name.
-    step: `security-${session.round}-gate-${session.attempts}-${failedStep}-${file2.replaceAll("/", "_")}`
+    // gate steps, and two folders can hold the same file name. Encoded, not
+    // flattened: `a/b_c` and `a_b/c` must not share a name.
+    step: `security-${session.round}-gate-${session.attempts}-${failedStep}-${encodeURIComponent(file2)}`
   });
   writer.session ||= repair.record.sessionId;
   const delta = await checkWriterDelta(session, before);
@@ -32400,7 +32423,7 @@ var runWrittenTest = async (session, test, snapshot) => {
     FILE: test.file,
     TITLE: test.title
   });
-  await verifyWithRetry(session, session.securityPaths);
+  await verifyWithRetry(session, writerDeclared(session));
   if (await runSecurityTest(session, test.file)) {
     session.context.state.securityTests.push({
       file: test.file,
@@ -32716,7 +32739,10 @@ var gateWithRepairs = async (session) => {
         LOG: gate.logFile,
         STEP: failedStep
       });
-      await verifyWithRetry(session, [...session.securityPaths, ...gatePaths]);
+      await verifyWithRetry(session, [
+        ...writerDeclared(session),
+        ...gatePaths
+      ]);
     }
     gate = await runGate(
       session.context,

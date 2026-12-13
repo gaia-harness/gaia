@@ -105,16 +105,28 @@ export const restartFixer = async (
   const writerFiles = [
     ...new Set([...session.securityPaths, ...session.writerPaths]),
   ];
-  const writerTests =
+  const writerNote =
     writerFiles.length === 0 ?
       []
     : [
         `The security writer wrote these, not an earlier fixer call: do not edit or declare them: ${writerFiles.join(', ')}`,
       ];
+  // A gate failure in a helper comes to the fixer, not to the writer.
+  const helpers = writerFiles.filter(
+    (file) => !session.securityPaths.includes(file)
+  );
+  const helperNote =
+    helpers.length === 0 ?
+      []
+    : [
+        `Of those, the writer did not report these as tests: ${helpers.join(', ')}. When the message below asks you to repair a failure in one, edit it, and still do not declare it.`,
+      ];
 
   return callFixer(
     session,
-    [session.fixerPrompt, note, ...writerTests, followUp].join('\n')
+    [session.fixerPrompt, note, ...writerNote, ...helperNote, followUp].join(
+      '\n'
+    )
   );
 };
 

@@ -68,11 +68,14 @@ export const succeeded = (
 export const lines = (text: string): string[] =>
   text.split('\n').filter((line) => line !== '');
 
+// Both listings are NUL-separated: git quotes a non-ASCII path in its line
+// output, and a quoted path matches nothing it is compared with.
 export const trackedChanges = (context: FlowContext): string[] =>
-  lines(git(context, 'diff', '--name-only', '--no-renames', 'HEAD').stdout);
+  splitZStream(
+    git(context, ...gitZArgs('diff', ['--name-only', '--no-renames', 'HEAD']))
+      .stdout
+  );
 
-// NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
-// path matches nothing it is compared with.
 export const untrackedPaths = (context: FlowContext): string[] =>
   splitZStream(
     git(context, ...gitZArgs('ls-files', ['--others', '--exclude-standard']))

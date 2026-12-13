@@ -10,7 +10,14 @@ import {continueFixer} from './fixer-calls.js';
 import {runBoundedAsync} from './gate.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {git, gitText, isRecord, stringOrEmpty} from './step-helpers.js';
+import {
+  git,
+  gitText,
+  isRecord,
+  stringOrEmpty,
+  trackedChanges,
+  untrackedPaths,
+} from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
 const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
@@ -187,7 +194,26 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
   };
 };
 
-/** Every path the fixer declared, plus the security writer's tests. */
+/**
+ * The security writer's paths the verifier and the commit take as declared:
+ * its tests, and each other file of its that is still changed (one deleted
+ * since would make `git add` refuse the whole list).
+ */
+export const writerDeclared = (session: FixSession): string[] => {
+  const changed = new Set([
+    ...trackedChanges(session.context),
+    ...untrackedPaths(session.context),
+  ]);
+
+  return [
+    ...new Set([
+      ...session.securityPaths,
+      ...[...session.writerPaths].filter((file) => changed.has(file)),
+    ]),
+  ];
+};
+
+/** Every path the fixer declared, plus the security writer's. */
 export const declaredPaths = (session: FixSession): string[] => {
   const result = readResult(session);
 
@@ -196,7 +222,7 @@ export const declaredPaths = (session: FixSession): string[] => {
       ...(result?.changedPaths ?? []),
       ...(result?.revertedPaths ?? []),
       ...(result?.entries.flatMap((entry) => entry.changedPaths) ?? []),
-      ...session.securityPaths,
+      ...writerDeclared(session),
     ]),
   ];
 };

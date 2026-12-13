@@ -6,7 +6,6 @@ import {repairFinalGate, runFix} from '../fix.js';
 import {fixerLabel} from '../fixer-calls.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
-import {callResult} from './challenge-fixtures.js';
 import {fail, ok} from './fake-effects.js';
 import type {ScriptedCall, World} from './fix-world.js';
 import {
@@ -17,6 +16,7 @@ import {
   idle,
   MACHINERY,
   newWorld,
+  noSession,
   ranGateSteps,
   scriptedCalls,
   worldEffects,
@@ -31,12 +31,6 @@ vi.mock(import('../challenge.js'), async (importOriginal) => ({
 beforeEach(() => {
   vi.mocked(settleDispute).mockClear();
 });
-
-/** A model call that timed out before it started a session. */
-const noSession = {
-  isOk: false,
-  record: {...callResult({}).record, exitCode: 124, sessionId: ''},
-};
 
 const commits = (world: World): string[][] =>
   world.runs.filter((argv) => argv[0] === 'git' && argv.includes('commit'));

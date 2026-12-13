@@ -24,6 +24,7 @@ import {
   resetTree,
   sha256,
   verifyWithRetry,
+  writerDeclared,
 } from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {callFixer, continueFixer, restartFixer} from './fixer-calls.js';
@@ -168,7 +169,10 @@ const gateWithRepairs = async (session: FixSession): Promise<void> => {
         STEP: failedStep,
       });
       // eslint-disable-next-line no-await-in-loop -- the verifier judges the repair just made
-      await verifyWithRetry(session, [...session.securityPaths, ...gatePaths]);
+      await verifyWithRetry(session, [
+        ...writerDeclared(session),
+        ...gatePaths,
+      ]);
     }
 
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made

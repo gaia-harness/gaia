@@ -5,6 +5,7 @@
  */
 import type {FixSession} from './fix-session.js';
 import {
+  git,
   isRecord,
   parseJson,
   trackedChanges,
@@ -16,10 +17,10 @@ const items = (value: unknown): unknown[] =>
 
 const itself = (item: unknown): unknown => item;
 
-const findingKey = (entry: unknown): string =>
-  isRecord(entry) ?
-    JSON.stringify([entry.member, entry.finding_class, entry.path, entry.line])
-  : '';
+// The class alone, as `applyDispositions` matches: any looser key would keep
+// an earlier entry that then overrides the later call's own.
+const findingKey = (entry: unknown): unknown =>
+  isRecord(entry) ? entry.finding_class : '';
 
 /** `later`, then each of `earlier` whose key `later` lacks. */
 const union = (
@@ -58,6 +59,14 @@ export const carryResult = (
     items(paths).filter(
       (file) => typeof file === 'string' && changed.has(file)
     );
+  // Only a path HEAD holds and the tree no longer changes is still reverted;
+  // any other would make the verifier or `git add` refuse the result again.
+  const stillReverted = items(earlier.reverted_paths).filter(
+    (file) =>
+      typeof file === 'string' &&
+      !changed.has(file) &&
+      git(session.context, 'cat-file', '-e', `HEAD:${file}`).exitCode === 0
+  );
   const earlierEntries = items(earlier.results).map((entry) =>
     isRecord(entry) ?
       {...entry, changed_paths: stillChanged(entry.changed_paths)}
@@ -75,11 +84,7 @@ export const carryResult = (
         itself
       ),
       results: union(later.results, earlierEntries, findingKey),
-      reverted_paths: union(
-        later.reverted_paths,
-        items(earlier.reverted_paths),
-        itself
-      ),
+      reverted_paths: union(later.reverted_paths, stillReverted, itself),
       security_behaviors: union(
         later.security_behaviors,
         items(earlier.security_behaviors),

@@ -11,6 +11,7 @@ import {
 import type {CallResult, CallSpec} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
+import {callResult} from './challenge-fixtures.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {argvOf, fakeEffects, ok} from './fake-effects.js';
 
@@ -123,6 +124,10 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   if (joined === 'diff --name-only --no-renames HEAD')
     return ok(world.changed.join('\n'));
 
+  if (joined.endsWith('diff -z --name-only --no-renames HEAD')) {
+    return ok(world.changed.join('\0'));
+  }
+
   if (joined.includes('ls-files -z --others')) {
     return ok(world.untracked.join('\0'));
   }
@@ -138,7 +143,7 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   if (joined.startsWith('add -A -- ')) return answerAdd(world, args);
 
   if (joined === 'write-tree') return ok('tree-snapshot\n');
-  if (joined.startsWith('diff-tree')) return ok(world.writerDelta.join('\n'));
+  if (joined.includes('diff-tree -z ')) return ok(world.writerDelta.join('\0'));
   if (joined.startsWith('cat-file')) return exit(1);
 
   if (joined.startsWith('reset')) {
@@ -417,6 +422,12 @@ export const fixer =
 
     return undefined;
   };
+
+/** A model call that timed out before it started a session. */
+export const noSession = {
+  isOk: false,
+  record: {...callResult({}).record, exitCode: 124, sessionId: ''},
+};
 
 /** A fixer continuation that changes nothing. */
 export const idle: ScriptedCall = () => undefined;

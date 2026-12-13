@@ -10,6 +10,7 @@ import {
   restoreFromTree,
   verifyWithRetry,
   workingTreeId,
+  writerDeclared,
 } from './fix-session.js';
 import {continueFixer} from './fixer-calls.js';
 import {runBoundedAsync} from './gate.js';
@@ -162,7 +163,7 @@ const runWrittenTest = async (
     FILE: test.file,
     TITLE: test.title,
   });
-  await verifyWithRetry(session, session.securityPaths);
+  await verifyWithRetry(session, writerDeclared(session));
 
   if (await runSecurityTest(session, test.file)) {
     session.context.state.securityTests.push({
