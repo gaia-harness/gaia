@@ -739,27 +739,6 @@ describe('the sibling record', () => {
     }
   );
 
-  test('a committed fix hands back the severe sibling it left open', async () => {
-    const world = newWorld({
-      headFiles: HEAD_FILES,
-      pullRequestChanged: ['src/a.ts', 'src/c.ts'],
-    });
-    const {run} = await fixWith(['src/a.ts'], {
-      entries: [
-        {
-          changed_paths: ['src/a.ts'],
-          disposition: 'fixed',
-          siblings: ['src/c.ts'],
-        },
-      ],
-      world,
-    });
-
-    await expect(run).resolves.toMatchObject({
-      openSiblings: [{file: 'src/c.ts', outcome: 'open'}],
-    });
-  });
-
   test("the origin's own file under another spelling is not its sibling", async () => {
     const {context, run} = await fixWith(['src/a.ts'], {
       entries: [

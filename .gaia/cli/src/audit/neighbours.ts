@@ -43,6 +43,22 @@ type Listing = {
 
 const neighbourSchema = z.object({file: z.string()});
 
+const neighbourFile = (neighbour: unknown): string | undefined =>
+  neighbourSchema.safeParse(neighbour).data?.file;
+
+/** The files a neighbours listing's `text` holds a line in; none when it does not parse. */
+export const listedFiles = (text: string): string[] => {
+  const listing = listingSchema.safeParse(parseJson(text));
+
+  return listing.success ?
+      listing.data.neighbours.flatMap((neighbour) => {
+        const file = neighbourFile(neighbour);
+
+        return file === undefined ? [] : [file];
+      })
+    : [];
+};
+
 /** The listing's text with only the neighbours in a file `keeps` accepts. */
 const keptListing = (
   listing: z.infer<typeof listingSchema>,
@@ -51,9 +67,9 @@ const keptListing = (
   `${JSON.stringify({
     ...listing,
     neighbours: listing.neighbours.filter((neighbour) => {
-      const named = neighbourSchema.safeParse(neighbour);
+      const file = neighbourFile(neighbour);
 
-      return named.success && keeps(named.data.file);
+      return file !== undefined && keeps(file);
     }),
   })}\n`;
 

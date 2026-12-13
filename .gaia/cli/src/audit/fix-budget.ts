@@ -2,7 +2,8 @@
  * What a fix may change. A Minor is recorded, not fixed. A Critical or Major
  * entry may change only its finding's file, the files that already named that
  * file (its tests and direct callers), a file its finding names, a file swept
- * for a shared name the entry renamed, and the release companions
+ * for a shared name the entry renamed, its follow-through
+ * (`fix-follow-through.ts`) and the release companions
  * (`fix-companions.ts`). A finding that names no file (a final-gate repair
  * among them) takes the pull request's changed files in place of one.
  */
@@ -11,6 +12,7 @@ import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass, protectedPathStatus} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
+import {isFollowThrough} from './fix-follow-through.js';
 import {heldRenames} from './fix-renames.js';
 import type {Rename} from './fix-renames.js';
 import type {FixSession} from './fix-session.js';
@@ -80,7 +82,11 @@ const isNamedBy = (
 const isInBudget = (
   context: FlowContext,
   finding: Finding,
-  {file, renames}: {file: string; renames: readonly Rename[]}
+  {
+    file,
+    listed,
+    renames,
+  }: {file: string; listed: ReadonlySet<string>; renames: readonly Rename[]}
 ): boolean => {
   if (file === finding.file || file === finding.trackedFile) return true;
 
@@ -99,7 +105,8 @@ const isInBudget = (
 
   return (
     anchors.some((anchor) => namesFile(before, file, anchor)) ||
-    renames.some(({from}) => hasWord(before, from))
+    renames.some(({from}) => hasWord(before, from)) ||
+    isFollowThrough(context, file, {anchors, listed, text: before})
   );
 };
 
@@ -150,7 +157,7 @@ const overruns = (
   targets: readonly Finding[],
   paths: readonly string[]
 ): Overrun[] => {
-  const {context, writers} = session;
+  const {context, listedFiles: listed = new Set<string>(), writers} = session;
   const budgeted = targets.filter(hasBudget);
 
   if (budgeted.length === 0) return [];
@@ -195,6 +202,7 @@ const overruns = (
       !candidates.some((finding) =>
         isInBudget(context, finding, {
           file,
+          listed,
           renames: renamesOf.get(finding) ?? [],
         })
       )

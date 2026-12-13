@@ -246,6 +246,10 @@ const whySeedUnusable = (
 const TEST_FILE =
   /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
 
+/** Whether `file` is spelled as a test file. */
+export const isTestFile = (file: string): boolean =>
+  TEST_FILE.test(path.posix.basename(file));
+
 /**
  * Whether a test file sits in `file`'s own folder, where the Markdown beside it
  * is likely an expected output; undefined when git cannot list the folder.
@@ -261,11 +265,7 @@ const isBesideTest = (
 
   return listed.stdout
     .split('\0')
-    .some(
-      (entry) =>
-        path.posix.dirname(entry) === folder &&
-        TEST_FILE.test(path.posix.basename(entry))
-    );
+    .some((entry) => path.posix.dirname(entry) === folder && isTestFile(entry));
 };
 
 /** Why the changes since `ancestor` are not proven prose only, if they are not. */

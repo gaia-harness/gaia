@@ -74,6 +74,22 @@ const resolvesTo = (
   );
 };
 
+/** The repo paths a relative import in `importer`'s `text` may resolve to. */
+export const relativeImports = (text: string, importer: string): string[] =>
+  [...text.matchAll(QUOTED)]
+    .map((match) => match[1] ?? '')
+    .filter((specifier) => specifier.startsWith('.'))
+    .flatMap((specifier) => {
+      const stem = withoutModuleExtension(
+        path.posix.join(path.posix.dirname(importer), specifier)
+      );
+
+      return MODULE_EXTENSIONS.flatMap((extension) => [
+        `${stem}${extension}`,
+        `${stem}/index${extension}`,
+      ]);
+    });
+
 /** Whether `file` is code another module imports. */
 const isModulePath = (file: string): boolean =>
   MODULE_EXTENSIONS.includes(path.posix.extname(file));

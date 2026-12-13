@@ -5,11 +5,13 @@ import {
   numberStopping,
   settleAcceptedOverBudget,
 } from '../accept.js';
+import {renderComment} from '../comment.js';
 import {runFix} from '../fix.js';
 import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {namesFile} from '../names-file.js';
 import {addFindings} from '../review.js';
+import {summary as auditSummary} from './comment-fixtures.js';
 import type {World} from './fix-world.js';
 import {
   finding,
@@ -115,6 +117,35 @@ describe('an accept of a finding past its budget', () => {
     expect(() => {
       settleLeftovers(context);
     }).not.toThrow();
+  });
+
+  test('a settle by an echoed key with another summary shows both summaries in the comment', () => {
+    const context = flowContext(
+      worldEffects(newWorld()),
+      scriptedCalls([]).call
+    );
+    const accepts = acceptedOverBudget('the accepted defect');
+
+    context.state.everyAccept = accepts;
+    const [raised] = addFindings(context, 'review', [
+      {
+        file: 'src/a.ts',
+        id: accepts.map((accept) => acceptKey(accept))[0],
+        severity: 'Major',
+        summary: 'a different defect',
+      },
+    ]);
+    settleAcceptedOverBudget(accepts, context.state.findings);
+
+    expect(raised?.outcome).toBe('scope-exceeded');
+
+    const text = renderComment(
+      auditSummary({findings: context.state.findings, verdict: 'clean'})
+    );
+
+    expect(text).toContain('### Settled by an earlier accept');
+    expect(text).toContain('a different defect');
+    expect(text).toContain('Accepted as: the accepted defect.');
   });
 
   test('another Major on the accepted file with no key still goes to the fixer', async () => {

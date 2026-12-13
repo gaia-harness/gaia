@@ -248,19 +248,12 @@ export const isAcceptKey = (
     (accept) => acceptKey(accept) === id && accept.finding.file === file
   ) && typeof id === 'string';
 
-/**
- * Whether one of `accepts` settles `finding`, at a severity no lower than the
- * finding's now, so a raise is put to the person again. It matches the key a
- * review echoed on the same file, never for a security finding, or else the
- * same file and summary. A carried finding keeps its summary, and a review that
- * raises the defect again may give it another id. A finding that names no file
- * also needs the id, since its summary does not say which defect it is.
- */
-export const isAcceptedFinding = (
+// The accept that settles a finding, by the rule `isAcceptedFinding` states.
+const matchingAccept = (
   accepts: readonly Acceptance[],
   {file, id, isFlaggedSecurity, isSecurity, severity, summary}: Finding
-): boolean =>
-  accepts.some((accept) => {
+): Acceptance | undefined =>
+  accepts.find((accept) => {
     const {finding} = accept;
     const isEchoed =
       !isSecurity && isFlaggedSecurity !== true && acceptKey(accept) === id;
@@ -275,6 +268,19 @@ export const isAcceptedFinding = (
   });
 
 /**
+ * Whether one of `accepts` settles `finding`, at a severity no lower than the
+ * finding's now, so a raise is put to the person again. It matches the key a
+ * review echoed on the same file, never for a security finding, or else the
+ * same file and summary. A carried finding keeps its summary, and a review that
+ * raises the defect again may give it another id. A finding that names no file
+ * also needs the id, since its summary does not say which defect it is.
+ */
+export const isAcceptedFinding = (
+  accepts: readonly Acceptance[],
+  finding: Finding
+): boolean => matchingAccept(accepts, finding) !== undefined;
+
+/**
  * Settles each open Critical or Major in `findings` that a person already
  * accepted as past its scope budget, so no fix retries it and parks again.
  */
@@ -287,13 +293,20 @@ export const settleAcceptedOverBudget = (
   );
 
   for (const finding of findings) {
-    if (
-      finding.outcome === 'open' &&
-      isCriticalOrMajor(finding) &&
-      isAcceptedFinding(exceeded, finding)
-    ) {
+    const accept =
+      finding.outcome === 'open' && isCriticalOrMajor(finding) ?
+        matchingAccept(exceeded, finding)
+      : undefined;
+
+    if (accept !== undefined) {
       finding.outcome = 'scope-exceeded';
       finding.notes.push('a person accepted this as by design: not retried');
+
+      // Only the echoed key matched: a key echoed on the wrong defect would
+      // settle a Major nobody accepted, so the comment shows both summaries.
+      if (accept.finding.summary !== finding.summary) {
+        finding.echoedAccept = accept.finding.summary;
+      }
     }
   }
 };

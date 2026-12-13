@@ -162,6 +162,26 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
 };
 
 /**
+ * The findings an earlier accept settled through its echoed key though their
+ * summary differs, each beside the accepted summary, so a wrong echo is seen.
+ */
+export const echoedAcceptSection = (findings: readonly Finding[]): string[] => {
+  const rows = findings.flatMap(({echoedAccept, ...finding}) =>
+    echoedAccept === undefined || finding.isSecurity ?
+      []
+    : findingRow(
+        finding,
+        ` Accepted as: ${asSentenceEnd(listText(echoedAccept))}`,
+        false
+      )
+  );
+
+  return rows.length === 0 ?
+      []
+    : ['### Settled by an earlier accept', '', ...rows, ''];
+};
+
+/**
  * The refuted findings, and the disputed ones the requirements contradict,
  * each with who or what refuted it and why.
  */

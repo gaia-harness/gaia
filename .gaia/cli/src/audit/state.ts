@@ -71,6 +71,11 @@ export type Finding = {
    * finding, holding the ids that fix targeted. While set, no clean verdict.
    */
   discardedTestTargets?: string[];
+  /**
+   * The accepted finding's summary, when a review's echo of its accept key
+   * settled this one though the two summaries differ.
+   */
+  echoedAccept?: string;
   failureScenario: string;
   file: string;
   id: string;
