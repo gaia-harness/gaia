@@ -216,8 +216,8 @@ gate_pass_headers() {
   [ -n "$digest" ]
   mkdir -p "$sandbox/.gaia/tests" "$sandbox/.github/workflows"
   cp "$GATE" "$sandbox/.gaia/tests/shell-lint.sh"
-  # What the guard lets through reaches the download: the stub's exit 99 marks
-  # that, off the network.
+  # A run the guard lets through reaches the download, where the stub exits 99
+  # and keeps it off the network.
   printf '#!/usr/bin/env bash\nexit 99\n' >"$STUB_DIRECTORY/curl"
   chmod +x "$STUB_DIRECTORY/curl"
 
