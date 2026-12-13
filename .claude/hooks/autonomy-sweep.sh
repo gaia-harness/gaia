@@ -139,9 +139,10 @@ if [ ! -e "$_sweep_switch" ]; then
   [ -n "$_sweep_main" ] && [ -e "$_sweep_main/.gaia/local/protected/autonomy.json" ] || exit 0
 fi
 
-# With jq missing, a read passes and every other call is refused; Stop and
-# SessionStart take refuse_plain so a refusal cannot loop the stop. No park is
-# offered: this hook refuses the park call and autonomy-park.sh needs jq.
+# With jq missing, a read passes and every other call is refused through
+# refuse_plain; Stop, SubagentStop and SessionStart get a reason with no step to
+# leave undone. No park is offered: this hook refuses the park call and
+# autonomy-park.sh needs jq.
 if ! command -v jq >/dev/null 2>&1; then
   read_only_tool && exit 0
   case "$_sweep_event" in

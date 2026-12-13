@@ -15,9 +15,10 @@
 # when a line assigns a path ending in .sh, .mjs, .js or .cjs (not the CLI
 # bundle) to a variable the file names, quoted, after one of those words.
 # The directory part is resolved against the script's own folder and the repo
-# root, whichever names a tracked file, else every tracked file whose path ends
-# in it. A reference behind a variable that names no tracked file is printed as
-# `unresolved <file> <token>`.
+# root, whichever names a tracked file. Behind a directory variable it falls
+# back to every tracked file outside a tests or fixtures folder whose path ends
+# in it; one that still resolves to nothing, with a folder or a hyphenated file
+# name, is printed as `unresolved <file> <token>`.
 #
 # Scoped out: .gaia/cli/src (the bundle is what runs). Maintainer-only:
 # .gaia/tests is release-excluded wholesale.
