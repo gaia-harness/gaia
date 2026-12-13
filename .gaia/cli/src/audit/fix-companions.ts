@@ -91,17 +91,21 @@ const HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
 // rewording may wrap. A new entry written as a bare paragraph is not caught.
 const ENTRY_OPENER = /^\s*(?:[-*+]|#+)\s/;
 
-// Whether the diff leaves more entries than it found.
-const addsEntry = (diff: string): boolean => {
-  const openers = (sign: string): number =>
-    diff
-      .split('\n')
-      .filter(
-        (line) => line.startsWith(sign) && ENTRY_OPENER.test(line.slice(1))
-      ).length;
+// Whether any hunk leaves more entries than it found. Counted per hunk, so an
+// entry removed elsewhere does not pay for a new one.
+const addsEntry = (diff: string): boolean =>
+  diff
+    .split(/^@@ /m)
+    .slice(1)
+    .some((hunk) => {
+      const lines = hunk.split('\n').slice(1);
+      const openers = (sign: string): number =>
+        lines.filter(
+          (line) => line.startsWith(sign) && ENTRY_OPENER.test(line.slice(1))
+        ).length;
 
-  return openers('+') > openers('-');
-};
+      return openers('+') > openers('-');
+    });
 
 /**
  * Abandons the fix when it changed CHANGELOG.md outside `## [Unreleased]`,

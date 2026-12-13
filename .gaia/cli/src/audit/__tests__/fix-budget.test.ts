@@ -324,6 +324,16 @@ describe('the fix budget', () => {
     await expect(run).rejects.toThrow('a fix needs more than its scope budget');
     expect(target.outcome).toBe('scope-exceeded');
   });
+
+  test('the scope prefix is read in any case', async () => {
+    const {run, target} = await fixWith(['src/a.ts'], {
+      entries: [{disposition: 'cannot_fix', reason: 'Scope : needs a split'}],
+    });
+    const stop = await park(run);
+
+    expect(stop.message).toContain('a fix needs more than its scope budget');
+    expect(target.outcome).toBe('scope-exceeded');
+  });
 });
 
 describe('what has no budget, and what is left for follow-up', () => {
@@ -475,6 +485,76 @@ describe('findings with no budget', () => {
     ).resolves.toMatchObject({isCommitted: true});
     expect(world.gone).toContain('src/new.ts');
     expect(world.staged).not.toContain('src/new.ts');
+  });
+
+  test.each([
+    ['git restore', 'restore', 0],
+    ['the removal of a new file', 'rm', 1],
+  ])(
+    'a failed red fix whose revert fails in %s commits nothing',
+    async (_kind, failing, heldExit) => {
+      const world = newWorld({
+        headFiles: HEAD_FILES,
+        securityRuns: [1, 1],
+        writerDelta: ['src/c.ts'],
+      });
+      const effects = worldEffects(world);
+      const {run} = effects;
+
+      effects.run = (command, args, options) => {
+        const result = run(command, args, options);
+
+        if (args.includes('cat-file') && args.at(-1)?.endsWith(':src/c.ts')) {
+          return {...result, exitCode: heldExit};
+        }
+
+        return (
+            (command === failing || args.includes(failing)) &&
+              args.at(-1)?.endsWith('src/c.ts') === true
+          ) ?
+            {...result, exitCode: 1}
+          : result;
+      };
+      const {call} = scriptedCalls([
+        fixer(world, effects, {
+          behaviors: [{behavior: 'only owners read', kind: 'access'}],
+        }),
+        writer(world, effects, {file: 'src/x.test.ts', status: 'written'}),
+        fixer(world, effects, {changes: ['src/a.ts', 'src/c.ts']}),
+      ]);
+
+      await expect(
+        runFix(flowContext(effects, call), 'round-1', [
+          finding({severity: 'Critical'}),
+        ])
+      ).resolves.toMatchObject({
+        abandoned: {message: expect.stringContaining('was not restored')},
+        isCommitted: false,
+      });
+      expect(commits(world)).toHaveLength(0);
+    }
+  );
+
+  test('a path another budgeted finding holds commits, whichever entry lists it', async () => {
+    const changes = ['src/a.ts', 'src/c.ts'];
+    const world = newWorld({headFiles: HEAD_FILES});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes,
+        entries: [
+          {changed_paths: changes, disposition: 'fixed'},
+          {disposition: 'fixed', finding_class: 'defect/review#2'},
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', [
+        finding(),
+        finding({file: 'src/c.ts', id: 'review#2'}),
+      ])
+    ).resolves.toMatchObject({isCommitted: true});
   });
 
   test('every path a failed red fix touched is reverted, a non-ASCII one included', async () => {
@@ -1064,6 +1144,17 @@ describe('the CHANGELOG companion', () => {
 
     await expect(run).resolves.toMatchObject({isCommitted: false});
     expect(context.state.fixes[0]?.outcome).toContain('added an entry');
+  });
+
+  test('an entry removed in one hunk does not pay for one added in another', async () => {
+    const {run} = await changelogFix(
+      '@@ -5 +4,0 @@\n-- an entry the fix made false\n@@ -6,0 +6 @@\n+- an unrelated entry\n'
+    );
+
+    await expect(run).resolves.toMatchObject({
+      abandoned: {message: expect.stringContaining('added entry')},
+      isCommitted: false,
+    });
   });
 
   test('a rewording that wraps onto a second line commits', async () => {

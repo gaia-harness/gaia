@@ -6,7 +6,8 @@
  * (`fix-follow-through.ts`) and the release companions
  * (`fix-companions.ts`). A finding that names no file (a final-gate repair
  * among them) takes the pull request's changed files and those the run's
- * committed fixes changed in place of one.
+ * committed fixes changed in place of one. A path in any budgeted entry's
+ * budget is in the fix's budget.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
@@ -33,8 +34,8 @@ import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, PROSE_SOURCE} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
 
-/** The reason prefix of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
-const SCOPE_REASON_PREFIX = 'scope:';
+/** The reason prefix, in any case, of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
+const SCOPE_REASON = /^\s*scope\s*:/i;
 
 /**
  * Records every open Minor in `findings` for the lane instead of fixing it.
@@ -198,11 +199,11 @@ const overruns = (
           file === finding.trackedFile ||
           isNamedBy(context, finding, file)
       );
-    const candidates = claimants.length > 0 ? claimants : budgeted;
 
+    // Any budgeted finding's budget covers the path, whichever entry lists it.
     if (
       !isUnbudgetedOwn &&
-      !candidates.some((finding) =>
+      !budgeted.some((finding) =>
         isInBudget(context, finding, {
           file,
           listed,
@@ -214,7 +215,7 @@ const overruns = (
       // each is marked, so an accept of the park settles it on a later head.
       found.push({
         file,
-        findings: candidates,
+        findings: claimants.length > 0 ? claimants : budgeted,
         isUnclaimed: claimants.length === 0 && budgeted.length > 1,
       });
     }
@@ -240,7 +241,7 @@ const tooWide = (
         finding !== undefined &&
           hasBudget(finding) &&
           entry.disposition === 'cannot_fix' &&
-          entry.reason.trimStart().startsWith(SCOPE_REASON_PREFIX) &&
+          SCOPE_REASON.test(entry.reason) &&
           !(
             context.isUnattendedAutonomy &&
             entry.protectedPath !== '' &&

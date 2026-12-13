@@ -151,29 +151,41 @@ export const workingTreeId = (session: FixSession, name: string): string => {
   return written.stdout.trim();
 };
 
-/** Puts `file` back as it was in `tree`, or removes it when `tree` lacks it. */
+/**
+ * Puts `file` back as it was in `tree`, or removes it when `tree` lacks it. A
+ * failure abandons the fix: the edit left behind would commit with it.
+ */
 export const restoreFromTree = (
   session: FixSession,
   tree: string,
   file: string
 ): void => {
-  if (
-    git(session.context, 'cat-file', '-e', `${tree}:${file}`).exitCode === 0
-  ) {
-    git(
-      session.context,
-      'restore',
-      `--source=${tree}`,
-      '--worktree',
-      '--',
-      file
+  const isHeld =
+    git(session.context, 'cat-file', '-e', `${tree}:${file}`).exitCode === 0;
+  const restored =
+    isHeld ?
+      git(
+        session.context,
+        'restore',
+        `--source=${tree}`,
+        '--worktree',
+        '--',
+        file
+      )
+    : session.context.effects.run('rm', [
+        '-f',
+        '--',
+        path.join(session.context.root, file),
+      ]);
+
+  if (restored.exitCode !== 0) {
+    throw new FixAbandoned(
+      `revert: ${file} was not restored: ${restored.stderr.trim().slice(-300)}`,
+      'an edit to revert could not be restored'
     );
-  } else {
-    session.context.effects.run('rm', [
-      '-f',
-      '--',
-      path.join(session.context.root, file),
-    ]);
+  }
+
+  if (!isHeld) {
     session.removedPaths ??= new Set();
     session.removedPaths.add(file);
   }

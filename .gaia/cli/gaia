@@ -30753,21 +30753,26 @@ var workingTreeId = (session, name) => {
   return written.stdout.trim();
 };
 var restoreFromTree = (session, tree, file2) => {
-  if (git(session.context, "cat-file", "-e", `${tree}:${file2}`).exitCode === 0) {
-    git(
-      session.context,
-      "restore",
-      `--source=${tree}`,
-      "--worktree",
-      "--",
-      file2
+  const isHeld = git(session.context, "cat-file", "-e", `${tree}:${file2}`).exitCode === 0;
+  const restored = isHeld ? git(
+    session.context,
+    "restore",
+    `--source=${tree}`,
+    "--worktree",
+    "--",
+    file2
+  ) : session.context.effects.run("rm", [
+    "-f",
+    "--",
+    path23.join(session.context.root, file2)
+  ]);
+  if (restored.exitCode !== 0) {
+    throw new FixAbandoned(
+      `revert: ${file2} was not restored: ${restored.stderr.trim().slice(-300)}`,
+      "an edit to revert could not be restored"
     );
-  } else {
-    session.context.effects.run("rm", [
-      "-f",
-      "--",
-      path23.join(session.context.root, file2)
-    ]);
+  }
+  if (!isHeld) {
     session.removedPaths ??= /* @__PURE__ */ new Set();
     session.removedPaths.add(file2);
   }
@@ -31998,12 +32003,13 @@ var unreleasedSpan = (text) => {
 };
 var HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
 var ENTRY_OPENER = /^\s*(?:[-*+]|#+)\s/;
-var addsEntry = (diff) => {
-  const openers = (sign) => diff.split("\n").filter(
+var addsEntry = (diff) => diff.split(/^@@ /m).slice(1).some((hunk) => {
+  const lines2 = hunk.split("\n").slice(1);
+  const openers = (sign) => lines2.filter(
     (line) => line.startsWith(sign) && ENTRY_OPENER.test(line.slice(1))
   ).length;
   return openers("+") > openers("-");
-};
+});
 var changelogScopeCheck = (context) => {
   const untracked = listUntrackedPaths(context);
   const tracked2 = listTrackedChanges(context);
@@ -32341,7 +32347,7 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
 };
 
 // src/audit/fix-budget.ts
-var SCOPE_REASON_PREFIX = "scope:";
+var SCOPE_REASON = /^\s*scope\s*:/i;
 var recordMinors = (findings) => {
   for (const finding of findings) {
     if (finding.outcome === "open" && !isCriticalOrMajor(finding) && finding.source !== PROSE_SOURCE) {
@@ -32417,8 +32423,7 @@ var overruns = (session, targets, paths) => {
     const isUnbudgetedOwn = claimants.length === 0 && unbudgeted.some(
       (finding) => isClaimedBy(finding) || file2 === finding.file || file2 === finding.trackedFile || isNamedBy(context, finding, file2)
     );
-    const candidates = claimants.length > 0 ? claimants : budgeted;
-    if (!isUnbudgetedOwn && !candidates.some(
+    if (!isUnbudgetedOwn && !budgeted.some(
       (finding) => isInBudget(context, finding, {
         file: file2,
         listed,
@@ -32427,7 +32432,7 @@ var overruns = (session, targets, paths) => {
     )) {
       found.push({
         file: file2,
-        findings: candidates,
+        findings: claimants.length > 0 ? claimants : budgeted,
         isUnclaimed: claimants.length === 0 && budgeted.length > 1
       });
     }
@@ -32440,7 +32445,7 @@ var tooWide = (session, targets) => {
     const finding = targets.find(
       (candidate2) => findingClass(candidate2) === entry.findingClass
     );
-    return finding !== void 0 && hasBudget(finding) && entry.disposition === "cannot_fix" && entry.reason.trimStart().startsWith(SCOPE_REASON_PREFIX) && !(context.isUnattendedAutonomy && entry.protectedPath !== "" && protectedPathStatus(context, entry.protectedPath) !== "not-protected") ? [{ finding, reason: entry.reason }] : [];
+    return finding !== void 0 && hasBudget(finding) && entry.disposition === "cannot_fix" && SCOPE_REASON.test(entry.reason) && !(context.isUnattendedAutonomy && entry.protectedPath !== "" && protectedPathStatus(context, entry.protectedPath) !== "not-protected") ? [{ finding, reason: entry.reason }] : [];
   });
 };
 var checkFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
