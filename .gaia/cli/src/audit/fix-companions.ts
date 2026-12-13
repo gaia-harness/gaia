@@ -87,8 +87,9 @@ const unreleasedSpan = (
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
 
-// A list item or a heading opens an entry; any other line continues one, so a
-// rewording may wrap. A new entry written as a bare paragraph is not caught.
+// A bullet (`-`, `*` or `+`) or a heading opens an entry; any other line
+// continues one, so a rewording may wrap. A new entry written as a numbered
+// item or a bare paragraph is not caught.
 const ENTRY_OPENER = /^\s*(?:[-*+]|#+)\s/;
 
 // Whether any hunk leaves more entries than it found. Counted per hunk, so an
