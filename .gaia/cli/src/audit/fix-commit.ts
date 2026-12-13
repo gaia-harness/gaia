@@ -103,7 +103,7 @@ export const isProtectedPath = (
 };
 
 /** The reason prefix of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
-export const SCOPE_REASON_PREFIX = 'scope:';
+const SCOPE_REASON_PREFIX = 'scope:';
 
 /** The fixer's cannot_fix for one finding: unattended on a protected path, the protected handling; else a Minor recorded, a Critical or Major past its scope budget marked so, and any other Critical or Major left open. */
 export const applyCannotFix = (
