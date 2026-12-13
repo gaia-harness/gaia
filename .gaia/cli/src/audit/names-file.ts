@@ -75,7 +75,7 @@ const resolvesTo = (
 };
 
 /** Whether `file` is code another module imports. */
-export const isModulePath = (file: string): boolean =>
+const isModulePath = (file: string): boolean =>
   MODULE_EXTENSIONS.includes(path.posix.extname(file));
 
 // A shell root such as `$ROOT/` before a path says nothing about which file.

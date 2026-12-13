@@ -356,6 +356,30 @@ describe('findings with no budget', () => {
     expect(files.get('/tree/src/c.ts')).toBe(before);
   });
 
+  test('a file a failed red fix created is reverted, and the repair beside it still commits', async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      securityRuns: [1, 1],
+      writerDelta: ['src/new.ts'],
+    });
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      }),
+      writer(world, effects, {file: 'src/x.test.ts', status: 'written'}),
+      fixer(world, effects, {changes: ['src/a.ts', 'src/new.ts']}),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', [
+        finding({severity: 'Critical'}),
+      ])
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(world.gone).toContain('src/new.ts');
+    expect(world.staged).not.toContain('src/new.ts');
+  });
+
   test('a final-gate repair may change a caller of a file the pull request changes', async () => {
     const {run} = await fixWith(['src/b.ts'], {
       target: finding({file: '', source: 'final-gate'}),

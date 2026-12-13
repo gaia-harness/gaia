@@ -82,8 +82,14 @@ const adoptCarried = (
   };
 
   // A person may have narrowed the code since the park: try the fix again. It
-  // is not a fix that did not hold, which the judge counts.
-  if (finding.outcome === 'scope-exceeded') {
+  // is not a fix that did not hold, which the judge counts. One a person
+  // accepted stays settled: retried, it would park every later head again.
+  const isAccepted = (context.state.everyAccept ?? []).some(
+    (accept) =>
+      accept.finding.id === finding.id && accept.finding.file === finding.file
+  );
+
+  if (finding.outcome === 'scope-exceeded' && !isAccepted) {
     finding.outcome = 'open';
     finding.notes.push('parked past its scope budget: tried again');
   }

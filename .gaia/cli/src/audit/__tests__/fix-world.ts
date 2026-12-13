@@ -29,6 +29,8 @@ export type World = {
   /** Per gate step name, exit codes in order; a missing entry passes. */
   gate: Record<string, number[]>;
   gateOutput: Record<string, string>;
+  /** Untracked paths an `rm` removed: git matches no pathspec for them. */
+  gone: string[];
   head: string;
   /** The exit of the tracked-change listing against HEAD. */
   headDiffExit: number;
@@ -87,6 +89,7 @@ export const newWorld = (overrides: Partial<World> = {}): World => ({
   enforcementPaths: [],
   gate: {},
   gateOutput: {},
+  gone: [],
   head: 'head-1',
   headDiffExit: 0,
   hunks: '',
@@ -114,6 +117,14 @@ const answerAdd = (world: World, args: readonly string[]): ProcessResult => {
   const file = args[3] ?? '';
 
   if (world.addExit !== 0) return exit(world.addExit);
+
+  // Real git stages none of the list when one pathspec matches nothing.
+  const isMissing = (other: string): boolean =>
+    world.gone.includes(other) &&
+    !world.changed.includes(other) &&
+    !world.untracked.includes(other);
+
+  if (args.slice(3).some(isMissing)) return exit(128);
 
   if (world.changed.includes(file) || world.untracked.includes(file)) {
     world.staged.push(file);
@@ -304,6 +315,23 @@ const answerBounded = (
   return ok(fixed ?? '');
 };
 
+// A restore's `rm` of a file its tree never held: git then matches no pathspec for it.
+const answerRemove = (
+  world: World,
+  effects: FakeEffects,
+  args: readonly string[]
+): ProcessResult => {
+  const absolute = args.at(-1) ?? '';
+  const file = absolute.slice(`${ROOT}/`.length);
+
+  world.gone.push(file);
+  world.untracked = world.untracked.filter((other) => other !== file);
+  world.changed = world.changed.filter((other) => other !== file);
+  effects.files.delete(absolute);
+
+  return ok();
+};
+
 export const worldEffects = (world: World): FakeEffects => {
   const effects: FakeEffects = fakeEffects({
     onRun: (call: RunCall) => {
@@ -311,6 +339,8 @@ export const worldEffects = (world: World): FakeEffects => {
 
       if (isAsync) return answerBounded(world, effects, argvOf(call));
       if (command === 'git') return answerGit(world, args.slice(2));
+
+      if (command === 'rm') return answerRemove(world, effects, args);
 
       const fixed = fixedOutput(command, args);
 

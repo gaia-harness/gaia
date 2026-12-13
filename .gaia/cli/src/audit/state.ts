@@ -175,6 +175,8 @@ export type AuditState = {
   /** A person's accepts that cleared this head's park, when they did. */
   accepted: Acceptance[];
   ciPreexisting: string[];
+  /** Every accept recorded on this pull request, on any head; absent when none can count. */
+  everyAccept?: Acceptance[];
   findings: Finding[];
   fixes: FixRecord[];
   /** This run's PR review finished, whether or not its head could be read. */

@@ -57,6 +57,8 @@ export type FixSession = {
   folder: string;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
+  /** Files a restore removed because its tree never held them: no longer the fix's to stage. */
+  removedPaths?: Set<string>;
   /** In a scratch folder: the fixer may not write under `.gaia/local`. */
   resultFile: string;
   round: number;
@@ -166,6 +168,8 @@ export const restoreFromTree = (
       '--',
       path.join(session.context.root, file),
     ]);
+    session.removedPaths ??= new Set();
+    session.removedPaths.add(file);
   }
 };
 
@@ -229,7 +233,7 @@ export const declaredPaths = (session: FixSession): string[] => {
       ...(result?.entries.flatMap((entry) => entry.changedPaths) ?? []),
       ...session.securityPaths,
     ]),
-  ];
+  ].filter((file) => session.removedPaths?.has(file) !== true);
 };
 
 /**

@@ -643,6 +643,31 @@ test('a carried scope-exceeded Major re-reported reopens with its failure scenar
   ]);
 });
 
+test('a carried scope-exceeded Major a person accepted stays settled when re-reported', () => {
+  const context = carrying({outcome: 'scope-exceeded', severity: 'Major'});
+
+  context.state.everyAccept = [
+    {
+      finding: {
+        file: 'src/a.ts',
+        id: 'review#4',
+        isSecurity: false,
+        number: 1,
+        severity: 'Major',
+        summary: 'parked',
+      },
+      reason: 'by design',
+    },
+  ];
+  addFindings(context, 'review', [
+    {file: 'src/a.ts', id: 'review#4', severity: 'Major', summary: 'again'},
+  ]);
+
+  expect(context.state.findings).toMatchObject([
+    {id: 'review#4', outcome: 'scope-exceeded'},
+  ]);
+});
+
 test('a carried finding parked open and re-reported is not noted as a failed fix', () => {
   const context = carrying({outcome: 'open', severity: 'Major'});
 

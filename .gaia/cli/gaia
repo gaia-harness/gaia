@@ -29879,7 +29879,10 @@ var adoptCarried = (context, entry, tracked2) => {
     source: prior.id.slice(0, prior.id.lastIndexOf("#")),
     summary: prior.summary
   };
-  if (finding.outcome === "scope-exceeded") {
+  const isAccepted = (context.state.everyAccept ?? []).some(
+    (accept2) => accept2.finding.id === finding.id && accept2.finding.file === finding.file
+  );
+  if (finding.outcome === "scope-exceeded" && !isAccepted) {
     finding.outcome = "open";
     finding.notes.push("parked past its scope budget: tried again");
   }
@@ -30715,6 +30718,8 @@ var restoreFromTree = (session, tree, file2) => {
       "--",
       path23.join(session.context.root, file2)
     ]);
+    session.removedPaths ??= /* @__PURE__ */ new Set();
+    session.removedPaths.add(file2);
   }
 };
 var sha256 = (text) => createHash2("sha256").update(text).digest("hex");
@@ -30756,7 +30761,7 @@ var declaredPaths = (session) => {
       ...result?.entries.flatMap((entry) => entry.changedPaths) ?? [],
       ...session.securityPaths
     ])
-  ];
+  ].filter((file2) => session.removedPaths?.has(file2) !== true);
 };
 var verify = async (session, extraDeclared) => {
   const raw = readJson(session, session.resultFile);
@@ -34600,10 +34605,13 @@ var auditFlow = async (session) => {
       return;
     }
   }
-  const rulings = state.isAcceptUnavailable ? [] : acceptRulings([
-    ...earlierAccepts(acceptContext, preflight.preAuditHead),
-    ...readAccepts(acceptContext, preflight.preAuditHead)
-  ]);
+  if (!state.isAcceptUnavailable) {
+    state.everyAccept = [
+      ...earlierAccepts(acceptContext, preflight.preAuditHead),
+      ...readAccepts(acceptContext, preflight.preAuditHead)
+    ];
+  }
+  const rulings = acceptRulings(state.everyAccept ?? []);
   const brief = await buildBrief(
     {
       auditFolder: preflight.auditFolder,
