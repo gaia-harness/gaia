@@ -124,7 +124,7 @@ describe('runProseCheck', () => {
       'prose on a driver hunk: recorded, its fix left it',
     ]);
     expect(context.state.findings[2]?.notes).toEqual([
-      'prose on a driver hunk: recorded, still found after 3 rounds',
+      'prose on a driver hunk: recorded, still found on the last prose check',
     ]);
   });
 

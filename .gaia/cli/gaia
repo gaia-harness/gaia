@@ -34241,11 +34241,7 @@ var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps
     const { found, neighboursFile } = await check2(context, range, step);
     if (found.length === 0) return span;
     if (budget.checksLeft === 0 && round > 1) {
-      recordLeft(
-        context,
-        found,
-        `still found after ${MAXIMUM_PROSE_ROUNDS} rounds`
-      );
+      recordLeft(context, found, "still found on the last prose check");
       return span;
     }
     const fix = await steps.runFix(

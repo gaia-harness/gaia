@@ -91,7 +91,7 @@ export type Finding = {
   isFlaggedSecurity?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
-  /** The review says it repeats another finding's defect in unchanged code. */
+  /** A review, a re-report or an earlier run's record says it repeats another finding's defect in unchanged code. */
   isSibling?: boolean;
   /** Set when a tracked-file listing fails, on every finding present then and every one `addFindings` adds in that call, so its file may not match the one another spelling names. */
   isUnlisted?: boolean;

@@ -262,11 +262,7 @@ const proseLoop = async (
     // A later round reads only what a prose fix wrote, so its findings have
     // had their attempt; a first round's have not, even on the last check.
     if (budget.checksLeft === 0 && round > 1) {
-      recordLeft(
-        context,
-        found,
-        `still found after ${MAXIMUM_PROSE_ROUNDS} rounds`
-      );
+      recordLeft(context, found, 'still found on the last prose check');
 
       return span;
     }

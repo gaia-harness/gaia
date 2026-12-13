@@ -98,8 +98,8 @@ const isCallerTest = (
 
 /**
  * Whether `file`, whose text at HEAD is `text`, is follow-through of a fix
- * whose budget is anchored on `anchors`; `listed` holds the files the fixer's
- * neighbours listing names.
+ * whose budget is anchored on `anchors`; `listed` holds each file the fixer's
+ * neighbours listing names, with the literals its lines name.
  */
 export const isFollowThrough = (
   context: FlowContext,

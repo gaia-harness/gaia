@@ -7,8 +7,9 @@
  * other than an accepted one or a recorded sibling, which switches to the
  * specialist route. Both then run the final gate, one worthiness pass and the
  * CI wait, and a prose fix's commit takes one fix review, whose own commits are
- * prose-checked in turn out of the same prose checks. The flow returns on clean
- * and throws `AuditStop` to park; nothing in it can add a round.
+ * prose-checked in turn out of the same prose checks, a pass left one check
+ * getting a second so its fix is reread. The flow returns on clean and throws
+ * `AuditStop` to park; nothing else in it can add a round.
  */
 import {
   settleAcceptedByDesign,
@@ -79,7 +80,7 @@ const confirmedForRepair = (
 ): Finding[] => confirmedFindings(withoutReportedSiblings(context, findings));
 
 // Settles what needs no ruling before the challengers, so none rules on a
-// sibling left alone or on a fix a person already accepted as over budget.
+// sibling left alone or on a finding a person already accepted as over budget.
 const challenge = async (
   {context, steps}: Flow,
   findings: readonly Finding[]
