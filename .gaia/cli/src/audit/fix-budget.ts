@@ -2,34 +2,34 @@
  * What a fix may change. A Minor is recorded, not fixed. A Critical or Major
  * entry may change only its finding's file, the files that already named that
  * file (its tests and direct callers), a file its finding names, a file swept
- * for a name the entry renamed, and the release companions. CHANGELOG.md
- * changes only inside `## [Unreleased]`.
+ * for a shared name the entry renamed, and the release companions
+ * (`fix-companions.ts`). A final-gate repair takes the pull request's changed
+ * files in place of a finding's file.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass, protectedPathStatus} from './fix-commit.js';
+import {isCompanion, MANIFEST} from './fix-companions.js';
+import {heldRenames} from './fix-renames.js';
+import type {Rename} from './fix-renames.js';
 import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
   readJson,
   readResult,
   trackedChanges,
+  untrackedPaths,
 } from './fix-session.js';
+import {changedByBranch} from './fix-siblings.js';
 import {readPrompt} from './model.js';
 import {hasPath, hasWord, namesFile} from './names-file.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, PROSE_SOURCE} from './state.js';
-import {git, isRecord, showAt, stringOrEmpty} from './step-helpers.js';
-
-const CHANGELOG = 'CHANGELOG.md';
+import {isRecord, showAt, stringOrEmpty} from './step-helpers.js';
 
 /** The reason prefix of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
 const SCOPE_REASON_PREFIX = 'scope:';
-
-// Text a fix may make false and must then correct: the changelog entry and the
-// release manifest's ship answer for a file the fix adds.
-const COMPANIONS: readonly string[] = [CHANGELOG, '.gaia/manifest.json'];
 
 /**
  * Records every open Minor in `findings` for the lane instead of fixing it.
@@ -51,33 +51,32 @@ export const recordMinors = (findings: readonly Finding[]): void => {
   }
 };
 
-type Rename = {from: string; to: string};
+// A final-gate finding names no file: its repair is bounded by the files the
+// pull request changes.
+const isFinalGate = (finding: Finding): boolean =>
+  finding.source === 'final-gate' && finding.file === '';
 
-// Each rename the entry declared that really happened in the finding's file.
-const heldRenames = (
+// The files whose tests and direct callers are in `finding`'s budget.
+const anchorsOf = (context: FlowContext, finding: Finding): string[] =>
+  isFinalGate(finding) ?
+    [...(changedByBranch(context) ?? [])]
+  : [finding.trackedFile ?? finding.file];
+
+// A finding may cite a file by its absolute path under either checkout; the
+// worktree root goes first, since it sits inside the main one.
+const isNamedBy = (
   context: FlowContext,
   finding: Finding,
-  renames: readonly Rename[]
-): Rename[] => {
-  if (renames.length === 0) return [];
-
-  const before = showAt(context, 'HEAD', finding.file) ?? '';
-  const after =
-    context.effects.readFile(path.join(context.root, finding.file)) ?? '';
-
-  return renames.filter(
-    ({from, to}) =>
-      from !== '' &&
-      to !== '' &&
-      hasWord(before, from) &&
-      !hasWord(after, from) &&
-      hasWord(after, to)
-  );
-};
-
-const isNamedBy = (finding: Finding, file: string): boolean =>
+  file: string
+): boolean =>
   [finding.summary, finding.failureScenario, finding.direction ?? ''].some(
-    (text) => hasPath(text, file)
+    (text) =>
+      hasPath(
+        text
+          .replaceAll(`${context.root}/`, '')
+          .replaceAll(`${context.mainRoot}/`, ''),
+        file
+      )
   );
 
 /** Whether `file` is inside `finding`'s budget, with the renames its entry made. */
@@ -88,7 +87,13 @@ const isInBudget = (
 ): boolean => {
   if (file === finding.file || file === finding.trackedFile) return true;
 
-  if (isNamedBy(finding, file)) return true;
+  if (isNamedBy(context, finding, file)) return true;
+
+  const anchors = anchorsOf(context, finding);
+
+  if (anchors.includes(file)) return true;
+
+  if (file === MANIFEST) return false;
 
   const before = showAt(context, 'HEAD', file);
 
@@ -96,7 +101,7 @@ const isInBudget = (
   if (before === undefined) return false;
 
   return (
-    namesFile(before, file, finding.trackedFile ?? finding.file) ||
+    anchors.some((anchor) => namesFile(before, file, anchor)) ||
     renames.some(({from}) => hasWord(before, from))
   );
 };
@@ -105,7 +110,7 @@ const isInBudget = (
 // reverted test, so neither says where its repair belongs: no budget.
 const hasBudget = (finding: Finding): boolean =>
   isCriticalOrMajor(finding) &&
-  finding.file !== '' &&
+  (finding.file !== '' || isFinalGate(finding)) &&
   finding.file !== PR_BODY_FILE &&
   finding.source !== 'ci' &&
   !finding.source.startsWith('security-test-');
@@ -168,43 +173,50 @@ const overruns = (
   );
   // The writer's test files are bounded by its own checks.
   const changed = paths.filter(
-    (file) => !writers.has(file) && !COMPANIONS.includes(file)
+    (file) => !writers.has(file) && !isCompanion(context, file)
   );
   const found: Overrun[] = [];
 
   for (const file of changed) {
-    const claimants = budgeted.filter((finding) =>
-      entries.get(findingClass(finding))?.changed.includes(file)
-    );
+    const isClaimedBy = (finding: Finding): boolean =>
+      entries.get(findingClass(finding))?.changed.includes(file) === true;
+    const claimants = budgeted.filter(isClaimedBy);
+    // A held-out test's repair is in code its finding never names, so its
+    // entry's claim is what puts the path in budget.
     const isUnbudgetedOwn =
       claimants.length === 0 &&
       unbudgeted.some(
         (finding) =>
+          isClaimedBy(finding) ||
           file === finding.file ||
           file === finding.trackedFile ||
-          isNamedBy(finding, file)
+          isNamedBy(context, finding, file)
       );
-    // A path no budgeted entry claims is charged to every budgeted finding.
-    const owners = claimants.length > 0 ? claimants : budgeted;
+    const candidates = claimants.length > 0 ? claimants : budgeted;
 
     if (
       !isUnbudgetedOwn &&
-      !owners.some((finding) =>
+      !candidates.some((finding) =>
         isInBudget(context, finding, {
           file,
           renames: renamesOf.get(finding) ?? [],
         })
       )
     ) {
-      found.push({file, findings: owners});
+      // A path nobody claims cannot be charged to one finding among several.
+      found.push({
+        file,
+        findings:
+          claimants.length > 0 || budgeted.length === 1 ? candidates : [],
+      });
     }
   }
 
   return found;
 };
 
-// The Critical and Major targets the fixer returned `cannot_fix` as wider than
-// their budget. An unattended protected path takes its own handling instead.
+// The budgeted targets the fixer returned `cannot_fix` as wider than their
+// budget. An unattended protected path takes its own handling instead.
 const tooWide = (
   session: FixSession,
   targets: readonly Finding[]
@@ -218,7 +230,7 @@ const tooWide = (
 
     return (
         finding !== undefined &&
-          isCriticalOrMajor(finding) &&
+          hasBudget(finding) &&
           entry.disposition === 'cannot_fix' &&
           entry.reason.trimStart().startsWith(SCOPE_REASON_PREFIX) &&
           !(
@@ -261,10 +273,14 @@ export const checkFixBudget = (
     );
   }
 
+  // A declared path the tree no longer differs on (an edit the fixer undid)
+  // changes nothing, so it spends no budget.
+  const tracked = trackedChanges(session.context);
+  const differing = new Set([...tracked, ...untrackedPaths(session.context)]);
   const found = overruns(session, targets, [
     ...new Set([
-      ...declaredPaths(session),
-      ...(isAboutToCommit ? trackedChanges(session.context) : []),
+      ...declaredPaths(session).filter((file) => differing.has(file)),
+      ...(isAboutToCommit ? tracked : []),
     ]),
   ]);
   const [first] = found;
@@ -282,7 +298,7 @@ export const checkFixBudget = (
 
   throw new FixAbandoned(
     `fix budget: ${found.map(({file}) => file).join(', ')}`,
-    `a fix went past its scope budget: ${named === undefined ? 'a finding' : publicName(named)}${where}, outside its file, tests and direct callers`,
+    `a fix went past its scope budget: ${named === undefined ? 'no finding claims the change' : publicName(named)}${where}, outside its file, tests and direct callers`,
     {findingIds: findings.map((finding) => finding.id), kind: 'fix-budget'}
   );
 };
@@ -315,68 +331,4 @@ export const maintainerFixerPrompts = (context: FlowContext): string => {
         `\n${readPrompt(context, name.slice(0, -'.md'.length), {ROOT: context.root})}`
     )
     .join('');
-};
-
-// The 1-based line span of `## [Unreleased]` in `text`, heading included.
-const unreleasedSpan = (
-  text: string
-): undefined | {first: number; last: number} => {
-  const lines = text.split('\n');
-  const start = lines.findIndex((line) => line.startsWith('## [Unreleased]'));
-
-  if (start === -1) return undefined;
-
-  const next = lines.findIndex(
-    (line, index) => index > start && line.startsWith('## [')
-  );
-
-  return {first: start + 1, last: next === -1 ? lines.length : next};
-};
-
-const HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
-
-/**
- * Abandons the fix when it changed CHANGELOG.md outside `## [Unreleased]`:
- * the fixer may correct the entry its own change made false, never a
- * released section.
- */
-export const changelogScopeCheck = (
-  context: FlowContext
-): FixAbandoned | undefined => {
-  if (!trackedChanges(context).includes(CHANGELOG)) return undefined;
-
-  const span = unreleasedSpan(showAt(context, 'HEAD', CHANGELOG) ?? '');
-  const diff = git(context, 'diff', '-U0', 'HEAD', '--', CHANGELOG);
-
-  // A failed diff lists no hunk, which would read as nothing outside.
-  if (diff.exitCode !== 0) {
-    return new FixAbandoned(
-      `changelog: the diff failed: ${diff.stderr.trim().slice(-300)}`,
-      'the fix to CHANGELOG.md could not be checked'
-    );
-  }
-
-  const isInside = diff.stdout.split('\n').every((line) => {
-    const hunk = HUNK.exec(line);
-
-    if (hunk === null) return true;
-
-    const start = Number(hunk[1]);
-    const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
-
-    if (span === undefined) return false;
-
-    // A pure insertion lands after line `start`, so right under the heading
-    // is inside; a change must leave the heading itself alone.
-    return count === 0 ?
-        start >= span.first && start <= span.last
-      : start > span.first && start + count - 1 <= span.last;
-  });
-
-  return isInside ? undefined : (
-      new FixAbandoned(
-        'changelog: an edit outside ## [Unreleased]',
-        'a fix edited CHANGELOG.md outside its Unreleased section'
-      )
-    );
 };

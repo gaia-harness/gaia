@@ -9,8 +9,8 @@ import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {git} from './step-helpers.js';
 
-// The files the pull request changes; undefined when git cannot list them.
-const changedByBranch = (
+/** The files the pull request changes; undefined when git cannot list them. */
+export const changedByBranch = (
   context: FlowContext
 ): ReadonlySet<string> | undefined => {
   const diff = git(
@@ -40,12 +40,11 @@ export const recordUnchangedSiblings = (
 
   if (siblings.length === 0) return;
 
+  // With no listing, no sibling is known to be the pull request's own code.
   const changed = changedByBranch(context);
 
-  if (changed === undefined) return;
-
   for (const finding of siblings.filter(
-    (candidate) => !changed.has(candidate.trackedFile ?? candidate.file)
+    (candidate) => !changed?.has(candidate.trackedFile ?? candidate.file)
   )) {
     finding.outcome = 'recorded';
     finding.notes.push(
@@ -78,9 +77,16 @@ export const recordReportedSiblings = (
   const changed = changedByBranch(context);
 
   for (const {file, origin} of reported) {
+    // Only this origin's own record counts: another finding on the file is
+    // another defect.
     const isKnown =
       changed?.has(file) === true ||
-      context.state.findings.some((finding) => finding.file === file);
+      context.state.findings.some(
+        (finding) =>
+          finding.file === file &&
+          finding.source === 'sibling' &&
+          finding.summary.startsWith(`the same defect as ${origin.id}:`)
+      );
     const [sibling] =
       isKnown ?
         []

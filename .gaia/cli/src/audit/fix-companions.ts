@@ -1,0 +1,141 @@
+/**
+ * The release companions a fix may change past its findings' own files: the
+ * CHANGELOG.md entry it made false, and the release manifest's ship answer for
+ * a file it adds.
+ */
+import path from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {FixAbandoned} from './fix-abandoned.js';
+import {trackedChanges, untrackedPaths} from './fix-session.js';
+import type {FlowContext} from './state.js';
+import {git, isRecord, showAt} from './step-helpers.js';
+
+const CHANGELOG = 'CHANGELOG.md';
+
+/**
+ * The release manifest lists every shipped path, so it names each of them
+ * without calling any: only the companion rule or a finding opens it.
+ */
+export const MANIFEST = '.gaia/manifest.json';
+
+const parseManifest = (
+  text: string
+): undefined | {files: Record<string, unknown>; rest: object} => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+
+    if (!isRecord(parsed) || !isRecord(parsed.files)) return undefined;
+
+    const {files, ...rest} = parsed;
+
+    // The release command restamps `generated` on every write.
+    return {
+      files,
+      rest: Object.fromEntries(
+        Object.entries(rest).filter(([key]) => key !== 'generated')
+      ),
+    };
+  } catch {
+    return undefined;
+  }
+};
+
+// Whether the manifest only gained answers for files the fix creates.
+const isNewFileAnswer = (context: FlowContext): boolean => {
+  const read = (file: string): string | undefined =>
+    context.effects.readFile(path.join(context.root, file)) ?? undefined;
+  const before = parseManifest(showAt(context, 'HEAD', MANIFEST) ?? '');
+  const after = parseManifest(read(MANIFEST) ?? '');
+
+  if (before === undefined || after === undefined) return false;
+
+  return (
+    isDeepStrictEqual(before.rest, after.rest) &&
+    Object.entries(before.files).every(([file, answer]) =>
+      isDeepStrictEqual(after.files[file], answer)
+    ) &&
+    Object.keys(after.files)
+      .filter((file) => !(file in before.files))
+      .every(
+        (file) =>
+          showAt(context, 'HEAD', file) === undefined &&
+          read(file) !== undefined
+      )
+  );
+};
+
+/** Whether `file` is a companion this fix may change without a budget. */
+export const isCompanion = (context: FlowContext, file: string): boolean =>
+  file === CHANGELOG ||
+  (file === MANIFEST && context.isMaintainerRepo && isNewFileAnswer(context));
+
+// The 1-based line span of `## [Unreleased]` in `text`, heading included.
+const unreleasedSpan = (
+  text: string
+): undefined | {first: number; last: number} => {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => line.startsWith('## [Unreleased]'));
+
+  if (start === -1) return undefined;
+
+  const next = lines.findIndex(
+    (line, index) => index > start && line.startsWith('## [')
+  );
+
+  return {first: start + 1, last: next === -1 ? lines.length : next};
+};
+
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
+
+/**
+ * Abandons the fix when it changed CHANGELOG.md outside `## [Unreleased]`, or
+ * created one: the fixer may correct the entry its own change made false,
+ * never a released section.
+ */
+export const changelogScopeCheck = (
+  context: FlowContext
+): FixAbandoned | undefined => {
+  if (untrackedPaths(context).includes(CHANGELOG)) {
+    return new FixAbandoned(
+      'changelog: the fix created CHANGELOG.md',
+      'a fix created CHANGELOG.md, which has no Unreleased section to edit'
+    );
+  }
+
+  if (!trackedChanges(context).includes(CHANGELOG)) return undefined;
+
+  const span = unreleasedSpan(showAt(context, 'HEAD', CHANGELOG) ?? '');
+  const diff = git(context, 'diff', '-U0', 'HEAD', '--', CHANGELOG);
+
+  // A failed diff lists no hunk, which would read as nothing outside.
+  if (diff.exitCode !== 0) {
+    return new FixAbandoned(
+      `changelog: the diff failed: ${diff.stderr.trim().slice(-300)}`,
+      'the fix to CHANGELOG.md could not be checked'
+    );
+  }
+
+  const isInside = diff.stdout.split('\n').every((line) => {
+    const hunk = HUNK.exec(line);
+
+    if (hunk === null) return true;
+
+    const start = Number(hunk[1]);
+    const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
+
+    if (span === undefined) return false;
+
+    // A pure insertion lands after line `start`, so right under the heading
+    // is inside; a change must leave the heading itself alone.
+    return count === 0 ?
+        start >= span.first && start <= span.last
+      : start > span.first && start + count - 1 <= span.last;
+  });
+
+  return isInside ? undefined : (
+      new FixAbandoned(
+        'changelog: an edit outside ## [Unreleased]',
+        'a fix edited CHANGELOG.md outside its Unreleased section'
+      )
+    );
+};

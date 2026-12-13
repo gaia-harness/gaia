@@ -8,12 +8,12 @@ import {settlePreAuditCi} from './ci.js';
 import {clearReprovenTests} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {
-  changelogScopeCheck,
   checkFixBudget,
   maintainerFixerPrompts,
   recordMinors,
 } from './fix-budget.js';
 import {applyDispositions, commitAndPush} from './fix-commit.js';
+import {changelogScopeCheck} from './fix-companions.js';
 import {writeDispositions} from './fix-dispositions.js';
 import {excludeUntracked} from './fix-exclude.js';
 import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
@@ -347,6 +347,8 @@ export const runFix = async (
     if (!(error instanceof FixAbandoned)) throw error;
 
     abandoned = error;
+    // Before the settle, which may park.
+    recordReportedSiblings(session, targets);
     settleAbandonedFix(session, {error, record, targets});
   }
 

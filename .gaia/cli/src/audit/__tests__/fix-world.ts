@@ -20,6 +20,8 @@ export type World = {
   addExit: number;
   /** Paths the whole audited change touched, for the final tier. */
   auditChanged: string[];
+  /** The exit of that listing; non-zero is git unable to give it. */
+  auditDiffExit: number;
   changed: string[];
   commitExit: number;
   /** The fix verifier's ENFORCEMENT_PATHS. */
@@ -75,6 +77,7 @@ const stepNames = new Map(
 export const newWorld = (overrides: Partial<World> = {}): World => ({
   addExit: 0,
   auditChanged: ['src/a.ts'],
+  auditDiffExit: 0,
   changed: [],
   commitExit: 0,
   enforcementPaths: [],
@@ -149,7 +152,7 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   }
 
   if (joined.startsWith('diff --name-only --no-renames base...HEAD')) {
-    return ok(world.auditChanged.join('\n'));
+    return exit(world.auditDiffExit, world.auditChanged.join('\n'));
   }
 
   if (joined.startsWith('add -A -- ')) return answerAdd(world, args);

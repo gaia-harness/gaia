@@ -11,7 +11,7 @@ import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import type {Finding, FixRecord} from './state.js';
-import {logEvent} from './state.js';
+import {isCriticalOrMajor, logEvent} from './state.js';
 
 // A finding's repair touched a file when it cites it or the fixer's own entry
 // says it changed it.
@@ -105,6 +105,13 @@ export const settleAbandonedFix = (
     }
 
     parkOnScopeExceeded(targets, error.shownReason);
+
+    // A change no finding claims marks none of them, and still parks.
+    throw new AuditStop(
+      'parked',
+      error.shownReason,
+      targets.filter(isCriticalOrMajor)
+    );
   }
 
   if (error.guard?.kind === 'unoffered-machinery') {

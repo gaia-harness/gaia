@@ -74,18 +74,51 @@ const resolvesTo = (
   );
 };
 
-/** Whether `text`, the content of `importer`, names the file `target`. */
+/** Whether `file` is code another module imports. */
+export const isModulePath = (file: string): boolean =>
+  MODULE_EXTENSIONS.includes(path.posix.extname(file));
+
+// A shell root such as `$ROOT/` before a path says nothing about which file.
+const VARIABLE_ROOT = /\$\{?\w+\}?\//g;
+
+// Whether `text` mentions `base` alone or behind folders that are `target`'s
+// own: `x/notes.md` does not name `y/notes.md`.
+const namesBase = (text: string, target: string, base: string): boolean => {
+  const mention = new RegExp(
+    String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escaped(base)}(?![\w$-])`,
+    'g'
+  );
+
+  return [...text.matchAll(mention)].some((match) => {
+    const folders = (match[1] ?? '')
+      .split('/')
+      .filter(
+        (folder) => !['', '.', '..'].includes(folder) && !folder.includes('$')
+      );
+
+    return (
+      folders.length === 0 ||
+      `/${path.posix.dirname(target)}`.endsWith(`/${folders.join('/')}`)
+    );
+  });
+};
+
+/**
+ * Whether `text`, the content of `importer`, names the file `target`. A module
+ * is named only by its path or an import that resolves to it, never by its
+ * basename, which unrelated files share.
+ */
 export const namesFile = (
   text: string,
   importer: string,
   target: string
 ): boolean => {
-  if (hasPath(text, target)) return true;
+  if (hasPath(text.replaceAll(VARIABLE_ROOT, ''), target)) return true;
 
   const base = path.posix.basename(target);
   const extension = path.posix.extname(base);
   const stem = base.slice(0, base.length - extension.length);
-  const isModule = MODULE_EXTENSIONS.includes(extension);
+  const isModule = isModulePath(target);
   const isShared = SHARED_STEMS.includes(stem);
   const quoted = [...text.matchAll(QUOTED)].map((match) => match[1] ?? '');
 
@@ -107,8 +140,5 @@ export const namesFile = (
     return !isModule && hasWord(text, `${parent}/${base}`);
   }
 
-  // Code loads a module by import; anything else names a file by its name.
-  return isModule && MODULE_EXTENSIONS.includes(path.posix.extname(importer)) ?
-      quoted.includes(base)
-    : hasWord(text, base);
+  return !isModule && namesBase(text, target, base);
 };

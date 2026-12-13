@@ -260,7 +260,302 @@ describe('what has no budget, and what is left for follow-up', () => {
   });
 });
 
+const park = async (run: Promise<unknown>): Promise<AuditStop> => {
+  const stop = await run.catch((error: unknown) => error);
+
+  expect(stop).toBeInstanceOf(AuditStop);
+
+  return stop as AuditStop;
+};
+
+describe('findings with no budget', () => {
+  test('a CI entry returned as wider than a budget does not park', async () => {
+    const {run} = await fixWith(['src/c.ts'], {
+      entries: [{disposition: 'cannot_fix', reason: 'scope: in src/c.ts'}],
+      target: finding({file: 'Unit Tests', source: 'ci'}),
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test("a held-out test's repair is not charged to the budgeted finding beside it", async () => {
+    const world = newWorld({headFiles: HEAD_FILES});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/security-test-1#1',
+          },
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', [
+        finding(),
+        finding({
+          file: 'src/x.test.ts',
+          id: 'security-test-1#1',
+          source: 'security-test-1',
+        }),
+      ])
+    ).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test('a final-gate repair may change a caller of a file the pull request changes', async () => {
+    const {run} = await fixWith(['src/b.ts'], {
+      target: finding({file: '', source: 'final-gate'}),
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test('a final-gate repair of an unrelated file parks', async () => {
+    const {run} = await fixWith(['src/c.ts'], {
+      target: finding({file: '', source: 'final-gate'}),
+    });
+    const stop = await park(run);
+
+    expect(stop.message).toContain('scope budget');
+  });
+});
+
+describe('what spends no budget, and what cannot be charged', () => {
+  test('a declared path the tree no longer differs on spends none', async () => {
+    const {run} = await fixWith(['src/a.ts'], {
+      entries: [
+        {changed_paths: ['src/a.ts', 'src/c.ts'], disposition: 'fixed'},
+      ],
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test('a renamed local name opens no other file', async () => {
+    const world = newWorld({
+      headFiles: {
+        ...HEAD_FILES,
+        'src/a.ts': 'const oldName = 1;\n',
+      },
+    });
+    const {run} = await fixWith(['src/a.ts', 'src/d.ts'], {
+      entries: [
+        {
+          changed_paths: ['src/a.ts', 'src/d.ts'],
+          disposition: 'fixed',
+          renamed: [{from: 'oldName', to: 'newName'}],
+        },
+      ],
+      world,
+    });
+
+    const stop = await park(run);
+
+    expect(stop.message).toContain('changed src/d.ts');
+  });
+
+  test('a rename is read from the tracked spelling of the file', async () => {
+    const {run} = await fixWith(['src/a.ts', 'src/d.ts'], {
+      entries: [
+        {
+          changed_paths: ['src/a.ts', 'src/d.ts'],
+          disposition: 'fixed',
+          renamed: [{from: 'oldName', to: 'newName'}],
+        },
+      ],
+      target: finding({file: 'Src/A.ts', trackedFile: 'src/a.ts'}),
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test('a new file the finding names by absolute path commits', async () => {
+    const {run} = await fixWith(['src/a.ts', 'src/split.ts'], {
+      target: finding({direction: 'move the parser into /tree/src/split.ts'}),
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test('a path no finding claims parks without marking any scope-exceeded', async () => {
+    const targets = [finding(), finding({file: 'src/b.ts', id: 'review#2'})];
+    const world = newWorld({headFiles: HEAD_FILES});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/c.ts'],
+        entries: [{changed_paths: ['src/a.ts'], disposition: 'fixed'}],
+      }),
+    ]);
+    const stop = await park(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    );
+
+    expect(stop.message).toContain('no finding claims the change');
+    expect(targets.map((target) => target.outcome)).toEqual(['open', 'open']);
+  });
+});
+
+describe('the sibling record', () => {
+  test('a defect two findings report is recorded for each, whatever else names the file', async () => {
+    const world = newWorld({headFiles: HEAD_FILES});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/b.ts'],
+        entries: [
+          {
+            changed_paths: ['src/a.ts'],
+            disposition: 'fixed',
+            siblings: ['src/c.ts'],
+          },
+          {
+            changed_paths: ['src/b.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+            siblings: ['src/c.ts'],
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+
+    context.state.findings.push(
+      finding({file: 'src/c.ts', id: 'review#9', outcome: 'refuted'})
+    );
+    await runFix(context, 'round-1', [
+      finding(),
+      finding({file: 'src/b.ts', id: 'review#2'}),
+    ]);
+
+    expect(
+      context.state.findings.filter((entry) => entry.source === 'sibling')
+    ).toHaveLength(2);
+  });
+
+  test('a reported sibling is recorded when the fix parks', async () => {
+    const {context, run} = await fixWith(['src/a.ts', 'src/c.ts'], {
+      entries: [
+        {
+          changed_paths: ['src/a.ts', 'src/c.ts'],
+          disposition: 'fixed',
+          siblings: ['src/d.ts'],
+        },
+      ],
+    });
+
+    await park(run);
+
+    expect(context.state.findings).toEqual([
+      expect.objectContaining({file: 'src/d.ts', outcome: 'recorded'}),
+    ]);
+  });
+
+  test("a marked sibling is left alone when git cannot list the branch's files", async () => {
+    const sibling = finding({isSibling: true});
+    const quiet = scriptedCalls([]);
+
+    await runFix(
+      flowContext(worldEffects(newWorld({auditDiffExit: 128})), quiet.call),
+      'round-1',
+      [sibling]
+    );
+
+    expect(quiet.specs).toHaveLength(0);
+    expect(sibling.outcome).toBe('recorded');
+  });
+});
+
+const manifestText = (files: Record<string, string>): string =>
+  JSON.stringify({files, generated: 'now', version: '1'});
+
+/** A fix that also rewrites the release manifest to hold `added`. */
+const manifestFix = async (
+  added: Record<string, string>,
+  isMaintainerRepo: boolean
+) => {
+  const world = newWorld({
+    headFiles: {
+      ...HEAD_FILES,
+      '.gaia/manifest.json': manifestText({'src/a.ts': 'owned'}),
+    },
+  });
+  const effects = worldEffects(world);
+
+  effects.files.set(
+    '/tree/.gaia/manifest.json',
+    manifestText({'src/a.ts': 'owned', ...added})
+  );
+  effects.files.set('/tree/src/new.ts', 'export const added = 1;\n');
+  const {call} = scriptedCalls([
+    fixer(world, effects, {changes: ['src/a.ts', '.gaia/manifest.json']}),
+  ]);
+
+  return runFix(flowContext(effects, call, {isMaintainerRepo}), 'round-1', [
+    finding(),
+  ]);
+};
+
+describe('the release companions', () => {
+  test("a new file's manifest answer commits in the maintainer repo", async () => {
+    await expect(
+      manifestFix({'src/new.ts': 'owned'}, true)
+    ).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test.each([
+    ['that answer in an adopter repo', {'src/new.ts': 'owned'}, false],
+    ['a changed answer', {'src/a.ts': 'shared'}, true],
+  ])('a manifest edit parks for %s', async (_kind, added, isMaintainerRepo) => {
+    const stop = await park(manifestFix(added, isMaintainerRepo));
+
+    expect(stop.message).toContain('scope budget');
+  });
+
+  test('a CHANGELOG.md the fix creates abandons it', async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      untracked: ['CHANGELOG.md'],
+    });
+    const {context, run} = await fixWith(['src/a.ts'], {world});
+
+    await expect(run).resolves.toMatchObject({isCommitted: false});
+    expect(context.state.fixes[0]?.outcome).toContain('created CHANGELOG.md');
+  });
+});
+
 describe('the names that put a file in budget', () => {
+  test.each([
+    [
+      'a document naming a module by basename',
+      'See `utils.ts`.\n',
+      'wiki/a.md',
+      'app/lib/utils.ts',
+      false,
+    ],
+    [
+      'a shell call behind a variable root',
+      'node "$ROOT/.gaia/scripts/list.mjs"\n',
+      'run.sh',
+      '.gaia/scripts/list.mjs',
+      true,
+    ],
+    [
+      'a mention behind another folder',
+      'see other/notes.md\n',
+      'a.md',
+      'docs/notes.md',
+      false,
+    ],
+  ])('%s', (_kind, text, importer, target, isNamed) => {
+    expect(namesFile(text, importer, target)).toBe(isNamed);
+  });
+
   test.each([
     [
       'an alias import of a folder index',
