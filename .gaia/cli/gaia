@@ -30579,20 +30579,26 @@ var callFixer = async (session, prompt) => {
   }
   return result;
 };
-var restartNote = ({ context }) => {
+var restartNote = (context, name, fallback) => {
   const file2 = path22.join(
     context.machineryRoot,
-    ".gaia/audit/prompts/fixer-restart.md"
+    `.gaia/audit/prompts/${name}.md`
   );
-  return context.effects.readFile(file2) === void 0 ? "The tree may already hold edits from an earlier call: declare every changed path." : readPrompt(context, "fixer-restart", {});
+  return context.effects.readFile(file2) === void 0 ? fallback : readPrompt(context, name, {});
 };
 var restartFixer = async (session, followUp = "") => {
   logEvent(session.context, { kind: "fixer-restart", round: session.round });
   session.context.effects.run("rm", ["-f", "--", session.resultFile]);
-  return callFixer(
-    session,
-    [session.fixerPrompt, restartNote(session), followUp].join("\n")
+  if (session.context.effects.readFile(session.resultFile) !== void 0) {
+    const reason = "could not remove an earlier fixer call's result";
+    throw new FixAbandoned(reason, reason);
+  }
+  const note = restartNote(
+    session.context,
+    "fixer-restart",
+    "The tree may already hold edits from an earlier call: declare every changed path."
   );
+  return callFixer(session, [session.fixerPrompt, note, followUp].join("\n"));
 };
 var continueFixer = async (session, name, values) => {
   const prompt = readPrompt(session.context, name, {
@@ -32231,8 +32237,20 @@ var runWrittenTest = async (session, test, snapshot) => {
   }
   holdOutRedTest(session, test, snapshot);
 };
-var writerContinuation = (writer, followUp) => writer.session === "" ? { prompt: `${writer.prompt}
-${followUp}`, resume: void 0 } : { prompt: followUp, resume: writer.session };
+var writerContinuation = (context, writer, followUp) => {
+  if (writer.session !== "") {
+    return { prompt: followUp, resume: writer.session };
+  }
+  const note = restartNote(
+    context,
+    "security-writer-restart",
+    "The tree may already hold edits from an earlier call: do not write them a second time."
+  );
+  return {
+    prompt: [writer.prompt, note, followUp].join("\n"),
+    resume: void 0
+  };
+};
 var writeOne = async (session, behavior, index) => {
   const snapshot = workingTreeId(session, `writer-${index}`);
   const report2 = path31.join(session.scratch, `security-${index}.json`);
@@ -32261,6 +32279,7 @@ var writeOne = async (session, behavior, index) => {
       kind: "security-writer",
       label: `${label} (retry)`,
       ...writerContinuation(
+        session.context,
         { prompt, session: writerSession },
         readPrompt(session.context, "security-writer-refused", {
           ERRORS: delta.errors,
@@ -32299,9 +32318,10 @@ var writeOne = async (session, behavior, index) => {
       reason: test.reason || "no reason given"
     });
   }
+  const writer = { prompt, session: writerSession, snapshot };
   for (const test of written) {
     session.securityPaths.push(test.file);
-    session.writers.set(test.file, { prompt, session: writerSession, snapshot });
+    session.writers.set(test.file, writer);
     await runWrittenTest(
       session,
       { ...test, behavior: test.behavior || behavior.behavior },
@@ -32318,11 +32338,12 @@ var repairWriterFile = async (session, file2, gate) => {
   const writer = session.writers.get(file2);
   if (writer === void 0) return;
   const before = workingTreeId(session, `writer-gate-${session.attempts}`);
-  await callStep(session.context, {
+  const repair = await callStep(session.context, {
     agent: "security-test-writer",
     kind: "security-writer",
     label: "Security test check",
     ...writerContinuation(
+      session.context,
       writer,
       readPrompt(session.context, "security-writer-gate", {
         FILE: file2,
@@ -32333,6 +32354,7 @@ var repairWriterFile = async (session, file2, gate) => {
     shape: "agentWrite",
     step: `security-${session.round}-gate-${session.attempts}-${path31.basename(file2)}`
   });
+  writer.session ||= repair.record.sessionId;
   const delta = await checkWriterDelta(session, before);
   if (delta.isPassing) return;
   restoreFromTree(session, writer.snapshot, file2);
@@ -32606,8 +32628,10 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     ROUND: String(session.round),
     TREE: gitText(session.context, "rev-parse", "HEAD^{tree}")
   }) + protectedPrompt;
-  await callFixer(session, session.fixerPrompt);
-  if (session.fixerSession === void 0) await restartFixer(session);
+  const first = await callFixer(session, session.fixerPrompt);
+  if (!first.isOk && session.fixerSession === void 0) {
+    await restartFixer(session);
+  }
   if (isIdle(session)) {
     logEvent(session.context, { kind: "fixer-idle", round: session.round });
     await continueFixer(session, "fixer-idle", {});

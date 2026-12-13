@@ -213,10 +213,14 @@ const fixAndCommit = async (
       TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
     }) + protectedPrompt;
 
-  await callFixer(session, session.fixerPrompt);
+  const first = await callFixer(session, session.fixerPrompt);
 
-  // Before the verifier, so a failed start does not spend its retry.
-  if (session.fixerSession === undefined) await restartFixer(session);
+  // Before the verifier, so a failed start does not spend its retry. A call
+  // that succeeded without a session id keeps its result; only a later
+  // continuation restarts it.
+  if (!first.isOk && session.fixerSession === undefined) {
+    await restartFixer(session);
+  }
 
   if (isIdle(session)) {
     logEvent(session.context, {kind: 'fixer-idle', round: session.round});

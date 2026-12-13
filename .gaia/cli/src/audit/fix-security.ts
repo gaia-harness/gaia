@@ -11,7 +11,7 @@ import {
   verifyWithRetry,
   workingTreeId,
 } from './fix-session.js';
-import {continueFixer} from './fixer-calls.js';
+import {continueFixer, restartNote} from './fixer-calls.js';
 import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
@@ -221,14 +221,28 @@ const runWrittenTest = async (
 };
 
 // A writer call that started no session left nothing to continue, so its
-// follow-up goes out behind the writer's own prompt.
+// follow-up goes out behind the writer's own prompt and a note that the tree
+// may hold that call's edits.
 const writerContinuation = (
+  context: FlowContext,
   writer: {prompt: string; session: string},
   followUp: string
-): {prompt: string; resume: string | undefined} =>
-  writer.session === '' ?
-    {prompt: `${writer.prompt}\n${followUp}`, resume: undefined}
-  : {prompt: followUp, resume: writer.session};
+): {prompt: string; resume: string | undefined} => {
+  if (writer.session !== '') {
+    return {prompt: followUp, resume: writer.session};
+  }
+
+  const note = restartNote(
+    context,
+    'security-writer-restart',
+    'The tree may already hold edits from an earlier call: do not write them a second time.'
+  );
+
+  return {
+    prompt: [writer.prompt, note, followUp].join('\n'),
+    resume: undefined,
+  };
+};
 
 const writeOne = async (
   session: FixSession,
@@ -263,6 +277,7 @@ const writeOne = async (
       kind: 'security-writer',
       label: `${label} (retry)`,
       ...writerContinuation(
+        session.context,
         {prompt, session: writerSession},
         readPrompt(session.context, 'security-writer-refused', {
           ERRORS: delta.errors,
@@ -312,9 +327,12 @@ const writeOne = async (
     });
   }
 
+  // Shared by the writer's files, so a session a repair starts serves them all.
+  const writer = {prompt, session: writerSession, snapshot};
+
   for (const test of written) {
     session.securityPaths.push(test.file);
-    session.writers.set(test.file, {prompt, session: writerSession, snapshot});
+    session.writers.set(test.file, writer);
     // eslint-disable-next-line no-await-in-loop -- each test's code fix edits the tree the next test runs against
     await runWrittenTest(
       session,
@@ -350,11 +368,12 @@ export const repairWriterFile = async (
 
   const before = workingTreeId(session, `writer-gate-${session.attempts}`);
 
-  await callStep(session.context, {
+  const repair = await callStep(session.context, {
     agent: 'security-test-writer',
     kind: 'security-writer',
     label: 'Security test check',
     ...writerContinuation(
+      session.context,
       writer,
       readPrompt(session.context, 'security-writer-gate', {
         FILE: file,
@@ -365,6 +384,8 @@ export const repairWriterFile = async (
     shape: 'agentWrite',
     step: `security-${session.round}-gate-${session.attempts}-${path.basename(file)}`,
   });
+
+  writer.session ||= repair.record.sessionId;
 
   const delta = await checkWriterDelta(session, before);
 

@@ -3,9 +3,11 @@
  * session, and the continuations of its session.
  */
 import path from 'node:path';
+import {FixAbandoned} from './fix-abandoned.js';
 import type {FixSession} from './fix-session.js';
 import type {CallResult} from './model.js';
 import {readPrompt} from './model.js';
+import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep} from './step-helpers.js';
 
@@ -48,17 +50,21 @@ export const callFixer = async (
   return result;
 };
 
-// The prompts come from the merge base's copy, which can predate the restart
+// The prompts come from the merge base's copy, which can predate a restart
 // note; a branch based there still restarts rather than stopping the audit.
-const restartNote = ({context}: FixSession): string => {
+export const restartNote = (
+  context: FlowContext,
+  name: string,
+  fallback: string
+): string => {
   const file = path.join(
     context.machineryRoot,
-    '.gaia/audit/prompts/fixer-restart.md'
+    `.gaia/audit/prompts/${name}.md`
   );
 
   return context.effects.readFile(file) === undefined ?
-      'The tree may already hold edits from an earlier call: declare every changed path.'
-    : readPrompt(context, 'fixer-restart', {});
+      fallback
+    : readPrompt(context, name, {});
 };
 
 /**
@@ -73,10 +79,19 @@ export const restartFixer = async (
   // A restart that writes no result must not be judged on an earlier call's.
   session.context.effects.run('rm', ['-f', '--', session.resultFile]);
 
-  return callFixer(
-    session,
-    [session.fixerPrompt, restartNote(session), followUp].join('\n')
+  if (session.context.effects.readFile(session.resultFile) !== undefined) {
+    const reason = "could not remove an earlier fixer call's result";
+
+    throw new FixAbandoned(reason, reason);
+  }
+
+  const note = restartNote(
+    session.context,
+    'fixer-restart',
+    'The tree may already hold edits from an earlier call: declare every changed path.'
   );
+
+  return callFixer(session, [session.fixerPrompt, note, followUp].join('\n'));
 };
 
 /** Sends the fixer one continuation from a prompt file. */

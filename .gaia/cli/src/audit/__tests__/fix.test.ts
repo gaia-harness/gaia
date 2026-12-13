@@ -421,6 +421,46 @@ describe('runFix', () => {
     expect(specs[2]?.prompt).toContain('missing-result');
   });
 
+  test('a call that succeeded without a session id keeps its result', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const write = fixer(world, effects);
+    const {call, specs} = scriptedCalls([
+      (spec) => {
+        write(spec);
+
+        return {record: {...noSession.record, exitCode: 0}};
+      },
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs).toHaveLength(1);
+    expect(outcome.isCommitted).toBe(true);
+  });
+
+  test('a result the restart cannot remove abandons the fix', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const write = fixer(world, effects);
+    // The fake's `run` removes nothing, as a failed delete does.
+    const {call, specs} = scriptedCalls([
+      (spec) => {
+        write(spec);
+
+        return noSession;
+      },
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs).toHaveLength(1);
+    expect(outcome.isCommitted).toBe(false);
+    expect(outcome.abandoned?.message).toContain('could not remove');
+  });
+
   test('a rate-limited fixer stops the audit as interrupted and resets the tree', async () => {
     const world = newWorld();
     const effects = worldEffects(world);
@@ -896,7 +936,36 @@ describe('the security writer', () => {
 
     expect(specs[2]?.resume).toBeUndefined();
     expect(specs[2]?.prompt).toContain(specs[1]?.prompt);
+    expect(specs[2]?.prompt).toContain('The tree may already hold its edits');
     expect(specs[2]?.prompt).toContain('The verifier refused your edit');
+  });
+
+  test('a gate repair of a writer with no session restarts it once, then resumes it', async () => {
+    const world = newWorld({
+      gate: {lint: [1], typecheck: [0, 1]},
+      gateOutput: {lint: testFile, typecheck: testFile},
+    });
+    const effects = worldEffects(world);
+    const write = writer(world, effects, {file: testFile, status: 'written'});
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      (spec) => {
+        write(spec);
+
+        return noSession;
+      },
+      idle,
+      idle,
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[2]?.resume).toBeUndefined();
+    expect(specs[2]?.prompt).toContain(specs[1]?.prompt);
+    expect(specs[2]?.prompt).toContain('edit only that file');
+    expect(specs[2]?.prompt).toContain('a test you wrote');
+    expect(specs[3]?.resume).toBe('security-writer-session');
+    expect(specs[3]?.prompt).not.toContain(specs[1]?.prompt);
   });
 
   test('a test red after one code fix is held out for the judge', async () => {
