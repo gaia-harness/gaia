@@ -2,6 +2,7 @@
  * The fixer's calls within one fix: its first call, the continuations of its
  * session, and the restart for a fix that has no session to continue.
  */
+import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {FixSession} from './fix-session.js';
 import type {CallResult} from './model.js';
@@ -54,10 +55,25 @@ export const callFixer = async (
   return result;
 };
 
+// The machinery comes from the merge base, and a branch cut before the restart
+// note shipped has none: its restart sends the round's prompt without it.
+const restartNote = (session: FixSession): string => {
+  const file = path.join(
+    session.context.machineryRoot,
+    '.gaia/audit/prompts/fixer-restart.md'
+  );
+
+  return session.context.effects.readFile(file) === undefined ?
+      ''
+    : readPrompt(session.context, 'fixer-restart', {
+        SECURITY_PATHS: session.securityPaths.join(', ') || 'none',
+      });
+};
+
 /**
  * Opens the fixer again with the round's prompt: a call that started no
- * session left nothing to continue. A restart that also fails without one
- * abandons the fix, so a fixer that cannot start is not run again and again.
+ * session left nothing to continue. A restart that fails without one abandons
+ * the fix, so a fixer that cannot start is not run again and again.
  */
 export const restartFixer = async (
   session: FixSession,
@@ -65,19 +81,13 @@ export const restartFixer = async (
 ): Promise<CallResult> => {
   const result = await callFixer(
     session,
-    [
-      session.fixerPrompt,
-      readPrompt(session.context, 'fixer-restart', {
-        SECURITY_PATHS: session.securityPaths.join(', ') || 'none',
-      }),
-      followUp,
-    ].join('\n'),
+    [session.fixerPrompt, restartNote(session), followUp].join('\n'),
     {isRestart: true}
   );
 
   if (!result.isOk && session.fixerSession === undefined) {
     throw new FixAbandoned(
-      'fixer: the restart also failed without a session',
+      'fixer: the restart failed without a session',
       'the fixer started no session'
     );
   }

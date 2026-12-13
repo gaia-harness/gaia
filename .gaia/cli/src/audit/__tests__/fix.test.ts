@@ -391,6 +391,23 @@ describe('runFix', () => {
     expect(outcome.isCommitted).toBe(true);
   });
 
+  test('a merge base with no restart note restarts with the fixer prompt', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+
+    effects.files.delete(`${MACHINERY}/.gaia/audit/prompts/fixer-restart.md`);
+    const {call, specs} = scriptedCalls([
+      sessionless(idle, {isOk: false}),
+      fixer(world, effects),
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+    expect(outcome.isCommitted).toBe(true);
+  });
+
   test('a restart that also fails without a session abandons the fix', async () => {
     const world = newWorld();
     const effects = worldEffects(world);
