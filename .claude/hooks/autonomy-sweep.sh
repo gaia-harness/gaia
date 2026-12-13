@@ -440,7 +440,7 @@ restore() {
   if [ "$saved" = deleted ]; then
     VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path was deleted and has been restored."
   else
-    VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: the changed content is saved as blob $saved; a human can reapply it with: git -C $tree cat-file blob $saved > $path"
+    VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: the changed content is saved as blob $saved; a human can reapply it with: git -C '$tree' cat-file blob $saved > '$tree/$path'"
   fi
 }
 

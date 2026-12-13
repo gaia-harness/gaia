@@ -59,7 +59,7 @@ Expiry is read against the clock on every call, never cached at session start. E
 
 - no file, or `enabled: false`, or `expires_at` in the past
 - a malformed file: not one JSON object, an unknown field (the two usage line fields are known), a missing required field, a wrong type, or a timestamp in any other form or naming an impossible date
-- a symlinked file or `protected` folder, a symlinked `.gaia` or `.gaia/local` in the main checkout, a missing `jq` (the gate and the sweep then refuse every call but a read, [[#Self-governing files]]), or a directory whose main checkout can't be resolved
+- a symlinked file or `protected` folder, a symlinked `.gaia` or `.gaia/local` in the main checkout, a missing `jq` (what the gate and the sweep then refuse: [[#Self-governing files]]), or a directory whose main checkout can't be resolved
 
 ## Version skew
 
@@ -105,7 +105,7 @@ Two residuals stay, by design:
 
 ### The decision log
 
-`<main checkout>/.gaia/local/protected/autonomy-log.jsonl` records every option the gate told Claude to take and every merge the merge gate allowed (header `Unattended merge`), one JSON object per line: `time`, `session_id`, `branch`, `header`, `option`. Each hook writes its entry before it lets the action through, so the record never depends on Claude. A failed write parks or denies instead. The log is main-anchored, so every worktree's decisions land in one file, and it sits in the protected folder, so Claude cannot rewrite it.
+`<main checkout>/.gaia/local/protected/autonomy-log.jsonl` records every option the gate told Claude to take, every merge the merge gate allowed (header `Unattended merge`) and every change the sweep restored (header `Protected change restored`), one JSON object per line: `time`, `session_id`, `branch`, `header`, `option`. The gate and the merge gate write their entry before they let the action through, so the record never depends on Claude, and a failed write parks or denies instead. The sweep's entry is best effort: its park does not depend on it. The log is main-anchored, so every worktree's decisions land in one file, and it sits in the protected folder, so Claude cannot rewrite it.
 
 ## The merge
 

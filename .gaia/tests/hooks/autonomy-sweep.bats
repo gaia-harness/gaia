@@ -34,7 +34,7 @@ setup() {
   silent
 }
 
-# reapply: the saved blob, by the command the refusal names.
+# reapply_command: the reapply command the refusal names.
 reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$(reason)" | head -n 1; }
 
 # bats test_tags=protected
@@ -46,7 +46,7 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   [[ "$(reason)" == *".claude/rules/r.md"* ]]
   [[ "$(reason)" == *"autonomy-park.sh --reason question"* ]]
   # The refusal's reapply command brings the changed content back.
-  (cd "$TREE" && bash -c "$(reapply_command)")
+  (cd / && bash -c "$(reapply_command)")
   [ "$(cat "$TREE/.claude/rules/r.md")" = changed ]
   git -C "$TREE" checkout -q -- .claude/rules/r.md
   [ "$(jq -r 'select(.header == "Protected change restored") | .option' "$TREE/.gaia/local/protected/autonomy-log.jsonl" | wc -l | tr -d ' ')" = 1 ]
