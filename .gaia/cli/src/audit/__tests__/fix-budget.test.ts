@@ -476,6 +476,53 @@ describe('findings with no budget', () => {
     expect(world.staged).not.toContain('src/new.ts');
   });
 
+  test('every path a failed red fix touched is reverted, a non-ASCII one included', async () => {
+    const touched = ['src/new.ts', 'src/café.ts'];
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      securityRuns: [1, 1],
+      writerDelta: touched,
+    });
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      }),
+      writer(world, effects, {file: 'src/x.test.ts', status: 'written'}),
+      fixer(world, effects, {changes: ['src/a.ts', ...touched]}),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', [
+        finding({severity: 'Critical'}),
+      ])
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(world.gone).toEqual(expect.arrayContaining(touched));
+  });
+
+  test('a red fix whose edits cannot be listed commits nothing', async () => {
+    const world = newWorld({
+      diffTreeExit: 128,
+      headFiles: HEAD_FILES,
+      securityRuns: [1, 1],
+    });
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      }),
+      writer(world, effects, {file: 'src/x.test.ts', status: 'written'}),
+      fixer(world, effects, {changes: ['src/a.ts', 'src/new.ts']}),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', [
+        finding({severity: 'Critical'}),
+      ])
+    ).resolves.toMatchObject({isCommitted: false});
+    expect(commits(world)).toEqual([]);
+  });
+
   test('a removed file that a later repair creates again is committed', async () => {
     const world = newWorld({
       gate: {lint: [1]},
@@ -691,6 +738,27 @@ describe('the sibling record', () => {
       ]);
     }
   );
+
+  test('a committed fix hands back the severe sibling it left open', async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      pullRequestChanged: ['src/a.ts', 'src/c.ts'],
+    });
+    const {run} = await fixWith(['src/a.ts'], {
+      entries: [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'fixed',
+          siblings: ['src/c.ts'],
+        },
+      ],
+      world,
+    });
+
+    await expect(run).resolves.toMatchObject({
+      openSiblings: [{file: 'src/c.ts', outcome: 'open'}],
+    });
+  });
 
   test("the origin's own file under another spelling is not its sibling", async () => {
     const {context, run} = await fixWith(['src/a.ts'], {

@@ -1,6 +1,7 @@
 /**
  * The default audit: one review against the brief, one fix of what it
- * raised, then the final gate with at most one repair, one worthiness pass
+ * raised (and one more for a sibling that fix reports in the pull request's
+ * own code), then the final gate with at most one repair, one worthiness pass
  * and the CI wait. No fix reviews, judge or PR review. After the fix, a
  * challenger takes one look at each non-security Major still open on a
  * protected path; a refute or downgrade removes only that finding's reason
@@ -148,7 +149,15 @@ export const runDefaultFlow = async (
   context.state.reviewedHead = context.preAuditHead;
   const open = findings.filter((finding) => finding.outcome === 'open');
 
-  if (open.length > 0) await steps.runFix(context, 'review', open);
+  if (open.length > 0) {
+    const fix = await steps.runFix(context, 'review', open);
+
+    // A sibling in the pull request's own code was never put to the fixer, so
+    // it gets one fix of its own; what that one reports stays open and parks.
+    if (fix.openSiblings !== undefined) {
+      await steps.runFix(context, 'review-sibling', fix.openSiblings);
+    }
+  }
 
   // The challenger runs in every mode, before the signal is read, so a
   // requirement conflict or interruption stops the run before any escalation.

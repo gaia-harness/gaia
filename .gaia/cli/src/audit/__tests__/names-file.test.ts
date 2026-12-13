@@ -4,6 +4,24 @@ import {namesFile} from '../names-file.js';
 const MODULE = '.gaia/scripts/cleanse/cross-file-candidates.mjs';
 const SKILL = '.claude/skills/gaia/references/cleanse/cross-file.md';
 
+describe('a path with no folder of its own', () => {
+  test.each([
+    ['./ beside the target', './data.json', 'a/run.sh', 'a/data.json', true],
+    ['./ elsewhere', './data.json', 'b/run.sh', 'a/data.json', false],
+    ['../ to the target', '../data.json', 'a/b/run.sh', 'a/data.json', true],
+    [
+      'a variable root elsewhere',
+      '$ROOT/package.json',
+      'b/run.sh',
+      'a/package.json',
+      false,
+    ],
+    ['a sourced script', '$LIB/util.sh', 'b/run.sh', 'a/lib/util.sh', true],
+  ])('%s', (_kind, mention, importer, target, isNamed) => {
+    expect(namesFile(`x "${mention}"\n`, importer, target)).toBe(isNamed);
+  });
+});
+
 describe('a Markdown file naming a module', () => {
   test.each([
     ['a command that runs it', `node ${MODULE} --root .\n`, true],

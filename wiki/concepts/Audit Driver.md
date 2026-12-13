@@ -26,9 +26,9 @@ Each new stage posts a pending `GAIA-Audit progress` status on the audited head,
 
 ## Routes
 
-- **The audit, the default**: one review against the brief, one fix of the Critical and Major findings it raised (its Minors recorded), the final gate with at most one repair, one worthiness pass and the CI wait. No fix reviews, judge or PR review. After the fix, each non-security Major still open on a path `.gaia/autonomy-protected-paths.json` protects gets one challenger: a refute throws it out when its first sentence cites a `file:line` that resolves at HEAD, a downgrade records it as a Minor, a requirement conflict parks at once, and anything else stays open, so it parks, or unattended escalates through the specialist-audit signal (below), which it computes next.
+- **The audit, the default**: one review against the brief, one fix of the Critical and Major findings it raised (its Minors recorded), one more fix for a Critical or Major sibling that fix reports in a file the pull request changes, the final gate with at most one repair, one worthiness pass and the CI wait. No fix reviews, judge or PR review. After the fix, each non-security Major still open on a path `.gaia/autonomy-protected-paths.json` protects gets one challenger: a refute throws it out when its first sentence cites a `file:line` that resolves at HEAD, a downgrade records it as a Minor, a requirement conflict parks at once, and anything else stays open, so it parks, or unattended escalates through the specialist-audit signal (below), which it computes next.
 - **The specialist audit, with `--specialist`**: the bounded flow below. Its first step picks the `light` or `specialist` route: `light` only when the quick classifier clears the whole branch and every changed path is in the web app, anything it cannot establish is `specialist`.
-- **Light**: review and one fix, no challengers, fix reviews or PR review. A light review that raises a Critical or Major switches to the specialist route with the same findings.
+- **Light**: review and one fix, no challengers, fix reviews or PR review. A light review that raises a Critical or Major, other than one a person accepted or a recorded sibling, switches to the specialist route with the same findings.
 
 ## Re-audit tiers
 
@@ -78,7 +78,7 @@ The driver checks the prose its own fix commits wrote, after the final gate on b
 
 ## The specialist-audit signal
 
-After the audit's fix, the specialist-audit signal decides whether the specialist audit is offered. It fires when a changed path matches the `specialist` class of `.gaia/audit/path-classes.json` ([[Code Audit Team#Path classes]]), an enforcement path, or the audit's own machinery, when the changed paths or the enforcement list cannot be read, or when the review left a Critical or Major neither fixed nor refuted, or raised a security finding.
+After the audit's fix, the specialist-audit signal decides whether the specialist audit is offered. It fires when a changed path matches the `specialist` class of `.gaia/audit/path-classes.json` ([[Code Audit Team#Path classes]]), an enforcement path, or the audit's own machinery, when the changed paths or the enforcement list cannot be read, or when the review left a Critical or Major neither fixed nor refuted, other than one a person accepted or a recorded sibling, or raised a security finding.
 
 - **The signal closes its own paths to the later fixes**: a final-gate repair, CI fix or prose fix in a default audit that touches a path the signal fires on, and that the branch had not changed when the signal read it, is abandoned and the run parks, so no such path changes with no offer. The park names the path, except when one of the fix's findings is a security finding: then it leaves the path out and publishes "(recorded locally)". This holds whether or not the signal fired.
 - **A PR that edits `.gaia/audit/path-classes.json` fires the offer itself**: the file counts as machinery.
@@ -105,7 +105,7 @@ A park that stopped on findings writes them, with every other Critical or Major 
 
 - **Same head and merge base, every stopping finding accepted, the park thrown after the last stage**: the next run publishes clean with no model call, the record gains `accepted`, and the summary reads `Accepted by a person as by design: <location> <finding>. Reason: <reason>`; an accepted security finding shows only as a count.
 - **Same, but the park cut the flow short** (the judge's, for one): the accepts, security ones aside, enter the brief as rulings and the next run runs the PR review and everything after it, whichever flow parked. Its verdict is the run's own.
-- **A new head or merge base, or the same ones with only some accepted**: each accept enters the brief as a human ruling, and the audit runs as usual. A finding with the same file and summary as an accepted `scope-exceeded` one, or one on the same file that the review raises under that accept's key (listed with its ruling, never for a security finding), is not sent to the fixer again.
+- **A new head or merge base, or the same ones with only some accepted**: each accept enters the brief as a human ruling, and the audit runs as usual. A finding with the same file and summary as an accepted `scope-exceeded` one, or one on the same file that the review raises under that accept's key (listed with its ruling, never for a security finding), is not sent to the fixer again when its severity is no higher than the one the person accepted.
 
 A security finding's accept never enters the brief, which every audit child reads. It still clears a park that ran every stage and routes the rerun of one that cut the flow short, so it binds nothing only in the last case above.
 

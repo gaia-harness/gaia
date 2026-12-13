@@ -4,6 +4,8 @@
  * run, and a test still red after one code fix held out for the judge.
  */
 import path from 'node:path';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
 import type {FixSession, SecurityBehavior} from './fix-session.js';
 import {
@@ -19,7 +21,7 @@ import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {git, lines, stringOrEmpty} from './step-helpers.js';
+import {git, stringOrEmpty} from './step-helpers.js';
 
 // The kinds the fixer prompt asks for (`.gaia/audit/prompts/fixer.md`).
 const securityKinds: readonly string[] = ['access', 'forgery', 'secret'];
@@ -88,19 +90,30 @@ const checkWriterDelta = async (
 /** Puts back everything that changed since `snapshot`. */
 const revertDelta = (session: FixSession, snapshot: string): void => {
   const now = workingTreeId(session, 'revert');
-  const changed = lines(
-    git(
-      session.context,
-      'diff-tree',
+  // NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
+  // path restores nothing.
+  const listed = git(
+    session.context,
+    ...gitZArgs('diff-tree', [
       '-r',
       '--name-only',
       '--no-renames',
       snapshot,
-      now
-    ).stdout
+      now,
+    ])
   );
 
-  for (const file of changed) restoreFromTree(session, snapshot, file);
+  // A failed listing would read as nothing to revert.
+  if (listed.exitCode !== 0) {
+    throw new FixAbandoned(
+      `revert: the listing failed: ${listed.stderr.trim().slice(-300)}`,
+      'the edits to revert could not be listed'
+    );
+  }
+
+  for (const file of splitZStream(listed.stdout)) {
+    restoreFromTree(session, snapshot, file);
+  }
 };
 
 /** The nearest folder at or above `file` that holds a package.json, with `file` relative to it. */

@@ -24,6 +24,8 @@ export type World = {
   auditDiffExit: number;
   changed: string[];
   commitExit: number;
+  /** The exit of the tree-to-tree listing a revert reads. */
+  diffTreeExit: number;
   /** The fix verifier's ENFORCEMENT_PATHS. */
   enforcementPaths: string[];
   /** Per gate step name, exit codes in order; a missing entry passes. */
@@ -86,6 +88,7 @@ export const newWorld = (overrides: Partial<World> = {}): World => ({
   auditDiffExit: 0,
   changed: [],
   commitExit: 0,
+  diffTreeExit: 0,
   enforcementPaths: [],
   gate: {},
   gateOutput: {},
@@ -207,7 +210,11 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   if (joined.startsWith('add -A -- ')) return answerAdd(world, args);
 
   if (joined === 'write-tree') return ok('tree-snapshot\n');
-  if (joined.startsWith('diff-tree')) return ok(world.writerDelta.join('\n'));
+
+  if (joined.startsWith('-c core.quotepath=false diff-tree -z ')) {
+    return exit(world.diffTreeExit, world.writerDelta.join('\0'));
+  }
+
   if (joined.startsWith('cat-file')) return exit(1);
 
   if (joined.startsWith('reset')) {

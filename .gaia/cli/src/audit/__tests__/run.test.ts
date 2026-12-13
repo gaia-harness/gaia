@@ -172,6 +172,17 @@ describe('the light route', () => {
     expect(run.log).toContain('challenge review#1');
     expect(run.log).toContain('review fix-review-1 c0...c1');
   });
+
+  test('stays light when the only Major is one a person accepted', async () => {
+    const run = harness({reviews: {review: [MAJOR]}, route: 'light'});
+
+    run.context.state.everyAccept = [
+      {finding: {...finding(), number: 1}, reason: 'by design'},
+    ];
+    await runFlow(run.context, run.steps);
+
+    expect(run.context.state.route).toBe('light');
+  });
 });
 
 describe('the specialist route', () => {

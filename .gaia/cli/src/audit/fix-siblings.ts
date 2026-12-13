@@ -10,6 +10,7 @@ import {readResult} from './fix-session.js';
 import {repoRelative} from './repo-relative.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
+import {isCriticalOrMajor} from './state.js';
 import {git} from './step-helpers.js';
 
 /**
@@ -102,13 +103,14 @@ const spelled = (context: FlowContext, file: string): string =>
  * Records, for follow-up, each file the fixer reported as left unfixed: one
  * carrying a finding's defect and, once the fix is committed, one holding a
  * line it left stale. A defect reported in a file the pull request changes, or
- * when git cannot list those, is no sibling: it is added open.
+ * when git cannot list those, is no sibling: it is added open. Returns the
+ * Critical and Major ones added open, which no fix has been asked to repair.
  */
 export const recordReportedSiblings = (
   session: FixSession,
   targets: readonly Finding[],
   {isCommitted}: {isCommitted: boolean}
-): void => {
+): Finding[] => {
   const {context} = session;
   const reported = (readResult(session)?.entries ?? []).flatMap((entry) => {
     const origin = targets.find(
@@ -140,7 +142,9 @@ export const recordReportedSiblings = (
     ];
   });
 
-  if (reported.length === 0) return;
+  const leftOpen: Finding[] = [];
+
+  if (reported.length === 0) return leftOpen;
 
   const changed = changedByBranch(context);
 
@@ -162,6 +166,8 @@ export const recordReportedSiblings = (
         sibling.notes.push(
           'the fixer reported it in code the pull request changes, or git could not list those: left open'
         );
+
+        if (isCriticalOrMajor(sibling)) leftOpen.push(sibling);
       } else {
         sibling.outcome = 'recorded';
         sibling.notes.push(
@@ -170,4 +176,6 @@ export const recordReportedSiblings = (
       }
     }
   }
+
+  return leftOpen;
 };

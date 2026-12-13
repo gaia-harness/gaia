@@ -81,28 +81,49 @@ const isModulePath = (file: string): boolean =>
 // A shell root such as `$ROOT/` before a path says nothing about which file.
 const VARIABLE_ROOT = /\$\{?\w+\}?\//g;
 
-// Whether `text` spells `base` as a path (`./base`, `"$dir/base"`) whose
-// folders are `target`'s own: `x/notes.md` does not name `y/notes.md`, and a
-// bare `package.json` names no particular file.
-const namesBase = (text: string, target: string, base: string): boolean => {
+// A script sourced or run from a variable folder may sit in any folder.
+const SHELL_EXTENSIONS: readonly string[] = ['.bash', '.sh'];
+
+// Whether `text`, in `importer`, spells the basename of `target` as a path
+// (`./base`, `"$dir/base"`) that reaches it: `x/notes.md` does not name
+// `y/notes.md`, and a bare `package.json` names no particular file. A path
+// with no folder of its own resolves from the importer's folder.
+const namesBase = (text: string, importer: string, target: string): boolean => {
+  const base = path.posix.basename(target);
   const mention = new RegExp(
     String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escaped(base)}(?![\w$-])`,
     'g'
   );
 
   return [...text.matchAll(mention)].some((match) => {
-    // `"$dir"/base` leaves only the slash before the name.
-    if ((match[1] ?? '') === '' && text[match.index - 1] !== '/') return false;
+    const prefix = match[1] ?? '';
 
-    const folders = (match[1] ?? '')
-      .split('/')
-      .filter(
-        (folder) => !['', '.', '..'].includes(folder) && !folder.includes('$')
-      );
+    // `"$dir"/base` leaves only the slash before the name.
+    if (prefix === '' && text[match.index - 1] !== '/') return false;
+
+    const segments = prefix.split('/');
+    const folders = segments.filter(
+      (folder) => !['', '.', '..'].includes(folder) && !folder.includes('$')
+    );
+
+    if (folders.length > 0) {
+      return `/${path.posix.dirname(target)}`.endsWith(`/${folders.join('/')}`);
+    }
+
+    const isVariableRooted =
+      text[match.index - 1] === '/' || prefix.includes('$');
+
+    if (
+      isVariableRooted &&
+      SHELL_EXTENSIONS.includes(path.posix.extname(target))
+    ) {
+      return true;
+    }
+
+    const steps = segments.filter((segment) => !segment.includes('$'));
 
     return (
-      folders.length === 0 ||
-      `/${path.posix.dirname(target)}`.endsWith(`/${folders.join('/')}`)
+      path.posix.join(path.posix.dirname(importer), ...steps, base) === target
     );
   });
 };
@@ -162,5 +183,5 @@ export const namesFile = (
     return !isModule && hasWord(text, `${parent}/${base}`);
   }
 
-  return !isModule && namesBase(text, target, base);
+  return !isModule && namesBase(text, importer, target);
 };

@@ -32068,17 +32068,29 @@ var resolvesTo = (specifier, importer, target) => {
 };
 var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path31.posix.extname(file2));
 var VARIABLE_ROOT = /\$\{?\w+\}?\//g;
-var namesBase = (text, target, base) => {
+var SHELL_EXTENSIONS = [".bash", ".sh"];
+var namesBase = (text, importer, target) => {
+  const base = path31.posix.basename(target);
   const mention = new RegExp(
     String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escaped(base)}(?![\w$-])`,
     "g"
   );
   return [...text.matchAll(mention)].some((match) => {
-    if ((match[1] ?? "") === "" && text[match.index - 1] !== "/") return false;
-    const folders = (match[1] ?? "").split("/").filter(
+    const prefix = match[1] ?? "";
+    if (prefix === "" && text[match.index - 1] !== "/") return false;
+    const segments = prefix.split("/");
+    const folders = segments.filter(
       (folder) => !["", ".", ".."].includes(folder) && !folder.includes("$")
     );
-    return folders.length === 0 || `/${path31.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
+    if (folders.length > 0) {
+      return `/${path31.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
+    }
+    const isVariableRooted = text[match.index - 1] === "/" || prefix.includes("$");
+    if (isVariableRooted && SHELL_EXTENSIONS.includes(path31.posix.extname(target))) {
+      return true;
+    }
+    const steps = segments.filter((segment) => !segment.includes("$"));
+    return path31.posix.join(path31.posix.dirname(importer), ...steps, base) === target;
   });
 };
 var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
@@ -32107,7 +32119,7 @@ var namesFile = (text, importer, target) => {
     const parent = path31.posix.basename(path31.posix.dirname(target));
     return !isModule && hasWord(text, `${parent}/${base}`);
   }
-  return !isModule && namesBase(text, target, base);
+  return !isModule && namesBase(text, importer, target);
 };
 
 // src/audit/fix-renames.ts
@@ -32212,7 +32224,8 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
       }))
     ];
   });
-  if (reported.length === 0) return;
+  const leftOpen = [];
+  if (reported.length === 0) return leftOpen;
   const changed2 = changedByBranch(context);
   for (const { file: file2, isStale: isStale2, origin, prefix, raw } of reported) {
     const isKnown = file2 === (origin.trackedFile ?? origin.file) || context.state.findings.some(
@@ -32224,6 +32237,7 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
         sibling.notes.push(
           "the fixer reported it in code the pull request changes, or git could not list those: left open"
         );
+        if (isCriticalOrMajor(sibling)) leftOpen.push(sibling);
       } else {
         sibling.outcome = "recorded";
         sibling.notes.push(
@@ -32232,6 +32246,7 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
       }
     }
   }
+  return leftOpen;
 };
 
 // src/audit/fix-budget.ts
@@ -32478,6 +32493,7 @@ var resolvedOutcomes = /* @__PURE__ */ new Set([
   "fixed",
   "refuted"
 ]);
+var isSettledOutsideRun = (context, finding) => isAcceptedFinding(context.state.everyAccept ?? [], finding) || finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling");
 var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome);
 var findingReasons = (unresolved, findings) => {
   const severe = unresolved.map(
@@ -32493,7 +32509,9 @@ var countWhere = (findings, keep) => findings.filter(keep).length;
 var specialistAuditSignal = (context, findings) => {
   const enforcementPaths = tryReadEnforcementPaths(context);
   const firedPaths = firedPathsOf(context, enforcementPaths);
-  const unresolved = findings.filter(isUnresolvedSevere);
+  const unresolved = findings.filter(
+    (finding) => isUnresolvedSevere(finding) && !isSettledOutsideRun(context, finding)
+  );
   const reasons = [
     ...pathReasons(firedPaths),
     ...enforcementPaths === void 0 ? ["the enforcement list could not be read"] : [],
@@ -32775,18 +32793,25 @@ var checkWriterDelta = async (session, snapshot) => {
 };
 var revertDelta = (session, snapshot) => {
   const now = workingTreeId(session, "revert");
-  const changed2 = lines(
-    git(
-      session.context,
-      "diff-tree",
+  const listed = git(
+    session.context,
+    ...gitZArgs("diff-tree", [
       "-r",
       "--name-only",
       "--no-renames",
       snapshot,
       now
-    ).stdout
+    ])
   );
-  for (const file2 of changed2) restoreFromTree(session, snapshot, file2);
+  if (listed.exitCode !== 0) {
+    throw new FixAbandoned(
+      `revert: the listing failed: ${listed.stderr.trim().slice(-300)}`,
+      "the edits to revert could not be listed"
+    );
+  }
+  for (const file2 of splitZStream(listed.stdout)) {
+    restoreFromTree(session, snapshot, file2);
+  }
 };
 var owningPackage = (context, file2) => {
   let directory = path37.dirname(file2);
@@ -33507,7 +33532,7 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
   await settlePreAuditCi(session.context);
   const committedPaths = await commitAndPush(session, label, record2);
   await applyDispositions(session, findings, committedPaths);
-  recordReportedSiblings(session, findings, record2);
+  const openSiblings = recordReportedSiblings(session, findings, record2);
   logEvent(session.context, {
     fixed: findings.filter((finding) => finding.outcome === "fixed").length,
     head: record2.after,
@@ -33516,6 +33541,7 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     outcome: record2.outcome,
     round: session.round
   });
+  return openSiblings;
 };
 var runFix = async (context, label, findings) => {
   const before = gitText(context, "rev-parse", "HEAD");
@@ -33550,8 +33576,9 @@ var runFix = async (context, label, findings) => {
   const securityTestsBefore = context.state.securityTests.length;
   const session = await openSession(context, record2.round, targets);
   let abandoned;
+  let openSiblings = [];
   try {
-    await fixAndCommit(session, {
+    openSiblings = await fixAndCommit(session, {
       enforcementPaths,
       findings: targets,
       label,
@@ -33573,7 +33600,8 @@ var runFix = async (context, label, findings) => {
     after: record2.after,
     before,
     heldOut: session.heldOut,
-    isCommitted: record2.isCommitted
+    isCommitted: record2.isCommitted,
+    ...openSiblings.length === 0 ? {} : { openSiblings }
   };
 };
 var repairFinalGate = async (context, maximumRepairs = MAX_GATE_REPAIRS) => {
@@ -34500,7 +34528,11 @@ var prReviewPath = async (flow) => {
 };
 var lightRoute = async (flow, findings) => {
   const { context } = flow;
-  if (findings.some(isCriticalOrMajor)) {
+  recordUnchangedSiblings(context, findings);
+  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  if (findings.some(
+    (finding) => isCriticalOrMajor(finding) && !isSettledOutsideRun(context, finding)
+  )) {
     context.state.route = "specialist";
     context.state.routeReason = `${context.state.routeReason}; switched to specialist: the light review raised a Critical or Major`;
     logEvent(context, { kind: "route-switched" });
@@ -34643,7 +34675,12 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   );
   context.state.reviewedHead = context.preAuditHead;
   const open2 = findings.filter((finding) => finding.outcome === "open");
-  if (open2.length > 0) await steps.runFix(context, "review", open2);
+  if (open2.length > 0) {
+    const fix = await steps.runFix(context, "review", open2);
+    if (fix.openSiblings !== void 0) {
+      await steps.runFix(context, "review-sibling", fix.openSiblings);
+    }
+  }
   if (!context.isUnattendedAutonomy) parkOnDiscardedTest(context);
   await challengeProtectedMajors(context, steps);
   const signal = steps.specialistAuditSignal(context, findings);
@@ -61371,7 +61408,7 @@ var TYPESCRIPT_EXTENSIONS = /* @__PURE__ */ new Set([
   ".ts",
   ".tsx"
 ]);
-var SHELL_EXTENSIONS = /* @__PURE__ */ new Set([
+var SHELL_EXTENSIONS2 = /* @__PURE__ */ new Set([
   ".bash",
   ".bats",
   ".sh"
@@ -61415,7 +61452,7 @@ var isShellShebang = (line) => {
 var languageOf = (relative, absolute) => {
   const extension = path151.extname(relative);
   if (TYPESCRIPT_EXTENSIONS.has(extension)) return "typescript";
-  if (SHELL_EXTENSIONS.has(extension)) return "shell";
+  if (SHELL_EXTENSIONS2.has(extension)) return "shell";
   if (extension !== "") return void 0;
   return isShellShebang(readFirstLine(absolute)) ? "shell" : void 0;
 };

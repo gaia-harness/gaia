@@ -172,6 +172,23 @@ describe('runDefaultFlow', () => {
     expect(context.state.signalHead).toBe('head-1');
   });
 
+  test('a sibling the fix left open gets one fix of its own, and no third', async () => {
+    const {context, log, steps} = harness({review: [{severity: 'Major'}]});
+    const {runFix} = steps;
+
+    steps.runFix = async (flowContext_, label, findings) => ({
+      ...(await runFix(flowContext_, label, findings)),
+      openSiblings: [finding({id: `${label}-sibling#1`, source: 'sibling'})],
+    });
+
+    await runDefaultFlow(context, steps);
+
+    expect(log.filter((line) => line.startsWith('fix '))).toEqual([
+      'fix review first-review#1',
+      'fix review-sibling review-sibling#1',
+    ]);
+  });
+
   test('no findings means no fix', async () => {
     const {context, log, steps} = harness({});
 

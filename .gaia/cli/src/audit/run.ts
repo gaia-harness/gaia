@@ -10,9 +10,11 @@
  * checks. The flow returns on clean and throws `AuditStop` to park; nothing in
  * it can add a round.
  */
+import {settleAcceptedOverBudget} from './accept.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
+import {recordUnchangedSiblings} from './fix-siblings.js';
 import type {FixOutcome} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -26,6 +28,7 @@ import {AuditStop} from './model.js';
 import {proseBudget} from './prose-check.js';
 import {isCarriedJudged} from './re-report.js';
 import {firstReviewRange, fixReviewRange} from './scoped-review.js';
+import {isSettledOutsideRun} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent, PR_BODY_FILE} from './state.js';
 
@@ -281,15 +284,25 @@ const prReviewPath = async (flow: Flow): Promise<void> => {
   }
 };
 
-// A light review that raises a Critical or Major switches to the specialist
-// route with the same findings.
+// A light review that raises a Critical or Major, other than an accepted one
+// or a recorded sibling, switches to the specialist route with the same
+// findings.
 const lightRoute = async (
   flow: Flow,
   findings: readonly Finding[]
 ): Promise<boolean> => {
   const {context} = flow;
 
-  if (findings.some(isCriticalOrMajor)) {
+  // Settled here as the fix would, so neither one forces the switch.
+  recordUnchangedSiblings(context, findings);
+  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+
+  if (
+    findings.some(
+      (finding) =>
+        isCriticalOrMajor(finding) && !isSettledOutsideRun(context, finding)
+    )
+  ) {
     context.state.route = 'specialist';
     context.state.routeReason = `${context.state.routeReason}; switched to specialist: the light review raised a Critical or Major`;
     logEvent(context, {kind: 'route-switched'});

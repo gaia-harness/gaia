@@ -55,6 +55,8 @@ export type FixOutcome = {
   /** Majors raised for security tests still red after one code fix. */
   heldOut: Finding[];
   isCommitted: boolean;
+  /** Severe siblings a committed fix reported and left open, when any. */
+  openSiblings?: Finding[];
 };
 
 // One repair per failing step, two per fix across steps: a third failure is
@@ -202,7 +204,7 @@ const fixAndCommit = async (
     label: string;
     record: FixRecord;
   }
-): Promise<void> => {
+): Promise<Finding[]> => {
   const protectedPrompt =
     session.context.isUnattendedAutonomy ?
       `\n${readPrompt(session.context, 'fixer-protected-path', {})}`
@@ -261,7 +263,8 @@ const fixAndCommit = async (
   const committedPaths = await commitAndPush(session, label, record);
 
   await applyDispositions(session, findings, committedPaths);
-  recordReportedSiblings(session, findings, record);
+  const openSiblings = recordReportedSiblings(session, findings, record);
+
   logEvent(session.context, {
     fixed: findings.filter((finding) => finding.outcome === 'fixed').length,
     head: record.after,
@@ -270,6 +273,8 @@ const fixAndCommit = async (
     outcome: record.outcome,
     round: session.round,
   });
+
+  return openSiblings;
 };
 
 /**
@@ -325,9 +330,10 @@ export const runFix = async (
   const securityTestsBefore = context.state.securityTests.length;
   const session = await openSession(context, record.round, targets);
   let abandoned: FixAbandoned | undefined;
+  let openSiblings: Finding[] = [];
 
   try {
-    await fixAndCommit(session, {
+    openSiblings = await fixAndCommit(session, {
       enforcementPaths,
       findings: targets,
       label,
@@ -361,6 +367,7 @@ export const runFix = async (
     before,
     heldOut: session.heldOut,
     isCommitted: record.isCommitted,
+    ...(openSiblings.length === 0 ? {} : {openSiblings}),
   };
 };
 
