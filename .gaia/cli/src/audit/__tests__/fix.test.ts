@@ -6,8 +6,9 @@ import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
+import {callResult} from './challenge-fixtures.js';
 import {fail, ok} from './fake-effects.js';
-import type {World} from './fix-world.js';
+import type {ScriptedCall, World} from './fix-world.js';
 import {
   AUDIT,
   finding,
@@ -326,6 +327,42 @@ describe('runFix', () => {
     expect(specs[1]?.resume).toBe('fixer-session');
     expect(specs[1]?.prompt).toContain('You changed no file');
   });
+
+  test.each([
+    {changed: [], tree: 'untouched'},
+    {changed: ['src/a.ts'], tree: 'partly edited'},
+  ])(
+    'a first call that started no session gets the fixer prompt again, tree $tree, and keeps the verifier retry',
+    async ({changed}) => {
+      const world = newWorld({verdicts: [['undeclared-path: x'], []]});
+      const effects = worldEffects(world);
+
+      const failed: ScriptedCall = () => {
+        world.changed.push(...changed);
+
+        return {
+          isOk: false,
+          record: {...callResult({}).record, exitCode: 124, sessionId: ''},
+        };
+      };
+      const {call, specs} = scriptedCalls([
+        failed,
+        fixer(world, effects),
+        fixer(world, effects),
+      ]);
+      const outcome = await runFix(flowContext(effects, call), 'round-1', [
+        finding(),
+      ]);
+
+      expect(specs[1]?.resume).toBeUndefined();
+      expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+      expect(specs[1]?.prompt).not.toContain('You changed no file');
+      expect(specs[1]?.prompt).not.toContain('The verifier refused');
+      expect(specs[2]?.resume).toBe('fixer-session');
+      expect(specs[2]?.prompt).toContain('undeclared-path: x');
+      expect(outcome.isCommitted).toBe(true);
+    }
+  );
 
   test('a rate-limited fixer stops the audit as interrupted and resets the tree', async () => {
     const world = newWorld();

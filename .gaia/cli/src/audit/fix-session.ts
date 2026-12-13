@@ -52,6 +52,8 @@ export type FixSession = {
   context: FlowContext;
   dispositionsFile: string;
   dispositionsSha: string;
+  /** The round's opening prompt, sent again while no session exists. */
+  fixerPrompt: string;
   /** The fixer's session id, for its continuations. */
   fixerSession: string | undefined;
   /** `<auditFolder>/fix-<round>`: the driver's own files for this fix. */
@@ -252,19 +254,38 @@ export const callFixer = async (
   return result;
 };
 
+/**
+ * Opens the fixer again with the round's prompt: a call that started no
+ * session left nothing to continue.
+ */
+export const restartFixer = async (
+  session: FixSession,
+  followUp = ''
+): Promise<CallResult> =>
+  callFixer(
+    session,
+    [
+      session.fixerPrompt,
+      readPrompt(session.context, 'fixer-restart', {}),
+      followUp,
+    ].join('\n')
+  );
+
 /** Sends the fixer one continuation from a prompt file. */
 export const continueFixer = async (
   session: FixSession,
   name: string,
   values: Readonly<Record<string, string>>
-): Promise<CallResult> =>
-  callFixer(
-    session,
-    readPrompt(session.context, name, {
-      RESULT: session.resultFile,
-      ...values,
-    })
-  );
+): Promise<CallResult> => {
+  const prompt = readPrompt(session.context, name, {
+    RESULT: session.resultFile,
+    ...values,
+  });
+
+  return session.fixerSession === undefined ?
+      restartFixer(session, prompt)
+    : callFixer(session, prompt);
+};
 
 /**
  * Runs the pinned verifier's check on the fixer's latest result. A refusal

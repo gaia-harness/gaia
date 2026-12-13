@@ -24,6 +24,7 @@ import {
   declaredPaths,
   readResult,
   resetTree,
+  restartFixer,
   sha256,
   trackedChanges,
   verifyWithRetry,
@@ -102,6 +103,7 @@ const openSession = async (
     context,
     dispositionsFile,
     dispositionsSha,
+    fixerPrompt: '',
     fixerSession: undefined,
     folder,
     hasUsedVerifierRetry: false,
@@ -197,8 +199,7 @@ const fixAndCommit = async (
       `\n${readPrompt(session.context, 'fixer-protected-path', {})}`
     : '';
 
-  await callFixer(
-    session,
+  session.fixerPrompt =
     readPrompt(session.context, 'fixer', {
       APPROVED_FILE: session.context.approvedFile ?? '',
       BRIEF_FILE: session.context.briefFile,
@@ -212,8 +213,12 @@ const fixAndCommit = async (
       ROOT: session.context.root,
       ROUND: String(session.round),
       TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
-    }) + protectedPrompt
-  );
+    }) + protectedPrompt;
+
+  await callFixer(session, session.fixerPrompt);
+
+  // Before the verifier, so a failed start does not spend its retry.
+  if (session.fixerSession === undefined) await restartFixer(session);
 
   if (isIdle(session)) {
     logEvent(session.context, {kind: 'fixer-idle', round: session.round});

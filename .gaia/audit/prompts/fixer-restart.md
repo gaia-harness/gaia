@@ -1,0 +1,1 @@
+An earlier call ended before it started a session, so you have none of its work. The tree may already hold some of its edits: read `git status --porcelain` and `git diff HEAD` before you edit, and declare every changed path in your result, including those.
