@@ -30582,12 +30582,13 @@ var callFixer = async (session, prompt, { isRestart = false } = {}) => {
   return result;
 };
 var restartNote = (session) => {
+  const securityPaths = session.securityPaths.join(", ") || "none";
   const file2 = path22.join(
     session.context.machineryRoot,
     ".gaia/audit/prompts/fixer-restart.md"
   );
-  return session.context.effects.readFile(file2) === void 0 ? "" : readPrompt(session.context, "fixer-restart", {
-    SECURITY_PATHS: session.securityPaths.join(", ") || "none"
+  return session.context.effects.readFile(file2) === void 0 ? `The tree may already hold edits from an earlier call: declare in your result every path an earlier call changed as well as every path you change. Never edit or declare these security test files: ${securityPaths}` : readPrompt(session.context, "fixer-restart", {
+    SECURITY_PATHS: securityPaths
   });
 };
 var restartFixer = async (session, followUp = "") => {
@@ -30596,7 +30597,7 @@ var restartFixer = async (session, followUp = "") => {
     [session.fixerPrompt, restartNote(session), followUp].join("\n"),
     { isRestart: true }
   );
-  if (!result.isOk && session.fixerSession === void 0) {
+  if (session.fixerSession === void 0) {
     throw new FixAbandoned(
       "fixer: the restart failed without a session",
       "the fixer started no session"
@@ -30609,7 +30610,8 @@ var continueFixer = async (session, name, values) => {
     RESULT: session.resultFile,
     ...values
   });
-  return session.fixerSession === void 0 ? restartFixer(session, prompt) : callFixer(session, prompt);
+  if (session.fixerSession !== void 0) return callFixer(session, prompt);
+  return restartFixer(session, name === "fixer-idle" ? "" : prompt);
 };
 
 // src/audit/fix-session.ts

@@ -44,7 +44,18 @@ const sessionless =
   (spec) => {
     step(spec);
 
-    return {isOk, record: {...callResult({}).record, sessionId: ''}};
+    return {
+      isOk,
+      record: {
+        ...callResult({}).record,
+        exitCode: isOk ? 0 : 124,
+        kind: spec.kind,
+        label: spec.label,
+        model: 'sonnet',
+        sessionId: '',
+        step: spec.step,
+      },
+    };
   };
 
 describe('runFix', () => {
@@ -346,14 +357,14 @@ describe('runFix', () => {
       const world = newWorld({verdicts: [['undeclared-path: x'], []]});
       const effects = worldEffects(world);
 
-      const failed: ScriptedCall = () => {
-        world.changed.push(...changed);
+      const failed = sessionless(
+        () => {
+          world.changed.push(...changed);
 
-        return {
-          isOk: false,
-          record: {...callResult({}).record, exitCode: 124, sessionId: ''},
-        };
-      };
+          return undefined;
+        },
+        {isOk: false}
+      );
       const {call, specs} = scriptedCalls([
         failed,
         fixer(world, effects),
@@ -378,8 +389,10 @@ describe('runFix', () => {
   test('a successful call with no session is not restarted, and its later continuation carries the fixer prompt', async () => {
     const world = newWorld({verdicts: [['undeclared-path: x'], []]});
     const effects = worldEffects(world);
-    const unnamed = sessionless(fixer(world, effects));
-    const {call, specs} = scriptedCalls([unnamed, unnamed]);
+    const {call, specs} = scriptedCalls([
+      sessionless(fixer(world, effects)),
+      fixer(world, effects),
+    ]);
     const outcome = await runFix(flowContext(effects, call), 'round-1', [
       finding(),
     ]);
@@ -405,24 +418,45 @@ describe('runFix', () => {
     ]);
 
     expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+    expect(specs[1]?.prompt).toContain(
+      'declare in your result every path an earlier call changed'
+    );
+    expect(specs[1]?.prompt).toContain('security test files: none');
     expect(outcome.isCommitted).toBe(true);
   });
 
-  test('a restart that also fails without a session abandons the fix', async () => {
+  test('an idle first call with no session restarts without the idle follow-up', async () => {
     const world = newWorld();
     const effects = worldEffects(world);
-    const failed = sessionless(idle, {isOk: false});
-    const {call, specs} = scriptedCalls([failed, failed]);
-    const context = flowContext(effects, call);
-    const outcome = await runFix(context, 'round-1', [finding()]);
+    const {call, specs} = scriptedCalls([
+      sessionless(idle),
+      fixer(world, effects),
+    ]);
 
-    expect(specs).toHaveLength(2);
-    expect(outcome.isCommitted).toBe(false);
-    expect(resets(effects.runs)).toBe(1);
-    expect(context.state.fixes[0]?.outcome).toContain(
-      'the fixer started no session'
-    );
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+    expect(specs[1]?.prompt).not.toContain('You changed no file');
   });
+
+  test.each([{isOk: false}, {isOk: true}])(
+    'a restart that also starts no session abandons the fix (isOk: $isOk)',
+    async ({isOk}) => {
+      const world = newWorld();
+      const effects = worldEffects(world);
+      const unnamed = sessionless(idle, {isOk});
+      const {call, specs} = scriptedCalls([unnamed, unnamed]);
+      const context = flowContext(effects, call);
+      const outcome = await runFix(context, 'round-1', [finding()]);
+
+      expect(specs).toHaveLength(2);
+      expect(outcome.isCommitted).toBe(false);
+      expect(resets(effects.runs)).toBe(1);
+      expect(context.state.fixes[0]?.outcome).toContain(
+        'the fixer started no session'
+      );
+    }
+  );
 
   test('a rate-limited fixer stops the audit as interrupted and resets the tree', async () => {
     const world = newWorld();

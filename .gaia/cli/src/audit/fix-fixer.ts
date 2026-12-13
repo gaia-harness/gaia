@@ -56,23 +56,24 @@ export const callFixer = async (
 };
 
 // The machinery comes from the merge base, and a branch cut before the restart
-// note shipped has none: its restart sends the round's prompt without it.
+// note shipped has none: its restart sends this shorter built-in note.
 const restartNote = (session: FixSession): string => {
+  const securityPaths = session.securityPaths.join(', ') || 'none';
   const file = path.join(
     session.context.machineryRoot,
     '.gaia/audit/prompts/fixer-restart.md'
   );
 
   return session.context.effects.readFile(file) === undefined ?
-      ''
+      `The tree may already hold edits from an earlier call: declare in your result every path an earlier call changed as well as every path you change. Never edit or declare these security test files: ${securityPaths}`
     : readPrompt(session.context, 'fixer-restart', {
-        SECURITY_PATHS: session.securityPaths.join(', ') || 'none',
+        SECURITY_PATHS: securityPaths,
       });
 };
 
 /**
  * Opens the fixer again with the round's prompt: a call that started no
- * session left nothing to continue. A restart that fails without one abandons
+ * session left nothing to continue. A restart that starts none either abandons
  * the fix, so a fixer that cannot start is not run again and again.
  */
 export const restartFixer = async (
@@ -85,7 +86,7 @@ export const restartFixer = async (
     {isRestart: true}
   );
 
-  if (!result.isOk && session.fixerSession === undefined) {
+  if (session.fixerSession === undefined) {
     throw new FixAbandoned(
       'fixer: the restart failed without a session',
       'the fixer started no session'
@@ -106,7 +107,9 @@ export const continueFixer = async (
     ...values,
   });
 
-  return session.fixerSession === undefined ?
-      restartFixer(session, prompt)
-    : callFixer(session, prompt);
+  if (session.fixerSession !== undefined) return callFixer(session, prompt);
+
+  // The idle follow-up says no file changed, which the restart note's earlier
+  // edits contradict: a restart sends the round's prompt and note alone.
+  return restartFixer(session, name === 'fixer-idle' ? '' : prompt);
 };
