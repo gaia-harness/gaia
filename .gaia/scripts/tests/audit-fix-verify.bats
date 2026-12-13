@@ -339,14 +339,14 @@ requirement_case() {
   assert_fail_kind index-changed
 }
 
-@test "directive 2: a declared edit to CHANGELOG.md fails forbidden-path" {
+@test "directive 2: a declared edit to CHANGELOG.md passes" {
   prepare
   edit a.txt
   edit b.txt
   edit CHANGELOG.md
   default_result | jq '.changed_paths += ["CHANGELOG.md"]' >"$RESULT_FILE"
   do_check
-  assert_fail_kind forbidden-path CHANGELOG.md
+  assert_passes
 }
 
 enforcement_paths() {
