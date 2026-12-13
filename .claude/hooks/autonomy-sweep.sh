@@ -22,7 +22,8 @@
 # equal the baseline's, or equal the current HEAD's and every commit between
 # the baseline HEAD and the current HEAD that touches it is reachable from a
 # remote default branch or a ref that existed at the epoch's start, or is
-# patch-identical to a commit reachable from the baseline HEAD or such a ref.
+# patch-identical to a commit reachable from the baseline HEAD or a ref that
+# existed at the epoch's start but not from a remote default branch.
 # That covers a merge or pull of main, a checkout, a rebase and a fast-forward;
 # an amended or new commit is not one.
 # A commit that fails this is recorded under refs/gaia/autonomy-held/, and
@@ -571,7 +572,8 @@ revisions() {
 
 # commits_explained <tree> <base head> <head> <path>: rc 0 when every commit in
 # between that touches the path is on a remote default branch, existed at the
-# epoch's start, or is patch-identical to one that did; 1 when one is not, the
+# epoch's start, or is patch-identical to a commit reachable from the base head
+# or such a ref but not from a remote default branch; 1 when one is not, the
 # unexplained ones named in UNEXPLAINED; 2 on error.
 UNEXPLAINED=''
 commits_explained() {
