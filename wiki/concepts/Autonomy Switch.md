@@ -59,7 +59,7 @@ Expiry is read against the clock on every call, never cached at session start. E
 
 - no file, or `enabled: false`, or `expires_at` in the past
 - a malformed file: not one JSON object, an unknown field (the two usage line fields are known), a missing required field, a wrong type, or a timestamp in any other form or naming an impossible date
-- a symlinked file or `protected` folder, a symlinked `.gaia` or `.gaia/local` in the main checkout, a missing `jq` (what the gate and the sweep then refuse: [[#Self-governing files]]), or a directory whose main checkout can't be resolved
+- a symlinked file or `protected` folder, a symlinked `.gaia` or `.gaia/local` in the main checkout, a missing `jq` (what the gate and the sweep then refuse: [[#Self-governing files]]), or a directory whose main checkout can't be resolved (what the sweep then refuses in some trees: [[#Self-governing files]])
 
 ## Version skew
 
@@ -96,7 +96,7 @@ Two hooks hold the set. The sweep reads a command only to let the bare park comm
 
 A worktree session's sweep also covers the main checkout, once per call at PreToolUse: a write into the main checkout during a call is caught at the next call's PreToolUse, as a background writer's is, or at Stop and SubagentStop, which sweep the main checkout too. So a human who edits a protected file in the main checkout during an unattended run parks an unattended worktree lane: the next worktree session to make a call or stop restores the edit (its content kept as a blob) and parks, and the others find main restored and go on. A local commit of the edit is treated the same way. Turn the switch off before editing a protected file there, or commit and push the edit to the default branch before any session's next call.
 
-Any error the sweep cannot verify past (a failed git call, an unreadable baseline) refuses the call and parks. With the switch file present and `jq` missing, every call but a read is refused, since without `jq` the switch cannot be read and reading it as off would turn the gate off. The refusal says to leave the step undone and stop, not park: the park needs `jq` too. A library the gate or the sweep cannot load refuses only while `jq` reads the switch as live, so a broken library never holds a session whose switch is off or expired, except `main-root-lib.sh` in a tree whose own `.gaia/local` does not answer: there the switch cannot be found, so every call but a read and the bare abort is refused.
+Any error the sweep cannot verify past (a failed git call, an unreadable baseline) refuses the call and parks. With the switch file present and `jq` missing, every call but a read is refused, since without `jq` the switch cannot be read and reading it as off would turn the gate off. The refusal says to leave the step undone and stop, not park: the park needs `jq` too. A library the gate or the sweep cannot load refuses only while `jq` reads the switch as live, so a broken library never holds a session whose switch is off or expired. The exception is a tree that is neither the main checkout nor a linked worktree whose `.gaia/local` symlink resolves: there, when `main-root-lib.sh` will not load or the main checkout will not resolve, the switch cannot be found, so the sweep refuses every call but a read and the bare abort.
 
 Two residuals stay, by design:
 
