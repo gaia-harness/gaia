@@ -85,3 +85,16 @@ start() {
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+# bats test_tags=protected
+@test "a worktree whose .gaia/local link dangles still shows the main checkout's live switch" {
+  mkdir -p "$WORKTREE/.claude"
+  cp -R "$MAIN/.claude/hooks" "$WORKTREE/.claude/hooks"
+  cp -R "$MAIN/.gaia/scripts" "$WORKTREE/.gaia/scripts"
+  rm "$WORKTREE/.gaia/local"
+  ln -s "$FIX/moved-away/.gaia/local" "$WORKTREE/.gaia/local"
+  jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: false}' >"$SWITCH"
+  run bash -c 'printf "%s" "$1" | bash "$2"' _ "{\"session_id\":\"s\",\"source\":\"startup\",\"cwd\":\"$WORKTREE\"}" "$WORKTREE/.claude/hooks/autonomy-session-start.sh"
+  [ "$status" -eq 0 ]
+  [[ $output == *'"systemMessage":"GAIA unattended run'* ]]
+}

@@ -51,8 +51,8 @@ _gate_directory="${BASH_SOURCE[0]%/*}"
 # autonomy-sweep.sh: an unread payload past the pipe buffer gives Claude Code
 # an EPIPE that onFailure "block" may turn into a refused call. The tree is
 # the one holding this script. Its own .gaia/local answers only when it is a
-# symlink, as a linked worktree's link to the main checkout's is (its target
-# is not checked), or the tree is the main checkout (`.git` a directory); any
+# symlink, as a linked worktree's link to the main checkout's is (a dangling
+# one does not), or the tree is the main checkout (`.git` a directory); any
 # other tree takes the resolver below.
 _gate_root="$_gate_directory/../.."
 _gate_switch="$_gate_root/.gaia/local/protected/autonomy.json"
@@ -77,7 +77,8 @@ switch_cannot_be_live() {
 }
 
 _gate_trusted=false
-if [ -L "$_gate_root/.gaia/local" ] || { [ -d "$_gate_root/.gaia/local" ] && [ -d "$_gate_root/.git" ]; }; then
+# -d follows the link, so a dangling one is not trusted.
+if [ -d "$_gate_root/.gaia/local" ] && { [ -L "$_gate_root/.gaia/local" ] || [ -d "$_gate_root/.git" ]; }; then
   _gate_trusted=true
   if [ ! -e "$_gate_switch" ] || switch_cannot_be_live "$_gate_switch"; then
     cat >/dev/null 2>&1
@@ -178,8 +179,8 @@ tree_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || tree_root=''
 
 # The park command names the script by absolute path and parks the session's
 # own tree, so it runs from any working directory.
-PARK_SCRIPT="bash $_gate_tree/.gaia/scripts/autonomy-park.sh"
-PARK_ROOT="--root ${tree_root:-$cwd}"
+PARK_SCRIPT="bash $(printf '%q' "$_gate_tree/.gaia/scripts/autonomy-park.sh")"
+PARK_ROOT="--root $(printf '%q' "${tree_root:-$cwd}")"
 PARK_QUESTION="$PARK_SCRIPT --reason question --detail '<one line: what needs a human, and the command and step to resume from>' $PARK_ROOT"
 
 ask_gate() {

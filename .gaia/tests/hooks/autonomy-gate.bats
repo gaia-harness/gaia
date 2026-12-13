@@ -326,6 +326,19 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
 }
 
 # bats test_tags=protected
+@test "a worktree whose .gaia/local link dangles still finds the main checkout's live switch" {
+  rm "$WORKTREE/.gaia/local"
+  ln -s "$BATS_TEST_TMPDIR/moved-away/.gaia/local" "$WORKTREE/.gaia/local"
+  switch_on
+  call Write "{\"file_path\":\"$WORKTREE/.claude/rules/r.md\"}" "$WORKTREE" "$WORKTREE/.claude/hooks/autonomy-gate.sh"
+  denied
+  [[ "$(reason)" == *".claude/rules/r.md governs the harness"* ]]
+  ask "$(question Pick 'A (Recommended)' B)" "$WORKTREE" "$WORKTREE/.claude/hooks/autonomy-gate.sh"
+  denied
+  [[ "$(reason)" == *"Take 'A (Recommended)' for 'Pick'"* ]]
+}
+
+# bats test_tags=protected
 @test "under autonomy, reads and writes outside the protected set pass" {
   switch_on
   call Edit "{\"file_path\":\"$MAIN/src/CLAUDE.md\"}"
@@ -372,6 +385,23 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   call Write "{\"file_path\":\"$MAIN/.claude/settings.json\"}"
   [ "$status" -eq 2 ]
   [[ "$output" == *"cannot load autonomy-lib.sh"* ]]
+}
+
+@test "in a checkout path with a space the park command the refusal names parks" {
+  unset GAIA_AUDIT_CHILD
+  local spaced="$BATS_TEST_TMPDIR/my tree"
+  mv "$MAIN" "$spaced"
+  TREE=$(cd -P "$spaced" && pwd -P)
+  MAIN=$TREE
+  HOOK="$MAIN/.claude/hooks/autonomy-gate.sh"
+  switch_on
+  call Write "{\"file_path\":\"$MAIN/.claude/hooks/h.sh\"}"
+  denied
+  park=$(reason | sed -n "s/^.*Park this run: \(.*\) (add --pr.*$/\1/p" | head -n 1)
+  [ -n "$park" ]
+  run bash -c "$park" </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Parked question on feat/gate."* ]]
 }
 
 @test "a refusal on the default branch or a detached HEAD names a park command that parks there" {
