@@ -30599,7 +30599,7 @@ var restartFixer = async (session, followUp = "") => {
   );
   if (session.fixerSession === void 0) {
     throw new FixAbandoned(
-      "fixer: the restart failed without a session",
+      "fixer: the restart started no session",
       "the fixer started no session"
     );
   }

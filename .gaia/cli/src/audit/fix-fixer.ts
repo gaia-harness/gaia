@@ -88,7 +88,7 @@ export const restartFixer = async (
 
   if (session.fixerSession === undefined) {
     throw new FixAbandoned(
-      'fixer: the restart failed without a session',
+      'fixer: the restart started no session',
       'the fixer started no session'
     );
   }
@@ -109,7 +109,7 @@ export const continueFixer = async (
 
   if (session.fixerSession !== undefined) return callFixer(session, prompt);
 
-  // The idle follow-up says no file changed, which the restart note's earlier
-  // edits contradict: a restart sends the round's prompt and note alone.
+  // The idle follow-up says no file changed, which contradicts the restart
+  // note's warning of earlier edits: a restart sends the round's prompt and note alone.
   return restartFixer(session, name === 'fixer-idle' ? '' : prompt);
 };
