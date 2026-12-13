@@ -14,6 +14,8 @@ import {
  * and outcome are optional, since older records carry neither.
  */
 const recordFindingSchema = z.strictObject({
+  /** A challenger ruled on it, so a re-report of its fix is not challenged again. */
+  challenged: z.boolean().optional(),
   file: z.string(),
   id: z.string().optional(),
   line: z.number().int().optional(),

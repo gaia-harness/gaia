@@ -6,7 +6,7 @@
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {FixAbandoned} from './fix-abandoned.js';
-import {trackedChanges, untrackedPaths} from './fix-session.js';
+import {listTrackedChanges, listUntrackedPaths} from './fix-session.js';
 import type {FlowContext} from './state.js';
 import {git, isRecord, showAt} from './step-helpers.js';
 
@@ -95,14 +95,25 @@ const HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
 export const changelogScopeCheck = (
   context: FlowContext
 ): FixAbandoned | undefined => {
-  if (untrackedPaths(context).includes(CHANGELOG)) {
+  const untracked = listUntrackedPaths(context);
+  const tracked = listTrackedChanges(context);
+
+  // Without both listings, an unchecked CHANGELOG.md edit would commit.
+  if (untracked === undefined || tracked === undefined) {
+    return new FixAbandoned(
+      'changelog: git could not list what the fix changed',
+      'the fix to CHANGELOG.md could not be checked'
+    );
+  }
+
+  if (untracked.includes(CHANGELOG)) {
     return new FixAbandoned(
       'changelog: the fix created CHANGELOG.md',
       'a fix created CHANGELOG.md, which has no Unreleased section to edit'
     );
   }
 
-  if (!trackedChanges(context).includes(CHANGELOG)) return undefined;
+  if (!tracked.includes(CHANGELOG)) return undefined;
 
   const span = unreleasedSpan(showAt(context, 'HEAD', CHANGELOG) ?? '');
   // A user's `color.ui` or `diff.external` would hide every hunk header.

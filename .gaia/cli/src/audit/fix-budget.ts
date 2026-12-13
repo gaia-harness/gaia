@@ -13,6 +13,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass, protectedPathStatus} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
 import {isFollowThrough} from './fix-follow-through.js';
+import {readHead} from './fix-head.js';
 import {heldRenames} from './fix-renames.js';
 import type {Rename} from './fix-renames.js';
 import type {FixSession} from './fix-session.js';
@@ -23,13 +24,13 @@ import {
   readJson,
   readResult,
 } from './fix-session.js';
-import {changedByBranch} from './fix-siblings.js';
+import {changedByBranch, changedByFixes} from './fix-siblings.js';
 import {readPrompt} from './model.js';
 import {hasPath, hasWord, namesFile} from './names-file.js';
 import {findingFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, PROSE_SOURCE} from './state.js';
-import {isRecord, showAt, stringOrEmpty} from './step-helpers.js';
+import {isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The reason prefix of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
 const SCOPE_REASON_PREFIX = 'scope:';
@@ -55,10 +56,11 @@ export const recordMinors = (findings: readonly Finding[]): void => {
 };
 
 // The files whose tests and direct callers are in `finding`'s budget. A finding
-// that names no file is bounded by the files the pull request changes.
+// that names no file is bounded by the files the pull request changes, the
+// run's own fix commits among them, since a final gate fails on those too.
 const anchorsOf = (context: FlowContext, finding: Finding): string[] =>
   finding.file === '' ?
-    [...(changedByBranch(context) ?? [])]
+    [...(changedByBranch(context) ?? []), ...(changedByFixes(context) ?? [])]
   : [finding.trackedFile ?? finding.file];
 
 // A finding may cite a file by its absolute path under either checkout; the
@@ -98,7 +100,7 @@ const isInBudget = (
 
   if (file === MANIFEST) return false;
 
-  const before = showAt(context, 'HEAD', file);
+  const before = readHead(context, file);
 
   // A file the fix created is in budget only when the finding names it.
   if (before === undefined) return false;
@@ -292,7 +294,8 @@ export const checkFixBudget = (
   // A git failure, not a scope park: a person must not be asked to accept it.
   if (
     targets.some((finding) => hasBudget(finding) && finding.file === '') &&
-    changedByBranch(session.context) === undefined
+    (changedByBranch(session.context) === undefined ||
+      changedByFixes(session.context) === undefined)
   ) {
     const reason = 'git could not list what the pull request changes';
 

@@ -28788,6 +28788,8 @@ var settleDispute = async (context, finding, reason) => {
 // src/audit/record.ts
 import path12 from "node:path";
 var recordFindingSchema = external_exports.strictObject({
+  /** A challenger ruled on it, so a re-report of its fix is not challenged again. */
+  challenged: external_exports.boolean().optional(),
   file: external_exports.string(),
   id: external_exports.string().optional(),
   line: external_exports.number().int().optional(),
@@ -29900,7 +29902,7 @@ var addOnce = ({ state }, finding) => {
 var carriedFindings = ({ state: { tier: plan } }) => plan === void 0 || plan.tier === "full" ? [] : plan.priorFindings;
 var isCarried = (context, { id }) => carriedFindings(context).some((prior) => prior.id === id);
 var isCarriedJudged = (context, { id }) => carriedFindings(context).some(
-  (prior) => prior.id === id && (prior.outcome === "fixed" || prior.outcome === "scope-exceeded") && isCriticalOrMajor(prior)
+  (prior) => prior.id === id && prior.challenged === true && (prior.outcome === "fixed" || prior.outcome === "scope-exceeded") && isCriticalOrMajor(prior)
 );
 var adoptCarried = (context, entry, tracked2) => {
   const prior = carriedFindings(context).find(
@@ -29915,6 +29917,7 @@ var adoptCarried = (context, entry, tracked2) => {
     ...trackedFile === void 0 ? {} : { trackedFile },
     id: prior.id,
     isSecurity: false,
+    ...prior.challenged === true ? { isCarriedChallenged: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
     notes: ["carried from an earlier run"],
     // A settled outcome stays, and a finding parked unfixed stays open: only a
@@ -29959,6 +29962,7 @@ var absorbReReport = (context, entry, tracked2) => {
       original.outcome = "open";
       delete original.challenger;
       delete original.challengerText;
+      delete original.isCarriedChallenged;
       delete original.question;
       delete original.refutation;
     }
@@ -31971,13 +31975,21 @@ var unreleasedSpan = (text) => {
 };
 var HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
 var changelogScopeCheck = (context) => {
-  if (untrackedPaths(context).includes(CHANGELOG)) {
+  const untracked = listUntrackedPaths(context);
+  const tracked2 = listTrackedChanges(context);
+  if (untracked === void 0 || tracked2 === void 0) {
+    return new FixAbandoned(
+      "changelog: git could not list what the fix changed",
+      "the fix to CHANGELOG.md could not be checked"
+    );
+  }
+  if (untracked.includes(CHANGELOG)) {
     return new FixAbandoned(
       "changelog: the fix created CHANGELOG.md",
       "a fix created CHANGELOG.md, which has no Unreleased section to edit"
     );
   }
-  if (!trackedChanges(context).includes(CHANGELOG)) return void 0;
+  if (!tracked2.includes(CHANGELOG)) return void 0;
   const span = unreleasedSpan(showAt(context, "HEAD", CHANGELOG) ?? "");
   const diff = git(
     context,
@@ -32029,6 +32041,27 @@ var changelogScopeCheck = (context) => {
 // src/audit/fix-follow-through.ts
 import path32 from "node:path";
 
+// src/audit/fix-head.ts
+var unread = () => {
+  const reason = "git could not read the tree the fix started from";
+  return new FixAbandoned(`fix budget: ${reason}`, reason);
+};
+var listHead = (context, paths = []) => {
+  const listed = git(
+    context,
+    ...gitZArgs("ls-tree", ["-r", "--name-only", "HEAD", "--", ...paths])
+  );
+  if (listed.exitCode !== 0) throw unread();
+  return splitZStream(listed.stdout);
+};
+var readHead = (context, file2) => {
+  const text = showAt(context, "HEAD", file2);
+  if (text === void 0 && listHead(context, [file2]).includes(file2)) {
+    throw unread();
+  }
+  return text;
+};
+
 // src/audit/names-file.ts
 import path31 from "node:path";
 var MODULE_EXTENSIONS = [
@@ -32070,16 +32103,14 @@ var resolvesTo = (specifier, importer, target) => {
     (spelling) => (spelling === tail || spelling.endsWith(`/${tail}`)) && importer.startsWith(spelling.slice(0, -tail.length))
   );
 };
-var relativeImports = (text, importer) => [...text.matchAll(QUOTED)].map((match) => match[1] ?? "").filter((specifier) => specifier.startsWith(".")).flatMap((specifier) => {
-  const stem = withoutModuleExtension(
-    path31.posix.join(path31.posix.dirname(importer), specifier)
-  );
-  return MODULE_EXTENSIONS.flatMap((extension) => [
-    `${stem}${extension}`,
-    `${stem}/index${extension}`
-  ]);
-});
 var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path31.posix.extname(file2));
+var importedModules = (text, importer, files) => {
+  const specifiers = [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
+  return files.filter(
+    (file2) => isModulePath(file2) && specifiers.some((specifier) => resolvesTo(specifier, importer, file2))
+  );
+};
+var isSharedName = (file2) => SHARED_STEMS.includes(path31.posix.basename(file2, path31.posix.extname(file2)));
 var VARIABLE_ROOT = /\$\{?\w+\}?\//g;
 var SHELL_EXTENSIONS = [".bash", ".sh"];
 var namesBase = (text, importer, target) => {
@@ -32137,11 +32168,15 @@ var namesFile = (text, importer, target) => {
 
 // src/audit/fix-follow-through.ts
 var WIKI_PAGE = /^wiki\/.+\.md$/;
+var citedName = (anchor2) => {
+  const base = path32.posix.basename(anchor2);
+  return isSharedName(anchor2) || base === "package.json" ? `${path32.posix.basename(path32.posix.dirname(anchor2))}/${base}` : base;
+};
 var isWikiFollowThrough = (page, { anchors, listed, text }) => WIKI_PAGE.test(page) && (listed.has(page) || anchors.some(
-  (anchor2) => hasPath(text, anchor2) || hasWord(text, path32.posix.basename(anchor2))
+  (anchor2) => hasPath(text, anchor2) || hasWord(text, citedName(anchor2))
 ));
-var isCallerTest = (context, test, { anchors, text }) => (isTestFile(test) || test.includes("/__tests__/")) && relativeImports(text, test).some((module) => {
-  const moduleText = showAt(context, "HEAD", module);
+var isCallerTest = (context, test, { anchors, text }) => (isTestFile(test) || test.includes("/__tests__/")) && importedModules(text, test, listHead(context)).some((module) => {
+  const moduleText = readHead(context, module);
   return moduleText !== void 0 && anchors.some((anchor2) => namesFile(moduleText, module, anchor2));
 });
 var isFollowThrough = (context, file2, facts) => isWikiFollowThrough(file2, facts) || isCallerTest(context, file2, facts);
@@ -32152,7 +32187,7 @@ var EXPORT_DECLARATION = /\bexport\s+(?:(?:default|declare|abstract|async)\s+)*(
 var EXPORT_LIST = /\bexport\s+(?:type\s+)?\{([^}]*)\}/g;
 var SHELL_FUNCTION = /^[\t ]*(?:function[\t ]+)?([\w:-]+)[\t ]?\(\)/gm;
 var COMPOUND_NAME = /\w[./:-]\w/;
-var isSharedName = (text, name) => COMPOUND_NAME.test(name) || [...text.matchAll(EXPORT_DECLARATION), ...text.matchAll(SHELL_FUNCTION)].some(
+var isSharedName2 = (text, name) => COMPOUND_NAME.test(name) || [...text.matchAll(EXPORT_DECLARATION), ...text.matchAll(SHELL_FUNCTION)].some(
   (match) => match[1] === name
 ) || [...text.matchAll(EXPORT_LIST)].some(
   (match) => hasWord(match[1] ?? "", name)
@@ -32165,7 +32200,7 @@ var heldRenames = (context, files, renames) => {
   }));
   return renames.filter(
     ({ from, to }) => from !== "" && to !== "" && texts.some(
-      ({ after, before }) => isSharedName(before, from) && hasWord(before, from) && !hasWord(after, from) && hasWord(after, to)
+      ({ after, before }) => isSharedName2(before, from) && hasWord(before, from) && !hasWord(after, from) && hasWord(after, to)
     )
   );
 };
@@ -32183,6 +32218,22 @@ var changedByBranch = (context) => {
   );
   return diff.exitCode === 0 ? new Set(splitZStream(diff.stdout)) : void 0;
 };
+var changedByFixes = (context) => {
+  const diffs = context.state.fixes.filter((record2) => record2.isCommitted).map(
+    ({ after, before }) => git(
+      context,
+      ...gitZArgs("diff", [
+        "--name-only",
+        "--no-renames",
+        `${before}..${after}`
+      ])
+    )
+  );
+  return diffs.every((diff) => diff.exitCode === 0) ? diffs.flatMap((diff) => splitZStream(diff.stdout)) : void 0;
+};
+var withoutReportedSiblings = (context, findings) => findings.filter(
+  (finding) => finding.source !== "sibling" || isCarried(context, finding)
+);
 var recordUnchangedSiblings = (context, findings) => {
   const siblings = findings.filter(
     (finding) => finding.outcome === "open" && finding.isSibling === true
@@ -32283,7 +32334,7 @@ var recordMinors = (findings) => {
     }
   }
 };
-var anchorsOf = (context, finding) => finding.file === "" ? [...changedByBranch(context) ?? []] : [finding.trackedFile ?? finding.file];
+var anchorsOf = (context, finding) => finding.file === "" ? [...changedByBranch(context) ?? [], ...changedByFixes(context) ?? []] : [finding.trackedFile ?? finding.file];
 var isNamedBy = (context, finding, file2) => [finding.summary, finding.failureScenario, finding.direction ?? ""].some(
   (text) => hasPath(
     text.replaceAll(`${context.root}/`, "").replaceAll(`${context.mainRoot}/`, ""),
@@ -32300,7 +32351,7 @@ var isInBudget = (context, finding, {
   const anchors = anchorsOf(context, finding);
   if (anchors.includes(file2)) return true;
   if (file2 === MANIFEST) return false;
-  const before = showAt(context, "HEAD", file2);
+  const before = readHead(context, file2);
   if (before === void 0) return false;
   return anchors.some((anchor2) => namesFile(before, file2, anchor2)) || renames.some(({ from }) => hasWord(before, from)) || isFollowThrough(context, file2, { anchors, listed, text: before });
 };
@@ -32392,7 +32443,7 @@ var checkFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
     const reason = "git could not list what the fix changed";
     throw new FixAbandoned(`fix budget: ${reason}`, reason);
   }
-  if (targets.some((finding) => hasBudget(finding) && finding.file === "") && changedByBranch(session.context) === void 0) {
+  if (targets.some((finding) => hasBudget(finding) && finding.file === "") && (changedByBranch(session.context) === void 0 || changedByFixes(session.context) === void 0)) {
     const reason = "git could not list what the pull request changes";
     throw new FixAbandoned(`fix budget: ${reason}`, reason);
   }
@@ -32714,8 +32765,8 @@ var unofferedMachineryCheck = (context) => {
   }
   const paths = uncommittedPaths(context);
   if (paths === void 0) {
-    const unread = "the changed paths could not be read";
-    return unofferedMachinery(unread, unread);
+    const unread2 = "the changed paths could not be read";
+    return unofferedMachinery(unread2, unread2);
   }
   const file2 = paths.find((candidate2) => limit.isUnoffered(candidate2));
   if (file2 === void 0) return void 0;
@@ -33144,13 +33195,16 @@ var writeWholeRangeScope = (context, {
   isWholeRange: true
 });
 var toRecordFinding = ({
+  challenger,
   file: file2,
   id,
+  isCarriedChallenged,
   line,
   outcome,
   severity,
   summary
 }) => ({
+  ...challenger === void 0 && isCarriedChallenged !== true ? {} : { challenged: true },
   file: file2,
   id,
   ...line === void 0 ? {} : { line },
@@ -33955,7 +34009,10 @@ var runPrReview = async (context) => {
       const findings = addFindings(context, "pr-review", raw);
       context.state.hasPrReviewRun = true;
       if (reviewedHead !== "") context.state.prReviewedHead = reviewedHead;
-      logEvent(context, { findings: findings.length, kind: "pr-review" });
+      logEvent(context, {
+        findings: findings.filter((finding) => !isCarried(context, finding)).length,
+        kind: "pr-review"
+      });
       return findings;
     }
   }
@@ -34094,7 +34151,7 @@ var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps
     budget.checksLeft -= 1;
     const { found, neighboursFile } = await check2(context, range, step);
     if (found.length === 0) return span;
-    if (budget.checksLeft === 0) {
+    if (budget.checksLeft === 0 && round > 1) {
       recordLeft(
         context,
         found,
@@ -34431,6 +34488,7 @@ var fixAndHold = async (flow, label, findings) => {
   return fix;
 };
 var unjudged = (context, findings) => findings.filter((finding) => !isCarriedJudged(context, finding));
+var confirmedForRepair = (context, findings) => confirmedFindings(withoutReportedSiblings(context, findings));
 var withReopened = async (context, review) => {
   const { findings } = context.state;
   const fixed = findings.filter((finding) => finding.outcome === "fixed");
@@ -34490,7 +34548,7 @@ var judgeStanding = async (flow, why) => {
   const candidates = [.../* @__PURE__ */ new Set([...context.state.findings, ...heldOut])];
   heldOut.length = 0;
   parkProtectedCritical(candidates.filter(isProtectedCritical));
-  const standing = confirmedFindings(candidates);
+  const standing = confirmedForRepair(context, candidates);
   for (const finding of standing) {
     if (finding.outcome === "open") {
       const ruling = await steps.judgeFinding(context, finding, why);
@@ -34515,16 +34573,20 @@ var fixReview = async (flow, { label, maximumFixReviews }, { fix, review }) => {
   const { context } = flow;
   const step = maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
   const found = await reviewFix(flow, step, fix);
-  const major = confirmedFindings(found);
+  const major = confirmedForRepair(context, found);
   if (major.length === 0 || review === maximumFixReviews) return void 0;
-  return fixAndHold(flow, step, confirmedFindings(context.state.findings));
+  return fixAndHold(
+    flow,
+    step,
+    confirmedForRepair(context, context.state.findings)
+  );
 };
 var boundedFix = async (flow, findings, bound) => {
   const { label, maximumFixReviews } = bound;
   let fix = await fixAndHold(
     flow,
     label,
-    openFindings(findings)
+    openFindings(withoutReportedSiblings(flow.context, findings))
   );
   let review = 1;
   while (fix?.isCommitted === true && review <= maximumFixReviews) {

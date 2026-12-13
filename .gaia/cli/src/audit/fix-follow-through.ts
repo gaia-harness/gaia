@@ -4,9 +4,15 @@
  * a test that imports a direct caller.
  */
 import path from 'node:path';
-import {hasPath, hasWord, namesFile, relativeImports} from './names-file.js';
+import {listHead, readHead} from './fix-head.js';
+import {
+  hasPath,
+  hasWord,
+  importedModules,
+  isSharedName,
+  namesFile,
+} from './names-file.js';
 import type {FlowContext} from './state.js';
-import {showAt} from './step-helpers.js';
 import {isTestFile} from './tier.js';
 
 const WIKI_PAGE = /^wiki\/.+\.md$/;
@@ -16,6 +22,16 @@ export type FollowThroughFacts = {
   anchors: readonly string[];
   listed: ReadonlySet<string>;
   text: string;
+};
+
+// The shortest spelling that points at `anchor`: a name many folders share
+// takes its folder.
+const citedName = (anchor: string): string => {
+  const base = path.posix.basename(anchor);
+
+  return isSharedName(anchor) || base === 'package.json' ?
+      `${path.posix.basename(path.posix.dirname(anchor))}/${base}`
+    : base;
 };
 
 // A page cites a module by its bare name as often as by its path. A page that
@@ -29,8 +45,7 @@ const isWikiFollowThrough = (
   WIKI_PAGE.test(page) &&
   (listed.has(page) ||
     anchors.some(
-      (anchor) =>
-        hasPath(text, anchor) || hasWord(text, path.posix.basename(anchor))
+      (anchor) => hasPath(text, anchor) || hasWord(text, citedName(anchor))
     ));
 
 // A test that reaches an anchor through a module that imports it tests that
@@ -41,8 +56,8 @@ const isCallerTest = (
   {anchors, text}: FollowThroughFacts
 ): boolean =>
   (isTestFile(test) || test.includes('/__tests__/')) &&
-  relativeImports(text, test).some((module) => {
-    const moduleText = showAt(context, 'HEAD', module);
+  importedModules(text, test, listHead(context)).some((module) => {
+    const moduleText = readHead(context, module);
 
     return (
       moduleText !== undefined &&

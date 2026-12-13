@@ -349,6 +349,33 @@ describe('the specialist route', () => {
     });
   });
 
+  test('a sibling the fix reports parks with no fix or ruling of its own', async () => {
+    const run = harness({
+      reviews: {
+        'fix-review-1': [MAJOR],
+        'fix-review-2': [MAJOR],
+        review: [MAJOR],
+      },
+    });
+    const {runFix} = run.steps;
+    const sent: string[] = [];
+
+    run.steps.runFix = async (context, label, findings) => {
+      sent.push(...findings.map((entry) => entry.id));
+      const outcome = await runFix(context, label, findings);
+
+      if (label === 'review') {
+        raise(context, 'sibling', [MAJOR]);
+      }
+
+      return outcome;
+    };
+
+    await parksWith(run, /left open/);
+    expect(sent).toEqual(['review#1', 'fix-review-1#1']);
+    expect(run.log).not.toContain('judge sibling#1');
+  });
+
   test('Minors a fix review raises are not fixed and never reviewed again', async () => {
     const run = harness({reviews: {'fix-review-1': [MINOR], review: [MAJOR]}});
 

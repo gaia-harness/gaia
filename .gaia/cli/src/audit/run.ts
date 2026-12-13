@@ -14,7 +14,10 @@ import {settleAcceptedOverBudget} from './accept.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
-import {recordUnchangedSiblings} from './fix-siblings.js';
+import {
+  recordUnchangedSiblings,
+  withoutReportedSiblings,
+} from './fix-siblings.js';
 import type {FixOutcome} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -66,11 +69,17 @@ const unjudged = (
 ): Finding[] =>
   findings.filter((finding) => !isCarriedJudged(context, finding));
 
+// The findings this run may spend a fix or a ruling on.
+const confirmedForRepair = (
+  context: FlowContext,
+  findings: readonly Finding[]
+): Finding[] => confirmedFindings(withoutReportedSiblings(context, findings));
+
 // `found` adds to a review's findings the ones its re-reports reopened (that fix
-// did not hold) or raised to Critical or Major. A reopened one that this run or
-// an earlier one sent to a fix was already judged worth fixing, so only the new
-// and the raised are challenged; a Minor was never challenged, so a reopened one
-// that is raised is too, as is a settled one the raise reopened.
+// did not hold) or raised to Critical or Major. A reopened one that this run
+// sent to a fix, or that an earlier run challenged, is not challenged again, so
+// only the new and the raised are; a Minor was never challenged, so a reopened
+// one that is raised is too, as is a settled one the raise reopened.
 const withReopened = async (
   context: FlowContext,
   review: () => Promise<Finding[]>
@@ -161,7 +170,7 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
   heldOut.length = 0;
   parkProtectedCritical(candidates.filter(isProtectedCritical));
 
-  const standing = confirmedFindings(candidates);
+  const standing = confirmedForRepair(context, candidates);
 
   for (const finding of standing) {
     // A redirect edits the tree the next ruling reads, and an earlier
@@ -209,11 +218,15 @@ const fixReview = async (
   const step =
     maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
   const found = await reviewFix(flow, step, fix);
-  const major = confirmedFindings(found);
+  const major = confirmedForRepair(context, found);
 
   if (major.length === 0 || review === maximumFixReviews) return undefined;
 
-  return fixAndHold(flow, step, confirmedFindings(context.state.findings));
+  return fixAndHold(
+    flow,
+    step,
+    confirmedForRepair(context, context.state.findings)
+  );
 };
 
 // One review's findings through a fix and at most `maximumFixReviews` fix
@@ -227,7 +240,7 @@ const boundedFix = async (
   let fix: FixOutcome | undefined = await fixAndHold(
     flow,
     label,
-    openFindings(findings)
+    openFindings(withoutReportedSiblings(flow.context, findings))
   );
   let review = 1;
 

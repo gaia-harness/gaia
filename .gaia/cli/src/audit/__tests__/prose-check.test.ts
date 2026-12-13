@@ -135,8 +135,18 @@ describe('runProseCheck', () => {
       ],
     });
     context.proseBudget = {checksLeft: 1};
+    let fixes = 0;
 
-    await runProseCheck(context, 'head-1', noSteps);
+    // A loop whose first check is the last still gives its finding one fix.
+    await runProseCheck(context, 'head-1', {
+      runFix: async () => {
+        fixes += 1;
+
+        return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
+      },
+      runGate: async () => ({isPassing: true, logFile: '/gate.log'}),
+    });
+    expect(fixes).toBe(1);
     expect(context.state.findings.map((finding) => finding.outcome)).toEqual([
       'recorded',
     ]);

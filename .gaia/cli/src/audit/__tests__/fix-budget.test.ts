@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {changelogScopeCheck} from '../fix-companions.js';
 import {runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
 import {hasWord, namesFile} from '../names-file.js';
@@ -569,6 +570,31 @@ describe('findings with no budget', () => {
     await expect(run).resolves.toMatchObject({isCommitted: true});
   });
 
+  test("a final-gate repair may change a file the run's own fix committed", async () => {
+    const world = newWorld({
+      fixChanged: ['src/c.ts'],
+      headFiles: HEAD_FILES,
+    });
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {changes: ['src/c.ts']}),
+    ]);
+    const context = flowContext(effects, call);
+
+    context.state.fixes.push({
+      after: 'c1',
+      before: 'c0',
+      isCommitted: true,
+      label: 'review',
+      outcome: 'committed',
+      round: 1,
+    });
+
+    await expect(
+      runFix(context, 'final-gate', [finding({file: '', source: 'final-gate'})])
+    ).resolves.toMatchObject({isCommitted: true});
+  });
+
   test('a final-gate repair of an unrelated file parks', async () => {
     const {run} = await fixWith(['src/c.ts'], {
       target: finding({file: '', source: 'final-gate'}),
@@ -983,6 +1009,15 @@ describe('the CHANGELOG companion', () => {
         hunks,
       }),
     });
+
+  test('a failed change listing refuses the CHANGELOG.md check', () => {
+    const effects = worldEffects(newWorld({headDiffExit: 1}));
+    const {call} = scriptedCalls([]);
+
+    expect(changelogScopeCheck(flowContext(effects, call))?.message).toContain(
+      'could not list'
+    );
+  });
 
   test('an edit inside ## [Unreleased] commits', async () => {
     const {run} = await changelogFix('@@ -5 +5 @@\n');

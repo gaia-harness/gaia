@@ -3,8 +3,7 @@ import {z} from 'zod';
  * The prose loop: a read-only check of new prose against the criteria and
  * the prose elsewhere that names the same literals, a fix of what it finds,
  * a gate, and a recheck of that fix's hunks, until a check finds nothing. A
- * finding still standing after the last round parks, as does a fix that
- * cannot land: the loop never leaves a finding behind.
+ * finding a fix left standing is recorded for the lane.
  */
 import path from 'node:path';
 import {runFix} from './fix.js';
@@ -229,8 +228,9 @@ type ProseLoop = {
 /**
  * Checks `range`, then fixes, gates and rechecks each fix's hunks until a
  * check finds nothing. Returns the fixes' combined span, undefined when none
- * committed. A finding a fix left, or one the last round still found, is
- * recorded; a fix that changed approved wording parks inside `runFix`, and a
+ * committed. A finding a fix left, or one the last check finds on a fix's
+ * hunks, is recorded; a loop whose first check is the last still fixes what it
+ * finds. A fix that changed approved wording parks inside `runFix`, and a
  * budget with no check left to read the range parks here.
  */
 const proseLoop = async (
@@ -259,7 +259,9 @@ const proseLoop = async (
 
     if (found.length === 0) return span;
 
-    if (budget.checksLeft === 0) {
+    // A later round reads only what a prose fix wrote, so its findings have
+    // had their attempt; a first round's have not, even on the last check.
+    if (budget.checksLeft === 0 && round > 1) {
       recordLeft(
         context,
         found,

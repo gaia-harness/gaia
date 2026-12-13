@@ -28,6 +28,8 @@ export type World = {
   diffTreeExit: number;
   /** The fix verifier's ENFORCEMENT_PATHS. */
   enforcementPaths: string[];
+  /** Paths the run's own committed fixes changed (`before..after`). */
+  fixChanged: string[];
   /** Per gate step name, exit codes in order; a missing entry passes. */
   gate: Record<string, number[]>;
   gateOutput: Record<string, string>;
@@ -54,6 +56,8 @@ export type World = {
   runs: string[][];
   securityRuns: number[];
   staged: string[];
+  /** Files at HEAD whose `git show` fails though HEAD holds them. */
+  unreadable: string[];
   untracked: string[];
   /** Per verifier check, its errors; an empty list passes. */
   verdicts: string[][];
@@ -90,6 +94,7 @@ export const newWorld = (overrides: Partial<World> = {}): World => ({
   commitExit: 0,
   diffTreeExit: 0,
   enforcementPaths: [],
+  fixChanged: [],
   gate: {},
   gateOutput: {},
   gone: [],
@@ -102,6 +107,7 @@ export const newWorld = (overrides: Partial<World> = {}): World => ({
   runs: [],
   securityRuns: [],
   staged: [],
+  unreadable: [],
   untracked: [],
   verdicts: [],
   worthinessRoutes: [],
@@ -139,9 +145,22 @@ const answerAdd = (world: World, args: readonly string[]): ProcessResult => {
 const answerShow = (world: World, joined: string): ProcessResult => {
   if (world.headFiles === undefined) return ok();
 
-  const text = world.headFiles[joined.slice('show HEAD:'.length)];
+  const file = joined.slice('show HEAD:'.length);
+  const text = world.headFiles[file];
 
-  return text === undefined ? exit(128) : ok(text);
+  return text === undefined || world.unreadable.includes(file) ?
+      exit(128)
+    : ok(text);
+};
+
+// `ls-tree` of HEAD, over every file or the ones after `--`.
+const answerTree = (world: World, args: readonly string[]): ProcessResult => {
+  const paths = args.slice(args.indexOf('--') + 1);
+  const files = Object.keys(world.headFiles ?? {}).filter(
+    (file) => paths.length === 0 || paths.includes(file)
+  );
+
+  return ok(files.join('\0'));
 };
 
 // `base...head-1` is the pull request's own change, up to the head the audit
@@ -175,8 +194,12 @@ const answerListing = (
     return exit(world.headDiffExit, world.changed.join(separator));
   }
 
-  return listing.startsWith('diff --name-only --no-renames base...') ?
-      answerRangeListing(world, listing, separator)
+  if (listing.startsWith('diff --name-only --no-renames base...')) {
+    return answerRangeListing(world, listing, separator);
+  }
+
+  return /^diff --name-only --no-renames [^ .]+\.\.[^ .]+$/.test(listing) ?
+      ok(world.fixChanged.join(separator))
     : undefined;
 };
 
@@ -196,6 +219,8 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   if (joined.includes('--git-path index')) return ok(`${ROOT}/.git/index\n`);
 
   if (joined.startsWith('show HEAD:')) return answerShow(world, joined);
+
+  if (joined.includes(' ls-tree -z ')) return answerTree(world, args);
 
   if (joined.startsWith('diff -U0 ')) return ok(world.hunks);
 

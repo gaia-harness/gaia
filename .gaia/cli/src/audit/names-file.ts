@@ -74,25 +74,28 @@ const resolvesTo = (
   );
 };
 
-/** The repo paths a relative import in `importer`'s `text` may resolve to. */
-export const relativeImports = (text: string, importer: string): string[] =>
-  [...text.matchAll(QUOTED)]
-    .map((match) => match[1] ?? '')
-    .filter((specifier) => specifier.startsWith('.'))
-    .flatMap((specifier) => {
-      const stem = withoutModuleExtension(
-        path.posix.join(path.posix.dirname(importer), specifier)
-      );
-
-      return MODULE_EXTENSIONS.flatMap((extension) => [
-        `${stem}${extension}`,
-        `${stem}/index${extension}`,
-      ]);
-    });
-
 /** Whether `file` is code another module imports. */
 const isModulePath = (file: string): boolean =>
   MODULE_EXTENSIONS.includes(path.posix.extname(file));
+
+/** The modules among `files` that a quoted specifier in `importer`'s `text` resolves to. */
+export const importedModules = (
+  text: string,
+  importer: string,
+  files: readonly string[]
+): string[] => {
+  const specifiers = [...text.matchAll(QUOTED)].map((match) => match[1] ?? '');
+
+  return files.filter(
+    (file) =>
+      isModulePath(file) &&
+      specifiers.some((specifier) => resolvesTo(specifier, importer, file))
+  );
+};
+
+/** Whether `file`'s basename alone points at no particular file. */
+export const isSharedName = (file: string): boolean =>
+  SHARED_STEMS.includes(path.posix.basename(file, path.posix.extname(file)));
 
 // A shell root such as `$ROOT/` before a path says nothing about which file.
 const VARIABLE_ROOT = /\$\{?\w+\}?\//g;

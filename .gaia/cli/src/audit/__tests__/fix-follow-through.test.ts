@@ -25,9 +25,31 @@ const HEAD_FILES = {
 
 const NEIGHBOURS = `${AUDIT}/neighbours.json`;
 
-/** One fix of the default finding that also changes `other`. */
-const fixAlso = (other: string) => {
-  const world = newWorld({headFiles: HEAD_FILES});
+// The same shapes in an app that imports its caller through `~/`, under a
+// finding in a file whose basename many folders share.
+const APP_FILES = {
+  'apps/web/app/routes/b.test.tsx': "import B from '~/routes/b';\n",
+  'apps/web/app/routes/b.tsx': "import {a} from '~/services/a';\n",
+  'apps/web/app/services/a.ts': 'export const a = 1;\n',
+  'apps/web/app/services/index.ts': 'export const all = 1;\n',
+  'wiki/Folder.md': 'See `services/index.ts`.\n',
+  'wiki/Router.md': 'Each route has an `index.ts`.\n',
+};
+
+/** One fix of `target` that also changes `other`. */
+const fixAlso = (
+  other: string,
+  {
+    headFiles = HEAD_FILES,
+    target = finding(),
+    unreadable = [],
+  }: {
+    headFiles?: Record<string, string>;
+    target?: ReturnType<typeof finding>;
+    unreadable?: string[];
+  } = {}
+) => {
+  const world = newWorld({headFiles, unreadable});
   const effects = worldEffects(world);
 
   effects.files.set(
@@ -37,7 +59,7 @@ const fixAlso = (other: string) => {
       truncated: false,
     })
   );
-  const changes = ['src/a.ts', other];
+  const changes = [target.file, other];
   const {call} = scriptedCalls([
     fixer(world, effects, {
       changes,
@@ -45,7 +67,6 @@ const fixAlso = (other: string) => {
     }),
   ]);
   const context = flowContext(effects, call, {neighboursFile: NEIGHBOURS});
-  const target = finding();
 
   return {run: runFix(context, 'round-1', [target]), target};
 };
@@ -76,4 +97,36 @@ describe('the follow-through a fix may make', () => {
       expect(target.outcome).toBe('scope-exceeded');
     }
   );
+
+  test('a fix that also changes a test importing a caller through ~/ commits', async () => {
+    const {run} = fixAlso('apps/web/app/routes/b.test.tsx', {
+      headFiles: APP_FILES,
+      target: finding({file: 'apps/web/app/services/a.ts'}),
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test.each([
+    ['its folder and name commits', 'wiki/Folder.md', 'fixed'],
+    ['only a shared basename parks', 'wiki/Router.md', 'scope-exceeded'],
+  ])('a wiki page holding %s', async (_kind, page, outcome) => {
+    const {run, target} = fixAlso(page, {
+      headFiles: APP_FILES,
+      target: finding({file: 'apps/web/app/services/index.ts'}),
+    });
+
+    await run.catch(() => {});
+    expect(target.outcome).toBe(outcome);
+  });
+
+  test('a file git cannot read abandons the fix and marks no scope park', async () => {
+    const {run, target} = fixAlso('src/b.ts', {unreadable: ['src/b.ts']});
+
+    await expect(run).resolves.toMatchObject({
+      abandoned: {message: expect.stringContaining('could not read')},
+      isCommitted: false,
+    });
+    expect(target.outcome).not.toBe('scope-exceeded');
+  });
 });

@@ -15,7 +15,10 @@ const RE_REPORT = {
   summary: 'again',
 };
 
-const carrying = (outcome: Finding['outcome']): FlowContext => {
+const carrying = (
+  outcome: Finding['outcome'],
+  {isChallenged = true}: {isChallenged?: boolean} = {}
+): FlowContext => {
   const context = flowContext(
     fakeEffects({
       onRun: ({args, command}) => {
@@ -37,6 +40,7 @@ const carrying = (outcome: Finding['outcome']): FlowContext => {
     paths: ['src/b.ts'],
     priorFindings: [
       {
+        ...(isChallenged ? {challenged: true} : {}),
         file: 'src/b.ts',
         id: 'review#4',
         outcome,
@@ -79,14 +83,16 @@ test('the review event counts only the findings no earlier run carried', async (
 });
 
 test.each([
-  ['fixed', []],
-  ['scope-exceeded', []],
-  // Left open, so no run is known to have judged it.
-  ['open', ['review#4']],
+  ['fixed', true, []],
+  ['scope-exceeded', true, []],
+  // Left open, so no run is known to have sent it to a fix.
+  ['open', true, ['review#4']],
+  // The default audit fixes a Major with no challenger.
+  ['fixed', false, ['review#4']],
 ] as const)(
-  'a carried %s Major a review re-reports is challenged as %j',
-  async (outcome, challenged) => {
-    const context = carrying(outcome);
+  'a carried %s Major (challenged: %s) a review re-reports is challenged as %j',
+  async (outcome, isChallenged, challenged) => {
+    const context = carrying(outcome, {isChallenged});
     const asked: string[] = [];
     const steps = {
       challengeFindings: async (_context, findings) => {

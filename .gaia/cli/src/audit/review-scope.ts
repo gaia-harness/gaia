@@ -214,13 +214,18 @@ export const writeWholeRangeScope = (
 });
 
 const toRecordFinding = ({
+  challenger,
   file,
   id,
+  isCarriedChallenged,
   line,
   outcome,
   severity,
   summary,
 }: Finding): RecordFinding => ({
+  ...(challenger === undefined && isCarriedChallenged !== true ?
+    {}
+  : {challenged: true}),
   file,
   id,
   ...(line === undefined ? {} : {line}),

@@ -7,6 +7,7 @@ import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {findingClass} from './fix-commit.js';
 import type {FixSession} from './fix-session.js';
 import {readResult} from './fix-session.js';
+import {isCarried} from './re-report.js';
 import {repoRelative} from './repo-relative.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
@@ -30,6 +31,41 @@ export const changedByBranch = (
 
   return diff.exitCode === 0 ? new Set(splitZStream(diff.stdout)) : undefined;
 };
+
+/**
+ * The paths the run's own committed fixes changed; undefined when git cannot
+ * list them.
+ */
+export const changedByFixes = (context: FlowContext): string[] | undefined => {
+  const diffs = context.state.fixes
+    .filter((record) => record.isCommitted)
+    .map(({after, before}) =>
+      git(
+        context,
+        ...gitZArgs('diff', [
+          '--name-only',
+          '--no-renames',
+          `${before}..${after}`,
+        ])
+      )
+    );
+
+  return diffs.every((diff) => diff.exitCode === 0) ?
+      diffs.flatMap((diff) => splitZStream(diff.stdout))
+    : undefined;
+};
+
+/**
+ * `findings` without the siblings a fix of this run reported: those only park.
+ * One an earlier run carried is this run's to fix.
+ */
+export const withoutReportedSiblings = (
+  context: FlowContext,
+  findings: readonly Finding[]
+): Finding[] =>
+  findings.filter(
+    (finding) => finding.source !== 'sibling' || isCarried(context, finding)
+  );
 
 /**
  * Records an open finding the review marked as repeating another's defect in a

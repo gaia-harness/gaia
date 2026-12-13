@@ -79,6 +79,8 @@ export type Finding = {
   failureScenario: string;
   file: string;
   id: string;
+  /** Carried from an earlier run whose challenger ruled on it. */
+  isCarriedChallenged?: boolean;
   /**
    * The reviewer's own security flag. `isSecurity` is this flag or this run's
    * shared-file rule (`run-security.ts`), recomputed as findings are added and

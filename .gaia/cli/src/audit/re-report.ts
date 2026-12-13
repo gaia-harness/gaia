@@ -57,13 +57,14 @@ export const isCarried = (context: FlowContext, {id}: Finding): boolean =>
   carriedFindings(context).some((prior) => prior.id === id);
 
 /**
- * Whether a carried finding was a Critical or Major that run had already sent
- * to a fix, so its re-report is not challenged a second time.
+ * Whether a carried finding was a Critical or Major that run had challenged and
+ * sent to a fix, so its re-report is not challenged a second time.
  */
 export const isCarriedJudged = (context: FlowContext, {id}: Finding): boolean =>
   carriedFindings(context).some(
     (prior) =>
       prior.id === id &&
+      prior.challenged === true &&
       (prior.outcome === 'fixed' || prior.outcome === 'scope-exceeded') &&
       isCriticalOrMajor(prior)
   );
@@ -90,6 +91,7 @@ const adoptCarried = (
     ...(trackedFile === undefined ? {} : {trackedFile}),
     id: prior.id,
     isSecurity: false,
+    ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
     notes: ['carried from an earlier run'],
     // A settled outcome stays, and a finding parked unfixed stays open: only a
@@ -191,6 +193,7 @@ export const absorbReReport = (
       original.outcome = 'open';
       delete original.challenger;
       delete original.challengerText;
+      delete original.isCarriedChallenged;
       delete original.question;
       delete original.refutation;
     }
