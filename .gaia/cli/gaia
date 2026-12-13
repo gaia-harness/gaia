@@ -32700,7 +32700,8 @@ var runSecurityTest = async (session, file2) => {
   logEvent(session.context, { file: file2, isPassing, kind: "security-test" });
   return isPassing;
 };
-var holdOutRedTest = (session, test, snapshot) => {
+var holdOutRedTest = (session, test, { preRed, snapshot }) => {
+  revertDelta(session, preRed);
   restoreFromTree(session, snapshot, test.file);
   session.securityPaths = session.securityPaths.filter(
     (file2) => file2 !== test.file
@@ -32741,6 +32742,7 @@ var runWrittenTest = async (session, test, snapshot) => {
     });
     return;
   }
+  const preRed = workingTreeId(session, "security-red");
   await continueFixer(session, "fixer-security-red", {
     FILE: test.file,
     TITLE: test.title
@@ -32754,7 +32756,7 @@ var runWrittenTest = async (session, test, snapshot) => {
     });
     return;
   }
-  holdOutRedTest(session, test, snapshot);
+  holdOutRedTest(session, test, { preRed, snapshot });
 };
 var writeOne = async (session, behavior, index) => {
   const snapshot = workingTreeId(session, `writer-${index}`);

@@ -11,6 +11,7 @@ import {
   newWorld,
   scriptedCalls,
   worldEffects,
+  writer,
 } from './fix-world.js';
 
 const commits = (world: World): string[][] =>
@@ -305,6 +306,54 @@ describe('findings with no budget', () => {
         }),
       ])
     ).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test("a failed red fix is reverted, so a held-out test's repair parks nothing", async () => {
+    const testFile = 'src/x.test.ts';
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      securityRuns: [1, 1],
+      writerDelta: ['src/c.ts'],
+    });
+    const effects = worldEffects(world);
+    const before = 'export const unrelated = 2;\n';
+    const {files, run} = effects;
+
+    // The world keeps no trees, so the restore of the red fix's path is played here.
+    effects.run = (command, args, options) => {
+      const result = run(command, args, options);
+
+      if (args.includes('cat-file') && args.at(-1)?.endsWith(':src/c.ts')) {
+        return {...result, exitCode: 0};
+      }
+
+      if (args.includes('restore') && args.at(-1) === 'src/c.ts') {
+        files.set('/tree/src/c.ts', before);
+        world.changed = world.changed.filter((file) => file !== 'src/c.ts');
+      }
+
+      return result;
+    };
+    files.set('/tree/src/c.ts', before);
+    const redFix = fixer(world, effects, {changes: ['src/a.ts', 'src/c.ts']});
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      }),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      (spec) => {
+        files.set('/tree/src/c.ts', 'export const guarded = 2;\n');
+
+        return redFix(spec);
+      },
+    ]);
+    const target = finding({severity: 'Critical'});
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', [target])
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(target.outcome).not.toBe('scope-exceeded');
+    expect(files.get('/tree/src/c.ts')).toBe(before);
   });
 
   test('a final-gate repair may change a caller of a file the pull request changes', async () => {

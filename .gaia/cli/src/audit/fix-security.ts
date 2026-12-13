@@ -152,8 +152,12 @@ const runSecurityTest = async (
 const holdOutRedTest = (
   session: FixSession,
   test: WrittenTest,
-  snapshot: string
+  {preRed, snapshot}: {preRed: string; snapshot: string}
 ): void => {
+  // The failed red fix leaves no repair behind: the finding raised here stays
+  // open for a later round, and left in this fix its edits would be charged to
+  // a budgeted finding beside it.
+  revertDelta(session, preRed);
   restoreFromTree(session, snapshot, test.file);
   session.securityPaths = session.securityPaths.filter(
     (file) => file !== test.file
@@ -203,6 +207,8 @@ const runWrittenTest = async (
     return;
   }
 
+  const preRed = workingTreeId(session, 'security-red');
+
   await continueFixer(session, 'fixer-security-red', {
     FILE: test.file,
     TITLE: test.title,
@@ -219,7 +225,7 @@ const runWrittenTest = async (
     return;
   }
 
-  holdOutRedTest(session, test, snapshot);
+  holdOutRedTest(session, test, {preRed, snapshot});
 };
 
 const writeOne = async (
