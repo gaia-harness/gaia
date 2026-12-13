@@ -31990,11 +31990,7 @@ import path36 from "node:path";
 // src/audit/fix-budget.ts
 import path31 from "node:path";
 var CHANGELOG = "CHANGELOG.md";
-var COMPANIONS = [
-  CHANGELOG,
-  ".gaia/manifest.json",
-  ".gaia/release-exclude"
-];
+var COMPANIONS = [CHANGELOG, ".gaia/manifest.json"];
 var recordMinors = (findings) => {
   for (const finding of findings) {
     if (finding.outcome === "open" && !isCriticalOrMajor(finding) && finding.source !== PROSE_SOURCE) {
@@ -32106,9 +32102,16 @@ var checkFixBudget = (session, targets) => {
     { findingIds: findings.map((finding) => finding.id), kind: "fix-budget" }
   );
 };
-var NO_MANIFEST_COMMAND = "\0no-manifest-command";
-var manifestCommand = (context) => context.isMaintainerRepo ? path31.join(context.root, ".gaia/cli/gaia-maintainer") : NO_MANIFEST_COMMAND;
-var dropManifestLine = (prompt) => prompt.split("\n").filter((line) => !line.includes(NO_MANIFEST_COMMAND)).join("\n");
+var MANIFEST_PROMPT = "maintainer-fixer-manifest";
+var manifestPrompt = (context) => {
+  const file2 = path31.join(
+    context.machineryRoot,
+    ".gaia/audit/prompts",
+    `${MANIFEST_PROMPT}.md`
+  );
+  return context.isMaintainerRepo && context.effects.readFile(file2) !== void 0 ? `
+${readPrompt(context, MANIFEST_PROMPT, { ROOT: context.root })}` : "";
+};
 var unreleasedSpan = (text) => {
   const lines2 = text.split("\n");
   const start = lines2.findIndex((line) => line.startsWith("## [Unreleased]"));
@@ -33061,23 +33064,20 @@ var fixAndCommit = async (session, {
 }) => {
   const protectedPrompt = session.context.isUnattendedAutonomy ? `
 ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
-  session.fixerPrompt = dropManifestLine(
-    readPrompt(session.context, "fixer", {
-      APPROVED_FILE: session.context.approvedFile ?? "",
-      BRIEF_FILE: session.context.briefFile,
-      DISPOSITIONS: session.dispositionsFile,
-      ENFORCEMENT_PATHS: enforcementPromptList(
-        enforcementPaths,
-        session.context.machineryRoot
-      ),
-      MANIFEST_COMMAND: manifestCommand(session.context),
-      NEIGHBOURS_FILE: await fixerNeighbours(session.context, session.round),
-      RESULT: session.resultFile,
-      ROOT: session.context.root,
-      ROUND: String(session.round),
-      TREE: gitText(session.context, "rev-parse", "HEAD^{tree}")
-    })
-  ) + protectedPrompt;
+  session.fixerPrompt = readPrompt(session.context, "fixer", {
+    APPROVED_FILE: session.context.approvedFile ?? "",
+    BRIEF_FILE: session.context.briefFile,
+    DISPOSITIONS: session.dispositionsFile,
+    ENFORCEMENT_PATHS: enforcementPromptList(
+      enforcementPaths,
+      session.context.machineryRoot
+    ),
+    NEIGHBOURS_FILE: await fixerNeighbours(session.context, session.round),
+    RESULT: session.resultFile,
+    ROOT: session.context.root,
+    ROUND: String(session.round),
+    TREE: gitText(session.context, "rev-parse", "HEAD^{tree}")
+  }) + protectedPrompt + manifestPrompt(session.context);
   const first = await callFixer(session, session.fixerPrompt);
   if (!first.isOk && session.fixerSession === void 0) {
     await restartFixer(session);

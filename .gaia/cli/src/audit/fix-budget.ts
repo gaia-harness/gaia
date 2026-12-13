@@ -11,6 +11,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass} from './fix-commit.js';
 import type {FixSession} from './fix-session.js';
 import {readJson, readResult, trackedChanges} from './fix-session.js';
+import {readPrompt} from './model.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, PROSE_SOURCE} from './state.js';
 import {git, isRecord, showAt, stringOrEmpty} from './step-helpers.js';
@@ -18,12 +19,8 @@ import {git, isRecord, showAt, stringOrEmpty} from './step-helpers.js';
 const CHANGELOG = 'CHANGELOG.md';
 
 // Text a fix may make false and must then correct: the changelog entry and the
-// release manifest's ship-or-withhold answers for a file the fix adds.
-const COMPANIONS: readonly string[] = [
-  CHANGELOG,
-  '.gaia/manifest.json',
-  '.gaia/release-exclude',
-];
+// release manifest's ship answer for a file the fix adds.
+const COMPANIONS: readonly string[] = [CHANGELOG, '.gaia/manifest.json'];
 
 /**
  * Records every open Minor in `findings` for the lane instead of fixing it.
@@ -237,24 +234,25 @@ export const checkFixBudget = (
   );
 };
 
-// Fills the fixer prompt's manifest line where no maintainer CLI exists, so
-// `dropManifestLine` can find the line and drop it.
-const NO_MANIFEST_COMMAND = '\u0000no-manifest-command';
+const MANIFEST_PROMPT = 'maintainer-fixer-manifest';
 
-/** The release-manifest CLI the fixer may run, in the maintainer repo only. */
-export const manifestCommand = (
-  context: Pick<FlowContext, 'isMaintainerRepo' | 'root'>
-): string =>
-  context.isMaintainerRepo ?
-    path.join(context.root, '.gaia/cli/gaia-maintainer')
-  : NO_MANIFEST_COMMAND;
+/**
+ * The fixer's release-manifest instruction, appended in the maintainer repo
+ * only; empty when the merge base predates its prompt.
+ */
+export const manifestPrompt = (context: FlowContext): string => {
+  const file = path.join(
+    context.machineryRoot,
+    '.gaia/audit/prompts',
+    `${MANIFEST_PROMPT}.md`
+  );
 
-/** The filled fixer prompt without its manifest line where none applies. */
-export const dropManifestLine = (prompt: string): string =>
-  prompt
-    .split('\n')
-    .filter((line) => !line.includes(NO_MANIFEST_COMMAND))
-    .join('\n');
+  return (
+      context.isMaintainerRepo && context.effects.readFile(file) !== undefined
+    ) ?
+      `\n${readPrompt(context, MANIFEST_PROMPT, {ROOT: context.root})}`
+    : '';
+};
 
 // The 1-based line span of `## [Unreleased]` in `text`, heading included.
 const unreleasedSpan = (

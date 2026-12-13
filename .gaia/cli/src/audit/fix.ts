@@ -10,8 +10,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {
   changelogScopeCheck,
   checkFixBudget,
-  dropManifestLine,
-  manifestCommand,
+  manifestPrompt,
   recordMinors,
 } from './fix-budget.js';
 import {applyDispositions, commitAndPush} from './fix-commit.js';
@@ -206,23 +205,22 @@ const fixAndCommit = async (
     : '';
 
   session.fixerPrompt =
-    dropManifestLine(
-      readPrompt(session.context, 'fixer', {
-        APPROVED_FILE: session.context.approvedFile ?? '',
-        BRIEF_FILE: session.context.briefFile,
-        DISPOSITIONS: session.dispositionsFile,
-        ENFORCEMENT_PATHS: enforcementPromptList(
-          enforcementPaths,
-          session.context.machineryRoot
-        ),
-        MANIFEST_COMMAND: manifestCommand(session.context),
-        NEIGHBOURS_FILE: await fixerNeighbours(session.context, session.round),
-        RESULT: session.resultFile,
-        ROOT: session.context.root,
-        ROUND: String(session.round),
-        TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
-      })
-    ) + protectedPrompt;
+    readPrompt(session.context, 'fixer', {
+      APPROVED_FILE: session.context.approvedFile ?? '',
+      BRIEF_FILE: session.context.briefFile,
+      DISPOSITIONS: session.dispositionsFile,
+      ENFORCEMENT_PATHS: enforcementPromptList(
+        enforcementPaths,
+        session.context.machineryRoot
+      ),
+      NEIGHBOURS_FILE: await fixerNeighbours(session.context, session.round),
+      RESULT: session.resultFile,
+      ROOT: session.context.root,
+      ROUND: String(session.round),
+      TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
+    }) +
+    protectedPrompt +
+    manifestPrompt(session.context);
 
   const first = await callFixer(session, session.fixerPrompt);
 

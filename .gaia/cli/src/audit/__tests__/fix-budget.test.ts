@@ -206,10 +206,7 @@ describe('the release-manifest line', () => {
     );
   });
 
-  test('an adopter repo drops the manifest line whole', async () => {
-    const prompt = await fixerPrompt(false);
-
-    expect(prompt).not.toContain('release manifest');
-    expect(prompt).not.toContain('\u0000');
+  test('an adopter repo gets no manifest line', async () => {
+    await expect(fixerPrompt(false)).resolves.not.toContain('release manifest');
   });
 });
