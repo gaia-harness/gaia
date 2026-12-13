@@ -22,8 +22,9 @@
 # equal the baseline's, or equal the current HEAD's and every commit between
 # the baseline HEAD and the current HEAD that touches it is reachable from a
 # remote default branch or a ref that existed at the epoch's start, or is
-# patch-identical to a commit that was. That covers a merge or pull of main, a
-# checkout, a rebase and a fast-forward; an amended or new commit is not one.
+# patch-identical to a commit reachable from the baseline HEAD or such a ref.
+# That covers a merge or pull of main, a checkout, a rebase and a fast-forward;
+# an amended or new commit is not one.
 # A commit that fails this is recorded under refs/gaia/autonomy-held/, and
 # autonomy-park.sh does not push a branch that carries one.
 #
@@ -407,7 +408,8 @@ default_revisions() {
     refs/remotes/upstream/HEAD refs/remotes/upstream/main refs/remotes/upstream/master
 }
 
-# epoch_tips: the commits that existed at the epoch's start.
+# epoch_tips: the commits every branch, remote-tracking ref, tag and worktree
+# HEAD named at the epoch's start.
 epoch_tips() {
   anchor_holds "$EPOCH_DIRECTORY/tips" || return 1
   cat "$EPOCH_DIRECTORY/tips"
@@ -425,8 +427,9 @@ fresh_head() {
   git -C "$1" rev-parse -q --verify "${made##*$'\n'}^1" || printf '\n'
 }
 
-# baseline_write <tree> <file> [fresh]: record the tree's HEAD, the time and
-# every dirty, untracked or ignored protected path (none when fresh).
+# baseline_write <tree> <file> [fresh]: record the tree's HEAD (fresh_head's
+# commit when fresh), the time and every dirty, untracked or ignored protected
+# path with its index entry (none when fresh).
 baseline_write() {
   local tree="$1" file="$2" head record path state index stream=''
   head=$(git -C "$tree" rev-parse -q --verify HEAD) || head=''
@@ -569,7 +572,7 @@ revisions() {
 # commits_explained <tree> <base head> <head> <path>: rc 0 when every commit in
 # between that touches the path is on a remote default branch, existed at the
 # epoch's start, or is patch-identical to one that did; 1 when one is not, the
-# others named in UNEXPLAINED; 2 on error.
+# unexplained ones named in UNEXPLAINED; 2 on error.
 UNEXPLAINED=''
 commits_explained() {
   local default tips made known='' identity commit
@@ -658,7 +661,7 @@ commit_report() {
   for commit in $3; do
     git -C "$1" rev-parse -q --verify "refs/gaia/autonomy-held/$commit" >/dev/null 2>&1 && continue
     git -C "$1" update-ref "refs/gaia/autonomy-held/$commit" "$commit" || return 1
-    VIOLATIONS="$VIOLATIONS"$'\n'"- $1/$2: commit $commit changes it and nothing explains that commit. The branch still carries it, so the park does not push it; a human drops it, or accepts it with: git update-ref -d refs/gaia/autonomy-held/$commit"
+    VIOLATIONS="$VIOLATIONS"$'\n'"- $1/$2: commit $commit changes it and nothing explains that commit. The branch still carries it, so the park does not push it; a human drops it, or accepts it with: git -C $(printf '%q' "$1") update-ref -d refs/gaia/autonomy-held/$commit"
   done
 }
 
@@ -792,7 +795,7 @@ sweep_once() {
         esac
       fi
     fi
-    # What the merge, cherry-pick or revert in progress itself wrote.
+    # What the merge, rebase, cherry-pick or revert in progress itself wrote.
     if [ "$operation" = true ] && [ "$current" != "$trusted" ]; then
       head_entry=$(head_state "$tree" "$OPERATION_TREE" "$path") || return 1
       if [ "$current" = "$head_entry" ]; then

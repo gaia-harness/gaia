@@ -11,7 +11,8 @@
 # A reference counts when a non-comment line names a tracked file ending in
 # .sh, .mjs, .js or .cjs (or the CLI bundle, .gaia/cli/gaia and
 # gaia-maintainer) after `.`, `source`, `bash`, `sh`, `node` or `exec`, or as
-# the first word of a command, quoted or not, behind a directory variable.
+# the first word of a command, quoted or not, behind a directory variable, or
+# is assigned to a variable the file then sources or executes.
 # The directory part is resolved against the script's own folder and the repo
 # root, whichever names a tracked file, else every tracked file whose path ends
 # in it. A reference behind a variable that names no tracked file is printed as
@@ -49,7 +50,7 @@ normalize() {
   printf '%s' "${out[*]-}"
 }
 
-# resolve <file> <token>: print the tracked path the token names, if any.
+# resolve <file> <token>: print each tracked path the token names, one per line.
 resolve() {
   local directory="${1%/*}" token="$2" tail candidate
   [ "$directory" != "$1" ] || directory=.

@@ -17,7 +17,9 @@
 #
 #   1. saves resumable state: a `## Parked` section in the run folder's
 #      STATE.md (.gaia/local/runs/<branch key>/), replacing any earlier one
-#   2. pushes the branch to origin
+#   2. pushes the branch to origin, unless the branch carries a commit the
+#      autonomy sweep holds (refs/gaia/autonomy-held/) that the default branch
+#      does not; then it says so on stderr and in STATE.md
 #   3. comments on the PR, when there is one and --no-comment is absent, with
 #      the reason's headline, the detail and how to resume, or with the text
 #      of --body-file (the audit driver's park comment). The comment is
