@@ -6,8 +6,8 @@
  * (`fix-follow-through.ts`) and the release companions
  * (`fix-companions.ts`). A finding that names no file (a final-gate repair
  * among them) takes the pull request's changed files and those the run's
- * committed fixes changed in place of one. A path in any budgeted entry's
- * budget is in the fix's budget.
+ * committed fixes changed in place of one. A path in any budgeted finding's
+ * budget is in the fix's budget, whichever entry lists it.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';

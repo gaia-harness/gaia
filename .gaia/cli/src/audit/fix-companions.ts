@@ -109,7 +109,7 @@ const addsEntry = (diff: string): boolean =>
 
 /**
  * Abandons the fix when it changed CHANGELOG.md outside `## [Unreleased]`,
- * added an entry to it, or created one: the fixer may correct the entry its own
+ * added an entry to it, or created the file: the fixer may correct the entry its own
  * change made false, never a released section, and never write a new entry.
  */
 export const changelogScopeCheck = (
