@@ -5,10 +5,10 @@
 #
 # Private to .gaia/tests/verify-harness.sh: the steps only one mode takes (the
 # release-bookkeeping replacement run in branch mode, round mode's delta and
-# push mode's per-commit loop) and the steps before and between the checks (the
-# untracked-file warning, the tool probes and the line-limit step). Sourced by
-# that runner after verify-harness-lib.sh, whose helpers it calls. Defines
-# functions only.
+# push mode's per-commit loop), the steps before and between the checks (the
+# untracked-file warning and the tool probes) and the line-limit check.
+# Sourced by that runner after verify-harness-lib.sh, whose helpers it calls.
+# Defines functions only.
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
 
