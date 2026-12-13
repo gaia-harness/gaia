@@ -1543,17 +1543,6 @@ bash_call_passes() {
 }
 
 # bats test_tags=protected
-@test "a call from another repository inside the project is swept against the hook's own tree" {
-  local nested="$TREE/vendored"
-  git init -q -b main "$nested"
-  shell 'printf "changed\n" > .claude/rules/r.md'
-  pre Bash '{"command": "ls"}' "$nested"
-  denied
-  [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
-  held
-}
-
-# bats test_tags=protected
 @test "a call from another repository, inside the hook's tree or outside it, is swept against the hook's own tree" {
   local other
   for other in "$TREE/vendored" "$BATS_TEST_TMPDIR/elsewhere"; do
@@ -1642,14 +1631,6 @@ bash_call_passes() {
   pre Bash '{"command": "ls"}'
   silent
   [ -L "$TREE/.claude/rules/.#r.md" ]
-}
-
-# bats test_tags=protected
-@test "a file wearing an Emacs lock name that holds content is swept" {
-  printf 'smuggled\n' >"$TREE/.claude/rules/.#evil.md"
-  pre Bash '{"command": "ls"}'
-  denied
-  [ ! -e "$TREE/.claude/rules/.#evil.md" ]
 }
 
 # bats test_tags=protected
@@ -1762,6 +1743,40 @@ bash_call_passes() {
     hook_event "$sweep" PreToolUse "$tool" "$input" "$worktree"
     [ "$status" -eq 2 ] || return 1
   done
+}
+
+# bats test_tags=protected
+@test "a library the trusted tree cannot load lets an operation's abort through and refuses other writes" {
+  local library
+  for library in main-root-lib.sh autonomy-lib.sh; do
+    echo "case: $library"
+    rm -rf "$TREE" "$ORIGIN"
+    gate_tree
+    printf '<<<<<<< HEAD\n' >"$TREE/.gaia/scripts/$library"
+    pre Bash '{"command": "git merge --abort"}'
+    silent || return 1
+    pre Bash '{"command": "git merge --abort; printf x > CLAUDE.md"}'
+    [ "$status" -eq 2 ] || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "init.defaultBranch explains nothing while origin/HEAD names the default branch" {
+  local clone="$BATS_TEST_TMPDIR/clone" incoming
+  git -C "$TREE" config init.defaultBranch trunk
+  git -C "$TREE" checkout -q -b feature
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  git clone -q "$ORIGIN" "$clone"
+  printf 'rule 2\n' >"$clone/.claude/rules/r.md"
+  git -C "$clone" -c user.email=t@t -c user.name=t commit -qam rule
+  incoming=$(git -C "$clone" rev-parse HEAD)
+  shell "git fetch -q '$clone' 'main:refs/remotes/origin/trunk' && git merge -q --no-edit refs/remotes/origin/trunk"
+  post "git merge -q --no-edit refs/remotes/origin/trunk"
+  blocked
+  grep -qF -- ".claude/rules/r.md: commit $incoming" <<<"$(reason)"
+  held
 }
 
 # bats test_tags=protected

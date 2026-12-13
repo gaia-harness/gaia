@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The autonomy sweep. The full header follows the switch-off fast exit below:
-# bash reads a script as it runs it, so a merge that conflicts in the header or
-# anywhere after that exit cannot refuse a call while the switch is off.
+# bash reads a script as it runs it, so where that exit answers, a merge that
+# conflicts in the header or anywhere after it cannot refuse a call while the
+# switch is off. A tree that takes the resolver still parses the header.
 set -uo pipefail
 # A `git status` that refreshes the index takes index.lock, which another
 # session's sweep would read as a git operation in progress.
@@ -179,8 +180,9 @@ fi
 # to the protected set (.gaia/autonomy-protected-paths.json) on disk, never how
 # a command is spelled. It runs on PreToolUse for every tool, PostToolUse and
 # PostToolUseFailure for Bash, Stop, SubagentStop, SessionStart and
-# ConfigChange. With the switch off it drains its payload unparsed and exits
-# without loading a library. .githooks/pre-commit runs it with --commit-check, which
+# ConfigChange. With the switch off it drains its payload unparsed and exits;
+# only a tree whose own .gaia/local does not answer loads main-root-lib.sh
+# first. .githooks/pre-commit runs it with --commit-check, which
 # refuses Claude's commit of a protected change while the switch is live, so
 # one call cannot commit and push it before any sweep sees it.
 #
@@ -258,8 +260,9 @@ fi
 # never read as clean. With the switch file present and jq missing, every call
 # but a read is refused. A crashed or timed-out run is refused by the
 # PreToolUse registration's onFailure "block". One write passes unchecked: when
-# the main checkout cannot be resolved, the bare abort of a git operation,
-# which is how a conflicted library is repaired.
+# a library the sweep needs will not load or the main checkout cannot be
+# resolved, the bare abort of a git operation, which is how a conflict in that
+# library is backed out.
 #
 # HONEST LIMITS. A protected file changed by a Bash call exists, changed, for
 # the rest of that call (accepted). A settings rewrite reaches the hook
@@ -449,6 +452,7 @@ load() {
   switch_off_by_jq
   read_only_tool && exit 0
   park_call && exit 0
+  abort_call && exit 0
   refuse_plain "the autonomy sweep cannot load ${1##*/}, so the protected set cannot be checked. Park this run with $PARK_SCRIPT --reason question --detail '<what needs a human>', then stop."
 }
 
@@ -499,6 +503,7 @@ fi
 if [ -z "$main_root" ]; then
   read_only_tool && exit 0
   park_call && exit 0
+  abort_call && exit 0
   refuse_plain "the main checkout cannot be resolved while the switch file is present, so the protected set cannot be checked. Park this run with $PARK_SCRIPT --reason question --detail '<what needs a human>', then stop."
 fi
 autonomy_active "$tree_root" || exit 0
@@ -746,13 +751,15 @@ index_state() {
 }
 
 # default_revisions <tree>: the commits the remotes' default branches name.
-# A default branch under another name, with no origin/HEAD, is known only
-# through init.defaultBranch.
+# A default branch under another name, with no origin/HEAD or upstream/HEAD,
+# is known only through init.defaultBranch.
 default_revisions() {
   local configured
   git -C "$1" for-each-ref --format='%(objectname)' \
     refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master \
     refs/remotes/upstream/HEAD refs/remotes/upstream/main refs/remotes/upstream/master || return 1
+  git -C "$1" show-ref --verify -q refs/remotes/origin/HEAD && return 0
+  git -C "$1" show-ref --verify -q refs/remotes/upstream/HEAD && return 0
   configured=$(git -C "$1" config --get init.defaultBranch) || return 0
   # show-ref --verify takes that ref alone: a for-each-ref pattern also takes
   # every ref under it, and rev-parse also finds a tag or branch spelled so.
