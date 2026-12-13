@@ -293,8 +293,9 @@ const refuseEditedSiblings = (
 
 /**
  * Abandons the fix when it changed a path outside every budgeted finding's
- * budget, or a Critical or Major entry was returned as needing more than its
- * budget, so nothing is committed;
+ * budget, a Critical or Major entry was returned as needing more than its
+ * budget, or it edited a sibling in code the pull request did not change, so
+ * nothing is committed;
  * `settleAbandonedFix` parks on it. A security finding's path stays out of the
  * shown reason. `isAboutToCommit` also counts every tracked change: the
  * security writer and a gate repair's autofix edit files no one declared, and

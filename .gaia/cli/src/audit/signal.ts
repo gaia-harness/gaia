@@ -4,7 +4,7 @@
  * the audit's own machinery; changed paths or an enforcement list that cannot
  * be read; a Critical or Major the default audit did not fix or refute, other
  * than one a person's accept settled or a recorded sibling;
- * or any security finding.The classes are read from the
+ * or any security finding. The classes are read from the
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to them takes effect only once it merges.
  */
