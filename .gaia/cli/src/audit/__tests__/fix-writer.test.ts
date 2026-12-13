@@ -1,0 +1,109 @@
+import {describe, expect, test} from 'vitest';
+import {runFix} from '../fix.js';
+import {
+  finding,
+  fixer,
+  flowContext,
+  idle,
+  newWorld,
+  scriptedCalls,
+  sessionless,
+  worldEffects,
+  writer,
+} from './fix-world.js';
+
+const behaviors = [{behavior: 'only owners read', kind: 'access'}];
+const testFile = 'apps/web/app/routes/x.test.ts';
+const restartNote = 'No earlier call returned a session';
+
+describe('a security writer with no session to continue', () => {
+  test('a failed first call is restarted with its task before the edit check', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      sessionless(() => undefined, {isOk: false}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs[2]).toMatchObject({
+      label: 'Security tests 1 (restart)',
+      resume: undefined,
+    });
+    expect(specs[2]?.prompt).toContain(specs[1]?.prompt);
+    expect(specs[2]?.prompt).toContain(restartNote);
+    expect(specs).toHaveLength(3);
+    expect(outcome.isCommitted).toBe(true);
+  });
+
+  test("a refused edit's retry carries the task when the first call started no session", async () => {
+    const world = newWorld({writerChecks: [1, 0]});
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      sessionless(writer(world, effects, {file: testFile, status: 'written'})),
+      writer(world, effects, {file: testFile, status: 'written'}),
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[2]?.resume).toBeUndefined();
+    expect(specs[2]?.prompt).toContain(specs[1]?.prompt);
+    expect(specs[2]?.prompt).toContain(restartNote);
+    expect(specs[2]?.prompt).toContain('The verifier refused your edit');
+  });
+
+  test('a restart that also starts no session abandons the fix', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const unnamed = sessionless(() => undefined, {isOk: false});
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      unnamed,
+      unnamed,
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(specs).toHaveLength(3);
+    expect(outcome.isCommitted).toBe(false);
+    expect(context.state.fixes[0]?.outcome).toContain(
+      'the security test writer started no session'
+    );
+  });
+
+  test("a gate repair of the writer's test carries the task when the writer has no session", async () => {
+    const world = newWorld({
+      gate: {lint: [1]},
+      gateOutput: {lint: `${testFile}: unused variable`},
+    });
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      sessionless(writer(world, effects, {file: testFile, status: 'written'})),
+      idle,
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs[2]).toMatchObject({
+      agent: 'security-test-writer',
+      resume: undefined,
+    });
+    expect(specs[2]?.prompt).toContain(specs[1]?.prompt);
+    expect(specs[2]?.prompt).toContain(
+      `failed at its lint step on ${testFile}`
+    );
+    expect(outcome.isCommitted).toBe(true);
+  });
+});

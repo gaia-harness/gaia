@@ -338,12 +338,14 @@ describe('the specialist route', () => {
     });
   });
 
-  test('Minors a fix review raises are fixed once and never reviewed again', async () => {
+  test('Minors a fix review raises are not fixed and never reviewed again', async () => {
     const run = harness({reviews: {'fix-review-1': [MINOR], review: [MAJOR]}});
 
     await runFlow(run.context, run.steps);
 
-    expect(run.log).toContain('fix fix-review-1-minors');
+    expect(run.log.filter((line) => line.startsWith('fix '))).toEqual([
+      'fix review',
+    ]);
     expect(
       run.log.filter((line) => line.startsWith('review fix-review'))
     ).toHaveLength(1);

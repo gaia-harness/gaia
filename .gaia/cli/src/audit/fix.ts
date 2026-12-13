@@ -7,6 +7,13 @@ import path from 'node:path';
 import {settlePreAuditCi} from './ci.js';
 import {clearReprovenTests} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
+import {
+  changelogScopeCheck,
+  checkFixBudget,
+  dropManifestLine,
+  manifestCommand,
+  recordMinors,
+} from './fix-budget.js';
 import {applyDispositions, commitAndPush} from './fix-commit.js';
 import {writeDispositions} from './fix-dispositions.js';
 import {excludeUntracked} from './fix-exclude.js';
@@ -29,6 +36,7 @@ import {
 } from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {runBoundedAsync, runGate} from './gate.js';
+import {parkOnScopeExceeded} from './leftover-settle.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours} from './neighbours.js';
 import {addFindings} from './review.js';
@@ -198,20 +206,23 @@ const fixAndCommit = async (
     : '';
 
   session.fixerPrompt =
-    readPrompt(session.context, 'fixer', {
-      APPROVED_FILE: session.context.approvedFile ?? '',
-      BRIEF_FILE: session.context.briefFile,
-      DISPOSITIONS: session.dispositionsFile,
-      ENFORCEMENT_PATHS: enforcementPromptList(
-        enforcementPaths,
-        session.context.machineryRoot
-      ),
-      NEIGHBOURS_FILE: await fixerNeighbours(session.context, session.round),
-      RESULT: session.resultFile,
-      ROOT: session.context.root,
-      ROUND: String(session.round),
-      TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
-    }) + protectedPrompt;
+    dropManifestLine(
+      readPrompt(session.context, 'fixer', {
+        APPROVED_FILE: session.context.approvedFile ?? '',
+        BRIEF_FILE: session.context.briefFile,
+        DISPOSITIONS: session.dispositionsFile,
+        ENFORCEMENT_PATHS: enforcementPromptList(
+          enforcementPaths,
+          session.context.machineryRoot
+        ),
+        MANIFEST_COMMAND: manifestCommand(session.context),
+        NEIGHBOURS_FILE: await fixerNeighbours(session.context, session.round),
+        RESULT: session.resultFile,
+        ROOT: session.context.root,
+        ROUND: String(session.round),
+        TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
+      })
+    ) + protectedPrompt;
 
   const first = await callFixer(session, session.fixerPrompt);
 
@@ -226,17 +237,22 @@ const fixAndCommit = async (
   }
 
   await verifyWithRetry(session, []);
+  // Before the writers and the gate, so a fix past its budget spends neither.
+  checkFixBudget(session, findings);
   await runSecurityWriters(
     session,
     readResult(session)?.securityBehaviors ?? []
   );
   await gateWithRepairs(session);
 
-  for (const check of fixTreeChecks) {
+  for (const check of [...fixTreeChecks, changelogScopeCheck]) {
     const problem = check(session.context);
 
     if (problem !== undefined) throw problem;
   }
+
+  // Again after the gate's repairs, which edit the same tree.
+  checkFixBudget(session, findings);
 
   await settlePreAuditCi(session.context);
 
@@ -254,11 +270,11 @@ const fixAndCommit = async (
 };
 
 /**
- * Fixes the open findings in `findings` once and commits the repair. A
- * finding about the PR body is recorded, never fixed, and one on a path the
- * fixer may not edit is settled without a fixer call (`routeUnfixable`).
- * Before it commits, the tree must pass `fixTreeChecks`; a failure abandons
- * the fix.
+ * Fixes the open findings in `findings` once and commits the repair. A Minor
+ * outside the prose check and a finding about the PR body are recorded, never
+ * fixed, and one on a path the fixer may not edit is settled without a fixer
+ * call (`routeUnfixable`). Before it commits, the tree must pass
+ * `fixTreeChecks` and the scope budget; a failure abandons the fix.
  */
 export const runFix = async (
   context: FlowContext,
@@ -266,6 +282,9 @@ export const runFix = async (
   findings: readonly Finding[]
 ): Promise<FixOutcome> => {
   const before = gitText(context, 'rev-parse', 'HEAD');
+
+  recordMinors(findings);
+
   const open = findings.filter((finding) => finding.outcome === 'open');
 
   for (const finding of open.filter(
@@ -326,6 +345,10 @@ export const runFix = async (
     abandoned = error;
     settleAbandonedFix(session, {error, record, targets});
   }
+
+  // A fixer that judged a repair wider than its budget stops the run here,
+  // before any later stage reviews or builds on the fix.
+  parkOnScopeExceeded(targets);
 
   return {
     ...(abandoned === undefined ? {} : {abandoned}),

@@ -5,6 +5,7 @@ import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
 import type {CallResult, CallSpec} from '../model.js';
 import {AuditStop} from '../model.js';
+import type {RecordFinding} from '../record.js';
 import {addFindings, runReview} from '../review.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
@@ -571,4 +572,63 @@ test('changed paths that cannot be read park the audit before any call', async (
 
   expect(stop).toMatchObject({verdict: 'parked'});
   expect(specs).toHaveLength(0);
+});
+
+// A delta run whose seed left `carried` standing.
+const carrying = (carried: Partial<RecordFinding>) => {
+  const {context} = setup();
+
+  context.state.tier = {
+    ancestor: 'a'.repeat(40),
+    isSpecialistSeed: false,
+    paths: ['src/a.ts'],
+    priorFindings: [
+      {
+        file: 'src/a.ts',
+        id: 'review#4',
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'a carried Minor',
+        ...carried,
+      },
+    ],
+    reason: 'delta',
+    tier: 'delta',
+  };
+
+  return context;
+};
+
+test('a carried recorded Minor re-reported by id stays recorded and adds no finding', () => {
+  const context = carrying({});
+
+  expect(
+    addFindings(context, 'review', [
+      {file: 'src/a.ts', id: 'review#4', severity: 'Minor', summary: 'again'},
+    ])
+  ).toEqual([]);
+  expect(context.state.findings).toMatchObject([
+    {id: 'review#4', outcome: 'recorded', source: 'review'},
+  ]);
+});
+
+test.each([
+  ['a carried fix re-reported', {outcome: 'fixed'}, 'Minor', 'open'],
+  ['a carried Minor raised to Critical', {}, 'Critical', 'open'],
+] as const)('%s reopens', (_kind, carried, severity, outcome) => {
+  const context = carrying(carried);
+
+  addFindings(context, 'review', [
+    {file: 'src/a.ts', id: 'review#4', severity, summary: 'again'},
+  ]);
+
+  expect(context.state.findings).toMatchObject([{id: 'review#4', outcome}]);
+});
+
+test("a new finding's id skips the ids an earlier run carried", () => {
+  const context = carrying({});
+
+  expect(
+    addFindings(context, 'review', [{summary: 'new'}]).map(({id}) => id)
+  ).toEqual(['review#5']);
 });

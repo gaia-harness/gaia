@@ -12,12 +12,14 @@ import {
   verifyWithRetry,
   workingTreeId,
 } from './fix-session.js';
+import type {Writer} from './fix-writer.js';
+import {callWriter, continueWriter, restartWriter} from './fix-writer.js';
 import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {callStep, git, lines, stringOrEmpty} from './step-helpers.js';
+import {git, lines, stringOrEmpty} from './step-helpers.js';
 
 // The kinds the fixer prompt asks for (`.gaia/audit/prompts/fixer.md`).
 const securityKinds: readonly string[] = ['access', 'forgery', 'secret'];
@@ -235,28 +237,36 @@ const writeOne = async (
     ROOT: session.context.root,
   };
   const label = `Security tests ${index}`;
-  const first = await callStep(session.context, {
-    agent: 'security-test-writer',
-    kind: 'security-writer',
+  const writer: Writer = {
+    opening: readPrompt(session.context, 'security-writer', values),
+    report,
+    session: '',
+  };
+  const first = await callWriter(session.context, {
     label,
-    prompt: readPrompt(session.context, 'security-writer', values),
-    shape: 'agentWrite',
+    prompt: writer.opening,
     step,
   });
-  const writerSession = first.record.sessionId;
+
+  writer.session = first.record.sessionId;
+
+  // Before the edit check, so a failed start does not spend its retry.
+  if (!first.isOk && writer.session === '') {
+    writer.session = await restartWriter(session.context, writer, {
+      label,
+      step,
+    });
+  }
+
   let delta = await checkWriterDelta(session, snapshot);
 
   if (!delta.isPassing) {
-    await callStep(session.context, {
-      agent: 'security-test-writer',
-      kind: 'security-writer',
+    writer.session = await continueWriter(session.context, writer, {
       label: `${label} (retry)`,
       prompt: readPrompt(session.context, 'security-writer-refused', {
         ERRORS: delta.errors,
         REPORT: report,
       }),
-      resume: writerSession || undefined,
-      shape: 'agentWrite',
       step: `${step}-retry`,
     });
     delta = await checkWriterDelta(session, snapshot);
@@ -299,7 +309,7 @@ const writeOne = async (
 
   for (const test of written) {
     session.securityPaths.push(test.file);
-    session.writers.set(test.file, {session: writerSession, snapshot});
+    session.writers.set(test.file, {snapshot, writer});
     // eslint-disable-next-line no-await-in-loop -- each test's code fix edits the tree the next test runs against
     await runWrittenTest(
       session,
@@ -329,31 +339,31 @@ export const repairWriterFile = async (
   file: string,
   gate: {failedStep: string; logFile: string}
 ): Promise<void> => {
-  const writer = session.writers.get(file);
+  const written = session.writers.get(file);
 
-  if (writer === undefined) return;
+  if (written === undefined) return;
 
   const before = workingTreeId(session, `writer-gate-${session.attempts}`);
 
-  await callStep(session.context, {
-    agent: 'security-test-writer',
-    kind: 'security-writer',
-    label: 'Security test check',
-    prompt: readPrompt(session.context, 'security-writer-gate', {
-      FILE: file,
-      LOG: gate.logFile,
-      STEP: gate.failedStep,
-    }),
-    resume: writer.session || undefined,
-    shape: 'agentWrite',
-    step: `security-${session.round}-gate-${session.attempts}-${path.basename(file)}`,
-  });
+  written.writer.session = await continueWriter(
+    session.context,
+    written.writer,
+    {
+      label: 'Security test check',
+      prompt: readPrompt(session.context, 'security-writer-gate', {
+        FILE: file,
+        LOG: gate.logFile,
+        STEP: gate.failedStep,
+      }),
+      step: `security-${session.round}-gate-${session.attempts}-${path.basename(file)}`,
+    }
+  );
 
   const delta = await checkWriterDelta(session, before);
 
   if (delta.isPassing) return;
 
-  restoreFromTree(session, writer.snapshot, file);
+  restoreFromTree(session, written.snapshot, file);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
   session.context.state.tests.push(
     'A security test repair was refused and reverted.'

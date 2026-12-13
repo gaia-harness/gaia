@@ -14,7 +14,7 @@ import {AuditStop, readPrompt} from './model.js';
 import {listNeighbours} from './neighbours.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, PROSE_SOURCE} from './state.js';
 import {callStep, gitText} from './step-helpers.js';
 
 const proseOutputSchema = z.object({
@@ -30,9 +30,6 @@ const proseOutputSchema = z.object({
 });
 
 const PROSE_CHECK_OUTPUT_SCHEMA = z.toJSONSchema(proseOutputSchema);
-
-/** The source every prose finding carries. */
-const PROSE_SOURCE = 'prose-check';
 
 // Each round is a check and, while it finds something, a fix: three checks
 // allow two fixes and a recheck of the second.
@@ -200,14 +197,25 @@ const check = async (
 };
 
 /**
- * Why a prose fix that committed nothing parks the run. The reason is
- * published, so it carries the abandoned fix's public label, never its raw
- * output.
+ * Records what a prose fix left: the findings are on prose the driver wrote,
+ * so after one fix attempt they go to the lane instead of parking the run.
  */
-const uncommittedReason = ({abandoned}: FixOutcome): string =>
-  abandoned === undefined ?
-    'the prose fix committed nothing'
-  : `the prose fix committed nothing: ${abandoned.shownReason}`;
+const recordLeft = (
+  context: FlowContext,
+  found: readonly Finding[],
+  why: string
+): void => {
+  const left = found.filter(({outcome}) => outcome === 'open');
+
+  for (const finding of left) {
+    finding.outcome = 'recorded';
+    finding.notes.push(`prose on a driver hunk: recorded, ${why}`);
+  }
+
+  if (left.length > 0) {
+    logEvent(context, {count: left.length, kind: 'prose-recorded', why});
+  }
+};
 
 type ProseLoop = {
   budget: ProseBudget;
@@ -221,9 +229,9 @@ type ProseLoop = {
 /**
  * Checks `range`, then fixes, gates and rechecks each fix's hunks until a
  * check finds nothing. Returns the fixes' combined span, undefined when none
- * committed; parks on a fix that commits nothing, a fix that leaves one of its
- * findings neither fixed nor refuted, a finding left after the last round, or a
- * budget with no check left to read the range.
+ * committed. A finding a fix left, or one the last round still found, is
+ * recorded; a fix that changed approved wording parks inside `runFix`, and a
+ * budget with no check left to read the range parks here.
  */
 const proseLoop = async (
   context: FlowContext,
@@ -252,9 +260,13 @@ const proseLoop = async (
     if (found.length === 0) return span;
 
     if (budget.checksLeft === 0) {
-      throw park(
-        `the prose check still found ${found.length} after ${MAXIMUM_PROSE_ROUNDS} rounds: ${found[0]?.summary ?? ''}`
+      recordLeft(
+        context,
+        found,
+        `still found after ${MAXIMUM_PROSE_ROUNDS} rounds`
       );
+
+      return span;
     }
 
     // eslint-disable-next-line no-await-in-loop -- the fix repairs what this round's check found
@@ -264,22 +276,18 @@ const proseLoop = async (
       found
     );
 
-    if (!fix.isCommitted) throw park(uncommittedReason(fix));
+    if (!fix.isCommitted) {
+      recordLeft(context, found, 'its fix committed nothing');
+
+      return span;
+    }
 
     // eslint-disable-next-line no-await-in-loop -- the gate reads the fix just committed
     await gate(fix, `final-${step}`);
 
-    // The recheck reads only the fix's hunks, so a finding the fix left would
-    // never be seen again.
-    const left = found.filter(
-      ({outcome}) => outcome !== 'fixed' && outcome !== 'refuted'
-    );
-
-    if (left.length > 0) {
-      throw park(
-        `the prose fix left ${left.length} unfixed: ${left[0]?.summary ?? ''}`
-      );
-    }
+    // The recheck reads only the fix's hunks, so a finding the fix left is
+    // settled now or never seen again.
+    recordLeft(context, found, 'its fix left it');
 
     span =
       span === undefined ? fix : (

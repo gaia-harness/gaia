@@ -19,6 +19,9 @@ export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
 /** The `file` of a finding about the PR body: recorded, never fixed, since the fixer never edits the body. */
 export const PR_BODY_FILE = 'PR body';
 
+/** The source every prose finding carries. */
+export const PROSE_SOURCE = 'prose-check';
+
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
 
@@ -41,6 +44,7 @@ export const findingOutcomes = [
   'polish',
   'open',
   'protected',
+  'scope-exceeded',
 ] as const;
 
 type FindingOutcome = (typeof findingOutcomes)[number];

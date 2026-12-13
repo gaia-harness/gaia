@@ -244,7 +244,7 @@ export const addFindings = (
   source: string,
   raw: readonly unknown[]
 ): Finding[] => {
-  const {findings} = context.state;
+  const {findings, tier: plan} = context.state;
   // The commit the finding's `line` counts in, since a later fix shifts lines.
   const head = git(context, 'rev-parse', 'HEAD');
   const sha = head.stdout.trim();
@@ -253,7 +253,19 @@ export const addFindings = (
     head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha) ?
       sha
     : '';
-  let count = findings.filter((finding) => finding.source === source).length;
+  // Numbered past every id this run holds or carries, so a new finding never
+  // takes the id a review echoes for a carried one.
+  let count = Math.max(
+    0,
+    ...[
+      ...findings.map((finding) => finding.id),
+      ...(plan === undefined || plan.tier === 'full' ?
+        []
+      : plan.priorFindings.map((finding) => finding.id ?? '')),
+    ]
+      .filter((id) => id.startsWith(`${source}#`))
+      .map((id) => Number(id.slice(source.length + 1)) || 0)
+  );
   const {isUnlisted, tracked} =
     raw.length === 0 ?
       {isUnlisted: false, tracked: undefined}

@@ -40,6 +40,7 @@ const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
   'polish',
   'protected',
   'recorded',
+  'scope-exceeded',
 ]);
 
 // A clean run republished as parked has already settled its findings into

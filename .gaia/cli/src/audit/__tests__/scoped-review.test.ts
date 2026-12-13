@@ -509,7 +509,15 @@ describe('the record fields', () => {
       )
     ).toEqual({
       ancestor: READ,
-      findings: [{file: 'src/a.ts', severity: 'Minor', summary: 'kept'}],
+      findings: [
+        {
+          file: 'src/a.ts',
+          id: 'review#1',
+          outcome: 'open',
+          severity: 'Minor',
+          summary: 'kept',
+        },
+      ],
       pr_reviewed: true,
       pr_reviewed_head: 'd'.repeat(40),
       reviewed: true,
@@ -604,6 +612,38 @@ describe('the record fields', () => {
       ).findings
     ).toEqual([{file: 'src/x.ts', severity: 'Minor', summary: 'standing'}]);
   });
+
+  test('a carried finding the run re-reported is carried once, as its own', () => {
+    const plan = delta({
+      priorFindings: [
+        {
+          file: 'src/x.ts',
+          id: 'review#4',
+          outcome: 'recorded',
+          severity: 'Minor',
+          summary: 'standing',
+        },
+      ],
+      tier: 'prose',
+    });
+    const {findings} = tierFields(
+      summary({
+        findings: [
+          finding({
+            file: 'src/x.ts',
+            id: 'review#4',
+            outcome: 'recorded',
+            summary: 'standing',
+          }),
+        ],
+        reviewedHead: 'e'.repeat(40),
+        tier: plan,
+      })
+    );
+
+    expect(findings).toHaveLength(1);
+    expect(findings?.[0]).toMatchObject({id: 'review#4', outcome: 'recorded'});
+  });
 });
 
 describe('the summary comment', () => {
@@ -613,6 +653,21 @@ describe('the summary comment', () => {
   ])('a %s run says what it covered', (tier, text) => {
     expect(tierLines(summary({tier: delta({tier})})).join('\n')).toContain(
       text
+    );
+  });
+
+  test('counts the carried findings no review re-reported, apart from the tally', () => {
+    const plan = delta({
+      priorFindings: [
+        {file: 'src/x.ts', id: 'review#4', severity: 'Minor', summary: 'a'},
+        {file: 'src/y.ts', id: 'review#5', severity: 'Minor', summary: 'b'},
+      ],
+    });
+
+    expect(
+      tierLines(summary({findings: [finding({id: 'review#5'})], tier: plan}))
+    ).toContain(
+      '1 carried from earlier runs, not re-reported, and not counted here.'
     );
   });
 

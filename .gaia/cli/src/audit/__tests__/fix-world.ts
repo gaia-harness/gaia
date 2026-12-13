@@ -11,6 +11,7 @@ import {
 import type {CallResult, CallSpec} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
+import {callResult} from './challenge-fixtures.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {argvOf, fakeEffects, ok} from './fake-effects.js';
 
@@ -27,6 +28,11 @@ export type World = {
   gate: Record<string, number[]>;
   gateOutput: Record<string, string>;
   head: string;
+  /**
+   * Files at HEAD, as `git show HEAD:<path>` answers them; a path missing
+   * from it does not exist there. Undefined answers every path with ''.
+   */
+  headFiles?: Record<string, string>;
   /** The `-U0` diff of one file in the fix commit. */
   hunks: string;
   /** Repo-relative paths the protected-path matcher confirms. */
@@ -108,6 +114,14 @@ const answerAdd = (world: World, args: readonly string[]): ProcessResult => {
   return ok();
 };
 
+const answerShow = (world: World, joined: string): ProcessResult => {
+  if (world.headFiles === undefined) return ok();
+
+  const text = world.headFiles[joined.slice('show HEAD:'.length)];
+
+  return text === undefined ? exit(128) : ok(text);
+};
+
 const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   const joined = args.join(' ');
 
@@ -119,6 +133,9 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   }
 
   if (joined.includes('--git-path index')) return ok(`${ROOT}/.git/index\n`);
+
+  if (joined.startsWith('show HEAD:')) return answerShow(world, joined);
+
   if (joined.startsWith('diff -U0 ')) return ok(world.hunks);
   if (joined === 'diff --name-only --no-renames HEAD')
     return ok(world.changed.join('\n'));
@@ -380,6 +397,7 @@ type Entry = {
   finding_class?: string;
   protected_path?: string;
   reason?: string;
+  renamed?: {from: string; to: string}[];
 };
 
 /**
@@ -452,3 +470,23 @@ export const ranGateSteps = (world: World): string[] =>
   world.runs
     .map((argv) => stepNames.get(argv.join(' ')))
     .filter((name): name is string => name !== undefined);
+
+/** `step`, answered by a CLI call that returned no session id. */
+export const sessionless =
+  (step: ScriptedCall, {isOk = true}: {isOk?: boolean} = {}): ScriptedCall =>
+  (spec) => {
+    step(spec);
+
+    return {
+      isOk,
+      record: {
+        ...callResult({}).record,
+        exitCode: isOk ? 0 : 124,
+        kind: spec.kind,
+        label: spec.label,
+        model: 'sonnet',
+        sessionId: '',
+        step: spec.step,
+      },
+    };
+  };

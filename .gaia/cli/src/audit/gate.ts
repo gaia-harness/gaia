@@ -233,12 +233,13 @@ const tierSteps = (
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
 
-  // The round measures line growth from the PR's own base, which a PR into a
-  // branch other than main needs: its merge base with main would count the
-  // parent branch's growth.
+  // The round measures line growth from the head the audit started on, so it
+  // charges the fixer only for its own growth: measured from the PR's base, an
+  // author's growth left the fixer's next few lines to trip it, and its repair
+  // was a split.
   const harnessSteps = maintainerFixTierSteps.map((step) => ({
     ...step,
-    env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.base},
+    env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead},
   }));
 
   // The harness round covers shell and hook files no frontend pattern

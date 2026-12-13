@@ -96,23 +96,36 @@ describe('runProseCheck', () => {
     expect(tiers).toEqual(['final']);
   });
 
-  test('a prose finding the fix left unfixed parks, though the fix committed', async () => {
+  test('a prose finding a committed fix left is recorded, not parked', async () => {
     const {context} = contextAt('head-2', {
       findings: [
         {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
       ],
     });
+    const fixed: string[][] = [];
 
-    await expect(
-      runProseCheck(context, 'head-1', {
-        runFix: async (_context, _label, findings) => {
-          for (const finding of findings) finding.outcome = 'polish';
+    await runProseCheck(context, 'head-1', {
+      runFix: async (_context, _label, findings) => {
+        fixed.push(findings.map((finding) => finding.outcome));
 
-          return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
-        },
-        runGate: async () => ({isPassing: true, logFile: '/gate.log'}),
-      })
-    ).rejects.toThrow('the prose fix left 1 unfixed');
+        return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
+      },
+      runGate: async () => ({isPassing: true, logFile: '/gate.log'}),
+    });
+
+    // Each round's finding gets one fix attempt, then is recorded.
+    expect(fixed).toEqual([['open'], ['open']]);
+    expect(context.state.findings.map((finding) => finding.outcome)).toEqual([
+      'recorded',
+      'recorded',
+      'recorded',
+    ]);
+    expect(context.state.findings[0]?.notes).toEqual([
+      'prose on a driver hunk: recorded, its fix left it',
+    ]);
+    expect(context.state.findings[2]?.notes).toEqual([
+      'prose on a driver hunk: recorded, still found after 3 rounds',
+    ]);
   });
 
   test('runs sharing one budget spend its checks, then park', async () => {
@@ -123,22 +136,24 @@ describe('runProseCheck', () => {
     });
     context.proseBudget = {checksLeft: 1};
 
-    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
-      'still found 1 after 3 rounds'
-    );
+    await runProseCheck(context, 'head-1', noSteps);
+    expect(context.state.findings.map((finding) => finding.outcome)).toEqual([
+      'recorded',
+    ]);
     await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
       'none of its 3 rounds left'
     );
     expect(calls).toEqual(['prose-check-head-1']);
   });
 
-  test('an abandoned fix parks with its public label, never the raw output', async () => {
+  test('a prose fix that commits nothing records its findings, never the raw output', async () => {
     const {context} = contextAt('head-2', {
       findings: [
         {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
       ],
     });
-    const parked = await runProseCheck(context, 'head-1', {
+
+    await runProseCheck(context, 'head-1', {
       runFix: async () => ({
         abandoned: new FixAbandoned(
           'commit refused: SECRET-HOOK-OUTPUT /some/path',
@@ -150,13 +165,15 @@ describe('runProseCheck', () => {
         isCommitted: false,
       }),
       runGate: noFix,
-    }).then(
-      () => undefined,
-      (error: unknown) => (error as Error).message
-    );
+    });
 
-    expect(parked).toBe('the prose fix committed nothing: commit refused');
-    expect(parked).not.toContain('SECRET-HOOK-OUTPUT');
+    const [left] = context.state.findings;
+
+    expect(left?.outcome).toBe('recorded');
+    expect(left?.notes).toEqual([
+      'prose on a driver hunk: recorded, its fix committed nothing',
+    ]);
+    expect(JSON.stringify(context.state)).not.toContain('SECRET-HOOK-OUTPUT');
   });
 
   test.each([
@@ -165,7 +182,7 @@ describe('runProseCheck', () => {
     ['the fix verifier', 'the fix verifier refused it'],
     ['a failed git grep', 'the approved wording check could not run'],
   ] as const)(
-    'a fix %s refused parks with its public label, never the raw output',
+    'a fix %s refused records its finding and shows only its public label',
     async (source, label) => {
       const raw = 'SECRET-OUTPUT /private/diverted-file.ts';
       const world = newWorld({
@@ -235,11 +252,14 @@ describe('runProseCheck', () => {
       // The raw output stays in the local event; the fix record holds the label.
       expect(context.state.fixes[0]?.outcome).toBe(`not committed: ${label}`);
       expect(files.get(`${context.auditFolder}/events.jsonl`)).toContain(raw);
-      expect(parked).toBe(`the prose fix committed nothing: ${label}`);
+      expect(parked).toBeUndefined();
 
       const notes = context.state.findings.flatMap((entry) => entry.notes);
 
-      expect(notes).toEqual([`fix 1 failed: ${label}`]);
+      expect(notes).toEqual([
+        `fix 1 failed: ${label}`,
+        'prose on a driver hunk: recorded, its fix committed nothing',
+      ]);
 
       const comment = renderComment({
         ...context.state,
@@ -247,10 +267,10 @@ describe('runProseCheck', () => {
         head: 'a'.repeat(40),
         isSpecialistRequested: false,
         pricedCalls: [],
-        reason: parked ?? '',
+        reason: '',
         rulings: [],
         stoppingFindings: [],
-        verdict: 'parked',
+        verdict: 'clean',
         wallSeconds: 1,
       });
 
@@ -401,16 +421,14 @@ describe('the prose check neighbours', () => {
     );
     const received: unknown[] = [];
 
-    await expect(
-      runProseCheck(context, 'head-1', {
-        runFix: async (fixContext) => {
-          received.push(effects.files.get(fixContext.neighboursFile ?? ''));
+    await runProseCheck(context, 'head-1', {
+      runFix: async (fixContext) => {
+        received.push(effects.files.get(fixContext.neighboursFile ?? ''));
 
-          return {after: 'c0', before: 'c0', heldOut: [], isCommitted: false};
-        },
-        runGate: noFix,
-      })
-    ).rejects.toThrow('the prose fix committed nothing');
+        return {after: 'c0', before: 'c0', heldOut: [], isCommitted: false};
+      },
+      runGate: noFix,
+    });
     expect(received).toEqual([NEIGHBOURS]);
   });
 

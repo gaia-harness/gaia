@@ -215,22 +215,25 @@ export const writeWholeRangeScope = (
 
 const toRecordFinding = ({
   file,
+  id,
   line,
+  outcome,
   severity,
   summary,
 }: Finding): RecordFinding => ({
   file,
+  id,
   ...(line === undefined ? {} : {line}),
+  outcome,
   severity,
   summary,
 });
 
 /**
- * A finding a scoped review re-checks. Within one run it carries its id, which
- * the review echoes on a re-report; a record's findings carry none, since the
- * next run numbers its own.
+ * A finding a scoped review re-checks, with the id the review echoes on a
+ * re-report; a later run keeps the id, so a re-report is not a new finding.
  */
-export type PriorFinding = RecordFinding & {id?: string};
+export type PriorFinding = RecordFinding;
 
 // Open findings, and fixed ones: a `fixed` outcome is only the fixer's claim,
 // which a review is there to test. A security finding is never handed on.
@@ -239,12 +242,14 @@ const isRecheckable = (finding: Finding): boolean =>
   (finding.outcome === 'open' || finding.outcome === 'fixed');
 
 // What a run leaves standing once it has settled its open findings. A later
-// run holds none of them in its own state, so the record must carry them.
+// run holds one in its own state only once a review re-reports it, so the
+// record must carry them.
 // subset of .gaia/cli/src/audit/state.ts#findingOutcomes
-const LEFT_STANDING: readonly Finding['outcome'][] = [
+export const LEFT_STANDING: readonly Finding['outcome'][] = [
   'polish',
   'protected',
   'recorded',
+  'scope-exceeded',
 ];
 
 /** The findings a later run's review re-checks. */
@@ -257,7 +262,7 @@ export const recheckFindings = (
         isRecheckable(finding) ||
         (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome))
     )
-    .map((finding) => toRecordFinding(finding));
+    .map(toRecordFinding);
 
 /**
  * Every non-security finding the run holds, settled ones included, with its id:
@@ -267,14 +272,10 @@ export const recheckFindings = (
  * or judge-refuted one.
  */
 export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>
-  findings
-    .filter((finding) => !finding.isSecurity)
-    .map((finding) => ({id: finding.id, ...toRecordFinding(finding)}));
+  findings.filter((finding) => !finding.isSecurity).map(toRecordFinding);
 
 /** The findings a scoped review in this run re-checks, with their ids. */
 export const recheckRunFindings = (
   findings: readonly Finding[]
 ): PriorFinding[] =>
-  findings
-    .filter(isRecheckable)
-    .map((finding) => ({id: finding.id, ...toRecordFinding(finding)}));
+  findings.filter(isRecheckable).map((finding) => toRecordFinding(finding));

@@ -2,6 +2,7 @@
 import {publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {AuditStop} from './model.js';
+import {LEFT_STANDING} from './review-scope.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
@@ -23,10 +24,35 @@ export const parkProtectedCritical = (findings: readonly Finding[]): void => {
   );
 };
 
+/**
+ * Parks on the Critical and Major findings in `findings` whose fix needs more
+ * than its scope budget, when there are any; `reason` replaces the default.
+ */
+export const parkOnScopeExceeded = (
+  findings: readonly Finding[],
+  reason?: string
+): void => {
+  const exceeded = findings.filter(
+    (finding) =>
+      finding.outcome === 'scope-exceeded' && isCriticalOrMajor(finding)
+  );
+  const [first] = exceeded;
+
+  if (first === undefined) return;
+
+  throw new AuditStop(
+    'parked',
+    reason ?? `a fix needs more than its scope budget: ${publicName(first)}`,
+    exceeded
+  );
+};
+
 const isStanding = (finding: Finding): boolean =>
   finding.discardedTestTargets !== undefined ||
   (isCriticalOrMajor(finding) &&
-    (finding.outcome === 'open' || finding.outcome === 'protected'));
+    (finding.outcome === 'open' ||
+      finding.outcome === 'protected' ||
+      finding.outcome === 'scope-exceeded'));
 
 /**
  * What a person may accept after a park that stopped on `stopping`: accepting
@@ -68,6 +94,8 @@ const parkOnStanding = (context: FlowContext): void => {
   const protectedCriticals = context.state.findings.filter(isProtectedCritical);
 
   parkProtectedCritical(protectedCriticals);
+
+  parkOnScopeExceeded(context.state.findings);
 
   const leftOpen = context.state.findings.filter(
     (finding) => finding.outcome === 'open' && isCriticalOrMajor(finding)
@@ -121,10 +149,7 @@ export const settleLeftovers = (context: FlowContext): void => {
   for (const finding of findings) {
     if (finding.outcome === 'open') finding.outcome = 'recorded';
 
-    if (
-      !finding.isSecurity &&
-      ['polish', 'protected', 'recorded'].includes(finding.outcome)
-    ) {
+    if (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome)) {
       leftovers.push({
         class: `audit-${finding.outcome}`,
         line: finding.line ?? 0,

@@ -37,11 +37,15 @@ export const tierFields = (
   // delta's code review is not handed PR-body findings, so without a PR review
   // of its own they still stand too. A run that raised a security finding
   // carries none: they were never checked against it, and the next run is full.
+  // One a review re-reported is this run's own finding now.
+  const unreported = (narrow?.priorFindings ?? []).filter(
+    ({id}) => !published.findings.some((finding) => finding.id === id)
+  );
   const carried =
     narrow === undefined || holdsSecurity(published.findings) ? []
-    : narrow.tier === 'prose' ? narrow.priorFindings
+    : narrow.tier === 'prose' ? unreported
     : published.hasPrReviewRun === true ? []
-    : narrow.priorFindings.filter((finding) => finding.file === PR_BODY_FILE);
+    : unreported.filter((finding) => finding.file === PR_BODY_FILE);
 
   return {
     ...(narrow === undefined ? {} : {ancestor: narrow.ancestor}),

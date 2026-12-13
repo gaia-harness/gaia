@@ -114,10 +114,19 @@ export const tierLines = (summary: AuditSummary): string[] => {
 
   const since = `\`${plan.ancestor.slice(0, 9)}\``;
 
+  const carried = plan.priorFindings.filter(
+    ({id}) => !summary.findings.some((finding) => finding.id === id)
+  ).length;
+
   return [
     plan.tier === 'delta' ?
       `Re-audit of the changes since ${since}: an earlier run reviewed the rest.`
     : `Re-audit, prose only since ${since}: every change is Markdown proven prose only, so no code review ran.`,
+    ...(carried === 0 ?
+      []
+    : [
+        `${carried} carried from earlier runs, not re-reported, and not counted here.`,
+      ]),
   ];
 };
 

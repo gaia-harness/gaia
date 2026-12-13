@@ -4,6 +4,7 @@
  */
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
+import {LEFT_STANDING} from './review-scope.js';
 import {comparableFile, findingFile, isFlagged} from './run-security.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, severities} from './state.js';
@@ -42,6 +43,44 @@ const isReopenable = ({file, outcome, refutation}: Finding): boolean =>
   refutation?.by !== 'Judge' &&
   refutation?.by !== 'Requirements';
 
+// The finding an earlier run left under `id`, which the narrow plan carries,
+// taken into this run's findings on its first re-report.
+const adoptCarried = (
+  context: FlowContext,
+  id: unknown
+): Finding | undefined => {
+  const plan = context.state.tier;
+  const prior =
+    plan === undefined || plan.tier === 'full' ?
+      undefined
+    : plan.priorFindings.find((finding) => finding.id === id);
+
+  if (prior?.id === undefined) return undefined;
+
+  const finding: Finding = {
+    category: 'defect',
+    failureScenario: '',
+    file: prior.file,
+    id: prior.id,
+    isSecurity: false,
+    ...(prior.line === undefined ? {} : {line: prior.line}),
+    notes: ['carried from an earlier run'],
+    // A settled outcome stays; any other arrives as fixed, so the re-report
+    // reopens it as it would a fix that did not hold.
+    outcome:
+      prior.outcome !== undefined && LEFT_STANDING.includes(prior.outcome) ?
+        prior.outcome
+      : 'fixed',
+    severity: prior.severity,
+    source: prior.id.slice(0, prior.id.lastIndexOf('#')),
+    summary: prior.summary,
+  };
+
+  context.state.findings.push(finding);
+
+  return finding;
+};
+
 /** What a re-report did to the finding this run already holds under its id. */
 type ReReport = {
   /** The re-report names a file the original does not, and flags it. */
@@ -50,8 +89,9 @@ type ReReport = {
 };
 
 /**
- * Takes `entry` into the finding this run already holds under the id a scoped
- * review echoes from its prior findings; undefined when it holds none, or when
+ * Takes `entry` into the finding this run already holds, or an earlier run
+ * carried, under the id a scoped review echoes from its prior findings;
+ * undefined when there is none, or when
  * the entry names another file without flagging security, since that is a new
  * finding under a reused id. It reopens a re-reported fixed finding, since its
  * fix did not hold, and a settled one `isReopenable` allows that it raises to
@@ -66,9 +106,9 @@ export const absorbReReport = (
   entry: Record<string, unknown>,
   tracked: TrackedIndex | undefined
 ): ReReport | undefined => {
-  const original = context.state.findings.find(
-    (finding) => finding.id === entry.id
-  );
+  const original =
+    context.state.findings.find((finding) => finding.id === entry.id) ??
+    adoptCarried(context, entry.id);
 
   if (original === undefined) return undefined;
 

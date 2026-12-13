@@ -107,7 +107,7 @@ const reviewFix = async (
 };
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
-// after it parks, with no second judging.
+// after it parks, with no second judging. Its Minors are recorded, not fixed.
 const followRedirect = async (
   flow: Flow,
   finding: Finding,
@@ -138,10 +138,6 @@ const followRedirect = async (
       standing
     );
   }
-
-  const minors = openFindings(found);
-
-  if (minors.length > 0) await fixAndHold(flow, `${label}-minors`, minors);
 };
 
 // Every confirmed Critical or Major left at the cap goes to the judge, who
@@ -203,25 +199,14 @@ const fixReview = async (
     maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
   const found = await reviewFix(flow, step, fix);
   const major = confirmedFindings(found);
-  const minors = openFindings(found).filter(
-    (finding) => !major.includes(finding)
-  );
 
-  if (major.length === 0 || review === maximumFixReviews) {
-    if (minors.length > 0) await fixAndHold(flow, `${step}-minors`, minors);
+  if (major.length === 0 || review === maximumFixReviews) return undefined;
 
-    return undefined;
-  }
-
-  return fixAndHold(flow, step, [
-    ...confirmedFindings(context.state.findings),
-    ...minors,
-  ]);
+  return fixAndHold(flow, step, confirmedFindings(context.state.findings));
 };
 
 // One review's findings through a fix and at most `maximumFixReviews` fix
-// reviews. Minors a fix review raises join the next fix; they are reviewed
-// again only when a Critical or Major shares that fix.
+// reviews. Minors are recorded, never fixed (`runFix`).
 const boundedFix = async (
   flow: Flow,
   findings: readonly Finding[],

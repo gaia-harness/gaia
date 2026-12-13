@@ -54,8 +54,8 @@ verify_probe_tools() {
 
 # verify_run_line_limit: the line-limit check, or the reason it is skipped.
 verify_run_line_limit() {
-  # The audit driver names its pull request's base, which for a PR into a branch
-  # other than main differs from the merge base with main.
+  # The audit driver names the head its audit started on, so a fix round
+  # answers only for the fixer's own growth.
   local line_limit_base="$merge_base"
   if [ "$mode" = round ] && [ -n "${GAIA_VERIFY_LINE_LIMIT_BASE:-}" ]; then
     if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_BASE}^{commit}" >/dev/null 2>&1; then

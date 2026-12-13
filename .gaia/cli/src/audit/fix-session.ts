@@ -8,6 +8,7 @@ import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
+import type {Writer} from './fix-writer.js';
 import {runBoundedAsync} from './gate.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -59,8 +60,8 @@ export type FixSession = {
   /** The security writer's test files still in the tree. */
   securityPaths: string[];
   verifierScript: string;
-  /** Per written test file: its writer's session and the tree before it ran. */
-  writers: Map<string, {session: string; snapshot: string}>;
+  /** Per written test file: its writer and the tree before it ran. */
+  writers: Map<string, {snapshot: string; writer: Writer}>;
 };
 
 export type SecurityBehavior = {behavior: string; kind: string};
