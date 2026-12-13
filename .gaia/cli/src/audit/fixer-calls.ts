@@ -7,6 +7,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import type {FixSession} from './fix-session.js';
 import type {CallResult} from './model.js';
 import {readPrompt} from './model.js';
+import {carryResult, readResultRecord} from './result-carry.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep} from './step-helpers.js';
@@ -47,6 +48,12 @@ export const callFixer = async (
     session.fixerSession = result.record.sessionId;
   }
 
+  if (session.carriedResult !== undefined) {
+    carryResult(session, session.carriedResult);
+  }
+
+  if (result.isOk) session.keptResult = readResultRecord(session);
+
   return result;
 };
 
@@ -76,7 +83,9 @@ export const restartFixer = async (
   followUp = ''
 ): Promise<CallResult> => {
   logEvent(session.context, {kind: 'fixer-restart', round: session.round});
-  // A restart that writes no result must not be judged on an earlier call's.
+  // A restart that writes no result must not be judged on a failed call's; a
+  // successful call's entries are carried into the restarted call's result.
+  session.carriedResult = session.keptResult;
   session.context.effects.run('rm', ['-f', '--', session.resultFile]);
 
   if (session.context.effects.readFile(session.resultFile) !== undefined) {
@@ -91,13 +100,16 @@ export const restartFixer = async (
     'The tree may already hold edits from an earlier call: declare every changed path.'
   );
 
-  // The tree also lists the security writer's tests by now, which the note
+  // The tree also lists the security writer's files by now, which the note
   // above would have the fixer declare as its own.
+  const writerFiles = [
+    ...new Set([...session.securityPaths, ...session.writerPaths]),
+  ];
   const writerTests =
-    session.securityPaths.length === 0 ?
+    writerFiles.length === 0 ?
       []
     : [
-        `The security writer wrote these, not an earlier fixer call: do not edit or declare them: ${session.securityPaths.join(', ')}`,
+        `The security writer wrote these, not an earlier fixer call: do not edit or declare them: ${writerFiles.join(', ')}`,
       ];
 
   return callFixer(

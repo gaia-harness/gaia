@@ -440,6 +440,38 @@ describe('runFix', () => {
     expect(outcome.isCommitted).toBe(true);
   });
 
+  test("a late restart keeps the entries of a successful call's result", async () => {
+    const world = newWorld({gate: {lint: [1]}});
+    const effects = worldEffects(world);
+    const write = fixer(world, effects);
+    const {files, run} = effects;
+
+    // The fake's `run` removes nothing by itself.
+    effects.run = (command, args, options) => {
+      if (command === 'rm') files.delete(args.at(-1) ?? '');
+
+      return run(command, args, options);
+    };
+
+    const {call, specs} = scriptedCalls([
+      (spec) => {
+        write(spec);
+
+        return {record: {...noSession.record, exitCode: 0}};
+      },
+      // The restarted gate repair writes no result of its own.
+      idle,
+    ]);
+    const target = finding();
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      target,
+    ]);
+
+    expect(specs[1]?.resume).toBeUndefined();
+    expect(outcome.isCommitted).toBe(true);
+    expect(target.outcome).toBe('fixed');
+  });
+
   test('a result the restart cannot remove abandons the fix', async () => {
     const world = newWorld();
     const effects = worldEffects(world);
@@ -988,6 +1020,38 @@ describe('the security writer', () => {
     expect(specs[2]?.resume).toBeUndefined();
     expect(specs[2]?.prompt).toContain(
       `do not edit or declare them: ${testFile}`
+    );
+  });
+
+  test('a restarted fixer is told a file the writer did not report is not its own', async () => {
+    const world = newWorld({
+      gate: {lint: [1]},
+      writerDelta: ['test/helper.ts'],
+    });
+    const effects = worldEffects(world);
+    const write = fixer(world, effects, {behaviors});
+    const {call, specs} = scriptedCalls([
+      (spec) => {
+        write(spec);
+
+        return {record: {...noSession.record, exitCode: 0}};
+      },
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+    const {files, run} = effects;
+
+    // The fake's `run` removes nothing by itself.
+    effects.run = (command, args, options) => {
+      if (command === 'rm') files.delete(args.at(-1) ?? '');
+
+      return run(command, args, options);
+    };
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[2]?.prompt).toContain(
+      `do not edit or declare them: ${testFile}, test/helper.ts`
     );
   });
 

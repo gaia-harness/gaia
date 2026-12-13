@@ -5,13 +5,12 @@
  */
 import {createHash} from 'node:crypto';
 import path from 'node:path';
-import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fixer-calls.js';
 import {runBoundedAsync} from './gate.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {git, gitText, isRecord, lines, stringOrEmpty} from './step-helpers.js';
+import {git, gitText, isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
 const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
@@ -41,6 +40,8 @@ export type FixSession = {
   attempts: number;
   baselineFile: string;
   baselineSha: string;
+  /** The result folded into each one written after a restart. */
+  carriedResult: Record<string, unknown> | undefined;
   context: FlowContext;
   dispositionsFile: string;
   dispositionsSha: string;
@@ -52,6 +53,8 @@ export type FixSession = {
   folder: string;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
+  /** The result as the last successful fixer call left it. */
+  keptResult: Record<string, unknown> | undefined;
   /** In a scratch folder: the fixer may not write under `.gaia/local`. */
   resultFile: string;
   round: number;
@@ -59,6 +62,8 @@ export type FixSession = {
   /** The security writer's test files still in the tree. */
   securityPaths: string[];
   verifierScript: string;
+  /** Every file a security writer call changed and the tree still holds. */
+  writerPaths: Set<string>;
   /** Per written test file: its writer and the tree before it ran. */
   writers: Map<string, {prompt: string; session: string; snapshot: string}>;
 };
@@ -66,17 +71,6 @@ export type FixSession = {
 export type SecurityBehavior = {behavior: string; kind: string};
 
 const VERIFIER_TIMEOUT_SECONDS = 600;
-
-export const trackedChanges = (context: FlowContext): string[] =>
-  lines(git(context, 'diff', '--name-only', '--no-renames', 'HEAD').stdout);
-
-// NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
-// path matches nothing it is compared with.
-export const untrackedPaths = (context: FlowContext): string[] =>
-  splitZStream(
-    git(context, ...gitZArgs('ls-files', ['--others', '--exclude-standard']))
-      .stdout
-  );
 
 export const resetTree = (context: FlowContext): void => {
   git(context, 'reset', '-q', '--hard', 'HEAD');

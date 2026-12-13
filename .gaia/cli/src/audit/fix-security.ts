@@ -11,13 +11,14 @@ import {
   verifyWithRetry,
   workingTreeId,
 } from './fix-session.js';
-import {continueFixer, restartNote} from './fixer-calls.js';
+import {continueFixer} from './fixer-calls.js';
 import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {callStep, git, lines, stringOrEmpty} from './step-helpers.js';
+import {stringOrEmpty} from './step-helpers.js';
+import {callWriter, callWriterRepair} from './writer-calls.js';
 
 // The kinds the fixer prompt asks for (`.gaia/audit/prompts/fixer.md`).
 const securityKinds: readonly string[] = ['access', 'forgery', 'secret'];
@@ -38,7 +39,6 @@ type WrittenTest = {
 // A browser suite or a bats file can take many minutes; a test past these is
 // wedged and reads as red.
 const SECURITY_TEST_TIMEOUT_SECONDS = 1800;
-const WRITER_CHECK_TIMEOUT_SECONDS = 600;
 
 const readReport = (session: FixSession, file: string): WrittenTest[] => {
   const raw = readJson(session, file);
@@ -55,50 +55,6 @@ const readReport = (session: FixSession, file: string): WrittenTest[] => {
       status: stringOrEmpty(entry.status),
       title: stringOrEmpty(entry.title),
     }));
-};
-
-/**
- * The lost-test check alone on what changed since `snapshot`, literals
- * masked and with no license: a writer may never remove a test.
- */
-const checkWriterDelta = async (
-  session: FixSession,
-  snapshot: string
-): Promise<{errors: string; isPassing: boolean}> => {
-  const result = await timeStage(session.context, 'Fix verifier', async () =>
-    runBoundedAsync(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
-      'bash',
-      session.verifierScript,
-      'check',
-      '--root',
-      session.context.root,
-      '--writer-snapshot',
-      snapshot,
-    ])
-  );
-
-  return {
-    errors: `${result.stderr}${result.stdout}`.trim(),
-    isPassing: result.exitCode === 0,
-  };
-};
-
-/** Puts back everything that changed since `snapshot`. */
-const revertDelta = (session: FixSession, snapshot: string): void => {
-  const now = workingTreeId(session, 'revert');
-  const changed = lines(
-    git(
-      session.context,
-      'diff-tree',
-      '-r',
-      '--name-only',
-      '--no-renames',
-      snapshot,
-      now
-    ).stdout
-  );
-
-  for (const file of changed) restoreFromTree(session, snapshot, file);
 };
 
 /** The nearest folder at or above `file` that holds a package.json, with `file` relative to it. */
@@ -153,6 +109,7 @@ const holdOutRedTest = (
   snapshot: string
 ): void => {
   restoreFromTree(session, snapshot, test.file);
+  session.writerPaths.delete(test.file);
   session.securityPaths = session.securityPaths.filter(
     (file) => file !== test.file
   );
@@ -220,30 +177,6 @@ const runWrittenTest = async (
   holdOutRedTest(session, test, snapshot);
 };
 
-// A writer call that started no session left nothing to continue, so its
-// follow-up goes out behind the writer's own prompt and a note that the tree
-// may hold that call's edits.
-const writerContinuation = (
-  context: FlowContext,
-  writer: {prompt: string; session: string},
-  followUp: string
-): {prompt: string; resume: string | undefined} => {
-  if (writer.session !== '') {
-    return {prompt: followUp, resume: writer.session};
-  }
-
-  const note = restartNote(
-    context,
-    'security-writer-restart',
-    'The tree may already hold edits from an earlier call: do not write them a second time. When the message below names one file to repair, edit only that file and write no report.'
-  );
-
-  return {
-    prompt: [writer.prompt, note, followUp].join('\n'),
-    resume: undefined,
-  };
-};
-
 const writeOne = async (
   session: FixSession,
   behavior: SecurityBehavior,
@@ -251,74 +184,21 @@ const writeOne = async (
 ): Promise<void> => {
   const snapshot = workingTreeId(session, `writer-${index}`);
   const report = path.join(session.scratch, `security-${index}.json`);
-  const step = `security-${session.round}-${index}`;
-  const values = {
+  const prompt = readPrompt(session.context, 'security-writer', {
     BEHAVIOR: behavior.behavior,
     KIND: behavior.kind,
     REPORT: report,
     ROOT: session.context.root,
-  };
-  const label = `Security tests ${index}`;
-  const prompt = readPrompt(session.context, 'security-writer', values);
-  const first = await callStep(session.context, {
-    agent: 'security-test-writer',
-    kind: 'security-writer',
-    label,
-    prompt,
-    shape: 'agentWrite',
-    step,
   });
-  let writerSession = first.record.sessionId;
-  let delta = await checkWriterDelta(session, snapshot);
+  const {isAccepted, writer: called} = await callWriter(session, {
+    index,
+    prompt,
+    readReportCount: () => readReport(session, report).length,
+    report,
+    snapshot,
+  });
 
-  // A call that failed before it started a session or reported anything is
-  // sent once more; a refused delta is retried below instead.
-  if (
-    delta.isPassing &&
-    !first.isOk &&
-    writerSession === '' &&
-    readReport(session, report).length === 0
-  ) {
-    const resent = await callStep(session.context, {
-      agent: 'security-test-writer',
-      kind: 'security-writer',
-      label: `${label} (retry)`,
-      ...writerContinuation(
-        session.context,
-        {prompt, session: writerSession},
-        ''
-      ),
-      shape: 'agentWrite',
-      step: `${step}-restart`,
-    });
-
-    writerSession = resent.record.sessionId;
-    delta = await checkWriterDelta(session, snapshot);
-  }
-
-  if (!delta.isPassing) {
-    const retry = await callStep(session.context, {
-      agent: 'security-test-writer',
-      kind: 'security-writer',
-      label: `${label} (retry)`,
-      ...writerContinuation(
-        session.context,
-        {prompt, session: writerSession},
-        readPrompt(session.context, 'security-writer-refused', {
-          ERRORS: delta.errors,
-          REPORT: report,
-        })
-      ),
-      shape: 'agentWrite',
-      step: `${step}-retry`,
-    });
-
-    writerSession ||= retry.record.sessionId;
-    delta = await checkWriterDelta(session, snapshot);
-  }
-
-  if (!delta.isPassing) {
-    revertDelta(session, snapshot);
+  if (!isAccepted) {
     // The behavior describes the vulnerability being fixed, so it stays in
     // the local event log; the tests notes reach the public PR comment.
     session.context.state.tests.push(
@@ -353,7 +233,7 @@ const writeOne = async (
   }
 
   // Shared by the writer's files, so a session a repair starts serves them all.
-  const writer = {prompt, session: writerSession, snapshot};
+  const writer = {...called, snapshot};
 
   // All of them before the first runs: a fixer restarted for one test must be
   // told the others are not its own.
@@ -394,32 +274,10 @@ export const repairWriterFile = async (
 
   if (writer === undefined) return;
 
-  const before = workingTreeId(session, `writer-gate-${session.attempts}`);
-
-  const repair = await callStep(session.context, {
-    agent: 'security-test-writer',
-    kind: 'security-writer',
-    label: 'Security test check',
-    ...writerContinuation(
-      session.context,
-      writer,
-      readPrompt(session.context, 'security-writer-gate', {
-        FILE: file,
-        LOG: gate.logFile,
-        STEP: gate.failedStep,
-      })
-    ),
-    shape: 'agentWrite',
-    step: `security-${session.round}-gate-${session.attempts}-${path.basename(file)}`,
-  });
-
-  writer.session ||= repair.record.sessionId;
-
-  const delta = await checkWriterDelta(session, before);
-
-  if (delta.isPassing) return;
+  if (await callWriterRepair(session, writer, {file, ...gate})) return;
 
   restoreFromTree(session, writer.snapshot, file);
+  session.writerPaths.delete(file);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
   session.context.state.tests.push(
     'A security test repair was refused and reverted.'

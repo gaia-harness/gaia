@@ -7,12 +7,12 @@ import {settleDispute} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {excludeUntracked} from './fix-exclude.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
-import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
+import {declaredPaths, readResult} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {AuditStop} from './model.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
-import {git, gitText, lines} from './step-helpers.js';
+import {git, gitText, lines, trackedChanges} from './step-helpers.js';
 
 // The commit runs the pre-commit hooks, which run their own gate steps.
 const COMMIT_TIMEOUT_SECONDS = 1800;

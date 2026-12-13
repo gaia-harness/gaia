@@ -2,6 +2,7 @@
  * Small helpers every audit flow step shares: git against the audited tree,
  * reading untyped model output, one model call, and a temp directory.
  */
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {ProcessResult} from '../util/run-process.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
@@ -66,6 +67,17 @@ export const succeeded = (
 
 export const lines = (text: string): string[] =>
   text.split('\n').filter((line) => line !== '');
+
+export const trackedChanges = (context: FlowContext): string[] =>
+  lines(git(context, 'diff', '--name-only', '--no-renames', 'HEAD').stdout);
+
+// NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
+// path matches nothing it is compared with.
+export const untrackedPaths = (context: FlowContext): string[] =>
+  splitZStream(
+    git(context, ...gitZArgs('ls-files', ['--others', '--exclude-standard']))
+      .stdout
+  );
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);

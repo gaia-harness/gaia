@@ -23,7 +23,6 @@ import {
   readResult,
   resetTree,
   sha256,
-  trackedChanges,
   verifyWithRetry,
 } from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
@@ -34,7 +33,7 @@ import {fixerNeighbours} from './neighbours.js';
 import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE, timeStage} from './state.js';
-import {gitText, makeTempDirectory} from './step-helpers.js';
+import {gitText, makeTempDirectory, trackedChanges} from './step-helpers.js';
 
 export type FixOutcome = {
   /** Why the fix was abandoned and reset, when it was. */
@@ -98,6 +97,7 @@ const openSession = async (
     attempts: 0,
     baselineFile,
     baselineSha: sha256(context.effects.readFile(baselineFile) ?? ''),
+    carriedResult: undefined,
     context,
     dispositionsFile,
     dispositionsSha,
@@ -106,6 +106,7 @@ const openSession = async (
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
+    keptResult: undefined,
     resultFile: path.join(scratch, 'fixer-result.json'),
     round,
     scratch,
@@ -115,6 +116,7 @@ const openSession = async (
       `verifier-bin-${round}`,
       'audit-fix-verify.sh'
     ),
+    writerPaths: new Set(),
     writers: new Map(),
   };
 };
@@ -217,7 +219,7 @@ const fixAndCommit = async (
 
   // Before the verifier, so a failed start does not spend its retry. A call
   // that succeeded without a session id keeps its result; only a later
-  // continuation restarts it.
+  // continuation restarts it, and carries that result's entries over.
   if (!first.isOk && session.fixerSession === undefined) {
     await restartFixer(session);
   }
