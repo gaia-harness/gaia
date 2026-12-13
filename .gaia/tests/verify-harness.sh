@@ -91,7 +91,8 @@ verify_finish() {
     verify_stop_sampler
   fi
   # Before the record, which can use most of the grace a bounding caller leaves
-  # between TERM and KILL: a KILL there would strand the temporary worktrees.
+  # between TERM and KILL: a KILL there would strand the temporary worktrees and
+  # symlinks.
   if declare -F verify_cleanup >/dev/null; then
     verify_cleanup
   fi
