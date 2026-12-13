@@ -59,7 +59,7 @@ Expiry is read against the clock on every call, never cached at session start. E
 
 - no file, or `enabled: false`, or `expires_at` in the past
 - a malformed file: not one JSON object, an unknown field (the two usage line fields are known), a missing required field, a wrong type, or a timestamp in any other form or naming an impossible date
-- a symlinked file or `protected` folder, a symlinked `.gaia` or `.gaia/local` in the main checkout, a missing `jq`, or a directory whose main checkout can't be resolved (what the gate and the sweep then refuse, and for the unresolved checkout the sweep alone: [[#Self-governing files]])
+- a symlinked file or `protected` folder, a symlinked `.gaia` or `.gaia/local` in the main checkout, a missing `jq` (what the gate and the sweep then refuse: [[#Self-governing files]]), or a directory whose main checkout can't be resolved (what the sweep then refuses: the same section)
 
 ## Version skew
 
