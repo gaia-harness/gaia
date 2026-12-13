@@ -1,25 +1,17 @@
 /**
- * One fix's working state and the tree, fixer and verifier operations the fix
- * steps share: git over the audited root, the fixer's session and its
- * continuations, and the verifier run from its pinned copy.
+ * One fix's working state and the tree and verifier operations the fix steps
+ * share: git over the audited root, the fixer's result file, and the verifier
+ * run from its pinned copy.
  */
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
+import {continueFixer} from './fix-fixer.js';
 import {runBoundedAsync} from './gate.js';
-import type {CallResult} from './model.js';
-import {readPrompt} from './model.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {
-  callStep,
-  git,
-  gitText,
-  isRecord,
-  lines,
-  stringOrEmpty,
-} from './step-helpers.js';
+import {git, gitText, isRecord, lines, stringOrEmpty} from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
 const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
@@ -52,6 +44,8 @@ export type FixSession = {
   context: FlowContext;
   dispositionsFile: string;
   dispositionsSha: string;
+  /** The round's opening prompt, sent again while no session exists. */
+  fixerPrompt: string;
   /** The fixer's session id, for its continuations. */
   fixerSession: string | undefined;
   /** `<auditFolder>/fix-<round>`: the driver's own files for this fix. */
@@ -212,59 +206,6 @@ export const declaredPaths = (session: FixSession): string[] => {
     ]),
   ];
 };
-
-/**
- * The cost-table name of fixer call `attempt` in fix round `round`: "Fix",
- * "Fix (second pass)", "Fix, round 2".
- */
-export const fixerLabel = (round: number, attempt: number): string => {
-  const pass =
-    attempt === 1 ? ''
-    : attempt === 2 ? ' (second pass)'
-    : ` (pass ${attempt})`;
-  const roundText = round > 1 ? `, round ${round}` : '';
-
-  return `Fix${roundText}${pass}`;
-};
-
-/** The fixer's first call, or a continuation of its session. */
-export const callFixer = async (
-  session: FixSession,
-  prompt: string
-): Promise<CallResult> => {
-  session.attempts += 1;
-
-  const result = await callStep(session.context, {
-    kind: 'fixer',
-    label: fixerLabel(session.round, session.attempts),
-    model: 'sonnet',
-    prompt,
-    resume: session.fixerSession,
-    shape: 'agentWrite',
-    step: `fixer-${session.round}-${session.attempts}`,
-    tools: 'Read,Edit,Write,Bash,Grep,Glob',
-  });
-
-  if (session.fixerSession === undefined && result.record.sessionId !== '') {
-    session.fixerSession = result.record.sessionId;
-  }
-
-  return result;
-};
-
-/** Sends the fixer one continuation from a prompt file. */
-export const continueFixer = async (
-  session: FixSession,
-  name: string,
-  values: Readonly<Record<string, string>>
-): Promise<CallResult> =>
-  callFixer(
-    session,
-    readPrompt(session.context, name, {
-      RESULT: session.resultFile,
-      ...values,
-    })
-  );
 
 /**
  * Runs the pinned verifier's check on the fixer's latest result. A refusal
