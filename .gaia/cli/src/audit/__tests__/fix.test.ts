@@ -2,7 +2,7 @@ import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../challenge.js';
 import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-exclude.js';
-import {fixerLabel} from '../fix-session.js';
+import {fixerLabel} from '../fix-fixer.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
@@ -37,6 +37,15 @@ const commits = (world: World): string[][] =>
 
 const resets = (effectsRuns: {args: readonly string[]}[]): number =>
   effectsRuns.filter((call) => call.args.includes('reset')).length;
+
+/** `step`, answered by a CLI call that returned no session id. */
+const sessionless =
+  (step: ScriptedCall, {isOk = true}: {isOk?: boolean} = {}): ScriptedCall =>
+  (spec) => {
+    step(spec);
+
+    return {isOk, record: {...callResult({}).record, sessionId: ''}};
+  };
 
 describe('runFix', () => {
   test("a code fix hands the fixer the branch's neighbours list", async () => {
@@ -356,6 +365,8 @@ describe('runFix', () => {
 
       expect(specs[1]?.resume).toBeUndefined();
       expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+      expect(specs[1]?.prompt).toContain('An earlier call returned no session');
+      expect(specs[1]?.label).toBe('Fix (second pass, restart)');
       expect(specs[1]?.prompt).not.toContain('You changed no file');
       expect(specs[1]?.prompt).not.toContain('The verifier refused');
       expect(specs[2]?.resume).toBe('fixer-session');
@@ -363,6 +374,38 @@ describe('runFix', () => {
       expect(outcome.isCommitted).toBe(true);
     }
   );
+
+  test('a successful call with no session is not restarted, and its later continuation carries the fixer prompt', async () => {
+    const world = newWorld({verdicts: [['undeclared-path: x'], []]});
+    const effects = worldEffects(world);
+    const unnamed = sessionless(fixer(world, effects));
+    const {call, specs} = scriptedCalls([unnamed, unnamed]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs).toHaveLength(2);
+    expect(specs[1]?.resume).toBeUndefined();
+    expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+    expect(specs[1]?.prompt).toContain('undeclared-path: x');
+    expect(outcome.isCommitted).toBe(true);
+  });
+
+  test('a restart that also fails without a session abandons the fix', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const failed = sessionless(idle, {isOk: false});
+    const {call, specs} = scriptedCalls([failed, failed]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(specs).toHaveLength(2);
+    expect(outcome.isCommitted).toBe(false);
+    expect(resets(effects.runs)).toBe(1);
+    expect(context.state.fixes[0]?.outcome).toContain(
+      'the fixer started no session'
+    );
+  });
 
   test('a rate-limited fixer stops the audit as interrupted and resets the tree', async () => {
     const world = newWorld();
@@ -843,6 +886,24 @@ describe('the security writer', () => {
     expect(context.state.securityTests).toEqual([
       expect.objectContaining({file: testFile, status: 'held-out'}),
     ]);
+  });
+
+  test("a fixer restarted after the writer is told the writer's tests are not its own", async () => {
+    const world = newWorld({securityRuns: [1, 0]});
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call, specs} = scriptedCalls([
+      sessionless(fixer(world, effects, {behaviors})),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[2]?.prompt).toContain(
+      `never edit or declare them (none means none): ${testFile}`
+    );
   });
 
   test('the PR comment counts a held-out security test, never naming its file or title', async () => {

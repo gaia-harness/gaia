@@ -10,6 +10,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {applyDispositions, commitAndPush} from './fix-commit.js';
 import {writeDispositions} from './fix-dispositions.js';
 import {excludeUntracked} from './fix-exclude.js';
+import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {fixTreeChecks} from './fix-guards.js';
 import {
   enforcementPromptList,
@@ -19,12 +20,9 @@ import {
 import {repairWriterFile, runSecurityWriters} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
-  callFixer,
-  continueFixer,
   declaredPaths,
   readResult,
   resetTree,
-  restartFixer,
   sha256,
   trackedChanges,
   verifyWithRetry,
@@ -215,10 +213,12 @@ const fixAndCommit = async (
       TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
     }) + protectedPrompt;
 
-  await callFixer(session, session.fixerPrompt);
+  const first = await callFixer(session, session.fixerPrompt);
 
   // Before the verifier, so a failed start does not spend its retry.
-  if (session.fixerSession === undefined) await restartFixer(session);
+  if (!first.isOk && session.fixerSession === undefined) {
+    await restartFixer(session);
+  }
 
   if (isIdle(session)) {
     logEvent(session.context, {kind: 'fixer-idle', round: session.round});

@@ -30554,6 +30554,61 @@ import path23 from "node:path";
 // src/audit/fix-session.ts
 import { createHash as createHash2 } from "node:crypto";
 import path22 from "node:path";
+
+// src/audit/fix-fixer.ts
+var fixerLabel = (round, attempt, isRestart = false) => {
+  const pass = attempt === 1 ? [] : attempt === 2 ? ["second pass"] : [`pass ${attempt}`];
+  const notes = isRestart ? [...pass, "restart"] : pass;
+  const roundText = round > 1 ? `, round ${round}` : "";
+  const noteText = notes.length > 0 ? ` (${notes.join(", ")})` : "";
+  return `Fix${roundText}${noteText}`;
+};
+var callFixer = async (session, prompt, { isRestart = false } = {}) => {
+  session.attempts += 1;
+  const result = await callStep(session.context, {
+    kind: "fixer",
+    label: fixerLabel(session.round, session.attempts, isRestart),
+    model: "sonnet",
+    prompt,
+    resume: session.fixerSession,
+    shape: "agentWrite",
+    step: `fixer-${session.round}-${session.attempts}`,
+    tools: "Read,Edit,Write,Bash,Grep,Glob"
+  });
+  if (session.fixerSession === void 0 && result.record.sessionId !== "") {
+    session.fixerSession = result.record.sessionId;
+  }
+  return result;
+};
+var restartFixer = async (session, followUp = "") => {
+  const result = await callFixer(
+    session,
+    [
+      session.fixerPrompt,
+      readPrompt(session.context, "fixer-restart", {
+        SECURITY_PATHS: session.securityPaths.join(", ") || "none"
+      }),
+      followUp
+    ].join("\n"),
+    { isRestart: true }
+  );
+  if (!result.isOk && session.fixerSession === void 0) {
+    throw new FixAbandoned(
+      "fixer: the restart also failed without a session",
+      "the fixer started no session"
+    );
+  }
+  return result;
+};
+var continueFixer = async (session, name, values) => {
+  const prompt = readPrompt(session.context, name, {
+    RESULT: session.resultFile,
+    ...values
+  });
+  return session.fixerSession === void 0 ? restartFixer(session, prompt) : callFixer(session, prompt);
+};
+
+// src/audit/fix-session.ts
 var lostTestKinds = ["assertion-removed", "test-deleted"];
 var lostTestNotes = {
   "assertion-removed": "it removed a test assertion",
@@ -30652,43 +30707,6 @@ var declaredPaths = (session) => {
       ...session.securityPaths
     ])
   ];
-};
-var fixerLabel = (round, attempt) => {
-  const pass = attempt === 1 ? "" : attempt === 2 ? " (second pass)" : ` (pass ${attempt})`;
-  const roundText = round > 1 ? `, round ${round}` : "";
-  return `Fix${roundText}${pass}`;
-};
-var callFixer = async (session, prompt) => {
-  session.attempts += 1;
-  const result = await callStep(session.context, {
-    kind: "fixer",
-    label: fixerLabel(session.round, session.attempts),
-    model: "sonnet",
-    prompt,
-    resume: session.fixerSession,
-    shape: "agentWrite",
-    step: `fixer-${session.round}-${session.attempts}`,
-    tools: "Read,Edit,Write,Bash,Grep,Glob"
-  });
-  if (session.fixerSession === void 0 && result.record.sessionId !== "") {
-    session.fixerSession = result.record.sessionId;
-  }
-  return result;
-};
-var restartFixer = async (session, followUp = "") => callFixer(
-  session,
-  [
-    session.fixerPrompt,
-    readPrompt(session.context, "fixer-restart", {}),
-    followUp
-  ].join("\n")
-);
-var continueFixer = async (session, name, values) => {
-  const prompt = readPrompt(session.context, name, {
-    RESULT: session.resultFile,
-    ...values
-  });
-  return session.fixerSession === void 0 ? restartFixer(session, prompt) : callFixer(session, prompt);
 };
 var verify = async (session, extraDeclared) => {
   const raw = readJson(session, session.resultFile);
@@ -32586,8 +32604,10 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     ROUND: String(session.round),
     TREE: gitText(session.context, "rev-parse", "HEAD^{tree}")
   }) + protectedPrompt;
-  await callFixer(session, session.fixerPrompt);
-  if (session.fixerSession === void 0) await restartFixer(session);
+  const first = await callFixer(session, session.fixerPrompt);
+  if (!first.isOk && session.fixerSession === void 0) {
+    await restartFixer(session);
+  }
   if (isIdle(session)) {
     logEvent(session.context, { kind: "fixer-idle", round: session.round });
     await continueFixer(session, "fixer-idle", {});

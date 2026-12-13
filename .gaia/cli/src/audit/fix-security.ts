@@ -4,9 +4,9 @@
  * run, and a test still red after one code fix held out for the judge.
  */
 import path from 'node:path';
+import {continueFixer} from './fix-fixer.js';
 import type {FixSession, SecurityBehavior} from './fix-session.js';
 import {
-  continueFixer,
   readJson,
   restoreFromTree,
   verifyWithRetry,
