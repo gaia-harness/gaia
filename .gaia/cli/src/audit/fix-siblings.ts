@@ -1,0 +1,104 @@
+/**
+ * The same defect in code the pull request did not change: recorded for
+ * follow-up, never fixed in the run.
+ */
+import {findingClass} from './fix-commit.js';
+import type {FixSession} from './fix-session.js';
+import {readResult} from './fix-session.js';
+import {addFindings} from './review.js';
+import type {Finding, FlowContext} from './state.js';
+import {git} from './step-helpers.js';
+
+// The files the pull request changes; undefined when git cannot list them.
+const changedByBranch = (
+  context: FlowContext
+): ReadonlySet<string> | undefined => {
+  const diff = git(
+    context,
+    'diff',
+    '--name-only',
+    '--no-renames',
+    `${context.base}...HEAD`
+  );
+
+  return diff.exitCode === 0 ?
+      new Set(diff.stdout.split('\n').filter(Boolean))
+    : undefined;
+};
+
+/**
+ * Records an open finding the review marked as repeating another's defect in a
+ * file the pull request did not change: the run leaves that file alone.
+ */
+export const recordUnchangedSiblings = (
+  context: FlowContext,
+  findings: readonly Finding[]
+): void => {
+  const siblings = findings.filter(
+    (finding) => finding.outcome === 'open' && finding.isSibling === true
+  );
+
+  if (siblings.length === 0) return;
+
+  const changed = changedByBranch(context);
+
+  if (changed === undefined) return;
+
+  for (const finding of siblings.filter(
+    (candidate) => !changed.has(candidate.trackedFile ?? candidate.file)
+  )) {
+    finding.outcome = 'recorded';
+    finding.notes.push(
+      'the same defect in code the pull request did not change: recorded, not fixed in the run'
+    );
+  }
+};
+
+/**
+ * Records, for follow-up, each file the fixer reported as carrying a fixed
+ * finding's defect in code the pull request did not change.
+ */
+export const recordReportedSiblings = (
+  session: FixSession,
+  targets: readonly Finding[]
+): void => {
+  const {context} = session;
+  const reported = (readResult(session)?.entries ?? []).flatMap((entry) => {
+    const origin = targets.find(
+      (finding) => findingClass(finding) === entry.findingClass
+    );
+
+    return origin === undefined ?
+        []
+      : entry.siblings.map((file) => ({file, origin}));
+  });
+
+  if (reported.length === 0) return;
+
+  const changed = changedByBranch(context);
+
+  for (const {file, origin} of reported) {
+    const isKnown =
+      changed?.has(file) === true ||
+      context.state.findings.some((finding) => finding.file === file);
+    const [sibling] =
+      isKnown ?
+        []
+      : addFindings(context, 'sibling', [
+          {
+            failure_scenario: origin.failureScenario,
+            file,
+            security: origin.isSecurity,
+            severity: origin.severity,
+            summary: `the same defect as ${origin.id}: ${origin.summary}`,
+          },
+        ]);
+
+    if (sibling !== undefined) {
+      sibling.outcome = 'recorded';
+      sibling.notes.push(
+        'the fixer reported it: recorded, not fixed in the run'
+      );
+    }
+  }
+};

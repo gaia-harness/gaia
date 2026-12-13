@@ -297,6 +297,7 @@ export const addFindings = (
         id: `${source}#${count}`,
         isFlaggedSecurity: entry.security === true,
         isSecurity: entry.security === true,
+        ...(entry.sibling === true ? {isSibling: true} : {}),
         line: Number.isInteger(entry.line) ? (entry.line as number) : undefined,
         notes: [],
         outcome: 'open',

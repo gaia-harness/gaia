@@ -781,9 +781,15 @@ describe('the tree checks', () => {
     git('branch', 'signal-read');
 
     await expect(
-      runLaterFix(unoffered('merge-base', 'signal-read'), 'ci', () => {
-        write(OTHER_MACHINERY_SCRIPT, 'echo three\n');
-      })
+      runLaterFix(
+        unoffered('merge-base', 'signal-read'),
+        'ci',
+        () => {
+          write(OTHER_MACHINERY_SCRIPT, 'echo three\n');
+        },
+        {},
+        [finding({direction: `change ${OTHER_MACHINERY_SCRIPT} too`})]
+      )
     ).resolves.toEqual({
       commits: ['fix(audit): address ci findings'],
       refusal: undefined,

@@ -6,6 +6,7 @@ import {
   plural,
 } from './comment-format.js';
 import type {AuditSummary} from './comment.js';
+import {carriedFindings} from './record-tier-fields.js';
 import type {SpecialistAuditSignal} from './signal.js';
 
 // Enough named paths for a human to see what fired; the rest are counted.
@@ -114,9 +115,8 @@ export const tierLines = (summary: AuditSummary): string[] => {
 
   const since = `\`${plan.ancestor.slice(0, 9)}\``;
 
-  const carried = plan.priorFindings.filter(
-    ({id}) => !summary.findings.some((finding) => finding.id === id)
-  ).length;
+  // The record's own set, so the line never counts one the next run drops.
+  const carried = carriedFindings(summary).length;
 
   return [
     plan.tier === 'delta' ?

@@ -28,6 +28,8 @@ export type FixerEntry = {
   findingClass: string;
   protectedPath: string;
   reason: string;
+  /** Unchanged files the fixer says carry the same defect. */
+  siblings: string[];
 };
 
 export type FixerResult = {
@@ -179,6 +181,7 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
         findingClass: stringOrEmpty(entry.finding_class),
         protectedPath: stringOrEmpty(entry.protected_path),
         reason: stringOrEmpty(entry.reason),
+        siblings: strings(entry.siblings),
       })),
     revertedPaths: strings(raw.reverted_paths),
     securityBehaviors: (Array.isArray(raw.security_behaviors) ?

@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
+import {hasWord, namesFile} from '../names-file.js';
 import {PROSE_SOURCE} from '../state.js';
 import type {World} from './fix-world.js';
 import {
@@ -140,6 +141,75 @@ describe('the fix budget', () => {
     expect((stop as AuditStop).message).not.toContain('src/c.ts');
   });
 
+  test.each<{
+    entries?: Entries;
+    held: string;
+    shown: string;
+    targets: ReturnType<typeof finding>[];
+  }>([
+    {
+      held: 'the only finding, on a path past the budget',
+      shown: '(recorded locally)',
+      targets: [finding({isSecurity: true})],
+    },
+    {
+      entries: [
+        {changed_paths: ['src/a.ts', 'src/c.ts'], disposition: 'fixed'},
+        {disposition: 'fixed', finding_class: 'defect/review#2'},
+      ],
+      held: 'a finding other than the one that claims the path',
+      shown: '(recorded locally)',
+      targets: [finding(), finding({id: 'review#2', isSecurity: true})],
+    },
+    {
+      held: 'a finding with no budget of its own',
+      shown: '(recorded locally)',
+      targets: [
+        finding(),
+        finding({
+          file: 'Unit Tests',
+          id: 'review#2',
+          isSecurity: true,
+          source: 'ci',
+        }),
+      ],
+    },
+    {
+      entries: [
+        {
+          changed_paths: ['src/a.ts', 'src/c.ts'],
+          disposition: 'cannot_fix',
+          reason: 'scope: the repair also needs src/c.ts',
+        },
+      ],
+      held: 'returned as wider than its budget, naming the path',
+      shown: 'a fix needs more than its scope budget',
+      targets: [finding({isSecurity: true})],
+    },
+  ])(
+    'no changed path is named when the security finding is $held',
+    async ({entries, shown, targets}) => {
+      const changes = ['src/a.ts', 'src/c.ts'];
+      const world = newWorld({headFiles: HEAD_FILES});
+      const effects = worldEffects(world);
+      const {call} = scriptedCalls([
+        fixer(world, effects, {
+          changes,
+          entries: entries ?? [{changed_paths: changes, disposition: 'fixed'}],
+        }),
+      ]);
+      const stop = await runFix(
+        flowContext(effects, call),
+        'round-1',
+        targets
+      ).catch((error: unknown) => error);
+
+      expect(stop).toBeInstanceOf(AuditStop);
+      expect((stop as AuditStop).message).toContain(shown);
+      expect((stop as AuditStop).message).not.toContain('src/c.ts');
+    }
+  );
+
   test('a fixer that judges the repair wider than its budget parks scope-exceeded', async () => {
     const {run, target} = await fixWith(['src/a.ts'], {
       entries: [{disposition: 'cannot_fix', reason: 'scope: needs a split'}],
@@ -147,6 +217,77 @@ describe('the fix budget', () => {
 
     await expect(run).rejects.toThrow('a fix needs more than its scope budget');
     expect(target.outcome).toBe('scope-exceeded');
+  });
+});
+
+describe('what has no budget, and what is left for follow-up', () => {
+  test('a CI failure, whose file is a check name, commits its repair', async () => {
+    const {run} = await fixWith(['src/c.ts'], {
+      target: finding({file: 'Unit Tests', id: 'review#1', source: 'ci'}),
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test('a sibling in a file the pull request did not change is recorded with no fixer call', async () => {
+    const sibling = finding({file: 'src/c.ts', isSibling: true});
+    const quiet = scriptedCalls([]);
+
+    await runFix(flowContext(worldEffects(newWorld()), quiet.call), 'round-1', [
+      sibling,
+    ]);
+
+    expect(quiet.specs).toHaveLength(0);
+    expect(sibling.outcome).toBe('recorded');
+  });
+
+  test('a sibling path the fixer reports is recorded as a finding', async () => {
+    const {context, run} = await fixWith(['src/a.ts'], {
+      entries: [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'fixed',
+          siblings: ['src/c.ts'],
+        },
+      ],
+    });
+
+    await run;
+
+    expect(context.state.findings).toEqual([
+      expect.objectContaining({file: 'src/c.ts', outcome: 'recorded'}),
+    ]);
+  });
+});
+
+describe('the names that put a file in budget', () => {
+  test.each([
+    [
+      'an alias import of a folder index',
+      "import X from '~/components/document';\n",
+      'apps/web/app/routes/a.tsx',
+      true,
+    ],
+    [
+      'a relative import of the folder',
+      "import X from '..';\n",
+      'apps/web/app/components/document/tests/index.test.tsx',
+      true,
+    ],
+    [
+      'an import of another index',
+      "import X from './index';\n",
+      'apps/web/app/components/other/a.tsx',
+      false,
+    ],
+  ])('%s', (_kind, text, importer, isNamed) => {
+    expect(
+      namesFile(text, importer, 'apps/web/app/components/document/index.tsx')
+    ).toBe(isNamed);
+  });
+
+  test('a rename to a longer name counts the old one as gone', () => {
+    expect(hasWord('parseStrict()', 'parse')).toBe(false);
   });
 });
 

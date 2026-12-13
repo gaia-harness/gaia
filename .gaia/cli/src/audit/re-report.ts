@@ -43,8 +43,13 @@ const isReopenable = ({file, outcome, refutation}: Finding): boolean =>
   refutation?.by !== 'Judge' &&
   refutation?.by !== 'Requirements';
 
+// A carried finding joins this run's only now that its re-report is accepted.
+const addOnce = ({state}: FlowContext, finding: Finding): void => {
+  if (!state.findings.includes(finding)) state.findings.push(finding);
+};
+
 // The finding an earlier run left under `id`, which the narrow plan carries,
-// taken into this run's findings on its first re-report.
+// rebuilt as this run's; the caller adds it once it accepts the re-report.
 const adoptCarried = (
   context: FlowContext,
   id: unknown
@@ -75,8 +80,6 @@ const adoptCarried = (
     source: prior.id.slice(0, prior.id.lastIndexOf('#')),
     summary: prior.summary,
   };
-
-  context.state.findings.push(finding);
 
   return finding;
 };
@@ -121,6 +124,8 @@ export const absorbReReport = (
     named !== '' && originalNamed !== '' && named !== originalNamed;
 
   if (isElsewhere && entry.security !== true) return undefined;
+
+  addOnce(context, original);
 
   const summary = stringOrEmpty(entry.summary);
 

@@ -223,6 +223,11 @@ const checklistListing = [...machineryFiles.keys()]
   .map((file) => path.basename(file))
   .join('\n');
 
+const promptListing = [...machineryFiles.keys()]
+  .filter((file) => file.includes('/prompts/'))
+  .map((file) => path.basename(file))
+  .join('\n');
+
 // Commands that answer the same in every world; `node` is the prose check's
 // neighbours lister.
 const fixedOutputs = new Map([
@@ -230,6 +235,15 @@ const fixedOutputs = new Map([
   ['mktemp', `${SCRATCH}\n`],
   ['node', '{"neighbours": [], "truncated": false}\n'],
 ]);
+
+// `ls` of the prompts folder lists prompts; any other, the checklists.
+const fixedOutput = (
+  command: string,
+  args: readonly string[]
+): string | undefined =>
+  command === 'ls' && args.at(-1)?.endsWith('/prompts') === true ?
+    promptListing
+  : fixedOutputs.get(command);
 
 const answerBounded = (
   world: World,
@@ -279,7 +293,7 @@ export const worldEffects = (world: World): FakeEffects => {
       if (isAsync) return answerBounded(world, effects, argvOf(call));
       if (command === 'git') return answerGit(world, args.slice(2));
 
-      const fixed = fixedOutputs.get(command);
+      const fixed = fixedOutput(command, args);
 
       if (fixed !== undefined) return ok(fixed);
 
@@ -398,6 +412,7 @@ type Entry = {
   protected_path?: string;
   reason?: string;
   renamed?: {from: string; to: string}[];
+  siblings?: string[];
 };
 
 /**

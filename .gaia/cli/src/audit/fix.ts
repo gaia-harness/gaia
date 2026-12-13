@@ -10,7 +10,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {
   changelogScopeCheck,
   checkFixBudget,
-  manifestPrompt,
+  maintainerFixerPrompts,
   recordMinors,
 } from './fix-budget.js';
 import {applyDispositions, commitAndPush} from './fix-commit.js';
@@ -34,8 +34,11 @@ import {
   verifyWithRetry,
 } from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
+import {
+  recordReportedSiblings,
+  recordUnchangedSiblings,
+} from './fix-siblings.js';
 import {runBoundedAsync, runGate} from './gate.js';
-import {parkOnScopeExceeded} from './leftover-settle.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours} from './neighbours.js';
 import {addFindings} from './review.js';
@@ -220,7 +223,7 @@ const fixAndCommit = async (
       TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
     }) +
     protectedPrompt +
-    manifestPrompt(session.context);
+    maintainerFixerPrompts(session.context);
 
   const first = await callFixer(session, session.fixerPrompt);
 
@@ -249,14 +252,15 @@ const fixAndCommit = async (
     if (problem !== undefined) throw problem;
   }
 
-  // Again after the gate's repairs, which edit the same tree.
-  checkFixBudget(session, findings);
+  // Again after the writers and the gate's repairs, which edit the same tree.
+  checkFixBudget(session, findings, {isAboutToCommit: true});
 
   await settlePreAuditCi(session.context);
 
   const committedPaths = await commitAndPush(session, label, record);
 
   await applyDispositions(session, findings, committedPaths);
+  recordReportedSiblings(session, findings);
   logEvent(session.context, {
     fixed: findings.filter((finding) => finding.outcome === 'fixed').length,
     head: record.after,
@@ -269,9 +273,9 @@ const fixAndCommit = async (
 
 /**
  * Fixes the open findings in `findings` once and commits the repair. A Minor
- * outside the prose check and a finding about the PR body are recorded, never
- * fixed, and one on a path the fixer may not edit is settled without a fixer
- * call (`routeUnfixable`). Before it commits, the tree must pass
+ * outside the prose check, a sibling in code the pull request did not change
+ * and a finding about the PR body are recorded, never fixed, and one on a path
+ * the fixer may not edit is settled without a fixer call (`routeUnfixable`). Before it commits, the tree must pass
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure
  * abandons the fix, and one past the budget parks.
  */
@@ -283,6 +287,7 @@ export const runFix = async (
   const before = gitText(context, 'rev-parse', 'HEAD');
 
   recordMinors(findings);
+  recordUnchangedSiblings(context, findings);
 
   const open = findings.filter((finding) => finding.outcome === 'open');
 
@@ -344,10 +349,6 @@ export const runFix = async (
     abandoned = error;
     settleAbandonedFix(session, {error, record, targets});
   }
-
-  // A fixer that judged a repair wider than its budget stops the run here,
-  // before any later stage reviews or builds on the fix.
-  parkOnScopeExceeded(targets);
 
   return {
     ...(abandoned === undefined ? {} : {abandoned}),

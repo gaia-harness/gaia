@@ -102,10 +102,7 @@ export const isProtectedPath = (
   return status === 'protected';
 };
 
-/** The reason prefix of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
-const SCOPE_REASON_PREFIX = 'scope:';
-
-/** The fixer's cannot_fix for one finding: unattended on a protected path, the protected handling; else a Minor recorded, a Critical or Major past its scope budget marked so, and any other Critical or Major left open. */
+/** The fixer's cannot_fix for one finding: unattended on a protected path, the protected handling; else a Minor recorded and a Critical or Major left open. A repair past the scope budget abandons the fix before this (`checkFixBudget`). */
 export const applyCannotFix = (
   context: FlowContext,
   finding: Finding,
@@ -130,13 +127,8 @@ export const applyCannotFix = (
 
   finding.notes.push(`cannot_fix: ${entry.reason.slice(0, 400)}`);
 
-  if (!isCriticalOrMajor(finding)) {
-    finding.outcome = 'recorded';
-  } else if (entry.reason.trimStart().startsWith(SCOPE_REASON_PREFIX)) {
-    // A person decides a repair wider than the budget; the run parks on it.
-    finding.outcome = 'scope-exceeded';
-  }
-  // Any other Critical or Major the fixer could not repair stays open for the judge.
+  // A Critical or Major the fixer could not repair stays open for the judge.
+  if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
 };
 
 type Hunk = {added: number; removed: number; start: number};

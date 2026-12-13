@@ -662,6 +662,7 @@ describe('the summary comment', () => {
         {file: 'src/x.ts', id: 'review#4', severity: 'Minor', summary: 'a'},
         {file: 'src/y.ts', id: 'review#5', severity: 'Minor', summary: 'b'},
       ],
+      tier: 'prose',
     });
 
     expect(
@@ -669,6 +670,18 @@ describe('the summary comment', () => {
     ).toContain(
       '1 carried from earlier runs, not re-reported, and not counted here.'
     );
+  });
+
+  test('counts none a delta run with a PR review drops from its record', () => {
+    const plan = delta({
+      priorFindings: [
+        {file: 'src/x.ts', id: 'review#4', severity: 'Minor', summary: 'a'},
+      ],
+    });
+
+    expect(
+      tierLines(summary({hasPrReviewRun: true, tier: plan})).join('\n')
+    ).not.toContain('carried from earlier runs');
   });
 
   test('a full run says nothing', () => {

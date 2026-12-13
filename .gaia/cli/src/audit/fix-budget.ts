@@ -8,15 +8,24 @@
 import path from 'node:path';
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {findingClass} from './fix-commit.js';
+import {findingClass, protectedPathStatus} from './fix-commit.js';
 import type {FixSession} from './fix-session.js';
-import {readJson, readResult, trackedChanges} from './fix-session.js';
+import {
+  declaredPaths,
+  readJson,
+  readResult,
+  trackedChanges,
+} from './fix-session.js';
 import {readPrompt} from './model.js';
+import {hasPath, hasWord, namesFile} from './names-file.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, PROSE_SOURCE} from './state.js';
 import {git, isRecord, showAt, stringOrEmpty} from './step-helpers.js';
 
 const CHANGELOG = 'CHANGELOG.md';
+
+/** The reason prefix of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
+const SCOPE_REASON_PREFIX = 'scope:';
 
 // Text a fix may make false and must then correct: the changelog entry and the
 // release manifest's ship answer for a file the fix adds.
@@ -44,21 +53,6 @@ export const recordMinors = (findings: readonly Finding[]): void => {
 
 type Rename = {from: string; to: string};
 
-// The spellings that name a file from another one: its own name, the `.js`
-// an ESM import of a TypeScript file uses, and a prompt's name as the driver
-// reads it.
-const namesOf = (file: string): string[] => {
-  const base = path.basename(file);
-  const extension = path.extname(base);
-  const stem = base.slice(0, base.length - extension.length);
-
-  return [
-    base,
-    ...(extension === '.ts' || extension === '.tsx' ? [`${stem}.js`] : []),
-    ...(file.startsWith('.gaia/audit/prompts/') ? [`'${stem}'`] : []),
-  ];
-};
-
 // Each rename the entry declared that really happened in the finding's file.
 const heldRenames = (
   context: FlowContext,
@@ -75,15 +69,15 @@ const heldRenames = (
     ({from, to}) =>
       from !== '' &&
       to !== '' &&
-      before.includes(from) &&
-      !after.includes(from) &&
-      after.includes(to)
+      hasWord(before, from) &&
+      !hasWord(after, from) &&
+      hasWord(after, to)
   );
 };
 
 const isNamedBy = (finding: Finding, file: string): boolean =>
   [finding.summary, finding.failureScenario, finding.direction ?? ''].some(
-    (text) => text.includes(file) || text.includes(path.basename(file))
+    (text) => hasPath(text, file)
   );
 
 /** Whether `file` is inside `finding`'s budget, with the renames its entry made. */
@@ -102,10 +96,19 @@ const isInBudget = (
   if (before === undefined) return false;
 
   return (
-    namesOf(finding.file).some((name) => before.includes(name)) ||
-    renames.some(({from}) => before.includes(from))
+    namesFile(before, file, finding.trackedFile ?? finding.file) ||
+    renames.some(({from}) => hasWord(before, from))
   );
 };
+
+// A CI finding's `file` is a check's name and a held-out security test's is the
+// reverted test, so neither says where its repair belongs: no budget.
+const hasBudget = (finding: Finding): boolean =>
+  isCriticalOrMajor(finding) &&
+  finding.file !== '' &&
+  finding.file !== PR_BODY_FILE &&
+  finding.source !== 'ci' &&
+  !finding.source.startsWith('security-test-');
 
 const entryRenames = (entry: Record<string, unknown>): Rename[] =>
   (Array.isArray(entry.renamed) ? entry.renamed : [])
@@ -143,20 +146,15 @@ type Overrun = {file: string; findings: Finding[]};
 
 const overruns = (
   session: FixSession,
-  targets: readonly Finding[]
+  targets: readonly Finding[],
+  paths: readonly string[]
 ): Overrun[] => {
   const {context, writers} = session;
-  const budgeted = targets.filter(
-    (finding) =>
-      isCriticalOrMajor(finding) &&
-      finding.file !== '' &&
-      finding.file !== PR_BODY_FILE
-  );
+  const budgeted = targets.filter(hasBudget);
 
   if (budgeted.length === 0) return [];
 
-  // A finding with no file has no budget, so a path no entry claims may be its.
-  const isEveryTargetBudgeted = budgeted.length === targets.length;
+  const unbudgeted = targets.filter((finding) => !hasBudget(finding));
   const entries = readEntries(session);
   const renamesOf = new Map(
     budgeted.map((finding) => [
@@ -168,30 +166,29 @@ const overruns = (
       ),
     ])
   );
-  // The verifier refuses any change the fixer did not declare, so its own
-  // declaration is the whole of its change; the security writer's tests are
-  // bounded by the writer's own checks.
-  const result = readResult(session);
-  const changed = [
-    ...new Set([
-      ...(result?.changedPaths ?? []),
-      ...(result?.revertedPaths ?? []),
-      ...[...entries.values()].flatMap((entry) => entry.changed),
-    ]),
-  ].filter((file) => !writers.has(file) && !COMPANIONS.includes(file));
+  // The writer's test files are bounded by its own checks.
+  const changed = paths.filter(
+    (file) => !writers.has(file) && !COMPANIONS.includes(file)
+  );
   const found: Overrun[] = [];
 
   for (const file of changed) {
     const claimants = budgeted.filter((finding) =>
       entries.get(findingClass(finding))?.changed.includes(file)
     );
-    const owners =
-      claimants.length > 0 ? claimants
-      : isEveryTargetBudgeted ? budgeted
-      : [];
+    const isUnbudgetedOwn =
+      claimants.length === 0 &&
+      unbudgeted.some(
+        (finding) =>
+          file === finding.file ||
+          file === finding.trackedFile ||
+          isNamedBy(finding, file)
+      );
+    // A path no budgeted entry claims is charged to every budgeted finding.
+    const owners = claimants.length > 0 ? claimants : budgeted;
 
     if (
-      owners.length > 0 &&
+      !isUnbudgetedOwn &&
       !owners.some((finding) =>
         isInBudget(context, finding, {
           file,
@@ -206,24 +203,80 @@ const overruns = (
   return found;
 };
 
+// The Critical and Major targets the fixer returned `cannot_fix` as wider than
+// their budget. An unattended protected path takes its own handling instead.
+const tooWide = (
+  session: FixSession,
+  targets: readonly Finding[]
+): {finding: Finding; reason: string}[] => {
+  const {context} = session;
+
+  return (readResult(session)?.entries ?? []).flatMap((entry) => {
+    const finding = targets.find(
+      (candidate) => findingClass(candidate) === entry.findingClass
+    );
+
+    return (
+        finding !== undefined &&
+          isCriticalOrMajor(finding) &&
+          entry.disposition === 'cannot_fix' &&
+          entry.reason.trimStart().startsWith(SCOPE_REASON_PREFIX) &&
+          !(
+            context.isUnattendedAutonomy &&
+            entry.protectedPath !== '' &&
+            protectedPathStatus(context, entry.protectedPath) !==
+              'not-protected'
+          )
+      ) ?
+        [{finding, reason: entry.reason}]
+      : [];
+  });
+};
+
 /**
  * Abandons the fix when a Critical or Major entry changed a path outside its
- * budget, so nothing past the budget is committed; `settleAbandonedFix` parks
- * on it. A security finding's path stays out of the shown reason.
+ * budget, or was returned as needing more than it, so nothing is committed;
+ * `settleAbandonedFix` parks on it. A security finding's path stays out of the
+ * shown reason. `isAboutToCommit` also counts every tracked change: the
+ * security writer and a gate repair's autofix edit files no one declared, and
+ * the commit holds them.
  */
 export const checkFixBudget = (
   session: FixSession,
-  targets: readonly Finding[]
+  targets: readonly Finding[],
+  {isAboutToCommit = false}: {isAboutToCommit?: boolean} = {}
 ): void => {
-  const found = overruns(session, targets);
+  const wide = tooWide(session, targets);
+  const [widest] = wide;
+
+  if (widest !== undefined) {
+    for (const {finding, reason} of wide) {
+      finding.notes.push(`cannot_fix: ${reason.slice(0, 400)}`);
+    }
+
+    throw new FixAbandoned(
+      `fix budget: ${wide.map(({finding}) => finding.id).join(', ')} cannot_fix`,
+      `a fix needs more than its scope budget: ${publicName(widest.finding)}`,
+      {findingIds: wide.map(({finding}) => finding.id), kind: 'fix-budget'}
+    );
+  }
+
+  const found = overruns(session, targets, [
+    ...new Set([
+      ...declaredPaths(session),
+      ...(isAboutToCommit ? trackedChanges(session.context) : []),
+    ]),
+  ]);
   const [first] = found;
 
   if (first === undefined) return;
 
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
   const [named] = first.findings;
+  // Any security target hides the path: the fixer may list a file it touched
+  // for that repair under another finding's entry.
   const where =
-    first.findings.some((finding) => finding.isSecurity) ?
+    targets.some((finding) => finding.isSecurity) ?
       ' (recorded locally)'
     : ` changed ${first.file}`;
 
@@ -234,24 +287,34 @@ export const checkFixBudget = (
   );
 };
 
-const MANIFEST_PROMPT = 'maintainer-fixer-manifest';
+// Found by prefix, since a release-excluded prompt's name stays out of the
+// shipped bundle.
+const MAINTAINER_PREFIX = 'maintainer-fixer-';
 
 /**
- * The fixer's release-manifest instruction, appended in the maintainer repo
- * only; empty when the merge base predates its prompt.
+ * The fixer's maintainer-only instructions, appended in the maintainer repo
+ * only; empty when the merge base holds none.
  */
-export const manifestPrompt = (context: FlowContext): string => {
-  const file = path.join(
-    context.machineryRoot,
-    '.gaia/audit/prompts',
-    `${MANIFEST_PROMPT}.md`
-  );
+export const maintainerFixerPrompts = (context: FlowContext): string => {
+  if (!context.isMaintainerRepo) return '';
 
-  return (
-      context.isMaintainerRepo && context.effects.readFile(file) !== undefined
-    ) ?
-      `\n${readPrompt(context, MANIFEST_PROMPT, {ROOT: context.root})}`
-    : '';
+  const listed = context.effects.run('ls', [
+    '-1',
+    path.join(context.machineryRoot, '.gaia/audit/prompts'),
+  ]);
+
+  if (listed.exitCode !== 0) return '';
+
+  return listed.stdout
+    .split('\n')
+    .filter(
+      (name) => name.startsWith(MAINTAINER_PREFIX) && name.endsWith('.md')
+    )
+    .map(
+      (name) =>
+        `\n${readPrompt(context, name.slice(0, -'.md'.length), {ROOT: context.root})}`
+    )
+    .join('');
 };
 
 // The 1-based line span of `## [Unreleased]` in `text`, heading included.
@@ -283,8 +346,17 @@ export const changelogScopeCheck = (
   if (!trackedChanges(context).includes(CHANGELOG)) return undefined;
 
   const span = unreleasedSpan(showAt(context, 'HEAD', CHANGELOG) ?? '');
-  const diff = git(context, 'diff', '-U0', 'HEAD', '--', CHANGELOG).stdout;
-  const isInside = diff.split('\n').every((line) => {
+  const diff = git(context, 'diff', '-U0', 'HEAD', '--', CHANGELOG);
+
+  // A failed diff lists no hunk, which would read as nothing outside.
+  if (diff.exitCode !== 0) {
+    return new FixAbandoned(
+      `changelog: the diff failed: ${diff.stderr.trim().slice(-300)}`,
+      'the fix to CHANGELOG.md could not be checked'
+    );
+  }
+
+  const isInside = diff.stdout.split('\n').every((line) => {
     const hunk = HUNK.exec(line);
 
     if (hunk === null) return true;
