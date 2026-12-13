@@ -10,7 +10,10 @@
  * prose-checked in turn out of the same prose checks. The flow returns on clean
  * and throws `AuditStop` to park; nothing in it can add a round.
  */
-import {settleAcceptedOverBudget} from './accept.js';
+import {
+  settleAcceptedByDesign,
+  settleAcceptedOverBudget,
+} from './accept-settle.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
@@ -75,6 +78,17 @@ const confirmedForRepair = (
   findings: readonly Finding[]
 ): Finding[] => confirmedFindings(withoutReportedSiblings(context, findings));
 
+// Settles what needs no ruling before the challengers, so none rules on a
+// sibling left alone or on a fix a person already accepted as over budget.
+const challenge = async (
+  {context, steps}: Flow,
+  findings: readonly Finding[]
+): Promise<void> => {
+  recordUnchangedSiblings(context, findings);
+  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  await steps.challengeFindings(context, findings);
+};
+
 // `found` adds to a review's findings the ones its re-reports reopened (that fix
 // did not hold) or raised to Critical or Major. A reopened one that this run
 // sent to a fix, or that an earlier run challenged and sent to a fix, is not
@@ -122,7 +136,7 @@ const reviewFix = async (
     )
   );
 
-  await flow.steps.challengeFindings(flow.context, unchallenged);
+  await challenge(flow, unchallenged);
 
   return found;
 };
@@ -285,7 +299,7 @@ const prReviewPath = async (flow: Flow): Promise<void> => {
     finding.outcome = 'recorded';
   }
 
-  await steps.challengeFindings(context, openFindings(unchallenged));
+  await challenge(flow, openFindings(unchallenged));
 
   for (const finding of openFindings(found)) {
     if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
@@ -307,9 +321,11 @@ const lightRoute = async (
 ): Promise<boolean> => {
   const {context} = flow;
 
-  // Settled here as the fix would, so neither one forces the switch.
+  // Settled here, so none forces the switch and the unchallenged fix leaves
+  // alone what a person accepted.
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  settleAcceptedByDesign(context.state.everyAccept ?? [], findings);
 
   if (
     findings.some(
@@ -345,6 +361,11 @@ export const proseCheck = async (
   let from = since;
 
   for (let pass = 1; ; pass += 1) {
+    // A run handed only one check could fix and never reread, so it gets a
+    // second: no prose a fixer wrote ships unchecked.
+    context.proseBudget.checksLeft += Number(
+      context.proseBudget.checksLeft === 1
+    );
     // eslint-disable-next-line no-await-in-loop -- each pass reads what the one before it committed
     const fix = await flow.steps.runProseCheck(context, from);
 
@@ -441,7 +462,7 @@ export const runFlow = async (
     routed.route === 'light' && (await lightRoute(flow, findings));
 
   if (!isLightDone) {
-    await steps.challengeFindings(context, unjudged(context, findings));
+    await challenge(flow, unjudged(context, findings));
     await boundedFix(flow, findings, {
       label: 'review',
       maximumFixReviews: MAXIMUM_FIX_REVIEWS,

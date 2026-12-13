@@ -90,7 +90,11 @@ const isInBudget = (
     file,
     listed,
     renames,
-  }: {file: string; listed: ReadonlySet<string>; renames: readonly Rename[]}
+  }: {
+    file: string;
+    listed: ReadonlyMap<string, readonly string[]>;
+    renames: readonly Rename[];
+  }
 ): boolean => {
   if (file === finding.file || file === finding.trackedFile) return true;
 
@@ -161,7 +165,11 @@ const overruns = (
   targets: readonly Finding[],
   paths: readonly string[]
 ): Overrun[] => {
-  const {context, listedFiles: listed = new Set<string>(), writers} = session;
+  const {
+    context,
+    listedFiles: listed = new Map<string, string[]>(),
+    writers,
+  } = session;
   const budgeted = targets.filter(hasBudget);
 
   if (budgeted.length === 0) return [];
@@ -189,16 +197,15 @@ const overruns = (
       entries.get(findingClass(finding))?.changed.includes(file) === true;
     const claimants = budgeted.filter(isClaimedBy);
     // A held-out test's repair is in code its finding never names, so its
-    // entry's claim is what puts the path in budget.
-    const isUnbudgetedOwn =
-      claimants.length === 0 &&
-      unbudgeted.some(
-        (finding) =>
-          isClaimedBy(finding) ||
-          file === finding.file ||
-          file === finding.trackedFile ||
-          isNamedBy(context, finding, file)
-      );
+    // entry's claim is what puts the path in budget, whatever a budgeted entry
+    // also lists.
+    const isUnbudgetedOwn = unbudgeted.some(
+      (finding) =>
+        isClaimedBy(finding) ||
+        file === finding.file ||
+        file === finding.trackedFile ||
+        isNamedBy(context, finding, file)
+    );
 
     // Any budgeted finding's budget covers the path, whichever entry lists it.
     if (

@@ -14,6 +14,12 @@ import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
 
+const auditCommitSubject = (label: string): string =>
+  `fix(audit): address ${label} findings`;
+
+/** Matches the subject of every fix commit an audit run makes, this run's or an earlier one's (`git log --extended-regexp`). */
+export const AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ findings$`;
+
 // The commit runs the pre-commit hooks, which run their own gate steps.
 const COMMIT_TIMEOUT_SECONDS = 1800;
 const PUSH_TIMEOUT_SECONDS = 600;
@@ -309,7 +315,11 @@ export const commitAndPush = async (
       '-m',
       // A redirect's label carries its finding's id, which a pushed commit
       // would keep public if the finding is marked security later.
-      `fix(audit): address ${label.replace(/^judge-redirect-.*/, 'judge redirect').replaceAll('-', ' ')} findings`,
+      auditCommitSubject(
+        label
+          .replace(/^judge-redirect-.*/, 'judge redirect')
+          .replaceAll('-', ' ')
+      ),
     ]
   );
 

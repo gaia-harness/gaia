@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
-import {findingClass} from './fix-commit.js';
+import {AUDIT_COMMIT_PATTERN, findingClass} from './fix-commit.js';
 import type {FixSession} from './fix-session.js';
 import {readResult} from './fix-session.js';
 import {isCarried} from './re-report.js';
@@ -14,7 +14,8 @@ import type {Finding, FlowContext} from './state.js';
 import {git} from './step-helpers.js';
 
 /**
- * The files the pull request changes, without the audit's own fix commits;
+ * The files the pull request changes, without the fix commits of this or an
+ * earlier audit run, so one run's fixes never widen the next one's scope;
  * undefined when git cannot list them.
  */
 export const changedByBranch = (
@@ -28,8 +29,28 @@ export const changedByBranch = (
       `${context.base}...${context.preAuditHead}`,
     ])
   );
+  // A merge lists only what its conflict resolution changed.
+  const authored = git(
+    context,
+    ...gitZArgs('log', [
+      '--format=',
+      '--name-only',
+      '--no-renames',
+      '--diff-merges=dense-combined',
+      '--invert-grep',
+      '--extended-regexp',
+      `--grep=${AUDIT_COMMIT_PATTERN}`,
+      `${context.base}..${context.preAuditHead}`,
+    ])
+  );
 
-  return diff.exitCode === 0 ? new Set(splitZStream(diff.stdout)) : undefined;
+  if (diff.exitCode !== 0 || authored.exitCode !== 0) return undefined;
+
+  const byAuthors = new Set(splitZStream(authored.stdout));
+
+  return new Set(
+    splitZStream(diff.stdout).filter((file) => byAuthors.has(file))
+  );
 };
 
 /**
@@ -57,7 +78,8 @@ export const changedByFixes = (context: FlowContext): string[] | undefined => {
 
 /**
  * `findings` without the siblings a fix of this run reported: those only park.
- * One an earlier run carried is this run's to fix.
+ * One an earlier run carried is this run's to fix when the pull request
+ * changes its file (`recordUnchangedSiblings`).
  */
 export const withoutReportedSiblings = (
   context: FlowContext,
@@ -68,15 +90,18 @@ export const withoutReportedSiblings = (
   );
 
 /**
- * Records an open finding the review marked as repeating another's defect in a
- * file the pull request did not change: the run leaves that file alone.
+ * Records an open sibling, marked by a review or reported by a fixer of this or
+ * an earlier run, in a file the pull request did not change: the run leaves
+ * that file alone.
  */
 export const recordUnchangedSiblings = (
   context: FlowContext,
   findings: readonly Finding[]
 ): void => {
   const siblings = findings.filter(
-    (finding) => finding.outcome === 'open' && finding.isSibling === true
+    (finding) =>
+      finding.outcome === 'open' &&
+      (finding.isSibling === true || finding.source === 'sibling')
   );
 
   if (siblings.length === 0) return;

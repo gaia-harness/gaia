@@ -64,6 +64,35 @@ const fixWith = async (
   return {context, run, specs, target, world};
 };
 
+// A held-out test's repair of src/c.ts beside a Major whose entry lists
+// `budgetedPaths`.
+const heldOutRepair = async (budgetedPaths: string[]) => {
+  const world = newWorld({headFiles: HEAD_FILES});
+  const effects = worldEffects(world);
+  const {call} = scriptedCalls([
+    fixer(world, effects, {
+      changes: ['src/a.ts', 'src/c.ts'],
+      entries: [
+        {changed_paths: budgetedPaths, disposition: 'fixed'},
+        {
+          changed_paths: ['src/c.ts'],
+          disposition: 'fixed',
+          finding_class: 'defect/security-test-1#1',
+        },
+      ],
+    }),
+  ]);
+
+  return runFix(flowContext(effects, call), 'round-1', [
+    finding(),
+    finding({
+      file: 'src/x.test.ts',
+      id: 'security-test-1#1',
+      source: 'security-test-1',
+    }),
+  ]);
+};
+
 describe('the Minor rule', () => {
   test('a review Minor is recorded with no fixer call; a prose Minor still reaches the fixer', async () => {
     const minor = finding({severity: 'Minor'});
@@ -387,31 +416,14 @@ describe('findings with no budget', () => {
   });
 
   test("a held-out test's repair is not charged to the budgeted finding beside it", async () => {
-    const world = newWorld({headFiles: HEAD_FILES});
-    const effects = worldEffects(world);
-    const {call} = scriptedCalls([
-      fixer(world, effects, {
-        changes: ['src/a.ts', 'src/c.ts'],
-        entries: [
-          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
-          {
-            changed_paths: ['src/c.ts'],
-            disposition: 'fixed',
-            finding_class: 'defect/security-test-1#1',
-          },
-        ],
-      }),
-    ]);
+    await expect(heldOutRepair(['src/a.ts'])).resolves.toMatchObject({
+      isCommitted: true,
+    });
+  });
 
+  test("a held-out test's repair is not charged to a budgeted entry that lists it too", async () => {
     await expect(
-      runFix(flowContext(effects, call), 'round-1', [
-        finding(),
-        finding({
-          file: 'src/x.test.ts',
-          id: 'security-test-1#1',
-          source: 'security-test-1',
-        }),
-      ])
+      heldOutRepair(['src/a.ts', 'src/c.ts'])
     ).resolves.toMatchObject({isCommitted: true});
   });
 

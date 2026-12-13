@@ -28647,6 +28647,7 @@ var applyChallengerReply = (context, finding, reply) => {
     VERDICT_TEXT_LIMIT
   );
   finding.challengerText = line;
+  finding.isChallenged = true;
   if (keyword === "REFUTED") {
     finding.challenger = "refuted";
     finding.outcome = "refuted";
@@ -28795,6 +28796,8 @@ var recordFindingSchema = external_exports.strictObject({
   line: external_exports.number().int().optional(),
   outcome: external_exports.literal(findingOutcomes).optional(),
   severity: external_exports.literal(severities),
+  /** It repeats another finding's defect, so an unchanged file is left alone. */
+  sibling: external_exports.boolean().optional(),
   summary: external_exports.string()
 });
 var sha = external_exports.string().regex(/^[0-9a-f]{40}$/);
@@ -28968,21 +28971,6 @@ var matchingAccept = (accepts, { file: file2, id, isFlaggedSecurity, isSecurity,
   return finding.file === file2 && (isEchoed || isSameContent) && isWithinSeverity({ severity }, finding);
 });
 var isAcceptedFinding = (accepts, finding) => matchingAccept(accepts, finding) !== void 0;
-var settleAcceptedOverBudget = (accepts, findings) => {
-  const exceeded = accepts.filter(
-    ({ finding }) => finding.isScopeExceeded === true
-  );
-  for (const finding of findings) {
-    const accept2 = finding.outcome === "open" && isCriticalOrMajor(finding) ? matchingAccept(exceeded, finding) : void 0;
-    if (accept2 !== void 0) {
-      finding.outcome = "scope-exceeded";
-      finding.notes.push("a person accepted this as by design: not retried");
-      if (accept2.finding.summary !== finding.summary) {
-        finding.echoedAccept = accept2.finding.summary;
-      }
-    }
-  }
-};
 var didParkRunEveryStage = (context) => readStopping(context)?.isEveryStageRun === true;
 var acceptedPark = (context, head) => {
   const stopping = readStopping(context);
@@ -29892,6 +29880,10 @@ var takeFile = (finding, file2, trackedFile) => {
   finding.file = file2;
   if (trackedFile !== void 0) finding.trackedFile = trackedFile;
 };
+var takeFlags = (finding, { security, sibling }) => {
+  if (security === true) finding.isFlaggedSecurity = true;
+  if (sibling === true) finding.isSibling = true;
+};
 var noteOnce = ({ notes }, text) => {
   if (!notes.includes(text)) notes.push(text);
 };
@@ -29918,6 +29910,7 @@ var adoptCarried = (context, entry, tracked2) => {
     id: prior.id,
     isSecurity: false,
     ...prior.challenged === true ? { isCarriedChallenged: true } : {},
+    ...prior.sibling === true ? { isSibling: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
     notes: ["carried from an earlier run"],
     // A settled outcome stays, and a finding parked unfixed stays open: only a
@@ -29963,11 +29956,12 @@ var absorbReReport = (context, entry, tracked2) => {
       delete original.challenger;
       delete original.challengerText;
       delete original.isCarriedChallenged;
+      delete original.isChallenged;
       delete original.question;
       delete original.refutation;
     }
   }
-  if (entry.security === true) original.isFlaggedSecurity = true;
+  takeFlags(original, entry);
   return { isAdopted, isElsewhere, original };
 };
 
@@ -30972,6 +30966,8 @@ var releaseExcluded = (context) => {
 };
 
 // src/audit/fix-commit.ts
+var auditCommitSubject = (label) => `fix(audit): address ${label} findings`;
+var AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ findings$`;
 var COMMIT_TIMEOUT_SECONDS = 1800;
 var PUSH_TIMEOUT_SECONDS = 600;
 var findingClass = (finding) => `defect/${finding.id}`;
@@ -31130,7 +31126,9 @@ var commitAndPush = async (session, label, record2) => {
       "-m",
       // A redirect's label carries its finding's id, which a pushed commit
       // would keep public if the finding is marked security later.
-      `fix(audit): address ${label.replace(/^judge-redirect-.*/, "judge redirect").replaceAll("-", " ")} findings`
+      auditCommitSubject(
+        label.replace(/^judge-redirect-.*/, "judge redirect").replaceAll("-", " ")
+      )
     ]
   );
   if (commit2.exitCode !== 0) {
@@ -31934,6 +31932,36 @@ var parkOnDiscardedTest = (context) => {
 // src/audit/fix.ts
 import path40 from "node:path";
 
+// src/audit/accept-settle.ts
+var settleAccepted = (accepts, findings, { note, outcome }) => {
+  for (const finding of findings) {
+    const accept2 = finding.outcome === "open" && isCriticalOrMajor(finding) ? matchingAccept(accepts, finding) : void 0;
+    if (accept2 !== void 0) {
+      finding.outcome = outcome;
+      finding.notes.push(note);
+      if (accept2.finding.summary !== finding.summary) {
+        finding.echoedAccept = accept2.finding.summary;
+      }
+    }
+  }
+};
+var settleAcceptedOverBudget = (accepts, findings) => {
+  settleAccepted(
+    accepts.filter(({ finding }) => finding.isScopeExceeded === true),
+    findings,
+    {
+      note: "a person accepted this as by design: not retried",
+      outcome: "scope-exceeded"
+    }
+  );
+};
+var settleAcceptedByDesign = (accepts, findings) => {
+  settleAccepted(accepts, findings, {
+    note: "a person accepted this as by design: not fixed",
+    outcome: "recorded"
+  });
+};
+
 // src/audit/fix-budget.ts
 import path34 from "node:path";
 
@@ -32192,7 +32220,12 @@ var citedName = (anchor2, tracked2) => {
 };
 var isWikiFollowThrough = (context, page, { anchors, listed, text }) => {
   if (!WIKI_PAGE.test(page)) return false;
-  if (listed.has(page)) return true;
+  const literals = listed.get(page) ?? [];
+  const isDescribing = literals.length > 0 && anchors.some((anchor2) => {
+    const anchorText = readHead(context, anchor2);
+    return anchorText !== void 0 && literals.some((literal2) => hasWord(anchorText, literal2));
+  });
+  if (isDescribing) return true;
   const tracked2 = listHead(context);
   return anchors.some((anchor2) => {
     const name = citedName(anchor2, tracked2);
@@ -32240,7 +32273,24 @@ var changedByBranch = (context) => {
       `${context.base}...${context.preAuditHead}`
     ])
   );
-  return diff.exitCode === 0 ? new Set(splitZStream(diff.stdout)) : void 0;
+  const authored = git(
+    context,
+    ...gitZArgs("log", [
+      "--format=",
+      "--name-only",
+      "--no-renames",
+      "--diff-merges=dense-combined",
+      "--invert-grep",
+      "--extended-regexp",
+      `--grep=${AUDIT_COMMIT_PATTERN}`,
+      `${context.base}..${context.preAuditHead}`
+    ])
+  );
+  if (diff.exitCode !== 0 || authored.exitCode !== 0) return void 0;
+  const byAuthors = new Set(splitZStream(authored.stdout));
+  return new Set(
+    splitZStream(diff.stdout).filter((file2) => byAuthors.has(file2))
+  );
 };
 var changedByFixes = (context) => {
   const diffs = context.state.fixes.filter((record2) => record2.isCommitted).map(
@@ -32260,7 +32310,7 @@ var withoutReportedSiblings = (context, findings) => findings.filter(
 );
 var recordUnchangedSiblings = (context, findings) => {
   const siblings = findings.filter(
-    (finding) => finding.outcome === "open" && finding.isSibling === true
+    (finding) => finding.outcome === "open" && (finding.isSibling === true || finding.source === "sibling")
   );
   if (siblings.length === 0) return;
   const changed2 = changedByBranch(context);
@@ -32398,7 +32448,11 @@ var readEntries = (session) => {
   );
 };
 var overruns = (session, targets, paths) => {
-  const { context, listedFiles: listed = /* @__PURE__ */ new Set(), writers } = session;
+  const {
+    context,
+    listedFiles: listed = /* @__PURE__ */ new Map(),
+    writers
+  } = session;
   const budgeted = targets.filter(hasBudget);
   if (budgeted.length === 0) return [];
   const unbudgeted = targets.filter((finding) => !hasBudget(finding));
@@ -32420,7 +32474,7 @@ var overruns = (session, targets, paths) => {
   for (const file2 of changed2) {
     const isClaimedBy = (finding) => entries.get(findingClass(finding))?.changed.includes(file2) === true;
     const claimants = budgeted.filter(isClaimedBy);
-    const isUnbudgetedOwn = claimants.length === 0 && unbudgeted.some(
+    const isUnbudgetedOwn = unbudgeted.some(
       (finding) => isClaimedBy(finding) || file2 === finding.file || file2 === finding.trackedFile || isNamedBy(context, finding, file2)
     );
     if (!isUnbudgetedOwn && !budgeted.some(
@@ -33224,21 +33278,24 @@ var writeWholeRangeScope = (context, {
   isWholeRange: true
 });
 var toRecordFinding = ({
-  challenger,
   file: file2,
   id,
   isCarriedChallenged,
+  isChallenged,
+  isSibling,
   line,
   outcome,
   severity,
+  source,
   summary
 }) => ({
-  ...challenger === void 0 && isCarriedChallenged !== true ? {} : { challenged: true },
+  ...isChallenged !== true && isCarriedChallenged !== true ? {} : { challenged: true },
   file: file2,
   id,
   ...line === void 0 ? {} : { line },
   outcome,
   severity,
+  ...isSibling === true || source === "sibling" ? { sibling: true } : {},
   summary
 });
 var isRecheckable = (finding) => !finding.isSecurity && (finding.outcome === "open" || finding.outcome === "fixed");
@@ -33410,14 +33467,22 @@ var neighboursListSchema = listingSchema.extend({ truncated: external_exports.bo
 var NEIGHBOURS_TIMEOUT_SECONDS = 120;
 var NEIGHBOURS_MAXIMUM_FILES = "100";
 var NEIGHBOURS_MAXIMUM_LINES = "2000";
-var neighbourSchema = external_exports.object({ file: external_exports.string() });
+var neighbourSchema = external_exports.object({
+  file: external_exports.string(),
+  literals: external_exports.array(external_exports.string()).catch([])
+});
 var neighbourFile = (neighbour) => neighbourSchema.safeParse(neighbour).data?.file;
 var listedFiles = (text) => {
   const listing = listingSchema.safeParse(parseJson(text));
-  return listing.success ? listing.data.neighbours.flatMap((neighbour) => {
-    const file2 = neighbourFile(neighbour);
-    return file2 === void 0 ? [] : [file2];
-  }) : [];
+  const files = /* @__PURE__ */ new Map();
+  for (const neighbour of listing.success ? listing.data.neighbours : []) {
+    const parsed = neighbourSchema.safeParse(neighbour);
+    if (parsed.success) {
+      const { file: file2, literals } = parsed.data;
+      files.set(file2, [...files.get(file2) ?? [], ...literals]);
+    }
+  }
+  return files;
 };
 var keptListing = (listing, keeps) => `${JSON.stringify({
   ...listing,
@@ -33607,8 +33672,8 @@ var fixAndCommit = async (session, {
   record: record2
 }) => {
   const neighboursFile = await fixerNeighbours(session.context, session.round);
-  session.listedFiles = new Set(
-    neighboursFile === "" ? [] : listedFiles(session.context.effects.readFile(neighboursFile) ?? "")
+  session.listedFiles = listedFiles(
+    neighboursFile === "" ? "" : session.context.effects.readFile(neighboursFile) ?? ""
   );
   const protectedPrompt = session.context.isUnattendedAutonomy ? `
 ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
@@ -34513,6 +34578,11 @@ var fixAndHold = async (flow, label, findings) => {
 };
 var unjudged = (context, findings) => findings.filter((finding) => !isCarriedJudged(context, finding));
 var confirmedForRepair = (context, findings) => confirmedFindings(withoutReportedSiblings(context, findings));
+var challenge = async ({ context, steps }, findings) => {
+  recordUnchangedSiblings(context, findings);
+  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  await steps.challengeFindings(context, findings);
+};
 var withReopened = async (context, review) => {
   const { findings } = context.state;
   const fixed = findings.filter((finding) => finding.outcome === "fixed");
@@ -34544,7 +34614,7 @@ var reviewFix = async (flow, step, fix) => {
       range
     )
   );
-  await flow.steps.challengeFindings(flow.context, unchallenged);
+  await challenge(flow, unchallenged);
   return found;
 };
 var followRedirect = async (flow, finding, approach) => {
@@ -34639,7 +34709,7 @@ var prReviewPath = async (flow) => {
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = "recorded";
   }
-  await steps.challengeFindings(context, openFindings(unchallenged));
+  await challenge(flow, openFindings(unchallenged));
   for (const finding of openFindings(found)) {
     if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
   }
@@ -34652,6 +34722,7 @@ var lightRoute = async (flow, findings) => {
   const { context } = flow;
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  settleAcceptedByDesign(context.state.everyAccept ?? [], findings);
   if (findings.some(
     (finding) => isCriticalOrMajor(finding) && !isSettledOutsideRun(context, finding)
   )) {
@@ -34668,6 +34739,9 @@ var proseCheck = async (flow, label, since) => {
   const context = { ...flow.context, proseBudget: proseBudget() };
   let from = since;
   for (let pass = 1; ; pass += 1) {
+    context.proseBudget.checksLeft += Number(
+      context.proseBudget.checksLeft === 1
+    );
     const fix = await flow.steps.runProseCheck(context, from);
     if (fix === void 0) return;
     if (pass > MAXIMUM_PROSE_PASSES) {
@@ -34724,7 +34798,7 @@ var runFlow = async (context, steps = flowSteps) => {
   context.state.reviewedHead = context.preAuditHead;
   const isLightDone = routed.route === "light" && await lightRoute(flow, findings);
   if (!isLightDone) {
-    await steps.challengeFindings(context, unjudged(context, findings));
+    await challenge(flow, unjudged(context, findings));
     await boundedFix(flow, findings, {
       label: "review",
       maximumFixReviews: MAXIMUM_FIX_REVIEWS

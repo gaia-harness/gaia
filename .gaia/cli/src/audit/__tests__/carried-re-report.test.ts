@@ -1,12 +1,15 @@
 import {expect, test} from 'vitest';
+import {applyChallengerReply} from '../challenge.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {AuditStop} from '../model.js';
+import type {RecordFinding} from '../record.js';
+import {recheckFindings} from '../review-scope.js';
 import {addFindings, runReview} from '../review.js';
 import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
-import {flowContext} from './fix-world.js';
+import {flowContext, finding as newFinding} from './fix-world.js';
 
 const RE_REPORT = {
   file: 'src/b.ts',
@@ -17,7 +20,10 @@ const RE_REPORT = {
 
 const carrying = (
   outcome: Finding['outcome'],
-  {isChallenged = true}: {isChallenged?: boolean} = {}
+  {
+    isChallenged = true,
+    prior = {},
+  }: {isChallenged?: boolean; prior?: Partial<RecordFinding>} = {}
 ): FlowContext => {
   const context = flowContext(
     fakeEffects({
@@ -46,6 +52,7 @@ const carrying = (
         outcome,
         severity: 'Major',
         summary: 'carried',
+        ...prior,
       },
     ],
     reason: 'delta',
@@ -54,6 +61,39 @@ const carrying = (
 
   return context;
 };
+
+test.each([
+  ['its record marks it', {sibling: true}, RE_REPORT],
+  ['the re-report marks it', {}, {...RE_REPORT, sibling: true}],
+])('a carried finding is a sibling when %s', (_kind, marked, entry) => {
+  const context = carrying('recorded', {
+    prior: {severity: 'Minor', ...marked},
+  });
+
+  addFindings(context, 'review', [entry]);
+
+  // Raised to Major, so it reopens; the mark keeps an unchanged file alone.
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({isSibling: true, outcome: 'open'}),
+  ]);
+  expect(recheckFindings(context.state.findings)).toEqual([
+    expect.objectContaining({id: 'review#4', sibling: true}),
+  ]);
+});
+
+test.each([
+  ['only the driver set its verdict', [], undefined],
+  ['a challenger ruled on it', ['STANDS'], true],
+])('the record when %s', (_kind, replies, challenged) => {
+  const context = flowContext(fakeEffects(), async () => {
+    throw new Error('no model call expected');
+  });
+  const ruled = newFinding({challenger: 'stands', id: 'final-gate#1'});
+
+  for (const reply of replies) applyChallengerReply(context, ruled, reply);
+
+  expect(recheckFindings([ruled])[0]?.challenged).toBe(challenged);
+});
 
 test('the review event counts only the findings no earlier run carried', async () => {
   const context = carrying('fixed');

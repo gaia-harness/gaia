@@ -163,20 +163,7 @@ const answerTree = (world: World, args: readonly string[]): ProcessResult => {
   return ok(files.join('\0'));
 };
 
-// `base...head-1` is the pull request's own change, up to the head the audit
-// started on; `base...HEAD` also holds the audit's commits.
-const answerRangeListing = (
-  world: World,
-  joined: string,
-  separator: string
-): ProcessResult => {
-  const changed =
-    joined.endsWith('...head-1') ?
-      (world.pullRequestChanged ?? world.auditChanged)
-    : world.auditChanged;
-
-  return exit(world.auditDiffExit, changed.join(separator));
-};
+const LOG_LISTING = '-c core.quotepath=false log -z ';
 
 // The changed-file listings, in the line form and the NUL-separated one.
 const answerListing = (
@@ -194,8 +181,22 @@ const answerListing = (
     return exit(world.headDiffExit, world.changed.join(separator));
   }
 
+  // The whole range, every audit fix commit included.
   if (listing.startsWith('diff --name-only --no-renames base...')) {
-    return answerRangeListing(world, listing, separator);
+    const wholeRange = new Set([
+      ...world.auditChanged,
+      ...(world.pullRequestChanged ?? []),
+    ]);
+
+    return exit(world.auditDiffExit, [...wholeRange].join(separator));
+  }
+
+  // The same range without the audit fix commits.
+  if (joined.startsWith(LOG_LISTING)) {
+    return exit(
+      world.auditDiffExit,
+      (world.pullRequestChanged ?? world.auditChanged).join('\0')
+    );
   }
 
   return /^diff --name-only --no-renames [^ .]+\.\.[^ .]+$/.test(listing) ?

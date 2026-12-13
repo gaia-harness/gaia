@@ -16,10 +16,10 @@ import {isTestFile} from './tier.js';
 
 const WIKI_PAGE = /^wiki\/.+\.md$/;
 
-/** What a changed file is judged against: its HEAD text, the fix's anchors and the neighbours listing's files. */
+/** What a changed file is judged against: its HEAD text, the fix's anchors and the literals the neighbours listing holds each file for. */
 export type FollowThroughFacts = {
   anchors: readonly string[];
-  listed: ReadonlySet<string>;
+  listed: ReadonlyMap<string, readonly string[]>;
   text: string;
 };
 
@@ -47,8 +47,8 @@ const citedName = (
 
 // A page cites a module by its bare name as often as by its path. A page that
 // only describes the changed behavior is found through the neighbours listing,
-// which holds the prose that names the literals the pull request's diff
-// touches; a page neither reaches stays out.
+// which covers the whole pull request's diff, so the page counts only for a
+// literal an anchor itself holds; a page neither reaches stays out.
 const isWikiFollowThrough = (
   context: FlowContext,
   page: string,
@@ -56,7 +56,19 @@ const isWikiFollowThrough = (
 ): boolean => {
   if (!WIKI_PAGE.test(page)) return false;
 
-  if (listed.has(page)) return true;
+  const literals = listed.get(page) ?? [];
+  const isDescribing =
+    literals.length > 0 &&
+    anchors.some((anchor) => {
+      const anchorText = readHead(context, anchor);
+
+      return (
+        anchorText !== undefined &&
+        literals.some((literal) => hasWord(anchorText, literal))
+      );
+    });
+
+  if (isDescribing) return true;
 
   const tracked = listHead(context);
 

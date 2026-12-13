@@ -21,6 +21,8 @@ const recordFindingSchema = z.strictObject({
   line: z.number().int().optional(),
   outcome: z.literal(findingOutcomes).optional(),
   severity: z.literal(severities),
+  /** It repeats another finding's defect, so an unchanged file is left alone. */
+  sibling: z.boolean().optional(),
   summary: z.string(),
 });
 

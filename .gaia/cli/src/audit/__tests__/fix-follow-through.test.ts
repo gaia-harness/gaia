@@ -55,7 +55,17 @@ const fixAlso = (
   effects.files.set(
     NEIGHBOURS,
     JSON.stringify({
-      neighbours: [{file: 'wiki/Described.md', line: 1, text: 'sibling'}],
+      // `parse` is a name the finding's file holds; `loggingFlag` is one only
+      // another part of the pull request's diff holds.
+      neighbours: [
+        {file: 'wiki/Described.md', line: 1, literals: ['parse'], text: 'x'},
+        {
+          file: 'wiki/Unrelated.md',
+          line: 1,
+          literals: ['loggingFlag'],
+          text: 'x',
+        },
+      ],
       truncated: false,
     })
   );
@@ -84,7 +94,10 @@ describe('the follow-through a fix may make', () => {
   });
 
   test.each([
-    ['a wiki page that neither names nor describes it', 'wiki/Unrelated.md'],
+    [
+      'a wiki page listed only for an unrelated part of the diff',
+      'wiki/Unrelated.md',
+    ],
     ['a test of an unrelated module', 'src/c.test.ts'],
   ])(
     'a fix that also changes %s parks scope-exceeded',

@@ -57,8 +57,8 @@ export type FixSession = {
   folder: string;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
-  /** The files the fixer's neighbours listing holds a line in. */
-  listedFiles?: ReadonlySet<string>;
+  /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */
+  listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** Files a restore removed because its tree never held them: no longer the fix's to stage. */
   removedPaths?: Set<string>;
   /** In a scratch folder: the fixer may not write under `.gaia/local`. */

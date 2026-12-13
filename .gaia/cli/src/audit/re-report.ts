@@ -28,6 +28,15 @@ const takeFile = (
   if (trackedFile !== undefined) finding.trackedFile = trackedFile;
 };
 
+// A re-report's marks carry over, and neither is ever taken back.
+const takeFlags = (
+  finding: Finding,
+  {security, sibling}: Record<string, unknown>
+): void => {
+  if (security === true) finding.isFlaggedSecurity = true;
+  if (sibling === true) finding.isSibling = true;
+};
+
 // A repeated note tells the judge nothing new.
 const noteOnce = ({notes}: Finding, text: string): void => {
   if (!notes.includes(text)) notes.push(text);
@@ -92,6 +101,7 @@ const adoptCarried = (
     id: prior.id,
     isSecurity: false,
     ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
+    ...(prior.sibling === true ? {isSibling: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
     notes: ['carried from an earlier run'],
     // A settled outcome stays, and a finding parked unfixed stays open: only a
@@ -194,12 +204,13 @@ export const absorbReReport = (
       delete original.challenger;
       delete original.challengerText;
       delete original.isCarriedChallenged;
+      delete original.isChallenged;
       delete original.question;
       delete original.refutation;
     }
   }
 
-  if (entry.security === true) original.isFlaggedSecurity = true;
+  takeFlags(original, entry);
 
   return {isAdopted, isElsewhere, original};
 };

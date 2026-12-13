@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {confirmedFindings} from '../challenge.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import type {JudgeRuling} from '../judge.js';
@@ -182,6 +183,8 @@ describe('the light route', () => {
     await runFlow(run.context, run.steps);
 
     expect(run.context.state.route).toBe('light');
+    // The harness's fix marks every finding it is handed `fixed`.
+    expect(run.context.state.findings[0]?.outcome).toBe('recorded');
   });
 });
 
@@ -199,6 +202,43 @@ describe('the specialist route', () => {
       'challenge ',
       ...tail,
     ]);
+  });
+
+  test('a later prose pass left one check gets a second to reread its fix', async () => {
+    const run = harness({});
+    const handed: number[] = [];
+
+    run.steps.runProseCheck = async (context) => {
+      const budget = context.proseBudget!;
+
+      handed.push(budget.checksLeft);
+
+      if (handed.length > 1) return undefined;
+
+      budget.checksLeft = 1;
+
+      return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(handed).toEqual([3, 2]);
+  });
+
+  test('a sibling in an unchanged file is recorded before any challenger reads it', async () => {
+    const run = harness({
+      reviews: {review: [{...MAJOR, file: 'src/legacy.ts', isSibling: true}]},
+    });
+    const open: string[] = [];
+
+    run.steps.challengeFindings = async (_context, findings) => {
+      open.push(...confirmedFindings(findings).map((entry) => entry.id));
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(open).toEqual([]);
+    expect(run.context.state.findings[0]?.outcome).toBe('recorded');
   });
 
   test('a fix that commits nothing gets no fix review', async () => {

@@ -1,10 +1,6 @@
 import {describe, expect, test} from 'vitest';
-import {
-  acceptKey,
-  acceptRulings,
-  numberStopping,
-  settleAcceptedOverBudget,
-} from '../accept.js';
+import {settleAcceptedOverBudget} from '../accept-settle.js';
+import {acceptKey, acceptRulings, numberStopping} from '../accept.js';
 import {renderComment} from '../comment.js';
 import {runFix} from '../fix.js';
 import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';

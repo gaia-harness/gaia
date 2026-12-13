@@ -4,7 +4,7 @@
  * Also the final gate's repair loop.
  */
 import path from 'node:path';
-import {settleAcceptedOverBudget} from './accept.js';
+import {settleAcceptedOverBudget} from './accept-settle.js';
 import {settlePreAuditCi} from './ci.js';
 import {clearReprovenTests} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -205,10 +205,10 @@ const fixAndCommit = async (
 ): Promise<void> => {
   const neighboursFile = await fixerNeighbours(session.context, session.round);
 
-  session.listedFiles = new Set(
-    neighboursFile === '' ?
-      []
-    : listedFiles(session.context.effects.readFile(neighboursFile) ?? '')
+  session.listedFiles = listedFiles(
+    neighboursFile === '' ? '' : (
+      (session.context.effects.readFile(neighboursFile) ?? '')
+    )
   );
 
   const protectedPrompt =

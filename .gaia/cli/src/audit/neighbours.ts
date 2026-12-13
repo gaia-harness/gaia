@@ -41,22 +41,33 @@ type Listing = {
   step: string;
 };
 
-const neighbourSchema = z.object({file: z.string()});
+const neighbourSchema = z.object({
+  file: z.string(),
+  literals: z.array(z.string()).catch([]),
+});
 
 const neighbourFile = (neighbour: unknown): string | undefined =>
   neighbourSchema.safeParse(neighbour).data?.file;
 
-/** The files a neighbours listing's `text` holds a line in; none when it does not parse. */
-export const listedFiles = (text: string): string[] => {
+/**
+ * The files a neighbours listing's `text` holds a line in, each with the
+ * literals those lines name; none when it does not parse.
+ */
+export const listedFiles = (text: string): Map<string, string[]> => {
   const listing = listingSchema.safeParse(parseJson(text));
+  const files = new Map<string, string[]>();
 
-  return listing.success ?
-      listing.data.neighbours.flatMap((neighbour) => {
-        const file = neighbourFile(neighbour);
+  for (const neighbour of listing.success ? listing.data.neighbours : []) {
+    const parsed = neighbourSchema.safeParse(neighbour);
 
-        return file === undefined ? [] : [file];
-      })
-    : [];
+    if (parsed.success) {
+      const {file, literals} = parsed.data;
+
+      files.set(file, [...(files.get(file) ?? []), ...literals]);
+    }
+  }
+
+  return files;
 };
 
 /** The listing's text with only the neighbours in a file `keeps` accepts. */

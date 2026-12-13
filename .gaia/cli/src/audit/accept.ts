@@ -15,7 +15,7 @@ import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
 import type {Finding} from './state.js';
-import {isCriticalOrMajor, severities} from './state.js';
+import {severities} from './state.js';
 import {parseJson} from './step-helpers.js';
 
 const stoppingFindingSchema = z.object({
@@ -249,7 +249,7 @@ export const isAcceptKey = (
   ) && typeof id === 'string';
 
 // The accept that settles a finding, by the rule `isAcceptedFinding` states.
-const matchingAccept = (
+export const matchingAccept = (
   accepts: readonly Acceptance[],
   {file, id, isFlaggedSecurity, isSecurity, severity, summary}: Finding
 ): Acceptance | undefined =>
@@ -279,37 +279,6 @@ export const isAcceptedFinding = (
   accepts: readonly Acceptance[],
   finding: Finding
 ): boolean => matchingAccept(accepts, finding) !== undefined;
-
-/**
- * Settles each open Critical or Major in `findings` that a person already
- * accepted as past its scope budget, so no fix retries it and parks again.
- */
-export const settleAcceptedOverBudget = (
-  accepts: readonly Acceptance[],
-  findings: readonly Finding[]
-): void => {
-  const exceeded = accepts.filter(
-    ({finding}) => finding.isScopeExceeded === true
-  );
-
-  for (const finding of findings) {
-    const accept =
-      finding.outcome === 'open' && isCriticalOrMajor(finding) ?
-        matchingAccept(exceeded, finding)
-      : undefined;
-
-    if (accept !== undefined) {
-      finding.outcome = 'scope-exceeded';
-      finding.notes.push('a person accepted this as by design: not retried');
-
-      // Only the echoed key matched: a key echoed on the wrong defect would
-      // settle a Major nobody accepted, so the comment shows both summaries.
-      if (accept.finding.summary !== finding.summary) {
-        finding.echoedAccept = accept.finding.summary;
-      }
-    }
-  }
-};
 
 /** Whether the PR's last park cut no stage short. */
 export const didParkRunEveryStage = (context: AcceptContext): boolean =>
