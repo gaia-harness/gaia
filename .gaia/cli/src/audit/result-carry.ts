@@ -1,6 +1,7 @@
 /**
  * A restarted fixer never saw the result an earlier successful call wrote, so
- * that result is folded into each one written after the restart.
+ * that result is folded into the result file after each fixer call that
+ * follows the restart, whether or not the call wrote one.
  */
 import type {FixSession} from './fix-session.js';
 import {

@@ -40,7 +40,7 @@ export type FixSession = {
   attempts: number;
   baselineFile: string;
   baselineSha: string;
-  /** The result folded into each one written after a restart. */
+  /** The result folded into the result file after each fixer call that follows a restart. */
   carriedResult: Record<string, unknown> | undefined;
   context: FlowContext;
   dispositionsFile: string;
