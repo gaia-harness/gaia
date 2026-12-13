@@ -17,8 +17,9 @@ here="${BASH_SOURCE[0]}"
 case "$here" in */*) here="${here%/*}" ;; *) here=. ;; esac
 
 # Switch-off fast exit, before any read or load. This tree's .gaia/local
-# answers only when it links to the main checkout's, or the tree is the main
-# checkout; any other tree goes on to the resolver.
+# answers only when it is a symlink, as a linked worktree's link to the main
+# checkout's is (its target is not checked), or the tree is the main checkout;
+# any other tree goes on to the resolver.
 tree="$here/../.."
 switch="$tree/.gaia/local/protected/autonomy.json"
 

@@ -212,10 +212,10 @@ fi
 # exits with a payload larger than the pipe buffer unread gives Claude Code an
 # EPIPE, which the registration's onFailure "block" may turn into a refused
 # call. Every tool call pays this, so it is the hook's whole cost while the
-# switch is off. The tree
-# is the one holding this script. Its own .gaia/local answers only when it is
-# the link to the main checkout's, or the tree is the main checkout (`.git` a
-# directory); any other tree takes the resolver below.
+# switch is off. The tree is the one holding this script. Its own .gaia/local
+# answers only when it is a symlink, as a linked worktree's link to the main
+# checkout's is (its target is not checked), or the tree is the main checkout
+# (`.git` a directory); any other tree takes the resolver below.
 _sweep_root="$_sweep_directory/../.."
 _sweep_switch="$_sweep_root/.gaia/local/protected/autonomy.json"
 
