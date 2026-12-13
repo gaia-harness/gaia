@@ -6,12 +6,12 @@
 import path from 'node:path';
 import type {FixSession, SecurityBehavior} from './fix-session.js';
 import {
-  continueFixer,
   readJson,
   restoreFromTree,
   verifyWithRetry,
   workingTreeId,
 } from './fix-session.js';
+import {continueFixer} from './fixer-calls.js';
 import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
@@ -220,6 +220,16 @@ const runWrittenTest = async (
   holdOutRedTest(session, test, snapshot);
 };
 
+// A writer call that started no session left nothing to continue, so its
+// follow-up goes out behind the writer's own prompt.
+const writerContinuation = (
+  writer: {prompt: string; session: string},
+  followUp: string
+): {prompt: string; resume: string | undefined} =>
+  writer.session === '' ?
+    {prompt: `${writer.prompt}\n${followUp}`, resume: undefined}
+  : {prompt: followUp, resume: writer.session};
+
 const writeOne = async (
   session: FixSession,
   behavior: SecurityBehavior,
@@ -235,30 +245,35 @@ const writeOne = async (
     ROOT: session.context.root,
   };
   const label = `Security tests ${index}`;
+  const prompt = readPrompt(session.context, 'security-writer', values);
   const first = await callStep(session.context, {
     agent: 'security-test-writer',
     kind: 'security-writer',
     label,
-    prompt: readPrompt(session.context, 'security-writer', values),
+    prompt,
     shape: 'agentWrite',
     step,
   });
-  const writerSession = first.record.sessionId;
+  let writerSession = first.record.sessionId;
   let delta = await checkWriterDelta(session, snapshot);
 
   if (!delta.isPassing) {
-    await callStep(session.context, {
+    const retry = await callStep(session.context, {
       agent: 'security-test-writer',
       kind: 'security-writer',
       label: `${label} (retry)`,
-      prompt: readPrompt(session.context, 'security-writer-refused', {
-        ERRORS: delta.errors,
-        REPORT: report,
-      }),
-      resume: writerSession || undefined,
+      ...writerContinuation(
+        {prompt, session: writerSession},
+        readPrompt(session.context, 'security-writer-refused', {
+          ERRORS: delta.errors,
+          REPORT: report,
+        })
+      ),
       shape: 'agentWrite',
       step: `${step}-retry`,
     });
+
+    writerSession ||= retry.record.sessionId;
     delta = await checkWriterDelta(session, snapshot);
   }
 
@@ -299,7 +314,7 @@ const writeOne = async (
 
   for (const test of written) {
     session.securityPaths.push(test.file);
-    session.writers.set(test.file, {session: writerSession, snapshot});
+    session.writers.set(test.file, {prompt, session: writerSession, snapshot});
     // eslint-disable-next-line no-await-in-loop -- each test's code fix edits the tree the next test runs against
     await runWrittenTest(
       session,
@@ -339,12 +354,14 @@ export const repairWriterFile = async (
     agent: 'security-test-writer',
     kind: 'security-writer',
     label: 'Security test check',
-    prompt: readPrompt(session.context, 'security-writer-gate', {
-      FILE: file,
-      LOG: gate.logFile,
-      STEP: gate.failedStep,
-    }),
-    resume: writer.session || undefined,
+    ...writerContinuation(
+      writer,
+      readPrompt(session.context, 'security-writer-gate', {
+        FILE: file,
+        LOG: gate.logFile,
+        STEP: gate.failedStep,
+      })
+    ),
     shape: 'agentWrite',
     step: `security-${session.round}-gate-${session.attempts}-${path.basename(file)}`,
   });

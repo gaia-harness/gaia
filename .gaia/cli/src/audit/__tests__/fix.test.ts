@@ -2,8 +2,8 @@ import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../challenge.js';
 import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-exclude.js';
-import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
+import {fixerLabel} from '../fixer-calls.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {callResult} from './challenge-fixtures.js';
@@ -31,6 +31,12 @@ vi.mock(import('../challenge.js'), async (importOriginal) => ({
 beforeEach(() => {
   vi.mocked(settleDispute).mockClear();
 });
+
+/** A model call that timed out before it started a session. */
+const noSession = {
+  isOk: false,
+  record: {...callResult({}).record, exitCode: 124, sessionId: ''},
+};
 
 const commits = (world: World): string[][] =>
   world.runs.filter((argv) => argv[0] === 'git' && argv.includes('commit'));
@@ -340,10 +346,7 @@ describe('runFix', () => {
       const failed: ScriptedCall = () => {
         world.changed.push(...changed);
 
-        return {
-          isOk: false,
-          record: {...callResult({}).record, exitCode: 124, sessionId: ''},
-        };
+        return noSession;
       };
       const {call, specs} = scriptedCalls([
         failed,
@@ -356,6 +359,10 @@ describe('runFix', () => {
 
       expect(specs[1]?.resume).toBeUndefined();
       expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+      expect(specs[1]?.prompt).toContain('The tree may already hold its edits');
+      expect(effects.files.get(`${AUDIT}/events.jsonl`)).toContain(
+        '"kind":"fixer-restart"'
+      );
       expect(specs[1]?.prompt).not.toContain('You changed no file');
       expect(specs[1]?.prompt).not.toContain('The verifier refused');
       expect(specs[2]?.resume).toBe('fixer-session');
@@ -363,6 +370,56 @@ describe('runFix', () => {
       expect(outcome.isCommitted).toBe(true);
     }
   );
+
+  test('a continuation made while no session exists carries the fixer prompt, even from a merge base with no restart note', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+
+    effects.files.delete(`${MACHINERY}/.gaia/audit/prompts/fixer-restart.md`);
+
+    const {call, specs} = scriptedCalls([
+      () => noSession,
+      () => noSession,
+      fixer(world, effects),
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs[2]?.resume).toBeUndefined();
+    expect(specs[2]?.prompt).toContain(specs[0]?.prompt);
+    expect(specs[2]?.prompt).toContain('The tree may already hold edits');
+    expect(specs[2]?.prompt).toContain('You changed no file');
+    expect(outcome.isCommitted).toBe(true);
+  });
+
+  test("a restart that writes no result is not judged on the failed call's result", async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const write = fixer(world, effects);
+    const {files, run} = effects;
+
+    // The fake's `run` removes nothing by itself.
+    effects.run = (command, args, options) => {
+      if (command === 'rm') files.delete(args.at(-1) ?? '');
+
+      return run(command, args, options);
+    };
+
+    const {call, specs} = scriptedCalls([
+      (spec) => {
+        write(spec);
+
+        return noSession;
+      },
+      idle,
+      fixer(world, effects),
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[2]?.prompt).toContain('missing-result');
+  });
 
   test('a rate-limited fixer stops the audit as interrupted and resets the tree', async () => {
     const world = newWorld();
@@ -819,6 +876,27 @@ describe('the security writer', () => {
       '"behavior":"only owners read"'
     );
     expect(effects.runs.some((run) => run.command === 'rm')).toBe(true);
+  });
+
+  test('a writer that started no session gets its own prompt again with the refusal', async () => {
+    const world = newWorld({writerChecks: [1, 1], writerDelta: [testFile]});
+    const effects = worldEffects(world);
+    const write = writer(world, effects, {file: testFile, status: 'written'});
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      (spec) => {
+        write(spec);
+
+        return noSession;
+      },
+      idle,
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[2]?.resume).toBeUndefined();
+    expect(specs[2]?.prompt).toContain(specs[1]?.prompt);
+    expect(specs[2]?.prompt).toContain('The verifier refused your edit');
   });
 
   test('a test red after one code fix is held out for the judge', async () => {

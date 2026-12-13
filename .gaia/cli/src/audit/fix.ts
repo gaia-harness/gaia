@@ -19,17 +19,15 @@ import {
 import {repairWriterFile, runSecurityWriters} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
-  callFixer,
-  continueFixer,
   declaredPaths,
   readResult,
   resetTree,
-  restartFixer,
   sha256,
   trackedChanges,
   verifyWithRetry,
 } from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
+import {callFixer, continueFixer, restartFixer} from './fixer-calls.js';
 import {runBoundedAsync, runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours} from './neighbours.js';
