@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {numberStopping} from '../accept.js';
 import {runFix} from '../fix.js';
-import {settleLeftovers} from '../leftover-settle.js';
+import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {namesFile} from '../names-file.js';
 import type {World} from './fix-world.js';
@@ -76,6 +76,19 @@ describe('an accept of a finding past its budget', () => {
     expect(() => {
       settleLeftovers(context);
     }).toThrow(AuditStop);
+  });
+
+  test('a later park does not offer the accepted finding again', () => {
+    const accepted = finding({outcome: 'scope-exceeded'});
+    const unrelated = finding({id: 'review#2', summary: 'another defect'});
+
+    expect(
+      acceptableStopping(
+        [unrelated],
+        [accepted, unrelated],
+        acceptedOverBudget(accepted.summary)
+      )
+    ).toEqual([unrelated]);
   });
 });
 

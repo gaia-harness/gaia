@@ -107,16 +107,28 @@ const namesBase = (text: string, target: string, base: string): boolean => {
   });
 };
 
+// A list of paths (a `.tsv` table, an ignore or exclude list, CODEOWNERS)
+// names files without calling them, so a fix could drop an entry unasked.
+const PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
+
 /**
  * Whether `text`, the content of `importer`, names the file `target`. A module
  * is named only by its path or an import that resolves to it, never by its
- * basename, which unrelated files share.
+ * basename, which unrelated files share. A Markdown page that cites a module
+ * calls it in no way, so it never names one.
  */
 export const namesFile = (
   text: string,
   importer: string,
   target: string
 ): boolean => {
+  if (
+    PATH_LIST.test(importer) ||
+    (isModulePath(target) && path.posix.extname(importer) === '.md')
+  ) {
+    return false;
+  }
+
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ''), target)) return true;
 
   const base = path.posix.basename(target);

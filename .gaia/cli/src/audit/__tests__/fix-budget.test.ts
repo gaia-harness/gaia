@@ -140,6 +140,18 @@ describe('the fix budget', () => {
     }
   );
 
+  test.each(['.gaia/release-exclude', '.gaia/retired-paths-allowlist.tsv'])(
+    'the path list %s naming the file is not a caller of it',
+    async (list) => {
+      const {run, world} = await fixWith(['src/a.ts', list], {
+        world: newWorld({headFiles: {...HEAD_FILES, [list]: 'src/a.ts\n'}}),
+      });
+
+      await expect(run).rejects.toThrow('went past its scope budget');
+      expect(commits(world)).toHaveLength(0);
+    }
+  );
+
   test("a security finding's park keeps the path out of the reason", async () => {
     const {run} = await fixWith(['src/a.ts', 'src/c.ts'], {
       target: finding({isSecurity: true}),
@@ -843,6 +855,13 @@ describe('the names that put a file in budget', () => {
     [
       'a document naming a module by basename',
       'See `utils.ts`.\n',
+      'wiki/a.md',
+      'app/lib/utils.ts',
+      false,
+    ],
+    [
+      'a page citing a module by its whole path',
+      'See `app/lib/utils.ts`.\n',
       'wiki/a.md',
       'app/lib/utils.ts',
       false,

@@ -244,7 +244,11 @@ export const runAudit = async (
     ),
     reason: stop.reason,
     rulings: publicText.rulings,
-    stoppingFindings: acceptableStopping(stop.stopping, session.state.findings),
+    stoppingFindings: acceptableStopping(
+      stop.stopping,
+      session.state.findings,
+      session.state.everyAccept
+    ),
     verdict: stop.verdict,
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1000),
   };

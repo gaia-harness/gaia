@@ -233,9 +233,10 @@ const runTrackedFiles = (
 
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
- * returns the ones it added. A re-report by id and file adds none; an entry
- * reusing an id for another file is added, and one flagging security there
- * also marks the original. An unknown
+ * returns the ones it added, after any carried finding a re-report brought
+ * into the run still open, so each flow fixes it. A re-report by id and file
+ * adds no new finding; an entry reusing an id for another file is added, and
+ * one flagging security there also marks the original. An unknown
  * severity reads as Major so it is challenged. Every stage adds through here,
  * so each applies this run's security set.
  */
@@ -271,6 +272,7 @@ export const addFindings = (
       {isUnlisted: false, tracked: undefined}
     : runTrackedFiles(context, raisedAt);
   const reFlagged: Finding[] = [];
+  const adopted: Finding[] = [];
   const added = raw
     .filter(
       (entry): entry is Record<string, unknown> =>
@@ -282,6 +284,7 @@ export const addFindings = (
       if (reReport === undefined) return true;
 
       if (entry.security === true) reFlagged.push(reReport.original);
+      if (reReport.isAdopted) adopted.push(reReport.original);
 
       return reReport.isElsewhere;
     })
@@ -321,7 +324,7 @@ export const addFindings = (
     markSecuritySeen(context);
   }
 
-  return added;
+  return [...adopted.filter((finding) => finding.outcome === 'open'), ...added];
 };
 
 /**

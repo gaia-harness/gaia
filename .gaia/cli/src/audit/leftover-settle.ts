@@ -1,5 +1,6 @@
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
 import {isAcceptedFinding} from './accept.js';
+import type {Acceptance} from './accept.js';
 import {publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {AuditStop} from './model.js';
@@ -59,15 +60,27 @@ const isStanding = (finding: Finding): boolean =>
  * What a person may accept after a park that stopped on `stopping`: accepting
  * all of it stops the park, so it also holds every other Critical or Major
  * still standing, which the throw that parked never named. A park that named
- * none offers nothing.
+ * none offers nothing. A scope-exceeded one `accepts` already settles is not
+ * standing: an earlier head's accept would otherwise be asked for again.
  */
 export const acceptableStopping = (
   stopping: readonly Finding[],
-  findings: readonly Finding[]
-): readonly Finding[] =>
-  stopping.length === 0 ?
-    []
-  : [...new Set([...stopping, ...findings.filter(isStanding)])];
+  findings: readonly Finding[],
+  accepts: readonly Acceptance[] = []
+): readonly Finding[] => {
+  if (stopping.length === 0) return [];
+
+  const standing = findings.filter(
+    (finding) =>
+      isStanding(finding) &&
+      !(
+        finding.outcome === 'scope-exceeded' &&
+        isAcceptedFinding(accepts, finding)
+      )
+  );
+
+  return [...new Set([...stopping, ...standing])];
+};
 
 // A leftover finding says why it was left when anything recorded why: the
 // question itself, or the driver's line when a requirement conflict or a

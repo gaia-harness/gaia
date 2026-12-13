@@ -98,6 +98,8 @@ const adoptCarried = (
 
 /** What a re-report did to the finding this run already holds under its id. */
 type ReReport = {
+  /** This re-report brought the carried finding into the run. */
+  isAdopted: boolean;
   /** The re-report names a file the original does not, and flags it. */
   isElsewhere: boolean;
   original: Finding;
@@ -136,6 +138,8 @@ export const absorbReReport = (
     named !== '' && originalNamed !== '' && named !== originalNamed;
 
   if (isElsewhere && entry.security !== true) return undefined;
+
+  const isAdopted = !context.state.findings.includes(original);
 
   addOnce(context, original);
 
@@ -176,5 +180,5 @@ export const absorbReReport = (
 
   if (entry.security === true) original.isFlaggedSecurity = true;
 
-  return {isElsewhere, original};
+  return {isAdopted, isElsewhere, original};
 };

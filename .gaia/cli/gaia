@@ -29912,6 +29912,7 @@ var absorbReReport = (context, entry, tracked2) => {
   const originalNamed = findingFile(original);
   const isElsewhere = named !== "" && originalNamed !== "" && named !== originalNamed;
   if (isElsewhere && entry.security !== true) return void 0;
+  const isAdopted = !context.state.findings.includes(original);
   addOnce(context, original);
   const summary = stringOrEmpty(entry.summary);
   if (!isElsewhere && summary !== "" && summary !== original.summary) {
@@ -29936,7 +29937,7 @@ var absorbReReport = (context, entry, tracked2) => {
     }
   }
   if (entry.security === true) original.isFlaggedSecurity = true;
-  return { isElsewhere, original };
+  return { isAdopted, isElsewhere, original };
 };
 
 // src/audit/tier.ts
@@ -31579,12 +31580,14 @@ var addFindings = (context, source, raw) => {
   );
   const { isUnlisted, tracked: tracked2 } = raw.length === 0 ? { isUnlisted: false, tracked: void 0 } : runTrackedFiles(context, raisedAt);
   const reFlagged = [];
+  const adopted = [];
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
   ).filter((entry) => {
     const reReport = absorbReReport(context, entry, tracked2);
     if (reReport === void 0) return true;
     if (entry.security === true) reFlagged.push(reReport.original);
+    if (reReport.isAdopted) adopted.push(reReport.original);
     return reReport.isElsewhere;
   }).map((entry) => {
     count += 1;
@@ -31614,7 +31617,7 @@ var addFindings = (context, source, raw) => {
   if ([...reFlagged, ...added].some((finding) => finding.isSecurity)) {
     markSecuritySeen(context);
   }
-  return added;
+  return [...adopted.filter((finding) => finding.outcome === "open"), ...added];
 };
 var runReview = async (context, { label, scope, step }, range) => {
   const prompt = reviewPrompt(context, { range, scope, step });
@@ -32052,7 +32055,11 @@ var namesBase = (text, target, base) => {
     return folders.length === 0 || `/${path31.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
   });
 };
+var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
 var namesFile = (text, importer, target) => {
+  if (PATH_LIST.test(importer) || isModulePath(target) && path31.posix.extname(importer) === ".md") {
+    return false;
+  }
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target)) return true;
   const base = path31.posix.basename(target);
   const extension = path31.posix.extname(base);
@@ -33106,7 +33113,13 @@ var parkOnScopeExceeded = (findings, reason) => {
   );
 };
 var isStanding = (finding) => finding.discardedTestTargets !== void 0 || isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "protected" || finding.outcome === "scope-exceeded");
-var acceptableStopping = (stopping, findings) => stopping.length === 0 ? [] : [.../* @__PURE__ */ new Set([...stopping, ...findings.filter(isStanding)])];
+var acceptableStopping = (stopping, findings, accepts = []) => {
+  if (stopping.length === 0) return [];
+  const standing = findings.filter(
+    (finding) => isStanding(finding) && !(finding.outcome === "scope-exceeded" && isAcceptedFinding(accepts, finding))
+  );
+  return [.../* @__PURE__ */ new Set([...stopping, ...standing])];
+};
 var unsettledQuestion = (finding) => {
   if (finding.question !== void 0) return finding.question;
   if (finding.challenger === "requirement-conflict") {
@@ -37028,7 +37041,11 @@ var runAudit = async (effects, options, flow) => {
     ),
     reason: stop2.reason,
     rulings: publicText.rulings,
-    stoppingFindings: acceptableStopping(stop2.stopping, session.state.findings),
+    stoppingFindings: acceptableStopping(
+      stop2.stopping,
+      session.state.findings,
+      session.state.everyAccept
+    ),
     verdict: stop2.verdict,
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1e3)
   };
