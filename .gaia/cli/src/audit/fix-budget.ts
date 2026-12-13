@@ -295,14 +295,14 @@ export const checkFixBudget = (
   const [named] = first.findings;
   // Any security target hides the path: the fixer may list a file it touched
   // for that repair under another finding's entry.
-  const where =
-    targets.some((finding) => finding.isSecurity) ?
-      ' (recorded locally)'
-    : ` changed ${first.file}`;
+  const isPathHidden = targets.some((finding) => finding.isSecurity);
+  const where = isPathHidden ? ' (recorded locally)' : ` changed ${first.file}`;
 
   throw new FixAbandoned(
     `fix budget: ${found.map(({file}) => file).join(', ')}`,
-    `a fix went past its scope budget: ${named === undefined ? 'no finding claims the change' : publicName(named)}${where}, outside its file, tests and direct callers`,
+    named === undefined ?
+      `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? 'a path recorded locally' : first.file}`
+    : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
     {findingIds: findings.map((finding) => finding.id), kind: 'fix-budget'}
   );
 };

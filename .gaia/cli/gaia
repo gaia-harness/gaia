@@ -32257,10 +32257,11 @@ var checkFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
   if (first === void 0) return;
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
   const [named] = first.findings;
-  const where = targets.some((finding) => finding.isSecurity) ? " (recorded locally)" : ` changed ${first.file}`;
+  const isPathHidden = targets.some((finding) => finding.isSecurity);
+  const where = isPathHidden ? " (recorded locally)" : ` changed ${first.file}`;
   throw new FixAbandoned(
     `fix budget: ${found.map(({ file: file2 }) => file2).join(", ")}`,
-    `a fix went past its scope budget: ${named === void 0 ? "no finding claims the change" : publicName(named)}${where}, outside its file, tests and direct callers`,
+    named === void 0 ? `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? "a path recorded locally" : first.file}` : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
     { findingIds: findings.map((finding) => finding.id), kind: "fix-budget" }
   );
 };
