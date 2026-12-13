@@ -643,6 +643,19 @@ test('a carried scope-exceeded Major re-reported reopens with its failure scenar
   ]);
 });
 
+test('a carried finding parked open and re-reported is not noted as a failed fix', () => {
+  const context = carrying({outcome: 'open', severity: 'Major'});
+
+  addFindings(context, 'review', [
+    {file: 'src/a.ts', id: 'review#4', severity: 'Major', summary: 'again'},
+  ]);
+
+  expect(context.state.findings).toMatchObject([{outcome: 'open'}]);
+  expect(context.state.findings[0]?.notes).not.toContain(
+    're-reported after its fix'
+  );
+});
+
 test("a new finding's id skips the ids an earlier run carried", () => {
   const context = carrying({});
 

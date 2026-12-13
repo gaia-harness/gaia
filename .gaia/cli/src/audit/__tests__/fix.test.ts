@@ -1238,6 +1238,52 @@ describe('the security writer', () => {
     ).toBe(false);
   });
 
+  test('a stale reference path the fixer reports for a security finding is recorded as a security finding, out of the public comment and leftovers', async () => {
+    const staleFile = 'src/names-a-security-hole.ts';
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        entries: [
+          {
+            changed_paths: ['src/a.ts'],
+            disposition: 'fixed',
+            stale_references: [staleFile],
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding({isSecurity: true})]);
+
+    const stale = context.state.findings.find(
+      (entry) => entry.file === staleFile
+    );
+
+    expect(stale).toEqual(expect.objectContaining({isSecurity: true}));
+
+    settleLeftovers(context);
+
+    const comment = renderComment({
+      ...context.state,
+      calls: [],
+      head: 'a'.repeat(40),
+      isSpecialistRequested: false,
+      pricedCalls: [],
+      reason: '',
+      rulings: [],
+      stoppingFindings: [],
+      verdict: 'clean',
+      wallSeconds: 1,
+    });
+
+    expect(comment).not.toContain(staleFile);
+    expect(
+      context.state.leftovers.some((leftover) => leftover.path === staleFile)
+    ).toBe(false);
+  });
+
   test('cannot_write is recorded', async () => {
     const world = newWorld();
     const effects = worldEffects(world);

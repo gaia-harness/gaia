@@ -519,6 +519,36 @@ describe('the sibling record', () => {
     ]);
   });
 
+  test.each([
+    [
+      'a committed fix records it as a Minor of its own',
+      ['src/a.ts'],
+      [
+        expect.objectContaining({
+          file: 'src/c.ts',
+          outcome: 'recorded',
+          severity: 'Minor',
+          summary: 'a reference the fix for review#1 left stale',
+        }),
+      ],
+    ],
+    ['an abandoned fix records none', ['src/a.ts', 'src/c.ts'], []],
+  ])('a stale reference: %s', async (_kind, changes, recorded) => {
+    const {context, run} = await fixWith(changes, {
+      entries: [
+        {
+          changed_paths: changes,
+          disposition: 'fixed',
+          stale_references: ['src/c.ts'],
+        },
+      ],
+    });
+
+    await run.catch(() => {});
+
+    expect(context.state.findings).toEqual(recorded);
+  });
+
   test("a marked sibling is left alone when git cannot list the branch's files", async () => {
     const sibling = finding({isSibling: true});
     const quiet = scriptedCalls([]);

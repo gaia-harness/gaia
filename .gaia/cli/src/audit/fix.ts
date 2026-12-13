@@ -260,7 +260,7 @@ const fixAndCommit = async (
   const committedPaths = await commitAndPush(session, label, record);
 
   await applyDispositions(session, findings, committedPaths);
-  recordReportedSiblings(session, findings);
+  recordReportedSiblings(session, findings, record);
   logEvent(session.context, {
     fixed: findings.filter((finding) => finding.outcome === 'fixed').length,
     head: record.after,
@@ -348,7 +348,7 @@ export const runFix = async (
 
     abandoned = error;
     // Before the settle, which may park.
-    recordReportedSiblings(session, targets);
+    recordReportedSiblings(session, targets, record);
     settleAbandonedFix(session, {error, record, targets});
   }
 

@@ -30,6 +30,8 @@ export type FixerEntry = {
   reason: string;
   /** Unchanged files the fixer says carry the same defect. */
   siblings: string[];
+  /** Files outside the budget holding a line the repair left stale. */
+  staleReferences: string[];
 };
 
 export type FixerResult = {
@@ -200,6 +202,7 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
         protectedPath: stringOrEmpty(entry.protected_path),
         reason: stringOrEmpty(entry.reason),
         siblings: strings(entry.siblings),
+        staleReferences: strings(entry.stale_references),
       })),
     revertedPaths: strings(raw.reverted_paths),
     securityBehaviors: (Array.isArray(raw.security_behaviors) ?

@@ -4,7 +4,6 @@
  */
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
-import {LEFT_STANDING} from './review-scope.js';
 import {comparableFile, findingFile, isFlagged} from './run-security.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, severities} from './state.js';
@@ -74,12 +73,9 @@ const adoptCarried = (
     isSecurity: false,
     ...(prior.line === undefined ? {} : {line: prior.line}),
     notes: ['carried from an earlier run'],
-    // A settled outcome stays; any other arrives as fixed, so the re-report
-    // reopens it as it would a fix that did not hold.
-    outcome:
-      prior.outcome !== undefined && LEFT_STANDING.includes(prior.outcome) ?
-        prior.outcome
-      : 'fixed',
+    // A settled outcome stays, and a finding parked unfixed stays open: only a
+    // fixed one reopens as a fix that did not hold.
+    outcome: prior.outcome ?? 'open',
     severity: prior.severity,
     source: prior.id.slice(0, prior.id.lastIndexOf('#')),
     summary: prior.summary,

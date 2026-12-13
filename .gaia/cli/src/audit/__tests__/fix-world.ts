@@ -432,6 +432,7 @@ type Entry = {
   reason?: string;
   renamed?: {from: string; to: string}[];
   siblings?: string[];
+  stale_references?: string[];
 };
 
 /**
