@@ -32,9 +32,9 @@ verify_record_lock_is_abandoned() {
 # a time, decided by a marker inside the lock, and only while the owner is the
 # one judged abandoned, so a lock another run has since taken is never removed.
 # A lock judged ownerless looks the same as one a newcomer has made and not yet
-# signed, so it is removed only after taking its owner file under noclobber,
-# which leaves the newcomer's own write to fail. An owner file left empty by a
-# killed taker is removed once it is a minute old.
+# signed, so the lock is removed only after taking its owner file under
+# noclobber, which leaves the newcomer's own write to fail. An owner file left
+# empty by a killed taker is removed once it is a minute old.
 verify_reclaim_record_lock() {
   local lock="$1" abandoned_owner
   verify_record_lock_is_abandoned "$lock" || return 0

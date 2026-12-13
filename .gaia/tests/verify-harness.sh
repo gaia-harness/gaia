@@ -90,8 +90,8 @@ verify_finish() {
   if declare -F verify_stop_sampler >/dev/null; then
     verify_stop_sampler
   fi
-  # Before the record, whose lock wait could outlast the grace a bounding
-  # caller leaves between TERM and KILL.
+  # Before the record, which can use most of the grace a bounding caller leaves
+  # between TERM and KILL: a KILL there would strand the temporary worktrees.
   if declare -F verify_cleanup >/dev/null; then
     verify_cleanup
   fi
