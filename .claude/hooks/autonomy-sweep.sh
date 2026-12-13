@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The autonomy sweep: while the autonomy switch is live, judge what a call did
 # to the protected set (.gaia/autonomy-protected-paths.json) on disk, never how
-# a command is spelled. It runs on PreToolUse for every tool, PostToolUse for
-# Bash, Stop, SubagentStop, SessionStart and ConfigChange. With the switch off
-# it exits before reading its payload or loading a library.
+# a command is spelled. It runs on PreToolUse for every tool, PostToolUse and
+# PostToolUseFailure for Bash, Stop, SubagentStop, SessionStart and
+# ConfigChange. With the switch off it exits before reading its payload or
+# loading a library.
 #
 # EPOCH AND BASELINE. One content of the switch file is one epoch. The first
 # call of an epoch records, for every tree `git worktree list` names, its HEAD,
@@ -104,10 +105,10 @@ read_only_tool() {
   return 1
 }
 
-# refuse_plain <reason>: refuse without jq. PreToolUse, PostToolUse and
-# ConfigChange take exit 2 with the reason on stderr; Stop and SubagentStop
-# exit 0 so a refusal can never loop the stop; SessionStart puts the reason in
-# Claude's context.
+# refuse_plain <reason>: refuse without jq. PreToolUse, PostToolUse,
+# PostToolUseFailure and ConfigChange take exit 2 with the reason on stderr;
+# Stop and SubagentStop exit 0 so a refusal can never loop the stop;
+# SessionStart puts the reason in Claude's context.
 refuse_plain() {
   case "$_sweep_event" in
     Stop | SubagentStop) exit 0 ;;
@@ -139,12 +140,14 @@ if [ ! -e "$_sweep_switch" ]; then
 fi
 
 # With jq missing, a read passes and every other call is refused; Stop and
-# SessionStart take refuse_plain so a refusal cannot loop the stop.
+# SessionStart take refuse_plain so a refusal cannot loop the stop. No park is
+# offered: this hook refuses the park call and autonomy-park.sh needs jq.
 if ! command -v jq >/dev/null 2>&1; then
   read_only_tool && exit 0
   case "$_sweep_event" in
     Stop | SubagentStop | SessionStart) refuse_plain "jq is not on PATH and the switch file is present, so the protected set cannot be checked. Install jq, or have a human remove the switch file." ;;
   esac
+  refuse_plain "jq is not on PATH, so the protected set cannot be checked and the run cannot be parked. Do not park or retry: leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop."
 fi
 # shellcheck source=/dev/null
 . "$_sweep_directory/lib/jq-availability.sh" 2>/dev/null || {
@@ -879,7 +882,7 @@ case "$GAIA_HOOK_EVENT" in
     fi
     report
     ;;
-  PostToolUse)
+  PostToolUse | PostToolUseFailure)
     prepare || unverified "$PREPARE_FAILURE"
     sweep "$tree_root" || unverified "the sweep of $tree_root failed"
     report

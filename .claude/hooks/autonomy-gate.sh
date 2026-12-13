@@ -36,8 +36,8 @@
 #
 # Fail mode: once the switch file exists, a missing jq refuses every call with
 # exit 2 (an AskUserQuestion included: without jq the switch cannot be read, and
-# reading it as off would turn the gate off), and so does a library the gate
-# cannot load. A hook that times out, crashes or prints bad output is refused by
+# reading it as off would turn the gate off) and tells Claude to stop, not park;
+# a library the gate cannot load refuses too. A hook that times out, crashes or prints bad output is refused by
 # its registration's onFailure "block". A deny is JSON on stdout with exit 0.
 #
 # Bash 3.2 compatible.
@@ -80,6 +80,11 @@ if [ ! -d "$_gate_directory/../../.gaia/local" ]; then
   [ -n "$_gate_main" ] && [ -e "$_gate_main/.gaia/local/protected/autonomy.json" ] || exit 0
 fi
 
+# No park offered: the sweep refuses the park call and autonomy-park.sh needs jq.
+if ! command -v jq >/dev/null 2>&1; then
+  printf 'BLOCKED: unattended run (the autonomy switch is live): jq is not on PATH, so this call cannot be checked and the run cannot be parked. Do not park or retry: leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop.\n' >&2
+  exit 2
+fi
 load "$_gate_directory/lib/jq-availability.sh" gaia_require_jq
 gaia_require_jq 'the autonomy gate while the autonomy switch file is present (install jq, or have a human remove the switch file)' "$payload" tool_input
 load "$_gate_directory/lib/hook-payload.sh" gaia_hook_payload_read

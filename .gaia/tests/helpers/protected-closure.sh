@@ -12,8 +12,8 @@
 # .sh, .mjs, .js or .cjs (or the CLI bundle, .gaia/cli/gaia and
 # gaia-maintainer) after `.`, `source`, `bash`, `sh`, `node` or `exec`, or as
 # the first word of a command, quoted or not, behind a directory variable, or
-# when a line assigns it to a variable the file then names, quoted, after one
-# of those words.
+# when a line assigns a path ending in .sh, .mjs, .js or .cjs (not the CLI
+# bundle) to a variable the file names, quoted, after one of those words.
 # The directory part is resolved against the script's own folder and the repo
 # root, whichever names a tracked file, else every tracked file whose path ends
 # in it. A reference behind a variable that names no tracked file is printed as

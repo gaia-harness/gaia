@@ -96,7 +96,7 @@ Two hooks hold the set. Neither reads a command's text.
 
 A worktree session's sweep also covers the main checkout, once per call at PreToolUse: a write into the main checkout during a call is caught at the next call's PreToolUse, as a background writer's is. So a human who edits a protected file in the main checkout during an unattended run parks every unattended worktree session, and the edit is restored (its content kept as a blob). Commit it first, or turn the switch off.
 
-Any error the sweep cannot verify past (a failed git call, an unreadable baseline) refuses the call and parks. With the switch file present and `jq` missing, every call but a read is refused, since without `jq` the switch cannot be read and reading it as off would turn the gate off.
+Any error the sweep cannot verify past (a failed git call, an unreadable baseline) refuses the call and parks. With the switch file present and `jq` missing, every call but a read is refused, since without `jq` the switch cannot be read and reading it as off would turn the gate off. The refusal says to leave the step undone and stop, not park: the park needs `jq` too.
 
 Two residuals stay, by design:
 

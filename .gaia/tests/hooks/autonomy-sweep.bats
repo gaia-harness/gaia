@@ -82,6 +82,16 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
 }
 
 # bats test_tags=protected
+@test "a protected file changed by a Bash call that exits non-zero is restored at PostToolUseFailure" {
+  jq -e '[.hooks.PostToolUseFailure[]? | select(.matcher == "Bash") | .hooks[].command | select(test("/[.]claude/hooks/autonomy-sweep[.]sh"))] | length == 1' "$TREE/.claude/settings.json"
+  shell 'printf "changed\n" > .claude/rules/r.md; exit 1' || true
+  hook_event "$SWEEP" PostToolUseFailure Bash "$(jq -nc '{command: "printf changed > .claude/rules/r.md; exit 1"}')"
+  blocked
+  [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
+  held
+}
+
+# bats test_tags=protected
 @test "a protected folder removed whole comes back file by file" {
   shell 'rm -rf .claude/rules'
   post 'rm -rf .claude/rules'
@@ -240,10 +250,12 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$SWEEP"
   [ "$status" -eq 2 ]
   [[ "$output" == *"jq is not on PATH"* ]]
-  [[ "$output" == *"switch file"* ]]
+  [[ "$output" == *"leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop"* ]]
+  [[ "$output" == *"autonomy-park.sh"* ]] && return 1
   payload='{"session_id":"s1","cwd":"'"$TREE"'","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[]}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$SWEEP"
   [ "$status" -eq 2 ]
+  [[ "$output" == *"leave this step undone"* ]]
   payload='{"session_id":"s1","cwd":"'"$TREE"'","hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"x"}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$SWEEP"
   [ "$status" -eq 0 ]

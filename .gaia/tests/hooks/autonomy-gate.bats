@@ -171,7 +171,8 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
     echo "case: $tool with the switch file present"
     hook_event "$HOOK" PreToolUse "$tool" "{\"questions\":[],\"file_path\":\"$MAIN/notes.txt\"}" "$MAIN" "$bin"
     [ "$status" -eq 2 ]
-    [[ "$output" == *"jq"*"switch file"* ]]
+    [[ "$output" == *"leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop"* ]]
+    [[ "$output" == *"autonomy-park.sh"* ]] && return 1
   done
   rm -f "$SWITCH"
   for tool in AskUserQuestion Write; do
