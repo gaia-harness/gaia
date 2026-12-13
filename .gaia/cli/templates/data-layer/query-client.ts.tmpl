@@ -5,7 +5,7 @@ import type {DefaultOptions} from '@tanstack/react-query';
 // renders many users' requests: a shared client would serve one user's cached
 // data into another user's HTML. The browser holds one user, so it keeps a
 // single client for the page's lifetime, which the provider and every
-// clientLoader share. The provider takes it from getQueryClient() itself. Call
+// clientLoader share. QueryProvider takes it from getQueryClient() itself. Call
 // getQueryClient() inside the clientLoader or clientAction that uses the client
 // (components below the provider read useQueryClient()): a module that holds
 // its result at import time shares one client across every server request, and
