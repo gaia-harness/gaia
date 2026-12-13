@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2026-12-12
+updated: 2026-12-13
 tags: [concepts, autonomy]
 ---
 
@@ -59,7 +59,7 @@ Expiry is read against the clock on every call, never cached at session start. E
 
 - no file, or `enabled: false`, or `expires_at` in the past
 - a malformed file: not one JSON object, an unknown field (the two usage line fields are known), a missing required field, a wrong type, or a timestamp in any other form or naming an impossible date
-- a symlinked file or `protected` folder, a symlinked `.gaia` or `.gaia/local` in the main checkout, a missing `jq`, or a directory whose main checkout can't be resolved
+- a symlinked file or `protected` folder, a symlinked `.gaia` or `.gaia/local` in the main checkout, a missing `jq` (the gate and the sweep then refuse every call but a read, [[#Self-governing files]]), or a directory whose main checkout can't be resolved
 
 ## Version skew
 
@@ -84,7 +84,24 @@ The human-only list is `.gaia/autonomy-human-only-headers.json`.
 
 ### Self-governing files
 
-Under the switch, a write to a file that governs the harness itself parks too. A prompt would stall the run, and allowing the write would let the run change its own guards. The set lives in `.gaia/autonomy-protected-paths.json`: `root` globs apply at the repository root, `package` globs under each package the registry lists. A path resolves to the checkout holding it, so a linked worktree's copy is in the set too. The set includes the gate's own data files, the libraries the gate sources directly (the hook libraries under `.claude/hooks/`, `main-root-lib.sh` and `autonomy-lib.sh`), and `audit-loop-state-lib.sh`, though not every library that one sources. The set also holds every file `gaia audit` reads or runs to judge a change: its prompts, checklists, scripts and agent definitions, and the libraries those scripts source. The driver loads them from the merge base, agent definitions included (passed on the command line), so a branch's edit to those files never judges that branch, and the set keeps an unattended fix from merging a weakened copy for the next audit. Each audit child runs in the audited root but loads the merge base's `CLAUDE.md`, `.claude/rules` and project settings and hooks, never the audited tree's. The gate reads Edit, Write, MultiEdit and NotebookEdit paths, and Bash and Monitor commands as far as the shared write parsers go. A Bash or Monitor command with no write in its text, and no assigned variable that could assemble one, is cleared ahead of the full statement-by-statement reading (`.claude/hooks/lib/autonomy-clearance.sh`, whose header states the conditions); every other command gets that full reading. A Bash or Monitor command the gate stops reading at its expansion bound or at a self-naming value (`P=$P`), and in which no reading finds a protected write, is denied without parking: the denial has Claude redo the change with Edit or Write.
+Under the switch, a change to a file that governs the harness itself parks the run. A prompt would stall the run, and letting the change stand would let the run rewrite its own guards. The set lives in `.gaia/autonomy-protected-paths.json`: `root` globs apply at the repository root, `package` globs under each package the registry lists. A path resolves to the checkout holding it, so a linked worktree's copy is in the set too. The set holds every file a protected file sources or executes, transitively, and the git hooks under `.githooks/`. It also holds every file `gaia audit` reads or runs to judge a change: its prompts, checklists, scripts and agent definitions. The driver loads them from the merge base, agent definitions included (passed on the command line), so a branch's edit to those files never judges that branch, and the set keeps an unattended fix from merging a weakened copy for the next audit. Each audit child runs in the audited root but loads the merge base's `CLAUDE.md`, `.claude/rules` and project settings and hooks, never the audited tree's.
+<!-- gaia:maintainer-only:start -->
+GAIA's own repo keeps the entries only it has under a third key, `maintainerRoot`, read like `root`; the release strips it, since the shipped set may not name a release-excluded path. `.gaia/tests/hooks/autonomy-protected-closure.bats` fails on a callee the set misses.
+<!-- gaia:maintainer-only:end -->
+
+Two hooks hold the set. Neither reads a command's text.
+
+- **The edit arm** (`.claude/hooks/autonomy-gate.sh`): an Edit, Write, MultiEdit or NotebookEdit path in the set is denied with the park command, so the write never happens.
+- **The sweep** (`.claude/hooks/autonomy-sweep.sh`): judges what a call did to the set on disk, before every tool call, after every Bash call, and at the session's edges. The first call under each content of the switch file records every tree's HEAD and its uncommitted protected content, so the human's uncommitted work is trusted. A change no commit explains is saved to git's object database, the trusted content is restored, and the run parks: the refusal names the saved blob and the command that reapplies it. Until the park runs, every call but a read and the park command is refused. The hook header states what counts as explained.
+
+A worktree session's sweep also covers the main checkout, so a human who edits a protected file in the main checkout during an unattended run parks every unattended worktree session, and the edit is restored (its content kept as a blob). Commit it first, or turn the switch off.
+
+Any error the sweep cannot verify past (a failed git call, an unreadable baseline) refuses the call and parks. With the switch file present and `jq` missing, every call but a read is refused, since without `jq` the switch cannot be read and reading it as off would turn the gate off.
+
+Two residuals stay, by design:
+
+- A protected file a Bash call changes stays changed for the rest of that call; the next sweep restores it.
+- A rewrite of the project settings reaches the hook registrations about a second after the write. The sweep blocks the change on `ConfigChange`, but the next call may still run on the old hooks.
 
 ### The decision log
 
@@ -96,12 +113,14 @@ With `may_merge` not `true`, `.claude/hooks/pr-merge-audit-check.sh` denies ever
 
 ## The guard and its accepted residuals
 
-`.claude/hooks/block-audit-loop-write.sh` guards everything under `.gaia/local/protected/` by placement, so it denies Claude's Edit, Write, MultiEdit, Bash and Monitor writes that name the switch, in the main-checkout and worktree spellings. The guard stops drift, not an adversary. What machinery in general defends against: [[Machinery Threat Model]]. These stay open on purpose:
+`.claude/hooks/block-audit-loop-write.sh` guards everything under `.gaia/local/protected/` by placement, so it denies Claude's Edit, Write, MultiEdit, Bash and Monitor writes that name the switch, in the main-checkout and worktree spellings. The guard stops drift, not an adversary. What machinery in general defends against: [[Machinery Threat Model]]. The sweep does not check this folder, since hooks write there during a run, so these stay open on purpose for it:
 
 - a path held in a variable
 - `cd` into the folder, then a relative name
 - a `..` hop that skips the guard's pre-filter
 - `eval` and `bash -c` wrappers
 - a script Claude writes that never names the file
+
+None of them reaches the rest of the protected set while the switch is live: the sweep judges the effect on disk ([[#Self-governing files]]).
 
 `NotebookEdit` is not a write path: it refuses any file that is not `.ipynb`.

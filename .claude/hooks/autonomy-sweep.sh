@@ -33,8 +33,10 @@
 # worktree session's PreToolUse also sweeps the main checkout: Claude Code
 # reports nothing that names a Bash write into another tree, so a write into
 # the main checkout during a call is caught at the next call's PreToolUse, as
-# a background writer's is. A sibling worktree is swept when a session works
-# in it. .gaia/local/protected/ is never swept: hooks write there during a
+# a background writer's is. So a human who edits a protected file in the main
+# checkout during an epoch parks every unattended worktree session, and the
+# edit is restored (its content kept as a blob). A sibling worktree is swept
+# when a session works in it. .gaia/local/protected/ is never swept: hooks write there during a
 # run, and block-audit-loop-write.sh owns it.
 #
 # FAIL CLOSED. Any git failure, an unreadable tree or baseline, an unloadable
