@@ -70,6 +70,32 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
 }
 
 # bats test_tags=protected
+@test "the package registry and a package's descriptor, which decide the protected set, cannot be changed by an edit tool or a Bash call" {
+  local path tool command
+  for path in .gaia/packages.json apps/web/gaia.package.json; do
+    for tool in Edit Write MultiEdit; do
+      echo "case: $tool $path"
+      hook_event "$GATE" PreToolUse "$tool" "$(jq -nc --arg path "$TREE/$path" '{file_path: $path}')"
+      denied || return 1
+      [[ "$(reason)" == *"$path governs the harness"* ]] || return 1
+    done
+  done
+  for command in \
+    "printf '[]\n' > .gaia/packages.json" \
+    "printf '{}\n' > apps/web/gaia.package.json" \
+    "rm .gaia/packages.json" \
+    "rm apps/web/gaia.package.json"; do
+    echo "case: Bash $command"
+    rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+    shell "$command"
+    post "$command"
+    blocked || return 1
+    [ -z "$(git -C "$TREE" status --porcelain)" ] || return 1
+    held || return 1
+  done
+}
+
+# bats test_tags=protected
 @test "a protected file created, deleted or with its mode changed is put back as the baseline had it" {
   shell 'printf x > .claude/hooks/new.sh; rm CLAUDE.md; chmod +x .gaia/autonomy-protected-paths.json'
   post 'printf x > .claude/hooks/new.sh; rm CLAUDE.md; chmod +x .gaia/autonomy-protected-paths.json'
@@ -371,10 +397,16 @@ bash_call_passes() {
 
 @test "cost: a new epoch records twenty trees within 3 s" {
   for index in $(seq 1 19); do git -C "$TREE" worktree add -q "$TREE/.claude/worktrees/t$index" -b "t$index"; done
-  new_epoch
   payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {file_path: "x"}}')
-  elapsed=$(wall_ms 1 feed "$payload" "$SWEEP")
-  [ "$(wc -l <"$(find "$TREE/.gaia/local/protected/autonomy-baseline" -name trees)" | tr -d ' ')" = 20 ]
+  # The median of three builds, each a new epoch, so one scheduling stall is
+  # not the result.
+  samples=''
+  for _ in 1 2 3; do
+    new_epoch
+    samples="$samples$(wall_ms 1 feed "$payload" "$SWEEP")"$'\n'
+    [ "$(wc -l <"$(find "$TREE/.gaia/local/protected/autonomy-baseline" -name trees)" | tr -d ' ')" = 20 ]
+  done
+  elapsed=$(printf '%s' "$samples" | sort -n | sed -n 2p)
   [ "$elapsed" -le 3000 ]
 }
 

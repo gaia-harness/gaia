@@ -10,6 +10,7 @@
     ".claude/loop.md",
     ".gaia/local/protected/**",
     ".gaia/autonomy-*.json",
+    ".gaia/packages.json",
     ".gaia/scripts/autonomy-*.sh",
     ".gaia/scripts/main-root-lib.sh",
     ".gaia/scripts/branch-worktree-lib.sh",
@@ -103,6 +104,7 @@
     ".claude/skills/**",
     ".claude/commands/**",
     "CLAUDE.md",
-    "CLAUDE.local.md"
+    "CLAUDE.local.md",
+    "gaia.package.json"
   ]
 }
