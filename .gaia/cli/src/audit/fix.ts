@@ -10,6 +10,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {applyDispositions, commitAndPush} from './fix-commit.js';
 import {writeDispositions} from './fix-dispositions.js';
 import {excludeUntracked} from './fix-exclude.js';
+import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {fixTreeChecks} from './fix-guards.js';
 import {
   enforcementPromptList,
@@ -19,8 +20,6 @@ import {
 import {repairWriterFile, runSecurityWriters} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
-  callFixer,
-  continueFixer,
   declaredPaths,
   readResult,
   resetTree,
@@ -102,6 +101,7 @@ const openSession = async (
     context,
     dispositionsFile,
     dispositionsSha,
+    fixerPrompt: '',
     fixerSession: undefined,
     folder,
     hasUsedVerifierRetry: false,
@@ -197,8 +197,7 @@ const fixAndCommit = async (
       `\n${readPrompt(session.context, 'fixer-protected-path', {})}`
     : '';
 
-  await callFixer(
-    session,
+  session.fixerPrompt =
     readPrompt(session.context, 'fixer', {
       APPROVED_FILE: session.context.approvedFile ?? '',
       BRIEF_FILE: session.context.briefFile,
@@ -212,8 +211,14 @@ const fixAndCommit = async (
       ROOT: session.context.root,
       ROUND: String(session.round),
       TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
-    }) + protectedPrompt
-  );
+    }) + protectedPrompt;
+
+  const first = await callFixer(session, session.fixerPrompt);
+
+  // Before the verifier, so a failed start does not spend its retry.
+  if (!first.isOk && session.fixerSession === undefined) {
+    await restartFixer(session);
+  }
 
   if (isIdle(session)) {
     logEvent(session.context, {kind: 'fixer-idle', round: session.round});

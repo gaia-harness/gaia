@@ -224,6 +224,7 @@
     ".gaia/audit/prompts/fixer-gate.md": "owned",
     ".gaia/audit/prompts/fixer-idle.md": "owned",
     ".gaia/audit/prompts/fixer-protected-path.md": "owned",
+    ".gaia/audit/prompts/fixer-restart.md": "owned",
     ".gaia/audit/prompts/fixer-security-red.md": "owned",
     ".gaia/audit/prompts/fixer-verifier.md": "owned",
     ".gaia/audit/prompts/fixer.md": "owned",
@@ -851,7 +852,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-12T23:47:48.443Z",
+  "generated": "2026-12-13T09:04:06.879Z",
   "regions": [],
   "version": "2.3.1"
 }

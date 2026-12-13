@@ -2,12 +2,13 @@ import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../challenge.js';
 import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-exclude.js';
-import {fixerLabel} from '../fix-session.js';
+import {fixerLabel} from '../fix-fixer.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
+import {callResult} from './challenge-fixtures.js';
 import {fail, ok} from './fake-effects.js';
-import type {World} from './fix-world.js';
+import type {ScriptedCall, World} from './fix-world.js';
 import {
   AUDIT,
   finding,
@@ -36,6 +37,26 @@ const commits = (world: World): string[][] =>
 
 const resets = (effectsRuns: {args: readonly string[]}[]): number =>
   effectsRuns.filter((call) => call.args.includes('reset')).length;
+
+/** `step`, answered by a CLI call that returned no session id. */
+const sessionless =
+  (step: ScriptedCall, {isOk = true}: {isOk?: boolean} = {}): ScriptedCall =>
+  (spec) => {
+    step(spec);
+
+    return {
+      isOk,
+      record: {
+        ...callResult({}).record,
+        exitCode: isOk ? 0 : 124,
+        kind: spec.kind,
+        label: spec.label,
+        model: 'sonnet',
+        sessionId: '',
+        step: spec.step,
+      },
+    };
+  };
 
 describe('runFix', () => {
   test("a code fix hands the fixer the branch's neighbours list", async () => {
@@ -326,6 +347,116 @@ describe('runFix', () => {
     expect(specs[1]?.resume).toBe('fixer-session');
     expect(specs[1]?.prompt).toContain('You changed no file');
   });
+
+  test.each([
+    {changed: [], tree: 'untouched'},
+    {changed: ['src/a.ts'], tree: 'partly edited'},
+  ])(
+    'a first call that started no session gets the fixer prompt again, tree $tree, and keeps the verifier retry',
+    async ({changed}) => {
+      const world = newWorld({verdicts: [['undeclared-path: x'], []]});
+      const effects = worldEffects(world);
+
+      const failed = sessionless(
+        () => {
+          world.changed.push(...changed);
+
+          return undefined;
+        },
+        {isOk: false}
+      );
+      const {call, specs} = scriptedCalls([
+        failed,
+        fixer(world, effects),
+        fixer(world, effects),
+      ]);
+      const outcome = await runFix(flowContext(effects, call), 'round-1', [
+        finding(),
+      ]);
+
+      expect(specs[1]?.resume).toBeUndefined();
+      expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+      expect(specs[1]?.prompt).toContain('No earlier call returned a session');
+      expect(specs[1]?.label).toBe('Fix (second pass, restart)');
+      expect(specs[1]?.prompt).not.toContain('You changed no file');
+      expect(specs[1]?.prompt).not.toContain('The verifier refused');
+      expect(specs[2]?.resume).toBe('fixer-session');
+      expect(specs[2]?.prompt).toContain('undeclared-path: x');
+      expect(outcome.isCommitted).toBe(true);
+    }
+  );
+
+  test('a successful call with no session is not restarted, and its later continuation carries the fixer prompt', async () => {
+    const world = newWorld({verdicts: [['undeclared-path: x'], []]});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      sessionless(fixer(world, effects)),
+      fixer(world, effects),
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs).toHaveLength(2);
+    expect(specs[1]?.resume).toBeUndefined();
+    expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+    expect(specs[1]?.prompt).toContain('undeclared-path: x');
+    expect(outcome.isCommitted).toBe(true);
+  });
+
+  test('a merge base with no restart note restarts with the fixer prompt', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+
+    effects.files.delete(`${MACHINERY}/.gaia/audit/prompts/fixer-restart.md`);
+    const {call, specs} = scriptedCalls([
+      sessionless(idle, {isOk: false}),
+      fixer(world, effects),
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+    expect(specs[1]?.prompt).toContain(
+      'declare in your result every path an earlier call changed'
+    );
+    expect(specs[1]?.prompt).toContain('security test files: none');
+    expect(outcome.isCommitted).toBe(true);
+  });
+
+  test('an idle first call with no session restarts without the idle follow-up', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      sessionless(idle),
+      fixer(world, effects),
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
+    expect(specs[1]?.prompt).not.toContain('You changed no file');
+  });
+
+  test.each([{isOk: false}, {isOk: true}])(
+    'a restart that also starts no session abandons the fix (isOk: $isOk)',
+    async ({isOk}) => {
+      const world = newWorld();
+      const effects = worldEffects(world);
+      const unnamed = sessionless(idle, {isOk});
+      const {call, specs} = scriptedCalls([unnamed, unnamed]);
+      const context = flowContext(effects, call);
+      const outcome = await runFix(context, 'round-1', [finding()]);
+
+      expect(specs).toHaveLength(2);
+      expect(outcome.isCommitted).toBe(false);
+      expect(resets(effects.runs)).toBe(1);
+      expect(context.state.fixes[0]?.outcome).toContain(
+        'the fixer started no session'
+      );
+    }
+  );
 
   test('a rate-limited fixer stops the audit as interrupted and resets the tree', async () => {
     const world = newWorld();
@@ -806,6 +937,24 @@ describe('the security writer', () => {
     expect(context.state.securityTests).toEqual([
       expect.objectContaining({file: testFile, status: 'held-out'}),
     ]);
+  });
+
+  test("a fixer restarted after the writer is told the writer's tests are not its own", async () => {
+    const world = newWorld({securityRuns: [1, 0]});
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call, specs} = scriptedCalls([
+      sessionless(fixer(world, effects, {behaviors})),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[2]?.prompt).toContain(
+      `never edit or declare them: ${testFile}`
+    );
   });
 
   test('the PR comment counts a held-out security test, never naming its file or title', async () => {
