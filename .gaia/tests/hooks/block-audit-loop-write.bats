@@ -242,9 +242,9 @@ real_size_command() {
 # `audit-loop` literal, so the payload passes the raw pre-filter and the whole
 # command reaches the shell reading. The bound is loose on purpose: a linear
 # reading takes well under a second, a quadratic one on bash 3.2 a minute or
-# more per 64 KB line.
+# more per 64 KB line. CPU time, so a loaded runner does not count its waiting.
 @test "an ordinary write at real size is read and allowed within a loose bound, under this bash and the system bash 3.2" {
-  local shape command shell start
+  local shape command shell milliseconds TIMEFORMAT='%3U %3S'
   local shells=("$BASH")
   [ -x /bin/bash ] && /bin/bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]' && shells+=(/bin/bash)
   for shell in "${shells[@]}"; do
@@ -252,9 +252,9 @@ real_size_command() {
       echo "case: $shape under $shell"
       command=$(real_size_command "$shape" "$FIX/feature-audit-loop/app/out.txt")
       [ "${#command}" -ge 10000 ]
-      start=$SECONDS
-      run "$shell" -c 'printf %s "$1" | "$0" "$2"' "$shell" "$(command_payload Bash "$command" "$MAIN")" "$HOOK_ABSOLUTE_PATH"
-      [ "$((SECONDS - start))" -lt 10 ]
+      { time run "$shell" -c 'printf %s "$1" | "$0" "$2"' "$shell" "$(command_payload Bash "$command" "$MAIN")" "$HOOK_ABSOLUTE_PATH"; } 2>"$BATS_TEST_TMPDIR/cpu"
+      milliseconds=$(awk '{printf "%d\n", ($1 + $2) * 1000}' "$BATS_TEST_TMPDIR/cpu")
+      [ "$milliseconds" -lt 10000 ]
       assert_row_allowed
     done
   done

@@ -150,7 +150,7 @@ STATUSLINE_DIRECTORY="${STATUSLINE_DIRECTORY:-.gaia/tests/statusline}"
 PINNED_HOOKS=(local-janitor.bats)
 
 # A leg of their own: each test runs the real hooks in a scratch tree, and both
-# suites hold wall-time cost cases, which a leg shared with heavy suites would
+# suites hold wall-time and CPU-time cost cases, which a leg shared with heavy suites would
 # skew.
 PINNED_AUTONOMY_GATE=(autonomy-gate.bats autonomy-sweep.bats)
 

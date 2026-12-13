@@ -16,6 +16,11 @@ ROOT=$(git rev-parse --show-toplevel) || exit 1
 PATH="$ROOT/node_modules/.bin:$PATH"
 export PATH
 
+# While the autonomy switch is live, Claude's commit of a protected change is
+# refused here, before the same call can push it.
+SWEEP="$(dirname "$0")/../.claude/hooks/autonomy-sweep.sh"
+if [ -f "$SWEEP" ]; then bash "$SWEEP" --commit-check || exit 1; fi
+
 # Machine-local references in the lines this commit adds
 # (.claude/rules/working-doc-ids.md). The detector is read beside this hook
 # rather than under ROOT, so a hook always runs the detector it shipped with; a

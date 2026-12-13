@@ -394,4 +394,6 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   payload=$(jq -nc --arg cwd "$MAIN" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {file_path: ($cwd + "/.claude/hooks/x.sh")}}')
   elapsed=$(cpu_ms 7 feed "$payload" "$HOOK")
   [ "$elapsed" -le 200 ]
+  elapsed=$(wall_ms 7 feed "$payload" "$HOOK")
+  [ "$elapsed" -le 200 ]
 }

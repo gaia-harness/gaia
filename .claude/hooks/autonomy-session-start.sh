@@ -20,10 +20,15 @@ case "$here" in */*) here="${here%/*}" ;; *) here=. ;; esac
 # answers only when it links to the main checkout's, or the tree is the main
 # checkout; any other tree goes on to the resolver.
 tree="$here/../.."
-if [ ! -e "$tree/.gaia/local/protected/autonomy.json" ]; then
-  if [ -L "$tree/.gaia/local" ] || { [ -d "$tree/.gaia/local" ] && [ -d "$tree/.git" ]; }; then
-    exit 0
-  fi
+switch="$tree/.gaia/local/protected/autonomy.json"
+if [ -L "$tree/.gaia/local" ] || { [ -d "$tree/.gaia/local" ] && [ -d "$tree/.git" ]; }; then
+  [ -e "$switch" ] || exit 0
+  # Bytes that cannot read as a live switch load nothing; a backslash could
+  # spell the key.
+  content=''
+  IFS= read -r -d '' content 2>/dev/null <"$switch" || true
+  live='"enabled"[[:space:]]*:[[:space:]]*true'
+  [[ "$content" =~ $live || "$content" == *\\* ]] || exit 0
 fi
 
 payload=$(cat) || payload=""

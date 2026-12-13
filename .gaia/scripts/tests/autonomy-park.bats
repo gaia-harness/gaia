@@ -84,9 +84,15 @@ no_side_effects() {
 
 @test "a conflicted autonomy-lib.sh does not stop the park" {
   printf '<<<<<<< HEAD\n' >"$WORK/.gaia/scripts/autonomy-lib.sh"
+  # The sweep's hold on the tree, which the park lifts without that library.
+  physical=$(cd -P "$WORK" && pwd -P)
+  hold="$physical/.gaia/local/protected/autonomy-pending-park/${physical//\//+}"
+  mkdir -p "${hold%/*}"
+  printf '{}\n' >"$hold"
   park --reason question --detail 'resolve the conflict'
   [ "$status" -eq 0 ]
   [ -f "$MARKER" ]
+  [ ! -e "$hold" ]
 }
 
 # bats test_tags=protected

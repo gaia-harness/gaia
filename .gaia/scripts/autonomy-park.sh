@@ -89,18 +89,15 @@ park_usage() {
 . "$PARK_SCRIPT_DIRECTORY/branch-name-lib.sh" || park_fail "cannot load branch-name-lib.sh" 2
 # shellcheck source=/dev/null
 . "$PARK_SCRIPT_DIRECTORY/usage-lib.sh" || park_fail "cannot load usage-lib.sh" 2
-# Only release_hold needs it, and a merge can leave it conflicted, which is
-# itself a reason to park: a failed load is tolerated.
-# shellcheck source=/dev/null
-. "$PARK_SCRIPT_DIRECTORY/autonomy-lib.sh" 2>/dev/null || true
 
 # release_hold: remove the tree's pending-park marker, which holds every call
 # but a read and this script while the autonomy sweep waits for the run to park.
+# The path is autonomy_pending_park_file's (autonomy-lib.sh), spelled here
+# because a merge can leave that library conflicted, itself a reason to park.
 release_hold() {
-  local hold_file
-  type autonomy_pending_park_file >/dev/null 2>&1 || return 0
-  hold_file=$(autonomy_pending_park_file "$tree_root" 2>/dev/null) || return 0
-  rm -f "$hold_file" 2>/dev/null
+  local physical
+  physical=$(cd -P -- "$tree_root" 2>/dev/null && pwd -P) || return 0
+  rm -f "$main_root/.gaia/local/protected/autonomy-pending-park/${physical//\//+}" 2>/dev/null
   return 0
 }
 

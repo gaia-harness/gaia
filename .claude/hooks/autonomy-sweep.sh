@@ -4,16 +4,21 @@
 # a command is spelled. It runs on PreToolUse for every tool, PostToolUse and
 # PostToolUseFailure for Bash, Stop, SubagentStop, SessionStart and
 # ConfigChange. With the switch off it exits before reading its payload or
-# loading a library.
+# loading a library. .githooks/pre-commit runs it with --commit-check, which
+# refuses Claude's commit of a protected change while the switch is live, so
+# one call cannot commit and push it before any sweep sees it.
 #
-# EPOCH AND BASELINE. One content of the switch file is one epoch. The first
+# EPOCH AND BASELINE. One (enabled, expires_at, may_merge) of the switch file
+# is one epoch; its usage line fields are not part of it. The first
 # call of an epoch records, for every tree `git worktree list` names, its HEAD,
 # the time, and the content and mode of every protected path that is dirty,
 # untracked or gitignored there, each stored in the object database, under
 # <main>/.gaia/local/protected/autonomy-baseline/<epoch>/. A tree first seen
 # later is recorded with nothing dirty, at the last commit before any made
 # since the epoch began. The human's uncommitted
-# protected work is therefore trusted content, never a violation.
+# protected work is therefore trusted content, never a violation. A build that
+# reaches its time bound keeps what it recorded, parks, and a later call records
+# the rest.
 #
 # The epoch directory's files are also held in a git tree under
 # refs/gaia/autonomy-epoch/, so a removed or rewritten baseline is an error,
@@ -24,7 +29,9 @@
 # the baseline HEAD and the current HEAD that touches it is reachable from a
 # remote default branch or a ref that existed at the epoch's start, or is
 # patch-identical to a commit reachable from the baseline HEAD or a ref that
-# existed at the epoch's start but not from a remote default branch.
+# existed at the epoch's start but not from a remote default branch, or is a
+# merge whose path equals the clean merge of its two parents, or holds what
+# replaying such a commit onto its parent gives without conflict.
 # That covers a merge or pull of main, a checkout, a rebase and a fast-forward;
 # an amended or new commit is not one.
 # A commit that fails this is recorded under refs/gaia/autonomy-held/, and
@@ -63,7 +70,8 @@
 # the rest of that call (accepted). A settings rewrite reaches the hook
 # registrations about a second after the write; ConfigChange blocks it, but the
 # next call may still run on the old hooks. Recognising the park command reads
-# the command text only to allow it: its effects are swept like any call's.
+# the command text only to allow it, and only when nothing is chained to it:
+# its effects are swept like any call's.
 #
 # Bash 3.2 compatible.
 set -uo pipefail
@@ -74,6 +82,81 @@ export GIT_OPTIONAL_LOCKS=0
 _sweep_directory="${BASH_SOURCE[0]%/*}"
 [ "$_sweep_directory" != "${BASH_SOURCE[0]}" ] || _sweep_directory=.
 
+# operation_in_progress <tree>: rc 0 when a merge, rebase, cherry-pick or
+# revert is in progress there.
+operation_in_progress() {
+  local head
+  for head in MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+    git -C "$1" rev-parse -q --verify "$head" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
+# operation_result <tree>: set OPERATION_SOURCE and OPERATION_TREE to the
+# commit the operation in progress brings in and the tree it merges to.
+OPERATION_SOURCE=''
+OPERATION_TREE=''
+operation_result() {
+  local reference output status=0
+  local -a arguments=()
+  for reference in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD REBASE_HEAD; do
+    OPERATION_SOURCE=$(git -C "$1" rev-parse -q --verify "$reference" 2>/dev/null) && break
+  done
+  case "$reference" in
+    MERGE_HEAD) arguments=(HEAD "$OPERATION_SOURCE") ;;
+    REVERT_HEAD) arguments=("--merge-base=$OPERATION_SOURCE" HEAD "$OPERATION_SOURCE^") ;;
+    *) arguments=("--merge-base=$OPERATION_SOURCE^" HEAD "$OPERATION_SOURCE") ;;
+  esac
+  output=$(git -C "$1" merge-tree --write-tree --no-messages ${arguments[@]+"${arguments[@]}"}) || status=$?
+  [ "$status" -le 1 ] || return 1
+  OPERATION_TREE=${output%%$'\n'*}
+  [ -n "$OPERATION_TREE" ]
+}
+
+# commit_check: rc 1, naming the paths, when Claude is committing a protected
+# change under a live switch that no operation in progress brought in. A human's
+# own terminal carries no CLAUDECODE and is never refused.
+commit_check() {
+  local root globs line path refused='' operation=false
+  local -a specs=()
+  [ -n "${CLAUDECODE-}" ] || return 0
+  # shellcheck source=/dev/null
+  if ! . "$_sweep_directory/../../.gaia/scripts/autonomy-lib.sh" 2>/dev/null ||
+    ! type autonomy_protected_globs >/dev/null 2>&1; then
+    printf 'BLOCKED: autonomy-lib.sh cannot be loaded, so this commit cannot be checked. Restore it.\n' >&2
+    return 1
+  fi
+  root=$(git rev-parse --show-toplevel) || return 1
+  autonomy_active "$root" || return 0
+  if ! globs=$(autonomy_protected_globs "$root"); then
+    printf 'BLOCKED: unattended run: the protected set cannot be read, so this commit cannot be checked.\n' >&2
+    return 1
+  fi
+  gaia_safe_read_lines "$globs"
+  for line in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
+    [ -z "$line" ] || specs+=(":(glob)$line")
+  done
+  [ "${#specs[@]}" -gt 0 ] || return 1
+  if operation_in_progress "$root"; then
+    operation_result "$root" || return 1
+    operation=true
+  fi
+  while IFS= read -r -d '' path; do
+    [ "$operation" != true ] ||
+      ! git -C "$root" diff --cached --quiet "$OPERATION_TREE" -- ":(literal)$path" 2>/dev/null ||
+      continue
+    refused="$refused $path"
+  done < <(git -C "$root" diff --cached --name-only -z --no-renames -- ${specs[@]+"${specs[@]}"})
+  [ -n "$refused" ] || return 0
+  printf 'BLOCKED: unattended run (the autonomy switch is live): this commit changes protected files, which only a human does:%s\nLeave them out of the commit, or park the run.\n' "$refused" >&2
+  return 1
+}
+
+if [ "${1-}" = --commit-check ]; then
+  commit_check
+  exit
+fi
+
 # Switch-off fast exit: no fork, no library, no payload read. Every tool call
 # pays this, so it is the hook's whole cost while the switch is off. The tree
 # is the one holding this script. Its own .gaia/local answers only when it is
@@ -81,10 +164,20 @@ _sweep_directory="${BASH_SOURCE[0]%/*}"
 # directory); any other tree takes the resolver below.
 _sweep_root="$_sweep_directory/../.."
 _sweep_switch="$_sweep_root/.gaia/local/protected/autonomy.json"
-if [ ! -e "$_sweep_switch" ]; then
-  if [ -L "$_sweep_root/.gaia/local" ] || { [ -d "$_sweep_root/.gaia/local" ] && [ -d "$_sweep_root/.git" ]; }; then
-    exit 0
-  fi
+
+# switch_cannot_be_live <file>: rc 0 when its bytes cannot read as a live
+# switch (autonomy-lib.sh reads them properly). A backslash could spell the
+# key, and with jq missing a present file refuses, so neither counts.
+switch_cannot_be_live() {
+  local content='' live='"enabled"[[:space:]]*:[[:space:]]*true'
+  command -v jq >/dev/null 2>&1 || return 1
+  IFS= read -r -d '' content 2>/dev/null <"$1"
+  [[ ! "$content" =~ $live && "$content" != *\\* ]]
+}
+
+if [ -L "$_sweep_root/.gaia/local" ] || { [ -d "$_sweep_root/.gaia/local" ] && [ -d "$_sweep_root/.git" ]; }; then
+  [ -e "$_sweep_switch" ] || exit 0
+  ! switch_cannot_be_live "$_sweep_switch" || exit 0
 fi
 
 payload=$(cat)
@@ -137,6 +230,7 @@ if [ ! -e "$_sweep_switch" ]; then
   . "$_sweep_scripts/main-root-lib.sh" 2>/dev/null || unresolved_checkout
   _sweep_main=$(gaia_resolve_main_root "$_sweep_root" 2>/dev/null) || unresolved_checkout
   [ -n "$_sweep_main" ] && [ -e "$_sweep_main/.gaia/local/protected/autonomy.json" ] || exit 0
+  ! switch_cannot_be_live "$_sweep_main/.gaia/local/protected/autonomy.json" || exit 0
 fi
 
 # With jq missing, a read passes and every other call is refused through
@@ -162,10 +256,58 @@ gaia_require_jq 'the protected set while the autonomy switch file is present (ev
 _sweep_tree_physical=$(cd -P -- "$_sweep_directory/../.." 2>/dev/null && pwd -P) || _sweep_tree_physical=''
 _sweep_park_path="$_sweep_tree_physical/.gaia/scripts/autonomy-park.sh"
 PARK_SCRIPT="bash $(printf '%q' "$_sweep_park_path")"
-_sweep_park_pattern='"command": ?"bash [^;&|]*[.]gaia/scripts/autonomy-park[.]sh[^;&| ]{0,2} '
 
-# park_command_is <command>: rc 0 when the command is `bash <park script> ...`,
-# the script word read with its quotes and backslashes removed, nothing run.
+# plain_arguments <text>: rc 0 when the text is only words to one command: no
+# unquoted separator, redirect (bar 2>&1), comment or newline, and no
+# substitution outside single quotes.
+plain_arguments() {
+  local text=$1 quote='' character previous=' ' index=0
+  # What a `$` before it would expand: $(, ${ or $[.
+  local opener='^[[({]'
+  while [ "$index" -lt "${#text}" ]; do
+    character=${text:index:1}
+    index=$((index + 1))
+    case "$quote" in
+      "'") [ "$character" != "'" ] || quote='' ;;
+      ansi)
+        case "$character" in
+          "'") quote='' ;;
+          "\\") index=$((index + 1)) ;;
+        esac
+        ;;
+      '"')
+        case "$character" in
+          '"') quote='' ;;
+          "\\") index=$((index + 1)) ;;
+          '`') return 1 ;;
+          '$') [[ ! "${text:index}" =~ $opener ]] || return 1 ;;
+        esac
+        ;;
+      *)
+        case "$character" in
+          "'" | '"') quote=$character ;;
+          "\\") index=$((index + 1)) ;;
+          '$')
+            [[ ! "${text:index}" =~ $opener ]] || return 1
+            if [ "${text:index:1}" = "'" ]; then
+              quote=ansi
+              index=$((index + 1))
+            fi
+            ;;
+          '#') case "$previous" in ' ' | $'\t') return 1 ;; esac ;;
+          2) [ "${text:index-1:4}" != '2>&1' ] || index=$((index + 3)) ;;
+          ';' | '&' | '|' | '<' | '>' | '(' | ')' | '`' | $'\n') return 1 ;;
+        esac
+        ;;
+    esac
+    previous=$character
+  done
+  [ -z "$quote" ]
+}
+
+# park_command_is <command>: rc 0 when the command is `bash <park script> ...`
+# and nothing more, the script word read with its quotes and backslashes
+# removed, nothing run.
 park_command_is() {
   case "$1" in 'bash '*) ;; *) return 1 ;; esac
   local rest=${1#bash } word='' quote='' character index=0
@@ -183,7 +325,14 @@ park_command_is() {
       *) word="$word$character" ;;
     esac
   done
-  [ "$word" = "$_sweep_park_path" ]
+  [ "$word" = "$_sweep_park_path" ] && plain_arguments "${rest:index}"
+}
+
+# park_call: rc 0 when the payload's command is the park command.
+park_call() {
+  local command
+  command=$(jq -r '.tool_input.command // "" | strings' <<<"$payload" 2>/dev/null) || return 1
+  park_command_is "$command"
 }
 
 # load <file> <function>: source a library; when it will not load, let a read
@@ -193,7 +342,7 @@ load() {
   [ -f "$1" ] && . "$1" 2>/dev/null
   type "$2" >/dev/null 2>&1 && return 0
   read_only_tool && exit 0
-  [[ "$payload" =~ $_sweep_park_pattern ]] && exit 0
+  park_call && exit 0
   refuse_plain "the autonomy sweep cannot load ${1##*/}, so the protected set cannot be checked. Park this run with $PARK_SCRIPT --reason question --detail '<what needs a human>', then stop."
 }
 
@@ -226,7 +375,7 @@ fi
 
 if [ -z "$main_root" ]; then
   read_only_tool && exit 0
-  [[ "$payload" =~ $_sweep_park_pattern ]] && exit 0
+  park_call && exit 0
   refuse_plain "the main checkout cannot be resolved while the switch file is present, so the protected set cannot be checked. Park this run with $PARK_SCRIPT --reason question --detail '<what needs a human>', then stop."
 fi
 autonomy_active "$tree_root" || exit 0
@@ -258,8 +407,17 @@ pending_file=$(autonomy_pending_park_file "$tree_root" 2>/dev/null) || pending_f
 hold() {
   [ -n "$pending_file" ] &&
     mkdir -p "${pending_file%/*}" 2>/dev/null &&
-    jq -nc --arg reason "$1" '{time: (now | floor | todate), reason: $reason}' 2>/dev/null >"$pending_file" ||
+    jq -nc --arg reason "$1" --arg epoch "$EPOCH_NAME" '{time: (now | floor | todate), reason: $reason, epoch: $epoch}' 2>/dev/null >"$pending_file" ||
     HOLD_FAILED=true
+  return 0
+}
+
+# drop_stale_hold: a marker another epoch wrote holds nothing in this one.
+drop_stale_hold() {
+  local recorded
+  [ -n "$pending_file" ] && [ -e "$pending_file" ] && [ -n "$EPOCH_NAME" ] || return 0
+  recorded=$(jq -r '.epoch // ""' "$pending_file" 2>/dev/null) || return 0
+  [ -z "$recorded" ] || [ "$recorded" = "$EPOCH_NAME" ] || rm -f "$pending_file"
   return 0
 }
 
@@ -359,7 +517,8 @@ lock_take() {
       continue
     fi
     attempt=$((attempt + 1))
-    [ "$attempt" -lt 50 ] || return 1
+    # Longer than a baseline build's bound, short of the 10 s hook timeout.
+    [ "$attempt" -lt 75 ] || return 1
     sleep 0.1
   done
 }
@@ -466,25 +625,42 @@ baseline_write() {
 }
 
 EPOCH_DIRECTORY=''
-# epoch_locate: set EPOCH_DIRECTORY from the switch file's content.
+EPOCH_NAME=''
+# epoch_locate: name the epoch from the switch file's expires_at and may_merge
+# (a live switch is always enabled), so a usage line edit starts no new one.
 epoch_locate() {
-  local switch epoch
+  local switch content epoch
+  local expiry_pattern='"expires_at"[[:space:]]*:[[:space:]]*"([^"]*)"'
+  local merge_pattern='"may_merge"[[:space:]]*:[[:space:]]*(true|false)'
   switch=$(autonomy_file "$tree_root") || return 1
-  # The content itself names the epoch, spelled file-name safe: the switch is
-  # a short fixed-shape object (autonomy-lib.sh), and no hash fork is needed.
-  epoch=$(<"$switch") || return 1
-  epoch=${epoch//[^A-Za-z0-9]/_}
-  [ -n "$epoch" ] || return 1
-  EPOCH_DIRECTORY="$main_root/.gaia/local/protected/autonomy-baseline/$epoch"
-  ANCHOR="refs/gaia/autonomy-epoch/$epoch"
+  content=$(<"$switch") || return 1
+  [[ "$content" =~ $expiry_pattern ]] || return 1
+  epoch=${BASH_REMATCH[1]}
+  [[ "$content" =~ $merge_pattern ]] || return 1
+  epoch="${epoch}_${BASH_REMATCH[1]}"
+  EPOCH_NAME=${epoch//[^A-Za-z0-9]/_}
+  EPOCH_DIRECTORY="$main_root/.gaia/local/protected/autonomy-baseline/$EPOCH_NAME"
+  ANCHOR="refs/gaia/autonomy-epoch/$EPOCH_NAME"
 }
 
+# A build stops starting new trees at this elapsed second of the hook, under
+# the registration's 10 s timeout, which would otherwise lose every record.
+BUILD_BOUND_SECONDS=6
+
 # epoch_build <directory>: record every tree into it and anchor the files.
+# rc 3 when out of time: what is recorded stays, anchored under a building ref,
+# and the next build takes it from there.
 epoch_build() {
-  local building="$1" tree line key tips
-  local -a names=(trees tips)
-  { rm -rf "$building" && mkdir -p "$building"; } || return 1
-  tips=$(git -C "$main_root" for-each-ref --format='%(objectname)' refs/heads refs/remotes refs/tags) || return 1
+  local building="$1" tree line key tips='' resumed=false stopped=false recorded=0
+  local -a names=(tips)
+  ANCHOR="refs/gaia/autonomy-building/$EPOCH_NAME"
+  if anchor_holds "$building/tips" 2>/dev/null; then
+    resumed=true
+  else
+    { rm -rf "$building" && mkdir -p "$building"; } || return 1
+    tips=$(git -C "$main_root" for-each-ref --format='%(objectname)' refs/heads refs/remotes refs/tags) || return 1
+  fi
+  rm -f "$building/trees"
   while IFS= read -r line; do
     case "$line" in
       HEAD\ *) tips="$tips"$'\n'"${line#HEAD }" ;;
@@ -492,31 +668,51 @@ epoch_build() {
         tree=${line#worktree }
         [ -d "$tree" ] || continue
         key=$(autonomy_tree_key "$tree") || return 1
-        baseline_write "$tree" "$building/$key.json" || return 1
+        if [ "$resumed" != true ] || ! anchor_holds "$building/$key.json" 2>/dev/null; then
+          if [ "$stopped" = true ] || { [ "$recorded" -gt 0 ] && [ "$SECONDS" -ge "$BUILD_BOUND_SECONDS" ]; }; then
+            stopped=true
+            continue
+          fi
+          baseline_write "$tree" "$building/$key.json" || return 1
+          recorded=$((recorded + 1))
+        fi
         printf '%s\n' "$key" >>"$building/trees" || return 1
         names+=("$key.json")
         ;;
     esac
   done < <(git -C "$main_root" worktree list --porcelain)
-  printf '%s\n' "$tips" >"$building/tips" || return 1
-  anchor_add "$building" ${names[@]+"${names[@]}"}
+  [ "$resumed" = true ] || printf '%s\n' "$tips" >"$building/tips" || return 1
+  git -C "$main_root" update-ref -d "$ANCHOR" || return 1
+  if [ "$stopped" = true ]; then
+    anchor_add "$building" ${names[@]+"${names[@]}"} || return 1
+    return 3
+  fi
+  ANCHOR="refs/gaia/autonomy-epoch/$EPOCH_NAME"
+  anchor_add "$building" trees ${names[@]+"${names[@]}"}
 }
 
 baseline_ensure() {
-  local base="${EPOCH_DIRECTORY%/*}" building directory reference
+  local base="${EPOCH_DIRECTORY%/*}" building directory reference status=0
   [ -d "$EPOCH_DIRECTORY" ] && { specs_cache_write; return; }
-  lock_take || return 1
+  lock_take || { PREPARE_FAILURE="another session held the baseline lock past the wait bound"; return 1; }
   if [ ! -d "$EPOCH_DIRECTORY" ]; then
     # An anchored epoch with no directory had its baseline removed.
     ! git -C "$main_root" rev-parse -q --verify "$ANCHOR" >/dev/null 2>&1 || { lock_release; return 1; }
-    building="$base/.building-$$"
-    { epoch_build "$building" && mv "$building" "$EPOCH_DIRECTORY"; } || { rm -rf "$building"; lock_release; return 1; }
-    for directory in "$base"/*; do
+    building="$base/.building-$EPOCH_NAME"
+    epoch_build "$building" || status=$?
+    ANCHOR="refs/gaia/autonomy-epoch/$EPOCH_NAME"
+    if [ "$status" -eq 3 ]; then
+      PREPARE_FAILURE="recording every worktree's baseline ran past its time bound; what was recorded is kept, and a later call records the rest"
+      lock_release
+      return 1
+    fi
+    { [ "$status" -eq 0 ] && mv "$building" "$EPOCH_DIRECTORY"; } || { rm -rf "$building"; lock_release; return 1; }
+    for directory in "$base"/* "$base"/.building-*; do
       [ "$directory" = "$EPOCH_DIRECTORY" ] || rm -rf "$directory"
     done
     while IFS= read -r reference; do
       [ -z "$reference" ] || [ "$reference" = "$ANCHOR" ] || git -C "$main_root" update-ref -d "$reference"
-    done < <(git -C "$main_root" for-each-ref --format='%(refname)' refs/gaia/autonomy-epoch)
+    done < <(git -C "$main_root" for-each-ref --format='%(refname)' refs/gaia/autonomy-epoch refs/gaia/autonomy-building)
   fi
   lock_release
   specs_cache_write
@@ -527,7 +723,7 @@ PREPARE_FAILURE=''
 prepare() {
   epoch_locate || { PREPARE_FAILURE="the switch file cannot be read"; return 1; }
   load_specs || { PREPARE_FAILURE="the protected set cannot be read"; return 1; }
-  baseline_ensure || { PREPARE_FAILURE="the baseline cannot be recorded"; return 1; }
+  baseline_ensure || { PREPARE_FAILURE="${PREPARE_FAILURE:-the baseline cannot be recorded}"; return 1; }
 }
 
 # baseline_file <tree>: print the tree's baseline, recording a tree first seen
@@ -557,16 +753,6 @@ baseline_file() {
   printf '%s\n' "$file"
 }
 
-# operation_in_progress <tree>: rc 0 when a merge, rebase, cherry-pick or
-# revert is in progress there.
-operation_in_progress() {
-  local head
-  for head in MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
-    git -C "$1" rev-parse -q --verify "$head" >/dev/null 2>&1 && return 0
-  done
-  return 1
-}
-
 # revisions <included> <excluded>: one revision per line for `git log --stdin`.
 revisions() {
   local revision
@@ -574,14 +760,50 @@ revisions() {
   for revision in $2; do printf '^%s\n' "$revision"; done
 }
 
+# merged_holds <tree> <path> <state> <merge-tree argument>...: rc 0 when that
+# merge is clean on the path and leaves it in that state.
+merged_holds() {
+  local tree="$1" path="$2" state="$3" output result status=0
+  shift 3
+  output=$(git -C "$tree" merge-tree --write-tree --no-messages --name-only "$@") || status=$?
+  [ "$status" -le 1 ] || return 1
+  result=${output%%$'\n'*}
+  case "${output#"$result"}"$'\n' in *$'\n'"$path"$'\n'*) return 1 ;; esac
+  [ "$(head_state "$tree" "$result" "$path")" = "$state" ]
+}
+
+# reproduced <tree> <commit> <path> <originals>: rc 0 when git alone gives the
+# commit's content of the path: the merge of its two parents, or one of the
+# originals replayed onto its parent (a rebase whose context changed). The
+# parents' and originals' own commits are judged separately.
+reproduced() {
+  local line state original
+  local -a parents
+  line=$(git -C "$1" rev-list --parents -n 1 "$2") || return 1
+  # shellcheck disable=SC2206 # object ids only
+  parents=($line)
+  state=$(head_state "$1" "$2" "$3") || return 1
+  case "${#parents[@]}" in
+    3) merged_holds "$1" "$3" "$state" "${parents[1]}" "${parents[2]}" ;;
+    2)
+      for original in $4; do
+        git -C "$1" rev-parse -q --verify "$original^" >/dev/null 2>&1 || continue
+        merged_holds "$1" "$3" "$state" "--merge-base=$original^" "${parents[1]}" "$original" && return 0
+      done
+      return 1
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 # commits_explained <tree> <base head> <head> <path>: rc 0 when every commit in
 # between that touches the path is on a remote default branch, existed at the
-# epoch's start, or is patch-identical to a commit reachable from the base head
-# or such a ref but not from a remote default branch; 1 when one is not, the
-# unexplained ones named in UNEXPLAINED; 2 on error.
+# epoch's start, is patch-identical to a commit reachable from the base head or
+# such a ref but not from a remote default branch, or is one reproduced; 1 when
+# one is not, the unexplained ones named in UNEXPLAINED; 2 on error.
 UNEXPLAINED=''
 commits_explained() {
-  local default tips made known='' identity commit
+  local default tips made known='' originals identity commit
   local -a show=(--no-color --no-ext-diff --no-textconv --no-renames '--format=commit %H')
   UNEXPLAINED=''
   default=$(default_revisions "$1") || return 2
@@ -593,6 +815,8 @@ commits_explained() {
     identity=$(git -C "$1" show -p ${show[@]+"${show[@]}"} "$commit" -- ":(literal)$4" | git -C "$1" patch-id --verbatim) || return 2
     identity=${identity%% *}
     [ -n "$identity" ] && case $'\n'"$known" in *$'\n'"$identity "*) continue ;; esac
+    originals=$(revisions "$2 $tips" "$default" | git -C "$1" log --ignore-missing --no-merges --format=%H --stdin -- ":(literal)$4") || return 2
+    reproduced "$1" "$commit" "$4" "$originals" && continue
     UNEXPLAINED="$UNEXPLAINED $commit"
   done
   [ -z "$UNEXPLAINED" ]
@@ -600,6 +824,13 @@ commits_explained() {
 
 VIOLATIONS=''
 CONFLICTED=''
+
+# log_change <tree> <header> <text>: one decision log line, best effort.
+log_change() {
+  local branch
+  branch=$(git -C "$1" branch --show-current 2>/dev/null) || branch=''
+  autonomy_log_decision "$GAIA_HOOK_SESSION_ID" "$branch" "$2" "$3" "$tree_root" || true
+}
 
 # restore <tree> <path> <trusted blob> <trusted mode> <current blob>: save the
 # current content, put the trusted content back, log it.
@@ -629,8 +860,7 @@ restore() {
     fi
     restored=$blob
   fi
-  branch=$(git -C "$tree" branch --show-current 2>/dev/null) || branch=''
-  autonomy_log_decision "$GAIA_HOOK_SESSION_ID" "$branch" "Protected change restored" "$tree/$path saved $saved restored $restored" "$tree_root" || true
+  log_change "$tree" "Protected change restored" "$tree/$path saved $saved restored $restored"
   if [ "$saved" = deleted ]; then
     VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path was deleted and has been restored."
   else
@@ -661,12 +891,15 @@ index_set() {
   fi
 }
 
-# commit_report <tree> <path> <commits>: record each commit not yet held.
+# commit_report <tree> <path> <commits> <trusted state>: record each commit not
+# yet held.
 commit_report() {
-  local commit
+  local commit state
   for commit in $3; do
     git -C "$1" rev-parse -q --verify "refs/gaia/autonomy-held/$commit" >/dev/null 2>&1 && continue
     git -C "$1" update-ref "refs/gaia/autonomy-held/$commit" "$commit" || return 1
+    state=$(head_state "$1" "$commit" "$2") || return 1
+    log_change "$1" "Protected commit held" "$1/$2 commit $commit holds ${state% *} trusted ${4% *}"
     VIOLATIONS="$VIOLATIONS"$'\n'"- $1/$2: commit $commit changes it and nothing explains that commit. The branch still carries it, so the park does not push it; a human drops it, or accepts it with: git -C $(printf '%q' "$1") update-ref -d refs/gaia/autonomy-held/$commit"
   done
 }
@@ -681,27 +914,6 @@ settled() {
   [ ! -e "$directory/index.lock" ] || return 1
   head=$(git -C "$1" rev-parse -q --verify HEAD) || head=''
   [ "$head" = "$2" ]
-}
-
-# operation_result <tree>: set OPERATION_SOURCE and OPERATION_TREE to the
-# commit the operation in progress brings in and the tree it merges to.
-OPERATION_SOURCE=''
-OPERATION_TREE=''
-operation_result() {
-  local reference output status=0
-  local -a arguments=()
-  for reference in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD REBASE_HEAD; do
-    OPERATION_SOURCE=$(git -C "$1" rev-parse -q --verify "$reference" 2>/dev/null) && break
-  done
-  case "$reference" in
-    MERGE_HEAD) arguments=(HEAD "$OPERATION_SOURCE") ;;
-    REVERT_HEAD) arguments=("--merge-base=$OPERATION_SOURCE" HEAD "$OPERATION_SOURCE^") ;;
-    *) arguments=("--merge-base=$OPERATION_SOURCE^" HEAD "$OPERATION_SOURCE") ;;
-  esac
-  output=$(git -C "$1" merge-tree --write-tree --no-messages ${arguments[@]+"${arguments[@]}"}) || status=$?
-  [ "$status" -le 1 ] || return 1
-  OPERATION_TREE=${output%%$'\n'*}
-  [ -n "$OPERATION_TREE" ]
 }
 
 # sweep_once <tree>: restore every unexplained change to the protected set
@@ -823,13 +1035,14 @@ sweep_once() {
       settled "$tree" "$head" || return 3
       stable=true
     fi
-    commit_report "$tree" "$path" "$made" || return 1
+    commit_report "$tree" "$path" "$made" "$trusted" || return 1
     if [ "$current" != "$trusted" ]; then
       index=$(index_state "$tree" "$path") || return 1
       restore "$tree" "$path" "${trusted% *}" "${trusted#* }" "${current% *}" || return 1
       # The index holds what was on disk: it was staged or committed.
       [ "$index" != "$current" ] || index_wrong=true
     elif [ "$index_wrong" = true ]; then
+      log_change "$tree" "Protected change restored" "$tree/$path unstaged ${index% *} restored ${trusted_index% *}"
       VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: a staged change to it, blob ${index% *}, has been unstaged."
     fi
     [ "$index_wrong" != true ] || index_set "$tree" "$path" "$trusted_index" || return 1
@@ -869,6 +1082,17 @@ report() {
 
 [ -n "$main_root" ] && [ -n "$tree_root" ] || unverified "the main checkout or this session's tree cannot be resolved"
 
+# stop_unverified <reason>: a stop already held once ends, but the tree is
+# still held; with no marker to hold it, `continue: false` ends the run.
+stop_unverified() {
+  hold "unverified: $1"
+  [ "$HOLD_FAILED" != true ] || respond "the sweep cannot verify the protected set ($1). $PARK_INSTRUCTION"
+  exit 0
+}
+
+epoch_locate || true
+drop_stale_hold
+
 case "$GAIA_HOOK_EVENT" in
   PreToolUse)
     park_command_is "$GAIA_HOOK_COMMAND" && exit 0
@@ -890,8 +1114,11 @@ case "$GAIA_HOOK_EVENT" in
     ;;
   Stop | SubagentStop)
     stop_active=$(jq -r '.stop_hook_active // false | tostring' <<<"$payload" 2>/dev/null) || stop_active=false
-    prepare || { [ "$stop_active" = true ] && exit 0; unverified "$PREPARE_FAILURE"; }
-    sweep "$tree_root" || { [ "$stop_active" = true ] && exit 0; unverified "the sweep of $tree_root failed"; }
+    prepare || { [ "$stop_active" != true ] || stop_unverified "$PREPARE_FAILURE"; unverified "$PREPARE_FAILURE"; }
+    sweep "$tree_root" || {
+      [ "$stop_active" != true ] || stop_unverified "the sweep of $tree_root failed"
+      unverified "the sweep of $tree_root failed"
+    }
     # A stop already held once ends: the marker still holds the next call.
     [ "$stop_active" != true ] || { [ -z "$VIOLATIONS$CONFLICTED" ] || hold "protected change restored"; exit 0; }
     report
