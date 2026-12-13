@@ -80,8 +80,8 @@ jq_spy() {
   printf '%s\n' "$spy"
 }
 
-# new_epoch: rewrite the switch with a later expiry, so its content (the epoch)
-# changes even within the same second.
+# new_epoch: rewrite the switch with a later expiry, so its expires_at (and
+# with it the epoch) changes even within the same second.
 GATE_TREE_EPOCH=0
 new_epoch() {
   GATE_TREE_EPOCH=$((GATE_TREE_EPOCH + 60))

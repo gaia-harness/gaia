@@ -87,6 +87,14 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   [ ! -e "$LOG" ]
 }
 
+@test "with the switch off the gate takes a payload past the pipe buffer whole" {
+  rm -f "$SWITCH"
+  # An unread payload gives the writer an EPIPE, which the registration's
+  # onFailure "block" would treat as a hook failure.
+  run bash -c 'set -o pipefail; head -c 300000 /dev/zero | tr "\0" x | bash "$1"' _ "$HOOK"
+  silent
+}
+
 @test "a switch file left present but off, or expired, ends the gate before any jq run or library load" {
   local spy state
   spy=$(jq_spy)

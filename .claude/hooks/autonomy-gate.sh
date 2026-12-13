@@ -34,8 +34,8 @@
 # match misses (a differently cased spelling on a case-insensitive filesystem)
 # are judged by their effect on disk in autonomy-sweep.sh.
 #
-# Fail mode: once a switch file exists that may be live (one off or expired by
-# its bytes is not), a missing jq refuses every call with exit 2 (an
+# Fail mode: once a switch file exists, a missing jq refuses every call with
+# exit 2 (an
 # AskUserQuestion included: without jq the switch cannot be read, and reading
 # it as off would turn the gate off) and tells Claude to stop, not park; a
 # library the gate cannot load refuses too, unless jq reads the switch as off.
@@ -48,8 +48,9 @@ set -euo pipefail
 _gate_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gate_directory" != "${BASH_SOURCE[0]}" ] || _gate_directory=.
 
-# Switch-off fast exit: no fork, no library, no payload read, so a switch-off
-# call costs a bare bash start. The tree is the one holding this script. Its
+# Switch-off fast exit: no library, and the payload is only drained, as in
+# autonomy-sweep.sh: an unread payload past the pipe buffer gives Claude Code
+# an EPIPE that onFailure "block" may turn into a refused call. The tree is the one holding this script. Its
 # own .gaia/local answers only when it is the link to the main checkout's, or
 # the tree is the main checkout (`.git` a directory); any other tree takes the
 # resolver below.
@@ -76,16 +77,18 @@ switch_cannot_be_live() {
 }
 
 if [ -L "$_gate_root/.gaia/local" ] || { [ -d "$_gate_root/.gaia/local" ] && [ -d "$_gate_root/.git" ]; }; then
-  [ -e "$_gate_switch" ] || exit 0
-  ! switch_cannot_be_live "$_gate_switch" || exit 0
+  if [ ! -e "$_gate_switch" ] || switch_cannot_be_live "$_gate_switch"; then
+    cat >/dev/null 2>&1
+    exit 0
+  fi
 fi
 
 payload=$(cat)
 
 _gate_scripts="$_gate_directory/../../.gaia/scripts"
 
-# refuse_unloadable <file>: the fail-loud refusal, made only when jq reads the
-# known switch file as live, so a broken library cannot hold a run whose switch
+# refuse_unloadable <file>: the fail-loud refusal, skipped when jq reads the
+# known switch file as off, so a broken library cannot hold a run whose switch
 # expired. What jq reads as off here autonomy-lib.sh reads as off too.
 refuse_unloadable() {
   if [ -n "$_gate_switch" ] && command -v jq >/dev/null 2>&1; then

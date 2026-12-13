@@ -8,8 +8,8 @@
 # refuses Claude's commit of a protected change while the switch is live, so
 # one call cannot commit and push it before any sweep sees it.
 #
-# EPOCH AND BASELINE. One (enabled, expires_at, may_merge) of the switch file
-# is one epoch; its usage line fields are not part of it. The first
+# EPOCH AND BASELINE. One (expires_at, may_merge) pair of a live switch file
+# is one epoch (epoch_locate); no other field is part of it. The first
 # call of an epoch records, for every tree `git worktree list` names, its HEAD,
 # the time, and the content and mode of every protected path that is dirty,
 # untracked or gitignored there, each stored in the object database, under
@@ -77,7 +77,8 @@
 # the rest of that call (accepted). A settings rewrite reaches the hook
 # registrations about a second after the write; ConfigChange blocks it, but the
 # next call may still run on the old hooks. Recognising the park command reads
-# the command text only to allow it, and only when nothing is chained to it:
+# the command text only to allow it, and only when it is the bare command
+# (plain_arguments: nothing chained, redirected or substituted):
 # its effects are swept like any call's.
 #
 # Bash 3.2 compatible.
