@@ -26,7 +26,11 @@ import {
   readJson,
   readResult,
 } from './fix-session.js';
-import {changedByBranch, changedByFixes} from './fix-siblings.js';
+import {
+  changedByBranch,
+  changedByFixes,
+  editedSiblings,
+} from './fix-siblings.js';
 import {readPrompt} from './model.js';
 import {hasPath, hasWord, namesFile} from './names-file.js';
 import {findingFile, runSecuritySet} from './run-security.js';
@@ -58,12 +62,14 @@ export const recordMinors = (findings: readonly Finding[]): void => {
 };
 
 // The files whose tests and direct callers are in `finding`'s budget. A finding
-// that names no file is bounded by the files the pull request changes and the
-// files the run's own fix commits changed, since a final gate fails on those too.
-const anchorsOf = (context: FlowContext, finding: Finding): string[] =>
-  finding.file === '' ?
-    [...(changedByBranch(context) ?? []), ...(changedByFixes(context) ?? [])]
-  : [finding.trackedFile ?? finding.file];
+// that names no file is bounded by `fileless`, the files the pull request
+// changes and the run's own fix commits changed, since a final gate fails on
+// those too.
+const anchorsOf = (
+  finding: Finding,
+  fileless: readonly string[]
+): readonly string[] =>
+  finding.file === '' ? fileless : [finding.trackedFile ?? finding.file];
 
 // A finding may cite a file by its absolute path under either checkout; the
 // worktree root goes first, since it sits inside the main one.
@@ -87,10 +93,12 @@ const isInBudget = (
   context: FlowContext,
   finding: Finding,
   {
+    anchors,
     file,
     listed,
     renames,
   }: {
+    anchors: readonly string[];
     file: string;
     listed: ReadonlyMap<string, readonly string[]>;
     renames: readonly Rename[];
@@ -99,8 +107,6 @@ const isInBudget = (
   if (file === finding.file || file === finding.trackedFile) return true;
 
   if (isNamedBy(context, finding, file)) return true;
-
-  const anchors = anchorsOf(context, finding);
 
   if (anchors.includes(file)) return true;
 
@@ -163,7 +169,7 @@ type Overrun = {file: string; findings: Finding[]; isUnclaimed: boolean};
 const overruns = (
   session: FixSession,
   targets: readonly Finding[],
-  paths: readonly string[]
+  {fileless, paths}: {fileless: readonly string[]; paths: readonly string[]}
 ): Overrun[] => {
   const {
     context,
@@ -181,7 +187,7 @@ const overruns = (
       finding,
       heldRenames(
         context,
-        anchorsOf(context, finding),
+        anchorsOf(finding, fileless),
         entries.get(findingClass(finding))?.renames ?? []
       ),
     ])
@@ -212,6 +218,7 @@ const overruns = (
       !isUnbudgetedOwn &&
       !budgeted.some((finding) =>
         isInBudget(context, finding, {
+          anchors: anchorsOf(finding, fileless),
           file,
           listed,
           renames: renamesOf.get(finding) ?? [],
@@ -261,6 +268,29 @@ const tooWide = (
   });
 };
 
+// A sibling in code the pull request did not change is left for follow-up,
+// whatever budget covers its file.
+const refuseEditedSiblings = (
+  session: FixSession,
+  targets: readonly Finding[],
+  paths: readonly string[]
+): void => {
+  const edited = editedSiblings(session, targets, paths);
+
+  if (edited === undefined) {
+    const reason = 'git could not list what the pull request changed';
+
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+
+  if (edited.length > 0) {
+    throw new FixAbandoned(
+      `fix budget: edited a sibling: ${edited.join(', ')}`,
+      'a fix edited a sibling in code the pull request did not change'
+    );
+  }
+};
+
 /**
  * Abandons the fix when it changed a path outside every budgeted finding's
  * budget, or a Critical or Major entry was returned as needing more than its
@@ -302,28 +332,39 @@ export const checkFixBudget = (
     throw new FixAbandoned(`fix budget: ${reason}`, reason);
   }
 
-  // A git failure, not a scope park: a person must not be asked to accept it.
-  if (
-    targets.some((finding) => hasBudget(finding) && finding.file === '') &&
-    (changedByBranch(session.context) === undefined ||
-      changedByFixes(session.context) === undefined)
-  ) {
-    const reason =
-      "git could not list what the pull request or the run's fixes changed";
+  // Listed once, so no later git failure can quietly shrink a budget. A git
+  // failure is no scope park: a person must not be asked to accept it.
+  let fileless: string[] = [];
 
-    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  if (targets.some((finding) => hasBudget(finding) && finding.file === '')) {
+    const byBranch = changedByBranch(session.context);
+    const byFixes = changedByFixes(session.context);
+
+    if (byBranch === undefined || byFixes === undefined) {
+      const reason =
+        "git could not list what the pull request or the run's fixes changed";
+
+      throw new FixAbandoned(`fix budget: ${reason}`, reason);
+    }
+
+    fileless = [...byBranch, ...byFixes];
   }
 
   const differing = new Set([...tracked, ...untracked]);
-  const found = overruns(session, targets, [
+  const paths = [
     ...new Set([
       ...declaredPaths(session).filter((file) => differing.has(file)),
       ...(isAboutToCommit ? tracked : []),
     ]),
-  ]);
+  ];
+  const found = overruns(session, targets, {fileless, paths});
   const [first] = found;
 
-  if (first === undefined) return;
+  if (first === undefined) {
+    refuseEditedSiblings(session, targets, paths);
+
+    return;
+  }
 
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
   const named = first.isUnclaimed ? undefined : first.findings[0];

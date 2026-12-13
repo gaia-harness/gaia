@@ -687,6 +687,30 @@ describe('findings with no budget', () => {
     ).resolves.toMatchObject({isCommitted: true});
   });
 
+  test('a listing that fails after the first read abandons, not parks', async () => {
+    const world = newWorld({headFiles: HEAD_FILES});
+    const effects = worldEffects(world);
+    const {run} = effects;
+    let listings = 0;
+
+    effects.run = (command, args, options) => {
+      if (args.includes('log') && args.includes('-z')) listings += 1;
+
+      return listings > 1 && args.includes('log') ?
+          {exitCode: 128, stderr: 'refused', stdout: ''}
+        : run(command, args, options);
+    };
+    const {call} = scriptedCalls([
+      fixer(world, effects, {changes: ['src/b.ts']}),
+    ]);
+    const target = finding({file: '', source: 'final-gate'});
+
+    await expect(
+      runFix(flowContext(effects, call), 'final-gate', [target])
+    ).resolves.toMatchObject({isCommitted: false});
+    expect(target.outcome).not.toBe('scope-exceeded');
+  });
+
   test('a final-gate repair of an unrelated file parks', async () => {
     const {run} = await fixWith(['src/c.ts'], {
       target: finding({file: '', source: 'final-gate'}),
@@ -877,6 +901,26 @@ describe('the sibling record', () => {
       ]);
     }
   );
+
+  test('a fix that edits a sibling it lists commits nothing', async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      pullRequestChanged: ['src/a.ts'],
+    });
+    const {context, run} = await fixWith(['src/a.ts', 'src/b.ts'], {
+      entries: [
+        {
+          changed_paths: ['src/a.ts', 'src/b.ts'],
+          disposition: 'fixed',
+          siblings: ['src/b.ts'],
+        },
+      ],
+      world,
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: false});
+    expect(context.state.fixes[0]?.outcome).toContain('edited a sibling');
+  });
 
   test("the origin's own file under another spelling is not its sibling", async () => {
     const {context, run} = await fixWith(['src/a.ts'], {
@@ -1104,6 +1148,15 @@ describe('the names that put a file in budget', () => {
     expect(
       namesFile(text, importer, 'apps/web/app/components/document/index.tsx')
     ).toBe(isNamed);
+  });
+
+  test.each([
+    ['apps/web/app/x.test.tsx', false],
+    ['test/x.test.ts', true],
+  ])('an alias import from %s reaches a root file', (importer, isNamed) => {
+    expect(namesFile("import 'test/setup';\n", importer, 'test/setup.ts')).toBe(
+      isNamed
+    );
   });
 
   test('a rename to a longer name counts the old one as gone', () => {

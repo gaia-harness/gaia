@@ -63,7 +63,11 @@ export const listedFiles = (text: string): Map<string, string[]> => {
     if (parsed.success) {
       const {file, literals} = parsed.data;
 
-      files.set(file, [...(files.get(file) ?? []), ...literals]);
+      // A blank literal matches almost any text.
+      files.set(file, [
+        ...(files.get(file) ?? []),
+        ...literals.filter((literal) => literal.trim() !== ''),
+      ]);
     }
   }
 

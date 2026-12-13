@@ -613,6 +613,18 @@ test('a carried recorded Minor re-reported by id stays recorded and adds no find
   ]);
 });
 
+test('a carried recorded Minor raised to Major stays recorded', () => {
+  const context = carrying({});
+
+  addFindings(context, 'review', [
+    {file: 'src/a.ts', id: 'review#4', severity: 'Major', summary: 'again'},
+  ]);
+
+  expect(context.state.findings).toMatchObject([
+    {id: 'review#4', outcome: 'recorded'},
+  ]);
+});
+
 test.each([
   ['a carried fix re-reported', {outcome: 'fixed'}, 'Minor', 'open'],
   ['a carried Minor raised to Critical', {}, 'Critical', 'open'],

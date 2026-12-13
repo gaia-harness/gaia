@@ -19,6 +19,9 @@ const QUOTED = /["'`]([^\s"'`]+)["'`]/g;
 // The non-relative specifiers the packages' path aliases and imports resolve.
 const ALIASED = /^(?:~\/|#|test\/)/;
 
+// Where the harness puts packages; one kept elsewhere is not recognized.
+const NESTED_PACKAGE = /^(?:apps|packages)\/[^/]+\//;
+
 const escaped = (text: string): string =>
   text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 
@@ -73,11 +76,17 @@ const resolvesTo = (
 
   if (!tail.includes('/')) return false;
 
-  return spellings.some(
-    (spelling) =>
-      (spelling === tail || spelling.endsWith(`/${tail}`)) &&
-      importer.startsWith(spelling.slice(0, -tail.length))
-  );
+  return spellings.some((spelling) => {
+    if (spelling !== tail && !spelling.endsWith(`/${tail}`)) return false;
+
+    const root = spelling.slice(0, -tail.length);
+
+    // An alias resolves within its own package, so one in a nested package
+    // never reaches a file at the repository root.
+    return root === '' ?
+        !NESTED_PACKAGE.test(importer)
+      : importer.startsWith(root);
+  });
 };
 
 /** Whether `file` is code another module imports. */

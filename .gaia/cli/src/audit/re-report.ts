@@ -2,7 +2,7 @@
  * What a review's re-report, under the id a scoped review echoes, does to the
  * finding this run already holds.
  */
-import {isAcceptedFinding} from './accept.js';
+import {matchingAccept} from './accept.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
 import {comparableFile, findingFile, isFlagged} from './run-security.js';
@@ -115,12 +115,16 @@ const adoptCarried = (
   // A person may have narrowed the code since the park: try the fix again. It
   // is not a fix that did not hold, which the judge counts. One a person
   // accepted stays settled: retried, it would park every later head again.
-  if (
-    finding.outcome === 'scope-exceeded' &&
-    !isAcceptedFinding(context.state.everyAccept ?? [], finding)
-  ) {
-    finding.outcome = 'open';
-    finding.notes.push('parked past its scope budget: tried again');
+  if (finding.outcome === 'scope-exceeded') {
+    const accept = matchingAccept(context.state.everyAccept ?? [], finding);
+
+    if (accept === undefined) {
+      finding.outcome = 'open';
+      finding.notes.push('parked past its scope budget: tried again');
+    } else if (accept.finding.summary !== finding.summary) {
+      // Only the echoed key matched: the comment shows both summaries.
+      finding.echoedAccept = accept.finding.summary;
+    }
   }
 
   return finding;
@@ -143,8 +147,8 @@ type ReReport = {
  * finding under a reused id. It reopens a re-reported fixed finding, since its
  * fix did not hold, and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
- * it, dropping its earlier question and challenge; any other keeps its
- * outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
+ * it, dropping its earlier question and challenge; a carried recorded Minor
+ * reopens only when raised to Critical, and any other keeps its outcome.An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
  * re-report carries over, and neither is ever taken back; an unknown severity, or any
  * on a finding the challenger downgraded, is ignored.
  */
@@ -191,6 +195,11 @@ export const absorbReReport = (
   }
 
   const severity = namedSeverity(entry.severity);
+  // Read before the raise: a carried recorded Minor reopens only at Critical.
+  const isCarriedMinor =
+    original.outcome === 'recorded' &&
+    !isCriticalOrMajor(original) &&
+    isCarried(context, original);
 
   if (
     severity !== undefined &&
@@ -199,7 +208,11 @@ export const absorbReReport = (
   ) {
     original.severity = severity;
 
-    if (isCriticalOrMajor(original) && isReopenable(original)) {
+    if (
+      isCriticalOrMajor(original) &&
+      isReopenable(original) &&
+      (!isCarriedMinor || severity === 'Critical')
+    ) {
       original.outcome = 'open';
       delete original.challenger;
       delete original.challengerText;

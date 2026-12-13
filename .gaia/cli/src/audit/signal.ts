@@ -3,8 +3,8 @@
  * path in the merge base's `specialist` path class, an enforcement path, or
  * the audit's own machinery; changed paths or an enforcement list that cannot
  * be read; a Critical or Major the default audit did not fix or refute, other
- * than one a person accepted or a recorded sibling; or any
- * security finding. The classes are read from the
+ * than one a person's accept settled or a recorded sibling;
+ * or any security finding.The classes are read from the
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to them takes effect only once it merges.
  */
@@ -113,14 +113,17 @@ const resolvedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
 ]);
 
 /**
- * Whether a person's accept or the sibling record already settles `finding`:
+ * Whether a person's accept or the sibling record has settled `finding`:
  * the specialist audit would add nothing to either.
  */
 export const isSettledOutsideRun = (
   context: FlowContext,
   finding: Finding
 ): boolean =>
-  isAcceptedFinding(context.state.everyAccept ?? [], finding) ||
+  // An accept counts only once a flow settled the finding under it: one the fix
+  // left open still needs the specialist audit's challenger to read the ruling.
+  ((finding.outcome === 'recorded' || finding.outcome === 'scope-exceeded') &&
+    isAcceptedFinding(context.state.everyAccept ?? [], finding)) ||
   (finding.outcome === 'recorded' &&
     (finding.isSibling === true || finding.source === 'sibling'));
 

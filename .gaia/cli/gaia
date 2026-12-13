@@ -29920,9 +29920,14 @@ var adoptCarried = (context, entry, tracked2) => {
     source: prior.id.slice(0, prior.id.lastIndexOf("#")),
     summary: prior.summary
   };
-  if (finding.outcome === "scope-exceeded" && !isAcceptedFinding(context.state.everyAccept ?? [], finding)) {
-    finding.outcome = "open";
-    finding.notes.push("parked past its scope budget: tried again");
+  if (finding.outcome === "scope-exceeded") {
+    const accept2 = matchingAccept(context.state.everyAccept ?? [], finding);
+    if (accept2 === void 0) {
+      finding.outcome = "open";
+      finding.notes.push("parked past its scope budget: tried again");
+    } else if (accept2.finding.summary !== finding.summary) {
+      finding.echoedAccept = accept2.finding.summary;
+    }
   }
   return finding;
 };
@@ -29949,9 +29954,10 @@ var absorbReReport = (context, entry, tracked2) => {
     takeFile(original, file2, trackedFile);
   }
   const severity = namedSeverity(entry.severity);
+  const isCarriedMinor = original.outcome === "recorded" && !isCriticalOrMajor(original) && isCarried(context, original);
   if (severity !== void 0 && original.challenger !== "downgrade" && severities.indexOf(severity) < severities.indexOf(original.severity)) {
     original.severity = severity;
-    if (isCriticalOrMajor(original) && isReopenable(original)) {
+    if (isCriticalOrMajor(original) && isReopenable(original) && (!isCarriedMinor || severity === "Critical")) {
       original.outcome = "open";
       delete original.challenger;
       delete original.challengerText;
@@ -32114,6 +32120,7 @@ var MODULE_EXTENSIONS = [
 var SHARED_STEMS = ["CLAUDE", "index", "README", "SKILL"];
 var QUOTED = /["'`]([^\s"'`]+)["'`]/g;
 var ALIASED = /^(?:~\/|#|test\/)/;
+var NESTED_PACKAGE = /^(?:apps|packages)\/[^/]+\//;
 var escaped = (text) => text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 var hasWord = (text, word) => new RegExp(String.raw`(?<![\w$-])${escaped(word)}(?![\w$-])`).test(text);
 var hasPath = (text, file2) => new RegExp(
@@ -32140,9 +32147,11 @@ var resolvesTo = (specifier, importer, target) => {
     specifier.replace(/^~\//, "app/").replace(/^#/, "")
   );
   if (!tail.includes("/")) return false;
-  return spellings2.some(
-    (spelling) => (spelling === tail || spelling.endsWith(`/${tail}`)) && importer.startsWith(spelling.slice(0, -tail.length))
-  );
+  return spellings2.some((spelling) => {
+    if (spelling !== tail && !spelling.endsWith(`/${tail}`)) return false;
+    const root = spelling.slice(0, -tail.length);
+    return root === "" ? !NESTED_PACKAGE.test(importer) : importer.startsWith(root);
+  });
 };
 var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path31.posix.extname(file2));
 var importedModules = (text, importer, files) => {
@@ -32324,8 +32333,9 @@ var recordUnchangedSiblings = (context, findings) => {
     );
   }
 };
+var STALE_PREFIX = "a reference the fix for ";
 var staleReference = (origin, file2) => {
-  const summary = `a reference the fix for ${origin.id} left stale`;
+  const summary = `${STALE_PREFIX}${origin.id} left stale`;
   return {
     prefix: summary,
     raw: {
@@ -32351,6 +32361,27 @@ var sameDefect = (origin, file2) => {
   };
 };
 var spelled = (context, file2) => file2 === "" ? "" : path33.posix.normalize(repoRelative(context, file2));
+var editedSiblings = (session, targets, changed2) => {
+  const { context } = session;
+  const own2 = new Set(
+    targets.flatMap((finding) => [finding.file, finding.trackedFile])
+  );
+  const siblings = /* @__PURE__ */ new Set([
+    ...(readResult(session)?.entries ?? []).flatMap(
+      (entry) => entry.siblings.map((cited) => spelled(context, cited))
+    ),
+    // A stale reference is no sibling: a later fix may budget its file.
+    ...context.state.findings.filter(
+      (finding) => finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling" && !finding.summary.startsWith(STALE_PREFIX))
+    ).map((finding) => finding.trackedFile ?? finding.file)
+  ]);
+  const candidates = changed2.filter(
+    (file2) => siblings.has(file2) && !own2.has(file2)
+  );
+  if (candidates.length === 0) return [];
+  const byBranch = changedByBranch(context);
+  return byBranch === void 0 ? void 0 : candidates.filter((file2) => !byBranch.has(file2));
+};
 var recordReportedSiblings = (session, targets, { isCommitted }) => {
   const { context } = session;
   const reported = (readResult(session)?.entries ?? []).flatMap((entry) => {
@@ -32408,7 +32439,7 @@ var recordMinors = (findings) => {
     }
   }
 };
-var anchorsOf = (context, finding) => finding.file === "" ? [...changedByBranch(context) ?? [], ...changedByFixes(context) ?? []] : [finding.trackedFile ?? finding.file];
+var anchorsOf = (finding, fileless) => finding.file === "" ? fileless : [finding.trackedFile ?? finding.file];
 var isNamedBy = (context, finding, file2) => [finding.summary, finding.failureScenario, finding.direction ?? ""].some(
   (text) => hasPath(
     text.replaceAll(`${context.root}/`, "").replaceAll(`${context.mainRoot}/`, ""),
@@ -32416,13 +32447,13 @@ var isNamedBy = (context, finding, file2) => [finding.summary, finding.failureSc
   )
 );
 var isInBudget = (context, finding, {
+  anchors,
   file: file2,
   listed,
   renames
 }) => {
   if (file2 === finding.file || file2 === finding.trackedFile) return true;
   if (isNamedBy(context, finding, file2)) return true;
-  const anchors = anchorsOf(context, finding);
   if (anchors.includes(file2)) return true;
   if (file2 === MANIFEST) return false;
   const before = readHead(context, file2);
@@ -32447,7 +32478,7 @@ var readEntries = (session) => {
     ])
   );
 };
-var overruns = (session, targets, paths) => {
+var overruns = (session, targets, { fileless, paths }) => {
   const {
     context,
     listedFiles: listed = /* @__PURE__ */ new Map(),
@@ -32462,7 +32493,7 @@ var overruns = (session, targets, paths) => {
       finding,
       heldRenames(
         context,
-        anchorsOf(context, finding),
+        anchorsOf(finding, fileless),
         entries.get(findingClass(finding))?.renames ?? []
       )
     ])
@@ -32479,6 +32510,7 @@ var overruns = (session, targets, paths) => {
     );
     if (!isUnbudgetedOwn && !budgeted.some(
       (finding) => isInBudget(context, finding, {
+        anchors: anchorsOf(finding, fileless),
         file: file2,
         listed,
         renames: renamesOf.get(finding) ?? []
@@ -32502,6 +32534,19 @@ var tooWide = (session, targets) => {
     return finding !== void 0 && hasBudget(finding) && entry.disposition === "cannot_fix" && SCOPE_REASON.test(entry.reason) && !(context.isUnattendedAutonomy && entry.protectedPath !== "" && protectedPathStatus(context, entry.protectedPath) !== "not-protected") ? [{ finding, reason: entry.reason }] : [];
   });
 };
+var refuseEditedSiblings = (session, targets, paths) => {
+  const edited = editedSiblings(session, targets, paths);
+  if (edited === void 0) {
+    const reason = "git could not list what the pull request changed";
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+  if (edited.length > 0) {
+    throw new FixAbandoned(
+      `fix budget: edited a sibling: ${edited.join(", ")}`,
+      "a fix edited a sibling in code the pull request did not change"
+    );
+  }
+};
 var checkFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
   const wide = tooWide(session, targets);
   const [widest] = wide;
@@ -32521,19 +32566,29 @@ var checkFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
     const reason = "git could not list what the fix changed";
     throw new FixAbandoned(`fix budget: ${reason}`, reason);
   }
-  if (targets.some((finding) => hasBudget(finding) && finding.file === "") && (changedByBranch(session.context) === void 0 || changedByFixes(session.context) === void 0)) {
-    const reason = "git could not list what the pull request or the run's fixes changed";
-    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  let fileless = [];
+  if (targets.some((finding) => hasBudget(finding) && finding.file === "")) {
+    const byBranch = changedByBranch(session.context);
+    const byFixes = changedByFixes(session.context);
+    if (byBranch === void 0 || byFixes === void 0) {
+      const reason = "git could not list what the pull request or the run's fixes changed";
+      throw new FixAbandoned(`fix budget: ${reason}`, reason);
+    }
+    fileless = [...byBranch, ...byFixes];
   }
   const differing = /* @__PURE__ */ new Set([...tracked2, ...untracked]);
-  const found = overruns(session, targets, [
+  const paths = [
     .../* @__PURE__ */ new Set([
       ...declaredPaths(session).filter((file2) => differing.has(file2)),
       ...isAboutToCommit ? tracked2 : []
     ])
-  ]);
+  ];
+  const found = overruns(session, targets, { fileless, paths });
   const [first] = found;
-  if (first === void 0) return;
+  if (first === void 0) {
+    refuseEditedSiblings(session, targets, paths);
+    return;
+  }
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
   const named = first.isUnclaimed ? void 0 : first.findings[0];
   const security = runSecuritySet(session.context.state.findings);
@@ -32654,7 +32709,11 @@ var resolvedOutcomes = /* @__PURE__ */ new Set([
   "fixed",
   "refuted"
 ]);
-var isSettledOutsideRun = (context, finding) => isAcceptedFinding(context.state.everyAccept ?? [], finding) || finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling");
+var isSettledOutsideRun = (context, finding) => (
+  // An accept counts only once a flow settled the finding under it: one the fix
+  // left open still needs the specialist audit's challenger to read the ruling.
+  (finding.outcome === "recorded" || finding.outcome === "scope-exceeded") && isAcceptedFinding(context.state.everyAccept ?? [], finding) || finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling")
+);
 var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome);
 var findingReasons = (unresolved, findings) => {
   const severe = unresolved.map(
@@ -33479,7 +33538,10 @@ var listedFiles = (text) => {
     const parsed = neighbourSchema.safeParse(neighbour);
     if (parsed.success) {
       const { file: file2, literals } = parsed.data;
-      files.set(file2, [...files.get(file2) ?? [], ...literals]);
+      files.set(file2, [
+        ...files.get(file2) ?? [],
+        ...literals.filter((literal2) => literal2.trim() !== "")
+      ]);
     }
   }
   return files;

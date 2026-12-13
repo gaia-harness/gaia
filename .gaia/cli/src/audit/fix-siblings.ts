@@ -122,11 +122,13 @@ export const recordUnchangedSiblings = (
   }
 };
 
+const STALE_PREFIX = 'a reference the fix for ';
+
 // A stale line carries none of the origin's defect, so it takes its own wording
 // and the lowest severity. It stays a security finding when the origin is one:
 // the path alone can point at the hole.
 const staleReference = (origin: Finding, file: string) => {
-  const summary = `a reference the fix for ${origin.id} left stale`;
+  const summary = `${STALE_PREFIX}${origin.id} left stale`;
 
   return {
     prefix: summary,
@@ -158,6 +160,49 @@ const sameDefect = (origin: Finding, file: string) => {
 // One spelling per file, so an absolute or `./` path is the file it names.
 const spelled = (context: FlowContext, file: string): string =>
   file === '' ? '' : path.posix.normalize(repoRelative(context, file));
+
+/**
+ * The paths among `changed` that a fix may not edit: a sibling in code the pull
+ * request did not change, listed by an entry or already recorded. A target's
+ * own file is that finding's to fix. Undefined when a path is such a candidate
+ * and git cannot list the pull request's files.
+ */
+export const editedSiblings = (
+  session: FixSession,
+  targets: readonly Finding[],
+  changed: readonly string[]
+): string[] | undefined => {
+  const {context} = session;
+  const own = new Set(
+    targets.flatMap((finding) => [finding.file, finding.trackedFile])
+  );
+  const siblings = new Set([
+    ...(readResult(session)?.entries ?? []).flatMap((entry) =>
+      entry.siblings.map((cited) => spelled(context, cited))
+    ),
+    // A stale reference is no sibling: a later fix may budget its file.
+    ...context.state.findings
+      .filter(
+        (finding) =>
+          finding.outcome === 'recorded' &&
+          (finding.isSibling === true ||
+            (finding.source === 'sibling' &&
+              !finding.summary.startsWith(STALE_PREFIX)))
+      )
+      .map((finding) => finding.trackedFile ?? finding.file),
+  ]);
+  const candidates = changed.filter(
+    (file) => siblings.has(file) && !own.has(file)
+  );
+
+  if (candidates.length === 0) return [];
+
+  const byBranch = changedByBranch(context);
+
+  return byBranch === undefined ? undefined : (
+      candidates.filter((file) => !byBranch.has(file))
+    );
+};
 
 /**
  * Records, for follow-up, each file the fixer reported as left unfixed: one

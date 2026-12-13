@@ -144,6 +144,43 @@ describe('an accept of a finding past its budget', () => {
     expect(text).toContain('Accepted as: the accepted defect.');
   });
 
+  test('a carried finding settled by its echoed key alone shows both summaries', () => {
+    const context = flowContext(
+      worldEffects(newWorld()),
+      scriptedCalls([]).call
+    );
+    const accepts = acceptedOverBudget('the accepted defect');
+    const id = accepts.map((accept) => acceptKey(accept))[0] ?? '';
+
+    context.state.everyAccept = accepts;
+    context.state.tier = {
+      ancestor: 'a'.repeat(40),
+      isSpecialistSeed: false,
+      paths: ['src/a.ts'],
+      priorFindings: [
+        {
+          file: 'src/a.ts',
+          id,
+          outcome: 'scope-exceeded',
+          severity: 'Major',
+          summary: 'a different defect',
+        },
+      ],
+      reason: 'delta',
+      tier: 'delta',
+    };
+    addFindings(context, 'review', [
+      {file: 'src/a.ts', id, severity: 'Major', summary: 'again'},
+    ]);
+
+    const text = renderComment(
+      auditSummary({findings: context.state.findings, verdict: 'clean'})
+    );
+
+    expect(text).toContain('### Settled by an earlier accept');
+    expect(text).toContain('Accepted as: the accepted defect.');
+  });
+
   test('another Major on the accepted file with no key still goes to the fixer', async () => {
     const world = newWorld({headFiles: HEAD_FILES});
     const effects = worldEffects(world);

@@ -70,9 +70,9 @@ test.each([
     prior: {severity: 'Minor', ...marked},
   });
 
-  addFindings(context, 'review', [entry]);
+  addFindings(context, 'review', [{...entry, severity: 'Critical'}]);
 
-  // Raised to Major, so it reopens; the mark keeps an unchanged file alone.
+  // Raised to Critical, so it reopens; the mark keeps an unchanged file alone.
   expect(context.state.findings).toEqual([
     expect.objectContaining({isSibling: true, outcome: 'open'}),
   ]);

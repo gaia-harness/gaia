@@ -471,6 +471,24 @@ describe('specialistAuditSignal: review findings', () => {
     expect(specialistAuditSignal(context, [settled]).reasons).toEqual([]);
   });
 
+  test('an accepted Major the fix left open still fires', () => {
+    const effects = fakeEffects({
+      onRun: ({args, command}) =>
+        command === 'git' && args.includes('--name-only') ? ok('') : undefined,
+    });
+
+    effects.files.set(`/machinery/${PATH_CLASSES_FILE}`, SHIPPED_CLASSES);
+    const context = flowContext(effects, async () => {
+      throw new Error('the signal never calls a model');
+    });
+
+    context.state.everyAccept = [
+      {finding: {...finding(), number: 1}, reason: 'by design'},
+    ];
+
+    expect(specialistAuditSignal(context, [finding()]).isFired).toBe(true);
+  });
+
   test('Minor findings alone do not fire', () => {
     expect(
       signalFor([], {findings: [finding({severity: 'Minor'})]}).isFired
