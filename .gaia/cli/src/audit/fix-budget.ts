@@ -56,8 +56,8 @@ export const recordMinors = (findings: readonly Finding[]): void => {
 };
 
 // The files whose tests and direct callers are in `finding`'s budget. A finding
-// that names no file is bounded by the files the pull request changes, the
-// run's own fix commits among them, since a final gate fails on those too.
+// that names no file is bounded by the files the pull request changes and the
+// files the run's own fix commits changed, since a final gate fails on those too.
 const anchorsOf = (context: FlowContext, finding: Finding): string[] =>
   finding.file === '' ?
     [...(changedByBranch(context) ?? []), ...(changedByFixes(context) ?? [])]
@@ -297,7 +297,8 @@ export const checkFixBudget = (
     (changedByBranch(session.context) === undefined ||
       changedByFixes(session.context) === undefined)
   ) {
-    const reason = 'git could not list what the pull request changes';
+    const reason =
+      "git could not list what the pull request or the run's fixes changed";
 
     throw new FixAbandoned(`fix budget: ${reason}`, reason);
   }

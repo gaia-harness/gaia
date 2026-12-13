@@ -32444,7 +32444,7 @@ var checkFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
     throw new FixAbandoned(`fix budget: ${reason}`, reason);
   }
   if (targets.some((finding) => hasBudget(finding) && finding.file === "") && (changedByBranch(session.context) === void 0 || changedByFixes(session.context) === void 0)) {
-    const reason = "git could not list what the pull request changes";
+    const reason = "git could not list what the pull request or the run's fixes changed";
     throw new FixAbandoned(`fix budget: ${reason}`, reason);
   }
   const differing = /* @__PURE__ */ new Set([...tracked2, ...untracked]);
