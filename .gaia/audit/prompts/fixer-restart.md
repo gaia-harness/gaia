@@ -1,1 +1,1 @@
-An earlier call returned no session, so you have none of its context. The tree may already hold its edits: before you edit, read `git status --porcelain -uall` and `git diff HEAD`, then each untracked (`??`) file it lists in full, which `git diff` does not show; and declare every changed path in your result, including those.
+An earlier call returned no session, so you have none of its context. The tree may already hold its edits: read `git status --porcelain` and `git diff HEAD` before you edit, and declare every changed path in your result, including those.

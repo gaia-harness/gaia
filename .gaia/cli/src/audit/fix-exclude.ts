@@ -1,8 +1,9 @@
 /** The local git exclusions that cover untracked output while an audit runs. */
 import path from 'node:path';
+import {untrackedPaths} from './fix-session.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import {gitText, untrackedPaths} from './step-helpers.js';
+import {gitText} from './step-helpers.js';
 
 const excludeFile = (context: FlowContext): string =>
   // `--git-path` maps `info/exclude` into the common dir, so a linked

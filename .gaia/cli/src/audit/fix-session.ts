@@ -1,22 +1,24 @@
 /**
- * One fix's working state and the tree and verifier operations the fix steps
- * share: git over the audited root, the fixer's result file, and the verifier
- * run from its pinned copy.
+ * One fix's working state and the tree, fixer and verifier operations the fix
+ * steps share: git over the audited root, the fixer's session and its
+ * continuations, and the verifier run from its pinned copy.
  */
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {continueFixer} from './fixer-calls.js';
 import {runBoundedAsync} from './gate.js';
+import type {CallResult} from './model.js';
+import {readPrompt} from './model.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {
+  callStep,
   git,
   gitText,
   isRecord,
+  lines,
   stringOrEmpty,
-  trackedChanges,
-  untrackedPaths,
 } from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
@@ -47,8 +49,6 @@ export type FixSession = {
   attempts: number;
   baselineFile: string;
   baselineSha: string;
-  /** The result folded into the result file after each fixer call that follows a restart. */
-  carriedResult: Record<string, unknown> | undefined;
   context: FlowContext;
   dispositionsFile: string;
   dispositionsSha: string;
@@ -60,8 +60,6 @@ export type FixSession = {
   folder: string;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
-  /** The result as the last successful fixer call left it. */
-  keptResult: Record<string, unknown> | undefined;
   /** In a scratch folder: the fixer may not write under `.gaia/local`. */
   resultFile: string;
   round: number;
@@ -69,15 +67,24 @@ export type FixSession = {
   /** The security writer's test files still in the tree. */
   securityPaths: string[];
   verifierScript: string;
-  /** The files the security writer's accepted calls and passing repairs changed, less any test reverted since. */
-  writerPaths: Set<string>;
-  /** Per written test file: its writer and the tree before it ran. */
-  writers: Map<string, {prompt: string; session: string; snapshot: string}>;
+  /** Per written test file: its writer's session and the tree before it ran. */
+  writers: Map<string, {session: string; snapshot: string}>;
 };
 
 export type SecurityBehavior = {behavior: string; kind: string};
 
 const VERIFIER_TIMEOUT_SECONDS = 600;
+
+export const trackedChanges = (context: FlowContext): string[] =>
+  lines(git(context, 'diff', '--name-only', '--no-renames', 'HEAD').stdout);
+
+// NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
+// path matches nothing it is compared with.
+export const untrackedPaths = (context: FlowContext): string[] =>
+  splitZStream(
+    git(context, ...gitZArgs('ls-files', ['--others', '--exclude-standard']))
+      .stdout
+  );
 
 export const resetTree = (context: FlowContext): void => {
   git(context, 'reset', '-q', '--hard', 'HEAD');
@@ -194,26 +201,7 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
   };
 };
 
-/**
- * The security writer's paths the verifier and the commit take as declared:
- * its tests, and each other file of its that is still changed (one deleted
- * since would make `git add` refuse the whole list).
- */
-export const writerDeclared = (session: FixSession): string[] => {
-  const changed = new Set([
-    ...trackedChanges(session.context),
-    ...untrackedPaths(session.context),
-  ]);
-
-  return [
-    ...new Set([
-      ...session.securityPaths,
-      ...[...session.writerPaths].filter((file) => changed.has(file)),
-    ]),
-  ];
-};
-
-/** Every path the fixer declared, plus the security writer's. */
+/** Every path the fixer declared, plus the security writer's tests. */
 export const declaredPaths = (session: FixSession): string[] => {
   const result = readResult(session);
 
@@ -222,9 +210,81 @@ export const declaredPaths = (session: FixSession): string[] => {
       ...(result?.changedPaths ?? []),
       ...(result?.revertedPaths ?? []),
       ...(result?.entries.flatMap((entry) => entry.changedPaths) ?? []),
-      ...writerDeclared(session),
+      ...session.securityPaths,
     ]),
   ];
+};
+
+/**
+ * The cost-table name of fixer call `attempt` in fix round `round`: "Fix",
+ * "Fix (second pass)", "Fix, round 2".
+ */
+export const fixerLabel = (round: number, attempt: number): string => {
+  const pass =
+    attempt === 1 ? ''
+    : attempt === 2 ? ' (second pass)'
+    : ` (pass ${attempt})`;
+  const roundText = round > 1 ? `, round ${round}` : '';
+
+  return `Fix${roundText}${pass}`;
+};
+
+/** The fixer's first call, or a continuation of its session. */
+export const callFixer = async (
+  session: FixSession,
+  prompt: string
+): Promise<CallResult> => {
+  session.attempts += 1;
+
+  const result = await callStep(session.context, {
+    kind: 'fixer',
+    label: fixerLabel(session.round, session.attempts),
+    model: 'sonnet',
+    prompt,
+    resume: session.fixerSession,
+    shape: 'agentWrite',
+    step: `fixer-${session.round}-${session.attempts}`,
+    tools: 'Read,Edit,Write,Bash,Grep,Glob',
+  });
+
+  if (session.fixerSession === undefined && result.record.sessionId !== '') {
+    session.fixerSession = result.record.sessionId;
+  }
+
+  return result;
+};
+
+/**
+ * Opens the fixer again with the round's prompt: a call that started no
+ * session left nothing to continue.
+ */
+export const restartFixer = async (
+  session: FixSession,
+  followUp = ''
+): Promise<CallResult> =>
+  callFixer(
+    session,
+    [
+      session.fixerPrompt,
+      readPrompt(session.context, 'fixer-restart', {}),
+      followUp,
+    ].join('\n')
+  );
+
+/** Sends the fixer one continuation from a prompt file. */
+export const continueFixer = async (
+  session: FixSession,
+  name: string,
+  values: Readonly<Record<string, string>>
+): Promise<CallResult> => {
+  const prompt = readPrompt(session.context, name, {
+    RESULT: session.resultFile,
+    ...values,
+  });
+
+  return session.fixerSession === undefined ?
+      restartFixer(session, prompt)
+    : callFixer(session, prompt);
 };
 
 /**

@@ -19,22 +19,24 @@ import {
 import {repairWriterFile, runSecurityWriters} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
+  callFixer,
+  continueFixer,
   declaredPaths,
   readResult,
   resetTree,
+  restartFixer,
   sha256,
+  trackedChanges,
   verifyWithRetry,
-  writerDeclared,
 } from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
-import {callFixer, continueFixer, restartFixer} from './fixer-calls.js';
 import {runBoundedAsync, runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours} from './neighbours.js';
 import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE, timeStage} from './state.js';
-import {gitText, makeTempDirectory, trackedChanges} from './step-helpers.js';
+import {gitText, makeTempDirectory} from './step-helpers.js';
 
 export type FixOutcome = {
   /** Why the fix was abandoned and reset, when it was. */
@@ -98,7 +100,6 @@ const openSession = async (
     attempts: 0,
     baselineFile,
     baselineSha: sha256(context.effects.readFile(baselineFile) ?? ''),
-    carriedResult: undefined,
     context,
     dispositionsFile,
     dispositionsSha,
@@ -107,7 +108,6 @@ const openSession = async (
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
-    keptResult: undefined,
     resultFile: path.join(scratch, 'fixer-result.json'),
     round,
     scratch,
@@ -117,7 +117,6 @@ const openSession = async (
       `verifier-bin-${round}`,
       'audit-fix-verify.sh'
     ),
-    writerPaths: new Set(),
     writers: new Map(),
   };
 };
@@ -169,10 +168,7 @@ const gateWithRepairs = async (session: FixSession): Promise<void> => {
         STEP: failedStep,
       });
       // eslint-disable-next-line no-await-in-loop -- the verifier judges the repair just made
-      await verifyWithRetry(session, [
-        ...writerDeclared(session),
-        ...gatePaths,
-      ]);
+      await verifyWithRetry(session, [...session.securityPaths, ...gatePaths]);
     }
 
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
@@ -219,14 +215,10 @@ const fixAndCommit = async (
       TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
     }) + protectedPrompt;
 
-  const first = await callFixer(session, session.fixerPrompt);
+  await callFixer(session, session.fixerPrompt);
 
-  // Before the verifier, so a failed start does not spend its retry. A call
-  // that succeeded without a session id keeps its result; only a later
-  // continuation restarts it, and carries that result's entries over.
-  if (!first.isOk && session.fixerSession === undefined) {
-    await restartFixer(session);
-  }
+  // Before the verifier, so a failed start does not spend its retry.
+  if (session.fixerSession === undefined) await restartFixer(session);
 
   if (isIdle(session)) {
     logEvent(session.context, {kind: 'fixer-idle', round: session.round});
