@@ -3,12 +3,12 @@
  * challengers, a fix, at most two fix reviews, then an independent judge for
  * any confirmed Critical or Major still standing; the PR review's confirmed
  * Critical and Major take one fix and one fix review. Light route: review,
- * one fix, no challengers, unless the review raises a Critical or Major,
- * which switches to the specialist route. Both then run the final gate, one
- * worthiness pass and the CI wait, and a prose fix's commit takes one fix
- * review, whose own commits are prose-checked in turn out of the same prose
- * checks. The flow returns on clean and throws `AuditStop` to park; nothing in
- * it can add a round.
+ * one fix, no challengers, unless the review raises a Critical or Major
+ * other than an accepted one or a recorded sibling, which switches to the
+ * specialist route. Both then run the final gate, one worthiness pass and the
+ * CI wait, and a prose fix's commit takes one fix review, whose own commits are
+ * prose-checked in turn out of the same prose checks. The flow returns on clean
+ * and throws `AuditStop` to park; nothing in it can add a round.
  */
 import {settleAcceptedOverBudget} from './accept.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
