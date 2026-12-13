@@ -124,14 +124,16 @@ cpu_ms() {
   } 2>&1 | awk -v runs="$runs" '{printf "%d\n", ($1 + $2) * 1000 / runs}'
 }
 
-# wall_ms <runs> <command...>: the median wall time of one run, in ms: what a
-# call waits, sleeps, locks and I/O included, which cpu_ms leaves out.
+# wall_ms <runs> <command...>: the fastest wall time of one run, in ms: what a
+# call waits, sleeps, locks and I/O included, which cpu_ms leaves out. The
+# fastest, since a loaded machine only ever adds time, while a wait the code
+# makes shows in every run.
 wall_ms() {
   local runs=$1 TIMEFORMAT='%3R'
   shift
   for _ in $(seq 1 "$runs"); do
     { time "$@" >/dev/null 2>&1; } 2>&1
-  done | sort -n | awk '{sample[NR] = $1} END {printf "%d\n", sample[int((NR + 1) / 2)] * 1000}'
+  done | sort -n | awk 'NR == 1 {printf "%d\n", $1 * 1000}'
 }
 
 # feed <payload> <hook>: one hook run under /bin/bash, the shell macOS hooks get.

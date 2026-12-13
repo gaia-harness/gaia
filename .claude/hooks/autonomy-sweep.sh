@@ -1,91 +1,7 @@
 #!/usr/bin/env bash
-# The autonomy sweep: while the autonomy switch is live, judge what a call did
-# to the protected set (.gaia/autonomy-protected-paths.json) on disk, never how
-# a command is spelled. It runs on PreToolUse for every tool, PostToolUse and
-# PostToolUseFailure for Bash, Stop, SubagentStop, SessionStart and
-# ConfigChange. With the switch off it drains its payload unparsed and exits
-# without loading a library. .githooks/pre-commit runs it with --commit-check, which
-# refuses Claude's commit of a protected change while the switch is live, so
-# one call cannot commit and push it before any sweep sees it.
-#
-# EPOCH AND BASELINE. One (expires_at, may_merge) pair of a live switch file
-# is one epoch (epoch_locate); no other field is part of it. The first
-# call of an epoch records, for every tree `git worktree list` names, its HEAD,
-# the time, and the content and mode of every protected path that is dirty,
-# untracked or gitignored there, each stored in the object database, under
-# <main>/.gaia/local/protected/autonomy-baseline/<epoch>/. A tree first seen
-# later is recorded with nothing dirty, at the last commit before any made
-# since the epoch began. The human's uncommitted
-# protected work is therefore trusted content, never a violation. A build that
-# reaches its time bound keeps what it recorded, parks, and a later call records
-# the rest.
-#
-# The epoch directory's files are also held in a git tree under
-# refs/gaia/autonomy-epoch/, so a removed or rewritten baseline is an error,
-# never a fresh start.
-#
-# EXPLAINED. A changed protected path is explained when its content and mode
-# equal the baseline's, or equal the current HEAD's and every commit between
-# the baseline HEAD and the current HEAD that touches it is reachable from a
-# remote default branch or a ref that existed at the epoch's start, or is
-# patch-identical to a commit reachable from the baseline HEAD or a ref that
-# existed at the epoch's start but not from a remote default branch, or is a
-# merge whose path equals the clean merge of its two parents, or holds what
-# replaying such a commit onto its parent gives without conflict.
-# That covers a merge or pull of main, a checkout, a rebase and a fast-forward;
-# an amended or new commit is not one. While a merge, rebase, cherry-pick or
-# revert is in progress, a path equal to the operation's result is explained
-# the same way, whether or not the operation stopped on a protected path,
-# unless a commit to that path is unexplained. An operation whose result git
-# cannot compute (a pick or revert of a root commit) explains nothing.
-# `git merge --squash` leaves no operation in progress, so it is not.
-# A commit that fails this is recorded under refs/gaia/autonomy-held/, and
-# autonomy-park.sh does not push a branch that carries one.
-#
-# ON A VIOLATION the current content is saved with `git hash-object -w`; it and
-# any staged blob the restore unstages (already in the object database) are
-# named under refs/gaia/autonomy-saved/<epoch>/ like the baseline's stored
-# copies, so gc never prunes them (a new epoch removes the earlier names); the
-# trusted content is restored on disk and in the index (a created file removed,
-# a deleted one brought back, the mode reset), the decision log records it, and
-# the tree's pending-park marker is written; when it cannot be written the hook
-# stops the session with `continue: false`. While that marker stands,
-# PreToolUse refuses every call but Read, Grep, Glob and the park command;
-# autonomy-park.sh removes it. PostToolUse cannot stop Claude (its block is
-# feedback only), so that hold is what stops the run. A protected path left
-# conflicted by a merge, rebase, cherry-pick or revert in progress parks
-# without a restore, so the operation can still be aborted; the other
-# protected paths are still checked. A change seen while git holds the index
-# lock or moves HEAD is read again before anything is restored.
-#
-# WHICH TREES. The session's own tree (the payload cwd's) on every event. A
-# worktree session's PreToolUse also sweeps the main checkout: Claude Code
-# reports nothing that names a Bash write into another tree, so a write into
-# the main checkout during a call is caught at the next call's PreToolUse, as
-# a background writer's is. So a human who edits a protected file in the main
-# checkout during an epoch parks every unattended worktree session, and the
-# edit is restored (its content kept as a blob). A sibling worktree is swept
-# when a session works in it. .gaia/local/protected/ is never swept: hooks write
-# there during a run, and block-audit-loop-write.sh owns it. Nor is an
-# untracked file in a .claude/skills/react-doctor/ folder: it is per-machine
-# and gitignored, and install-react-doctor.sh --refresh rewrites it. A tracked
-# file there is swept.
-#
-# FAIL CLOSED. Any git failure, an unreadable tree or baseline, an unloadable
-# library or a lock not taken in time refuses the call and parks: an error is
-# never read as clean. With the switch file present and jq missing, every call
-# but a read is refused. A crashed or timed-out run is refused by the
-# PreToolUse registration's onFailure "block".
-#
-# HONEST LIMITS. A protected file changed by a Bash call exists, changed, for
-# the rest of that call (accepted). A settings rewrite reaches the hook
-# registrations about a second after the write; ConfigChange blocks it, but the
-# next call may still run on the old hooks. Recognising the park command reads
-# the command text only to allow it, and only when it is the bare command
-# (plain_arguments: nothing chained, substituted or redirected bar 2>&1):
-# its effects are swept like any call's.
-#
-# Bash 3.2 compatible.
+# The autonomy sweep. The full header follows the switch-off fast exit below:
+# bash reads a script as it runs it, so a merge that conflicts in the header or
+# anywhere after that exit cannot refuse a call while the switch is off.
 set -uo pipefail
 # A `git status` that refreshes the index takes index.lock, which another
 # session's sweep would read as a git operation in progress.
@@ -214,7 +130,7 @@ fi
 # call. Every tool call pays this, so it is the hook's whole cost while the
 # switch is off. The tree is the one holding this script. Its own .gaia/local
 # answers only when it is a symlink, as a linked worktree's link to the main
-# checkout's is (its target is not checked), or the tree is the main checkout
+# checkout's is (a dangling one does not), or the tree is the main checkout
 # (`.git` a directory); any other tree takes the resolver below.
 _sweep_root="$_sweep_directory/../.."
 _sweep_switch="$_sweep_root/.gaia/local/protected/autonomy.json"
@@ -252,11 +168,108 @@ switch_off_exit() {
 }
 
 _sweep_trusted=false
-if [ -L "$_sweep_root/.gaia/local" ] || { [ -d "$_sweep_root/.gaia/local" ] && [ -d "$_sweep_root/.git" ]; }; then
+# -d follows the link, so a dangling one is not trusted.
+if [ -d "$_sweep_root/.gaia/local" ] && { [ -L "$_sweep_root/.gaia/local" ] || [ -d "$_sweep_root/.git" ]; }; then
   _sweep_trusted=true
   [ -e "$_sweep_switch" ] || switch_off_exit
   ! switch_cannot_be_live "$_sweep_switch" || switch_off_exit
 fi
+
+# The autonomy sweep: while the autonomy switch is live, judge what a call did
+# to the protected set (.gaia/autonomy-protected-paths.json) on disk, never how
+# a command is spelled. It runs on PreToolUse for every tool, PostToolUse and
+# PostToolUseFailure for Bash, Stop, SubagentStop, SessionStart and
+# ConfigChange. With the switch off it drains its payload unparsed and exits
+# without loading a library. .githooks/pre-commit runs it with --commit-check, which
+# refuses Claude's commit of a protected change while the switch is live, so
+# one call cannot commit and push it before any sweep sees it.
+#
+# EPOCH AND BASELINE. One (expires_at, may_merge) pair of a live switch file
+# is one epoch (epoch_locate); no other field is part of it. The first
+# call of an epoch records, for every tree `git worktree list` names, its HEAD,
+# the time, and the content and mode of every protected path that is dirty,
+# untracked or gitignored there, each stored in the object database, under
+# <main>/.gaia/local/protected/autonomy-baseline/<epoch>/. A tree first seen
+# later is recorded with nothing dirty, at the last commit before any made
+# since the epoch began. The human's uncommitted
+# protected work is therefore trusted content, never a violation. A build that
+# reaches its time bound keeps what it recorded, parks, and a later call records
+# the rest.
+#
+# The epoch directory's files are also held in a git tree under
+# refs/gaia/autonomy-epoch/, so a removed or rewritten baseline is an error,
+# never a fresh start.
+#
+# EXPLAINED. A changed protected path is explained when its content and mode
+# equal the baseline's, or equal the current HEAD's and every commit between
+# the baseline HEAD and the current HEAD that touches it is reachable from a
+# remote default branch or a ref that existed at the epoch's start, or is
+# patch-identical to a commit reachable from the baseline HEAD or a ref that
+# existed at the epoch's start but not from a remote default branch, or is a
+# merge whose path equals the clean merge of its two parents, or holds what
+# replaying such a commit onto its parent gives without conflict.
+# That covers a merge or pull of main, a checkout, a rebase and a fast-forward;
+# an amended or new commit is not one. While a merge, rebase, cherry-pick or
+# revert is in progress, a path equal to the operation's result is explained
+# the same way, whether or not the operation stopped on a protected path,
+# unless a commit to that path is unexplained. An operation whose result git
+# cannot compute (a pick or revert of a root commit) explains nothing.
+# `git merge --squash` leaves no operation in progress, so it is not.
+# A commit that fails this is recorded under refs/gaia/autonomy-held/, and
+# autonomy-park.sh does not push a branch that carries one.
+#
+# ON A VIOLATION the current content is saved with `git hash-object -w`; it and
+# any staged blob the restore unstages (already in the object database) are
+# named under refs/gaia/autonomy-saved/<epoch>/ like the baseline's stored
+# copies (a new epoch removes those names) and under
+# refs/gaia/autonomy-restored/, which only a human removes, so gc never prunes
+# what a refusal said can be reapplied; the
+# trusted content is restored on disk and in the index (a created file removed,
+# a deleted one brought back, the mode reset), the decision log records it, and
+# the tree's pending-park marker is written; when it cannot be written the hook
+# stops the session with `continue: false`. While that marker stands,
+# PreToolUse refuses every call but Read, Grep, Glob and the park command;
+# autonomy-park.sh removes it. PostToolUse cannot stop Claude (its block is
+# feedback only), so that hold is what stops the run. A protected path left
+# conflicted by a merge, rebase, cherry-pick or revert in progress parks
+# without a restore, so the operation can still be aborted; the other
+# protected paths are still checked. A change seen while git holds the index
+# lock or moves HEAD is read again before anything is restored.
+#
+# WHICH TREES. The session's own tree (the payload cwd's) on every event, or
+# the tree holding this hook when the cwd is in another repository. A
+# worktree session's PreToolUse also sweeps the main checkout: Claude Code
+# reports nothing that names a Bash write into another tree, so a write into
+# the main checkout during a call is caught at the next call's PreToolUse, as
+# a background writer's is. So a human who edits a protected file in the main
+# checkout during an epoch parks the next worktree session to make a call (the
+# others find main restored and go on), and the edit is restored (its content
+# kept as a blob). A sibling worktree is swept
+# when a session works in it. .gaia/local/protected/ is never swept: hooks write
+# there during a run, and block-audit-loop-write.sh owns it. Nor is an
+# untracked editor or OS artifact (unswept names them), or an untracked file in
+# a .claude/skills/react-doctor/ folder: it is per-machine
+# and gitignored, and install-react-doctor.sh --refresh rewrites it. A tracked
+# file there is swept.
+#
+# FAIL CLOSED. Any git failure, an unreadable tree or baseline, an unloadable
+# library or a lock not taken in time refuses the call and parks: an error is
+# never read as clean. With the switch file present and jq missing, every call
+# but a read is refused. A crashed or timed-out run is refused by the
+# PreToolUse registration's onFailure "block". One write passes unchecked: when
+# the main checkout cannot be resolved, the bare abort of a git operation,
+# which is how a conflicted library is repaired.
+#
+# HONEST LIMITS. A protected file changed by a Bash call exists, changed, for
+# the rest of that call (accepted). A settings rewrite reaches the hook
+# registrations about a second after the write; ConfigChange blocks it, but the
+# next call may still run on the old hooks. Recognising the park command reads
+# the command text only to allow it, and only when it is the bare command
+# (plain_arguments: nothing chained, substituted or redirected bar 2>&1):
+# its effects are swept like any call's. A conflict above the fast exit is a
+# syntax error on every call.
+#
+# Bash 3.2 compatible.
 
 payload=$(cat)
 
@@ -294,11 +307,24 @@ refuse_plain() {
 
 _sweep_scripts="$_sweep_directory/../../.gaia/scripts"
 
+# abort_call: rc 0 when the payload's command is exactly the abort of a git
+# operation, the way out of a conflict in a library the sweep needs.
+abort_call() {
+  local command
+  command -v jq >/dev/null 2>&1 || return 1
+  command=$(jq -r '.tool_input.command // "" | strings' <<<"$payload" 2>/dev/null) || return 1
+  case "$command" in
+    'git merge --abort' | 'git rebase --abort' | 'git cherry-pick --abort' | 'git revert --abort') return 0 ;;
+  esac
+  return 1
+}
+
 # unresolved_checkout: the switch cannot be looked for. A tree that is no git
 # checkout holds no run; in one, a call that can write is refused.
 unresolved_checkout() {
   [ -e "$_sweep_root/.git" ] || exit 0
   read_only_tool && exit 0
+  abort_call && exit 0
   refuse_plain "the main checkout cannot be resolved, so the autonomy switch and the protected set cannot be checked. Repair the checkout."
 }
 
@@ -456,6 +482,19 @@ if _autonomy_main_root "$tree_root"; then
   main_root=$(cd -P -- "$AUTONOMY_MAIN_ROOT" 2>/dev/null && pwd -P) || main_root=''
 fi
 
+# A cwd in another repository (a clone inside the project, an added directory)
+# names a checkout this hook's switch does not cover: sweep the hook's own tree.
+if [ -n "$_sweep_tree_physical" ] && [ "$tree_root" != "$_sweep_tree_physical" ] &&
+  _autonomy_main_root "$_sweep_tree_physical"; then
+  hook_main=$(cd -P -- "$AUTONOMY_MAIN_ROOT" 2>/dev/null && pwd -P) || hook_main=''
+  if [ -n "$hook_main" ] && [ "$hook_main" != "$main_root" ]; then
+    tree_root=$_sweep_tree_physical
+    main_root=$hook_main
+    OWN_HEAD=''
+    OWN_GIT_DIRECTORY=''
+  fi
+fi
+
 if [ -z "$main_root" ]; then
   read_only_tool && exit 0
   park_call && exit 0
@@ -538,13 +577,20 @@ load_specs() {
   [ "${#SPECS[@]}" -gt 0 ]
 }
 
-# unswept <path>: rc 0 for a file of the per-machine, gitignored react-doctor
-# skill, which install-react-doctor.sh --refresh rewrites, as the post-update
-# cleanup asks Claude to. Callers ask only about files git does not track: a
-# tracked file there is swept. Matched here, not by an exclude pathspec: with
+# unswept <tree> <path>: rc 0 for a file of the per-machine, gitignored
+# react-doctor skill, which install-react-doctor.sh --refresh rewrites, as the
+# post-update cleanup asks Claude to, and for what an editor or the OS drops
+# beside a file someone only opened. Callers ask only about files git does not
+# track: a tracked one is swept. Matched here, not by an exclude pathspec: with
 # one, `ls-files --others` lists every nested worktree directory.
 unswept() {
-  case "/$1" in */.claude/skills/react-doctor/*) return 0 ;; esac
+  case "/$2" in */.claude/skills/react-doctor/*) return 0 ;; esac
+  case "${2##*/}" in
+    .DS_Store | .*.sw[a-p] | *'~' | '#'*'#') return 0 ;;
+    # An Emacs lock is a dangling link; a file or a live link under that name
+    # could still be read as a rule.
+    '.#'*) [ -L "$1/$2" ] && [ ! -e "$1/$2" ] && return 0 ;;
+  esac
   return 1
 }
 
@@ -634,6 +680,9 @@ file_state() {
     printf -- '- -\n'
   fi
 }
+
+# keep_restored <blob>: name content a restore removed, past its epoch.
+keep_restored() { git -C "$main_root" update-ref "refs/gaia/autonomy-restored/$1" "$1"; }
 
 # keep <blob>...: name each stored blob under refs/gaia/autonomy-saved/<epoch>/,
 # so gc never prunes a baseline copy or a restore's saved content. A new
@@ -1057,7 +1106,7 @@ restore() {
       saved=$(file_state "$tree" "$path" -w) || return 1
       saved_mode=${saved#* }
       saved=${saved%% *}
-      keep "$saved" || return 1
+      keep "$saved" && keep_restored "$saved" || return 1
       ;;
   esac
   [ -n "$saved" ] || return 1
@@ -1161,7 +1210,7 @@ sweep_once() {
     [ "$record" != "$SWEEP_LIST_END" ] || break
     code=${record:0:2}
     path=${record:3}
-    [ "$code" != '??' ] || ! unswept "$path" || continue
+    [ "$code" != '??' ] || ! unswept "$tree" "$path" || continue
     case "$code" in
       DD | AU | UD | UA | DU | AA | UU)
         conflicted="$conflicted"$'\n'"- $tree/$path"
@@ -1176,7 +1225,7 @@ sweep_once() {
 
   while IFS= read -r -d '' path; do
     [ "$path" != "$SWEEP_LIST_END" ] || break
-    ! unswept "$path" || continue
+    ! unswept "$tree" "$path" || continue
     case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
     dirty="$dirty$path"$'\n'
   done < <(git -C "$tree" ls-files -z --others --ignored --exclude-standard -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
@@ -1186,7 +1235,7 @@ sweep_once() {
     [ -n "$line" ] || continue
     path=${line%%$'\t'*}
     # A baseline path with no index entry was untracked.
-    [ "${line##*$'\t'}" != '- -' ] || ! unswept "$path" || continue
+    [ "${line##*$'\t'}" != '- -' ] || ! unswept "$tree" "$path" || continue
     case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
   done <<<"$entries"
 
@@ -1304,7 +1353,7 @@ sweep_once() {
         log_change "$tree" "Protected change restored" "$tree/$path unstaged deletion restored ${trusted_index% *}"
         VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: its staged deletion has been unstaged."
       else
-        keep "${index% *}" || return 1
+        keep "${index% *}" && keep_restored "${index% *}" || return 1
         log_change "$tree" "Protected change restored" "$tree/$path unstaged ${index% *} restored ${trusted_index% *}"
         VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: a staged change to it, blob ${index% *}, has been unstaged; a human can stage it again with: git -C $(printf '%q' "$tree") update-index --cacheinfo ${index#* },${index% *},$(printf '%q' "$path")"
       fi

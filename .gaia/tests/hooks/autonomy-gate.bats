@@ -199,7 +199,7 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
     echo "case: $tool with the switch file present"
     hook_event "$HOOK" PreToolUse "$tool" "{\"questions\":[],\"file_path\":\"$MAIN/notes.txt\"}" "$MAIN" "$bin"
     [ "$status" -eq 2 ]
-    [[ "$output" == *"leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop"* ]]
+    [[ "$output" == *"leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop"* ]] || return 1
     [[ "$output" == *"autonomy-park.sh"* ]] && return 1
   done
   rm -f "$SWITCH"
@@ -345,6 +345,7 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   [[ "$output" == *"BLOCKED: autonomy-gate.sh cannot load autonomy-lib.sh"* ]]
 }
 
+# bats test_tags=protected
 @test "a library the gate cannot load refuses only when jq reads the switch as live" {
   printf '<<<<<<< HEAD\n' >"$MAIN/.gaia/scripts/autonomy-lib.sh"
   # The escaped key passes the byte check, so the library load is reached.

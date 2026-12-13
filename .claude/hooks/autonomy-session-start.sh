@@ -18,7 +18,7 @@ case "$here" in */*) here="${here%/*}" ;; *) here=. ;; esac
 
 # Switch-off fast exit, before any read or load. This tree's .gaia/local
 # answers only when it is a symlink, as a linked worktree's link to the main
-# checkout's is (its target is not checked), or the tree is the main checkout;
+# checkout's is (a dangling one does not), or the tree is the main checkout;
 # any other tree goes on to the resolver.
 tree="$here/../.."
 switch="$tree/.gaia/local/protected/autonomy.json"
@@ -42,7 +42,8 @@ switch_cannot_be_live() {
   [ "$expiry" -le "$(date -u +%Y%m%d%H%M%S)" ]
 }
 
-if [ -L "$tree/.gaia/local" ] || { [ -d "$tree/.gaia/local" ] && [ -d "$tree/.git" ]; }; then
+# -d follows the link, so a dangling one is not trusted.
+if [ -d "$tree/.gaia/local" ] && { [ -L "$tree/.gaia/local" ] || [ -d "$tree/.git" ]; }; then
   [ -e "$switch" ] || exit 0
   ! switch_cannot_be_live "$switch" || exit 0
 fi

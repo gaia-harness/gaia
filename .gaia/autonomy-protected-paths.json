@@ -87,13 +87,29 @@
     ".gaia/scripts/worktree-ports-lib.sh",
     ".githooks/**",
     ".gaia/scripts/precommit-packages.sh",
-    ".gaia/scripts/check-settings-drift.sh"
+    ".gaia/scripts/check-settings-drift.sh",
+    ".gaia/scripts/check-hook-scope-manifest.sh"
   ],
   "maintainerRoot": [
     ".gaia/cli/gaia-maintainer",
     ".gaia/scripts/release-bookkeeping-check.sh",
     ".gaia/scripts/verify-main-green.sh",
-    ".gaia/scripts/cli-autobundle.sh"
+    ".gaia/scripts/cli-autobundle.sh",
+    ".gaia/tests/verify-harness.sh",
+    ".gaia/tests/shell-lint.sh",
+    ".gaia/tests/helpers/verify-*.sh",
+    ".gaia/tests/distribution/01-files-present.sh",
+    ".gaia/tests/distribution/02-marker-strip.sh",
+    ".gaia/tests/distribution/lib/build-staging.sh",
+    ".gaia/tests/distribution/lib/lib.sh",
+    ".gaia/scripts/lint-*.sh",
+    ".gaia/scripts/check-protected-tests.sh",
+    ".gaia/scripts/check-retired-paths.sh",
+    ".gaia/scripts/guard-awk-lib.sh",
+    ".gaia/scripts/guard-discovery-lib.sh",
+    ".gaia/scripts/awk-interp-lib.sh",
+    ".gaia/scripts/hook-registration-lib.sh",
+    ".gaia/scripts/hook-read-order-lib.sh"
   ],
   "package": [
     ".claude/settings.json",

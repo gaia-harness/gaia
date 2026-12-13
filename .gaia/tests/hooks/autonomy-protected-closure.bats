@@ -51,6 +51,27 @@ setup() {
   grep -qx 'missing tools/run.sh' <<<"$output"
 }
 
+@test "the walk reports an unprotected test-folder script a git hook runs, and only the guards a slug list names" {
+  local tree="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$tree/.claude/hooks/lib" "$tree/.gaia/scripts" "$tree/.gaia/tests" "$tree/.githooks" "$tree/apps/web"
+  cp -R "$REPO_ROOT/.claude/hooks/lib/." "$tree/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.gaia/scripts/autonomy-lib.sh" "$REPO_ROOT/.gaia/scripts/main-root-lib.sh" "$tree/.gaia/scripts/"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$REPO_ROOT/.gaia/packages.json" "$tree/.gaia/"
+  cp "$REPO_ROOT/apps/web/gaia.package.json" "$tree/apps/web/"
+  printf '#!/usr/bin/env sh\nRUNNER="$ROOT/.gaia/tests/runner.sh"\nexec bash "$RUNNER"\n' >"$tree/.githooks/pre-push"
+  printf '#!/usr/bin/env bash\nbash "$ROOT/.gaia/scripts/$slug.sh"\nrun_guard named-guard\n' >"$tree/.gaia/tests/runner.sh"
+  printf 'exit 0\n' >"$tree/.gaia/scripts/named-guard.sh"
+  printf 'exit 0\n' >"$tree/.gaia/scripts/unnamed.sh"
+  git -C "$tree" init -q
+  git -C "$tree" add -A
+  run bash "$WALK" "$tree"
+  [ "$status" -eq 0 ]
+  grep -qx 'missing .gaia/tests/runner.sh' <<<"$output"
+  grep -qx 'missing .gaia/scripts/named-guard.sh' <<<"$output"
+  grep -qx 'missing .gaia/scripts/unnamed.sh' <<<"$output" && return 1
+  true
+}
+
 @test "the walk reports an unprotected script a protected settings file's command runs" {
   local tree="$BATS_TEST_TMPDIR/tree"
   mkdir -p "$tree/.claude/hooks/lib" "$tree/.gaia/scripts" "$tree/apps/web" "$tree/tools"
@@ -87,4 +108,20 @@ setup() {
   grep -qx 'missing tools/nested.sh' <<<"$output"
   grep -qx 'missing tools/assigned.sh' <<<"$output"
   grep -qx 'unresolved .claude/hooks/h.sh "$scripts/nowhere-lib.sh"' <<<"$output"
+}
+
+@test "the walk follows a script run as a directory variable joined to a path variable" {
+  local tree="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$tree/.claude/hooks/lib" "$tree/.gaia/scripts" "$tree/apps/web" "$tree/tools"
+  cp -R "$REPO_ROOT/.claude/hooks/lib/." "$tree/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.gaia/scripts/autonomy-lib.sh" "$REPO_ROOT/.gaia/scripts/main-root-lib.sh" "$tree/.gaia/scripts/"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$REPO_ROOT/.gaia/packages.json" "$tree/.gaia/"
+  cp "$REPO_ROOT/apps/web/gaia.package.json" "$tree/apps/web/"
+  printf '#!/usr/bin/env bash\nCHECKER="tools/joined.sh"\nbash "$STAGING/$CHECKER" "$STAGING"\n' >"$tree/.claude/hooks/h.sh"
+  printf 'exit 0\n' >"$tree/tools/joined.sh"
+  git -C "$tree" init -q
+  git -C "$tree" add -A
+  run bash "$WALK" "$tree"
+  [ "$status" -eq 0 ]
+  grep -qx 'missing tools/joined.sh' <<<"$output"
 }

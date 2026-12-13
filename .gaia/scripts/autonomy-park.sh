@@ -29,7 +29,7 @@
 #   4. writes the parked marker (the data file's `marker_file`) in the run
 #      folder: {schema, reason, branch, pr, head, parked_at}, branch null on
 #      a detached HEAD, and removes the tree's pending-park marker
-#      (autonomy_pending_park_file), which a refused second park removes too
+#      (autonomy_pending_park_file), which a refused second park leaves
 #   5. prints one line telling Claude what to do next
 #
 # On the default branch or a detached HEAD there is no work branch to push and
@@ -232,7 +232,6 @@ fi
 
 mkdir -p "$run_directory" || park_fail "cannot create the run folder $run_directory"
 if [ "$local_only" = 1 ] && [ -e "$marker_file" ]; then
-  release_hold
   park_fail "a park is already pending on $park_place ($marker_file), and this park would overwrite its saved question; an interactive /gaia-next takes it up and removes its marker" 2
 fi
 rm -f "$marker_file" || park_fail "cannot remove the earlier parked marker $marker_file"

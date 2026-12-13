@@ -14,17 +14,19 @@
 # gaia-maintainer) after `.`, `source`, `bash`, `sh`, `node` or `exec`, or as
 # the first word of a command, quoted or not, behind a directory variable, or
 # when a line assigns a path ending in .sh, .mjs, .js or .cjs (not the CLI
-# bundle) to a variable the file names, quoted, after one of those words.
+# bundle) to a variable the file names, quoted, after one of those words,
+# alone or behind a directory variable.
 # The directory part is resolved against the script's own folder and the repo
 # root, whichever names a tracked file. Behind a directory variable it falls
 # back to every tracked file outside a test, tests, __tests__ or fixtures folder
 # whose path ends in it; a file name built from a variable stands for every
 # tracked file it can spell, in any folder. One that still resolves to nothing,
 # with a folder or a hyphenated file name, is printed as
-# `unresolved <file> <token>`.
+# `unresolved <file> <token>`. `.gaia/scripts/$slug.sh` stands for the guards
+# the file names on its `run_guard <slug>` lines, never for every script.
 #
-# Scoped out: .gaia/cli/src (the bundle is what runs). Maintainer-only:
-# .gaia/tests is release-excluded wholesale.
+# Scoped out: .gaia/cli/src (the bundle is what runs), and `x.sh`, the
+# placeholder a lint message prints.
 
 # The grep patterns hold a literal $ on purpose.
 # shellcheck disable=SC2016
@@ -63,9 +65,15 @@ resolve() {
   token=${token//\'/}
   tail=${token##*\}}
   case "$tail" in
-    "$token") tail=$(sed -E 's#^\$[A-Za-z_][A-Za-z0-9_]*##' <<<"$token") ;;
+    "$token") tail=$(sed -E 's#^\$([A-Za-z_][A-Za-z0-9_]*|[0-9])##' <<<"$token") ;;
   esac
   tail=${tail#/}
+  case "$tail" in
+    .gaia/scripts/'$slug.sh')
+      sed -n -E 's#^[^\#]*run_guard ([a-z0-9-]+).*#.gaia/scripts/\1.sh#p' "$root/$1" | sort -u
+      return 0
+      ;;
+  esac
   for candidate in "$directory/$tail" "$tail"; do
     candidate=$(normalize "$candidate")
     if is_tracked "$candidate"; then
@@ -96,8 +104,8 @@ references() {
     grep -E "(^|[[:space:]])$variable=" "$root/$1" |
       grep -o -E '"?[$A-Za-z0-9_{}./-]*\.(sh|mjs|js|cjs)"?'
   done < <(grep -v -E '^[[:space:]]*#' "$root/$1" 2>/dev/null |
-    grep -o -E '(^|[;&|(`[:space:]])(\.|source|bash|sh|node|exec)[[:space:]]+"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?"' |
-    sed -E 's/.*"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?"/\1/' | sort -u)
+    grep -o -E '(^|[;&|(`[:space:]])(\.|source|bash|sh|node|exec)[[:space:]]+"(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?"' |
+    sed -E 's/.*\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?"/\1/' | sort -u)
   grep -v -E '^[[:space:]]*#' "$root/$1" 2>/dev/null |
     grep -o -E "(^|[;&|(\`[:space:]]|\\\$\\()(\\.|source|bash|sh|node|exec)?[[:space:]]*[\"']?[\$A-Za-z0-9_{}./-]*(\\.(sh|mjs|js|cjs)|\\.gaia/cli/gaia(-maintainer)?)[\"']?([[:space:]]|\$|[;)|&,])" |
     grep -o -E "[\"']?[\$A-Za-z0-9_{}./-]*(\\.(sh|mjs|js|cjs)|\\.gaia/cli/gaia(-maintainer)?)[\"']?" | sort -u
@@ -144,13 +152,16 @@ while [ "$index" -lt "${#queue[@]}" ]; do
   index=$((index + 1))
   case "$seen" in *$'\n'"$file"$'\n'*) continue ;; esac
   seen="$seen$file"$'\n'
-  case "$file" in .gaia/cli/src/* | .gaia/tests/*) continue ;; esac
+  case "$file" in .gaia/cli/src/*) continue ;; esac
   autonomy_protected_match "$file" "$globs" || printf 'missing %s\n' "$file"
   while IFS= read -r token; do
     [ -n "$token" ] || continue
     targets=$(resolve "$file" "$token")
     if [ -z "$targets" ]; then
-      case "$token" in *'$'*/*.* | *'$'*[a-z]-*.*) printf 'unresolved %s %s\n' "$file" "$token" ;; esac
+      case "$token" in
+        */x.sh\" | */x.sh) ;;
+        *'$'*/*.* | *'$'*[a-z]-*.*) printf 'unresolved %s %s\n' "$file" "$token" ;;
+      esac
       continue
     fi
     while IFS= read -r target; do

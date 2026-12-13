@@ -395,7 +395,8 @@ no_side_effects() {
   [ ! -e "$GH_LOG" ]
 }
 
-@test "on a detached HEAD it saves the state, the tree and the marker in the session's run folder, with no push and no comment, and refuses a second park there" {
+# bats test_tags=protected
+@test "a detached HEAD park saves state, tree and marker in the session's run folder with no push or comment, and a refused second park, there or on the default branch, leaves the sweep's hold" {
   git -C "$WORK" checkout -q --detach feat/12-park-me
   local folder="$WORK/.gaia/local/runs/session-park-session" head
   head="$(git -C "$WORK" rev-parse HEAD)"
@@ -409,11 +410,28 @@ no_side_effects() {
   grep -qx -- "- Head: $head" "$folder/STATE.md"
   grep -qx -- "- Tree: $(cd "$WORK" && pwd -P) (detached HEAD)" "$folder/STATE.md"
   grep -qx -- "- Resume: $(jq -r .reasons.question.detached_resume "$REASONS")" "$folder/STATE.md"
+  # A hold the sweep set after the first park: a refused park must not lift it.
+  local physical hold
+  physical=$(cd -P "$WORK" && pwd -P)
+  hold="$physical/.gaia/local/protected/autonomy-pending-park/${physical//\//+}"
+  mkdir -p "${hold%/*}"
+  printf '{}\n' >"$hold"
   CLAUDE_CODE_SESSION_ID=park-session park --reason question --detail second
   [ "$status" -eq 2 ]
   [[ "$output" == *"a park is already pending on a detached HEAD"* ]]
+  [ -e "$hold" ]
   grep -qF -- 'second' "$folder/STATE.md" && return 1
   [ -e "$folder/$(jq -r .marker_file "$REASONS")" ]
+  # The default branch is the other place a second park is refused.
+  git -C "$WORK" checkout -q main
+  park --reason question --detail first
+  [ "$status" -eq 0 ]
+  # The first park lifted the earlier hold; the sweep sets one again.
+  printf '{}\n' >"$hold"
+  park --reason question --detail second
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"a park is already pending on the default branch"* ]] || return 1
+  [ -e "$hold" ]
 }
 
 @test "--root parks the named tree when the working directory is a different repository" {

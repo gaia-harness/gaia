@@ -152,3 +152,7 @@ else
   printf "✅ No changed files -- skipping lint-staged\n\n"
   printf "\x1b[0m"
 fi
+
+# Again, over what the steps above staged: the CLI bundle and lint-staged's
+# fixes are not in the index the first check read.
+if [ -f "$SWEEP" ]; then bash "$SWEEP" --commit-check || exit 1; fi
