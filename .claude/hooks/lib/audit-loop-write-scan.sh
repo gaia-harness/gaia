@@ -326,7 +326,7 @@ shell_scan() {
   done
   bare_pieces[${#bare_pieces[@]}]="$bare_piece"
   local IFS=''
-  SCAN_BARE="${bare_pieces[*]}"
+  SCAN_BARE="${bare_pieces[*]+"${bare_pieces[*]}"}"
   [ -z "$open_quote" ] || SCAN_SOUND=0
   return 0
 }

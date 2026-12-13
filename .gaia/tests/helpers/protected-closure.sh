@@ -31,7 +31,7 @@ root=$(cd "$1" && pwd -P) || exit 2
 globs=$(autonomy_protected_globs "$root") || exit 2
 [ -n "$globs" ] || exit 2
 
-tracked=$(git -C "$root" ls-files) || exit 2
+tracked=$(git -C "$root" ls-files -z | tr '\0' '\n') || exit 2
 
 is_tracked() { grep -qxF -- "$1" <<<"$tracked"; }
 

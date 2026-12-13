@@ -239,7 +239,7 @@ load_specs() {
 specs_cache_write() {
   [ ! -f "$SPECS_CACHE" ] || return 0
   local line output=''
-  for line in "${SPECS[@]}"; do output="$output${line#:(glob)}"$'\n'; done
+  for line in ${SPECS[@]+"${SPECS[@]}"}; do output="$output${line#:(glob)}"$'\n'; done
   printf '%s' "$output" >"$SPECS_CACHE.$$" && mv -f "$SPECS_CACHE.$$" "$SPECS_CACHE"
   return 0
 }
@@ -303,13 +303,13 @@ baseline_write() {
       path=${record:3}
       state=$(file_state "$tree" "$path" -w) || return 1
       stream="$stream$path"$'\t'"$state"$'\n'
-    done < <(git -C "$tree" status --porcelain=v1 -z --untracked-files=all --no-renames -- "${SPECS[@]}" && printf '%s\0' "$SWEEP_LIST_END")
+    done < <(git -C "$tree" status --porcelain=v1 -z --untracked-files=all --no-renames -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
     [ "${record-}" = "$SWEEP_LIST_END" ] || return 1
     while IFS= read -r -d '' path; do
       [ "$path" != "$SWEEP_LIST_END" ] || break
       state=$(file_state "$tree" "$path" -w) || return 1
       stream="$stream$path"$'\t'"$state"$'\n'
-    done < <(git -C "$tree" ls-files -z --others --ignored --exclude-standard -- "${SPECS[@]}" && printf '%s\0' "$SWEEP_LIST_END")
+    done < <(git -C "$tree" ls-files -z --others --ignored --exclude-standard -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
     [ "$path" = "$SWEEP_LIST_END" ] || return 1
   fi
   jq -n --arg head "$head" --arg stream "$stream" '{
@@ -471,7 +471,7 @@ sweep() {
     path=${record:3}
     case "$code" in DD | AU | UD | UA | DU | AA | UU) conflicted="$conflicted"$'\n'"- $tree/$path" ;; esac
     candidates="$candidates$path"$'\n'
-  done < <(git -C "$tree" status --porcelain=v1 -z --untracked-files=all --no-renames -- "${SPECS[@]}" && printf '%s\0' "$SWEEP_LIST_END")
+  done < <(git -C "$tree" status --porcelain=v1 -z --untracked-files=all --no-renames -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
   [ "${record-}" = "$SWEEP_LIST_END" ] || return 1
   if [ -n "$conflicted" ] && operation_in_progress "$tree"; then
     CONFLICTED="$CONFLICTED$conflicted"
@@ -481,7 +481,7 @@ sweep() {
   while IFS= read -r -d '' path; do
     [ "$path" != "$SWEEP_LIST_END" ] || break
     case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
-  done < <(git -C "$tree" ls-files -z --others --ignored --exclude-standard -- "${SPECS[@]}" && printf '%s\0' "$SWEEP_LIST_END")
+  done < <(git -C "$tree" ls-files -z --others --ignored --exclude-standard -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
   [ "$path" = "$SWEEP_LIST_END" ] || return 1
 
   while IFS= read -r line; do
@@ -495,7 +495,7 @@ sweep() {
     while IFS= read -r -d '' path; do
       [ "$path" != "$SWEEP_LIST_END" ] || break
       case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
-    done < <(git -C "$tree" diff --name-only -z --no-renames "$base_head" "$head" -- "${SPECS[@]}" && printf '%s\0' "$SWEEP_LIST_END")
+    done < <(git -C "$tree" diff --name-only -z --no-renames "$base_head" "$head" -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
     [ "$path" = "$SWEEP_LIST_END" ] || return 1
   fi
 
