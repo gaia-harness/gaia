@@ -111,22 +111,28 @@ const namesBase = (text: string, target: string, base: string): boolean => {
 // names files without calling them, so a fix could drop an entry unasked.
 const PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
 
+// Whether Markdown `text` holds a command that runs the module `target`, as
+// agent and skill instructions do.
+const runsModule = (text: string, target: string): boolean =>
+  new RegExp(
+    String.raw`(?<![\w-])(?:node|bun|tsx)\s+["']?(?:\./)?${escaped(target)}(?![\w/-]|\.\w)`
+  ).test(text.replaceAll(VARIABLE_ROOT, ''));
+
 /**
  * Whether `text`, the content of `importer`, names the file `target`. A module
  * is named only by its path or an import that resolves to it, never by its
- * basename, which unrelated files share. A Markdown page that cites a module
- * calls it in no way, so it never names one.
+ * basename, which unrelated files share. Markdown calls a module only by
+ * running it, so a page that just cites one never names it.
  */
 export const namesFile = (
   text: string,
   importer: string,
   target: string
 ): boolean => {
-  if (
-    PATH_LIST.test(importer) ||
-    (isModulePath(target) && path.posix.extname(importer) === '.md')
-  ) {
-    return false;
+  if (PATH_LIST.test(importer)) return false;
+
+  if (isModulePath(target) && path.posix.extname(importer) === '.md') {
+    return runsModule(text, target);
   }
 
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ''), target)) return true;

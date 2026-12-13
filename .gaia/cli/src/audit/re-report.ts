@@ -48,6 +48,26 @@ const addOnce = ({state}: FlowContext, finding: Finding): void => {
   if (!state.findings.includes(finding)) state.findings.push(finding);
 };
 
+// The findings the narrow plan carries from the earlier run.
+const carriedFindings = ({state: {tier: plan}}: FlowContext) =>
+  plan === undefined || plan.tier === 'full' ? [] : plan.priorFindings;
+
+/** Whether an earlier run carried a finding under `id`, so it is not new. */
+export const isCarried = (context: FlowContext, {id}: Finding): boolean =>
+  carriedFindings(context).some((prior) => prior.id === id);
+
+/**
+ * Whether a carried finding was a Critical or Major that run had already sent
+ * to a fix, so its re-report is not challenged a second time.
+ */
+export const isCarriedJudged = (context: FlowContext, {id}: Finding): boolean =>
+  carriedFindings(context).some(
+    (prior) =>
+      prior.id === id &&
+      (prior.outcome === 'fixed' || prior.outcome === 'scope-exceeded') &&
+      isCriticalOrMajor(prior)
+  );
+
 // The finding an earlier run left under the id `entry` echoes, which the narrow
 // plan carries, rebuilt as this run's; the caller adds it once it accepts the
 // re-report. The record holds no scenario or category, so `entry` gives them.
@@ -56,11 +76,9 @@ const adoptCarried = (
   entry: Record<string, unknown>,
   tracked: TrackedIndex | undefined
 ): Finding | undefined => {
-  const plan = context.state.tier;
-  const prior =
-    plan === undefined || plan.tier === 'full' ?
-      undefined
-    : plan.priorFindings.find((finding) => finding.id === entry.id);
+  const prior = carriedFindings(context).find(
+    (finding) => finding.id === entry.id
+  );
 
   if (prior?.id === undefined) return undefined;
 

@@ -7,7 +7,7 @@ import picomatch from 'picomatch';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
-import {absorbReReport, namedSeverity} from './re-report.js';
+import {absorbReReport, isCarried, namedSeverity} from './re-report.js';
 import {
   branchFiles,
   growIndex,
@@ -357,15 +357,16 @@ export const runReview = async (
 
     if (raw !== undefined) {
       const findings = addFindings(context, step, raw);
+      const raised = findings.filter((finding) => !isCarried(context, finding));
 
       logEvent(context, {
         bySeverity: Object.fromEntries(
           severities.map((tier) => [
             tier,
-            findings.filter((finding) => finding.severity === tier).length,
+            raised.filter((finding) => finding.severity === tier).length,
           ])
         ),
-        findings: findings.length,
+        findings: raised.length,
         kind: 'review',
         range,
         step,

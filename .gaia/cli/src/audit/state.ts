@@ -321,8 +321,9 @@ export type FlowContext = {
 };
 
 /** Critical and Major findings are challenged and can reach the judge. */
-export const isCriticalOrMajor = (finding: Finding): boolean =>
-  finding.severity === 'Critical' || finding.severity === 'Major';
+export const isCriticalOrMajor = (
+  finding: Pick<Finding, 'severity'>
+): boolean => finding.severity === 'Critical' || finding.severity === 'Major';
 
 /** Appends one event to the audit's log through a flow context. */
 export const logEvent = (

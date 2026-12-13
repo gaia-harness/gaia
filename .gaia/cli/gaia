@@ -29876,9 +29876,15 @@ var isReopenable = ({ file: file2, outcome, refutation }) => (outcome === "recor
 var addOnce = ({ state }, finding) => {
   if (!state.findings.includes(finding)) state.findings.push(finding);
 };
+var carriedFindings = ({ state: { tier: plan } }) => plan === void 0 || plan.tier === "full" ? [] : plan.priorFindings;
+var isCarried = (context, { id }) => carriedFindings(context).some((prior) => prior.id === id);
+var isCarriedJudged = (context, { id }) => carriedFindings(context).some(
+  (prior) => prior.id === id && (prior.outcome === "fixed" || prior.outcome === "scope-exceeded") && isCriticalOrMajor(prior)
+);
 var adoptCarried = (context, entry, tracked2) => {
-  const plan = context.state.tier;
-  const prior = plan === void 0 || plan.tier === "full" ? void 0 : plan.priorFindings.find((finding2) => finding2.id === entry.id);
+  const prior = carriedFindings(context).find(
+    (finding2) => finding2.id === entry.id
+  );
   if (prior?.id === void 0) return void 0;
   const trackedFile = trackedPath(prior.file, tracked2);
   const finding = {
@@ -31637,14 +31643,15 @@ var runReview = async (context, { label, scope, step }, range) => {
     const raw = result.isOk ? lastJsonArray(result.result) : void 0;
     if (raw !== void 0) {
       const findings = addFindings(context, step, raw);
+      const raised = findings.filter((finding) => !isCarried(context, finding));
       logEvent(context, {
         bySeverity: Object.fromEntries(
           severities.map((tier) => [
             tier,
-            findings.filter((finding) => finding.severity === tier).length
+            raised.filter((finding) => finding.severity === tier).length
           ])
         ),
-        findings: findings.length,
+        findings: raised.length,
         kind: "review",
         range,
         step
@@ -32056,9 +32063,13 @@ var namesBase = (text, target, base) => {
   });
 };
 var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
+var runsModule = (text, target) => new RegExp(
+  String.raw`(?<![\w-])(?:node|bun|tsx)\s+["']?(?:\./)?${escaped(target)}(?![\w/-]|\.\w)`
+).test(text.replaceAll(VARIABLE_ROOT, ""));
 var namesFile = (text, importer, target) => {
-  if (PATH_LIST.test(importer) || isModulePath(target) && path31.posix.extname(importer) === ".md") {
-    return false;
+  if (PATH_LIST.test(importer)) return false;
+  if (isModulePath(target) && path31.posix.extname(importer) === ".md") {
+    return runsModule(text, target);
   }
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target)) return true;
   const base = path31.posix.basename(target);
@@ -34219,12 +34230,12 @@ var runWorthiness = async (context) => {
     if (elements === void 0) return;
   }
   const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
-  const unjudged = elements.filter(({ route }) => route === "evaluate").length;
+  const unjudged2 = elements.filter(({ route }) => route === "evaluate").length;
   for (const element2 of pending) settleAsLeftover(context, element2);
   context.state.testValue = {
-    checked: elements.length - unjudged,
+    checked: elements.length - unjudged2,
     recorded: pending.length,
-    ...unjudged > 0 ? { unjudged } : {}
+    ...unjudged2 > 0 ? { unjudged: unjudged2 } : {}
   };
   logEvent(context, {
     kind: "worthiness",
@@ -34336,6 +34347,7 @@ var fixAndHold = async (flow, label, findings) => {
   flow.heldOut.push(...fix.heldOut);
   return fix;
 };
+var unjudged = (context, findings) => findings.filter((finding) => !isCarriedJudged(context, finding));
 var withReopened = async (context, review) => {
   const { findings } = context.state;
   const fixed = findings.filter((finding) => finding.outcome === "fixed");
@@ -34354,7 +34366,7 @@ var withReopened = async (context, review) => {
   ];
   return {
     found: [.../* @__PURE__ */ new Set([...openFindings(fixed), ...unchallenged])],
-    unchallenged
+    unchallenged: unjudged(context, unchallenged)
   };
 };
 var reviewFix = async (flow, step, fix) => {
@@ -34539,7 +34551,7 @@ var runFlow = async (context, steps = flowSteps) => {
   context.state.reviewedHead = context.preAuditHead;
   const isLightDone = routed.route === "light" && await lightRoute(flow, findings);
   if (!isLightDone) {
-    await steps.challengeFindings(context, findings);
+    await steps.challengeFindings(context, unjudged(context, findings));
     await boundedFix(flow, findings, {
       label: "review",
       maximumFixReviews: MAXIMUM_FIX_REVIEWS
@@ -35791,7 +35803,7 @@ var refutedSection = (findings) => {
 };
 
 // src/audit/record-tier-fields.ts
-var carriedFindings = (published) => {
+var carriedFindings2 = (published) => {
   const plan = published.tier;
   const narrow = plan === void 0 || plan.tier === "full" ? void 0 : plan;
   const unreported = (narrow?.priorFindings ?? []).filter(
@@ -35810,7 +35822,7 @@ var tierFields = (published) => {
   return {
     ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
     findings: [
-      ...carriedFindings(published),
+      ...carriedFindings2(published),
       ...recheckFindings(published.findings)
     ],
     pr_reviewed: prReviewedHead !== void 0,
@@ -35878,7 +35890,7 @@ var tierLines = (summary) => {
   const plan = summary.tier;
   if (plan === void 0 || plan.tier === "full") return [];
   const since = `\`${plan.ancestor.slice(0, 9)}\``;
-  const carried = carriedFindings(summary).length;
+  const carried = carriedFindings2(summary).length;
   return [
     plan.tier === "delta" ? `Re-audit of the changes since ${since}: an earlier run reviewed the rest.` : `Re-audit, prose only since ${since}: every change is Markdown proven prose only, so no code review ran.`,
     ...carried === 0 ? [] : [
