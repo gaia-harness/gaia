@@ -77,7 +77,8 @@ const confirmedForRepair = (
 
 // `found` adds to a review's findings the ones its re-reports reopened (that fix
 // did not hold) or raised to Critical or Major. A reopened one that this run
-// sent to a fix, or that an earlier run challenged, is not challenged again, so
+// sent to a fix, or that an earlier run challenged and sent to a fix, is not
+// challenged again, so
 // only the new and the raised are; a Minor was never challenged, so a reopened
 // one that is raised is too, as is a settled one the raise reopened.
 const withReopened = async (

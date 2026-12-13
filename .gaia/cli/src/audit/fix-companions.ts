@@ -102,7 +102,7 @@ export const changelogScopeCheck = (
   if (untracked === undefined || tracked === undefined) {
     return new FixAbandoned(
       'changelog: git could not list what the fix changed',
-      'the fix to CHANGELOG.md could not be checked'
+      'git could not list what the fix changed, so any CHANGELOG.md edit it made could not be checked'
     );
   }
 

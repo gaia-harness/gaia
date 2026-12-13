@@ -31980,7 +31980,7 @@ var changelogScopeCheck = (context) => {
   if (untracked === void 0 || tracked2 === void 0) {
     return new FixAbandoned(
       "changelog: git could not list what the fix changed",
-      "the fix to CHANGELOG.md could not be checked"
+      "git could not list what the fix changed, so any CHANGELOG.md edit it made could not be checked"
     );
   }
   if (untracked.includes(CHANGELOG)) {

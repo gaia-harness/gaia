@@ -5,7 +5,8 @@
  * for a shared name the entry renamed, its follow-through
  * (`fix-follow-through.ts`) and the release companions
  * (`fix-companions.ts`). A finding that names no file (a final-gate repair
- * among them) takes the pull request's changed files in place of one.
+ * among them) takes the pull request's changed files and those the run's
+ * committed fixes changed in place of one.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
