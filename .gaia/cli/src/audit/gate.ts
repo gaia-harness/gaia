@@ -234,9 +234,7 @@ const tierSteps = (
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
 
   // The round measures line growth from the head the audit started on, so it
-  // charges the fixer only for its own growth: measured from the PR's base, an
-  // author's growth left the fixer's next few lines to trip it, and its repair
-  // was a split.
+  // charges the fixer only for its own growth, never the author's.
   const harnessSteps = maintainerFixTierSteps.map((step) => ({
     ...step,
     env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead},

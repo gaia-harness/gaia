@@ -274,7 +274,7 @@ const fixAndCommit = async (
  * outside the prose check and a finding about the PR body are recorded, never
  * fixed, and one on a path the fixer may not edit is settled without a fixer
  * call (`routeUnfixable`). Before it commits, the tree must pass
- * `fixTreeChecks` and the scope budget; a failure abandons the fix.
+ * `fixTreeChecks`, the CHANGELOG check and the scope budget; a failure abandons the fix.
  */
 export const runFix = async (
   context: FlowContext,
