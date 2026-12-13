@@ -242,9 +242,7 @@ const proseLoop = async (
   let span: FixOutcome | undefined;
 
   if (budget.checksLeft === 0) {
-    throw park(
-      `the prose check has none of its ${MAXIMUM_PROSE_ROUNDS} rounds left to read ${range}`
-    );
+    throw park(`the prose check has no rounds left to read ${range}`);
   }
 
   let round = 0;

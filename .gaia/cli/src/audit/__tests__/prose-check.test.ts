@@ -151,7 +151,7 @@ describe('runProseCheck', () => {
       'recorded',
     ]);
     await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
-      'none of its 3 rounds left'
+      'no rounds left'
     );
     expect(calls).toEqual(['prose-check-head-1']);
   });
