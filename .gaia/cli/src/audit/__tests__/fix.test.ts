@@ -365,7 +365,7 @@ describe('runFix', () => {
 
       expect(specs[1]?.resume).toBeUndefined();
       expect(specs[1]?.prompt).toContain(specs[0]?.prompt);
-      expect(specs[1]?.prompt).toContain('An earlier call returned no session');
+      expect(specs[1]?.prompt).toContain('No earlier call returned a session');
       expect(specs[1]?.label).toBe('Fix (second pass, restart)');
       expect(specs[1]?.prompt).not.toContain('You changed no file');
       expect(specs[1]?.prompt).not.toContain('The verifier refused');
@@ -902,7 +902,7 @@ describe('the security writer', () => {
     await runFix(flowContext(effects, call), 'round-1', [finding()]);
 
     expect(specs[2]?.prompt).toContain(
-      `never edit or declare them (none means none): ${testFile}`
+      `never edit or declare them: ${testFile}`
     );
   });
 
