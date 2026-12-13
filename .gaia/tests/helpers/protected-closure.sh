@@ -16,9 +16,11 @@
 # bundle) to a variable the file names, quoted, after one of those words.
 # The directory part is resolved against the script's own folder and the repo
 # root, whichever names a tracked file. Behind a directory variable it falls
-# back to every tracked file outside a tests or fixtures folder whose path ends
-# in it; one that still resolves to nothing, with a folder or a hyphenated file
-# name, is printed as `unresolved <file> <token>`.
+# back to every tracked file outside a test, tests, __tests__ or fixtures folder
+# whose path ends in it; a file name built from a variable stands for every
+# tracked file it can spell, in any folder. One that still resolves to nothing,
+# with a folder or a hyphenated file name, is printed as
+# `unresolved <file> <token>`.
 #
 # Scoped out: .gaia/cli/src (the bundle is what runs). Maintainer-only:
 # .gaia/tests is release-excluded wholesale.
