@@ -382,8 +382,8 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
 @test "cost: with the switch off the gate costs no more than a bare bash start, give or take 10 ms" {
   local payload bare hook
   payload=$(jq -nc --arg cwd "$MAIN" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {file_path: ($cwd + "/.claude/hooks/x.sh")}}')
-  bare=$(median_ms 9 feed "$payload" /dev/null)
-  hook=$(median_ms 9 feed "$payload" "$HOOK")
+  bare=$(cpu_ms 20 feed "$payload" /dev/null)
+  hook=$(cpu_ms 20 feed "$payload" "$HOOK")
   [ "$((hook - bare))" -le 10 ]
 }
 
@@ -391,6 +391,6 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   local payload elapsed
   switch_on
   payload=$(jq -nc --arg cwd "$MAIN" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {file_path: ($cwd + "/.claude/hooks/x.sh")}}')
-  elapsed=$(median_ms 7 feed "$payload" "$HOOK")
+  elapsed=$(cpu_ms 7 feed "$payload" "$HOOK")
   [ "$elapsed" -le 200 ]
 }

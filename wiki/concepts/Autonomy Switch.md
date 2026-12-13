@@ -92,9 +92,9 @@ GAIA's own repo keeps the entries only it has under a third key, `maintainerRoot
 Two hooks hold the set. Neither reads a command's text.
 
 - **The edit arm** (`.claude/hooks/autonomy-gate.sh`): an Edit, Write, MultiEdit or NotebookEdit path in the set is denied with the park command, so the write never happens.
-- **The sweep** (`.claude/hooks/autonomy-sweep.sh`): judges what a call did to the set on disk, before every tool call, after every Bash call, and at the session's edges. The first call under each content of the switch file records every tree's HEAD and its uncommitted protected content, so the human's uncommitted work is trusted. A change no commit explains is saved to git's object database, the trusted content is restored, and the run parks: the refusal names the saved blob and the command that reapplies it. Until the park runs, every call but a read and the park command is refused. The hook header states what counts as explained.
+- **The sweep** (`.claude/hooks/autonomy-sweep.sh`): judges what a call did to the set on disk, before every tool call, after every Bash call, and at the session's edges. The first call under each content of the switch file records every tree's HEAD and its uncommitted protected content, so the human's uncommitted work is trusted. A change no commit explains is saved to git's object database, the trusted content is restored, and the run parks: the refusal names the saved blob and the command that reapplies it. Until the park runs, every call but a read and the park command is refused. A branch carrying an unexplained commit to the set is parked without a push. The hook header states what counts as explained.
 
-A worktree session's sweep also covers the main checkout, so a human who edits a protected file in the main checkout during an unattended run parks every unattended worktree session, and the edit is restored (its content kept as a blob). Commit it first, or turn the switch off.
+A worktree session's sweep also covers the main checkout, once per call at PreToolUse: a write into the main checkout during a call is caught at the next call's PreToolUse, as a background writer's is. So a human who edits a protected file in the main checkout during an unattended run parks every unattended worktree session, and the edit is restored (its content kept as a blob). Commit it first, or turn the switch off.
 
 Any error the sweep cannot verify past (a failed git call, an unreadable baseline) refuses the call and parks. With the switch file present and `jq` missing, every call but a read is refused, since without `jq` the switch cannot be read and reading it as off would turn the gate off.
 
@@ -121,6 +121,6 @@ With `may_merge` not `true`, `.claude/hooks/pr-merge-audit-check.sh` denies ever
 - `eval` and `bash -c` wrappers
 - a script Claude writes that never names the file
 
-None of them reaches the rest of the protected set while the switch is live: the sweep judges the effect on disk ([[#Self-governing files]]).
+None of them reaches the rest of the protected set while the switch is live: the sweep judges the effect on disk ([[#Self-governing files]]). The sweep's own baseline is also held in git under `refs/gaia/`, so removing or rewriting it refuses and parks.
 
 `NotebookEdit` is not a write path: it refuses any file that is not `.ipynb`.

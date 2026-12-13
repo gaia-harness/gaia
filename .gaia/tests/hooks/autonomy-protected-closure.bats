@@ -23,7 +23,7 @@ setup() {
   local entries closure
   run bash "$WALK" "$REPO_ROOT"
   [ "$status" -eq 0 ]
-  grep '^missing ' <<<"$output" && return 1
+  grep -E '^(missing|unresolved) ' <<<"$output" && return 1
   entries=$(sed -n 's/^entries \([0-9][0-9]*\)$/\1/p' <<<"$output")
   closure=$(sed -n 's/^closure \([0-9][0-9]*\)$/\1/p' <<<"$output")
   # The walk read the set's scripts and followed references out of them.
@@ -49,4 +49,23 @@ setup() {
   [ "$status" -eq 0 ]
   grep -qx 'missing tools/sourced.sh' <<<"$output"
   grep -qx 'missing tools/run.sh' <<<"$output"
+}
+
+@test "the walk follows a callee behind a directory variable or a variable run, and reports one it cannot resolve" {
+  local tree="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$tree/.claude/hooks/lib" "$tree/.gaia/scripts" "$tree/apps/web" "$tree/tools"
+  cp -R "$REPO_ROOT/.claude/hooks/lib/." "$tree/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.gaia/scripts/autonomy-lib.sh" "$REPO_ROOT/.gaia/scripts/main-root-lib.sh" "$tree/.gaia/scripts/"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$REPO_ROOT/.gaia/packages.json" "$tree/.gaia/"
+  cp "$REPO_ROOT/apps/web/gaia.package.json" "$tree/apps/web/"
+  printf '#!/usr/bin/env bash\n. "$scripts/nested.sh"\nrunner="$root/tools/assigned.sh"\nbash "$runner"\nbash "$scripts/nowhere-lib.sh"\n' >"$tree/.claude/hooks/h.sh"
+  printf 'x=1\n' >"$tree/tools/nested.sh"
+  printf 'exit 0\n' >"$tree/tools/assigned.sh"
+  git -C "$tree" init -q
+  git -C "$tree" add -A
+  run bash "$WALK" "$tree"
+  [ "$status" -eq 0 ]
+  grep -qx 'missing tools/nested.sh' <<<"$output"
+  grep -qx 'missing tools/assigned.sh' <<<"$output"
+  grep -qx 'unresolved .claude/hooks/h.sh "$scripts/nowhere-lib.sh"' <<<"$output"
 }

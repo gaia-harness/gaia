@@ -82,6 +82,13 @@ no_side_effects() {
   grep -qx -- '- PR: #34' "$RUN_DIRECTORY/STATE.md"
 }
 
+@test "a conflicted autonomy-lib.sh does not stop the park" {
+  printf '<<<<<<< HEAD\n' >"$WORK/.gaia/scripts/autonomy-lib.sh"
+  park --reason question --detail 'resolve the conflict'
+  [ "$status" -eq 0 ]
+  [ -f "$MARKER" ]
+}
+
 # bats test_tags=protected
 @test "an audit child is refused before any input check or side effect; the same call without the marker parks" {
   GAIA_AUDIT_CHILD=1 park --reason merge-ready --pr 34

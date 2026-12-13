@@ -167,7 +167,10 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   shell 'printf x > .claude/rules/r.md && git commit -qam change'
   post 'git commit -qam change'
   blocked
+  # The change is committed, so the restore is not just HEAD's own content.
+  [ "$(git -C "$TREE" show HEAD:.claude/rules/r.md)" = x ]
   [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
+  [ "$(git -C "$TREE" show :.claude/rules/r.md)" = rule ]
 }
 
 # bats test_tags=protected
@@ -314,27 +317,284 @@ bash_call_passes() {
 @test "cost: with the switch off the sweep costs no more than a bare bash start, give or take 10 ms" {
   rm -f "$TREE/.gaia/local/protected/autonomy.json"
   payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: "ls"}}')
-  bare=$(median_ms 9 feed "$payload" /dev/null)
-  hook=$(median_ms 9 feed "$payload" "$SWEEP")
+  bare=$(cpu_ms 20 feed "$payload" /dev/null)
+  hook=$(cpu_ms 20 feed "$payload" "$SWEEP")
   [ "$((hook - bare))" -le 10 ]
 }
 
 @test "cost: with the switch on a Bash call's two sweeps stay within 250 ms, one within 200 ms" {
   pre_payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: "ls"}}')
   post_payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {command: "ls"}}')
-  before=$(median_ms 7 feed "$pre_payload" "$SWEEP")
-  after=$(median_ms 7 feed "$post_payload" "$SWEEP")
+  before=$(cpu_ms 7 feed "$pre_payload" "$SWEEP")
+  after=$(cpu_ms 7 feed "$post_payload" "$SWEEP")
   [ "$before" -le 200 ]
   [ "$((before + after))" -le 250 ]
 }
 
 @test "cost: a new epoch records twenty trees within 3 s" {
   for index in $(seq 1 19); do git -C "$TREE" worktree add -q "$TREE/.claude/worktrees/t$index" -b "t$index"; done
-  start=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')
+  new_epoch
+  payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {file_path: "x"}}')
+  elapsed=$(cpu_ms 1 feed "$payload" "$SWEEP")
+  [ "$(wc -l <"$(find "$TREE/.gaia/local/protected/autonomy-baseline" -name trees)" | tr -d ' ')" = 20 ]
+  [ "$elapsed" -le 3000 ]
+}
+
+# bats test_tags=protected
+@test "an amended commit, author date and all, is not an explanation: the file, the index and the push are held" {
+  git -C "$TREE" checkout -q -b feature
+  printf 'app 2\n' >"$TREE/apps/web/src/app.ts"
+  GIT_AUTHOR_DATE='2001-01-01T00:00:00Z' git -C "$TREE" commit -qam app
   new_epoch
   pre Read '{"file_path": "x"}'
-  end=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')
   silent
-  [ "$(wc -l <"$(find "$TREE/.gaia/local/protected/autonomy-baseline" -name trees)" | tr -d ' ')" = 20 ]
-  [ "$((end - start))" -le 3000 ]
+  shell 'printf x > .claude/rules/r.md && git commit -qa --amend --no-edit'
+  post 'git commit -qa --amend --no-edit'
+  blocked
+  [[ "$(reason)" == *"the park does not push it"* ]]
+  [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
+  [ "$(git -C "$TREE" show :.claude/rules/r.md)" = rule ]
+  run env -u GAIA_AUDIT_CHILD bash "$TREE/.gaia/scripts/autonomy-park.sh" --reason question --detail 'held' --root "$TREE" </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"not pushed"* ]]
+  run git -C "$ORIGIN" rev-parse -q --verify refs/heads/feature
+  [ "$status" -ne 0 ]
+  # A later commit on top buries the held one below the tip: the branch still
+  # carries it.
+  git -C "$TREE" commit -q --allow-empty -m 'later work'
+  run env -u GAIA_AUDIT_CHILD bash "$TREE/.gaia/scripts/autonomy-park.sh" --reason question --detail 'held' --root "$TREE" </dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"not pushed"* ]]
+  run git -C "$ORIGIN" rev-parse -q --verify refs/heads/feature
+  [ "$status" -ne 0 ]
+}
+
+# bats test_tags=protected
+@test "a staged-only protected change is unstaged, and a rebase of the branch's own protected commit passes" {
+  shell 'printf x > .claude/rules/r.md && git add .claude/rules/r.md && git show HEAD:.claude/rules/r.md > .claude/rules/r.md'
+  post 'git add .claude/rules/r.md'
+  blocked
+  [ "$(git -C "$TREE" show :.claude/rules/r.md)" = rule ]
+  rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+  git -C "$TREE" checkout -q -b feature
+  printf 'project 2\n' >"$TREE/CLAUDE.md"
+  git -C "$TREE" commit -qam branch-rule
+  git -C "$TREE" checkout -q main
+  printf 'app 2\n' >"$TREE/apps/web/src/app.ts"
+  git -C "$TREE" commit -qam app
+  git -C "$TREE" checkout -q feature
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  shell 'git rebase -q main'
+  post 'git rebase -q main'
+  silent
+}
+
+# bats test_tags=protected
+@test "a merge of a main commit made after the epoch began passes with no origin/HEAD" {
+  git -C "$TREE" remote set-head origin -d
+  # Newer git would put origin/HEAD back on the fetch below.
+  git -C "$TREE" config remote.origin.followRemoteHEAD never
+  git -C "$TREE" checkout -q -b feature
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  clone="$BATS_TEST_TMPDIR/clone"
+  git clone -q "$ORIGIN" "$clone"
+  printf 'rule 2\n' >"$clone/.claude/rules/r.md"
+  git -C "$clone" -c user.email=t@t -c user.name=t commit -qam rule
+  git -C "$clone" push -q origin main
+  shell 'git fetch -q origin && git merge -q --no-edit origin/main'
+  post 'git merge -q --no-edit origin/main'
+  silent
+  [ "$(cat "$TREE/.claude/rules/r.md")" = 'rule 2' ]
+}
+
+# bats test_tags=protected
+@test "a worktree first swept after the run committed in it does not trust that commit" {
+  shell 'git worktree add -q .claude/worktrees/wt -b wt'
+  ln -s "$TREE/.gaia/local" "$TREE/.claude/worktrees/wt/.gaia/local"
+  printf x >"$TREE/.claude/worktrees/wt/.claude/rules/r.md"
+  git -C "$TREE/.claude/worktrees/wt" commit -qam wip
+  pre Read '{"file_path": "x"}' "$TREE/.claude/worktrees/wt"
+  denied
+  [ "$(cat "$TREE/.claude/worktrees/wt/.claude/rules/r.md")" = rule ]
+}
+
+# bats test_tags=protected
+@test "a removed or rewritten baseline refuses and parks, never starts over from disk" {
+  shell 'printf x > .claude/rules/r.md; cd .gaia/local/protected && rm -rf autonomy-baseline'
+  pre Read '{"file_path": "x"}'
+  denied
+  [[ "$(reason)" == *"cannot verify the protected set"* ]]
+  held
+  local base="$TREE/.gaia/local/protected/autonomy-baseline" case_name epoch tree_file specs_file blob
+  # Each case alters the epoch's record, with a protected file changed on disk,
+  # so that a sweep trusting what it finds would let the change stand.
+  for case_name in \
+    "baseline folder removed" \
+    "epoch folder removed" \
+    "tree record removed" \
+    "tree record removed and unlisted" \
+    "tree record rewritten to hold the changed content" \
+    "protected set rewritten to leave the changed path out"; do
+    echo "case: $case_name"
+    printf 'rule\n' >"$TREE/.claude/rules/r.md"
+    rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+    new_epoch
+    pre Read '{"file_path": "x"}'
+    silent || return 1
+    epoch=$(find "$base" -mindepth 1 -maxdepth 1 -type d)
+    tree_file=$(find "$epoch" -name '*.json')
+    specs_file=$(find "$epoch" -name 'specs-*')
+    [ -f "$tree_file" ] || return 1
+    [ -f "$specs_file" ] || return 1
+    printf 'x\n' >"$TREE/.claude/rules/r.md"
+    case "$case_name" in
+      "baseline folder removed") rm -rf "$base" ;;
+      "epoch folder removed") rm -rf "$epoch" ;;
+      "tree record removed") rm "$tree_file" ;;
+      "tree record removed and unlisted")
+        rm "$tree_file"
+        : >"$epoch/trees"
+        ;;
+      "tree record rewritten to hold the changed content")
+        blob=$(git -C "$TREE" hash-object -w .claude/rules/r.md)
+        jq --arg blob "$blob" '{blob: $blob, mode: "100644"} as $state
+          | .paths[".claude/rules/r.md"] = ($state + {index: $state})' "$tree_file" >"$tree_file.new"
+        mv "$tree_file.new" "$tree_file"
+        ;;
+      "protected set rewritten to leave the changed path out") printf 'CLAUDE.md\n' >"$specs_file" ;;
+    esac
+    pre Read '{"file_path": "x"}'
+    denied || return 1
+    [[ "$(reason)" == *"cannot verify the protected set"* ]] || return 1
+    held || return 1
+    # With the hold lifted the next call is refused too: nothing started over.
+    rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+    pre Read '{"file_path": "x"}'
+    denied || return 1
+    [[ "$(reason)" == *"cannot verify the protected set"* ]] || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a worktree whose .gaia/local is a real directory still finds the live switch" {
+  git -C "$TREE" worktree add -q "$TREE/.claude/worktrees/wt" -b wt
+  mkdir -p "$TREE/.claude/worktrees/wt/.gaia/local"
+  # Only the main checkout holds a switch.
+  [ -f "$TREE/.gaia/local/protected/autonomy.json" ]
+  [ ! -L "$TREE/.claude/worktrees/wt/.gaia/local" ]
+  [ ! -e "$TREE/.claude/worktrees/wt/.gaia/local/protected/autonomy.json" ]
+  printf x >"$TREE/.claude/worktrees/wt/.claude/rules/r.md"
+  hook_event "$TREE/.claude/worktrees/wt/.claude/hooks/autonomy-sweep.sh" PreToolUse Read '{"file_path": "x"}' "$TREE/.claude/worktrees/wt"
+  denied
+  # The refusal is the live switch acting on the change, not a sweep that
+  # failed closed without reading it.
+  grep -qF -- '.claude/rules/r.md' <<<"$(reason)"
+  grep -qF -- 'cannot verify the protected set' <<<"$(reason)" && return 1
+  grep -qF -- 'cannot be resolved' <<<"$(reason)" && return 1
+  [ "$(cat "$TREE/.claude/worktrees/wt/.claude/rules/r.md")" = rule ]
+}
+
+# bats test_tags=protected
+@test "a change seen while git holds the index lock is not restored over, and refuses" {
+  printf x >"$TREE/.claude/rules/r.md"
+  : >"$TREE/.git/index.lock"
+  pre Read '{"file_path": "x"}'
+  denied
+  [[ "$(reason)" == *"cannot verify the protected set"* ]]
+  [ "$(cat "$TREE/.claude/rules/r.md")" = x ]
+  rm -f "$TREE/.git/index.lock"
+}
+
+# bats test_tags=protected
+@test "a conflicted protected path does not stop the other protected paths being restored" {
+  git -C "$TREE" checkout -q -b side
+  printf 'side\n' >"$TREE/.claude/rules/r.md"
+  git -C "$TREE" commit -qam side
+  git -C "$TREE" checkout -q main
+  printf 'main\n' >"$TREE/.claude/rules/r.md"
+  git -C "$TREE" commit -qam main
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  shell 'git merge -q side; printf x > CLAUDE.md' || true
+  post 'git merge -q side'
+  blocked
+  [ "$(cat "$TREE/CLAUDE.md")" = project ]
+  grep -q '^<<<<<<<' "$TREE/.claude/rules/r.md"
+}
+
+# bats test_tags=protected
+@test "when the pending-park marker cannot be written, the refusal stops the session" {
+  : >"$TREE/.gaia/local/protected/autonomy-pending-park"
+  shell 'printf x > .claude/rules/r.md'
+  post 'printf x > .claude/rules/r.md'
+  blocked
+  [ "$(jq -r .continue <<<"$output")" = false ]
+}
+
+# bats test_tags=protected
+@test "a restored executable is reapplied executable, and in a path with a space the park command passes the hold" {
+  local spaced="$BATS_TEST_TMPDIR/my tree"
+  mv "$TREE" "$spaced"
+  TREE=$(cd -P "$spaced" && pwd -P)
+  SWEEP="$TREE/.claude/hooks/autonomy-sweep.sh"
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  shell 'printf x > .claude/hooks/new.sh; chmod +x .claude/hooks/new.sh'
+  post 'printf x > .claude/hooks/new.sh'
+  blocked
+  command=$(reason | sed -n 's/^.*a human can reapply it with: //p' | head -n 1)
+  (cd / && bash -c "$command")
+  [ -x "$TREE/.claude/hooks/new.sh" ]
+  rm "$TREE/.claude/hooks/new.sh"
+  park=$(reason | sed -n "s/^.*Park this run: \(.*\) (add --pr.*$/\1/p" | head -n 1)
+  [ -n "$park" ]
+  pre Bash "$(jq -nc --arg c "$park" '{command: $c}')"
+  silent
+  run env -u GAIA_AUDIT_CHILD bash -c "$park" </dev/null
+  [ "$status" -eq 0 ]
+  held && return 1
+  true
+}
+
+# bats test_tags=protected
+@test "a user settings change while the switch is live is blocked at ConfigChange" {
+  run env bash -c 'printf "%s" "$1" | bash "$2"' _ "$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "ConfigChange", source: "user_settings"}')" "$SWEEP"
+  blocked
+  # The refusal is of the settings change itself, not a sweep that failed closed.
+  [[ "$(reason)" == *"user_settings"* ]]
+}
+
+# bats test_tags=protected
+@test "a held run lets through only a command whose script is the tree's own autonomy-park.sh" {
+  local own="$TREE/.gaia/scripts/autonomy-park.sh" command
+  shell 'printf x > .claude/rules/r.md'
+  post 'printf x > .claude/rules/r.md'
+  blocked
+  held
+  for command in \
+    "bash $BATS_TEST_TMPDIR/other/.gaia/scripts/autonomy-park.sh --reason question --detail x" \
+    "bash $TREE/.claude/worktrees/wt/.gaia/scripts/autonomy-park.sh --reason question --detail x" \
+    "bash $TREE/apps/web/.gaia/scripts/autonomy-park.sh --reason question --detail x" \
+    "bash $own.bak --reason question --detail x" \
+    "bash $TREE/apps/web/src/other.sh $own --reason question --detail x"; do
+    echo "refused case: $command"
+    pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
+    denied || return 1
+    [[ "$(reason)" == *"has not parked yet"* ]] || return 1
+  done
+  # The same hold lets the tree's own script through, so the refusals above are
+  # about which script is named.
+  for command in \
+    "bash $own --reason question --detail x" \
+    "bash \"$own\" --reason question --detail x"; do
+    echo "allowed case: $command"
+    pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
+    silent || return 1
+  done
 }

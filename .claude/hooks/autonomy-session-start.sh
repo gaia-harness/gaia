@@ -16,8 +16,20 @@ trap 'exit 0' ERR
 here="${BASH_SOURCE[0]}"
 case "$here" in */*) here="${here%/*}" ;; *) here=. ;; esac
 
+# Switch-off fast exit, before any read or load. This tree's .gaia/local
+# answers only when it links to the main checkout's, or the tree is the main
+# checkout; any other tree goes on to the resolver.
+tree="$here/../.."
+if [ ! -e "$tree/.gaia/local/protected/autonomy.json" ]; then
+  if [ -L "$tree/.gaia/local" ] || { [ -d "$tree/.gaia/local" ] && [ -d "$tree/.git" ]; }; then
+    exit 0
+  fi
+fi
+
 payload=$(cat) || payload=""
 
+# shellcheck source=../../.gaia/scripts/main-root-lib.sh
+. "$here/../../.gaia/scripts/main-root-lib.sh" 2>/dev/null || exit 0
 # shellcheck source=../../.gaia/scripts/autonomy-lib.sh
 . "$here/../../.gaia/scripts/autonomy-lib.sh" 2>/dev/null || exit 0
 

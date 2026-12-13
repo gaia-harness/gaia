@@ -8,11 +8,14 @@
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
-  HOOK="${HOOK_UNDER_TEST:-$REPO_ROOT/.claude/hooks/autonomy-session-start.sh}"
   FIX=$(cd "$(mktemp -d "$BATS_TEST_TMPDIR/fix.XXXXXX")" && pwd -P)
   MAIN="$FIX/main"
   WORKTREE="$FIX/wt"
-  mkdir -p "$MAIN"
+  mkdir -p "$MAIN/.claude" "$MAIN/.gaia"
+  # The hook finds the switch from its own path, so it runs from the fixture.
+  cp -R "$REPO_ROOT/.claude/hooks" "$MAIN/.claude/hooks"
+  cp -R "$REPO_ROOT/.gaia/scripts" "$MAIN/.gaia/scripts"
+  HOOK="${HOOK_UNDER_TEST:-$MAIN/.claude/hooks/autonomy-session-start.sh}"
   git -C "$MAIN" init -q -b main
   git -C "$MAIN" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init
   git -C "$MAIN" worktree add -q "$WORKTREE" -b feat

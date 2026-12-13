@@ -91,18 +91,15 @@ reason() { jq -r '.hookSpecificOutput.permissionDecisionReason // .hookSpecificO
 # held: the tree's pending-park marker stands.
 held() { [ -n "$(find "$TREE/.gaia/local/protected/autonomy-pending-park" -type f 2>/dev/null)" ]; }
 
-# median_ms <runs> <command...>: the median wall time of the command, in ms.
-median_ms() {
-  local runs=$1 start end
+# cpu_ms <runs> <command...>: the mean CPU time (user plus system, the
+# command's children included) of one run, in ms. CPU time, not wall time, so a
+# cost bound holds on a machine loaded by parallel suites.
+cpu_ms() {
+  local runs=$1 TIMEFORMAT='%3U %3S'
   shift
-  local -a times=()
-  for _ in $(seq 1 "$runs"); do
-    start=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000000')
-    "$@" >/dev/null 2>&1
-    end=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000000')
-    times+=($(((end - start) / 1000)))
-  done
-  printf '%s\n' "${times[@]}" | sort -n | sed -n "$(((runs + 1) / 2))p"
+  {
+    time for _ in $(seq 1 "$runs"); do "$@" >/dev/null 2>&1; done
+  } 2>&1 | awk -v runs="$runs" '{printf "%d\n", ($1 + $2) * 1000 / runs}'
 }
 
 # feed <payload> <hook>: one hook run under /bin/bash, the shell macOS hooks get.
