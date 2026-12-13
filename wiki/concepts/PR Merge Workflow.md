@@ -150,7 +150,7 @@ Once `gaia audit run` has ended `audit clean` on the current head, or the PR is 
 <!-- gaia:maintainer-only:start -->
 ## CHANGELOG gate (maintainer-only)
 
-Does this PR's change belong in `CHANGELOG.md` under `## [Unreleased]`? The gate runs at two moments, both on the main thread; the audit never edits `CHANGELOG.md`. GAIA's `CHANGELOG.md` is release-excluded, so this gate and every entry it produces are GAIA-team-only and reach no adopter clone.
+Does this PR's change belong in `CHANGELOG.md` under `## [Unreleased]`? The gate runs at two moments, both on the main thread; the audit edits `CHANGELOG.md` only to correct an `## [Unreleased]` line its own fix made false. GAIA's `CHANGELOG.md` is release-excluded, so this gate and every entry it produces are GAIA-team-only and reach no adopter clone.
 
 **Before `gaia audit run`: decide and land.** Judge worthiness by the lists below and, when worthy, write the entry and commit it before the verification, beside the worthiness step ([[#Before the first audit: verify your own work]]). The draft PR is already open, so its number is known for the `(#<PR>)` reference.
 
