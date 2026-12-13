@@ -36,6 +36,7 @@
 .gaia/cli/src/scaffold/service.ts	test/mocks/	Package-relative paths resolved against the package directory from the registry.
 .gaia/cli/templates/route/page.stories.tsx.tmpl	'test/stubs'	Import specifier resolved by the generated package's tsconfig paths, not a root file path.
 .gaia/cli/src/scaffold/layer.ts	app/services/	Package-relative paths resolved against the package directory from the registry.
+.gaia/cli/src/audit/names-file.ts	replace(/^~\//, 'app/')	Expands a `~/` import specifier to its package-relative tail, matched against the importer's own package.
 .gaia/cli/src/init/configure-data-layer.ts	app/	Package-relative paths joined to the package directory from the registry.
 .gaia/cli/src/init/configure-data-layer.ts	.storybook/	Package-relative paths joined to the package directory from the registry.
 .gaia/cli/src/init/configure-data-layer.ts	vite.config.ts	Package-relative paths joined to the package directory from the registry.

@@ -8,7 +8,7 @@ tags: [concept, audit, review]
 
 # Audit Driver
 
-`gaia audit run --pr <n>` is the pre-merge audit: one command that reviews the pull request, fixes the Critical and Major findings it raises (Minors are recorded for follow-up), runs the gates, waits for CI, and publishes one verdict. When to run it and what to do with its verdict is [[PR Merge Workflow#Run the audit]]; this page describes what it does, and that section lists its output lines and exit codes.
+`gaia audit run --pr <n>` is the pre-merge audit: one command that reviews the pull request, fixes the Critical and Major findings it raises (Minors outside the prose check are recorded for follow-up), runs the gates, waits for CI, and publishes one verdict. When to run it and what to do with its verdict is [[PR Merge Workflow#Run the audit]]; this page describes what it does, and that section lists its output lines and exit codes.
 
 ## Before any model call
 
