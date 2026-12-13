@@ -6,6 +6,7 @@
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {FixAbandoned} from './fix-abandoned.js';
+import {readHead} from './fix-head.js';
 import {listTrackedChanges, listUntrackedPaths} from './fix-session.js';
 import type {FlowContext} from './state.js';
 import {git, isRecord, showAt} from './step-helpers.js';
@@ -44,7 +45,7 @@ const parseManifest = (
 const isNewFileAnswer = (context: FlowContext): boolean => {
   const read = (file: string): string | undefined =>
     context.effects.readFile(path.join(context.root, file)) ?? undefined;
-  const before = parseManifest(showAt(context, 'HEAD', MANIFEST) ?? '');
+  const before = parseManifest(readHead(context, MANIFEST) ?? '');
   const after = parseManifest(read(MANIFEST) ?? '');
 
   if (before === undefined || after === undefined) return false;
@@ -58,8 +59,7 @@ const isNewFileAnswer = (context: FlowContext): boolean => {
       .filter((file) => !(file in before.files))
       .every(
         (file) =>
-          showAt(context, 'HEAD', file) === undefined &&
-          read(file) !== undefined
+          readHead(context, file) === undefined && read(file) !== undefined
       )
   );
 };
@@ -85,11 +85,27 @@ const unreleasedSpan = (
   return {first: start + 1, last: next === -1 ? lines.length : next};
 };
 
-const HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
+
+// A list item or a heading opens an entry; any other line continues one, so a
+// rewording may wrap. A new entry written as a bare paragraph is not caught.
+const ENTRY_OPENER = /^\s*(?:[-*+]|#+)\s/;
+
+// Whether the diff leaves more entries than it found.
+const addsEntry = (diff: string): boolean => {
+  const openers = (sign: string): number =>
+    diff
+      .split('\n')
+      .filter(
+        (line) => line.startsWith(sign) && ENTRY_OPENER.test(line.slice(1))
+      ).length;
+
+  return openers('+') > openers('-');
+};
 
 /**
  * Abandons the fix when it changed CHANGELOG.md outside `## [Unreleased]`,
- * added lines to it, or created one: the fixer may correct the entry its own
+ * added an entry to it, or created one: the fixer may correct the entry its own
  * change made false, never a released section, and never write a new entry.
  */
 export const changelogScopeCheck = (
@@ -143,7 +159,6 @@ export const changelogScopeCheck = (
         []
       : [
           {
-            added: hunk[3] === undefined ? 1 : Number(hunk[3]),
             removed: hunk[2] === undefined ? 1 : Number(hunk[2]),
             start: Number(hunk[1]),
           },
@@ -158,20 +173,21 @@ export const changelogScopeCheck = (
     );
   }
 
-  // More lines than it replaced is a new line, a pure insertion included.
-  if (hunks.some(({added, removed}) => added > removed)) {
+  if (addsEntry(diff.stdout)) {
     return new FixAbandoned(
-      'changelog: an added line',
-      'a fix added lines to CHANGELOG.md'
+      'changelog: an added entry',
+      'a fix added an entry to CHANGELOG.md'
     );
   }
 
-  // A change must leave the heading itself alone.
+  // A change must leave the heading itself alone. A pure insertion goes in
+  // after `start`, so it may follow the heading.
   const isInside = hunks.every(
     ({removed, start}) =>
       span !== undefined &&
-      start > span.first &&
-      start + removed - 1 <= span.last
+      (removed === 0 ?
+        start >= span.first && start <= span.last
+      : start > span.first && start + removed - 1 <= span.last)
   );
 
   return isInside ? undefined : (

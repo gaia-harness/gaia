@@ -1,8 +1,8 @@
 /** Which of a fix's declared renames widen its scope budget. */
 import path from 'node:path';
+import {readHead} from './fix-head.js';
 import {hasWord} from './names-file.js';
 import type {FlowContext} from './state.js';
-import {showAt} from './step-helpers.js';
 
 export type Rename = {from: string; to: string};
 
@@ -37,7 +37,7 @@ export const heldRenames = (
 
   const texts = files.map((file) => ({
     after: context.effects.readFile(path.join(context.root, file)) ?? '',
-    before: showAt(context, 'HEAD', file) ?? '',
+    before: readHead(context, file) ?? '',
   }));
 
   return renames.filter(

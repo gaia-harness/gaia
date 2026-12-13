@@ -16,6 +16,9 @@ const SHARED_STEMS: readonly string[] = ['CLAUDE', 'index', 'README', 'SKILL'];
 // A quoted token with no space in it, so a comment's apostrophe pairs nothing.
 const QUOTED = /["'`]([^\s"'`]+)["'`]/g;
 
+// The non-relative specifiers the packages' path aliases and imports resolve.
+const ALIASED = /^(?:~\/|#|test\/)/;
+
 const escaped = (text: string): string =>
   text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 
@@ -58,6 +61,9 @@ const resolvesTo = (
       withoutModuleExtension(joined.replace(/\/$/, ''))
     );
   }
+
+  // Any other quoted path that merely ends like a module imports nothing.
+  if (!ALIASED.test(specifier)) return false;
 
   // `~/x` is the package's `app/x`; `#x` and a bare `test/x` sit under the
   // package root.

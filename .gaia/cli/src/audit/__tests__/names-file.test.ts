@@ -22,6 +22,21 @@ describe('a path with no folder of its own', () => {
   });
 });
 
+describe('a quoted path that is not an import', () => {
+  test.each([
+    ['only a matching suffix', 'audit/state', false],
+    ['a package imports alias', '#src/audit/state', true],
+  ])('%s', (_kind, specifier, isNamed) => {
+    expect(
+      namesFile(
+        `x('${specifier}');\n`,
+        'cli/src/audit/__tests__/x.test.ts',
+        'cli/src/audit/state.ts'
+      )
+    ).toBe(isNamed);
+  });
+});
+
 describe('a Markdown file naming a module', () => {
   test.each([
     ['a command that runs it', `node ${MODULE} --root .\n`, true],

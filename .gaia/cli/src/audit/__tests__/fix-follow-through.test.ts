@@ -98,6 +98,19 @@ describe('the follow-through a fix may make', () => {
     }
   );
 
+  test('a wiki page naming another file of the same basename parks', async () => {
+    const {run, target} = fixAlso('wiki/Other.md', {
+      headFiles: {
+        ...HEAD_FILES,
+        'src/init/a.ts': '',
+        'wiki/Other.md': 'See `src/init/a.ts`.\n',
+      },
+    });
+
+    await run.catch(() => {});
+    expect(target.outcome).toBe('scope-exceeded');
+  });
+
   test('a fix that also changes a test importing a caller through ~/ commits', async () => {
     const {run} = fixAlso('apps/web/app/routes/b.test.tsx', {
       headFiles: APP_FILES,

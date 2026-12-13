@@ -153,7 +153,7 @@ const readEntries = (
 };
 
 /** One path past the budget and the findings it is charged to. */
-type Overrun = {file: string; findings: Finding[]};
+type Overrun = {file: string; findings: Finding[]; isUnclaimed: boolean};
 
 const overruns = (
   session: FixSession,
@@ -210,11 +210,12 @@ const overruns = (
         })
       )
     ) {
-      // A path nobody claims cannot be charged to one finding among several.
+      // A path nobody claims cannot be named for one finding among several, but
+      // each is marked, so an accept of the park settles it on a later head.
       found.push({
         file,
-        findings:
-          claimants.length > 0 || budgeted.length === 1 ? candidates : [],
+        findings: candidates,
+        isUnclaimed: claimants.length === 0 && budgeted.length > 1,
       });
     }
   }
@@ -316,7 +317,7 @@ export const checkFixBudget = (
   if (first === undefined) return;
 
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
-  const [named] = first.findings;
+  const named = first.isUnclaimed ? undefined : first.findings[0];
   // Any security target hides the path: the fixer may list a file it touched
   // for that repair under another finding's entry. So does a security finding
   // the run holds on that file, though this fix does not target it.
@@ -352,7 +353,13 @@ export const maintainerFixerPrompts = (context: FlowContext): string => {
     path.join(context.machineryRoot, '.gaia/audit/prompts'),
   ]);
 
-  if (listed.exitCode !== 0) return '';
+  // Going on without the instructions would drop them with nothing to show it.
+  if (listed.exitCode !== 0) {
+    throw new FixAbandoned(
+      `fixer prompts: ${listed.stderr.trim().slice(-300)}`,
+      "the fixer's maintainer instructions could not be listed"
+    );
+  }
 
   return listed.stdout
     .split('\n')

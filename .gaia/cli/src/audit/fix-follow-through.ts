@@ -3,7 +3,6 @@
  * tests and direct callers: a wiki page whose text the fix may make false, and
  * a test that imports a direct caller.
  */
-import path from 'node:path';
 import {listHead, readHead} from './fix-head.js';
 import {
   hasPath,
@@ -24,14 +23,26 @@ export type FollowThroughFacts = {
   text: string;
 };
 
-// The shortest spelling that points at `anchor`: a name many folders share
-// takes its folder.
-const citedName = (anchor: string): string => {
-  const base = path.posix.basename(anchor);
+// The shortest trailing spelling of `anchor` that no other tracked file ends
+// with; a name many folders share takes its folder even when unique. Undefined
+// when every trailing spelling is shared, leaving only the whole path.
+const citedName = (
+  anchor: string,
+  tracked: readonly string[]
+): string | undefined => {
+  const segments = anchor.split('/');
+  const shortest =
+    isSharedName(anchor) || segments.at(-1) === 'package.json' ? 2 : 1;
 
-  return isSharedName(anchor) || base === 'package.json' ?
-      `${path.posix.basename(path.posix.dirname(anchor))}/${base}`
-    : base;
+  return segments
+    .map((_, index) => segments.slice(index).join('/'))
+    .toReversed()
+    .slice(shortest - 1)
+    .find((name) =>
+      tracked.every(
+        (file) => file === anchor || !`/${file}`.endsWith(`/${name}`)
+      )
+    );
 };
 
 // A page cites a module by its bare name as often as by its path. A page that
@@ -39,14 +50,22 @@ const citedName = (anchor: string): string => {
 // which holds the prose that names the literals the pull request's diff
 // touches; a page neither reaches stays out.
 const isWikiFollowThrough = (
+  context: FlowContext,
   page: string,
   {anchors, listed, text}: FollowThroughFacts
-): boolean =>
-  WIKI_PAGE.test(page) &&
-  (listed.has(page) ||
-    anchors.some(
-      (anchor) => hasPath(text, anchor) || hasWord(text, citedName(anchor))
-    ));
+): boolean => {
+  if (!WIKI_PAGE.test(page)) return false;
+
+  if (listed.has(page)) return true;
+
+  const tracked = listHead(context);
+
+  return anchors.some((anchor) => {
+    const name = citedName(anchor, tracked);
+
+    return hasPath(text, anchor) || (name !== undefined && hasWord(text, name));
+  });
+};
 
 // A test that reaches an anchor through a module that imports it tests that
 // caller, so a change to the caller's behavior can make it false.
@@ -75,4 +94,5 @@ export const isFollowThrough = (
   file: string,
   facts: FollowThroughFacts
 ): boolean =>
-  isWikiFollowThrough(file, facts) || isCallerTest(context, file, facts);
+  isWikiFollowThrough(context, file, facts) ||
+  isCallerTest(context, file, facts);

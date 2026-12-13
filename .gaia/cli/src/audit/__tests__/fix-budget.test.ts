@@ -683,7 +683,25 @@ describe('what spends no budget, and what cannot be charged', () => {
     expect(context.state.fixes[0]?.outcome).toContain('could not list');
   });
 
-  test('a path no finding claims parks without marking any scope-exceeded', async () => {
+  test('a rename whose file git cannot read abandons the fix, not parks it', async () => {
+    const world = newWorld({headFiles: HEAD_FILES, unreadable: ['src/a.ts']});
+    const {context, run, target} = await fixWith(['src/a.ts', 'src/d.ts'], {
+      entries: [
+        {
+          changed_paths: ['src/a.ts', 'src/d.ts'],
+          disposition: 'fixed',
+          renamed: [{from: 'oldName', to: 'newName'}],
+        },
+      ],
+      world,
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: false});
+    expect(context.state.fixes[0]?.outcome).toContain('could not read');
+    expect(target.outcome).not.toBe('scope-exceeded');
+  });
+
+  test('a path no finding claims parks with every finding scope-exceeded', async () => {
     const targets = [finding(), finding({file: 'src/b.ts', id: 'review#2'})];
     const world = newWorld({headFiles: HEAD_FILES});
     const effects = worldEffects(world);
@@ -698,7 +716,10 @@ describe('what spends no budget, and what cannot be charged', () => {
     );
 
     expect(stop.message).toContain('no finding claims the change');
-    expect(targets.map((target) => target.outcome)).toEqual(['open', 'open']);
+    expect(targets.map((target) => target.outcome)).toEqual([
+      'scope-exceeded',
+      'scope-exceeded',
+    ]);
   });
 });
 
@@ -871,13 +892,15 @@ const manifestText = (files: Record<string, string>): string =>
 /** A fix that also rewrites the release manifest to hold `added`. */
 const manifestFix = async (
   added: Record<string, string>,
-  isMaintainerRepo: boolean
+  isMaintainerRepo: boolean,
+  unreadable: string[] = []
 ) => {
   const world = newWorld({
     headFiles: {
       ...HEAD_FILES,
       '.gaia/manifest.json': manifestText({'src/a.ts': 'owned'}),
     },
+    unreadable,
   });
   const effects = worldEffects(world);
 
@@ -909,6 +932,15 @@ describe('the release companions', () => {
     const stop = await park(manifestFix(added, isMaintainerRepo));
 
     expect(stop.message).toContain('scope budget');
+  });
+
+  test('a manifest git cannot read abandons the fix', async () => {
+    await expect(
+      manifestFix({'src/new.ts': 'owned'}, true, ['.gaia/manifest.json'])
+    ).resolves.toMatchObject({
+      abandoned: {message: expect.stringContaining('could not read')},
+      isCommitted: false,
+    });
   });
 
   test('a CHANGELOG.md the fix creates abandons it', async () => {
@@ -1026,10 +1058,30 @@ describe('the CHANGELOG companion', () => {
   });
 
   test('a new Unreleased entry abandons the fix', async () => {
-    const {context, run} = await changelogFix('@@ -5,0 +6,3 @@\n');
+    const {context, run} = await changelogFix(
+      '@@ -5,0 +6,3 @@\n+\n+- a new entry\n+\n'
+    );
 
     await expect(run).resolves.toMatchObject({isCommitted: false});
-    expect(context.state.fixes[0]?.outcome).toContain('added lines');
+    expect(context.state.fixes[0]?.outcome).toContain('added an entry');
+  });
+
+  test('a rewording that wraps onto a second line commits', async () => {
+    const {run} = await changelogFix(
+      '@@ -5 +5,2 @@\n-- an entry the fix made false\n+- an entry, reworded\n+  and wrapped\n'
+    );
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  // Line 7 is the first released heading, so this lands under it.
+  test('a line inserted after the section abandons the fix', async () => {
+    const {run} = await changelogFix('@@ -7,0 +8 @@\n+  more\n');
+
+    await expect(run).resolves.toMatchObject({
+      abandoned: {message: expect.stringContaining('Unreleased')},
+      isCommitted: false,
+    });
   });
 
   test('an edit to a released section abandons the fix', async () => {
@@ -1057,6 +1109,24 @@ describe('the release-manifest line', () => {
     await expect(fixerPrompt(true)).resolves.toContain(
       '/tree/.gaia/cli/gaia-maintainer release manifest --ship <path>'
     );
+  });
+
+  test('a prompt folder that cannot be listed abandons the fix before the fixer', async () => {
+    const effects = worldEffects(newWorld());
+    const {run} = effects;
+
+    effects.run = (command, args, options) =>
+      command === 'ls' && args.at(-1)?.endsWith('/prompts') === true ?
+        {exitCode: 2, stderr: 'no such directory', stdout: ''}
+      : run(command, args, options);
+    const {call, specs} = scriptedCalls([]);
+    const context = flowContext(effects, call, {isMaintainerRepo: true});
+
+    await expect(
+      runFix(context, 'round-1', [finding()])
+    ).resolves.toMatchObject({isCommitted: false});
+    expect(context.state.fixes[0]?.outcome).toContain('could not be listed');
+    expect(specs).toHaveLength(0);
   });
 
   test('an adopter repo gets no manifest line', async () => {
