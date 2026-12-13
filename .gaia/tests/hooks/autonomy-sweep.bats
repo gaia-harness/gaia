@@ -143,6 +143,35 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
 }
 
 # bats test_tags=protected
+@test "a restore's saved content and the baseline's stored copies survive gc, and a new epoch lets the earlier epoch's go" {
+  local stored saved epoch_refs
+  printf '{"local": 2}\n' >"$TREE/.claude/settings.local.json"
+  stored=$(git -C "$TREE" hash-object -- .claude/settings.local.json)
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  shell 'printf "changed by the run\n" > .claude/rules/r.md'
+  post 'printf "changed by the run\n" > .claude/rules/r.md'
+  blocked
+  saved=$(printf 'changed by the run\n' | git -C "$TREE" hash-object --stdin)
+  git -C "$TREE" gc -q --prune=now
+  for blob in "$stored" "$saved"; do
+    echo "case: $blob"
+    git -C "$TREE" cat-file -e "$blob" || return 1
+    git -C "$TREE" for-each-ref --format='%(objectname)' refs/gaia/autonomy-saved | grep -qx "$blob" || return 1
+  done
+  epoch_refs=$(git -C "$TREE" for-each-ref --format='%(refname)' refs/gaia/autonomy-saved)
+  rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  for reference in $epoch_refs; do
+    git -C "$TREE" rev-parse -q --verify "$reference" >/dev/null && return 1
+  done
+  true
+}
+
+# bats test_tags=protected
 @test "the human's uncommitted protected work is the baseline: a run's change to it is undone back to it, and a restore elsewhere keeps it" {
   printf 'human edit\n' >>"$TREE/CLAUDE.md"
   new_epoch
@@ -227,6 +256,48 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   grep -q '^<<<<<<<' "$TREE/.claude/rules/r.md"
   git -C "$TREE" merge --abort
   [ "$(cat "$TREE/.claude/rules/r.md")" = main ]
+}
+
+# bats test_tags=protected
+@test "a merge of main stopped on a conflict in an unprotected file, or run with --no-commit, keeps main's protected changes" {
+  local clone="$BATS_TEST_TMPDIR/clone"
+  git -C "$TREE" checkout -q -b feature
+  printf 'feature\n' >"$TREE/apps/web/src/app.ts"
+  git -C "$TREE" commit -qam feature
+  git clone -q "$ORIGIN" "$clone"
+  printf 'main\n' >"$clone/apps/web/src/app.ts"
+  printf 'rule 2\n' >"$clone/.claude/rules/r.md"
+  git -C "$clone" -c user.email=t@t -c user.name=t commit -qam main
+  git -C "$clone" push -q origin main
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  git -C "$TREE" fetch -q origin
+
+  echo "case: stopped on the unprotected conflict"
+  shell 'git merge -q --no-edit origin/main' && return 1
+  [ "$(git -C "$TREE" status --porcelain -- apps/web/src/app.ts)" = 'UU apps/web/src/app.ts' ]
+  post 'git merge -q --no-edit origin/main'
+  silent
+  pre Read '{"file_path": "x"}'
+  silent
+  held && return 1
+  [ "$(cat "$TREE/.claude/rules/r.md")" = 'rule 2' ]
+  [ "$(git -C "$TREE" show :.claude/rules/r.md)" = 'rule 2' ]
+  git -C "$TREE" merge --abort
+
+  echo "case: --no-commit"
+  shell 'git merge -q --no-commit -X theirs origin/main'
+  post 'git merge -q --no-commit -X theirs origin/main'
+  silent
+  held && return 1
+  [ "$(git -C "$TREE" show :.claude/rules/r.md)" = 'rule 2' ]
+
+  echo "case: a write that is not the merge's result is still restored"
+  shell 'printf x > .claude/rules/r.md'
+  post 'printf x > .claude/rules/r.md'
+  blocked
+  [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
 }
 
 # bats test_tags=protected
@@ -343,6 +414,31 @@ bash_call_passes() {
   [ "$(wc -l <"$TREE/apps/web/src/long.ts" | tr -d ' ')" = 500 ]
 }
 
+@test "the per-machine react-doctor skill is not swept: its refresh is neither restored nor held, and a sibling skill still is" {
+  local skill
+  printf '**/.claude/skills/react-doctor/\n' >>"$TREE/.gitignore"
+  for skill in .claude/skills/react-doctor apps/web/.claude/skills/react-doctor; do
+    mkdir -p "$TREE/$skill"
+    printf 'old\n' >"$TREE/$skill/SKILL.md"
+  done
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  for skill in .claude/skills/react-doctor apps/web/.claude/skills/react-doctor; do
+    echo "case: $skill refreshed"
+    shell "rm -rf $skill && mkdir -p $skill/references && printf 'new\\n' > $skill/SKILL.md && printf 'more\\n' > $skill/references/r.md" || return 1
+    post "bash .gaia/scripts/install-react-doctor.sh --refresh"
+    silent || return 1
+    held && return 1
+    [ "$(cat "$TREE/$skill/SKILL.md")" = new ] || return 1
+  done
+  echo "case: a sibling skill"
+  shell 'mkdir -p apps/web/.claude/skills/other && printf x > apps/web/.claude/skills/other/SKILL.md'
+  post 'printf x > apps/web/.claude/skills/other/SKILL.md'
+  blocked
+  [ ! -e "$TREE/apps/web/.claude/skills/other/SKILL.md" ]
+}
+
 @test "with the switch off the sweep says nothing and records nothing" {
   rm -f "$TREE/.gaia/local/protected/autonomy.json"
   rm -rf "$TREE/.gaia/local/protected/autonomy-baseline"
@@ -385,23 +481,42 @@ bash_call_passes() {
 
 # bats test_tags=protected
 @test "a listing git command that fails before printing anything refuses and parks" {
-  local shim="$BATS_TEST_TMPDIR/shim" pattern
+  local shim="$BATS_TEST_TMPDIR/shim" pattern when failure
   mkdir -p "$shim"
-  # ls-files fails in the sweep, diff fails once HEAD has moved, then ls-files
-  # fails in a baseline build, which must come last: it leaves no baseline.
-  for pattern in "ls-files -z --others|same epoch" "diff --name-only -z|head moved" "ls-files -z --others|new epoch"; do
-    echo "case: $pattern"
-    printf '#!/bin/sh\ncase " $* " in *" %s "*) exit 128 ;; esac\nexec %s "$@"\n' "${pattern%|*}" "$(command -v git)" >"$shim/git"
-    chmod +x "$shim/git"
-    rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
-    case "${pattern#*|}" in
-      "new epoch") new_epoch ;;
-      "head moved") git -C "$TREE" commit -q --allow-empty -m moved ;;
-    esac
-    hook_event "$SWEEP" PreToolUse Read '{"file_path": "x"}' "$TREE" "$shim:$PATH"
-    denied || return 1
-    [[ "$(reason)" == *"cannot verify the protected set"* ]] || return 1
-    held || return 1
+  # Each listing the sweep reads fails before it prints anything, then after
+  # printing all of it. The sweep's own listings come first, then the ones
+  # read once HEAD has moved, then a baseline build's, which must come last:
+  # they leave no baseline.
+  for pattern in \
+    "status --porcelain=v1|same epoch" \
+    "ls-files -z --others|same epoch" \
+    "diff --raw -z|head moved" \
+    "log --ignore-missing --stdin --format=%H -c|head moved" \
+    "worktree list --porcelain|new epoch" \
+    "status --porcelain=v1|new epoch" \
+    "ls-files -z --others|new epoch"; do
+    for when in before after; do
+      echo "case: $pattern, failing $when its output"
+      failure='exit 128'
+      [ "$when" = before ] || failure="$(command -v git) \"\$@\"; exit 128"
+      printf '#!/bin/sh\ncase " $* " in *" %s "*) %s ;; esac\nexec %s "$@"\n' "${pattern%|*}" "$failure" "$(command -v git)" >"$shim/git"
+      chmod +x "$shim/git"
+      rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+      case "${pattern#*|}" in
+        "new epoch") new_epoch ;;
+        "head moved")
+          # A protected change the default branch explains, so the range
+          # holds a commit and a path to judge.
+          printf 'moved %s\n' "$when$pattern" >"$TREE/.claude/rules/r.md"
+          git -C "$TREE" commit -qam moved
+          git -C "$TREE" push -q origin HEAD:main
+          ;;
+      esac
+      hook_event "$SWEEP" PreToolUse Read '{"file_path": "x"}' "$TREE" "$shim:$PATH"
+      denied || return 1
+      [[ "$(reason)" == *"cannot verify the protected set"* ]] || return 1
+      held || return 1
+    done
   done
   true
 }
@@ -428,6 +543,28 @@ bash_call_passes() {
   [ "$((before + after))" -le 250 ]
 }
 
+@test "cost: after a merge of main that changed forty protected files, a sweep stays within 200 ms" {
+  local clone="$BATS_TEST_TMPDIR/clone" index payload before
+  git clone -q "$ORIGIN" "$clone"
+  for index in $(seq 1 40); do printf 'rule %s\n' "$index" >"$clone/.claude/rules/many-$index.md"; done
+  git -C "$clone" add -A
+  git -C "$clone" -c user.email=t@t -c user.name=t commit -qm many
+  git -C "$clone" push -q origin main
+  git -C "$TREE" checkout -q -b feature
+  payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: "ls"}}')
+  git -C "$TREE" fetch -q origin
+  git -C "$TREE" merge -q --no-edit origin/main
+  feed "$payload" "$SWEEP" >"$BATS_TEST_TMPDIR/first"
+  [ ! -s "$BATS_TEST_TMPDIR/first" ]
+  held && return 1
+  before=$(cpu_ms 5 feed "$payload" "$SWEEP")
+  echo "cpu: $before"
+  [ "$before" -le 200 ]
+  before=$(wall_ms 5 feed "$payload" "$SWEEP")
+  echo "wall: $before"
+  [ "$before" -le 200 ]
+}
+
 @test "cost: a switch file left present but off costs what an absent one does, and loads no library" {
   printf '{"usage_line_five_hour": 80}\n' >"$TREE/.gaia/local/protected/autonomy.json"
   payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: "ls"}}')
@@ -436,17 +573,43 @@ bash_call_passes() {
   [ "$((hook - bare))" -le 10 ]
   # A library that cannot load is never reached: the live switch refuses here.
   printf '<<<<<<< HEAD\n' >"$TREE/.gaia/scripts/autonomy-lib.sh"
-  for state in '{"usage_line_five_hour": 80}' '{"enabled": false, "may_merge": false}'; do
+  spy=$(jq_spy)
+  for state in '{"usage_line_five_hour": 80}' '{"enabled": false, "may_merge": false}' expired; do
     echo "case: $state"
-    printf '%s\n' "$state" >"$TREE/.gaia/local/protected/autonomy.json"
+    if [ "$state" = expired ]; then switch_expired; else printf '%s\n' "$state" >"$TREE/.gaia/local/protected/autonomy.json"; fi
+    rm -f "$BATS_TEST_TMPDIR/jq-runs"
     for hook in "$SWEEP" "$TREE/.claude/hooks/autonomy-session-start.sh"; do
-      hook_event "$hook" PreToolUse Edit '{"file_path": "x"}'
-      silent
+      hook_event "$hook" PreToolUse Edit '{"file_path": "x"}' "$TREE" "$spy:$PATH"
+      silent || return 1
     done
+    [ ! -e "$BATS_TEST_TMPDIR/jq-runs" ] || return 1
   done
   switch_on
   hook_event "$SWEEP" PreToolUse Edit '{"file_path": "x"}'
   [ "$status" -eq 2 ]
+}
+
+@test "cost: an expired switch file left in place costs what an absent one does" {
+  switch_expired
+  payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: "ls"}}')
+  bare=$(cpu_ms 20 feed "$payload" /dev/null)
+  hook=$(cpu_ms 20 feed "$payload" "$SWEEP")
+  echo "bare $bare, hook $hook"
+  [ "$((hook - bare))" -le 10 ]
+}
+
+@test "a library the sweep cannot load refuses only when jq reads the switch as live" {
+  printf '<<<<<<< HEAD\n' >"$TREE/.gaia/scripts/autonomy-lib.sh"
+  # The escaped key passes the byte check, so the library load is reached.
+  switch_escaped -60
+  pre Bash '{"command": "ls"}'
+  silent
+  pre Write '{"file_path": "notes.txt"}'
+  silent
+  switch_escaped 3600
+  pre Bash '{"command": "ls"}'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"cannot load autonomy-lib.sh"* ]]
 }
 
 @test "cost: a new epoch records twenty trees within 3 s" {
@@ -724,6 +887,20 @@ bash_call_passes() {
 }
 
 # bats test_tags=protected
+@test "a new epoch's baseline clears every pending-park marker an earlier epoch left, one naming no epoch included" {
+  local markers="$TREE/.gaia/local/protected/autonomy-pending-park"
+  mkdir -p "$markers"
+  printf '{}\n' >"$markers/${TREE//\//+}"
+  printf '{"epoch": "earlier"}\n' >"$markers/+another+tree"
+  new_epoch
+  post 'ls'
+  silent
+  [ -z "$(ls -A "$markers")" ]
+  pre Bash '{"command": "ls"}'
+  silent
+}
+
+# bats test_tags=protected
 @test "Claude's commit of a protected change is refused, so one call cannot commit and push it" {
   mkdir -p "$BATS_TEST_TMPDIR/githooks"
   printf '#!/bin/sh\nexec bash "%s" --commit-check\n' "$SWEEP" >"$BATS_TEST_TMPDIR/githooks/pre-commit"
@@ -948,6 +1125,24 @@ bash_call_passes() {
     denied || return 1
     [[ "$(reason)" == *"cannot verify the protected set"* ]] || return 1
   done
+}
+
+# bats test_tags=protected
+@test "a checkout whose path holds a non-ASCII character or a quote verifies its baseline call after call" {
+  local moved
+  moved=$(printf '%s/tr\303\251"e' "$BATS_TEST_TMPDIR")
+  mv "$TREE" "$moved"
+  TREE=$(cd -P "$moved" && pwd -P)
+  SWEEP="$TREE/.claude/hooks/autonomy-sweep.sh"
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  pre Bash '{"command": "ls"}'
+  silent
+  shell 'printf x > .claude/rules/r.md'
+  post 'printf x > .claude/rules/r.md'
+  blocked
+  [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
 }
 
 # bats test_tags=protected

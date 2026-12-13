@@ -87,6 +87,26 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   [ ! -e "$LOG" ]
 }
 
+@test "a switch file left present but off, or expired, ends the gate before any jq run or library load" {
+  local spy state
+  spy=$(jq_spy)
+  # A library that cannot load is never reached: the live switch refuses here.
+  printf '<<<<<<< HEAD\n' >"$MAIN/.gaia/scripts/autonomy-lib.sh"
+  for state in '{}' '{"usage_line_five_hour": 80}' '{"enabled": false, "may_merge": false}' expired; do
+    echo "case: $state"
+    if [ "$state" = expired ]; then switch_expired; else printf '%s\n' "$state" >"$SWITCH"; fi
+    rm -f "$BATS_TEST_TMPDIR/jq-runs"
+    hook_event "$HOOK" PreToolUse Write "{\"file_path\":\"$MAIN/.claude/hooks/x.sh\"}" "$MAIN" "$spy:$PATH"
+    silent || return 1
+    hook_event "$HOOK" PreToolUse AskUserQuestion "{\"questions\":$(question Pick 'A (Recommended)' B)}" "$MAIN" "$spy:$PATH"
+    silent || return 1
+    [ ! -e "$BATS_TEST_TMPDIR/jq-runs" ] || return 1
+  done
+  switch_on
+  call Write "{\"file_path\":\"$MAIN/notes.txt\"}"
+  [ "$status" -eq 2 ]
+}
+
 @test "ordinary question: the denial names the label to take and one log entry lands in the main checkout" {
   switch_on
   ask "$(question Pick 'Keep it (Recommended)' Drop)"
@@ -267,6 +287,20 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
 }
 
 # bats test_tags=protected
+@test "a worktree whose .gaia/local is a real directory still finds the main checkout's live switch" {
+  rm "$WORKTREE/.gaia/local"
+  mkdir -p "$WORKTREE/.gaia/local"
+  switch_on
+  [ ! -e "$WORKTREE/.gaia/local/protected/autonomy.json" ]
+  call Write "{\"file_path\":\"$WORKTREE/.claude/rules/r.md\"}" "$WORKTREE" "$WORKTREE/.claude/hooks/autonomy-gate.sh"
+  denied
+  [[ "$(reason)" == *".claude/rules/r.md governs the harness"* ]]
+  ask "$(question Pick 'A (Recommended)' B)" "$WORKTREE" "$WORKTREE/.claude/hooks/autonomy-gate.sh"
+  denied
+  [[ "$(reason)" == *"Take 'A (Recommended)' for 'Pick'"* ]]
+}
+
+# bats test_tags=protected
 @test "under autonomy, reads and writes outside the protected set pass" {
   switch_on
   call Edit "{\"file_path\":\"$MAIN/src/CLAUDE.md\"}"
@@ -286,6 +320,18 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   call Write "{\"file_path\":\"$MAIN/notes.txt\"}"
   [ "$status" -eq 2 ]
   [[ "$output" == *"BLOCKED: autonomy-gate.sh cannot load autonomy-lib.sh"* ]]
+}
+
+@test "a library the gate cannot load refuses only when jq reads the switch as live" {
+  printf '<<<<<<< HEAD\n' >"$MAIN/.gaia/scripts/autonomy-lib.sh"
+  # The escaped key passes the byte check, so the library load is reached.
+  switch_escaped -60
+  call Write "{\"file_path\":\"$MAIN/notes.txt\"}"
+  silent
+  switch_escaped 3600
+  call Write "{\"file_path\":\"$MAIN/notes.txt\"}"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"cannot load autonomy-lib.sh"* ]]
 }
 
 # bats test_tags=protected
@@ -400,6 +446,19 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   bare=$(cpu_ms 20 feed "$payload" /dev/null)
   hook=$(cpu_ms 20 feed "$payload" "$HOOK")
   [ "$((hook - bare))" -le 10 ]
+}
+
+@test "cost: a switch file left present but off, or expired, costs the gate what an absent one does" {
+  local payload bare hook state
+  payload=$(jq -nc --arg cwd "$MAIN" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {file_path: ($cwd + "/.claude/hooks/x.sh")}}')
+  bare=$(cpu_ms 20 feed "$payload" /dev/null)
+  for state in '{}' '{"usage_line_five_hour": 80}' expired; do
+    echo "case: $state"
+    if [ "$state" = expired ]; then switch_expired; else printf '%s\n' "$state" >"$SWITCH"; fi
+    hook=$(cpu_ms 20 feed "$payload" "$HOOK")
+    echo "bare $bare, hook $hook"
+    [ "$((hook - bare))" -le 10 ] || return 1
+  done
 }
 
 @test "cost: with the switch on an edit of a protected file is judged within 200 ms" {

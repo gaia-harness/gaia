@@ -34,11 +34,13 @@
 # match misses (a differently cased spelling on a case-insensitive filesystem)
 # are judged by their effect on disk in autonomy-sweep.sh.
 #
-# Fail mode: once the switch file exists, a missing jq refuses every call with
-# exit 2 (an AskUserQuestion included: without jq the switch cannot be read, and
-# reading it as off would turn the gate off) and tells Claude to stop, not park;
-# a library the gate cannot load refuses too. A hook that times out, crashes or prints bad output is refused by
-# its registration's onFailure "block". A deny is JSON on stdout with exit 0.
+# Fail mode: once a switch file exists that may be live (one off or expired by
+# its bytes is not), a missing jq refuses every call with exit 2 (an
+# AskUserQuestion included: without jq the switch cannot be read, and reading
+# it as off would turn the gate off) and tells Claude to stop, not park; a
+# library the gate cannot load refuses too, unless jq reads the switch as off.
+# A hook that times out, crashes or prints bad output is refused by its
+# registration's onFailure "block". A deny is JSON on stdout with exit 0.
 #
 # Bash 3.2 compatible.
 set -euo pipefail
@@ -47,20 +49,48 @@ _gate_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gate_directory" != "${BASH_SOURCE[0]}" ] || _gate_directory=.
 
 # Switch-off fast exit: no fork, no library, no payload read, so a switch-off
-# call costs a bare bash start. The tree is the one holding this script; a
-# worktree's .gaia/local links to the main checkout's, so the switch is found
-# from any tree. Only a tree with no .gaia/local (one never provisioned) takes
-# the resolver below.
-if [ ! -e "$_gate_directory/../../.gaia/local/protected/autonomy.json" ] && [ -d "$_gate_directory/../../.gaia/local" ]; then
-  exit 0
+# call costs a bare bash start. The tree is the one holding this script. Its
+# own .gaia/local answers only when it is the link to the main checkout's, or
+# the tree is the main checkout (`.git` a directory); any other tree takes the
+# resolver below.
+_gate_root="$_gate_directory/../.."
+_gate_switch="$_gate_root/.gaia/local/protected/autonomy.json"
+
+# switch_cannot_be_live <file>: rc 0 when its bytes cannot read as a live
+# switch (autonomy-lib.sh reads them properly). A backslash could spell a key,
+# a second expires_at could be the one jq keeps, and with jq missing a present
+# file refuses, so none of them counts. expires_at is ISO-8601 UTC, so its
+# digits compare as one number; `date` forks only for a file that may be live.
+# The same check sits in autonomy-sweep.sh and autonomy-session-start.sh: a
+# shared file would be a library load on every call.
+switch_cannot_be_live() {
+  local content='' live='"enabled"[[:space:]]*:[[:space:]]*true'
+  local expiry='"expires_at"[[:space:]]*:[[:space:]]*"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)"'
+  command -v jq >/dev/null 2>&1 || return 1
+  IFS= read -r -d '' content 2>/dev/null <"$1" || true
+  [[ "$content" != *\\* ]] || return 1
+  [[ "$content" =~ $live ]] || return 0
+  [[ "$content" =~ $expiry && "${content#*expires_at}" != *expires_at* ]] || return 1
+  expiry=${BASH_REMATCH[1]//[!0-9]/}
+  [ "$expiry" -le "$(date -u +%Y%m%d%H%M%S)" ]
+}
+
+if [ -L "$_gate_root/.gaia/local" ] || { [ -d "$_gate_root/.gaia/local" ] && [ -d "$_gate_root/.git" ]; }; then
+  [ -e "$_gate_switch" ] || exit 0
+  ! switch_cannot_be_live "$_gate_switch" || exit 0
 fi
 
 payload=$(cat)
 
 _gate_scripts="$_gate_directory/../../.gaia/scripts"
 
-# refuse_unloadable <file>: the fail-loud refusal.
+# refuse_unloadable <file>: the fail-loud refusal, made only when jq reads the
+# known switch file as live, so a broken library cannot hold a run whose switch
+# expired. What jq reads as off here autonomy-lib.sh reads as off too.
 refuse_unloadable() {
+  if [ -n "$_gate_switch" ] && command -v jq >/dev/null 2>&1; then
+    jq -e '.enabled == true and ((.expires_at | strings | fromdateiso8601?) // 0) > now' "$_gate_switch" >/dev/null 2>&1 || exit 0
+  fi
   printf 'BLOCKED: autonomy-gate.sh cannot load %s, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "${1##*/}" >&2
   exit 2
 }
@@ -74,10 +104,15 @@ load() {
   type "$2" >/dev/null 2>&1 || refuse_unloadable "$1"
 }
 
-if [ ! -d "$_gate_directory/../../.gaia/local" ]; then
+# No switch in this tree: find it through the main checkout. Until it is
+# found no switch file is known, so a library that will not load refuses.
+if [ ! -e "$_gate_switch" ]; then
+  _gate_switch=''
   load "$_gate_scripts/main-root-lib.sh" gaia_resolve_main_root
-  _gate_main=$(gaia_resolve_main_root "$_gate_directory/../.." 2>/dev/null) || exit 0
+  _gate_main=$(gaia_resolve_main_root "$_gate_root" 2>/dev/null) || exit 0
   [ -n "$_gate_main" ] && [ -e "$_gate_main/.gaia/local/protected/autonomy.json" ] || exit 0
+  _gate_switch="$_gate_main/.gaia/local/protected/autonomy.json"
+  ! switch_cannot_be_live "$_gate_switch" || exit 0
 fi
 
 # No park offered: the sweep refuses the park call and autonomy-park.sh needs jq.

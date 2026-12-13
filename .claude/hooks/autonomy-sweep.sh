@@ -33,11 +33,16 @@
 # merge whose path equals the clean merge of its two parents, or holds what
 # replaying such a commit onto its parent gives without conflict.
 # That covers a merge or pull of main, a checkout, a rebase and a fast-forward;
-# an amended or new commit is not one.
+# an amended or new commit is not one. While a merge, rebase, cherry-pick or
+# revert is in progress, a path equal to the operation's result is explained
+# the same way, whether or not the operation stopped on a protected path.
+# `git merge --squash` leaves no operation in progress, so it is not.
 # A commit that fails this is recorded under refs/gaia/autonomy-held/, and
 # autonomy-park.sh does not push a branch that carries one.
 #
 # ON A VIOLATION the current content is saved with `git hash-object -w`, the
+# blob named under refs/gaia/autonomy-saved/<epoch>/ like the baseline's stored
+# copies, so gc never prunes either (a new epoch removes the earlier names); the
 # trusted content is restored on disk and in the index (a created file removed,
 # a deleted one brought back, the mode reset), the decision log records it, and
 # the tree's pending-park marker is written; when it cannot be written the hook
@@ -57,8 +62,10 @@
 # a background writer's is. So a human who edits a protected file in the main
 # checkout during an epoch parks every unattended worktree session, and the
 # edit is restored (its content kept as a blob). A sibling worktree is swept
-# when a session works in it. .gaia/local/protected/ is never swept: hooks write there during a
-# run, and block-audit-loop-write.sh owns it.
+# when a session works in it. .gaia/local/protected/ is never swept: hooks write
+# there during a run, and block-audit-loop-write.sh owns it. Nor is a
+# .claude/skills/react-doctor/ folder: it is per-machine and gitignored, and
+# install-react-doctor.sh --refresh rewrites it.
 #
 # FAIL CLOSED. Any git failure, an unreadable tree or baseline, an unloadable
 # library or a lock not taken in time refuses the call and parks: an error is
@@ -82,12 +89,15 @@ export GIT_OPTIONAL_LOCKS=0
 _sweep_directory="${BASH_SOURCE[0]%/*}"
 [ "$_sweep_directory" != "${BASH_SOURCE[0]}" ] || _sweep_directory=.
 
-# operation_in_progress <tree>: rc 0 when a merge, rebase, cherry-pick or
-# revert is in progress there.
+# operation_in_progress <tree> [git directory]: rc 0 when a merge, rebase,
+# cherry-pick or revert is in progress there: one of their heads sits in the
+# tree's own git directory. At most one fork, where verifying each head would
+# take four.
 operation_in_progress() {
-  local head
+  local directory=${2-} head
+  [ -n "$directory" ] || directory=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
   for head in MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
-    git -C "$1" rev-parse -q --verify "$head" >/dev/null 2>&1 && return 0
+    [ ! -e "$directory/$head" ] || return 0
   done
   return 1
 }
@@ -205,13 +215,30 @@ _sweep_root="$_sweep_directory/../.."
 _sweep_switch="$_sweep_root/.gaia/local/protected/autonomy.json"
 
 # switch_cannot_be_live <file>: rc 0 when its bytes cannot read as a live
-# switch (autonomy-lib.sh reads them properly). A backslash could spell the
-# key, and with jq missing a present file refuses, so neither counts.
+# switch (autonomy-lib.sh reads them properly). A backslash could spell a key,
+# a second expires_at could be the one jq keeps, and with jq missing a present
+# file refuses, so none of them counts. expires_at is ISO-8601 UTC, so its
+# digits compare as one number; `date` forks only for a file that may be live.
+# The same check sits in autonomy-gate.sh and autonomy-session-start.sh: a
+# shared file would be a library load on every call.
 switch_cannot_be_live() {
   local content='' live='"enabled"[[:space:]]*:[[:space:]]*true'
+  local expiry='"expires_at"[[:space:]]*:[[:space:]]*"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)"'
   command -v jq >/dev/null 2>&1 || return 1
-  IFS= read -r -d '' content 2>/dev/null <"$1"
-  [[ ! "$content" =~ $live && "$content" != *\\* ]]
+  IFS= read -r -d '' content 2>/dev/null <"$1" || true
+  [[ "$content" != *\\* ]] || return 1
+  [[ "$content" =~ $live ]] || return 0
+  [[ "$content" =~ $expiry && "${content#*expires_at}" != *expires_at* ]] || return 1
+  expiry=${BASH_REMATCH[1]//[!0-9]/}
+  [ "$expiry" -le "$(date -u +%Y%m%d%H%M%S)" ]
+}
+
+# switch_off_by_jq: exit 0 unless jq (present wherever this is called) reads
+# the switch file that answered as live, so a library that will not load
+# cannot hold a run whose switch expired. What jq reads as off here
+# autonomy-lib.sh reads as off too.
+switch_off_by_jq() {
+  jq -e '.enabled == true and ((.expires_at | strings | fromdateiso8601?) // 0) > now' "$_sweep_switch" >/dev/null 2>&1 || exit 0
 }
 
 switch_off_exit() {
@@ -274,7 +301,8 @@ if [ ! -e "$_sweep_switch" ]; then
   . "$_sweep_scripts/main-root-lib.sh" 2>/dev/null || unresolved_checkout
   _sweep_main=$(gaia_resolve_main_root "$_sweep_root" 2>/dev/null) || unresolved_checkout
   [ -n "$_sweep_main" ] && [ -e "$_sweep_main/.gaia/local/protected/autonomy.json" ] || exit 0
-  ! switch_cannot_be_live "$_sweep_main/.gaia/local/protected/autonomy.json" || exit 0
+  _sweep_switch="$_sweep_main/.gaia/local/protected/autonomy.json"
+  ! switch_cannot_be_live "$_sweep_switch" || exit 0
 fi
 
 # With jq missing, a read passes and every other call is refused through
@@ -286,6 +314,7 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 # shellcheck source=/dev/null
 . "$_sweep_directory/lib/jq-availability.sh" 2>/dev/null || {
+  switch_off_by_jq
   read_only_tool && exit 0
   refuse_plain "the autonomy sweep cannot load jq-availability.sh, so the protected set cannot be checked. Restore the library."
 }
@@ -375,12 +404,14 @@ park_call() {
   park_command_is "$command"
 }
 
-# load <file> <function>: source a library; when it will not load, let a read
-# and the park command through and refuse everything else.
+# load <file> <function>: source a library; when it will not load under a
+# switch jq reads as live, let a read and the park command through and refuse
+# everything else.
 load() {
   # shellcheck source=/dev/null
   [ -f "$1" ] && . "$1" 2>/dev/null
   type "$2" >/dev/null 2>&1 && return 0
+  switch_off_by_jq
   read_only_tool && exit 0
   park_call && exit 0
   refuse_plain "the autonomy sweep cannot load ${1##*/}, so the protected set cannot be checked. Park this run with $PARK_SCRIPT --reason question --detail '<what needs a human>', then stop."
@@ -394,14 +425,18 @@ gaia_hook_payload_read_or_refuse "$payload" 'the autonomy sweep'
 cwd="$GAIA_HOOK_CWD"
 case "$cwd" in /*) ;; *) cwd=$PWD ;; esac
 
-# The session tree's root and HEAD in one call; an unborn HEAD reads the root
-# alone.
+# The session tree's root, git directory and HEAD in one call; an unborn HEAD
+# reads the first two alone.
 OWN_HEAD=''
-if tree_root=$(git -C "$cwd" rev-parse --show-toplevel HEAD 2>/dev/null); then
-  OWN_HEAD=${tree_root#*$'\n'}
+OWN_GIT_DIRECTORY=''
+if tree_root=$(git -C "$cwd" rev-parse --show-toplevel --absolute-git-dir HEAD 2>/dev/null) ||
+  tree_root=$(git -C "$cwd" rev-parse --show-toplevel --absolute-git-dir 2>/dev/null); then
+  case "$tree_root" in *$'\n'*$'\n'*) OWN_HEAD=${tree_root##*$'\n'} ;; esac
+  OWN_GIT_DIRECTORY=${tree_root#*$'\n'}
+  OWN_GIT_DIRECTORY=${OWN_GIT_DIRECTORY%%$'\n'*}
   tree_root=${tree_root%%$'\n'*}
 else
-  tree_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || tree_root=''
+  tree_root=''
 fi
 [ -n "$tree_root" ] || tree_root=$_sweep_tree_physical
 tree_root=$(cd -P -- "$tree_root" 2>/dev/null && pwd -P) || tree_root=$cwd
@@ -495,6 +530,15 @@ load_specs() {
   [ "${#SPECS[@]}" -gt 0 ]
 }
 
+# unswept <path>: rc 0 for the per-machine, gitignored react-doctor skill,
+# which install-react-doctor.sh --refresh rewrites, as the post-update cleanup
+# asks Claude to. Matched here, not by an exclude pathspec: with one,
+# `ls-files --others` lists every nested worktree directory.
+unswept() {
+  case "/$1" in */.claude/skills/react-doctor/*) return 0 ;; esac
+  return 1
+}
+
 # specs_cache_write: keep the expanded set for the rest of the epoch.
 specs_cache_write() {
   [ ! -f "$SPECS_CACHE" ] || return 0
@@ -513,15 +557,16 @@ specs_cache_write() {
 ANCHOR=''
 anchored() { git -C "$main_root" rev-parse -q --verify "$ANCHOR:$1" 2>/dev/null; }
 # anchor_holds <file>...: rc 0 when each file matches its anchored blob. One
-# listing and one hash whatever the count: every sweep pays this.
+# lookup and one hash whatever the count: every sweep pays this. The names
+# hold the tree's path, so they are looked up by name, never matched against
+# ls-tree's listing, which C-quotes a name with a quote or a non-ASCII byte.
 anchor_holds() {
-  local entries hashes file
-  entries=$(git -C "$main_root" ls-tree "$ANCHOR" 2>/dev/null) || return 1
+  local anchored hashes file
+  local -a names=()
+  for file in "$@"; do names+=("$ANCHOR:${file##*/}"); done
+  anchored=$(git -C "$main_root" rev-parse ${names[@]+"${names[@]}"} 2>/dev/null) || return 1
   hashes=$(git -C "$main_root" hash-object -- "$@") || return 1
-  for file in "$@"; do
-    case $'\n'"$entries"$'\n' in *" blob ${hashes%%$'\n'*}"$'\t'"${file##*/}"$'\n'*) ;; *) return 1 ;; esac
-    hashes=${hashes#*$'\n'}
-  done
+  [ "$anchored" = "$hashes" ]
 }
 # anchor_add <directory> <name>...: add the files to the anchor tree.
 anchor_add() {
@@ -581,6 +626,20 @@ file_state() {
   fi
 }
 
+# keep <blob>...: name each stored blob under refs/gaia/autonomy-saved/<epoch>/,
+# so gc never prunes a baseline copy or a restore's saved content. A new
+# epoch's build removes the earlier epochs' names.
+keep() {
+  local blob stream=''
+  for blob in "$@"; do
+    # update-ref --stdin refuses a ref named twice.
+    case "$blob" in *[!0-9a-f]* | '') continue ;; esac
+    case "$stream" in *"/$blob "*) continue ;; esac
+    stream="${stream}update refs/gaia/autonomy-saved/$EPOCH_NAME/$blob $blob"$'\n'
+  done
+  [ -z "$stream" ] || printf '%s' "$stream" | git -C "$main_root" update-ref --stdin
+}
+
 # head_state <tree> <commit> <path>: print "<blob> <mode>" for the path in the
 # commit, "- -" when the commit has none.
 head_state() {
@@ -635,7 +694,7 @@ fresh_head() {
 # commit when fresh), the time and every dirty, untracked or ignored protected
 # path with its index entry (none when fresh).
 baseline_write() {
-  local tree="$1" file="$2" head record path state index stream=''
+  local tree="$1" file="$2" head record path state index stream='' stored=''
   head=$(git -C "$tree" rev-parse -q --verify HEAD) || head=''
   if [ -n "${3-}" ] && [ -n "$head" ]; then
     head=$(fresh_head "$tree" "$head") || return 1
@@ -647,14 +706,18 @@ baseline_write() {
       state=$(file_state "$tree" "$path" -w) || return 1
       index=$(index_state "$tree" "$path") || return 1
       stream="$stream$path"$'\t'"$state"$'\t'"$index"$'\n'
+      stored="$stored ${state% *} ${index% *}"
     done < <(git -C "$tree" status --porcelain=v1 -z --untracked-files=all --no-renames -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
     [ "${record-}" = "$SWEEP_LIST_END" ] || return 1
     while IFS= read -r -d '' path; do
       [ "$path" != "$SWEEP_LIST_END" ] || break
       state=$(file_state "$tree" "$path" -w) || return 1
       stream="$stream$path"$'\t'"$state"$'\t- -\n'
+      stored="$stored ${state% *}"
     done < <(git -C "$tree" ls-files -z --others --ignored --exclude-standard -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
     [ "${path-}" = "$SWEEP_LIST_END" ] || return 1
+    # shellcheck disable=SC2086 # object ids only
+    keep $stored || return 1
   fi
   jq -n --arg head "$head" --arg stream "$stream" 'def state: split(" ") | {blob: .[0], mode: .[1]};
     {
@@ -734,7 +797,7 @@ epoch_build() {
 }
 
 baseline_ensure() {
-  local base="${EPOCH_DIRECTORY%/*}" building directory reference status=0
+  local base="${EPOCH_DIRECTORY%/*}" building directory reference marker status=0
   [ -d "$EPOCH_DIRECTORY" ] && { specs_cache_write; return; }
   lock_take || { PREPARE_FAILURE="another session held the baseline lock past the wait bound"; return 1; }
   if [ ! -d "$EPOCH_DIRECTORY" ]; then
@@ -752,9 +815,14 @@ baseline_ensure() {
     for directory in "$base"/* "$base"/.building-*; do
       [ "$directory" = "$EPOCH_DIRECTORY" ] || rm -rf "$directory"
     done
-    while IFS= read -r reference; do
-      [ -z "$reference" ] || [ "$reference" = "$ANCHOR" ] || git -C "$main_root" update-ref -d "$reference"
-    done < <(git -C "$main_root" for-each-ref --format='%(refname)' refs/gaia/autonomy-epoch refs/gaia/autonomy-building)
+    git -C "$main_root" for-each-ref --format='%(refname)' refs/gaia/autonomy-epoch refs/gaia/autonomy-building refs/gaia/autonomy-saved |
+      while IFS= read -r reference; do
+        case "$reference" in "$ANCHOR" | "refs/gaia/autonomy-saved/$EPOCH_NAME/"*) ;; *) printf 'delete %s\n' "$reference" ;; esac
+      done | git -C "$main_root" update-ref --stdin
+    # A pending-park marker another epoch left holds nothing in this one.
+    for marker in "$main_root/.gaia/local/protected/autonomy-pending-park"/*; do
+      [ ! -f "$marker" ] || [ "$(jq -r '.epoch // ""' "$marker" 2>/dev/null)" = "$EPOCH_NAME" ] || rm -f "$marker"
+    done
   fi
   lock_release
   specs_cache_write
@@ -786,11 +854,11 @@ baseline_file() {
     fi
     lock_release
   fi
-  if ! anchor_holds "$file" "$SPECS_CACHE"; then
+  if ! anchor_holds "$file" "$SPECS_CACHE" "$EPOCH_DIRECTORY/tips"; then
     # Another call may be writing it; wait for its anchor.
     lock_take || return 1
     lock_release
-    anchor_holds "$file" "$SPECS_CACHE" || return 1
+    anchor_holds "$file" "$SPECS_CACHE" "$EPOCH_DIRECTORY/tips" || return 1
   fi
   printf '%s\n' "$file"
 }
@@ -849,8 +917,9 @@ commits_explained() {
   local default tips made known='' originals identity commit
   local -a show=(--no-color --no-ext-diff --no-textconv --no-renames '--format=commit %H')
   UNEXPLAINED=''
-  default=$(default_revisions "$1") || return 2
-  tips=$(epoch_tips) || return 2
+  explain_refs "$1" || return 2
+  default=$DEFAULT_REVISIONS
+  tips=$EPOCH_TIPS
   made=$(revisions "$3" "$2 $default $tips" | git -C "$1" log --ignore-missing --format=%H --stdin -- ":(literal)$4") || return 2
   [ -n "$made" ] || return 0
   known=$(revisions "$2 $tips" "$default" | git -C "$1" log --ignore-missing --stdin -p ${show[@]+"${show[@]}"} -- ":(literal)$4" | git -C "$1" patch-id --verbatim) || return 2
@@ -863,6 +932,99 @@ commits_explained() {
     UNEXPLAINED="$UNEXPLAINED $commit"
   done
   [ -z "$UNEXPLAINED" ]
+}
+
+# explain_refs <tree>: read the remote default branches and the epoch's tips
+# once per hook run; every path's judgement below takes them from here.
+# The tips file is checked against the anchor with the baseline (TIPS_HELD).
+DEFAULT_REVISIONS=''
+EPOCH_TIPS=''
+EXPLAIN_REFS_READ=false
+TIPS_HELD=false
+explain_refs() {
+  [ "$EXPLAIN_REFS_READ" != true ] || return 0
+  DEFAULT_REVISIONS=$(default_revisions "$1") || return 1
+  if [ "$TIPS_HELD" = true ]; then
+    IFS= read -r -d '' EPOCH_TIPS <"$EPOCH_DIRECTORY/tips"
+    [ -n "$EPOCH_TIPS" ] || return 1
+  else
+    EPOCH_TIPS=$(epoch_tips) || return 1
+  fi
+  EXPLAIN_REFS_READ=true
+}
+
+# range_touched <tree> <base> <head>: add to TOUCHED, once per range, every
+# protected path a commit between them outside the default branches and the
+# epoch's tips changes, a merge only on the paths it differs on from every
+# parent. That is a superset of what `git log -- <path>` names for each path,
+# so a path outside it has no commit to explain, whatever the path count.
+TOUCHED=$'\n'
+range_touched() {
+  local record
+  case "$TOUCHED" in *$'\n'"$2 $3"$'\n'*) return 0 ;; esac
+  explain_refs "$1" || return 1
+  while IFS= read -r -d '' record; do
+    [ "$record" != "$SWEEP_LIST_END" ] || break
+    # The commit ids land here too, and never name a protected path.
+    record=${record#$'\n'}
+    [ -z "$record" ] || TOUCHED="$TOUCHED$2 $3"$'\t'"$record"$'\n'
+  done < <(revisions "$3" "$2 $DEFAULT_REVISIONS $EPOCH_TIPS" |
+    git -C "$1" log --ignore-missing --stdin --format=%H -c --name-only -z --no-renames -- ${SPECS[@]+"${SPECS[@]}"} &&
+    printf '%s\0' "$SWEEP_LIST_END")
+  [ "${record-}" = "$SWEEP_LIST_END" ] || return 1
+  TOUCHED="$TOUCHED$2 $3"$'\n'
+}
+
+# lookup <lines> <key>: set FOUND to what follows "<key>\t" on its line, rc 1
+# when no line starts so. A `${lines#*<key>}` is quadratic in the length of
+# the lines, which grows with the paths a merge changed.
+FOUND=''
+lookup() {
+  local before
+  case "$1" in *$'\n'"$2"$'\t'*) ;; *) return 1 ;; esac
+  before=${1%%$'\n'"$2"$'\t'*}
+  FOUND=${1:${#before}+${#2}+2}
+  FOUND=${FOUND%%$'\n'*}
+}
+
+# explained <tree> <base> <head> <path>: commits_explained, decided once per
+# range and path, and without a walk for a path no commit in the range touches.
+VERDICTS=$'\n'
+explained() {
+  local status=0
+  if lookup "$VERDICTS" "$2 $3 $4"; then
+    UNEXPLAINED=${FOUND#*$'\t'}
+    return "${FOUND%%$'\t'*}"
+  fi
+  range_touched "$1" "$2" "$3" || return 2
+  UNEXPLAINED=''
+  case "$TOUCHED" in *$'\n'"$2 $3"$'\t'"$4"$'\n'*) commits_explained "$@" || status=$? ;; esac
+  [ "$status" -eq 2 ] || VERDICTS="$VERDICTS$2 $3 $4"$'\t'"$status"$'\t'"$UNEXPLAINED"$'\n'
+  return "$status"
+}
+
+# changed_states <tree> <from> <to>: print "<path>\t<from state>\t<to state>"
+# for each protected path that differs between the two, in one diff.
+changed_states() {
+  local record meta='' from to
+  local -a fields
+  while IFS= read -r -d '' record; do
+    [ "$record" != "$SWEEP_LIST_END" ] || break
+    if [ -z "$meta" ]; then
+      meta=$record
+      continue
+    fi
+    # ":<from mode> <to mode> <from blob> <to blob> <status>"
+    # shellcheck disable=SC2206 # five words, split on purpose
+    fields=(${meta#:})
+    from="${fields[2]} ${fields[0]}"
+    to="${fields[3]} ${fields[1]}"
+    [ "${fields[0]}" != 000000 ] || from='- -'
+    [ "${fields[1]}" != 000000 ] || to='- -'
+    printf '%s\t%s\t%s\n' "$record" "$from" "$to"
+    meta=''
+  done < <(git -C "$1" diff --raw -z --no-abbrev --no-renames "$2" "$3" -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
+  [ "${record-}" = "$SWEEP_LIST_END" ]
 }
 
 VIOLATIONS=''
@@ -886,6 +1048,7 @@ restore() {
       saved=$(file_state "$tree" "$path" -w) || return 1
       saved_mode=${saved#* }
       saved=${saved%% *}
+      keep "$saved" || return 1
       ;;
   esac
   [ -n "$saved" ] || return 1
@@ -966,7 +1129,13 @@ sweep_once() {
   local tree="$1" file base_head head record code path candidates=$'\n' staged=$'\n' line
   local trusted trusted_index current head_entry base_entry index status entries
   local conflicted='' conflicted_paths=$'\n' operation=false stable=false made index_wrong
+  local dirty=$'\n' changed=$'\n' operation_changed=$'\n' change git_directory
+  # Bytes, not characters: in a UTF-8 locale bash matches a pattern against
+  # these path lists many times slower.
+  local LC_ALL=C
   file=$(baseline_file "$tree") || return 1
+  # baseline_file checked the tips file with the baseline.
+  TIPS_HELD=true
   # Line 1 the HEAD, then "<path>\t<blob> <mode>\t<index blob> <index mode>".
   entries=$(jq -r '.head, (.paths | to_entries[] | "\(.key)\t\(.value.blob) \(.value.mode)\t\(.value.index.blob) \(.value.index.mode)")' "$file" 2>/dev/null) || return 1
   base_head=${entries%%$'\n'*}
@@ -983,6 +1152,7 @@ sweep_once() {
     [ "$record" != "$SWEEP_LIST_END" ] || break
     code=${record:0:2}
     path=${record:3}
+    ! unswept "$path" || continue
     case "$code" in
       DD | AU | UD | UA | DU | AA | UU)
         conflicted="$conflicted"$'\n'"- $tree/$path"
@@ -991,61 +1161,92 @@ sweep_once() {
       [!\ \?!]*) staged="$staged$path"$'\n' ;;
     esac
     candidates="$candidates$path"$'\n'
+    dirty="$dirty$path"$'\n'
   done < <(git -C "$tree" status --porcelain=v1 -z --untracked-files=all --no-renames -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
   [ "${record-}" = "$SWEEP_LIST_END" ] || return 1
-  if [ -n "$conflicted" ] && operation_in_progress "$tree"; then
-    operation=true
-    operation_result "$tree" || return 1
-  else
-    conflicted=''
-    conflicted_paths=$'\n'
-  fi
 
   while IFS= read -r -d '' path; do
     [ "$path" != "$SWEEP_LIST_END" ] || break
+    ! unswept "$path" || continue
     case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
+    dirty="$dirty$path"$'\n'
   done < <(git -C "$tree" ls-files -z --others --ignored --exclude-standard -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
   [ "${path-}" = "$SWEEP_LIST_END" ] || return 1
 
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     path=${line%%$'\t'*}
+    ! unswept "$path" || continue
     case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
   done <<<"$entries"
 
   if [ "$head" != "$base_head" ]; then
     [ -n "$base_head" ] && [ -n "$head" ] || return 1
-    while IFS= read -r -d '' path; do
-      [ "$path" != "$SWEEP_LIST_END" ] || break
+    # One diff gives both commits' state of every path that differs.
+    changed=$'\n'$(changed_states "$tree" "$base_head" "$head")$'\n' || return 1
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      path=${line%%$'\t'*}
+      ! unswept "$path" || continue
       case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
-    done < <(git -C "$tree" diff --name-only -z --no-renames "$base_head" "$head" -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
-    [ "${path-}" = "$SWEEP_LIST_END" ] || return 1
+    done <<<"$changed"
+  fi
+
+  # A merge, rebase, cherry-pick or revert in progress explains what it
+  # wrote, whether or not it stopped on a protected path. With no candidate
+  # there is nothing for it to explain.
+  git_directory=''
+  [ "$tree" != "$tree_root" ] || git_directory=$OWN_GIT_DIRECTORY
+  if [ "$candidates" != $'\n' ] && operation_in_progress "$tree" "$git_directory"; then
+    operation=true
+    operation_result "$tree" || return 1
+    operation_changed=$'\n'$(changed_states "$tree" "$head" "$OPERATION_TREE")$'\n' || return 1
+  else
+    conflicted=''
+    conflicted_paths=$'\n'
   fi
 
   while IFS= read -r path; do
     [ -n "$path" ] || continue
     case "$conflicted_paths" in *$'\n'"$path"$'\n'*) continue ;; esac
     trusted=''
-    case "$entries" in
-      *$'\n'"$path"$'\t'*)
-        trusted=${entries#*$'\n'"$path"$'\t'}
-        trusted=${trusted%%$'\n'*}
-        trusted_index=${trusted#*$'\t'}
-        trusted=${trusted%%$'\t'*}
-        ;;
-    esac
+    if lookup "$entries" "$path"; then
+      trusted_index=${FOUND#*$'\t'}
+      trusted=${FOUND%%$'\t'*}
+    fi
+    # "<base state>\t<head state>" when HEAD moved and the path differs.
+    change=''
+    ! lookup "$changed" "$path" || change=$FOUND
     if [ -z "$trusted" ]; then
-      if [ -n "$base_head" ]; then trusted=$(head_state "$tree" "$base_head" "$path") || return 1; else trusted='- -'; fi
+      if [ -n "$change" ]; then
+        trusted=${change%%$'\t'*}
+      elif [ -n "$base_head" ]; then
+        trusted=$(head_state "$tree" "$base_head" "$path") || return 1
+      else
+        trusted='- -'
+      fi
       trusted_index=$trusted
     fi
-    current=$(file_state "$tree" "$path") || return 1
+    # A path git lists nowhere as dirty is HEAD's on disk.
+    case "$dirty" in
+      *$'\n'"$path"$'\n'*) current=$(file_state "$tree" "$path") || return 1 ;;
+      *) if [ -n "$change" ]; then current=${change#*$'\t'}; else current=$(file_state "$tree" "$path") || return 1; fi ;;
+    esac
     made=''
     if [ "$head" != "$base_head" ]; then
-      head_entry=$(head_state "$tree" "$head" "$path") || return 1
-      base_entry=$(head_state "$tree" "$base_head" "$path") || return 1
+      if [ -n "$change" ]; then
+        base_entry=${change%%$'\t'*}
+        head_entry=${change#*$'\t'}
+      elif [ "$current" != "$trusted" ]; then
+        head_entry=$(head_state "$tree" "$head" "$path") || return 1
+        base_entry=$head_entry
+      else
+        head_entry=$current
+        base_entry=$current
+      fi
       if [ "$head_entry" != "$base_entry" ] || { [ "$current" = "$head_entry" ] && [ "$current" != "$trusted" ]; }; then
         status=0
-        commits_explained "$tree" "$base_head" "$head" "$path" || status=$?
+        explained "$tree" "$base_head" "$head" "$path" || status=$?
         case "$status" in
           0)
             trusted=$head_entry
@@ -1058,10 +1259,9 @@ sweep_once() {
     fi
     # What the merge, rebase, cherry-pick or revert in progress itself wrote.
     if [ "$operation" = true ] && [ "$current" != "$trusted" ]; then
-      head_entry=$(head_state "$tree" "$OPERATION_TREE" "$path") || return 1
-      if [ "$current" = "$head_entry" ]; then
+      if lookup "$operation_changed" "$path" && [ "$current" = "${FOUND#*$'\t'}" ]; then
         status=0
-        commits_explained "$tree" "$head" "$OPERATION_SOURCE" "$path" || status=$?
+        explained "$tree" "$head" "$OPERATION_SOURCE" "$path" || status=$?
         [ "$status" -ne 2 ] || return 1
         [ "$status" -ne 0 ] || continue
       fi

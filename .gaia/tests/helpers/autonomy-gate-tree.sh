@@ -58,6 +58,28 @@ switch_on() {
   jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: false}' >"$TREE/.gaia/local/protected/autonomy.json"
 }
 
+# switch_expired: the switch left in place after its expiry, its normal way off.
+switch_expired() {
+  jq -n '{enabled: true, expires_at: (now - 60 | todate), may_merge: false}' >"$TREE/.gaia/local/protected/autonomy.json"
+}
+
+# switch_escaped <seconds from now>: a switch whose enabled key is spelled with
+# a JSON escape, so no byte check can rule it out and only jq reads it.
+switch_escaped() {
+  jq -n --argjson offset "$1" '{expires_at: (now + $offset | todate), may_merge: false}' |
+    sed 's/^{/{"en\\u0061bled": true,/' >"$TREE/.gaia/local/protected/autonomy.json"
+}
+
+# jq_spy: a PATH directory whose jq records each run in $BATS_TEST_TMPDIR/jq-runs
+# before running the real one. Prints the directory.
+jq_spy() {
+  local spy="$BATS_TEST_TMPDIR/jq-spy"
+  mkdir -p "$spy"
+  printf '#!/bin/sh\necho run >>"%s/jq-runs"\nexec %s "$@"\n' "$BATS_TEST_TMPDIR" "$(command -v jq)" >"$spy/jq"
+  chmod +x "$spy/jq"
+  printf '%s\n' "$spy"
+}
+
 # new_epoch: rewrite the switch with a later expiry, so its content (the epoch)
 # changes even within the same second.
 GATE_TREE_EPOCH=0
