@@ -18,6 +18,8 @@
 bats_require_minimum_version 1.5.0
 
 setup_file() {
+  # The cost cases time the hook, which sibling tests under --jobs would skew.
+  export BATS_NO_PARALLELIZE_WITHIN_FILE=true
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/autonomy-gate-tree.sh"
@@ -115,6 +117,48 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   blocked
   [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
   held
+}
+
+# bats test_tags=protected
+@test "the sweep is registered on every event it covers, and its PreToolUse entry blocks on a hook failure" {
+  local file
+  for file in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/apps/web/.claude/settings.json"; do
+    echo "case: $file"
+    jq -e '
+      def sweep($event): [.hooks[$event][]? | . as $group | .hooks[]
+        | select(.command | test("/autonomy-sweep[.]sh\"$"))
+        | {matcher: ($group.matcher // ""), timeout, onFailure}];
+      sweep("PreToolUse") == [{matcher: "*", timeout: 10, onFailure: "block"}]
+      and ([sweep("PostToolUse"), sweep("PostToolUseFailure")] | all(. == [{matcher: "Bash", timeout: 10, onFailure: null}]))
+      and ([sweep("Stop"), sweep("SubagentStop"), sweep("ConfigChange")] | all(. == [{matcher: "", timeout: 10, onFailure: null}]))
+      and (sweep("SessionStart") == [{matcher: "startup|resume|clear|compact", timeout: 10, onFailure: null}])
+    ' "$file" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a later refusal of a held run repeats the saved blob and the command that reapplies it" {
+  local worktree="$TREE/.claude/worktrees/wt" shim="$BATS_TEST_TMPDIR/shim" saved
+  saved=$(printf 'changed\n' | git -C "$TREE" hash-object --stdin)
+  shell 'printf "changed\n" > .claude/rules/r.md'
+  post 'printf "changed\n" > .claude/rules/r.md'
+  blocked
+  pre Bash '{"command": "ls"}'
+  denied
+  grep -qF -- "cat-file blob $saved" <<<"$(reason)" || return 1
+
+  echo "case: a restore, then a sweep that cannot verify in the same call"
+  rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+  git -C "$TREE" worktree add -q "$worktree" -b wt
+  ln -s "$TREE/.gaia/local" "$worktree/.gaia/local"
+  printf 'changed\n' >"$worktree/.claude/rules/r.md"
+  mkdir -p "$shim"
+  printf '#!/bin/sh\ncase " $* " in *" -C %s status "*) exit 128 ;; esac\nexec %s "$@"\n' "$TREE" "$(command -v git)" >"$shim/git"
+  chmod +x "$shim/git"
+  hook_event "$worktree/.claude/hooks/autonomy-sweep.sh" PreToolUse Read '{"file_path": "x"}' "$worktree" "$shim:$PATH"
+  denied
+  grep -qF -- "cannot verify the protected set" <<<"$(reason)" || return 1
+  grep -qF -- "cat-file blob $saved" <<<"$(reason)" || return 1
 }
 
 # bats test_tags=protected
@@ -382,6 +426,37 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
 }
 
 # bats test_tags=protected
+@test "from a worktree session, Stop and SubagentStop restore a protected change in the main checkout and in the session's tree, and hold the run" {
+  local worktree="$TREE/.claude/worktrees/wt" event
+  git -C "$TREE" worktree add -q "$worktree" -b wt
+  ln -s "$TREE/.gaia/local" "$worktree/.gaia/local"
+  local worktree_sweep="$worktree/.claude/hooks/autonomy-sweep.sh"
+  hook_event "$worktree_sweep" PreToolUse Read '{"file_path": "x"}' "$worktree"
+  silent
+  for event in Stop SubagentStop; do
+    echo "case: $event, a change in the main checkout only"
+    rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+    printf x >"$TREE/.claude/rules/r.md"
+    hook_event "$worktree_sweep" "$event" "" null "$worktree"
+    blocked || return 1
+    [ "$(cat "$TREE/.claude/rules/r.md")" = rule ] || return 1
+    held || return 1
+    hook_event "$worktree_sweep" PreToolUse Bash '{"command": "ls"}' "$worktree"
+    denied || return 1
+
+    echo "case: $event, a change in the main checkout and in the session's tree"
+    rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+    printf x >"$TREE/.claude/rules/r.md"
+    printf x >"$worktree/.claude/rules/r.md"
+    hook_event "$worktree_sweep" "$event" "" null "$worktree"
+    blocked || return 1
+    [ "$(cat "$TREE/.claude/rules/r.md")" = rule ] || return 1
+    [ "$(cat "$worktree/.claude/rules/r.md")" = rule ] || return 1
+    held || return 1
+  done
+}
+
+# bats test_tags=protected
 @test "a git failure, an unreadable tree or a missing baseline refuses and parks, never reads as clean" {
   shim="$BATS_TEST_TMPDIR/shim"
   mkdir -p "$shim"
@@ -406,13 +481,13 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   payload='{"session_id":"s1","cwd":"'"$TREE"'","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$SWEEP"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"jq is not on PATH"* ]]
-  [[ "$output" == *"leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop"* ]]
+  [[ "$output" == *"jq is not on PATH"* ]] || return 1
+  [[ "$output" == *"leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop"* ]] || return 1
   [[ "$output" == *"autonomy-park.sh"* ]] && return 1
   payload='{"session_id":"s1","cwd":"'"$TREE"'","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[]}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$SWEEP"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"leave this step undone"* ]]
+  [[ "$output" == *"leave this step undone"* ]] || return 1
   payload='{"session_id":"s1","cwd":"'"$TREE"'","hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"x"}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$SWEEP"
   [ "$status" -eq 0 ]
@@ -1157,6 +1232,49 @@ bash_call_passes() {
   post 'git merge -q --no-edit origin/main'
   silent
   [ "$(cat "$TREE/.claude/rules/r.md")" = 'rule 2' ]
+}
+
+# bats test_tags=protected
+@test "only refs/remotes/origin/<init.defaultBranch> explains a protected change, no other ref under that name" {
+  local reference clone="$BATS_TEST_TMPDIR/clone" incoming
+  # The first ref is the default branch; every other one only shares its name.
+  for reference in \
+    refs/remotes/origin/trunk \
+    refs/remotes/origin/trunk/topic \
+    refs/remotes/upstream/trunk \
+    refs/remotes/fork/trunk \
+    refs/heads/trunk \
+    refs/heads/origin/trunk \
+    refs/heads/refs/remotes/origin/trunk \
+    refs/tags/trunk \
+    refs/tags/refs/remotes/origin/trunk; do
+    echo "case: $reference"
+    rm -rf "$TREE" "$ORIGIN" "$clone"
+    gate_tree
+    git -C "$TREE" remote set-head origin -d
+    git -C "$TREE" config init.defaultBranch trunk
+    git -C "$TREE" checkout -q -b feature
+    new_epoch
+    pre Read '{"file_path": "x"}'
+    silent || return 1
+    # Made after the epoch began, so the epoch's tips do not hold it.
+    git clone -q "$ORIGIN" "$clone"
+    printf 'rule 2\n' >"$clone/.claude/rules/r.md"
+    git -C "$clone" -c user.email=t@t -c user.name=t commit -qam rule
+    incoming=$(git -C "$clone" rev-parse HEAD)
+    shell "git fetch -q '$clone' 'main:$reference' && git merge -q --no-edit '$reference'"
+    [ "$(git -C "$TREE" rev-parse HEAD)" = "$incoming" ] || return 1
+    post "git merge -q --no-edit $reference"
+    if [ "$reference" = refs/remotes/origin/trunk ]; then
+      silent || return 1
+      held && return 1
+      [ "$(cat "$TREE/.claude/rules/r.md")" = 'rule 2' ] || return 1
+    else
+      blocked || return 1
+      grep -qF -- ".claude/rules/r.md: commit $incoming" <<<"$(reason)" || return 1
+      held || return 1
+    fi
+  done
 }
 
 # bats test_tags=protected

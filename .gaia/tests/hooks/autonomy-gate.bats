@@ -19,6 +19,8 @@
 bats_require_minimum_version 1.5.0
 
 setup_file() {
+  # The cost cases time the hook, which sibling tests under --jobs would skew.
+  export BATS_NO_PARALLELIZE_WITHIN_FILE=true
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/autonomy-gate-tree.sh"

@@ -241,10 +241,11 @@ fi
 # worktree session's PreToolUse also sweeps the main checkout: Claude Code
 # reports nothing that names a Bash write into another tree, so a write into
 # the main checkout during a call is caught at the next call's PreToolUse, as
-# a background writer's is. So a human who edits a protected file in the main
-# checkout during an epoch parks the next worktree session to make a call (the
-# others find main restored and go on), and the edit is restored (its content
-# kept as a blob). A sibling worktree is swept
+# a background writer's is. Its Stop and SubagentStop sweep the main checkout
+# too, since a write in the last call has no next one. So a human who edits a
+# protected file in the main checkout during an epoch parks the next worktree
+# session to make a call or stop (the others find main restored and go on), and
+# the edit is restored (its content kept as a blob). A sibling worktree is swept
 # when a session works in it. .gaia/local/protected/ is never swept: hooks write
 # there during a run, and block-audit-loop-write.sh owns it. Nor is an
 # untracked editor or OS artifact (unswept names them), or an untracked file in
@@ -524,14 +525,35 @@ respond() {
 
 pending_file=$(autonomy_pending_park_file "$tree_root" 2>/dev/null) || pending_file=''
 
+# What the marker records of the restores and conflicts found, so every later
+# refusal can repeat the saved blobs and their reapply commands.
+HELD_DETAIL=''
+recorded_detail() {
+  [ -n "$pending_file" ] && [ -e "$pending_file" ] || return 0
+  jq -r '.detail // ""' "$pending_file" 2>/dev/null || return 0
+}
+
 # hold: write the tree's pending-park marker; the refusal goes out whether or
 # not it lands.
 hold() {
+  local recorded
+  HELD_DETAIL="${VIOLATIONS-}${CONFLICTED-}"
+  recorded=$(recorded_detail)
+  case "$HELD_DETAIL" in *"$recorded"*) ;; *) HELD_DETAIL="$recorded$HELD_DETAIL" ;; esac
   [ -n "$pending_file" ] &&
     mkdir -p "${pending_file%/*}" 2>/dev/null &&
-    jq -nc --arg reason "$1" --arg epoch "$EPOCH_NAME" '{time: (now | floor | todate), reason: $reason, epoch: $epoch}' 2>/dev/null >"$pending_file" ||
+    jq -nc --arg reason "$1" --arg epoch "$EPOCH_NAME" --arg detail "$HELD_DETAIL" '{time: (now | floor | todate), reason: $reason, epoch: $epoch, detail: $detail}' 2>/dev/null >"$pending_file" ||
     HOLD_FAILED=true
   return 0
+}
+
+# describe_held: set HELD_TEXT to what a hold refusal says was found.
+HELD_TEXT=' '
+describe_held() {
+  local detail=$HELD_DETAIL
+  [ -n "$detail" ] || detail=$(recorded_detail)
+  HELD_TEXT=' '
+  [ -z "$detail" ] || HELD_TEXT=" Found earlier in this hold:$detail"$'\n'
 }
 
 # drop_stale_hold: a marker another epoch wrote holds nothing in this one.
@@ -545,7 +567,8 @@ drop_stale_hold() {
 
 unverified() {
   hold "unverified: $1"
-  respond "the sweep cannot verify the protected set ($1), so this call is refused. $PARK_INSTRUCTION"
+  describe_held
+  respond "the sweep cannot verify the protected set ($1), so this call is refused.$HELD_TEXT$PARK_INSTRUCTION"
 }
 
 # Ends every NUL-separated listing, so a git command that fails partway is
@@ -723,10 +746,17 @@ index_state() {
 }
 
 # default_revisions <tree>: the commits the remotes' default branches name.
+# A default branch under another name, with no origin/HEAD, is known only
+# through init.defaultBranch.
 default_revisions() {
+  local configured
   git -C "$1" for-each-ref --format='%(objectname)' \
     refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master \
-    refs/remotes/upstream/HEAD refs/remotes/upstream/main refs/remotes/upstream/master
+    refs/remotes/upstream/HEAD refs/remotes/upstream/main refs/remotes/upstream/master || return 1
+  configured=$(git -C "$1" config --get init.defaultBranch) || return 0
+  # show-ref --verify takes that ref alone: a for-each-ref pattern also takes
+  # every ref under it, and rev-parse also finds a tag or branch spelled so.
+  git -C "$1" show-ref --verify --hash "refs/remotes/origin/$configured" 2>/dev/null || true
 }
 
 # epoch_tips: the commits every branch, remote-tracking ref, tag and worktree
@@ -1399,7 +1429,8 @@ report() {
 # still held; with no marker to hold it, `continue: false` ends the run.
 stop_unverified() {
   hold "unverified: $1"
-  [ "$HOLD_FAILED" != true ] || respond "the sweep cannot verify the protected set ($1). $PARK_INSTRUCTION"
+  describe_held
+  [ "$HOLD_FAILED" != true ] || respond "the sweep cannot verify the protected set ($1).$HELD_TEXT$PARK_INSTRUCTION"
   exit 0
 }
 
@@ -1411,7 +1442,8 @@ case "$GAIA_HOOK_EVENT" in
     park_command_is "$GAIA_HOOK_COMMAND" && exit 0
     if [ -n "$pending_file" ] && [ -e "$pending_file" ]; then
       read_only_tool && exit 0
-      respond "a protected change was restored earlier in this run, and the run has not parked yet. $PARK_INSTRUCTION"
+      describe_held
+      respond "a protected change was restored earlier in this run, and the run has not parked yet.$HELD_TEXT$PARK_INSTRUCTION"
     fi
     prepare || unverified "$PREPARE_FAILURE"
     sweep "$tree_root" || unverified "the sweep of $tree_root failed"
@@ -1432,11 +1464,20 @@ case "$GAIA_HOOK_EVENT" in
       [ "$stop_active" != true ] || stop_unverified "the sweep of $tree_root failed"
       unverified "the sweep of $tree_root failed"
     }
+    # A write into the main checkout in the session's last call has no later
+    # PreToolUse to catch it.
+    if [ "$main_root" != "$tree_root" ]; then
+      sweep "$main_root" || {
+        [ "$stop_active" != true ] || stop_unverified "the sweep of $main_root failed"
+        unverified "the sweep of $main_root failed"
+      }
+    fi
     # A stop already held once ends: the marker still holds the next call.
     [ "$stop_active" != true ] || { [ -z "$VIOLATIONS$CONFLICTED" ] || hold "protected change restored"; exit 0; }
     report
     if [ -n "$pending_file" ] && [ -e "$pending_file" ]; then
-      respond "a protected change was restored in this run, and the run has not parked yet. $PARK_INSTRUCTION"
+      describe_held
+      respond "a protected change was restored in this run, and the run has not parked yet.$HELD_TEXT$PARK_INSTRUCTION"
     fi
     ;;
   SessionStart)
@@ -1444,7 +1485,8 @@ case "$GAIA_HOOK_EVENT" in
     sweep "$tree_root" || unverified "the sweep of $tree_root failed"
     report
     if [ -n "$pending_file" ] && [ -e "$pending_file" ]; then
-      respond "a protected change was restored in an earlier session, and the run has not parked yet. $PARK_INSTRUCTION"
+      describe_held
+      respond "a protected change was restored in an earlier session, and the run has not parked yet.$HELD_TEXT$PARK_INSTRUCTION"
     fi
     ;;
   ConfigChange)
