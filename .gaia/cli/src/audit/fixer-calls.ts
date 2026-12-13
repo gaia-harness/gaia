@@ -91,7 +91,19 @@ export const restartFixer = async (
     'The tree may already hold edits from an earlier call: declare every changed path.'
   );
 
-  return callFixer(session, [session.fixerPrompt, note, followUp].join('\n'));
+  // The tree also lists the security writer's tests by now, which the note
+  // above would have the fixer declare as its own.
+  const writerTests =
+    session.securityPaths.length === 0 ?
+      []
+    : [
+        `The security writer wrote these, not an earlier fixer call: do not edit or declare them: ${session.securityPaths.join(', ')}`,
+      ];
+
+  return callFixer(
+    session,
+    [session.fixerPrompt, note, ...writerTests, followUp].join('\n')
+  );
 };
 
 /** Sends the fixer one continuation from a prompt file. */

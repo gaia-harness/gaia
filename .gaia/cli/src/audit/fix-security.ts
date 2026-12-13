@@ -235,7 +235,7 @@ const writerContinuation = (
   const note = restartNote(
     context,
     'security-writer-restart',
-    'The tree may already hold edits from an earlier call: do not write them a second time.'
+    'The tree may already hold edits from an earlier call: do not write them a second time. When the message below names one file to repair, edit only that file and write no report.'
   );
 
   return {
@@ -270,6 +270,31 @@ const writeOne = async (
   });
   let writerSession = first.record.sessionId;
   let delta = await checkWriterDelta(session, snapshot);
+
+  // A call that failed before it started a session or reported anything is
+  // sent once more; a refused delta is retried below instead.
+  if (
+    delta.isPassing &&
+    !first.isOk &&
+    writerSession === '' &&
+    readReport(session, report).length === 0
+  ) {
+    const resent = await callStep(session.context, {
+      agent: 'security-test-writer',
+      kind: 'security-writer',
+      label: `${label} (retry)`,
+      ...writerContinuation(
+        session.context,
+        {prompt, session: writerSession},
+        ''
+      ),
+      shape: 'agentWrite',
+      step: `${step}-restart`,
+    });
+
+    writerSession = resent.record.sessionId;
+    delta = await checkWriterDelta(session, snapshot);
+  }
 
   if (!delta.isPassing) {
     const retry = await callStep(session.context, {
@@ -330,8 +355,11 @@ const writeOne = async (
   // Shared by the writer's files, so a session a repair starts serves them all.
   const writer = {prompt, session: writerSession, snapshot};
 
+  // All of them before the first runs: a fixer restarted for one test must be
+  // told the others are not its own.
+  session.securityPaths.push(...written.map((test) => test.file));
+
   for (const test of written) {
-    session.securityPaths.push(test.file);
     session.writers.set(test.file, writer);
     // eslint-disable-next-line no-await-in-loop -- each test's code fix edits the tree the next test runs against
     await runWrittenTest(

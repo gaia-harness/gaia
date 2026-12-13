@@ -940,33 +940,97 @@ describe('the security writer', () => {
     expect(specs[2]?.prompt).toContain('The verifier refused your edit');
   });
 
-  test('a gate repair of a writer with no session restarts it once, then resumes it', async () => {
-    const world = newWorld({
-      gate: {lint: [1], typecheck: [0, 1]},
-      gateOutput: {lint: testFile, typecheck: testFile},
-    });
+  test('a writer call that failed with no session and no report is sent once more', async () => {
+    const world = newWorld();
     const effects = worldEffects(world);
-    const write = writer(world, effects, {file: testFile, status: 'written'});
     const {call, specs} = scriptedCalls([
       fixer(world, effects, {behaviors}),
+      () => noSession,
+      writer(world, effects, {file: testFile, status: 'written'}),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    expect(specs[2]?.resume).toBeUndefined();
+    expect(specs[2]?.prompt).toContain(specs[1]?.prompt);
+    expect(context.state.tests).toEqual([]);
+    expect(context.state.securityTests).toEqual([
+      expect.objectContaining({file: testFile, status: 'passing'}),
+    ]);
+  });
+
+  test("a fixer restarted after the security writer is told the writer's test is not its own", async () => {
+    const world = newWorld({gate: {lint: [1]}});
+    const effects = worldEffects(world);
+    const write = fixer(world, effects, {behaviors});
+    const {files, run} = effects;
+
+    // The fake's `run` removes nothing by itself.
+    effects.run = (command, args, options) => {
+      if (command === 'rm') files.delete(args.at(-1) ?? '');
+
+      return run(command, args, options);
+    };
+
+    const {call, specs} = scriptedCalls([
       (spec) => {
         write(spec);
 
-        return noSession;
+        return {record: {...noSession.record, exitCode: 0}};
       },
-      idle,
-      idle,
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
     ]);
 
     await runFix(flowContext(effects, call), 'round-1', [finding()]);
 
     expect(specs[2]?.resume).toBeUndefined();
-    expect(specs[2]?.prompt).toContain(specs[1]?.prompt);
-    expect(specs[2]?.prompt).toContain('edit only that file');
-    expect(specs[2]?.prompt).toContain('a test you wrote');
-    expect(specs[3]?.resume).toBe('security-writer-session');
-    expect(specs[3]?.prompt).not.toContain(specs[1]?.prompt);
+    expect(specs[2]?.prompt).toContain(
+      `do not edit or declare them: ${testFile}`
+    );
   });
+
+  test.each([
+    {absent: [], note: 'shipped'},
+    {
+      absent: [`${MACHINERY}/.gaia/audit/prompts/security-writer-restart.md`],
+      note: 'absent',
+    },
+  ])(
+    'a gate repair of a writer with no session restarts it once, then resumes it (restart note $note)',
+    async ({absent}) => {
+      const world = newWorld({
+        gate: {lint: [1], typecheck: [0, 1]},
+        gateOutput: {lint: testFile, typecheck: testFile},
+      });
+      const effects = worldEffects(world);
+
+      for (const file of absent) effects.files.delete(file);
+
+      const write = writer(world, effects, {file: testFile, status: 'written'});
+      const {call, specs} = scriptedCalls([
+        fixer(world, effects, {behaviors}),
+        (spec) => {
+          write(spec);
+
+          return noSession;
+        },
+        idle,
+        idle,
+      ]);
+
+      await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+      expect(specs[2]?.resume).toBeUndefined();
+      expect(specs[2]?.prompt).toContain(specs[1]?.prompt);
+      expect(specs[2]?.prompt).toContain('edit only that file');
+      expect(specs[2]?.prompt).toContain('write no report');
+      expect(specs[2]?.prompt).toContain('a test you wrote');
+      expect(specs[3]?.resume).toBe('security-writer-session');
+      expect(specs[3]?.prompt).not.toContain(specs[1]?.prompt);
+    }
+  );
 
   test('a test red after one code fix is held out for the judge', async () => {
     const world = newWorld({securityRuns: [1, 1]});

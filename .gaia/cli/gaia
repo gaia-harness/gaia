@@ -30598,7 +30598,13 @@ var restartFixer = async (session, followUp = "") => {
     "fixer-restart",
     "The tree may already hold edits from an earlier call: declare every changed path."
   );
-  return callFixer(session, [session.fixerPrompt, note, followUp].join("\n"));
+  const writerTests = session.securityPaths.length === 0 ? [] : [
+    `The security writer wrote these, not an earlier fixer call: do not edit or declare them: ${session.securityPaths.join(", ")}`
+  ];
+  return callFixer(
+    session,
+    [session.fixerPrompt, note, ...writerTests, followUp].join("\n")
+  );
 };
 var continueFixer = async (session, name, values) => {
   const prompt = readPrompt(session.context, name, {
@@ -32244,7 +32250,7 @@ var writerContinuation = (context, writer, followUp) => {
   const note = restartNote(
     context,
     "security-writer-restart",
-    "The tree may already hold edits from an earlier call: do not write them a second time."
+    "The tree may already hold edits from an earlier call: do not write them a second time. When the message below names one file to repair, edit only that file and write no report."
   );
   return {
     prompt: [writer.prompt, note, followUp].join("\n"),
@@ -32273,6 +32279,22 @@ var writeOne = async (session, behavior, index) => {
   });
   let writerSession = first.record.sessionId;
   let delta = await checkWriterDelta(session, snapshot);
+  if (delta.isPassing && !first.isOk && writerSession === "" && readReport(session, report2).length === 0) {
+    const resent = await callStep(session.context, {
+      agent: "security-test-writer",
+      kind: "security-writer",
+      label: `${label} (retry)`,
+      ...writerContinuation(
+        session.context,
+        { prompt, session: writerSession },
+        ""
+      ),
+      shape: "agentWrite",
+      step: `${step}-restart`
+    });
+    writerSession = resent.record.sessionId;
+    delta = await checkWriterDelta(session, snapshot);
+  }
   if (!delta.isPassing) {
     const retry = await callStep(session.context, {
       agent: "security-test-writer",
@@ -32319,8 +32341,8 @@ var writeOne = async (session, behavior, index) => {
     });
   }
   const writer = { prompt, session: writerSession, snapshot };
+  session.securityPaths.push(...written.map((test) => test.file));
   for (const test of written) {
-    session.securityPaths.push(test.file);
     session.writers.set(test.file, writer);
     await runWrittenTest(
       session,
