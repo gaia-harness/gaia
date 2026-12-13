@@ -370,6 +370,8 @@ The parser, validation, named-set, and named-selection claim-time stops above al
 
 Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-debt`. Pass-through is mode-agnostic: worktree mode reads the same URL from the same tool result, nothing about the worktree changes the call.
 
+Then remove the offer directory with `rm -rf "<offer directory>"`, when the run made one.
+
 ## Guardrails
 
 - **One fix unit per invocation.** A single issue, a user-confirmed related batch, an offered budget batch, or an operator-named batch; the skill never auto-advances to an unrelated issue. Batching is always the user's choice: a related batch the clustering pass recommends and the user confirms, a budget batch the offer proposes and the user picks, or a batch the operator names by number, under the named-batch budget. One-at-a-time stays the explicit opt-out. Security-class issues never join a public batch, and `footprint:unknown` members and, on a non-private repo, security-class members never join a named batch, forced or not.

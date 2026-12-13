@@ -65,7 +65,7 @@ fixture_repo_bare() {
   if [ -n "$TEMPORARY_DIRECTORY" ] && [ -d "$TEMPORARY_DIRECTORY" ]; then
     rm -rf "$TEMPORARY_DIRECTORY"
   fi
-  TEMPORARY_DIRECTORY="$(mktemp -d -t errexit-status-lint-XXXXXX)"
+  TEMPORARY_DIRECTORY="$(mktemp -d "$BATS_TEST_TMPDIR/errexit-status-lint-XXXXXX")"
   git -C "$TEMPORARY_DIRECTORY" init -q .
 }
 
@@ -1379,7 +1379,7 @@ case_errors_when_no_tracked_bats_suite_matches() {
 # before the rest are asked. What the later calls rely on is the library reading
 # each set's own status, which guard-awk-lib.bats pins on its own terms.
 case_a_discovery_that_never_ran_exits_distinctly_from_an_empty_surface() {
-  TEMPORARY_DIRECTORY="$(mktemp -d -t errexit-status-lint-XXXXXX)"
+  TEMPORARY_DIRECTORY="$(mktemp -d "$BATS_TEST_TMPDIR/errexit-status-lint-XXXXXX")"
   run bash -c "cd '$TEMPORARY_DIRECTORY' && bash '$LINTER' 2>&1"
   [ "$status" -eq 3 ]
   grep -qF -- 'discovery failed' <<<"$output" || return 1

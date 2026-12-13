@@ -108,7 +108,7 @@ EOF
 # ---------- statusline-only fixture ----------
 
 make_statusline_fixture() {
-  STATUSLINE_FIXTURE=$(mktemp -d -t gaia-wiki-nudge-sl-XXXXXX)
+  STATUSLINE_FIXTURE=$(mktemp -d "$BATS_TEST_TMPDIR/gaia-wiki-nudge-sl-XXXXXX")
   git -C "$STATUSLINE_FIXTURE" init --quiet --initial-branch=main
   git -C "$STATUSLINE_FIXTURE" config user.email "test@example.com"
   git -C "$STATUSLINE_FIXTURE" config user.name "Test"

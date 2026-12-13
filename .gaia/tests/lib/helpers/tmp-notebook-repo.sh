@@ -53,7 +53,9 @@ OLD_STAMP="2026-01-01T00:00:00Z"
 real_repo="$(git -C "$_helper_directory" rev-parse --show-toplevel)"
 real_scripts="${real_repo}/.gaia/scripts"
 
-repository_directory="$(mktemp -d -t gaia-notebook-test-XXXXXX)"
+# Inside bats the repo goes in $BATS_TEST_TMPDIR, which bats removes after each
+# test, so a suite with no teardown leaks nothing.
+repository_directory="$(mktemp -d "${BATS_TEST_TMPDIR:-${TMPDIR:-/tmp}}/gaia-notebook-test-XXXXXX")"
 repository_directory="$(cd "$repository_directory" && pwd -P)"
 cd "$repository_directory"
 

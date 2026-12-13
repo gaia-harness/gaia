@@ -63,6 +63,7 @@ install_inputs=(
 harness_globs=(
   ".github/workflows/audit-ci-tests.yml"
   ".gaia/tests/bats-shards.sh"
+  ".gaia/tests/tmpdir-leak-check.sh"
   ".gaia/tests/bats-change-scope.sh"
   ".gaia/scripts/bats-suites-for-change.sh"
   ".gaia/tests/install-bats.sh"

@@ -240,6 +240,7 @@ echo done'
   expect_output_lines \
     '.github/workflows/audit-ci-tests.yml' \
     '.gaia/tests/bats-shards.sh' \
+    '.gaia/tests/tmpdir-leak-check.sh' \
     '.gaia/tests/bats-change-scope.sh' \
     '.gaia/scripts/bats-suites-for-change.sh' \
     '.gaia/tests/install-bats.sh' \

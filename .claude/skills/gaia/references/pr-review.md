@@ -28,7 +28,7 @@ Read it once, before the dispatch. A failing required check is handled first, th
 
 ## 3. Build the bundle and open the record
 
-Build the bundle into a new, empty directory from `mktemp -d`, never under `.gaia/local/`:
+Build the bundle into a new, empty directory from `mktemp -d`, never under `.gaia/local/`. Remove it with `rm -rf <bundle dir>` once step 4 ends; the record keeps no path to it, and a retry builds a fresh one:
 
 ```bash
 bash .gaia/scripts/pr-review-bundle.sh --root <RESOLVED_ROOT> --pr <N> --out <bundle dir>

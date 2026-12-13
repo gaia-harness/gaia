@@ -133,6 +133,9 @@ jobs:
               # shellcheck can see, and a semantic weakening -- dropping the
               # template `diff -rq`, inverting a `cmp` -- is invisible to it.
               - '.gaia/scripts/verify-cli-bundle-fresh.sh'
+              # The Vitest steps run under this temp-dir leak check, so an edit
+              # to it alone must re-run them.
+              - '.gaia/tests/tmpdir-leak-check.sh'
               # The vendored-skill check below reads these three: the vendored
               # folder, the markers recording its hashes, and the script
               # itself. A pull request touching only one of them is exactly the
@@ -282,7 +285,7 @@ jobs:
         run: pnpm -C .gaia/cli knip
       - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
         name: Run Vitest tests
-        run: pnpm -C .gaia/cli test --run
+        run: bash .gaia/tests/tmpdir-leak-check.sh pnpm -C .gaia/cli test --run
       # PR-time half of the bundle-freshness gate; release.yml runs the same
       # script at tag-push. A PR that edits .gaia/cli/src/** without rebuilding
       # the committed bundles would otherwise merge a stale binary that only the
@@ -380,4 +383,4 @@ jobs:
           cache-dependency-path: 'pnpm-lock.yaml'
       - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
         name: Run Vitest tests on Node 26
-        run: pnpm -C .gaia/cli test --run
+        run: bash .gaia/tests/tmpdir-leak-check.sh pnpm -C .gaia/cli test --run

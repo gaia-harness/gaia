@@ -35,7 +35,7 @@ Steps 2 through 5 read this checkout in place, so the grade is the grade of the 
 mktemp -d
 ```
 
-Carry the printed path as `<SCRATCH>` in every later call. It is not registered anywhere; the OS reaps it.
+Carry the printed path as `<SCRATCH>` in every later call. The run removes it at its end (`## Cost record (run end)`): macOS empties the temp folder only at boot, and a large pile there stalls the boot.
 
 ---
 
@@ -242,6 +242,12 @@ Then bust the update-check cache on every one of those paths, as its own Bash ca
 
 ```bash
 bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode fitness
+```
+
+Then remove the scratch folder, when Step 2 made one:
+
+```bash
+rm -rf <SCRATCH>
 ```
 
 `SKIPPED no cache` needs nothing. A non-zero exit is reported and never changes the run's outcome.

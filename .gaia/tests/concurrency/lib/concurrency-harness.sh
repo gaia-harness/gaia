@@ -21,10 +21,13 @@ _GAIA_WORKTREES=()
 
 # gaia_make_temporary_directory <prefix>: mktemp -d, canonicalize via cd + pwd -P (byte-exact
 # path comparisons, matching main-root-lib.sh's own physical-resolution
-# convention), register for teardown, echo the path.
+# convention), register for teardown, echo the path. Callers take the path
+# through $(...), so the registration lands in a subshell and teardown never
+# sees it; inside bats the directory goes in $BATS_TEST_TMPDIR, which bats
+# removes after each test.
 gaia_make_temporary_directory() {
   local prefix="$1" raw resolved
-  raw="$(mktemp -d -t "${prefix}-XXXXXX")"
+  raw="$(mktemp -d "${BATS_TEST_TMPDIR:-${TMPDIR:-/tmp}}/${prefix}-XXXXXX")"
   resolved="$(cd "$raw" && pwd -P)"
   _GAIA_ROOTS+=("$resolved")
   printf '%s\n' "$resolved"
