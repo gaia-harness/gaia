@@ -206,6 +206,22 @@ export const readAccepts = (
 const isSameFinding = (a: StoppingFinding, b: StoppingFinding): boolean =>
   a.id === b.id && a.file === b.file && a.summary === b.summary;
 
+/**
+ * Whether one of `accepts` settles `finding`: the same id and file, at a
+ * severity no lower than the finding's now, so a raise is put to the person
+ * again. The summary is left out, since a later review words it anew.
+ */
+export const isAcceptedFinding = (
+  accepts: readonly Acceptance[],
+  {file, id, severity}: Finding
+): boolean =>
+  accepts.some(
+    ({finding}) =>
+      finding.id === id &&
+      finding.file === file &&
+      severities.indexOf(severity) >= severities.indexOf(finding.severity)
+  );
+
 /** Whether the PR's last park cut no stage short. */
 export const didParkRunEveryStage = (context: AcceptContext): boolean =>
   readStopping(context)?.isEveryStageRun === true;

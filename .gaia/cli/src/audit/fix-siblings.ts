@@ -2,9 +2,12 @@
  * The same defect in code the pull request did not change: recorded for
  * follow-up, never fixed in the run.
  */
+import path from 'node:path';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {findingClass} from './fix-commit.js';
 import type {FixSession} from './fix-session.js';
 import {readResult} from './fix-session.js';
+import {repoRelative} from './repo-relative.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {git} from './step-helpers.js';
@@ -18,15 +21,14 @@ export const changedByBranch = (
 ): ReadonlySet<string> | undefined => {
   const diff = git(
     context,
-    'diff',
-    '--name-only',
-    '--no-renames',
-    `${context.base}...${context.preAuditHead}`
+    ...gitZArgs('diff', [
+      '--name-only',
+      '--no-renames',
+      `${context.base}...${context.preAuditHead}`,
+    ])
   );
 
-  return diff.exitCode === 0 ?
-      new Set(diff.stdout.split('\n').filter(Boolean))
-    : undefined;
+  return diff.exitCode === 0 ? new Set(splitZStream(diff.stdout)) : undefined;
 };
 
 /**
@@ -43,11 +45,14 @@ export const recordUnchangedSiblings = (
 
   if (siblings.length === 0) return;
 
-  // With no listing, no sibling is known to be the pull request's own code.
+  // With no listing, no sibling is known to be outside the pull request's own
+  // code, so each stays open for the fixer.
   const changed = changedByBranch(context);
 
+  if (changed === undefined) return;
+
   for (const finding of siblings.filter(
-    (candidate) => !changed?.has(candidate.trackedFile ?? candidate.file)
+    (candidate) => !changed.has(candidate.trackedFile ?? candidate.file)
   )) {
     finding.outcome = 'recorded';
     finding.notes.push(
@@ -89,11 +94,15 @@ const sameDefect = (origin: Finding, file: string) => {
   };
 };
 
+// One spelling per file, so an absolute or `./` path is the file it names.
+const spelled = (context: FlowContext, file: string): string =>
+  file === '' ? '' : path.posix.normalize(repoRelative(context, file));
+
 /**
  * Records, for follow-up, each file the fixer reported as left unfixed: one
- * carrying a finding's defect, the pull request's own included, so the defect
- * is not lost, and, once the fix is committed, one holding a line it left
- * stale.
+ * carrying a finding's defect and, once the fix is committed, one holding a
+ * line it left stale. A defect reported in a file the pull request changes, or
+ * when git cannot list those, is no sibling: it is added open.
  */
 export const recordReportedSiblings = (
   session: FixSession,
@@ -112,20 +121,30 @@ export const recordReportedSiblings = (
     const stale = isCommitted ? entry.staleReferences : [];
 
     return [
-      ...entry.siblings.map((file) => ({
-        ...sameDefect(origin, file),
-        file,
-        origin,
-      })),
-      ...stale.map((file) => ({
-        ...staleReference(origin, file),
-        file,
-        origin,
-      })),
+      ...entry.siblings
+        .map((cited) => spelled(context, cited))
+        .map((file) => ({
+          ...sameDefect(origin, file),
+          file,
+          isStale: false,
+          origin,
+        })),
+      ...stale
+        .map((cited) => spelled(context, cited))
+        .map((file) => ({
+          ...staleReference(origin, file),
+          file,
+          isStale: true,
+          origin,
+        })),
     ];
   });
 
-  for (const {file, origin, prefix, raw} of reported) {
+  if (reported.length === 0) return;
+
+  const changed = changedByBranch(context);
+
+  for (const {file, isStale, origin, prefix, raw} of reported) {
     // Only this origin's own file and record count: another finding on the
     // file is another defect.
     const isKnown =
@@ -139,10 +158,16 @@ export const recordReportedSiblings = (
     const [sibling] = isKnown ? [] : addFindings(context, 'sibling', [raw]);
 
     if (sibling !== undefined) {
-      sibling.outcome = 'recorded';
-      sibling.notes.push(
-        'the fixer reported it: recorded, not fixed in the run'
-      );
+      if (!isStale && (changed === undefined || changed.has(file))) {
+        sibling.notes.push(
+          'the fixer reported it in code the pull request changes: left open'
+        );
+      } else {
+        sibling.outcome = 'recorded';
+        sibling.notes.push(
+          'the fixer reported it: recorded, not fixed in the run'
+        );
+      }
     }
   }
 };

@@ -85,12 +85,12 @@ const unreleasedSpan = (
   return {first: start + 1, last: next === -1 ? lines.length : next};
 };
 
-const HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
 
 /**
- * Abandons the fix when it changed CHANGELOG.md outside `## [Unreleased]`, or
- * created one: the fixer may correct the entry its own change made false,
- * never a released section.
+ * Abandons the fix when it changed CHANGELOG.md outside `## [Unreleased]`,
+ * added lines to it, or created one: the fixer may correct the entry its own
+ * change made false, never a released section, and never write a new entry.
  */
 export const changelogScopeCheck = (
   context: FlowContext
@@ -115,22 +115,35 @@ export const changelogScopeCheck = (
     );
   }
 
-  const isInside = diff.stdout.split('\n').every((line) => {
+  const hunks = diff.stdout.split('\n').flatMap((line) => {
     const hunk = HUNK.exec(line);
 
-    if (hunk === null) return true;
-
-    const start = Number(hunk[1]);
-    const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
-
-    if (span === undefined) return false;
-
-    // A pure insertion lands after line `start`, so right under the heading
-    // is inside; a change must leave the heading itself alone.
-    return count === 0 ?
-        start >= span.first && start <= span.last
-      : start > span.first && start + count - 1 <= span.last;
+    return hunk === null ?
+        []
+      : [
+          {
+            added: hunk[3] === undefined ? 1 : Number(hunk[3]),
+            removed: hunk[2] === undefined ? 1 : Number(hunk[2]),
+            start: Number(hunk[1]),
+          },
+        ];
   });
+
+  // More lines than it replaced is a new line, a pure insertion included.
+  if (hunks.some(({added, removed}) => added > removed)) {
+    return new FixAbandoned(
+      'changelog: an added line',
+      'a fix added lines to CHANGELOG.md'
+    );
+  }
+
+  // A change must leave the heading itself alone.
+  const isInside = hunks.every(
+    ({removed, start}) =>
+      span !== undefined &&
+      start > span.first &&
+      start + removed - 1 <= span.last
+  );
 
   return isInside ? undefined : (
       new FixAbandoned(

@@ -24,6 +24,7 @@ import {
 import {changedByBranch} from './fix-siblings.js';
 import {readPrompt} from './model.js';
 import {hasPath, hasWord, namesFile} from './names-file.js';
+import {findingFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, PROSE_SOURCE} from './state.js';
 import {isRecord, showAt, stringOrEmpty} from './step-helpers.js';
@@ -294,8 +295,13 @@ export const checkFixBudget = (
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
   const [named] = first.findings;
   // Any security target hides the path: the fixer may list a file it touched
-  // for that repair under another finding's entry.
-  const isPathHidden = targets.some((finding) => finding.isSecurity);
+  // for that repair under another finding's entry. So does a security finding
+  // the run holds on that file, though this fix does not target it.
+  const security = runSecuritySet(session.context.state.findings);
+  const isPathHidden =
+    targets.some((finding) => finding.isSecurity) ||
+    security.isEveryFile ||
+    security.files.has(findingFile({file: first.file}));
   const where = isPathHidden ? ' (recorded locally)' : ` changed ${first.file}`;
 
   throw new FixAbandoned(

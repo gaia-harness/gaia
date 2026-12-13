@@ -1,4 +1,5 @@
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
+import {isAcceptedFinding} from './accept.js';
 import {publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {AuditStop} from './model.js';
@@ -95,7 +96,12 @@ const parkOnStanding = (context: FlowContext): void => {
 
   parkProtectedCritical(protectedCriticals);
 
-  parkOnScopeExceeded(context.state.findings);
+  // One a person accepted stays settled, or every later head parks on it again.
+  parkOnScopeExceeded(
+    context.state.findings.filter(
+      (finding) => !isAcceptedFinding(context.state.everyAccept ?? [], finding)
+    )
+  );
 
   const leftOpen = context.state.findings.filter(
     (finding) => finding.outcome === 'open' && isCriticalOrMajor(finding)

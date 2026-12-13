@@ -143,17 +143,45 @@ const answerShow = (world: World, joined: string): ProcessResult => {
 
 // `base...head-1` is the pull request's own change, up to the head the audit
 // started on; `base...HEAD` also holds the audit's commits.
-const answerRangeListing = (world: World, joined: string): ProcessResult => {
+const answerRangeListing = (
+  world: World,
+  joined: string,
+  separator: string
+): ProcessResult => {
   const changed =
     joined.endsWith('...head-1') ?
       (world.pullRequestChanged ?? world.auditChanged)
     : world.auditChanged;
 
-  return exit(world.auditDiffExit, changed.join('\n'));
+  return exit(world.auditDiffExit, changed.join(separator));
+};
+
+// The changed-file listings, in the line form and the NUL-separated one.
+const answerListing = (
+  world: World,
+  joined: string
+): ProcessResult | undefined => {
+  const isNulSeparated = joined.startsWith('-c core.quotepath=false diff -z ');
+  const separator = isNulSeparated ? '\0' : '\n';
+  const listing =
+    isNulSeparated ?
+      joined.replace('-c core.quotepath=false diff -z ', 'diff ')
+    : joined;
+
+  if (listing === 'diff --name-only --no-renames HEAD') {
+    return exit(world.headDiffExit, world.changed.join(separator));
+  }
+
+  return listing.startsWith('diff --name-only --no-renames base...') ?
+      answerRangeListing(world, listing, separator)
+    : undefined;
 };
 
 const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   const joined = args.join(' ');
+  const listing = answerListing(world, joined);
+
+  if (listing !== undefined) return listing;
 
   if (joined === 'rev-parse HEAD') return ok(`${world.head}\n`);
   if (joined === 'rev-parse HEAD^{tree}') return ok('tree-0\n');
@@ -167,8 +195,6 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   if (joined.startsWith('show HEAD:')) return answerShow(world, joined);
 
   if (joined.startsWith('diff -U0 ')) return ok(world.hunks);
-  if (joined === 'diff --name-only --no-renames HEAD')
-    return exit(world.headDiffExit, world.changed.join('\n'));
 
   if (joined.includes('ls-files -z --others')) {
     return ok(world.untracked.join('\0'));
@@ -176,10 +202,6 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
 
   if (joined === 'diff --cached --name-only') {
     return ok(world.staged.join('\n'));
-  }
-
-  if (joined.startsWith('diff --name-only --no-renames base...')) {
-    return answerRangeListing(world, joined);
   }
 
   if (joined.startsWith('add -A -- ')) return answerAdd(world, args);

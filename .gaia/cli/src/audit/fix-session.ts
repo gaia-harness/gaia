@@ -12,7 +12,7 @@ import type {Writer} from './fix-writer.js';
 import {runBoundedAsync} from './gate.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {git, gitText, isRecord, lines, stringOrEmpty} from './step-helpers.js';
+import {git, gitText, isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
 const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
@@ -78,9 +78,13 @@ const VERIFIER_TIMEOUT_SECONDS = 600;
 export const listTrackedChanges = (
   context: FlowContext
 ): string[] | undefined => {
-  const diff = git(context, 'diff', '--name-only', '--no-renames', 'HEAD');
+  // NUL-separated, for the reason `listUntrackedPaths` gives.
+  const diff = git(
+    context,
+    ...gitZArgs('diff', ['--name-only', '--no-renames', 'HEAD'])
+  );
 
-  return diff.exitCode === 0 ? lines(diff.stdout) : undefined;
+  return diff.exitCode === 0 ? splitZStream(diff.stdout) : undefined;
 };
 
 export const trackedChanges = (context: FlowContext): string[] =>
@@ -233,7 +237,14 @@ export const declaredPaths = (session: FixSession): string[] => {
       ...(result?.entries.flatMap((entry) => entry.changedPaths) ?? []),
       ...session.securityPaths,
     ]),
-  ].filter((file) => session.removedPaths?.has(file) !== true);
+  ].filter(
+    (file) =>
+      session.removedPaths?.has(file) !== true ||
+      // A later repair or writer can create a removed file again.
+      session.context.effects.readFile(
+        path.join(session.context.root, file)
+      ) !== undefined
+  );
 };
 
 /**

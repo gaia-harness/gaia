@@ -2,6 +2,7 @@
  * What a review's re-report, under the id a scoped review echoes, does to the
  * finding this run already holds.
  */
+import {isAcceptedFinding} from './accept.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
 import {comparableFile, findingFile, isFlagged} from './run-security.js';
@@ -84,12 +85,10 @@ const adoptCarried = (
   // A person may have narrowed the code since the park: try the fix again. It
   // is not a fix that did not hold, which the judge counts. One a person
   // accepted stays settled: retried, it would park every later head again.
-  const isAccepted = (context.state.everyAccept ?? []).some(
-    (accept) =>
-      accept.finding.id === finding.id && accept.finding.file === finding.file
-  );
-
-  if (finding.outcome === 'scope-exceeded' && !isAccepted) {
+  if (
+    finding.outcome === 'scope-exceeded' &&
+    !isAcceptedFinding(context.state.everyAccept ?? [], finding)
+  ) {
     finding.outcome = 'open';
     finding.notes.push('parked past its scope budget: tried again');
   }

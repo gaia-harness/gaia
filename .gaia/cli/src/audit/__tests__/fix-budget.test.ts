@@ -17,6 +17,14 @@ import {
 const commits = (world: World): string[][] =>
   world.runs.filter((argv) => argv[0] === 'git' && argv.includes('commit'));
 
+const park = async (run: Promise<unknown>): Promise<AuditStop> => {
+  const stop = await run.catch((error: unknown) => error);
+
+  expect(stop).toBeInstanceOf(AuditStop);
+
+  return stop as AuditStop;
+};
+
 const HEAD_FILES = {
   'src/a.test.ts': "import {oldName} from './a.js';\n",
   'src/a.ts': 'export const oldName = 1;\n',
@@ -211,6 +219,90 @@ describe('the fix budget', () => {
     }
   );
 
+  test('a non-ASCII file the fix changes is inside its own budget', async () => {
+    const file = 'src/café.ts';
+    const {run} = await fixWith([file], {
+      target: finding({file}),
+      world: newWorld({headFiles: {...HEAD_FILES, [file]: ''}}),
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test('the file of a security finding the run holds stays out of the reason', async () => {
+    const world = newWorld({headFiles: HEAD_FILES});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {changes: ['src/a.ts', 'src/c.ts']}),
+    ]);
+    const context = flowContext(effects, call);
+
+    context.state.findings.push(
+      finding({file: 'src/c.ts', id: 'review#9', isSecurity: true})
+    );
+    const stop = await park(runFix(context, 'round-1', [finding()]));
+
+    expect(stop.message).toContain('(recorded locally)');
+    expect(stop.message).not.toContain('src/c.ts');
+  });
+
+  test.each<{
+    changes?: string[];
+    entries?: Entries;
+    held: Parameters<typeof finding>[0];
+    scenario: string;
+    targets?: ReturnType<typeof finding>[];
+  }>([
+    {held: {file: 'src/c.ts'}, scenario: 'still open'},
+    {held: {file: 'src/c.ts', outcome: 'fixed'}, scenario: 'already fixed'},
+    {held: {file: 'src/c.ts', outcome: 'recorded'}, scenario: 'only recorded'},
+    {held: {file: './src/c.ts'}, scenario: 'cited under another spelling'},
+    {
+      held: {file: 'Src/C.ts', trackedFile: 'src/c.ts'},
+      scenario: 'tied to the path by its tracked file',
+    },
+    {held: {file: ''}, scenario: 'naming no file, so covering every file'},
+    {
+      changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+      held: {file: 'src/c.ts'},
+      scenario: 'on the second path past the budget',
+    },
+    {
+      entries: [{changed_paths: ['src/a.ts'], disposition: 'fixed'}],
+      held: {file: 'src/c.ts'},
+      scenario: 'on a path no finding claims',
+      targets: [finding(), finding({file: 'src/b.ts', id: 'review#2'})],
+    },
+    {
+      entries: [
+        {disposition: 'cannot_fix', reason: 'scope: also needs src/c.ts'},
+      ],
+      held: {file: 'src/c.ts'},
+      scenario: 'on the file a too-wide repair names',
+    },
+  ])(
+    'the park reason never names the file of an untargeted security finding $scenario',
+    async ({
+      changes = ['src/a.ts', 'src/c.ts'],
+      entries,
+      held,
+      targets = [finding()],
+    }) => {
+      const world = newWorld({headFiles: HEAD_FILES});
+      const effects = worldEffects(world);
+      const {call} = scriptedCalls([fixer(world, effects, {changes, entries})]);
+      const context = flowContext(effects, call);
+
+      context.state.findings.push(
+        finding({id: 'review#9', isSecurity: true, ...held})
+      );
+      const stop = await park(runFix(context, 'round-1', targets));
+
+      expect(stop.message).toContain('scope budget');
+      expect(stop.message).not.toContain('c.ts');
+    }
+  );
+
   test('a fixer that judges the repair wider than its budget parks scope-exceeded', async () => {
     const {run, target} = await fixWith(['src/a.ts'], {
       entries: [{disposition: 'cannot_fix', reason: 'scope: needs a split'}],
@@ -260,14 +352,6 @@ describe('what has no budget, and what is left for follow-up', () => {
     ]);
   });
 });
-
-const park = async (run: Promise<unknown>): Promise<AuditStop> => {
-  const stop = await run.catch((error: unknown) => error);
-
-  expect(stop).toBeInstanceOf(AuditStop);
-
-  return stop as AuditStop;
-};
 
 describe('findings with no budget', () => {
   test('a CI entry returned as wider than a budget does not park', async () => {
@@ -378,6 +462,44 @@ describe('findings with no budget', () => {
     ).resolves.toMatchObject({isCommitted: true});
     expect(world.gone).toContain('src/new.ts');
     expect(world.staged).not.toContain('src/new.ts');
+  });
+
+  test('a removed file that a later repair creates again is committed', async () => {
+    const world = newWorld({
+      gate: {lint: [1]},
+      headFiles: HEAD_FILES,
+      securityRuns: [1, 1],
+      writerDelta: ['src/new.ts'],
+    });
+    const effects = worldEffects(world);
+    const repair = fixer(world, effects, {changes: ['src/a.ts', 'src/new.ts']});
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      }),
+      writer(world, effects, {file: 'src/x.test.ts', status: 'written'}),
+      fixer(world, effects, {changes: ['src/a.ts', 'src/new.ts']}),
+      (spec) => {
+        effects.files.set('/tree/src/new.ts', 'export const again = 1;\n');
+
+        return repair(spec);
+      },
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', [
+        finding({
+          direction: 'add src/new.ts',
+          severity: 'Critical',
+        }),
+      ])
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(world.gone).toContain('src/new.ts');
+    // The commit empties the world's index, so read what `git add` was given.
+    expect(
+      effects.runs.find(({args}) => args.includes('add') && args.includes('--'))
+        ?.args
+    ).toContain('src/new.ts');
   });
 
   test('a final-gate repair may change a caller of a file the pull request changes', async () => {
@@ -533,11 +655,11 @@ describe('the sibling record', () => {
   });
 
   test.each([
-    ['the pull request changes', ['src/a.ts', 'src/c.ts']],
-    ['only an audit commit changed', ['src/a.ts']],
+    ['the pull request changes', ['src/a.ts', 'src/c.ts'], 'open'],
+    ['only an audit commit changed', ['src/a.ts'], 'recorded'],
   ])(
-    'a reported sibling in a file %s is recorded',
-    async (_kind, pullRequestChanged) => {
+    'a reported sibling in a file %s',
+    async (_kind, pullRequestChanged, outcome) => {
       const world = newWorld({headFiles: HEAD_FILES, pullRequestChanged});
       const {context, run} = await fixWith(['src/a.ts'], {
         entries: [
@@ -553,10 +675,26 @@ describe('the sibling record', () => {
       await run;
 
       expect(context.state.findings).toEqual([
-        expect.objectContaining({file: 'src/c.ts', outcome: 'recorded'}),
+        expect.objectContaining({file: 'src/c.ts', outcome}),
       ]);
     }
   );
+
+  test("the origin's own file under another spelling is not its sibling", async () => {
+    const {context, run} = await fixWith(['src/a.ts'], {
+      entries: [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'fixed',
+          siblings: ['/tree/src/a.ts', './src/a.ts'],
+        },
+      ],
+    });
+
+    await run;
+
+    expect(context.state.findings).toEqual([]);
+  });
 
   test('a marked sibling in a file only an audit commit changed is recorded', async () => {
     const sibling = finding({file: 'src/c.ts', isSibling: true});
@@ -622,18 +760,23 @@ describe('the sibling record', () => {
     expect(context.state.findings).toEqual(recorded);
   });
 
-  test("a marked sibling is left alone when git cannot list the branch's files", async () => {
+  test("a marked sibling goes to the fixer when git cannot list the branch's files", async () => {
+    const world = newWorld({headFiles: HEAD_FILES});
+    const effects = worldEffects(world);
+    const {run} = effects;
+
+    // Only the sibling check's listing of the pull request's files fails.
+    effects.run = (command, args, options) =>
+      args.includes('-z') && args.at(-1) === 'base...head-1' ?
+        {exitCode: 128, stderr: 'refused', stdout: ''}
+      : run(command, args, options);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
     const sibling = finding({isSibling: true});
-    const quiet = scriptedCalls([]);
 
-    await runFix(
-      flowContext(worldEffects(newWorld({auditDiffExit: 128})), quiet.call),
-      'round-1',
-      [sibling]
-    );
+    await runFix(flowContext(effects, call), 'round-1', [sibling]);
 
-    expect(quiet.specs).toHaveLength(0);
-    expect(sibling.outcome).toBe('recorded');
+    expect(specs).toHaveLength(1);
+    expect(sibling.outcome).toBe('fixed');
   });
 });
 
@@ -779,6 +922,13 @@ describe('the CHANGELOG companion', () => {
     const {run} = await changelogFix('@@ -5 +5 @@\n');
 
     await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test('a new Unreleased entry abandons the fix', async () => {
+    const {context, run} = await changelogFix('@@ -5,0 +6,3 @@\n');
+
+    await expect(run).resolves.toMatchObject({isCommitted: false});
+    expect(context.state.fixes[0]?.outcome).toContain('added lines');
   });
 
   test('an edit to a released section abandons the fix', async () => {

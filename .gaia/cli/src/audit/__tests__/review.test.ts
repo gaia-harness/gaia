@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import type {CallResult, CallSpec} from '../model.js';
 import {AuditStop} from '../model.js';
 import type {RecordFinding} from '../record.js';
@@ -666,6 +667,9 @@ test('a carried scope-exceeded Major a person accepted stays settled when re-rep
   expect(context.state.findings).toMatchObject([
     {id: 'review#4', outcome: 'scope-exceeded'},
   ]);
+  expect(() => {
+    settleLeftovers(context);
+  }).not.toThrow();
 });
 
 test('a carried finding parked open and re-reported is not noted as a failed fix', () => {
