@@ -272,7 +272,7 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
 bash_call_passes() {
   local input hooks hook
   input=$(jq -nc --arg c "$1" '{command: $c}')
-  hooks=$(jq -r '.hooks.PreToolUse[] | select(.matcher as $m | "Bash" | test("^(" + ($m // ".*") + ")$"))
+  hooks=$(jq -r '.hooks.PreToolUse[] | select(.matcher as $m | "Bash" | test("^(" + (if $m == null or $m == "*" then ".*" else $m end) + ")$"))
     | .hooks[].command | capture("/[.]claude/hooks/(?<name>autonomy-[^/\"]+[.]sh)").name' "$TREE/.claude/settings.json")
   [ -n "$hooks" ] || return 1
   while IFS= read -r hook; do

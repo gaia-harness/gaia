@@ -402,6 +402,7 @@
         ]
       },
       {
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",

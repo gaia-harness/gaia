@@ -399,6 +399,7 @@
         ]
       },
       {
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",
