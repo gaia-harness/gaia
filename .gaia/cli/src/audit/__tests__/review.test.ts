@@ -625,6 +625,24 @@ test.each([
   expect(context.state.findings).toMatchObject([{id: 'review#4', outcome}]);
 });
 
+test('a carried scope-exceeded Major re-reported reopens with its failure scenario', () => {
+  const context = carrying({outcome: 'scope-exceeded', severity: 'Major'});
+
+  addFindings(context, 'review', [
+    {
+      failure_scenario: 'it fails',
+      file: 'src/a.ts',
+      id: 'review#4',
+      severity: 'Major',
+      summary: 'again',
+    },
+  ]);
+
+  expect(context.state.findings).toMatchObject([
+    {failureScenario: 'it fails', id: 'review#4', outcome: 'open'},
+  ]);
+});
+
 test("a new finding's id skips the ids an earlier run carried", () => {
   const context = carrying({});
 

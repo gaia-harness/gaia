@@ -30,6 +30,8 @@ export type World = {
   gate: Record<string, number[]>;
   gateOutput: Record<string, string>;
   head: string;
+  /** The exit of the tracked-change listing against HEAD. */
+  headDiffExit: number;
   /**
    * Files at HEAD, as `git show HEAD:<path>` answers them; a path missing
    * from it does not exist there. Undefined answers every path with ''.
@@ -39,6 +41,8 @@ export type World = {
   hunks: string;
   /** Repo-relative paths the protected-path matcher confirms. */
   protectedPaths: string[];
+  /** Paths changed before the audit's own commits; else `auditChanged`. */
+  pullRequestChanged?: string[];
   pushExit: number;
   /** The route classifier's one line. */
   route: string;
@@ -84,6 +88,7 @@ export const newWorld = (overrides: Partial<World> = {}): World => ({
   gate: {},
   gateOutput: {},
   head: 'head-1',
+  headDiffExit: 0,
   hunks: '',
   protectedPaths: [],
   pushExit: 0,
@@ -125,6 +130,17 @@ const answerShow = (world: World, joined: string): ProcessResult => {
   return text === undefined ? exit(128) : ok(text);
 };
 
+// `base...head-1` is the pull request's own change, up to the head the audit
+// started on; `base...HEAD` also holds the audit's commits.
+const answerRangeListing = (world: World, joined: string): ProcessResult => {
+  const changed =
+    joined.endsWith('...head-1') ?
+      (world.pullRequestChanged ?? world.auditChanged)
+    : world.auditChanged;
+
+  return exit(world.auditDiffExit, changed.join('\n'));
+};
+
 const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   const joined = args.join(' ');
 
@@ -141,7 +157,7 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
 
   if (joined.startsWith('diff -U0 ')) return ok(world.hunks);
   if (joined === 'diff --name-only --no-renames HEAD')
-    return ok(world.changed.join('\n'));
+    return exit(world.headDiffExit, world.changed.join('\n'));
 
   if (joined.includes('ls-files -z --others')) {
     return ok(world.untracked.join('\0'));
@@ -151,8 +167,8 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
     return ok(world.staged.join('\n'));
   }
 
-  if (joined.startsWith('diff --name-only --no-renames base...HEAD')) {
-    return exit(world.auditDiffExit, world.auditChanged.join('\n'));
+  if (joined.startsWith('diff --name-only --no-renames base...')) {
+    return answerRangeListing(world, joined);
   }
 
   if (joined.startsWith('add -A -- ')) return answerAdd(world, args);

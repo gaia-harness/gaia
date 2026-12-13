@@ -3,8 +3,8 @@
  * entry may change only its finding's file, the files that already named that
  * file (its tests and direct callers), a file its finding names, a file swept
  * for a shared name the entry renamed, and the release companions
- * (`fix-companions.ts`). A final-gate repair takes the pull request's changed
- * files in place of a finding's file.
+ * (`fix-companions.ts`). A finding that names no file (a final-gate repair
+ * among them) takes the pull request's changed files in place of one.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
@@ -16,10 +16,10 @@ import type {Rename} from './fix-renames.js';
 import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
+  listTrackedChanges,
+  listUntrackedPaths,
   readJson,
   readResult,
-  trackedChanges,
-  untrackedPaths,
 } from './fix-session.js';
 import {changedByBranch} from './fix-siblings.js';
 import {readPrompt} from './model.js';
@@ -51,14 +51,10 @@ export const recordMinors = (findings: readonly Finding[]): void => {
   }
 };
 
-// A final-gate finding names no file: its repair is bounded by the files the
-// pull request changes.
-const isFinalGate = (finding: Finding): boolean =>
-  finding.source === 'final-gate' && finding.file === '';
-
-// The files whose tests and direct callers are in `finding`'s budget.
+// The files whose tests and direct callers are in `finding`'s budget. A finding
+// that names no file is bounded by the files the pull request changes.
 const anchorsOf = (context: FlowContext, finding: Finding): string[] =>
-  isFinalGate(finding) ?
+  finding.file === '' ?
     [...(changedByBranch(context) ?? [])]
   : [finding.trackedFile ?? finding.file];
 
@@ -110,7 +106,6 @@ const isInBudget = (
 // reverted test, so neither says where its repair belongs: no budget.
 const hasBudget = (finding: Finding): boolean =>
   isCriticalOrMajor(finding) &&
-  (finding.file !== '' || isFinalGate(finding)) &&
   finding.file !== PR_BODY_FILE &&
   finding.source !== 'ci' &&
   !finding.source.startsWith('security-test-');
@@ -275,8 +270,17 @@ export const checkFixBudget = (
 
   // A declared path the tree no longer differs on (an edit the fixer undid)
   // changes nothing, so it spends no budget.
-  const tracked = trackedChanges(session.context);
-  const differing = new Set([...tracked, ...untrackedPaths(session.context)]);
+  const tracked = listTrackedChanges(session.context);
+  const untracked = listUntrackedPaths(session.context);
+
+  // Without both listings, an out-of-budget edit would commit unchecked.
+  if (tracked === undefined || untracked === undefined) {
+    const reason = 'git could not list what the fix changed';
+
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+
+  const differing = new Set([...tracked, ...untracked]);
   const found = overruns(session, targets, [
     ...new Set([
       ...declaredPaths(session).filter((file) => differing.has(file)),

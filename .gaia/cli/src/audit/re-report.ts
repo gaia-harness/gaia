@@ -48,24 +48,28 @@ const addOnce = ({state}: FlowContext, finding: Finding): void => {
   if (!state.findings.includes(finding)) state.findings.push(finding);
 };
 
-// The finding an earlier run left under `id`, which the narrow plan carries,
-// rebuilt as this run's; the caller adds it once it accepts the re-report.
+// The finding an earlier run left under the id `entry` echoes, which the narrow
+// plan carries, rebuilt as this run's; the caller adds it once it accepts the
+// re-report. The record holds no scenario or category, so `entry` gives them.
 const adoptCarried = (
   context: FlowContext,
-  id: unknown
+  entry: Record<string, unknown>,
+  tracked: TrackedIndex | undefined
 ): Finding | undefined => {
   const plan = context.state.tier;
   const prior =
     plan === undefined || plan.tier === 'full' ?
       undefined
-    : plan.priorFindings.find((finding) => finding.id === id);
+    : plan.priorFindings.find((finding) => finding.id === entry.id);
 
   if (prior?.id === undefined) return undefined;
 
+  const trackedFile = trackedPath(prior.file, tracked);
   const finding: Finding = {
-    category: 'defect',
-    failureScenario: '',
+    category: stringOrEmpty(entry.category) || 'defect',
+    failureScenario: stringOrEmpty(entry.failure_scenario),
     file: prior.file,
+    ...(trackedFile === undefined ? {} : {trackedFile}),
     id: prior.id,
     isSecurity: false,
     ...(prior.line === undefined ? {} : {line: prior.line}),
@@ -80,6 +84,13 @@ const adoptCarried = (
     source: prior.id.slice(0, prior.id.lastIndexOf('#')),
     summary: prior.summary,
   };
+
+  // A person may have narrowed the code since the park: try the fix again. It
+  // is not a fix that did not hold, which the judge counts.
+  if (finding.outcome === 'scope-exceeded') {
+    finding.outcome = 'open';
+    finding.notes.push('parked past its scope budget: tried again');
+  }
 
   return finding;
 };
@@ -111,7 +122,7 @@ export const absorbReReport = (
 ): ReReport | undefined => {
   const original =
     context.state.findings.find((finding) => finding.id === entry.id) ??
-    adoptCarried(context, entry.id);
+    adoptCarried(context, entry, tracked);
 
   if (original === undefined) return undefined;
 

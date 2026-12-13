@@ -70,16 +70,34 @@ export type SecurityBehavior = {behavior: string; kind: string};
 
 const VERIFIER_TIMEOUT_SECONDS = 600;
 
-export const trackedChanges = (context: FlowContext): string[] =>
-  lines(git(context, 'diff', '--name-only', '--no-renames', 'HEAD').stdout);
+/** The tracked files that differ from HEAD; undefined when git cannot list them. */
+export const listTrackedChanges = (
+  context: FlowContext
+): string[] | undefined => {
+  const diff = git(context, 'diff', '--name-only', '--no-renames', 'HEAD');
 
-// NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
-// path matches nothing it is compared with.
-export const untrackedPaths = (context: FlowContext): string[] =>
-  splitZStream(
-    git(context, ...gitZArgs('ls-files', ['--others', '--exclude-standard']))
-      .stdout
+  return diff.exitCode === 0 ? lines(diff.stdout) : undefined;
+};
+
+export const trackedChanges = (context: FlowContext): string[] =>
+  listTrackedChanges(context) ?? [];
+
+/** The untracked files; undefined when git cannot list them. */
+export const listUntrackedPaths = (
+  context: FlowContext
+): string[] | undefined => {
+  // NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
+  // path matches nothing it is compared with.
+  const listed = git(
+    context,
+    ...gitZArgs('ls-files', ['--others', '--exclude-standard'])
   );
+
+  return listed.exitCode === 0 ? splitZStream(listed.stdout) : undefined;
+};
+
+export const untrackedPaths = (context: FlowContext): string[] =>
+  listUntrackedPaths(context) ?? [];
 
 export const resetTree = (context: FlowContext): void => {
   git(context, 'reset', '-q', '--hard', 'HEAD');

@@ -29997,14 +29997,16 @@ var isReopenable = ({ file: file2, outcome, refutation }) => (outcome === "recor
 var addOnce = ({ state }, finding) => {
   if (!state.findings.includes(finding)) state.findings.push(finding);
 };
-var adoptCarried = (context, id) => {
+var adoptCarried = (context, entry, tracked2) => {
   const plan = context.state.tier;
-  const prior = plan === void 0 || plan.tier === "full" ? void 0 : plan.priorFindings.find((finding2) => finding2.id === id);
+  const prior = plan === void 0 || plan.tier === "full" ? void 0 : plan.priorFindings.find((finding2) => finding2.id === entry.id);
   if (prior?.id === void 0) return void 0;
+  const trackedFile = trackedPath(prior.file, tracked2);
   const finding = {
-    category: "defect",
-    failureScenario: "",
+    category: stringOrEmpty(entry.category) || "defect",
+    failureScenario: stringOrEmpty(entry.failure_scenario),
     file: prior.file,
+    ...trackedFile === void 0 ? {} : { trackedFile },
     id: prior.id,
     isSecurity: false,
     ...prior.line === void 0 ? {} : { line: prior.line },
@@ -30016,10 +30018,14 @@ var adoptCarried = (context, id) => {
     source: prior.id.slice(0, prior.id.lastIndexOf("#")),
     summary: prior.summary
   };
+  if (finding.outcome === "scope-exceeded") {
+    finding.outcome = "open";
+    finding.notes.push("parked past its scope budget: tried again");
+  }
   return finding;
 };
 var absorbReReport = (context, entry, tracked2) => {
-  const original = context.state.findings.find((finding) => finding.id === entry.id) ?? adoptCarried(context, entry.id);
+  const original = context.state.findings.find((finding) => finding.id === entry.id) ?? adoptCarried(context, entry, tracked2);
   if (original === void 0) return void 0;
   const file2 = repoRelative(context, stringOrEmpty(entry.file));
   const trackedFile = trackedPath(file2, tracked2);
@@ -30787,10 +30793,19 @@ var lostTestNotes = {
   "test-deleted": "it deleted a test"
 };
 var VERIFIER_TIMEOUT_SECONDS = 600;
-var trackedChanges = (context) => lines(git(context, "diff", "--name-only", "--no-renames", "HEAD").stdout);
-var untrackedPaths = (context) => splitZStream(
-  git(context, ...gitZArgs("ls-files", ["--others", "--exclude-standard"])).stdout
-);
+var listTrackedChanges = (context) => {
+  const diff = git(context, "diff", "--name-only", "--no-renames", "HEAD");
+  return diff.exitCode === 0 ? lines(diff.stdout) : void 0;
+};
+var trackedChanges = (context) => listTrackedChanges(context) ?? [];
+var listUntrackedPaths = (context) => {
+  const listed = git(
+    context,
+    ...gitZArgs("ls-files", ["--others", "--exclude-standard"])
+  );
+  return listed.exitCode === 0 ? splitZStream(listed.stdout) : void 0;
+};
+var untrackedPaths = (context) => listUntrackedPaths(context) ?? [];
 var resetTree = (context) => {
   git(context, "reset", "-q", "--hard", "HEAD");
   git(context, "clean", "-fdq");
@@ -32168,7 +32183,7 @@ var changedByBranch = (context) => {
     "diff",
     "--name-only",
     "--no-renames",
-    `${context.base}...HEAD`
+    `${context.base}...${context.preAuditHead}`
   );
   return diff.exitCode === 0 ? new Set(diff.stdout.split("\n").filter(Boolean)) : void 0;
 };
@@ -32195,10 +32210,8 @@ var recordReportedSiblings = (session, targets) => {
     );
     return origin === void 0 ? [] : entry.siblings.map((file2) => ({ file: file2, origin }));
   });
-  if (reported.length === 0) return;
-  const changed2 = changedByBranch(context);
   for (const { file: file2, origin } of reported) {
-    const isKnown = changed2?.has(file2) === true || context.state.findings.some(
+    const isKnown = file2 === (origin.trackedFile ?? origin.file) || context.state.findings.some(
       (finding) => finding.file === file2 && finding.source === "sibling" && finding.summary.startsWith(`the same defect as ${origin.id}:`)
     );
     const [sibling] = isKnown ? [] : addFindings(context, "sibling", [
@@ -32231,8 +32244,7 @@ var recordMinors = (findings) => {
     }
   }
 };
-var isFinalGate = (finding) => finding.source === "final-gate" && finding.file === "";
-var anchorsOf = (context, finding) => isFinalGate(finding) ? [...changedByBranch(context) ?? []] : [finding.trackedFile ?? finding.file];
+var anchorsOf = (context, finding) => finding.file === "" ? [...changedByBranch(context) ?? []] : [finding.trackedFile ?? finding.file];
 var isNamedBy = (context, finding, file2) => [finding.summary, finding.failureScenario, finding.direction ?? ""].some(
   (text) => hasPath(
     text.replaceAll(`${context.root}/`, "").replaceAll(`${context.mainRoot}/`, ""),
@@ -32249,7 +32261,7 @@ var isInBudget = (context, finding, { file: file2, renames }) => {
   if (before === void 0) return false;
   return anchors.some((anchor2) => namesFile(before, file2, anchor2)) || renames.some(({ from }) => hasWord(before, from));
 };
-var hasBudget = (finding) => isCriticalOrMajor(finding) && (finding.file !== "" || isFinalGate(finding)) && finding.file !== PR_BODY_FILE && finding.source !== "ci" && !finding.source.startsWith("security-test-");
+var hasBudget = (finding) => isCriticalOrMajor(finding) && finding.file !== PR_BODY_FILE && finding.source !== "ci" && !finding.source.startsWith("security-test-");
 var entryRenames = (entry) => (Array.isArray(entry.renamed) ? entry.renamed : []).filter(isRecord).map((rename) => ({
   from: stringOrEmpty(rename.from),
   to: stringOrEmpty(rename.to)
@@ -32330,8 +32342,13 @@ var checkFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
       { findingIds: wide.map(({ finding }) => finding.id), kind: "fix-budget" }
     );
   }
-  const tracked2 = trackedChanges(session.context);
-  const differing = /* @__PURE__ */ new Set([...tracked2, ...untrackedPaths(session.context)]);
+  const tracked2 = listTrackedChanges(session.context);
+  const untracked = listUntrackedPaths(session.context);
+  if (tracked2 === void 0 || untracked === void 0) {
+    const reason = "git could not list what the fix changed";
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+  const differing = /* @__PURE__ */ new Set([...tracked2, ...untracked]);
   const found = overruns(session, targets, [
     .../* @__PURE__ */ new Set([
       ...declaredPaths(session).filter((file2) => differing.has(file2)),

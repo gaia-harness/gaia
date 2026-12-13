@@ -9,7 +9,10 @@ import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {git} from './step-helpers.js';
 
-/** The files the pull request changes; undefined when git cannot list them. */
+/**
+ * The files the pull request changes, without the audit's own fix commits;
+ * undefined when git cannot list them.
+ */
 export const changedByBranch = (
   context: FlowContext
 ): ReadonlySet<string> | undefined => {
@@ -18,7 +21,7 @@ export const changedByBranch = (
     'diff',
     '--name-only',
     '--no-renames',
-    `${context.base}...HEAD`
+    `${context.base}...${context.preAuditHead}`
   );
 
   return diff.exitCode === 0 ?
@@ -54,8 +57,9 @@ export const recordUnchangedSiblings = (
 };
 
 /**
- * Records, for follow-up, each file the fixer reported as carrying a fixed
- * finding's defect in code the pull request did not change.
+ * Records, for follow-up, each file the fixer reported as carrying a finding's
+ * defect, one the pull request changes included: the fixer left it unfixed, so
+ * dropping it would lose the defect.
  */
 export const recordReportedSiblings = (
   session: FixSession,
@@ -72,15 +76,11 @@ export const recordReportedSiblings = (
       : entry.siblings.map((file) => ({file, origin}));
   });
 
-  if (reported.length === 0) return;
-
-  const changed = changedByBranch(context);
-
   for (const {file, origin} of reported) {
-    // Only this origin's own record counts: another finding on the file is
-    // another defect.
+    // Only this origin's own file and record count: another finding on the
+    // file is another defect.
     const isKnown =
-      changed?.has(file) === true ||
+      file === (origin.trackedFile ?? origin.file) ||
       context.state.findings.some(
         (finding) =>
           finding.file === file &&
