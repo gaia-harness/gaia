@@ -162,7 +162,7 @@ const overruns = (
       finding,
       heldRenames(
         context,
-        finding,
+        anchorsOf(context, finding),
         entries.get(findingClass(finding))?.renames ?? []
       ),
     ])
@@ -277,6 +277,16 @@ export const checkFixBudget = (
   // Without both listings, an out-of-budget edit would commit unchecked.
   if (tracked === undefined || untracked === undefined) {
     const reason = 'git could not list what the fix changed';
+
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+
+  // A git failure, not a scope park: a person must not be asked to accept it.
+  if (
+    targets.some((finding) => hasBudget(finding) && finding.file === '') &&
+    changedByBranch(session.context) === undefined
+  ) {
+    const reason = 'git could not list what the pull request changes';
 
     throw new FixAbandoned(`fix budget: ${reason}`, reason);
   }

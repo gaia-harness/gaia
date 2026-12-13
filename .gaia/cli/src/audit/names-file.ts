@@ -81,8 +81,9 @@ const isModulePath = (file: string): boolean =>
 // A shell root such as `$ROOT/` before a path says nothing about which file.
 const VARIABLE_ROOT = /\$\{?\w+\}?\//g;
 
-// Whether `text` mentions `base` alone or behind folders that are `target`'s
-// own: `x/notes.md` does not name `y/notes.md`.
+// Whether `text` spells `base` as a path (`./base`, `"$dir/base"`) whose
+// folders are `target`'s own: `x/notes.md` does not name `y/notes.md`, and a
+// bare `package.json` names no particular file.
 const namesBase = (text: string, target: string, base: string): boolean => {
   const mention = new RegExp(
     String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escaped(base)}(?![\w$-])`,
@@ -90,6 +91,9 @@ const namesBase = (text: string, target: string, base: string): boolean => {
   );
 
   return [...text.matchAll(mention)].some((match) => {
+    // `"$dir"/base` leaves only the slash before the name.
+    if ((match[1] ?? '') === '' && text[match.index - 1] !== '/') return false;
+
     const folders = (match[1] ?? '')
       .split('/')
       .filter(

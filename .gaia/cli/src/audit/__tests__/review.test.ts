@@ -645,7 +645,11 @@ test('a carried scope-exceeded Major re-reported reopens with its failure scenar
 });
 
 test('a carried scope-exceeded Major a person accepted stays settled when re-reported', () => {
-  const context = carrying({outcome: 'scope-exceeded', severity: 'Major'});
+  const context = carrying({
+    outcome: 'scope-exceeded',
+    severity: 'Major',
+    summary: 'parked',
+  });
 
   context.state.everyAccept = [
     {

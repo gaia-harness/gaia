@@ -28834,6 +28834,8 @@ var recordDirectory = (mainRoot) => path12.join(mainRoot, ".gaia/local/protected
 var stoppingFindingSchema = external_exports.object({
   file: external_exports.string(),
   id: external_exports.string(),
+  /** Set when the park stopped on it as past its scope budget. */
+  isScopeExceeded: external_exports.boolean().optional(),
   isSecurity: external_exports.boolean(),
   line: external_exports.number().int().optional(),
   number: external_exports.number().int().positive(),
@@ -28908,6 +28910,7 @@ var numberStopping = (findings) => severities.flatMap(
 ).map((finding, index) => ({
   file: finding.file,
   id: finding.id,
+  ...finding.outcome === "scope-exceeded" ? { isScopeExceeded: true } : {},
   isSecurity: finding.isSecurity,
   ...finding.line === void 0 ? {} : { line: finding.line },
   number: index + 1,
@@ -28944,10 +28947,22 @@ var readAccepts = (context, head) => {
   }
   return parsed.data.accepted.map(({ finding, reason }) => ({ finding, reason }));
 };
-var isSameFinding = (a, b) => a.id === b.id && a.file === b.file && a.summary === b.summary;
-var isAcceptedFinding = (accepts, { file: file2, id, severity }) => accepts.some(
-  ({ finding }) => finding.id === id && finding.file === file2 && severities.indexOf(severity) >= severities.indexOf(finding.severity)
+var isWithinSeverity = ({ severity }, accepted) => severities.indexOf(severity) >= severities.indexOf(accepted.severity);
+var isSameFinding = (accepted, stopping) => accepted.id === stopping.id && accepted.file === stopping.file && accepted.summary === stopping.summary && isWithinSeverity(stopping, accepted);
+var isAcceptedFinding = (accepts, { file: file2, id, severity, summary }) => accepts.some(
+  ({ finding }) => (file2 !== "" || finding.id === id) && finding.file === file2 && finding.summary === summary && isWithinSeverity({ severity }, finding)
 );
+var settleAcceptedOverBudget = (accepts, findings) => {
+  const exceeded = accepts.filter(
+    ({ finding }) => finding.isScopeExceeded === true
+  );
+  for (const finding of findings) {
+    if (finding.outcome === "open" && isCriticalOrMajor(finding) && isAcceptedFinding(exceeded, finding)) {
+      finding.outcome = "scope-exceeded";
+      finding.notes.push("a person accepted this as by design: not retried");
+    }
+  }
+};
 var didParkRunEveryStage = (context) => readStopping(context)?.isEveryStageRun === true;
 var acceptedPark = (context, head) => {
   const stopping = readStopping(context);
@@ -31931,7 +31946,16 @@ var changelogScopeCheck = (context) => {
   }
   if (!trackedChanges(context).includes(CHANGELOG)) return void 0;
   const span = unreleasedSpan(showAt(context, "HEAD", CHANGELOG) ?? "");
-  const diff = git(context, "diff", "-U0", "HEAD", "--", CHANGELOG);
+  const diff = git(
+    context,
+    "diff",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    "HEAD",
+    "--",
+    CHANGELOG
+  );
   if (diff.exitCode !== 0) {
     return new FixAbandoned(
       `changelog: the diff failed: ${diff.stderr.trim().slice(-300)}`,
@@ -31948,6 +31972,12 @@ var changelogScopeCheck = (context) => {
       }
     ];
   });
+  if (hunks.length === 0 && diff.stdout.trim() !== "") {
+    return new FixAbandoned(
+      "changelog: the diff held no hunk header",
+      "the fix to CHANGELOG.md could not be checked"
+    );
+  }
   if (hunks.some(({ added, removed }) => added > removed)) {
     return new FixAbandoned(
       "changelog: an added line",
@@ -32015,6 +32045,7 @@ var namesBase = (text, target, base) => {
     "g"
   );
   return [...text.matchAll(mention)].some((match) => {
+    if ((match[1] ?? "") === "" && text[match.index - 1] !== "/") return false;
     const folders = (match[1] ?? "").split("/").filter(
       (folder) => !["", ".", ".."].includes(folder) && !folder.includes("$")
     );
@@ -32052,13 +32083,16 @@ var isSharedName = (text, name) => COMPOUND_NAME.test(name) || [...text.matchAll
 ) || [...text.matchAll(EXPORT_LIST)].some(
   (match) => hasWord(match[1] ?? "", name)
 );
-var heldRenames = (context, finding, renames) => {
-  const file2 = finding.trackedFile ?? finding.file;
-  if (renames.length === 0 || file2 === "") return [];
-  const before = showAt(context, "HEAD", file2) ?? "";
-  const after = context.effects.readFile(path32.join(context.root, file2)) ?? "";
+var heldRenames = (context, files, renames) => {
+  if (renames.length === 0) return [];
+  const texts = files.map((file2) => ({
+    after: context.effects.readFile(path32.join(context.root, file2)) ?? "",
+    before: showAt(context, "HEAD", file2) ?? ""
+  }));
   return renames.filter(
-    ({ from, to }) => from !== "" && to !== "" && isSharedName(before, from) && hasWord(before, from) && !hasWord(after, from) && hasWord(after, to)
+    ({ from, to }) => from !== "" && to !== "" && texts.some(
+      ({ after, before }) => isSharedName(before, from) && hasWord(before, from) && !hasWord(after, from) && hasWord(after, to)
+    )
   );
 };
 
@@ -32221,7 +32255,7 @@ var overruns = (session, targets, paths) => {
       finding,
       heldRenames(
         context,
-        finding,
+        anchorsOf(context, finding),
         entries.get(findingClass(finding))?.renames ?? []
       )
     ])
@@ -32277,6 +32311,10 @@ var checkFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
   const untracked = listUntrackedPaths(session.context);
   if (tracked2 === void 0 || untracked === void 0) {
     const reason = "git could not list what the fix changed";
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+  if (targets.some((finding) => hasBudget(finding) && finding.file === "") && changedByBranch(session.context) === void 0) {
+    const reason = "git could not list what the pull request changes";
     throw new FixAbandoned(`fix budget: ${reason}`, reason);
   }
   const differing = /* @__PURE__ */ new Set([...tracked2, ...untracked]);
@@ -33440,6 +33478,7 @@ var runFix = async (context, label, findings) => {
   const before = gitText(context, "rev-parse", "HEAD");
   recordMinors(findings);
   recordUnchangedSiblings(context, findings);
+  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
   const open2 = findings.filter((finding) => finding.outcome === "open");
   for (const finding of open2.filter(
     (candidate2) => candidate2.file === PR_BODY_FILE
@@ -33481,9 +33520,9 @@ var runFix = async (context, label, findings) => {
     if (!record2.isCommitted) {
       context.state.securityTests.splice(securityTestsBefore);
     }
+    recordReportedSiblings(session, targets, record2);
     if (!(error62 instanceof FixAbandoned)) throw error62;
     abandoned = error62;
-    recordReportedSiblings(session, targets, record2);
     settleAbandonedFix(session, { error: error62, record: record2, targets });
   }
   return {

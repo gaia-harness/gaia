@@ -14,12 +14,14 @@ import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
 import type {Finding} from './state.js';
-import {severities} from './state.js';
+import {isCriticalOrMajor, severities} from './state.js';
 import {parseJson} from './step-helpers.js';
 
 const stoppingFindingSchema = z.object({
   file: z.string(),
   id: z.string(),
+  /** Set when the park stopped on it as past its scope budget. */
+  isScopeExceeded: z.boolean().optional(),
   isSecurity: z.boolean(),
   line: z.number().int().optional(),
   number: z.number().int().positive(),
@@ -138,6 +140,7 @@ export const numberStopping = (
     .map((finding, index) => ({
       file: finding.file,
       id: finding.id,
+      ...(finding.outcome === 'scope-exceeded' ? {isScopeExceeded: true} : {}),
       isSecurity: finding.isSecurity,
       ...(finding.line === undefined ? {} : {line: finding.line}),
       number: index + 1,
@@ -201,26 +204,66 @@ export const readAccepts = (
   return parsed.data.accepted.map(({finding, reason}) => ({finding, reason}));
 };
 
+// A raise past the accepted severity is put to the person again.
+const isWithinSeverity = (
+  {severity}: Pick<Finding, 'severity'>,
+  accepted: StoppingFinding
+): boolean =>
+  severities.indexOf(severity) >= severities.indexOf(accepted.severity);
+
 // By content, never `number`: every park renumbers, and a later run reuses an
 // id (`review#1`) for another finding.
-const isSameFinding = (a: StoppingFinding, b: StoppingFinding): boolean =>
-  a.id === b.id && a.file === b.file && a.summary === b.summary;
+const isSameFinding = (
+  accepted: StoppingFinding,
+  stopping: StoppingFinding
+): boolean =>
+  accepted.id === stopping.id &&
+  accepted.file === stopping.file &&
+  accepted.summary === stopping.summary &&
+  isWithinSeverity(stopping, accepted);
 
 /**
- * Whether one of `accepts` settles `finding`: the same id and file, at a
+ * Whether one of `accepts` settles `finding`: the same file and summary, at a
  * severity no lower than the finding's now, so a raise is put to the person
- * again. The summary is left out, since a later review words it anew.
+ * again. A carried finding keeps its summary, and a review that raises the
+ * defect again may give it another id. A finding that names no file also needs
+ * the id, since its summary does not say which defect it is.
  */
 export const isAcceptedFinding = (
   accepts: readonly Acceptance[],
-  {file, id, severity}: Finding
+  {file, id, severity, summary}: Finding
 ): boolean =>
   accepts.some(
     ({finding}) =>
-      finding.id === id &&
+      (file !== '' || finding.id === id) &&
       finding.file === file &&
-      severities.indexOf(severity) >= severities.indexOf(finding.severity)
+      finding.summary === summary &&
+      isWithinSeverity({severity}, finding)
   );
+
+/**
+ * Settles each open Critical or Major in `findings` that a person already
+ * accepted as past its scope budget, so no fix retries it and parks again.
+ */
+export const settleAcceptedOverBudget = (
+  accepts: readonly Acceptance[],
+  findings: readonly Finding[]
+): void => {
+  const exceeded = accepts.filter(
+    ({finding}) => finding.isScopeExceeded === true
+  );
+
+  for (const finding of findings) {
+    if (
+      finding.outcome === 'open' &&
+      isCriticalOrMajor(finding) &&
+      isAcceptedFinding(exceeded, finding)
+    ) {
+      finding.outcome = 'scope-exceeded';
+      finding.notes.push('a person accepted this as by design: not retried');
+    }
+  }
+};
 
 /** Whether the PR's last park cut no stage short. */
 export const didParkRunEveryStage = (context: AcceptContext): boolean =>

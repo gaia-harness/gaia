@@ -105,7 +105,17 @@ export const changelogScopeCheck = (
   if (!trackedChanges(context).includes(CHANGELOG)) return undefined;
 
   const span = unreleasedSpan(showAt(context, 'HEAD', CHANGELOG) ?? '');
-  const diff = git(context, 'diff', '-U0', 'HEAD', '--', CHANGELOG);
+  // A user's `color.ui` or `diff.external` would hide every hunk header.
+  const diff = git(
+    context,
+    'diff',
+    '-U0',
+    '--no-color',
+    '--no-ext-diff',
+    'HEAD',
+    '--',
+    CHANGELOG
+  );
 
   // A failed diff lists no hunk, which would read as nothing outside.
   if (diff.exitCode !== 0) {
@@ -128,6 +138,14 @@ export const changelogScopeCheck = (
           },
         ];
   });
+
+  // Output with no header to read is unchecked, not clean.
+  if (hunks.length === 0 && diff.stdout.trim() !== '') {
+    return new FixAbandoned(
+      'changelog: the diff held no hunk header',
+      'the fix to CHANGELOG.md could not be checked'
+    );
+  }
 
   // More lines than it replaced is a new line, a pure insertion included.
   if (hunks.some(({added, removed}) => added > removed)) {

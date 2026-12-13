@@ -1,7 +1,7 @@
 /** Which of a fix's declared renames widen its scope budget. */
 import path from 'node:path';
 import {hasWord} from './names-file.js';
-import type {Finding, FlowContext} from './state.js';
+import type {FlowContext} from './state.js';
 import {showAt} from './step-helpers.js';
 
 export type Rename = {from: string; to: string};
@@ -25,28 +25,31 @@ const isSharedName = (text: string, name: string): boolean =>
   );
 
 /**
- * Each declared rename of a shared name that really happened in the finding's
- * file.
+ * Each declared rename of a shared name that really happened in one of
+ * `files`: the finding's file, or the files that stand in for it.
  */
 export const heldRenames = (
   context: FlowContext,
-  finding: Finding,
+  files: readonly string[],
   renames: readonly Rename[]
 ): Rename[] => {
-  const file = finding.trackedFile ?? finding.file;
+  if (renames.length === 0) return [];
 
-  if (renames.length === 0 || file === '') return [];
-
-  const before = showAt(context, 'HEAD', file) ?? '';
-  const after = context.effects.readFile(path.join(context.root, file)) ?? '';
+  const texts = files.map((file) => ({
+    after: context.effects.readFile(path.join(context.root, file)) ?? '',
+    before: showAt(context, 'HEAD', file) ?? '',
+  }));
 
   return renames.filter(
     ({from, to}) =>
       from !== '' &&
       to !== '' &&
-      isSharedName(before, from) &&
-      hasWord(before, from) &&
-      !hasWord(after, from) &&
-      hasWord(after, to)
+      texts.some(
+        ({after, before}) =>
+          isSharedName(before, from) &&
+          hasWord(before, from) &&
+          !hasWord(after, from) &&
+          hasWord(after, to)
+      )
   );
 };

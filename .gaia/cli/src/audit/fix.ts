@@ -4,6 +4,7 @@
  * Also the final gate's repair loop.
  */
 import path from 'node:path';
+import {settleAcceptedOverBudget} from './accept.js';
 import {settlePreAuditCi} from './ci.js';
 import {clearReprovenTests} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -288,6 +289,7 @@ export const runFix = async (
 
   recordMinors(findings);
   recordUnchangedSiblings(context, findings);
+  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
 
   const open = findings.filter((finding) => finding.outcome === 'open');
 
@@ -344,11 +346,12 @@ export const runFix = async (
       context.state.securityTests.splice(securityTestsBefore);
     }
 
+    // Before the rethrow and the settle, which may park: no stop loses them.
+    recordReportedSiblings(session, targets, record);
+
     if (!(error instanceof FixAbandoned)) throw error;
 
     abandoned = error;
-    // Before the settle, which may park.
-    recordReportedSiblings(session, targets, record);
     settleAbandonedFix(session, {error, record, targets});
   }
 
