@@ -1,9 +1,15 @@
 import {describe, expect, test} from 'vitest';
-import {numberStopping} from '../accept.js';
+import {
+  acceptKey,
+  acceptRulings,
+  numberStopping,
+  settleAcceptedOverBudget,
+} from '../accept.js';
 import {runFix} from '../fix.js';
 import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {namesFile} from '../names-file.js';
+import {addFindings} from '../review.js';
 import type {World} from './fix-world.js';
 import {
   finding,
@@ -77,6 +83,115 @@ describe('an accept of a finding past its budget', () => {
       settleLeftovers(context);
     }).toThrow(AuditStop);
   });
+
+  test('a full run settles a reworded re-raise that echoes the accept key', async () => {
+    const quiet = scriptedCalls([]);
+    const context = flowContext(worldEffects(newWorld()), quiet.call);
+    const accepts = acceptedOverBudget('the accepted defect');
+    const key = /\(key: (accepted#\w+)\)$/.exec(
+      acceptRulings(accepts)[0] ?? ''
+    )?.[1];
+
+    context.state.everyAccept = accepts;
+    const raised = addFindings(context, 'review', [
+      {
+        file: 'src/a.ts',
+        id: key,
+        severity: 'Major',
+        summary: 'the same defect in other words',
+      },
+    ]);
+    await runFix(context, 'round-1', raised);
+
+    expect(key).toBeDefined();
+    expect(quiet.specs).toHaveLength(0);
+    expect(raised).toMatchObject([
+      {
+        id: key,
+        notes: ['a person accepted this as by design: not retried'],
+        outcome: 'scope-exceeded',
+      },
+    ]);
+    expect(() => {
+      settleLeftovers(context);
+    }).not.toThrow();
+  });
+
+  test('another Major on the accepted file with no key still goes to the fixer', async () => {
+    const world = newWorld({headFiles: HEAD_FILES});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {changes: ['src/a.ts']}),
+    ]);
+    const context = flowContext(effects, call);
+
+    context.state.everyAccept = acceptedOverBudget('the accepted defect');
+    const raised = addFindings(context, 'review', [
+      {file: 'src/a.ts', severity: 'Major', summary: 'another defect'},
+    ]);
+    await runFix(context, 'round-1', raised);
+
+    expect(specs.length).toBeGreaterThan(0);
+    expect(raised[0]?.outcome).not.toBe('scope-exceeded');
+  });
+
+  test.each([
+    [
+      'its own security flag',
+      {security: true},
+      [],
+      {isFlaggedSecurity: true, isSecurity: true},
+    ],
+    [
+      'a shared-file mark',
+      {},
+      [finding({id: 'review#9', isFlaggedSecurity: true, isSecurity: true})],
+      {isFlaggedSecurity: false, isSecurity: true},
+    ],
+  ])(
+    'a security finding takes no accept key, echoed or given, by %s',
+    (_kind, flag, earlier, security) => {
+      const context = flowContext(
+        worldEffects(newWorld()),
+        scriptedCalls([]).call
+      );
+      const accepts = acceptedOverBudget('the accepted defect');
+      const keys = accepts.map((accept) => acceptKey(accept));
+
+      context.state.everyAccept = accepts;
+      context.state.findings.push(...earlier);
+      const [raised] = addFindings(context, 'review', [
+        {
+          ...flag,
+          file: 'src/a.ts',
+          id: keys[0],
+          severity: 'Major',
+          summary: 'the same defect in other words',
+        },
+      ]);
+      settleAcceptedOverBudget(accepts, context.state.findings);
+
+      expect(keys).toEqual([expect.stringMatching(/^accepted#/)]);
+      expect(raised).toMatchObject({isSecurity: true, outcome: 'open'});
+      expect(raised?.notes).toEqual([]);
+
+      // Past its budget, it still parks for a person.
+      Object.assign(raised ?? {}, {outcome: 'scope-exceeded'});
+
+      expect(() => {
+        settleLeftovers(context);
+      }).toThrow(AuditStop);
+
+      const securityAccepts = numberStopping([
+        finding({...security, outcome: 'scope-exceeded'}),
+      ]).map((parked) => ({finding: parked, reason: 'by design'}));
+
+      expect(securityAccepts.map((accept) => acceptKey(accept))).toEqual([
+        undefined,
+      ]);
+      expect(acceptRulings(securityAccepts)).toEqual([]);
+    }
+  );
 
   test('a later park does not offer the accepted finding again', () => {
     const accepted = finding({outcome: 'scope-exceeded'});

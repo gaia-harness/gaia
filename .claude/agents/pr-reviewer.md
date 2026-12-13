@@ -58,7 +58,7 @@ Your Bash runs no gh write verb: never gh pr edit, gh pr merge, gh pr comment, g
 
 ## Output
 
-Write exactly one JSON array to the `Output:` path with the Write tool, `[]` when you found nothing. The file is the result; a summary alone is never read as one. Each entry has exactly these keys, plus `id` on a re-reported finding that has one in the re-check instruction's findings file, and on no other:
+Write exactly one JSON array to the `Output:` path with the Write tool, `[]` when you found nothing. The file is the result; a summary alone is never read as one. Each entry has exactly these keys, plus `id` on a re-reported finding that has one in the re-check instruction's findings file, or on one the dispatch prompt tells you to give an accepted finding's key, and on no other:
 
 - `file`: a path from `changed-files.txt`; `CHANGELOG.md` for a finding about the CHANGELOG, only when the bundle says it is present; or exactly `PR body` for a finding about the PR body. A re-reported finding takes the `file` the re-check instruction says to give, even when `changed-files.txt` does not list it.
 - `line`: the line at HEAD, a positive integer, or `null` when the finding has no single line (a missing test, a PR body claim).

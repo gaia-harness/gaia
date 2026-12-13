@@ -27511,6 +27511,7 @@ function date4(params) {
 }
 
 // src/audit/accept.ts
+import { createHash } from "node:crypto";
 import path13 from "node:path";
 
 // src/audit/challenge.ts
@@ -28949,9 +28950,21 @@ var readAccepts = (context, head) => {
 };
 var isWithinSeverity = ({ severity }, accepted) => severities.indexOf(severity) >= severities.indexOf(accepted.severity);
 var isSameFinding = (accepted, stopping) => accepted.id === stopping.id && accepted.file === stopping.file && accepted.summary === stopping.summary && isWithinSeverity(stopping, accepted);
-var isAcceptedFinding = (accepts, { file: file2, id, severity, summary }) => accepts.some(
-  ({ finding }) => (file2 !== "" || finding.id === id) && finding.file === file2 && finding.summary === summary && isWithinSeverity({ severity }, finding)
-);
+var acceptKey = ({ finding }) => {
+  if (finding.isScopeExceeded !== true || finding.isSecurity) return void 0;
+  const content = [finding.file, finding.summary].join("\0");
+  const digest2 = createHash("sha256").update(content).digest("hex");
+  return `accepted#${digest2.slice(0, 8)}`;
+};
+var isAcceptKey = (accepts, id, file2) => accepts.some(
+  (accept2) => acceptKey(accept2) === id && accept2.finding.file === file2
+) && typeof id === "string";
+var isAcceptedFinding = (accepts, { file: file2, id, isFlaggedSecurity, isSecurity, severity, summary }) => accepts.some((accept2) => {
+  const { finding } = accept2;
+  const isEchoed = !isSecurity && isFlaggedSecurity !== true && acceptKey(accept2) === id;
+  const isSameContent = (file2 !== "" || finding.id === id) && finding.summary === summary;
+  return finding.file === file2 && (isEchoed || isSameContent) && isWithinSeverity({ severity }, finding);
+});
 var settleAcceptedOverBudget = (accepts, findings) => {
   const exceeded = accepts.filter(
     ({ finding }) => finding.isScopeExceeded === true
@@ -28986,9 +28999,12 @@ var earlierAccepts = (context, head) => {
   if (listed.exitCode !== 0) return [];
   return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap((other) => readAccepts(context, other));
 };
-var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecurity).map(
-  ({ finding, reason }) => `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`
-);
+var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecurity).map((accept2) => {
+  const { finding, reason } = accept2;
+  const key = acceptKey(accept2);
+  const suffix = key === void 0 ? "" : ` (key: ${key})`;
+  return `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}${suffix}`;
+});
 
 // src/audit/brief.ts
 import path14 from "node:path";
@@ -29026,7 +29042,7 @@ var approvedWording = (description) => {
 };
 
 // src/audit/distiller-input.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 var INPUT_TOKEN_CAP = 15e4;
 var CHARACTERS_PER_TOKEN = 4;
 var READ_CHECK_INTERVAL = 4e3;
@@ -29090,7 +29106,7 @@ var renderSections = (rows, context, droppedRows) => {
     ["# PR description", "", context.description || "(empty)", ""]
   ];
 };
-var digest = (text) => createHash("sha256").update(text).digest("hex");
+var digest = (text) => createHash2("sha256").update(text).digest("hex");
 var renderDistillerInput = (rows, context, droppedRows) => {
   const sections = renderSections(rows, context, droppedRows);
   const seed = digest(sections.flat().join("\n"));
@@ -30610,7 +30626,7 @@ var FixAbandoned = class extends Error {
 import path24 from "node:path";
 
 // src/audit/fix-session.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 import path23 from "node:path";
 
 // src/audit/fix-fixer.ts
@@ -30747,7 +30763,7 @@ var restoreFromTree = (session, tree, file2) => {
     session.removedPaths.add(file2);
   }
 };
-var sha256 = (text) => createHash2("sha256").update(text).digest("hex");
+var sha256 = (text) => createHash3("sha256").update(text).digest("hex");
 var readJson = (session, file2) => {
   try {
     return JSON.parse(session.context.effects.readFile(file2) ?? "");
@@ -31573,7 +31589,7 @@ var runTrackedFiles = (context, head) => {
   return { isUnlisted: false, tracked: tracked2 };
 };
 var addFindings = (context, source, raw) => {
-  const { findings, tier: plan } = context.state;
+  const { everyAccept = [], findings, tier: plan } = context.state;
   const head = git(context, "rev-parse", "HEAD");
   const sha2 = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha2) ? sha2 : "";
@@ -31587,6 +31603,7 @@ var addFindings = (context, source, raw) => {
   const { isUnlisted, tracked: tracked2 } = raw.length === 0 ? { isUnlisted: false, tracked: void 0 } : runTrackedFiles(context, raisedAt);
   const reFlagged = [];
   const adopted = [];
+  const keyed = /* @__PURE__ */ new Set();
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
   ).filter((entry) => {
@@ -31596,14 +31613,16 @@ var addFindings = (context, source, raw) => {
     if (reReport.isAdopted) adopted.push(reReport.original);
     return reReport.isElsewhere;
   }).map((entry) => {
-    count += 1;
     const file2 = repoRelative(context, stringOrEmpty(entry.file));
     const trackedFile = trackedPath(file2, tracked2);
+    const key = isAcceptKey(everyAccept, entry.id, file2) && !keyed.has(entry.id) ? entry.id : void 0;
+    if (key === void 0) count += 1;
+    else keyed.add(key);
     return {
       category: stringOrEmpty(entry.category) || "defect",
       failureScenario: stringOrEmpty(entry.failure_scenario),
       file: file2,
-      id: `${source}#${count}`,
+      id: key ?? `${source}#${count}`,
       isFlaggedSecurity: entry.security === true,
       isSecurity: entry.security === true,
       ...entry.sibling === true ? { isSibling: true } : {},
@@ -32407,7 +32426,7 @@ var writeDispositions = (context, file2, {
 };
 
 // src/audit/fix-guards.ts
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 import path35 from "node:path";
 
 // src/util/git-status.ts
@@ -32499,7 +32518,7 @@ var specialistAuditSignal = (context, findings) => {
 var MINIMUM_APPROVED_LINE_LENGTH = 12;
 var MAXIMUM_SHORT_LINE_HOLDERS = 5;
 var withoutMarkers = (line) => line.replace(/^\s*(?:(?:>|\/\/|#+|\*(?!\*))\s*)+/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim();
-var lineHash = (line) => createHash3("sha256").update(line).digest("hex").slice(0, 12);
+var lineHash = (line) => createHash4("sha256").update(line).digest("hex").slice(0, 12);
 var approvedLines = (text) => text.split("\n").map((line) => withoutMarkers(line)).filter((line) => line.length >= MINIMUM_APPROVED_LINE_LENGTH);
 var shortLines = (text) => text.split("\n").filter((line) => fenceMark(line.trimStart()) === void 0).map((line) => withoutMarkers(line)).filter(
   (line) => line.length < MINIMUM_APPROVED_LINE_LENGTH && /[\p{L}\p{N}]/u.test(line)
@@ -38938,7 +38957,7 @@ var run4 = (argv, options = {}) => {
 };
 
 // src/fitness/apply.ts
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 import {
   lstatSync as lstatSync3,
   mkdirSync as mkdirSync6,
@@ -42612,7 +42631,7 @@ var findSymlinkProblem = (root, target) => {
   }
   return `target is a symlink to ${path77.relative(realRoot, finalLink).split(path77.sep).join("/")}; fix that file instead`;
 };
-var sha256Of = (bytes) => createHash4("sha256").update(bytes).digest("hex");
+var sha256Of = (bytes) => createHash5("sha256").update(bytes).digest("hex");
 var readBase = (absolute) => {
   let stat;
   try {
@@ -49937,13 +49956,13 @@ var run32 = async (argv) => {
 };
 
 // src/residue/cache.ts
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 import { existsSync as existsSync34, mkdirSync as mkdirSync13, readFileSync as readFileSync48, unlinkSync as unlinkSync2 } from "node:fs";
 import path109 from "node:path";
 var CACHE_DIR_SEGMENTS = [".gaia", "local", "cache"];
 var ATTRIBUTION_CACHE_FILE = "residual-attribution.json";
 var CURSOR_FILE = "residual-cursor.json";
-var attributionBodyDigest = (body) => createHash5("sha256").update(body, "utf8").digest("hex");
+var attributionBodyDigest = (body) => createHash6("sha256").update(body, "utf8").digest("hex");
 var emptyAttributionCache = () => ({
   high_water_merged_at: null,
   prs: {},
@@ -58146,7 +58165,7 @@ var runPreflight2 = (workingDirectory) => {
 };
 
 // src/update/crossing-rekey.ts
-import { createHash as createHash6, randomBytes as randomBytes3 } from "node:crypto";
+import { createHash as createHash7, randomBytes as randomBytes3 } from "node:crypto";
 import {
   copyFileSync as copyFileSync2,
   lstatSync as lstatSync5,
@@ -58250,7 +58269,7 @@ var inspect = (root, tag) => {
     );
   }
   return {
-    digest: createHash6("sha256").update(manifest).digest("hex"),
+    digest: createHash7("sha256").update(manifest).digest("hex"),
     files,
     manifest,
     tag
@@ -59606,7 +59625,7 @@ import { realpathSync as realpathSync12 } from "node:fs";
 import path147 from "node:path";
 
 // src/update/regen-regions-scope.ts
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash8 } from "node:crypto";
 import {
   chmodSync,
   copyFileSync as copyFileSync3,
@@ -59692,7 +59711,7 @@ var collectScopeDigests = (root, scopeDirs) => {
       }
       digests.set(repoRelative2, {
         content,
-        digest: createHash7("sha256").update(content).digest("hex"),
+        digest: createHash8("sha256").update(content).digest("hex"),
         kind: "file",
         mode: stat.mode
       });

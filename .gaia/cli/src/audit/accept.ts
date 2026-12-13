@@ -9,6 +9,7 @@ import {z} from 'zod';
  * the finding from the stopping file, never from the prompt. Claude's tools
  * cannot write that folder, so only a person's typed line makes an accept.
  */
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
@@ -223,23 +224,55 @@ const isSameFinding = (
   isWithinSeverity(stopping, accepted);
 
 /**
- * Whether one of `accepts` settles `finding`: the same file and summary, at a
- * severity no lower than the finding's now, so a raise is put to the person
- * again. A carried finding keeps its summary, and a review that raises the
- * defect again may give it another id. A finding that names no file also needs
- * the id, since its summary does not say which defect it is.
+ * The id a review echoes when it raises an accepted scope-exceeded finding
+ * again, in any wording. It is derived from the accepted content, so it holds
+ * across runs whatever order the accepts are read in. A security accept has
+ * none: it never enters the brief a review reads.
+ */
+export const acceptKey = ({finding}: Acceptance): string | undefined => {
+  if (finding.isScopeExceeded !== true || finding.isSecurity) return undefined;
+
+  const content = [finding.file, finding.summary].join('\0');
+  const digest = createHash('sha256').update(content).digest('hex');
+
+  return `accepted#${digest.slice(0, 8)}`;
+};
+
+/** Whether `id` is the key of an accept on `file`. */
+export const isAcceptKey = (
+  accepts: readonly Acceptance[],
+  id: unknown,
+  file: string
+): id is string =>
+  accepts.some(
+    (accept) => acceptKey(accept) === id && accept.finding.file === file
+  ) && typeof id === 'string';
+
+/**
+ * Whether one of `accepts` settles `finding`, at a severity no lower than the
+ * finding's now, so a raise is put to the person again. It matches the key a
+ * review echoed on the same file, never for a security finding, or else the
+ * same file and summary. A carried finding keeps its summary, and a review that
+ * raises the defect again may give it another id. A finding that names no file
+ * also needs the id, since its summary does not say which defect it is.
  */
 export const isAcceptedFinding = (
   accepts: readonly Acceptance[],
-  {file, id, severity, summary}: Finding
+  {file, id, isFlaggedSecurity, isSecurity, severity, summary}: Finding
 ): boolean =>
-  accepts.some(
-    ({finding}) =>
-      (file !== '' || finding.id === id) &&
+  accepts.some((accept) => {
+    const {finding} = accept;
+    const isEchoed =
+      !isSecurity && isFlaggedSecurity !== true && acceptKey(accept) === id;
+    const isSameContent =
+      (file !== '' || finding.id === id) && finding.summary === summary;
+
+    return (
       finding.file === file &&
-      finding.summary === summary &&
+      (isEchoed || isSameContent) &&
       isWithinSeverity({severity}, finding)
-  );
+    );
+  });
 
 /**
  * Settles each open Critical or Major in `findings` that a person already
@@ -334,7 +367,10 @@ export const earlierAccepts = (
 export const acceptRulings = (accepts: readonly Acceptance[]): string[] =>
   accepts
     .filter(({finding}) => !finding.isSecurity)
-    .map(
-      ({finding, reason}) =>
-        `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`
-    );
+    .map((accept) => {
+      const {finding, reason} = accept;
+      const key = acceptKey(accept);
+      const suffix = key === undefined ? '' : ` (key: ${key})`;
+
+      return `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}${suffix}`;
+    });

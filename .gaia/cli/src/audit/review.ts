@@ -6,6 +6,7 @@ import picomatch from 'picomatch';
  */
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
+import {isAcceptKey} from './accept.js';
 import {AuditStop, readPrompt} from './model.js';
 import {absorbReReport, isCarried, namedSeverity} from './re-report.js';
 import {
@@ -245,7 +246,7 @@ export const addFindings = (
   source: string,
   raw: readonly unknown[]
 ): Finding[] => {
-  const {findings, tier: plan} = context.state;
+  const {everyAccept = [], findings, tier: plan} = context.state;
   // The commit the finding's `line` counts in, since a later fix shifts lines.
   const head = git(context, 'rev-parse', 'HEAD');
   const sha = head.stdout.trim();
@@ -273,6 +274,8 @@ export const addFindings = (
     : runTrackedFiles(context, raisedAt);
   const reFlagged: Finding[] = [];
   const adopted: Finding[] = [];
+  // One finding per accept key: a second entry echoing it is numbered as new.
+  const keyed = new Set<string>();
   const added = raw
     .filter(
       (entry): entry is Record<string, unknown> =>
@@ -289,15 +292,22 @@ export const addFindings = (
       return reReport.isElsewhere;
     })
     .map((entry): Finding => {
-      count += 1;
       const file = repoRelative(context, stringOrEmpty(entry.file));
       const trackedFile = trackedPath(file, tracked);
+      // An accept key the review echoes stays the id, so the accept settles it.
+      const key =
+        isAcceptKey(everyAccept, entry.id, file) && !keyed.has(entry.id) ?
+          entry.id
+        : undefined;
+
+      if (key === undefined) count += 1;
+      else keyed.add(key);
 
       return {
         category: stringOrEmpty(entry.category) || 'defect',
         failureScenario: stringOrEmpty(entry.failure_scenario),
         file,
-        id: `${source}#${count}`,
+        id: key ?? `${source}#${count}`,
         isFlaggedSecurity: entry.security === true,
         isSecurity: entry.security === true,
         ...(entry.sibling === true ? {isSibling: true} : {}),

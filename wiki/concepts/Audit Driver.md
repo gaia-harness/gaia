@@ -105,7 +105,7 @@ A park that stopped on findings writes them, with every other Critical or Major 
 
 - **Same head and merge base, every stopping finding accepted, the park thrown after the last stage**: the next run publishes clean with no model call, the record gains `accepted`, and the summary reads `Accepted by a person as by design: <location> <finding>. Reason: <reason>`; an accepted security finding shows only as a count.
 - **Same, but the park cut the flow short** (the judge's, for one): the accepts, security ones aside, enter the brief as rulings and the next run runs the PR review and everything after it, whichever flow parked. Its verdict is the run's own.
-- **A new head or merge base, or the same ones with only some accepted**: each accept enters the brief as a human ruling, and the audit runs as usual. A finding with the same file and summary as an accepted `scope-exceeded` one is not sent to the fixer again.
+- **A new head or merge base, or the same ones with only some accepted**: each accept enters the brief as a human ruling, and the audit runs as usual. A finding with the same file and summary as an accepted `scope-exceeded` one, or one on the same file that the review raises under that accept's key (listed with its ruling, never for a security finding), is not sent to the fixer again.
 
 A security finding's accept never enters the brief, which every audit child reads. It still clears a park that ran every stage and routes the rerun of one that cut the flow short, so it binds nothing only in the last case above.
 
