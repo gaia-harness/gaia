@@ -42,10 +42,10 @@
 # A commit that fails this is recorded under refs/gaia/autonomy-held/, and
 # autonomy-park.sh does not push a branch that carries one.
 #
-# ON A VIOLATION the current content, and a staged blob the restore unstages,
-# is saved with `git hash-object -w`, each blob named under
-# refs/gaia/autonomy-saved/<epoch>/ like the baseline's stored copies, so gc
-# never prunes them (a new epoch removes the earlier names); the
+# ON A VIOLATION the current content is saved with `git hash-object -w`; it and
+# any staged blob the restore unstages (already in the object database) are
+# named under refs/gaia/autonomy-saved/<epoch>/ like the baseline's stored
+# copies, so gc never prunes them (a new epoch removes the earlier names); the
 # trusted content is restored on disk and in the index (a created file removed,
 # a deleted one brought back, the mode reset), the decision log records it, and
 # the tree's pending-park marker is written; when it cannot be written the hook
@@ -82,7 +82,7 @@
 # registrations about a second after the write; ConfigChange blocks it, but the
 # next call may still run on the old hooks. Recognising the park command reads
 # the command text only to allow it, and only when it is the bare command
-# (plain_arguments: nothing chained, redirected or substituted):
+# (plain_arguments: nothing chained, substituted or redirected bar 2>&1):
 # its effects are swept like any call's.
 #
 # Bash 3.2 compatible.

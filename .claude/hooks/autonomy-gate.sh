@@ -35,8 +35,8 @@
 # are judged by their effect on disk in autonomy-sweep.sh.
 #
 # Fail mode: once a switch file exists, a missing jq refuses every call with
-# exit 2 (an
-# AskUserQuestion included: without jq the switch cannot be read, and reading
+# exit 2 (an AskUserQuestion included: without jq the switch cannot be read,
+# and reading
 # it as off would turn the gate off) and tells Claude to stop, not park; a
 # library the gate cannot load refuses too, unless jq reads the switch as off.
 # A hook that times out, crashes or prints bad output is refused by its
@@ -50,8 +50,9 @@ _gate_directory="${BASH_SOURCE[0]%/*}"
 
 # Switch-off fast exit: no library, and the payload is only drained, as in
 # autonomy-sweep.sh: an unread payload past the pipe buffer gives Claude Code
-# an EPIPE that onFailure "block" may turn into a refused call. The tree is the one holding this script. Its
-# own .gaia/local answers only when it is the link to the main checkout's, or
+# an EPIPE that onFailure "block" may turn into a refused call. The tree is
+# the one holding this script. Its own .gaia/local answers only when it is the
+# link to the main checkout's, or
 # the tree is the main checkout (`.git` a directory); any other tree takes the
 # resolver below.
 _gate_root="$_gate_directory/../.."

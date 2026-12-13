@@ -1113,7 +1113,7 @@ bash_call_passes() {
 }
 
 # bats test_tags=protected
-@test "a staged protected change the sweep unstages is kept through gc and named, whether or not the disk still holds it" {
+@test "a staged protected change the sweep unstages is kept through gc and named, whether the disk is back at the trusted content or edited again" {
   local only both
   only=$(printf 'staged only\n' | git -C "$TREE" hash-object --stdin)
   both=$(printf 'staged under an edit\n' | git -C "$TREE" hash-object --stdin)
