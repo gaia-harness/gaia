@@ -35,14 +35,17 @@
 # That covers a merge or pull of main, a checkout, a rebase and a fast-forward;
 # an amended or new commit is not one. While a merge, rebase, cherry-pick or
 # revert is in progress, a path equal to the operation's result is explained
-# the same way, whether or not the operation stopped on a protected path.
+# the same way, whether or not the operation stopped on a protected path,
+# unless a commit to that path is unexplained. An operation whose result git
+# cannot compute (a pick or revert of a root commit) explains nothing.
 # `git merge --squash` leaves no operation in progress, so it is not.
 # A commit that fails this is recorded under refs/gaia/autonomy-held/, and
 # autonomy-park.sh does not push a branch that carries one.
 #
-# ON A VIOLATION the current content is saved with `git hash-object -w`, the
-# blob named under refs/gaia/autonomy-saved/<epoch>/ like the baseline's stored
-# copies, so gc never prunes either (a new epoch removes the earlier names); the
+# ON A VIOLATION the current content, and a staged blob the restore unstages,
+# is saved with `git hash-object -w`, each blob named under
+# refs/gaia/autonomy-saved/<epoch>/ like the baseline's stored copies, so gc
+# never prunes them (a new epoch removes the earlier names); the
 # trusted content is restored on disk and in the index (a created file removed,
 # a deleted one brought back, the mode reset), the decision log records it, and
 # the tree's pending-park marker is written; when it cannot be written the hook
@@ -63,9 +66,10 @@
 # checkout during an epoch parks every unattended worktree session, and the
 # edit is restored (its content kept as a blob). A sibling worktree is swept
 # when a session works in it. .gaia/local/protected/ is never swept: hooks write
-# there during a run, and block-audit-loop-write.sh owns it. Nor is a
-# .claude/skills/react-doctor/ folder: it is per-machine and gitignored, and
-# install-react-doctor.sh --refresh rewrites it.
+# there during a run, and block-audit-loop-write.sh owns it. Nor is an
+# untracked file in a .claude/skills/react-doctor/ folder: it is per-machine
+# and gitignored, and install-react-doctor.sh --refresh rewrites it. A tracked
+# file there is swept.
 #
 # FAIL CLOSED. Any git failure, an unreadable tree or baseline, an unloadable
 # library or a lock not taken in time refuses the call and parks: an error is
@@ -247,7 +251,9 @@ switch_off_exit() {
   exit 0
 }
 
+_sweep_trusted=false
 if [ -L "$_sweep_root/.gaia/local" ] || { [ -d "$_sweep_root/.gaia/local" ] && [ -d "$_sweep_root/.git" ]; }; then
+  _sweep_trusted=true
   [ -e "$_sweep_switch" ] || switch_off_exit
   ! switch_cannot_be_live "$_sweep_switch" || switch_off_exit
 fi
@@ -296,8 +302,9 @@ unresolved_checkout() {
   refuse_plain "the main checkout cannot be resolved, so the autonomy switch and the protected set cannot be checked. Repair the checkout."
 }
 
-# No switch in this tree: find it through the main checkout.
-if [ ! -e "$_sweep_switch" ]; then
+# Any other tree finds the switch through the main checkout, whatever its own
+# .gaia/local holds: autonomy-lib.sh reads the main checkout's.
+if [ "$_sweep_trusted" != true ]; then
   # shellcheck source=/dev/null
   . "$_sweep_scripts/main-root-lib.sh" 2>/dev/null || unresolved_checkout
   _sweep_main=$(gaia_resolve_main_root "$_sweep_root" 2>/dev/null) || unresolved_checkout
@@ -531,10 +538,11 @@ load_specs() {
   [ "${#SPECS[@]}" -gt 0 ]
 }
 
-# unswept <path>: rc 0 for the per-machine, gitignored react-doctor skill,
-# which install-react-doctor.sh --refresh rewrites, as the post-update cleanup
-# asks Claude to. Matched here, not by an exclude pathspec: with one,
-# `ls-files --others` lists every nested worktree directory.
+# unswept <path>: rc 0 for a file of the per-machine, gitignored react-doctor
+# skill, which install-react-doctor.sh --refresh rewrites, as the post-update
+# cleanup asks Claude to. Callers ask only about files git does not track: a
+# tracked file there is swept. Matched here, not by an exclude pathspec: with
+# one, `ls-files --others` lists every nested worktree directory.
 unswept() {
   case "/$1" in */.claude/skills/react-doctor/*) return 0 ;; esac
   return 1
@@ -1153,7 +1161,7 @@ sweep_once() {
     [ "$record" != "$SWEEP_LIST_END" ] || break
     code=${record:0:2}
     path=${record:3}
-    ! unswept "$path" || continue
+    [ "$code" != '??' ] || ! unswept "$path" || continue
     case "$code" in
       DD | AU | UD | UA | DU | AA | UU)
         conflicted="$conflicted"$'\n'"- $tree/$path"
@@ -1177,7 +1185,8 @@ sweep_once() {
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     path=${line%%$'\t'*}
-    ! unswept "$path" || continue
+    # A baseline path with no index entry was untracked.
+    [ "${line##*$'\t'}" != '- -' ] || ! unswept "$path" || continue
     case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
   done <<<"$entries"
 
@@ -1188,7 +1197,6 @@ sweep_once() {
     while IFS= read -r line; do
       [ -n "$line" ] || continue
       path=${line%%$'\t'*}
-      ! unswept "$path" || continue
       case "$candidates" in *$'\n'"$path"$'\n'*) ;; *) candidates="$candidates$path"$'\n' ;; esac
     done <<<"$changed"
   fi
@@ -1199,9 +1207,13 @@ sweep_once() {
   git_directory=''
   [ "$tree" != "$tree_root" ] || git_directory=$OWN_GIT_DIRECTORY
   if [ "$candidates" != $'\n' ] && operation_in_progress "$tree" "$git_directory"; then
-    operation=true
-    operation_result "$tree" || return 1
-    operation_changed=$'\n'$(changed_states "$tree" "$head" "$OPERATION_TREE")$'\n' || return 1
+    # A result git cannot compute (a pick or revert of a root commit) explains
+    # nothing: every path is judged as if no operation ran, and a conflicted
+    # protected path still parks.
+    if operation_result "$tree" 2>/dev/null; then
+      operation=true
+      operation_changed=$'\n'$(changed_states "$tree" "$head" "$OPERATION_TREE")$'\n' || return 1
+    fi
   else
     conflicted=''
     conflicted_paths=$'\n'
@@ -1259,7 +1271,7 @@ sweep_once() {
       fi
     fi
     # What the merge, rebase, cherry-pick or revert in progress itself wrote.
-    if [ "$operation" = true ] && [ "$current" != "$trusted" ]; then
+    if [ "$operation" = true ] && [ "$current" != "$trusted" ] && [ -z "$made" ]; then
       if lookup "$operation_changed" "$path" && [ "$current" = "${FOUND#*$'\t'}" ]; then
         status=0
         explained "$tree" "$head" "$OPERATION_SOURCE" "$path" || status=$?
@@ -1285,9 +1297,17 @@ sweep_once() {
       restore "$tree" "$path" "${trusted% *}" "${trusted#* }" "${current% *}" || return 1
       # The index holds what was on disk: it was staged or committed.
       [ "$index" != "$current" ] || index_wrong=true
-    elif [ "$index_wrong" = true ]; then
-      log_change "$tree" "Protected change restored" "$tree/$path unstaged ${index% *} restored ${trusted_index% *}"
-      VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: a staged change to it, blob ${index% *}, has been unstaged."
+    fi
+    # A staged blob the restore did not already save.
+    if [ "$index_wrong" = true ] && [ "$index" != "$current" ]; then
+      if [ "${index% *}" = - ]; then
+        log_change "$tree" "Protected change restored" "$tree/$path unstaged deletion restored ${trusted_index% *}"
+        VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: its staged deletion has been unstaged."
+      else
+        keep "${index% *}" || return 1
+        log_change "$tree" "Protected change restored" "$tree/$path unstaged ${index% *} restored ${trusted_index% *}"
+        VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: a staged change to it, blob ${index% *}, has been unstaged; a human can stage it again with: git -C $(printf '%q' "$tree") update-index --cacheinfo ${index#* },${index% *},$(printf '%q' "$path")"
+      fi
     fi
     [ "$index_wrong" != true ] || index_set "$tree" "$path" "$trusted_index" || return 1
   done <<<"$candidates"

@@ -309,6 +309,21 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
 }
 
 # bats test_tags=protected
+@test "a worktree whose .gaia/local is a real directory reads the main checkout's live switch, never an off copy of its own" {
+  rm "$WORKTREE/.gaia/local"
+  mkdir -p "$WORKTREE/.gaia/local/protected"
+  printf '{"enabled": false}\n' >"$WORKTREE/.gaia/local/protected/autonomy.json"
+  switch_on
+  call Write "{\"file_path\":\"$WORKTREE/.claude/rules/r.md\"}" "$WORKTREE" "$WORKTREE/.claude/hooks/autonomy-gate.sh"
+  denied
+  [[ "$(reason)" == *".claude/rules/r.md governs the harness"* ]]
+  echo "case: a library that will not load refuses on the live switch"
+  printf '<<<<<<< HEAD\n' >"$WORKTREE/.gaia/scripts/autonomy-lib.sh"
+  call Write "{\"file_path\":\"$WORKTREE/.claude/rules/r.md\"}" "$WORKTREE" "$WORKTREE/.claude/hooks/autonomy-gate.sh"
+  [ "$status" -eq 2 ]
+}
+
+# bats test_tags=protected
 @test "under autonomy, reads and writes outside the protected set pass" {
   switch_on
   call Edit "{\"file_path\":\"$MAIN/src/CLAUDE.md\"}"

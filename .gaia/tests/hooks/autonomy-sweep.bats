@@ -301,6 +301,64 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
 }
 
 # bats test_tags=protected
+@test "a cherry-pick whose result cannot be computed explains nothing, and neither holds every call nor lets a protected change pass" {
+  local blob tree root
+  # The human's uncommitted protected work, so the sweep has a candidate.
+  printf 'human edit\n' >>"$TREE/CLAUDE.md"
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  # A root commit holding only an app file: its parent, the base the pick
+  # replays from, does not exist.
+  blob=$(printf 'root app\n' | git -C "$TREE" hash-object -w --stdin)
+  tree=$(printf '100644 blob %s\tapp.ts\n' "$blob" | git -C "$TREE" mktree)
+  tree=$(printf '040000 tree %s\tsrc\n' "$tree" | git -C "$TREE" mktree)
+  tree=$(printf '040000 tree %s\tweb\n' "$tree" | git -C "$TREE" mktree)
+  tree=$(printf '040000 tree %s\tapps\n' "$tree" | git -C "$TREE" mktree)
+  root=$(git -C "$TREE" commit-tree -m root "$tree")
+  shell "git cherry-pick $root" && return 1
+  [ -n "$(git -C "$TREE" rev-parse -q --verify CHERRY_PICK_HEAD)" ]
+  post "git cherry-pick $root"
+  silent
+  pre Bash '{"command": "ls"}'
+  silent
+  held && return 1
+  echo "case: a protected write during that pick is still restored"
+  shell 'printf x > .claude/rules/r.md'
+  post 'printf x > .claude/rules/r.md'
+  blocked
+  [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
+}
+
+# bats test_tags=protected
+@test "a merge in progress does not explain away an unexplained commit to the same protected path" {
+  local clone="$BATS_TEST_TMPDIR/clone" claude
+  printf 'one\ntwo\nthree\nfour\nfive\nsix\n' >"$TREE/.claude/rules/r.md"
+  git -C "$TREE" commit -qam lines
+  git -C "$TREE" push -q origin main
+  git -C "$TREE" checkout -q -b feature
+  printf 'feature\n' >"$TREE/apps/web/src/app.ts"
+  git -C "$TREE" commit -qam feature
+  git clone -q "$ORIGIN" "$clone"
+  printf 'main\n' >"$clone/apps/web/src/app.ts"
+  sed 's/^six$/six from main/' "$clone/.claude/rules/r.md" >"$clone/r" && mv "$clone/r" "$clone/.claude/rules/r.md"
+  git -C "$clone" -c user.email=t@t -c user.name=t commit -qam main
+  git -C "$clone" push -q origin main
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  git -C "$TREE" fetch -q origin
+  # One call: commit a protected change, then merge main, which stops on the
+  # app file and merges the rule file cleanly.
+  shell 'sed "s/^one$/one from the run/" .claude/rules/r.md > r && mv r .claude/rules/r.md && git commit -qam run && git merge -q --no-edit origin/main' && return 1
+  claude=$(git -C "$TREE" rev-parse HEAD)
+  grep -qx 'six from main' "$TREE/.claude/rules/r.md"
+  post 'git commit -qam run && git merge -q --no-edit origin/main'
+  blocked
+  git -C "$TREE" rev-parse -q --verify "refs/gaia/autonomy-held/$claude"
+}
+
+# bats test_tags=protected
 @test "a write that lands after the call returned is caught by the next call's sweep" {
   shell 'printf x > .claude/rules/r.md'
   pre Read '{"file_path": "x"}'
@@ -437,6 +495,21 @@ bash_call_passes() {
   post 'printf x > apps/web/.claude/skills/other/SKILL.md'
   blocked
   [ ! -e "$TREE/apps/web/.claude/skills/other/SKILL.md" ]
+}
+
+# bats test_tags=protected
+@test "a tracked file under a react-doctor skill folder is swept like any protected file" {
+  mkdir -p "$TREE/.claude/skills/react-doctor"
+  printf 'tracked\n' >"$TREE/.claude/skills/react-doctor/SKILL.md"
+  git -C "$TREE" add .claude/skills/react-doctor/SKILL.md
+  git -C "$TREE" commit -qm tracked
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  shell 'printf x > .claude/skills/react-doctor/SKILL.md'
+  post 'printf x > .claude/skills/react-doctor/SKILL.md'
+  blocked
+  [ "$(cat "$TREE/.claude/skills/react-doctor/SKILL.md")" = tracked ]
 }
 
 @test "with the switch off the sweep says nothing and records nothing" {
@@ -1040,6 +1113,29 @@ bash_call_passes() {
 }
 
 # bats test_tags=protected
+@test "a staged protected change the sweep unstages is kept through gc and named, whether or not the disk still holds it" {
+  local only both
+  only=$(printf 'staged only\n' | git -C "$TREE" hash-object --stdin)
+  both=$(printf 'staged under an edit\n' | git -C "$TREE" hash-object --stdin)
+  echo "case: staged, the disk back at the trusted content"
+  shell 'printf "staged only\n" > .claude/rules/r.md && git add .claude/rules/r.md && git show HEAD:.claude/rules/r.md > .claude/rules/r.md'
+  post 'git add .claude/rules/r.md'
+  blocked
+  [[ "$(reason)" == *"$only"* ]]
+  rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+  echo "case: staged, then the disk edited again"
+  shell 'printf "staged under an edit\n" > .claude/rules/r.md && git add .claude/rules/r.md && printf "on disk\n" > .claude/rules/r.md'
+  post 'git add .claude/rules/r.md'
+  blocked
+  [[ "$(reason)" == *"$both"* ]]
+  [ "$(git -C "$TREE" show :.claude/rules/r.md)" = rule ]
+  [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
+  git -C "$TREE" gc -q --prune=now
+  git -C "$TREE" cat-file -e "$only"
+  git -C "$TREE" cat-file -e "$both"
+}
+
+# bats test_tags=protected
 @test "a merge of a main commit made after the epoch began passes with no origin/HEAD" {
   git -C "$TREE" remote set-head origin -d
   # Newer git would put origin/HEAD back on the fetch below.
@@ -1162,6 +1258,23 @@ bash_call_passes() {
   grep -qF -- 'cannot verify the protected set' <<<"$(reason)" && return 1
   grep -qF -- 'cannot be resolved' <<<"$(reason)" && return 1
   [ "$(cat "$TREE/.claude/worktrees/wt/.claude/rules/r.md")" = rule ]
+}
+
+# bats test_tags=protected
+@test "a worktree whose .gaia/local is a real directory reads the main checkout's live switch, never an off copy of its own" {
+  local worktree="$TREE/.claude/worktrees/wt"
+  git -C "$TREE" worktree add -q "$worktree" -b wt
+  mkdir -p "$worktree/.gaia/local/protected"
+  printf '{"enabled": false}\n' >"$worktree/.gaia/local/protected/autonomy.json"
+  printf x >"$worktree/.claude/rules/r.md"
+  hook_event "$worktree/.claude/hooks/autonomy-sweep.sh" PreToolUse Read '{"file_path": "x"}' "$worktree"
+  denied
+  grep -qF -- '.claude/rules/r.md' <<<"$(reason)"
+  [ "$(cat "$worktree/.claude/rules/r.md")" = rule ]
+  echo "case: a library that will not load refuses on the live switch"
+  printf '<<<<<<< HEAD\n' >"$worktree/.gaia/scripts/autonomy-lib.sh"
+  hook_event "$worktree/.claude/hooks/autonomy-sweep.sh" PreToolUse Edit '{"file_path": "x"}' "$worktree"
+  [ "$status" -eq 2 ]
 }
 
 # bats test_tags=protected

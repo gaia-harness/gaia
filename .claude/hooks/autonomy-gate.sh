@@ -76,7 +76,9 @@ switch_cannot_be_live() {
   [ "$expiry" -le "$(date -u +%Y%m%d%H%M%S)" ]
 }
 
+_gate_trusted=false
 if [ -L "$_gate_root/.gaia/local" ] || { [ -d "$_gate_root/.gaia/local" ] && [ -d "$_gate_root/.git" ]; }; then
+  _gate_trusted=true
   if [ ! -e "$_gate_switch" ] || switch_cannot_be_live "$_gate_switch"; then
     cat >/dev/null 2>&1
     exit 0
@@ -107,9 +109,10 @@ load() {
   type "$2" >/dev/null 2>&1 || refuse_unloadable "$1"
 }
 
-# No switch in this tree: find it through the main checkout. Until it is
+# Any other tree finds the switch through the main checkout, whatever its own
+# .gaia/local holds: autonomy-lib.sh reads the main checkout's. Until it is
 # found no switch file is known, so a library that will not load refuses.
-if [ ! -e "$_gate_switch" ]; then
+if [ "$_gate_trusted" != true ]; then
   _gate_switch=''
   load "$_gate_scripts/main-root-lib.sh" gaia_resolve_main_root
   _gate_main=$(gaia_resolve_main_root "$_gate_root" 2>/dev/null) || exit 0
