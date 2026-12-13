@@ -43,7 +43,6 @@
     "CLAUDE.md",
     "CLAUDE.local.md",
     ".gaia/cli/gaia",
-    ".gaia/cli/gaia-maintainer",
     ".gaia/scripts/audit-noop-detect.sh",
     ".gaia/scripts/chore-deps-skip.sh",
     ".gaia/scripts/context-any-age-lib.sh",
@@ -63,19 +62,22 @@
     ".gaia/scripts/rate-limits-lib.sh",
     ".gaia/scripts/rate-limits-programs-lib.sh",
     ".gaia/scripts/rate-limits.sh",
-    ".gaia/scripts/release-bookkeeping-check.sh",
     ".gaia/scripts/resolve-audit-members.sh",
     ".gaia/scripts/server-process-discovery.sh",
     ".gaia/scripts/server-process-lib.sh",
     ".gaia/scripts/server-process-sessions.sh",
     ".gaia/scripts/server-process-stop.sh",
     ".gaia/scripts/state-registry-lib.sh",
-    ".gaia/scripts/verify-main-green.sh",
     ".gaia/scripts/with-ledger-lock.sh",
     ".gaia/scripts/worktree-ports-lib.sh",
     ".githooks/**",
     ".gaia/scripts/precommit-packages.sh",
-    ".gaia/scripts/check-settings-drift.sh",
+    ".gaia/scripts/check-settings-drift.sh"
+  ],
+  "maintainerRoot": [
+    ".gaia/cli/gaia-maintainer",
+    ".gaia/scripts/release-bookkeeping-check.sh",
+    ".gaia/scripts/verify-main-green.sh",
     ".gaia/scripts/cli-autobundle.sh"
   ],
   "package": [

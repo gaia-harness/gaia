@@ -55,7 +55,9 @@
 #   1 when it is not, and 2 when the file cannot be read.
 # autonomy_protected_globs <repository root>
 #   Prints the protected set, one repo-relative glob per line: each `root`
-#   glob of .gaia/autonomy-protected-paths.json as written, then each `package`
+#   glob of .gaia/autonomy-protected-paths.json as written, then each
+#   `maintainerRoot` glob as written (paths only GAIA's own repo has; the key
+#   is stripped at release, so it is optional), then each `package`
 #   glob joined to every package path the registry
 #   (.claude/hooks/lib/gaia-packages.sh) lists under that root. Returns 1,
 #   printing nothing, when the file or the registry cannot be read or
@@ -245,8 +247,8 @@ autonomy_protected_globs() {
   command -v jq >/dev/null 2>&1 || return 1
   type gaia_safe_read_lines >/dev/null 2>&1 || return 1
   local valid='def strings_only: type == "array" and length > 0 and all(.[]; type == "string" and length > 0);
-    (.root | strings_only) and (.package | strings_only)'
-  root_globs=$(jq -r "if $valid then .root[] else empty end" "$file" 2>/dev/null) || return 1
+    (.root | strings_only) and (.package | strings_only) and ((.maintainerRoot // ["-"]) | strings_only)'
+  root_globs=$(jq -r "if $valid then .root[], (.maintainerRoot // [])[] else empty end" "$file" 2>/dev/null) || return 1
   package_globs=$(jq -r "if $valid then .package[] else empty end" "$file" 2>/dev/null) || return 1
   [ -n "$root_globs" ] && [ -n "$package_globs" ] || return 1
   # shellcheck source=../../.claude/hooks/lib/gaia-packages.sh
