@@ -1894,7 +1894,7 @@ bash_call_passes() {
 }
 
 # bats test_tags=protected
-@test "a library the trusted tree cannot load lets an operation's abort through and refuses other writes" {
+@test "a library the trusted tree cannot load lets a read, the park command and an operation's bare abort through and refuses every other call" {
   local library command tool park
   for library in .gaia/scripts/main-root-lib.sh .gaia/scripts/autonomy-lib.sh .claude/hooks/lib/jq-availability.sh; do
     echo "case: $library"

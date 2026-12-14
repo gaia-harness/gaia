@@ -441,8 +441,8 @@ park_call() {
 }
 
 # load <file> <function>: source a library; when it will not load under a
-# switch jq reads as live, let a read and the park command through and refuse
-# everything else.
+# switch jq reads as live, let a read, the park command and the bare abort
+# through and refuse everything else.
 load() {
   # shellcheck source=/dev/null
   [ -f "$1" ] && . "$1" 2>/dev/null
