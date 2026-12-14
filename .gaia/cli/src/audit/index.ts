@@ -322,6 +322,10 @@ export const runAudit = async (
   }
 
   const preflight = checked.value;
+  // With no listener, SIGINT or SIGTERM exits Node without running the
+  // `finally` below. The flow's own listener is gone once it settles, so this
+  // one holds the process until the root is removed.
+  const releaseSignals = effects.onSignal(() => {});
   // The run's own temp root, outside `.gaia/local`, which some scripts refuse;
   // every process the run starts between making and removing it gets it as
   // `TMPDIR`.
@@ -332,6 +336,7 @@ export const runAudit = async (
 
   if (temporaryRoot === undefined) {
     process.stderr.write('gaia audit: refused: could not make a temp root\n');
+    releaseSignals();
 
     return EXIT.refused;
   }
@@ -352,6 +357,8 @@ export const runAudit = async (
         `gaia audit: could not remove temp root ${temporaryRoot}\n`
       );
     }
+
+    releaseSignals();
   }
 };
 

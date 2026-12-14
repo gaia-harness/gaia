@@ -37451,12 +37451,15 @@ var runAudit = async (effects, options, flow) => {
     return EXIT.refused;
   }
   const preflight = checked.value;
+  const releaseSignals = effects.onSignal(() => {
+  });
   const temporaryRoot = mktempDirectory(
     effects,
     path56.join(tmpdir(), "gaia-audit.XXXXXXXX")
   );
   if (temporaryRoot === void 0) {
     process.stderr.write("gaia audit: refused: could not make a temp root\n");
+    releaseSignals();
     return EXIT.refused;
   }
   try {
@@ -37476,6 +37479,7 @@ var runAudit = async (effects, options, flow) => {
 `
       );
     }
+    releaseSignals();
   }
 };
 var realPathOrEmpty = (file2) => {

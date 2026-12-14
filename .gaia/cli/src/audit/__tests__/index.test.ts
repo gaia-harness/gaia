@@ -1186,6 +1186,39 @@ describe('the run temp root', () => {
     expect(argvOf(effects.runs.at(-1)!).join(' ')).toBe(`rm -rf ${TEMP_ROOT}`);
   });
 
+  test('a signal listener stays installed from the flow end until the root is removed', async () => {
+    let listeners = 0;
+    let isFlowOver = false;
+    const afterFlow: {command: string; listeners: number}[] = [];
+    const effects = passingEffects((call) => {
+      if (isFlowOver) afterFlow.push({command: argvOf(call)[0]!, listeners});
+
+      return undefined;
+    });
+    const register = effects.onSignal;
+
+    effects.onSignal = (handler) => {
+      const remove = register(handler);
+
+      listeners += 1;
+
+      return () => {
+        listeners -= 1;
+        remove();
+      };
+    };
+
+    await runAudit(effects, OPTIONS, async () => {
+      isFlowOver = true;
+    });
+
+    expect(afterFlow.map((run) => run.command)).toEqual(
+      expect.arrayContaining(['gh', 'rm'])
+    );
+    expect(afterFlow.filter((run) => run.listeners === 0)).toEqual([]);
+    expect(listeners).toBe(0);
+  });
+
   test('a root it cannot remove is named on stderr', async () => {
     const effects = passingEffects((call) =>
       call.command === 'rm' ? fail('busy', 1) : undefined
