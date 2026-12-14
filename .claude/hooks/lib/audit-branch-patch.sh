@@ -351,7 +351,7 @@ audit_branch_patch_identities() (
   LC_ALL=C
   export LC_ALL
   set -o pipefail
-  work="$(mktemp -d 2>/dev/null)" || exit 1
+  work="$(mktemp -d "${TMPDIR:-/tmp}/audit-branch-patch.XXXXXX" 2>/dev/null)" || exit 1
   trap 'rm -rf "$work"' EXIT
   _audit_branch_patch_records "$root" "$merge_base" "$target" "$work" "$work/records" || exit 1
   cat "$work/records"
@@ -377,7 +377,7 @@ audit_branch_patch_changed_paths() (
   LC_ALL=C
   export LC_ALL
   set -o pipefail
-  work="$(mktemp -d 2>/dev/null)" || exit 1
+  work="$(mktemp -d "${TMPDIR:-/tmp}/audit-branch-patch.XXXXXX" 2>/dev/null)" || exit 1
   trap 'rm -rf "$work"' EXIT
   _audit_branch_patch_side_records "$root" "$tip" "$target" "$work/target" "$work/target.records" || exit $?
   _audit_branch_patch_side_records "$root" "$tip" "$anchor" "$work/anchor" "$work/anchor.records" || exit $?
@@ -419,7 +419,7 @@ audit_branch_patch_review_input() (
   LC_ALL=C
   export LC_ALL
   set -o pipefail
-  work="$(mktemp -d 2>/dev/null)" || exit 1
+  work="$(mktemp -d "${TMPDIR:-/tmp}/audit-branch-patch.XXXXXX" 2>/dev/null)" || exit 1
   trap 'rm -rf "$work"' EXIT
 
   target_merge_base="$(_audit_branch_patch_unique_merge_base "$root" "$tip" "$target")" || exit $?
