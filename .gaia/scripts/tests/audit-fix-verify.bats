@@ -1188,3 +1188,24 @@ writer_check() { run bash "$SCRIPT" check --root "$REPO" --writer-snapshot "$1";
   [ "$status" -eq 1 ]
   [[ "$output" == *"bad-input"* ]] || return 1
 }
+
+@test "baseline, check and the writer check make their scratch folders under TMPDIR, so a killed run leaves them in the audit's temp root" {
+  local log="$BATS_TEST_TMPDIR/mktemp.log" snapshot name
+  # shellcheck source=.gaia/tests/helpers/mktemp-log.sh
+  . "$BATS_TEST_DIRNAME/../../tests/helpers/mktemp-log.sh"
+  export TMPDIR="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$TMPDIR"
+  install_mktemp_log "$BATS_TEST_TMPDIR/mktemp-bin" "$log"
+  export PATH="$BATS_TEST_TMPDIR/mktemp-bin:$PATH"
+
+  seed_test_file
+  snapshot="$(working_tree_id)"
+  writer_check "$snapshot"
+  assert_passes
+  check_with_test_file
+  assert_passes
+  assert_mktemp_under_tmpdir "$log"
+  for name in audit-fix-verify audit-fix-verify-check audit-fix-verify-writer; do
+    grep -qF -- "$TMPDIR/$name." "$log" || { printf 'no %s folder: %s\n' "$name" "$(cat "$log")" >&2; return 1; }
+  done
+}

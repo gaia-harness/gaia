@@ -37273,23 +37273,12 @@ var stopFor = (error62) => {
     verdict: "parked"
   };
 };
-var runAudit = async (effects, options, flow) => {
-  const checked = runPreflight(effects, options);
-  if (!checked.ok) {
-    process.stderr.write(`gaia audit: refused: ${checked.message}
-`);
-    return EXIT.refused;
-  }
-  const preflight = checked.value;
-  const temporaryRoot = mktempDirectory(
-    effects,
-    path56.join(tmpdir(), "gaia-audit.XXXXXXXX")
-  );
-  if (temporaryRoot === void 0) {
-    process.stderr.write("gaia audit: refused: could not make a temp root\n");
-    return EXIT.refused;
-  }
-  const childEffects = withTemporaryRoot(effects, temporaryRoot);
+var auditInRoot = async (effects, {
+  flow,
+  options,
+  preflight,
+  temporaryRoot
+}) => {
   const startedAt = effects.now().getTime();
   appendEvent(effects, preflight.auditFolder, {
     base: preflight.base,
@@ -37301,7 +37290,7 @@ var runAudit = async (effects, options, flow) => {
   const model = {
     auditFolder: preflight.auditFolder,
     children: /* @__PURE__ */ new Set(),
-    effects: childEffects,
+    effects,
     machineryRoot: preflight.machineryRoot,
     onRecord: (record2) => {
       calls.push(record2);
@@ -37330,10 +37319,10 @@ var runAudit = async (effects, options, flow) => {
     },
     calls,
     effects: {
-      ...childEffects,
+      ...effects,
       runAsync: async (command, args, runOptions) => tracked(
         session,
-        async () => childEffects.runAsync(command, args, {
+        async () => effects.runAsync(command, args, {
           ...runOptions,
           children: model.children
         })
@@ -37380,12 +37369,6 @@ var runAudit = async (effects, options, flow) => {
     }
   }
   removeChildSettings(effects, preflight.auditFolder);
-  if (options.isKeepTemp) {
-    process.stderr.write(`gaia audit: kept temp root ${temporaryRoot}
-`);
-  } else {
-    effects.run("rm", ["-rf", temporaryRoot]);
-  }
   await progress.stop();
   const head = effects.run("git", ["-C", options.root, "rev-parse", "HEAD"]).stdout.trim();
   const publicText = publicRunText(
@@ -37459,6 +37442,41 @@ var runAudit = async (effects, options, flow) => {
   process.stdout.write(`audit ${verdict} head ${head}
 `);
   return exitCode;
+};
+var runAudit = async (effects, options, flow) => {
+  const checked = runPreflight(effects, options);
+  if (!checked.ok) {
+    process.stderr.write(`gaia audit: refused: ${checked.message}
+`);
+    return EXIT.refused;
+  }
+  const preflight = checked.value;
+  const temporaryRoot = mktempDirectory(
+    effects,
+    path56.join(tmpdir(), "gaia-audit.XXXXXXXX")
+  );
+  if (temporaryRoot === void 0) {
+    process.stderr.write("gaia audit: refused: could not make a temp root\n");
+    return EXIT.refused;
+  }
+  try {
+    return await auditInRoot(withTemporaryRoot(effects, temporaryRoot), {
+      flow,
+      options,
+      preflight,
+      temporaryRoot
+    });
+  } finally {
+    if (options.isKeepTemp) {
+      process.stderr.write(`gaia audit: kept temp root ${temporaryRoot}
+`);
+    } else if (effects.run("rm", ["-rf", temporaryRoot]).exitCode !== 0) {
+      process.stderr.write(
+        `gaia audit: could not remove temp root ${temporaryRoot}
+`
+      );
+    }
+  }
 };
 var realPathOrEmpty = (file2) => {
   try {
@@ -64201,7 +64219,7 @@ var run82 = async (argv) => {
 // src/index.ts
 var HELP_TEXT76 = `Usage: gaia <subcommand> [args]
 
-  audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress]
+  audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress] [--keep-temp]
   audit gate-paths < <changed paths>
   scaffold component|hook|route|service
   react-perf reduce <raw.json> [--frame-budget-ms N]

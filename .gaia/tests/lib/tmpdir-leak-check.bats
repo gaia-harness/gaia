@@ -27,3 +27,9 @@ setup() {
   run bash "$CHECK" bash -c 'exit 7'
   [ "$status" -eq 7 ] || return 1
 }
+
+@test "the check makes its own root under TMPDIR, so the removal assertion above can fail on macOS too" {
+  run bash "$CHECK" bash -c 'printf "%s\n" "$TMPDIR"'
+  [ "$status" -eq 0 ] || return 1
+  [[ "$output" == "$TMPDIR"* ]] || { echo "root outside TMPDIR: $output"; return 1; }
+}

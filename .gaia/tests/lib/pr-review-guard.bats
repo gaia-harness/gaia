@@ -224,3 +224,15 @@ arm_branch_history() {
   [ "$status" -eq 0 ]
   [ "$(jq '.state | length' "$SNAPSHOT")" -ge 500 ]
 }
+
+@test "the snapshot makes its scratch folders under TMPDIR, so a killed run leaves them in the audit's temp root" {
+  # shellcheck source=.gaia/tests/helpers/mktemp-log.sh
+  . "$REPO_ROOT/.gaia/tests/helpers/mktemp-log.sh"
+  export TMPDIR="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$TMPDIR"
+  install_mktemp_log "$BATS_TEST_TMPDIR/bin" "$SCRATCH/mktemp.log"
+
+  take_snapshot
+  assert_mktemp_under_tmpdir "$SCRATCH/mktemp.log"
+  [ "$(grep -c -- '-d ' "$SCRATCH/mktemp.log")" -eq 2 ] || { cat "$SCRATCH/mktemp.log"; return 1; }
+}

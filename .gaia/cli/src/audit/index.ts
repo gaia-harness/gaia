@@ -1,8 +1,8 @@
 /**
  * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]
- * [--specialist] [--progress]`: the pre-merge audit as one command, the
+ * [--specialist] [--progress] [--keep-temp]`: the pre-merge audit as one command, the
  * default audit unless `--specialist`; `--progress` prints each stage to
- * stderr. Once a flow runs, the last stdout line is
+ * stderr; `--keep-temp` keeps the run's temp root. Once a flow runs, the last stdout line is
  * `audit <verdict> head <sha>`; after a default audit the line before it is
  * `specialist audit offered: <reasons>` or `specialist audit not offered`.
  *
@@ -34,7 +34,7 @@ import {
 import {acceptableStopping} from './leftover-settle.js';
 import type {ModelContext} from './model.js';
 import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
-import type {AuditOptions} from './preflight.js';
+import type {AuditOptions, Preflight} from './preflight.js';
 import {runPreflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
 import {createProgress, stageOf} from './progress.js';
@@ -109,35 +109,21 @@ const stopFor = (error: unknown): Stop => {
   };
 };
 
-/** Runs the audit after preflight; PR-facing output happens here only. */
-export const runAudit = async (
+/** The run inside its temp root: `effects` start every process with the root as `TMPDIR`. */
+const auditInRoot = async (
   effects: Effects,
-  options: AuditOptions,
-  flow: AuditFlow
+  {
+    flow,
+    options,
+    preflight,
+    temporaryRoot,
+  }: {
+    flow: AuditFlow;
+    options: AuditOptions;
+    preflight: Preflight;
+    temporaryRoot: string;
+  }
 ): Promise<number> => {
-  const checked = runPreflight(effects, options);
-
-  if (!checked.ok) {
-    process.stderr.write(`gaia audit: refused: ${checked.message}\n`);
-
-    return EXIT.refused;
-  }
-
-  const preflight = checked.value;
-  // The run's own temp root, outside `.gaia/local`, which some scripts refuse;
-  // every process the flow and its model calls start gets it as `TMPDIR`.
-  const temporaryRoot = mktempDirectory(
-    effects,
-    path.join(tmpdir(), 'gaia-audit.XXXXXXXX')
-  );
-
-  if (temporaryRoot === undefined) {
-    process.stderr.write('gaia audit: refused: could not make a temp root\n');
-
-    return EXIT.refused;
-  }
-
-  const childEffects = withTemporaryRoot(effects, temporaryRoot);
   const startedAt = effects.now().getTime();
 
   appendEvent(effects, preflight.auditFolder, {
@@ -151,7 +137,7 @@ export const runAudit = async (
   const model: ModelContext = {
     auditFolder: preflight.auditFolder,
     children: new Set(),
-    effects: childEffects,
+    effects,
     machineryRoot: preflight.machineryRoot,
     onRecord: (record) => {
       calls.push(record);
@@ -181,10 +167,10 @@ export const runAudit = async (
     },
     calls,
     effects: {
-      ...childEffects,
+      ...effects,
       runAsync: async (command, args, runOptions) =>
         tracked(session, async () =>
-          childEffects.runAsync(command, args, {
+          effects.runAsync(command, args, {
             ...runOptions,
             children: model.children,
           })
@@ -234,12 +220,6 @@ export const runAudit = async (
 
   removeChildSettings(effects, preflight.auditFolder);
 
-  // Every child has settled by now, so nothing writes into the root again.
-  if (options.isKeepTemp) {
-    process.stderr.write(`gaia audit: kept temp root ${temporaryRoot}\n`);
-  } else {
-    effects.run('rm', ['-rf', temporaryRoot]);
-  }
   // A pending post landing after the verdict's status would replace it.
   await progress.stop();
 
@@ -325,6 +305,54 @@ export const runAudit = async (
   process.stdout.write(`audit ${verdict} head ${head}\n`);
 
   return exitCode;
+};
+
+/** Runs preflight, then the audit in its own temp root; PR-facing output happens only under this call. */
+export const runAudit = async (
+  effects: Effects,
+  options: AuditOptions,
+  flow: AuditFlow
+): Promise<number> => {
+  const checked = runPreflight(effects, options);
+
+  if (!checked.ok) {
+    process.stderr.write(`gaia audit: refused: ${checked.message}\n`);
+
+    return EXIT.refused;
+  }
+
+  const preflight = checked.value;
+  // The run's own temp root, outside `.gaia/local`, which some scripts refuse;
+  // every process the run starts between making and removing it gets it as
+  // `TMPDIR`.
+  const temporaryRoot = mktempDirectory(
+    effects,
+    path.join(tmpdir(), 'gaia-audit.XXXXXXXX')
+  );
+
+  if (temporaryRoot === undefined) {
+    process.stderr.write('gaia audit: refused: could not make a temp root\n');
+
+    return EXIT.refused;
+  }
+
+  try {
+    return await auditInRoot(withTemporaryRoot(effects, temporaryRoot), {
+      flow,
+      options,
+      preflight,
+      temporaryRoot,
+    });
+  } finally {
+    // Every child has settled by now, so nothing writes into the root again.
+    if (options.isKeepTemp) {
+      process.stderr.write(`gaia audit: kept temp root ${temporaryRoot}\n`);
+    } else if (effects.run('rm', ['-rf', temporaryRoot]).exitCode !== 0) {
+      process.stderr.write(
+        `gaia audit: could not remove temp root ${temporaryRoot}\n`
+      );
+    }
+  }
 };
 
 // Symlinks resolved, so one file reached by two paths compares equal.

@@ -1154,6 +1154,48 @@ describe('the run temp root', () => {
     ]);
   });
 
+  test('the model context a run hands its calls starts children with it as TMPDIR', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.model.effects.spawnDetached({
+        args: [],
+        command: 'claude',
+        cwd: '/tree',
+        env: {},
+        stderrFile: '/e',
+        stdoutFile: '/o',
+      });
+    });
+
+    expect(effects.spawned[0]?.env.TMPDIR).toBe(TEMP_ROOT);
+  });
+
+  test('every process after the root is made, publish included, gets it, and the root goes last', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    const madeAt = effects.runs.findIndex((run) => run.command === 'mktemp');
+    const afterRoot = effects.runs.slice(madeAt + 1, -1);
+
+    expect(afterRoot.some((run) => argvOf(run)[0] === 'gh')).toBe(true);
+    expect(
+      afterRoot.filter((run) => run.options?.env?.TMPDIR !== TEMP_ROOT)
+    ).toEqual([]);
+    expect(argvOf(effects.runs.at(-1)!).join(' ')).toBe(`rm -rf ${TEMP_ROOT}`);
+  });
+
+  test('a root it cannot remove is named on stderr', async () => {
+    const effects = passingEffects((call) =>
+      call.command === 'rm' ? fail('busy', 1) : undefined
+    );
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(output.stderr).toContain(`could not remove temp root ${TEMP_ROOT}`);
+  });
+
   test('a model child, started detached, gets it as TMPDIR too', () => {
     const effects = fakeEffects();
 
@@ -1405,7 +1447,10 @@ describe('progress', () => {
       session.stage('Judge');
       session.stage('Checks');
       effects.killGroup(effects.liveRuns[0] ?? 0, 'SIGKILL');
-      await Promise.resolve();
+      // Every queued microtask runs first, however many hops the post takes.
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
     });
     expect(
       statusPosts(effects)

@@ -12,7 +12,7 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
-import {realEffects} from '../effects.js';
+import {realEffects, withTemporaryRoot} from '../effects.js';
 import {protectedPathStatus} from '../fix-commit.js';
 import type {PathClassesResult} from '../path-classes.js';
 import type {AuditRecord} from '../record.js';
@@ -275,6 +275,53 @@ test('a path only the tree protected set names is protected beside the merge bas
     expect(
       protectedPathStatus(context, 'src/new-gate.ts', {alsoRoot: root})
     ).toBe('protected');
+  } finally {
+    rmSync(root, {force: true, recursive: true});
+  }
+});
+
+test("the tree set's data folder is made under TMPDIR, so a killed check leaves it in the audit's temp root", () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'tier-protected-'));
+  const temporaryRoot = path.join(root, 'temp-root');
+  const bin = path.join(root, 'bin');
+  const log = path.join(root, 'mktemp.log');
+
+  try {
+    mkdirSync(path.join(root, '.gaia'));
+    mkdirSync(temporaryRoot);
+    mkdirSync(bin);
+    writeFileSync(
+      path.join(root, '.gaia/autonomy-protected-paths.json'),
+      JSON.stringify({package: ['none/**'], root: ['src/new-gate.ts']})
+    );
+    writeFileSync(path.join(root, '.gaia/packages.json'), '[]');
+    // A `mktemp` that logs its arguments, then runs the real one.
+    writeFileSync(
+      path.join(bin, 'mktemp'),
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>'${log}'\nexec ${spawnSync('bash', ['-c', 'command -v mktemp']).stdout.toString().trim()} "$@"\n`,
+      {mode: 0o755}
+    );
+
+    const shimmed = withTemporaryRoot(realEffects, temporaryRoot);
+    const context = {
+      effects: {
+        ...shimmed,
+        run: (command, args, options) =>
+          shimmed.run(command, args, {
+            ...options,
+            env: {...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`},
+          }),
+      },
+      machineryRoot: REPOSITORY_ROOT,
+      root,
+    } as FlowContext;
+
+    expect(
+      protectedPathStatus(context, 'src/new-gate.ts', {alsoRoot: root})
+    ).toBe('protected');
+    expect(readFileSync(log, 'utf8')).toContain(
+      `-d ${temporaryRoot}/protected-path.`
+    );
   } finally {
     rmSync(root, {force: true, recursive: true});
   }

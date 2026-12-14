@@ -35,7 +35,7 @@ if [ "$#" -eq 0 ]; then
   exit 2
 fi
 
-temporary_root="$(mktemp -d)" || {
+temporary_root="$(mktemp -d "${TMPDIR:-/tmp}/tmpdir-leak-check.XXXXXX")" || {
   printf '%s: cannot create a temporary root\n' "$PROGRAM_NAME" >&2
   exit 2
 }
