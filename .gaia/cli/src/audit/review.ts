@@ -6,8 +6,9 @@ import picomatch from 'picomatch';
  */
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
+import {isAcceptKey} from './accept.js';
 import {AuditStop, readPrompt} from './model.js';
-import {absorbReReport, namedSeverity} from './re-report.js';
+import {absorbReReport, isCarried, namedSeverity} from './re-report.js';
 import {
   branchFiles,
   growIndex,
@@ -233,9 +234,10 @@ const runTrackedFiles = (
 
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
- * returns the ones it added. A re-report by id and file adds none; an entry
- * reusing an id for another file is added, and one flagging security there
- * also marks the original. An unknown
+ * returns the ones it added, after any carried finding a re-report brought
+ * into the run still open, so each flow fixes it. A re-report by id and file
+ * adds no new finding; an entry reusing an id for another file is added, and
+ * one flagging security there also marks the original. An unknown
  * severity reads as Major so it is challenged. Every stage adds through here,
  * so each applies this run's security set.
  */
@@ -244,7 +246,7 @@ export const addFindings = (
   source: string,
   raw: readonly unknown[]
 ): Finding[] => {
-  const {findings} = context.state;
+  const {everyAccept = [], findings, tier: plan} = context.state;
   // The commit the finding's `line` counts in, since a later fix shifts lines.
   const head = git(context, 'rev-parse', 'HEAD');
   const sha = head.stdout.trim();
@@ -253,12 +255,27 @@ export const addFindings = (
     head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha) ?
       sha
     : '';
-  let count = findings.filter((finding) => finding.source === source).length;
+  // Numbered past every id this run holds or carries, so a new finding never
+  // takes the id a review echoes for a carried one.
+  let count = Math.max(
+    0,
+    ...[
+      ...findings.map((finding) => finding.id),
+      ...(plan === undefined || plan.tier === 'full' ?
+        []
+      : plan.priorFindings.map((finding) => finding.id ?? '')),
+    ]
+      .filter((id) => id.startsWith(`${source}#`))
+      .map((id) => Number(id.slice(source.length + 1)) || 0)
+  );
   const {isUnlisted, tracked} =
     raw.length === 0 ?
       {isUnlisted: false, tracked: undefined}
     : runTrackedFiles(context, raisedAt);
   const reFlagged: Finding[] = [];
+  const adopted: Finding[] = [];
+  // One finding per accept key: a second entry echoing it is numbered as new.
+  const keyed = new Set<string>();
   const added = raw
     .filter(
       (entry): entry is Record<string, unknown> =>
@@ -270,21 +287,30 @@ export const addFindings = (
       if (reReport === undefined) return true;
 
       if (entry.security === true) reFlagged.push(reReport.original);
+      if (reReport.isAdopted) adopted.push(reReport.original);
 
       return reReport.isElsewhere;
     })
     .map((entry): Finding => {
-      count += 1;
       const file = repoRelative(context, stringOrEmpty(entry.file));
       const trackedFile = trackedPath(file, tracked);
+      // An accept key the review echoes stays the id, so the accept settles it.
+      const key =
+        isAcceptKey(everyAccept, entry.id, file) && !keyed.has(entry.id) ?
+          entry.id
+        : undefined;
+
+      if (key === undefined) count += 1;
+      else keyed.add(key);
 
       return {
         category: stringOrEmpty(entry.category) || 'defect',
         failureScenario: stringOrEmpty(entry.failure_scenario),
         file,
-        id: `${source}#${count}`,
+        id: key ?? `${source}#${count}`,
         isFlaggedSecurity: entry.security === true,
         isSecurity: entry.security === true,
+        ...(entry.sibling === true ? {isSibling: true} : {}),
         line: Number.isInteger(entry.line) ? (entry.line as number) : undefined,
         notes: [],
         outcome: 'open',
@@ -308,7 +334,7 @@ export const addFindings = (
     markSecuritySeen(context);
   }
 
-  return added;
+  return [...adopted.filter((finding) => finding.outcome === 'open'), ...added];
 };
 
 /**
@@ -341,15 +367,16 @@ export const runReview = async (
 
     if (raw !== undefined) {
       const findings = addFindings(context, step, raw);
+      const raised = findings.filter((finding) => !isCarried(context, finding));
 
       logEvent(context, {
         bySeverity: Object.fromEntries(
           severities.map((tier) => [
             tier,
-            findings.filter((finding) => finding.severity === tier).length,
+            raised.filter((finding) => finding.severity === tier).length,
           ])
         ),
-        findings: findings.length,
+        findings: raised.length,
         kind: 'review',
         range,
         step,

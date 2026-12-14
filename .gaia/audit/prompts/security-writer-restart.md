@@ -1,0 +1,1 @@
+No earlier call returned a session, so you have no context from before this one. The tree may already hold edits from an earlier call: read `git status --porcelain` and `git diff HEAD` before you edit, keep every test and assertion that already existed, and write {{REPORT}} whole.

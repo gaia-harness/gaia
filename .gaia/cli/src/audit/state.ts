@@ -19,6 +19,9 @@ export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
 /** The `file` of a finding about the PR body: recorded, never fixed, since the fixer never edits the body. */
 export const PR_BODY_FILE = 'PR body';
 
+/** The source every prose finding carries. */
+export const PROSE_SOURCE = 'prose-check';
+
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
 
@@ -41,6 +44,7 @@ export const findingOutcomes = [
   'polish',
   'open',
   'protected',
+  'scope-exceeded',
 ] as const;
 
 type FindingOutcome = (typeof findingOutcomes)[number];
@@ -67,9 +71,18 @@ export type Finding = {
    * finding, holding the ids that fix targeted. While set, no clean verdict.
    */
   discardedTestTargets?: string[];
+  /**
+   * The accepted finding's summary, when a review's echo of its accept key
+   * settled this one though the two summaries differ.
+   */
+  echoedAccept?: string;
   failureScenario: string;
   file: string;
   id: string;
+  /** Carried from an earlier run whose challenger ruled on it. */
+  isCarriedChallenged?: boolean;
+  /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
+  isChallenged?: boolean;
   /**
    * The reviewer's own security flag. `isSecurity` is this flag or this run's
    * shared-file rule (`run-security.ts`), recomputed as findings are added and
@@ -78,6 +91,8 @@ export type Finding = {
   isFlaggedSecurity?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
+  /** A review, a re-report or an earlier run's record says it repeats another finding's defect in unchanged code. */
+  isSibling?: boolean;
   /** Set when a tracked-file listing fails, on every finding present then and every one `addFindings` adds in that call, so its file may not match the one another spelling names. */
   isUnlisted?: boolean;
   line?: number;
@@ -169,6 +184,8 @@ export type AuditState = {
   /** A person's accepts that cleared this head's park, when they did. */
   accepted: Acceptance[];
   ciPreexisting: string[];
+  /** Every accept recorded on this pull request, on any head; absent when none can count. */
+  everyAccept?: Acceptance[];
   findings: Finding[];
   fixes: FixRecord[];
   /** This run's PR review finished, whether or not its head could be read. */
@@ -313,8 +330,9 @@ export type FlowContext = {
 };
 
 /** Critical and Major findings are challenged and can reach the judge. */
-export const isCriticalOrMajor = (finding: Finding): boolean =>
-  finding.severity === 'Critical' || finding.severity === 'Major';
+export const isCriticalOrMajor = (
+  finding: Pick<Finding, 'severity'>
+): boolean => finding.severity === 'Critical' || finding.severity === 'Major';
 
 /** Appends one event to the audit's log through a flow context. */
 export const logEvent = (

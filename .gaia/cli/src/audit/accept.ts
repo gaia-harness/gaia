@@ -9,6 +9,7 @@ import {z} from 'zod';
  * the finding from the stopping file, never from the prompt. Claude's tools
  * cannot write that folder, so only a person's typed line makes an accept.
  */
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
@@ -20,6 +21,8 @@ import {parseJson} from './step-helpers.js';
 const stoppingFindingSchema = z.object({
   file: z.string(),
   id: z.string(),
+  /** Set when the park stopped on it as past its scope budget. */
+  isScopeExceeded: z.boolean().optional(),
   isSecurity: z.boolean(),
   line: z.number().int().optional(),
   number: z.number().int().positive(),
@@ -138,6 +141,7 @@ export const numberStopping = (
     .map((finding, index) => ({
       file: finding.file,
       id: finding.id,
+      ...(finding.outcome === 'scope-exceeded' ? {isScopeExceeded: true} : {}),
       isSecurity: finding.isSecurity,
       ...(finding.line === undefined ? {} : {line: finding.line}),
       number: index + 1,
@@ -201,10 +205,80 @@ export const readAccepts = (
   return parsed.data.accepted.map(({finding, reason}) => ({finding, reason}));
 };
 
+// A raise past the accepted severity is put to the person again.
+const isWithinSeverity = (
+  {severity}: Pick<Finding, 'severity'>,
+  accepted: StoppingFinding
+): boolean =>
+  severities.indexOf(severity) >= severities.indexOf(accepted.severity);
+
 // By content, never `number`: every park renumbers, and a later run reuses an
 // id (`review#1`) for another finding.
-const isSameFinding = (a: StoppingFinding, b: StoppingFinding): boolean =>
-  a.id === b.id && a.file === b.file && a.summary === b.summary;
+const isSameFinding = (
+  accepted: StoppingFinding,
+  stopping: StoppingFinding
+): boolean =>
+  accepted.id === stopping.id &&
+  accepted.file === stopping.file &&
+  accepted.summary === stopping.summary &&
+  isWithinSeverity(stopping, accepted);
+
+/**
+ * The id a review echoes when it raises an accepted scope-exceeded finding
+ * again, in any wording. It is derived from the accepted content, so it holds
+ * across runs whatever order the accepts are read in. A security accept has
+ * none: it never enters the brief a review reads.
+ */
+export const acceptKey = ({finding}: Acceptance): string | undefined => {
+  if (finding.isScopeExceeded !== true || finding.isSecurity) return undefined;
+
+  const content = [finding.file, finding.summary].join('\0');
+  const digest = createHash('sha256').update(content).digest('hex');
+
+  return `accepted#${digest.slice(0, 8)}`;
+};
+
+/** Whether `id` is the key of an accept on `file`. */
+export const isAcceptKey = (
+  accepts: readonly Acceptance[],
+  id: unknown,
+  file: string
+): id is string =>
+  accepts.some(
+    (accept) => acceptKey(accept) === id && accept.finding.file === file
+  ) && typeof id === 'string';
+
+// The accept that settles a finding, by the rule `isAcceptedFinding` states.
+export const matchingAccept = (
+  accepts: readonly Acceptance[],
+  {file, id, isFlaggedSecurity, isSecurity, severity, summary}: Finding
+): Acceptance | undefined =>
+  accepts.find((accept) => {
+    const {finding} = accept;
+    const isEchoed =
+      !isSecurity && isFlaggedSecurity !== true && acceptKey(accept) === id;
+    const isSameContent =
+      (file !== '' || finding.id === id) && finding.summary === summary;
+
+    return (
+      finding.file === file &&
+      (isEchoed || isSameContent) &&
+      isWithinSeverity({severity}, finding)
+    );
+  });
+
+/**
+ * Whether one of `accepts` settles `finding`, at a severity no lower than the
+ * finding's now, so a raise is put to the person again. It matches the key a
+ * review echoed on the same file, never for a security finding, or else the
+ * same file and summary. A carried finding keeps its summary, and a review that
+ * raises the defect again may give it another id. A finding that names no file
+ * also needs the id, since its summary does not say which defect it is.
+ */
+export const isAcceptedFinding = (
+  accepts: readonly Acceptance[],
+  finding: Finding
+): boolean => matchingAccept(accepts, finding) !== undefined;
 
 /** Whether the PR's last park cut no stage short. */
 export const didParkRunEveryStage = (context: AcceptContext): boolean =>
@@ -275,7 +349,10 @@ export const earlierAccepts = (
 export const acceptRulings = (accepts: readonly Acceptance[]): string[] =>
   accepts
     .filter(({finding}) => !finding.isSecurity)
-    .map(
-      ({finding, reason}) =>
-        `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`
-    );
+    .map((accept) => {
+      const {finding, reason} = accept;
+      const key = acceptKey(accept);
+      const suffix = key === undefined ? '' : ` (key: ${key})`;
+
+      return `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}${suffix}`;
+    });

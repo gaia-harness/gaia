@@ -3,16 +3,25 @@
  * challengers, a fix, at most two fix reviews, then an independent judge for
  * any confirmed Critical or Major still standing; the PR review's confirmed
  * Critical and Major take one fix and one fix review. Light route: review,
- * one fix, no challengers, unless the review raises a Critical or Major,
- * which switches to the specialist route. Both then run the final gate, one
- * worthiness pass and the CI wait, and a prose fix's commit takes one fix
- * review, whose own commits are prose-checked in turn out of the same prose
- * checks. The flow returns on clean and throws `AuditStop` to park; nothing in
- * it can add a round.
+ * one fix, no challengers, unless the review raises a Critical or Major
+ * other than an accepted one or a recorded sibling, which switches to the
+ * specialist route. Both then run the final gate, one worthiness pass and the
+ * CI wait, and a prose fix's commit takes one fix review, whose own commits are
+ * prose-checked in turn out of the same prose checks, a pass left one check
+ * getting a second so its fix is reread. The flow returns on clean and throws
+ * `AuditStop` to park; nothing else in it can add a round.
  */
+import {
+  settleAcceptedByDesign,
+  settleAcceptedOverBudget,
+} from './accept-settle.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
+import {
+  recordUnchangedSiblings,
+  withoutReportedSiblings,
+} from './fix-siblings.js';
 import type {FixOutcome} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -24,7 +33,9 @@ import {
 } from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import {proseBudget} from './prose-check.js';
+import {isCarriedJudged} from './re-report.js';
 import {firstReviewRange, fixReviewRange} from './scoped-review.js';
+import {isSettledOutsideRun} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent, PR_BODY_FILE} from './state.js';
 
@@ -55,11 +66,36 @@ const fixAndHold = async (
   return fix;
 };
 
+// The findings no earlier run already judged worth fixing.
+const unjudged = (
+  context: FlowContext,
+  findings: readonly Finding[]
+): Finding[] =>
+  findings.filter((finding) => !isCarriedJudged(context, finding));
+
+// The findings this run may spend a fix or a ruling on.
+const confirmedForRepair = (
+  context: FlowContext,
+  findings: readonly Finding[]
+): Finding[] => confirmedFindings(withoutReportedSiblings(context, findings));
+
+// Settles what needs no ruling before the challengers, so none rules on a
+// sibling left alone or on a finding a person already accepted as over budget.
+const challenge = async (
+  {context, steps}: Flow,
+  findings: readonly Finding[]
+): Promise<void> => {
+  recordUnchangedSiblings(context, findings);
+  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  await steps.challengeFindings(context, findings);
+};
+
 // `found` adds to a review's findings the ones its re-reports reopened (that fix
-// did not hold) or raised to Critical or Major. A reopened fixed one was already
-// judged worth fixing, so only the new and the raised are challenged; a Minor
-// was never challenged, so a reopened one that is raised is too, as is a settled
-// one the raise reopened.
+// did not hold) or raised to Critical or Major. A reopened one that this run
+// sent to a fix, or that an earlier run challenged and sent to a fix, is not
+// challenged again, so
+// only the new and the raised are; a Minor was never challenged, so a reopened
+// one that is raised is too, as is a settled one the raise reopened.
 const withReopened = async (
   context: FlowContext,
   review: () => Promise<Finding[]>
@@ -82,7 +118,7 @@ const withReopened = async (
 
   return {
     found: [...new Set([...openFindings(fixed), ...unchallenged])],
-    unchallenged,
+    unchallenged: unjudged(context, unchallenged),
   };
 };
 
@@ -101,13 +137,13 @@ const reviewFix = async (
     )
   );
 
-  await flow.steps.challengeFindings(flow.context, unchallenged);
+  await challenge(flow, unchallenged);
 
   return found;
 };
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
-// after it parks, with no second judging.
+// after it parks, with no second judging. Its Minors are recorded, not fixed.
 const followRedirect = async (
   flow: Flow,
   finding: Finding,
@@ -138,10 +174,6 @@ const followRedirect = async (
       standing
     );
   }
-
-  const minors = openFindings(found);
-
-  if (minors.length > 0) await fixAndHold(flow, `${label}-minors`, minors);
 };
 
 // Every confirmed Critical or Major left at the cap goes to the judge, who
@@ -154,7 +186,7 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
   heldOut.length = 0;
   parkProtectedCritical(candidates.filter(isProtectedCritical));
 
-  const standing = confirmedFindings(candidates);
+  const standing = confirmedForRepair(context, candidates);
 
   for (const finding of standing) {
     // A redirect edits the tree the next ruling reads, and an earlier
@@ -202,26 +234,19 @@ const fixReview = async (
   const step =
     maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
   const found = await reviewFix(flow, step, fix);
-  const major = confirmedFindings(found);
-  const minors = openFindings(found).filter(
-    (finding) => !major.includes(finding)
+  const major = confirmedForRepair(context, found);
+
+  if (major.length === 0 || review === maximumFixReviews) return undefined;
+
+  return fixAndHold(
+    flow,
+    step,
+    confirmedForRepair(context, context.state.findings)
   );
-
-  if (major.length === 0 || review === maximumFixReviews) {
-    if (minors.length > 0) await fixAndHold(flow, `${step}-minors`, minors);
-
-    return undefined;
-  }
-
-  return fixAndHold(flow, step, [
-    ...confirmedFindings(context.state.findings),
-    ...minors,
-  ]);
 };
 
 // One review's findings through a fix and at most `maximumFixReviews` fix
-// reviews. Minors a fix review raises join the next fix; they are reviewed
-// again only when a Critical or Major shares that fix.
+// reviews. Minors are recorded, never fixed (`runFix`).
 const boundedFix = async (
   flow: Flow,
   findings: readonly Finding[],
@@ -231,7 +256,7 @@ const boundedFix = async (
   let fix: FixOutcome | undefined = await fixAndHold(
     flow,
     label,
-    openFindings(findings)
+    openFindings(withoutReportedSiblings(flow.context, findings))
   );
   let review = 1;
 
@@ -275,7 +300,7 @@ const prReviewPath = async (flow: Flow): Promise<void> => {
     finding.outcome = 'recorded';
   }
 
-  await steps.challengeFindings(context, openFindings(unchallenged));
+  await challenge(flow, openFindings(unchallenged));
 
   for (const finding of openFindings(found)) {
     if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
@@ -288,15 +313,27 @@ const prReviewPath = async (flow: Flow): Promise<void> => {
   }
 };
 
-// A light review that raises a Critical or Major switches to the specialist
-// route with the same findings.
+// A light review that raises a Critical or Major, other than an accepted one
+// or a recorded sibling, switches to the specialist route with the same
+// findings.
 const lightRoute = async (
   flow: Flow,
   findings: readonly Finding[]
 ): Promise<boolean> => {
   const {context} = flow;
 
-  if (findings.some(isCriticalOrMajor)) {
+  // Settled here, so none forces the switch and the unchallenged fix leaves
+  // alone what a person accepted.
+  recordUnchangedSiblings(context, findings);
+  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  settleAcceptedByDesign(context.state.everyAccept ?? [], findings);
+
+  if (
+    findings.some(
+      (finding) =>
+        isCriticalOrMajor(finding) && !isSettledOutsideRun(context, finding)
+    )
+  ) {
     context.state.route = 'specialist';
     context.state.routeReason = `${context.state.routeReason}; switched to specialist: the light review raised a Critical or Major`;
     logEvent(context, {kind: 'route-switched'});
@@ -325,6 +362,11 @@ export const proseCheck = async (
   let from = since;
 
   for (let pass = 1; ; pass += 1) {
+    // A run handed only one check could fix and never reread, so it gets a
+    // second: no prose a fixer wrote ships unchecked.
+    context.proseBudget.checksLeft += Number(
+      context.proseBudget.checksLeft === 1
+    );
     // eslint-disable-next-line no-await-in-loop -- each pass reads what the one before it committed
     const fix = await flow.steps.runProseCheck(context, from);
 
@@ -421,7 +463,7 @@ export const runFlow = async (
     routed.route === 'light' && (await lightRoute(flow, findings));
 
   if (!isLightDone) {
-    await steps.challengeFindings(context, findings);
+    await challenge(flow, unjudged(context, findings));
     await boundedFix(flow, findings, {
       label: 'review',
       maximumFixReviews: MAXIMUM_FIX_REVIEWS,

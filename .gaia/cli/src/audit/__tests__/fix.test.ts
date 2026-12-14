@@ -6,9 +6,9 @@ import {fixerLabel} from '../fix-fixer.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
-import {callResult} from './challenge-fixtures.js';
+import {PROSE_SOURCE} from '../state.js';
 import {fail, ok} from './fake-effects.js';
-import type {ScriptedCall, World} from './fix-world.js';
+import type {World} from './fix-world.js';
 import {
   AUDIT,
   finding,
@@ -19,6 +19,7 @@ import {
   newWorld,
   ranGateSteps,
   scriptedCalls,
+  sessionless,
   worldEffects,
   writer,
 } from './fix-world.js';
@@ -37,26 +38,6 @@ const commits = (world: World): string[][] =>
 
 const resets = (effectsRuns: {args: readonly string[]}[]): number =>
   effectsRuns.filter((call) => call.args.includes('reset')).length;
-
-/** `step`, answered by a CLI call that returned no session id. */
-const sessionless =
-  (step: ScriptedCall, {isOk = true}: {isOk?: boolean} = {}): ScriptedCall =>
-  (spec) => {
-    step(spec);
-
-    return {
-      isOk,
-      record: {
-        ...callResult({}).record,
-        exitCode: isOk ? 0 : 124,
-        kind: spec.kind,
-        label: spec.label,
-        model: 'sonnet',
-        sessionId: '',
-        step: spec.step,
-      },
-    };
-  };
 
 describe('runFix', () => {
   test("a code fix hands the fixer the branch's neighbours list", async () => {
@@ -184,7 +165,11 @@ describe('runFix', () => {
     const world = newWorld({enforcementPaths: ['.gaia/scripts/x-lib.sh']});
     const {call, specs} = scriptedCalls([]);
     const context = flowContext(worldEffects(world), call);
-    const minor = finding({file: '.gaia/scripts/x-lib.sh', severity: 'Minor'});
+    const minor = finding({
+      file: '.gaia/scripts/x-lib.sh',
+      severity: 'Minor',
+      source: PROSE_SOURCE,
+    });
     const major = finding({file: '.gaia/scripts/x-lib.sh', id: 'review#2'});
     const outcome = await runFix(context, 'round-1', [minor, major]);
 
@@ -297,12 +282,21 @@ describe('runFix', () => {
   });
 
   test.each([
-    {outcome: 'protected', severity: 'Critical'},
-    {outcome: 'open', severity: 'Major'},
-    {outcome: 'protected', severity: 'Minor'},
+    {
+      note: /^protected path: \.claude\/hooks\/z\.sh/,
+      outcome: 'protected',
+      severity: 'Critical',
+    },
+    {
+      note: /^protected path: \.claude\/hooks\/z\.sh/,
+      outcome: 'open',
+      severity: 'Major',
+    },
+    // A review Minor is recorded before any routing, never fixed.
+    {note: /^a Minor: recorded/, outcome: 'recorded', severity: 'Minor'},
   ] as const)(
-    'unattended, a $severity on a protected path also on the enforcement list gets protected-path handling and no fixer call',
-    async ({outcome, severity}) => {
+    'unattended, a $severity on a protected path also on the enforcement list is settled with no fixer call',
+    async ({note, outcome, severity}) => {
       const world = newWorld({
         enforcementPaths: ['.claude/hooks/z.sh'],
         protectedPaths: ['.claude/hooks/z.sh'],
@@ -318,9 +312,7 @@ describe('runFix', () => {
       expect(specs).toHaveLength(0);
       expect(result.isCommitted).toBe(false);
       expect(target.outcome).toBe(outcome);
-      expect(target.notes[0]).toMatch(
-        /^protected path: \.claude\/hooks\/z\.sh/
-      );
+      expect(target.notes[0]).toMatch(note);
     }
   );
 
@@ -584,10 +576,11 @@ const runWith = async (
 };
 
 describe('the fixer dispositions', () => {
+  // Only prose findings reach the fixer as Minors; the rest are recorded.
   test('a polish dispute is recorded as polish on a Minor', async () => {
     const {target} = await runWith(
       [{disposition: 'disputed', reason: 'polish: rename only'}],
-      finding({severity: 'Minor'})
+      finding({severity: 'Minor', source: PROSE_SOURCE})
     );
 
     expect(target.outcome).toBe('polish');
@@ -603,7 +596,7 @@ describe('the fixer dispositions', () => {
           reason: 'polish: re-wrap only, made while nearby',
         },
       ],
-      finding({severity: 'Minor'}),
+      finding({severity: 'Minor', source: PROSE_SOURCE}),
       false,
       '@@ -3 +3 @@\n'
     );
@@ -639,7 +632,12 @@ describe('the fixer dispositions', () => {
         }
       : run(command, args, options);
 
-    const target = finding({line: 40, raisedAt: 'raised', severity: 'Minor'});
+    const target = finding({
+      line: 40,
+      raisedAt: 'raised',
+      severity: 'Minor',
+      source: PROSE_SOURCE,
+    });
 
     await runFix(context, 'round-1', [target]);
 
@@ -655,7 +653,7 @@ describe('the fixer dispositions', () => {
           reason: 'polish: rename only',
         },
       ],
-      finding({severity: 'Minor'}),
+      finding({severity: 'Minor', source: PROSE_SOURCE}),
       false,
       '@@ -50,2 +50,2 @@\n'
     );
@@ -691,7 +689,7 @@ describe('the fixer dispositions', () => {
       return run(command, args, options);
     };
 
-    const target = finding({severity: 'Minor'});
+    const target = finding({severity: 'Minor', source: PROSE_SOURCE});
 
     await expect(runFix(context, 'review', [target])).rejects.toThrow(
       'a fix would change maintainer-approved wording'
@@ -733,7 +731,7 @@ describe('the fixer dispositions', () => {
     const major = await runWith([{disposition: 'cannot_fix', reason: 'no'}]);
     const minor = await runWith(
       [{disposition: 'cannot_fix', reason: 'no'}],
-      finding({severity: 'Minor'})
+      finding({severity: 'Minor', source: PROSE_SOURCE})
     );
 
     expect(major.target.outcome).toBe('open');
@@ -741,9 +739,10 @@ describe('the fixer dispositions', () => {
   });
 
   test('a fixed claim the committed tree does not show reopens', async () => {
-    const {target} = await runWith([
-      {changed_paths: ['src/elsewhere.ts'], disposition: 'fixed'},
-    ]);
+    const {target} = await runWith(
+      [{changed_paths: ['src/elsewhere.ts'], disposition: 'fixed'}],
+      finding({summary: 'a defect src/elsewhere.ts shares'})
+    );
 
     expect(target.outcome).toBe('open');
     expect(target.notes.join(' ')).toMatch(/does not show/);
@@ -764,7 +763,11 @@ describe('the fixer dispositions', () => {
       true
     );
 
-    const minor = await runWith(entries, finding({severity: 'Minor'}), true);
+    const minor = await runWith(
+      entries,
+      finding({severity: 'Minor', source: PROSE_SOURCE}),
+      true
+    );
 
     expect(major.specs[0]?.prompt).toContain('protected_path');
     expect(major.target.outcome).toBe('open');
@@ -789,7 +792,8 @@ describe('the fixer dispositions', () => {
           fail('protected set unreadable', 2)
         : answer(command, args, options);
 
-      const target = finding({severity});
+      // A Minor reaches the fixer only from the prose check.
+      const target = finding({severity, source: PROSE_SOURCE});
       const {call} = scriptedCalls([
         fixer(world, effects, {
           entries: [
@@ -823,7 +827,7 @@ describe('the fixer dispositions', () => {
           reason: 'not really',
         },
       ],
-      finding({severity: 'Minor'}),
+      finding({severity: 'Minor', source: PROSE_SOURCE}),
       true
     );
 
@@ -1186,6 +1190,98 @@ describe('the security writer', () => {
     expect(comment).toContain(
       'Diverted security findings: 1, 1 not fixed (recorded locally, not shown).'
     );
+  });
+
+  test('a sibling path the fixer reports for a security finding is recorded as a security finding, out of the public comment', async () => {
+    const siblingFile = 'src/sibling-of-a-security-hole.ts';
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        entries: [
+          {
+            changed_paths: ['src/a.ts'],
+            disposition: 'fixed',
+            siblings: [siblingFile],
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding({isSecurity: true})]);
+
+    const sibling = context.state.findings.find(
+      (entry) => entry.file === siblingFile
+    );
+
+    expect(sibling).toEqual(expect.objectContaining({isSecurity: true}));
+
+    settleLeftovers(context);
+
+    const comment = renderComment({
+      ...context.state,
+      calls: [],
+      head: 'a'.repeat(40),
+      isSpecialistRequested: false,
+      pricedCalls: [],
+      reason: '',
+      rulings: [],
+      stoppingFindings: [],
+      verdict: 'clean',
+      wallSeconds: 1,
+    });
+
+    expect(comment).not.toContain(siblingFile);
+    expect(
+      context.state.leftovers.some((leftover) => leftover.path === siblingFile)
+    ).toBe(false);
+  });
+
+  test('a stale reference path the fixer reports for a security finding is recorded as a security finding, out of the public comment and leftovers', async () => {
+    const staleFile = 'src/names-a-security-hole.ts';
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        entries: [
+          {
+            changed_paths: ['src/a.ts'],
+            disposition: 'fixed',
+            stale_references: [staleFile],
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding({isSecurity: true})]);
+
+    const stale = context.state.findings.find(
+      (entry) => entry.file === staleFile
+    );
+
+    expect(stale).toEqual(expect.objectContaining({isSecurity: true}));
+
+    settleLeftovers(context);
+
+    const comment = renderComment({
+      ...context.state,
+      calls: [],
+      head: 'a'.repeat(40),
+      isSpecialistRequested: false,
+      pricedCalls: [],
+      reason: '',
+      rulings: [],
+      stoppingFindings: [],
+      verdict: 'clean',
+      wallSeconds: 1,
+    });
+
+    expect(comment).not.toContain(staleFile);
+    expect(
+      context.state.leftovers.some((leftover) => leftover.path === staleFile)
+    ).toBe(false);
   });
 
   test('cannot_write is recorded', async () => {

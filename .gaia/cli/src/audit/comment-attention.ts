@@ -40,6 +40,7 @@ const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
   'polish',
   'protected',
   'recorded',
+  'scope-exceeded',
 ]);
 
 // A clean run republished as parked has already settled its findings into
@@ -158,6 +159,26 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
   return items.length === 0 ?
       []
     : ['### Open requirement questions', '', ...items, ''];
+};
+
+/**
+ * The findings an earlier accept settled through its echoed key though their
+ * summary differs, each beside the accepted summary, so a wrong echo is seen.
+ */
+export const echoedAcceptSection = (findings: readonly Finding[]): string[] => {
+  const rows = findings.flatMap(({echoedAccept, ...finding}) =>
+    echoedAccept === undefined || finding.isSecurity ?
+      []
+    : findingRow(
+        finding,
+        ` Accepted as: ${asSentenceEnd(listText(echoedAccept))}`,
+        false
+      )
+  );
+
+  return rows.length === 0 ?
+      []
+    : ['### Settled by an earlier accept', '', ...rows, ''];
 };
 
 /**

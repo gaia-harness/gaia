@@ -10,6 +10,7 @@ import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import {
   blockingQuestionsSection,
+  echoedAcceptSection,
   hasSecurityQuestion,
   refutedSection,
   SECURITY_QUESTION_NOTE,
@@ -271,6 +272,7 @@ export const renderComment = (
     ...block(offerLines(summary)),
     ...block(judgedAgainstLines(summary)),
     ...block(acceptedLines(summary.accepted)),
+    ...echoedAcceptSection(summary.findings),
     ...refutedSection(summary.findings),
     ...bulletSection(
       '### Checks already red before the audit',

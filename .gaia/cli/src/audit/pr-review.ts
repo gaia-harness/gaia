@@ -6,6 +6,7 @@
  */
 import path from 'node:path';
 import {AuditStop, readPrompt} from './model.js';
+import {isCarried} from './re-report.js';
 import {recheckRunFindings, writeReviewScope} from './review-scope.js';
 import {addFindings} from './review.js';
 import {holdsSecurity} from './run-security.js';
@@ -267,7 +268,11 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
       // A head `git rev-parse` could not read claims no coverage.
       if (reviewedHead !== '') context.state.prReviewedHead = reviewedHead;
 
-      logEvent(context, {findings: findings.length, kind: 'pr-review'});
+      logEvent(context, {
+        findings: findings.filter((finding) => !isCarried(context, finding))
+          .length,
+        kind: 'pr-review',
+      });
 
       return findings;
     }

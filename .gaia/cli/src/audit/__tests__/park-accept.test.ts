@@ -1,6 +1,11 @@
 import {describe, expect, onTestFinished, test, vi} from 'vitest';
 import type {StoppingFinding} from '../accept.js';
-import {acceptedPark, earlierAccepts, numberStopping} from '../accept.js';
+import {
+  acceptedPark,
+  earlierAccepts,
+  isAcceptedFinding,
+  numberStopping,
+} from '../accept.js';
 import {auditFlow} from '../audit-flow.js';
 import type {AuditSummary} from '../comment.js';
 import {flowSteps} from '../flow-steps.js';
@@ -324,6 +329,82 @@ describe('accepts', () => {
         isCleared ? [{finding: stopping[0], reason: 'by design'}] : undefined
       );
       expect(effects.runs).toEqual([]);
+    }
+  );
+
+  // Each case is the finding as it stands now, against an accept of a Major.
+  test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
+    ['src/a.ts, same summary, Major', {}, {}, true],
+    ['src/a.ts, same summary, Minor', {}, {severity: 'Minor'}, true],
+    ['src/a.ts, same summary, Critical', {}, {severity: 'Critical'}, false],
+    ['src/z.ts, same summary, Major', {}, {file: 'src/z.ts'}, false],
+    ['no file against src/a.ts, same id', {}, {file: ''}, false],
+    [
+      'src/a.ts against no file, same id',
+      {file: ''},
+      {file: 'src/a.ts'},
+      false,
+    ],
+    [
+      'src/a.ts, another summary, Major',
+      {},
+      {summary: 'the writer drops the last row'},
+      false,
+    ],
+    ['no file, same summary, id review#1', {file: ''}, {}, true],
+    ['no file, same summary, id review#9', {file: ''}, {id: 'review#9'}, false],
+    [
+      'no file, another summary, id review#1',
+      {file: ''},
+      {summary: 'the writer drops the last row'},
+      false,
+    ],
+    [
+      'no file, same summary, id review#1, Critical',
+      {file: ''},
+      {severity: 'Critical'},
+      false,
+    ],
+  ])(
+    'an accept settles only its own file and summary at no higher severity, and its id with no file: %s',
+    (_case, accepted, now, isSettled) => {
+      const effects = fakeEffects();
+      const current = finding({...accepted, ...now});
+      const accepts = numberStopping([finding(accepted)]).map((held) => ({
+        finding: held,
+        reason: 'by design',
+      }));
+
+      expect(isAcceptedFinding(accepts, current)).toBe(isSettled);
+
+      // The park that stopped on the finding as it stands now agrees.
+      effects.files.set(
+        STOPPING,
+        JSON.stringify({
+          base: BASE,
+          findings: numberStopping([current]),
+          head: HEAD,
+          isEveryStageRun: true,
+          pr: 12,
+          schema: 1,
+        })
+      );
+      effects.files.set(
+        `${RECORDS}/accept-${HEAD}.json`,
+        JSON.stringify({
+          accepted: accepts.map((accept) => ({
+            at: '2026-12-08T00:00:00Z',
+            ...accept,
+          })),
+          head: HEAD,
+          pr: 12,
+          schema: 1,
+        })
+      );
+
+      expect(acceptedPark(acceptContext(effects), HEAD) !== undefined).toBe(
+        isSettled
+      );
     }
   );
 
