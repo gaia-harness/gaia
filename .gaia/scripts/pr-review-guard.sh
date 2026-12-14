@@ -136,7 +136,7 @@ listing_of_files() {
 scratch_directories=()
 track_scratch_directory() {
   scratch_directories+=("$1")
-  trap 'rm -rf "${scratch_directories[@]}"' EXIT
+  trap 'rm -rf ${scratch_directories[@]+"${scratch_directories[@]}"}' EXIT
 }
 
 # audit_listing <root> <main-root> <head> <pr>: folder_listing's JSON for the
