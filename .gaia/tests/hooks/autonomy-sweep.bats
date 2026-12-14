@@ -36,6 +36,28 @@ setup() {
   silent
 }
 
+# claude_lines <first> <last>: CLAUDE.md's content with those outer lines, far
+# enough apart that git merges a change to each.
+claude_lines() { printf '%s\nb\nc\nd\ne\nf\n%s\n' "$1" "$2"; }
+
+# recorded_edit_then_main <main first> <main last>: the human's uncommitted edit
+# to CLAUDE.md's last line is in the baseline, and the default branch then gets
+# a commit to the same file.
+recorded_edit_then_main() {
+  local clone="$BATS_TEST_TMPDIR/clone"
+  claude_lines a g >"$TREE/CLAUDE.md"
+  git -C "$TREE" commit -qam lines
+  git -C "$TREE" push -q origin main
+  claude_lines a human >"$TREE/CLAUDE.md"
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  git clone -q "$ORIGIN" "$clone"
+  claude_lines "$1" "$2" >"$clone/CLAUDE.md"
+  git -C "$clone" -c user.email=t@t -c user.name=t commit -qam incoming
+  git -C "$clone" push -q origin main
+}
+
 # reapply_command: the reapply command the refusal names.
 reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$(reason)" | head -n 1; }
 
@@ -276,6 +298,84 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
     held || return 1
   done
   true
+}
+
+# bats test_tags=protected
+@test "discarding the human's uncommitted protected work after an explained commit to the same file puts both changes back" {
+  recorded_edit_then_main main g
+  local command='git fetch -q origin && git reset -q --hard origin/main'
+  shell "$command"
+  post "$command"
+  blocked
+  [ "$(cat "$TREE/CLAUDE.md")" = "$(claude_lines main human)" ]
+  [ "$(jq -r 'select(.header == "Protected change restored") | .option' "$TREE/.gaia/local/protected/autonomy-log.jsonl" | wc -l | tr -d ' ')" = 1 ]
+  held
+}
+
+# bats test_tags=protected
+@test "a commit that explains a change never permits discarding the human's uncommitted work in that file, however it is discarded" {
+  local entry moved discard command
+  # <whether the discard brings HEAD to the explaining commit>|<the discard>
+  for entry in \
+    'moved|git reset -q --hard origin/main' \
+    'moved|git checkout -q -- . && git merge -q --ff-only origin/main' \
+    'moved|git restore CLAUDE.md && git pull -q --ff-only origin main' \
+    'moved|git stash -q && git merge -q --ff-only origin/main && git stash drop -q' \
+    'moved|git checkout -q -f -B main origin/main' \
+    'unmoved|git show origin/main:CLAUDE.md > CLAUDE.md' \
+    'unmoved|git checkout -q origin/main -- CLAUDE.md'; do
+    echo "case: $entry"
+    moved=${entry%%|*}
+    discard=${entry#*|}
+    rm -rf "$TREE" "$ORIGIN" "$BATS_TEST_TMPDIR/clone"
+    gate_tree
+    pre Read '{"file_path": "x"}'
+    silent || return 1
+    recorded_edit_then_main main g
+
+    command="git fetch -q origin && $discard"
+    shell "$command" || return 1
+    # The human's line is gone and the file holds the explaining commit's content.
+    [ "$(cat "$TREE/CLAUDE.md")" = "$(claude_lines main g)" ] || return 1
+
+    post "$command"
+    blocked || return 1
+    if [ "$moved" = moved ]; then
+      [ "$(cat "$TREE/CLAUDE.md")" = "$(claude_lines main human)" ] || return 1
+    else
+      # HEAD never took the commit, so only the human's line is required.
+      [ "$(tail -n 1 "$TREE/CLAUDE.md")" = human ] || return 1
+    fi
+    [ "$(jq -r 'select(.header == "Protected change restored") | .option' "$TREE/.gaia/local/protected/autonomy-log.jsonl" | wc -l | tr -d ' ')" = 1 ] || return 1
+    held || return 1
+  done
+  true
+}
+
+# bats test_tags=protected
+@test "the human's uncommitted protected work carried across an explained commit to the same file passes" {
+  recorded_edit_then_main main g
+  local command='git fetch -q origin && git stash -q && git merge -q --ff-only origin/main && git stash pop -q'
+  shell "$command"
+  [ "$(cat "$TREE/CLAUDE.md")" = "$(claude_lines main human)" ]
+  post "$command"
+  silent
+  held && return 1
+  true
+}
+
+# bats test_tags=protected
+@test "the human's uncommitted protected work that conflicts with an explained commit is kept, pinned and named, and the run held" {
+  recorded_edit_then_main a main
+  local command='git fetch -q origin && git reset -q --hard origin/main' blob
+  blob=$(claude_lines a human | git -C "$TREE" hash-object --stdin)
+  shell "$command"
+  post "$command"
+  blocked
+  grep -qF -- "cat-file blob $blob" <<<"$(reason)" || return 1
+  [ "$(cat "$TREE/CLAUDE.md")" = "$(claude_lines a human)" ]
+  [ "$(git -C "$TREE" rev-parse "refs/gaia/autonomy-restored/$blob")" = "$blob" ]
+  held
 }
 
 @test "git routes from the default branch pass: merge, pull, rebase, checkout, a fast-forward, and a regenerated file equal to HEAD" {

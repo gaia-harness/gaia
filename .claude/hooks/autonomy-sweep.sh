@@ -214,7 +214,10 @@ fi
 # merge whose path equals the clean merge of its two parents, or holds what
 # replaying such a commit onto its parent gives without conflict.
 # That covers a merge or pull of main, a checkout, a rebase and a fast-forward;
-# an amended or new commit is not one. While a merge, rebase, cherry-pick or
+# an amended or new commit is not one. Explaining commits never drop the
+# human's recorded edit: where they change a path the baseline holds dirty, the
+# trusted content is the edit merged onto HEAD's, or the edit itself, named in
+# the refusal when restored, where the two do not merge. While a merge, rebase, cherry-pick or
 # revert is in progress, a path equal to the operation's result is explained
 # the same way, whether or not the operation stopped on a protected path,
 # unless a commit to that path is unexplained. An operation whose result git
@@ -1101,6 +1104,33 @@ explained() {
   return "$status"
 }
 
+# carry_edit <tree> <base state> <ours state> <theirs state>: set CARRIED to the
+# state holding both ours' and theirs' changes to the base; rc 1 when git cannot
+# merge them (a conflict, a binary, a deletion, a link or a mode difference), 2
+# on error.
+CARRIED=''
+carry_edit() {
+  local tree="$1" base="$2" ours="$3" theirs="$4" scratch status=0 blob=''
+  [ "$ours" != "$theirs" ] || { CARRIED=$theirs; return 0; }
+  case "${base#* } ${ours#* } ${theirs#* }" in
+    '100644 100644 100644' | '100755 100755 100755') ;;
+    *) return 1 ;;
+  esac
+  scratch=$(mktemp -d) || return 2
+  if git -C "$tree" cat-file blob "${base% *}" >"$scratch/base" &&
+    git -C "$tree" cat-file blob "${ours% *}" >"$scratch/ours" &&
+    git -C "$tree" cat-file blob "${theirs% *}" >"$scratch/theirs"; then
+    # A positive status counts conflicts; a binary file is an error status.
+    git -C "$tree" merge-file -q -p "$scratch/ours" "$scratch/base" "$scratch/theirs" >"$scratch/merged" 2>/dev/null || status=1
+    [ "$status" -ne 0 ] || blob=$(git -C "$tree" hash-object -w --no-filters -- "$scratch/merged") || status=2
+  else
+    status=2
+  fi
+  rm -rf "$scratch"
+  [ "$status" -ne 0 ] || CARRIED="$blob ${ours#* }"
+  return "$status"
+}
+
 # changed_states <tree> <from> <to>: print "<path>\t<from state>\t<to state>"
 # for each protected path that differs between the two, in one diff.
 changed_states() {
@@ -1228,6 +1258,7 @@ sweep_once() {
   local trusted trusted_index current head_entry index status entries
   local conflicted='' conflicted_paths=$'\n' operation=false stable=false made index_wrong
   local dirty=$'\n' changed=$'\n' operation_changed=$'\n' change git_directory
+  local base_entry overlap
   # Bytes, not characters: in a UTF-8 locale bash matches a pattern against
   # these path lists many times slower.
   local LC_ALL=C
@@ -1335,6 +1366,7 @@ sweep_once() {
       *) if [ -n "$change" ]; then current=${change#*$'\t'}; else current=$(file_state "$tree" "$path") || return 1; fi ;;
     esac
     made=''
+    overlap=false
     # Only a path the two HEADs differ on has a commit to explain it. Any other
     # keeps the baseline's content, so a discard of the human's recorded edit is
     # restored after HEAD moved too.
@@ -1344,8 +1376,26 @@ sweep_once() {
       explained "$tree" "$base_head" "$head" "$path" || status=$?
       case "$status" in
         0)
-          trusted=$head_entry
-          trusted_index=$head_entry
+          base_entry=${change%%$'\t'*}
+          if [ "$trusted" = "$base_entry" ]; then
+            trusted=$head_entry
+            trusted_index=$head_entry
+          else
+            # The human's recorded edit: the commits never permit dropping it.
+            status=0
+            carry_edit "$tree" "$base_entry" "$trusted" "$head_entry" || status=$?
+            case "$status" in
+              0)
+                trusted=$CARRIED
+                trusted_index=$head_entry
+                ;;
+              1)
+                overlap=true
+                [ "$trusted_index" != "$base_entry" ] || trusted_index=$head_entry
+                ;;
+              *) return 1 ;;
+            esac
+          fi
           ;;
         1) [ "$head_entry" = "$trusted" ] || made=$UNEXPLAINED ;;
         *) return 1 ;;
@@ -1378,6 +1428,14 @@ sweep_once() {
       restore "$tree" "$path" "${trusted% *}" "${trusted#* }" "${current% *}" || return 1
       # The index holds what was on disk: it was staged or committed.
       [ "$index" != "$current" ] || index_wrong=true
+      if [ "$overlap" = true ]; then
+        if [ "${trusted% *}" = - ]; then
+          VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: its uncommitted deletion from switch-on conflicts with what HEAD now holds, so it has been deleted again."
+        else
+          keep_restored "${trusted% *}" || return 1
+          VIOLATIONS="$VIOLATIONS"$'\n'"- $tree/$path: its uncommitted work from switch-on does not merge with what HEAD now holds, so that work has been put back; it is kept as blob ${trusted% *}; a human can reapply it with: $(reapply "$tree" "$tree/$path" "${trusted% *}" "${trusted#* }")"
+        fi
+      fi
     fi
     # A staged blob the restore did not already save.
     if [ "$index_wrong" = true ] && [ "$index" != "$current" ]; then
