@@ -727,6 +727,19 @@ keep() {
   [ -z "$stream" ] || printf '%s' "$stream" | git -C "$main_root" update-ref --stdin
 }
 
+# unmerged_code <status code>: rc 0 when a porcelain status code marks a conflict.
+unmerged_code() {
+  case "$1" in DD | AU | UD | UA | DU | AA | UU) return 0 ;; esac
+  return 1
+}
+
+# conflict_stages <tree> <path>: print one id covering every index stage of the path.
+conflict_stages() {
+  local listing
+  listing=$(git -C "$1" ls-files -s -- ":(literal)$2") || return 1
+  printf '%s' "$listing" | git -C "$1" hash-object --stdin
+}
+
 # head_state <tree> <commit> <path>: print "<blob> <mode>" for the path in the
 # commit, "- -" when the commit has none.
 head_state() {
@@ -787,10 +800,12 @@ fresh_head() {
 }
 
 # baseline_write <tree> <file> [fresh]: record the tree's HEAD (fresh_head's
-# commit when fresh), the time and every dirty, untracked or ignored protected
-# path with its index entry (none when fresh).
+# commit when fresh), the time, every dirty, untracked or ignored protected
+# path with its index entry, and every conflicted one's index stages (none when
+# fresh).
 baseline_write() {
   local tree="$1" file="$2" head record path state index stream='' stored=''
+  local stages conflicts=''
   head=$(git -C "$tree" rev-parse -q --verify HEAD) || head=''
   if [ -n "${3-}" ] && [ -n "$head" ]; then
     head=$(fresh_head "$tree" "$head") || return 1
@@ -803,6 +818,10 @@ baseline_write() {
       index=$(index_state "$tree" "$path") || return 1
       stream="$stream$path"$'\t'"$state"$'\t'"$index"$'\n'
       stored="$stored ${state% *} ${index% *}"
+      if unmerged_code "${record:0:2}"; then
+        stages=$(conflict_stages "$tree" "$path") || return 1
+        conflicts="$conflicts$path"$'\t'"$stages"$'\n'
+      fi
     done < <(git -C "$tree" status --porcelain=v1 -z --untracked-files=all --no-renames -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")
     [ "${record-}" = "$SWEEP_LIST_END" ] || return 1
     while IFS= read -r -d '' path; do
@@ -815,10 +834,11 @@ baseline_write() {
     # shellcheck disable=SC2086 # object ids only
     keep $stored || return 1
   fi
-  jq -n --arg head "$head" --arg stream "$stream" 'def state: split(" ") | {blob: .[0], mode: .[1]};
+  jq -n --arg head "$head" --arg stream "$stream" --arg conflicts "$conflicts" 'def state: split(" ") | {blob: .[0], mode: .[1]};
     {
       head: $head,
       time: (now | floor),
+      conflicts: ($conflicts | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: .[1]}) | from_entries),
       paths: ($stream | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: ((.[1] | state) + {index: (.[2] | state)})}) | from_entries)
     }' >"$file" 2>/dev/null
 }
@@ -1253,7 +1273,7 @@ sweep_once() {
   local trusted trusted_index current head_entry index status entries
   local conflicted='' conflicted_paths=$'\n' operation=false stable=false made index_wrong
   local dirty=$'\n' changed=$'\n' operation_changed=$'\n' change git_directory
-  local base_entry overlap
+  local base_entry overlap stages recorded_stages
   # Bytes, not characters: in a UTF-8 locale bash matches a pattern against
   # these path lists many times slower.
   local LC_ALL=C
@@ -1277,22 +1297,23 @@ sweep_once() {
     code=${record:0:2}
     path=${record:3}
     [ "$code" != '??' ] || ! unswept "$tree" "$path" || continue
-    case "$code" in
-      DD | AU | UD | UA | DU | AA | UU)
-        # A conflict standing as the baseline recorded it is the human's, from
-        # before the epoch: it holds nothing.
-        current=''
-        if lookup "$entries" "$path"; then
-          current=$(file_state "$tree" "$path") || return 1
-          index=$(index_state "$tree" "$path") || return 1
-        fi
-        if [ -z "$current" ] || [ "$current"$'\t'"$index" != "$FOUND" ]; then
-          conflicted="$conflicted"$'\n'"- $tree/$path"
-          conflicted_paths="$conflicted_paths$path"$'\n'
-        fi
-        ;;
-      [!\ \?!]*) staged="$staged$path"$'\n' ;;
-    esac
+    if unmerged_code "$code"; then
+      # A conflict standing as the baseline recorded it, on disk and in every
+      # index stage, is the human's, from before the epoch: it does not park.
+      current=''
+      recorded_stages=''
+      if lookup "$entries" "$path"; then
+        current=$(file_state "$tree" "$path") || return 1
+        stages=$(conflict_stages "$tree" "$path") || return 1
+        recorded_stages=$(jq -r --arg path "$path" '.conflicts[$path] // ""' "$file" 2>/dev/null) || return 1
+      fi
+      if [ -z "$recorded_stages" ] || [ "$stages" != "$recorded_stages" ] || [ "$current" != "${FOUND%%$'\t'*}" ]; then
+        conflicted="$conflicted"$'\n'"- $tree/$path"
+        conflicted_paths="$conflicted_paths$path"$'\n'
+      fi
+    else
+      case "$code" in [!\ \?!]*) staged="$staged$path"$'\n' ;; esac
+    fi
     candidates="$candidates$path"$'\n'
     dirty="$dirty$path"$'\n'
   done < <(git -C "$tree" status --porcelain=v1 -z --untracked-files=all --no-renames -- ${SPECS[@]+"${SPECS[@]}"} && printf '%s\0' "$SWEEP_LIST_END")

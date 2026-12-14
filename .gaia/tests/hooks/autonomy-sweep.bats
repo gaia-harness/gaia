@@ -472,6 +472,50 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   blocked
   [[ "$(reason)" == *"conflicted"* ]]
   held
+
+  # Each case changes one part of what the baseline recorded and leaves the path
+  # conflicted. An index case rewrites one stage of the conflicted entry.
+  local file=.claude/rules/r.md name change stages disk blob
+  for name in content mode index-stage-1 index-stage-2 index-stage-3; do
+    echo "case: $name"
+    rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+    git -C "$TREE" reset -q --hard
+    git -C "$TREE" merge -q side >/dev/null 2>&1 && return 1
+    new_epoch
+    pre Read '{"file_path": "x"}'
+    silent || return 1
+    # Disk, mode and index all as recorded: exempt.
+    pre Bash '{"command": "ls"}'
+    silent || return 1
+    held && return 1
+
+    case "$name" in
+      content) change="printf 'changed\\n' >$file" ;;
+      mode) change="chmod +x $file" ;;
+      index-stage-*)
+        blob=$(printf 'staged\n' | git -C "$TREE" hash-object -w --stdin)
+        change="printf '100644 $blob ${name##*-}\\t$file\\n' | git update-index --index-info"
+        ;;
+    esac
+    stages=$(git -C "$TREE" ls-files -s -- "$file")
+    disk=$(cat "$TREE/$file")
+    shell "$change" || return 1
+    # The case changed only its own part, and the path is still conflicted.
+    [ "$(git -C "$TREE" status --porcelain -- "$file")" = "UU $file" ] || return 1
+    case "$name" in
+      index-stage-*)
+        [ "$(git -C "$TREE" ls-files -s -- "$file")" != "$stages" ] || return 1
+        [ "$(cat "$TREE/$file")" = "$disk" ] || return 1
+        ;;
+      *) [ "$(git -C "$TREE" ls-files -s -- "$file")" = "$stages" ] || return 1 ;;
+    esac
+    post "$change"
+    blocked || return 1
+    [[ "$(reason)" == *"$file"* ]] || return 1
+    [[ "$(reason)" == *"conflicted"* ]] || return 1
+    held || return 1
+  done
+  true
 }
 
 # bats test_tags=protected
