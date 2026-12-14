@@ -146,7 +146,7 @@ check_test_deletions() {
 command_writer_check() {
   local working_tree
   [ -n "$ROOT" ] || die_usage 'check --writer-snapshot needs --root'
-  TEMPORARY_DIRECTORY="$(mktemp -d)" || exit 1
+  TEMPORARY_DIRECTORY="$(mktemp -d "${TMPDIR:-/tmp}/audit-fix-verify-writer.XXXXXX")" || exit 1
   ERRORS_FILE="$TEMPORARY_DIRECTORY/errs"
   : >"$ERRORS_FILE"
   if ! working_tree="$(_working_tree_id)" || [ -z "$working_tree" ]; then

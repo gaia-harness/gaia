@@ -109,7 +109,7 @@ command_check() {
     [ -z "$BASELINE_SHA" ] || [ -z "$RESULT" ] || ! _is_uint "$ROUND" || ! _is_uint "$ATTEMPT"; then
     die_usage 'check is missing a required option (or --round/--attempt is not an integer)'
   fi
-  TEMPORARY_DIRECTORY="$(mktemp -d)" || exit 1
+  TEMPORARY_DIRECTORY="$(mktemp -d "${TMPDIR:-/tmp}/audit-fix-verify-check.XXXXXX")" || exit 1
   ERRORS_FILE="$TEMPORARY_DIRECTORY/errs"
   : >"$ERRORS_FILE"
 

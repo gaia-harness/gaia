@@ -324,7 +324,7 @@ const fixedOutputs = new Map([
 
 // `ls` of the prompts folder lists prompts; any other, the checklists. A
 // `mktemp` answers only inside the run's temp root, so a scratch folder made
-// anywhere else fails the fix.
+// anywhere else parks the fix.
 const fixedOutput = (
   command: string,
   args: readonly string[]

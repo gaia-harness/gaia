@@ -31008,7 +31008,7 @@ globs=$(autonomy_protected_globs "$2") || exit 2
 autonomy_protected_match "$4" "$globs"
 status=$?
 [ "$status" -eq 1 ] && [ -n "$3" ] || exit "$status"
-data=$(mktemp -d) || exit 2
+data=$(mktemp -d "\${TMPDIR:-/tmp}/protected-path.XXXXXX") || exit 2
 trap 'rm -rf "$data"' EXIT
 mkdir "$data/.gaia" && ln -s "$2/.claude" "$data/.claude" || exit 2
 cp "$3/.gaia/autonomy-protected-paths.json" "$data/.gaia/" || exit 2
