@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -1169,6 +1170,24 @@ describe('the run temp root', () => {
       GAIA_AUDIT_CHILD: '1',
       TMPDIR: TEMP_ROOT,
     });
+  });
+
+  test("a child killed before its own cleanup leaves its folder inside the root, not the system's", async () => {
+    // A template, unlike a bare `mktemp -d`, honors TMPDIR on macOS too.
+    const root = mkdtempSync(path.join(tmpdir(), 'audit-root-'));
+
+    try {
+      await withTemporaryRoot(realEffects, root).runAsync('bash', [
+        '-c',
+        'dir=$(mktemp -d "$TMPDIR/killed.XXXXXX") && trap \'rm -rf "$dir"\' EXIT && kill -KILL $$',
+      ]);
+
+      expect(
+        readdirSync(root).filter((name) => name.startsWith('killed.'))
+      ).toHaveLength(1);
+    } finally {
+      rmSync(root, {force: true, recursive: true});
+    }
   });
 
   test('a root that cannot be made refuses the run before any step', async () => {

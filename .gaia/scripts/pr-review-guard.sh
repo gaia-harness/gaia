@@ -152,7 +152,7 @@ audit_listing() {
     printf '{}'
     return 0
   }
-  scratch=$(mktemp -d) || usage_error 'cannot create a scratch directory'
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/pr-review-guard.XXXXXX") || usage_error 'cannot create a scratch directory'
   find "$record_directory" -type f | LC_ALL=C sort >"$scratch/files"
   : >"$scratch/dropped"
   recent=$(git -C "$root" rev-list -n 500 "$head" 2>/dev/null || true)
@@ -188,7 +188,7 @@ capture_state() {
   main_root=$(gaia_resolve_main_root "$root") || usage_error "cannot resolve the main checkout root from $root"
   head=$(git -C "$root" rev-parse HEAD) || usage_error "cannot read HEAD in $root"
   [ -n "$scope_head" ] || scope_head="$head"
-  values=$(mktemp -d) || usage_error 'cannot create a scratch directory'
+  values=$(mktemp -d "${TMPDIR:-/tmp}/pr-review-guard-values.XXXXXX") || usage_error 'cannot create a scratch directory'
   dirty_paths "$root" "$output_file" | jq -R . | jq -s . >"$values/dirty"
   jq -R . <<<"$exempt" | jq -s 'map(select(. != ""))' >"$values/exempt"
   audit_listing "$root" "$main_root" "$scope_head" "$pr" >"$values/audit"

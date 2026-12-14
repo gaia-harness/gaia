@@ -191,7 +191,7 @@ command_baseline() {
   if [ -z "$ROOT" ] || [ -z "$OUTPUT_FILE" ] || ! _is_uint "$ROUND"; then
     die_usage 'baseline needs --root, --round <int> and --out'
   fi
-  TEMPORARY_DIRECTORY="$(mktemp -d)" || exit 1
+  TEMPORARY_DIRECTORY="$(mktemp -d "${TMPDIR:-/tmp}/audit-fix-verify.XXXXXX")" || exit 1
   if ! _git diff --cached --quiet 2>/dev/null; then
     printf 'audit-fix-verify: baseline refused: the index differs from HEAD (staged change or unreadable repo) in %s\n' "$ROOT" >&2
     exit 3

@@ -36,7 +36,12 @@ const setup = (options: {
 }): Setup => {
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
-      if (call.command === 'mktemp') return ok(`${TEMP}\n`);
+      // Only a folder inside the run's temp root is made; anywhere else fails.
+      if (call.command === 'mktemp') {
+        return call.args[1]?.startsWith('/tmp-root/') === true ?
+            ok(`${TEMP}\n`)
+          : fail('outside the temp root', 1);
+      }
 
       if (call.command === 'git' && options.git !== undefined) {
         return options.git(call) ?? ok();
