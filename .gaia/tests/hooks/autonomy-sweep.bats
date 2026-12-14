@@ -1678,6 +1678,50 @@ bash_call_passes() {
 }
 
 # bats test_tags=protected
+@test "in a non-ASCII path under the C locale, a held run can run the printed park command" {
+  local moved park
+  export LC_ALL=C
+  moved=$(printf '%s/jos\303\251 project' "$BATS_TEST_TMPDIR")
+  mv "$TREE" "$moved"
+  TREE=$(cd -P "$moved" && pwd -P)
+  SWEEP="$TREE/.claude/hooks/autonomy-sweep.sh"
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  shell 'printf x > .claude/rules/r.md'
+  post 'printf x > .claude/rules/r.md'
+  blocked
+  park=$(reason | sed -n "s/^.*Park this run: \(.*\) (add --pr.*$/\1/p" | head -n 1)
+  [ -n "$park" ]
+  pre Bash "$(jq -nc --arg c "$park" '{command: $c}')"
+  silent
+  run env -u GAIA_AUDIT_CHILD bash -c "$park" </dev/null
+  [ "$status" -eq 0 ]
+  held && return 1
+  true
+}
+
+@test "a held commit accepted the way the refusal says is not held again" {
+  local drop take
+  git -C "$TREE" checkout -q -b feature
+  shell 'printf "accepted\n" > .claude/rules/r.md && git commit -qam run'
+  post 'git commit -qam run'
+  blocked
+  drop=$(reason | grep -o "git -C [^ ]* update-ref -d refs/gaia/autonomy-held/[0-9a-f]*" | head -n 1)
+  take=$(reason | grep -o "git -C [^ ]* restore --source=HEAD --staged --worktree -- [^ ,]*" | head -n 1)
+  [ -n "$drop" ]
+  [ -n "$take" ]
+  switch_expired
+  (cd / && bash -c "$drop" && bash -c "$take")
+  new_epoch
+  pre Bash '{"command": "ls"}'
+  silent
+  held && return 1
+  [ "$(cat "$TREE/.claude/rules/r.md")" = accepted ]
+  [ -z "$(git -C "$TREE" for-each-ref refs/gaia/autonomy-held)" ]
+}
+
+# bats test_tags=protected
 @test "a user settings change while the switch is live is blocked at ConfigChange" {
   run env bash -c 'printf "%s" "$1" | bash "$2"' _ "$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "ConfigChange", source: "user_settings"}')" "$SWEEP"
   blocked
@@ -1688,6 +1732,10 @@ bash_call_passes() {
 # bats test_tags=protected
 @test "a held run lets through only a command whose script is the tree's own autonomy-park.sh" {
   local own="$TREE/.gaia/scripts/autonomy-park.sh" command
+  # $'...' script words: the own path spelled whole, and with one letter as an
+  # octal byte, both of which decode to it.
+  local ansi="\$'$own'"
+  local octal="\$'${own%autonomy-park.sh}"'\141utonomy-park.sh'"'"
   shell 'printf x > .claude/rules/r.md'
   post 'printf x > .claude/rules/r.md'
   blocked
@@ -1697,7 +1745,25 @@ bash_call_passes() {
     "bash $TREE/.claude/worktrees/wt/.gaia/scripts/autonomy-park.sh --reason question --detail x" \
     "bash $TREE/apps/web/.gaia/scripts/autonomy-park.sh --reason question --detail x" \
     "bash $own.bak --reason question --detail x" \
-    "bash $TREE/apps/web/src/other.sh $own --reason question --detail x"; do
+    "bash $TREE/apps/web/src/other.sh $own --reason question --detail x" \
+    "bash \$'$BATS_TEST_TMPDIR/other/.gaia/scripts/autonomy-park.sh' --reason question --detail x" \
+    "bash \$'$own.bak' --reason question --detail x" \
+    "bash $ansi.bak --reason question --detail x" \
+    "bash \$'$own"'\056bak'"' --reason question --detail x" \
+    "bash \$'${own%autonomy-park.sh}"'\157ther.sh'"' --reason question --detail x" \
+    "bash \$'$own"'\nrm x'"' --reason question --detail x" \
+    "bash \"$ansi\" --reason question --detail x" \
+    "bash \$'$own --reason question --detail x" \
+    "bash $ansi --reason question --detail x && rm x" \
+    "bash $octal --reason question --detail x; rm x" \
+    "bash $ansi --reason question --detail x | sh" \
+    "bash $ansi --reason question --detail x"$'\n'"rm x" \
+    "bash $ansi --reason question --detail \$'a\\'' && rm x" \
+    "bash $ansi --reason question --detail x > CLAUDE.md" \
+    "bash $octal --reason question --detail x < CLAUDE.md" \
+    "bash $ansi --reason question --detail \$(rm x)" \
+    "bash $octal --reason question --detail \"\`rm x\`\"" \
+    "bash $ansi --reason question --detail <(rm x)"; do
     echo "refused case: $command"
     pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
     denied || return 1
@@ -1707,7 +1773,9 @@ bash_call_passes() {
   # about which script is named.
   for command in \
     "bash $own --reason question --detail x" \
-    "bash \"$own\" --reason question --detail x"; do
+    "bash \"$own\" --reason question --detail x" \
+    "bash $ansi --reason question --detail x" \
+    "bash $octal --reason question --detail x"; do
     echo "allowed case: $command"
     pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
     silent || return 1

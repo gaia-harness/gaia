@@ -413,13 +413,41 @@ plain_arguments() {
 
 # park_command_is <command>: rc 0 when the command is `bash <park script> ...`
 # and nothing more, the script word read with its quotes and backslashes
-# removed, nothing run.
+# removed, nothing run. `%q` prints a non-ASCII path as $'...' in the C locale,
+# so that quoting is decoded too: octal bytes, \' and \\ only.
 park_command_is() {
   case "$1" in 'bash '*) ;; *) return 1 ;; esac
-  local rest=${1#bash } word='' quote='' character index=0
+  local rest=${1#bash } word='' quote='' character index=0 byte
   while [ "$index" -lt "${#rest}" ] && [ "${#word}" -le "${#_sweep_park_path}" ]; do
     character=${rest:index:1}
     index=$((index + 1))
+    if [ "$quote" = ansi ]; then
+      case "$character" in
+        "'") quote='' ;;
+        "\\")
+          case "${rest:index:3}" in
+            [0-7][0-7][0-7])
+              # shellcheck disable=SC2059 # three octal digits, checked above
+              printf -v byte "\\${rest:index:3}"
+              word="$word$byte"
+              index=$((index + 3))
+              ;;
+            "'"* | "\\"*)
+              word="$word${rest:index:1}"
+              index=$((index + 1))
+              ;;
+            *) return 1 ;;
+          esac
+          ;;
+        *) word="$word$character" ;;
+      esac
+      continue
+    fi
+    if [ -z "$quote" ] && [ "$character${rest:index:1}" = "\$'" ]; then
+      quote=ansi
+      index=$((index + 1))
+      continue
+    fi
     case "$quote$character" in
       ' ') break ;;
       "'" | '"') quote=$character ;;
@@ -1243,13 +1271,14 @@ index_set() {
 # commit_report <tree> <path> <commits> <trusted state>: record each commit not
 # yet held.
 commit_report() {
-  local commit state
+  local commit state quoted
+  quoted=$(printf '%q' "$1")
   for commit in $3; do
     git -C "$1" rev-parse -q --verify "refs/gaia/autonomy-held/$commit" >/dev/null 2>&1 && continue
     git -C "$1" update-ref "refs/gaia/autonomy-held/$commit" "$commit" || return 1
     state=$(head_state "$1" "$commit" "$2") || return 1
     log_change "$1" "Protected commit held" "$1/$2 commit $commit holds ${state% *} trusted ${4% *}"
-    VIOLATIONS="$VIOLATIONS"$'\n'"- $1/$2: commit $commit changes it and nothing explains that commit. The branch still carries it, so the park does not push it; a human drops it, or accepts it with: git -C $(printf '%q' "$1") update-ref -d refs/gaia/autonomy-held/$commit"
+    VIOLATIONS="$VIOLATIONS"$'\n'"- $1/$2: commit $commit changes it and nothing explains that commit. The branch still carries it, so the park does not push it; a human drops it, or accepts it: with the switch off, run git -C $quoted update-ref -d refs/gaia/autonomy-held/$commit and, for each protected file it changes, git -C $quoted restore --source=HEAD --staged --worktree -- $(printf '%q' "$2") before turning the switch on again (in the same epoch the next sweep holds the commit again)"
   done
 }
 
