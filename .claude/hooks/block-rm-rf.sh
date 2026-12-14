@@ -34,8 +34,9 @@
 #   owns the shape and `main` derives the roots.
 #   Beside both, a folder a GAIA run made with `mktemp -d
 #   "${TMPDIR:-/tmp}/gaia-<word>.XXXXXX"` when its session lists no scratchpad:
-#   a direct child of TMPDIR or /tmp named by that template, never TMPDIR itself
-#   or anything deeper. `_rm_in_gaia_temporary_folder` owns the shape.
+#   a direct child of TMPDIR or /tmp named by that template, never TMPDIR, a
+#   physical ancestor of it, or anything deeper.
+#   `_rm_in_gaia_temporary_folder` owns the shape.
 #
 # Each entry is whitelisted in both its relative and its absolute spelling, so
 # `rm -rf /path/to/repo/dist` is allowed exactly as `rm -rf dist` is. The absolute
@@ -307,14 +308,16 @@ _rm_in_session_scratchpad() {
 # _rm_in_gaia_temporary_folder <token> <tmpdir>
 # True when <token> is a folder a GAIA run made with `mktemp -d
 # "${TMPDIR:-/tmp}/gaia-<word>.XXXXXX"` when the session lists no scratchpad: a
-# direct child of <tmpdir> or of /tmp whose name is that template. Nothing deeper
-# matches, and neither does any other name. The parent is compared by its physical
-# path, so a symlinked parent that leads elsewhere does not match, and a token that
-# is itself a symlink never matches. <tmpdir> itself never matches, even when its own
-# name fits the template (a TMPDIR made with the same template under /tmp). A `..` segment never
-# reaches this helper, because the traversal arm in `main` denies it first.
+# direct child of <tmpdir> or of /tmp whose name is that template. /tmp counts
+# even when <tmpdir> names another folder. Nothing deeper matches, and neither
+# does any other name. The parent is compared by its physical path, so a symlinked
+# parent that leads elsewhere does not match, and a token that is itself a symlink
+# never matches. <tmpdir> and its physical ancestors never match, even when the
+# name fits the template (a TMPDIR made with the same template under /tmp, or a
+# TMPDIR inside such a folder). A `..` segment never reaches this helper, because
+# the traversal arm in `main` denies it first.
 _rm_in_gaia_temporary_folder() {
-  local token="$1" temporary_directory="$2" name parent parent_physical root root_physical
+  local token="$1" temporary_directory="$2" name parent parent_physical root root_physical temporary_physical
   local template='^gaia-[a-z0-9]+(-[a-z0-9]+)*\.[A-Za-z0-9]{6}$'
   while [[ "$token" == */ ]]; do
     token=${token%/}
@@ -327,9 +330,16 @@ _rm_in_gaia_temporary_folder() {
   [[ -n "$parent" ]] || return 1
   parent_physical="$(cd -P -- "$parent" 2>/dev/null && pwd -P)" || return 1
   [[ "$parent_physical" != / ]] || return 1
-  if [[ -n "$temporary_directory" ]] \
-    && [[ "$parent_physical/$name" == "$(cd -P -- "$temporary_directory" 2>/dev/null && pwd -P)" ]]; then
-    return 1
+  # Compared by inode, not spelling: a case-insensitive disk takes another case of
+  # the name as the same folder. A TMPDIR that does not exist yet walks up its own
+  # spelling instead.
+  if [[ -n "$temporary_directory" ]]; then
+    temporary_physical="$(cd -P -- "$temporary_directory" 2>/dev/null && pwd -P)" \
+      || temporary_physical=$temporary_directory
+    while [[ "$temporary_physical" == /?* ]]; do
+      [[ "$temporary_physical" -ef "$token" ]] && return 1
+      temporary_physical=${temporary_physical%/*}
+    done
   fi
   for root in "$temporary_directory" /tmp; do
     [[ -n "$root" ]] || continue

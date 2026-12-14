@@ -565,7 +565,7 @@ t' || failed=1
 }
 
 @test "a GAIA temp folder is removable only as a direct child of TMPDIR or /tmp named by its template" {
-  local failed=0 temporary_directory elsewhere tmp_child templated_tmpdir
+  local failed=0 temporary_directory elsewhere tmp_child templated_tmpdir case_variant
   # A headless run with no scratchpad makes its folder with
   # `mktemp -d "${TMPDIR:-/tmp}/gaia-<word>.XXXXXX"` and removes it at its end.
   # The arm compares physical paths, so every row here uses real directories.
@@ -593,7 +593,18 @@ t' || failed=1
   expect_rm_verdict "a templated name that is a symlink is denied" deny "rm -rf $temporary_directory/gaia-link.Ab12Cd" 'rm -rf of absolute path' || failed=1
   export TMPDIR="$templated_tmpdir"
   expect_rm_verdict "TMPDIR itself is denied when its own name fits the template under /tmp" deny "rm -rf $templated_tmpdir" 'rm -rf of absolute path' || failed=1
+  mkdir "$templated_tmpdir/T"
+  export TMPDIR="$templated_tmpdir/T/"
+  expect_rm_verdict "a templated ancestor of TMPDIR is denied" deny "rm -rf $templated_tmpdir" 'rm -rf of absolute path' || failed=1
+  # On a case-insensitive disk (macOS) another case of the name is the same folder.
+  case_variant="${templated_tmpdir%.*}.$(tr 'a-zA-Z' 'A-Za-z' <<<"${templated_tmpdir##*.}")"
+  if [ -d "$case_variant" ]; then
+    expect_rm_verdict "an ancestor of TMPDIR is denied in another letter case" deny "rm -rf $case_variant" 'rm -rf of absolute path' || failed=1
+  fi
+  export TMPDIR="$templated_tmpdir/missing/T/"
+  expect_rm_verdict "a templated ancestor of a TMPDIR that does not exist yet is denied" deny "rm -rf $templated_tmpdir" 'rm -rf of absolute path' || failed=1
 
+  rmdir "$templated_tmpdir/T"
   rmdir "$tmp_child" "$templated_tmpdir"
   [ "$failed" -eq 0 ]
 }
