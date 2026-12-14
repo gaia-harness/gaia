@@ -71,6 +71,19 @@ check_row() {
   check_row "every budget batch member passes the fix-time security screen" debt.md '## Fix-time security screen' 'This member-level screen is the' 'Every budget batch member passes this screen too'
 }
 
+@test "the guard allows the staleness probe command in a fallback offer directory" {
+  local section command offer_directory payload output
+  section="$(extract_section "$REFS/debt.md" '### Staleness probe')"
+  command="$(grep -F -- 'debt-path-probe.sh <' <<<"$section")"
+  [ -n "$command" ]
+  offer_directory="$BATS_TEST_TMPDIR/gaia-debt.Ab12Cd"
+  mkdir -p "$offer_directory"
+  command="${command//<offer directory>/$offer_directory}"
+  payload="$(jq -n --arg command "$command" '{tool_name: "Bash", tool_input: {command: $command}}')"
+  output="$(TMPDIR="$BATS_TEST_TMPDIR" bash "$REPO_ROOT/.claude/hooks/block-rm-rf.sh" <<<"$payload")"
+  [ -z "$output" ]
+}
+
 @test "a failed probe or run degrades to the plain offer" {
   check_row "a failed probe runs offer mode without the probe report" debt/recommend.md "$OFFER_HEADING" 'A failed probe' 'run offer mode without `--probe-report`'
   check_row "a failed probe is covered by the fix-time staleness screen" debt/recommend.md "$OFFER_HEADING" 'A failed probe' 'the fix-time staleness screen re-checks the selected part'

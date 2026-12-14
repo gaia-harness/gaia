@@ -122,7 +122,7 @@ An issue asserts things about the tree: the dedup key's `path=`, the `file:line`
 Run the quick half of that verification here, over every candidate, from the `key.path` the ordering query already emits. Feed the probe script the written ordered backlog from `## Read and order the backlog` above on its stdin:
 
 ```bash
-bash .gaia/scripts/debt-path-probe.sh < "<offer directory>/backlog.json" > "<offer directory>/probe.json" || rm -f "<offer directory>/probe.json"
+bash .gaia/scripts/debt-path-probe.sh < "<offer directory>/backlog.json" > "<offer directory>/probe.json" || rm "<offer directory>/probe.json"
 ```
 
 It prints one JSON array with a `{number, path, status}` entry per issue, in backlog order. `status` is `gone` when the path is not in the index, so an untracked build artifact sitting at the path does not read as a live source file; `tracked` when it is; and `keyless` when the emitted `key` is `null`. A non-zero exit means no report, and the command above leaves no `probe.json` behind: say the probe could not run and annotate nothing, rather than marking every issue stale.
