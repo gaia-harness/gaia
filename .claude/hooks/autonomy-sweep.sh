@@ -356,14 +356,6 @@ if ! command -v jq >/dev/null 2>&1; then
   read_only_tool && exit 0
   refuse_plain "jq is not on PATH, so the protected set cannot be checked and the run cannot be parked. Do not park or retry: leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop."
 fi
-# shellcheck source=/dev/null
-. "$_sweep_directory/lib/jq-availability.sh" 2>/dev/null || {
-  switch_off_by_jq
-  read_only_tool && exit 0
-  refuse_plain "the autonomy sweep cannot load jq-availability.sh, so the protected set cannot be checked. Restore the library."
-}
-gaia_require_jq 'the protected set while the autonomy switch file is present (every call but a read is refused until jq is installed or a human removes the switch file)' "$payload" tool_input
-
 # The park command is recognised by its text only to let it through; what it
 # does is swept like any other call.
 _sweep_tree_physical=$(cd -P -- "$_sweep_directory/../.." 2>/dev/null && pwd -P) || _sweep_tree_physical=''
@@ -462,6 +454,8 @@ load() {
   refuse_plain "the autonomy sweep cannot load ${1##*/}, so the protected set cannot be checked. Park this run with $PARK_SCRIPT --reason question --detail '<what needs a human>', then stop."
 }
 
+load "$_sweep_directory/lib/jq-availability.sh" gaia_require_jq
+gaia_require_jq 'the protected set while the autonomy switch file is present (every call but a read is refused until jq is installed or a human removes the switch file)' "$payload" tool_input
 load "$_sweep_directory/lib/hook-payload.sh" gaia_hook_payload_read
 load "$_sweep_scripts/autonomy-lib.sh" autonomy_pending_park_file
 load "$_sweep_scripts/exclusive-lock-lib.sh" gaia_exclusive_lock_take

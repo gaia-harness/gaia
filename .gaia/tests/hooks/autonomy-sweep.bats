@@ -1895,16 +1895,47 @@ bash_call_passes() {
 
 # bats test_tags=protected
 @test "a library the trusted tree cannot load lets an operation's abort through and refuses other writes" {
-  local library
-  for library in main-root-lib.sh autonomy-lib.sh; do
+  local library command tool park
+  for library in .gaia/scripts/main-root-lib.sh .gaia/scripts/autonomy-lib.sh .claude/hooks/lib/jq-availability.sh; do
     echo "case: $library"
     rm -rf "$TREE" "$ORIGIN"
     gate_tree
-    printf '<<<<<<< HEAD\n' >"$TREE/.gaia/scripts/$library"
-    pre Bash '{"command": "git merge --abort"}'
-    silent || return 1
-    pre Bash '{"command": "git merge --abort; printf x > CLAUDE.md"}'
-    [ "$status" -eq 2 ] || return 1
+    printf '<<<<<<< HEAD\n' >"$TREE/$library"
+    for tool in Read Grep Glob; do
+      echo "allowed: $tool"
+      pre "$tool" '{"file_path": "x", "pattern": "x"}'
+      silent || return 1
+    done
+    park="bash $TREE/.gaia/scripts/autonomy-park.sh --reason question --detail x --root $TREE"
+    for command in 'git merge --abort' 'git rebase --abort' 'git cherry-pick --abort' 'git revert --abort' "$park"; do
+      echo "allowed: $command"
+      pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
+      silent || return 1
+    done
+    for command in \
+      'git merge --abort; printf x > CLAUDE.md' \
+      'git rebase --abort && printf x > CLAUDE.md' \
+      'git cherry-pick --abort || printf x > CLAUDE.md' \
+      'git revert --abort | tee CLAUDE.md' \
+      'git merge --abort > CLAUDE.md' \
+      $'git merge --abort\nprintf x > CLAUDE.md' \
+      "$park; printf x > CLAUDE.md" \
+      "$park > CLAUDE.md" \
+      'git merge --continue' \
+      'git rebase --skip' \
+      'git reset --hard' \
+      'git commit -m x' \
+      'ls' \
+      'printf x > CLAUDE.md'; do
+      echo "refused: $command"
+      pre Bash "$(jq -nc --arg c "$command" '{command: $c}')"
+      [ "$status" -eq 2 ] || return 1
+    done
+    for tool in Edit Write NotebookEdit AskUserQuestion; do
+      echo "refused: $tool"
+      pre "$tool" "$(jq -nc --arg f "$TREE/CLAUDE.md" '{file_path: $f}')"
+      [ "$status" -eq 2 ] || return 1
+    done
   done
 }
 
