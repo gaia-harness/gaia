@@ -240,8 +240,8 @@ fi
 # autonomy-park.sh removes it. PostToolUse cannot stop Claude (its block is
 # feedback only), so that hold is what stops the run. A protected path left
 # conflicted by a merge, rebase, cherry-pick or revert in progress parks
-# without a restore, so the operation can still be aborted, unless it stands
-# on disk and in the index as the baseline recorded it; the other
+# without a restore, so the operation can still be aborted; one that stands
+# on disk and in the index as the baseline recorded it does not park. The other
 # protected paths are still checked. A change seen while git holds the index
 # lock or moves HEAD is read again before anything is restored.
 #
@@ -1333,7 +1333,7 @@ sweep_once() {
   if [ "$candidates" != $'\n' ] && operation_in_progress "$tree" "$git_directory"; then
     # A result git cannot compute (a pick or revert of a root commit) explains
     # nothing: every path is judged as if no operation ran, and a conflicted
-    # protected path still parks.
+    # protected path still parks unless it stands as the baseline recorded it.
     if operation_result "$tree" 2>/dev/null; then
       operation=true
       operation_changed=$'\n'$(changed_states "$tree" "$head" "$OPERATION_TREE")$'\n' || return 1
