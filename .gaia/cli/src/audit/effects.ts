@@ -13,7 +13,6 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  realpathSync,
 } from 'node:fs';
 import {atomicWriteFileSync} from '../util/atomic-write.js';
 import {MAX_GIT_BUFFER_BYTES} from '../util/git-buffer.js';
@@ -68,14 +67,6 @@ export type Effects = {
 
 export type GroupSignal = 'SIGINT' | 'SIGKILL' | 'SIGTERM';
 
-const resolvedPath = (directory: string): string => {
-  try {
-    return realpathSync(directory);
-  } catch {
-    return directory;
-  }
-};
-
 /**
  * `effects` with `TMPDIR` and `CLAUDE_CODE_TMPDIR` set to `directory` for every
  * process it starts. Claude Code puts its session folders under the second,
@@ -85,14 +76,11 @@ export const withTemporaryRoot = (
   effects: Effects,
   directory: string
 ): Effects => {
-  // Symlinks resolved: the `rm -rf` guard compares this spelling with the
-  // resolved scratchpad path a session is given.
-  const claudeDirectory = resolvedPath(directory);
   const withRoot = (
     env: Readonly<Record<string, string | undefined>> | undefined
   ): Record<string, string | undefined> => ({
     ...(env ?? process.env),
-    CLAUDE_CODE_TMPDIR: claudeDirectory,
+    CLAUDE_CODE_TMPDIR: directory,
     TMPDIR: directory,
   });
 

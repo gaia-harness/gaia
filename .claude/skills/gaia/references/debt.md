@@ -98,7 +98,7 @@ Run the ordering command on every parse and keep the array it prints: that array
 mktemp -d <scratchpad>/gaia-debt.XXXXXX
 ```
 
-When the session lists no scratchpad, run `mktemp -d "${TMPDIR:-/tmp}/gaia-debt.XXXXXX"` instead, and remove that directory with `find "<offer directory>" -depth -delete`, because the `rm -rf` guard refuses it.
+When the session lists no scratchpad, make it with `mktemp -d "${TMPDIR:-/tmp}/gaia-debt.XXXXXX"` and leave it.
 
 ```bash
 <the ordering command above> > "<offer directory>/backlog.json"
@@ -372,7 +372,7 @@ The parser, validation, named-set, and named-selection claim-time stops above al
 
 Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-debt`. Pass-through is mode-agnostic: worktree mode reads the same URL from the same tool result, nothing about the worktree changes the call.
 
-Then remove the offer directory with `rm -rf "<offer directory>"` (the `find` form above when the session lists no scratchpad), when the run made one.
+Then, when the run made an offer directory in the scratchpad, remove it with `rm -rf "<offer directory>"`.
 
 ## Guardrails
 

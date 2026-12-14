@@ -109,7 +109,7 @@ const stopFor = (error: unknown): Stop => {
   };
 };
 
-/** The run inside its temp root: `effects` start every process with the root as `TMPDIR`. */
+/** The run inside its temp root: `effects` start every process with the root as `TMPDIR` and `CLAUDE_CODE_TMPDIR`. */
 const auditInRoot = async (
   effects: Effects,
   {

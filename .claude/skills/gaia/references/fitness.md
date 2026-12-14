@@ -35,7 +35,7 @@ Steps 2 through 5 read this checkout in place, so the grade is the grade of the 
 mktemp -d <scratchpad>/gaia-fitness.XXXXXX
 ```
 
-`<scratchpad>` is this session's scratchpad directory, where the `rm -rf` guard allows the removal. When the session lists no scratchpad, make the folder with `mktemp -d "${TMPDIR:-/tmp}/gaia-fitness.XXXXXX"` instead; the guard refuses `rm -rf` there, so its removal uses `find <SCRATCH> -depth -delete`. Carry the printed path as `<SCRATCH>` in every later call. The run removes it at its end (`## Cost record (run end)`).
+`<scratchpad>` is this session's scratchpad directory. When the session lists none, make it with `mktemp -d "${TMPDIR:-/tmp}/gaia-fitness.XXXXXX"` instead. Carry the printed path as `<SCRATCH>` in every later call. The run removes a scratchpad folder at its end (`## Cost record (run end)`) and leaves a `${TMPDIR:-/tmp}` one.
 
 ---
 
@@ -246,7 +246,7 @@ bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main check
 
 `SKIPPED no cache` needs nothing. A non-zero exit is reported and never changes the run's outcome.
 
-Then remove the scratch folder (with Step 2's `find` form when the session lists no scratchpad):
+Then, when `<SCRATCH>` is in the scratchpad, remove it:
 
 ```bash
 rm -rf <SCRATCH>
