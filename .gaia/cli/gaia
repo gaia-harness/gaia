@@ -4024,7 +4024,7 @@ var require_semver2 = __commonJS({
 });
 
 // src/audit/index.ts
-import { realpathSync as realpathSync4 } from "node:fs";
+import { realpathSync as realpathSync5 } from "node:fs";
 import { tmpdir } from "node:os";
 import path56 from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27795,7 +27795,8 @@ import {
   closeSync as closeSync2,
   mkdirSync as mkdirSync2,
   openSync as openSync2,
-  readFileSync as readFileSync4
+  readFileSync as readFileSync4,
+  realpathSync as realpathSync3
 } from "node:fs";
 
 // src/util/run-process.ts
@@ -27879,9 +27880,18 @@ var runGhAsync = async (options) => new Promise((resolve) => {
 });
 
 // src/audit/effects.ts
+var resolvedPath = (directory) => {
+  try {
+    return realpathSync3(directory);
+  } catch {
+    return directory;
+  }
+};
 var withTemporaryRoot = (effects, directory) => {
+  const claudeDirectory = resolvedPath(directory);
   const withRoot = (env) => ({
     ...env ?? process.env,
+    CLAUDE_CODE_TMPDIR: claudeDirectory,
     TMPDIR: directory
   });
   return {
@@ -29706,7 +29716,7 @@ var import_picomatch2 = __toESM(require_picomatch2(), 1);
 import path29 from "node:path";
 
 // src/audit/repo-relative.ts
-import { realpathSync as realpathSync3 } from "node:fs";
+import { realpathSync as realpathSync4 } from "node:fs";
 import path17 from "node:path";
 var LISTING_TIMEOUT_SECONDS = 60;
 var BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
@@ -29829,7 +29839,7 @@ var branchFiles = (context) => listPaths(context, [branchDiff(context.base, [])]
 var spellings = (file2) => {
   const normal = path17.resolve(file2);
   try {
-    return [normal, realpathSync3(file2)];
+    return [normal, realpathSync4(file2)];
   } catch {
     return [normal];
   }
@@ -37505,7 +37515,7 @@ var runAudit = async (effects, options, flow) => {
 };
 var realPathOrEmpty = (file2) => {
   try {
-    return realpathSync4(file2);
+    return realpathSync5(file2);
   } catch {
     return "";
   }
@@ -38822,7 +38832,7 @@ var loadDeclineSources = ({
 };
 
 // src/update/crossing-shared.ts
-import { existsSync as existsSync8, lstatSync, readFileSync as readFileSync14, realpathSync as realpathSync5 } from "node:fs";
+import { existsSync as existsSync8, lstatSync, readFileSync as readFileSync14, realpathSync as realpathSync6 } from "node:fs";
 import path64 from "node:path";
 var LEGACY_PACKAGE_ROOT = "frontend";
 var LEGACY_PACKAGE_NAME = "frontend";
@@ -38853,7 +38863,7 @@ var stop = (reason, nextStep) => ({
 var reportLine = (kind, detail) => `REPORT	${kind}	${detail}`;
 var topLevelOf = (directory) => {
   try {
-    return realpathSync5(
+    return realpathSync6(
       execGaiaGit(["rev-parse", "--show-toplevel"], directory)
     );
   } catch {
@@ -39344,7 +39354,7 @@ import {
   mkdirSync as mkdirSync6,
   readdirSync as readdirSync7,
   readFileSync as readFileSync22,
-  realpathSync as realpathSync8,
+  realpathSync as realpathSync9,
   statSync as statSync8
 } from "node:fs";
 import path78 from "node:path";
@@ -39380,7 +39390,7 @@ var parseRootArguments = (args) => {
 };
 
 // src/fitness/config.ts
-import { readFileSync as readFileSync15, realpathSync as realpathSync6 } from "node:fs";
+import { readFileSync as readFileSync15, realpathSync as realpathSync7 } from "node:fs";
 import path66 from "node:path";
 var FITNESS_CONFIG_PATH = ".claude/gaia-fitness.json";
 var CONFIG_PLACEHOLDER = "<config>";
@@ -39430,12 +39440,12 @@ var loadSuppressionSource = (input2) => {
   const supplied = path66.resolve(input2.configPath);
   let suppliedReal;
   try {
-    suppliedReal = realpathSync6(supplied);
+    suppliedReal = realpathSync7(supplied);
   } catch {
     return NO_ENTRIES;
   }
   try {
-    const discoveredReal = realpathSync6(
+    const discoveredReal = realpathSync7(
       path66.join(input2.root, FITNESS_CONFIG_PATH)
     );
     if (discoveredReal === suppliedReal) return fromDiscovered();
@@ -39478,7 +39488,7 @@ var applySuppressions = (findings, entries, canonical2) => {
 };
 
 // src/fitness/discover.ts
-import { readdirSync as readdirSync4, readFileSync as readFileSync16, realpathSync as realpathSync7, statSync as statSync2 } from "node:fs";
+import { readdirSync as readdirSync4, readFileSync as readFileSync16, realpathSync as realpathSync8, statSync as statSync2 } from "node:fs";
 import path67 from "node:path";
 var MAX_CLAUDE_MD_SEGMENTS = 3;
 var SETTINGS_LOCAL_PATH = ".claude/settings.local.json";
@@ -39549,7 +39559,7 @@ var walkTree = (root) => {
 };
 var realpathOrSelf = (target) => {
   try {
-    return realpathSync7(target);
+    return realpathSync8(target);
   } catch {
     return target;
   }
@@ -39557,7 +39567,7 @@ var realpathOrSelf = (target) => {
 var isRegularFileInside = (root, realRoot, relative) => {
   const absolute = path67.join(root, relative);
   try {
-    const real = realpathSync7(absolute);
+    const real = realpathSync8(absolute);
     if (!statSync2(real).isFile()) return false;
     return isInsideRoot(realRoot, real);
   } catch {
@@ -42972,7 +42982,7 @@ var vendorTargets = (root) => {
   return targets;
 };
 var findSymlinkProblem = (root, target) => {
-  const realRoot = realpathSync8(root);
+  const realRoot = realpathSync9(root);
   const vendored = vendorTargets(root);
   const problemWith2 = (resolved) => {
     if (!isInsideRoot(realRoot, resolved)) {
@@ -42997,7 +43007,7 @@ var findSymlinkProblem = (root, target) => {
     if (isLink) {
       let resolved;
       try {
-        resolved = realpathSync8(current);
+        resolved = realpathSync9(current);
       } catch {
         return "target passes through a symlink that does not resolve";
       }
@@ -43006,7 +43016,7 @@ var findSymlinkProblem = (root, target) => {
       finalLink = resolved;
     }
   }
-  const finalProblem = problemWith2(realpathSync8(current));
+  const finalProblem = problemWith2(realpathSync9(current));
   if (finalProblem !== void 0 || finalLink === void 0) {
     return finalProblem;
   }
@@ -43201,7 +43211,7 @@ var run9 = (args) => {
 
 // src/fitness/builtins.ts
 import { spawn as spawn3 } from "node:child_process";
-import { accessSync, constants, realpathSync as realpathSync9, statSync as statSync9 } from "node:fs";
+import { accessSync, constants, realpathSync as realpathSync10, statSync as statSync9 } from "node:fs";
 import path79 from "node:path";
 var MAX_CAPTURE_BYTES = 256 * 1024;
 var DEFAULT_TIMEOUT_MS = 6e4;
@@ -43431,7 +43441,7 @@ var runValidate = async (context) => {
   const name = "claude plugin validate";
   const targets = findTargetDirectories(context.root);
   if (targets.length === 0) return skipped(name, NO_DIRECTORY_REASON);
-  const roots = [.../* @__PURE__ */ new Set([context.root, realpathSync9(context.root)])];
+  const roots = [.../* @__PURE__ */ new Set([context.root, realpathSync10(context.root)])];
   const outcomes = await Promise.all(
     targets.map(async (target) => validateTarget(context, target, roots))
   );
@@ -49100,7 +49110,7 @@ import {
   existsSync as existsSync30,
   mkdtempSync as mkdtempSync2,
   readFileSync as readFileSync42,
-  realpathSync as realpathSync10,
+  realpathSync as realpathSync11,
   rmSync as rmSync4
 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
@@ -49109,7 +49119,7 @@ var TSC_PARENTHESIZED = /^(.+?)\(\d+,\d+\): error TS\d+/u;
 var TSC_PRETTY = /^(.+?):\d+:\d+ - error TS\d+/u;
 var canonical = (filePath) => {
   try {
-    return realpathSync10(filePath);
+    return realpathSync11(filePath);
   } catch {
     return path104.resolve(filePath);
   }
@@ -58455,7 +58465,7 @@ var runMove = (workingDirectory) => {
 };
 
 // src/update/crossing-preflight.ts
-import { existsSync as existsSync47, realpathSync as realpathSync11 } from "node:fs";
+import { existsSync as existsSync47, realpathSync as realpathSync12 } from "node:fs";
 import path139 from "node:path";
 var NEXT_STEPS = {
   "both-trees-present": "move or remove one of the two app directories so only one holds the app, then re-run the note",
@@ -58531,7 +58541,7 @@ var failing = (root, workingDirectory) => {
     return "dirty-tree";
   }
   if (isLinkedWorktree(root)) return "linked-worktree";
-  if (realpathSync11(workingDirectory) !== root) return "not-root-launch";
+  if (realpathSync12(workingDirectory) !== root) return "not-root-launch";
   if (!resume && isBehindDefault(root)) return "default-branch-behind";
   return registryReason(root, resume);
 };
@@ -59807,7 +59817,7 @@ var run69 = (argv, options = {}) => {
 };
 
 // src/update/regen-regions.ts
-import { existsSync as existsSync53, readFileSync as readFileSync76, realpathSync as realpathSync13 } from "node:fs";
+import { existsSync as existsSync53, readFileSync as readFileSync76, realpathSync as realpathSync14 } from "node:fs";
 import path149 from "node:path";
 
 // src/update/regen-regions-declaration.ts
@@ -60002,7 +60012,7 @@ var parseFlags14 = (argv) => {
 };
 
 // src/update/regen-regions-region.ts
-import { realpathSync as realpathSync12 } from "node:fs";
+import { realpathSync as realpathSync13 } from "node:fs";
 import path148 from "node:path";
 
 // src/update/regen-regions-scope.ts
@@ -60274,7 +60284,7 @@ var checkOperand = (decl, context) => {
     return "operand is not a path this manifest ships";
   let resolvedReal;
   try {
-    resolvedReal = realpathSync12(path148.resolve(root, operand));
+    resolvedReal = realpathSync13(path148.resolve(root, operand));
   } catch {
     resolvedReal = void 0;
   }
@@ -60459,7 +60469,7 @@ var loadRunInputs = (cwd, flags) => {
   }
   let realRoot;
   try {
-    realRoot = realpathSync13(root);
+    realRoot = realpathSync14(root);
   } catch (error62) {
     structuredError({
       code: "root_unreadable",
@@ -60619,7 +60629,7 @@ var run71 = async (argv) => {
 };
 
 // src/util/router.ts
-import { realpathSync as realpathSync14 } from "node:fs";
+import { realpathSync as realpathSync15 } from "node:fs";
 import { pathToFileURL } from "node:url";
 var HELP_TOKENS63 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var createSubcommandRouter = (options) => async (argv) => {
@@ -60639,7 +60649,7 @@ var createSubcommandRouter = (options) => async (argv) => {
 };
 var runWhenInvokedDirectly = async (importMetaUrl, run84) => {
   const invokedPath = process.argv[1];
-  const isDirectRun = invokedPath !== void 0 && importMetaUrl === pathToFileURL(realpathSync14(invokedPath)).href;
+  const isDirectRun = invokedPath !== void 0 && importMetaUrl === pathToFileURL(realpathSync15(invokedPath)).href;
   if (!isDirectRun) {
     return;
   }

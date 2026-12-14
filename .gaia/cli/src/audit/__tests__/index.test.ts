@@ -1292,7 +1292,9 @@ describe('the run temp root', () => {
       stdoutFile: '/o',
     });
 
+    // Claude Code's own session folders follow `CLAUDE_CODE_TMPDIR`.
     expect(effects.spawned[0]?.env).toEqual({
+      CLAUDE_CODE_TMPDIR: TEMP_ROOT,
       GAIA_AUDIT_CHILD: '1',
       TMPDIR: TEMP_ROOT,
     });

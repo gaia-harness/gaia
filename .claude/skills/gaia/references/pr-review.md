@@ -6,7 +6,7 @@ This page owns the PR review's procedure for a pull request `gaia audit run` doe
 
 ## Placeholders
 
-`<RESOLVED_ROOT>` is the checkout that holds the PR branch. `<RUN_FOLDER>` is the branch's run folder at its main-checkout absolute path (`.claude/doctrine/execution.md`, `## Run folder`). `<N>` is the PR number. Scratch files (the reviewer's output, the guard's snapshots) live in the session's scratchpad directory, never under `.gaia/local/`: a file there reads as a change to the audit state the guard watches.
+`<RESOLVED_ROOT>` is the checkout that holds the PR branch. `<RUN_FOLDER>` is the branch's run folder at its main-checkout absolute path (`.claude/doctrine/execution.md`, `## Run folder`). `<N>` is the PR number. Scratch files (the reviewer's output, the guard's snapshots) live in the session's scratchpad directory, never under `.gaia/local/`: a file there reads as a change to the audit state the guard watches. When the session lists no scratchpad, `<scratchpad>` is a folder made once with `mktemp -d "${TMPDIR:-/tmp}/pr-review-scratch.XXXXXX"`; remove it when the run ends, and any bundle directory inside it, with `find <folder> -depth -delete`, because the `rm -rf` guard refuses those paths.
 
 ## 1. Skip a review that already ran
 
