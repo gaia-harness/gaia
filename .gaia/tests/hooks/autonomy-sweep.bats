@@ -230,6 +230,54 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   [ "$(cat "$TREE/.claude/rules/r.md")" = rule ]
 }
 
+# bats test_tags=protected
+@test "a run's discard of the human's uncommitted protected work is undone after an unrelated commit moved HEAD" {
+  printf 'human edit\n' >>"$TREE/CLAUDE.md"
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  local command='printf "app 2\n" > apps/web/src/app.ts && git commit -qm app apps/web/src/app.ts && git checkout -q -- .'
+  shell "$command"
+  post "$command"
+  blocked
+  [ "$(cat "$TREE/CLAUDE.md")" = "$(printf 'project\nhuman edit')" ]
+  held
+}
+
+# bats test_tags=protected
+@test "each way of discarding the human's uncommitted protected work after HEAD moved past other paths is restored" {
+  local discard command before number=0
+  printf 'human edit\n' >>"$TREE/CLAUDE.md"
+  for discard in \
+    'git checkout -q -- .' \
+    'git restore CLAUDE.md' \
+    'git reset -q --hard' \
+    'git show HEAD:CLAUDE.md > CLAUDE.md'; do
+    echo "case: $discard"
+    number=$((number + 1))
+    rm -f "$TREE"/.gaia/local/protected/autonomy-pending-park/*
+    new_epoch
+    pre Read '{"file_path": "x"}'
+    silent || return 1
+    held && return 1
+
+    before=$(git -C "$TREE" rev-parse HEAD)
+    command="printf 'app $number\n' > apps/web/src/app.ts && git commit -qm app apps/web/src/app.ts && $discard"
+    shell "$command" || return 1
+    # HEAD moved, no HEAD change touches the path, and the human's line is gone.
+    [ "$(git -C "$TREE" rev-parse HEAD)" != "$before" ] || return 1
+    git -C "$TREE" diff --quiet "$before" HEAD -- CLAUDE.md || return 1
+    [ "$(cat "$TREE/CLAUDE.md")" = project ] || return 1
+
+    post "$command"
+    blocked || return 1
+    [[ "$(reason)" == *"CLAUDE.md"* ]] || return 1
+    [ "$(cat "$TREE/CLAUDE.md")" = "$(printf 'project\nhuman edit')" ] || return 1
+    held || return 1
+  done
+  true
+}
+
 @test "git routes from the default branch pass: merge, pull, rebase, checkout, a fast-forward, and a regenerated file equal to HEAD" {
   # Main moves on with a protected change, landed before the epoch.
   git -C "$TREE" checkout -q -b feature

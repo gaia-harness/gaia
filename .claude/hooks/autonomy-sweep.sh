@@ -205,7 +205,8 @@ fi
 # never a fresh start.
 #
 # EXPLAINED. A changed protected path is explained when its content and mode
-# equal the baseline's, or equal the current HEAD's and every commit between
+# equal the baseline's, or equal the current HEAD's, which differs from the
+# baseline HEAD's, and every commit between
 # the baseline HEAD and the current HEAD that touches it is reachable from a
 # remote default branch or a ref that existed at the epoch's start, or is
 # patch-identical to a commit reachable from the baseline HEAD or a ref that
@@ -1224,7 +1225,7 @@ settled() {
 # and nothing was touched.
 sweep_once() {
   local tree="$1" file base_head head record code path candidates=$'\n' staged=$'\n' line
-  local trusted trusted_index current head_entry base_entry index status entries
+  local trusted trusted_index current head_entry index status entries
   local conflicted='' conflicted_paths=$'\n' operation=false stable=false made index_wrong
   local dirty=$'\n' changed=$'\n' operation_changed=$'\n' change git_directory
   # Bytes, not characters: in a UTF-8 locale bash matches a pattern against
@@ -1334,29 +1335,21 @@ sweep_once() {
       *) if [ -n "$change" ]; then current=${change#*$'\t'}; else current=$(file_state "$tree" "$path") || return 1; fi ;;
     esac
     made=''
-    if [ "$head" != "$base_head" ]; then
-      if [ -n "$change" ]; then
-        base_entry=${change%%$'\t'*}
-        head_entry=${change#*$'\t'}
-      elif [ "$current" != "$trusted" ]; then
-        head_entry=$(head_state "$tree" "$head" "$path") || return 1
-        base_entry=$head_entry
-      else
-        head_entry=$current
-        base_entry=$current
-      fi
-      if [ "$head_entry" != "$base_entry" ] || { [ "$current" = "$head_entry" ] && [ "$current" != "$trusted" ]; }; then
-        status=0
-        explained "$tree" "$base_head" "$head" "$path" || status=$?
-        case "$status" in
-          0)
-            trusted=$head_entry
-            trusted_index=$head_entry
-            ;;
-          1) [ "$head_entry" = "$trusted" ] || made=$UNEXPLAINED ;;
-          *) return 1 ;;
-        esac
-      fi
+    # Only a path the two HEADs differ on has a commit to explain it. Any other
+    # keeps the baseline's content, so a discard of the human's recorded edit is
+    # restored after HEAD moved too.
+    if [ -n "$change" ]; then
+      head_entry=${change#*$'\t'}
+      status=0
+      explained "$tree" "$base_head" "$head" "$path" || status=$?
+      case "$status" in
+        0)
+          trusted=$head_entry
+          trusted_index=$head_entry
+          ;;
+        1) [ "$head_entry" = "$trusted" ] || made=$UNEXPLAINED ;;
+        *) return 1 ;;
+      esac
     fi
     # What the merge, rebase, cherry-pick or revert in progress itself wrote.
     if [ "$operation" = true ] && [ "$current" != "$trusted" ] && [ -z "$made" ]; then
