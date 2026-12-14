@@ -205,8 +205,8 @@ fi
 # never a fresh start.
 #
 # EXPLAINED. A changed protected path is explained when its content and mode
-# equal the baseline's, or equal the current HEAD's where HEAD's content of
-# the path differs from the baseline HEAD's, and every commit between
+# equal the baseline's, or equal the current HEAD's where HEAD's content or
+# mode of the path differs from the baseline HEAD's, and every commit between
 # the baseline HEAD and the current HEAD that touches it is reachable from a
 # remote default branch or a ref that existed at the epoch's start, or is
 # patch-identical to a commit reachable from the baseline HEAD or a ref that
@@ -1107,7 +1107,8 @@ explained() {
 # carry_edit <tree> <base state> <ours state> <theirs state>: set CARRIED to the
 # state holding both ours' and theirs' changes to the base; rc 1 when they do
 # not merge as text (a deletion, a link or a mode difference, which git is never
-# asked to merge, or a conflict or a binary, which git refuses), 2 on error.
+# asked to merge, or a conflict or a binary, which git merge-file exits
+# non-zero on), 2 on error.
 CARRIED=''
 carry_edit() {
   local tree="$1" base="$2" ours="$3" theirs="$4" scratch status=0 blob=''
