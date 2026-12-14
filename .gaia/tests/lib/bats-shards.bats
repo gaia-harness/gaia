@@ -162,7 +162,7 @@ write_trivial_bats() {
   [ "$output" = .gaia/tests/hooks/local-janitor.bats ]
   run bash "$SCRIPT" files autonomy-gate
   [ "$status" -eq 0 ]
-  [ "$output" = .gaia/tests/hooks/autonomy-gate.bats ]
+  [ "$output" = $'.gaia/tests/hooks/autonomy-gate.bats\n.gaia/tests/hooks/autonomy-sweep.bats' ]
 }
 
 # bats test_tags=whole-tree

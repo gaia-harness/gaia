@@ -17,7 +17,9 @@
 #
 #   1. saves resumable state: a `## Parked` section in the run folder's
 #      STATE.md (.gaia/local/runs/<branch key>/), replacing any earlier one
-#   2. pushes the branch to origin
+#   2. pushes the branch to origin, unless the branch carries a commit the
+#      autonomy sweep holds (refs/gaia/autonomy-held/) that the default branch
+#      does not; then it says so on stderr and in STATE.md
 #   3. comments on the PR, when there is one and --no-comment is absent, with
 #      the reason's headline, the detail and how to resume, or with the text
 #      of --body-file (the audit driver's park comment). The comment is
@@ -26,7 +28,8 @@
 #      feeds only STATE.md: it is neither posted nor scanned.
 #   4. writes the parked marker (the data file's `marker_file`) in the run
 #      folder: {schema, reason, branch, pr, head, parked_at}, branch null on
-#      a detached HEAD
+#      a detached HEAD, and removes the tree's pending-park marker
+#      (autonomy_pending_park_file), which a refused second park leaves
 #   5. prints one line telling Claude what to do next
 #
 # On the default branch or a detached HEAD there is no work branch to push and
@@ -86,6 +89,17 @@ park_usage() {
 . "$PARK_SCRIPT_DIRECTORY/branch-name-lib.sh" || park_fail "cannot load branch-name-lib.sh" 2
 # shellcheck source=/dev/null
 . "$PARK_SCRIPT_DIRECTORY/usage-lib.sh" || park_fail "cannot load usage-lib.sh" 2
+
+# release_hold: remove the tree's pending-park marker, which holds every call
+# but a read and this script while the autonomy sweep waits for the run to park.
+# The path is autonomy_pending_park_file's (autonomy-lib.sh), spelled here
+# because a merge can leave that library conflicted, itself a reason to park.
+release_hold() {
+  local physical
+  physical=$(cd -P -- "$tree_root" 2>/dev/null && pwd -P) || return 0
+  rm -f "$main_root/.gaia/local/protected/autonomy-pending-park/${physical//\//+}" 2>/dev/null
+  return 0
+}
 
 reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file=""
 while [ "$#" -gt 0 ]; do
@@ -163,6 +177,21 @@ fi
 case "$branch_key" in *..* | *//* | /* | */) park_fail "branch '$branch' cannot name a run folder" 2 ;; esac
 head_sha="$(git -C "$tree_root" rev-parse HEAD 2>/dev/null)" || park_fail "cannot read HEAD" 2
 
+# A commit the autonomy sweep holds changes a protected file with nothing to
+# explain it: a branch carrying one is not pushed. One that has since reached
+# the default branch was accepted there.
+held_commit=""
+if [ "$local_only" = 0 ]; then
+  default_reference="refs/remotes/origin/$(gaia_usage_default_branch "$tree_root")"
+  held_commits="$(git -C "$tree_root" for-each-ref --format='%(objectname)' refs/gaia/autonomy-held)" ||
+    park_fail "cannot read the held commits"
+  for commit in $held_commits; do
+    git -C "$tree_root" merge-base --is-ancestor "$commit" HEAD 2>/dev/null || continue
+    git -C "$tree_root" merge-base --is-ancestor "$commit" "$default_reference" 2>/dev/null && continue
+    held_commit=$commit
+  done
+fi
+
 run_directory="$main_root/.gaia/local/runs/$branch_key"
 state_file="$run_directory/STATE.md"
 marker_file="$run_directory/$marker_name"
@@ -223,11 +252,14 @@ fi
   printf -- '- Head: %s\n' "$head_sha"
   [ -n "$branch" ] || printf -- '- Tree: %s (detached HEAD)\n' "$tree_root"
   [ -z "$detail" ] || printf -- '- Detail: %s\n' "$(printf '%s' "$detail" | tr '\n' ' ')"
+  [ -z "$held_commit" ] || printf -- '- Push: skipped, the branch holds commit %s with an unexplained protected change\n' "$held_commit"
   printf -- '- Resume: %s\n' "$resume"
 } > "$scratch/STATE.md" || park_fail "cannot write the run state"
 mv -f "$scratch/STATE.md" "$state_file" || park_fail "cannot save $state_file"
 
-if [ "$local_only" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origin "$branch" 2>&1)"; then
+if [ -n "$held_commit" ]; then
+  printf 'autonomy-park: not pushed: commit %s holds an unexplained protected change\n' "$held_commit" >&2
+elif [ "$local_only" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origin "$branch" 2>&1)"; then
   park_fail "push refused: $(printf '%s' "$push_output" | tail -n 1)"
 fi
 
@@ -266,6 +298,7 @@ jq -n --arg reason "$reason" --arg branch "$branch" --arg pr "$pr" --arg head "$
   '{schema: 1, reason: $reason, branch: (if $branch == "" then null else $branch end), pr: (if $pr == "" then null else ($pr | tonumber) end),
     head: $head, parked_at: $parked_at}' > "$scratch/marker.json" || park_fail "cannot write the parked marker"
 mv -f "$scratch/marker.json" "$marker_file" || park_fail "cannot save the parked marker $marker_file"
+release_hold
 
 printf 'Parked %s on %s%s. Next: send a PushNotification if that tool is available, then end this iteration and schedule no work on this item.\n' \
   "$reason" "${branch:-a detached HEAD at ${head_sha:0:12}}" "${pr:+ (PR #$pr)}"

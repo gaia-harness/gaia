@@ -8,11 +8,14 @@
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
-  HOOK="${HOOK_UNDER_TEST:-$REPO_ROOT/.claude/hooks/autonomy-session-start.sh}"
   FIX=$(cd "$(mktemp -d "$BATS_TEST_TMPDIR/fix.XXXXXX")" && pwd -P)
   MAIN="$FIX/main"
   WORKTREE="$FIX/wt"
-  mkdir -p "$MAIN"
+  mkdir -p "$MAIN/.claude" "$MAIN/.gaia"
+  # The hook finds the switch from its own path, so it runs from the fixture.
+  cp -R "$REPO_ROOT/.claude/hooks" "$MAIN/.claude/hooks"
+  cp -R "$REPO_ROOT/.gaia/scripts" "$MAIN/.gaia/scripts"
+  HOOK="${HOOK_UNDER_TEST:-$MAIN/.claude/hooks/autonomy-session-start.sh}"
   git -C "$MAIN" init -q -b main
   git -C "$MAIN" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init
   git -C "$MAIN" worktree add -q "$WORKTREE" -b feat
@@ -81,4 +84,17 @@ start() {
   start
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+# bats test_tags=protected
+@test "a worktree whose .gaia/local link dangles still shows the main checkout's live switch" {
+  mkdir -p "$WORKTREE/.claude"
+  cp -R "$MAIN/.claude/hooks" "$WORKTREE/.claude/hooks"
+  cp -R "$MAIN/.gaia/scripts" "$WORKTREE/.gaia/scripts"
+  rm "$WORKTREE/.gaia/local"
+  ln -s "$FIX/moved-away/.gaia/local" "$WORKTREE/.gaia/local"
+  jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: false}' >"$SWITCH"
+  run bash -c 'printf "%s" "$1" | bash "$2"' _ "{\"session_id\":\"s\",\"source\":\"startup\",\"cwd\":\"$WORKTREE\"}" "$WORKTREE/.claude/hooks/autonomy-session-start.sh"
+  [ "$status" -eq 0 ]
+  [[ $output == *'"systemMessage":"GAIA unattended run'* ]]
 }

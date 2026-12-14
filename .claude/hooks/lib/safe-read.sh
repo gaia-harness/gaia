@@ -3,8 +3,8 @@
 # shellcheck disable=SC2034 # the GAIA_SAFE_* results are read by the callers
 #
 # The in-shell splits for the write readings (audit-loop-write-scan.sh,
-# bash-write-target.sh, the autonomy gate's libraries and the guards that call
-# them) and for the autonomy gate's clearance (autonomy-clearance.sh). They run
+# bash-write-target.sh and the guards that call them) and for the autonomy
+# library's protected-set match. They run
 # with no file, pipe or fork, which is faster than a here-string read loop.
 #
 #   gaia_safe_read_words <text>
@@ -26,7 +26,12 @@
 # compatible.
 
 gaia_safe_read_words() {
-  local IFS=$' \t\n' line="${1%%$'\n'*}" glob_was_off=0
+  # In a multibyte locale bash 3.2 cuts at the first newline in time quadratic
+  # in the text; a newline byte is part of no multibyte character, so the cut
+  # runs on bytes, and only when there is a newline to cut at.
+  local LC_ALL=C
+  local IFS=$' \t\n' line="$1" glob_was_off=0
+  case "$line" in *$'\n'*) line="${line%%$'\n'*}" ;; esac
   case $- in *f*) glob_was_off=1 ;; esac
   set -f
   # shellcheck disable=SC2206 # split at blanks on purpose, globbing off

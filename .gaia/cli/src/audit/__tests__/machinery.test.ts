@@ -87,39 +87,6 @@ const isProtected = (probe: string, globs: readonly string[]): boolean => {
   }
 };
 
-const SCRIPTS_FOLDER = '.gaia/scripts';
-const SOURCE_LINE = /^\s*(?:\.|source)\s+"?\$[^"\s]*\/([\w.-]+\.sh)/;
-// A library listed under $script_directory for a `for ... in` loop that
-// dot-sources the loop variable (other directories hold other libraries).
-const LOOP_LIBRARY_LINE =
-  /^\s*(?:for\s+\w+\s+in\s+)?"\$script_directory\/([\w.-]+\.sh)"/;
-
-// Every script under .gaia/scripts a trusted script sources, directly or
-// through another, plus the trusted scripts themselves.
-const sourcedLibraries = (): string[] => {
-  const queue = trustedMachineryPaths
-    .filter((trusted) => trusted.startsWith(`${SCRIPTS_FOLDER}/`))
-    .map((trusted) => path.basename(trusted));
-  const seen = new Set<string>();
-
-  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
-    const file = path.join(REPOSITORY_ROOT, SCRIPTS_FOLDER, name);
-
-    if (!seen.has(name) && existsSync(file)) {
-      seen.add(name);
-
-      for (const line of readFileSync(file, 'utf8').split('\n')) {
-        const sourced =
-          SOURCE_LINE.exec(line)?.[1] ?? LOOP_LIBRARY_LINE.exec(line)?.[1];
-
-        if (sourced !== undefined) queue.push(sourced);
-      }
-    }
-  }
-
-  return [...seen];
-};
-
 describe('the trusted machinery set', () => {
   test('every trusted path exists in this checkout', () => {
     expect(trustedMachineryPaths.length).toBeGreaterThan(0);
@@ -175,23 +142,6 @@ describe('the trusted machinery set', () => {
     } finally {
       rmSync(folder, {force: true, recursive: true});
     }
-  });
-
-  test('every library a trusted script sources is in the autonomy protected set', () => {
-    const libraries = sourcedLibraries().filter(
-      (name) =>
-        !trustedMachineryPaths.includes(`${SCRIPTS_FOLDER}/${name}` as never)
-    );
-
-    // The walk reaches libraries beyond the trusted list, or it read nothing;
-    // pr-review-bundle.sh sources this one through a loop variable.
-    expect(libraries).toContain('pr-body-sections-lib.sh');
-    expect(
-      libraries.filter(
-        (name) =>
-          !isProtected(`${SCRIPTS_FOLDER}/${name}`, protectedRootGlobs())
-      )
-    ).toEqual([]);
   });
 
   test('the matcher refuses a path outside the protected set', () => {

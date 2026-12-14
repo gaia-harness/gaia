@@ -149,8 +149,10 @@ STATUSLINE_DIRECTORY="${STATUSLINE_DIRECTORY:-.gaia/tests/statusline}"
 # groups stop where they do.
 PINNED_HOOKS=(local-janitor.bats)
 
-# A leg of its own: its runtime swings too widely between runs to share one.
-PINNED_AUTONOMY_GATE=(autonomy-gate.bats)
+# A leg of their own: each test runs the real hooks in a scratch tree, and both
+# suites hold wall-time and CPU-time cost cases, which a leg shared with heavy suites would
+# skew.
+PINNED_AUTONOMY_GATE=(autonomy-gate.bats autonomy-sweep.bats)
 
 # The scripts group's anchors: suites whose bucket this list fixes, because
 # where the byte walk would put them decides the slowest leg. Each builds fixture

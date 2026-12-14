@@ -5,8 +5,7 @@
 # The programs a write detector arms through a word that follows the program's
 # name, never through the name alone: has_write_verb (audit-loop-write-scan.sh)
 # and gaia_bash_command_writes_target (bash-write-target.sh) build their
-# patterns from these, and the autonomy gate's clearance (autonomy-clearance.sh)
-# refuses an assigned value naming any of them. Each is an extended-regex
+# patterns from these. Each is an extended-regex
 # alternation, matched as a whole word.
 #
 #   GAIA_WRITE_IN_PLACE_PROGRAMS     write the file operands when given -i or

@@ -138,17 +138,17 @@ _AUDIT_SCOPE_CLASSES_JQ='
 
 # _audit_scope_owner_records <protected-file> <enforcement-file>
 #
-# Prints an `audited` and a `skip` record for each protected `root` glob and
-# each ENFORCEMENT_PATHS entry. An absent file adds nothing. Returns 1 when a
-# present file does not parse: a protected set whose `root` is not an array of
-# non-empty strings, or an ENFORCEMENT_PATHS array that is missing, unclosed, empty, or
+# Prints an `audited` and a `skip` record for each protected `root` and
+# `maintainerRoot` glob and each ENFORCEMENT_PATHS entry. An absent file adds
+# nothing. Returns 1 when a present file does not parse: a protected set whose
+# `root`, or `maintainerRoot` when present, is not an array of non-empty strings, or an ENFORCEMENT_PATHS array that is missing, unclosed, empty, or
 # holds a line that is not a comment or one single-quoted path.
 # shellcheck disable=SC2016 # jq variables, not shell expansions
 _audit_scope_owner_records() {
   if [ -f "$1" ]; then
-    jq -r '.root as $root
-      | if ($root | type) != "array" or ($root | all(type == "string" and length > 0) | not) then error("root") else . end
-      | $root[] | (["audited", .], ["skip", .]) | @tsv' "$1" 2>/dev/null || return 1
+    jq -r 'def globs: type == "array" and all(.[]; type == "string" and length > 0);
+      if (.root | globs) and ((.maintainerRoot // []) | globs) then . else error("root") end
+      | .root[], (.maintainerRoot // [])[] | (["audited", .], ["skip", .]) | @tsv' "$1" 2>/dev/null || return 1
   fi
   if [ -f "$2" ]; then
     awk '

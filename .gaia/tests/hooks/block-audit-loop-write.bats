@@ -211,6 +211,55 @@ assert_row_allowed() {
   done
 }
 
+# real_size_command <shape> <target>: an ordinary write at the size whose shell
+# reading was once quadratic on bash 3.2: a 300-line cat heredoc, a 500-line
+# python heredoc, and a 64 KB single-line printf and jq program.
+real_size_command() {
+  local target="$2" index text=''
+  case "$1" in
+    cat-heredoc)
+      for ((index = 0; index < 300; index++)); do text="${text}line $index: it's \"quoted\" > not a redirect"$'\n'; done
+      printf 'cat > %s <<EOF\n%s$HOME\nEOF' "$target" "$text"
+      ;;
+    python-heredoc)
+      for ((index = 0; index < 100; index++)); do
+        text="${text}x = 1"$'\n'"msg = 'it\\'s fine'"$'\n'"open(path, \"w\").write(msg)"$'\n'"# an apostrophe isn't a quote"$'\n'"print(x, file=sys.stderr)"$'\n'
+      done
+      printf "python3 - > %s <<'EOF'\nimport sys\npath = 'out/f.json'\n%sEOF" "$target" "$text"
+      ;;
+    printf-line)
+      for ((index = 0; index < 3120; index++)); do text="${text}abcdefghij klmnopqrs "; done
+      printf "printf '%%s' '%s' > %s" "$text" "$target"
+      ;;
+    jq-line)
+      for ((index = 0; index < 2340; index++)); do text="${text}{\"a\": .x, \"b\": [.y, .z]} | "; done
+      printf "jq -n '%s.' > %s" "$text" "$target"
+      ;;
+  esac
+}
+
+# The target sits in a lookalike folder whose name carries the guard's
+# `audit-loop` literal, so the payload passes the raw pre-filter and the whole
+# command reaches the shell reading. The bound is loose on purpose: a linear
+# reading takes well under a second, a quadratic one on bash 3.2 a minute or
+# more per 64 KB line. CPU time, so a loaded runner does not count its waiting.
+@test "an ordinary write at real size is read and allowed within a loose bound, under this bash and the system bash 3.2" {
+  local shape command shell milliseconds TIMEFORMAT='%3U %3S'
+  local shells=("$BASH")
+  [ -x /bin/bash ] && /bin/bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]' && shells+=(/bin/bash)
+  for shell in "${shells[@]}"; do
+    for shape in cat-heredoc python-heredoc printf-line jq-line; do
+      echo "case: $shape under $shell"
+      command=$(real_size_command "$shape" "$FIX/feature-audit-loop/app/out.txt")
+      [ "${#command}" -ge 10000 ]
+      { time run "$shell" -c 'printf %s "$1" | "$0" "$2"' "$shell" "$(command_payload Bash "$command" "$MAIN")" "$HOOK_ABSOLUTE_PATH"; } 2>"$BATS_TEST_TMPDIR/cpu"
+      milliseconds=$(awk '{printf "%d\n", ($1 + $2) * 1000}' "$BATS_TEST_TMPDIR/cpu")
+      [ "$milliseconds" -lt 10000 ]
+      assert_row_allowed
+    done
+  done
+}
+
 # --- jq absent ---
 
 # A fresh `bash -c` with a scrubbed PATH: under stock bash 3.2 a command-scoped
