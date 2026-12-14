@@ -267,7 +267,7 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
 }
 
 # bats test_tags=protected
-@test "each way of discarding the human's uncommitted protected work after HEAD moved past other paths is restored" {
+@test "the human's uncommitted protected work is restored however it is discarded after a commit to another path moved HEAD" {
   local discard command before number=0
   printf 'human edit\n' >>"$TREE/CLAUDE.md"
   for discard in \

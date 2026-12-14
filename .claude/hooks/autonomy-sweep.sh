@@ -205,8 +205,8 @@ fi
 # never a fresh start.
 #
 # EXPLAINED. A changed protected path is explained when its content and mode
-# equal the baseline's, or equal the current HEAD's where HEAD's content or
-# mode of the path differs from the baseline HEAD's, and every commit between
+# equal the baseline's, or equal the current HEAD's where that differs from the
+# baseline HEAD's, and every commit between
 # the baseline HEAD and the current HEAD that touches it is reachable from a
 # remote default branch or a ref that existed at the epoch's start, or is
 # patch-identical to a commit reachable from the baseline HEAD or a ref that
@@ -216,9 +216,9 @@ fi
 # That covers a merge or pull of main, a checkout, a rebase and a fast-forward;
 # an amended or new commit is not one. Explaining commits never drop the
 # human's recorded edit: where they change a path the baseline holds dirty, the
-# trusted content is the edit merged onto HEAD's, or the edit itself, named in
-# the refusal when restored, where the two do not merge. While a merge, rebase, cherry-pick or
-# revert is in progress, a path equal to the operation's result is explained
+# trusted content is the edit merged onto HEAD's or, where the two do not
+# merge, the edit itself, which a restore names in its refusal. While a merge,
+# rebase, cherry-pick or revert is in progress, a path equal to the operation's result is explained
 # the same way, whether or not the operation stopped on a protected path,
 # unless a commit to that path is unexplained. An operation whose result git
 # cannot compute (a pick or revert of a root commit) explains nothing.
@@ -1106,7 +1106,7 @@ explained() {
 
 # carry_edit <tree> <base state> <ours state> <theirs state>: set CARRIED to the
 # state holding both ours' and theirs' changes to the base; rc 1 when they do
-# not merge as text (a deletion, a link or a mode difference, which git is never
+# not merge as text (an absent state, a link or a mode difference, which git is never
 # asked to merge, or a conflict or a binary, which git merge-file exits
 # non-zero on), 2 on error.
 CARRIED=''
@@ -1121,7 +1121,6 @@ carry_edit() {
   if git -C "$tree" cat-file blob "${base% *}" >"$scratch/base" &&
     git -C "$tree" cat-file blob "${ours% *}" >"$scratch/ours" &&
     git -C "$tree" cat-file blob "${theirs% *}" >"$scratch/theirs"; then
-    # A positive status counts conflicts; a binary file is an error status.
     git -C "$tree" merge-file -q -p "$scratch/ours" "$scratch/base" "$scratch/theirs" >"$scratch/merged" 2>/dev/null || status=1
     [ "$status" -ne 0 ] || blob=$(git -C "$tree" hash-object -w --no-filters -- "$scratch/merged") || status=2
   else
