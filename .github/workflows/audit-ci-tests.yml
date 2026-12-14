@@ -238,6 +238,7 @@ jobs:
               - '.github/actions/**'
               - '.gaia/tests/install-bats.sh'
               - '.gaia/tests/bats-shards.sh'
+              - '.gaia/tests/tmpdir-leak-check.sh'
               - '.gaia/tests/concurrency/meter-gate.sh'
               # The audit helpers under .github/audit/ and their suites.
               - '.github/audit/**'

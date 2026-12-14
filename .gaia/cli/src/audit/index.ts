@@ -125,7 +125,7 @@ export const runAudit = async (
 
   const preflight = checked.value;
   // The run's own temp root, outside `.gaia/local`, which some scripts refuse;
-  // every process the run starts gets it as `TMPDIR`.
+  // every process the flow and its model calls start gets it as `TMPDIR`.
   const temporaryRoot = mktempDirectory(
     effects,
     path.join(tmpdir(), 'gaia-audit.XXXXXXXX')
