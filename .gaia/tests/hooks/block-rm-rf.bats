@@ -490,7 +490,7 @@ t' || failed=1
   # absolute per shell-cwd.md, so the guard must not deny it.
   expect_rm_verdict "rm -f of an absolute .gaia/local/runs artifact (the prescribed pre-clear) is allowed" allow 'rm -f /Users/you/projects/my-app/.gaia/local/runs/debt/9-sample/unit-1.json' || failed=1
   expect_rm_verdict "rm -rf of the absolute .gaia/local/runs container itself is denied (children only)" deny 'rm -rf /Users/you/projects/my-app/.gaia/local/runs' 'rm -rf of absolute path' || failed=1
-  expect_rm_verdict "the absolute-path deny names the whitelisted scratch roots as the next step" deny 'rm -f /Users/you/projects/my-app/notes.txt' '.gaia/local/runs/*' 'dist' || failed=1
+  expect_rm_verdict "the absolute-path deny names the whitelisted scratch roots as the next step" deny 'rm -f /Users/you/projects/my-app/notes.txt' '.gaia/local/runs/*' 'dist' 'Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX.' || failed=1
   expect_rm_verdict "rm -rf of an absolute dist path is allowed" allow 'rm -rf /Users/you/projects/my-app/dist' || failed=1
   expect_rm_verdict "rm -rf of an absolute build path is allowed" allow 'rm -rf /Users/you/projects/my-app/build/output' || failed=1
   expect_rm_verdict "rm -rf of an absolute node_modules path is denied" deny 'rm -rf /Users/you/projects/my-app/node_modules' 'rm -rf of absolute path' || failed=1
@@ -561,6 +561,51 @@ t' || failed=1
   export TMPDIR=/var/folders/pn/xyz/T/
   expect_rm_verdict "TMPDIR is not a session scratchpad root" deny "rm -rf /var/folders/pn/xyz/T/claude-$CURRENT_USER_ID/-x/0b7c9e2a/scratchpad/probe" 'rm -rf of absolute path' || failed=1
   export TMPDIR=$saved_tmpdir
+  [ "$failed" -eq 0 ]
+}
+
+@test "a GAIA temp folder is removable only as a direct child of TMPDIR or /tmp named by its template" {
+  local failed=0 temporary_directory elsewhere tmp_child templated_tmpdir case_variant
+  # A headless run with no scratchpad makes its folder with
+  # `mktemp -d "${TMPDIR:-/tmp}/gaia-<word>.XXXXXX"` and removes it at its end.
+  # The arm compares physical paths, so every row here uses real directories.
+  temporary_directory="$BATS_TEST_TMPDIR/root"
+  elsewhere="$BATS_TEST_TMPDIR/elsewhere"
+  mkdir -p "$temporary_directory/gaia-debt.Ab12Cd/sub" "$temporary_directory/gaia-debt.Ab12Cd/gaia-sub.Ab12Cd" "$temporary_directory/other-debt.Ab12Cd" "$elsewhere/gaia-debt.Ab12Cd"
+  ln -s "$elsewhere" "$temporary_directory/gaia-link.Ab12Cd"
+  tmp_child="$(mktemp -d /tmp/gaia-blockrmrf.XXXXXX)"
+  templated_tmpdir="$(mktemp -d /tmp/gaia-blockrmrf.XXXXXX)"
+  export TMPDIR="$temporary_directory/"
+
+  expect_rm_verdict "a templated child of TMPDIR is allowed" allow "rm -rf $temporary_directory/gaia-debt.Ab12Cd" || failed=1
+  expect_rm_verdict "a templated child of TMPDIR with a trailing slash is allowed" allow "rm -rf $temporary_directory/gaia-debt.Ab12Cd/" || failed=1
+  # mktemp prints this doubled slash when TMPDIR ends in one, as macOS's does.
+  expect_rm_verdict "a templated child of TMPDIR spelled with mktemp's doubled slash is allowed" allow "rm -rf $temporary_directory//gaia-debt.Ab12Cd" || failed=1
+  expect_rm_verdict "a templated child of /tmp is allowed" allow "rm -rf $tmp_child" || failed=1
+  expect_rm_verdict "a path inside a templated folder is denied" deny "rm -rf $temporary_directory/gaia-debt.Ab12Cd/sub" 'rm -rf of absolute path' || failed=1
+  # This name fits the template, so only the direct-child check can deny it.
+  expect_rm_verdict "a templated name deeper than a direct child is denied" deny "rm -rf $temporary_directory/gaia-debt.Ab12Cd/gaia-sub.Ab12Cd" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "a child of TMPDIR without the gaia- prefix is denied" deny "rm -rf $temporary_directory/other-debt.Ab12Cd" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "a child of TMPDIR whose suffix is not six characters is denied" deny "rm -rf $temporary_directory/gaia-debt.Ab12" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "a glob in the template's place is denied" deny "rm -rf $temporary_directory/gaia-*.Ab12Cd" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "TMPDIR itself is denied" deny "rm -rf $temporary_directory" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "a template-shaped name outside TMPDIR and /tmp is denied" deny "rm -rf $elsewhere/gaia-debt.Ab12Cd" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "a templated name that is a symlink is denied" deny "rm -rf $temporary_directory/gaia-link.Ab12Cd" 'rm -rf of absolute path' || failed=1
+  export TMPDIR="$templated_tmpdir"
+  expect_rm_verdict "TMPDIR itself is denied when its own name fits the template under /tmp" deny "rm -rf $templated_tmpdir" 'rm -rf of absolute path' || failed=1
+  mkdir "$templated_tmpdir/T"
+  export TMPDIR="$templated_tmpdir/T/"
+  expect_rm_verdict "a templated ancestor of TMPDIR is denied" deny "rm -rf $templated_tmpdir" 'rm -rf of absolute path' || failed=1
+  # On a case-insensitive disk (macOS) another case of the name is the same folder.
+  case_variant="${templated_tmpdir%.*}.$(tr 'a-zA-Z' 'A-Za-z' <<<"${templated_tmpdir##*.}")"
+  if [ -d "$case_variant" ]; then
+    expect_rm_verdict "an ancestor of TMPDIR is denied in another letter case" deny "rm -rf $case_variant" 'rm -rf of absolute path' || failed=1
+  fi
+  export TMPDIR="$templated_tmpdir/missing/T/"
+  expect_rm_verdict "a templated ancestor of a TMPDIR that does not exist yet is denied" deny "rm -rf $templated_tmpdir" 'rm -rf of absolute path' || failed=1
+
+  rmdir "$templated_tmpdir/T"
+  rmdir "$tmp_child" "$templated_tmpdir"
   [ "$failed" -eq 0 ]
 }
 
@@ -865,14 +910,14 @@ run_fixture_main_rmrf() {
   [ "$failed" -eq 0 ]
 }
 
-@test "_rm_whitelist_hint lists the registry roots, children_only bases as <base>/*, then the extra root" {
+@test "_rm_whitelist_hint lists the registry roots, children_only bases as <base>/*, the extra root, then the GAIA temp folder sentence" {
   local failed=0
   source_hook
   # _rm_whitelist_hint: the absolute-path deny's next step:
-  expect_helper_result "_rm_whitelist_hint: names every root, children_only bases as <base>/*" 0 ' An absolute path is removable only inside a scratch root: .gaia/local/runs/*, dist.' _rm_whitelist_hint $'.gaia/local/runs\ttrue\ndist\tfalse' || failed=1
-  expect_helper_result "_rm_whitelist_hint: appends the extra root after the registry roots" 0 ' An absolute path is removable only inside a scratch root: dist, /tmp/claude-501/*/scratchpad/*.' _rm_whitelist_hint $'dist\tfalse' '/tmp/claude-501/*/scratchpad/*' || failed=1
-  expect_helper_result "_rm_whitelist_hint: an empty tsv still names the extra root" 0 ' An absolute path is removable only inside a scratch root: /tmp/claude-501/*/scratchpad/*.' _rm_whitelist_hint "" '/tmp/claude-501/*/scratchpad/*' || failed=1
-  expect_helper_result "_rm_whitelist_hint: an empty tsv prints nothing" 0 "" _rm_whitelist_hint "" || failed=1
+  expect_helper_result "_rm_whitelist_hint: names every root, children_only bases as <base>/*" 0 ' An absolute path is removable only inside a scratch root: .gaia/local/runs/*, dist. Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX.' _rm_whitelist_hint $'.gaia/local/runs\ttrue\ndist\tfalse' || failed=1
+  expect_helper_result "_rm_whitelist_hint: appends the extra root after the registry roots" 0 ' An absolute path is removable only inside a scratch root: dist, /tmp/claude-501/*/scratchpad/*. Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX.' _rm_whitelist_hint $'dist\tfalse' '/tmp/claude-501/*/scratchpad/*' || failed=1
+  expect_helper_result "_rm_whitelist_hint: an empty tsv still names the extra root" 0 ' An absolute path is removable only inside a scratch root: /tmp/claude-501/*/scratchpad/*. Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX.' _rm_whitelist_hint "" '/tmp/claude-501/*/scratchpad/*' || failed=1
+  expect_helper_result "_rm_whitelist_hint: with no root it prints only the GAIA temp folder sentence" 0 ' Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX.' _rm_whitelist_hint "" || failed=1
   [ "$failed" -eq 0 ]
 }
 

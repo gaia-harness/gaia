@@ -420,6 +420,8 @@ jobs:
               # them -- would report `sandbox=false` and skip the leg whose
               # install is what would have caught it at the digest check.
               - '.gaia/tests/vendor/**'
+              # The temp-dir leak check the leg's run step runs under.
+              - '.gaia/tests/tmpdir-leak-check.sh'
               # The sandbox composition suite asserts the .env deny entries the
               # settings file carries, the hooks that back them, the shared
               # operand grammar those hooks load, and the shared registration
@@ -503,10 +505,12 @@ jobs:
               # The composite action the Node setup step uses.
               - '.github/actions/**'
               # What the leg's own steps invoke: the bats installer and its
-              # vendored archive, and the bats5.sh wrapper the run step calls.
+              # vendored archive, the bats5.sh wrapper the run step calls, and
+              # the temp-dir leak check it runs under.
               - '.gaia/tests/install-bats.sh'
               - '.gaia/tests/vendor/**'
               - '.gaia/scripts/bats5.sh'
+              - '.gaia/tests/tmpdir-leak-check.sh'
             # The protected-test gate's leg. Only a change to a suite can lose a
             # protected test, a deleted suite included, so every tracked suite
             # arms it, along with the gate itself and this job's definition.
@@ -900,13 +904,13 @@ jobs:
       - if: matrix.shard == 'sandbox' && (steps.filter.outputs.sandbox == 'true' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         name: Run .gaia/tests/sandbox bats suites
         timeout-minutes: 2
-        run: bash .gaia/tests/sandbox/run-all.sh
+        run: bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/sandbox/run-all.sh
       # Runs the WHOLE suite and fails on any scenario that does not report
       # an unconditional `ok` (a `skip` counts as a failure).
       - if: matrix.shard == 'concurrency' && (steps.filter.outputs.code == 'true' || steps.filter.outputs.scoped == 'true' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         name: Run the INV-7 concurrency meter
         timeout-minutes: 2
-        run: bash .gaia/tests/concurrency/meter-gate.sh
+        run: bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/concurrency/meter-gate.sh
       # The suites fail in setup_file when commitlint is absent rather than
       # skipping, so a leg whose install silently produced nothing reds here.
       # The directory is run whole: the non-shard allowlist excuses every
@@ -914,7 +918,7 @@ jobs:
       - if: matrix.shard == 'commitlint' && (steps.filter.outputs.commitlint == 'true' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         name: Run the commitlint suites
         timeout-minutes: 2
-        run: bash .gaia/scripts/bats5.sh .gaia/tests/commitlint/
+        run: bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/scripts/bats5.sh .gaia/tests/commitlint/
       # The protected-test gate over this leg's full-history checkout. The bats
       # legs reach the same gate through shell-lint at depth 2, where it has no
       # merge base and only warns; here `--require-base` turns a checkout that

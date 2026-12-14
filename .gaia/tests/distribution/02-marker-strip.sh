@@ -12,7 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/lib/lib.sh"
 
-STAGING="$(mktemp -d -t gaia-dist-marker-XXXXXX)"
+STAGING="$(mktemp -d "${TMPDIR:-/tmp}/gaia-dist-marker.XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 
 "$HERE/lib/build-staging.sh" "$STAGING" \
@@ -34,9 +34,9 @@ fi
 
 # Build the include list the same way build-staging.sh does, then
 # filter to files that contained a start marker.
-ALL_TRACKED="$(mktemp)"
-EXCLUDE_REGEX="$(mktemp)"
-INCLUDE="$(mktemp)"
+ALL_TRACKED="$(mktemp "${TMPDIR:-/tmp}/gaia-dist-marker.XXXXXX")"
+EXCLUDE_REGEX="$(mktemp "${TMPDIR:-/tmp}/gaia-dist-marker.XXXXXX")"
+INCLUDE="$(mktemp "${TMPDIR:-/tmp}/gaia-dist-marker.XXXXXX")"
 trap 'rm -rf "$STAGING" "$ALL_TRACKED" "$EXCLUDE_REGEX" "$INCLUDE"' EXIT
 
 # Same discovery build-staging.sh uses, so this second walk reads the same
@@ -64,8 +64,8 @@ fi
 # grep once on empty input and grep would then read stdin; grep exits 1 when no
 # file matches, which here is a clean result, so only xargs' own failures stop
 # the walk.
-EXISTING="$(mktemp)"
-MARKED="$(mktemp)"
+EXISTING="$(mktemp "${TMPDIR:-/tmp}/gaia-dist-marker.XXXXXX")"
+MARKED="$(mktemp "${TMPDIR:-/tmp}/gaia-dist-marker.XXXXXX")"
 trap 'rm -rf "$STAGING" "$ALL_TRACKED" "$EXCLUDE_REGEX" "$INCLUDE" "$EXISTING" "$MARKED"' EXIT
 while IFS= read -r relative_path; do
   if [ -f "$PROJECT_ROOT/$relative_path" ]; then

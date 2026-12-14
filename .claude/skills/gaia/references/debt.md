@@ -98,7 +98,7 @@ Run the ordering command on every parse and keep the array it prints: that array
 mktemp -d <scratchpad>/gaia-debt.XXXXXX
 ```
 
-When the session lists no scratchpad, make it with `mktemp -d "${TMPDIR:-/tmp}/gaia-debt.XXXXXX"` and leave it.
+When the session lists no scratchpad, make it with `mktemp -d "${TMPDIR:-/tmp}/gaia-debt.XXXXXX"` instead.
 
 ```bash
 <the ordering command above> > "<offer directory>/backlog.json"
@@ -122,7 +122,7 @@ An issue asserts things about the tree: the dedup key's `path=`, the `file:line`
 Run the quick half of that verification here, over every candidate, from the `key.path` the ordering query already emits. Feed the probe script the written ordered backlog from `## Read and order the backlog` above on its stdin:
 
 ```bash
-bash .gaia/scripts/debt-path-probe.sh < "<offer directory>/backlog.json" > "<offer directory>/probe.json" || rm -f "<offer directory>/probe.json"
+bash .gaia/scripts/debt-path-probe.sh < "<offer directory>/backlog.json" > "<offer directory>/probe.json" || rm "<offer directory>/probe.json"
 ```
 
 It prints one JSON array with a `{number, path, status}` entry per issue, in backlog order. `status` is `gone` when the path is not in the index, so an untracked build artifact sitting at the path does not read as a live source file; `tracked` when it is; and `keyless` when the emitted `key` is `null`. A non-zero exit means no report, and the command above leaves no `probe.json` behind: say the probe could not run and annotate nothing, rather than marking every issue stale.
@@ -372,7 +372,7 @@ The parser, validation, named-set, and named-selection claim-time stops above al
 
 Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-debt`. Pass-through is mode-agnostic: worktree mode reads the same URL from the same tool result, nothing about the worktree changes the call.
 
-Then, when the run made an offer directory in the scratchpad, remove it with `rm -rf "<offer directory>"`.
+Then, when the run made an offer directory, remove it with `rm -rf "<offer directory>"`.
 
 ## Guardrails
 

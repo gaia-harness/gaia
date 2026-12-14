@@ -198,7 +198,7 @@ fi
 # already spans `/`, so `.claude/hooks/*.sh` reaches the shared libraries under
 # `lib/` as well as the top level. A second `**` pattern would only add
 # duplicate entries.
-surface_file="$(mktemp -t lint-hook-cwd-relative-loads.XXXXXX)" || {
+surface_file="$(mktemp "${TMPDIR:-/tmp}/lint-hook-cwd-relative-loads.XXXXXX")" || {
   printf 'lint-hook-cwd-relative-loads: cannot create a scratch file for the discovery, so no file was scanned\n' >&2
   exit 2
 }

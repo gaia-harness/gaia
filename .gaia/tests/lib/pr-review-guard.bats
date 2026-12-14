@@ -236,3 +236,21 @@ arm_branch_history() {
   assert_mktemp_under_tmpdir "$SCRATCH/mktemp.log"
   [ "$(grep -c -- '-d ' "$SCRATCH/mktemp.log")" -eq 2 ] || { cat "$SCRATCH/mktemp.log"; return 1; }
 }
+
+@test "a compare that fails after making its scratch folders leaves none in TMPDIR" {
+  local real_jq
+  real_jq="$(command -v jq)"
+  export TMPDIR="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$TMPDIR"
+  take_snapshot
+  printf '[]' >"$REVIEWER_OUTPUT"
+  # Fails every listing merge (`add // {}`); the first, the audit record
+  # listing's, runs after both scratch folders exist and before either inline
+  # removal, so only the EXIT trap can remove them.
+  printf '#!/usr/bin/env bash\nfor argument in "$@"; do [ "$argument" != "add // {}" ] || exit 1; done\nexec "%s" "$@"\n' "$real_jq" >"$BATS_TEST_TMPDIR/bin/jq"
+  chmod +x "$BATS_TEST_TMPDIR/bin/jq"
+
+  run compare_after
+  [ "$status" -ne 0 ]
+  [ -z "$(ls -A "$TMPDIR")" ] || { ls -A "$TMPDIR"; return 1; }
+}

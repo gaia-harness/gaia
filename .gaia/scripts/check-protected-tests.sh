@@ -130,7 +130,7 @@ protected_names() {
   '
 }
 
-scratch_directory="$(mktemp -d)" || { printf '%s: cannot create a scratch directory\n' "$PROGRAM_NAME" >&2; exit 2; }
+scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/check-protected-tests.XXXXXX")" || { printf '%s: cannot create a scratch directory\n' "$PROGRAM_NAME" >&2; exit 2; }
 trap 'rm -rf "$scratch_directory"' EXIT
 
 # Only a suite that differs from the base can have lost a test.

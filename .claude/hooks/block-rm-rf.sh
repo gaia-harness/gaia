@@ -32,6 +32,11 @@
 #   (<temp root>/claude-<uid>/.../scratchpad/<child>), which Claude Code itself
 #   tells every session to use for temporary files; `_rm_in_session_scratchpad`
 #   owns the shape and `main` derives the roots.
+#   Beside both, a folder a GAIA run made with `mktemp -d
+#   "${TMPDIR:-/tmp}/gaia-<word>.XXXXXX"` when its session lists no scratchpad:
+#   a direct child of TMPDIR or /tmp named by that template, never TMPDIR, a
+#   physical ancestor of it, or anything deeper.
+#   `_rm_in_gaia_temporary_folder` owns the shape.
 #
 # Each entry is whitelisted in both its relative and its absolute spelling, so
 # `rm -rf /path/to/repo/dist` is allowed exactly as `rm -rf dist` is. The absolute
@@ -300,12 +305,57 @@ _rm_in_session_scratchpad() {
   return 1
 }
 
+# _rm_in_gaia_temporary_folder <token> <tmpdir>
+# True when <token> is a folder a GAIA run made with `mktemp -d
+# "${TMPDIR:-/tmp}/gaia-<word>.XXXXXX"` when the session lists no scratchpad: a
+# direct child of <tmpdir> or of /tmp whose name is that template. /tmp counts
+# even when <tmpdir> names another folder. Nothing deeper matches, and neither
+# does any other name. The parent is compared by its physical path, so a symlinked
+# parent that leads elsewhere does not match, and a token that is itself a symlink
+# never matches. <tmpdir> and its physical ancestors never match, even when the
+# name fits the template (a TMPDIR made with the same template under /tmp, or a
+# TMPDIR inside such a folder). A `..` segment never reaches this helper, because
+# the traversal arm in `main` denies it first.
+_rm_in_gaia_temporary_folder() {
+  local token="$1" temporary_directory="$2" name parent parent_physical root root_physical temporary_physical
+  local template='^gaia-[a-z0-9]+(-[a-z0-9]+)*\.[A-Za-z0-9]{6}$'
+  while [[ "$token" == */ ]]; do
+    token=${token%/}
+  done
+  [[ "$token" == /?* ]] || return 1
+  name=${token##*/}
+  [[ "$name" =~ $template ]] || return 1
+  [[ ! -L "$token" ]] || return 1
+  parent=${token%/*}
+  [[ -n "$parent" ]] || return 1
+  parent_physical="$(cd -P -- "$parent" 2>/dev/null && pwd -P)" || return 1
+  [[ "$parent_physical" != / ]] || return 1
+  # Compared by inode, not spelling: a case-insensitive disk takes another case of
+  # the name as the same folder. A TMPDIR that does not exist yet walks up its own
+  # spelling instead.
+  if [[ -n "$temporary_directory" ]]; then
+    temporary_physical="$(cd -P -- "$temporary_directory" 2>/dev/null && pwd -P)" \
+      || temporary_physical=$temporary_directory
+    while [[ "$temporary_physical" == /?* ]]; do
+      [[ "$temporary_physical" -ef "$token" ]] && return 1
+      temporary_physical=${temporary_physical%/*}
+    done
+  fi
+  for root in "$temporary_directory" /tmp; do
+    [[ -n "$root" ]] || continue
+    root_physical="$(cd -P -- "$root" 2>/dev/null && pwd -P)" || continue
+    [[ "$parent_physical" == "$root_physical" ]] && return 0
+  done
+  return 1
+}
+
 # _rm_whitelist_hint <whitelist_tsv> [<extra_root>]
 # The next step for an absolute-path deny: the scratch roots an absolute spelling may
 # remove, read from the same list `_rm_whitelisted_absolute` matches against, so the
 # message and the allow cannot disagree. <extra_root> is the session scratchpad's display
-# form, appended last. Prints nothing when both are empty, leaving the bare deny text
-# rather than a hint naming no root.
+# form, appended last. The hint always ends by naming the GAIA temp folder
+# `_rm_in_gaia_temporary_folder` allows, which is removable whole but holds no
+# removable path.
 _rm_whitelist_hint() {
   local tsv="$1" extra_root="${2:-}" base children_only roots=""
   if [[ -n "$tsv" ]]; then
@@ -319,8 +369,8 @@ _rm_whitelist_hint() {
     done <<<"$tsv"
   fi
   [[ -n "$extra_root" ]] && roots="${roots:+$roots, }$extra_root"
-  [[ -n "$roots" ]] || return 0
-  printf ' An absolute path is removable only inside a scratch root: %s.' "$roots"
+  [[ -n "$roots" ]] && printf ' An absolute path is removable only inside a scratch root: %s.' "$roots"
+  printf '%s' " Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX."
 }
 
 # _rm_repository_relative_hint <token> <repository_root>...
@@ -743,6 +793,9 @@ main() {
         continue
       fi
       if _rm_in_session_scratchpad "$token" "$user_id" "$temporary_root" "$temporary_root_alias"; then
+        continue
+      fi
+      if _rm_in_gaia_temporary_folder "$token" "${TMPDIR:-}"; then
         continue
       fi
 

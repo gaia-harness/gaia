@@ -26,7 +26,7 @@ _audit_scope_wiki_records() {
   [ -n "$globs" ] || return 0
   git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || return 0
 
-  pages_file="$(mktemp)" || return 1
+  pages_file="$(mktemp "${TMPDIR:-/tmp}/audit-scope-wiki.XXXXXX")" || return 1
   local listed_commit="${treeish:-$page_base}"
   git -C "$root" ls-files -z -- ':(top)wiki/' > "$pages_file" || status=1
   if [ -n "$listed_commit" ]; then
