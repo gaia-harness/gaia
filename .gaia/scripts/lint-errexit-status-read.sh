@@ -371,7 +371,7 @@ sh_files=(${GAIA_GUARD_SCAN_FILES[@]+"${GAIA_GUARD_SCAN_FILES[@]}"})
 # for a failed discovery, a failed sort, and a scratch file that could not be
 # created, and the line held here is what names which.
 githook_files=()
-githook_error_file="$(mktemp -t gaia-errexit-githooks-XXXXXX)"
+githook_error_file="$(mktemp "${TMPDIR:-/tmp}/gaia-errexit-githooks.XXXXXX")"
 if gaia_guard_scan_files lint-errexit-status-read githooks 2>"$githook_error_file"; then
   githook_files=(${GAIA_GUARD_SCAN_FILES[@]+"${GAIA_GUARD_SCAN_FILES[@]}"})
   # A success says nothing on stderr except a delta-mode skip notice, which must reach the run output.

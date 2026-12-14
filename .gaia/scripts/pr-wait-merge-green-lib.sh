@@ -84,7 +84,7 @@ EOF
 # non-zero, as it does while a check is pending.
 required_checks_green() {
   local answer standard_error_file filter="$DECLARED_REQUIRED as \$declared | $GREEN_JQ"
-  standard_error_file=$(mktemp)
+  standard_error_file=$(mktemp "${TMPDIR:-/tmp}/pr-wait-merge.XXXXXX")
   if [ -n "$REPO" ]; then
     answer=$(gh pr checks "$PR" --repo "$REPO" --required --json name,bucket \
       --jq "$filter" 2>"$standard_error_file")

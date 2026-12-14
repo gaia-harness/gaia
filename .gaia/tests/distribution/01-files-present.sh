@@ -16,7 +16,7 @@ source "$HERE/lib/lib.sh"
 require_command jq "jq required for manifest parsing; install via 'brew install jq'"
 require_command rsync "rsync required for staging build"
 
-STAGING="$(mktemp -d -t gaia-dist-presence-XXXXXX)"
+STAGING="$(mktemp -d "${TMPDIR:-/tmp}/gaia-dist-presence.XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 
 "$HERE/lib/build-staging.sh" "$STAGING" \

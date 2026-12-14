@@ -189,7 +189,7 @@ gaia_guard_scan_files() {
 
   local scan_temporary_file sorted_temporary_file name status seen scan_file
 
-  scan_temporary_file="$(mktemp -t gaia-guard-scan-XXXXXX)" || {
+  scan_temporary_file="$(mktemp "${TMPDIR:-/tmp}/gaia-guard-scan.XXXXXX")" || {
     printf '%s: ERROR: could not create a scratch file for the scan surface; nothing was scanned\n' "$label" >&2
     return 3
   }
@@ -225,7 +225,7 @@ gaia_guard_scan_files() {
     fi
   done
 
-  sorted_temporary_file="$(mktemp -t gaia-guard-sort-XXXXXX)" || {
+  sorted_temporary_file="$(mktemp "${TMPDIR:-/tmp}/gaia-guard-sort.XXXXXX")" || {
     rm -f "$scan_temporary_file"
     printf '%s: ERROR: could not create a scratch file to sort the scan surface; nothing was scanned\n' "$label" >&2
     return 3

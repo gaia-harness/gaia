@@ -270,7 +270,7 @@ detect_jobs() {
 JOBS="$(detect_jobs)"
 
 # Per-worker logs. Removed on every exit path, including the failing one.
-LINT_TEMPORARY_DIRECTORY="$(mktemp -d "${RUNNER_TEMP:-/tmp}/shell-lint.XXXXXX")"
+LINT_TEMPORARY_DIRECTORY="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/shell-lint.XXXXXX")"
 trap 'rm -rf "$LINT_TEMPORARY_DIRECTORY"' EXIT
 
 # Run one shellcheck pass over a file list, split across $JOBS concurrent

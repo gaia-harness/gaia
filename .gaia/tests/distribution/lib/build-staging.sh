@@ -51,7 +51,7 @@ fi
 # Phase 1; Stage. Mirrors release.yml's "Stage release tree" step. Named rather
 # than cited by line, because a line range into another file goes stale the
 # first time that file gains a line and nothing recounts it.
-SCRATCH="$(mktemp -d -t gaia-dist-stage-XXXXXX)"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/gaia-dist-stage.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT
 ALL_TRACKED="$SCRATCH/all-tracked.txt"
 EXCLUDE_REGEX="$SCRATCH/exclude-regex.txt"
