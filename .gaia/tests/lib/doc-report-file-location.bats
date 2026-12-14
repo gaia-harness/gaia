@@ -2,7 +2,7 @@
 # Doc pin for where a dispatched agent's report file goes. In a linked
 # worktree `.gaia/local` and `.notebook` are symlinks into the main checkout,
 # so worktree isolation refuses an agent's Write there; the dispatch rule names
-# the session scratchpad (or a `mktemp -d` directory) instead.
+# the session scratchpad (or a removed `mktemp -d` folder) instead.
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 
@@ -20,6 +20,7 @@ assert_pinned() {
 }
 
 @test "the dispatch rule puts the report file in the scratchpad, never under .gaia/local or .notebook" {
-  assert_pinned "$RULE" 'Put the file in the session'"'"'s scratchpad directory, or a `mktemp -d` directory when the session lists none, never under `.gaia/local` or `.notebook`'
+  assert_pinned "$RULE" 'Put the file in the session'"'"'s scratchpad directory, never under `.gaia/local` or `.notebook`'
+  assert_pinned "$RULE" 'When the session lists no scratchpad, make a folder with `mktemp -d "${TMPDIR:-/tmp}/gaia-dispatch.XXXXXX"` and remove it with `rm -rf <its printed path>` once the file is classified.'
   assert_pinned "$RULE" 'so worktree isolation refuses the agent'"'"'s Write there.'
 }

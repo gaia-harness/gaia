@@ -564,6 +564,38 @@ t' || failed=1
   [ "$failed" -eq 0 ]
 }
 
+@test "a GAIA temp folder is removable only as a direct child of TMPDIR or /tmp named by its template" {
+  local failed=0 temporary_directory elsewhere tmp_child templated_tmpdir
+  # A headless run with no scratchpad makes its folder with
+  # `mktemp -d "${TMPDIR:-/tmp}/gaia-<word>.XXXXXX"` and removes it at its end.
+  # The arm compares physical paths, so every row here uses real directories.
+  temporary_directory="$BATS_TEST_TMPDIR/root"
+  elsewhere="$BATS_TEST_TMPDIR/elsewhere"
+  mkdir -p "$temporary_directory/gaia-debt.Ab12Cd/sub" "$temporary_directory/other-debt.Ab12Cd" "$elsewhere/gaia-debt.Ab12Cd"
+  ln -s "$elsewhere" "$temporary_directory/gaia-link.Ab12Cd"
+  tmp_child="$(mktemp -d /tmp/gaia-blockrmrf.XXXXXX)"
+  templated_tmpdir="$(mktemp -d /tmp/gaia-blockrmrf.XXXXXX)"
+  export TMPDIR="$temporary_directory/"
+
+  expect_rm_verdict "a templated child of TMPDIR is allowed" allow "rm -rf $temporary_directory/gaia-debt.Ab12Cd" || failed=1
+  expect_rm_verdict "a templated child of TMPDIR with a trailing slash is allowed" allow "rm -rf $temporary_directory/gaia-debt.Ab12Cd/" || failed=1
+  # mktemp prints this doubled slash when TMPDIR ends in one, as macOS's does.
+  expect_rm_verdict "a templated child of TMPDIR spelled with mktemp's doubled slash is allowed" allow "rm -rf $temporary_directory//gaia-debt.Ab12Cd" || failed=1
+  expect_rm_verdict "a templated child of /tmp is allowed" allow "rm -rf $tmp_child" || failed=1
+  expect_rm_verdict "a path inside a templated folder is denied" deny "rm -rf $temporary_directory/gaia-debt.Ab12Cd/sub" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "a child of TMPDIR without the gaia- prefix is denied" deny "rm -rf $temporary_directory/other-debt.Ab12Cd" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "a child of TMPDIR whose suffix is not six characters is denied" deny "rm -rf $temporary_directory/gaia-debt.Ab12" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "a glob in the template's place is denied" deny "rm -rf $temporary_directory/gaia-*.Ab12Cd" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "TMPDIR itself is denied" deny "rm -rf $temporary_directory" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "a template-shaped name outside TMPDIR and /tmp is denied" deny "rm -rf $elsewhere/gaia-debt.Ab12Cd" 'rm -rf of absolute path' || failed=1
+  expect_rm_verdict "a templated name that is a symlink is denied" deny "rm -rf $temporary_directory/gaia-link.Ab12Cd" 'rm -rf of absolute path' || failed=1
+  export TMPDIR="$templated_tmpdir"
+  expect_rm_verdict "TMPDIR itself is denied when its own name fits the template under /tmp" deny "rm -rf $templated_tmpdir" 'rm -rf of absolute path' || failed=1
+
+  rmdir "$tmp_child" "$templated_tmpdir"
+  [ "$failed" -eq 0 ]
+}
+
 @test "the deny message names each flag as given" {
   local failed=0
   # the deny text names the flags actually given:
