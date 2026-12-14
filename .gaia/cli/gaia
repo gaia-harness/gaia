@@ -28773,6 +28773,8 @@ var sleep = async (context, milliseconds) => new Promise((resolve) => {
 });
 var BACKGROUND_POLL_MILLISECONDS = 100;
 var MAXIMUM_BACKGROUND_POLLS = 600;
+var SHELL_COMMAND = /^(?:\S*\/)?(?:ba)?sh(?: -\S+)* (\/.*)$/u;
+var SCRIPT_PATH = /^.*?\.sh(?= |$)/u;
 var runsInRoot = (effects, pid, roots) => {
   const environment = effects.readFile(`/proc/${pid}/environ`);
   if (environment !== void 0) {
@@ -28792,15 +28794,23 @@ var waitForHookScripts = async (effects, {
   mainRoot,
   temporaryRoot
 }) => {
-  const machineryPrefixes = spellings(machineryRoot).map((root) => `${root}/`);
-  const fromMain = spellings(mainRoot).flatMap(
-    (root) => [
+  const under = (root, ...scripts) => spellings(root).flatMap(
+    (spelled2) => scripts.flatMap((script2) => spellings(path12.join(spelled2, script2)))
+  );
+  const hookScripts = /* @__PURE__ */ new Set([
+    ...under(machineryRoot, ".gaia/scripts/usage-flush.sh"),
+    ...under(
+      mainRoot,
       ".gaia/scripts/state-reaper.sh",
       ".gaia/scripts/notebook/reconcile.sh"
-    ].map((script2) => path12.join(root, script2))
-  );
+    )
+  ]);
   const roots = spellings(temporaryRoot);
-  const isHookScript = (line) => machineryPrefixes.some((prefix) => line.includes(prefix)) && line.includes("/.gaia/scripts/usage-flush.sh") || fromMain.some((script2) => line.includes(script2));
+  const isHookScript = (line) => {
+    const operand = SHELL_COMMAND.exec(line)?.[1] ?? "";
+    const script2 = SCRIPT_PATH.exec(operand)?.[0];
+    return script2 !== void 0 && spellings(script2).some((spelled2) => hookScripts.has(spelled2));
+  };
   const isOurs = /* @__PURE__ */ new Map();
   let running = [];
   for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {

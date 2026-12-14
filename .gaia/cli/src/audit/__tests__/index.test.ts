@@ -1238,43 +1238,62 @@ describe('the run temp root', () => {
     expect(output.stderr).toContain(`kept temp root ${TEMP_ROOT}`);
   });
 
-  test('a hook script run from the real path of a main checkout named through a symlink is waited for, its environment read from /proc', async () => {
-    const real = temporaryDirectory();
-    const link = path.join(temporaryDirectory(), 'main-link');
+  test('a process that names a hook script without running it does not hold the removal', async () => {
+    const effects = passingEffects((call) =>
+      call.command === 'ps' ? ok(`4242 /usr/bin/less ${REAPER}\n`) : undefined
+    );
 
-    symlinkSync(real, link);
-    let listings = 0;
-    const effects = fakeEffects({
-      onRun: (call) => {
-        if (call.command !== 'ps') return undefined;
-        listings += 1;
+    await runAudit(effects, OPTIONS, async () => {});
 
-        return ok(
-          listings < 2 ?
-            `7 bash ${realpathSync(real)}/.gaia/scripts/state-reaper.sh\n`
-          : ''
-        );
-      },
-    });
-
-    effects.files.set('/proc/7/environ', `HOME=/h\0TMPDIR=${TEMP_ROOT}\0`);
-
-    effects.setTimer = (_ms, callback) => {
-      queueMicrotask(callback);
-
-      return vi.fn();
-    };
-
-    await expect(
-      waitForHookScripts(effects, {
-        machineryRoot: '/machinery',
-        mainRoot: link,
-        temporaryRoot: TEMP_ROOT,
-      })
-    ).resolves.toEqual([]);
-    expect(listings).toBe(2);
-    expect(effects.runs.some((run) => run.args.includes('-E'))).toBe(false);
+    expect(isRootRemoved(effects)).toBe(true);
   });
+
+  test.each(['symlink', 'real path'])(
+    'a hook script is waited for when the main checkout is named by its %s and the script by the other spelling',
+    async (named) => {
+      const real = temporaryDirectory();
+      const link = path.join(temporaryDirectory(), 'main-link');
+
+      symlinkSync(real, link);
+      mkdirSync(path.join(real, '.gaia/scripts'), {recursive: true});
+      writeFileSync(path.join(real, '.gaia/scripts/state-reaper.sh'), '');
+      const [mainRoot, spelled] =
+        named === 'symlink' ?
+          [link, realpathSync(real)]
+        : [realpathSync(real), link];
+      let listings = 0;
+      const effects = fakeEffects({
+        onRun: (call) => {
+          if (call.command !== 'ps') return undefined;
+          listings += 1;
+
+          return ok(
+            listings < 2 ?
+              `7 bash ${spelled}/.gaia/scripts/state-reaper.sh\n`
+            : ''
+          );
+        },
+      });
+
+      effects.files.set('/proc/7/environ', `HOME=/h\0TMPDIR=${TEMP_ROOT}\0`);
+
+      effects.setTimer = (_ms, callback) => {
+        queueMicrotask(callback);
+
+        return vi.fn();
+      };
+
+      await expect(
+        waitForHookScripts(effects, {
+          machineryRoot: '/machinery',
+          mainRoot,
+          temporaryRoot: TEMP_ROOT,
+        })
+      ).resolves.toEqual([]);
+      expect(listings).toBe(2);
+      expect(effects.runs.some((run) => run.args.includes('-E'))).toBe(false);
+    }
+  );
 
   test('--keep-temp keeps it and names it on stderr', async () => {
     const effects = passingEffects();

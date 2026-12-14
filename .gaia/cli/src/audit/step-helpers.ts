@@ -150,6 +150,12 @@ const BACKGROUND_POLL_MILLISECONDS = 100;
 // hold the run open for good.
 const MAXIMUM_BACKGROUND_POLLS = 600;
 
+// A shell, its options, then the absolute path it runs and that script's
+// arguments. An editor or pager holding a script open is not running it.
+const SHELL_COMMAND = /^(?:\S*\/)?(?:ba)?sh(?: -\S+)* (\/.*)$/u;
+// Ends at the first `.sh` that closes a word, since a root can hold spaces.
+const SCRIPT_PATH = /^.*?\.sh(?= |$)/u;
+
 /**
  * Whether process `pid` runs with one of `roots` as `TMPDIR`, or hides its
  * environment. Linux exposes a process's environment as a file; macOS `ps -E`
@@ -193,7 +199,8 @@ const runsInRoot = (
  * Waits for the scripts a model child's hooks leave running with this run's
  * temp root as `TMPDIR`; returns the command lines of any still running when
  * the wait gives up. Found by command line, since each hook leads a process
- * group of its own and the child's group never holds them, then kept only when
+ * group of its own and the child's group never holds them: a shell whose script
+ * resolves to one of these, however either path spells its root. Then kept only when
  * the process's own `TMPDIR` is this root or cannot be read, so another
  * session's reaper or another run's flusher holds this one only when macOS
  * hides its environment. The flusher runs from the
@@ -207,18 +214,29 @@ export const waitForHookScripts = async (
     temporaryRoot,
   }: {machineryRoot: string; mainRoot: string; temporaryRoot: string}
 ): Promise<string[]> => {
-  const machineryPrefixes = spellings(machineryRoot).map((root) => `${root}/`);
-  const fromMain = spellings(mainRoot).flatMap((root) =>
-    [
+  const under = (root: string, ...scripts: string[]): string[] =>
+    spellings(root).flatMap((spelled) =>
+      scripts.flatMap((script) => spellings(path.join(spelled, script)))
+    );
+  const hookScripts = new Set([
+    ...under(machineryRoot, '.gaia/scripts/usage-flush.sh'),
+    ...under(
+      mainRoot,
       '.gaia/scripts/state-reaper.sh',
-      '.gaia/scripts/notebook/reconcile.sh',
-    ].map((script) => path.join(root, script))
-  );
+      '.gaia/scripts/notebook/reconcile.sh'
+    ),
+  ]);
   const roots = spellings(temporaryRoot);
-  const isHookScript = (line: string): boolean =>
-    (machineryPrefixes.some((prefix) => line.includes(prefix)) &&
-      line.includes('/.gaia/scripts/usage-flush.sh')) ||
-    fromMain.some((script) => line.includes(script));
+
+  const isHookScript = (line: string): boolean => {
+    const operand = SHELL_COMMAND.exec(line)?.[1] ?? '';
+    const script = SCRIPT_PATH.exec(operand)?.[0];
+
+    return (
+      script !== undefined &&
+      spellings(script).some((spelled) => hookScripts.has(spelled))
+    );
+  };
   // A pid's environment never changes, so each is read once.
   const isOurs = new Map<string, boolean>();
   let running: string[] = [];
