@@ -1278,7 +1278,7 @@ commit_report() {
     git -C "$1" update-ref "refs/gaia/autonomy-held/$commit" "$commit" || return 1
     state=$(head_state "$1" "$commit" "$2") || return 1
     log_change "$1" "Protected commit held" "$1/$2 commit $commit holds ${state% *} trusted ${4% *}"
-    VIOLATIONS="$VIOLATIONS"$'\n'"- $1/$2: commit $commit changes it and nothing explains that commit. The branch still carries it, so the park does not push it; a human drops it, or accepts it: with the switch off, run git -C $quoted update-ref -d refs/gaia/autonomy-held/$commit and, for each protected file it changes, git -C $quoted restore --source=HEAD --staged --worktree -- $(printf '%q' "$2") before turning the switch on again (in the same epoch the next sweep holds the commit again)"
+    VIOLATIONS="$VIOLATIONS"$'\n'"- $1/$2: commit $commit changes it and nothing explains that commit. The branch still carries it, so the park does not push it; a human drops it, or accepts it with the switch off: git -C $quoted update-ref -d refs/gaia/autonomy-held/$commit, then git -C $quoted restore --source=HEAD --staged --worktree -- $(printf '%q' "$2") and the same for every other protected file the commit changes (accepted while the switch is live in the same epoch, the next sweep holds it again)"
   done
 }
 
