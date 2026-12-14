@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# PreToolUse hook (AskUserQuestion, Edit, Write, MultiEdit, NotebookEdit,
-# Bash, Monitor): while the autonomy switch is live, deny every
-# AskUserQuestion with what to do instead, and deny every write to a file that
-# governs the harness itself. With the switch off it allows every call and
-# says nothing, except as Fail mode says.
+# PreToolUse hook (AskUserQuestion, Edit, Write, MultiEdit, NotebookEdit):
+# while the autonomy switch is live, deny every AskUserQuestion with what to do
+# instead, and deny an edit tool's write to a file that governs the harness
+# itself. With the switch off it allows every call and says nothing.
 #
 # WHY DENY. An unattended run has nobody to answer a question, so the call
 # would stall the run; a denial reaches Claude at once with the answer or the
@@ -23,100 +22,84 @@
 #      log never misses a decision Claude was told to take.
 # A call with no readable `questions` array parks.
 #
-# SELF-GOVERNING EDITS. Edit, Write, MultiEdit (`file_path`), NotebookEdit
-# (`notebook_path`) and a Bash or Monitor command that writes a path in the
-# protected set (autonomy_protected_globs) are denied with the park command.
-# A Bash or Monitor command stopped at the expansion bound or a self-naming
-# value (`P=$P`, autonomy-assignments.sh) in which no reading finds a protected
-# write is denied with a retry by Edit or Write instead (deny_unverified).
-# Each path is resolved physically (physical_path), then made relative to the
-# checkout holding it (autonomy_relative_path, then sibling_tree for a linked
-# worktree of the same main checkout outside it), so every linked worktree's
-# copy of a protected file is protected too. A Bash or Monitor command
-# lib/autonomy-clearance.sh clears (no write in its text, and none an expansion
-# can assemble) skips the reading below; any other is read one
-# statement at a time (lib/autonomy-statements.sh), each with the scan
-# block-audit-loop-write.sh uses (a redirect into the path, or a write verb
-# outside quotes in the statement naming it; on an unsound reading, any write
-# spelling), and whole with lib/bash-write-target.sh. A statement that only
-# reads or quotes a protected path passes beside a write elsewhere on the line.
-# An unreadable protected set denies every write this arm reads.
+# SELF-GOVERNING EDITS. An Edit, Write or MultiEdit `file_path`, or a
+# NotebookEdit `notebook_path`, is resolved physically (physical_path, so a
+# symlink alias resolves to its target), made relative to the checkout holding
+# it (autonomy_relative_path, then sibling_tree for a linked worktree of the
+# same main checkout outside it) and matched against the whole protected set
+# (autonomy_protected_globs). A match is denied with the park command, so the
+# write never happens. An unreadable protected set denies every edit.
 #
-# HONEST LIMITS. The Bash arm inherits both parsers' limits (their headers name
-# them): a path in a variable not set by a plain assignment earlier in the
-# same command, a path built by command substitution (`$(...)` or backticks),
-# reached by a `cd` and a relative
-# name, or written through `eval` or an interpreter script passes. So does a
-# path named through a `${NAME}` followed by a name character (`${P}hooks/h.sh`)
-# or any other `${...}` form (`${P%/}/h.sh`) when the variable's value is not
-# protected and is not a directory whose every entry is protected (such as
-# `.claude/hooks`). So
-# does a path one statement reads into a file another statement's writer reads,
-# as it would across two calls. A line the statement reading cannot split (its
-# header names the shapes), or one the expansion stops on (past its bound, or a
-# self-naming value such as `P=$P`), is read whole, its
-# assignment values and the words naming them included, so a read beside a
-# write there is still denied; once that reading cannot finish, a command
-# that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling names one of
-# the guarded spellings (lib/autonomy-guarded-spellings.sh), so a symlink alias to a protected file passes on every arm. The spellings match case-sensitively, so on a case-insensitive filesystem a differently cased spelling of a protected path (`claude.local.md`) passes on every arm. A `git checkout
-# <ref> -- <file>`, `git restore` or `git apply` that rewrites a protected file
-# carries no redirect and no write verb, so it passes too. A `cp` or `mv` that only reads a protected path is denied: the verb is
-# armed and the direction is not parsed, the over-deny being the safe side.
+# This arm is a pre-deny, not the guarantee: Bash, Monitor and any path this
+# match misses (a differently cased spelling on a case-insensitive filesystem)
+# are judged by their effect on disk in autonomy-sweep.sh.
 #
-# Fail mode: a spellings library (lib/autonomy-guarded-spellings.sh) the gate
-# cannot load refuses every call with exit 2, switch off and ordinary calls
-# included, because the raw pre-filter cannot run without it. Any other library
-# the gate cannot load refuses with exit 2 only a call the pre-filter admits,
-# and an arm's own library only while the switch is live. The one exception,
-# for any library this hook sources, is a merge, rebase, cherry-pick or revert
-# that conflicts in it, where allow_library_conflict_repair or load_autonomy_library allows a fixed
-# repair set. A missing jq refuses
-# only a call whose tool_input names a guarded spelling (never a bare
-# AskUserQuestion: with jq absent the switch reads as off, so it is allowed). A
-# Bash or Monitor scan that fails or outruns AUTONOMY_GATE_SCAN_DEADLINE_SECONDS
-# is denied with deny_unverified. A hook that still times out, crashes or
-# prints bad output is refused by its registration's onFailure "block". A deny
-# is JSON on stdout with exit 0.
+# Fail mode: once a switch file exists, a missing jq refuses every call with
+# exit 2 (an AskUserQuestion included: without jq the switch cannot be read,
+# and reading it as off would turn the gate off) and tells Claude to stop, not
+# park; a library the gate cannot load refuses too, unless jq reads the switch
+# as off. A hook that times out, crashes or prints bad output is refused by
+# its registration's onFailure "block". A deny is JSON on stdout with exit 0.
 #
 # Bash 3.2 compatible.
 set -euo pipefail
 
-payload=$(cat)
-
 _gate_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gate_directory" != "${BASH_SOURCE[0]}" ] || _gate_directory=.
 
-# Raw pre-filter, before any fork: every call this hook can bind names the
-# AskUserQuestion tool or, in its tool_input, one of the spellings is_protected
-# arms on (the harness writes `/` unescaped, though JSON allows `\/`), so the
-# ordinary Bash call stops here. A Bash or Monitor command that may assemble one
-# from a plain assignment (gaia_autonomy_may_assemble_guarded_spelling) goes on
-# to the Bash arm too. The spellings are matched against the payload
-# from the tool_input key on, because the fields before it (transcript_path,
-# cwd) are paths under `.claude/` on every call; a payload without the key is
-# matched whole. With the spellings' library unloadable the pre-filter is
-# skipped rather than allowing, so the load below refuses the call.
-_gate_region=${payload#*\"tool_input\"}
-set +e
-# shellcheck source=/dev/null
-[ -f "$_gate_directory/lib/autonomy-guarded-spellings.sh" ] && . "$_gate_directory/lib/autonomy-guarded-spellings.sh" 2>/dev/null
-set -e
-case "$payload" in
-  *AskUserQuestion*) ;;
-  *)
-    if type gaia_autonomy_names_guarded_spelling >/dev/null 2>&1 &&
-      ! gaia_autonomy_names_guarded_spelling "$_gate_region" &&
-      ! { [[ "$payload" =~ \"tool_name\":\ ?\"(Bash|Monitor)\" ]] &&
-        gaia_autonomy_may_assemble_guarded_spelling "$_gate_region"; }; then
-      exit 0
-    fi
-    ;;
-esac
+# Switch-off fast exit: no library, and the payload is only drained, as in
+# autonomy-sweep.sh: an unread payload past the pipe buffer gives Claude Code
+# an EPIPE that onFailure "block" may turn into a refused call. The tree is
+# the one holding this script. Its own .gaia/local answers only when it is a
+# symlink, as a linked worktree's link to the main checkout's is (a dangling
+# one does not), or the tree is the main checkout (`.git` a directory); any
+# other tree takes the resolver below.
+_gate_root="$_gate_directory/../.."
+_gate_switch="$_gate_root/.gaia/local/protected/autonomy.json"
+
+# switch_cannot_be_live <file>: rc 0 when its bytes cannot read as a live
+# switch (autonomy-lib.sh reads them properly). A backslash could spell a key,
+# a second expires_at could be the one jq keeps, and with jq missing a present
+# file refuses, so none of them counts. expires_at is ISO-8601 UTC, so its
+# digits compare as one number; `date` forks only for a file that may be live.
+# The same check sits in autonomy-sweep.sh and autonomy-session-start.sh: a
+# shared file would be a library load on every call.
+switch_cannot_be_live() {
+  local content='' live='"enabled"[[:space:]]*:[[:space:]]*true'
+  local expiry='"expires_at"[[:space:]]*:[[:space:]]*"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)"'
+  command -v jq >/dev/null 2>&1 || return 1
+  IFS= read -r -d '' content 2>/dev/null <"$1" || true
+  [[ "$content" != *\\* ]] || return 1
+  [[ "$content" =~ $live ]] || return 0
+  [[ "$content" =~ $expiry && "${content#*expires_at}" != *expires_at* ]] || return 1
+  expiry=${BASH_REMATCH[1]//[!0-9]/}
+  [ "$expiry" -le "$(date -u +%Y%m%d%H%M%S)" ]
+}
+
+_gate_trusted=false
+# -d follows the link, so a dangling one is not trusted.
+if [ -d "$_gate_root/.gaia/local" ] && { [ -L "$_gate_root/.gaia/local" ] || [ -d "$_gate_root/.git" ]; }; then
+  _gate_trusted=true
+  if [ ! -e "$_gate_switch" ] || switch_cannot_be_live "$_gate_switch"; then
+    cat >/dev/null 2>&1
+    exit 0
+  fi
+fi
+
+payload=$(cat)
 
 _gate_scripts="$_gate_directory/../../.gaia/scripts"
-# The protected set's data file and the package registry it joins are read
-# from the tree this hook runs from, so both halves come from one checkout.
-_gate_tree=$(cd -P -- "$_gate_directory/../.." 2>/dev/null && pwd -P) || _gate_tree=''
+
+# refuse_unloadable <file>: the fail-loud refusal, skipped when jq reads the
+# known switch file as off, so a broken library cannot hold a run whose switch
+# expired. What jq reads as off here autonomy-lib.sh reads as off too.
+refuse_unloadable() {
+  if [ -n "$_gate_switch" ] && command -v jq >/dev/null 2>&1; then
+    jq -e '.enabled == true and ((.expires_at | strings | fromdateiso8601?) // 0) > now' "$_gate_switch" >/dev/null 2>&1 || exit 0
+  fi
+  printf 'BLOCKED: autonomy-gate.sh cannot load %s, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "${1##*/}" >&2
+  exit 2
+}
 
 # load <file> <function>: source a library, refusing loudly when it is gone.
 load() {
@@ -124,137 +107,43 @@ load() {
   # shellcheck source=/dev/null
   [ -f "$1" ] && . "$1" 2>/dev/null
   set -e
-  type "$2" >/dev/null 2>&1 && return 0
-  local cwd_pattern='"cwd": ?"([^"\\]+)"' operation='' library
-  library=$(grep -F "/${1##*/}" <<<"$_gate_conflict_libraries") || library=''
-  if [ -n "$library" ] && [[ "$payload" =~ $cwd_pattern ]]; then operation=$(operation_in_progress "${BASH_REMATCH[1]}"); fi
-  refuse_unloadable "$1" "$operation" "$library"
+  type "$2" >/dev/null 2>&1 || refuse_unloadable "$1"
 }
 
-# operation_in_progress <tree>: print the merge, rebase, cherry-pick or revert
-# in progress in the tree, nothing when none is.
-operation_in_progress() {
-  local candidate
-  for candidate in merge:MERGE_HEAD rebase:REBASE_HEAD cherry-pick:CHERRY_PICK_HEAD revert:REVERT_HEAD; do
-    ! git -C "$1" rev-parse -q --verify "${candidate#*:}" >/dev/null 2>&1 || { printf '%s' "${candidate%%:*}"; return 0; }
-  done
-}
+# Any other tree finds the switch through the main checkout, whatever its own
+# .gaia/local holds: autonomy-lib.sh reads the main checkout's. Until it is
+# found no switch file is known, so a library that will not load refuses.
+if [ "$_gate_trusted" != true ]; then
+  _gate_switch=''
+  load "$_gate_scripts/main-root-lib.sh" gaia_resolve_main_root
+  _gate_main=$(gaia_resolve_main_root "$_gate_root" 2>/dev/null) || exit 0
+  [ -n "$_gate_main" ] && [ -e "$_gate_main/.gaia/local/protected/autonomy.json" ] || exit 0
+  _gate_switch="$_gate_main/.gaia/local/protected/autonomy.json"
+  ! switch_cannot_be_live "$_gate_switch" || exit 0
+fi
 
-# refuse_unloadable <file> <operation> <library>: the fail-loud refusal; when
-# an operation is in progress it names the repair commands the repair arms allow.
-refuse_unloadable() {
-  printf 'BLOCKED: autonomy-gate.sh cannot load %s, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.' "${1##*/}" >&2
-  [ -z "$2" ] || printf ' A %s is in progress: from the tree root run exactly one of: git %s --abort, git checkout --ours|--theirs -- %s, git restore --ours|--theirs -- %s. Choosing a side drops the other side'"'"'s changes to the library: re-apply them once it loads, before git add.' "$2" "$2" "$3" "$3" >&2
-  printf '\n' >&2
+# No park offered: the sweep refuses the park call and autonomy-park.sh needs jq.
+if ! command -v jq >/dev/null 2>&1; then
+  printf 'BLOCKED: unattended run (the autonomy switch is live): jq is not on PATH, so this call cannot be checked and the run cannot be parked. Do not park or retry: leave this step undone, say in your final message that jq must be installed or a human must remove the switch file, and stop.\n' >&2
   exit 2
-}
-
-# Every library the hook sources before it can gate a call, relative to a tree
-# root. A conflict in one leaves a library that cannot load, and every repair
-# route is itself a gated call, so allow_library_conflict_repair reads the
-# payload with none of them. autonomy-lib.sh has its own repair arm below.
-_gate_conflict_libraries='
-.claude/hooks/lib/autonomy-guarded-spellings.sh
-.claude/hooks/lib/jq-availability.sh
-.claude/hooks/lib/hook-payload.sh
-.claude/hooks/lib/safe-read.sh
-.claude/hooks/lib/write-programs.sh
-.claude/hooks/lib/audit-loop-write-scan.sh
-.claude/hooks/lib/bash-write-target.sh
-.claude/hooks/lib/autonomy-statements.sh
-.claude/hooks/lib/autonomy-assignments.sh
-.claude/hooks/lib/autonomy-clearance.sh
-.gaia/scripts/main-root-lib.sh
-'
-
-# allow_library_conflict_repair: exit 0 when the call is exactly the repair of a
-# merge, rebase, cherry-pick or revert that conflicts in a library above: its
-# own `--abort`, or a `checkout|restore [--ours|--theirs] -- <path>` of one
-# unmerged library path. A spelling with a quote, a backslash or any other word
-# falls through to the ordinary load. The operation is looked up in the tree
-# `git -C <path>` names, else the session's cwd.
-allow_library_conflict_repair() {
-  local cwd_pattern='"cwd": ?"([^"\\]+)"' command_pattern='"command": ?"([^"\\]+)"'
-  local tool_pattern='"tool_name": ?"Bash"'
-  local abort_pattern='^git( -C ([A-Za-z0-9_./+@:-]+))? (merge|rebase|cherry-pick|revert) --abort$'
-  local pick_pattern='^git( -C ([A-Za-z0-9_./+@:-]+))? (checkout|restore) (--ours |--theirs )?-- ([A-Za-z0-9_./+-]+)$'
-  local directory='' verb='' file='' command_line target operation='' unmerged_path found=0
-  [[ "$payload" =~ $tool_pattern ]] || return 0
-  [[ "$payload" =~ $cwd_pattern ]] || return 0
-  target=${BASH_REMATCH[1]}
-  [[ "$payload" =~ $command_pattern ]] || return 0
-  command_line=${BASH_REMATCH[1]}
-  case "$target" in /*) ;; *) return 0 ;; esac
-  if [[ "$command_line" =~ $abort_pattern ]]; then
-    directory=${BASH_REMATCH[2]}
-    verb=${BASH_REMATCH[3]}
-  elif [[ "$command_line" =~ $pick_pattern ]]; then
-    directory=${BASH_REMATCH[2]}
-    file=${BASH_REMATCH[5]}
-  else
-    return 0
-  fi
-  case "$directory" in '') ;; /*) target=$directory ;; *) target=$target/$directory ;; esac
-  operation=$(operation_in_progress "$target")
-  [ -n "$operation" ] || return 0
-  # A path in the command is relative to the directory git runs in, so only a
-  # tree root names a library path unambiguously.
-  [ -z "$file" ] || [ -z "$(git -C "$target" rev-parse --show-prefix 2>/dev/null)" ] || return 0
-  [ -n "$file" ] || [ "$verb" = "$operation" ] || return 0
-  while IFS=$'\t' read -r -d '' _ unmerged_path; do
-    case $'\n'"$_gate_conflict_libraries" in *$'\n'"$unmerged_path"$'\n'*) ;; *) continue ;; esac
-    if [ -z "$file" ] || [ "$unmerged_path" = "$file" ]; then found=1; fi
-  done < <(git -C "$target" ls-files -u -z 2>/dev/null)
-  [ "$found" -eq 1 ] || return 0
-  exit 0
-}
-allow_library_conflict_repair
-
-load "$_gate_directory/lib/autonomy-guarded-spellings.sh" gaia_autonomy_names_guarded_spelling
+fi
 load "$_gate_directory/lib/jq-availability.sh" gaia_require_jq
-gaia_require_jq 'the autonomy gate' "$payload" tool_input ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"}
+gaia_require_jq 'the autonomy gate while the autonomy switch file is present (install jq, or have a human remove the switch file)' "$payload" tool_input
 load "$_gate_directory/lib/hook-payload.sh" gaia_hook_payload_read
 load "$_gate_scripts/main-root-lib.sh" gaia_resolve_main_root
-# A merge, rebase, cherry-pick or revert that conflicts in autonomy-lib.sh leaves
-# the library unparseable, and every repair route is itself a gated call, so a
-# refusal would be permanent. In that one state (such an operation in progress
-# and the library unloadable) exactly the commands below pass; widening the set
-# opens the gate. The pattern admits only an optional `git -C <path>` prefix and
-# these fixed words, so no shell metacharacter can ride along. A call the raw
-# pre-filter lets go never reaches this check.
+
 # Bash runs a sourced file up to its first syntax error, so a conflict hunk
-# late in the library still defines the early functions: loadable means every
-# function the gate calls, or the protected-write arm fails open on a
-# half-loaded library.
-library_is_loaded() {
-  local function_name
-  for function_name in autonomy_active autonomy_field autonomy_log_decision \
-    autonomy_human_only_header autonomy_protected_globs autonomy_relative_path \
-    autonomy_protected_match; do
-    type "$function_name" >/dev/null 2>&1 || return 1
-  done
-}
-
-load_autonomy_library() {
-  set +e
-  # shellcheck source=/dev/null
-  [ -f "$1" ] && . "$1" 2>/dev/null
-  set -e
-  ! library_is_loaded || return 0
-  local operation='' library=".gaia/scripts/${1##*/}" pattern
-  if gaia_hook_payload_read "$payload" && [ "$GAIA_HOOK_TOOL_NAME" = Bash ]; then
-    operation=$(operation_in_progress "$GAIA_HOOK_CWD")
-    if [ -n "$operation" ]; then
-      pattern="^git( -C [A-Za-z0-9_./+@:-]+)? ($operation --abort|(checkout|restore) (--ours |--theirs )?-- ${library//./\\.})\$"
-      if [[ "$GAIA_HOOK_COMMAND" =~ $pattern ]]; then
-        exit 0
-      fi
-    fi
-  fi
-  refuse_unloadable "$1" "$operation" "$library"
-}
-
-load_autonomy_library "$_gate_scripts/autonomy-lib.sh"
+# late in the library still defines the early functions: loaded means every
+# function the gate calls, or the edit arm fails open on a half-loaded library.
+set +e
+# shellcheck source=/dev/null
+[ -f "$_gate_scripts/autonomy-lib.sh" ] && . "$_gate_scripts/autonomy-lib.sh" 2>/dev/null
+set -e
+for _gate_function in autonomy_active autonomy_field autonomy_log_decision \
+  autonomy_human_only_header autonomy_protected_globs autonomy_relative_path \
+  autonomy_protected_match; do
+  type "$_gate_function" >/dev/null 2>&1 || refuse_unloadable "$_gate_scripts/autonomy-lib.sh"
+done
 
 # An empty payload names nothing to guard; one the reader cannot read is
 # refused, since it may name a protected write.
@@ -264,6 +153,9 @@ case "$cwd" in /*) ;; *) cwd=$PWD ;; esac
 
 autonomy_active "$cwd" || exit 0
 
+# The protected set's data file and the package registry it joins are read
+# from the tree this hook runs from, so both halves come from one checkout.
+_gate_tree=$(cd -P -- "$_gate_directory/../.." 2>/dev/null && pwd -P) || _gate_tree=''
 
 deny() {
   jq -n --arg reason "Unattended run (the autonomy switch is live): $1" '{
@@ -287,8 +179,8 @@ tree_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || tree_root=''
 
 # The park command names the script by absolute path and parks the session's
 # own tree, so it runs from any working directory.
-PARK_SCRIPT="bash $_gate_tree/.gaia/scripts/autonomy-park.sh"
-PARK_ROOT="--root ${tree_root:-$cwd}"
+PARK_SCRIPT="bash $(printf '%q' "$_gate_tree/.gaia/scripts/autonomy-park.sh")"
+PARK_ROOT="--root $(printf '%q' "${tree_root:-$cwd}")"
 PARK_QUESTION="$PARK_SCRIPT --reason question --detail '<one line: what needs a human, and the command and step to resume from>' $PARK_ROOT"
 
 ask_gate() {
@@ -331,14 +223,6 @@ ask_gate() {
   deny "this question was shown to nobody. Take${take%;} and continue as if it had been selected. The choice is in the decision log."
 }
 
-PROTECTED_GLOBS=''
-protected_globs() {
-  [ -z "$PROTECTED_GLOBS" ] || return 0
-  PROTECTED_GLOBS=$(autonomy_protected_globs "$_gate_tree" 2>/dev/null) || PROTECTED_GLOBS=''
-  [ -n "$PROTECTED_GLOBS" ] ||
-    park_question "the protected set (.gaia/autonomy-protected-paths.json) cannot be read, so no write is allowed unattended."
-}
-
 # sibling_tree <physical path>: print the root of the linked worktree holding
 # the path when that worktree belongs to this main checkout, else nothing.
 sibling_tree() {
@@ -350,100 +234,34 @@ sibling_tree() {
   cd -P -- "$root" 2>/dev/null && pwd -P
 }
 
-# is_protected <word>: rc 0 when the word, a path, resolves into the protected
-# set, or carries a protected spelling when no main checkout resolves (fail
-# closed). Called by name from gaia_bash_command_writes_target too.
-is_protected() {
-  local word resolved relative
-  word=$(gaia_write_target_strip_quotes "${1-}")
-  gaia_autonomy_names_guarded_spelling "$word" || return 1
-  [ -n "$main_root" ] || return 0
-  resolved=$(physical_path "$word" "$cwd")
+# edit_gate <path>: deny with the park command when the path resolves into the
+# protected set. With no main checkout resolved every path is denied.
+edit_gate() {
+  local resolved relative globs
+  [ -n "$main_root" ] || park_question "the main checkout cannot be resolved, so no edit is allowed unattended."
+  resolved=$(physical_path "$1" "$cwd")
   relative=$(autonomy_relative_path "$resolved" "$main_root" "$tree_root" ||
-    autonomy_relative_path "$resolved" "$main_root" "$(sibling_tree "$resolved")") || return 1
-  protected_globs
-  if autonomy_protected_match "$relative" "$PROTECTED_GLOBS"; then
-    PROTECTED_HIT="$relative"
-    return 0
-  fi
-  return 1
+    autonomy_relative_path "$resolved" "$main_root" "$(sibling_tree "$resolved")") || return 0
+  globs=$(autonomy_protected_globs "$_gate_tree" 2>/dev/null) || globs=''
+  [ -n "$globs" ] ||
+    park_question "the protected set (.gaia/autonomy-protected-paths.json) cannot be read, so no write is allowed unattended."
+  autonomy_protected_match "$relative" "$globs" || return 0
+  park_question "$relative governs the harness itself (the protected set in .gaia/autonomy-protected-paths.json), so a change to it needs a human. Do not retry it by another tool, shell shape or path spelling."
 }
 
-deny_protected() {
-  park_question "${PROTECTED_HIT:-this path} governs the harness itself (the protected set in .gaia/autonomy-protected-paths.json), so a change to it needs a human. Do not retry it by another tool, shell shape or path spelling."
-}
-
-# A command the Bash arm stopped reading found no protected path, so nothing
-# here needs a human: Edit and Write are checked by path alone.
-# shellcheck disable=SC2329 # invoked by name through gaia_autonomy_bash_gate
-deny_unverified() {
-  deny "the gate could not verify this command (it is too complex to check which files it writes), so it is refused. Redo the change with the Edit or Write tool, or with a command that spells its paths out and assigns no variables, then continue."
-}
-
-# Seconds since the hook started past which the Bash arm stops its scan and
-# denies the call with deny_unverified. The hook's registration in
-# .claude/settings.json times it out at 10 s and, with onFailure "block",
-# refuses the call with a harness message that says nothing about how to
-# recover; stopping well short of that, with headroom for a slow start under
-# load, keeps the refusal the gate's own actionable one.
-AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=6
-
-# bash_gate_within_deadline: run the clearance, then the Bash arm's scan on a
-# command it does not clear, in a child and relay its deny, or allow when it
-# prints none. A child still running at the deadline is
-# killed and the call denied; so is a child that
-# fails, since an unfinished scan has verified nothing. The child writes to a
-# file rather than to this hook's stdout, so a grandchild it leaves running
-# cannot hold the hook's output open past the kill.
-bash_gate_within_deadline() {
-  local scan_output scan_process watchdog_process remaining_seconds scan_status=0
-  scan_output=$(mktemp) || deny_unverified
-  (gaia_autonomy_cleared "$GAIA_HOOK_COMMAND" ||
-    gaia_autonomy_bash_gate "$GAIA_HOOK_COMMAND" is_protected deny_protected deny_unverified) >"$scan_output" 2>/dev/null &
-  scan_process=$!
-  # A watchdog rather than a poll loop: wait returns the moment a faster scan
-  # exits. The watchdog's streams go to /dev/null so the sleep it leaves
-  # behind when killed cannot hold the hook's output open.
-  remaining_seconds=$((AUTONOMY_GATE_SCAN_DEADLINE_SECONDS - SECONDS))
-  [ "$remaining_seconds" -ge 0 ] || remaining_seconds=0
-  (sleep "$remaining_seconds"; kill "$scan_process" 2>/dev/null) >/dev/null 2>&1 </dev/null &
-  watchdog_process=$!
-  wait "$scan_process" || scan_status=$?
-  kill "$watchdog_process" 2>/dev/null || true
-  if [ "$scan_status" -ne 0 ]; then
-    rm -f "$scan_output"
-    deny_unverified
-  fi
-  cat "$scan_output"
-  rm -f "$scan_output"
-}
-
-PROTECTED_HIT=''
 case "$GAIA_HOOK_TOOL_NAME" in
   AskUserQuestion)
     ask_gate
     ;;
-  Edit | Write | MultiEdit | NotebookEdit | Bash | Monitor)
-    load "$_gate_directory/lib/safe-read.sh" gaia_safe_read_lines
+  Edit | Write | MultiEdit | NotebookEdit)
     load "$_gate_directory/lib/audit-loop-write-scan.sh" physical_path
-    load "$_gate_directory/lib/bash-write-target.sh" gaia_bash_command_writes_target
-    load "$_gate_directory/lib/autonomy-statements.sh" gaia_autonomy_bash_gate
-    load "$_gate_directory/lib/autonomy-assignments.sh" _gaia_autonomy_bind
-    load "$_gate_directory/lib/autonomy-clearance.sh" gaia_autonomy_cleared
-    case "$GAIA_HOOK_TOOL_NAME" in
-      NotebookEdit)
-        target=$(printf '%s' "$payload" | jq -r '.tool_input["notebook_path"] // "" | strings' 2>/dev/null) ||
-          deny "the gate could not read this NotebookEdit call's notebook_path, so it is refused. Retry the call; if it is refused again, stop and report it."
-        [ -z "$target" ] || ! is_protected "$target" || deny_protected
-        ;;
-      *)
-        if gaia_hook_is_command_tool "$GAIA_HOOK_TOOL_NAME"; then
-          [ -z "$GAIA_HOOK_COMMAND" ] || bash_gate_within_deadline
-        else
-          [ -z "$GAIA_HOOK_FILE_PATH" ] || ! is_protected "$GAIA_HOOK_FILE_PATH" || deny_protected
-        fi
-        ;;
-    esac
+    if [ "$GAIA_HOOK_TOOL_NAME" = NotebookEdit ]; then
+      target=$(printf '%s' "$payload" | jq -r '.tool_input["notebook_path"] // "" | strings' 2>/dev/null) ||
+        deny "the gate could not read this NotebookEdit call's notebook_path, so it is refused. Retry the call; if it is refused again, stop and report it."
+    else
+      target=$GAIA_HOOK_FILE_PATH
+    fi
+    [ -z "$target" ] || edit_gate "$target"
     ;;
 esac
 exit 0

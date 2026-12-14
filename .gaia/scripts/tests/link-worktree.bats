@@ -577,6 +577,72 @@ expected_state_rules() {
   [[ "$output" == *"uncovered: $LINKED is outside $MAIN/.claude/worktrees; its link spelling gets no allow rule"* ]] || return 1
 }
 
+@test "state rules: under a live autonomy switch the protected settings.local.json is not written" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  mkdir -p "$MAIN/.claude" "$MAIN/.gaia/local/protected"
+  local settings="$MAIN/.claude/settings.local.json"
+  jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: false}' >"$MAIN/.gaia/local/protected/autonomy.json"
+
+  echo "case: a missing file is not created"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [ ! -e "$settings" ]
+  [[ "$output" == *"skipped: the autonomy switch is live; $settings gets its allow rules at a later provisioning"* ]] || return 1
+
+  echo "case: a file lacking the rules is left as it was"
+  printf '{}\n' >"$settings"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$settings")" = '{}' ]
+}
+
+# bats test_tags=protected
+@test "state rules: a live autonomy switch leaves settings.local.json byte-identical from every starting state" {
+  printf '.notebook\n.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  mkdir -p "$MAIN/.claude" "$MAIN/.gaia/local/protected"
+  local settings="$MAIN/.claude/settings.local.json" before="$TEMPORARY_ROOT/settings-before.json" case_name
+  jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: false}' >"$MAIN/.gaia/local/protected/autonomy.json"
+
+  for case_name in missing empty-object user-entries-without-rules one-rule-of-eight all-eight-rules; do
+    echo "case: $case_name"
+    rm -f "$settings" "$before"
+    case "$case_name" in
+      missing) ;;
+      empty-object) printf '{}\n' >"$settings" ;;
+      user-entries-without-rules)
+        printf '{"permissions":{"allow":["Bash(ls:*)"],"deny":["Read(./secret)"]}}\n' >"$settings"
+        ;;
+      one-rule-of-eight)
+        printf '{"permissions":{"allow":["Edit(/%s/.gaia/local/**)"]}}\n' "$MAIN" >"$settings"
+        ;;
+      all-eight-rules)
+        expected_state_rules .gaia/local .notebook |
+          jq -R . | jq -sc '{permissions: {allow: .}}' >"$settings"
+        ;;
+    esac
+    [ ! -e "$settings" ] || cp "$settings" "$before"
+
+    run run_in "$LINKED"
+    [ "$status" -eq 0 ]
+    [ -L "$LINKED/.gaia/local" ] || return 1
+
+    if [ "$case_name" = missing ]; then
+      [ ! -e "$settings" ] || return 1
+      [ ! -L "$settings" ] || return 1
+      [ -z "$(ls -A "$MAIN/.claude")" ] || return 1
+    else
+      cmp "$before" "$settings" || return 1
+      [ "$(ls -A "$MAIN/.claude")" = settings.local.json ] || return 1
+    fi
+
+    # The refusal is named whenever rules are lacking, which also shows the
+    # fixture's switch reads as live.
+    if [ "$case_name" != all-eight-rules ]; then
+      grep -qF -- "skipped: the autonomy switch is live; $settings gets its allow rules at a later provisioning" <<<"$output" || return 1
+    fi
+  done
+}
+
 @test "state rules: a main-checkout run writes no settings" {
   printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
   run run_in "$MAIN"

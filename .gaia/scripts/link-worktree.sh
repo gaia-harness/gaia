@@ -47,6 +47,7 @@
 #   already-allowed: <abs-settings-path>
 #   skipped: .claude/settings.local.json is not gitignored in <abs-main-root>; add it to its .gitignore
 #   skipped: <abs-settings-path> is a symlink; left untouched, add the allow rules to its target
+#   skipped: the autonomy switch is live; <abs-settings-path> gets its allow rules at a later provisioning
 #   uncovered: <abs-worktree-root> is outside <abs-main-root>/.claude/worktrees; its link spelling gets no allow rule
 #   failed: <abs-path>: <reason>
 #   failed: <abs-registry-path>: <gaia-packages message>   (root-only linking continues)
@@ -255,6 +256,15 @@ grant_state_permissions() {
     "$main_root/.claude/worktrees/"*) ;;
     *) log "uncovered: $worktree_root is outside $main_root/.claude/worktrees; its link spelling gets no allow rule" ;;
   esac
+
+  # That file is in the autonomy protected set: while the switch is live the
+  # sweep would restore it and park the run, so rules it lacks wait.
+  # shellcheck disable=SC1091
+  if source "$script_directory/autonomy-lib.sh" 2>/dev/null && autonomy_active "$main_root" &&
+    ! jq -e --argjson rules "$rules" '($rules - (.permissions.allow // [])) == []' "$settings_file" >/dev/null 2>&1; then
+    log "skipped: the autonomy switch is live; $settings_file gets its allow rules at a later provisioning"
+    return 0
+  fi
 
   if [ ! -e "$settings_file" ]; then
     mkdir -p "$main_root/.claude" 2>/dev/null

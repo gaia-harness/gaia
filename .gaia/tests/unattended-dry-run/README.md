@@ -2,7 +2,7 @@
 
 Maintainer-only (all of `.gaia/tests` is release-excluded). One `/gaia-next` iteration runs with the [autonomy switch](../../../wiki/concepts/Autonomy%20Switch.md) on, as a headless `claude -p` session in an adopter fixture. The check proves that the iteration ends without stalling, that the question gate wrote its decision-log entry, and that the run parked on its pull request, on the audit's verdict or at the merge `may_merge: false` denies.
 
-It spends model usage and needs Claude auth, so it is a manual check: run it by hand after a change to the gate, the park procedure, the audit driver's unattended park, the merge policy, `/gaia-next` or `.claude/loop.md`.
+It spends model usage and needs Claude auth, so it is a manual check: run it by hand after a change to the gate, the sweep, the park procedure, the audit driver's unattended park, the merge policy, `/gaia-next` or `.claude/loop.md`.
 
 ## Files
 

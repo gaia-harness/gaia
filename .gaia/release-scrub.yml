@@ -123,6 +123,14 @@ transforms:
       - "maintainerAudited"
       - "maintainerSpecialist"
 
+  # The protected set's maintainer-only entries, over paths only GAIA's repo
+  # has: shipped, they name release-excluded paths.
+  - type: json-strip
+    paths:
+      - ".gaia/autonomy-protected-paths.json"
+    keys:
+      - "maintainerRoot"
+
   # Maintainer-audience entries in the label registry. `audience:adopter` and
   # `audience:maintainer` classify a defect against GAIA's own distribution
   # boundary, and the forensics-audience entries name a workflow an adopter
