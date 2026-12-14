@@ -113,7 +113,7 @@ export const mktempDirectory = (
 /**
  * A fresh temp directory outside `.gaia/local`, which some scripts refuse,
  * inside the run's temp root so the run's end removes it (unless `--keep-temp`,
- * or a hook script still runs in it).
+ * or a hook script still runs in the root).
  * A template, not `TMPDIR`: macOS `mktemp -d` ignores `TMPDIR`.
  */
 export const makeTempDirectory = (
@@ -151,7 +151,8 @@ const BACKGROUND_POLL_MILLISECONDS = 100;
 const MAXIMUM_BACKGROUND_POLLS = 600;
 
 /**
- * Whether process `pid` runs with one of `roots` as `TMPDIR`. Linux exposes a
+ * Whether process `pid` runs with one of `roots` as `TMPDIR`, or may: a hidden
+ * environment counts as yes. Linux exposes a
  * process's environment as a file; macOS `ps -E` appends it to the command
  * line, space-separated. A process `ps` no longer lists has exited, so it is
  * not this run's.
@@ -177,10 +178,11 @@ const runsInRoot = (
 
   if (withEnvironment === '') return false;
 
-  // macOS shows no environment for a platform binary, the stock /bin/bash the
-  // hooks run under among them. Such a process counts as this run's, so the
-  // wait errs toward keeping the root, never toward removing it under a script;
-  // another session's script then holds this run's cleanup, as before.
+  // macOS shows no environment for a platform binary, such as the stock
+  // /bin/bash the hooks run under when it is first on PATH. Such a process
+  // counts as this run's, so the wait errs toward keeping the root, never
+  // toward removing it under a script; another session's script can then hold
+  // this run's cleanup.
   if (withEnvironment === commandLine([])) return true;
 
   return roots.some((root) =>
@@ -193,8 +195,9 @@ const runsInRoot = (
  * temp root as `TMPDIR`; returns the command lines of any still running when
  * the wait gives up. Found by command line, since each hook leads a process
  * group of its own and the child's group never holds them, then kept only when
- * the process's own `TMPDIR` is this root, so another session's reaper or
- * another run's flusher never holds this one. The flusher runs from the
+ * the process's own `TMPDIR` is this root or cannot be read, so another
+ * session's reaper or another run's flusher holds this one only when macOS
+ * hides its environment. The flusher runs from the
  * machinery copy; the reaper and reconcile run from the main checkout.
  */
 export const waitForHookScripts = async (
