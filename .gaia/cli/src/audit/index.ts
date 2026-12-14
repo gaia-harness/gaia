@@ -307,6 +307,44 @@ const auditInRoot = async (
   return exitCode;
 };
 
+const BACKGROUND_POLL_MILLISECONDS = 100;
+
+// A minute: room for a flush of a long transcript, while a wedged script cannot
+// hold the run open for good.
+const MAXIMUM_BACKGROUND_POLLS = 600;
+
+/**
+ * Waits for the scripts a model child's hooks leave running with the temp root
+ * as `TMPDIR`. Found by command line: each hook leads a process group of its
+ * own, so the child's group never holds them. The flusher runs from the
+ * machinery copy; the reaper and reconcile run from the main checkout.
+ */
+const waitForHookScripts = async (
+  effects: Effects,
+  {machineryRoot, mainRoot}: {machineryRoot: string; mainRoot: string}
+): Promise<void> => {
+  const fromMain = [
+    '.gaia/scripts/state-reaper.sh',
+    '.gaia/scripts/notebook/reconcile.sh',
+  ].map((script) => path.join(mainRoot, script));
+  const isHookScript = (line: string): boolean =>
+    (line.includes(`${machineryRoot}/`) &&
+      line.includes('/.gaia/scripts/usage-flush.sh')) ||
+    fromMain.some((script) => line.includes(script));
+
+  for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
+    // `-ww` keeps a long command line whole.
+    const listed = effects.run('ps', ['-A', '-ww', '-o', 'args=']);
+
+    if (!listed.stdout.split('\n').some(isHookScript)) return;
+
+    // eslint-disable-next-line no-await-in-loop -- each poll follows the last
+    await new Promise<void>((resolve) => {
+      effects.setTimer(BACKGROUND_POLL_MILLISECONDS, resolve);
+    });
+  }
+};
+
 /** Runs preflight, then the audit in its own temp root; PR-facing output happens only under this call. */
 export const runAudit = async (
   effects: Effects,
@@ -341,15 +379,25 @@ export const runAudit = async (
     return EXIT.refused;
   }
 
+  const rooted = withTemporaryRoot(effects, temporaryRoot);
+
   try {
-    return await auditInRoot(withTemporaryRoot(effects, temporaryRoot), {
+    return await auditInRoot(rooted, {
       flow,
       options,
       preflight,
       temporaryRoot,
     });
   } finally {
-    // Every child has settled by now, so nothing writes into the root again.
+    // Every child has settled by now, but its hooks' background scripts may
+    // still be using the root.
+    if (!options.isKeepTemp) {
+      await waitForHookScripts(rooted, {
+        machineryRoot: preflight.machineryRoot,
+        mainRoot: options.mainRoot,
+      });
+    }
+
     if (options.isKeepTemp) {
       process.stderr.write(`gaia audit: kept temp root ${temporaryRoot}\n`);
     } else if (effects.run('rm', ['-rf', temporaryRoot]).exitCode !== 0) {

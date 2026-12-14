@@ -37443,6 +37443,22 @@ var auditInRoot = async (effects, {
 `);
   return exitCode;
 };
+var BACKGROUND_POLL_MILLISECONDS = 100;
+var MAXIMUM_BACKGROUND_POLLS = 600;
+var waitForHookScripts = async (effects, { machineryRoot, mainRoot }) => {
+  const fromMain = [
+    ".gaia/scripts/state-reaper.sh",
+    ".gaia/scripts/notebook/reconcile.sh"
+  ].map((script2) => path56.join(mainRoot, script2));
+  const isHookScript = (line) => line.includes(`${machineryRoot}/`) && line.includes("/.gaia/scripts/usage-flush.sh") || fromMain.some((script2) => line.includes(script2));
+  for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
+    const listed = effects.run("ps", ["-A", "-ww", "-o", "args="]);
+    if (!listed.stdout.split("\n").some(isHookScript)) return;
+    await new Promise((resolve) => {
+      effects.setTimer(BACKGROUND_POLL_MILLISECONDS, resolve);
+    });
+  }
+};
 var runAudit = async (effects, options, flow) => {
   const checked = runPreflight(effects, options);
   if (!checked.ok) {
@@ -37462,14 +37478,21 @@ var runAudit = async (effects, options, flow) => {
     releaseSignals();
     return EXIT.refused;
   }
+  const rooted = withTemporaryRoot(effects, temporaryRoot);
   try {
-    return await auditInRoot(withTemporaryRoot(effects, temporaryRoot), {
+    return await auditInRoot(rooted, {
       flow,
       options,
       preflight,
       temporaryRoot
     });
   } finally {
+    if (!options.isKeepTemp) {
+      await waitForHookScripts(rooted, {
+        machineryRoot: preflight.machineryRoot,
+        mainRoot: options.mainRoot
+      });
+    }
     if (options.isKeepTemp) {
       process.stderr.write(`gaia audit: kept temp root ${temporaryRoot}
 `);

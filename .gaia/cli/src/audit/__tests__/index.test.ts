@@ -1129,6 +1129,42 @@ describe('the run temp root', () => {
     expect(isRootRemoved(effects)).toBe(true);
   });
 
+  const hookScriptLines = [
+    'bash <machinery>/.claude/hooks/../../.gaia/scripts/usage-flush.sh --finished-main',
+    'bash /main/.gaia/scripts/state-reaper.sh',
+    'bash /main/.gaia/scripts/notebook/reconcile.sh /main',
+  ];
+
+  test.each(hookScriptLines)('removes it only after %s ends', async (line) => {
+    let machineryRoot = '';
+    let listings = 0;
+    let listingsAtRemoval = 0;
+    const effects = passingEffects((call) => {
+      if (call.command === 'rm' && call.args.includes(TEMP_ROOT)) {
+        listingsAtRemoval = listings;
+      }
+
+      if (call.command !== 'ps') return undefined;
+      listings += 1;
+
+      return ok(
+        listings < 3 ? `${line.replace('<machinery>', machineryRoot)}\n` : ''
+      );
+    });
+
+    effects.setTimer = (_ms, callback) => {
+      queueMicrotask(callback);
+
+      return vi.fn();
+    };
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      machineryRoot = session.model.machineryRoot;
+    });
+
+    expect(listingsAtRemoval).toBe(3);
+  });
+
   test('--keep-temp keeps it and names it on stderr', async () => {
     const effects = passingEffects();
 
