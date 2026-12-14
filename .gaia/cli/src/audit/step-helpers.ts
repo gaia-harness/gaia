@@ -1,7 +1,8 @@
 /**
  * Small helpers every audit flow step shares: git against the audited tree,
- * reading untyped model output, one model call, and a temp directory.
+ * reading untyped model output, one model call, a temp directory, and waits.
  */
+import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
@@ -97,15 +98,32 @@ export const callStep = async (
   return result;
 };
 
-/** A fresh temp directory outside `.gaia/local`, which some scripts refuse. */
-export const makeTempDirectory = (
-  context: FlowContext,
-  purpose: string
-): string => {
-  const made = context.effects.run('mktemp', ['-d']);
+/** `mktemp -d` on `template`; undefined when it made none. */
+export const mktempDirectory = (
+  effects: Pick<FlowContext['effects'], 'run'>,
+  template: string
+): string | undefined => {
+  const made = effects.run('mktemp', ['-d', template]);
   const directory = made.stdout.trim();
 
-  if (made.exitCode !== 0 || directory === '') {
+  return made.exitCode === 0 && directory !== '' ? directory : undefined;
+};
+
+/**
+ * A fresh temp directory outside `.gaia/local`, which some scripts refuse,
+ * inside the run's temp root so the run's end removes it (unless `--keep-temp`).
+ * A template, not `TMPDIR`: macOS `mktemp -d` ignores `TMPDIR`.
+ */
+export const makeTempDirectory = (
+  context: Pick<FlowContext, 'effects' | 'temporaryRoot'>,
+  purpose: string
+): string => {
+  const directory = mktempDirectory(
+    context.effects,
+    path.join(context.temporaryRoot, 'tmp.XXXXXXXX')
+  );
+
+  if (directory === undefined) {
     throw new AuditStop(
       'parked',
       `could not make a temp directory for ${purpose}`
@@ -123,3 +141,39 @@ export const sleep = async (
   new Promise((resolve) => {
     context.effects.setTimer(milliseconds, resolve);
   });
+
+const BACKGROUND_POLL_MILLISECONDS = 100;
+
+// A minute: room for a flush of a long transcript, while a wedged script cannot
+// hold the run open for good.
+const MAXIMUM_BACKGROUND_POLLS = 600;
+
+/**
+ * Waits for the scripts a model child's hooks leave running with the temp root
+ * as `TMPDIR`. Found by command line: each hook leads a process group of its
+ * own, so the child's group never holds them. The flusher runs from the
+ * machinery copy; the reaper and reconcile run from the main checkout.
+ */
+export const waitForHookScripts = async (
+  effects: FlowContext['effects'],
+  {machineryRoot, mainRoot}: {machineryRoot: string; mainRoot: string}
+): Promise<void> => {
+  const fromMain = [
+    '.gaia/scripts/state-reaper.sh',
+    '.gaia/scripts/notebook/reconcile.sh',
+  ].map((script) => path.join(mainRoot, script));
+  const isHookScript = (line: string): boolean =>
+    (line.includes(`${machineryRoot}/`) &&
+      line.includes('/.gaia/scripts/usage-flush.sh')) ||
+    fromMain.some((script) => line.includes(script));
+
+  for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
+    // `-ww` keeps a long command line whole.
+    const listed = effects.run('ps', ['-A', '-ww', '-o', 'args=']);
+
+    if (!listed.stdout.split('\n').some(isHookScript)) return;
+
+    // eslint-disable-next-line no-await-in-loop -- each poll follows the last
+    await sleep({effects}, BACKGROUND_POLL_MILLISECONDS);
+  }
+};

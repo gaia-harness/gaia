@@ -114,7 +114,7 @@ UF_RESEARCH_ROOTS_JSON=''
 # The workflows whose start opens an attribution interval and whose run
 # `usage.sh record` closes: GAIA_USAGE_START_SET in usage-lib.sh.
 
-UF_WORK="$(mktemp -d 2>/dev/null)" || exit 0
+UF_WORK="$(mktemp -d "${TMPDIR:-/tmp}/gaia-usage-flush.XXXXXX" 2>/dev/null)" || exit 0
 UF_SWEEP_LOCK="$UF_TELEMETRY_DIRECTORY/usage-sweep.lock.d"
 UF_SWEEP_OWNED=0
 UF_COMMITTED=0

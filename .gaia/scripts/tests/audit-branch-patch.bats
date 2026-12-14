@@ -647,3 +647,21 @@ commit_many() {
   [ "$status" -eq 0 ]
   [ "$(printf '%s' "$output" | tr -d ' ')" = "300" ]
 }
+
+@test "the identities and the review input make their scratch folders under TMPDIR, so a killed run leaves them in the audit's temp root" {
+  local log="$BATS_TEST_TMPDIR/mktemp.log"
+  # shellcheck source=.gaia/tests/helpers/mktemp-log.sh
+  . "$REPO_ROOT/.gaia/tests/helpers/mktemp-log.sh"
+  seed_base P.txt 10
+  catchup_branch_commit P.txt "$(lines_file p-branch 10 3='branch three')"
+  export TMPDIR="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$TMPDIR"
+  install_mktemp_log "$BATS_TEST_TMPDIR/mktemp-bin" "$log"
+  export PATH="$BATS_TEST_TMPDIR/mktemp-bin:$PATH"
+
+  [ -n "$(identities_text)" ]
+  run audit_branch_patch_review_input "$CATCHUP_ROOT" "$(tip)" "" HEAD P.txt
+  [ "$status" -eq 0 ] || { echo "review input: $status: $output"; return 1; }
+  assert_mktemp_under_tmpdir "$log"
+  [ "$(grep -c -- "$TMPDIR/audit-branch-patch\." "$log")" -ge 2 ] || { cat "$log"; return 1; }
+}

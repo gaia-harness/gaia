@@ -27,6 +27,8 @@ export type AuditOptions = {
   baseBranch?: string;
   /** The real path of the running bundle. */
   driver: string;
+  /** `--keep-temp`: leave the run's temp root on disk, for debugging. */
+  isKeepTemp: boolean;
   /** `--progress`: print each stage to stderr. */
   isProgress: boolean;
   /** `--specialist`: the specialist audit, not the default one. */

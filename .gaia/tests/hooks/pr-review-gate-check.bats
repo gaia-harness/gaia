@@ -194,3 +194,21 @@ EOF
   [ "$status" -eq 1 ] || { echo "expected a refusal, got $status: $output"; return 1; }
   grep -q '^PR review: ' <<<"$output" || { echo "refusal prints no line: $output"; return 1; }
 }
+
+@test "publish makes its work folder under TMPDIR, so a killed run leaves it in the audit's temp root" {
+  local log="$BATS_TEST_TMPDIR/mktemp.log"
+  # shellcheck source=.gaia/tests/helpers/mktemp-log.sh
+  . "$MGF_REPO_ROOT/.gaia/tests/helpers/mktemp-log.sh"
+  out_of_scope_pull_request
+  plant_review ran '[]'
+  printf 'Body\n' >"$BATS_TEST_TMPDIR/body.md"
+  export TMPDIR="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$TMPDIR"
+  install_mktemp_log "$BATS_TEST_TMPDIR/mktemp-bin" "$log"
+
+  PATH="$BATS_TEST_TMPDIR/mktemp-bin:$PATH" run bash "$MGF_REPO_ROOT/.gaia/scripts/pr-review-gate.sh" publish --root "$REPO" --pr 12 \
+    --body-in "$BATS_TEST_TMPDIR/body.md" --body-out "$BATS_TEST_TMPDIR/body.out"
+  [ "$status" -eq 0 ] || { echo "publish: $status: $output"; return 1; }
+  assert_mktemp_under_tmpdir "$log"
+  grep -qF -- "$TMPDIR/pr-review-gate." "$log" || { cat "$log"; return 1; }
+}

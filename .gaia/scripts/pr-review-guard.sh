@@ -130,6 +130,15 @@ listing_of_files() {
   done | jq -s 'add // {}'
 }
 
+# Every scratch folder this run made, removed on any exit, errexit and
+# usage_error included. A command substitution's subshell does not inherit
+# the EXIT trap, so each folder re-arms it in the shell that made it.
+scratch_directories=()
+track_scratch_directory() {
+  scratch_directories+=("$1")
+  trap 'rm -rf ${scratch_directories[@]+"${scratch_directories[@]}"}' EXIT
+}
+
 # audit_listing <root> <main-root> <head> <pr>: folder_listing's JSON for the
 # audit driver's record directory, minus the files provably another pull
 # request's, since every lane's worktree writes to that one directory. A file
@@ -152,7 +161,8 @@ audit_listing() {
     printf '{}'
     return 0
   }
-  scratch=$(mktemp -d) || usage_error 'cannot create a scratch directory'
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/pr-review-guard.XXXXXX") || usage_error 'cannot create a scratch directory'
+  track_scratch_directory "$scratch"
   find "$record_directory" -type f | LC_ALL=C sort >"$scratch/files"
   : >"$scratch/dropped"
   recent=$(git -C "$root" rev-list -n 500 "$head" 2>/dev/null || true)
@@ -188,7 +198,8 @@ capture_state() {
   main_root=$(gaia_resolve_main_root "$root") || usage_error "cannot resolve the main checkout root from $root"
   head=$(git -C "$root" rev-parse HEAD) || usage_error "cannot read HEAD in $root"
   [ -n "$scope_head" ] || scope_head="$head"
-  values=$(mktemp -d) || usage_error 'cannot create a scratch directory'
+  values=$(mktemp -d "${TMPDIR:-/tmp}/pr-review-guard-values.XXXXXX") || usage_error 'cannot create a scratch directory'
+  track_scratch_directory "$values"
   dirty_paths "$root" "$output_file" | jq -R . | jq -s . >"$values/dirty"
   jq -R . <<<"$exempt" | jq -s 'map(select(. != ""))' >"$values/exempt"
   audit_listing "$root" "$main_root" "$scope_head" "$pr" >"$values/audit"

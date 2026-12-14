@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -12,7 +13,7 @@ import path from 'node:path';
 import {parseAuditArguments} from '../arguments.js';
 import {auditFlow} from '../audit-flow.js';
 import {waitForCi} from '../ci.js';
-import {realEffects} from '../effects.js';
+import {realEffects, withTemporaryRoot} from '../effects.js';
 import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
 import {offerLine, runAudit} from '../index.js';
@@ -28,6 +29,7 @@ import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 const HEAD = 'a'.repeat(40);
 const OPTIONS: AuditOptions = {
   driver: '/main/.gaia/cli/gaia',
+  isKeepTemp: false,
   isProgress: false,
   isSpecialist: false,
   mainDriver: '/main/.gaia/cli/gaia',
@@ -35,6 +37,7 @@ const OPTIONS: AuditOptions = {
   pr: 12,
   root: '/tree',
 };
+const TEMP_ROOT = '/audit-temp-root';
 const RECORD = `/main/.gaia/local/protected/audit/record-${HEAD}.json`;
 
 const isGh = (call: RunCall, ...head: string[]): boolean => {
@@ -47,8 +50,11 @@ const bashScript = (call: RunCall): string =>
   call.command === 'bash' ? call.args.join(' ') : '';
 
 // A recent claude, and a running bundle that is the default branch's own.
+// The run's temp root answers `mktemp`.
 const toolAnswer = (call: RunCall): ReturnType<typeof ok> | undefined => {
   if (call.command === 'claude') return ok('2.1.400 (Claude Code)\n');
+
+  if (call.command === 'mktemp') return ok(`${TEMP_ROOT}\n`);
 
   return (
       call.command === 'git' &&
@@ -217,6 +223,7 @@ describe('parseAuditArguments', () => {
       ok: true,
       value: {
         baseBranch: 'dev',
+        isKeepTemp: false,
         isProgress: false,
         isSpecialist: false,
         pr: 5,
@@ -233,7 +240,13 @@ describe('parseAuditArguments', () => {
       )
     ).toEqual({
       ok: true,
-      value: {isProgress: false, isSpecialist: true, pr: 5, root: '/t'},
+      value: {
+        isKeepTemp: false,
+        isProgress: false,
+        isSpecialist: true,
+        pr: 5,
+        root: '/t',
+      },
     });
   });
 
@@ -245,8 +258,23 @@ describe('parseAuditArguments', () => {
       )
     ).toEqual({
       ok: true,
-      value: {isProgress: true, isSpecialist: false, pr: 5, root: '/t'},
+      value: {
+        isKeepTemp: false,
+        isProgress: true,
+        isSpecialist: false,
+        pr: 5,
+        root: '/t',
+      },
     });
+  });
+
+  test('--keep-temp asks to keep the run temp root', () => {
+    expect(
+      parseAuditArguments(
+        ['run', '--keep-temp', '--pr', '5', '--root', '/t'],
+        '/x'
+      )
+    ).toMatchObject({ok: true, value: {isKeepTemp: true}});
   });
 });
 
@@ -1076,6 +1104,232 @@ const effectsOnCheckout = (mainRoot: string): FakeEffects => {
   return effects;
 };
 
+const isRootRemoved = (effects: FakeEffects): boolean =>
+  effects.runs.some((run) => argvOf(run).join(' ') === `rm -rf ${TEMP_ROOT}`);
+
+describe('the run temp root', () => {
+  test.each<[string, AuditFlow]>([
+    ['a clean', async () => {}],
+    [
+      'a parked',
+      throwing(new AuditStop('parked', 'the judge could not decide')),
+    ],
+    ['an interrupted', throwing(new AuditStop('interrupted', 'rate limit'))],
+    ['a failed', throwing(new TypeError('boom'))],
+  ])('%s run removes it', async (_ending, flow) => {
+    const effects = passingEffects();
+    let seen = '';
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      seen = session.temporaryRoot;
+      await flow(session);
+    });
+
+    expect(seen).toBe(TEMP_ROOT);
+    expect(isRootRemoved(effects)).toBe(true);
+  });
+
+  test('a step outside the flow that throws still removes it', async () => {
+    const effects = passingEffects();
+    const append = effects.appendFile;
+
+    effects.appendFile = (filePath, text) => {
+      if (text.includes('"kind":"start"')) throw new Error('disk full');
+      append(filePath, text);
+    };
+
+    await expect(runAudit(effects, OPTIONS, async () => {})).rejects.toThrow(
+      'disk full'
+    );
+    expect(isRootRemoved(effects)).toBe(true);
+  });
+
+  const hookScriptLines = [
+    'bash <machinery>/.claude/hooks/../../.gaia/scripts/usage-flush.sh --finished-main',
+    'bash /main/.gaia/scripts/state-reaper.sh',
+    'bash /main/.gaia/scripts/notebook/reconcile.sh /main',
+  ];
+
+  test.each(hookScriptLines)('removes it only after %s ends', async (line) => {
+    let machineryRoot = '';
+    let listings = 0;
+    let listingsAtRemoval = 0;
+    const effects = passingEffects((call) => {
+      if (call.command === 'rm' && call.args.includes(TEMP_ROOT)) {
+        listingsAtRemoval = listings;
+      }
+
+      if (call.command !== 'ps') return undefined;
+      listings += 1;
+
+      return ok(
+        listings < 3 ? `${line.replace('<machinery>', machineryRoot)}\n` : ''
+      );
+    });
+
+    effects.setTimer = (_ms, callback) => {
+      queueMicrotask(callback);
+
+      return vi.fn();
+    };
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      machineryRoot = session.model.machineryRoot;
+    });
+
+    expect(listingsAtRemoval).toBe(3);
+  });
+
+  test('--keep-temp keeps it and names it on stderr', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, {...OPTIONS, isKeepTemp: true}, async () => {});
+
+    expect(isRootRemoved(effects)).toBe(false);
+    expect(output.stderr).toContain(`kept temp root ${TEMP_ROOT}`);
+  });
+
+  test('every process the run starts gets it as TMPDIR', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.effects.run('true', []);
+      await session.effects.runAsync('true', []);
+    });
+
+    const flowRuns = effects.runs.filter((run) => run.command === 'true');
+
+    expect(flowRuns.map((run) => run.options?.env?.TMPDIR)).toEqual([
+      TEMP_ROOT,
+      TEMP_ROOT,
+    ]);
+  });
+
+  test('the model context a run hands its calls starts children with it as TMPDIR', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.model.effects.spawnDetached({
+        args: [],
+        command: 'claude',
+        cwd: '/tree',
+        env: {},
+        stderrFile: '/e',
+        stdoutFile: '/o',
+      });
+    });
+
+    expect(effects.spawned[0]?.env.TMPDIR).toBe(TEMP_ROOT);
+  });
+
+  test('every process after the root is made, publish included, gets it, and the root goes last', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    const madeAt = effects.runs.findIndex((run) => run.command === 'mktemp');
+    const afterRoot = effects.runs.slice(madeAt + 1, -1);
+
+    expect(afterRoot.some((run) => argvOf(run)[0] === 'gh')).toBe(true);
+    expect(
+      afterRoot.filter((run) => run.options?.env?.TMPDIR !== TEMP_ROOT)
+    ).toEqual([]);
+    expect(argvOf(effects.runs.at(-1)!).join(' ')).toBe(`rm -rf ${TEMP_ROOT}`);
+  });
+
+  test('a signal listener stays installed from the flow end until the root is removed', async () => {
+    let listeners = 0;
+    let isFlowOver = false;
+    const afterFlow: {command: string; listeners: number}[] = [];
+    const effects = passingEffects((call) => {
+      if (isFlowOver) afterFlow.push({command: argvOf(call)[0]!, listeners});
+
+      return undefined;
+    });
+    const register = effects.onSignal;
+
+    effects.onSignal = (handler) => {
+      const remove = register(handler);
+
+      listeners += 1;
+
+      return () => {
+        listeners -= 1;
+        remove();
+      };
+    };
+
+    await runAudit(effects, OPTIONS, async () => {
+      isFlowOver = true;
+    });
+
+    expect(afterFlow.map((run) => run.command)).toEqual(
+      expect.arrayContaining(['gh', 'rm'])
+    );
+    expect(afterFlow.filter((run) => run.listeners === 0)).toEqual([]);
+    expect(listeners).toBe(0);
+  });
+
+  test('a root it cannot remove is named on stderr', async () => {
+    const effects = passingEffects((call) =>
+      call.command === 'rm' ? fail('busy', 1) : undefined
+    );
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(output.stderr).toContain(`could not remove temp root ${TEMP_ROOT}`);
+  });
+
+  test('a model child, started detached, gets it as TMPDIR too', () => {
+    const effects = fakeEffects();
+
+    withTemporaryRoot(effects, TEMP_ROOT).spawnDetached({
+      args: [],
+      command: 'claude',
+      cwd: '/tree',
+      env: {GAIA_AUDIT_CHILD: '1'},
+      stderrFile: '/e',
+      stdoutFile: '/o',
+    });
+
+    // Claude Code's own session folders follow `CLAUDE_CODE_TMPDIR`.
+    expect(effects.spawned[0]?.env).toEqual({
+      CLAUDE_CODE_TMPDIR: TEMP_ROOT,
+      GAIA_AUDIT_CHILD: '1',
+      TMPDIR: TEMP_ROOT,
+    });
+  });
+
+  test("a child killed before its own cleanup leaves its folder inside the root, not the system's", async () => {
+    // A template, unlike a bare `mktemp -d`, honors TMPDIR on macOS too.
+    const root = mkdtempSync(path.join(tmpdir(), 'audit-root-'));
+
+    try {
+      await withTemporaryRoot(realEffects, root).runAsync('bash', [
+        '-c',
+        'dir=$(mktemp -d "$TMPDIR/killed.XXXXXX") && trap \'rm -rf "$dir"\' EXIT && kill -KILL $$',
+      ]);
+
+      expect(
+        readdirSync(root).filter((name) => name.startsWith('killed.'))
+      ).toHaveLength(1);
+    } finally {
+      rmSync(root, {force: true, recursive: true});
+    }
+  });
+
+  test('a root that cannot be made refuses the run before any step', async () => {
+    const effects = passingEffects((call) =>
+      call.command === 'mktemp' ? fail('', 1) : undefined
+    );
+    const flow = vi.fn(async () => {});
+
+    await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(2);
+    expect(flow).not.toHaveBeenCalled();
+    expect(output.stderr).toContain('could not make a temp root');
+  });
+});
+
 describe('the running driver content', () => {
   test.each<[string, (checkout: MainCheckout) => void]>([
     [
@@ -1279,7 +1533,10 @@ describe('progress', () => {
       session.stage('Judge');
       session.stage('Checks');
       effects.killGroup(effects.liveRuns[0] ?? 0, 'SIGKILL');
-      await Promise.resolve();
+      // Every queued microtask runs first, however many hops the post takes.
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
     });
     expect(
       statusPosts(effects)

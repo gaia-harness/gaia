@@ -25,6 +25,7 @@ import {
   MACHINERY,
   newWorld,
   scriptedCalls,
+  TEMPORARY_ROOT,
   worldEffects,
 } from './fix-world.js';
 
@@ -69,6 +70,7 @@ const context = (approved: string): FlowContext => {
     root,
     runFolder: scratch,
     state: emptyAuditState(),
+    temporaryRoot: TEMPORARY_ROOT,
   };
 };
 

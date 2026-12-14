@@ -88,6 +88,7 @@ const contextFor = (
     root: '/tree',
     runFolder: '/run',
     state: emptyAuditState(),
+    temporaryRoot: '/tmp-root',
   };
 };
 

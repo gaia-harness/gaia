@@ -317,6 +317,23 @@ cap_set_branch() {
   expect_route light quick-eligible
 }
 
+@test "the route makes every scratch folder under TMPDIR, so a killed run leaves it in the audit's temp root" {
+  local log="$BATS_TEST_TMPDIR/mktemp.log" name
+  # shellcheck source=.gaia/tests/helpers/mktemp-log.sh
+  . "$REPO_ROOT/.gaia/tests/helpers/mktemp-log.sh"
+  mb_component_base
+  mb_line "$MB_COMPONENT" replace 26 '      Submit'
+  export TMPDIR="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$TMPDIR"
+  install_mktemp_log "$BATS_TEST_TMPDIR/mktemp-bin" "$log"
+  PATH="$BATS_TEST_TMPDIR/mktemp-bin:$PATH" first_dispatch_route
+  expect_route light quick-eligible
+  assert_mktemp_under_tmpdir "$log"
+  for name in audit-light-route audit-branch-patch audit-quick-classify-paths audit-quick-classify-lines; do
+    grep -qF -- "$TMPDIR/$name." "$log" || { printf 'no %s folder: %s\n' "$name" "$(cat "$log")" >&2; return 1; }
+  done
+}
+
 @test "twin: a one-line Markdown change in the web app routes full quick-path" {
   lsb_init
   lsb_commit apps/web/app/notes.md "one line"

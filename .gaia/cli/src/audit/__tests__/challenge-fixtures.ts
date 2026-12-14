@@ -83,6 +83,7 @@ export const flowContext = (
   root: '/tree',
   runFolder: '/run',
   state: emptyAuditState(),
+  temporaryRoot: '/tmp-root',
 });
 
 /** Answers each call by the step it names. */

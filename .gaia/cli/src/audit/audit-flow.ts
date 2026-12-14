@@ -63,7 +63,8 @@ const autonomyFacts = (
 
 /** Builds the brief and the flow context, then runs the default or the specialist flow. */
 export const auditFlow: AuditFlow = async (session) => {
-  const {call, effects, options, preflight, stage, state} = session;
+  const {call, effects, options, preflight, stage, state, temporaryRoot} =
+    session;
   const roots = {
     base: preflight.base,
     effects,
@@ -166,6 +167,7 @@ export const auditFlow: AuditFlow = async (session) => {
     runFolder: preflight.runFolder,
     stage,
     state,
+    temporaryRoot,
   };
 
   // The rerun after an accepted park runs the stages it cut short in full.

@@ -171,6 +171,8 @@ jobs:
               - '.github/workflows/audit-ci-tests.yml'
               # The sharder every bats leg's plan and run steps invoke.
               - '.gaia/tests/bats-shards.sh'
+              # The temp-dir leak check every bats leg's run step runs under.
+              - '.gaia/tests/tmpdir-leak-check.sh'
               # The classifier the sharder asks whether a change is harness
               # scope, which is what decides whole shard or change-scoped.
               - '.gaia/tests/bats-change-scope.sh'
@@ -236,6 +238,7 @@ jobs:
               - '.github/actions/**'
               - '.gaia/tests/install-bats.sh'
               - '.gaia/tests/bats-shards.sh'
+              - '.gaia/tests/tmpdir-leak-check.sh'
               - '.gaia/tests/concurrency/meter-gate.sh'
               # The audit helpers under .github/audit/ and their suites.
               - '.github/audit/**'
@@ -843,9 +846,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$PLAN_MODE" = full ]; then
-            bash .gaia/tests/bats-shards.sh run "$SHARD"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
           fi
       - if: contains(fromJSON('["scripts-1", "scripts-2", "scripts-3", "scripts-4", "scripts-5", "scripts-6", "scripts-7"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (scripts group)
@@ -857,9 +860,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$PLAN_MODE" = full ]; then
-            bash .gaia/tests/bats-shards.sh run "$SHARD"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
           fi
       - if: contains(fromJSON('["lib-1", "lib-2", "lib-3"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (lib group)
@@ -871,9 +874,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$PLAN_MODE" = full ]; then
-            bash .gaia/tests/bats-shards.sh run "$SHARD"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
           fi
       - if: contains(fromJSON('["hooks-1", "autonomy-gate", "audit", "misc"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (single-shard legs)
@@ -885,9 +888,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$PLAN_MODE" = full ]; then
-            bash .gaia/tests/bats-shards.sh run "$SHARD"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run "$SHARD"
           else
-            bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
+            bash .gaia/tests/tmpdir-leak-check.sh bash .gaia/tests/bats-shards.sh run-for-change "$SHARD" "$MERGE_COMMIT^1" "$MERGE_COMMIT"
           fi
       # The sandbox-enablement conformance tree, on its own leg with its own
       # filter output. Gated on `sandbox` rather than `code`, so a PR touching

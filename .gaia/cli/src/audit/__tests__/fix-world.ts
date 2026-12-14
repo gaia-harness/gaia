@@ -313,22 +313,32 @@ const promptListing = [...machineryFiles.keys()]
   .map((file) => path.basename(file))
   .join('\n');
 
+export const TEMPORARY_ROOT = '/tmp-root';
+
 // Commands that answer the same in every world; `node` is the prose check's
 // neighbours lister.
 const fixedOutputs = new Map([
   ['ls', checklistListing],
-  ['mktemp', `${SCRATCH}\n`],
   ['node', '{"neighbours": [], "truncated": false}\n'],
 ]);
 
-// `ls` of the prompts folder lists prompts; any other, the checklists.
+// `ls` of the prompts folder lists prompts; any other, the checklists. A
+// `mktemp` answers only inside the run's temp root, so a scratch folder made
+// anywhere else parks the fix.
 const fixedOutput = (
   command: string,
   args: readonly string[]
-): string | undefined =>
-  command === 'ls' && args.at(-1)?.endsWith('/prompts') === true ?
-    promptListing
-  : fixedOutputs.get(command);
+): string | undefined => {
+  if (command === 'mktemp') {
+    return args[1]?.startsWith(`${TEMPORARY_ROOT}/`) === true ?
+        `${SCRATCH}\n`
+      : undefined;
+  }
+
+  return command === 'ls' && args.at(-1)?.endsWith('/prompts') === true ?
+      promptListing
+    : fixedOutputs.get(command);
+};
 
 const answerBounded = (
   world: World,
@@ -491,6 +501,7 @@ export const flowContext = (
   root: ROOT,
   runFolder: '/run',
   state: emptyAuditState(),
+  temporaryRoot: TEMPORARY_ROOT,
   ...overrides,
 });
 

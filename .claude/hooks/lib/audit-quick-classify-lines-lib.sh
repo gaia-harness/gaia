@@ -83,7 +83,7 @@ quick_classify_lines() {
   [ "$#" -eq 4 ] || return 2
   quick_load_registry "$1" || return 2
   _quick_read_paths "$4" || return 2
-  scratch="$(mktemp -d 2>/dev/null)" || return 2
+  scratch="$(mktemp -d "${TMPDIR:-/tmp}/audit-quick-classify-lines.XXXXXX" 2>/dev/null)" || return 2
   output="$(_quick_lines_run "$1" "$2" "$3" "$scratch")" || status=$?
   rm -rf "$scratch"
   _quick_emit "$status" "$output"

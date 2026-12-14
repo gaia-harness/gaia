@@ -92,11 +92,13 @@ gh issue list --label tech-debt --state open --limit 1000 \
 
 Order: severity descending (`critical` 3, `major` 2, `minor` 1, `investigate` 0), then `createdAt` ascending, oldest first (`gh` returns a `Z`-normalized RFC 3339 string, so string order is chronological). An issue with no severity label takes rank 1, the minor band, so a human-filed fieldless issue is a valid candidate; the rank is a sort position, never a label. `severity:investigate` sorts below every band and is excluded from candidacy (the backlog pass below). Each issue also carries `body` (raw, always populated), `labels` (names), `key` (the parsed dedup key: `class`, `path`, an integer `line`; `null` when absent or malformed) and `footprint` (the `footprint:<class>` label minus its prefix, `narrow` | `wide` | `unknown`, or `null`); they play no part in the sort, and the passes below read them.
 
-Run the ordering command on every parse and keep the array it prints: that array is **the ordered backlog** every later section and sub-reference reads (each issue's title, severity, age, body, labels, and footprint). On a `top` or single-number parse the scripts below read it from one ordering read: the array is written once to a file, and the backlog pass, the staleness probe, and the offer's budget scorer each read that file, so nothing reruns the ordering query. Make a fresh directory, print its path once, and repeat that path literally in every later call, because shell state does not persist between calls (`<offer directory>` below). A named set skips the backlog pass and keeps its own pipe into the scorer; `## Validate named numbers` in `debt/named.md` reads the ordered backlog directly.
+Run the ordering command on every parse and keep the array it prints: that array is **the ordered backlog** every later section and sub-reference reads (each issue's title, severity, age, body, labels, and footprint). On a `top` or single-number parse the scripts below read it from one ordering read: the array is written once to a file, and the backlog pass, the staleness probe, and the offer's budget scorer each read that file, so nothing reruns the ordering query. Make a fresh directory inside this session's scratchpad directory (`<scratchpad>`), print its path once, and repeat that path literally in every later call, because shell state does not persist between calls (`<offer directory>` below). A named set skips the backlog pass and keeps its own pipe into the scorer; `## Validate named numbers` in `debt/named.md` reads the ordered backlog directly.
 
 ```bash
-mktemp -d
+mktemp -d <scratchpad>/gaia-debt.XXXXXX
 ```
+
+When the session lists no scratchpad, make it with `mktemp -d "${TMPDIR:-/tmp}/gaia-debt.XXXXXX"` and leave it.
 
 ```bash
 <the ordering command above> > "<offer directory>/backlog.json"
@@ -369,6 +371,8 @@ Every path that ends a `/gaia-debt` run appends exactly one cost record, the run
 The parser, validation, named-set, and named-selection claim-time stops above all end the run before a PR exists, so none of them passes `--pr`.
 
 Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-debt`. Pass-through is mode-agnostic: worktree mode reads the same URL from the same tool result, nothing about the worktree changes the call.
+
+Then, when the run made an offer directory in the scratchpad, remove it with `rm -rf "<offer directory>"`.
 
 ## Guardrails
 

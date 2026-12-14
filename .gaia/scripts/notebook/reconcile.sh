@@ -41,7 +41,7 @@ _script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   exit 1
 }
 
-work_directory="$(mktemp -d)" || exit 1
+work_directory="$(mktemp -d "${TMPDIR:-/tmp}/gaia-notebook-reconcile.XXXXXX")" || exit 1
 trap 'rm -rf "$work_directory"' EXIT
 report_file="${work_directory}/report"
 : > "$report_file"

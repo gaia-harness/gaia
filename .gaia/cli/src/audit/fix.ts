@@ -229,6 +229,7 @@ const fixAndCommit = async (
       RESULT: session.resultFile,
       ROOT: session.context.root,
       ROUND: String(session.round),
+      SCRATCH: session.scratch,
       TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
     }) +
     protectedPrompt +

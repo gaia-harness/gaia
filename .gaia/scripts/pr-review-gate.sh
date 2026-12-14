@@ -214,7 +214,7 @@ if [ -z "$record" ]; then
   printf 'pr-review-gate: no review record to publish for PR #%s\n' "$pr" >&2
   exit 1
 fi
-work="$(mktemp -d)" || exit 2
+work="$(mktemp -d "${TMPDIR:-/tmp}/pr-review-gate.XXXXXX")" || exit 2
 trap 'rm -rf "$work"' EXIT
 if [ -z "$pr_view_json" ]; then
   cp "$body_in" "$work/body.md"

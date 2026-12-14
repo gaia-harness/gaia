@@ -18,6 +18,7 @@ import {
   MACHINERY,
   newWorld,
   ranGateSteps,
+  SCRATCH,
   scriptedCalls,
   sessionless,
   worldEffects,
@@ -108,6 +109,9 @@ describe('runFix', () => {
       tools: 'Read,Edit,Write,Bash,Grep,Glob',
     });
     expect(specs[0]?.prompt).toContain(`Read ${AUDIT}/brief.md in full`);
+    expect(specs[0]?.prompt).toContain(
+      `scratch copy you make (a mutation proof, a check run outside the checkout) under ${SCRATCH},`
+    );
     expect(specs[0]?.prompt).not.toContain('protected_path');
     expect(commits(world)[0]).toContain('fix(audit): address round 1 findings');
     expect(commits(world)[0]).not.toContain('--no-verify');

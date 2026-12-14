@@ -30,7 +30,7 @@ setup_file() {
   mkdir -p "$SHARED"
   (
     # The helper roots its scratch at BATS_TEST_TMPDIR, which setup_file lacks.
-    BATS_TEST_TMPDIR="$SHARED/scratch"
+    export BATS_TEST_TMPDIR="$SHARED/scratch"
     mkdir -p "$BATS_TEST_TMPDIR"
     reaper_setup
     build_table_fixture

@@ -1,8 +1,8 @@
 /**
  * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]
- * [--specialist] [--progress]`: the pre-merge audit as one command, the
+ * [--specialist] [--progress] [--keep-temp]`: the pre-merge audit as one command, the
  * default audit unless `--specialist`; `--progress` prints each stage to
- * stderr. Once a flow runs, the last stdout line is
+ * stderr; `--keep-temp` keeps the run's temp root. Once a flow runs, the last stdout line is
  * `audit <verdict> head <sha>`; after a default audit the line before it is
  * `specialist audit offered: <reasons>` or `specialist audit not offered`.
  *
@@ -13,6 +13,7 @@
  * clean status on a PR `gh pr ready` failed to take out of draft.
  */
 import {realpathSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {structuredError} from '../stderr.js';
@@ -23,7 +24,7 @@ import {auditFlow} from './audit-flow.js';
 import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
-import {realEffects} from './effects.js';
+import {realEffects, withTemporaryRoot} from './effects.js';
 import {runGatePaths} from './gate-paths.js';
 import {
   removeChildSettings,
@@ -33,7 +34,7 @@ import {
 import {acceptableStopping} from './leftover-settle.js';
 import type {ModelContext} from './model.js';
 import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
-import type {AuditOptions} from './preflight.js';
+import type {AuditOptions, Preflight} from './preflight.js';
 import {runPreflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
 import {createProgress, stageOf} from './progress.js';
@@ -48,6 +49,7 @@ import type {
   RecordVerdict,
 } from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
+import {mktempDirectory, waitForHookScripts} from './step-helpers.js';
 
 export type {AuditFlow} from './session.js';
 
@@ -60,7 +62,7 @@ const EXIT = {
 } as const;
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress]\n       gaia audit gate-paths < <changed paths>\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n';
 
 /** The offer line a default audit prints before its verdict line. */
 export const offerLine = (state: AuditState): string | undefined => {
@@ -107,21 +109,21 @@ const stopFor = (error: unknown): Stop => {
   };
 };
 
-/** Runs the audit after preflight; PR-facing output happens here only. */
-export const runAudit = async (
+/** The run inside its temp root: `effects` start every process with the root as `TMPDIR` and `CLAUDE_CODE_TMPDIR`. */
+const auditInRoot = async (
   effects: Effects,
-  options: AuditOptions,
-  flow: AuditFlow
-): Promise<number> => {
-  const checked = runPreflight(effects, options);
-
-  if (!checked.ok) {
-    process.stderr.write(`gaia audit: refused: ${checked.message}\n`);
-
-    return EXIT.refused;
+  {
+    flow,
+    options,
+    preflight,
+    temporaryRoot,
+  }: {
+    flow: AuditFlow;
+    options: AuditOptions;
+    preflight: Preflight;
+    temporaryRoot: string;
   }
-
-  const preflight = checked.value;
+): Promise<number> => {
   const startedAt = effects.now().getTime();
 
   appendEvent(effects, preflight.auditFolder, {
@@ -182,6 +184,7 @@ export const runAudit = async (
     preflight,
     stage: progress.stage,
     state: emptyAuditState(),
+    temporaryRoot,
   };
   let stop: Stop = {
     exitCode: EXIT.clean,
@@ -216,6 +219,7 @@ export const runAudit = async (
   }
 
   removeChildSettings(effects, preflight.auditFolder);
+
   // A pending post landing after the verdict's status would replace it.
   await progress.stop();
 
@@ -301,6 +305,71 @@ export const runAudit = async (
   process.stdout.write(`audit ${verdict} head ${head}\n`);
 
   return exitCode;
+};
+
+/** Runs preflight, then the audit in its own temp root; PR-facing output happens only under this call. */
+export const runAudit = async (
+  effects: Effects,
+  options: AuditOptions,
+  flow: AuditFlow
+): Promise<number> => {
+  const checked = runPreflight(effects, options);
+
+  if (!checked.ok) {
+    process.stderr.write(`gaia audit: refused: ${checked.message}\n`);
+
+    return EXIT.refused;
+  }
+
+  const preflight = checked.value;
+  // With no listener, SIGINT or SIGTERM exits Node without running the
+  // `finally` below. The flow's own listener covers only the flow; this no-op
+  // one swallows a signal outside it, from here until `runAudit` returns.
+  const releaseSignals = effects.onSignal(() => {});
+  // The run's own temp root, outside `.gaia/local`, which some scripts refuse;
+  // every process the run starts between making and removing it gets it as
+  // `TMPDIR`.
+  const temporaryRoot = mktempDirectory(
+    effects,
+    path.join(tmpdir(), 'gaia-audit.XXXXXXXX')
+  );
+
+  if (temporaryRoot === undefined) {
+    process.stderr.write('gaia audit: refused: could not make a temp root\n');
+    releaseSignals();
+
+    return EXIT.refused;
+  }
+
+  const rooted = withTemporaryRoot(effects, temporaryRoot);
+
+  try {
+    return await auditInRoot(rooted, {
+      flow,
+      options,
+      preflight,
+      temporaryRoot,
+    });
+  } finally {
+    // Every child has settled by now, but its hooks' background scripts may
+    // still be using the root.
+    if (!options.isKeepTemp) {
+      await waitForHookScripts(rooted, {
+        machineryRoot: preflight.machineryRoot,
+        mainRoot: options.mainRoot,
+      });
+    }
+
+    if (options.isKeepTemp) {
+      process.stderr.write(`gaia audit: kept temp root ${temporaryRoot}\n`);
+    } else if (effects.run('rm', ['-rf', temporaryRoot]).exitCode !== 0) {
+      process.stderr.write(
+        `gaia audit: could not remove temp root ${temporaryRoot}\n`
+      );
+    }
+
+    releaseSignals();
+  }
 };
 
 // Symlinks resolved, so one file reached by two paths compares equal.

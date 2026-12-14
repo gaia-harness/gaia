@@ -28,13 +28,13 @@ Read it once, before the dispatch. A failing required check is handled first, th
 
 ## 3. Build the bundle and open the record
 
-Build the bundle into a new, empty directory from `mktemp -d`, never under `.gaia/local/`:
+Build the bundle into a new, empty directory from `mktemp -d <scratchpad>/pr-review-bundle.XXXXXX` (`<scratchpad>` is this session's scratchpad directory), never under `.gaia/local/`. Remove it with `rm -rf <bundle dir>` once step 4 ends, or at once when this step stops or `open` prints `exists`; the record keeps no path to it, and a retry builds a fresh one:
 
 ```bash
 bash .gaia/scripts/pr-review-bundle.sh --root <RESOLVED_ROOT> --pr <N> --out <bundle dir>
 ```
 
-Exit 1 is the fork refusal: stop, run nothing else, and follow `wiki/concepts/PR Merge Workflow.md` `## First step: refuse a fork PR`. Exit 2 stops `needs-human` with the printed line.
+Exit 1 is the fork refusal: stop, run nothing else but the bundle removal, and follow `wiki/concepts/PR Merge Workflow.md` `## First step: refuse a fork PR`. Exit 2 stops `needs-human` with the printed line.
 
 Then open the record, with `<head>` the full sha of `git -C <RESOLVED_ROOT> rev-parse HEAD`:
 

@@ -66,6 +66,7 @@
     ".gaia/scripts/audit-ledger/append-worthiness.mjs",
     ".gaia/scripts/pr-review-record*.sh",
     ".gaia/scripts/state-reaper*.sh",
+    ".gaia/scripts/notebook/reconcile.sh",
     ".gaia/scripts/stash-reap-lib.sh",
     ".gaia/scripts/kept-worktrees.sh",
     ".gaia/scripts/worktree-removal-check.sh",

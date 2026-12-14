@@ -67,6 +67,37 @@ export type Effects = {
 
 export type GroupSignal = 'SIGINT' | 'SIGKILL' | 'SIGTERM';
 
+/**
+ * `effects` with `TMPDIR` and `CLAUDE_CODE_TMPDIR` set to `directory` for every
+ * process it starts. Claude Code puts its session folders under the second,
+ * never under `TMPDIR`.
+ */
+export const withTemporaryRoot = (
+  effects: Effects,
+  directory: string
+): Effects => {
+  const withRoot = (
+    env: Readonly<Record<string, string | undefined>> | undefined
+  ): Record<string, string | undefined> => ({
+    ...(env ?? process.env),
+    CLAUDE_CODE_TMPDIR: directory,
+    TMPDIR: directory,
+  });
+
+  return {
+    ...effects,
+    run: (command, args, options) =>
+      effects.run(command, args, {...options, env: withRoot(options?.env)}),
+    runAsync: async (command, args, options) =>
+      effects.runAsync(command, args, {
+        ...options,
+        env: withRoot(options?.env),
+      }),
+    spawnDetached: (spec) =>
+      effects.spawnDetached({...spec, env: withRoot(spec.env)}),
+  };
+};
+
 type ChildExit = {code: null | number; signal: null | string};
 
 const spawnDetachedReal = (spec: DetachedSpec): DetachedChild => {

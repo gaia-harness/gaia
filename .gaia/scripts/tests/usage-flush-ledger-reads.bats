@@ -132,10 +132,11 @@ seed_unrelated() {
 # ---------- the cache is a hint ----------
 
 # A flusher killed after its second commit, before the run-end cache write:
-# kill -9 skips the EXIT trap, as a real kill does.
+# kill -9 skips the EXIT trap, as a real kill does, so the flusher's work
+# directory goes in the test's own folder, which bats removes.
 kill_after_two_commits() {
   scratch_flusher 's/^      0) UF_COMMITTED=1; return 0 ;;$/      0) UF_COMMITTED=1; UF_KILL_COUNT=$((${UF_KILL_COUNT:-0} + 1)); [ "$UF_KILL_COUNT" -lt 2 ] || kill -9 $$; return 0 ;;/'
-  run flush_multi
+  TMPDIR="$TEMPORARY_DIRECTORY" run flush_multi
   FLUSHER=""
   [ "$(cursor_rows s-multi)" -eq 2 ]
   [ -e "$TEL/usage-cursors.json" ] && return 1
@@ -164,3 +165,17 @@ kill_after_two_commits() {
   done
 }
 
+
+@test "the flusher makes its work folder under TMPDIR, so a killed flush leaves it in the audit's temp root" {
+  # shellcheck source=.gaia/tests/helpers/mktemp-log.sh
+  . "$BATS_TEST_DIRNAME/../../tests/helpers/mktemp-log.sh"
+  install multi
+  export TMPDIR="$TEMPORARY_DIRECTORY/root"
+  mkdir -p "$TMPDIR"
+  install_mktemp_log "$TEMPORARY_DIRECTORY/bin" "$TEMPORARY_DIRECTORY/mktemp.log"
+  export PATH="$TEMPORARY_DIRECTORY/bin:$PATH"
+
+  run -0 flush_multi
+  assert_mktemp_under_tmpdir "$TEMPORARY_DIRECTORY/mktemp.log"
+  grep -qF -- "$TMPDIR/gaia-usage-flush." "$TEMPORARY_DIRECTORY/mktemp.log" || { cat "$TEMPORARY_DIRECTORY/mktemp.log"; return 1; }
+}

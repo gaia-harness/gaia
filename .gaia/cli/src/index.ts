@@ -35,7 +35,7 @@ import {run as runWiki} from './wiki/index.js';
 
 const HELP_TEXT = `Usage: gaia <subcommand> [args]
 
-  audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress]
+  audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress] [--keep-temp]
   audit gate-paths < <changed paths>
   scaffold component|hook|route|service
   react-perf reduce <raw.json> [--frame-budget-ms N]

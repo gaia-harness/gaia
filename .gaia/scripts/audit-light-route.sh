@@ -165,7 +165,7 @@ light_route_main() {
   _light_route_load_libraries || _light_route_degraded
 
   head_sha="$(git -C "$root" rev-parse --verify --quiet HEAD 2>/dev/null)" || _light_route_degraded
-  scratch_directory="$(mktemp -d 2>/dev/null)" || _light_route_degraded
+  scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/audit-light-route.XXXXXX" 2>/dev/null)" || _light_route_degraded
   trap 'rm -rf "$scratch_directory"' EXIT
   rebased_tree=""
   selected_count=0

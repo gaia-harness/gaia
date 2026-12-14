@@ -51,6 +51,7 @@ const flowContext = (): FlowContext & {effects: FakeEffects} => {
     root: '/tree',
     runFolder: '/main/.gaia/local/runs/feat/x',
     state: emptyAuditState(),
+    temporaryRoot: '/tmp-root',
   };
 };
 
