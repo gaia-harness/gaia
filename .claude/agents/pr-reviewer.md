@@ -11,10 +11,11 @@ You edit no file but your output file. Search and listing go through Bash (`git 
 
 ## Your inputs
 
-The dispatch prompt carries two lines:
+The dispatch prompt carries two lines, and from the audit driver a third:
 
 - `Bundle: <absolute path of the bundle directory>`
 - `Output: <absolute path of the JSON file to write>`
+- `Scratch: <absolute path of a folder for scratch copies>`
 
 When the bundle covers only the changes since an earlier PR review, the prompt also carries an instruction to review only the changes in `diff.patch` and re-check the earlier findings; follow it. Such a bundle's `bundle.md` ends with a line naming the commit `diff.patch` and `changed-files.txt` start at, and that line overrides the merge base `bundle.md` names.
 
@@ -52,7 +53,7 @@ Set `security` to `true` for a finding about access, secrets, injection or forge
 
 ## Confirming a doubtful finding
 
-You may confirm a doubtful finding by running code, but only in a scratch copy: make a directory with `mktemp -d <scratchpad>/pr-review-check.XXXXXX` (`<scratchpad>` is your session's scratchpad directory), copy into it only the files the check needs, run the check there, and remove the directory when done. When no scratchpad is listed, make it with `mktemp -d "$TMPDIR/pr-review-check.XXXXXX"` and leave it: the run that launched you removes its temp root. Never run anything in the checkout that writes to it (a build, a formatter, a test runner, an install), and never link a checkout directory into the scratch copy. Set `verified` to `true` only for a finding you confirmed that way; a finding you traced by reading alone is `verified: false`.
+You may confirm a doubtful finding by running code, but only in a scratch copy: make a directory with `mktemp -d <scratch>/pr-review-check.XXXXXX`, where `<scratch>` is the `Scratch:` folder when the prompt names one and your session's scratchpad directory otherwise, copy into it only the files the check needs, run the check there, and remove the directory when done. Never run anything in the checkout that writes to it (a build, a formatter, a test runner, an install), and never link a checkout directory into the scratch copy. Set `verified` to `true` only for a finding you confirmed that way; a finding you traced by reading alone is `verified: false`.
 
 Your Bash runs no gh write verb: never gh pr edit, gh pr merge, gh pr comment, gh pr review, gh issue create, gh issue edit, gh api with -X, --method or a field flag, or any other gh call that changes state.
 

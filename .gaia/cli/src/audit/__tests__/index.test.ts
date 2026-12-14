@@ -2,14 +2,13 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   realpathSync,
-  rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {registerTemporaryDirectories} from '../../fitness/check-support.js';
 import {parseAuditArguments} from '../arguments.js';
 import {auditFlow} from '../audit-flow.js';
 import {waitForCi} from '../ci.js';
@@ -22,11 +21,13 @@ import type {AuditOptions} from '../preflight.js';
 import {stageOf} from '../progress.js';
 import type {AuditState, Finding, FlowContext} from '../state.js';
 import {emptyAuditState, timeStage} from '../state.js';
-import {succeeded} from '../step-helpers.js';
+import {succeeded, waitForHookScripts} from '../step-helpers.js';
 import type {FakeEffects, RunAsyncHandler, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
+const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
+const temporaryDirectory = registerTemporaryDirectories('gaia-driver-');
 const OPTIONS: AuditOptions = {
   driver: '/main/.gaia/cli/gaia',
   isKeepTemp: false,
@@ -1051,11 +1052,10 @@ type MainCheckout = {
   bundle: string;
   git: (...args: string[]) => void;
   mainRoot: string;
-  remove: () => void;
 };
 
 const mainCheckout = (): MainCheckout => {
-  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), 'gaia-driver-')));
+  const folder = realpathSync(temporaryDirectory());
   const origin = path.join(folder, 'origin.git');
   const mainRoot = path.join(folder, 'main');
   const bundle = path.join(mainRoot, '.gaia/cli/gaia');
@@ -1085,9 +1085,6 @@ const mainCheckout = (): MainCheckout => {
     bundle,
     git,
     mainRoot,
-    remove: () => {
-      rmSync(folder, {force: true, recursive: true});
-    },
   };
 };
 
@@ -1106,6 +1103,27 @@ const effectsOnCheckout = (mainRoot: string): FakeEffects => {
 
 const isRootRemoved = (effects: FakeEffects): boolean =>
   effects.runs.some((run) => argvOf(run).join(' ') === `rm -rf ${TEMP_ROOT}`);
+
+// `ps` lists a reaper on every poll, running with `tmpdirOfReaper` as its TMPDIR.
+const reaperEffects = (tmpdirOfReaper: string): FakeEffects => {
+  const effects = passingEffects((call) => {
+    if (call.command !== 'ps') return undefined;
+
+    return ok(
+      call.args.includes('-E') ?
+        `bash /main/.gaia/scripts/state-reaper.sh TMPDIR=${tmpdirOfReaper}\n`
+      : '4242 bash /main/.gaia/scripts/state-reaper.sh\n'
+    );
+  });
+
+  effects.setTimer = (_ms, callback) => {
+    queueMicrotask(callback);
+
+    return vi.fn();
+  };
+
+  return effects;
+};
 
 describe('the run temp root', () => {
   test.each<[string, AuditFlow]>([
@@ -1160,10 +1178,13 @@ describe('the run temp root', () => {
       }
 
       if (call.command !== 'ps') return undefined;
+      if (call.args.includes('-E')) return ok(`${line} TMPDIR=${TEMP_ROOT}\n`);
       listings += 1;
 
       return ok(
-        listings < 3 ? `${line.replace('<machinery>', machineryRoot)}\n` : ''
+        listings < 3 ?
+          `4242 ${line.replace('<machinery>', machineryRoot)}\n`
+        : ''
       );
     });
 
@@ -1178,6 +1199,67 @@ describe('the run temp root', () => {
     });
 
     expect(listingsAtRemoval).toBe(3);
+  });
+
+  test("a hook script running with another run's TMPDIR does not hold the removal", async () => {
+    const effects = reaperEffects('/another-run-root');
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    const listings = effects.runs.filter(
+      (run) => run.command === 'ps' && run.args.includes('-A')
+    );
+
+    expect(listings).toHaveLength(1);
+    expect(isRootRemoved(effects)).toBe(true);
+  });
+
+  test('a hook script still running when the wait gives up keeps the root and is named on stderr', async () => {
+    const effects = reaperEffects(TEMP_ROOT);
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(isRootRemoved(effects)).toBe(false);
+    expect(output.stderr).toContain(`kept temp root ${TEMP_ROOT}`);
+    expect(output.stderr).toContain('bash /main/.gaia/scripts/state-reaper.sh');
+  });
+
+  test('a hook script spelling the main checkout through a symlink is waited for, its environment read from /proc', async () => {
+    const real = temporaryDirectory();
+    const link = path.join(temporaryDirectory(), 'main-link');
+
+    symlinkSync(real, link);
+    let listings = 0;
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (call.command !== 'ps') return undefined;
+        listings += 1;
+
+        return ok(
+          listings < 2 ?
+            `7 bash ${realpathSync(real)}/.gaia/scripts/state-reaper.sh\n`
+          : ''
+        );
+      },
+    });
+
+    effects.files.set('/proc/7/environ', `HOME=/h\0TMPDIR=${TEMP_ROOT}\0`);
+
+    effects.setTimer = (_ms, callback) => {
+      queueMicrotask(callback);
+
+      return vi.fn();
+    };
+
+    await expect(
+      waitForHookScripts(effects, {
+        machineryRoot: '/machinery',
+        mainRoot: link,
+        temporaryRoot: TEMP_ROOT,
+      })
+    ).resolves.toEqual([]);
+    expect(listings).toBe(2);
+    expect(effects.runs.some((run) => run.args.includes('-E'))).toBe(false);
   });
 
   test('--keep-temp keeps it and names it on stderr', async () => {
@@ -1300,22 +1382,35 @@ describe('the run temp root', () => {
     });
   });
 
-  test("a child killed before its own cleanup leaves its folder inside the root, not the system's", async () => {
-    // A template, unlike a bare `mktemp -d`, honors TMPDIR on macOS too.
-    const root = mkdtempSync(path.join(tmpdir(), 'audit-root-'));
+  test("an audit script killed before its own cleanup leaves its folder inside the root, not the system's", async () => {
+    const root = temporaryDirectory();
+    const bin = temporaryDirectory();
 
-    try {
-      await withTemporaryRoot(realEffects, root).runAsync('bash', [
-        '-c',
-        'dir=$(mktemp -d "$TMPDIR/killed.XXXXXX") && trap \'rm -rf "$dir"\' EXIT && kill -KILL $$',
-      ]);
+    // The baseline's first git call follows its mktemp; this git kills the
+    // script there, and SIGKILL skips its EXIT trap. Only the script's
+    // template keeps the folder in the root: macOS `mktemp -d` ignores TMPDIR.
+    writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nkill -KILL "$PPID"\n', {
+      mode: 0o755,
+    });
 
-      expect(
-        readdirSync(root).filter((name) => name.startsWith('killed.'))
-      ).toHaveLength(1);
-    } finally {
-      rmSync(root, {force: true, recursive: true});
-    }
+    await withTemporaryRoot(realEffects, root).runAsync(
+      'bash',
+      [
+        path.join(REPOSITORY_ROOT, '.gaia/scripts/audit-fix-verify.sh'),
+        'baseline',
+        '--root',
+        bin,
+        '--round',
+        '1',
+        '--out',
+        path.join(bin, 'baseline.json'),
+      ],
+      {env: {...process.env, PATH: `${bin}:${process.env.PATH}`}}
+    );
+
+    expect(
+      readdirSync(root).filter((name) => name.startsWith('audit-fix-verify.'))
+    ).toHaveLength(1);
   });
 
   test('a root that cannot be made refuses the run before any step', async () => {
@@ -1368,30 +1463,26 @@ describe('the running driver content', () => {
       };
       const flow = vi.fn<AuditFlow>(async () => {});
 
-      try {
-        // The genuine bundle runs, so the refusal below is the forgery's.
-        await expect(
-          runAudit(effectsOnCheckout(mainRoot), options, flow)
-        ).resolves.toBe(0);
+      // The genuine bundle runs, so the refusal below is the forgery's.
+      await expect(
+        runAudit(effectsOnCheckout(mainRoot), options, flow)
+      ).resolves.toBe(0);
 
-        forge(checkout);
-        flow.mockClear();
-        output.stderr = '';
-        const effects = effectsOnCheckout(mainRoot);
+      forge(checkout);
+      flow.mockClear();
+      output.stderr = '';
+      const effects = effectsOnCheckout(mainRoot);
 
-        await expect(runAudit(effects, options, flow)).resolves.toBe(2);
-        expect(output.stderr).toContain('gaia audit: refused:');
-        expect(output.stderr).toContain('.gaia/cli/gaia');
-        expect(flow).not.toHaveBeenCalled();
-        expect(effects.spawned).toEqual([]);
-        expect(
-          effects.runs.some(
-            (run) => run.command === 'gh' && run.args[0] === 'api'
-          )
-        ).toBe(false);
-      } finally {
-        checkout.remove();
-      }
+      await expect(runAudit(effects, options, flow)).resolves.toBe(2);
+      expect(output.stderr).toContain('gaia audit: refused:');
+      expect(output.stderr).toContain('.gaia/cli/gaia');
+      expect(flow).not.toHaveBeenCalled();
+      expect(effects.spawned).toEqual([]);
+      expect(
+        effects.runs.some(
+          (run) => run.command === 'gh' && run.args[0] === 'api'
+        )
+      ).toBe(false);
     }
   );
 });

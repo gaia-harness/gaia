@@ -6,6 +6,7 @@ import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
+import {spellings} from './repo-relative.js';
 import type {FlowContext} from './state.js';
 
 /** One GitHub round trip; a minute covers a slow API without hanging the audit. */
@@ -149,31 +150,83 @@ const BACKGROUND_POLL_MILLISECONDS = 100;
 const MAXIMUM_BACKGROUND_POLLS = 600;
 
 /**
- * Waits for the scripts a model child's hooks leave running with the temp root
- * as `TMPDIR`. Found by command line: each hook leads a process group of its
- * own, so the child's group never holds them. The flusher runs from the
- * machinery copy; the reaper and reconcile run from the main checkout.
+ * Whether process `pid` runs with one of `roots` as `TMPDIR`. Linux exposes a
+ * process's environment as a file; macOS `ps -E` appends it to the command
+ * line, space-separated. An environment that cannot be read (another user's
+ * process, or one that has exited) is not this run's.
+ */
+const runsInRoot = (
+  effects: FlowContext['effects'],
+  pid: string,
+  roots: string[]
+): boolean => {
+  const environment = effects.readFile(`/proc/${pid}/environ`);
+
+  if (environment !== undefined) {
+    const entries = environment.split('\0');
+
+    return roots.some((root) => entries.includes(`TMPDIR=${root}`));
+  }
+
+  const line = ` ${effects.run('ps', ['-E', '-ww', '-o', 'command=', '-p', pid]).stdout.trim()} `;
+
+  return roots.some((root) => line.includes(` TMPDIR=${root} `));
+};
+
+/**
+ * Waits for the scripts a model child's hooks leave running with this run's
+ * temp root as `TMPDIR`; returns the command lines of any still running when
+ * the wait gives up. Found by command line, then kept only when the process's
+ * own `TMPDIR` is this root, so another session's reaper or another run's
+ * flusher never holds this one: each hook leads a process group of its own, so
+ * the child's group never holds them. The flusher runs from the machinery
+ * copy; the reaper and reconcile run from the main checkout.
  */
 export const waitForHookScripts = async (
   effects: FlowContext['effects'],
-  {machineryRoot, mainRoot}: {machineryRoot: string; mainRoot: string}
-): Promise<void> => {
-  const fromMain = [
-    '.gaia/scripts/state-reaper.sh',
-    '.gaia/scripts/notebook/reconcile.sh',
-  ].map((script) => path.join(mainRoot, script));
+  {
+    machineryRoot,
+    mainRoot,
+    temporaryRoot,
+  }: {machineryRoot: string; mainRoot: string; temporaryRoot: string}
+): Promise<string[]> => {
+  const machineryPrefixes = spellings(machineryRoot).map((root) => `${root}/`);
+  const fromMain = spellings(mainRoot).flatMap((root) =>
+    [
+      '.gaia/scripts/state-reaper.sh',
+      '.gaia/scripts/notebook/reconcile.sh',
+    ].map((script) => path.join(root, script))
+  );
+  const roots = spellings(temporaryRoot);
   const isHookScript = (line: string): boolean =>
-    (line.includes(`${machineryRoot}/`) &&
+    (machineryPrefixes.some((prefix) => line.includes(prefix)) &&
       line.includes('/.gaia/scripts/usage-flush.sh')) ||
     fromMain.some((script) => line.includes(script));
+  // A pid's environment never changes, so each is read once.
+  const isOurs = new Map<string, boolean>();
+  let running: string[] = [];
 
   for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
     // `-ww` keeps a long command line whole.
-    const listed = effects.run('ps', ['-A', '-ww', '-o', 'args=']);
+    const listed = effects.run('ps', ['-A', '-ww', '-o', 'pid=,args=']);
 
-    if (!listed.stdout.split('\n').some(isHookScript)) return;
+    running = listed.stdout.split('\n').flatMap((line) => {
+      const trimmed = line.trim();
+      const gap = trimmed.indexOf(' ');
+      const pid = trimmed.slice(0, gap);
+      const args = trimmed.slice(gap + 1);
+
+      if (gap < 1 || !isHookScript(args)) return [];
+      if (!isOurs.has(pid)) isOurs.set(pid, runsInRoot(effects, pid, roots));
+
+      return isOurs.get(pid) === true ? [args] : [];
+    });
+
+    if (running.length === 0) return [];
 
     // eslint-disable-next-line no-await-in-loop -- each poll follows the last
     await sleep({effects}, BACKGROUND_POLL_MILLISECONDS);
   }
+
+  return running;
 };

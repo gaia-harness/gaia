@@ -297,10 +297,11 @@ export const branchFiles = (
 ): ReadonlySet<string> | undefined =>
   listPaths(context, [branchDiff(context.base, [])]);
 
-// The path resolved and, when it exists, its real path: a root with a
-// trailing slash, or a checkout reached through a symlink, is otherwise
-// missed and the next root matches.
-const spellings = (file: string): string[] => {
+/**
+ * The path resolved and, when it exists, its real path: a root with a
+ * trailing slash, or a checkout reached through a symlink, is otherwise missed.
+ */
+export const spellings = (file: string): string[] => {
   const normal = path.resolve(file);
 
   try {

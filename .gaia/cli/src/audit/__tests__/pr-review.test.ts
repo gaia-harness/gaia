@@ -71,7 +71,7 @@ const setup = (options: {
   effects.files.set('/brief.md', 'the brief');
   effects.files.set(
     `${MACHINERY}/.gaia/audit/prompts/pr-review.md`,
-    'Bundle: {{BUNDLE}}\nOutput: {{OUTPUT}}\n'
+    'Bundle: {{BUNDLE}}\nOutput: {{OUTPUT}}\nScratch: {{SCRATCH}}\n'
   );
   effects.files.set(
     `${MACHINERY}/.gaia/audit/prompts/review-delta.md`,
@@ -132,7 +132,7 @@ describe('runPrReview', () => {
       shape: 'agentWrite',
     });
     expect(calls[0]?.prompt).toBe(
-      `Bundle: ${TEMP}/bundle\nOutput: ${TEMP}/pr-review.json\n`
+      `Bundle: ${TEMP}/bundle\nOutput: ${TEMP}/pr-review.json\nScratch: ${TEMP}\n`
     );
   });
 

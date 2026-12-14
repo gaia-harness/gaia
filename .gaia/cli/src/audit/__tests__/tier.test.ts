@@ -4,13 +4,11 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {registerTemporaryDirectories} from '../../fitness/check-support.js';
 import type {ProcessResult} from '../../util/run-process.js';
 import {realEffects, withTemporaryRoot} from '../effects.js';
 import {protectedPathStatus} from '../fix-commit.js';
@@ -25,6 +23,7 @@ import type {RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
+const temporaryDirectory = registerTemporaryDirectories('gaia-tier-');
 const MACHINERY = '/machinery';
 const RECORDS = '/main/.gaia/local/protected/audit';
 const DRIVER = '/main/.gaia/cli/gaia';
@@ -252,79 +251,69 @@ const plan = (
 const PROSE_PAGE: [string, string] = ['Old sentence.\n', 'New sentence.\n'];
 
 test('a path only the tree protected set names is protected beside the merge base set', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'tier-protected-'));
+  const root = temporaryDirectory();
 
-  try {
-    mkdirSync(path.join(root, '.gaia'));
-    writeFileSync(
-      path.join(root, '.gaia/autonomy-protected-paths.json'),
-      JSON.stringify({package: ['none/**'], root: ['src/new-gate.ts']})
-    );
-    // An empty registry: the tree declares no package of its own.
-    writeFileSync(path.join(root, '.gaia/packages.json'), '[]');
+  mkdirSync(path.join(root, '.gaia'));
+  writeFileSync(
+    path.join(root, '.gaia/autonomy-protected-paths.json'),
+    JSON.stringify({package: ['none/**'], root: ['src/new-gate.ts']})
+  );
+  // An empty registry: the tree declares no package of its own.
+  writeFileSync(path.join(root, '.gaia/packages.json'), '[]');
 
-    const context = {
-      effects: realEffects,
-      machineryRoot: REPOSITORY_ROOT,
-      root,
-    } as FlowContext;
+  const context = {
+    effects: realEffects,
+    machineryRoot: REPOSITORY_ROOT,
+    root,
+  } as FlowContext;
 
-    expect(protectedPathStatus(context, 'src/new-gate.ts')).toBe(
-      'not-protected'
-    );
-    expect(
-      protectedPathStatus(context, 'src/new-gate.ts', {alsoRoot: root})
-    ).toBe('protected');
-  } finally {
-    rmSync(root, {force: true, recursive: true});
-  }
+  expect(protectedPathStatus(context, 'src/new-gate.ts')).toBe('not-protected');
+  expect(
+    protectedPathStatus(context, 'src/new-gate.ts', {alsoRoot: root})
+  ).toBe('protected');
 });
 
 test("the tree set's data folder is made under TMPDIR, so a killed check leaves it in the audit's temp root", () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'tier-protected-'));
+  const root = temporaryDirectory();
   const temporaryRoot = path.join(root, 'temp-root');
   const bin = path.join(root, 'bin');
   const log = path.join(root, 'mktemp.log');
 
-  try {
-    mkdirSync(path.join(root, '.gaia'));
-    mkdirSync(temporaryRoot);
-    mkdirSync(bin);
-    writeFileSync(
-      path.join(root, '.gaia/autonomy-protected-paths.json'),
-      JSON.stringify({package: ['none/**'], root: ['src/new-gate.ts']})
-    );
-    writeFileSync(path.join(root, '.gaia/packages.json'), '[]');
-    // A `mktemp` that logs its arguments, then runs the real one.
-    writeFileSync(
-      path.join(bin, 'mktemp'),
-      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>'${log}'\nexec ${spawnSync('bash', ['-c', 'command -v mktemp']).stdout.toString().trim()} "$@"\n`,
-      {mode: 0o755}
-    );
+  mkdirSync(path.join(root, '.gaia'));
+  mkdirSync(temporaryRoot);
+  mkdirSync(bin);
+  writeFileSync(
+    path.join(root, '.gaia/autonomy-protected-paths.json'),
+    JSON.stringify({package: ['none/**'], root: ['src/new-gate.ts']})
+  );
+  writeFileSync(path.join(root, '.gaia/packages.json'), '[]');
+  // A `mktemp` that logs its arguments, then runs the real one.
+  writeFileSync(
+    path.join(bin, 'mktemp'),
+    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>'${log}'\nexec ${spawnSync('bash', ['-c', 'command -v mktemp']).stdout.toString().trim()} "$@"\n`,
+    {mode: 0o755}
+  );
 
-    const shimmed = withTemporaryRoot(realEffects, temporaryRoot);
-    const context = {
-      effects: {
-        ...shimmed,
-        run: (command, args, options) =>
-          shimmed.run(command, args, {
-            ...options,
-            env: {...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`},
-          }),
-      },
-      machineryRoot: REPOSITORY_ROOT,
-      root,
-    } as FlowContext;
+  const shimmed = withTemporaryRoot(realEffects, temporaryRoot);
+  const context = {
+    effects: {
+      ...shimmed,
+      run: (command, args, options) =>
+        shimmed.run(command, args, {
+          ...options,
+          env: {...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`},
+        }),
+    },
+    machineryRoot: REPOSITORY_ROOT,
+    root,
+  } as FlowContext;
 
-    expect(
-      protectedPathStatus(context, 'src/new-gate.ts', {alsoRoot: root})
-    ).toBe('protected');
-    expect(readFileSync(log, 'utf8')).toContain(
-      `-d ${temporaryRoot}/protected-path.`
-    );
-  } finally {
-    rmSync(root, {force: true, recursive: true});
-  }
+  expect(
+    protectedPathStatus(context, 'src/new-gate.ts', {alsoRoot: root})
+  ).toBe('protected');
+  expect(readFileSync(log, 'utf8')).toContain(
+    `-d ${temporaryRoot}/protected-path.`
+  );
 });
 
 type ListedCase = [
@@ -363,7 +352,7 @@ test.each<ListedCase>([
 ])(
   'a path listed by %s is judged without running branch code',
   (_listedBy, file, reasons, baseStatus) => {
-    const scratch = mkdtempSync(path.join(tmpdir(), 'tier-protected-'));
+    const scratch = temporaryDirectory();
     const machinery = path.join(scratch, 'machinery');
     const root = path.join(scratch, 'branch');
     const marker = path.join(scratch, 'branch-code-ran');
@@ -395,68 +384,64 @@ test.each<ListedCase>([
       ).toBe(0);
     };
 
-    try {
-      for (const name of [
-        '.gaia/scripts/autonomy-lib.sh',
-        '.gaia/scripts/main-root-lib.sh',
-        '.claude/hooks/lib',
-      ]) {
-        cpSync(path.join(REPOSITORY_ROOT, name), path.join(machinery, name), {
-          recursive: true,
-        });
-      }
-
-      writeLists(machinery, {
-        enforced: 'src/base-enforced.ts',
-        guarded: 'src/base-gate.ts',
+    for (const name of [
+      '.gaia/scripts/autonomy-lib.sh',
+      '.gaia/scripts/main-root-lib.sh',
+      '.claude/hooks/lib',
+    ]) {
+      cpSync(path.join(REPOSITORY_ROOT, name), path.join(machinery, name), {
+        recursive: true,
       });
-      writeLists(root, {
-        enforced: 'src/new-enforced.ts',
-        guarded: 'src/new-gate.ts',
-      });
-      // An empty registry: neither tree declares a package of its own.
-      write(machinery, '.gaia/packages.json', '[]');
-      write(root, '.gaia/packages.json', '[]');
-
-      // Every script of the branch's own leaves the marker if it is run.
-      const trap = `touch '${marker}'\n`;
-
-      for (const name of [
-        '.gaia/scripts/autonomy-lib.sh',
-        '.gaia/scripts/main-root-lib.sh',
-        '.claude/hooks/lib/safe-read.sh',
-        '.claude/hooks/lib/gaia-packages.sh',
-      ]) {
-        write(root, name, trap);
-      }
-
-      const list = '.gaia/scripts/audit-fix-verify-state-lib.sh';
-
-      writeFileSync(
-        path.join(root, list),
-        `${trap}${readFileSync(path.join(root, list), 'utf8')}"$(touch '${marker}')"\n`
-      );
-
-      run('init', '--quiet');
-      run('config', 'user.email', 'audit@example.com');
-      run('config', 'user.name', 'audit');
-      run('config', 'commit.gpgsign', 'false');
-      run('config', 'core.hooksPath', '/dev/null');
-      run('add', '--all');
-      run('commit', '--quiet', '-m', 'head');
-
-      const context = {
-        effects: realEffects,
-        machineryRoot: machinery,
-        root,
-      } as FlowContext;
-
-      expect(fullAuditReasons(context, [file])).toEqual(reasons);
-      expect(protectedPathStatus(context, file)).toBe(baseStatus);
-      expect(existsSync(marker)).toBe(false);
-    } finally {
-      rmSync(scratch, {force: true, recursive: true});
     }
+
+    writeLists(machinery, {
+      enforced: 'src/base-enforced.ts',
+      guarded: 'src/base-gate.ts',
+    });
+    writeLists(root, {
+      enforced: 'src/new-enforced.ts',
+      guarded: 'src/new-gate.ts',
+    });
+    // An empty registry: neither tree declares a package of its own.
+    write(machinery, '.gaia/packages.json', '[]');
+    write(root, '.gaia/packages.json', '[]');
+
+    // Every script of the branch's own leaves the marker if it is run.
+    const trap = `touch '${marker}'\n`;
+
+    for (const name of [
+      '.gaia/scripts/autonomy-lib.sh',
+      '.gaia/scripts/main-root-lib.sh',
+      '.claude/hooks/lib/safe-read.sh',
+      '.claude/hooks/lib/gaia-packages.sh',
+    ]) {
+      write(root, name, trap);
+    }
+
+    const list = '.gaia/scripts/audit-fix-verify-state-lib.sh';
+
+    writeFileSync(
+      path.join(root, list),
+      `${trap}${readFileSync(path.join(root, list), 'utf8')}"$(touch '${marker}')"\n`
+    );
+
+    run('init', '--quiet');
+    run('config', 'user.email', 'audit@example.com');
+    run('config', 'user.name', 'audit');
+    run('config', 'commit.gpgsign', 'false');
+    run('config', 'core.hooksPath', '/dev/null');
+    run('add', '--all');
+    run('commit', '--quiet', '-m', 'head');
+
+    const context = {
+      effects: realEffects,
+      machineryRoot: machinery,
+      root,
+    } as FlowContext;
+
+    expect(fullAuditReasons(context, [file])).toEqual(reasons);
+    expect(protectedPathStatus(context, file)).toBe(baseStatus);
+    expect(existsSync(marker)).toBe(false);
   }
 );
 
@@ -628,7 +613,7 @@ test.each([
 });
 
 test('a named wiki page is instruction prose with git colour forced on', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'tier-colour-'));
+  const root = temporaryDirectory();
 
   const run = (...args: string[]): void => {
     expect(
@@ -636,28 +621,24 @@ test('a named wiki page is instruction prose with git colour forced on', () => {
     ).toBe(0);
   };
 
-  try {
-    run('init', '--quiet');
-    run('config', 'user.email', 'audit@example.com');
-    run('config', 'user.name', 'audit');
-    run('config', 'color.ui', 'always');
-    run('config', 'commit.gpgsign', 'false');
-    writeFileSync(path.join(root, 'CLAUDE.md'), 'Read wiki/A Page.md.\n');
-    run('add', 'CLAUDE.md');
-    run('commit', '--quiet', '-m', 'base');
+  run('init', '--quiet');
+  run('config', 'user.email', 'audit@example.com');
+  run('config', 'user.name', 'audit');
+  run('config', 'color.ui', 'always');
+  run('config', 'commit.gpgsign', 'false');
+  writeFileSync(path.join(root, 'CLAUDE.md'), 'Read wiki/A Page.md.\n');
+  run('add', 'CLAUDE.md');
+  run('commit', '--quiet', '-m', 'base');
 
-    const isInstruction = instructionProseFor(
-      {base: 'HEAD', effects: realEffects, root} as FlowContext,
-      {
-        classes: {instruction: ['CLAUDE.md'], isLegacy: false, specialist: []},
-        ok: true,
-      } as unknown as PathClassesResult
-    );
+  const isInstruction = instructionProseFor(
+    {base: 'HEAD', effects: realEffects, root} as FlowContext,
+    {
+      classes: {instruction: ['CLAUDE.md'], isLegacy: false, specialist: []},
+      ok: true,
+    } as unknown as PathClassesResult
+  );
 
-    expect(isInstruction('wiki/A Page.md')).toBe(true);
-  } finally {
-    rmSync(root, {force: true, recursive: true});
-  }
+  expect(isInstruction('wiki/A Page.md')).toBe(true);
 });
 
 describe('a narrow tier is planned', () => {

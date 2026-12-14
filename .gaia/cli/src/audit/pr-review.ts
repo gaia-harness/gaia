@@ -171,7 +171,12 @@ const ownCallFiles = (context: FlowContext, step: string): string[] => [
 /** One reviewer call between a snapshot and a compare; the findings, if any. */
 const attemptReview = async (
   context: FlowContext,
-  paths: {bundle: string; directory: string; recheck: string | undefined},
+  paths: {
+    bundle: string;
+    directory: string;
+    recheck: string | undefined;
+    scratch: string;
+  },
   attempt: number
 ): Promise<undefined | unknown[]> => {
   const before = path.join(paths.directory, `guard-before-${attempt}.json`);
@@ -211,6 +216,7 @@ const attemptReview = async (
       readPrompt(context, 'pr-review', {
         BUNDLE: paths.bundle,
         OUTPUT: output,
+        SCRATCH: paths.scratch,
       }),
       ...(paths.recheck === undefined ? [] : [paths.recheck]),
     ].join('\n'),
@@ -243,6 +249,11 @@ const attemptReview = async (
 /** Runs the PR review; parks on a failed bundle, a moved tree, or no array twice. */
 export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
   const directory = makeTempDirectory(context, 'the PR review');
+  // A headless reviewer lists no scratchpad, so it is handed one the run removes.
+  const scratch = makeTempDirectory(
+    context,
+    "the PR reviewer's scratch folder"
+  );
   // The head the bundle holds, which the record keeps for the next PR review.
   const head = git(context, 'rev-parse', 'HEAD');
   const reviewedHead = head.exitCode === 0 ? head.stdout.trim() : '';
@@ -256,7 +267,7 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
     // eslint-disable-next-line no-await-in-loop -- a retry follows the failure
     const raw = await attemptReview(
       context,
-      {bundle, directory, recheck},
+      {bundle, directory, recheck, scratch},
       attempt
     );
 
