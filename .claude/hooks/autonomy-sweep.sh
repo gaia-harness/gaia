@@ -736,7 +736,7 @@ unmerged_code() {
 # conflict_stages <tree> <path>: print one id covering every index stage of the path.
 conflict_stages() {
   local listing
-  listing=$(git -C "$1" ls-files -s -- ":(literal)$2") || return 1
+  listing=$(git -C "$1" ls-files -s -z -- ":(literal)$2" | tr '\0' '\n') || return 1
   printf '%s' "$listing" | git -C "$1" hash-object --stdin
 }
 

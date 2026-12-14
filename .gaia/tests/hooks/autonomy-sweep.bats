@@ -497,17 +497,17 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
         change="printf '100644 $blob ${name##*-}\\t$file\\n' | git update-index --index-info"
         ;;
     esac
-    stages=$(git -C "$TREE" ls-files -s -- "$file")
+    stages=$(git -C "$TREE" ls-files -s -z -- "$file" | tr '\0' '\n')
     disk=$(cat "$TREE/$file")
     shell "$change" || return 1
     # The case changed only its own part, and the path is still conflicted.
     [ "$(git -C "$TREE" status --porcelain -- "$file")" = "UU $file" ] || return 1
     case "$name" in
       index-stage-*)
-        [ "$(git -C "$TREE" ls-files -s -- "$file")" != "$stages" ] || return 1
+        [ "$(git -C "$TREE" ls-files -s -z -- "$file" | tr '\0' '\n')" != "$stages" ] || return 1
         [ "$(cat "$TREE/$file")" = "$disk" ] || return 1
         ;;
-      *) [ "$(git -C "$TREE" ls-files -s -- "$file")" = "$stages" ] || return 1 ;;
+      *) [ "$(git -C "$TREE" ls-files -s -z -- "$file" | tr '\0' '\n')" = "$stages" ] || return 1 ;;
     esac
     post "$change"
     blocked || return 1
