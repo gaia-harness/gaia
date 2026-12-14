@@ -49,7 +49,7 @@ import type {
   RecordVerdict,
 } from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
-import {mktempDirectory} from './step-helpers.js';
+import {mktempDirectory, waitForHookScripts} from './step-helpers.js';
 
 export type {AuditFlow} from './session.js';
 
@@ -305,44 +305,6 @@ const auditInRoot = async (
   process.stdout.write(`audit ${verdict} head ${head}\n`);
 
   return exitCode;
-};
-
-const BACKGROUND_POLL_MILLISECONDS = 100;
-
-// A minute: room for a flush of a long transcript, while a wedged script cannot
-// hold the run open for good.
-const MAXIMUM_BACKGROUND_POLLS = 600;
-
-/**
- * Waits for the scripts a model child's hooks leave running with the temp root
- * as `TMPDIR`. Found by command line: each hook leads a process group of its
- * own, so the child's group never holds them. The flusher runs from the
- * machinery copy; the reaper and reconcile run from the main checkout.
- */
-const waitForHookScripts = async (
-  effects: Effects,
-  {machineryRoot, mainRoot}: {machineryRoot: string; mainRoot: string}
-): Promise<void> => {
-  const fromMain = [
-    '.gaia/scripts/state-reaper.sh',
-    '.gaia/scripts/notebook/reconcile.sh',
-  ].map((script) => path.join(mainRoot, script));
-  const isHookScript = (line: string): boolean =>
-    (line.includes(`${machineryRoot}/`) &&
-      line.includes('/.gaia/scripts/usage-flush.sh')) ||
-    fromMain.some((script) => line.includes(script));
-
-  for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
-    // `-ww` keeps a long command line whole.
-    const listed = effects.run('ps', ['-A', '-ww', '-o', 'args=']);
-
-    if (!listed.stdout.split('\n').some(isHookScript)) return;
-
-    // eslint-disable-next-line no-await-in-loop -- each poll follows the last
-    await new Promise<void>((resolve) => {
-      effects.setTimer(BACKGROUND_POLL_MILLISECONDS, resolve);
-    });
-  }
 };
 
 /** Runs preflight, then the audit in its own temp root; PR-facing output happens only under this call. */

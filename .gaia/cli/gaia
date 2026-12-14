@@ -28617,6 +28617,20 @@ var makeTempDirectory = (context, purpose) => {
 var sleep = async (context, milliseconds) => new Promise((resolve) => {
   context.effects.setTimer(milliseconds, resolve);
 });
+var BACKGROUND_POLL_MILLISECONDS = 100;
+var MAXIMUM_BACKGROUND_POLLS = 600;
+var waitForHookScripts = async (effects, { machineryRoot, mainRoot }) => {
+  const fromMain = [
+    ".gaia/scripts/state-reaper.sh",
+    ".gaia/scripts/notebook/reconcile.sh"
+  ].map((script2) => path11.join(mainRoot, script2));
+  const isHookScript = (line) => line.includes(`${machineryRoot}/`) && line.includes("/.gaia/scripts/usage-flush.sh") || fromMain.some((script2) => line.includes(script2));
+  for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
+    const listed = effects.run("ps", ["-A", "-ww", "-o", "args="]);
+    if (!listed.stdout.split("\n").some(isHookScript)) return;
+    await sleep({ effects }, BACKGROUND_POLL_MILLISECONDS);
+  }
+};
 
 // src/audit/challenge.ts
 var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
@@ -37442,22 +37456,6 @@ var auditInRoot = async (effects, {
   process.stdout.write(`audit ${verdict} head ${head}
 `);
   return exitCode;
-};
-var BACKGROUND_POLL_MILLISECONDS = 100;
-var MAXIMUM_BACKGROUND_POLLS = 600;
-var waitForHookScripts = async (effects, { machineryRoot, mainRoot }) => {
-  const fromMain = [
-    ".gaia/scripts/state-reaper.sh",
-    ".gaia/scripts/notebook/reconcile.sh"
-  ].map((script2) => path56.join(mainRoot, script2));
-  const isHookScript = (line) => line.includes(`${machineryRoot}/`) && line.includes("/.gaia/scripts/usage-flush.sh") || fromMain.some((script2) => line.includes(script2));
-  for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
-    const listed = effects.run("ps", ["-A", "-ww", "-o", "args="]);
-    if (!listed.stdout.split("\n").some(isHookScript)) return;
-    await new Promise((resolve) => {
-      effects.setTimer(BACKGROUND_POLL_MILLISECONDS, resolve);
-    });
-  }
 };
 var runAudit = async (effects, options, flow) => {
   const checked = runPreflight(effects, options);
