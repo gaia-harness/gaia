@@ -353,8 +353,9 @@ _rm_in_gaia_temporary_folder() {
 # The next step for an absolute-path deny: the scratch roots an absolute spelling may
 # remove, read from the same list `_rm_whitelisted_absolute` matches against, so the
 # message and the allow cannot disagree. <extra_root> is the session scratchpad's display
-# form, appended last. Prints nothing when both are empty, leaving the bare deny text
-# rather than a hint naming no root.
+# form, appended last. The hint always ends by naming the GAIA temp folder
+# `_rm_in_gaia_temporary_folder` allows, which is removable whole but holds no
+# removable path.
 _rm_whitelist_hint() {
   local tsv="$1" extra_root="${2:-}" base children_only roots=""
   if [[ -n "$tsv" ]]; then
@@ -368,8 +369,8 @@ _rm_whitelist_hint() {
     done <<<"$tsv"
   fi
   [[ -n "$extra_root" ]] && roots="${roots:+$roots, }$extra_root"
-  [[ -n "$roots" ]] || return 0
-  printf ' An absolute path is removable only inside a scratch root: %s.' "$roots"
+  [[ -n "$roots" ]] && printf ' An absolute path is removable only inside a scratch root: %s.' "$roots"
+  printf '%s' " Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX."
 }
 
 # _rm_repository_relative_hint <token> <repository_root>...

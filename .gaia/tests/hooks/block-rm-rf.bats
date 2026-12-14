@@ -490,7 +490,7 @@ t' || failed=1
   # absolute per shell-cwd.md, so the guard must not deny it.
   expect_rm_verdict "rm -f of an absolute .gaia/local/runs artifact (the prescribed pre-clear) is allowed" allow 'rm -f /Users/you/projects/my-app/.gaia/local/runs/debt/9-sample/unit-1.json' || failed=1
   expect_rm_verdict "rm -rf of the absolute .gaia/local/runs container itself is denied (children only)" deny 'rm -rf /Users/you/projects/my-app/.gaia/local/runs' 'rm -rf of absolute path' || failed=1
-  expect_rm_verdict "the absolute-path deny names the whitelisted scratch roots as the next step" deny 'rm -f /Users/you/projects/my-app/notes.txt' '.gaia/local/runs/*' 'dist' || failed=1
+  expect_rm_verdict "the absolute-path deny names the whitelisted scratch roots as the next step" deny 'rm -f /Users/you/projects/my-app/notes.txt' '.gaia/local/runs/*' 'dist' 'Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX.' || failed=1
   expect_rm_verdict "rm -rf of an absolute dist path is allowed" allow 'rm -rf /Users/you/projects/my-app/dist' || failed=1
   expect_rm_verdict "rm -rf of an absolute build path is allowed" allow 'rm -rf /Users/you/projects/my-app/build/output' || failed=1
   expect_rm_verdict "rm -rf of an absolute node_modules path is denied" deny 'rm -rf /Users/you/projects/my-app/node_modules' 'rm -rf of absolute path' || failed=1
@@ -910,14 +910,14 @@ run_fixture_main_rmrf() {
   [ "$failed" -eq 0 ]
 }
 
-@test "_rm_whitelist_hint lists the registry roots, children_only bases as <base>/*, then the extra root" {
+@test "_rm_whitelist_hint lists the registry roots, children_only bases as <base>/*, the extra root, then the GAIA temp folder sentence" {
   local failed=0
   source_hook
   # _rm_whitelist_hint: the absolute-path deny's next step:
-  expect_helper_result "_rm_whitelist_hint: names every root, children_only bases as <base>/*" 0 ' An absolute path is removable only inside a scratch root: .gaia/local/runs/*, dist.' _rm_whitelist_hint $'.gaia/local/runs\ttrue\ndist\tfalse' || failed=1
-  expect_helper_result "_rm_whitelist_hint: appends the extra root after the registry roots" 0 ' An absolute path is removable only inside a scratch root: dist, /tmp/claude-501/*/scratchpad/*.' _rm_whitelist_hint $'dist\tfalse' '/tmp/claude-501/*/scratchpad/*' || failed=1
-  expect_helper_result "_rm_whitelist_hint: an empty tsv still names the extra root" 0 ' An absolute path is removable only inside a scratch root: /tmp/claude-501/*/scratchpad/*.' _rm_whitelist_hint "" '/tmp/claude-501/*/scratchpad/*' || failed=1
-  expect_helper_result "_rm_whitelist_hint: an empty tsv prints nothing" 0 "" _rm_whitelist_hint "" || failed=1
+  expect_helper_result "_rm_whitelist_hint: names every root, children_only bases as <base>/*" 0 ' An absolute path is removable only inside a scratch root: .gaia/local/runs/*, dist. Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX.' _rm_whitelist_hint $'.gaia/local/runs\ttrue\ndist\tfalse' || failed=1
+  expect_helper_result "_rm_whitelist_hint: appends the extra root after the registry roots" 0 ' An absolute path is removable only inside a scratch root: dist, /tmp/claude-501/*/scratchpad/*. Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX.' _rm_whitelist_hint $'dist\tfalse' '/tmp/claude-501/*/scratchpad/*' || failed=1
+  expect_helper_result "_rm_whitelist_hint: an empty tsv still names the extra root" 0 ' An absolute path is removable only inside a scratch root: /tmp/claude-501/*/scratchpad/*. Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX.' _rm_whitelist_hint "" '/tmp/claude-501/*/scratchpad/*' || failed=1
+  expect_helper_result "_rm_whitelist_hint: with no root it prints only the GAIA temp folder sentence" 0 ' Also removable whole: a direct child of TMPDIR or /tmp named gaia-<word>.XXXXXX.' _rm_whitelist_hint "" || failed=1
   [ "$failed" -eq 0 ]
 }
 
