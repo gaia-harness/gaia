@@ -240,7 +240,8 @@ fi
 # autonomy-park.sh removes it. PostToolUse cannot stop Claude (its block is
 # feedback only), so that hold is what stops the run. A protected path left
 # conflicted by a merge, rebase, cherry-pick or revert in progress parks
-# without a restore, so the operation can still be aborted; the other
+# without a restore, so the operation can still be aborted, unless it stands
+# on disk and in the index as the baseline recorded it; the other
 # protected paths are still checked. A change seen while git holds the index
 # lock or moves HEAD is read again before anything is restored.
 #
@@ -1278,8 +1279,17 @@ sweep_once() {
     [ "$code" != '??' ] || ! unswept "$tree" "$path" || continue
     case "$code" in
       DD | AU | UD | UA | DU | AA | UU)
-        conflicted="$conflicted"$'\n'"- $tree/$path"
-        conflicted_paths="$conflicted_paths$path"$'\n'
+        # A conflict standing as the baseline recorded it is the human's, from
+        # before the epoch: it holds nothing.
+        current=''
+        if lookup "$entries" "$path"; then
+          current=$(file_state "$tree" "$path") || return 1
+          index=$(index_state "$tree" "$path") || return 1
+        fi
+        if [ -z "$current" ] || [ "$current"$'\t'"$index" != "$FOUND" ]; then
+          conflicted="$conflicted"$'\n'"- $tree/$path"
+          conflicted_paths="$conflicted_paths$path"$'\n'
+        fi
         ;;
       [!\ \?!]*) staged="$staged$path"$'\n' ;;
     esac

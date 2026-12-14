@@ -453,6 +453,28 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
 }
 
 # bats test_tags=protected
+@test "a protected path the human left conflicted before switch-on parks nothing until a call changes it" {
+  git -C "$TREE" checkout -q -b side
+  printf 'side\n' >"$TREE/.claude/rules/r.md"
+  git -C "$TREE" commit -qam side
+  git -C "$TREE" checkout -q main
+  printf 'main\n' >"$TREE/.claude/rules/r.md"
+  git -C "$TREE" commit -qam main
+  git -C "$TREE" merge -q side && return 1
+  new_epoch
+  pre Read '{"file_path": "x"}'
+  silent
+  pre Bash '{"command": "ls"}'
+  silent
+  held && return 1
+  shell 'printf "changed\n" > .claude/rules/r.md'
+  post 'printf "changed\n" > .claude/rules/r.md'
+  blocked
+  [[ "$(reason)" == *"conflicted"* ]]
+  held
+}
+
+# bats test_tags=protected
 @test "a merge of main stopped on a conflict in an unprotected file, or run with --no-commit, keeps main's protected changes" {
   local clone="$BATS_TEST_TMPDIR/clone"
   git -C "$TREE" checkout -q -b feature
