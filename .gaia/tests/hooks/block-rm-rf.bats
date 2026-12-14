@@ -571,7 +571,7 @@ t' || failed=1
   # The arm compares physical paths, so every row here uses real directories.
   temporary_directory="$BATS_TEST_TMPDIR/root"
   elsewhere="$BATS_TEST_TMPDIR/elsewhere"
-  mkdir -p "$temporary_directory/gaia-debt.Ab12Cd/sub" "$temporary_directory/other-debt.Ab12Cd" "$elsewhere/gaia-debt.Ab12Cd"
+  mkdir -p "$temporary_directory/gaia-debt.Ab12Cd/sub" "$temporary_directory/gaia-debt.Ab12Cd/gaia-sub.Ab12Cd" "$temporary_directory/other-debt.Ab12Cd" "$elsewhere/gaia-debt.Ab12Cd"
   ln -s "$elsewhere" "$temporary_directory/gaia-link.Ab12Cd"
   tmp_child="$(mktemp -d /tmp/gaia-blockrmrf.XXXXXX)"
   templated_tmpdir="$(mktemp -d /tmp/gaia-blockrmrf.XXXXXX)"
@@ -583,6 +583,8 @@ t' || failed=1
   expect_rm_verdict "a templated child of TMPDIR spelled with mktemp's doubled slash is allowed" allow "rm -rf $temporary_directory//gaia-debt.Ab12Cd" || failed=1
   expect_rm_verdict "a templated child of /tmp is allowed" allow "rm -rf $tmp_child" || failed=1
   expect_rm_verdict "a path inside a templated folder is denied" deny "rm -rf $temporary_directory/gaia-debt.Ab12Cd/sub" 'rm -rf of absolute path' || failed=1
+  # This name fits the template, so only the direct-child check can deny it.
+  expect_rm_verdict "a templated name deeper than a direct child is denied" deny "rm -rf $temporary_directory/gaia-debt.Ab12Cd/gaia-sub.Ab12Cd" 'rm -rf of absolute path' || failed=1
   expect_rm_verdict "a child of TMPDIR without the gaia- prefix is denied" deny "rm -rf $temporary_directory/other-debt.Ab12Cd" 'rm -rf of absolute path' || failed=1
   expect_rm_verdict "a child of TMPDIR whose suffix is not six characters is denied" deny "rm -rf $temporary_directory/gaia-debt.Ab12" 'rm -rf of absolute path' || failed=1
   expect_rm_verdict "a glob in the template's place is denied" deny "rm -rf $temporary_directory/gaia-*.Ab12Cd" 'rm -rf of absolute path' || failed=1
