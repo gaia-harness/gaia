@@ -112,7 +112,8 @@ export const mktempDirectory = (
 
 /**
  * A fresh temp directory outside `.gaia/local`, which some scripts refuse,
- * inside the run's temp root so the run's end removes it (unless `--keep-temp`).
+ * inside the run's temp root so the run's end removes it (unless `--keep-temp`,
+ * or a hook script still runs in it).
  * A template, not `TMPDIR`: macOS `mktemp -d` ignores `TMPDIR`.
  */
 export const makeTempDirectory = (
@@ -152,8 +153,8 @@ const MAXIMUM_BACKGROUND_POLLS = 600;
 /**
  * Whether process `pid` runs with one of `roots` as `TMPDIR`. Linux exposes a
  * process's environment as a file; macOS `ps -E` appends it to the command
- * line, space-separated. An environment that cannot be read (another user's
- * process, or one that has exited) is not this run's.
+ * line, space-separated. A process `ps` no longer lists has exited, so it is
+ * not this run's.
  */
 const runsInRoot = (
   effects: FlowContext['effects'],
@@ -168,19 +169,33 @@ const runsInRoot = (
     return roots.some((root) => entries.includes(`TMPDIR=${root}`));
   }
 
-  const line = ` ${effects.run('ps', ['-E', '-ww', '-o', 'command=', '-p', pid]).stdout.trim()} `;
+  const commandLine = (flags: string[]): string =>
+    effects
+      .run('ps', [...flags, '-ww', '-o', 'command=', '-p', pid])
+      .stdout.trim();
+  const withEnvironment = commandLine(['-E']);
 
-  return roots.some((root) => line.includes(` TMPDIR=${root} `));
+  if (withEnvironment === '') return false;
+
+  // macOS shows no environment for a platform binary, the stock /bin/bash the
+  // hooks run under among them. Such a process counts as this run's, so the
+  // wait errs toward keeping the root, never toward removing it under a script;
+  // another session's script then holds this run's cleanup, as before.
+  if (withEnvironment === commandLine([])) return true;
+
+  return roots.some((root) =>
+    ` ${withEnvironment} `.includes(` TMPDIR=${root} `)
+  );
 };
 
 /**
  * Waits for the scripts a model child's hooks leave running with this run's
  * temp root as `TMPDIR`; returns the command lines of any still running when
- * the wait gives up. Found by command line, then kept only when the process's
- * own `TMPDIR` is this root, so another session's reaper or another run's
- * flusher never holds this one: each hook leads a process group of its own, so
- * the child's group never holds them. The flusher runs from the machinery
- * copy; the reaper and reconcile run from the main checkout.
+ * the wait gives up. Found by command line, since each hook leads a process
+ * group of its own and the child's group never holds them, then kept only when
+ * the process's own `TMPDIR` is this root, so another session's reaper or
+ * another run's flusher never holds this one. The flusher runs from the
+ * machinery copy; the reaper and reconcile run from the main checkout.
  */
 export const waitForHookScripts = async (
   effects: FlowContext['effects'],

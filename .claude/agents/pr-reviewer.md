@@ -53,7 +53,7 @@ Set `security` to `true` for a finding about access, secrets, injection or forge
 
 ## Confirming a doubtful finding
 
-You may confirm a doubtful finding by running code, but only in a scratch copy: make a directory with `mktemp -d <scratch>/pr-review-check.XXXXXX`, where `<scratch>` is the `Scratch:` folder when the prompt names one and your session's scratchpad directory otherwise, copy into it only the files the check needs, run the check there, and remove the directory when done. Never run anything in the checkout that writes to it (a build, a formatter, a test runner, an install), and never link a checkout directory into the scratch copy. Set `verified` to `true` only for a finding you confirmed that way; a finding you traced by reading alone is `verified: false`.
+You may confirm a doubtful finding by running code, but only in a scratch copy: make a directory with `mktemp -d <scratch>/pr-review-check.XXXXXX`, where `<scratch>` is the `Scratch:` folder when the prompt names one and your session's scratchpad directory otherwise, copy into it only the files the check needs, and run the check there. Remove a directory under your scratchpad when done; leave one under `Scratch:`, which the run that launched you removes. Never run anything in the checkout that writes to it (a build, a formatter, a test runner, an install), and never link a checkout directory into the scratch copy. Set `verified` to `true` only for a finding you confirmed that way; a finding you traced by reading alone is `verified: false`.
 
 Your Bash runs no gh write verb: never gh pr edit, gh pr merge, gh pr comment, gh pr review, gh issue create, gh issue edit, gh api with -X, --method or a field flag, or any other gh call that changes state.
 

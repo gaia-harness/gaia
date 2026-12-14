@@ -1104,15 +1104,19 @@ const effectsOnCheckout = (mainRoot: string): FakeEffects => {
 const isRootRemoved = (effects: FakeEffects): boolean =>
   effects.runs.some((run) => argvOf(run).join(' ') === `rm -rf ${TEMP_ROOT}`);
 
-// `ps` lists a reaper on every poll, running with `tmpdirOfReaper` as its TMPDIR.
-const reaperEffects = (tmpdirOfReaper: string): FakeEffects => {
+const REAPER = 'bash /main/.gaia/scripts/state-reaper.sh';
+
+// `ps` lists a reaper on every poll; `ps -E` shows `environment` after its
+// command line, or nothing more when the environment is hidden.
+const reaperEffects = (environment: string | undefined): FakeEffects => {
   const effects = passingEffects((call) => {
     if (call.command !== 'ps') return undefined;
+    if (call.args.includes('-A')) return ok(`4242 ${REAPER}\n`);
 
     return ok(
-      call.args.includes('-E') ?
-        `bash /main/.gaia/scripts/state-reaper.sh TMPDIR=${tmpdirOfReaper}\n`
-      : '4242 bash /main/.gaia/scripts/state-reaper.sh\n'
+      call.args.includes('-E') && environment !== undefined ?
+        `${REAPER} ${environment}\n`
+      : `${REAPER}\n`
     );
   });
 
@@ -1179,6 +1183,7 @@ describe('the run temp root', () => {
 
       if (call.command !== 'ps') return undefined;
       if (call.args.includes('-E')) return ok(`${line} TMPDIR=${TEMP_ROOT}\n`);
+      if (!call.args.includes('-A')) return ok(`${line}\n`);
       listings += 1;
 
       return ok(
@@ -1202,7 +1207,7 @@ describe('the run temp root', () => {
   });
 
   test("a hook script running with another run's TMPDIR does not hold the removal", async () => {
-    const effects = reaperEffects('/another-run-root');
+    const effects = reaperEffects('TMPDIR=/another-run-root');
 
     await runAudit(effects, OPTIONS, async () => {});
 
@@ -1215,16 +1220,25 @@ describe('the run temp root', () => {
   });
 
   test('a hook script still running when the wait gives up keeps the root and is named on stderr', async () => {
-    const effects = reaperEffects(TEMP_ROOT);
+    const effects = reaperEffects(`TMPDIR=${TEMP_ROOT}`);
 
     await runAudit(effects, OPTIONS, async () => {});
 
     expect(isRootRemoved(effects)).toBe(false);
     expect(output.stderr).toContain(`kept temp root ${TEMP_ROOT}`);
-    expect(output.stderr).toContain('bash /main/.gaia/scripts/state-reaper.sh');
+    expect(output.stderr).toContain(REAPER);
   });
 
-  test('a hook script spelling the main checkout through a symlink is waited for, its environment read from /proc', async () => {
+  test("a hook script whose environment macOS hides is waited for as the run's own", async () => {
+    const effects = reaperEffects(undefined);
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(isRootRemoved(effects)).toBe(false);
+    expect(output.stderr).toContain(`kept temp root ${TEMP_ROOT}`);
+  });
+
+  test('a hook script run from the real path of a main checkout named through a symlink is waited for, its environment read from /proc', async () => {
     const real = temporaryDirectory();
     const link = path.join(temporaryDirectory(), 'main-link');
 
@@ -1388,7 +1402,7 @@ describe('the run temp root', () => {
 
     // The baseline's first git call follows its mktemp; this git kills the
     // script there, and SIGKILL skips its EXIT trap. Only the script's
-    // template keeps the folder in the root: macOS `mktemp -d` ignores TMPDIR.
+    // template keeps the folder in the root: a bare macOS `mktemp -d` ignores TMPDIR.
     writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nkill -KILL "$PPID"\n', {
       mode: 0o755,
     });
