@@ -69,6 +69,7 @@ const context = (approved: string): FlowContext => {
     root,
     runFolder: scratch,
     state: emptyAuditState(),
+    temporaryRoot: scratch,
   };
 };
 

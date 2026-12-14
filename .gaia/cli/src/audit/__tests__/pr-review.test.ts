@@ -98,6 +98,7 @@ const setup = (options: {
     root: '/tree',
     runFolder: '/run',
     state: emptyAuditState(),
+    temporaryRoot: '/tmp-root',
   };
 
   return {calls, context, effects};

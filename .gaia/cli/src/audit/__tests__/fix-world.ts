@@ -491,6 +491,7 @@ export const flowContext = (
   root: ROOT,
   runFolder: '/run',
   state: emptyAuditState(),
+  temporaryRoot: '/tmp-root',
   ...overrides,
 });
 

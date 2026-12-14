@@ -47,8 +47,10 @@ command_status=$?
 leftovers="$(find "$temporary_root" -mindepth 1 -maxdepth 1 ! -name node-compile-cache ! -name 'tsx-*' -exec basename {} \; | LC_ALL=C sort)"
 
 if [ -n "$leftovers" ]; then
+  # shellcheck disable=SC2016 # the backticks are literal quoting in the message, not command substitution
   printf '%s: `%s` left these entries in TMPDIR:\n' "$PROGRAM_NAME" "$*" >&2
   printf '%s\n' "$leftovers" | sed 's/^/  /' >&2
+  # shellcheck disable=SC2016 # $BATS_TEST_TMPDIR is named literally in the message, not expanded
   printf '%s: remove what a test creates: build in $BATS_TEST_TMPDIR, add a trap or teardown, or rmSync in afterEach/afterAll.\n' "$PROGRAM_NAME" >&2
 fi
 

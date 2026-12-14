@@ -24,6 +24,7 @@ const flowContext = (effects: FakeEffects): FlowContext => ({
   root: '/tree',
   runFolder: '/main/.gaia/local/runs/feat/x',
   state: emptyAuditState(),
+  temporaryRoot: '/tmp-root',
 });
 
 const answering =

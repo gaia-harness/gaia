@@ -67,6 +67,32 @@ export type Effects = {
 
 export type GroupSignal = 'SIGINT' | 'SIGKILL' | 'SIGTERM';
 
+/** `effects` with `TMPDIR` set to `directory` for every process it starts. */
+export const withTemporaryRoot = (
+  effects: Effects,
+  directory: string
+): Effects => {
+  const withRoot = (
+    env: Readonly<Record<string, string | undefined>> | undefined
+  ): Record<string, string | undefined> => ({
+    ...(env ?? process.env),
+    TMPDIR: directory,
+  });
+
+  return {
+    ...effects,
+    run: (command, args, options) =>
+      effects.run(command, args, {...options, env: withRoot(options?.env)}),
+    runAsync: async (command, args, options) =>
+      effects.runAsync(command, args, {
+        ...options,
+        env: withRoot(options?.env),
+      }),
+    spawnDetached: (spec) =>
+      effects.spawnDetached({...spec, env: withRoot(spec.env)}),
+  };
+};
+
 type ChildExit = {code: null | number; signal: null | string};
 
 const spawnDetachedReal = (spec: DetachedSpec): DetachedChild => {

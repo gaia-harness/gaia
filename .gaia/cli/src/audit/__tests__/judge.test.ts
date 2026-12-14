@@ -94,6 +94,7 @@ const judge = async (
     root: '/tree',
     runFolder: '/run',
     state: emptyAuditState(),
+    temporaryRoot: '/tmp-root',
   };
 
   setup(context);

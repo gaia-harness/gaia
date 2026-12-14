@@ -2,6 +2,7 @@
  * Small helpers every audit flow step shares: git against the audited tree,
  * reading untyped model output, one model call, and a temp directory.
  */
+import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
@@ -97,15 +98,32 @@ export const callStep = async (
   return result;
 };
 
-/** A fresh temp directory outside `.gaia/local`, which some scripts refuse. */
-export const makeTempDirectory = (
-  context: FlowContext,
-  purpose: string
-): string => {
-  const made = context.effects.run('mktemp', ['-d']);
+/** `mktemp -d` on `template`; undefined when it made none. */
+export const mktempDirectory = (
+  effects: Pick<FlowContext['effects'], 'run'>,
+  template: string
+): string | undefined => {
+  const made = effects.run('mktemp', ['-d', template]);
   const directory = made.stdout.trim();
 
-  if (made.exitCode !== 0 || directory === '') {
+  return made.exitCode === 0 && directory !== '' ? directory : undefined;
+};
+
+/**
+ * A fresh temp directory outside `.gaia/local`, which some scripts refuse,
+ * inside the run's temp root so the run's end removes it. A template, not
+ * `TMPDIR`: macOS `mktemp -d` ignores `TMPDIR`.
+ */
+export const makeTempDirectory = (
+  context: Pick<FlowContext, 'effects' | 'temporaryRoot'>,
+  purpose: string
+): string => {
+  const directory = mktempDirectory(
+    context.effects,
+    path.join(context.temporaryRoot, 'tmp.XXXXXXXX')
+  );
+
+  if (directory === undefined) {
     throw new AuditStop(
       'parked',
       `could not make a temp directory for ${purpose}`

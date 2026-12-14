@@ -121,6 +121,7 @@ const setup = ({
     root: '/tree',
     runFolder: '/main/.gaia/local/runs/feat/x',
     state: emptyAuditState(),
+    temporaryRoot: '/tmp-root',
   };
 
   return {context, effects, specs};

@@ -115,6 +115,7 @@ const setup = (
       root,
       runFolder,
       state: emptyAuditState(),
+      temporaryRoot: scratch,
     },
     runFolder,
   };

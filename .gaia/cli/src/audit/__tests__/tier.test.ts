@@ -243,6 +243,7 @@ const plan = (
     root: '/tree',
     runFolder: '/run',
     state: emptyAuditState(),
+    temporaryRoot: '/tmp-root',
   };
 
   return planTier(context, {driver: DRIVER, isSpecialist});

@@ -6,8 +6,10 @@ const FLAGS = {'--base': 'base', '--pr': 'pr', '--root': 'root'} as const;
 
 const SPECIALIST_FLAG = '--specialist';
 const PROGRESS_FLAG = '--progress';
+const KEEP_TEMP_FLAG = '--keep-temp';
+const SWITCHES = new Set([KEEP_TEMP_FLAG, PROGRESS_FLAG, SPECIALIST_FLAG]);
 
-/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist] [--progress]`. */
+/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist] [--progress] [--keep-temp]`. */
 export const parseAuditArguments = (
   argv: readonly string[],
   currentDirectory: string
@@ -17,6 +19,7 @@ export const parseAuditArguments = (
       ok: true;
       value: {
         baseBranch?: string;
+        isKeepTemp: boolean;
         isProgress: boolean;
         isSpecialist: boolean;
         pr: number;
@@ -27,9 +30,7 @@ export const parseAuditArguments = (
 
   const rest = argv.slice(1);
   const parsed = parseValueFlags(
-    rest.filter(
-      (argument) => argument !== SPECIALIST_FLAG && argument !== PROGRESS_FLAG
-    ),
+    rest.filter((argument) => !SWITCHES.has(argument)),
     FLAGS
   );
 
@@ -50,6 +51,7 @@ export const parseAuditArguments = (
     ok: true,
     value: {
       ...(base === undefined ? {} : {baseBranch: base}),
+      isKeepTemp: rest.includes(KEEP_TEMP_FLAG),
       isProgress: rest.includes(PROGRESS_FLAG),
       isSpecialist: rest.includes(SPECIALIST_FLAG),
       pr: Number(pr),
