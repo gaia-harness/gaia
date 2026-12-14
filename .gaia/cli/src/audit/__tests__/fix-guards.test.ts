@@ -13,6 +13,7 @@ import {
   askAboutApprovedWording,
   fixTreeChecks,
 } from '../fix-guards.js';
+import {changedByBranch} from '../fix-siblings.js';
 import {runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
@@ -96,6 +97,29 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(scratch, {force: true, recursive: true});
+});
+
+const commitFile = (file: string, subject: string): void => {
+  write(file, `${subject}\n`);
+  git('add', '-A');
+  git('commit', '-q', '-m', subject);
+};
+
+describe('changedByBranch', () => {
+  test("leaves out what only an audit run's fix commits changed", () => {
+    const flow = context('');
+    const base = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).stdout.trim();
+
+    commitFile('src/authored.ts', 'fix(audit): log who did what');
+    commitFile('src/earlier.ts', 'fix(audit): address review findings');
+    commitFile('src/later.ts', 'docs: describe it');
+
+    expect(changedByBranch({...flow, base})).toEqual(
+      new Set(['src/authored.ts', 'src/later.ts'])
+    );
+  });
 });
 
 describe('approvedWording', () => {
@@ -781,9 +805,15 @@ describe('the tree checks', () => {
     git('branch', 'signal-read');
 
     await expect(
-      runLaterFix(unoffered('merge-base', 'signal-read'), 'ci', () => {
-        write(OTHER_MACHINERY_SCRIPT, 'echo three\n');
-      })
+      runLaterFix(
+        unoffered('merge-base', 'signal-read'),
+        'ci',
+        () => {
+          write(OTHER_MACHINERY_SCRIPT, 'echo three\n');
+        },
+        {},
+        [finding({direction: `change ${OTHER_MACHINERY_SCRIPT} too`})]
+      )
     ).resolves.toEqual({
       commits: ['fix(audit): address ci findings'],
       refusal: undefined,

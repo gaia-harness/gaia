@@ -443,6 +443,52 @@ describe('specialistAuditSignal: review findings', () => {
     expect(signal.reasons).toEqual(['the review raised 2 security findings']);
   });
 
+  test.each([
+    ['an accepted finding', finding({outcome: 'scope-exceeded'})],
+    [
+      'a recorded sibling the review marked',
+      finding({isSibling: true, outcome: 'recorded', summary: 'elsewhere'}),
+    ],
+    [
+      'a recorded sibling the fixer reported',
+      finding({outcome: 'recorded', source: 'sibling', summary: 'elsewhere'}),
+    ],
+  ])('%s does not fire', (_kind, settled) => {
+    const effects = fakeEffects({
+      onRun: ({args, command}) =>
+        command === 'git' && args.includes('--name-only') ? ok('') : undefined,
+    });
+
+    effects.files.set(`/machinery/${PATH_CLASSES_FILE}`, SHIPPED_CLASSES);
+    const context = flowContext(effects, async () => {
+      throw new Error('the signal never calls a model');
+    });
+
+    context.state.everyAccept = [
+      {finding: {...finding(), number: 1}, reason: 'by design'},
+    ];
+
+    expect(specialistAuditSignal(context, [settled]).reasons).toEqual([]);
+  });
+
+  test('an accepted Major the fix left open still fires', () => {
+    const effects = fakeEffects({
+      onRun: ({args, command}) =>
+        command === 'git' && args.includes('--name-only') ? ok('') : undefined,
+    });
+
+    effects.files.set(`/machinery/${PATH_CLASSES_FILE}`, SHIPPED_CLASSES);
+    const context = flowContext(effects, async () => {
+      throw new Error('the signal never calls a model');
+    });
+
+    context.state.everyAccept = [
+      {finding: {...finding(), number: 1}, reason: 'by design'},
+    ];
+
+    expect(specialistAuditSignal(context, [finding()]).isFired).toBe(true);
+  });
+
   test('Minor findings alone do not fire', () => {
     expect(
       signalFor([], {findings: [finding({severity: 'Minor'})]}).isFired

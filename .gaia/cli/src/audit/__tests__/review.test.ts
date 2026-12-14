@@ -3,8 +3,10 @@ import {execFileSync} from 'node:child_process';
 import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import type {CallResult, CallSpec} from '../model.js';
 import {AuditStop} from '../model.js';
+import type {RecordFinding} from '../record.js';
 import {addFindings, runReview} from '../review.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
@@ -571,4 +573,138 @@ test('changed paths that cannot be read park the audit before any call', async (
 
   expect(stop).toMatchObject({verdict: 'parked'});
   expect(specs).toHaveLength(0);
+});
+
+// A delta run whose seed left `carried` standing.
+const carrying = (carried: Partial<RecordFinding>) => {
+  const {context} = setup();
+
+  context.state.tier = {
+    ancestor: 'a'.repeat(40),
+    isSpecialistSeed: false,
+    paths: ['src/a.ts'],
+    priorFindings: [
+      {
+        file: 'src/a.ts',
+        id: 'review#4',
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'a carried Minor',
+        ...carried,
+      },
+    ],
+    reason: 'delta',
+    tier: 'delta',
+  };
+
+  return context;
+};
+
+test('a carried recorded Minor re-reported by id stays recorded and adds no finding', () => {
+  const context = carrying({});
+
+  expect(
+    addFindings(context, 'review', [
+      {file: 'src/a.ts', id: 'review#4', severity: 'Minor', summary: 'again'},
+    ])
+  ).toEqual([]);
+  expect(context.state.findings).toMatchObject([
+    {id: 'review#4', outcome: 'recorded', source: 'review'},
+  ]);
+});
+
+test('a carried recorded Minor raised to Major stays recorded', () => {
+  const context = carrying({});
+
+  addFindings(context, 'review', [
+    {file: 'src/a.ts', id: 'review#4', severity: 'Major', summary: 'again'},
+  ]);
+
+  expect(context.state.findings).toMatchObject([
+    {id: 'review#4', outcome: 'recorded'},
+  ]);
+});
+
+test.each([
+  ['a carried fix re-reported', {outcome: 'fixed'}, 'Minor', 'open'],
+  ['a carried Minor raised to Critical', {}, 'Critical', 'open'],
+] as const)('%s reopens', (_kind, carried, severity, outcome) => {
+  const context = carrying(carried);
+
+  addFindings(context, 'review', [
+    {file: 'src/a.ts', id: 'review#4', severity, summary: 'again'},
+  ]);
+
+  expect(context.state.findings).toMatchObject([{id: 'review#4', outcome}]);
+});
+
+test('a carried scope-exceeded Major re-reported reopens with its failure scenario', () => {
+  const context = carrying({outcome: 'scope-exceeded', severity: 'Major'});
+
+  addFindings(context, 'review', [
+    {
+      failure_scenario: 'it fails',
+      file: 'src/a.ts',
+      id: 'review#4',
+      severity: 'Major',
+      summary: 'again',
+    },
+  ]);
+
+  expect(context.state.findings).toMatchObject([
+    {failureScenario: 'it fails', id: 'review#4', outcome: 'open'},
+  ]);
+});
+
+test('a carried scope-exceeded Major a person accepted stays settled when re-reported', () => {
+  const context = carrying({
+    outcome: 'scope-exceeded',
+    severity: 'Major',
+    summary: 'parked',
+  });
+
+  context.state.everyAccept = [
+    {
+      finding: {
+        file: 'src/a.ts',
+        id: 'review#4',
+        isSecurity: false,
+        number: 1,
+        severity: 'Major',
+        summary: 'parked',
+      },
+      reason: 'by design',
+    },
+  ];
+  addFindings(context, 'review', [
+    {file: 'src/a.ts', id: 'review#4', severity: 'Major', summary: 'again'},
+  ]);
+
+  expect(context.state.findings).toMatchObject([
+    {id: 'review#4', outcome: 'scope-exceeded'},
+  ]);
+  expect(() => {
+    settleLeftovers(context);
+  }).not.toThrow();
+});
+
+test('a carried finding parked open and re-reported is not noted as a failed fix', () => {
+  const context = carrying({outcome: 'open', severity: 'Major'});
+
+  addFindings(context, 'review', [
+    {file: 'src/a.ts', id: 'review#4', severity: 'Major', summary: 'again'},
+  ]);
+
+  expect(context.state.findings).toMatchObject([{outcome: 'open'}]);
+  expect(context.state.findings[0]?.notes).not.toContain(
+    're-reported after its fix'
+  );
+});
+
+test("a new finding's id skips the ids an earlier run carried", () => {
+  const context = carrying({});
+
+  expect(
+    addFindings(context, 'review', [{summary: 'new'}]).map(({id}) => id)
+  ).toEqual(['review#5']);
 });

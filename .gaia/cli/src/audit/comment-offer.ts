@@ -6,6 +6,7 @@ import {
   plural,
 } from './comment-format.js';
 import type {AuditSummary} from './comment.js';
+import {carriedFindings} from './record-tier-fields.js';
 import type {SpecialistAuditSignal} from './signal.js';
 
 // Enough named paths for a human to see what fired; the rest are counted.
@@ -114,10 +115,18 @@ export const tierLines = (summary: AuditSummary): string[] => {
 
   const since = `\`${plan.ancestor.slice(0, 9)}\``;
 
+  // The record's own set, so the line never counts one the next run drops.
+  const carried = carriedFindings(summary).length;
+
   return [
     plan.tier === 'delta' ?
       `Re-audit of the changes since ${since}: an earlier run reviewed the rest.`
     : `Re-audit, prose only since ${since}: every change is Markdown proven prose only, so no code review ran.`,
+    ...(carried === 0 ?
+      []
+    : [
+        `${carried} carried from earlier runs, not re-reported, and not counted here.`,
+      ]),
   ];
 };
 

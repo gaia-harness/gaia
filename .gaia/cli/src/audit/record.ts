@@ -1,13 +1,28 @@
 /** The verdict record, one per audited head: its shape and where it lives. */
 import {z} from 'zod';
 import path from 'node:path';
-import {recordRoutes, recordVerdicts, severities, tiers} from './state.js';
+import {
+  findingOutcomes,
+  recordRoutes,
+  recordVerdicts,
+  severities,
+  tiers,
+} from './state.js';
 
-/** A finding a run left standing, carried for the next run to re-check. */
+/**
+ * A finding a run left standing, carried for the next run to re-check. Its id
+ * and outcome are optional, since older records carry neither.
+ */
 const recordFindingSchema = z.strictObject({
+  /** A challenger ruled on it, so a re-report of its fix is not challenged again. */
+  challenged: z.boolean().optional(),
   file: z.string(),
+  id: z.string().optional(),
   line: z.number().int().optional(),
+  outcome: z.literal(findingOutcomes).optional(),
   severity: z.literal(severities),
+  /** It repeats another finding's defect, so an unchanged file is left alone. */
+  sibling: z.boolean().optional(),
   summary: z.string(),
 });
 

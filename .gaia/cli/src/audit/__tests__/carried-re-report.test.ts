@@ -1,0 +1,155 @@
+import {expect, test} from 'vitest';
+import {applyChallengerReply} from '../challenge.js';
+import type {FlowSteps} from '../flow-steps.js';
+import {AuditStop} from '../model.js';
+import type {RecordFinding} from '../record.js';
+import {recheckFindings} from '../review-scope.js';
+import {addFindings, runReview} from '../review.js';
+import {runStagesAfterAcceptedPark} from '../run.js';
+import type {Finding, FlowContext} from '../state.js';
+import type {FakeEffects} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+import {flowContext, finding as newFinding} from './fix-world.js';
+
+const RE_REPORT = {
+  file: 'src/b.ts',
+  id: 'review#4',
+  severity: 'Major',
+  summary: 'again',
+};
+
+const carrying = (
+  outcome: Finding['outcome'],
+  {
+    isChallenged = true,
+    prior = {},
+  }: {isChallenged?: boolean; prior?: Partial<RecordFinding>} = {}
+): FlowContext => {
+  const context = flowContext(
+    fakeEffects({
+      onRun: ({args, command}) => {
+        if (command === 'ls' || args.includes('diff')) return ok('');
+
+        return args.includes('rev-parse') ?
+            ok('head-1\n')
+          : fail('missing', 128);
+      },
+    }),
+    async () => {
+      throw new Error('no model call expected');
+    }
+  );
+
+  context.state.tier = {
+    ancestor: 'a'.repeat(40),
+    isSpecialistSeed: false,
+    paths: ['src/b.ts'],
+    priorFindings: [
+      {
+        ...(isChallenged ? {challenged: true} : {}),
+        file: 'src/b.ts',
+        id: 'review#4',
+        outcome,
+        severity: 'Major',
+        summary: 'carried',
+        ...prior,
+      },
+    ],
+    reason: 'delta',
+    tier: 'delta',
+  };
+
+  return context;
+};
+
+test.each([
+  ['its record marks it', {sibling: true}, RE_REPORT],
+  ['the re-report marks it', {}, {...RE_REPORT, sibling: true}],
+])('a carried finding is a sibling when %s', (_kind, marked, entry) => {
+  const context = carrying('recorded', {
+    prior: {severity: 'Minor', ...marked},
+  });
+
+  addFindings(context, 'review', [{...entry, severity: 'Critical'}]);
+
+  // Raised to Critical, so it reopens; the mark keeps an unchanged file alone.
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({isSibling: true, outcome: 'open'}),
+  ]);
+  expect(recheckFindings(context.state.findings)).toEqual([
+    expect.objectContaining({id: 'review#4', sibling: true}),
+  ]);
+});
+
+test.each([
+  ['only the driver set its verdict', [], undefined],
+  ['a challenger ruled on it', ['STANDS'], true],
+])('the record when %s', (_kind, replies, challenged) => {
+  const context = flowContext(fakeEffects(), async () => {
+    throw new Error('no model call expected');
+  });
+  const ruled = newFinding({challenger: 'stands', id: 'final-gate#1'});
+
+  for (const reply of replies) applyChallengerReply(context, ruled, reply);
+
+  expect(recheckFindings([ruled])[0]?.challenged).toBe(challenged);
+});
+
+test('the review event counts only the findings no earlier run carried', async () => {
+  const context = carrying('fixed');
+  const fresh = {file: 'src/c.ts', severity: 'Major', summary: 'new'};
+
+  const {files} = context.effects as FakeEffects;
+
+  files.set(
+    `${context.machineryRoot}/.gaia/audit/prompts/review.md`,
+    'Review it.'
+  );
+  context.hasRequirements = false;
+  context.call = async () =>
+    ({
+      isOk: true,
+      result: `\`\`\`json\n${JSON.stringify([RE_REPORT, fresh])}\n\`\`\``,
+    }) as Awaited<ReturnType<FlowContext['call']>>;
+
+  await expect(
+    runReview(context, {label: 'Fix review', step: 'fix-review-1'}, 'a..b')
+  ).resolves.toHaveLength(2);
+
+  const logged = [...files.values()].join('');
+
+  expect(logged).toContain('"findings":1');
+  expect(logged).toContain('"Major":1');
+});
+
+test.each([
+  ['fixed', true, []],
+  ['scope-exceeded', true, []],
+  // Left open, so no run is known to have sent it to a fix.
+  ['open', true, ['review#4']],
+  // The default audit fixes a Major with no challenger.
+  ['fixed', false, ['review#4']],
+] as const)(
+  'a carried %s Major (challenged: %s) a review re-reports is challenged as %j',
+  async (outcome, isChallenged, challenged) => {
+    const context = carrying(outcome, {isChallenged});
+    const asked: string[] = [];
+    const steps = {
+      challengeFindings: async (_context, findings) => {
+        asked.push(...findings.map((finding) => finding.id));
+
+        throw new AuditStop('parked', 'seen enough');
+      },
+      runPrReview: async (flowContext_) =>
+        addFindings(flowContext_, 'pr-review', [RE_REPORT]),
+    } as Partial<FlowSteps> as FlowSteps;
+
+    await expect(runStagesAfterAcceptedPark(context, steps)).rejects.toThrow(
+      'seen enough'
+    );
+    expect(context.state.findings.map((finding) => finding.id)).toEqual([
+      'review#4',
+    ]);
+    expect(asked).toEqual(challenged);
+  }
+);

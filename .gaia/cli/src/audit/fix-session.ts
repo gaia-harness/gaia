@@ -8,10 +8,11 @@ import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
+import type {Writer} from './fix-writer.js';
 import {runBoundedAsync} from './gate.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {git, gitText, isRecord, lines, stringOrEmpty} from './step-helpers.js';
+import {git, gitText, isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
 const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
@@ -27,6 +28,10 @@ export type FixerEntry = {
   findingClass: string;
   protectedPath: string;
   reason: string;
+  /** Unchanged files the fixer says carry the same defect. */
+  siblings: string[];
+  /** Files outside the budget holding a line the repair left stale. */
+  staleReferences: string[];
 };
 
 export type FixerResult = {
@@ -52,6 +57,10 @@ export type FixSession = {
   folder: string;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
+  /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */
+  listedFiles?: ReadonlyMap<string, readonly string[]>;
+  /** Files a restore removed because its tree never held them: no longer the fix's to stage. */
+  removedPaths?: Set<string>;
   /** In a scratch folder: the fixer may not write under `.gaia/local`. */
   resultFile: string;
   round: number;
@@ -59,24 +68,46 @@ export type FixSession = {
   /** The security writer's test files still in the tree. */
   securityPaths: string[];
   verifierScript: string;
-  /** Per written test file: its writer's session and the tree before it ran. */
-  writers: Map<string, {session: string; snapshot: string}>;
+  /** Per written test file: its writer and the tree before it ran. */
+  writers: Map<string, {snapshot: string; writer: Writer}>;
 };
 
 export type SecurityBehavior = {behavior: string; kind: string};
 
 const VERIFIER_TIMEOUT_SECONDS = 600;
 
-export const trackedChanges = (context: FlowContext): string[] =>
-  lines(git(context, 'diff', '--name-only', '--no-renames', 'HEAD').stdout);
-
-// NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
-// path matches nothing it is compared with.
-export const untrackedPaths = (context: FlowContext): string[] =>
-  splitZStream(
-    git(context, ...gitZArgs('ls-files', ['--others', '--exclude-standard']))
-      .stdout
+/** The tracked files that differ from HEAD; undefined when git cannot list them. */
+export const listTrackedChanges = (
+  context: FlowContext
+): string[] | undefined => {
+  // NUL-separated, for the reason `listUntrackedPaths` gives.
+  const diff = git(
+    context,
+    ...gitZArgs('diff', ['--name-only', '--no-renames', 'HEAD'])
   );
+
+  return diff.exitCode === 0 ? splitZStream(diff.stdout) : undefined;
+};
+
+export const trackedChanges = (context: FlowContext): string[] =>
+  listTrackedChanges(context) ?? [];
+
+/** The untracked files; undefined when git cannot list them. */
+export const listUntrackedPaths = (
+  context: FlowContext
+): string[] | undefined => {
+  // NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
+  // path matches nothing it is compared with.
+  const listed = git(
+    context,
+    ...gitZArgs('ls-files', ['--others', '--exclude-standard'])
+  );
+
+  return listed.exitCode === 0 ? splitZStream(listed.stdout) : undefined;
+};
+
+export const untrackedPaths = (context: FlowContext): string[] =>
+  listUntrackedPaths(context) ?? [];
 
 export const resetTree = (context: FlowContext): void => {
   git(context, 'reset', '-q', '--hard', 'HEAD');
@@ -120,29 +151,43 @@ export const workingTreeId = (session: FixSession, name: string): string => {
   return written.stdout.trim();
 };
 
-/** Puts `file` back as it was in `tree`, or removes it when `tree` lacks it. */
+/**
+ * Puts `file` back as it was in `tree`, or removes it when `tree` lacks it. A
+ * failure abandons the fix: the edit left behind would commit with it.
+ */
 export const restoreFromTree = (
   session: FixSession,
   tree: string,
   file: string
 ): void => {
-  if (
-    git(session.context, 'cat-file', '-e', `${tree}:${file}`).exitCode === 0
-  ) {
-    git(
-      session.context,
-      'restore',
-      `--source=${tree}`,
-      '--worktree',
-      '--',
-      file
+  const isHeld =
+    git(session.context, 'cat-file', '-e', `${tree}:${file}`).exitCode === 0;
+  const restored =
+    isHeld ?
+      git(
+        session.context,
+        'restore',
+        `--source=${tree}`,
+        '--worktree',
+        '--',
+        file
+      )
+    : session.context.effects.run('rm', [
+        '-f',
+        '--',
+        path.join(session.context.root, file),
+      ]);
+
+  if (restored.exitCode !== 0) {
+    throw new FixAbandoned(
+      `revert: ${file} was not restored: ${restored.stderr.trim().slice(-300)}`,
+      'an edit to revert could not be restored'
     );
-  } else {
-    session.context.effects.run('rm', [
-      '-f',
-      '--',
-      path.join(session.context.root, file),
-    ]);
+  }
+
+  if (!isHeld) {
+    session.removedPaths ??= new Set();
+    session.removedPaths.add(file);
   }
 };
 
@@ -178,6 +223,8 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
         findingClass: stringOrEmpty(entry.finding_class),
         protectedPath: stringOrEmpty(entry.protected_path),
         reason: stringOrEmpty(entry.reason),
+        siblings: strings(entry.siblings),
+        staleReferences: strings(entry.stale_references),
       })),
     revertedPaths: strings(raw.reverted_paths),
     securityBehaviors: (Array.isArray(raw.security_behaviors) ?
@@ -204,7 +251,14 @@ export const declaredPaths = (session: FixSession): string[] => {
       ...(result?.entries.flatMap((entry) => entry.changedPaths) ?? []),
       ...session.securityPaths,
     ]),
-  ];
+  ].filter(
+    (file) =>
+      session.removedPaths?.has(file) !== true ||
+      // A later repair or writer can create a removed file again.
+      session.context.effects.readFile(
+        path.join(session.context.root, file)
+      ) !== undefined
+  );
 };
 
 /**

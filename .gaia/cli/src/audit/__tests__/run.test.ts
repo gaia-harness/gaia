@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {confirmedFindings} from '../challenge.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import type {JudgeRuling} from '../judge.js';
@@ -172,6 +173,19 @@ describe('the light route', () => {
     expect(run.log).toContain('challenge review#1');
     expect(run.log).toContain('review fix-review-1 c0...c1');
   });
+
+  test('stays light when the only Major is one a person accepted', async () => {
+    const run = harness({reviews: {review: [MAJOR]}, route: 'light'});
+
+    run.context.state.everyAccept = [
+      {finding: {...finding(), number: 1}, reason: 'by design'},
+    ];
+    await runFlow(run.context, run.steps);
+
+    expect(run.context.state.route).toBe('light');
+    // The harness's fix marks every finding it is handed `fixed`.
+    expect(run.context.state.findings[0]?.outcome).toBe('recorded');
+  });
 });
 
 describe('the specialist route', () => {
@@ -188,6 +202,43 @@ describe('the specialist route', () => {
       'challenge ',
       ...tail,
     ]);
+  });
+
+  test('a later prose pass left one check gets a second to reread its fix', async () => {
+    const run = harness({});
+    const handed: number[] = [];
+
+    run.steps.runProseCheck = async (context) => {
+      const budget = context.proseBudget!;
+
+      handed.push(budget.checksLeft);
+
+      if (handed.length > 1) return undefined;
+
+      budget.checksLeft = 1;
+
+      return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(handed).toEqual([3, 2]);
+  });
+
+  test('a sibling in an unchanged file is recorded before any challenger reads it', async () => {
+    const run = harness({
+      reviews: {review: [{...MAJOR, file: 'src/legacy.ts', isSibling: true}]},
+    });
+    const open: string[] = [];
+
+    run.steps.challengeFindings = async (_context, findings) => {
+      open.push(...confirmedFindings(findings).map((entry) => entry.id));
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(open).toEqual([]);
+    expect(run.context.state.findings[0]?.outcome).toBe('recorded');
   });
 
   test('a fix that commits nothing gets no fix review', async () => {
@@ -338,12 +389,41 @@ describe('the specialist route', () => {
     });
   });
 
-  test('Minors a fix review raises are fixed once and never reviewed again', async () => {
+  test('a sibling the fix reports parks with no fix or ruling of its own', async () => {
+    const run = harness({
+      reviews: {
+        'fix-review-1': [MAJOR],
+        'fix-review-2': [MAJOR],
+        review: [MAJOR],
+      },
+    });
+    const {runFix} = run.steps;
+    const sent: string[] = [];
+
+    run.steps.runFix = async (context, label, findings) => {
+      sent.push(...findings.map((entry) => entry.id));
+      const outcome = await runFix(context, label, findings);
+
+      if (label === 'review') {
+        raise(context, 'sibling', [MAJOR]);
+      }
+
+      return outcome;
+    };
+
+    await parksWith(run, /left open/);
+    expect(sent).toEqual(['review#1', 'fix-review-1#1']);
+    expect(run.log).not.toContain('judge sibling#1');
+  });
+
+  test('Minors a fix review raises are not fixed and never reviewed again', async () => {
     const run = harness({reviews: {'fix-review-1': [MINOR], review: [MAJOR]}});
 
     await runFlow(run.context, run.steps);
 
-    expect(run.log).toContain('fix fix-review-1-minors');
+    expect(run.log.filter((line) => line.startsWith('fix '))).toEqual([
+      'fix review',
+    ]);
     expect(
       run.log.filter((line) => line.startsWith('review fix-review'))
     ).toHaveLength(1);

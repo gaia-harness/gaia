@@ -2,11 +2,13 @@
  * Whether the specialist audit is offered after the default one: a changed
  * path in the merge base's `specialist` path class, an enforcement path, or
  * the audit's own machinery; changed paths or an enforcement list that cannot
- * be read; a Critical or Major the default audit did not fix or refute; or any
- * security finding. The classes are read from the
+ * be read; a Critical or Major the default audit did not fix or refute, other
+ * than one a person's accept settled or a recorded sibling;
+ * or any security finding. The classes are read from the
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to them takes effect only once it merges.
  */
+import {isAcceptedFinding} from './accept.js';
 import type {Effects} from './effects.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
 import {optionalMachineryPaths, trustedMachineryPaths} from './machinery.js';
@@ -110,6 +112,21 @@ const resolvedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
   'refuted',
 ]);
 
+/**
+ * Whether a person's accept or the sibling record has settled `finding`:
+ * the specialist audit would add nothing to either.
+ */
+export const isSettledOutsideRun = (
+  context: FlowContext,
+  finding: Finding
+): boolean =>
+  // An accept counts only once a flow settled the finding under it: one the fix
+  // left open still needs the specialist audit's challenger to read the ruling.
+  ((finding.outcome === 'recorded' || finding.outcome === 'scope-exceeded') &&
+    isAcceptedFinding(context.state.everyAccept ?? [], finding)) ||
+  (finding.outcome === 'recorded' &&
+    (finding.isSibling === true || finding.source === 'sibling'));
+
 const isUnresolvedSevere = (finding: Finding): boolean =>
   !finding.isSecurity &&
   isCriticalOrMajor(finding) &&
@@ -146,7 +163,10 @@ export const specialistAuditSignal = (
 ): SpecialistAuditSignal => {
   const enforcementPaths = tryReadEnforcementPaths(context);
   const firedPaths = firedPathsOf(context, enforcementPaths);
-  const unresolved = findings.filter(isUnresolvedSevere);
+  const unresolved = findings.filter(
+    (finding) =>
+      isUnresolvedSevere(finding) && !isSettledOutsideRun(context, finding)
+  );
   // An unread list fires: a changed path on it would otherwise go unoffered.
   const reasons = [
     ...pathReasons(firedPaths),

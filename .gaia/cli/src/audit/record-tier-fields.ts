@@ -5,6 +5,28 @@ import {recheckFindings} from './review-scope.js';
 import {holdsSecurity} from './run-security.js';
 import {PR_BODY_FILE} from './state.js';
 
+/** The earlier runs' findings this run's record carries forward unchecked. */
+export const carriedFindings = (
+  published: AuditSummary
+): AuditRecord['findings'] & object => {
+  const plan = published.tier;
+  const narrow = plan === undefined || plan.tier === 'full' ? undefined : plan;
+  // The prose tier runs no code review, so what the seed left still stands. A
+  // delta's code review is not handed PR-body findings, so without a PR review
+  // of its own they still stand too. A run that raised a security finding
+  // carries none: they were never checked against it, and the next run is full.
+  // One a review re-reported is this run's own finding now.
+  const unreported = (narrow?.priorFindings ?? []).filter(
+    ({id}) => !published.findings.some((finding) => finding.id === id)
+  );
+
+  if (narrow === undefined || holdsSecurity(published.findings)) return [];
+  if (narrow.tier === 'prose') return unreported;
+  if (published.hasPrReviewRun === true) return [];
+
+  return unreported.filter((finding) => finding.file === PR_BODY_FILE);
+};
+
 /**
  * This run's tier and ancestor, whether its first review finished and the
  * head it read, the non-security findings for the next run to re-check, and
@@ -33,19 +55,13 @@ export const tierFields = (
   // A narrow run's chain keeps the earlier PR review's head when its own did
   // not run.
   const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
-  // The prose tier runs no code review, so what the seed left still stands. A
-  // delta's code review is not handed PR-body findings, so without a PR review
-  // of its own they still stand too. A run that raised a security finding
-  // carries none: they were never checked against it, and the next run is full.
-  const carried =
-    narrow === undefined || holdsSecurity(published.findings) ? []
-    : narrow.tier === 'prose' ? narrow.priorFindings
-    : published.hasPrReviewRun === true ? []
-    : narrow.priorFindings.filter((finding) => finding.file === PR_BODY_FILE);
 
   return {
     ...(narrow === undefined ? {} : {ancestor: narrow.ancestor}),
-    findings: [...carried, ...recheckFindings(published.findings)],
+    findings: [
+      ...carriedFindings(published),
+      ...recheckFindings(published.findings),
+    ],
     pr_reviewed: prReviewedHead !== undefined,
     ...(prReviewedHead === undefined ? {} : {pr_reviewed_head: prReviewedHead}),
     reviewed: reviewedHead !== undefined,

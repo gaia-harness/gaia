@@ -138,6 +138,7 @@ export const applyChallengerReply = (
   );
 
   finding.challengerText = line;
+  finding.isChallenged = true;
 
   if (keyword === 'REFUTED') {
     finding.challenger = 'refuted';

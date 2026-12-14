@@ -7,6 +7,7 @@ import {renderComment} from '../comment.js';
 import type {DefaultFlowSteps} from '../default-flow.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {AuditStop} from '../model.js';
+import {addFindings} from '../review.js';
 import type {Finding, FlowContext} from '../state.js';
 import {summary} from './comment-fixtures.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
@@ -253,6 +254,43 @@ describe('runDefaultFlow', () => {
       'ci',
     ]);
   });
+
+  test.each(['scope-exceeded', 'fixed'] as const)(
+    'a carried %s Major the review re-reports by id reaches the fix',
+    async (outcome) => {
+      const {context, log, steps} = harness({});
+
+      context.state.tier = {
+        ancestor: 'a'.repeat(40),
+        isSpecialistSeed: false,
+        paths: ['src/b.ts'],
+        priorFindings: [
+          {
+            file: 'src/b.ts',
+            id: 'review#4',
+            outcome,
+            severity: 'Major',
+            summary: 'carried',
+          },
+        ],
+        reason: 'delta',
+        tier: 'delta',
+      };
+      steps.runReview = async (flowContext_) =>
+        addFindings(flowContext_, 'first-review', [
+          {
+            file: 'src/b.ts',
+            id: 'review#4',
+            severity: 'Major',
+            summary: 'again',
+          },
+        ]);
+
+      await runDefaultFlow(context, steps);
+
+      expect(log).toContain('fix review review#4');
+    }
+  );
 });
 
 const protectedMajor = ({
