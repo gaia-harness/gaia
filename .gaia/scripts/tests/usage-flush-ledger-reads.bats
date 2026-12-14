@@ -165,3 +165,17 @@ kill_after_two_commits() {
   done
 }
 
+
+@test "the flusher makes its work folder under TMPDIR, so a killed flush leaves it in the audit's temp root" {
+  # shellcheck source=.gaia/tests/helpers/mktemp-log.sh
+  . "$BATS_TEST_DIRNAME/../../tests/helpers/mktemp-log.sh"
+  install multi
+  export TMPDIR="$TEMPORARY_DIRECTORY/root"
+  mkdir -p "$TMPDIR"
+  install_mktemp_log "$TEMPORARY_DIRECTORY/bin" "$TEMPORARY_DIRECTORY/mktemp.log"
+  export PATH="$TEMPORARY_DIRECTORY/bin:$PATH"
+
+  run -0 flush_multi
+  assert_mktemp_under_tmpdir "$TEMPORARY_DIRECTORY/mktemp.log"
+  grep -qF -- "$TMPDIR/gaia-usage-flush." "$TEMPORARY_DIRECTORY/mktemp.log" || { cat "$TEMPORARY_DIRECTORY/mktemp.log"; return 1; }
+}

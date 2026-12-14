@@ -161,3 +161,17 @@ reconcile: research research/stray.md: loose file"
     [ "$(manifest_of "$REAL_ROOT/.notebook"; digest_of "$REAL_ROOT/.notebook/catalog.json" 2>/dev/null)" = "$real_before" ]
   fi
 }
+
+@test "reconcile makes its work folder under TMPDIR, so a killed run leaves it in the audit's temp root" {
+  # shellcheck source=.gaia/tests/helpers/mktemp-log.sh
+  . "$REAL_ROOT/.gaia/tests/helpers/mktemp-log.sh"
+  mixed_fixture
+  export TMPDIR="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$TMPDIR"
+  install_mktemp_log "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/mktemp.log"
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+
+  run -0 reconcile
+  assert_mktemp_under_tmpdir "$BATS_TEST_TMPDIR/mktemp.log"
+  grep -qF -- "$TMPDIR/gaia-notebook-reconcile." "$BATS_TEST_TMPDIR/mktemp.log" || { cat "$BATS_TEST_TMPDIR/mktemp.log"; return 1; }
+}

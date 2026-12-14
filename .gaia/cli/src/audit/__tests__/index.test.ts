@@ -1129,6 +1129,21 @@ describe('the run temp root', () => {
     expect(isRootRemoved(effects)).toBe(true);
   });
 
+  test('a step outside the flow that throws still removes it', async () => {
+    const effects = passingEffects();
+    const append = effects.appendFile;
+
+    effects.appendFile = (filePath, text) => {
+      if (text.includes('"kind":"start"')) throw new Error('disk full');
+      append(filePath, text);
+    };
+
+    await expect(runAudit(effects, OPTIONS, async () => {})).rejects.toThrow(
+      'disk full'
+    );
+    expect(isRootRemoved(effects)).toBe(true);
+  });
+
   const hookScriptLines = [
     'bash <machinery>/.claude/hooks/../../.gaia/scripts/usage-flush.sh --finished-main',
     'bash /main/.gaia/scripts/state-reaper.sh',
