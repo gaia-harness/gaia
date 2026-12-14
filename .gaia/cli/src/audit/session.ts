@@ -28,7 +28,7 @@ export type AuditSession = {
   /** Announces a stage of a step that makes no model call (gates, the CI wait). */
   stage: (name: string) => void;
   state: AuditState;
-  /** The run's own temp root, removed when the run ends; every temp directory it makes lives inside. */
+  /** The run's own temp root, removed when the run ends unless `--keep-temp`; every temp directory it makes lives inside. */
   temporaryRoot: string;
 };
 

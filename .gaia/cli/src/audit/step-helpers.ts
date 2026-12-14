@@ -111,8 +111,8 @@ export const mktempDirectory = (
 
 /**
  * A fresh temp directory outside `.gaia/local`, which some scripts refuse,
- * inside the run's temp root so the run's end removes it. A template, not
- * `TMPDIR`: macOS `mktemp -d` ignores `TMPDIR`.
+ * inside the run's temp root so the run's end removes it (unless `--keep-temp`).
+ * A template, not `TMPDIR`: macOS `mktemp -d` ignores `TMPDIR`.
  */
 export const makeTempDirectory = (
   context: Pick<FlowContext, 'effects' | 'temporaryRoot'>,

@@ -327,7 +327,7 @@ export type FlowContext = {
   /** Announces a stage that makes no model call; model calls announce their own. */
   stage?: (name: string) => void;
   state: AuditState;
-  /** The run's own temp root, removed when the run ends; every temp directory it makes lives inside. */
+  /** The run's own temp root, removed when the run ends unless `--keep-temp`; every temp directory it makes lives inside. */
   temporaryRoot: string;
 };
 
