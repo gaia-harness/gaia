@@ -18,7 +18,7 @@
 # the same delta, the rest over the whole tree),
 # line-limit (the fitness lint's harness line-limit rules, against the merge
 # base; round mode measures from GAIA_VERIFY_LINE_LIMIT_BASE instead when it
-# names a commit, as the audit driver sets it to the pull request's own base),
+# names a commit, as the audit driver sets it to the head its audit started on),
 # the release-scrub leak check (a bare build-staging into an empty directory),
 # 01-files-present, 02-marker-strip. Push mode runs the last three only, per
 # pushed commit. No mode runs bats: required Linux CI runs the bats suites on

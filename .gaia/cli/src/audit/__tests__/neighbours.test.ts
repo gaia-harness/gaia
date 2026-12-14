@@ -1,6 +1,14 @@
 import {describe, expect, test} from 'vitest';
-import {fixerNeighbours} from '../neighbours.js';
+import {fixerNeighbours, listedFiles} from '../neighbours.js';
 import {AUDIT, flowContext, newWorld, worldEffects} from './fix-world.js';
+
+test('a blank literal is dropped, so it matches no anchor', () => {
+  expect(
+    listedFiles(
+      '{"neighbours": [{"file": "wiki/a.md", "literals": ["", "name"]}]}'
+    )
+  ).toEqual(new Map([['wiki/a.md', ['name']]]));
+});
 
 describe('fixerNeighbours', () => {
   test("a prose fix's list leaves out a neighbour no specialist audit was offered for", async () => {

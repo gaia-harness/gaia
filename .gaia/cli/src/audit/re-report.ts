@@ -2,6 +2,7 @@
  * What a review's re-report, under the id a scoped review echoes, does to the
  * finding this run already holds.
  */
+import {matchingAccept} from './accept.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
 import {comparableFile, findingFile, isFlagged} from './run-security.js';
@@ -27,6 +28,15 @@ const takeFile = (
   if (trackedFile !== undefined) finding.trackedFile = trackedFile;
 };
 
+// A re-report's marks carry over, and neither is ever taken back.
+const takeFlags = (
+  finding: Finding,
+  {security, sibling}: Record<string, unknown>
+): void => {
+  if (security === true) finding.isFlaggedSecurity = true;
+  if (sibling === true) finding.isSibling = true;
+};
+
 // A repeated note tells the judge nothing new.
 const noteOnce = ({notes}: Finding, text: string): void => {
   if (!notes.includes(text)) notes.push(text);
@@ -42,22 +52,103 @@ const isReopenable = ({file, outcome, refutation}: Finding): boolean =>
   refutation?.by !== 'Judge' &&
   refutation?.by !== 'Requirements';
 
+// A carried finding joins this run's only now that its re-report is accepted.
+const addOnce = ({state}: FlowContext, finding: Finding): void => {
+  if (!state.findings.includes(finding)) state.findings.push(finding);
+};
+
+// The findings the narrow plan carries from the earlier run.
+const carriedFindings = ({state: {tier: plan}}: FlowContext) =>
+  plan === undefined || plan.tier === 'full' ? [] : plan.priorFindings;
+
+/** Whether an earlier run carried a finding under `id`, so it is not new. */
+export const isCarried = (context: FlowContext, {id}: Finding): boolean =>
+  carriedFindings(context).some((prior) => prior.id === id);
+
+/**
+ * Whether a carried finding was a Critical or Major that run had challenged and
+ * sent to a fix, so its re-report is not challenged a second time.
+ */
+export const isCarriedJudged = (context: FlowContext, {id}: Finding): boolean =>
+  carriedFindings(context).some(
+    (prior) =>
+      prior.id === id &&
+      prior.challenged === true &&
+      (prior.outcome === 'fixed' || prior.outcome === 'scope-exceeded') &&
+      isCriticalOrMajor(prior)
+  );
+
+// The finding an earlier run left under the id `entry` echoes, which the narrow
+// plan carries, rebuilt as this run's; the caller adds it once it accepts the
+// re-report. The record holds no scenario or category, so `entry` gives them.
+const adoptCarried = (
+  context: FlowContext,
+  entry: Record<string, unknown>,
+  tracked: TrackedIndex | undefined
+): Finding | undefined => {
+  const prior = carriedFindings(context).find(
+    (finding) => finding.id === entry.id
+  );
+
+  if (prior?.id === undefined) return undefined;
+
+  const trackedFile = trackedPath(prior.file, tracked);
+  const finding: Finding = {
+    category: stringOrEmpty(entry.category) || 'defect',
+    failureScenario: stringOrEmpty(entry.failure_scenario),
+    file: prior.file,
+    ...(trackedFile === undefined ? {} : {trackedFile}),
+    id: prior.id,
+    isSecurity: false,
+    ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
+    ...(prior.sibling === true ? {isSibling: true} : {}),
+    ...(prior.line === undefined ? {} : {line: prior.line}),
+    notes: ['carried from an earlier run'],
+    // A settled outcome stays, and a finding parked unfixed stays open: only a
+    // fixed one reopens as a fix that did not hold.
+    outcome: prior.outcome ?? 'open',
+    severity: prior.severity,
+    source: prior.id.slice(0, prior.id.lastIndexOf('#')),
+    summary: prior.summary,
+  };
+
+  // A person may have narrowed the code since the park: try the fix again. It
+  // is not a fix that did not hold, which the judge counts. One a person
+  // accepted stays settled: retried, it would park every later head again.
+  if (finding.outcome === 'scope-exceeded') {
+    const accept = matchingAccept(context.state.everyAccept ?? [], finding);
+
+    if (accept === undefined) {
+      finding.outcome = 'open';
+      finding.notes.push('parked past its scope budget: tried again');
+    } else if (accept.finding.summary !== finding.summary) {
+      // Only the echoed key matched: the comment shows both summaries.
+      finding.echoedAccept = accept.finding.summary;
+    }
+  }
+
+  return finding;
+};
+
 /** What a re-report did to the finding this run already holds under its id. */
 type ReReport = {
+  /** This re-report brought the carried finding into the run. */
+  isAdopted: boolean;
   /** The re-report names a file the original does not, and flags it. */
   isElsewhere: boolean;
   original: Finding;
 };
 
 /**
- * Takes `entry` into the finding this run already holds under the id a scoped
- * review echoes from its prior findings; undefined when it holds none, or when
+ * Takes `entry` into the finding this run already holds, or an earlier run
+ * carried, under the id a scoped review echoes from its prior findings;
+ * undefined when there is none, or when
  * the entry names another file without flagging security, since that is a new
  * finding under a reused id. It reopens a re-reported fixed finding, since its
  * fix did not hold, and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
- * it, dropping its earlier question and challenge; any other keeps its
- * outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
+ * it, dropping its earlier question and challenge; a carried recorded Minor
+ * reopens only when raised to Critical, and any other keeps its outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
  * re-report carries over, and neither is ever taken back; an unknown severity, or any
  * on a finding the challenger downgraded, is ignored.
  */
@@ -66,9 +157,9 @@ export const absorbReReport = (
   entry: Record<string, unknown>,
   tracked: TrackedIndex | undefined
 ): ReReport | undefined => {
-  const original = context.state.findings.find(
-    (finding) => finding.id === entry.id
-  );
+  const original =
+    context.state.findings.find((finding) => finding.id === entry.id) ??
+    adoptCarried(context, entry, tracked);
 
   if (original === undefined) return undefined;
 
@@ -81,6 +172,10 @@ export const absorbReReport = (
     named !== '' && originalNamed !== '' && named !== originalNamed;
 
   if (isElsewhere && entry.security !== true) return undefined;
+
+  const isAdopted = !context.state.findings.includes(original);
+
+  addOnce(context, original);
 
   const summary = stringOrEmpty(entry.summary);
 
@@ -100,6 +195,11 @@ export const absorbReReport = (
   }
 
   const severity = namedSeverity(entry.severity);
+  // Read before the raise: a carried recorded Minor reopens only at Critical.
+  const isCarriedMinor =
+    original.outcome === 'recorded' &&
+    !isCriticalOrMajor(original) &&
+    isCarried(context, original);
 
   if (
     severity !== undefined &&
@@ -108,16 +208,22 @@ export const absorbReReport = (
   ) {
     original.severity = severity;
 
-    if (isCriticalOrMajor(original) && isReopenable(original)) {
+    if (
+      isCriticalOrMajor(original) &&
+      isReopenable(original) &&
+      (!isCarriedMinor || severity === 'Critical')
+    ) {
       original.outcome = 'open';
       delete original.challenger;
       delete original.challengerText;
+      delete original.isCarriedChallenged;
+      delete original.isChallenged;
       delete original.question;
       delete original.refutation;
     }
   }
 
-  if (entry.security === true) original.isFlaggedSecurity = true;
+  takeFlags(original, entry);
 
-  return {isElsewhere, original};
+  return {isAdopted, isElsewhere, original};
 };

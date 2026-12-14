@@ -8,6 +8,7 @@ import {findingClass} from './fix-commit.js';
 import {askAboutApprovedWording} from './fix-guards.js';
 import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
+import {parkOnScopeExceeded} from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import type {Finding, FixRecord} from './state.js';
 import {logEvent} from './state.js';
@@ -43,8 +44,9 @@ const unofferedReason = (
 
 /**
  * Records `error` against the fix's `targets`. A fix that changed approved
- * wording, or a path no specialist audit was offered for, parks here: only a
- * person may decide either, so no flow goes on past it.
+ * wording, went past a finding's scope budget, or changed a path no
+ * specialist audit was offered for, parks here: only a person may decide any
+ * of them, so no flow goes on past it.
  */
 export const settleAbandonedFix = (
   session: FixSession,
@@ -93,6 +95,16 @@ export const settleAbandonedFix = (
       'a fix would change maintainer-approved wording',
       asked
     );
+  }
+
+  if (error.guard?.kind === 'fix-budget') {
+    const ids = error.guard.findingIds;
+
+    for (const finding of targets.filter((target) => ids.includes(target.id))) {
+      finding.outcome = 'scope-exceeded';
+    }
+
+    parkOnScopeExceeded(targets, error.shownReason);
   }
 
   if (error.guard?.kind === 'unoffered-machinery') {

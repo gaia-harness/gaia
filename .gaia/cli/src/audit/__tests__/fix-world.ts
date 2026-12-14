@@ -11,6 +11,7 @@ import {
 import type {CallResult, CallSpec} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
+import {callResult} from './challenge-fixtures.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {argvOf, fakeEffects, ok} from './fake-effects.js';
 
@@ -19,18 +20,35 @@ export type World = {
   addExit: number;
   /** Paths the whole audited change touched, for the final tier. */
   auditChanged: string[];
+  /** The exit of that listing; non-zero is git unable to give it. */
+  auditDiffExit: number;
   changed: string[];
   commitExit: number;
+  /** The exit of the tree-to-tree listing a revert reads. */
+  diffTreeExit: number;
   /** The fix verifier's ENFORCEMENT_PATHS. */
   enforcementPaths: string[];
+  /** Paths the run's own committed fixes changed (`before..after`). */
+  fixChanged: string[];
   /** Per gate step name, exit codes in order; a missing entry passes. */
   gate: Record<string, number[]>;
   gateOutput: Record<string, string>;
+  /** Untracked paths an `rm` removed: git matches no pathspec for them. */
+  gone: string[];
   head: string;
+  /** The exit of the tracked-change listing against HEAD. */
+  headDiffExit: number;
+  /**
+   * Files at HEAD, as `git show HEAD:<path>` answers them; a path missing
+   * from it does not exist there. Undefined answers every path with ''.
+   */
+  headFiles?: Record<string, string>;
   /** The `-U0` diff of one file in the fix commit. */
   hunks: string;
   /** Repo-relative paths the protected-path matcher confirms. */
   protectedPaths: string[];
+  /** Paths changed before the audit's own commits; else `auditChanged`. */
+  pullRequestChanged?: string[];
   pushExit: number;
   /** The route classifier's one line. */
   route: string;
@@ -38,6 +56,8 @@ export type World = {
   runs: string[][];
   securityRuns: number[];
   staged: string[];
+  /** Files at HEAD whose `git show` fails though HEAD holds them. */
+  unreadable: string[];
   untracked: string[];
   /** Per verifier check, its errors; an empty list passes. */
   verdicts: string[][];
@@ -69,12 +89,17 @@ const stepNames = new Map(
 export const newWorld = (overrides: Partial<World> = {}): World => ({
   addExit: 0,
   auditChanged: ['src/a.ts'],
+  auditDiffExit: 0,
   changed: [],
   commitExit: 0,
+  diffTreeExit: 0,
   enforcementPaths: [],
+  fixChanged: [],
   gate: {},
   gateOutput: {},
+  gone: [],
   head: 'head-1',
+  headDiffExit: 0,
   hunks: '',
   protectedPaths: [],
   pushExit: 0,
@@ -82,6 +107,7 @@ export const newWorld = (overrides: Partial<World> = {}): World => ({
   runs: [],
   securityRuns: [],
   staged: [],
+  unreadable: [],
   untracked: [],
   verdicts: [],
   worthinessRoutes: [],
@@ -101,6 +127,14 @@ const answerAdd = (world: World, args: readonly string[]): ProcessResult => {
 
   if (world.addExit !== 0) return exit(world.addExit);
 
+  // Real git stages none of the list when one pathspec matches nothing.
+  const isMissing = (other: string): boolean =>
+    world.gone.includes(other) &&
+    !world.changed.includes(other) &&
+    !world.untracked.includes(other);
+
+  if (args.slice(3).some(isMissing)) return exit(128);
+
   if (world.changed.includes(file) || world.untracked.includes(file)) {
     world.staged.push(file);
   }
@@ -108,8 +142,73 @@ const answerAdd = (world: World, args: readonly string[]): ProcessResult => {
   return ok();
 };
 
+const answerShow = (world: World, joined: string): ProcessResult => {
+  if (world.headFiles === undefined) return ok();
+
+  const file = joined.slice('show HEAD:'.length);
+  const text = world.headFiles[file];
+
+  return text === undefined || world.unreadable.includes(file) ?
+      exit(128)
+    : ok(text);
+};
+
+// `ls-tree` of HEAD, over every file or the ones after `--`.
+const answerTree = (world: World, args: readonly string[]): ProcessResult => {
+  const paths = args.slice(args.indexOf('--') + 1);
+  const files = Object.keys(world.headFiles ?? {}).filter(
+    (file) => paths.length === 0 || paths.includes(file)
+  );
+
+  return ok(files.join('\0'));
+};
+
+const LOG_LISTING = '-c core.quotepath=false log -z ';
+
+// The changed-file listings, in the line form and the NUL-separated one.
+const answerListing = (
+  world: World,
+  joined: string
+): ProcessResult | undefined => {
+  const isNulSeparated = joined.startsWith('-c core.quotepath=false diff -z ');
+  const separator = isNulSeparated ? '\0' : '\n';
+  const listing =
+    isNulSeparated ?
+      joined.replace('-c core.quotepath=false diff -z ', 'diff ')
+    : joined;
+
+  if (listing === 'diff --name-only --no-renames HEAD') {
+    return exit(world.headDiffExit, world.changed.join(separator));
+  }
+
+  // The whole range, every audit fix commit included.
+  if (listing.startsWith('diff --name-only --no-renames base...')) {
+    const wholeRange = new Set([
+      ...world.auditChanged,
+      ...(world.pullRequestChanged ?? []),
+    ]);
+
+    return exit(world.auditDiffExit, [...wholeRange].join(separator));
+  }
+
+  // The same range without the audit fix commits.
+  if (joined.startsWith(LOG_LISTING)) {
+    return exit(
+      world.auditDiffExit,
+      (world.pullRequestChanged ?? world.auditChanged).join('\0')
+    );
+  }
+
+  return /^diff --name-only --no-renames [^ .]+\.\.[^ .]+$/.test(listing) ?
+      ok(world.fixChanged.join(separator))
+    : undefined;
+};
+
 const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   const joined = args.join(' ');
+  const listing = answerListing(world, joined);
+
+  if (listing !== undefined) return listing;
 
   if (joined === 'rev-parse HEAD') return ok(`${world.head}\n`);
   if (joined === 'rev-parse HEAD^{tree}') return ok('tree-0\n');
@@ -119,9 +218,12 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   }
 
   if (joined.includes('--git-path index')) return ok(`${ROOT}/.git/index\n`);
+
+  if (joined.startsWith('show HEAD:')) return answerShow(world, joined);
+
+  if (joined.includes(' ls-tree -z ')) return answerTree(world, args);
+
   if (joined.startsWith('diff -U0 ')) return ok(world.hunks);
-  if (joined === 'diff --name-only --no-renames HEAD')
-    return ok(world.changed.join('\n'));
 
   if (joined.includes('ls-files -z --others')) {
     return ok(world.untracked.join('\0'));
@@ -131,14 +233,14 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
     return ok(world.staged.join('\n'));
   }
 
-  if (joined.startsWith('diff --name-only --no-renames base...HEAD')) {
-    return ok(world.auditChanged.join('\n'));
-  }
-
   if (joined.startsWith('add -A -- ')) return answerAdd(world, args);
 
   if (joined === 'write-tree') return ok('tree-snapshot\n');
-  if (joined.startsWith('diff-tree')) return ok(world.writerDelta.join('\n'));
+
+  if (joined.startsWith('-c core.quotepath=false diff-tree -z ')) {
+    return exit(world.diffTreeExit, world.writerDelta.join('\0'));
+  }
+
   if (joined.startsWith('cat-file')) return exit(1);
 
   if (joined.startsWith('reset')) {
@@ -206,6 +308,11 @@ const checklistListing = [...machineryFiles.keys()]
   .map((file) => path.basename(file))
   .join('\n');
 
+const promptListing = [...machineryFiles.keys()]
+  .filter((file) => file.includes('/prompts/'))
+  .map((file) => path.basename(file))
+  .join('\n');
+
 // Commands that answer the same in every world; `node` is the prose check's
 // neighbours lister.
 const fixedOutputs = new Map([
@@ -213,6 +320,15 @@ const fixedOutputs = new Map([
   ['mktemp', `${SCRATCH}\n`],
   ['node', '{"neighbours": [], "truncated": false}\n'],
 ]);
+
+// `ls` of the prompts folder lists prompts; any other, the checklists.
+const fixedOutput = (
+  command: string,
+  args: readonly string[]
+): string | undefined =>
+  command === 'ls' && args.at(-1)?.endsWith('/prompts') === true ?
+    promptListing
+  : fixedOutputs.get(command);
 
 const answerBounded = (
   world: World,
@@ -254,6 +370,23 @@ const answerBounded = (
   return ok(fixed ?? '');
 };
 
+// A restore's `rm` of a file its tree never held: git then matches no pathspec for it.
+const answerRemove = (
+  world: World,
+  effects: FakeEffects,
+  args: readonly string[]
+): ProcessResult => {
+  const absolute = args.at(-1) ?? '';
+  const file = absolute.slice(`${ROOT}/`.length);
+
+  world.gone.push(file);
+  world.untracked = world.untracked.filter((other) => other !== file);
+  world.changed = world.changed.filter((other) => other !== file);
+  effects.files.delete(absolute);
+
+  return ok();
+};
+
 export const worldEffects = (world: World): FakeEffects => {
   const effects: FakeEffects = fakeEffects({
     onRun: (call: RunCall) => {
@@ -262,7 +395,9 @@ export const worldEffects = (world: World): FakeEffects => {
       if (isAsync) return answerBounded(world, effects, argvOf(call));
       if (command === 'git') return answerGit(world, args.slice(2));
 
-      const fixed = fixedOutputs.get(command);
+      if (command === 'rm') return answerRemove(world, effects, args);
+
+      const fixed = fixedOutput(command, args);
 
       if (fixed !== undefined) return ok(fixed);
 
@@ -380,6 +515,9 @@ type Entry = {
   finding_class?: string;
   protected_path?: string;
   reason?: string;
+  renamed?: {from: string; to: string}[];
+  siblings?: string[];
+  stale_references?: string[];
 };
 
 /**
@@ -452,3 +590,23 @@ export const ranGateSteps = (world: World): string[] =>
   world.runs
     .map((argv) => stepNames.get(argv.join(' ')))
     .filter((name): name is string => name !== undefined);
+
+/** `step`, answered by a CLI call that returned no session id. */
+export const sessionless =
+  (step: ScriptedCall, {isOk = true}: {isOk?: boolean} = {}): ScriptedCall =>
+  (spec) => {
+    step(spec);
+
+    return {
+      isOk,
+      record: {
+        ...callResult({}).record,
+        exitCode: isOk ? 0 : 124,
+        kind: spec.kind,
+        label: spec.label,
+        model: 'sonnet',
+        sessionId: '',
+        step: spec.step,
+      },
+    };
+  };

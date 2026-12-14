@@ -116,13 +116,14 @@ export const auditFlow: AuditFlow = async (session) => {
   // This head's own accepts are rulings too: they did not end the run above,
   // and a person's ruling still binds the judging, except a security accept,
   // which `acceptRulings` drops.
-  const rulings =
-    state.isAcceptUnavailable ?
-      []
-    : acceptRulings([
-        ...earlierAccepts(acceptContext, preflight.preAuditHead),
-        ...readAccepts(acceptContext, preflight.preAuditHead),
-      ]);
+  if (!state.isAcceptUnavailable) {
+    state.everyAccept = [
+      ...earlierAccepts(acceptContext, preflight.preAuditHead),
+      ...readAccepts(acceptContext, preflight.preAuditHead),
+    ];
+  }
+
+  const rulings = acceptRulings(state.everyAccept ?? []);
 
   // The distiller's own stop is a failed distillation; a rate limit is an
   // interruption, a tree change parks for its own reason, and a plain error is

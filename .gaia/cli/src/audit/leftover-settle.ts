@@ -1,7 +1,10 @@
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
+import {isAcceptedFinding} from './accept.js';
+import type {Acceptance} from './accept.js';
 import {publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {AuditStop} from './model.js';
+import {LEFT_STANDING} from './review-scope.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
@@ -23,24 +26,61 @@ export const parkProtectedCritical = (findings: readonly Finding[]): void => {
   );
 };
 
+/**
+ * Parks on the Critical and Major findings in `findings` whose fix needs more
+ * than its scope budget, when there are any; `reason` replaces the default.
+ */
+export const parkOnScopeExceeded = (
+  findings: readonly Finding[],
+  reason?: string
+): void => {
+  const exceeded = findings.filter(
+    (finding) =>
+      finding.outcome === 'scope-exceeded' && isCriticalOrMajor(finding)
+  );
+  const [first] = exceeded;
+
+  if (first === undefined) return;
+
+  throw new AuditStop(
+    'parked',
+    reason ?? `a fix needs more than its scope budget: ${publicName(first)}`,
+    exceeded
+  );
+};
+
 const isStanding = (finding: Finding): boolean =>
   finding.discardedTestTargets !== undefined ||
   (isCriticalOrMajor(finding) &&
-    (finding.outcome === 'open' || finding.outcome === 'protected'));
+    (finding.outcome === 'open' ||
+      finding.outcome === 'protected' ||
+      finding.outcome === 'scope-exceeded'));
 
 /**
  * What a person may accept after a park that stopped on `stopping`: accepting
  * all of it stops the park, so it also holds every other Critical or Major
  * still standing, which the throw that parked never named. A park that named
- * none offers nothing.
+ * none offers nothing. A scope-exceeded one `accepts` already settles is not
+ * standing: an earlier head's accept would otherwise be asked for again.
  */
 export const acceptableStopping = (
   stopping: readonly Finding[],
-  findings: readonly Finding[]
-): readonly Finding[] =>
-  stopping.length === 0 ?
-    []
-  : [...new Set([...stopping, ...findings.filter(isStanding)])];
+  findings: readonly Finding[],
+  accepts: readonly Acceptance[] = []
+): readonly Finding[] => {
+  if (stopping.length === 0) return [];
+
+  const standing = findings.filter(
+    (finding) =>
+      isStanding(finding) &&
+      !(
+        finding.outcome === 'scope-exceeded' &&
+        isAcceptedFinding(accepts, finding)
+      )
+  );
+
+  return [...new Set([...stopping, ...standing])];
+};
 
 // A leftover finding says why it was left when anything recorded why: the
 // question itself, or the driver's line when a requirement conflict or a
@@ -68,6 +108,13 @@ const parkOnStanding = (context: FlowContext): void => {
   const protectedCriticals = context.state.findings.filter(isProtectedCritical);
 
   parkProtectedCritical(protectedCriticals);
+
+  // One a person accepted stays settled, or every later head parks on it again.
+  parkOnScopeExceeded(
+    context.state.findings.filter(
+      (finding) => !isAcceptedFinding(context.state.everyAccept ?? [], finding)
+    )
+  );
 
   const leftOpen = context.state.findings.filter(
     (finding) => finding.outcome === 'open' && isCriticalOrMajor(finding)
@@ -121,10 +168,7 @@ export const settleLeftovers = (context: FlowContext): void => {
   for (const finding of findings) {
     if (finding.outcome === 'open') finding.outcome = 'recorded';
 
-    if (
-      !finding.isSecurity &&
-      ['polish', 'protected', 'recorded'].includes(finding.outcome)
-    ) {
+    if (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome)) {
       leftovers.push({
         class: `audit-${finding.outcome}`,
         line: finding.line ?? 0,

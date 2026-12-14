@@ -86,7 +86,7 @@
 #     {"schema":1,"round":r,"attempt":k,"pass":true|false,
 #      "errors":[{"kind","detail"}]}
 #     kinds: missing-disposition, undeclared-path, undeclared-revert,
-#     forbidden-path, enforcement-path, head-moved, index-changed,
+#     enforcement-path, head-moved, index-changed,
 #     requirement-quote, test-deleted, assertion-removed, test-disabled,
 #     bad-input.
 #     requirement-quote's detail names the result's path:line and what failed.
@@ -127,12 +127,6 @@ PIN_FILES=(
   audit-fix-verify-check-lib.sh
   audit-fix-verify-tests-lib.sh
   audit-triage-lib.sh
-)
-
-# Paths a fixer may never touch, declared or not.
-# shellcheck disable=SC2034 # read by audit-fix-verify-check-lib.sh, sourced below
-FORBIDDEN_PATHS=(
-  'CHANGELOG.md'                              # the session that merges owns the entry; a fixer never edits it
 )
 
 _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

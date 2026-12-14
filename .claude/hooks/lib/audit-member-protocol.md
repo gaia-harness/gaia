@@ -8,7 +8,7 @@ The three tiers mean:
 
 - **Critical:** wrong, or will produce broken work; must be fixed before the gate.
 - **Major:** a significant gap or defect; fix, or a human decides (acknowledge).
-- **Minor:** real but small; fix by default, never ignorable.
+- **Minor:** real but small; never ignorable.
 
 There is no tier below Minor: what is worth reporting is Minor, and what is not is not reported.
 

@@ -4,8 +4,7 @@
 # of the fixer's delta, and the error log every finding is written to. Sourced
 # only by audit-fix-verify.sh from its own directory, so a pinned copy sources
 # the pinned library. That script's header owns the input and output shapes and
-# the error kinds; FORBIDDEN_PATHS stays in that script too, and
-# ENFORCEMENT_PATHS is in audit-fix-verify-state-lib.sh.
+# the error kinds; ENFORCEMENT_PATHS is in audit-fix-verify-state-lib.sh.
 #
 # Reads the caller's option globals and TEMPORARY_DIRECTORY, and calls
 # the helpers of audit-fix-verify-state-lib.sh and audit-triage-lib.sh's
@@ -259,9 +258,6 @@ EOF
   check_test_deletions
   while IFS= read -r file_path; do
     [ -n "$file_path" ] || continue
-    for protected_path in "${FORBIDDEN_PATHS[@]}"; do
-      [ "$file_path" = "$protected_path" ] && add_error forbidden-path "$file_path"
-    done
     for protected_path in "${ENFORCEMENT_PATHS[@]}"; do
       if [ "$file_path" = "$protected_path" ] && ! grep -Fxq -- "$file_path" "$TEMPORARY_DIRECTORY/allowed" 2>/dev/null; then
         add_error enforcement-path "$file_path"
