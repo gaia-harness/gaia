@@ -113,7 +113,7 @@ export const mktempDirectory = (
 /**
  * A fresh temp directory outside `.gaia/local`, which some scripts refuse,
  * inside the run's temp root so the run's end removes it (unless `--keep-temp`,
- * or a hook script still runs in the root).
+ * or a hook script that may use the root outlasts the wait).
  * A template, not `TMPDIR`: macOS `mktemp -d` ignores `TMPDIR`.
  */
 export const makeTempDirectory = (
@@ -151,11 +151,10 @@ const BACKGROUND_POLL_MILLISECONDS = 100;
 const MAXIMUM_BACKGROUND_POLLS = 600;
 
 /**
- * Whether process `pid` runs with one of `roots` as `TMPDIR`, or may: a hidden
- * environment counts as yes. Linux exposes a
- * process's environment as a file; macOS `ps -E` appends it to the command
- * line, space-separated. A process `ps` no longer lists has exited, so it is
- * not this run's.
+ * Whether process `pid` runs with one of `roots` as `TMPDIR`, or hides its
+ * environment. Linux exposes a process's environment as a file; macOS `ps -E`
+ * appends it to the command line, space-separated. A process `ps` no longer
+ * lists has exited, so it is not this run's.
  */
 const runsInRoot = (
   effects: FlowContext['effects'],
