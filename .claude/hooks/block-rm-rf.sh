@@ -311,7 +311,7 @@ _rm_in_session_scratchpad() {
 # matches, and neither does any other name. The parent is compared by its physical
 # path, so a symlinked parent that leads elsewhere does not match, and a token that
 # is itself a symlink never matches. <tmpdir> itself never matches, even when its own
-# name fits the template (an audit run's temp root under /tmp). A `..` segment never
+# name fits the template (a TMPDIR made with the same template under /tmp). A `..` segment never
 # reaches this helper, because the traversal arm in `main` denies it first.
 _rm_in_gaia_temporary_folder() {
   local token="$1" temporary_directory="$2" name parent parent_physical root root_physical

@@ -244,9 +244,9 @@ arm_branch_history() {
   mkdir -p "$TMPDIR"
   take_snapshot
   printf '[]' >"$REVIEWER_OUTPUT"
-  # Fails only the jq call that merges the audit record listing, which runs
-  # after both scratch folders exist and before either inline removal, so only
-  # the EXIT trap can remove them.
+  # Fails every listing merge (`add // {}`); the first, the audit record
+  # listing's, runs after both scratch folders exist and before either inline
+  # removal, so only the EXIT trap can remove them.
   printf '#!/usr/bin/env bash\nfor argument in "$@"; do [ "$argument" != "add // {}" ] || exit 1; done\nexec "%s" "$@"\n' "$real_jq" >"$BATS_TEST_TMPDIR/bin/jq"
   chmod +x "$BATS_TEST_TMPDIR/bin/jq"
 
