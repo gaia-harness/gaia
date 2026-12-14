@@ -324,7 +324,7 @@ export const runAudit = async (
   const preflight = checked.value;
   // With no listener, SIGINT or SIGTERM exits Node without running the
   // `finally` below. The flow's own listener is gone once it settles, so this
-  // one holds the process until the root is removed.
+  // no-op one keeps a signal from exiting the process until the root is removed.
   const releaseSignals = effects.onSignal(() => {});
   // The run's own temp root, outside `.gaia/local`, which some scripts refuse;
   // every process the run starts between making and removing it gets it as
