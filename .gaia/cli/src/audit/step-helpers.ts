@@ -199,12 +199,13 @@ const runsInRoot = (
  * Waits for the scripts a model child's hooks leave running with this run's
  * temp root as `TMPDIR`; returns the command lines of any still running when
  * the wait gives up. Found by command line, since each hook leads a process
- * group of its own and the child's group never holds them: a shell whose script
- * resolves to one of these, however either path spells its root. Then kept only when
+ * group of its own and the child's group never holds them: a shell running the
+ * machinery copy's usage-flush.sh or the main checkout's state-reaper.sh or
+ * notebook/reconcile.sh, whether the command line spells that root by its
+ * symlink or its real path. Then kept only when
  * the process's own `TMPDIR` is this root or cannot be read, so another
  * session's reaper or another run's flusher holds this one only when macOS
- * hides its environment. The flusher runs from the
- * machinery copy; the reaper and reconcile run from the main checkout.
+ * hides its environment.
  */
 export const waitForHookScripts = async (
   effects: FlowContext['effects'],
