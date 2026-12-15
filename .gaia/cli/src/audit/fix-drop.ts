@@ -135,7 +135,7 @@ export const dropOverBudget = (
     // Published with the finding, so it names no path: a path can be a
     // diverted security finding's.
     finding.notes.push(
-      `fix ${session.round}: its fix needed more than its scope budget and was dropped; the round's other fixes were kept`
+      `fix ${session.round}: its fix needed more than its scope budget and was dropped`
     );
   }
 
