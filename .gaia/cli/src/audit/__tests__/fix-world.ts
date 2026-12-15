@@ -33,8 +33,10 @@ export type World = {
   /** Per gate step name, exit codes in order; a missing entry passes. */
   gate: Record<string, number[]>;
   gateOutput: Record<string, string>;
-  /** Paths whose git attributes mark them `linguist-generated`. */
-  generated?: string[];
+  /** Each path's `linguist-generated` value; a missing path is unspecified. */
+  generated?: Record<string, string>;
+  /** The exit of the git attribute lookup. */
+  generatedExit?: number;
   /** Untracked paths an `rm` removed: git matches no pathspec for them. */
   gone: string[];
   head: string;
@@ -170,12 +172,13 @@ const answerAttributes = (
   world: World,
   args: readonly string[]
 ): ProcessResult =>
-  ok(
+  exit(
+    world.generatedExit ?? 0,
     args
       .slice(args.indexOf('--') + 1)
       .map(
         (file) =>
-          `${file}\0linguist-generated\0${world.generated?.includes(file) ? 'set' : 'unspecified'}\0`
+          `${file}\0linguist-generated\0${world.generated?.[file] ?? 'unspecified'}\0`
       )
       .join('')
   );

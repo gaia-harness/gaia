@@ -6,6 +6,7 @@ import {hasWord, namesFile} from '../names-file.js';
 import {PROSE_SOURCE} from '../state.js';
 import type {World} from './fix-world.js';
 import {
+  AUDIT,
   finding,
   fixer,
   flowContext,
@@ -63,7 +64,7 @@ const fixWith = async (
   const context = flowContext(effects, call, {isMaintainerRepo});
   const run = runFix(context, 'round-1', [target]);
 
-  return {context, run, specs, target, world};
+  return {context, effects, run, specs, target, world};
 };
 
 // A held-out test's repair of src/c.ts beside a Major whose entry lists
@@ -175,24 +176,51 @@ describe('the fix budget', () => {
   describe('a generated file the fix rebuilt', () => {
     const source = '.gaia/cli/src/audit/a.ts';
     const bundle = '.gaia/cli/gaia';
+    const other = '.gaia/cli/src/audit/other.ts';
     const rebuilt = async (
       changes: string[],
-      {isMaintainerRepo = true, target = finding({file: source})} = {}
+      {
+        generatedExit = 0,
+        isMaintainerRepo = true,
+        mark = 'set',
+        target = finding({file: source}),
+      } = {}
     ) =>
       fixWith(changes, {
         isMaintainerRepo,
         target,
         world: newWorld({
-          generated: [bundle],
-          headFiles: {...HEAD_FILES, [bundle]: 'bundle\n', [source]: '1\n'},
+          generated: {[bundle]: mark},
+          generatedExit,
+          headFiles: {
+            ...HEAD_FILES,
+            [bundle]: 'bundle\n',
+            [other]: '2\n',
+            [source]: '1\n',
+          },
         }),
       });
 
-    test('commits beside the in-budget change to the src folder beside it', async () => {
-      const {run, world} = await rebuilt([source, bundle]);
+    test.each(['set', 'true'])(
+      'commits beside the in-budget change to the src folder beside it, marked %s',
+      async (mark) => {
+        const {run, world} = await rebuilt([source, bundle], {mark});
 
-      await expect(run).resolves.toMatchObject({isCommitted: true});
-      expect(commits(world)).toHaveLength(1);
+        await expect(run).resolves.toMatchObject({isCommitted: true});
+        expect(commits(world)).toHaveLength(1);
+      }
+    );
+
+    test('is charged beside an out-of-budget change to the src folder beside it', async () => {
+      const {effects, run, world} = await rebuilt([other, bundle]);
+
+      await park(run);
+      expect(
+        (effects.files.get(`${AUDIT}/events.jsonl`) ?? '')
+          .split('\n')
+          .find((line) => line.includes('"fix-abandoned"'))
+      ).toContain(bundle);
+      expect(commits(world)).toHaveLength(0);
     });
 
     test.each([
@@ -214,8 +242,15 @@ describe('the fix budget', () => {
         name: 'outside the maintainer repository',
         target: finding({file: source}),
       },
-    ])('parks $name', async ({changes, isMaintainerRepo, target}) => {
-      const {run, world} = await rebuilt(changes, {isMaintainerRepo, target});
+      {
+        changes: [source, bundle],
+        generatedExit: 1,
+        name: 'when its attributes cannot be read',
+      },
+      {changes: [source, bundle], mark: 'false', name: 'marked false'},
+      {changes: [source, bundle], mark: 'unset', name: 'marked unset'},
+    ])('parks $name', async ({changes, ...options}) => {
+      const {run, world} = await rebuilt(changes, options);
       const stop = await park(run);
 
       expect(stop.message).toContain(`changed ${bundle}, outside its file`);

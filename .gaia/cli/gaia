@@ -32571,6 +32571,7 @@ var readEntries = (session) => {
     ])
   );
 };
+var NOT_SET = /* @__PURE__ */ new Set(["false", "unset", "unspecified"]);
 var generatedPaths = (context, paths) => {
   if (paths.length === 0) return [];
   const looked = git(
@@ -32585,7 +32586,7 @@ var generatedPaths = (context, paths) => {
   const fields = looked.stdout.split("\0");
   return paths.filter(
     (file2) => fields.some(
-      (field2, index) => index % 3 === 0 && field2 === file2 && fields[index + 2] === "set"
+      (field2, index) => index % 3 === 0 && field2 === file2 && !NOT_SET.has(fields[index + 2] ?? "unspecified")
     )
   );
 };
