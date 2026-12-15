@@ -35,7 +35,7 @@ Otherwise **workable**: the close names Claude's signal and recovery. No signal:
 
 - A finding on lines the pull request wrote is fixed in that pull request, and parks when the fix is too large for it; `wiki/concepts/Audit Disposition and Debt Fix.md` `## Findings on lines the branch wrote` disposes of it, never this file. A residual or issue recording a deferral under that section is not re-graded here.
 - Severity is separate: meeting a criterion earns its severity; meeting none waives at any severity.
-- Disposes every harness finding Claude disposes, a parked audit finding included (the audit driver does not read this file); on harness paths it overrides file-every-out-of-scope-finding in file-tech-debt.
+- Disposes every pre-existing or out-of-scope harness finding Claude disposes, a parked audit finding included (the audit driver does not read this file); on harness paths it overrides file-every-out-of-scope-finding in file-tech-debt.
 - Outranks `guards-must-fail.md`, `bats-assertions.md` when grading: a violation needs a criterion too.
 - /gaia-debt re-triages a harness issue before fixing and proposes closing workable ones. /gaia-residue never promotes a waived one. /gaia-codify drafts no check for a waived class. /gaia-cleanse and file-tech-debt apply this before filing.
 - Waived findings, only ones this file grades: one line each under a separate `## Waived below triage threshold (not filed)` heading in the PR body (no gaia-debt-key; /gaia-residue ignores it). Never waive silently.

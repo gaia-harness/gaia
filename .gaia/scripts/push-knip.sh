@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# push-knip.sh: run knip immediately before a push, for each package the pushed
-# branch changes, so an unused export fails the push instead of a CI run.
+# push-knip.sh: run knip immediately before a push, for each knip target below
+# that the pushed branch changes, so an unused export fails the push instead of
+# a CI run.
 # Never run at commit time: work in progress has exports nothing imports yet.
 # CI's knip step stays the fail-safe.
 #
@@ -9,8 +10,8 @@
 #   puts on a remote branch (.githooks/pre-push passes them).
 #
 # A pushed commit's change is its diff against its merge base with the default
-# branch: the branch-level change CI's knip trigger reads, so a push that only
-# adds a docs commit to a branch that changed app code still runs knip. With no
+# branch, so a push that only adds a docs commit to a branch that changed app
+# code still runs knip. With no
 # merge base the change is unknown and every installed knip runs.
 #
 # Knip reads the working tree, not a commit. It runs for the pushed sha that is

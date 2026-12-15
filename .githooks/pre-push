@@ -4,8 +4,8 @@
 #   <local ref> <local sha> <remote ref> <remote sha>
 #
 # It hands the shas a push would put on a remote branch to
-# .gaia/scripts/push-knip.sh, which runs knip for each package the branch
-# changes; that script owns every decision about what runs and what fails, so
+# .gaia/scripts/push-knip.sh, which runs knip in apps/web when the branch
+# changes it; that script owns every decision about what runs and what fails, so
 # this file holds no check logic and its exit status is the script's.
 #
 # Tag pushes and ref deletions pass untouched: a deletion carries no commit to
