@@ -17,6 +17,7 @@ import {fitDistillerInput, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
+import {redactSecrets} from './redact-secrets.js';
 import type {QuotedRequirement, QuoteDrop} from './requirement-quotes.js';
 import {
   collapseWhitespace,
@@ -210,54 +211,6 @@ const readPullRequest = (
   );
 
   return {description: stripGaiaSpans(parsed.body ?? ''), issues, leftOut};
-};
-
-const REDACTED = '[redacted: held a secret]';
-
-/**
- * Replaces any requirement text or quote the secret-write hook would refuse to
- * write, so a key pasted into a prompt never reaches the PR comment. A hook
- * that cannot run redacts too: posting an unchecked line is the unsafe
- * direction.
- */
-export const redactSecrets = (
-  effects: Effects,
-  {machineryRoot, root}: {machineryRoot: string; root: string},
-  requirements: readonly QuotedRequirement[]
-): QuotedRequirement[] => {
-  const hook = path.join(machineryRoot, '.claude/hooks/block-secrets-write.sh');
-
-  const isSafe = (content: string): boolean => {
-    const payload = JSON.stringify({
-      tool_input: {content, file_path: 'brief.md'},
-      tool_name: 'Write',
-    });
-    const checked = effects.run('bash', [hook], {cwd: root, input: payload});
-
-    return checked.exitCode === 0 && !checked.stdout.includes('"deny"');
-  };
-
-  return requirements.map((requirement) => {
-    const {quote, text} = requirement;
-
-    // One hook run covers the usual case where neither holds a secret.
-    if (isSafe(quote === undefined ? text : `${text}\n${quote}`)) {
-      return requirement;
-    }
-
-    const isTextSafe = isSafe(text);
-    const isQuoteSafe = quote === undefined || isSafe(quote);
-    // A secret that spans the join, or a hook that fails only on the longer
-    // input, flags neither part alone: redact both.
-    const isNeitherFlagged = isTextSafe && isQuoteSafe;
-
-    return {
-      ...requirement,
-      ...((!isTextSafe || isNeitherFlagged) && {text: REDACTED}),
-      ...(quote !== undefined &&
-        (!isQuoteSafe || isNeitherFlagged) && {quote: REDACTED}),
-    };
-  });
 };
 
 // U+0085 is a line break that `\s` does not match.
@@ -462,17 +415,24 @@ export const buildBrief = async (
       sources.quoteDropped = checked.dropped;
     }
 
-    requirements = redactSecrets(effects, {machineryRoot, root}, quoted);
+    const redacted: QuoteDrop[] = [];
+
+    requirements = redactSecrets(
+      effects,
+      {
+        machineryRoot,
+        onQuoteRedacted: (id, reason) => redacted.push({id, reason}),
+        root,
+      },
+      quoted
+    );
 
     // A redacted quote is evidence of nothing, so its requirement goes.
     if (sources.quoteDropped !== undefined) {
-      const held = requirements.filter(({quote}) => quote === REDACTED);
+      const redactedIds = new Set(redacted.map(({id}) => id));
 
-      requirements = requirements.filter(({quote}) => quote !== REDACTED);
-      sources.quoteDropped = [
-        ...sources.quoteDropped,
-        ...held.map(({id}) => ({id, reason: 'quote held a secret' as const})),
-      ];
+      requirements = requirements.filter(({id}) => !redactedIds.has(id));
+      sources.quoteDropped = [...sources.quoteDropped, ...redacted];
     }
   }
 

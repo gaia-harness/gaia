@@ -25,11 +25,12 @@ export type QuotedRequirement = Requirement & {quote?: string};
 export type QuoteDrop = {
   id: string;
   reason:
-    | 'no quote'
-    | 'quote held a secret'
-    | 'quote not in its source'
-    | 'quote too short';
+    'no quote' | 'quote not in its source' | 'quote too short' | QuoteRedaction;
 };
+
+/** Why the secret check redacted a quote, which drops its requirement. */
+export type QuoteRedaction =
+  'quote held a secret' | 'quote not checked for a secret';
 
 export type QuoteSources = {
   context: PullRequestContext;

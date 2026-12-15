@@ -3,12 +3,12 @@ import {
   buildBrief,
   NO_REQUIREMENTS_LINE,
   readCaptureRows,
-  redactSecrets,
   stripGaiaSpans,
 } from '../brief.js';
 import type {CaptureRow} from '../distiller-input.js';
 import {capRows} from '../distiller-input.js';
 import {AuditStop} from '../model.js';
+import {redactSecrets} from '../redact-secrets.js';
 import {
   callResult,
   fakeCall,

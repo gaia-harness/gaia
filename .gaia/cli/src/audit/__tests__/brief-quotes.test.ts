@@ -306,6 +306,25 @@ describe('buildBrief: the quote check', () => {
     expect(files.get(brief.briefFile)).not.toContain('redacted');
   });
 
+  test('a secret hook that cannot run drops each quoted requirement as unchecked, not as holding a secret', async () => {
+    const effects = world({prompts: ['Keep the merge gate strict and fast.']});
+    const {run} = effects;
+
+    effects.run = (command, args, options) =>
+      command === 'bash' ?
+        {exitCode: 127, stderr: 'no bash', stdout: ''}
+      : run(command, args, options);
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: 'merge gate strict', source: 'prompt', text: 'a'},
+    ]);
+
+    expect(brief.requirements).toEqual([]);
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q1', reason: 'quote not checked for a secret'},
+    ]);
+  });
+
   test('a distiller prompt that never asks for a quote drops nothing for lacking one', async () => {
     const effects = world({
       prompt: 'Read {{INPUT_FILE}} whole.',
