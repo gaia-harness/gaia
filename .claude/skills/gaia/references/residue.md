@@ -290,7 +290,7 @@ Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md
 
 - Never edit a file a residual cites.
 - Never file a tech-debt issue without a human answer for that specific residual.
-- Never widen the recognizer beyond the canonical headings `attribution.ts` defines.
+- Never widen the recognizer beyond the canonical headings it already reads.
 - Never sweep keyless entries into the candidate list.
 - Never change the merge gate's attribution logic.
 <!-- gaia:maintainer-only:start -->
