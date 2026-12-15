@@ -443,9 +443,10 @@ export const buildBrief = async (
 
     sources.contextOnlyDropped = distilled.length - trusted.length;
 
-    // A prompt from a merge base that never asks for a quote gets an unchecked
-    // one the schema forced, so it is removed rather than shown as evidence,
-    // and checking would drop every requirement.
+    // A prompt from a merge base that never asks for a quote still gets one,
+    // forced by the schema and never asked to be verbatim, so it is removed
+    // unchecked: checking would drop requirements over a quote nobody asked for,
+    // and showing it would pass a guess off as evidence.
     let quoted: QuotedRequirement[] = trusted.map(
       ({quote: _unchecked, ...rest}) => rest
     );
