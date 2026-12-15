@@ -1,6 +1,5 @@
 import {describe, expect, test} from 'vitest';
 import {z} from 'zod';
-import {execFileSync} from 'node:child_process';
 import {
   cpSync,
   mkdtempSync,
@@ -10,6 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {runTypeScript} from '../../util/run-typescript-fixture.js';
 import {
   checkoutDigest,
   loadLabels,
@@ -45,10 +45,6 @@ const FLOOR = path.resolve(
 );
 // This checkout: the machinery the replay reads.
 const REPOSITORY = path.resolve(import.meta.dirname, '../../../../..');
-const TSX_BINARY = path.resolve(
-  import.meta.dirname,
-  '../../../node_modules/.bin/tsx'
-);
 const REPLAY_CLI = path.resolve(import.meta.dirname, '../replay-cli.ts');
 // Each replay-cli run is bounded by this, and the test that runs it four times
 // gets all four plus room for its own work, so a slow run under CI load is
@@ -234,18 +230,18 @@ describe('audit floor replay', () => {
 
       const replay = (labelFile: string): {status: number; stderr: string} => {
         try {
-          execFileSync(
-            TSX_BINARY,
-            [REPLAY_CLI, '--tapes', scratchTapes, '--labels', labelFile],
+          runTypeScript(
+            REPLAY_CLI,
+            ['--tapes', scratchTapes, '--labels', labelFile],
             // Bounded inside the test's timeout, so a hung replay is killed.
             {stdio: 'pipe', timeout: REPLAY_TIMEOUT}
           );
 
           return {status: 0, stderr: ''};
         } catch (error) {
-          const {status, stderr} = error as {status: number; stderr: Buffer};
+          const {status, stderr} = error as {status: number; stderr: string};
 
-          return {status, stderr: stderr.toString('utf8')};
+          return {status, stderr};
         }
       };
 

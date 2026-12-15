@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {runTypeScript} from '../../util/run-typescript-fixture.js';
 import {loadMachineryDigests, loadTapes} from '../load.js';
 import {securityRunsOf} from '../record-tapes.js';
 import {inlineScriptDigests, replayRun, scoreRule} from '../replay.js';
@@ -22,10 +23,6 @@ import type {RunTape} from '../tape.js';
 const REAL_PATH_CLASSES = path.resolve(
   import.meta.dirname,
   '../../../../audit/path-classes.json'
-);
-const TSX_BINARY = path.resolve(
-  import.meta.dirname,
-  '../../../node_modules/.bin/tsx'
 );
 const BUILD_TAPES = path.resolve(import.meta.dirname, '../build-tapes.ts');
 
@@ -107,10 +104,9 @@ const build = (
   // fails here rather than outliving the test. A killed recording never
   // removes its temporary folders, so they go under the scratch folder this
   // suite removes.
-  execFileSync(
-    TSX_BINARY,
+  runTypeScript(
+    BUILD_TAPES,
     [
-      BUILD_TAPES,
       '--runs',
       runsFile,
       '--repository',
