@@ -358,6 +358,24 @@ test.each<[string, Partial<Finding>]>([
   expect(held).toMatchObject({...settled, severity: 'Critical'});
 });
 
+test('a re-report raising a deferred Minor to Major reopens it and drops its deferral', () => {
+  const {context} = setup();
+  const [held] = addFindings(context, 'review', [
+    {file: 'src/a.ts', severity: 'Minor', summary: 'a'},
+  ]);
+  Object.assign(held!, {
+    deferral: {by: 'driver', criterion: 5, reason: 'r'},
+    outcome: 'deferred',
+  });
+
+  addFindings(context, 'final-gate-fix-review', [
+    {file: 'src/a.ts', id: held!.id, severity: 'Major', summary: 'a'},
+  ]);
+
+  expect(held).toMatchObject({outcome: 'open', severity: 'Major'});
+  expect(held).not.toHaveProperty('deferral');
+});
+
 test('a reopened finding drops its earlier question and challenge', () => {
   const {context} = setup();
   const [held] = addFindings(context, 'review', [
@@ -629,6 +647,12 @@ test('a carried recorded Minor raised to Major stays recorded', () => {
 test.each([
   ['a carried fix re-reported', {outcome: 'fixed'}, 'Minor', 'open'],
   ['a carried Minor raised to Critical', {}, 'Critical', 'open'],
+  [
+    'a carried deferred Minor re-reported',
+    {outcome: 'deferred'},
+    'Minor',
+    'open',
+  ],
 ] as const)('%s reopens', (_kind, carried, severity, outcome) => {
   const context = carrying(carried);
 

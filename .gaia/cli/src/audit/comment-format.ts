@@ -1,6 +1,6 @@
 /** Text helpers the audit comment's sections share. */
 import type {AuditSummary} from './comment.js';
-import type {RecordRoute} from './state.js';
+import {isSpecialistRoute} from './state.js';
 
 const SECONDS_PER_HOUR = 3600;
 
@@ -98,10 +98,6 @@ export const modelDisplayName = (id: string): string => {
 
   return `${capitalized(family)} ${version}`;
 };
-
-// The full loop runs every stage the specialist route runs.
-const isSpecialistRoute = (route: RecordRoute): boolean =>
-  route === 'light' || route === 'loop' || route === 'specialist';
 
 /** The specialist audit ran, or was asked for and the run stopped before routing. */
 export const isSpecialistAudit = (summary: AuditSummary): boolean =>

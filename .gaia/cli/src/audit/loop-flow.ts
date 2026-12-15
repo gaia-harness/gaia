@@ -16,6 +16,7 @@ import {
   authoredStandingMinors,
   deferByDriver,
   deferFinding,
+  unacceptedAuthored,
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
 import {AuditStop} from './model.js';
@@ -79,13 +80,17 @@ const followMinorRedirects = async (
   );
 };
 
-// The fixer declined it (its `cannot_fix` note) or disputed it as polish: only
-// then may the judge defer it. One no fixer addressed stays for the settle
-// guard, since a deferral must not stand in for a fix nobody attempted.
+// The fixer declined it (its `cannot_fix` note), disputed it as polish, or
+// disputed it in a way the brief did not settle (left `recorded` with its
+// `dispute:` note): only then may the judge defer it. One no fixer addressed
+// stays for the settle guard, since a deferral must not stand in for a fix
+// nobody attempted, and one the brief requires stays open for it too.
 const isFixerDeclined = (finding: Finding): boolean =>
   finding.outcome === 'polish' ||
   (finding.outcome === 'recorded' &&
-    finding.notes.some((note) => note.startsWith('cannot_fix:')));
+    finding.notes.some(
+      (note) => note.startsWith('cannot_fix:') || note.startsWith('dispute:')
+    ));
 
 // The authored Minors the last fix round left standing: one past the pull
 // request's reach is the driver's to defer, the ones the fixer declined or
@@ -97,7 +102,7 @@ const settleUnfixedMinors = async (
   const {context, steps} = flow;
   const unfixed = authoredStandingMinors(
     context.state.findings,
-    loop.isAuthored
+    loop.isUnacceptedAuthored
   );
 
   deferByDriver(context, unfixed, 'round');
@@ -156,7 +161,11 @@ const withLoop = async (
   {reason, steps}: {reason: string; steps: LoopSteps},
   body: (flow: Flow & {steps: LoopSteps}, loop: LoopContext) => Promise<void>
 ): Promise<void> => {
-  const loop: LoopContext = {isAuthored: steps.authoredLines(context)};
+  const isAuthored = steps.authoredLines(context);
+  const loop: LoopContext = {
+    isAuthored,
+    isUnacceptedAuthored: unacceptedAuthored(context, isAuthored),
+  };
 
   context.state.route = 'loop';
   context.state.routeReason = reason;

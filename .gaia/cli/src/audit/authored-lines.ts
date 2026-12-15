@@ -22,7 +22,7 @@ type FileDiff = undefined | {isChanged: boolean; ranges: LineRange[]};
 
 /**
  * A reader of authorship over `base...raisedAt`, so the audit's own fix
- * commits count as the pull request's lines. A finding with no line is
+ * commits count as the pull request's lines. A finding with no line, or line 0, is
  * authored when its file changed. A sibling (a repeat in unchanged code) and a
  * PR-body finding are never authored. When the diff cannot be read the finding
  * counts as authored: that direction can only make the audit fix or defer
@@ -64,6 +64,13 @@ export const authoredLines = (
     return diffs.get(key);
   };
 
+  const headSha = (): string | undefined => {
+    const result = git(context, 'rev-parse', 'HEAD');
+    const sha = result.stdout.trim();
+
+    return result.exitCode === 0 && sha !== '' ? sha : undefined;
+  };
+
   return (finding) => {
     if (finding.isSibling === true || finding.source === 'sibling') {
       return false;
@@ -71,16 +78,19 @@ export const authoredLines = (
 
     if (finding.file === PR_BODY_FILE || finding.file === '') return false;
 
-    const diff = fileDiff(
-      finding.raisedAt ?? 'HEAD',
-      finding.trackedFile ?? finding.file
-    );
+    // HEAD moves with each fix commit, so it is read as a sha for the cache.
+    const revision = finding.raisedAt ?? headSha();
+
+    if (revision === undefined) return true;
+
+    const diff = fileDiff(revision, finding.trackedFile ?? finding.file);
 
     if (diff === undefined) return true;
 
     const {line} = finding;
 
-    if (line === undefined) return diff.isChanged;
+    // Line 0 is a file-level finding: no added range starts there.
+    if (line === undefined || line <= 0) return diff.isChanged;
 
     return diff.ranges.some(({first, last}) => line >= first && line <= last);
   };

@@ -4,6 +4,7 @@
  * as an accepted residual. The driver decides the criteria it can read from
  * the run (3, 4, 5); the judge decides 1 and 2.
  */
+import {isAcceptedFinding} from './accept.js';
 import {publicName} from './challenge.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
@@ -42,13 +43,26 @@ export const isAuthoredMinor = (
 ): boolean =>
   !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
 
-/** An authored Minor in the full loop; never one in any other flow. */
+/**
+ * `isAuthored`, less the findings a person accepted: an accepted one stays
+ * settled, never fixed, judged or deferred again.
+ */
+export const unacceptedAuthored =
+  (
+    context: Pick<FlowContext, 'state'>,
+    isAuthored: (finding: Finding) => boolean
+  ): ((finding: Finding) => boolean) =>
+  (finding) =>
+    !isAcceptedFinding(context.state.everyAccept ?? [], finding) &&
+    isAuthored(finding);
+
+/** An authored Minor the full loop still settles; never one in any other flow. */
 export const isLoopAuthoredMinor = (
   context: Pick<FlowContext, 'loop'>,
   finding: Finding
 ): boolean =>
   context.loop !== undefined &&
-  isAuthoredMinor(finding, context.loop.isAuthored);
+  isAuthoredMinor(finding, context.loop.isUnacceptedAuthored);
 
 const driverCriterion = (
   finding: Finding,

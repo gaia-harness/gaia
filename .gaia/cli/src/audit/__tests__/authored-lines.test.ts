@@ -27,6 +27,8 @@ const isAuthored = authoredLines({
   base: BASE,
   effects: fakeEffects({
     onRun: ({args}) => {
+      if (args.includes('rev-parse')) return ok(`${'h'.repeat(40)}\n`);
+
       if (args.at(-1) === 'src/a.ts') return ok(DIFF_A);
 
       if (args.at(-1) === 'src/gone.ts') return fail('bad revision', 128);
@@ -45,6 +47,7 @@ describe('authoredLines', () => {
     ['a one-line hunk with no count', {line: 20}, true],
     ['a line where the pull request only deleted', {line: 30}, false],
     ['no line, in a changed file', {line: undefined}, true],
+    ['line 0, in a changed file', {line: 0}, true],
     [
       'no line, in an unchanged file',
       {file: 'src/same.ts', line: undefined},
@@ -58,5 +61,26 @@ describe('authoredLines', () => {
     expect(isAuthored(finding({file: 'src/a.ts', ...overrides}))).toBe(
       expected
     );
+  });
+
+  test('a finding with no raise head reads the current head, not the first one cached', () => {
+    let head = 'first';
+    // src/a.ts reads as unchanged once the head moves.
+    const isAuthoredNow = authoredLines({
+      base: BASE,
+      effects: fakeEffects({
+        onRun: ({args}) => {
+          if (args.includes('rev-parse')) return ok(`${head}\n`);
+
+          return ok(args.some((arg) => arg.endsWith('...first')) ? DIFF_A : '');
+        },
+      }),
+      root: '/t',
+    });
+    const carried = finding({file: 'src/a.ts', line: 10});
+
+    expect(isAuthoredNow(carried)).toBe(true);
+    head = 'moved';
+    expect(isAuthoredNow(carried)).toBe(false);
   });
 });

@@ -33,14 +33,14 @@ Each new stage posts a pending `GAIA-Audit progress` status on the audited head,
 
 ## The full loop
 
-`--loop` runs [[#The specialist bound]] with these differences, all for a non-security finding on lines the pull request wrote: lines its diff from the merge base adds at the head the finding was raised on, the audit's own fix commits included. A finding with no line counts when its file changed, one whose diff cannot be read counts too, and a sibling or PR-body finding never does.
+`--loop` runs [[#The specialist bound]] with these differences, all for a non-security finding on lines the pull request wrote: lines its diff from the merge base adds at the head the finding was raised on, the audit's own fix commits included. A finding with no line, or line 0, counts when its file changed, one whose diff cannot be read counts too, and a sibling or PR-body finding never does. One a person accepted stays settled: the loop never fixes, judges or defers it again.
 
 - A Minor joins the fix of the round that raised it: the review's fix, the next fix after a fix review when the cap leaves another, or the PR review's fix.
 - The driver defers a Minor whose fix reaches outside the pull request or into a protected or enforcement path, one raised by the last fix review the cap allows (a redirect's included), and one raised after the last fix round (the final gate, the prose check, CI).
-- After the PR review, one judge call rules on every such Minor still unfixed: defer it as a rare edge case, defer it as needing a design decision the requirements did not make, refute it as outside the threat model (with a `file:line` the driver resolves), or redirect its repair once (one fix, one fix review).
-- At the end, such a finding neither fixed, refuted nor deferred parks the run, so none becomes an accepted residual. A Critical or Major is fixed or parks as in the specialist bound.
+- After the PR review, one judge call rules on every such Minor the fixer declined, disputed as polish, or disputed in a way the requirements did not settle: defer it as a rare edge case, defer it as needing a design decision the requirements did not make, refute it as outside the threat model (with a `file:line` the driver resolves), or redirect its repair once (one fix, one fix review).
+- At the end, such a finding neither fixed, refuted nor deferred parks the run, so none becomes an accepted residual: one no fixer attempted, and one the requirements require, park rather than reach the judge. A Critical or Major is fixed or parks as in the specialist bound.
 
-A deferred finding's outcome is `deferred`, with its criterion and who decided. The summary comment lists it under `## Deferred (tracked)` with a `class=audit-deferred` debt key, outside the accepted residuals, and the record carries it for the next run to re-check. The comment's `gaia-audit-run` line reads `audit=loop`, and each `gaia-audit-finding` line adds `authored=yes|no` and, for a deferred one, `deferred=<criterion>`. A loop record seeds a later run's delta as a specialist one does.
+A deferred finding's outcome is `deferred`, with its criterion and who decided. The summary comment lists it under `## Deferred (tracked)` with a `class=audit-deferred` debt key, outside the accepted residuals. The record carries it, and a later run that raises it again settles it afresh, reopening it when raised to Critical or Major. The comment's `gaia-audit-run` line reads `audit=loop`, and each `gaia-audit-finding` line adds `authored=yes|no` and, for a deferred one, `deferred=<criterion>`. A loop record seeds a later specialist or loop run's delta, and a `--loop` run narrows only from a loop record.
 
 ## Re-audit tiers
 

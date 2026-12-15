@@ -53,34 +53,38 @@ describe('parsePrFindings legacy cutover', () => {
 });
 
 describe('parsePrFindings on the audit driver summary comment', () => {
-  test('reads back every finding line renderFindingsBlock writes', () => {
-    const onReject = vi.fn();
-    const body = `${SUMMARY_MARKER}\n${renderFindingsBlock(
-      summary({
-        findings: [
-          fixtureFinding({category: 'defect', file: '.gaia/cli/src/a.ts'}),
-          fixtureFinding({category: 'prose', file: '', severity: 'Minor'}),
-        ],
-      })
-    )}`;
-    const findings = parseOne(body, onReject)?.findings ?? [];
+  test.each(['default', 'loop'] as const)(
+    'reads back every finding line renderFindingsBlock writes for a %s audit',
+    (route) => {
+      const onReject = vi.fn();
+      const body = `${SUMMARY_MARKER}\n${renderFindingsBlock(
+        summary({
+          findings: [
+            fixtureFinding({category: 'defect', file: '.gaia/cli/src/a.ts'}),
+            fixtureFinding({category: 'prose', file: '', severity: 'Minor'}),
+          ],
+          route,
+        })
+      )}`;
+      const findings = parseOne(body, onReject)?.findings ?? [];
 
-    expect(onReject).not.toHaveBeenCalled();
-    expect(
-      findings.map(({area_tags, finding_class, severity}) => ({
-        area_tags,
-        finding_class,
-        severity,
-      }))
-    ).toEqual([
-      {
-        area_tags: ['.gaia/cli'],
-        finding_class: 'audit/defect',
-        severity: 'major',
-      },
-      {area_tags: [], finding_class: 'audit/prose', severity: 'minor'},
-    ]);
-  });
+      expect(onReject).not.toHaveBeenCalled();
+      expect(
+        findings.map(({area_tags, finding_class, severity}) => ({
+          area_tags,
+          finding_class,
+          severity,
+        }))
+      ).toEqual([
+        {
+          area_tags: ['.gaia/cli'],
+          finding_class: 'audit/defect',
+          severity: 'major',
+        },
+        {area_tags: [], finding_class: 'audit/prose', severity: 'minor'},
+      ]);
+    }
+  );
 
   test('reads every finding line with its class, severity and area tag', () => {
     const onReject = vi.fn();

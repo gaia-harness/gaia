@@ -28233,6 +28233,7 @@ var emptyAuditState = () => ({
   tests: [],
   testValue: void 0
 });
+var isSpecialistRoute = (route) => route === "light" || route === "loop" || route === "specialist";
 var isCriticalOrMajor = (finding) => finding.severity === "Critical" || finding.severity === "Major";
 var logEvent = (context, event) => {
   appendEvent(context.effects, context.auditFolder, event);
@@ -28816,7 +28817,6 @@ var modelDisplayName = (id) => {
   const version2 = minor === void 0 ? major : `${major}.${minor}`;
   return `${capitalized(family)} ${version2}`;
 };
-var isSpecialistRoute = (route) => route === "light" || route === "loop" || route === "specialist";
 var isSpecialistAudit = (summary) => isSpecialistRoute(summary.route) || summary.route === "none" && summary.isSpecialistRequested;
 var auditLabel = (summary) => {
   if (summary.route === "loop") return "loop";
@@ -30151,7 +30151,13 @@ var takeFlags = (finding, { security, sibling }) => {
 var noteOnce = ({ notes }, text) => {
   if (!notes.includes(text)) notes.push(text);
 };
-var isReopenable = ({ file: file2, outcome, refutation }) => (outcome === "recorded" || outcome === "polish" || outcome === "refuted") && file2 !== PR_BODY_FILE && refutation?.by !== "Judge" && refutation?.by !== "Requirements";
+var REOPENABLE_OUTCOMES = /* @__PURE__ */ new Set([
+  "deferred",
+  "polish",
+  "recorded",
+  "refuted"
+]);
+var isReopenable = ({ file: file2, outcome, refutation }) => REOPENABLE_OUTCOMES.has(outcome) && file2 !== PR_BODY_FILE && refutation?.by !== "Judge" && refutation?.by !== "Requirements";
 var addOnce = ({ state }, finding) => {
   if (!state.findings.includes(finding)) state.findings.push(finding);
 };
@@ -30184,6 +30190,10 @@ var adoptCarried = (context, entry, tracked2) => {
     source: prior.id.slice(0, prior.id.lastIndexOf("#")),
     summary: prior.summary
   };
+  if (finding.outcome === "deferred") {
+    finding.outcome = "open";
+    finding.notes.push("deferred in an earlier run: settled again");
+  }
   if (finding.outcome === "scope-exceeded") {
     const accept2 = matchingAccept(context.state.everyAccept ?? [], finding);
     if (accept2 === void 0) {
@@ -30225,6 +30235,7 @@ var absorbReReport = (context, entry, tracked2) => {
       original.outcome = "open";
       delete original.challenger;
       delete original.challengerText;
+      delete original.deferral;
       delete original.isCarriedChallenged;
       delete original.isChallenged;
       delete original.question;
@@ -31653,10 +31664,12 @@ var findSeed = (context, { driver, records }) => {
 };
 var findingKey = ({ file: file2, line, severity, summary }) => JSON.stringify([file2, line, severity, summary]);
 var isSpecialistSeedRoute = (route) => route === "specialist" || route === "loop";
-var whySeedUnusable = (seed, {
-  isSpecialist,
-  records
-}) => {
+var SEEDS_BY_RUN_ROUTE = {
+  default: { isUsable: () => true, kind: "default" },
+  loop: { isUsable: (seed) => seed === "loop", kind: "full-loop" },
+  specialist: { isUsable: isSpecialistSeedRoute, kind: "specialist" }
+};
+var whySeedUnusable = (seed, { records, route }) => {
   const seen = new Set((seed.findings ?? []).map(findingKey));
   if (records.some(
     (record2) => record2.written_at.localeCompare(seed.written_at) > 0 && (record2.findings ?? []).some(
@@ -31665,7 +31678,8 @@ var whySeedUnusable = (seed, {
   )) {
     return "a newer record on this pull request than the one to start from leaves findings standing";
   }
-  return isSpecialist && !isSpecialistSeedRoute(seed.route) ? "the earlier record was not a specialist audit" : void 0;
+  const { isUsable, kind } = SEEDS_BY_RUN_ROUTE[route];
+  return isUsable(seed.route) ? void 0 : `the earlier record was not a ${kind} audit`;
 };
 var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
 var isTestFile = (file2) => TEST_FILE2.test(path28.posix.basename(file2));
@@ -31704,7 +31718,7 @@ var whyNotProseTier = (context, {
   }
   return void 0;
 };
-var planTier = (context, { driver, isSpecialist }) => {
+var planTier = (context, { driver, route }) => {
   const names = listRecords(context);
   if (names === void 0) return full("the audit records could not be listed");
   const securityHistory = whySecurityHistory(context, names) ?? whyPrReviewHistory(context);
@@ -31729,7 +31743,7 @@ var planTier = (context, { driver, isSpecialist }) => {
   if (seed?.reviewed_head === void 0 || seed.findings === void 0) {
     return full("no earlier reviewed record on this branch");
   }
-  const unusable = whySeedUnusable(seed, { isSpecialist, records });
+  const unusable = whySeedUnusable(seed, { records, route });
   if (unusable !== void 0) return full(unusable);
   const ancestor = seed.reviewed_head;
   const since = ancestor.slice(0, 9);
@@ -31747,7 +31761,7 @@ var planTier = (context, { driver, isSpecialist }) => {
     priorFindings: seed.findings,
     ...seed.pr_reviewed_head === void 0 ? {} : { prReviewedHead: seed.pr_reviewed_head }
   };
-  if (!isSpecialist && seed.verdict === "clean" && whyNotProseTier(context, { ancestor, classes, paths }) === void 0) {
+  if (route === "default" && seed.verdict === "clean" && whyNotProseTier(context, { ancestor, classes, paths }) === void 0) {
     return { ...scope, reason: `prose only since ${since}`, tier: "prose" };
   }
   return { ...scope, reason: `changes since ${since}`, tier: "delta" };
@@ -33345,9 +33359,7 @@ var unofferedMachinery = (why, publicDetail) => new FixAbandoned(
 var unofferedPaths = (context) => {
   const { route, signalHead, specialistAuditSignal: specialistAuditSignal2 } = context.state;
   const isBeforeSignal = route === "default" && specialistAuditSignal2 === void 0;
-  if (route === "specialist" || route === "light" || isBeforeSignal) {
-    return void 0;
-  }
+  if (isSpecialistRoute(route) || isBeforeSignal) return void 0;
   const offered = changedPaths2(
     context,
     `${context.base}...${signalHead ?? "HEAD"}`
@@ -33854,7 +33866,8 @@ var deferralCriterionText = {
   5: "raised by the last fix review on an earlier finding's fix, with no fix review left to check its own"
 };
 var isAuthoredMinor = (finding, isAuthored) => !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
-var isLoopAuthoredMinor = (context, finding) => context.loop !== void 0 && isAuthoredMinor(finding, context.loop.isAuthored);
+var unacceptedAuthored = (context, isAuthored) => (finding) => !isAcceptedFinding(context.state.everyAccept ?? [], finding) && isAuthored(finding);
+var isLoopAuthoredMinor = (context, finding) => context.loop !== void 0 && isAuthoredMinor(finding, context.loop.isUnacceptedAuthored);
 var driverCriterion = (finding, raisedIn) => {
   if (finding.outcome === "protected" || finding.outcome === "scope-exceeded") {
     return 3;
@@ -33984,8 +33997,7 @@ var parkOnLeftovers = (context) => {
   }
 };
 var settleAuthored = (context, loop) => {
-  const accepts = context.state.everyAccept ?? [];
-  const isAuthored = (finding) => loop.isAuthored(finding) && !isAcceptedFinding(accepts, finding);
+  const isAuthored = loop.isUnacceptedAuthored;
   for (const minor of authoredStandingMinors(
     context.state.findings,
     isAuthored
@@ -35686,18 +35698,22 @@ var authoredLines = (context) => {
     }
     return diffs.get(key);
   };
+  const headSha2 = () => {
+    const result = git(context, "rev-parse", "HEAD");
+    const sha2 = result.stdout.trim();
+    return result.exitCode === 0 && sha2 !== "" ? sha2 : void 0;
+  };
   return (finding) => {
     if (finding.isSibling === true || finding.source === "sibling") {
       return false;
     }
     if (finding.file === PR_BODY_FILE || finding.file === "") return false;
-    const diff = fileDiff(
-      finding.raisedAt ?? "HEAD",
-      finding.trackedFile ?? finding.file
-    );
+    const revision = finding.raisedAt ?? headSha2();
+    if (revision === void 0) return true;
+    const diff = fileDiff(revision, finding.trackedFile ?? finding.file);
     if (diff === void 0) return true;
     const { line } = finding;
-    if (line === void 0) return diff.isChanged;
+    if (line === void 0 || line <= 0) return diff.isChanged;
     return diff.ranges.some(({ first, last }) => line >= first && line <= last);
   };
 };
@@ -35796,12 +35812,14 @@ var followMinorRedirects = async (flow, redirected) => {
     "last-fix-review"
   );
 };
-var isFixerDeclined = (finding) => finding.outcome === "polish" || finding.outcome === "recorded" && finding.notes.some((note) => note.startsWith("cannot_fix:"));
+var isFixerDeclined = (finding) => finding.outcome === "polish" || finding.outcome === "recorded" && finding.notes.some(
+  (note) => note.startsWith("cannot_fix:") || note.startsWith("dispute:")
+);
 var settleUnfixedMinors = async (flow, loop) => {
   const { context, steps } = flow;
   const unfixed = authoredStandingMinors(
     context.state.findings,
-    loop.isAuthored
+    loop.isUnacceptedAuthored
   );
   deferByDriver(context, unfixed, "round");
   const rulings = await steps.judgeMinors(
@@ -35839,7 +35857,11 @@ var lastRoundAndFinish = async (flow, loop) => {
   await finishFlow(flow);
 };
 var withLoop = async (context, { reason, steps }, body) => {
-  const loop = { isAuthored: steps.authoredLines(context) };
+  const isAuthored = steps.authoredLines(context);
+  const loop = {
+    isAuthored,
+    isUnacceptedAuthored: unacceptedAuthored(context, isAuthored)
+  };
   context.state.route = "loop";
   context.state.routeReason = reason;
   logEvent(context, { kind: "route", reason, route: "loop" });
@@ -35895,6 +35917,13 @@ var runProseTier = async (context, steps = flowSteps) => {
 
 // src/audit/audit-flow.ts
 var isMaintainerRepository = (context) => git(context, "cat-file", "-e", `${context.base}:${MAINTAINER_MARKER_PATH}`).exitCode === 0;
+var runRoute = ({
+  isLoop,
+  isSpecialist
+}) => {
+  if (isLoop) return "loop";
+  return isSpecialist ? "specialist" : "default";
+};
 var autonomyFacts = (context) => {
   const probe = context.effects.run(
     "bash",
@@ -36001,7 +36030,7 @@ var auditFlow = async (session) => {
   if (accepted === void 0) {
     state.tier = planTier(context, {
       driver: options.recordedDriver ?? options.driver,
-      isSpecialist: options.isSpecialist || options.isLoop
+      route: runRoute(options)
     });
   }
   appendEvent(effects, preflight.auditFolder, {
@@ -39949,7 +39978,7 @@ var parseFindingsBlock = (body, onReject = defaultOnReject) => {
 };
 var AUDIT_DRIVER_AUDITOR = "gaia-audit";
 var AUDIT_FINDING_LINE_PATTERN = new RegExp(
-  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=\d+ -->$`,
+  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=\d+(?: [a-z_]+=\S+)* -->$`,
   "u"
 );
 var auditAreaTag = (filePath) => {

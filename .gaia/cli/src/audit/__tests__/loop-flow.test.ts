@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {numberStopping} from '../accept.js';
 import {parseAuditArguments} from '../arguments.js';
 import {selectFlow} from '../audit-flow.js';
 import {renderComment} from '../comment.js';
@@ -8,6 +9,7 @@ import type {FixOutcome} from '../fix.js';
 import type {MinorRuling} from '../judge-minors.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from '../loop-flow.js';
 import type {LoopSteps} from '../loop-flow.js';
+import {unacceptedAuthored} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
 import {runProseTier} from '../prose-tier.js';
 import {addFindings} from '../review.js';
@@ -28,6 +30,8 @@ type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
 type Script = {
   /** Finding ids their first fix leaves unfixed, and the outcome it gives them. */
   fixLeaves?: Record<string, Finding['outcome']>;
+  /** The note a first fix that leaves a finding adds, by id; a `cannot_fix` note when absent. */
+  fixNotes?: Record<string, string>;
   /** What the judge rules on an unfixed Minor, by finding id; no ruling when absent. */
   judgeMinors?: Record<string, MinorRuling['decision']>;
   prReview?: Partial<Finding>[];
@@ -39,6 +43,13 @@ type Script = {
 const NOT_AUTHORED = 'old/b.ts';
 
 const isAuthoredFile = (entry: Finding): boolean => entry.file !== NOT_AUTHORED;
+
+// A person's accept of `accepted`, as a park's accept file records it.
+const accept = (context: FlowContext, accepted: Partial<Finding>): void => {
+  const [stopping] = numberStopping([finding(accepted)]);
+
+  context.state.everyAccept = [{finding: stopping!, reason: 'intended'}];
+};
 
 const harness = (script: Script): Harness => {
   const log: string[] = [];
@@ -117,7 +128,9 @@ const harness = (script: Script): Harness => {
         leftOnce.add(entry.id);
 
         // The fixer's own decline is what makes a Minor the judge's to rule on.
-        if (entry.outcome === 'recorded') entry.notes.push('cannot_fix: test');
+        if (left !== undefined && entry.outcome === left) {
+          entry.notes.push(script.fixNotes?.[entry.id] ?? 'cannot_fix: test');
+        }
       }
 
       return fixOutcome(findings.length > 0);
@@ -382,6 +395,53 @@ describe('an authored Minor in the full loop', () => {
     expect(byId(run.context, 'review#1')?.deferral).toBeUndefined();
   });
 
+  test('a dispute the brief does not settle goes to the judge', async () => {
+    const run = harness({
+      fixLeaves: {'review#1': 'recorded'},
+      fixNotes: {'review#1': 'dispute: intended; brief: BRIEF-SILENT'},
+      judgeMinors: {'review#1': 'defer-design'},
+      reviews: {review: [MINOR]},
+    });
+
+    await runLoopFlow(run.context, run.steps);
+
+    expect(run.log).toContain('judge minors review#1');
+    expect(byId(run.context, 'review#1')).toMatchObject({
+      deferral: {criterion: 2},
+      outcome: 'deferred',
+    });
+  });
+
+  test('a dispute the brief settles as required never reaches the judge, and parks', async () => {
+    const run = harness({
+      fixLeaves: {'review#1': 'open'},
+      fixNotes: {
+        'review#1': 'dispute: intended; brief: BRIEF-REQUIRES: keep it',
+      },
+      judgeMinors: {'review#1': 'defer-design'},
+      reviews: {review: [MINOR]},
+    });
+
+    const stopped = await stopOf(run);
+
+    expect(run.log).toContain('judge minors ');
+    expect(stopped).toBeInstanceOf(AuditStop);
+    expect(byId(run.context, 'review#1')?.deferral).toBeUndefined();
+  });
+
+  test('one a person accepted is never judged or deferred again', async () => {
+    const run = harness({
+      fixLeaves: {'review#1': 'recorded'},
+      judgeMinors: {'review#1': 'redirect'},
+      reviews: {review: [MINOR]},
+    });
+    accept(run.context, MINOR);
+
+    await expect(stopOf(run)).resolves.toBeUndefined();
+    expect(run.log.join('\n')).not.toMatch(/judge minors .*review#1/);
+    expect(byId(run.context, 'review#1')?.deferral).toBeUndefined();
+  });
+
   test('a Minor on lines the pull request did not write keeps the default handling', async () => {
     const run = harness({
       fixLeaves: {'review#1': 'recorded'},
@@ -443,13 +503,27 @@ describe('the full loop in the summary comment', () => {
 });
 
 // Runs one real fix over an authored Minor and an older one.
-const fixMinors = async (isLoop: boolean) => {
+const fixMinors = async ({
+  isAccepted = false,
+  isLoop,
+}: {
+  isAccepted?: boolean;
+  isLoop: boolean;
+}) => {
   const world = newWorld({headFiles: {'src/a.ts': 'export const a = 1;\n'}});
   const effects = worldEffects(world);
   const {call, specs} = scriptedCalls([fixer(world, effects)]);
   const context = flowContext(effects, call);
 
-  if (isLoop) context.loop = {isAuthored: isAuthoredFile};
+  if (isAccepted) accept(context, {severity: 'Minor', summary: 'authored nit'});
+
+  if (isLoop) {
+    context.loop = {
+      isAuthored: isAuthoredFile,
+      isUnacceptedAuthored: unacceptedAuthored(context, isAuthoredFile),
+    };
+  }
+
   const raised = addFindings(context, 'review', [
     {file: 'src/a.ts', severity: 'Minor', summary: 'authored nit'},
     {file: NOT_AUTHORED, severity: 'Minor', summary: 'older nit'},
@@ -462,14 +536,21 @@ const fixMinors = async (isLoop: boolean) => {
 
 describe("the full loop's fix round", () => {
   test('hands an authored Minor to the fixer and records the rest', async () => {
-    const {outcomes, specs} = await fixMinors(true);
+    const {outcomes, specs} = await fixMinors({isLoop: true});
 
     expect(specs.length).toBeGreaterThan(0);
     expect(outcomes).toEqual(['fixed', 'recorded']);
   });
 
+  test('records an authored Minor a person accepted', async () => {
+    const {outcomes, specs} = await fixMinors({isAccepted: true, isLoop: true});
+
+    expect(specs).toEqual([]);
+    expect(outcomes).toEqual(['recorded', 'recorded']);
+  });
+
   test('records every Minor outside the loop', async () => {
-    const {outcomes, specs} = await fixMinors(false);
+    const {outcomes, specs} = await fixMinors({isLoop: false});
 
     expect(specs).toEqual([]);
     expect(outcomes).toEqual(['recorded', 'recorded']);

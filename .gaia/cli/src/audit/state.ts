@@ -368,9 +368,18 @@ export type FlowContext = {
 export type LoopContext = {
   /** Whether a finding sits on lines the pull request wrote. */
   isAuthored: (finding: Finding) => boolean;
+  /** `isAuthored`, less the findings a person accepted: the ones the loop still settles. */
+  isUnacceptedAuthored: (finding: Finding) => boolean;
   /** The findings held when the last fix round ended; set then. */
   lastRoundFindings?: ReadonlySet<Finding>;
 };
+
+/**
+ * A route of the specialist audit: the specialist bound, its light route, or
+ * the full loop, which runs every stage the specialist route runs.
+ */
+export const isSpecialistRoute = (route: RecordRoute): boolean =>
+  route === 'light' || route === 'loop' || route === 'specialist';
 
 /** Critical and Major findings are challenged and can reach the judge. */
 export const isCriticalOrMajor = (

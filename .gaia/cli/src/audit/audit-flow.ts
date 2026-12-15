@@ -23,7 +23,7 @@ import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
 import {planTier} from './tier.js';
-import type {TierPlan} from './tier.js';
+import type {RunRoute, TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
 
 // Read at the merge base, like the rest of the machinery: a branch that
@@ -34,6 +34,19 @@ const isMaintainerRepository = (
 ): boolean =>
   git(context, 'cat-file', '-e', `${context.base}:${MAINTAINER_MARKER_PATH}`)
     .exitCode === 0;
+
+// The route the run was asked for, which decides what its tier may narrow from.
+const runRoute = ({
+  isLoop,
+  isSpecialist,
+}: {
+  isLoop: boolean;
+  isSpecialist: boolean;
+}): RunRoute => {
+  if (isLoop) return 'loop';
+
+  return isSpecialist ? 'specialist' : 'default';
+};
 
 /**
  * The autonomy switch's state and whether the session is headless, from one
@@ -204,7 +217,7 @@ export const auditFlow: AuditFlow = async (session) => {
   if (accepted === undefined) {
     state.tier = planTier(context, {
       driver: options.recordedDriver ?? options.driver,
-      isSpecialist: options.isSpecialist || options.isLoop,
+      route: runRoute(options),
     });
   }
 

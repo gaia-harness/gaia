@@ -12,7 +12,7 @@ import {tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths} from './path-classes.js';
 import {isMachinery, signalPathMatcher} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {isSpecialistRoute, logEvent} from './state.js';
 import {git, showAt} from './step-helpers.js';
 
 /** A check on the fix's uncommitted tree: the refusal, or undefined. */
@@ -286,9 +286,7 @@ export const unofferedPaths = (
   const isBeforeSignal =
     route === 'default' && specialistAuditSignal === undefined;
 
-  if (route === 'specialist' || route === 'light' || isBeforeSignal) {
-    return undefined;
-  }
+  if (isSpecialistRoute(route) || isBeforeSignal) return undefined;
 
   // The signal's own head, since HEAD holds the driver's later commits. It is
   // unset only where no signal was read.

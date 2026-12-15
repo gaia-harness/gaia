@@ -180,7 +180,10 @@ const answer =
 
 const plan = (
   world: World = {},
-  {isSpecialist = false}: {isSpecialist?: boolean} = {}
+  {
+    isLoop = false,
+    isSpecialist = false,
+  }: {isLoop?: boolean; isSpecialist?: boolean} = {}
 ): TierPlan => {
   const effects = fakeEffects({onRun: answer(world)});
 
@@ -245,7 +248,13 @@ const plan = (
     temporaryRoot: '/tmp-root',
   };
 
-  return planTier(context, {driver: DRIVER, isSpecialist});
+  return planTier(context, {
+    driver: DRIVER,
+    route:
+      isLoop ? 'loop'
+      : isSpecialist ? 'specialist'
+      : 'default',
+  });
 };
 
 const PROSE_PAGE: [string, string] = ['Old sentence.\n', 'New sentence.\n'];
@@ -923,6 +932,15 @@ describe('the full audit is planned', () => {
         {isSpecialist: true}
       ).tier
     ).toBe('delta');
+  });
+
+  test.each([
+    ['specialist', 'full'],
+    ['loop', 'delta'],
+  ] as const)('a full-loop run over a %s seed plans %s', (route, tier) => {
+    expect(
+      plan({changed: ['src/a.ts'], records: [{route}]}, {isLoop: true}).tier
+    ).toBe(tier);
   });
 
   test('a specialist run never takes the prose tier', () => {

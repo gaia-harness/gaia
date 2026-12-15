@@ -185,9 +185,7 @@ export const parkOnLeftovers = (context: FlowContext): void => {
 // leaves none as an accepted residual. A finding a person accepted stays
 // settled. No mark of the last round reads every finding as raised in it.
 const settleAuthored = (context: FlowContext, loop: LoopContext): void => {
-  const accepts = context.state.everyAccept ?? [];
-  const isAuthored = (finding: Finding): boolean =>
-    loop.isAuthored(finding) && !isAcceptedFinding(accepts, finding);
+  const isAuthored = loop.isUnacceptedAuthored;
 
   for (const minor of authoredStandingMinors(
     context.state.findings,

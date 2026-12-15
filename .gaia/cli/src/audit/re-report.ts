@@ -46,8 +46,15 @@ const noteOnce = ({notes}: Finding, text: string): void => {
 // one already parks at Critical or Major, a PR body finding is only recorded,
 // and a ruling by the requirements or the judge takes more than a new severity
 // to overturn.
+const REOPENABLE_OUTCOMES = new Set<Finding['outcome']>([
+  'deferred',
+  'polish',
+  'recorded',
+  'refuted',
+]);
+
 const isReopenable = ({file, outcome, refutation}: Finding): boolean =>
-  (outcome === 'recorded' || outcome === 'polish' || outcome === 'refuted') &&
+  REOPENABLE_OUTCOMES.has(outcome) &&
   file !== PR_BODY_FILE &&
   refutation?.by !== 'Judge' &&
   refutation?.by !== 'Requirements';
@@ -111,6 +118,13 @@ const adoptCarried = (
     source: prior.id.slice(0, prior.id.lastIndexOf('#')),
     summary: prior.summary,
   };
+
+  // The record keeps no deferral's criterion, so a deferred one re-reported is
+  // settled again in this run.
+  if (finding.outcome === 'deferred') {
+    finding.outcome = 'open';
+    finding.notes.push('deferred in an earlier run: settled again');
+  }
 
   // A person may have narrowed the code since the park: try the fix again. It
   // is not a fix that did not hold, which the judge counts. One a person
@@ -216,6 +230,7 @@ export const absorbReReport = (
       original.outcome = 'open';
       delete original.challenger;
       delete original.challengerText;
+      delete original.deferral;
       delete original.isCarriedChallenged;
       delete original.isChallenged;
       delete original.question;
