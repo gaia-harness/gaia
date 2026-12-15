@@ -181,7 +181,6 @@ case_fixture() {
 }
 
 # bats test_tags=protected
-# bats test_tags=protected
 @test "push mode runs the knip check after the distribution checks, and its failure fails the push" {
   fixture
   printf 'x two\n' >src/x-input.txt
@@ -198,6 +197,7 @@ case_fixture() {
   has "  reproduce: bash .gaia/scripts/push-knip.sh \"\$(git rev-parse --show-toplevel)\" $(vhf_git rev-parse HEAD)"
 }
 
+# bats test_tags=protected
 @test "push mode names the next step for a new runtime-dependency leak, not for one main already has" {
   local leak_report
   leak_report='runtime-dependency leaks (1):

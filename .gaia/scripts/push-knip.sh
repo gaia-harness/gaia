@@ -92,7 +92,7 @@ for index in "${!knip_directories[@]}"; do
   if pnpm -C "$directory" knip; then
     printf 'PASS  knip %s\n' "$label"
   else
-    printf 'FAIL  knip %s: fix the findings above, commit, and push again\n' "$label"
+    printf 'FAIL  knip %s: fix the findings above, commit, and push again; a finding this branch did not cause means a stale install or base (run pnpm install, then merge the default branch)\n' "$label"
     failed=1
   fi
 done

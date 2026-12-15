@@ -78,7 +78,7 @@ push_head() {
   push_head
   [ "$status" -eq 1 ]
   [[ "$output" == *"Unused exports (1)"* ]]
-  [[ "$output" == *"FAIL  knip apps/web: fix the findings above, commit, and push again"* ]]
+  [[ "$output" == *"FAIL  knip apps/web: fix the findings above, commit, and push again; a finding this branch did not cause means a stale install or base (run pnpm install, then merge the default branch)"* ]]
 }
 
 @test "a branch that changes .gaia/cli runs knip there and not in apps/web" {

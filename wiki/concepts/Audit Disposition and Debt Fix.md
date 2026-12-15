@@ -103,6 +103,8 @@ A finding on lines the pull request itself wrote is never waived. This rubric di
 - A deferred finding is tracked, never waived: it goes into queued work in the same area as a required item, or is filed. "It is only a Minor" is never the reason; one of the criteria must hold, and the record names which.
 - A finding whose only trigger is outside the threat model (crafted input, races) is closed as out of model, not tracked.
 
+The threat model is [[Machinery Threat Model]], which covers GAIA's machinery only: a finding in application code keeps the full review, so crafted input never closes it as out of model.
+
 `file-tech-debt.sh file` refuses such a finding (`refused-authored`), so a deferred one is tracked as an entry under the pull request body's `## Accepted residuals (recorded, not fixed)` heading whose text names its criterion, never a bare acceptance, or as a required item in queued work in the same area. [[#/gaia-residue: draining accepted residuals]] drains the residual entries.
 
 ## /gaia-debt: fixing the backlog
