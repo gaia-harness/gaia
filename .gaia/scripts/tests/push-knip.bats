@@ -61,7 +61,8 @@ fi
 printf '%s\n' "$findings"
 printf '%s\n' "$findings" | jq -R -s -c \
   '{issues: [split("\n") | map(select(length > 0)) | .[] | split(" ")
-    | if length == 3 then {file: "index.ts", (.[0]): [{namespace: .[1], name: .[2], line: 1}]}
+    | if .[0] == "cycles" then {file: "index.ts", cycles: [.[1:]]}
+      elif length == 3 then {file: "index.ts", (.[0]): [{namespace: .[1], name: .[2], line: 1}]}
       else {file: "index.ts", exports: [{name: .[0], line: 1}]} end]}' >"$report"
 if [ -e "$2/knip-owners" ] && [ ! -L "$2/knip-owners" ]; then
   jq -c '.issues |= map(.owners = [{name: "@team"}])' "$report" >"$report.owned" && mv "$report.owned" "$report"
@@ -237,6 +238,17 @@ commit_on_main() {
   push_head
   [ "$status" -eq 1 ]
   grep -qF -- "    index.ts	enumMembers	Mode None" <<<"$output"
+  grep -qF -- "PRE-EXISTING" <<<"$output" && return 1
+  true
+}
+
+@test "a new cycle through the same file as a pre-existing cycle is new, not pre-existing" {
+  commit_on_main apps/web/knip-tracked-findings 'cycles a.ts b.ts'
+  change apps/web/index.ts
+  printf 'cycles a.ts c.ts\n' >"$WORK/apps/web/knip-findings"
+  push_head
+  [ "$status" -eq 1 ]
+  grep -qF -- "    index.ts	cycles	a.ts,c.ts" <<<"$output"
   grep -qF -- "PRE-EXISTING" <<<"$output" && return 1
   true
 }

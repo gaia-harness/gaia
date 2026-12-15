@@ -130,7 +130,7 @@ push_knip_fingerprints() {
   local fingerprints
   fingerprints="$(jq -r '.issues[] | .file as $file | to_entries[]
     | select((.value | type == "array") and .key != "owners") | .key as $type | .value[]
-    | [$file, $type, (if type == "array" then (map(.name // "") | join(","))
+    | [$file, $type, (if type == "array" then (map(if type == "object" then (.name // "") else tostring end) | join(","))
         elif type == "object" then ([.namespace, .name, .specifier] | map(select(type == "string" and . != "")) | join(" "))
         else tostring end)] | @tsv' "$1" 2>/dev/null)" || return 1
   [ -z "$fingerprints" ] || printf '%s\n' "$fingerprints" | LC_ALL=C sort -u
