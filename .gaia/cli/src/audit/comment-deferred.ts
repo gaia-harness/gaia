@@ -1,16 +1,18 @@
 /**
  * The full loop's deferred findings in the summary comment: tracked work, so
- * they sit under their own heading, outside the accepted residuals span.
+ * they sit under their own heading in their own span, outside the accepted
+ * residuals span, where the residue tally reads their keys.
  */
+import {CANON_DEFER} from '../residue/attribution.js';
+import {DEFERRED_END, DEFERRED_START} from '../residue/leftovers.js';
 import {findingRow} from './comment-attention.js';
 import {listText} from './comment-format.js';
 import {deferralCriterionText} from './minor-rubric.js';
 import type {Finding} from './state.js';
 
-const DEFERRED_HEADING = '## Deferred (tracked)';
-
-// The record keeps no deferral's criterion, so one an earlier run deferred and
-// this run re-reported carries none; without a row it would show nowhere.
+// A record older than the deferral's criterion carries none, so one an earlier
+// run deferred and this run re-reported has none; without a row it would show
+// nowhere.
 const deferralText = ({deferral}: Finding): string =>
   deferral === undefined ?
     'deferred in an earlier run'
@@ -25,7 +27,8 @@ export const deferredSection = (findings: readonly Finding[]): string[] => {
   if (deferred.length === 0) return [];
 
   return [
-    DEFERRED_HEADING,
+    DEFERRED_START,
+    CANON_DEFER,
     '',
     ...deferred.flatMap((finding) => {
       const key = `class=audit-deferred path=${listText(finding.file) || '-'} line=${finding.line ?? 0}`;
@@ -36,17 +39,17 @@ export const deferredSection = (findings: readonly Finding[]): string[] => {
         false
       );
     }),
+    DEFERRED_END,
     '',
   ];
 };
 
-/** The loop's extra fields on a finding line: authorship, and the deferral criterion. */
-export const loopFindingFields = (finding: Finding): string => {
-  const authored = finding.isAuthored === true ? 'yes' : 'no';
-  const deferred =
-    finding.deferral === undefined ?
-      ''
-    : ` deferred=${finding.deferral.criterion}`;
+/** A deferred finding line's criterion field, in any flow; empty when none is known. */
+export const deferralField = ({deferral, outcome}: Finding): string =>
+  outcome === 'deferred' && deferral !== undefined ?
+    ` deferred=${deferral.criterion}`
+  : '';
 
-  return ` authored=${authored}${deferred}`;
-};
+/** The loop's extra field on a finding line: authorship. */
+export const loopFindingFields = (finding: Finding): string =>
+  ` authored=${finding.isAuthored === true ? 'yes' : 'no'}`;

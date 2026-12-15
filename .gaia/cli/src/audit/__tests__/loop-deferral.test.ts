@@ -1,10 +1,14 @@
 import {describe, expect, test} from 'vitest';
+import path from 'node:path';
+import {numberStopping} from '../accept.js';
 import {routeUnfixable} from '../fix-routing.js';
 import type {FixOutcome} from '../fix.js';
 import type {MinorRuling} from '../judge-minors.js';
-import {runLoopFlow} from '../loop-flow.js';
+import {runLoopFlow, runLoopStagesAfterAcceptedPark} from '../loop-flow.js';
 import type {LoopSteps} from '../loop-flow.js';
 import {AuditStop} from '../model.js';
+import {recordDirectory} from '../record.js';
+import type {AuditRecord} from '../record.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
@@ -270,5 +274,173 @@ describe('after the last fix round', () => {
     expect(run.log).not.toContain('final gate');
     // The stages it cut short run again once a person accepts it.
     expect(run.context.state.isEveryStageRun).not.toBe(true);
+  });
+});
+
+describe("a judge's redirect", () => {
+  test('of a Minor whose redirected fix goes past its scope budget defers it under criterion 3', async () => {
+    const run = harness({
+      fixLeaves: {'review#1': 'recorded'},
+      judgeMinors: {'review#1': 'redirect'},
+      reviews: {review: [MINOR]},
+    });
+    const {runFix} = run.steps;
+
+    run.steps.runFix = async (context, label, findings) => {
+      if (label !== 'judge-redirect-minors') {
+        return runFix(context, label, findings);
+      }
+
+      for (const entry of findings) entry.outcome = 'scope-exceeded';
+
+      return {after: 'r1', before: 'r0', heldOut: [], isCommitted: false};
+    };
+
+    await expect(stopOf(run)).resolves.toBeUndefined();
+    expect(byId(run.context, 'review#1')).toMatchObject({
+      deferral: {by: 'driver', criterion: 3},
+      outcome: 'deferred',
+    });
+  });
+
+  test('after the last fix round defers the authored Minor its fix review raises under criterion 4', async () => {
+    const run = harness({
+      repairsFinalGate: true,
+      reviews: {'final-gate-fix-review': [MAJOR], 'redirect-review': [MINOR]},
+    });
+    const {runReview} = run.steps;
+
+    run.steps.judgeFinding = async () => ({
+      approach: 'another way',
+      asked: 'refute',
+      decision: 'redirect',
+      evidence: '',
+      reasoning: 'redirected.',
+    });
+    // The redirect's own fix review raises an authored Minor.
+    run.steps.runReview = async (context, options, range) =>
+      runReview(
+        context,
+        options.step.startsWith('judge-redirect-') ?
+          {...options, step: 'redirect-review'}
+        : options,
+        range
+      );
+
+    await expect(stopOf(run)).resolves.toBeUndefined();
+    expect(byId(run.context, 'redirect-review#1')).toMatchObject({
+      deferral: {by: 'driver', criterion: 4},
+      outcome: 'deferred',
+    });
+  });
+});
+
+const PARKED_HEAD = 'a'.repeat(40);
+
+// The record a parked run left at the head the rerun audits.
+const parkedRecord = (
+  findings: NonNullable<AuditRecord['findings']>
+): AuditRecord => ({
+  audit_folder: '/audit',
+  base: 'base',
+  driver: 'driver',
+  findings,
+  head: PARKED_HEAD,
+  pr: 7,
+  reason: 'parked',
+  route: 'loop',
+  route_reason: 'the full review-and-fix loop was asked for (--loop)',
+  schema: 1,
+  verdict: 'parked',
+  written_at: '2026-12-16T00:00:00.000Z',
+});
+
+describe("an accepted park's rerun in the full loop", () => {
+  test('fixes the authored Minors the parked run left unfixed, never one a person accepted', async () => {
+    const run = harness({});
+    const accepted = finding({
+      ...MINOR,
+      id: 'review#3',
+      outcome: 'recorded',
+      summary: 'accepted',
+    });
+
+    run.context.preAuditHead = PARKED_HEAD;
+    run.context.state.everyAccept = [
+      {finding: numberStopping([accepted])[0]!, reason: 'intended'},
+    ];
+    run.context.effects.writeFile(
+      path.join(
+        recordDirectory(run.context.mainRoot),
+        `record-${PARKED_HEAD}.json`
+      ),
+      JSON.stringify(
+        parkedRecord([
+          {
+            file: 'src/a.ts',
+            id: 'review#1',
+            line: 3,
+            outcome: 'open',
+            severity: 'Major',
+            summary: 'the park',
+          },
+          {
+            file: 'src/a.ts',
+            id: 'review#2',
+            line: 3,
+            outcome: 'recorded',
+            severity: 'Minor',
+            summary: 'left unfixed',
+          },
+          {
+            file: 'src/a.ts',
+            id: 'review#3',
+            line: 3,
+            outcome: 'recorded',
+            severity: 'Minor',
+            summary: 'accepted',
+          },
+        ])
+      )
+    );
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(run.log).toContain('fix pr-review review#2');
+    expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
+    expect(byId(run.context, 'review#1')).toBeUndefined();
+    expect(byId(run.context, 'review#3')).toBeUndefined();
+  });
+
+  test('keeps a deferred Minor deferred under the criterion its record kept', async () => {
+    const run = harness({});
+
+    run.context.preAuditHead = PARKED_HEAD;
+    run.context.effects.writeFile(
+      path.join(
+        recordDirectory(run.context.mainRoot),
+        `record-${PARKED_HEAD}.json`
+      ),
+      JSON.stringify(
+        parkedRecord([
+          {
+            deferral: {by: 'judge', criterion: 2},
+            file: 'src/a.ts',
+            id: 'review#2',
+            line: 3,
+            outcome: 'deferred',
+            severity: 'Minor',
+            summary: 'needs a design call',
+          },
+        ])
+      )
+    );
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(byId(run.context, 'review#2')).toMatchObject({
+      deferral: {by: 'judge', criterion: 2},
+      outcome: 'deferred',
+    });
   });
 });

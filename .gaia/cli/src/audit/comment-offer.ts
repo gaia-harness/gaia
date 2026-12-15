@@ -139,6 +139,8 @@ export const tierLines = (summary: AuditSummary): string[] => {
 export const offeredFields = (summary: AuditSummary): string => {
   const signal = summary.specialistAuditSignal;
 
+  if (auditLabel(summary) === 'loop') return 'offered=no reasons=loop';
+
   if (signal === undefined) {
     return isSpecialistAudit(summary) ?
         'offered=asked reasons=flag'

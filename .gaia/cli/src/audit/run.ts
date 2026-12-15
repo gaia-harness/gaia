@@ -35,6 +35,7 @@ import {
   settleLeftovers,
 } from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
+import type {RaisedIn} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import {proseBudget} from './prose-check.js';
 import {isCarriedJudged} from './re-report.js';
@@ -152,11 +153,11 @@ export const reviewFix = async (
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
 // after it parks, with no second judging. Its Minors are recorded, not fixed;
 // in the full loop the authored ones are deferred, since no fix review is left
-// to check their fix.
+// to check their fix, and none is left after the last fix round either.
 const followRedirect = async (
   flow: Flow,
-  finding: Finding,
-  approach: string
+  {approach, finding}: {approach: string; finding: Finding},
+  raisedIn: RaisedIn
 ): Promise<void> => {
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
 
@@ -177,7 +178,7 @@ const followRedirect = async (
   deferByDriver(
     flow.context,
     authoredOpenMinors(flow.context, found),
-    'last-fix-review'
+    raisedIn
   );
 
   // A re-report that reopens `finding` puts it in `found` too.
@@ -194,8 +195,12 @@ const followRedirect = async (
 
 // Every confirmed Critical or Major left at the cap goes to the judge, who
 // can refute it with evidence, redirect the repair once, or park; never
-// accept it.
-const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
+// accept it. `raisedIn` places a redirect's fix review in the loop.
+const judgeStanding = async (
+  flow: Flow,
+  why: string,
+  raisedIn: RaisedIn
+): Promise<void> => {
   const {context, heldOut, steps} = flow;
   const candidates = [...new Set([...context.state.findings, ...heldOut])];
 
@@ -228,7 +233,11 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
         finding.refutation = {by: 'Judge', reason};
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
-        await followRedirect(flow, finding, ruling.approach);
+        await followRedirect(
+          flow,
+          {approach: ruling.approach, finding},
+          raisedIn
+        );
       }
     }
   }
@@ -302,11 +311,12 @@ const boundedFix = async (
 
   await judgeStanding(
     flow,
-    `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? '' : 's'}`
+    `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? '' : 's'}`,
+    'last-fix-review'
   );
 };
 
-/** One fix review of `fix`, then the judge for what still stands. */
+/** One fix review of `fix`, after the last fix round, then the judge for what still stands. */
 export const reviewOnce = async (
   flow: Flow,
   label: string,
@@ -319,15 +329,23 @@ export const reviewOnce = async (
   }
 
   await reviewFix(flow, `${label}-fix-review`, fix);
-  await judgeStanding(flow, `${label}: still standing after its fix review`);
+  await judgeStanding(
+    flow,
+    `${label}: still standing after its fix review`,
+    'after-last-round'
+  );
 };
 
 /**
  * PR-review Critical and Major take the fix path with one fix review; its
  * Minors, polish and PR-body findings are recorded, never fixed, except that
- * the full loop fixes its authored Minors with them.
+ * the full loop fixes its authored Minors with them, and with the `carried`
+ * ones an earlier run at this head left unfixed.
  */
-export const prReviewPath = async (flow: Flow): Promise<void> => {
+export const prReviewPath = async (
+  flow: Flow,
+  carried: readonly Finding[] = []
+): Promise<void> => {
   const {context, steps} = flow;
   const {found, unchallenged} = await withReopened(context, async () =>
     steps.runPrReview(context)
@@ -339,7 +357,9 @@ export const prReviewPath = async (flow: Flow): Promise<void> => {
 
   await challenge(flow, openFindings(unchallenged));
 
-  const minors = authoredOpenMinors(context, found);
+  const minors = authoredOpenMinors(context, [
+    ...new Set([...found, ...carried]),
+  ]);
 
   for (const finding of openFindings(found)) {
     if (!isCriticalOrMajor(finding) && !minors.includes(finding)) {
@@ -386,7 +406,11 @@ const lightRoute = async (
   }
 
   await fixAndHold(flow, 'review', openFindings(findings));
-  await judgeStanding(flow, 'a security test still failing after its fix');
+  await judgeStanding(
+    flow,
+    'a security test still failing after its fix',
+    'last-fix-review'
+  );
 
   return true;
 };

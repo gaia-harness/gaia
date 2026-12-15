@@ -110,6 +110,7 @@ EXEMPT_READERS='.claude/agents/audit-refuter.md'
 # Prompts that read the copy the driver takes from the default branch's merge
 # base, filled in for {{THREAT_MODEL_FILE}}, and run no read of the page.
 DRIVER_READERS='.gaia/audit/prompts/challenger.md
+.gaia/audit/prompts/judge-minors.md
 .gaia/audit/prompts/judge.md
 .gaia/audit/prompts/review.md'
 

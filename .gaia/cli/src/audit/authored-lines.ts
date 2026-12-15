@@ -28,7 +28,8 @@ type FileDiff = undefined | {isChanged: boolean; ranges: LineRange[]};
  * an earlier run deferred is authored; any other from an older record
  * without that head reads at the head the earlier run reviewed (the narrow
  * plan's `ancestor`). Any other unset one reads HEAD. A finding with no
- * line, or line 0, is authored when its file changed. A sibling (a repeat in
+ * line, or line 0, is authored when its file changed, and one with no file is
+ * authored unless it is a final-gate repair. A sibling (a repeat in
  * unchanged code) and a PR-body finding are never authored. When the diff
  * cannot be read the finding counts as authored: that direction can only make
  * the audit fix, defer or park on something it could have left as a residual,
@@ -83,7 +84,9 @@ export const authoredLines = (
       return false;
     }
 
-    if (finding.file === PR_BODY_FILE || finding.file === '') return false;
+    if (finding.file === PR_BODY_FILE) return false;
+
+    if (finding.file === '') return finding.source !== 'final-gate';
 
     // Deferred only because it was authored. An older record keeps no head
     // for its line, which may count after that run's fix commits where the

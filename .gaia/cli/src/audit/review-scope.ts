@@ -249,6 +249,7 @@ export const writeWholeRangeScope = (
 });
 
 const toRecordFinding = ({
+  deferral,
   file,
   id,
   isCarriedChallenged,
@@ -264,6 +265,9 @@ const toRecordFinding = ({
   ...(isChallenged !== true && isCarriedChallenged !== true ?
     {}
   : {challenged: true}),
+  ...(deferral === undefined ?
+    {}
+  : {deferral: {by: deferral.by, criterion: deferral.criterion}}),
   file,
   id,
   ...(line === undefined ? {} : {line}),

@@ -9,7 +9,7 @@ import {publicName} from './challenge.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent} from './state.js';
+import {isCriticalOrMajor, logEvent, PROSE_SOURCE} from './state.js';
 
 /** Why a deferred Minor was not fixed in the run, and who decided. */
 export type Deferral = {
@@ -62,12 +62,16 @@ export const unacceptedAuthored =
     !isAcceptedFinding(context.state.everyAccept ?? [], finding) &&
     isAuthored(finding);
 
-/** An authored Minor the full loop still settles; never one in any other flow. */
+/**
+ * An authored Minor the full loop still settles; never one in any other flow,
+ * nor a prose-check finding, whose check bounds its own fixes.
+ */
 export const isLoopAuthoredMinor = (
   context: Pick<FlowContext, 'loop'>,
   finding: Finding
 ): boolean =>
   context.loop !== undefined &&
+  finding.source !== PROSE_SOURCE &&
   isAuthoredMinor(finding, context.loop.isUnacceptedAuthored);
 
 const driverCriterion = (

@@ -60,6 +60,12 @@ describe('authoredLines', () => {
     ['a diff that cannot be read', {file: 'src/gone.ts', line: 3}, true],
     ['a sibling on an added line', {isSibling: true, line: 10}, false],
     ['a PR-body finding', {file: PR_BODY_FILE, line: undefined}, false],
+    ['a finding that names no file', {file: '', line: undefined}, true],
+    [
+      'a final-gate repair, which names no file',
+      {file: '', line: undefined, source: 'final-gate'},
+      false,
+    ],
   ] as const)('%s', (_name, overrides, expected) => {
     expect(isAuthored(finding({file: 'src/a.ts', ...overrides}))).toBe(
       expected

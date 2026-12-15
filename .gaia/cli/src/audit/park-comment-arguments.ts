@@ -19,6 +19,8 @@ export const parkCommentArguments = (
     isAcceptUnavailable?: boolean;
     isUnattended: boolean;
     reason: string;
+    /** From `rerunFlag`, so the comment's rerun takes the same audit. */
+    rerunFlag?: string;
     stopping: readonly StoppingFinding[];
   }
 ): {flags: string[]; isParkCommentRendered: boolean} => {
@@ -44,6 +46,7 @@ export const parkCommentArguments = (
         head: park.head,
         isAcceptUnavailable: park.isAcceptUnavailable,
         reason: park.reason,
+        rerunFlag: park.rerunFlag,
       }
     )
   );

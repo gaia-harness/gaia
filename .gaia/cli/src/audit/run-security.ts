@@ -82,6 +82,18 @@ export const clearOfSecurity = (findings: readonly Finding[]): Finding[] => {
 };
 
 /**
+ * A security finding is never deferred: a deferred one that becomes security
+ * reopens, so the security handling settles it.
+ */
+export const reopenDeferredSecurity = (finding: Finding): void => {
+  if (finding.outcome !== 'deferred') return;
+
+  finding.outcome = 'open';
+  delete finding.deferral;
+  finding.notes.push('deferred, then marked security: reopened');
+};
+
+/**
  * Sets each finding's mark, in place, to its own flag or the set's cover, and
  * returns them: a mark the set gave is taken back once the set no longer
  * covers the file. Applied as findings enter state, when the leftovers settle,
@@ -93,6 +105,8 @@ export const markRunSecurity = <Marked extends Finding>(
 ): Marked[] => {
   for (const finding of findings) {
     finding.isSecurity = isFlagged(finding) || isCoveredBy(set, finding);
+
+    if (finding.isSecurity) reopenDeferredSecurity(finding);
   }
 
   return findings;

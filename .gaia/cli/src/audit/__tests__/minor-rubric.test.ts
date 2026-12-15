@@ -1,8 +1,13 @@
 import {describe, expect, test} from 'vitest';
-import {driverDeferral, parkOnAuthoredLeftStanding} from '../minor-rubric.js';
+import {
+  driverDeferral,
+  isLoopAuthoredMinor,
+  parkOnAuthoredLeftStanding,
+} from '../minor-rubric.js';
 import type {RaisedIn} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
-import type {Finding} from '../state.js';
+import type {Finding, LoopContext} from '../state.js';
+import {PROSE_SOURCE} from '../state.js';
 import {finding} from './comment-fixtures.js';
 
 describe('driverDeferral', () => {
@@ -87,5 +92,21 @@ describe('parkOnAuthoredLeftStanding', () => {
     ],
   ] as const)('%s', (_name, overrides, expected) => {
     expect(parks(overrides)).toBe(expected);
+  });
+});
+
+describe('isLoopAuthoredMinor', () => {
+  const loop: LoopContext = {
+    isAuthored: () => true,
+    isUnacceptedAuthored: () => true,
+  };
+
+  test.each([
+    ['a review Minor on authored lines', 'first-review', true],
+    ['a prose-check Minor, which bounds its own fixes', PROSE_SOURCE, false],
+  ])('%s', (_name, source, expected) => {
+    expect(
+      isLoopAuthoredMinor({loop}, finding({severity: 'Minor', source}))
+    ).toBe(expected);
   });
 });

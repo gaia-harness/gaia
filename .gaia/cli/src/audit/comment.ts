@@ -16,7 +16,11 @@ import {
   SECURITY_QUESTION_NOTE,
   unfixedSection,
 } from './comment-attention.js';
-import {deferredSection, loopFindingFields} from './comment-deferred.js';
+import {
+  deferralField,
+  deferredSection,
+  loopFindingFields,
+} from './comment-deferred.js';
 import {
   asSentenceEnd,
   auditLabel,
@@ -206,7 +210,7 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
     runLine(summary),
     ...visible.map(
       (finding) =>
-        `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0}${auditLabel(summary) === 'loop' ? loopFindingFields(finding) : ''} -->`
+        `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0}${auditLabel(summary) === 'loop' ? loopFindingFields(finding) : ''}${deferralField(finding)} -->`
     ),
     `<!-- gaia-audit-diverted: ${diverted} -->`,
     FINDINGS_END,
