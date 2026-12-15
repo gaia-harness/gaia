@@ -29350,11 +29350,16 @@ ${issue2.body}`);
   };
   const trustedWords = new Set(trusted.flatMap(wordsOf));
   const contextWords = new Set(contextOnly.flatMap(wordsOf));
+  const isMostlyContextWords = (words) => {
+    const distinctive = wordsOf(words);
+    const contextHits = distinctive.filter(
+      (word) => contextWords.has(word) && !trustedWords.has(word)
+    );
+    return contextHits.length * 2 > distinctive.length;
+  };
   const isCopiedFromContext = (text) => {
     const words = toWords(text);
-    return words.trim() !== "" && (contextOnly.some((issue2) => issue2.includes(words)) && !trusted.some((source) => source.includes(words)) || wordsOf(words).some(
-      (word) => contextWords.has(word) && !trustedWords.has(word)
-    ));
+    return words.trim() !== "" && (contextOnly.some((issue2) => issue2.includes(words)) && !trusted.some((source) => source.includes(words)) || isMostlyContextWords(words));
   };
   return requirements.filter(
     ({ source, text }) => source.trim().split(SOURCE_SEPARATOR_PATTERN).every((label) => isTrustedLabel(label.trim())) && !isCopiedFromContext(text)

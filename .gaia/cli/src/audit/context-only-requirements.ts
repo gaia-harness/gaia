@@ -28,11 +28,12 @@ const wordsOf = (padded: string): string[] =>
  * Keeps a requirement only when every issue its source names is a closing one
  * by a writer. With a context-only issue among the closing ones, it also drops
  * a source outside the prompt's labels and text found word for word in a
- * context-only issue and in no trusted source, or holding a word of four or
- * more letters that only a context-only issue uses (a reworded demand): the
- * issue's text can tell the distiller which label to write. A paraphrase in
- * trusted words under a trusted label still passes. Without one there is no untrusted text, so a loosely worded label
- * keeps its requirement.
+ * context-only issue and in no trusted source, or made mostly of words of four
+ * or more letters that only a context-only issue uses (a reworded demand): the
+ * issue's text can tell the distiller which label to write. A paraphrase that
+ * keeps its trusted words, or borrows only a few of the issue's, still passes.
+ * Without a context-only issue there is no untrusted text, so a loosely worded
+ * label keeps its requirement.
  */
 export const withoutContextOnlySources = (
   requirements: readonly Requirement[],
@@ -74,6 +75,17 @@ export const withoutContextOnlySources = (
   const trustedWords = new Set(trusted.flatMap(wordsOf));
   const contextWords = new Set(contextOnly.flatMap(wordsOf));
 
+  // A reworded copy is mostly context-only vocabulary; a writer's demand the
+  // distiller phrased with a few common words the issue also uses is not.
+  const isMostlyContextWords = (words: string): boolean => {
+    const distinctive = wordsOf(words);
+    const contextHits = distinctive.filter(
+      (word) => contextWords.has(word) && !trustedWords.has(word)
+    );
+
+    return contextHits.length * 2 > distinctive.length;
+  };
+
   const isCopiedFromContext = (text: string): boolean => {
     const words = toWords(text);
 
@@ -81,9 +93,7 @@ export const withoutContextOnlySources = (
       words.trim() !== '' &&
       ((contextOnly.some((issue) => issue.includes(words)) &&
         !trusted.some((source) => source.includes(words))) ||
-        wordsOf(words).some(
-          (word) => contextWords.has(word) && !trustedWords.has(word)
-        ))
+        isMostlyContextWords(words))
     );
   };
 

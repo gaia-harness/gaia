@@ -577,6 +577,55 @@ describe('buildBrief', () => {
       );
     });
 
+    test('a writer requirement paraphrased with a few words a context-only issue also uses is kept', async () => {
+      const bodies: Readonly<Record<string, string>> = {
+        8: 'The login button does nothing when tapped on iPhone Safari.',
+      };
+      const github = githubWith('', [8], {8: 'read'});
+      const effects = template(
+        fakeEffects({
+          onRun: (call) => {
+            const number = /\/issues\/(\d+)$/.exec(call.args[1] ?? '')?.[1];
+
+            return number === undefined ?
+                github(call)
+              : ok(
+                  JSON.stringify({
+                    body: bodies[number],
+                    number: Number(number),
+                    title: 'Login problem',
+                    user: {login: 'author-8'},
+                  })
+                );
+          },
+        })
+      );
+
+      effects.files.set(`${RUN}/captures.list`, 's-1\n');
+      effects.files.set(
+        '/main/.gaia/local/captures/s-1.jsonl',
+        row('prompt', '2026-12-01T00:00:01Z', {
+          text: 'Make the login button work on mobile.',
+        })
+      );
+
+      const requirements = [
+        {
+          id: 'K1',
+          source: 'prompt',
+          text: 'The login button must respond when tapped on mobile Safari.',
+        },
+      ];
+      const {call} = fakeCall(
+        [callResult({structured: {endMarker: READ, requirements}})],
+        effects
+      );
+
+      const brief = await buildBrief(input(effects), call);
+
+      expect(brief.requirements).toEqual(requirements);
+    });
+
     test('a context-only issue alone is no source, so no model call is made', async () => {
       const effects = template(
         fakeEffects({onRun: githubWith('', [8], {8: 'triage'})})
