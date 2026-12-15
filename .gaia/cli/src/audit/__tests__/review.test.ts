@@ -398,6 +398,23 @@ test('a reopened finding drops its earlier question and challenge', () => {
   expect(held).not.toHaveProperty('challengerText');
 });
 
+test("the review reads the threat model page at the driver's copy, never by a git command of its own", async () => {
+  const {context, specs} = setup();
+
+  await runReview(
+    context,
+    {label: 'Review', step: 'review'},
+    'base-sha...HEAD'
+  );
+
+  const prompt = specs[0]?.prompt ?? '';
+
+  expect(prompt).toContain(
+    `${MACHINERY}/wiki/concepts/Machinery Threat Model.md`
+  );
+  expect(prompt).not.toMatch(/`git (show|merge-base)/);
+});
+
 test('a whole-range scope takes the re-check without the delta instruction', async () => {
   const {context, effects, specs} = setup();
 

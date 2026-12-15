@@ -33,6 +33,32 @@ const sourcesText = (
   return {dropped, read: listAnd(items)};
 };
 
+// Names the closing issues treated as context only, so a reader sees which set
+// no requirement, including any whose author's permission could not be read,
+// then the closing references left unread, then how many distilled
+// requirements the context-only filter dropped. Empty when none applies.
+const contextOnlyNote = ({
+  contextOnlyDropped = 0,
+  contextOnlyIssues = [],
+  leftOutIssues = [],
+}: BriefSources): string => {
+  const references = listAnd(contextOnlyIssues.map((number) => `#${number}`));
+  const issuesNote =
+    contextOnlyIssues.length === 0 ?
+      ''
+    : ` ${contextOnlyIssues.length === 1 ? 'Issue' : 'Issues'} ${references} ${contextOnlyIssues.length === 1 ? 'was' : 'were'} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
+  const leftOutNote =
+    leftOutIssues.length === 0 ?
+      ''
+    : ` ${leftOutIssues.length === 1 ? 'Closing reference' : 'Closing references'} ${listAnd(leftOutIssues)} ${leftOutIssues.length === 1 ? 'was' : 'were'} left out: one outside this repository, or one the audit could not read, sets no requirement and gives no context.`;
+  const droppedNote =
+    contextOnlyDropped === 0 ? '' : (
+      ` ${plural(contextOnlyDropped, 'requirement')} with a source or text the audit cannot trust ${contextOnlyDropped === 1 ? 'was' : 'were'} dropped.`
+    );
+
+  return `${issuesNote}${leftOutNote}${droppedNote}`;
+};
+
 // The approved wording joins with no serial comma, unlike `listAnd`. Empty
 // when there was no source at all.
 const emptySourcesText = (sources: BriefSources): string => {
@@ -51,16 +77,22 @@ const emptySourcesText = (sources: BriefSources): string => {
 };
 
 /**
- * The warning for sources the distiller provably read to the end that held no
- * requirement; undefined otherwise.
+ * The warning for sources the distiller provably read to the end that left no
+ * requirement, whether it found none or the context-only filter dropped every
+ * one; undefined otherwise.
  */
 export const emptyBriefLine = (summary: AuditSummary): string | undefined => {
   const {requirements, sources} = summary;
-  const emptySources = sources === undefined ? '' : emptySourcesText(sources);
 
-  return requirements.length === 0 && emptySources !== '' ?
-      `No requirement found in ${emptySources}; the audit judged against the code alone.`
-    : undefined;
+  if (sources === undefined || requirements.length > 0) return undefined;
+
+  const emptySources = emptySourcesText(sources);
+  const outcome =
+    (sources.contextOnlyDropped ?? 0) === 0 ? 'found in' : 'kept from';
+
+  return emptySources === '' ? undefined : (
+      `No requirement ${outcome} ${emptySources}; the audit judged against the code alone.${contextOnlyNote(sources)}`
+    );
 };
 
 /** The summary's one "Judged against" line: the sources read and the requirement count. */
@@ -98,9 +130,10 @@ export const judgedAgainstLines = (summary: AuditSummary): string[] => {
   }
 
   const {dropped, read} = sourcesText(summary.sources);
+  const note = `${dropped}${contextOnlyNote(summary.sources)}`;
   const count = summary.requirements.length;
 
   return count === 0 ?
-      [`${NO_REQUIREMENTS_LINE}${dropped}`]
-    : [`Judged against ${read}: ${plural(count, 'requirement')}.${dropped}`];
+      [`${NO_REQUIREMENTS_LINE}${note}`]
+    : [`Judged against ${read}: ${plural(count, 'requirement')}.${note}`];
 };

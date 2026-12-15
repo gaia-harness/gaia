@@ -14,6 +14,7 @@ import {
 } from './challenge.js';
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
+import {threatModelFile} from './machinery.js';
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Requirement} from './state.js';
 import {logEvent} from './state.js';
@@ -228,6 +229,7 @@ const rule = async (
       ),
       FIXES: fixes,
       REVIEWS: JSON.stringify(reviews, undefined, 2),
+      THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
       WHY: why,
     }),
     shape: 'readOnly',

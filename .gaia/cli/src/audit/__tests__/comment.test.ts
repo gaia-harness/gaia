@@ -62,6 +62,92 @@ describe('renderComment', () => {
     expect(text).not.toContain('Judged against');
   });
 
+  test('closing issues read as context only are named after the sources', () => {
+    const text = renderComment(
+      summary({
+        sources: {
+          captureRows: 12,
+          contextOnlyIssues: [8, 9],
+          droppedRows: 0,
+          issues: [],
+          sessions: 2,
+          usedPrDescription: true,
+        },
+      })
+    );
+
+    expect(text).toContain(
+      `Issues #8 and #9 were treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`
+    );
+  });
+
+  test('closing references left unread are named after the sources', () => {
+    const text = renderComment(
+      summary({
+        sources: {
+          captureRows: 12,
+          droppedRows: 0,
+          issues: [7],
+          leftOutIssues: ['elsewhere/repo#50', '#8'],
+          sessions: 2,
+          usedPrDescription: true,
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'Closing references elsewhere/repo#50 and #8 were left out: one outside this repository, or one the audit could not read, sets no requirement and gives no context.'
+    );
+  });
+
+  test('requirements dropped as context-only are counted, never reported as none found', () => {
+    const text = renderComment(
+      summary({
+        requirements: [],
+        sources: {
+          captureRows: 12,
+          contextOnlyDropped: 2,
+          contextOnlyIssues: [8],
+          droppedRows: 0,
+          issues: [],
+          sessions: 2,
+          usedPrDescription: true,
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'No requirement kept from 12 captured prompts and the PR description; the audit judged against the code alone.'
+    );
+    expect(text).toContain(
+      `Issue #8 was treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement. 2 requirements with a source or text the audit cannot trust were dropped.`
+    );
+  });
+
+  test('requirements dropped with no context-only issue are still counted', () => {
+    const text = renderComment(
+      summary({
+        requirements: [],
+        sources: {
+          captureRows: 12,
+          contextOnlyDropped: 1,
+          contextOnlyIssues: [],
+          droppedRows: 0,
+          issues: [],
+          sessions: 2,
+          usedPrDescription: true,
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'No requirement kept from 12 captured prompts and the PR description; the audit judged against the code alone.'
+    );
+    expect(text).toContain(
+      '1 requirement with a source or text the audit cannot trust was dropped.'
+    );
+  });
+
   test('unfixed and security findings share one subject in the offer clause', () => {
     const text = renderComment(
       summary({

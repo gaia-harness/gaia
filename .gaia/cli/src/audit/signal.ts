@@ -12,7 +12,11 @@ import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import type {Effects} from './effects.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
-import {optionalMachineryPaths, trustedMachineryPaths} from './machinery.js';
+import {
+  optionalMachineryPaths,
+  THREAT_MODEL_PAGE,
+  trustedMachineryPaths,
+} from './machinery.js';
 import {
   changedPaths,
   globMatcher,
@@ -32,6 +36,7 @@ import {isCriticalOrMajor} from './state.js';
 export const isMachinery = (file: string): boolean =>
   file === '.gaia/autonomy-protected-paths.json' ||
   file === PATH_CLASSES_FILE ||
+  file === THREAT_MODEL_PAGE ||
   (LEGACY_SIGNAL_FILES as readonly string[]).includes(file) ||
   (optionalMachineryPaths as readonly string[]).includes(file) ||
   trustedMachineryPaths.some(

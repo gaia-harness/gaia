@@ -1,5 +1,4 @@
 import {describe, expect, test} from 'vitest';
-import type {BriefInput} from '../brief.js';
 import {
   buildBrief,
   NO_REQUIREMENTS_LINE,
@@ -8,165 +7,23 @@ import {
   stripGaiaSpans,
 } from '../brief.js';
 import {capRows} from '../distiller-input.js';
-import type {CallResult, CallSpec} from '../model.js';
 import {AuditStop} from '../model.js';
-import type {FakeEffects, RunCall} from './fake-effects.js';
+import {
+  callResult,
+  fakeCall,
+  FOLDER,
+  githubWith,
+  input,
+  inputOf,
+  READ,
+  readChecksOf,
+  RUN,
+  SKIPPED_MIDDLE,
+  template,
+  withCaptures,
+  withLongCaptures,
+} from './brief-fixtures.js';
 import {fakeEffects, ok} from './fake-effects.js';
-
-const RUN = '/main/.gaia/local/runs/feat/x';
-const FOLDER = `${RUN}/audit/t`;
-
-const row = (kind: string, ts: string, fields: object): string =>
-  JSON.stringify({kind, ts, ...fields});
-
-const withCaptures = (effects: FakeEffects): FakeEffects => {
-  effects.files.set(`${RUN}/captures.list`, 's-1\ns-2\nbad id!\ns-1\n');
-  effects.files.set(
-    '/main/.gaia/local/captures/s-1.jsonl',
-    [
-      row('prompt', '2026-12-01T00:00:02Z', {text: 'build it'}),
-      row('prompt', '2026-12-01T00:00:05Z', {text: 'build it'}),
-      'not json',
-      row('unknown', '2026-12-01T00:00:06Z', {text: 'skipped'}),
-    ].join('\n')
-  );
-  effects.files.set(
-    '/main/.gaia/local/captures/s-2.jsonl',
-    [
-      row('answer', '2026-12-01T00:00:03Z', {
-        answer: 'Yes',
-        notes: 'keep it short',
-        question: 'Ship?',
-      }),
-      row('message', '2026-12-01T00:00:01Z', {text: 'RULED Q1(a)'}),
-    ].join('\n')
-  );
-
-  return effects;
-};
-
-// Forty capture rows of about 20,000 characters each: more than the input cap
-// holds, so the input is trimmed and still spans many read checks.
-const withLongCaptures = (effects: FakeEffects): FakeEffects => {
-  effects.files.set(`${RUN}/captures.list`, 's-1\n');
-  effects.files.set(
-    '/main/.gaia/local/captures/s-1.jsonl',
-    Array.from({length: 40}, (_, index) =>
-      row('prompt', `2026-12-01T00:00:${String(index).padStart(2, '0')}Z`, {
-        text: `${index} ${'word '.repeat(4000)}`,
-      })
-    ).join('\n')
-  );
-
-  return effects;
-};
-
-const input = (effects: FakeEffects): BriefInput => ({
-  auditFolder: FOLDER,
-  effects,
-  machineryRoot: '/machinery',
-  mainRoot: '/main',
-  pr: 12,
-  root: '/tree',
-  runFolder: RUN,
-});
-
-const githubWith =
-  (body: string, issues: number[] = []) =>
-  (call: RunCall) => {
-    if (call.command === 'gh' && call.args[0] === 'pr') {
-      return ok(
-        JSON.stringify({
-          body,
-          closingIssuesReferences: issues.map((number) => ({number})),
-        })
-      );
-    }
-
-    if (call.command === 'gh' && call.args[0] === 'issue') {
-      return ok(
-        JSON.stringify({body: 'issue body', number: 7, title: 'Issue'})
-      );
-    }
-
-    return undefined;
-  };
-
-const callResult = (overrides: Partial<CallResult>): CallResult => ({
-  isOk: true,
-  isRateLimited: false,
-  record: {
-    cliCostUsd: 0,
-    exitCode: 0,
-    kind: 'distiller',
-    label: 'Test',
-    model: 'sonnet',
-    sessionId: 'd',
-    step: 'distiller-1',
-    usageByModel: {},
-    wallSeconds: 1,
-  },
-  result: '',
-  structured: undefined,
-  ...overrides,
-});
-
-// The marker a distiller that read its whole input echoes: the input's last line.
-const READ = 'read the whole input';
-// The read checks of a distiller that skipped the middle of its input.
-const SKIPPED_MIDDLE = 'skipped the middle';
-
-const inputOf = (effects: FakeEffects): string =>
-  effects.files.get(`${FOLDER}/distiller-input.md`) ?? '';
-
-const lastLineOf = (effects: FakeEffects): string =>
-  inputOf(effects).trim().split('\n').at(-1) ?? '';
-
-const readChecksOf = (effects: FakeEffects): string[] =>
-  inputOf(effects)
-    .split('\n')
-    .filter((line) => line.startsWith('READ-CHECK-'));
-
-const withoutMiddle = (checks: string[]): string[] =>
-  checks.filter((_, index) => index !== Math.floor(checks.length / 2));
-
-/**
- * A reply whose `endMarker` or `readChecks` is READ gets the real values at
- * call time; `readChecks` of SKIPPED_MIDDLE gets all but the middle check.
- */
-const fakeCall = (results: CallResult[], effects?: FakeEffects) => {
-  const specs: Omit<CallSpec, 'deadlineSeconds'>[] = [];
-
-  const call = async (
-    spec: Omit<CallSpec, 'deadlineSeconds'>
-  ): Promise<CallResult> => {
-    specs.push(spec);
-    const next = results.shift();
-
-    if (next === undefined) throw new Error('unexpected call');
-
-    const structured = next.structured as
-      undefined | {endMarker?: string; readChecks?: unknown};
-
-    if (effects === undefined || structured === undefined) return next;
-
-    const checks = readChecksOf(effects);
-
-    return {
-      ...next,
-      structured: {
-        ...structured,
-        ...(structured.endMarker === READ && {endMarker: lastLineOf(effects)}),
-        ...(structured.readChecks === READ && {readChecks: checks}),
-        ...(structured.readChecks === SKIPPED_MIDDLE && {
-          readChecks: withoutMiddle(checks),
-        }),
-      },
-    };
-  };
-
-  return {call, specs};
-};
 
 test('readCaptureRows reads listed sessions in time order, labels kinds and drops repeated prompts', () => {
   const {rows, sessions} = readCaptureRows(
@@ -258,15 +115,6 @@ describe('redactSecrets', () => {
   });
 });
 
-const template = (
-  effects: FakeEffects,
-  text = 'Read {{INPUT_FILE}} whole.'
-): FakeEffects => {
-  effects.files.set('/machinery/.gaia/audit/prompts/distiller.md', text);
-
-  return effects;
-};
-
 describe('buildBrief', () => {
   test('distills the labelled sources with sonnet read-only and writes brief.md', async () => {
     const effects = template(
@@ -288,12 +136,15 @@ describe('buildBrief', () => {
       }),
     ]);
     expect(effects.files.get(`${FOLDER}/distiller-input.md`)).toMatch(
-      /## 1\. message at [\s\S]*# issue #7: Issue[\s\S]*# PR description\n\nDo the thing\.\n[\s\S]*# End of input\n\nEND-[0-9a-f]{16}\n$/
+      /## 1\. message at [\s\S]*# issue #7: Issue 7\n\nissue 7 body\n[\s\S]*# PR description\n\nDo the thing\.\n[\s\S]*# End of input\n\nEND-[0-9a-f]{16}\n$/
     );
     expect(brief.sources).toEqual({
       captureRows: 3,
+      contextOnlyDropped: 0,
+      contextOnlyIssues: [],
       droppedRows: 0,
       issues: [7],
+      leftOutIssues: [],
       sessions: 2,
       usedPrDescription: true,
     });

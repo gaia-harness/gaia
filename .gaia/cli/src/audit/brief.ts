@@ -3,11 +3,15 @@ import {z} from 'zod';
  * The brief: the requirement list every review, challenger, fixer and judge
  * works against. A Sonnet call, retried once on an unreadable reply, distills
  * it from the branch's captured prompts, menu answers and relayed messages,
- * the issues the PR closes, and the PR description. Captures and the brief stay under the gitignored
+ * the issues the PR closes, and the PR description. A closing issue whose
+ * author cannot write to the repository is context only, never a source.
+ * Captures and the brief stay under the gitignored
  * `.gaia/local`; only the distilled list ever reaches GitHub.
  */
 import path from 'node:path';
 import {approvedWording} from './approved-wording.js';
+import {closingReferenceSchema, readClosingIssues} from './closing-issues.js';
+import {withoutContextOnlySources} from './context-only-requirements.js';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
 import {capRows, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
@@ -15,7 +19,7 @@ import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
 import type {Requirement} from './state.js';
 import {captureKinds, requirementSchema} from './state.js';
-import {parseJson} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, parseJson} from './step-helpers.js';
 
 export type Brief = {
   /** The PR body's approved wording, verbatim; empty when it has none. */
@@ -42,9 +46,16 @@ export type BriefInput = {
 /** What the brief was built from, for the comment's sources line. */
 export type BriefSources = {
   captureRows: number;
+  /** Distilled requirements the context-only filter dropped; `withoutContextOnlySources` says which. */
+  contextOnlyDropped?: number;
+  /** Closing issues read as context only: absent from runs before the rule. */
+  contextOnlyIssues?: number[];
   /** Oldest capture rows left out to keep the input under the cap. */
   droppedRows: number;
+  /** The closing issues that state requirements; context-only ones are left out. */
   issues: number[];
+  /** Closing references not read, so neither source nor context. */
+  leftOutIssues?: string[];
   sessions: number;
   usedPrDescription: boolean;
 };
@@ -162,11 +173,11 @@ const readPullRequest = (
   effects: Effects,
   root: string,
   pr: number
-): PullRequestContext => {
+): PullRequestContext & {leftOut: string[]} => {
   const view = effects.run(
     'gh',
     ['pr', 'view', String(pr), '--json', 'body,closingIssuesReferences'],
-    {cwd: root}
+    {cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS}
   );
 
   if (view.exitCode !== 0) {
@@ -176,26 +187,16 @@ const readPullRequest = (
   const parsed = z
     .object({
       body: z.string().nullable(),
-      closingIssuesReferences: z.array(z.object({number: z.number()})),
+      closingIssuesReferences: z.array(closingReferenceSchema),
     })
     .parse(JSON.parse(view.stdout));
-  const issues = parsed.closingIssuesReferences.flatMap(({number}) => {
-    const issue = effects.run(
-      'gh',
-      ['issue', 'view', String(number), '--json', 'number,title,body'],
-      {cwd: root}
-    );
+  const {issues, leftOut} = readClosingIssues(
+    effects,
+    root,
+    parsed.closingIssuesReferences
+  );
 
-    if (issue.exitCode !== 0) return [];
-
-    return [
-      z
-        .object({body: z.string(), number: z.number(), title: z.string()})
-        .parse(JSON.parse(issue.stdout)),
-    ];
-  });
-
-  return {description: stripGaiaSpans(parsed.body ?? ''), issues};
+  return {description: stripGaiaSpans(parsed.body ?? ''), issues, leftOut};
 };
 
 /**
@@ -337,8 +338,14 @@ export const buildBrief = async (
   const {dropped, kept} = capRows(rows, fixed);
   const sources: BriefSources = {
     captureRows: kept.length,
+    contextOnlyIssues: context.issues
+      .filter((issue) => !issue.isRequirementSource)
+      .map((issue) => issue.number),
     droppedRows: dropped,
-    issues: context.issues.map((issue) => issue.number),
+    issues: context.issues
+      .filter((issue) => issue.isRequirementSource)
+      .map((issue) => issue.number),
+    leftOutIssues: context.leftOut,
     sessions,
     usedPrDescription: context.description !== '',
   };
@@ -360,24 +367,25 @@ export const buildBrief = async (
     const distillerInput = renderDistillerInput(kept, context, dropped);
 
     effects.writeFile(inputFile, distillerInput.text);
-    requirements = redactSecrets(
-      effects,
-      {machineryRoot, root},
-      await distill(
-        call,
-        template.replaceAll('{{INPUT_FILE}}', inputFile),
-        // The prompt comes from the merge base, and one that never asks for
-        // the marker or the read checks would have the distiller guess them.
-        {
-          marker:
-            template.includes('endMarker') ? distillerInput.marker : undefined,
-          readChecks:
-            template.includes('readChecks') ?
-              distillerInput.readChecks
-            : undefined,
-        }
-      )
+    const distilled = await distill(
+      call,
+      template.replaceAll('{{INPUT_FILE}}', inputFile),
+      // The prompt comes from the merge base, and one that never asks for
+      // the marker or the read checks would have the distiller guess them.
+      {
+        marker:
+          template.includes('endMarker') ? distillerInput.marker : undefined,
+        readChecks:
+          template.includes('readChecks') ?
+            distillerInput.readChecks
+          : undefined,
+      }
     );
+
+    const trusted = withoutContextOnlySources(distilled, context, kept);
+
+    sources.contextOnlyDropped = distilled.length - trusted.length;
+    requirements = redactSecrets(effects, {machineryRoot, root}, trusted);
   }
 
   effects.writeFile(briefFile, renderBrief(requirements, rulings));

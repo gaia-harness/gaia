@@ -23,6 +23,8 @@ import {
   machineryArchivePathspecs,
   materializeMachinery,
   optionalMachineryPaths,
+  THREAT_MODEL_PAGE,
+  threatModelFile,
   trustedMachineryPaths,
 } from '../machinery.js';
 import {readPrompt, shapeArguments} from '../model.js';
@@ -87,18 +89,25 @@ const isProtected = (probe: string, globs: readonly string[]): boolean => {
   }
 };
 
+// Every path the driver copies from a merge base or runs when present.
+const offeredMachinery = [
+  ...trustedMachineryPaths,
+  ...optionalMachineryPaths,
+  THREAT_MODEL_PAGE,
+];
+
 describe('the trusted machinery set', () => {
   test('every trusted path exists in this checkout', () => {
     expect(trustedMachineryPaths.length).toBeGreaterThan(0);
 
     expect(
-      [...trustedMachineryPaths, ...optionalMachineryPaths].filter(
+      offeredMachinery.filter(
         (trusted) => !existsSync(path.join(REPOSITORY_ROOT, trusted))
       )
     ).toEqual([]);
   });
 
-  test.each([...trustedMachineryPaths, ...optionalMachineryPaths])(
+  test.each(offeredMachinery)(
     '%s is in the autonomy protected set',
     (trusted) => {
       expect(isProtected(probePath(trusted), protectedRootGlobs())).toBe(true);
@@ -116,9 +125,7 @@ describe('the trusted machinery set', () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'shipped-classes-'));
     const classes = path.join(folder, 'path-classes.json');
     writeFileSync(classes, JSON.stringify(shipped));
-    const probes = [...trustedMachineryPaths, ...optionalMachineryPaths].map(
-      probePath
-    );
+    const probes = offeredMachinery.map(probePath);
 
     try {
       const labels = execFileSync(
@@ -255,6 +262,48 @@ const gitIn = (root: string, ...args: string[]): string =>
 const writeIn = (root: string, file: string, text: string): void => {
   mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
   writeFileSync(path.join(root, file), text);
+};
+
+// origin/<name> at the base commit, and origin/HEAD naming it unless
+// `isHeadSet` is false.
+const defaultBranchAt = (
+  root: string,
+  base: string,
+  {isHeadSet = true, name = 'main'} = {}
+): void => {
+  gitIn(root, 'update-ref', `refs/remotes/origin/${name}`, base);
+
+  if (isHeadSet) {
+    gitIn(
+      root,
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      `refs/remotes/origin/${name}`
+    );
+  }
+};
+
+// Commits a forged page; returns the new commit.
+const forgePage = (root: string, text: string): string => {
+  writeIn(root, THREAT_MODEL_PAGE, text);
+  gitIn(root, 'add', '-A');
+  gitIn(root, 'commit', '-q', '-m', text.trim());
+
+  return gitIn(root, 'rev-parse', 'HEAD');
+};
+
+const copiedPage = (input: {
+  auditFolder: string;
+  base: string;
+  root: string;
+}): string | undefined => {
+  const machinery = materializeMachinery(realEffects, input);
+
+  expect(machinery).toMatchObject({ok: true});
+
+  const file = threatModelFile(machinery.ok ? machinery.machineryRoot : '');
+
+  return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
 };
 
 describe('a branch that weakens the audit machinery', () => {
@@ -624,6 +673,59 @@ describe('a branch that weakens the audit machinery', () => {
       }
     }
   );
+
+  describe('the threat model page', () => {
+    const BASE_PAGE = 'BASE page\n';
+
+    test("on a stacked pull request comes from the default branch's merge base, never the pull request base or the branch", () => {
+      const input = weakenedBranch((root) => {
+        writeIn(root, THREAT_MODEL_PAGE, BASE_PAGE);
+      });
+
+      defaultBranchAt(input.root, input.base);
+
+      const stackBase = forgePage(input.root, 'FORGED pull request base\n');
+
+      forgePage(input.root, 'FORGED committed\n');
+      writeIn(input.root, THREAT_MODEL_PAGE, 'FORGED uncommitted\n');
+
+      expect(copiedPage({...input, base: stackBase})).toBe(BASE_PAGE);
+    });
+
+    test.each([
+      ['origin/HEAD', {isHeadSet: true, name: 'main'}],
+      ['origin/main', {isHeadSet: false, name: 'main'}],
+      ['origin/master', {isHeadSet: false, name: 'master'}],
+    ])('is found through %s', (_ref, defaultBranch) => {
+      const input = weakenedBranch((root) => {
+        writeIn(root, THREAT_MODEL_PAGE, BASE_PAGE);
+      });
+
+      defaultBranchAt(input.root, input.base, defaultBranch);
+      forgePage(input.root, 'FORGED committed\n');
+
+      expect(copiedPage(input)).toBe(BASE_PAGE);
+    });
+
+    test('is not copied when the merge base lacks it, though the branch adds it', () => {
+      const input = weakenedBranch();
+
+      defaultBranchAt(input.root, input.base);
+      forgePage(input.root, 'FORGED committed\n');
+
+      expect(copiedPage(input)).toBeUndefined();
+    });
+
+    test('is not copied when no default branch resolves', () => {
+      const input = weakenedBranch((root) => {
+        writeIn(root, THREAT_MODEL_PAGE, BASE_PAGE);
+      });
+
+      forgePage(input.root, 'FORGED committed\n');
+
+      expect(copiedPage(input)).toBeUndefined();
+    });
+  });
 
   test('missing a trusted path at the merge base refuses, though the branch adds it', () => {
     const input = weakenedBranch();
