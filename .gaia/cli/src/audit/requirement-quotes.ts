@@ -47,7 +47,7 @@ const GIT_SHOW_TIMEOUT_SECONDS = 30;
 const MINIMUM_QUOTE_WORDS = 3;
 
 /** Whitespace runs collapsed to one space, trimmed. */
-export const collapseWhitespace = (text: string): string =>
+const collapseWhitespace = (text: string): string =>
   text.replaceAll(/\s+/gu, ' ').trim();
 
 /** One line, as `brief.md` prints a requirement: U+0085 is a break `\s` misses. */
