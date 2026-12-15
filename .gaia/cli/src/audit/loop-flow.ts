@@ -51,7 +51,7 @@ const JUDGE_DEFERRALS = {
 const REDIRECT_LABEL = 'judge-redirect-minors';
 
 // One fix of every redirected Minor and one fix review of it. A redirected one
-// left unfixed stays for the settle guard to park on; a Minor that review
+// left unfixed parks the run before the final gate; a Minor that review
 // raises on another finding has no fix review left, so it is deferred.
 const followMinorRedirects = async (
   flow: Flow,
@@ -84,7 +84,7 @@ const followMinorRedirects = async (
 // The fixer declined it (its `cannot_fix` note), disputed it as polish, or
 // disputed it in a way the brief did not settle (left `recorded` with its
 // `dispute:` note): only then may the judge defer it. One no fixer addressed
-// stays for the settle guard, since a deferral must not stand in for a fix
+// parks the run before the final gate, since a deferral must not stand in for a fix
 // nobody attempted, and one the brief requires stays open for it too.
 const isFixerDeclined = (finding: Finding): boolean =>
   finding.outcome === 'polish' ||

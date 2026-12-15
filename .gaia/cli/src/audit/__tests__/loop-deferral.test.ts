@@ -21,9 +21,9 @@ type Script = {
   reviews?: Record<string, Partial<Finding>[]>;
 };
 
+// Every finding is on the pull request's own lines.
 const isEveryFindingAuthored = (): boolean => true;
 
-// Every finding is on the pull request's own lines.
 const harness = (script: Script): Harness => {
   const log: string[] = [];
   const context = flowContext(fakeEffects(), async () => {

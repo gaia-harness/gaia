@@ -3,7 +3,7 @@
  * request's own lines that the last fix round left unfixed: defer for a rare
  * edge or a design decision the issue did not make, refute as out of the
  * threat model, or redirect the repair once. A finding it gives no usable
- * ruling stays unfixed, and the settle guard parks on it.
+ * ruling stays unfixed, and the run parks on it before the final gate.
  */
 import {z} from 'zod';
 import {citedFileLines} from './challenge-verdict.js';

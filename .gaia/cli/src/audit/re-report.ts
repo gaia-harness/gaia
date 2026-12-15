@@ -122,8 +122,8 @@ const adoptCarried = (
   };
 
   // The record keeps no deferral's criterion, so in the full loop a deferred
-  // one re-reported is settled again. Any other flow keeps it deferred: it
-  // would record it, and a deferred finding is never an accepted residual.
+  // one re-reported is settled again. Any other flow keeps it deferred, since
+  // reopened there it would only be recorded as an accepted residual.
   if (finding.outcome === 'deferred' && context.loop !== undefined) {
     finding.outcome = 'open';
     finding.notes.push('deferred in an earlier run: settled again');
