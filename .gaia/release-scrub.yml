@@ -325,6 +325,10 @@ transforms:
           # adopter clone that step never runs. Anchored to the one bundled
           # step declaration.
           - "^\\s*args: \\[\"\\.gaia/tests/verify-harness\\.sh\", \"round\"\\],$"
+          # Beside it, the same tier's release manifest check runs the
+          # maintainer bundle, which only the maintainer repository holds.
+          # Anchored to the one bundled step declaration.
+          - "^\\s*args: \\[\"\\.gaia/cli/gaia-maintainer\", \"release\", \"manifest\", \"--check\"\\],$"
           # The cross-file candidate script gates its GAIA-shipped edit arm on
           # the maintainer marker file existing; on an adopter clone the file
           # is absent, which keeps the arm off. Anchored to the one declaration.
