@@ -11,6 +11,7 @@ import {heldRenames} from './fix-renames.js';
 import type {Rename} from './fix-renames.js';
 import type {FixSession} from './fix-session.js';
 import {readJson} from './fix-session.js';
+import {isLoopAuthoredMinor} from './minor-rubric.js';
 import {hasPath, hasWord, namesFile} from './names-file.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
@@ -80,9 +81,13 @@ const isInBudget = (
 };
 
 // A CI finding's `file` is a check's name and a held-out security test's is the
-// reverted test, so neither says where its repair belongs: no budget.
-export const hasBudget = (finding: Finding): boolean =>
-  isCriticalOrMajor(finding) &&
+// reverted test, so neither says where its repair belongs: no budget. A Minor
+// has one only where the full loop fixes it.
+export const hasBudget = (
+  context: Pick<FlowContext, 'loop'>,
+  finding: Finding
+): boolean =>
+  (isCriticalOrMajor(finding) || isLoopAuthoredMinor(context, finding)) &&
   finding.file !== PR_BODY_FILE &&
   finding.source !== 'ci' &&
   !finding.source.startsWith('security-test-');
@@ -144,7 +149,7 @@ export const attribute = (
   fileless: readonly string[]
 ): Attribution => {
   const {context, listedFiles: listed = new Map<string, string[]>()} = session;
-  const budgeted = targets.filter(hasBudget);
+  const budgeted = targets.filter((finding) => hasBudget(context, finding));
   const entries = readEntries(session);
   const renamesOf = new Map(
     budgeted.map((finding) => [
@@ -212,13 +217,13 @@ export const overruns = (
 
   if (budgeted.length === 0) return [];
 
-  const unbudgeted = targets.filter((finding) => !hasBudget(finding));
+  const unbudgeted = targets.filter((finding) => !hasBudget(context, finding));
   const changed = paths.filter((file) => !isRoundShared(session, file));
   const found: Overrun[] = [];
 
   const check = (file: string): void => {
     const claimers = attribution.claimedBy(file);
-    const claimants = claimers.filter(hasBudget);
+    const claimants = claimers.filter((finding) => hasBudget(context, finding));
     // A held-out test's repair is in code its finding never names, so its
     // entry's claim is what puts the path in budget, whatever a budgeted entry
     // also lists.

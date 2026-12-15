@@ -1,6 +1,7 @@
 /** The verdict record, one per audited head: its shape and where it lives. */
 import {z} from 'zod';
 import path from 'node:path';
+import type {Deferral, DeferralCriterion} from './minor-rubric.js';
 import {
   findingOutcomes,
   recordRoutes,
@@ -9,6 +10,16 @@ import {
   tiers,
 } from './state.js';
 
+// Typed against the rubric, which cannot be imported here (it imports this
+// module), so a criterion added or dropped there fails the type check.
+const recordedCriteria = {
+  1: true,
+  2: true,
+  3: true,
+  4: true,
+  5: true,
+} as const satisfies Record<DeferralCriterion, true>;
+
 /**
  * A finding a run left standing, carried for the next run to re-check. Its id
  * and outcome are optional, since older records carry neither.
@@ -16,10 +27,27 @@ import {
 const recordFindingSchema = z.strictObject({
   /** A challenger ruled on it, so a re-report of its fix is not challenged again. */
   challenged: z.boolean().optional(),
+  /** Why a `deferred` one was deferred; older records carry none. */
+  deferral: z
+    .strictObject({
+      by: z.custom<Deferral['by']>(
+        (value) => value === 'driver' || value === 'judge'
+      ),
+      criterion: z.custom<DeferralCriterion>(
+        (value) =>
+          typeof value === 'number' && Object.hasOwn(recordedCriteria, value)
+      ),
+    })
+    .optional(),
   file: z.string(),
   id: z.string().optional(),
   line: z.number().int().optional(),
   outcome: z.literal(findingOutcomes).optional(),
+  /** The head `line` counts in; older records carry none. */
+  raised_at: z
+    .string()
+    .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
+    .optional(),
   severity: z.literal(severities),
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: z.boolean().optional(),
@@ -65,6 +93,8 @@ export const auditRecordSchema = z.strictObject({
   schema: z.literal(1),
   tier: z.literal(tiers).optional(),
   verdict: z.literal(recordVerdicts),
+  /** The run's wall time in seconds, as the summary comment reports it. */
+  wall_seconds: z.number().int().nonnegative().optional(),
   written_at: z.iso.datetime(),
 });
 

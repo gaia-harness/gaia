@@ -115,7 +115,7 @@ type PathClasses = {
 };
 
 const invalid = (file: string, detail: string): PathClassesResult => ({
-  message: `${file} at the merge base is not valid (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
+  message: `${file} at the merge base is not valid (${detail}); fix it on the base branch, or run the specialist audit with --specialist or the full loop with --loop, which run without a valid one by reviewing the whole branch`,
   ok: false,
 });
 

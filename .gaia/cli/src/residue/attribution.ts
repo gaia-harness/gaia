@@ -34,6 +34,9 @@ export type {ResidueKey} from './key.js';
 
 export const CANON_ACCEPT = '## Accepted residuals (recorded, not fixed)';
 
+/** The full loop's deferred findings: tracked work, never accepted residuals. */
+export const CANON_DEFER = '## Deferred (tracked)';
+
 /** The fold an audit leftover row puts its whole summary in. */
 export const FOLDED_DETAIL_OPEN = '<details><summary>Full finding</summary>';
 
@@ -57,6 +60,7 @@ export type AttributedEntry = {
 
 export type AttributionPredicates = {
   canonAccept: string;
+  canonDefer: string;
   canonWaive: string;
   keyPattern: RegExp;
 };
@@ -75,7 +79,7 @@ export type MalformedKey = {
   unit_start_line: number;
 };
 
-export type ResidueDisposition = 'accept' | 'waive';
+export type ResidueDisposition = 'accept' | 'defer' | 'waive';
 
 type KeylessUnit = {
   disposition: ResidueDisposition;
@@ -84,6 +88,7 @@ type KeylessUnit = {
 
 const DEFAULT_PREDICATES: AttributionPredicates = {
   canonAccept: CANON_ACCEPT,
+  canonDefer: CANON_DEFER,
   canonWaive: CANON_WAIVE,
   keyPattern: KEY_PATTERN,
 };
@@ -222,6 +227,7 @@ const canonicalDisposition = (
   predicates: AttributionPredicates
 ): null | ResidueDisposition => {
   if (trimmedHeading === predicates.canonAccept) return 'accept';
+  if (trimmedHeading === predicates.canonDefer) return 'defer';
   if (trimmedHeading === predicates.canonWaive) return 'waive';
 
   return null;

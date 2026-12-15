@@ -18,7 +18,7 @@ import {threatModelFile} from './machinery.js';
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Requirement} from './state.js';
 import {logEvent} from './state.js';
-import {callStep, parseJson} from './step-helpers.js';
+import {callStep, readStructuredReply} from './step-helpers.js';
 
 const judgeDecisions = ['park', 'redirect', 'refute'] as const;
 
@@ -58,23 +58,8 @@ const isFixReviewFinding = (finding: Finding): boolean =>
 const readReply = (
   structured: unknown,
   text: string
-): z.infer<typeof judgeReplySchema> => {
-  const fromStructured = judgeReplySchema.safeParse(structured);
-
-  if (structured !== undefined && fromStructured.success) {
-    return fromStructured.data;
-  }
-
-  const openBrace = text.indexOf('{');
-  const closeBrace = text.lastIndexOf('}');
-  const fromText = judgeReplySchema.safeParse(
-    openBrace === -1 || closeBrace < openBrace ?
-      undefined
-    : parseJson(text.slice(openBrace, closeBrace + 1))
-  );
-
-  return fromText.success ? fromText.data : {};
-};
+): z.infer<typeof judgeReplySchema> =>
+  readStructuredReply(judgeReplySchema, structured, text) ?? {};
 
 // Shorter text is too likely to sit inside any evidence by chance.
 const MINIMUM_QUOTED_LENGTH = 12;

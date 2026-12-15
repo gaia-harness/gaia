@@ -1,6 +1,9 @@
 import {expect, test} from 'vitest';
+import {authoredLines} from '../authored-lines.js';
 import {applyChallengerReply} from '../challenge.js';
+import {deferredSection} from '../comment-deferred.js';
 import type {FlowSteps} from '../flow-steps.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import type {RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
@@ -153,3 +156,116 @@ test.each([
     expect(asked).toEqual(challenged);
   }
 );
+
+const reReportDeferredMinor = (context: FlowContext): void => {
+  addFindings(context, 'review', [{...RE_REPORT, severity: 'Minor'}]);
+};
+
+test('a carried deferred Minor a review re-reports stays deferred outside the full loop, listed in the Deferred section, never a residual', () => {
+  const context = carrying('deferred', {prior: {severity: 'Minor'}});
+
+  reReportDeferredMinor(context);
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({id: 'review#4', outcome: 'deferred'}),
+  ]);
+
+  settleLeftovers(context);
+  expect(context.state.leftovers).toEqual([]);
+  // Not a leftover, so the summary comment shows it only in this section.
+  expect(deferredSection(context.state.findings).join('\n')).toMatch(
+    /carried.*\(deferred in an earlier run\)/
+  );
+});
+
+test('a carried deferred Minor a review re-reports is settled again in the full loop', () => {
+  const context = carrying('deferred', {prior: {severity: 'Minor'}});
+
+  context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+  reReportDeferredMinor(context);
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({id: 'review#4', outcome: 'open'}),
+  ]);
+});
+
+test.each(['recorded', 'polish'] as const)(
+  'a carried %s authored Minor a review re-reports reopens in the full loop, and stays outside it',
+  (outcome) => {
+    const inLoop = carrying(outcome, {prior: {severity: 'Minor'}});
+
+    inLoop.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+    reReportDeferredMinor(inLoop);
+    expect(inLoop.state.findings).toEqual([
+      expect.objectContaining({id: 'review#4', outcome: 'open'}),
+    ]);
+
+    const unauthored = carrying(outcome, {prior: {severity: 'Minor'}});
+
+    unauthored.loop = {
+      isAuthored: () => true,
+      isUnacceptedAuthored: () => false,
+    };
+    reReportDeferredMinor(unauthored);
+    expect(unauthored.state.findings).toEqual([
+      expect.objectContaining({id: 'review#4', outcome}),
+    ]);
+
+    const outside = carrying(outcome, {prior: {severity: 'Minor'}});
+
+    reReportDeferredMinor(outside);
+    expect(outside.state.findings).toEqual([
+      expect.objectContaining({id: 'review#4', outcome}),
+    ]);
+  }
+);
+
+test('a carried fixed Minor the record raised at a later head reads as authored at that head in the full loop', () => {
+  const raisedAt = 'c'.repeat(40);
+  const context = carrying('fixed', {
+    isChallenged: false,
+    prior: {line: 40, raised_at: raisedAt, severity: 'Minor'},
+  });
+
+  context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+  reReportDeferredMinor(context);
+
+  const [reopened] = context.state.findings;
+  // Line 40 is added only at the head the record names, not at the ancestor.
+  const isAuthored = authoredLines({
+    ...context,
+    effects: fakeEffects({
+      onRun: ({args}) =>
+        ok(
+          args.includes(`${context.base}...${raisedAt}`) ?
+            '@@ -39,0 +40 @@\n+added\n'
+          : ''
+        ),
+    }),
+  });
+
+  expect(reopened).toEqual(expect.objectContaining({outcome: 'open'}));
+  expect(reopened !== undefined && isAuthored(reopened)).toBe(true);
+});
+
+test('a deferred finding a narrow run carries without re-reporting keeps its row and debt key', () => {
+  const carried: RecordFinding = {
+    deferral: {by: 'driver', criterion: 1},
+    file: 'src/b.ts',
+    id: 'review#4',
+    line: 7,
+    outcome: 'deferred',
+    severity: 'Minor',
+    summary: 'carried',
+  };
+  const section = deferredSection([], [carried]).join('\n');
+
+  expect(section).toContain('class=audit-deferred path=src/b.ts line=7');
+  expect(
+    deferredSection([newFinding()], [{...carried, id: 'x'}]).length
+  ).toBeGreaterThan(0);
+  expect(
+    deferredSection(
+      [{...newFinding(), id: 'review#4', outcome: 'open'}],
+      [carried]
+    )
+  ).toEqual([]);
+});

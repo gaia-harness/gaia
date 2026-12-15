@@ -228,6 +228,7 @@
     ".gaia/audit/prompts/fixer-security-red.md": "owned",
     ".gaia/audit/prompts/fixer-verifier.md": "owned",
     ".gaia/audit/prompts/fixer.md": "owned",
+    ".gaia/audit/prompts/judge-minors.md": "owned",
     ".gaia/audit/prompts/judge.md": "owned",
     ".gaia/audit/prompts/pr-review.md": "owned",
     ".gaia/audit/prompts/prose-check.md": "owned",
@@ -855,7 +856,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-15T14:18:40.300Z",
+  "generated": "2026-12-15T22:18:02.322Z",
   "regions": [],
   "version": "2.3.1"
 }

@@ -7,6 +7,7 @@
 import type {Acceptance, StoppingFinding} from './accept.js';
 import {findingLocation, NOT_CHALLENGED_TEXT} from './challenge.js';
 import {codeSpan, defuseMarkup, listText} from './comment-format.js';
+import type {AuditSummary} from './comment.js';
 
 const SECURITY_TEXT = 'a security finding (details kept on your machine)';
 
@@ -89,6 +90,15 @@ const acceptBullet = (
   ];
 };
 
+/** The flag that reruns the audit a run was asked for: ` --loop`, ` --specialist`, or none. */
+export const rerunFlag = (
+  summary: Pick<AuditSummary, 'isLoopRequested' | 'isSpecialistRequested'>
+): string => {
+  if (summary.isLoopRequested === true) return ' --loop';
+
+  return summary.isSpecialistRequested ? ' --specialist' : '';
+};
+
 /** The findings quoted and what the person can do, shared by both comments. */
 export const parkBlock = (
   pr: number,
@@ -97,7 +107,14 @@ export const parkBlock = (
     isAcceptUnavailable = false,
     isDefused = false,
     reason,
-  }: {isAcceptUnavailable?: boolean; isDefused?: boolean; reason: string}
+    rerunFlag: flag = '',
+  }: {
+    isAcceptUnavailable?: boolean;
+    isDefused?: boolean;
+    reason: string;
+    /** From `rerunFlag`, so the rerun takes the same audit. */
+    rerunFlag?: string;
+  }
 ): string[] => [
   findings.length === 0 ?
     'It stopped before it could finish:'
@@ -113,7 +130,9 @@ export const parkBlock = (
   '',
   'Run the audit again from the checkout that holds this branch:',
   '',
-  ...fence(`<main checkout>/.gaia/cli/gaia audit run --pr ${pr} --root "$PWD"`),
+  ...fence(
+    `<main checkout>/.gaia/cli/gaia audit run --pr ${pr}${flag} --root "$PWD"`
+  ),
 ];
 
 /** The unattended park comment; `autonomy-park.sh` puts its marker first. */
@@ -124,17 +143,19 @@ export const renderParkComment = (
     head,
     isAcceptUnavailable,
     reason,
+    rerunFlag: flag,
   }: {
     findings: readonly StoppingFinding[];
     head: string;
     isAcceptUnavailable?: boolean;
     reason: string;
+    rerunFlag?: string;
   }
 ): string =>
   `${[
     '**The audit stopped on this pull request and needs you.**',
     '',
-    ...parkBlock(pr, findings, {isAcceptUnavailable, reason}),
+    ...parkBlock(pr, findings, {isAcceptUnavailable, reason, rerunFlag: flag}),
     '',
     `The rest of what needs you is in the audit summary comment. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
   ].join('\n')}\n`;

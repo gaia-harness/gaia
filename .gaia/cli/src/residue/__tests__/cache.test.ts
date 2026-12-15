@@ -64,7 +64,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v4"',
+            '"schema":"v5"',
             '"schema":"v2"'
           )
         );
@@ -77,12 +77,29 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v4"',
+            '"schema":"v5"',
             '"schema":"v3"'
           )
         );
       },
       title: 'a cache stamped v3 reads as empty',
+    },
+    {
+      // v4 attributions predate the Deferred section, so they hold no `defer` entries.
+      setup: (root) => {
+        writeAttributionCache(root, {
+          ...emptyAttributionCache(),
+          high_water_merged_at: '2026-01-01T00:00:00Z',
+        });
+        writeFileSync(
+          cacheFilePath(root),
+          readFileSync(cacheFilePath(root), 'utf8').replace(
+            '"schema":"v5"',
+            '"schema":"v4"'
+          )
+        );
+      },
+      title: 'a cache stamped v4 reads as empty',
     },
   ])('$title', ({setup}) => {
     const root = makeRoot();

@@ -197,10 +197,11 @@ export const parseFindingsBlock = (
 export const AUDIT_DRIVER_AUDITOR = 'gaia-audit';
 
 // One finding line of the driver's span, as `renderFindingsBlock` writes it.
-// Fields hold no spaces, so each is one `\S+` token. The prefix holds no
-// regular-expression metacharacter, so it needs no escaping.
+// Fields hold no spaces, so each is one `\S+` token; a flow may add its own
+// `key=value` fields after `line=`. The prefix holds no regular-expression
+// metacharacter, so it needs no escaping.
 const AUDIT_FINDING_LINE_PATTERN = new RegExp(
-  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=\d+ -->$`,
+  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=\d+(?: [a-z_]+=\S+)* -->$`,
   'u'
 );
 

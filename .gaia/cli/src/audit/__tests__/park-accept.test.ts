@@ -900,4 +900,60 @@ describe('accepts', () => {
     );
     expect(comment).not.toContain('reason 1');
   });
+
+  test('a rerun on the accepted head keeps the findings the parked run deferred', async () => {
+    const effects = published(parked);
+    const recordFile = `${RECORDS}/record-${HEAD}.json`;
+    const record = JSON.parse(effects.files.get(recordFile) ?? '{}') as {
+      findings?: unknown[];
+    };
+
+    effects.files.set(
+      recordFile,
+      JSON.stringify({
+        ...record,
+        findings: [
+          ...(record.findings ?? []),
+          {
+            deferral: {by: 'driver', criterion: 5},
+            file: 'src/a.ts',
+            id: 'review#9',
+            line: 3,
+            outcome: 'deferred',
+            severity: 'Minor',
+            summary: 'a deferred nit',
+          },
+        ],
+      })
+    );
+    seedAccepts(effects, HEAD, [1, 2]);
+
+    const state = emptyAuditState();
+
+    await auditFlow({
+      call: () => {
+        throw new Error('no model call may run');
+      },
+      effects,
+      options: {
+        isSpecialist: false,
+        mainRoot: '/main',
+        pr: 12,
+        root: '/main/.claude/worktrees/x',
+      },
+      preflight: {
+        auditFolder: FOLDER,
+        base: 'b'.repeat(40),
+        isEndedByAccept: true,
+        machineryRoot: '/machinery',
+        preAuditHead: HEAD,
+        runFolder: '/main/.gaia/local/runs/feat/x',
+      },
+      state,
+    } as unknown as Parameters<typeof auditFlow>[0]);
+
+    expect(state.findings).toMatchObject([
+      {deferral: {criterion: 5}, id: 'review#9', outcome: 'deferred'},
+    ]);
+  });
 });

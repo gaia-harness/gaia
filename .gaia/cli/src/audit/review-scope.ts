@@ -144,9 +144,15 @@ const writeScopeFiles = (
   );
 
   context.effects.writeFile(contextFile, content);
+  // The raise head is the driver's, for reading authorship: a reviewer is
+  // handed the findings without it.
   context.effects.writeFile(
     priorFindingsFile,
-    `${JSON.stringify(priorFindings, null, 2)}\n`
+    `${JSON.stringify(
+      priorFindings.map(({raised_at: _raisedAt, ...finding}) => finding),
+      null,
+      2
+    )}\n`
   );
 
   return {contextFile, priorFindingsFile};
@@ -243,6 +249,7 @@ export const writeWholeRangeScope = (
 });
 
 const toRecordFinding = ({
+  deferral,
   file,
   id,
   isCarriedChallenged,
@@ -250,6 +257,7 @@ const toRecordFinding = ({
   isSibling,
   line,
   outcome,
+  raisedAt,
   severity,
   source,
   summary,
@@ -257,10 +265,14 @@ const toRecordFinding = ({
   ...(isChallenged !== true && isCarriedChallenged !== true ?
     {}
   : {challenged: true}),
+  ...(deferral === undefined ?
+    {}
+  : {deferral: {by: deferral.by, criterion: deferral.criterion}}),
   file,
   id,
   ...(line === undefined ? {} : {line}),
   outcome,
+  ...(raisedAt === undefined ? {} : {raised_at: raisedAt}),
   severity,
   ...(isSibling === true || source === 'sibling' ? {sibling: true} : {}),
   summary,
@@ -297,7 +309,9 @@ export const recheckFindings = (
     .filter(
       (finding) =>
         isRecheckable(finding) ||
-        (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome))
+        (!finding.isSecurity &&
+          (LEFT_STANDING.includes(finding.outcome) ||
+            finding.outcome === 'deferred'))
     )
     .map(toRecordFinding);
 

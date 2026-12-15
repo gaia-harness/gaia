@@ -41,6 +41,7 @@ import {
   recordUnchangedSiblings,
 } from './fix-siblings.js';
 import {runBoundedAsync, runGate} from './gate.js';
+import {isLoopAuthoredMinor} from './minor-rubric.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
 import {addFindings} from './review.js';
@@ -312,8 +313,9 @@ const fixAndCommit = async (
 
 /**
  * Fixes the open findings in `findings` once and commits the repair. A Minor
- * outside the prose check, a sibling in code the pull request did not change
- * and a finding about the PR body are recorded, never fixed, and one on a path
+ * outside the prose check (other than an authored one in the full loop), a
+ * sibling in code the pull request did not change and a finding about the PR
+ * body are recorded, never fixed, and one on a path
  * the fixer may not edit is settled without a fixer call (`routeUnfixable`). Before it commits, the tree must pass
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure
  * abandons the fix. A fix past one finding's budget drops that finding's fix
@@ -328,7 +330,10 @@ export const runFix = async (
 ): Promise<FixOutcome> => {
   const before = gitText(context, 'rev-parse', 'HEAD');
 
-  recordMinors(findings);
+  // The full loop's fixer fixes, declines or disputes an authored Minor.
+  recordMinors(
+    findings.filter((finding) => !isLoopAuthoredMinor(context, finding))
+  );
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
 

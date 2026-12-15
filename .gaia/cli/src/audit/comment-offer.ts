@@ -1,5 +1,6 @@
 /** Why the specialist audit ran or was offered, as the audit comment words it. */
 import {
+  auditLabel,
   isSpecialistAudit,
   listAnd,
   listText,
@@ -92,6 +93,10 @@ export const offerLines = (summary: AuditSummary): string[] => {
     ];
   }
 
+  if (auditLabel(summary) === 'loop') {
+    return ['Asked for with `--loop`, the full review-and-fix loop.'];
+  }
+
   if (isSpecialistAudit(summary)) {
     return [
       signal === undefined ?
@@ -133,6 +138,8 @@ export const tierLines = (summary: AuditSummary): string[] => {
 /** The run line's `offered=` and `reasons=` fields. */
 export const offeredFields = (summary: AuditSummary): string => {
   const signal = summary.specialistAuditSignal;
+
+  if (auditLabel(summary) === 'loop') return 'offered=no reasons=loop';
 
   if (signal === undefined) {
     return isSpecialistAudit(summary) ?

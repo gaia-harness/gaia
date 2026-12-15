@@ -1,7 +1,9 @@
 import {describe, expect, test} from 'vitest';
+import {hasBudget} from '../fix-attribution.js';
 import {droppedNote, refuseRemadeDrops} from '../fix-drop.js';
 import type {FixSession} from '../fix-session.js';
 import {runFix} from '../fix.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {namingE, second, third, treeWorld} from './fix-drop-world.js';
 import {
@@ -49,6 +51,56 @@ describe('a fix past one finding’s budget', () => {
       restored.toSorted((left, right) => left.localeCompare(right))
     ).toEqual(['src/c.ts', 'src/d.ts']);
     expect(targets[1]?.notes.join(' ')).not.toContain('src/c.ts');
+  });
+
+  test("in the full loop, an authored Minor's fix past its budget is dropped and deferred", async () => {
+    const {effects, world} = treeWorld();
+    const minor = finding({
+      file: 'src/d.ts',
+      id: 'review#2',
+      severity: 'Minor',
+    });
+    const targets = [finding(), minor];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts', 'src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+
+    context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+    context.state.findings.push(...targets);
+    await runFix(context, 'round-1', targets);
+
+    expect(minor.outcome).toBe('scope-exceeded');
+
+    settleLeftovers(context);
+
+    expect(minor).toMatchObject({
+      deferral: {by: 'driver', criterion: 3},
+      outcome: 'deferred',
+    });
+  });
+
+  test.each([
+    ['outside the full loop has no budget', undefined, false],
+    [
+      'in the full loop has a budget',
+      {isAuthored: () => true, isUnacceptedAuthored: () => true},
+      true,
+    ],
+  ] as const)('an authored Minor %s', (_name, loop, expected) => {
+    expect(
+      hasBudget({loop}, finding({file: 'src/d.ts', severity: 'Minor'}))
+    ).toBe(expected);
   });
 
   test('drops a finding the fixer returned as wider than its budget, and commits the other', async () => {

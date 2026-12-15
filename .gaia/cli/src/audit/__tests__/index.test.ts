@@ -31,6 +31,7 @@ const temporaryDirectory = registerTemporaryDirectories('gaia-driver-');
 const OPTIONS: AuditOptions = {
   driver: '/main/.gaia/cli/gaia',
   isKeepTemp: false,
+  isLoop: false,
   isProgress: false,
   isSpecialist: false,
   mainDriver: '/main/.gaia/cli/gaia',
@@ -225,6 +226,7 @@ describe('parseAuditArguments', () => {
       value: {
         baseBranch: 'dev',
         isKeepTemp: false,
+        isLoop: false,
         isProgress: false,
         isSpecialist: false,
         pr: 5,
@@ -243,6 +245,7 @@ describe('parseAuditArguments', () => {
       ok: true,
       value: {
         isKeepTemp: false,
+        isLoop: false,
         isProgress: false,
         isSpecialist: true,
         pr: 5,
@@ -261,6 +264,7 @@ describe('parseAuditArguments', () => {
       ok: true,
       value: {
         isKeepTemp: false,
+        isLoop: false,
         isProgress: true,
         isSpecialist: false,
         pr: 5,
@@ -614,7 +618,7 @@ describe('runAudit', () => {
   });
 
   test.each(['{not json', JSON.stringify({specialist: ['a/**']})])(
-    'refuses a malformed path-class file before any model call and names --specialist: %s',
+    'only the default audit refuses a malformed path-class file, before any model call, naming --specialist and --loop: %s',
     async (signalFile) => {
       const effects = passingEffects();
 
@@ -626,12 +630,17 @@ describe('runAudit', () => {
       await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
       expect(output.stderr).toContain('is not valid');
       expect(output.stderr).toContain('--specialist');
+      expect(output.stderr).toContain('--loop');
       expect(effects.spawned).toEqual([]);
 
       output.stderr = '';
 
       await expect(
         runAudit(effects, {...OPTIONS, isSpecialist: true}, async () => {})
+      ).resolves.toBe(0);
+
+      await expect(
+        runAudit(effects, {...OPTIONS, isLoop: true}, async () => {})
       ).resolves.toBe(0);
     }
   );

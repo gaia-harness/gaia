@@ -15,7 +15,7 @@ import {runBounded} from './gate.js';
 import {movedHead, movedHeadFields} from './moved-head.js';
 import type {MovedHead} from './moved-head.js';
 import {parkCommentArguments} from './park-comment-arguments.js';
-import {parkBlock} from './park-comment.js';
+import {parkBlock, rerunFlag} from './park-comment.js';
 import {checkedParkDetail} from './park.js';
 import {auditStatusCommand, STATUS_DESCRIPTION_LIMIT} from './progress.js';
 import {
@@ -124,6 +124,7 @@ const postStatusAndHandOff = (
         isAcceptUnavailable: summary.isAcceptUnavailable,
         isUnattended: summary.isUnattended,
         reason,
+        rerunFlag: rerunFlag(summary),
         stopping,
       })
     : undefined;
@@ -276,6 +277,7 @@ export const publishVerdict = (
       schema: 1,
       ...tierFields(published),
       verdict,
+      wall_seconds: published.wallSeconds,
       written_at: effects.now().toISOString(),
     });
   };
@@ -331,6 +333,7 @@ export const publishVerdict = (
               isAcceptUnavailable: published.isAcceptUnavailable,
               isDefused: true,
               reason: published.reason,
+              rerunFlag: rerunFlag(published),
             })
           : [],
           isWithParkBlock || isQuoted ? stopping : []

@@ -14,7 +14,7 @@ import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {securityRecordName} from './security-record.js';
 import {securitySeenName} from './security-seen.js';
-import type {FlowContext} from './state.js';
+import type {FlowContext, RecordRoute} from './state.js';
 import {git, parseJson, showAt} from './step-helpers.js';
 import {
   branchChangesSince,
@@ -27,7 +27,7 @@ import {
 export type NarrowPlan = {
   /** The head the seed's review read: the delta starts here. */
   ancestor: string;
-  /** The seed's run took the specialist route. */
+  /** The seed's run ran the specialist route's stages: that route, or the full loop. */
   isSpecialistSeed: boolean;
   /** The paths changed since `ancestor` that the branch's own diff holds. */
   paths: string[];
@@ -210,13 +210,30 @@ const findSeed = (
 const findingKey = ({file, line, severity, summary}: RecordFinding): string =>
   JSON.stringify([file, line, severity, summary]);
 
+const isSpecialistSeedRoute = (route: AuditRecord['route']): boolean =>
+  route === 'specialist' || route === 'loop';
+
+/**
+ * The route a run was asked for, which decides the records it may narrow from;
+ * the light route is chosen later, never asked for.
+ */
+export type RunRoute = Exclude<RecordRoute, 'light' | 'none'>;
+
+// A specialist reads what a default run did not, and the full loop leaves no
+// authored finding as a residual, which only its own record holds to.
+const SEEDS_BY_RUN_ROUTE: Record<
+  RunRoute,
+  {isUsable: (seed: AuditRecord['route']) => boolean; kind: string}
+> = {
+  default: {isUsable: () => true, kind: 'default'},
+  loop: {isUsable: (seed) => seed === 'loop', kind: 'full-loop'},
+  specialist: {isUsable: isSpecialistSeedRoute, kind: 'specialist'},
+};
+
 /** Why this run cannot narrow from `seed`, if it cannot. */
 const whySeedUnusable = (
   seed: AuditRecord,
-  {
-    isSpecialist,
-    records,
-  }: {isSpecialist: boolean; records: readonly AuditRecord[]}
+  {records, route}: {records: readonly AuditRecord[]; route: RunRoute}
 ): string | undefined => {
   // A newer record that could not seed (this head's own, an interrupted one)
   // can hold findings the seed never saw, and narrowing would drop them. One
@@ -235,10 +252,11 @@ const whySeedUnusable = (
     return 'a newer record on this pull request than the one to start from leaves findings standing';
   }
 
-  // A specialist reads what a default run did not.
-  return isSpecialist && seed.route !== 'specialist' ?
-      'the earlier record was not a specialist audit'
-    : undefined;
+  const {isUsable, kind} = SEEDS_BY_RUN_ROUTE[route];
+
+  return isUsable(seed.route) ? undefined : (
+      `the earlier record was not a ${kind} audit`
+    );
 };
 
 // Matched against a file's base name: the common JavaScript, shell, Python, Go
@@ -320,7 +338,7 @@ const whyNotProseTier = (
 /** Decides the run's tier; `driver` is the bundle a seed record must name. */
 export const planTier = (
   context: FlowContext,
-  {driver, isSpecialist}: {driver: string; isSpecialist: boolean}
+  {driver, route}: {driver: string; route: RunRoute}
 ): TierPlan => {
   const names = listRecords(context);
 
@@ -361,7 +379,7 @@ export const planTier = (
     return full('no earlier reviewed record on this branch');
   }
 
-  const unusable = whySeedUnusable(seed, {isSpecialist, records});
+  const unusable = whySeedUnusable(seed, {records, route});
 
   if (unusable !== undefined) return full(unusable);
 
@@ -381,7 +399,7 @@ export const planTier = (
 
   const scope = {
     ancestor,
-    isSpecialistSeed: seed.route === 'specialist',
+    isSpecialistSeed: isSpecialistSeedRoute(seed.route),
     paths,
     priorFindings: seed.findings,
     ...(seed.pr_reviewed_head === undefined ?
@@ -389,9 +407,10 @@ export const planTier = (
     : {prReviewedHead: seed.pr_reviewed_head}),
   };
 
-  // The prose tier runs no PR review, which a specialist request asks for.
+  // The prose tier runs no PR review, which a specialist or full-loop request
+  // asks for.
   if (
-    !isSpecialist &&
+    route === 'default' &&
     seed.verdict === 'clean' &&
     whyNotProseTier(context, {ancestor, classes, paths}) === undefined
   ) {

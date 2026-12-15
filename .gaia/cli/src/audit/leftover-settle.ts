@@ -3,6 +3,11 @@ import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
 import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
+import {
+  authoredStandingMinors,
+  deferByDriver,
+  parkOnAuthoredLeftStanding,
+} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {
@@ -11,7 +16,7 @@ import {
   runSecuritySet,
 } from './run-security.js';
 import type {RunSecuritySet} from './run-security.js';
-import type {Finding, FlowContext} from './state.js';
+import type {Finding, FlowContext, LoopContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
@@ -167,11 +172,40 @@ const parkOnStanding = (context: FlowContext): void => {
 export const parkOnLeftovers = (context: FlowContext): void => {
   try {
     parkOnStanding(context);
+
+    // The full loop parks on an authored Critical or Major left standing in any
+    // outcome, not only open; Minors wait for `settleAuthored`, which may defer them.
+    if (context.loop !== undefined) {
+      parkOnAuthoredLeftStanding(
+        context.state.findings.filter(isCriticalOrMajor),
+        context.loop.isUnacceptedAuthored
+      );
+    }
   } catch (error) {
     context.state.isEveryStageRun = true;
 
     throw error;
   }
+};
+
+// The full loop's settle of the findings on the pull request's own lines: a
+// Minor raised after the last fix round, or whose fix reaches past the pull
+// request, is deferred; any other one still standing parks, since the loop
+// leaves none as an accepted residual. A finding a person accepted stays
+// settled. The loop parks on every authored Minor still standing when it marks
+// the last round, so once marked, one standing here was raised or reopened
+// after it, with no fix round left either way. No mark reads every finding as
+// raised in a round.
+const settleAuthored = (context: FlowContext, loop: LoopContext): void => {
+  const isAuthored = loop.isUnacceptedAuthored;
+
+  deferByDriver(
+    context,
+    authoredStandingMinors(context.state.findings, isAuthored),
+    loop.lastRoundFindings === undefined ? 'round' : 'after-last-round'
+  );
+
+  parkOnAuthoredLeftStanding(context.state.findings, isAuthored);
 };
 
 /**
@@ -188,6 +222,8 @@ export const settleLeftovers = (context: FlowContext): void => {
 
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
+
+  if (context.loop !== undefined) settleAuthored(context, context.loop);
 
   for (const finding of findings) {
     if (finding.outcome === 'open') finding.outcome = 'recorded';

@@ -110,6 +110,7 @@ EXEMPT_READERS='.claude/agents/audit-refuter.md'
 # Prompts that read the copy the driver takes from the default branch's merge
 # base, filled in for {{THREAT_MODEL_FILE}}, and run no read of the page.
 DRIVER_READERS='.gaia/audit/prompts/challenger.md
+.gaia/audit/prompts/judge-minors.md
 .gaia/audit/prompts/judge.md
 .gaia/audit/prompts/review.md'
 
@@ -211,7 +212,8 @@ page_readers() {
   local reader
   for reader in \
     .gaia/audit/prompts/challenger.md \
-    .gaia/audit/prompts/judge.md; do
+    .gaia/audit/prompts/judge.md \
+    .gaia/audit/prompts/judge-minors.md; do
     run read_as_instructed "$REPO_ROOT/$reader" "$BATS_TEST_TMPDIR/with-line" "$LINE_FILE"
     [ "$status" -eq 0 ] || { echo "$reader: $output" >&2; return 1; }
     [ "$output" = 'BASE line' ] || { echo "$reader read: $output" >&2; return 1; }
@@ -223,7 +225,7 @@ page_readers() {
   true
 }
 
-@test "the challenger, judge and triage rule still read the merge base when origin/HEAD is not set" {
+@test "the challenger, judges and triage rule still read the merge base when origin/HEAD is not set" {
   local branch reader shown
   for branch in main master; do
     forged_branch "$BATS_TEST_TMPDIR/$branch" 'BASE page' "$branch" no-head || return 1
@@ -231,6 +233,7 @@ page_readers() {
     for reader in \
       .gaia/audit/prompts/challenger.md \
       .gaia/audit/prompts/judge.md \
+      .gaia/audit/prompts/judge-minors.md \
       .claude/maintainers/harness-triage-threshold.md; do
       shown="$LINE_FILE"
       [ "$reader" = .claude/maintainers/harness-triage-threshold.md ] && shown="$PAGE"

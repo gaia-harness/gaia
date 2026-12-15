@@ -830,6 +830,12 @@ describe('the tree checks', () => {
       },
     ],
     [
+      'the full loop',
+      (flow: FlowContext) => {
+        flow.state.route = 'loop';
+      },
+    ],
+    [
       'a fired signal that read the change',
       (flow: FlowContext) => {
         git('branch', '-f', 'signal-read', 'HEAD');

@@ -1,6 +1,6 @@
 /** Text helpers the audit comment's sections share. */
 import type {AuditSummary} from './comment.js';
-import type {RecordRoute} from './state.js';
+import {isSpecialistRoute} from './state.js';
 
 const SECONDS_PER_HOUR = 3600;
 
@@ -99,13 +99,23 @@ export const modelDisplayName = (id: string): string => {
   return `${capitalized(family)} ${version}`;
 };
 
-const isSpecialistRoute = (route: RecordRoute): boolean =>
-  route === 'light' || route === 'specialist';
-
 /** The specialist audit ran, or was asked for and the run stopped before routing. */
 export const isSpecialistAudit = (summary: AuditSummary): boolean =>
   isSpecialistRoute(summary.route) ||
   (summary.route === 'none' && summary.isSpecialistRequested);
+
+/** The audit a run line names: the full loop, the specialist audit, or the default. */
+export const auditLabel = (
+  summary: AuditSummary
+): 'default' | 'loop' | 'specialist' => {
+  if (summary.route === 'loop') return 'loop';
+
+  if (summary.route === 'none' && summary.isLoopRequested === true) {
+    return 'loop';
+  }
+
+  return isSpecialistAudit(summary) ? 'specialist' : 'default';
+};
 
 export const totalCost = (summary: AuditSummary): number =>
   summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);

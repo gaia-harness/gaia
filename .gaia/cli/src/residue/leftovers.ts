@@ -49,13 +49,23 @@ export type PrComment = {
   body?: null | string;
 };
 
+/** Brackets the full loop's Deferred section, which the residue tally reads too. */
+export const DEFERRED_START = '<!-- gaia-audit-deferred:start -->';
+
+export const DEFERRED_END = '<!-- gaia-audit-deferred:end -->';
+
 /**
- * The span's inner text in every audit summary comment that carries one,
- * joined. Only a comment that opens with the summary marker and comes from a
- * repository writer counts: anyone can comment on a pull request, and a span
- * in their comment must not read as the audit's own record.
+ * The inner text of the span between `start` and `end` in every audit summary
+ * comment that carries one, joined. Only a comment that opens with the summary
+ * marker and comes from a repository writer counts: anyone can comment on a
+ * pull request, and a span in their comment must not read as the audit's own
+ * record.
  */
-export const extractLeftovers = (comments: readonly PrComment[]): string =>
+const extractSpan = (
+  comments: readonly PrComment[],
+  start: string,
+  end: string
+): string =>
   comments
     .flatMap(({authorAssociation, body}) => {
       const text = body ?? '';
@@ -66,25 +76,35 @@ export const extractLeftovers = (comments: readonly PrComment[]): string =>
       )
         return [];
 
-      // The last marker: the audit writes its span after every section that
+      // The last marker: the audit writes its spans after every section that
       // renders model-written text, which could quote one.
-      const start = text.lastIndexOf(LEFTOVERS_START);
-      const end = text.indexOf(LEFTOVERS_END, start);
+      const from = text.lastIndexOf(start);
+      const to = text.indexOf(end, from);
 
-      return start === -1 || end === -1 ?
+      return from === -1 || to === -1 ?
           []
-        : [text.slice(start + LEFTOVERS_START.length, end).trim()];
+        : [text.slice(from + start.length, to).trim()];
     })
     .join('\n\n');
 
-/** The text the residue tally attributes: the body, then any leftovers. */
+/** The leftovers span's inner text in every audit summary comment, joined. */
+export const extractLeftovers = (comments: readonly PrComment[]): string =>
+  extractSpan(comments, LEFTOVERS_START, LEFTOVERS_END);
+
+/**
+ * The text the residue tally attributes: the body, then any deferred findings
+ * under their own heading, then any leftovers.
+ */
 export const residueText = (
   body: string,
   comments: readonly PrComment[] | undefined
 ): string => {
-  const leftovers = extractLeftovers(comments ?? []);
+  const spans = [
+    extractSpan(comments ?? [], DEFERRED_START, DEFERRED_END),
+    extractLeftovers(comments ?? []),
+  ].filter((span) => span !== '');
 
-  return leftovers === '' ? body : `${body}\n\n${leftovers}\n`;
+  return spans.length === 0 ? body : `${body}\n\n${spans.join('\n\n')}\n`;
 };
 
 // A summary is one line: a newline would end the list item and drop the rest

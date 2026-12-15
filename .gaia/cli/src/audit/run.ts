@@ -34,7 +34,10 @@ import {
   parkProtectedCritical,
   settleLeftovers,
 } from './leftover-settle.js';
+import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
+import type {RaisedIn} from './minor-rubric.js';
 import {AuditStop} from './model.js';
+import {isKeptDeferred, parkedMinors} from './parked-minors.js';
 import {proseBudget} from './prose-check.js';
 import {isCarriedJudged} from './re-report.js';
 import {firstReviewRange, fixReviewRange} from './scoped-review.js';
@@ -57,7 +60,8 @@ const openFindings = (findings: readonly Finding[]): Finding[] =>
 /** One flow's context, held-out findings and steps. */
 export type Flow = {context: FlowContext; heldOut: Finding[]; steps: FlowSteps};
 
-const fixAndHold = async (
+/** Runs one fix of `findings` and holds out the security tests it could not pass. */
+export const fixAndHold = async (
   flow: Flow,
   label: string,
   findings: readonly Finding[]
@@ -127,8 +131,8 @@ const withReopened = async (
   };
 };
 
-// Reviews what `fix` committed and challenges what the review raised.
-const reviewFix = async (
+/** Reviews what `fix` committed and challenges what the review raised. */
+export const reviewFix = async (
   flow: Flow,
   step: string,
   fix: FixOutcome
@@ -148,11 +152,13 @@ const reviewFix = async (
 };
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
-// after it parks, with no second judging. Its Minors are recorded, not fixed.
+// after it parks, with no second judging. Its Minors are recorded, not fixed;
+// in the full loop the authored ones are deferred, since no fix review is left
+// to check their fix, and none is left after the last fix round either.
 const followRedirect = async (
   flow: Flow,
-  finding: Finding,
-  approach: string
+  {approach, finding}: {approach: string; finding: Finding},
+  raisedIn: RaisedIn
 ): Promise<void> => {
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
 
@@ -169,6 +175,13 @@ const followRedirect = async (
   if (isProtectedCritical(finding)) parkProtectedCritical([finding]);
 
   const found = await reviewFix(flow, `${label}-fix-review`, fix);
+
+  deferByDriver(
+    flow.context,
+    authoredOpenMinors(flow.context, found),
+    raisedIn
+  );
+
   // A re-report that reopens `finding` puts it in `found` too.
   const standing = confirmedFindings([...new Set([...found, finding])]);
   const [stands] = standing;
@@ -183,8 +196,12 @@ const followRedirect = async (
 
 // Every confirmed Critical or Major left at the cap goes to the judge, who
 // can refute it with evidence, redirect the repair once, or park; never
-// accept it.
-const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
+// accept it. `raisedIn` places a redirect's fix review in the loop.
+const judgeStanding = async (
+  flow: Flow,
+  why: string,
+  raisedIn: RaisedIn
+): Promise<void> => {
   const {context, heldOut, steps} = flow;
   const candidates = [...new Set([...context.state.findings, ...heldOut])];
 
@@ -217,7 +234,11 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
         finding.refutation = {by: 'Judge', reason};
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
-        await followRedirect(flow, finding, ruling.approach);
+        await followRedirect(
+          flow,
+          {approach: ruling.approach, finding},
+          raisedIn
+        );
       }
     }
   }
@@ -229,7 +250,8 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
 type Bound = {label: string; maximumFixReviews: number};
 
 // One fix review of `fix`: the next fix when the bound goes on, undefined
-// when it stops.
+// when it stops. In the full loop the authored Minors it raises ride the next
+// fix too, and the last allowed fix review defers them.
 const fixReview = async (
   flow: Flow,
   {label, maximumFixReviews}: Bound,
@@ -240,18 +262,35 @@ const fixReview = async (
     maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
   const found = await reviewFix(flow, step, fix);
   const major = confirmedForRepair(context, found);
+  const minors = authoredOpenMinors(context, found);
 
-  if (major.length === 0 || review === maximumFixReviews) return undefined;
+  if (review === maximumFixReviews) {
+    deferByDriver(context, minors, 'last-fix-review');
 
-  return fixAndHold(
-    flow,
-    step,
-    confirmedForRepair(context, context.state.findings)
-  );
+    return undefined;
+  }
+
+  // An authored Minor an earlier fix left open (no fixer entry, dropped as
+  // chained, or a claimed fix the tree does not show) is retried with the new
+  // ones, even when this review raised nothing. None outside the full loop.
+  const leftOpen = authoredOpenMinors(context, context.state.findings);
+
+  if (major.length === 0 && minors.length === 0 && leftOpen.length === 0) {
+    return undefined;
+  }
+
+  return fixAndHold(flow, step, [
+    ...new Set([
+      ...confirmedForRepair(context, context.state.findings),
+      ...leftOpen,
+      ...minors,
+    ]),
+  ]);
 };
 
 // One review's findings through a fix and at most `maximumFixReviews` fix
-// reviews. Minors are recorded, never fixed (`runFix`).
+// reviews. Minors are recorded, never fixed (`runFix`), except the full loop's
+// authored ones.
 const boundedFix = async (
   flow: Flow,
   findings: readonly Finding[],
@@ -273,11 +312,12 @@ const boundedFix = async (
 
   await judgeStanding(
     flow,
-    `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? '' : 's'}`
+    `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? '' : 's'}`,
+    'last-fix-review'
   );
 };
 
-/** One fix review of `fix`, then the judge for what still stands. */
+/** One fix review of `fix`, after the last fix round, then the judge for what still stands. */
 export const reviewOnce = async (
   flow: Flow,
   label: string,
@@ -290,12 +330,24 @@ export const reviewOnce = async (
   }
 
   await reviewFix(flow, `${label}-fix-review`, fix);
-  await judgeStanding(flow, `${label}: still standing after its fix review`);
+  await judgeStanding(
+    flow,
+    `${label}: still standing after its fix review`,
+    'after-last-round'
+  );
 };
 
-// PR-review Critical and Major take the fix path with one fix review; its
-// Minors, polish and PR-body findings are recorded, never fixed.
-const prReviewPath = async (flow: Flow): Promise<void> => {
+/**
+ * PR-review Critical and Major take the fix path with one fix review; its
+ * Minors, polish and PR-body findings are recorded, never fixed, except that
+ * the full loop fixes its authored Minors with them, with any an earlier fix
+ * left open, and with the `carried` ones an earlier run at this head left
+ * unfixed.
+ */
+export const prReviewPath = async (
+  flow: Flow,
+  carried: readonly Finding[] = []
+): Promise<void> => {
   const {context, steps} = flow;
   const {found, unchallenged} = await withReopened(context, async () =>
     steps.runPrReview(context)
@@ -307,14 +359,23 @@ const prReviewPath = async (flow: Flow): Promise<void> => {
 
   await challenge(flow, openFindings(unchallenged));
 
+  const minors = authoredOpenMinors(context, [
+    ...new Set([...found, ...carried, ...context.state.findings]),
+  ]);
+
   for (const finding of openFindings(found)) {
-    if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
+    if (!isCriticalOrMajor(finding) && !minors.includes(finding)) {
+      finding.outcome = 'recorded';
+    }
   }
 
   const major = confirmedFindings(found);
 
-  if (major.length > 0) {
-    await boundedFix(flow, major, {label: 'pr-review', maximumFixReviews: 1});
+  if (major.length > 0 || minors.length > 0) {
+    await boundedFix(flow, [...major, ...minors], {
+      label: 'pr-review',
+      maximumFixReviews: 1,
+    });
   }
 };
 
@@ -347,7 +408,11 @@ const lightRoute = async (
   }
 
   await fixAndHold(flow, 'review', openFindings(findings));
-  await judgeStanding(flow, 'a security test still failing after its fix');
+  await judgeStanding(
+    flow,
+    'a security test still failing after its fix',
+    'last-fix-review'
+  );
 
   return true;
 };
@@ -411,8 +476,8 @@ export const ciPath = async (flow: Flow): Promise<void> => {
   }
 };
 
-// The final gate, the prose check, the oracles, worthiness and CI.
-const finishFlow = async (flow: Flow): Promise<void> => {
+/** The final gate, the prose check, the oracles, worthiness and CI. */
+export const finishFlow = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
 
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
@@ -438,9 +503,30 @@ export const runStagesAfterAcceptedPark = async (
   context.state.routeReason =
     'a person accepted every finding the last park stopped on; the stages it cut short run now';
   logEvent(context, {kind: 'route', route: 'specialist'});
+  // A full loop's park leaves deferred findings, tracked work this run keeps.
+  context.state.findings.push(
+    ...parkedMinors(context).filter(isKeptDeferred(context))
+  );
 
   await prReviewPath(flow);
   await finishFlow(flow);
+};
+
+/** The specialist route after its first review: the challengers, the bounded fix and the PR review. */
+export const specialistRounds = async (
+  flow: Flow,
+  findings: readonly Finding[]
+): Promise<void> => {
+  const {context} = flow;
+
+  // A carried finding skips the challengers, not the fix.
+  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
+  await challenge(flow, unjudged(context, findings));
+  await boundedFix(flow, findings, {
+    label: 'review',
+    maximumFixReviews: MAXIMUM_FIX_REVIEWS,
+  });
+  await prReviewPath(flow);
 };
 
 /** Runs the audit after the brief: route, the bounded review and fix, the gates, CI. */
@@ -468,14 +554,7 @@ export const runFlow = async (
     routed.route === 'light' && (await lightRoute(flow, findings));
 
   if (!isLightDone) {
-    // A carried finding skips the challengers, not the fix.
-    settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
-    await challenge(flow, unjudged(context, findings));
-    await boundedFix(flow, findings, {
-      label: 'review',
-      maximumFixReviews: MAXIMUM_FIX_REVIEWS,
-    });
-    await prReviewPath(flow);
+    await specialistRounds(flow, findings);
   }
 
   await finishFlow(flow);

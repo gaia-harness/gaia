@@ -3,9 +3,16 @@
  * finding this run already holds.
  */
 import {matchingAccept} from './accept.js';
+import {deferralCriterionText} from './minor-rubric.js';
+import type {RecordFinding} from './record.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
-import {comparableFile, findingFile, isFlagged} from './run-security.js';
+import {
+  comparableFile,
+  findingFile,
+  isFlagged,
+  reopenDeferredSecurity,
+} from './run-security.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, severities} from './state.js';
 import {stringOrEmpty} from './step-helpers.js';
@@ -33,7 +40,11 @@ const takeFlags = (
   finding: Finding,
   {security, sibling}: Record<string, unknown>
 ): void => {
-  if (security === true) finding.isFlaggedSecurity = true;
+  if (security === true) {
+    finding.isFlaggedSecurity = true;
+    reopenDeferredSecurity(finding);
+  }
+
   if (sibling === true) finding.isSibling = true;
 };
 
@@ -46,8 +57,15 @@ const noteOnce = ({notes}: Finding, text: string): void => {
 // one already parks at Critical or Major, a PR body finding is only recorded,
 // and a ruling by the requirements or the judge takes more than a new severity
 // to overturn.
+const REOPENABLE_OUTCOMES = new Set<Finding['outcome']>([
+  'deferred',
+  'polish',
+  'recorded',
+  'refuted',
+]);
+
 const isReopenable = ({file, outcome, refutation}: Finding): boolean =>
-  (outcome === 'recorded' || outcome === 'polish' || outcome === 'refuted') &&
+  REOPENABLE_OUTCOMES.has(outcome) &&
   file !== PR_BODY_FILE &&
   refutation?.by !== 'Judge' &&
   refutation?.by !== 'Requirements';
@@ -58,12 +76,26 @@ const addOnce = ({state}: FlowContext, finding: Finding): void => {
 };
 
 // The findings the narrow plan carries from the earlier run.
-const carriedFindings = ({state: {tier: plan}}: FlowContext) =>
+const carriedFindings = ({state: {tier: plan}}: Pick<FlowContext, 'state'>) =>
   plan === undefined || plan.tier === 'full' ? [] : plan.priorFindings;
 
 /** Whether an earlier run carried a finding under `id`, so it is not new. */
-export const isCarried = (context: FlowContext, {id}: Finding): boolean =>
-  carriedFindings(context).some((prior) => prior.id === id);
+export const isCarried = (
+  context: Pick<FlowContext, 'state'>,
+  {id}: Finding
+): boolean => carriedFindings(context).some((prior) => prior.id === id);
+
+/**
+ * Whether an earlier run deferred the carried finding under `id`: only the full
+ * loop defers, and only a Minor on the pull request's own lines.
+ */
+export const isCarriedDeferred = (
+  context: Pick<FlowContext, 'state'>,
+  {id}: Finding
+): boolean =>
+  carriedFindings(context).some(
+    (prior) => prior.id === id && prior.outcome === 'deferred'
+  );
 
 /**
  * Whether a carried finding was a Critical or Major that run had challenged and
@@ -77,6 +109,20 @@ export const isCarriedJudged = (context: FlowContext, {id}: Finding): boolean =>
       (prior.outcome === 'fixed' || prior.outcome === 'scope-exceeded') &&
       isCriticalOrMajor(prior)
   );
+
+/** The deferral a carried deferred finding's record kept; an older record keeps none. */
+export const carriedDeferral = ({
+  deferral,
+  outcome,
+}: RecordFinding): Pick<Finding, 'deferral'> =>
+  deferral === undefined || outcome !== 'deferred' ?
+    {}
+  : {
+      deferral: {
+        ...deferral,
+        reason: deferralCriterionText[deferral.criterion],
+      },
+    };
 
 // The finding an earlier run left under the id `entry` echoes, which the narrow
 // plan carries, rebuilt as this run's; the caller adds it once it accepts the
@@ -95,6 +141,7 @@ const adoptCarried = (
   const trackedFile = trackedPath(prior.file, tracked);
   const finding: Finding = {
     category: stringOrEmpty(entry.category) || 'defect',
+    ...carriedDeferral(prior),
     failureScenario: stringOrEmpty(entry.failure_scenario),
     file: prior.file,
     ...(trackedFile === undefined ? {} : {trackedFile}),
@@ -104,6 +151,11 @@ const adoptCarried = (
     ...(prior.sibling === true ? {isSibling: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
     notes: ['carried from an earlier run'],
+    // Only the full loop reads authorship, so another flow leaves the line
+    // unanchored.
+    ...(prior.raised_at === undefined || context.loop === undefined ?
+      {}
+    : {raisedAt: prior.raised_at}),
     // A settled outcome stays, and a finding parked unfixed stays open: only a
     // fixed one reopens as a fix that did not hold.
     outcome: prior.outcome ?? 'open',
@@ -111,6 +163,29 @@ const adoptCarried = (
     source: prior.id.slice(0, prior.id.lastIndexOf('#')),
     summary: prior.summary,
   };
+
+  // In the full loop a deferred one re-reported is settled again. Any other
+  // flow keeps it deferred, since reopened there it would only be recorded as
+  // an accepted residual.
+  if (finding.outcome === 'deferred' && context.loop !== undefined) {
+    finding.outcome = 'open';
+    delete finding.deferral;
+    finding.notes.push('deferred in an earlier run: settled again');
+  }
+
+  // A loop park before the Minor judge ruled, or a failed judge call, can leave
+  // an authored Minor `recorded` or `polish`. The record keeps no decline note,
+  // so a recorded one would never reach the judge again: reopen it for the loop
+  // to fix, unless a person accepted it.
+  if (
+    context.loop !== undefined &&
+    (finding.outcome === 'recorded' || finding.outcome === 'polish') &&
+    !isCriticalOrMajor(finding) &&
+    context.loop.isUnacceptedAuthored(finding)
+  ) {
+    finding.outcome = 'open';
+    finding.notes.push('declined in an earlier run: settled again');
+  }
 
   // A person may have narrowed the code since the park: try the fix again. It
   // is not a fix that did not hold, which the judge counts. One a person
@@ -148,7 +223,7 @@ type ReReport = {
  * fix did not hold, and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
  * it, dropping its earlier question and challenge; a carried recorded Minor
- * reopens only when raised to Critical, and any other keeps its outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
+ * reopens only when raised to Critical (in the full loop an unaccepted authored one is already reopened on adoption), and any other keeps its outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
  * re-report carries over, and neither is ever taken back; an unknown severity, or any
  * on a finding the challenger downgraded, is ignored.
  */
@@ -216,6 +291,7 @@ export const absorbReReport = (
       original.outcome = 'open';
       delete original.challenger;
       delete original.challengerText;
+      delete original.deferral;
       delete original.isCarriedChallenged;
       delete original.isChallenged;
       delete original.question;

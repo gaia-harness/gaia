@@ -5,11 +5,17 @@ import {resolveRepoRoot} from '../util/repo-root.js';
 const FLAGS = {'--base': 'base', '--pr': 'pr', '--root': 'root'} as const;
 
 const SPECIALIST_FLAG = '--specialist';
+const LOOP_FLAG = '--loop';
 const PROGRESS_FLAG = '--progress';
 const KEEP_TEMP_FLAG = '--keep-temp';
-const SWITCHES = new Set([KEEP_TEMP_FLAG, PROGRESS_FLAG, SPECIALIST_FLAG]);
+const SWITCHES = new Set([
+  KEEP_TEMP_FLAG,
+  LOOP_FLAG,
+  PROGRESS_FLAG,
+  SPECIALIST_FLAG,
+]);
 
-/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist] [--progress] [--keep-temp]`. */
+/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]`. */
 export const parseAuditArguments = (
   argv: readonly string[],
   currentDirectory: string
@@ -20,6 +26,7 @@ export const parseAuditArguments = (
       value: {
         baseBranch?: string;
         isKeepTemp: boolean;
+        isLoop: boolean;
         isProgress: boolean;
         isSpecialist: boolean;
         pr: number;
@@ -47,11 +54,17 @@ export const parseAuditArguments = (
     return {message: '--root needs an absolute path', ok: false};
   }
 
+  // The loop already runs every stage the specialist route runs.
+  if (rest.includes(LOOP_FLAG) && rest.includes(SPECIALIST_FLAG)) {
+    return {message: '--loop and --specialist cannot be combined', ok: false};
+  }
+
   return {
     ok: true,
     value: {
       ...(base === undefined ? {} : {baseBranch: base}),
       isKeepTemp: rest.includes(KEEP_TEMP_FLAG),
+      isLoop: rest.includes(LOOP_FLAG),
       isProgress: rest.includes(PROGRESS_FLAG),
       isSpecialist: rest.includes(SPECIALIST_FLAG),
       pr: Number(pr),

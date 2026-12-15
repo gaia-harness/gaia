@@ -1,6 +1,6 @@
 # /gaia-residue
 
-A triage drain over the keyed audit residue recorded under the two canonical headings in merged pull-request bodies. It never fixes anything and never edits a file a residual cites; fixing is `/gaia-debt`'s job.
+A triage drain over the keyed audit residue recorded under the canonical headings in merged pull requests. It never fixes anything and never edits a file a residual cites; fixing is `/gaia-debt`'s job.
 
 Contents: Execution model, READ FIRST; Naming disambiguation; Invocation; Fetch the live candidate list; Bounding the run; Present each candidate; The three arms; Record; Sweep batch by batch; Resume after /clear; Refresh the statusline nudge (end of run); Publish approved changes (end of run); Cost record (run end); Guardrails.
 
@@ -75,13 +75,13 @@ Each tally emits one batch, never the whole population. Report `remaining_count`
 
 ## Present each candidate
 
-For each candidate present: its canonical disposition (accept or waive), its failure mode, its cited path and line, its resolved line text, and its resolution class.
+For each candidate present: its canonical disposition (accept, defer or waive), its failure mode, its cited path and line, its resolved line text, and its resolution class.
 
 A candidate whose resolution is `gone` is labelled a likely-already-fixed dismiss candidate and still requires a human disposition; content vanishing is evidence of a fix, not proof of one, so it is never applied unattended. A candidate carrying a `previously_promoted_issue` is labelled as previously promoted to that issue, which closed as completed, and dismiss is presented as the default disposition for it.
 
 ## The three arms
 
-State the default posture explicitly before offering them: dismiss or keep is the default, and promotion is the exception that needs a reason. Offer the arms for each candidate as one `AskUserQuestion` (header `Residual`) with the options `Dismiss`, `Keep` and `Promote`, the arm the evidence supports leading and marked ` (Recommended)`; that is `Dismiss` for a `gone` or previously promoted candidate, and never `Promote` without a reason stated in its description. Promoting freely grows the backlog instead of draining it.
+State the default posture explicitly before offering them: dismiss or keep is the default, and promotion is the exception that needs a reason. Offer the arms for each candidate as one `AskUserQuestion` (header `Residual`) with the options `Dismiss`, `Keep` and `Promote`, the arm the evidence supports leading and marked ` (Recommended)`; that is `Dismiss` for a `gone` or previously promoted candidate, otherwise `Promote` for a `defer` candidate (tracked work the audit deferred), and never `Promote` without a reason stated in its description. Promoting freely grows the backlog instead of draining it.
 
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: before recommending an arm for a residual on a harness path, Read `.claude/maintainers/harness-triage-threshold.md`; never promote a residual it waives.
@@ -290,7 +290,7 @@ Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md
 
 - Never edit a file a residual cites.
 - Never file a tech-debt issue without a human answer for that specific residual.
-- Never widen the recognizer beyond the two canonical headings.
+- Never widen the recognizer beyond the canonical headings it already reads.
 - Never sweep keyless entries into the candidate list.
 - Never change the merge gate's attribution logic.
 <!-- gaia:maintainer-only:start -->

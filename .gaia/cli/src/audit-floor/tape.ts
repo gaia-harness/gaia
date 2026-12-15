@@ -249,7 +249,7 @@ export const planReplayRun = (
       root: REPLAY_ROOTS.root,
       runFolder: REPLAY_ROOTS.run,
     } as unknown as FlowContext,
-    {driver: REPLAY_DRIVER, isSpecialist}
+    {driver: REPLAY_DRIVER, route: isSpecialist ? 'specialist' : 'default'}
   );
 
 const refuse = (name: string): never => {
