@@ -28155,6 +28155,42 @@ var packageDescriptorFiles = (effects, input2, tree) => {
   const present = new Set(tree);
   return registeredPackagePaths(effects, input2)?.map((packagePath) => path8.posix.join(packagePath, "gaia.package.json")).filter((file2) => present.has(file2));
 };
+var THREAT_MODEL_PAGE = "wiki/concepts/Machinery Threat Model.md";
+var threatModelFile = (machineryRoot) => path8.join(machineryRoot, THREAT_MODEL_PAGE);
+var defaultBranchRefs = (effects, root) => {
+  const named = effects.run("git", [
+    "-C",
+    root,
+    "symbolic-ref",
+    "--quiet",
+    "--short",
+    "refs/remotes/origin/HEAD"
+  ]);
+  const ref = named.exitCode === 0 ? named.stdout.trim() : "";
+  return ref === "" ? ["origin/main", "origin/master"] : [ref];
+};
+var defaultBranchMergeBase = (effects, root) => {
+  for (const ref of defaultBranchRefs(effects, root)) {
+    const merged = effects.run("git", ["-C", root, "merge-base", "HEAD", ref], {
+      timeoutSeconds: GIT_READ_TIMEOUT_SECONDS
+    });
+    if (merged.exitCode === 0) return merged.stdout.trim();
+  }
+  return void 0;
+};
+var copyThreatModel = (effects, { machineryRoot, root }) => {
+  const base = defaultBranchMergeBase(effects, root);
+  if (base === void 0 || base === "") return;
+  const shown = effects.run(
+    "git",
+    ["-C", root, "show", `${base}:${THREAT_MODEL_PAGE}`],
+    { timeoutSeconds: GIT_READ_TIMEOUT_SECONDS }
+  );
+  if (shown.exitCode !== 0) return;
+  const copy = threatModelFile(machineryRoot);
+  effects.mkdir(path8.dirname(copy));
+  effects.writeFile(copy, shown.stdout);
+};
 var materializeMachinery = (effects, input2) => {
   const { auditFolder, base, root } = input2;
   const missing = trustedMachineryPaths.filter(
@@ -28214,6 +28250,7 @@ var materializeMachinery = (effects, input2) => {
       ok: false
     };
   }
+  copyThreatModel(effects, { machineryRoot, root });
   return { machineryRoot, ok: true };
 };
 var unquote = (value) => value.startsWith("'") && value.endsWith("'") ? value.slice(1, -1).replaceAll("''", "'") : value;
@@ -29287,16 +29324,33 @@ var CHARACTERS_PER_TOKEN = 4;
 var READ_CHECK_INTERVAL = 4e3;
 var READ_CHECK_LINES = 1e3;
 var LINE_PIECE_CODE_POINTS = 1e3;
-var LINE_PIECE = new RegExp(
+var linePiecePattern = (codePoints2) => new RegExp(
   [
-    String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}$`,
-    String.raw`[\s\S]{0,${LINE_PIECE_CODE_POINTS - 1}}\s`,
-    String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}`
+    String.raw`[\s\S]{1,${codePoints2}}$`,
+    String.raw`[\s\S]{0,${codePoints2 - 1}}\s`,
+    String.raw`[\s\S]{1,${codePoints2}}`
   ].join("|"),
   "gu"
 );
-var splitLongLine = (line) => line === "" ? [line] : Array.from(line.matchAll(LINE_PIECE), (match) => match[0]);
+var LINE_PIECE = linePiecePattern(LINE_PIECE_CODE_POINTS);
+var splitLongLine = (line, pattern2 = LINE_PIECE) => line === "" ? [line] : Array.from(line.matchAll(pattern2), (match) => match[0]);
 var toLinePieces = (entry) => entry.split("\n").flatMap((line) => splitLongLine(line));
+var CONTEXT_ONLY_PREFIX = "> ";
+var CONTEXT_ONLY_PIECE = linePiecePattern(
+  LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length
+);
+var quotedPieces = (text) => text.split("\n").flatMap((line) => splitLongLine(line, CONTEXT_ONLY_PIECE)).map((piece) => `${CONTEXT_ONLY_PREFIX}${piece}`);
+var issueSection = ({
+  body,
+  isRequirementSource,
+  number: number4,
+  title
+}) => isRequirementSource ? [`# issue #${number4}: ${title}`, "", body, ""] : [
+  `# context-only issue #${number4}: ${title.replaceAll(/\s+/g, " ")}`,
+  "",
+  ...quotedPieces(body),
+  ""
+];
 var READ_CHECK_CHARACTERS = 30;
 var ROW_FRAMING_CHARACTERS = 19;
 var CAPTURES_HEADING = "# Captures, oldest first";
@@ -29336,12 +29390,7 @@ var renderSections = (rows, context, droppedRows) => {
   if (rows.length === 0) captures.push("(no captures)", "");
   return [
     captures,
-    ...context.issues.map((issue2) => [
-      `# issue #${issue2.number}: ${issue2.title}`,
-      "",
-      issue2.body,
-      ""
-    ]),
+    ...context.issues.map(issueSection),
     ["# PR description", "", context.description || "(empty)", ""]
   ];
 };
@@ -29454,6 +29503,28 @@ var readCaptureRows = (effects, mainRoot, runFolder) => {
 var GAIA_SPAN_PATTERN = /<!-- ?(gaia[:-][\w:-]*?):start ?-->[\s\S]*?<!-- ?\1:end ?-->/g;
 var GAIA_COMMENT_PATTERN = /<!-- ?gaia[:-][^>]*-->/g;
 var stripGaiaSpans = (body) => body.replaceAll(GAIA_SPAN_PATTERN, "").replaceAll(GAIA_COMMENT_PATTERN, "").trim();
+var WRITE_PERMISSIONS = /* @__PURE__ */ new Set(["admin", "write"]);
+var LOGIN_PATTERN = /^[a-z\d-]+$/i;
+var issueSchema = external_exports.object({
+  body: external_exports.string().nullable(),
+  number: external_exports.number(),
+  title: external_exports.string(),
+  user: external_exports.object({ login: external_exports.string() }).nullable()
+});
+var canWrite = (effects, root, login) => {
+  if (login === void 0 || !LOGIN_PATTERN.test(login)) return false;
+  const permission = effects.run(
+    "gh",
+    [
+      "api",
+      `repos/{owner}/{repo}/collaborators/${login}/permission`,
+      "--jq",
+      ".permission"
+    ],
+    { cwd: root }
+  );
+  return permission.exitCode === 0 && WRITE_PERMISSIONS.has(permission.stdout.trim());
+};
 var readPullRequest = (effects, root, pr) => {
   const view = effects.run(
     "gh",
@@ -29470,12 +29541,18 @@ var readPullRequest = (effects, root, pr) => {
   const issues = parsed.closingIssuesReferences.flatMap(({ number: number4 }) => {
     const issue2 = effects.run(
       "gh",
-      ["issue", "view", String(number4), "--json", "number,title,body"],
+      ["api", `repos/{owner}/{repo}/issues/${number4}`],
       { cwd: root }
     );
     if (issue2.exitCode !== 0) return [];
+    const { body, title, user } = issueSchema.parse(JSON.parse(issue2.stdout));
     return [
-      external_exports.object({ body: external_exports.string(), number: external_exports.number(), title: external_exports.string() }).parse(JSON.parse(issue2.stdout))
+      {
+        body: body ?? "",
+        isRequirementSource: canWrite(effects, root, user?.login),
+        number: number4,
+        title
+      }
     ];
   });
   return { description: stripGaiaSpans(parsed.body ?? ""), issues };
@@ -29491,6 +29568,17 @@ var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
     const isSafe = checked.exitCode === 0 && !checked.stdout.includes('"deny"');
     return isSafe ? requirement : { ...requirement, text: "[redacted: held a secret]" };
   });
+};
+var ISSUE_NUMBER_PATTERN = /#(\d+)/g;
+var withoutContextOnlySources = (requirements, context) => {
+  const contextOnly = new Set(
+    context.issues.filter((issue2) => !issue2.isRequirementSource).map((issue2) => issue2.number)
+  );
+  return requirements.filter(
+    ({ source }) => ![...source.matchAll(ISSUE_NUMBER_PATTERN)].some(
+      ([, issueNumber]) => contextOnly.has(Number(issueNumber))
+    )
+  );
 };
 var requirementLine = ({ id, source, text }) => `- ${id} (${source}): ${text}`;
 var renderBrief = (requirements, rulings) => {
@@ -29558,7 +29646,7 @@ var buildBrief = async (input2, call) => {
   const sources = {
     captureRows: kept.length,
     droppedRows: dropped,
-    issues: context.issues.map((issue2) => issue2.number),
+    issues: context.issues.filter((issue2) => issue2.isRequirementSource).map((issue2) => issue2.number),
     sessions,
     usedPrDescription: context.description !== ""
   };
@@ -29575,19 +29663,20 @@ var buildBrief = async (input2, call) => {
     }
     const distillerInput = renderDistillerInput(kept, context, dropped);
     effects.writeFile(inputFile, distillerInput.text);
+    const distilled = await distill(
+      call,
+      template.replaceAll("{{INPUT_FILE}}", inputFile),
+      // The prompt comes from the merge base, and one that never asks for
+      // the marker or the read checks would have the distiller guess them.
+      {
+        marker: template.includes("endMarker") ? distillerInput.marker : void 0,
+        readChecks: template.includes("readChecks") ? distillerInput.readChecks : void 0
+      }
+    );
     requirements = redactSecrets(
       effects,
       { machineryRoot, root },
-      await distill(
-        call,
-        template.replaceAll("{{INPUT_FILE}}", inputFile),
-        // The prompt comes from the merge base, and one that never asks for
-        // the marker or the read checks would have the distiller guess them.
-        {
-          marker: template.includes("endMarker") ? distillerInput.marker : void 0,
-          readChecks: template.includes("readChecks") ? distillerInput.readChecks : void 0
-        }
-      )
+      withoutContextOnlySources(distilled, context)
     );
   }
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
@@ -31645,7 +31734,7 @@ var changedPathsOf = (context, step, range) => {
   return changed2.stdout.split("\n").filter((line) => line !== "");
 };
 var reviewPrompt = (context, { range, scope, step }) => {
-  const { briefFile, hasRequirements } = context;
+  const { briefFile, hasRequirements, machineryRoot } = context;
   const checklists = matchedChecklists(
     context,
     changedPathsOf(context, step, range)
@@ -31657,7 +31746,9 @@ var reviewPrompt = (context, { range, scope, step }) => {
         BRIEF_FILE: briefFile
       }).trim()
     ] : [],
-    readPrompt(context, "review", {}).trim(),
+    readPrompt(context, "review", {
+      THREAT_MODEL_FILE: threatModelFile(machineryRoot)
+    }).trim(),
     ...scope === void 0 ? [] : [scopePrompt(context, scope)],
     ...checklists.map(({ body }) => body)
   ].join("\n\n");
@@ -32797,7 +32888,7 @@ var porcelainZPaths = (out) => {
 };
 
 // src/audit/signal.ts
-var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === PATH_CLASSES_FILE || LEGACY_SIGNAL_FILES.includes(file2) || optionalMachineryPaths.includes(file2) || trustedMachineryPaths.some(
+var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === PATH_CLASSES_FILE || file2 === THREAT_MODEL_PAGE || LEGACY_SIGNAL_FILES.includes(file2) || optionalMachineryPaths.includes(file2) || trustedMachineryPaths.some(
   (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
 );
 var MAXIMUM_NAMED_PATHS = 3;
@@ -35584,15 +35675,6 @@ var fetchBranch = (effects, root, branch) => runBounded({ effects, root }, GH_TI
   branch
 ]);
 var BUNDLE_PATH = ".gaia/cli/gaia";
-var defaultBranchRefs = (effects, mainRoot) => {
-  const named = git2(effects, mainRoot, [
-    "symbolic-ref",
-    "--quiet",
-    "--short",
-    "refs/remotes/origin/HEAD"
-  ]);
-  return named === "" ? ["origin/main", "origin/master"] : [named];
-};
 var driverContentProblem = (effects, { driver, mainRoot }) => {
   const candidates = defaultBranchRefs(effects, mainRoot);
   const running = git2(effects, mainRoot, ["hash-object", "--", driver]);

@@ -17,7 +17,7 @@ import {
 import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
-import {materializeMachinery} from './machinery.js';
+import {defaultBranchRefs, materializeMachinery} from './machinery.js';
 import {CLAUDE_VERSION_FLOOR, isVersionAtLeast} from './model.js';
 import {signalFileProblem} from './signal.js';
 import {GH_TIMEOUT_SECONDS, parseJson} from './step-helpers.js';
@@ -144,18 +144,6 @@ const fetchBranch = (
   ]);
 
 const BUNDLE_PATH = '.gaia/cli/gaia';
-
-// `origin/HEAD` names the default branch; a clone without it gets the usual two.
-const defaultBranchRefs = (effects: Effects, mainRoot: string): string[] => {
-  const named = git(effects, mainRoot, [
-    'symbolic-ref',
-    '--quiet',
-    '--short',
-    'refs/remotes/origin/HEAD',
-  ]);
-
-  return named === '' ? ['origin/main', 'origin/master'] : [named];
-};
 
 // The path check alone trusts whatever file sits in the main checkout: a
 // branch's bundle copied over it, or the branch checked out there. So its

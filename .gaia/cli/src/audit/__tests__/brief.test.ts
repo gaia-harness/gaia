@@ -71,8 +71,14 @@ const input = (effects: FakeEffects): BriefInput => ({
   runFolder: RUN,
 });
 
+// Each closing issue's author is `author-<n>`; the permission each author
+// holds, by issue number, defaults to write. `undefined` makes the read fail.
 const githubWith =
-  (body: string, issues: number[] = []) =>
+  (
+    body: string,
+    issues: number[] = [],
+    permissions: Readonly<Record<number, string | undefined>> = {}
+  ) =>
   (call: RunCall) => {
     if (call.command === 'gh' && call.args[0] === 'pr') {
       return ok(
@@ -83,10 +89,32 @@ const githubWith =
       );
     }
 
-    if (call.command === 'gh' && call.args[0] === 'issue') {
+    const issue = /^repos\/\{owner\}\/\{repo\}\/issues\/(\d+)$/.exec(
+      call.args[1] ?? ''
+    );
+
+    if (call.command === 'gh' && issue !== null) {
       return ok(
-        JSON.stringify({body: 'issue body', number: 7, title: 'Issue'})
+        JSON.stringify({
+          body: `issue ${issue[1]} body`,
+          number: Number(issue[1]),
+          title: `Issue ${issue[1]}`,
+          user: {login: `author-${issue[1]}`},
+        })
       );
+    }
+
+    const author = /collaborators\/author-(\d+)\/permission$/.exec(
+      call.args[1] ?? ''
+    );
+
+    if (call.command === 'gh' && author !== null) {
+      const number = Number(author[1]);
+      const permission = number in permissions ? permissions[number] : 'write';
+
+      return permission === undefined ?
+          {exitCode: 1, stderr: 'HTTP 404', stdout: ''}
+        : ok(`${permission}\n`);
     }
 
     return undefined;
@@ -267,6 +295,18 @@ const template = (
   return effects;
 };
 
+// Issue 7's author can write; issue 8's holds only read access, and issue
+// 9's permission cannot be read.
+const mixedIssues = (): FakeEffects =>
+  template(
+    fakeEffects({
+      onRun: githubWith('Do the thing.', [7, 8, 9], {
+        8: 'read',
+        9: undefined,
+      }),
+    })
+  );
+
 describe('buildBrief', () => {
   test('distills the labelled sources with sonnet read-only and writes brief.md', async () => {
     const effects = template(
@@ -288,7 +328,7 @@ describe('buildBrief', () => {
       }),
     ]);
     expect(effects.files.get(`${FOLDER}/distiller-input.md`)).toMatch(
-      /## 1\. message at [\s\S]*# issue #7: Issue[\s\S]*# PR description\n\nDo the thing\.\n[\s\S]*# End of input\n\nEND-[0-9a-f]{16}\n$/
+      /## 1\. message at [\s\S]*# issue #7: Issue 7\n\nissue 7 body\n[\s\S]*# PR description\n\nDo the thing\.\n[\s\S]*# End of input\n\nEND-[0-9a-f]{16}\n$/
     );
     expect(brief.sources).toEqual({
       captureRows: 3,
@@ -300,6 +340,53 @@ describe('buildBrief', () => {
     expect(effects.files.get(brief.briefFile)).toBe(
       '# Requirements\n\n- Q1 (prompt): build it\n'
     );
+  });
+
+  describe('closing issues by authors who cannot write to the repository', () => {
+    test('their text reaches the distiller as context only and no requirement keeps them as its source', async () => {
+      const effects = mixedIssues();
+      const requirements = [
+        {id: 'Q1', source: 'issue #7', text: 'from the writer'},
+        {id: 'Q2', source: 'issue #8', text: 'from a reader'},
+        {id: 'Q3', source: ' issue #9 ', text: 'from an unknown author'},
+        {id: 'Q4', source: 'PR description', text: 'do the thing'},
+        {id: 'Q5', source: 'PR description, Issue #8', text: 'shared'},
+        {id: 'Q6', source: 'issue #7, PR description', text: 'both trusted'},
+      ];
+      const {call} = fakeCall(
+        [callResult({structured: {endMarker: READ, requirements}})],
+        effects
+      );
+
+      const brief = await buildBrief(input(effects), call);
+
+      expect(inputOf(effects)).toContain(
+        '# issue #7: Issue 7\n\nissue 7 body\n'
+      );
+      expect(inputOf(effects)).toContain(
+        '# context-only issue #8: Issue 8\n\n> issue 8 body\n'
+      );
+      expect(inputOf(effects)).toContain(
+        '# context-only issue #9: Issue 9\n\n> issue 9 body\n'
+      );
+      expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q4', 'Q6']);
+      expect(brief.sources.issues).toEqual([7]);
+      expect(effects.files.get(brief.briefFile)).not.toMatch(/issue #[89]/);
+    });
+
+    test('a context-only issue alone is no source, so no model call is made', async () => {
+      const effects = template(
+        fakeEffects({onRun: githubWith('', [8], {8: 'triage'})})
+      );
+      const {call, specs} = fakeCall([]);
+
+      const brief = await buildBrief(input(effects), call);
+
+      expect(specs).toEqual([]);
+      expect(effects.files.get(brief.briefFile)).toContain(
+        NO_REQUIREMENTS_LINE
+      );
+    });
   });
 
   test('with no source at all it makes no model call and records none', async () => {

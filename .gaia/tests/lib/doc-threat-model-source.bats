@@ -3,9 +3,11 @@
 # Who may say what is out of the machinery threat model: the merge base, never
 # the audited branch. Every instruction file under .claude/ and .gaia/audit/
 # that names wiki/concepts/Machinery Threat Model.md reads it itself unless it
-# is exempted below, and the challenger and judge also read the machinery line
-# of review.md, so this runs the merge-base and show commands each one is told
-# to run against a branch that forged both.
+# is exempted or reads the driver's copy (both listed below), and the challenger
+# and judge also read the machinery line of review.md, so this runs the
+# merge-base and show commands each one is told to run against a branch that
+# forged both. The driver's copy is proven against the same forgeries in
+# .gaia/cli/src/audit/__tests__/machinery.test.ts (`the threat model page`).
 #
 # Limit: it proves what the instructions say to run, not that a model obeys.
 
@@ -107,6 +109,10 @@ EXEMPT_READERS='.claude/agents/audit-refuter.md
 .gaia/audit/checklists/maintainer-node.md
 .gaia/audit/checklists/maintainer-shell.md'
 
+# Prompts that read the copy the driver takes from the default branch's merge
+# base, filled in for {{THREAT_MODEL_FILE}}, and run no read of their own.
+DRIVER_READERS='.gaia/audit/prompts/review.md'
+
 # Every tracked instruction file that names the page, exempted or not.
 page_readers() {
   # gaia-lint-ignore whole-tree-mark-guard: every test that depends on the idiom carries the per-test mark
@@ -137,10 +143,22 @@ page_readers() {
   while IFS= read -r reader; do
     grep -qxF -- "$reader" <<<"$readers" ||
       { echo "stale exemption: $reader" >&2; return 1; }
-  done <<<"$EXEMPT_READERS"
+  done <<<"$EXEMPT_READERS"$'\n'"$DRIVER_READERS"
 
   while IFS= read -r reader; do
-    grep -qxF -- "$reader" <<<"$EXEMPT_READERS" && continue
+    file="$REPO_ROOT/$reader"
+    grep -qF -- '{{THREAT_MODEL_FILE}}' "$file" ||
+      { echo "$reader does not read the driver's copy" >&2; return 1; }
+    git_commands "$file" | grep -E 'merge-base|show' &&
+      { echo "$reader runs a read of its own" >&2; return 1; }
+    grep -qF -- 'never from the audited branch' "$file" ||
+      { echo "$reader does not forbid the branch's copy" >&2; return 1; }
+    grep -qF -- 'when that file does not exist, nothing is out of model' "$file" ||
+      { echo "$reader does not keep everything in model without a copy" >&2; return 1; }
+  done <<<"$DRIVER_READERS"
+
+  while IFS= read -r reader; do
+    grep -qxF -- "$reader" <<<"$EXEMPT_READERS"$'\n'"$DRIVER_READERS" && continue
     checked=$((checked + 1))
     file="$REPO_ROOT/$reader"
 
@@ -196,13 +214,12 @@ page_readers() {
   true
 }
 
-@test "the reviewer, challenger, judge and triage rule still read the merge base when origin/HEAD is not set" {
+@test "the challenger, judge and triage rule still read the merge base when origin/HEAD is not set" {
   local branch reader
   for branch in main master; do
     forged_branch "$BATS_TEST_TMPDIR/$branch" 'BASE page' "$branch" no-head || return 1
 
     for reader in \
-      .gaia/audit/prompts/review.md \
       .gaia/audit/prompts/challenger.md \
       .gaia/audit/prompts/judge.md \
       .claude/maintainers/harness-triage-threshold.md; do

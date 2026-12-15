@@ -3,7 +3,9 @@ import {z} from 'zod';
  * The brief: the requirement list every review, challenger, fixer and judge
  * works against. A Sonnet call, retried once on an unreadable reply, distills
  * it from the branch's captured prompts, menu answers and relayed messages,
- * the issues the PR closes, and the PR description. Captures and the brief stay under the gitignored
+ * the issues the PR closes, and the PR description. A closing issue whose
+ * author cannot write to the repository is context only, never a source.
+ * Captures and the brief stay under the gitignored
  * `.gaia/local`; only the distilled list ever reaches GitHub.
  */
 import path from 'node:path';
@@ -44,6 +46,7 @@ export type BriefSources = {
   captureRows: number;
   /** Oldest capture rows left out to keep the input under the cap. */
   droppedRows: number;
+  /** The closing issues that state requirements; context-only ones are left out. */
   issues: number[];
   sessions: number;
   usedPrDescription: boolean;
@@ -158,6 +161,47 @@ export const stripGaiaSpans = (body: string): string =>
     .replaceAll(GAIA_COMMENT_PATTERN, '')
     .trim();
 
+// The repository permissions that can open a same-repository pull request.
+const WRITE_PERMISSIONS = new Set(['admin', 'write']);
+// A GitHub login; anything else (a bot's `name[bot]`, an unreadable author) is
+// never put in an API path and is read as no write access.
+const LOGIN_PATTERN = /^[a-z\d-]+$/i;
+
+const issueSchema = z.object({
+  body: z.string().nullable(),
+  number: z.number(),
+  title: z.string(),
+  user: z.object({login: z.string()}).nullable(),
+});
+
+/**
+ * Whether `login` can write to the repository. Anyone can open an issue, so
+ * an issue states requirements only when its author could also have opened
+ * the pull request; a permission that cannot be read counts as none.
+ */
+const canWrite = (
+  effects: Effects,
+  root: string,
+  login: string | undefined
+): boolean => {
+  if (login === undefined || !LOGIN_PATTERN.test(login)) return false;
+
+  const permission = effects.run(
+    'gh',
+    [
+      'api',
+      `repos/{owner}/{repo}/collaborators/${login}/permission`,
+      '--jq',
+      '.permission',
+    ],
+    {cwd: root}
+  );
+
+  return (
+    permission.exitCode === 0 && WRITE_PERMISSIONS.has(permission.stdout.trim())
+  );
+};
+
 const readPullRequest = (
   effects: Effects,
   root: string,
@@ -182,16 +226,21 @@ const readPullRequest = (
   const issues = parsed.closingIssuesReferences.flatMap(({number}) => {
     const issue = effects.run(
       'gh',
-      ['issue', 'view', String(number), '--json', 'number,title,body'],
+      ['api', `repos/{owner}/{repo}/issues/${number}`],
       {cwd: root}
     );
 
     if (issue.exitCode !== 0) return [];
 
+    const {body, title, user} = issueSchema.parse(JSON.parse(issue.stdout));
+
     return [
-      z
-        .object({body: z.string(), number: z.number(), title: z.string()})
-        .parse(JSON.parse(issue.stdout)),
+      {
+        body: body ?? '',
+        isRequirementSource: canWrite(effects, root, user?.login),
+        number,
+        title,
+      },
     ];
   });
 
@@ -222,6 +271,31 @@ export const redactSecrets = (
         {...requirement, text: '[redacted: held a secret]'}
       );
   });
+};
+
+const ISSUE_NUMBER_PATTERN = /#(\d+)/g;
+
+/**
+ * Drops every requirement whose source names a context-only issue, alone or
+ * beside another source: the prompt asks for none, and this keeps the rule
+ * when a reply ignores it.
+ */
+export const withoutContextOnlySources = (
+  requirements: readonly Requirement[],
+  context: PullRequestContext
+): Requirement[] => {
+  const contextOnly = new Set(
+    context.issues
+      .filter((issue) => !issue.isRequirementSource)
+      .map((issue) => issue.number)
+  );
+
+  return requirements.filter(
+    ({source}) =>
+      ![...source.matchAll(ISSUE_NUMBER_PATTERN)].some(([, issueNumber]) =>
+        contextOnly.has(Number(issueNumber))
+      )
+  );
 };
 
 /** One requirement as the brief lists it. */
@@ -338,7 +412,9 @@ export const buildBrief = async (
   const sources: BriefSources = {
     captureRows: kept.length,
     droppedRows: dropped,
-    issues: context.issues.map((issue) => issue.number),
+    issues: context.issues
+      .filter((issue) => issue.isRequirementSource)
+      .map((issue) => issue.number),
     sessions,
     usedPrDescription: context.description !== '',
   };
@@ -360,23 +436,25 @@ export const buildBrief = async (
     const distillerInput = renderDistillerInput(kept, context, dropped);
 
     effects.writeFile(inputFile, distillerInput.text);
+    const distilled = await distill(
+      call,
+      template.replaceAll('{{INPUT_FILE}}', inputFile),
+      // The prompt comes from the merge base, and one that never asks for
+      // the marker or the read checks would have the distiller guess them.
+      {
+        marker:
+          template.includes('endMarker') ? distillerInput.marker : undefined,
+        readChecks:
+          template.includes('readChecks') ?
+            distillerInput.readChecks
+          : undefined,
+      }
+    );
+
     requirements = redactSecrets(
       effects,
       {machineryRoot, root},
-      await distill(
-        call,
-        template.replaceAll('{{INPUT_FILE}}', inputFile),
-        // The prompt comes from the merge base, and one that never asks for
-        // the marker or the read checks would have the distiller guess them.
-        {
-          marker:
-            template.includes('endMarker') ? distillerInput.marker : undefined,
-          readChecks:
-            template.includes('readChecks') ?
-              distillerInput.readChecks
-            : undefined,
-        }
-      )
+      withoutContextOnlySources(distilled, context)
     );
   }
 

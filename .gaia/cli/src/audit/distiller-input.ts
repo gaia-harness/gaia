@@ -23,7 +23,13 @@ export type DistillerInput = {
 
 export type PullRequestContext = {
   description: string;
-  issues: {body: string; number: number; title: string}[];
+  issues: {
+    body: string;
+    /** False when the author cannot write to the repository: context only. */
+    isRequirementSource: boolean;
+    number: number;
+    title: string;
+  }[];
 };
 
 // Past about this many tokens of input the oldest captures are dropped, so a
@@ -45,22 +51,55 @@ const READ_CHECK_LINES = 1000;
 // 2,000 characters still shows each piece whole. A piece ends after whitespace
 // where it can, so a name or path the distiller must copy is not cut in two.
 const LINE_PIECE_CODE_POINTS = 1000;
-const LINE_PIECE = new RegExp(
-  [
-    String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}$`,
-    String.raw`[\s\S]{0,${LINE_PIECE_CODE_POINTS - 1}}\s`,
-    String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}`,
-  ].join('|'),
-  'gu'
-);
 
-const splitLongLine = (line: string): string[] =>
+const linePiecePattern = (codePoints: number): RegExp =>
+  new RegExp(
+    [
+      String.raw`[\s\S]{1,${codePoints}}$`,
+      String.raw`[\s\S]{0,${codePoints - 1}}\s`,
+      String.raw`[\s\S]{1,${codePoints}}`,
+    ].join('|'),
+    'gu'
+  );
+
+const LINE_PIECE = linePiecePattern(LINE_PIECE_CODE_POINTS);
+
+const splitLongLine = (line: string, pattern = LINE_PIECE): string[] =>
   line === '' ?
     [line]
-  : Array.from(line.matchAll(LINE_PIECE), (match) => match[0]);
+  : Array.from(line.matchAll(pattern), (match) => match[0]);
 
 const toLinePieces = (entry: string): string[] =>
   entry.split('\n').flatMap((line) => splitLongLine(line));
+
+// Every line of a context-only issue starts with this, so none of its text can
+// open a section of its own. Its pieces are cut short by the prefix's length,
+// so the prefixed piece is never split again.
+const CONTEXT_ONLY_PREFIX = '> ';
+const CONTEXT_ONLY_PIECE = linePiecePattern(
+  LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length
+);
+
+const quotedPieces = (text: string): string[] =>
+  text
+    .split('\n')
+    .flatMap((line) => splitLongLine(line, CONTEXT_ONLY_PIECE))
+    .map((piece) => `${CONTEXT_ONLY_PREFIX}${piece}`);
+
+const issueSection = ({
+  body,
+  isRequirementSource,
+  number,
+  title,
+}: PullRequestContext['issues'][number]): string[] =>
+  isRequirementSource ?
+    [`# issue #${number}: ${title}`, '', body, '']
+  : [
+      `# context-only issue #${number}: ${title.replaceAll(/\s+/g, ' ')}`,
+      '',
+      ...quotedPieces(body),
+      '',
+    ];
 
 // One read check line and the blank line after it: `READ-CHECK-<n>-` and 12
 // hex digits, the index counted at four digits.
@@ -153,12 +192,7 @@ const renderSections = (
 
   return [
     captures,
-    ...context.issues.map((issue) => [
-      `# issue #${issue.number}: ${issue.title}`,
-      '',
-      issue.body,
-      '',
-    ]),
+    ...context.issues.map(issueSection),
     ['# PR description', '', context.description || '(empty)', ''],
   ];
 };
