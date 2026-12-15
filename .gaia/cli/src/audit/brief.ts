@@ -108,23 +108,22 @@ export const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(
   })
 );
 
-const answerText = (row: z.infer<typeof captureRowSchema>): string => {
+const captureRow = (row: z.infer<typeof captureRowSchema>): CaptureRow => {
+  if (row.kind !== 'answer') {
+    return {kind: row.kind, text: row.text ?? '', ts: row.ts};
+  }
+
   const answer =
     typeof row.answer === 'string' ? row.answer : JSON.stringify(row.answer);
   const notes = row.notes === undefined ? '' : `\nNotes: ${row.notes}`;
 
-  return `Answer: ${answer}${notes}`;
+  return {
+    kind: row.kind,
+    text: `Question: ${row.question ?? ''}\nAnswer: ${answer}${notes}`,
+    ts: row.ts,
+    userTexts: row.notes === undefined ? [answer] : [answer, row.notes],
+  };
 };
-
-const captureRow = (row: z.infer<typeof captureRowSchema>): CaptureRow =>
-  row.kind === 'answer' ?
-    {
-      kind: row.kind,
-      text: `Question: ${row.question ?? ''}\n${answerText(row)}`,
-      ts: row.ts,
-      userText: answerText(row),
-    }
-  : {kind: row.kind, text: row.text ?? '', ts: row.ts};
 
 /** Every capture row of the listed sessions, oldest first, repeats dropped. */
 export const readCaptureRows = (

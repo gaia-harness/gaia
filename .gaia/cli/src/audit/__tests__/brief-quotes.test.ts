@@ -346,6 +346,29 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
     ]);
   });
 
+  test('a short menu answer can be quoted whole, and a quote in a script without spaces matches its words', async () => {
+    const effects = world({
+      answers: [{answer: 'Merge it', question: 'Merge now or hold?'}],
+      prompts: [
+        '\u30ED\u30B0\u30A4\u30F3\u753B\u9762\u306B\u30D1\u30B9\u30EF\u30FC\u30C9\u518D\u8A2D\u5B9A\u30EA\u30F3\u30AF\u3092\u8FFD\u52A0\u3057\u3066\u3002',
+      ],
+    });
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: 'Merge it', source: 'answer', text: 'a'},
+      {
+        id: 'Q2',
+        // The middle of the prompt: password reset link, add it.
+        quote:
+          '\u30D1\u30B9\u30EF\u30FC\u30C9\u518D\u8A2D\u5B9A\u30EA\u30F3\u30AF\u3092\u8FFD\u52A0\u3057\u3066',
+        source: 'prompt',
+        text: 'b',
+      },
+    ]);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q2']);
+  });
+
   test("an answer source counts only for the user's answer and notes, never the question Claude asked", async () => {
     const effects = world({
       answers: [

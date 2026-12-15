@@ -57,25 +57,42 @@ const foldForMatch = (text: string): string =>
       .toLowerCase()
   );
 
-const isWordCharacter = (character: string | undefined): boolean =>
-  character !== undefined && /[\p{L}\p{N}]/u.test(character);
+// Word segmentation, not spaces, finds words, so a script written without
+// spaces between words (Chinese, Japanese, Thai) is counted and bounded too.
+const WORDS = new Intl.Segmenter(undefined, {granularity: 'word'});
 
-const wordCount = (text: string): number =>
-  text.split(' ').filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+/** A folded source text with the offsets where its words start and end. */
+type FoldedText = {ends: Set<number>; starts: Set<number>; text: string};
 
-/** Whether `quote` occurs in `text` without starting or ending inside a word. */
-const containsWhole = (text: string, quote: string): boolean => {
-  const startsWithWord = isWordCharacter(quote[0]);
-  const endsWithWord = isWordCharacter(quote.at(-1));
+const words = (text: string): Intl.SegmentData[] =>
+  [...WORDS.segment(text)].filter(({isWordLike}) => isWordLike === true);
+
+const foldedText = (text: string): FoldedText => {
+  const folded = foldForMatch(text);
+  const found = words(folded);
+
+  return {
+    ends: new Set(found.map(({index, segment}) => index + segment.length)),
+    starts: new Set(found.map(({index}) => index)),
+    text: folded,
+  };
+};
+
+/** Whether `quote` occurs in `source` without starting or ending inside a word. */
+const containsWhole = (source: FoldedText, quote: string): boolean => {
+  const quoteWords = words(quote);
+  const startsWithWord = quoteWords[0]?.index === 0;
+  const last = quoteWords.at(-1);
+  const endsWithWord =
+    last !== undefined && last.index + last.segment.length === quote.length;
 
   for (
-    let at = text.indexOf(quote);
+    let at = source.text.indexOf(quote);
     at !== -1;
-    at = text.indexOf(quote, at + 1)
+    at = source.text.indexOf(quote, at + 1)
   ) {
-    const isStartWhole = !startsWithWord || !isWordCharacter(text[at - 1]);
-    const isEndWhole =
-      !endsWithWord || !isWordCharacter(text[at + quote.length]);
+    const isStartWhole = !startsWithWord || source.starts.has(at);
+    const isEndWhole = !endsWithWord || source.ends.has(at + quote.length);
 
     if (isStartWhole && isEndWhole) return true;
   }
@@ -103,7 +120,8 @@ const pathOf = (labelled: string): string => {
 const issueText = (issue: PullRequestContext['issues'][number]): string =>
   `${issue.title}\n${issue.body}`;
 
-const rowText = (row: CaptureRow): string => row.userText ?? row.text;
+const rowTexts = (row: CaptureRow): readonly string[] =>
+  row.userTexts ?? [row.text];
 
 /**
  * The trusted texts one source label names. A label the distiller prompt does
@@ -119,7 +137,7 @@ const textsOf = (label: string, sources: QuoteSources): string[] => {
   const rowKind = ROW_LABEL_PATTERN.exec(label)?.[1]?.toLowerCase();
 
   if (rowKind !== undefined) {
-    return rows.filter((row) => row.kind === rowKind).map(rowText);
+    return rows.filter((row) => row.kind === rowKind).flatMap(rowTexts);
   }
   if (/^pr description$/i.test(label)) return [context.description];
 
@@ -144,7 +162,7 @@ const textsOf = (label: string, sources: QuoteSources): string[] => {
   }
 
   return [
-    ...rows.map(rowText),
+    ...rows.flatMap(rowTexts),
     context.description,
     ...writerIssues.map(issueText),
   ];
@@ -181,14 +199,14 @@ export const withQuotedSources = (
   requirements: readonly QuotedRequirement[],
   sources: QuoteSources
 ): {dropped: QuoteDrop[]; kept: QuotedRequirement[]} => {
-  const foldedByLabel = new Map<string, string[]>();
+  const foldedByLabel = new Map<string, FoldedText[]>();
 
-  const foldedTextsOf = (label: string): string[] => {
+  const foldedTextsOf = (label: string): FoldedText[] => {
     const cached = foldedByLabel.get(label);
 
     if (cached !== undefined) return cached;
 
-    const texts = textsOf(label, sources).map(foldForMatch);
+    const texts = textsOf(label, sources).map(foldedText);
 
     foldedByLabel.set(label, texts);
 
@@ -201,7 +219,9 @@ export const withQuotedSources = (
   }: QuotedRequirement): QuoteDrop['reason'] | undefined => {
     const folded = foldForMatch(quote);
 
-    if (wordCount(folded) === 0) return 'no quote';
+    const quoteWordCount = words(folded).length;
+
+    if (quoteWordCount === 0) return 'no quote';
 
     const texts = source
       .trim()
@@ -213,7 +233,8 @@ export const withQuotedSources = (
     }
 
     const isLongEnough =
-      wordCount(folded) >= MINIMUM_QUOTE_WORDS || texts.includes(folded);
+      quoteWordCount >= MINIMUM_QUOTE_WORDS ||
+      texts.some(({text}) => text === folded);
 
     return isLongEnough ? undefined : 'quote too short';
   };

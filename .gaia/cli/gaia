@@ -29573,8 +29573,8 @@ ${issue2.body}`);
     return issue2 === null ? PLAIN_SOURCE_PATTERN.test(label) : sourceIssues.has(Number(issue2[1]));
   };
   const isCopiedFromContext = (text) => {
-    const words = toWords(text);
-    return words.trim() !== "" && contextOnly.some((issue2) => issue2.includes(words)) && !trusted.some((source) => source.includes(words));
+    const words2 = toWords(text);
+    return words2.trim() !== "" && contextOnly.some((issue2) => issue2.includes(words2)) && !trusted.some((source) => source.includes(words2));
   };
   return requirements.filter(
     ({ source, text }) => source.trim().split(SOURCE_SEPARATOR_PATTERN).every((label) => isTrustedLabel(label.trim())) && !isCopiedFromContext(text)
@@ -29758,14 +29758,25 @@ var collapseWhitespace = (text) => text.replaceAll(/\s+/gu, " ").trim();
 var foldForMatch = (text) => collapseWhitespace(
   text.normalize("NFKC").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase()
 );
-var isWordCharacter = (character) => character !== void 0 && /[\p{L}\p{N}]/u.test(character);
-var wordCount = (text) => text.split(" ").filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
-var containsWhole = (text, quote) => {
-  const startsWithWord = isWordCharacter(quote[0]);
-  const endsWithWord = isWordCharacter(quote.at(-1));
-  for (let at = text.indexOf(quote); at !== -1; at = text.indexOf(quote, at + 1)) {
-    const isStartWhole = !startsWithWord || !isWordCharacter(text[at - 1]);
-    const isEndWhole = !endsWithWord || !isWordCharacter(text[at + quote.length]);
+var WORDS = new Intl.Segmenter(void 0, { granularity: "word" });
+var words = (text) => [...WORDS.segment(text)].filter(({ isWordLike }) => isWordLike === true);
+var foldedText = (text) => {
+  const folded = foldForMatch(text);
+  const found = words(folded);
+  return {
+    ends: new Set(found.map(({ index, segment }) => index + segment.length)),
+    starts: new Set(found.map(({ index }) => index)),
+    text: folded
+  };
+};
+var containsWhole = (source, quote) => {
+  const quoteWords = words(quote);
+  const startsWithWord = quoteWords[0]?.index === 0;
+  const last = quoteWords.at(-1);
+  const endsWithWord = last !== void 0 && last.index + last.segment.length === quote.length;
+  for (let at = source.text.indexOf(quote); at !== -1; at = source.text.indexOf(quote, at + 1)) {
+    const isStartWhole = !startsWithWord || source.starts.has(at);
+    const isEndWhole = !endsWithWord || source.ends.has(at + quote.length);
     if (isStartWhole && isEndWhole) return true;
   }
   return false;
@@ -29779,7 +29790,7 @@ var pathOf = (labelled) => {
 };
 var issueText = (issue2) => `${issue2.title}
 ${issue2.body}`;
-var rowText = (row) => row.userText ?? row.text;
+var rowTexts = (row) => row.userTexts ?? [row.text];
 var textsOf = (label, sources) => {
   const { context, readRepositoryFile, rows } = sources;
   const writerIssues = context.issues.filter(
@@ -29787,7 +29798,7 @@ var textsOf = (label, sources) => {
   );
   const rowKind = ROW_LABEL_PATTERN.exec(label)?.[1]?.toLowerCase();
   if (rowKind !== void 0) {
-    return rows.filter((row) => row.kind === rowKind).map(rowText);
+    return rows.filter((row) => row.kind === rowKind).flatMap(rowTexts);
   }
   if (/^pr description$/i.test(label)) return [context.description];
   const file2 = FILE_LABEL_PATTERN.exec(label)?.[1];
@@ -29804,7 +29815,7 @@ var textsOf = (label, sources) => {
     return writerIssues.filter((issue2) => named.has(issue2.number)).map(issueText);
   }
   return [
-    ...rows.map(rowText),
+    ...rows.flatMap(rowTexts),
     context.description,
     ...writerIssues.map(issueText)
   ];
@@ -29825,7 +29836,7 @@ var withQuotedSources = (requirements, sources) => {
   const foldedTextsOf = (label) => {
     const cached2 = foldedByLabel.get(label);
     if (cached2 !== void 0) return cached2;
-    const texts = textsOf(label, sources).map(foldForMatch);
+    const texts = textsOf(label, sources).map(foldedText);
     foldedByLabel.set(label, texts);
     return texts;
   };
@@ -29834,12 +29845,13 @@ var withQuotedSources = (requirements, sources) => {
     source
   }) => {
     const folded = foldForMatch(quote);
-    if (wordCount(folded) === 0) return "no quote";
+    const quoteWordCount = words(folded).length;
+    if (quoteWordCount === 0) return "no quote";
     const texts = source.trim().split(SOURCE_SEPARATOR_PATTERN).flatMap((label) => foldedTextsOf(label.trim()));
     if (!texts.some((text) => containsWhole(text, folded))) {
       return "quote not in its source";
     }
-    const isLongEnough = wordCount(folded) >= MINIMUM_QUOTE_WORDS || texts.includes(folded);
+    const isLongEnough = quoteWordCount >= MINIMUM_QUOTE_WORDS || texts.some(({ text }) => text === folded);
     return isLongEnough ? void 0 : "quote too short";
   };
   const kept = [];
@@ -29880,19 +29892,21 @@ var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(
     requirements: external_exports.array(quotedRequirementSchema)
   })
 );
-var answerText = (row) => {
+var captureRow = (row) => {
+  if (row.kind !== "answer") {
+    return { kind: row.kind, text: row.text ?? "", ts: row.ts };
+  }
   const answer = typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
   const notes = row.notes === void 0 ? "" : `
 Notes: ${row.notes}`;
-  return `Answer: ${answer}${notes}`;
+  return {
+    kind: row.kind,
+    text: `Question: ${row.question ?? ""}
+Answer: ${answer}${notes}`,
+    ts: row.ts,
+    userTexts: row.notes === void 0 ? [answer] : [answer, row.notes]
+  };
 };
-var captureRow = (row) => row.kind === "answer" ? {
-  kind: row.kind,
-  text: `Question: ${row.question ?? ""}
-${answerText(row)}`,
-  ts: row.ts,
-  userText: answerText(row)
-} : { kind: row.kind, text: row.text ?? "", ts: row.ts };
 var readCaptureRows = (effects, mainRoot, runFolder) => {
   const sessionIds = (effects.readFile(path18.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
   const sessions = new Set(sessionIds);
@@ -30986,13 +31000,13 @@ var markdownDirectives = (text = "") => {
   const markerOffsets = [];
   const segments = [];
   const skeleton = [];
-  const words = [];
+  const words2 = [];
   let from = 0;
   const addWords = (to) => {
     let segment = [];
     const closeSegment = () => {
       segments.push(segment.join("\n"));
-      for (const word of wordsOf(segment.join("\n"))) words.push(word);
+      for (const word of wordsOf(segment.join("\n"))) words2.push(word);
       segment = [];
     };
     const first = text.slice(0, from).split("\n").length - 1;
@@ -31000,7 +31014,7 @@ var markdownDirectives = (text = "") => {
       const isFenced = fenced.has(first + index);
       if (isFenced || isWordlessLine(line)) {
         closeSegment();
-        markerOffsets.push(words.length);
+        markerOffsets.push(words2.length);
         skeleton.push(isFenced ? line : line.trim());
       } else {
         segment.push(line);
@@ -31012,7 +31026,7 @@ var markdownDirectives = (text = "") => {
     const [comment] = match;
     if (DIRECTIVE.test(comment) || MARKDOWN_DIRECTIVE.test(comment)) {
       addWords(match.index);
-      markerOffsets.push(words.length);
+      markerOffsets.push(words2.length);
       from = match.index + comment.length;
       const line = text.slice(0, match.index).split("\n").length - 1;
       const isAlone = lines2[line]?.trim() === comment;
@@ -31024,7 +31038,7 @@ var markdownDirectives = (text = "") => {
   }
   addWords(text.length);
   const inlineCode = inlineCodeOf(lines2, fenced);
-  return { inlineCode, keys, markerOffsets, segments, skeleton, words };
+  return { inlineCode, keys, markerOffsets, segments, skeleton, words: words2 };
 };
 var MAXIMUM_WORD_EDITS = 4e3;
 var alignWords = (before, after) => {
@@ -35913,10 +35927,10 @@ var autonomyFacts = (context) => {
     ],
     { cwd: context.root }
   );
-  const words = probe.exitCode === 0 ? probe.stdout.split(" ") : [];
+  const words2 = probe.exitCode === 0 ? probe.stdout.split(" ") : [];
   return {
-    isActive: words.includes("active"),
-    isHeadless: words.includes("headless")
+    isActive: words2.includes("active"),
+    isHeadless: words2.includes("headless")
   };
 };
 var auditFlow = async (session) => {
@@ -41106,12 +41120,12 @@ var AUTHORING_RULES = [
     check: (context) => filesOfKinds(context, ["skill", "command"]).flatMap((file2) => {
       const description = stringField(file2, "description");
       if (description === void 0 || description.trim() === "") return [];
-      const words = (description.match(/\S+/g) ?? []).length;
-      return words < MIN_DESCRIPTION_WORDS ? [
+      const words2 = (description.match(/\S+/g) ?? []).length;
+      return words2 < MIN_DESCRIPTION_WORDS ? [
         {
           file: file2.path,
           line: lineOfKey(file2.text, "description"),
-          message: `The description is ${words} words; fewer than ${MIN_DESCRIPTION_WORDS} cannot say what this does and when to use it.`,
+          message: `The description is ${words2} words; fewer than ${MIN_DESCRIPTION_WORDS} cannot say what this does and when to use it.`,
           remediation: "Describe what it does and when to use it in a full sentence or two."
         }
       ] : [];
@@ -41795,12 +41809,12 @@ var readSegment = (command, index) => {
   return { next: index + 1, text: character };
 };
 var splitCommandWords = (command) => {
-  const words = [];
+  const words2 = [];
   let word = "";
   let inWord = false;
   let index = 0;
   const flush = () => {
-    if (inWord) words.push(word);
+    if (inWord) words2.push(word);
     word = "";
     inWord = false;
   };
@@ -41818,7 +41832,7 @@ var splitCommandWords = (command) => {
     }
   }
   flush();
-  return words;
+  return words2;
 };
 var classifyToken = (token, viaInterpreter) => {
   const prefix = RECOGNIZED_ROOT_PREFIXES.find(
@@ -41833,18 +41847,18 @@ var classifyToken = (token, viaInterpreter) => {
   return { kind: "relative", token };
 };
 var readScriptReference = (command) => {
-  const words = splitCommandWords(command);
+  const words2 = splitCommandWords(command);
   let index = 0;
-  while (ASSIGNMENT.test(words[index] ?? "")) index += 1;
-  const viaInterpreter = INTERPRETERS.has(words[index] ?? "");
+  while (ASSIGNMENT.test(words2[index] ?? "")) index += 1;
+  const viaInterpreter = INTERPRETERS.has(words2[index] ?? "");
   if (viaInterpreter) {
     index += 1;
-    while ((words[index] ?? "").startsWith("-")) {
-      if (INLINE_CODE_FLAGS.has(words[index] ?? "")) return { kind: "none" };
+    while ((words2[index] ?? "").startsWith("-")) {
+      if (INLINE_CODE_FLAGS.has(words2[index] ?? "")) return { kind: "none" };
       index += 1;
     }
   }
-  return classifyToken(words[index] ?? "", viaInterpreter);
+  return classifyToken(words2[index] ?? "", viaInterpreter);
 };
 
 // src/fitness/rules/hooks.ts
@@ -44696,10 +44710,10 @@ var severityNote = (findings) => {
 var truncateTail = (text, width) => text.length <= width || width < 4 ? text : `...${text.slice(-(width - 3))}`;
 var wrapText = (text, width) => {
   if (width <= 0) return [text];
-  const words = text.split(/\s+/).filter((word) => word.length > 0);
+  const words2 = text.split(/\s+/).filter((word) => word.length > 0);
   const lines2 = [];
   let current = "";
-  for (const word of words) {
+  for (const word of words2) {
     let token = word;
     while (token.length > width) {
       if (current.length > 0) {
@@ -53407,8 +53421,8 @@ import path121 from "node:path";
 
 // src/scaffold/route-data.ts
 var humanize = (identifier) => {
-  const words = identifier.replaceAll(/[A-Z]/gu, (letter) => ` ${letter}`).replaceAll("-", " ").toLowerCase().trim();
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+  const words2 = identifier.replaceAll(/[A-Z]/gu, (letter) => ` ${letter}`).replaceAll("-", " ").toLowerCase().trim();
+  return `${words2.charAt(0).toUpperCase()}${words2.slice(1)}`;
 };
 var resolveDataRouteNames = (name, group, shape) => {
   const pascal = toPascal(name);
@@ -62396,29 +62410,29 @@ var readArray = (tokens, nameIndex) => {
   return void 0;
 };
 var readPattern = (tokens, from) => {
-  const words = [];
+  const words2 = [];
   let index = isOperator(tokens[from], "(") ? from + 1 : from;
   for (; ; ) {
     const word = tokens[index];
     if (!isWord(word)) return void 0;
-    words.push(word);
+    words2.push(word);
     const separator = tokens[index + 1];
     if (isOperator(separator, ")")) {
-      return { end: index + 2, line: words[0].line, words };
+      return { end: index + 2, line: words2[0].line, words: words2 };
     }
     if (!isOperator(separator, "|")) return void 0;
     index += 2;
   }
 };
 var emitArm = (pattern2, sets) => {
-  const { line, words } = pattern2;
-  const isEmittable = words.length >= 2 && words.every((word) => word.isLiteral) && !words.every((word) => word.text.startsWith("-"));
+  const { line, words: words2 } = pattern2;
+  const isEmittable = words2.length >= 2 && words2.every((word) => word.isLiteral) && !words2.every((word) => word.text.startsWith("-"));
   if (!isEmittable) return;
   sets.push({
     line,
     name: null,
     origin: "case-arm",
-    values: words.map((word) => word.text)
+    values: words2.map((word) => word.text)
   });
 };
 var stepCaseBlock = (tokens, cursor, sets) => {

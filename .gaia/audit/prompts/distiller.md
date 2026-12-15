@@ -10,7 +10,7 @@ Read {{INPUT_FILE}} to its end. One Read call returns only a bounded part from t
 
 `READ-CHECK-<n>-<hex>` lines close each section and recur within long ones. They are not content.
 
-You may read any repository file a capture or a `# issue #<n>` section names, such as a brief, a spec or an issue file. Read it at the current checkout; it may already hold the work's own edits.
+You may read any repository file a capture or a `# issue #<n>` section names, such as a brief, a spec or an issue file. Read it at the current checkout; it may already hold the work's own edits. A `file` source counts only for a file the repository tracks: for a requirement from an untracked file, such as a plan under `.notebook/`, give the capture that names the file as the source and quote it.
 
 A requirement is a statement by the user of what to build or change, or of how the result must behave. Apply these rules:
 

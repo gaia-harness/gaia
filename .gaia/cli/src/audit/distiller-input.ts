@@ -16,9 +16,10 @@ export type CaptureRow = {
   ts: string;
   /**
    * The words the user wrote, where `text` also holds words they did not: an
-   * answer row's answer and notes, without the question Claude asked.
+   * answer row's answer and notes, each whole, without the question Claude
+   * asked or the labels around them.
    */
-  userText?: string;
+  userTexts?: readonly string[];
 };
 
 /** The rendered input and what a distiller that read all of it echoes. */
