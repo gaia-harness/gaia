@@ -68,9 +68,8 @@ const relativeTo = (context: FlowContext, file: string): string =>
   : file.replace(/^\.\//, '');
 
 // Every path the same reply cites that ends in `/<name>`, outside the audited
-// tree included, each in the spelling findings compare by (`comparableFile`):
-// a reply that names any path for a bare basename has said which file it
-// means, so the name never falls to another file of that name.
+// tree included: a reply that names any path for a bare basename has said
+// which file it means, so the name never falls to another file of that name.
 const pathsNamedElsewhere = (
   context: FlowContext,
   name: string,
@@ -78,7 +77,7 @@ const pathsNamedElsewhere = (
 ): string[] => [
   ...new Set(
     citedFileLines(elsewhere)
-      .map(({file}) => comparableFile(relativeTo(context, file)))
+      .map(({file}) => relativeTo(context, file))
       .filter((path) => path.endsWith(`/${name}`))
   ),
 ];
@@ -142,13 +141,33 @@ const isCitationResolvable = (
 
   const named = pathsNamedElsewhere(context, written, elsewhere);
 
-  const [only, ...others] = named;
+  if (named.length > 0) {
+    // Spellings of one file (a diff's `b/` prefix) count as one path, but a
+    // tracked spelling is looked up as written: a real top-level `a/` or `b/`
+    // folder is a different file from the path without it.
+    const isOneFile =
+      named.length <= MAX_CITATIONS_CHECKED &&
+      new Set(named.map((path) => comparableFile(path))).size === 1;
+    const lineCounts =
+      isOneFile ?
+        new Map(
+          named.map((path) => {
+            const asWritten = trackedLineCount(context, path);
 
-  if (only !== undefined) {
-    const namedLines =
-      others.length === 0 ? trackedLineCount(context, only) : undefined;
+            return asWritten === undefined ?
+                [
+                  comparableFile(path),
+                  trackedLineCount(context, comparableFile(path)),
+                ]
+              : [path, asWritten];
+          })
+        )
+      : new Map<string, number | undefined>();
+    const [only, ...others] = lineCounts.values();
 
-    return namedLines !== undefined && line >= 1 && line <= namedLines;
+    return (
+      others.length === 0 && only !== undefined && line >= 1 && line <= only
+    );
   }
 
   const resolved = resolveBasename(context, written);

@@ -145,6 +145,22 @@ describe('requireCitation', () => {
     }
   );
 
+  test('a path under a real top-level b/ folder is looked up as written', () => {
+    const {context} = contextWith(
+      {'b/lib/util.ts': regular(10), 'lib/util.ts': regular(200)},
+      ['b/lib/util.ts', 'lib/util.ts']
+    );
+
+    expect(
+      isStands(
+        requireCitation(
+          context,
+          'REFUTED: the guard at util.ts:150 rejects it. See b/lib/util.ts:150.'
+        )
+      )
+    ).toBe(true);
+  });
+
   test.each([
     ['a path outside the tree', '/elsewhere/b.ts:12'],
     ['an untracked path', 'lib/b.ts:12'],

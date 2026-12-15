@@ -28843,10 +28843,12 @@ var clearOfSecurity = (findings) => {
 var markRunSecurity = (findings, set2) => {
   for (const finding of findings) {
     finding.isSecurity = isFlagged(finding) || isCoveredBy(set2, finding);
-    if (finding.isSecurity && finding.isPrecedenceSettled === true) {
-      finding.outcome = "open";
-      delete finding.isPrecedenceSettled;
-      delete finding.refutation;
+    if (finding.isPrecedenceSettled === true) {
+      if (finding.isSecurity && finding.outcome === "disputed") {
+        finding.outcome = "open";
+      } else if (!finding.isSecurity && finding.outcome === "open") {
+        finding.outcome = "disputed";
+      }
     }
   }
   return findings;
@@ -28903,7 +28905,7 @@ var isOutsideTree = (relative) => relative.startsWith("/") || relative.startsWit
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
 var pathsNamedElsewhere = (context, name, elsewhere) => [
   ...new Set(
-    citedFileLines(elsewhere).map(({ file: file2 }) => comparableFile(relativeTo(context, file2))).filter((path162) => path162.endsWith(`/${name}`))
+    citedFileLines(elsewhere).map(({ file: file2 }) => relativeTo(context, file2)).filter((path162) => path162.endsWith(`/${name}`))
   )
 ];
 var trackedLineCount = (context, relative) => {
@@ -28931,10 +28933,19 @@ var isCitationResolvable = (context, { file: file2, line }, elsewhere) => {
     return isTrackedLine(context, written, line);
   }
   const named = pathsNamedElsewhere(context, written, elsewhere);
-  const [only, ...others] = named;
-  if (only !== void 0) {
-    const namedLines = others.length === 0 ? trackedLineCount(context, only) : void 0;
-    return namedLines !== void 0 && line >= 1 && line <= namedLines;
+  if (named.length > 0) {
+    const isOneFile = named.length <= MAX_CITATIONS_CHECKED && new Set(named.map((path162) => comparableFile(path162))).size === 1;
+    const lineCounts = isOneFile ? new Map(
+      named.map((path162) => {
+        const asWritten = trackedLineCount(context, path162);
+        return asWritten === void 0 ? [
+          comparableFile(path162),
+          trackedLineCount(context, comparableFile(path162))
+        ] : [path162, asWritten];
+      })
+    ) : /* @__PURE__ */ new Map();
+    const [only, ...others] = lineCounts.values();
+    return others.length === 0 && only !== void 0 && line >= 1 && line <= only;
   }
   const resolved = resolveBasename(context, written);
   return resolved !== void 0 && isTrackedLine(context, resolved, line);

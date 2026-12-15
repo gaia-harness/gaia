@@ -251,52 +251,61 @@ describe('a judge ruling on a security finding', () => {
   );
 });
 
-test('a conflict settled by precedence reopens and parks once its file takes the security mark', () => {
-  const context = flowContext(worldEffects(newWorld()), scriptedCalls([]).call);
-  const settled = finding({
+const settledConflict = (): Finding =>
+  finding({
     challenger: 'requirement-conflict',
     id: 'review#2',
+    isFlaggedSecurity: false,
     isPrecedenceSettled: true,
     outcome: 'disputed',
     refutation: {by: 'Requirements', reason: 'the other side wins'},
   });
 
-  context.state.findings.push(
-    settled,
-    finding({isSecurity: true, outcome: 'recorded', severity: 'Minor'})
-  );
-
-  expect(() => {
-    settleLeftovers(context);
-  }).toThrow(AuditStop);
-  expect(settled).toMatchObject({isSecurity: true, outcome: 'open'});
-  expect(settled.isPrecedenceSettled).toBeUndefined();
-  expect(settled.refutation).toBeUndefined();
-});
-
-test('a conflict settled by precedence reopens as it takes the security mark, before any later park', () => {
+const withSecurityInItsFile = (settled: Finding) => {
   const context = flowContext(worldEffects(newWorld()), scriptedCalls([]).call);
-  const settled = finding({
-    challenger: 'requirement-conflict',
-    id: 'review#2',
-    isPrecedenceSettled: true,
-    outcome: 'disputed',
-    refutation: {by: 'Requirements', reason: 'the other side wins'},
+  const security = finding({
+    isFlaggedSecurity: true,
+    isSecurity: true,
+    outcome: 'recorded',
+    severity: 'Minor',
   });
 
-  context.state.findings.push(
-    settled,
-    finding({isSecurity: true, outcome: 'recorded', severity: 'Minor'})
-  );
+  context.state.findings.push(settled, security);
   markRunSecurity(
     context.state.findings,
     runSecuritySet(context.state.findings)
   );
 
-  expect(() => {
-    parkOnLeftovers(context);
-  }).toThrow(AuditStop);
-  expect(settled).toMatchObject({isSecurity: true, outcome: 'open'});
+  return {context, security};
+};
+
+describe('a conflict settled by precedence whose file takes the security mark', () => {
+  test('is open and parks at any park while the mark holds', () => {
+    const settled = settledConflict();
+    const {context} = withSecurityInItsFile(settled);
+
+    expect(() => {
+      parkOnLeftovers(context);
+    }).toThrow(AuditStop);
+    expect(settled).toMatchObject({isSecurity: true, outcome: 'open'});
+  });
+
+  test('goes back to disputed with its ruling when the security finding is refuted', () => {
+    const settled = settledConflict();
+    const {context, security} = withSecurityInItsFile(settled);
+
+    security.outcome = 'refuted';
+
+    expect(() => {
+      settleLeftovers(context);
+    }).not.toThrow();
+    expect(settled).toMatchObject({
+      isPrecedenceSettled: true,
+      isSecurity: false,
+      outcome: 'disputed',
+      refutation: {by: 'Requirements', reason: 'the other side wins'},
+    });
+  });
 });
 
 const ID = 'review#1';
