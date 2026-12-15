@@ -35,7 +35,7 @@ export type PullRequestContext = {
   description: string;
   issues: {
     body: string;
-    /** A context-only issue past the reserve, named in the input only by count. */
+    /** A context-only issue past the reserve: no section, only counted in the left-out note. */
     isLeftOut?: boolean;
     /** False when the author cannot write to the repository: context only. */
     isRequirementSource: boolean;
@@ -224,10 +224,10 @@ const sectionCharacters = (
 /**
  * The context with its context-only issue bodies cut, in order, to share the
  * context-only reserve; a cut body ends with a note of how much was left out.
- * An issue whose section does not fit even with no body is left out, and one
- * note, held back from the reserve, counts every such issue, so the reserve
- * bounds the context-only text however many issues there are. Writer issues
- * are untouched.
+ * An issue whose section does not fit even with only the cut note for a body
+ * is left out, and one note, held back from the reserve, counts every such
+ * issue, so the reserve bounds the context-only text however many issues there
+ * are. Writer issues are untouched.
  */
 const fitContextOnly = <Context extends PullRequestContext>(
   context: Context
@@ -245,7 +245,7 @@ const fitContextOnly = <Context extends PullRequestContext>(
       return issue;
     }
 
-    // Not even the left-out note fits, so the body is never segmented.
+    // Not even the heading and the cut note fit, so the body is never segmented.
     if (
       sectionCharacters({
         ...issue,
