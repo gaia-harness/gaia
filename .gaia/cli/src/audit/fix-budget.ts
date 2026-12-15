@@ -473,8 +473,6 @@ export const assessFixBudget = (
     ]),
   ];
   const attribution = attribute(session, targets, fileless);
-  // In the maintainer repository `.gitattributes` marks the CLI bundles the
-  // pre-commit hook rebuilds `linguist-generated`.
   const generated =
     session.context.isMaintainerRepo ?
       generatedPaths(

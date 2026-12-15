@@ -137,7 +137,7 @@ const listChanges = (
   return {tracked, untracked};
 };
 
-// The untracked files no entry declares and no kept budget covers: the
+// The untracked files the fixer declared nowhere and no kept budget covers: the
 // dropped fix may have made them, and none would commit.
 const strayPaths = (
   session: FixSession,
