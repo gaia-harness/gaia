@@ -29,6 +29,8 @@ export type AuditOptions = {
   driver: string;
   /** `--keep-temp`: leave the run's temp root on disk, for debugging. */
   isKeepTemp: boolean;
+  /** `--loop`: the full review-and-fix loop, off by default. */
+  isLoop: boolean;
   /** `--progress`: print each stage to stderr. */
   isProgress: boolean;
   /** `--specialist`: the specialist audit, not the default one. */

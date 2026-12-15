@@ -7,8 +7,8 @@
 import {publicName} from './challenge.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
-import type {Finding} from './state.js';
-import {isCriticalOrMajor} from './state.js';
+import type {Finding, FlowContext} from './state.js';
+import {isCriticalOrMajor, logEvent} from './state.js';
 
 export const deferralCriteria = [1, 2, 3, 4, 5] as const;
 
@@ -69,6 +69,54 @@ export const driverDeferral = (
     );
 };
 
+/** The open authored Minors among `findings` in the full loop; none in any other flow. */
+export const authoredOpenMinors = (
+  context: Pick<FlowContext, 'loop'>,
+  findings: readonly Finding[]
+): Finding[] => {
+  const {loop} = context;
+
+  return loop === undefined ?
+      []
+    : findings.filter(
+        (finding) =>
+          finding.outcome === 'open' &&
+          isAuthoredMinor(finding, loop.isAuthored)
+      );
+};
+
+/** Marks `finding` deferred under `deferral`. */
+export const deferFinding = (
+  context: Pick<FlowContext, 'auditFolder' | 'effects'>,
+  finding: Finding,
+  deferral: Deferral
+): void => {
+  finding.outcome = 'deferred';
+  finding.deferral = deferral;
+  finding.notes.push(
+    `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`
+  );
+  logEvent(context, {
+    by: deferral.by,
+    criterion: deferral.criterion,
+    finding: finding.id,
+    kind: 'deferred',
+  });
+};
+
+/** Defers each of `findings` the driver's own criteria cover at `raisedIn`. */
+export const deferByDriver = (
+  context: Pick<FlowContext, 'auditFolder' | 'effects'>,
+  findings: readonly Finding[],
+  raisedIn: RaisedIn
+): void => {
+  for (const finding of findings) {
+    const deferral = driverDeferral(finding, raisedIn);
+
+    if (deferral !== undefined) deferFinding(context, finding, deferral);
+  }
+};
+
 /**
  * The authored, non-security findings a settle would leave standing as
  * accepted residuals. In the full loop each one is a fault: it should have
@@ -83,6 +131,15 @@ export const authoredLeftStanding = (
       !finding.isSecurity &&
       (finding.outcome === 'open' || LEFT_STANDING.includes(finding.outcome)) &&
       isAuthored(finding)
+  );
+
+/** The authored Minors among `findings` a settle would leave standing as accepted residuals. */
+export const authoredStandingMinors = (
+  findings: readonly Finding[],
+  isAuthored: (finding: Finding) => boolean
+): Finding[] =>
+  authoredLeftStanding(findings, isAuthored).filter(
+    (finding) => !isCriticalOrMajor(finding)
   );
 
 /** Parks when an authored finding would settle as an accepted residual. */

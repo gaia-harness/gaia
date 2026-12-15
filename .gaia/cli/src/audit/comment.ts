@@ -16,8 +16,10 @@ import {
   SECURITY_QUESTION_NOTE,
   unfixedSection,
 } from './comment-attention.js';
+import {deferredSection, loopFindingFields} from './comment-deferred.js';
 import {
   asSentenceEnd,
+  auditLabel,
   capitalized,
   defuseMarkup,
   duration,
@@ -189,11 +191,8 @@ const keyValue = (text: string): string =>
   defuseMarkup(text.trim().replaceAll(/\s+/g, '-')).replaceAll(' ', '_') ||
   EMPTY_FIELD_VALUE;
 
-const runLine = (summary: AuditSummary): string => {
-  const audit = isSpecialistAudit(summary) ? 'specialist' : 'default';
-
-  return `<!-- gaia-audit-run: v1 audit=${audit} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
-};
+const runLine = (summary: AuditSummary): string =>
+  `<!-- gaia-audit-run: v1 audit=${auditLabel(summary)} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
 
 /** The keyed findings span: the run's totals, then one line per visible finding. */
 export const renderFindingsBlock = (summary: AuditSummary): string => {
@@ -205,7 +204,7 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
     runLine(summary),
     ...visible.map(
       (finding) =>
-        `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0} -->`
+        `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0}${auditLabel(summary) === 'loop' ? loopFindingFields(finding) : ''} -->`
     ),
     `<!-- gaia-audit-diverted: ${diverted} -->`,
     FINDINGS_END,
@@ -291,6 +290,7 @@ export const renderComment = (
     ...(isClean && hasSecurityQuestion(summary) ?
       [SECURITY_QUESTION_NOTE, '']
     : []),
+    ...deferredSection(summary.findings),
     renderLeftovers(summary.leftovers),
     '',
     renderFindingsBlock(summary),

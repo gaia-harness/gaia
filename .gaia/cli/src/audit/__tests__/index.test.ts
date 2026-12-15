@@ -31,6 +31,7 @@ const temporaryDirectory = registerTemporaryDirectories('gaia-driver-');
 const OPTIONS: AuditOptions = {
   driver: '/main/.gaia/cli/gaia',
   isKeepTemp: false,
+  isLoop: false,
   isProgress: false,
   isSpecialist: false,
   mainDriver: '/main/.gaia/cli/gaia',
@@ -225,6 +226,7 @@ describe('parseAuditArguments', () => {
       value: {
         baseBranch: 'dev',
         isKeepTemp: false,
+        isLoop: false,
         isProgress: false,
         isSpecialist: false,
         pr: 5,
@@ -243,6 +245,7 @@ describe('parseAuditArguments', () => {
       ok: true,
       value: {
         isKeepTemp: false,
+        isLoop: false,
         isProgress: false,
         isSpecialist: true,
         pr: 5,
@@ -261,6 +264,7 @@ describe('parseAuditArguments', () => {
       ok: true,
       value: {
         isKeepTemp: false,
+        isLoop: false,
         isProgress: true,
         isSpecialist: false,
         pr: 5,

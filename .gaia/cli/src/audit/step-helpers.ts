@@ -2,6 +2,7 @@
  * Small helpers every audit flow step shares: git against the audited tree,
  * reading untyped model output, one model call, a temp directory, and waits.
  */
+import type {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import type {CallResult, CallSpec} from './model.js';
@@ -19,6 +20,32 @@ export const parseJson = (text: string): unknown => {
   } catch {
     return undefined;
   }
+};
+
+/**
+ * A model reply read against `schema`: the structured output when it parses,
+ * else the outermost `{...}` in the text; undefined when neither does.
+ */
+export const readStructuredReply = <Schema extends z.ZodType>(
+  schema: Schema,
+  structured: unknown,
+  text: string
+): undefined | z.infer<Schema> => {
+  const fromStructured = schema.safeParse(structured);
+
+  if (structured !== undefined && fromStructured.success) {
+    return fromStructured.data;
+  }
+
+  const openBrace = text.indexOf('{');
+  const closeBrace = text.lastIndexOf('}');
+  const fromText = schema.safeParse(
+    openBrace === -1 || closeBrace < openBrace ?
+      undefined
+    : parseJson(text.slice(openBrace, closeBrace + 1))
+  );
+
+  return fromText.success ? fromText.data : undefined;
 };
 
 export const git = (

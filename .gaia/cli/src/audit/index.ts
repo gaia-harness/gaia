@@ -1,7 +1,7 @@
 /**
  * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]
- * [--specialist] [--progress] [--keep-temp]`: the pre-merge audit as one command, the
- * default audit unless `--specialist`; `--progress` prints each stage to
+ * [--specialist | --loop] [--progress] [--keep-temp]`: the pre-merge audit as one command, the
+ * default audit unless `--specialist`, or the full review-and-fix loop with `--loop`; `--progress` prints each stage to
  * stderr; `--keep-temp` keeps the run's temp root. Once a flow runs, the last stdout line is
  * `audit <verdict> head <sha>`; after a default audit the line before it is
  * `specialist audit offered: <reasons>` or `specialist audit not offered`.
@@ -62,7 +62,7 @@ const EXIT = {
 } as const;
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n';
 
 /** The offer line a default audit prints before its verdict line. */
 export const offerLine = (state: AuditState): string | undefined => {

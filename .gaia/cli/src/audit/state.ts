@@ -8,6 +8,7 @@ import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
+import type {Deferral} from './minor-rubric.js';
 import type {CallResult, CallSpec} from './model.js';
 import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
@@ -52,6 +53,7 @@ export const findingOutcomes = [
   'open',
   'protected',
   'scope-exceeded',
+  'deferred',
 ] as const;
 
 type FindingOutcome = (typeof findingOutcomes)[number];
@@ -59,7 +61,7 @@ type FindingOutcome = (typeof findingOutcomes)[number];
 /** The rows a capture file holds (`.claude/hooks/prompt-capture.sh`). */
 export const captureKinds = ['answer', 'message', 'prompt'] as const;
 
-const auditRoutes = ['default', 'light', 'specialist'] as const;
+const auditRoutes = ['default', 'light', 'loop', 'specialist'] as const;
 
 /** The routes a record carries: `none` when the audit stopped before routing. */
 export const recordRoutes = [...auditRoutes, 'none'] as const;
@@ -71,6 +73,8 @@ export type Finding = {
   challenger?: ChallengerVerdict;
   /** The challenger's verdict line, as it wrote it. */
   challengerText?: string;
+  /** Why a `deferred` finding was left for later work, and who decided. */
+  deferral?: Deferral;
   /** The required repair approach: a dispute's quoted requirement or a judge's redirect. */
   direction?: string;
   /**
@@ -86,6 +90,8 @@ export type Finding = {
   failureScenario: string;
   file: string;
   id: string;
+  /** The full loop read it as on lines the pull request wrote; absent in any other flow. */
+  isAuthored?: boolean;
   /** Carried from an earlier run whose challenger ruled on it. */
   isCarriedChallenged?: boolean;
   /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
@@ -328,6 +334,8 @@ export type FlowContext = {
   isMaintainerRepo: boolean;
   /** Unattended with the autonomy switch on: protected paths are recorded, not fixed. */
   isUnattendedAutonomy: boolean;
+  /** The full review-and-fix loop's own facts; absent in every other flow. */
+  loop?: LoopContext;
   /**
    * The trusted copy of the audit's prompts, checklists and scripts, taken
    * from the merge base: every prompt read and machinery script run resolves
@@ -350,6 +358,18 @@ export type FlowContext = {
   state: AuditState;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it; every temp directory it makes lives inside. */
   temporaryRoot: string;
+};
+
+/**
+ * What the full review-and-fix loop carries through its steps. Its object is
+ * shared by every copy of the flow context, so a mark set in one step is read
+ * in the next.
+ */
+export type LoopContext = {
+  /** Whether a finding sits on lines the pull request wrote. */
+  isAuthored: (finding: Finding) => boolean;
+  /** The findings held when the last fix round ended; set then. */
+  lastRoundFindings?: ReadonlySet<Finding>;
 };
 
 /** Critical and Major findings are challenged and can reach the judge. */

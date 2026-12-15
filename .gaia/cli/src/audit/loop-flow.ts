@@ -1,0 +1,204 @@
+/**
+ * The full review-and-fix loop, selected by `--loop` and off by default: the
+ * specialist route's stages with no light route, where a Minor on the pull
+ * request's own lines is fixed in the round that raised it or deferred under a
+ * named criterion, never left as an accepted residual.
+ */
+import {authoredLines} from './authored-lines.js';
+import {confirmedFindings, publicName} from './challenge.js';
+import {firstSentence} from './comment-format.js';
+import {flowSteps} from './flow-steps.js';
+import type {FlowSteps} from './flow-steps.js';
+import {judgeMinors} from './judge-minors.js';
+import type {MinorRuling} from './judge-minors.js';
+import {
+  authoredOpenMinors,
+  authoredStandingMinors,
+  deferByDriver,
+  deferFinding,
+} from './minor-rubric.js';
+import type {DeferralCriterion} from './minor-rubric.js';
+import {AuditStop} from './model.js';
+import {
+  finishFlow,
+  fixAndHold,
+  prReviewPath,
+  reviewFix,
+  specialistRounds,
+} from './run.js';
+import type {Flow} from './run.js';
+import {firstReviewRange} from './scoped-review.js';
+import type {Finding, FlowContext, LoopContext} from './state.js';
+import {logEvent} from './state.js';
+
+/** The steps the loop orders; vitest swaps in fakes. */
+export type LoopSteps = FlowSteps & {
+  authoredLines: typeof authoredLines;
+  judgeMinors: typeof judgeMinors;
+};
+
+const loopSteps: LoopSteps = {...flowSteps, authoredLines, judgeMinors};
+
+const JUDGE_DEFERRALS = {
+  'defer-design': 2,
+  'defer-edge': 1,
+} as const satisfies Partial<
+  Record<MinorRuling['decision'], DeferralCriterion>
+>;
+
+const REDIRECT_LABEL = 'judge-redirect-minors';
+
+// One fix of every redirected Minor and one fix review of it. A redirected one
+// left unfixed stays for the settle guard to park on; a Minor that review
+// raises on another finding has no fix review left, so it is deferred.
+const followMinorRedirects = async (
+  flow: Flow,
+  redirected: readonly Finding[]
+): Promise<void> => {
+  const fix = await fixAndHold(flow, REDIRECT_LABEL, redirected);
+
+  if (!fix.isCommitted) return;
+
+  const found = await reviewFix(flow, `${REDIRECT_LABEL}-fix-review`, fix);
+  const [stands] = confirmedFindings(found);
+
+  if (stands !== undefined) {
+    throw new AuditStop(
+      'parked',
+      `a confirmed ${stands.severity} stands after the judge's redirect of the unfixed Minors: ${publicName(stands)}`,
+      confirmedFindings(found)
+    );
+  }
+
+  deferByDriver(
+    flow.context,
+    authoredOpenMinors(flow.context, found).filter(
+      (finding) => !redirected.includes(finding)
+    ),
+    'last-fix-review'
+  );
+};
+
+// The authored Minors the last fix round left standing: one past the pull
+// request's reach is the driver's to defer, the rest go to the judge in one
+// call, and a redirect gets one more fix.
+const settleUnfixedMinors = async (
+  flow: Flow & {steps: LoopSteps},
+  loop: LoopContext
+): Promise<void> => {
+  const {context, steps} = flow;
+  const unfixed = authoredStandingMinors(
+    context.state.findings,
+    loop.isAuthored
+  );
+
+  deferByDriver(context, unfixed, 'round');
+
+  const rulings = await steps.judgeMinors(
+    context,
+    unfixed.filter((finding) => finding.outcome !== 'deferred')
+  );
+  const redirected: Finding[] = [];
+
+  for (const {approach, decision, finding, reasoning} of rulings) {
+    const reason = firstSentence(reasoning);
+
+    if (decision === 'out-of-model') {
+      finding.outcome = 'refuted';
+      finding.refutation = {by: 'Judge', reason};
+    } else if (decision === 'redirect') {
+      finding.direction = approach;
+      finding.outcome = 'open';
+      redirected.push(finding);
+    } else {
+      deferFinding(context, finding, {
+        by: 'judge',
+        criterion: JUDGE_DEFERRALS[decision],
+        reason,
+      });
+    }
+  }
+
+  if (redirected.length > 0) await followMinorRedirects(flow, redirected);
+};
+
+// Records which findings each one is on the pull request's own lines, for the
+// comment, whether the run finished or stopped.
+const markAuthorship = (context: FlowContext, loop: LoopContext): void => {
+  for (const finding of context.state.findings) {
+    if (!finding.isSecurity) finding.isAuthored = loop.isAuthored(finding);
+  }
+};
+
+// The last fix round, then the stages after it. A finding raised after this
+// point has no fix round left (deferral criterion 4).
+const lastRoundAndFinish = async (
+  flow: Flow & {steps: LoopSteps},
+  loop: LoopContext
+): Promise<void> => {
+  await settleUnfixedMinors(flow, loop);
+  loop.lastRoundFindings = new Set(flow.context.state.findings);
+  await finishFlow(flow);
+};
+
+// The loop's lifecycle: route it, run `body`, then mark authorship for the
+// comment whether the run finished or stopped.
+const withLoop = async (
+  context: FlowContext,
+  {reason, steps}: {reason: string; steps: LoopSteps},
+  body: (flow: Flow & {steps: LoopSteps}, loop: LoopContext) => Promise<void>
+): Promise<void> => {
+  const loop: LoopContext = {isAuthored: steps.authoredLines(context)};
+
+  context.state.route = 'loop';
+  context.state.routeReason = reason;
+  logEvent(context, {kind: 'route', reason, route: 'loop'});
+
+  try {
+    await body({context: {...context, loop}, heldOut: [], steps}, loop);
+  } finally {
+    markAuthorship(context, loop);
+  }
+};
+
+/** Runs the full loop after the brief: review, the bounded fix, the PR review, the gates, CI. */
+export const runLoopFlow = async (
+  context: FlowContext,
+  steps: LoopSteps = loopSteps
+): Promise<void> =>
+  withLoop(
+    context,
+    {reason: 'the full review-and-fix loop was asked for (--loop)', steps},
+    async (flow, loop) => {
+      const {range, scope} = firstReviewRange(flow.context, {
+        isSpecialist: true,
+      });
+      const findings = await steps.runReview(
+        flow.context,
+        {label: 'Review', scope, step: 'review'},
+        range
+      );
+
+      context.state.reviewedHead = context.preAuditHead;
+      await specialistRounds(flow, findings);
+      await lastRoundAndFinish(flow, loop);
+    }
+  );
+
+/** The full loop's rerun after a person accepted every finding of a park: the PR review and everything after it. */
+export const runLoopStagesAfterAcceptedPark = async (
+  context: FlowContext,
+  steps: LoopSteps = loopSteps
+): Promise<void> =>
+  withLoop(
+    context,
+    {
+      reason:
+        'a person accepted every finding the last park stopped on; the stages it cut short run now in the full loop',
+      steps,
+    },
+    async (flow, loop) => {
+      await prReviewPath(flow);
+      await lastRoundAndFinish(flow, loop);
+    }
+  );

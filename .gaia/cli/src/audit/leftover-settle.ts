@@ -3,6 +3,11 @@ import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
 import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
+import {
+  authoredStandingMinors,
+  deferByDriver,
+  parkOnAuthoredLeftStanding,
+} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {
@@ -11,7 +16,7 @@ import {
   runSecuritySet,
 } from './run-security.js';
 import type {RunSecuritySet} from './run-security.js';
-import type {Finding, FlowContext} from './state.js';
+import type {Finding, FlowContext, LoopContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
@@ -174,6 +179,32 @@ export const parkOnLeftovers = (context: FlowContext): void => {
   }
 };
 
+// The full loop's settle of the findings on the pull request's own lines: a
+// Minor raised after the last fix round, or whose fix reaches past the pull
+// request, is deferred; any other one still standing parks, since the loop
+// leaves none as an accepted residual. A finding a person accepted stays
+// settled. No mark of the last round reads every finding as raised in it.
+const settleAuthored = (context: FlowContext, loop: LoopContext): void => {
+  const accepts = context.state.everyAccept ?? [];
+  const isAuthored = (finding: Finding): boolean =>
+    loop.isAuthored(finding) && !isAcceptedFinding(accepts, finding);
+
+  for (const minor of authoredStandingMinors(
+    context.state.findings,
+    isAuthored
+  )) {
+    const isInLastRound = loop.lastRoundFindings?.has(minor) ?? true;
+
+    deferByDriver(
+      context,
+      [minor],
+      isInLastRound ? 'round' : 'after-last-round'
+    );
+  }
+
+  parkOnAuthoredLeftStanding(context.state.findings, isAuthored);
+};
+
 /**
  * Whatever is still open after the bound is recorded for a person, never
  * waved through: a Critical or Major left open parks. Every flow calls this
@@ -188,6 +219,8 @@ export const settleLeftovers = (context: FlowContext): void => {
 
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
+
+  if (context.loop !== undefined) settleAuthored(context, context.loop);
 
   for (const finding of findings) {
     if (finding.outcome === 'open') finding.outcome = 'recorded';

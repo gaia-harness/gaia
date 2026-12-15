@@ -65,6 +65,8 @@ export const auditRecordSchema = z.strictObject({
   schema: z.literal(1),
   tier: z.literal(tiers).optional(),
   verdict: z.literal(recordVerdicts),
+  /** The run's wall time in seconds, as the summary comment reports it. */
+  wall_seconds: z.number().int().nonnegative().optional(),
   written_at: z.iso.datetime(),
 });
 

@@ -16,12 +16,14 @@ import {
 import {buildBrief, DistillationStop} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
+import {runLoopFlow, runLoopStagesAfterAcceptedPark} from './loop-flow.js';
 import {runProseTier} from './prose-tier.js';
 import {runFlow, runStagesAfterAcceptedPark} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
 import {planTier} from './tier.js';
+import type {TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
 
 // Read at the merge base, like the rest of the machinery: a branch that
@@ -61,7 +63,34 @@ const autonomyFacts = (
   };
 };
 
-/** Builds the brief and the flow context, then runs the default or the specialist flow. */
+/**
+ * The flow a run takes: the stages an accepted park cut short, else the prose
+ * tier, else the full loop under `--loop`, the specialist route under
+ * `--specialist`, or the default flow.
+ */
+export const selectFlow = ({
+  isAcceptedPark,
+  isLoop,
+  isSpecialist,
+  tier,
+}: {
+  isAcceptedPark: boolean;
+  isLoop: boolean;
+  isSpecialist: boolean;
+  tier: TierPlan['tier'] | undefined;
+}): ((context: FlowContext) => Promise<void>) => {
+  if (isAcceptedPark) {
+    return isLoop ? runLoopStagesAfterAcceptedPark : runStagesAfterAcceptedPark;
+  }
+
+  if (tier === 'prose') return runProseTier;
+
+  if (isLoop) return runLoopFlow;
+
+  return isSpecialist ? runFlow : runDefaultFlow;
+};
+
+/** Builds the brief and the flow context, then runs the default flow, the specialist flow or the full loop. */
 export const auditFlow: AuditFlow = async (session) => {
   const {call, effects, options, preflight, stage, state, temporaryRoot} =
     session;
@@ -175,7 +204,7 @@ export const auditFlow: AuditFlow = async (session) => {
   if (accepted === undefined) {
     state.tier = planTier(context, {
       driver: options.recordedDriver ?? options.driver,
-      isSpecialist: options.isSpecialist,
+      isSpecialist: options.isSpecialist || options.isLoop,
     });
   }
 
@@ -191,15 +220,15 @@ export const auditFlow: AuditFlow = async (session) => {
     : {ancestor: state.tier.ancestor}),
   });
 
-  const flow =
-    state.tier?.tier === 'prose' ? runProseTier
-    : options.isSpecialist ? runFlow
-    : runDefaultFlow;
+  const flow = selectFlow({
+    isAcceptedPark: accepted !== undefined,
+    isLoop: options.isLoop,
+    isSpecialist: options.isSpecialist,
+    tier: state.tier?.tier,
+  });
 
   try {
-    await (accepted === undefined ?
-      flow(context)
-    : runStagesAfterAcceptedPark(context));
+    await flow(context);
   } finally {
     releaseExcluded(context);
   }

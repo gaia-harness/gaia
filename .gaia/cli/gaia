@@ -4172,9 +4172,15 @@ var parseValueFlags = (argv, valueFlags) => {
 // src/audit/arguments.ts
 var FLAGS = { "--base": "base", "--pr": "pr", "--root": "root" };
 var SPECIALIST_FLAG = "--specialist";
+var LOOP_FLAG = "--loop";
 var PROGRESS_FLAG = "--progress";
 var KEEP_TEMP_FLAG = "--keep-temp";
-var SWITCHES = /* @__PURE__ */ new Set([KEEP_TEMP_FLAG, PROGRESS_FLAG, SPECIALIST_FLAG]);
+var SWITCHES = /* @__PURE__ */ new Set([
+  KEEP_TEMP_FLAG,
+  LOOP_FLAG,
+  PROGRESS_FLAG,
+  SPECIALIST_FLAG
+]);
 var parseAuditArguments = (argv, currentDirectory) => {
   if (argv[0] !== "run") return { message: "expected `run`", ok: false };
   const rest = argv.slice(1);
@@ -4191,11 +4197,15 @@ var parseAuditArguments = (argv, currentDirectory) => {
   if (root !== void 0 && !path2.isAbsolute(root)) {
     return { message: "--root needs an absolute path", ok: false };
   }
+  if (rest.includes(LOOP_FLAG) && rest.includes(SPECIALIST_FLAG)) {
+    return { message: "--loop and --specialist cannot be combined", ok: false };
+  }
   return {
     ok: true,
     value: {
       ...base === void 0 ? {} : { baseBranch: base },
       isKeepTemp: rest.includes(KEEP_TEMP_FLAG),
+      isLoop: rest.includes(LOOP_FLAG),
       isProgress: rest.includes(PROGRESS_FLAG),
       isSpecialist: rest.includes(SPECIALIST_FLAG),
       pr: Number(pr),
@@ -28183,10 +28193,11 @@ var findingOutcomes = [
   "polish",
   "open",
   "protected",
-  "scope-exceeded"
+  "scope-exceeded",
+  "deferred"
 ];
 var captureKinds = ["answer", "message", "prompt"];
-var auditRoutes = ["default", "light", "specialist"];
+var auditRoutes = ["default", "light", "loop", "specialist"];
 var recordRoutes = [...auditRoutes, "none"];
 var requirementSchema = external_exports.object({
   id: external_exports.string(),
@@ -28617,6 +28628,18 @@ var parseJson = (text) => {
     return void 0;
   }
 };
+var readStructuredReply = (schema, structured, text) => {
+  const fromStructured = schema.safeParse(structured);
+  if (structured !== void 0 && fromStructured.success) {
+    return fromStructured.data;
+  }
+  const openBrace = text.indexOf("{");
+  const closeBrace = text.lastIndexOf("}");
+  const fromText = schema.safeParse(
+    openBrace === -1 || closeBrace < openBrace ? void 0 : parseJson(text.slice(openBrace, closeBrace + 1))
+  );
+  return fromText.success ? fromText.data : void 0;
+};
 var git = (context, ...args) => context.effects.run("git", ["-C", context.root, ...args]);
 var showAt = (context, revision, file2) => {
   const shown = git(context, "show", `${revision}:${file2}`);
@@ -28793,8 +28816,12 @@ var modelDisplayName = (id) => {
   const version2 = minor === void 0 ? major : `${major}.${minor}`;
   return `${capitalized(family)} ${version2}`;
 };
-var isSpecialistRoute = (route) => route === "light" || route === "specialist";
+var isSpecialistRoute = (route) => route === "light" || route === "loop" || route === "specialist";
 var isSpecialistAudit = (summary) => isSpecialistRoute(summary.route) || summary.route === "none" && summary.isSpecialistRequested;
+var auditLabel = (summary) => {
+  if (summary.route === "loop") return "loop";
+  return isSpecialistAudit(summary) ? "specialist" : "default";
+};
 var totalCost = (summary) => summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
 var ABBREVIATIONS = /* @__PURE__ */ new Set(["cf", "e.g", "etc", "i.e", "vs"]);
 var endsSentence = (text, index) => {
@@ -29217,6 +29244,8 @@ var auditRecordSchema = external_exports.strictObject({
   schema: external_exports.literal(1),
   tier: external_exports.literal(tiers).optional(),
   verdict: external_exports.literal(recordVerdicts),
+  /** The run's wall time in seconds, as the summary comment reports it. */
+  wall_seconds: external_exports.number().int().nonnegative().optional(),
   written_at: external_exports.iso.datetime()
 });
 var recordDirectory = (mainRoot) => path15.join(mainRoot, ".gaia/local/protected/audit");
@@ -31622,6 +31651,7 @@ var findSeed = (context, { driver, records }) => {
   );
 };
 var findingKey = ({ file: file2, line, severity, summary }) => JSON.stringify([file2, line, severity, summary]);
+var isSpecialistSeedRoute = (route) => route === "specialist" || route === "loop";
 var whySeedUnusable = (seed, {
   isSpecialist,
   records
@@ -31634,7 +31664,7 @@ var whySeedUnusable = (seed, {
   )) {
     return "a newer record on this pull request than the one to start from leaves findings standing";
   }
-  return isSpecialist && seed.route !== "specialist" ? "the earlier record was not a specialist audit" : void 0;
+  return isSpecialist && !isSpecialistSeedRoute(seed.route) ? "the earlier record was not a specialist audit" : void 0;
 };
 var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
 var isTestFile = (file2) => TEST_FILE2.test(path28.posix.basename(file2));
@@ -31711,7 +31741,7 @@ var planTier = (context, { driver, isSpecialist }) => {
   if (reason !== void 0) return full(reason);
   const scope = {
     ancestor,
-    isSpecialistSeed: seed.route === "specialist",
+    isSpecialistSeed: isSpecialistSeedRoute(seed.route),
     paths,
     priorFindings: seed.findings,
     ...seed.pr_reviewed_head === void 0 ? {} : { prReviewedHead: seed.pr_reviewed_head }
@@ -33607,10 +33637,73 @@ var LEFT_STANDING = [
   "scope-exceeded"
 ];
 var recheckFindings = (findings) => findings.filter(
-  (finding) => isRecheckable(finding) || !finding.isSecurity && LEFT_STANDING.includes(finding.outcome)
+  (finding) => isRecheckable(finding) || !finding.isSecurity && (LEFT_STANDING.includes(finding.outcome) || finding.outcome === "deferred")
 ).map(toRecordFinding);
 var heldRunFindings = (findings) => findings.filter((finding) => !finding.isSecurity).map(toRecordFinding);
 var recheckRunFindings = (findings) => findings.filter(isRecheckable).map((finding) => toRecordFinding(finding));
+
+// src/audit/minor-rubric.ts
+var deferralCriterionText = {
+  1: "a rare edge case, or it needs an unusual environment",
+  2: "the fix needs a design decision the issue did not make",
+  3: "the fix reaches outside the pull request or into a protected or enforcement path",
+  4: "raised after the run had no fix round left, so fixing it would cost another audit run",
+  5: "raised by the last fix review on an earlier finding's fix, with no fix review left to check its own"
+};
+var isAuthoredMinor = (finding, isAuthored) => !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
+var driverCriterion = (finding, raisedIn) => {
+  if (finding.outcome === "protected" || finding.outcome === "scope-exceeded") {
+    return 3;
+  }
+  if (raisedIn === "last-fix-review") return 5;
+  if (raisedIn === "after-last-round") return 4;
+  return void 0;
+};
+var driverDeferral = (finding, raisedIn) => {
+  const criterion = driverCriterion(finding, raisedIn);
+  return criterion === void 0 ? void 0 : { by: "driver", criterion, reason: deferralCriterionText[criterion] };
+};
+var authoredOpenMinors = (context, findings) => {
+  const { loop } = context;
+  return loop === void 0 ? [] : findings.filter(
+    (finding) => finding.outcome === "open" && isAuthoredMinor(finding, loop.isAuthored)
+  );
+};
+var deferFinding = (context, finding, deferral) => {
+  finding.outcome = "deferred";
+  finding.deferral = deferral;
+  finding.notes.push(
+    `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`
+  );
+  logEvent(context, {
+    by: deferral.by,
+    criterion: deferral.criterion,
+    finding: finding.id,
+    kind: "deferred"
+  });
+};
+var deferByDriver = (context, findings, raisedIn) => {
+  for (const finding of findings) {
+    const deferral = driverDeferral(finding, raisedIn);
+    if (deferral !== void 0) deferFinding(context, finding, deferral);
+  }
+};
+var authoredLeftStanding = (findings, isAuthored) => findings.filter(
+  (finding) => !finding.isSecurity && (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome)) && isAuthored(finding)
+);
+var authoredStandingMinors = (findings, isAuthored) => authoredLeftStanding(findings, isAuthored).filter(
+  (finding) => !isCriticalOrMajor(finding)
+);
+var parkOnAuthoredLeftStanding = (findings, isAuthored) => {
+  const standing = authoredLeftStanding(findings, isAuthored);
+  const [first] = standing;
+  if (first === void 0) return;
+  throw new AuditStop(
+    "parked",
+    `a finding on the pull request's own lines was neither fixed nor deferred: ${publicName(first)}`,
+    standing
+  );
+};
 
 // src/audit/leftover-settle.ts
 var isProtectedCritical = (finding) => finding.outcome === "protected" && finding.severity === "Critical";
@@ -33689,11 +33782,28 @@ var parkOnLeftovers = (context) => {
     throw error62;
   }
 };
+var settleAuthored = (context, loop) => {
+  const accepts = context.state.everyAccept ?? [];
+  const isAuthored = (finding) => loop.isAuthored(finding) && !isAcceptedFinding(accepts, finding);
+  for (const minor of authoredStandingMinors(
+    context.state.findings,
+    isAuthored
+  )) {
+    const isInLastRound = loop.lastRoundFindings?.has(minor) ?? true;
+    deferByDriver(
+      context,
+      [minor],
+      isInLastRound ? "round" : "after-last-round"
+    );
+  }
+  parkOnAuthoredLeftStanding(context.state.findings, isAuthored);
+};
 var settleLeftovers = (context) => {
   const { findings, leftovers } = context.state;
   markRunSecurity(findings, runSecuritySet(findings));
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
+  if (context.loop !== void 0) settleAuthored(context, context.loop);
   for (const finding of findings) {
     if (finding.outcome === "open") finding.outcome = "recorded";
     if (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome)) {
@@ -34146,18 +34256,7 @@ var JUDGE_OUTPUT_SCHEMA = external_exports.toJSONSchema(judgeOutputSchema);
 var judgeReplySchema = judgeOutputSchema.extend({ decision: external_exports.string() }).partial();
 var RULING_REASONING_LIMIT = 600;
 var isFixReviewFinding = (finding) => finding.source.includes("fix-review");
-var readReply = (structured, text) => {
-  const fromStructured = judgeReplySchema.safeParse(structured);
-  if (structured !== void 0 && fromStructured.success) {
-    return fromStructured.data;
-  }
-  const openBrace = text.indexOf("{");
-  const closeBrace = text.lastIndexOf("}");
-  const fromText = judgeReplySchema.safeParse(
-    openBrace === -1 || closeBrace < openBrace ? void 0 : parseJson(text.slice(openBrace, closeBrace + 1))
-  );
-  return fromText.success ? fromText.data : {};
-};
+var readReply = (structured, text) => readStructuredReply(judgeReplySchema, structured, text) ?? {};
 var MINIMUM_QUOTED_LENGTH = 12;
 var briefRequirements = (context) => context.state.requirements.map(({ id, text }) => ({ id, text: text.trim() }));
 var quotedIn = (text, requirements) => {
@@ -35037,6 +35136,11 @@ var followRedirect = async (flow, finding, approach) => {
   }
   if (isProtectedCritical(finding)) parkProtectedCritical([finding]);
   const found = await reviewFix(flow, `${label}-fix-review`, fix);
+  deferByDriver(
+    flow.context,
+    authoredOpenMinors(flow.context, found),
+    "last-fix-review"
+  );
   const standing = confirmedFindings([.../* @__PURE__ */ new Set([...found, finding])]);
   const [stands] = standing;
   if (stands !== void 0) {
@@ -35077,12 +35181,16 @@ var fixReview = async (flow, { label, maximumFixReviews }, { fix, review }) => {
   const step = maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
   const found = await reviewFix(flow, step, fix);
   const major = confirmedForRepair(context, found);
-  if (major.length === 0 || review === maximumFixReviews) return void 0;
-  return fixAndHold(
-    flow,
-    step,
-    confirmedForRepair(context, context.state.findings)
-  );
+  const minors = authoredOpenMinors(context, found);
+  if (review === maximumFixReviews) {
+    deferByDriver(context, minors, "last-fix-review");
+    return void 0;
+  }
+  if (major.length === 0 && minors.length === 0) return void 0;
+  return fixAndHold(flow, step, [
+    ...confirmedForRepair(context, context.state.findings),
+    ...minors
+  ]);
 };
 var boundedFix = async (flow, findings, bound) => {
   const { label, maximumFixReviews } = bound;
@@ -35119,12 +35227,18 @@ var prReviewPath = async (flow) => {
     finding.outcome = "recorded";
   }
   await challenge(flow, openFindings(unchallenged));
+  const minors = authoredOpenMinors(context, found);
   for (const finding of openFindings(found)) {
-    if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
+    if (!isCriticalOrMajor(finding) && !minors.includes(finding)) {
+      finding.outcome = "recorded";
+    }
   }
   const major = confirmedFindings(found);
-  if (major.length > 0) {
-    await boundedFix(flow, major, { label: "pr-review", maximumFixReviews: 1 });
+  if (major.length > 0 || minors.length > 0) {
+    await boundedFix(flow, [...major, ...minors], {
+      label: "pr-review",
+      maximumFixReviews: 1
+    });
   }
 };
 var lightRoute = async (flow, findings) => {
@@ -35192,6 +35306,16 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
   await prReviewPath(flow);
   await finishFlow(flow);
 };
+var specialistRounds = async (flow, findings) => {
+  const { context } = flow;
+  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
+  await challenge(flow, unjudged(context, findings));
+  await boundedFix(flow, findings, {
+    label: "review",
+    maximumFixReviews: MAXIMUM_FIX_REVIEWS
+  });
+  await prReviewPath(flow);
+};
 var runFlow = async (context, steps = flowSteps) => {
   const flow = { context, heldOut: [], steps };
   const routed = steps.routeAudit(context);
@@ -35207,13 +35331,7 @@ var runFlow = async (context, steps = flowSteps) => {
   context.state.reviewedHead = context.preAuditHead;
   const isLightDone = routed.route === "light" && await lightRoute(flow, findings);
   if (!isLightDone) {
-    settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
-    await challenge(flow, unjudged(context, findings));
-    await boundedFix(flow, findings, {
-      label: "review",
-      maximumFixReviews: MAXIMUM_FIX_REVIEWS
-    });
-    await prReviewPath(flow);
+    await specialistRounds(flow, findings);
   }
   await finishFlow(flow);
 };
@@ -35318,6 +35436,229 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   settleLeftovers(context);
 };
 
+// src/audit/authored-lines.ts
+var ADDED_HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm;
+var addedLineRanges = (diff) => [...diff.matchAll(ADDED_HUNK)].map((hunk) => {
+  const first = Number(hunk[1]);
+  const count = hunk[2] === void 0 ? 1 : Number(hunk[2]);
+  return { first, last: first + count - 1 };
+}).filter((range) => range.last >= range.first);
+var authoredLines = (context) => {
+  const diffs = /* @__PURE__ */ new Map();
+  const fileDiff = (revision, file2) => {
+    const key = `${revision}\0${file2}`;
+    if (!diffs.has(key)) {
+      const result = git(
+        context,
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--unified=0",
+        `${context.base}...${revision}`,
+        "--",
+        file2
+      );
+      diffs.set(
+        key,
+        result.exitCode === 0 ? {
+          isChanged: result.stdout.trim() !== "",
+          ranges: addedLineRanges(result.stdout)
+        } : void 0
+      );
+    }
+    return diffs.get(key);
+  };
+  return (finding) => {
+    if (finding.isSibling === true || finding.source === "sibling") {
+      return false;
+    }
+    if (finding.file === PR_BODY_FILE || finding.file === "") return false;
+    const diff = fileDiff(
+      finding.raisedAt ?? "HEAD",
+      finding.trackedFile ?? finding.file
+    );
+    if (diff === void 0) return true;
+    const { line } = finding;
+    if (line === void 0) return diff.isChanged;
+    return diff.ranges.some(({ first, last }) => line >= first && line <= last);
+  };
+};
+
+// src/audit/judge-minors.ts
+var minorDecisions = [
+  "defer-design",
+  "defer-edge",
+  "out-of-model",
+  "redirect"
+];
+var minorRulingsSchema = external_exports.object({
+  rulings: external_exports.array(
+    external_exports.object({
+      approach: external_exports.string(),
+      decision: external_exports.literal(minorDecisions),
+      evidence: external_exports.string(),
+      id: external_exports.string(),
+      reasoning: external_exports.string()
+    })
+  )
+});
+var MINOR_RULINGS_SCHEMA = external_exports.toJSONSchema(minorRulingsSchema);
+var isStanding2 = (context, ruling) => ruling.decision !== "out-of-model" || citesResolvableFileLine(context, ruling.evidence);
+var judgeMinors = async (context, findings) => {
+  if (findings.length === 0) return [];
+  const result = await callStep(context, {
+    jsonSchema: MINOR_RULINGS_SCHEMA,
+    kind: "judge",
+    label: "Judge: unfixed Minors",
+    model: "opus",
+    prompt: readPrompt(context, "judge-minors", {
+      BRIEF_FILE: context.briefFile,
+      FINDINGS: JSON.stringify(
+        findings.map((finding) => ({
+          failure_scenario: finding.failureScenario,
+          file: finding.file,
+          id: finding.id,
+          line: finding.line,
+          notes: finding.notes,
+          summary: finding.summary
+        })),
+        void 0,
+        2
+      )
+    }),
+    shape: "readOnly",
+    step: freshStep(context, "judge-minors")
+  });
+  if (!result.isOk) return [];
+  const replies = readStructuredReply(minorRulingsSchema, result.structured, result.result)?.rulings ?? [];
+  const rulings = replies.flatMap((reply) => {
+    const finding = findings.find((candidate2) => candidate2.id === reply.id);
+    return finding === void 0 ? [] : [{ ...reply, finding }];
+  });
+  const standing = [
+    ...new Map(
+      rulings.filter((ruling) => isStanding2(context, ruling)).map((ruling) => [ruling.finding, ruling])
+    ).values()
+  ];
+  for (const { decision, finding, reasoning } of standing) {
+    context.state.rulings.push({
+      findingId: finding.id,
+      securityText: `Judge on a security finding: ${decision}.`,
+      text: `Judge on ${finding.id} (${findingLocation(finding)}): ${decision}. ${reasoning.slice(0, VERDICT_TEXT_LIMIT)}`
+    });
+    logEvent(context, { decision, finding: finding.id, kind: "judge-minor" });
+  }
+  return standing;
+};
+
+// src/audit/loop-flow.ts
+var loopSteps = { ...flowSteps, authoredLines, judgeMinors };
+var JUDGE_DEFERRALS = {
+  "defer-design": 2,
+  "defer-edge": 1
+};
+var REDIRECT_LABEL = "judge-redirect-minors";
+var followMinorRedirects = async (flow, redirected) => {
+  const fix = await fixAndHold(flow, REDIRECT_LABEL, redirected);
+  if (!fix.isCommitted) return;
+  const found = await reviewFix(flow, `${REDIRECT_LABEL}-fix-review`, fix);
+  const [stands] = confirmedFindings(found);
+  if (stands !== void 0) {
+    throw new AuditStop(
+      "parked",
+      `a confirmed ${stands.severity} stands after the judge's redirect of the unfixed Minors: ${publicName(stands)}`,
+      confirmedFindings(found)
+    );
+  }
+  deferByDriver(
+    flow.context,
+    authoredOpenMinors(flow.context, found).filter(
+      (finding) => !redirected.includes(finding)
+    ),
+    "last-fix-review"
+  );
+};
+var settleUnfixedMinors = async (flow, loop) => {
+  const { context, steps } = flow;
+  const unfixed = authoredStandingMinors(
+    context.state.findings,
+    loop.isAuthored
+  );
+  deferByDriver(context, unfixed, "round");
+  const rulings = await steps.judgeMinors(
+    context,
+    unfixed.filter((finding) => finding.outcome !== "deferred")
+  );
+  const redirected = [];
+  for (const { approach, decision, finding, reasoning } of rulings) {
+    const reason = firstSentence(reasoning);
+    if (decision === "out-of-model") {
+      finding.outcome = "refuted";
+      finding.refutation = { by: "Judge", reason };
+    } else if (decision === "redirect") {
+      finding.direction = approach;
+      finding.outcome = "open";
+      redirected.push(finding);
+    } else {
+      deferFinding(context, finding, {
+        by: "judge",
+        criterion: JUDGE_DEFERRALS[decision],
+        reason
+      });
+    }
+  }
+  if (redirected.length > 0) await followMinorRedirects(flow, redirected);
+};
+var markAuthorship = (context, loop) => {
+  for (const finding of context.state.findings) {
+    if (!finding.isSecurity) finding.isAuthored = loop.isAuthored(finding);
+  }
+};
+var lastRoundAndFinish = async (flow, loop) => {
+  await settleUnfixedMinors(flow, loop);
+  loop.lastRoundFindings = new Set(flow.context.state.findings);
+  await finishFlow(flow);
+};
+var withLoop = async (context, { reason, steps }, body) => {
+  const loop = { isAuthored: steps.authoredLines(context) };
+  context.state.route = "loop";
+  context.state.routeReason = reason;
+  logEvent(context, { kind: "route", reason, route: "loop" });
+  try {
+    await body({ context: { ...context, loop }, heldOut: [], steps }, loop);
+  } finally {
+    markAuthorship(context, loop);
+  }
+};
+var runLoopFlow = async (context, steps = loopSteps) => withLoop(
+  context,
+  { reason: "the full review-and-fix loop was asked for (--loop)", steps },
+  async (flow, loop) => {
+    const { range, scope } = firstReviewRange(flow.context, {
+      isSpecialist: true
+    });
+    const findings = await steps.runReview(
+      flow.context,
+      { label: "Review", scope, step: "review" },
+      range
+    );
+    context.state.reviewedHead = context.preAuditHead;
+    await specialistRounds(flow, findings);
+    await lastRoundAndFinish(flow, loop);
+  }
+);
+var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withLoop(
+  context,
+  {
+    reason: "a person accepted every finding the last park stopped on; the stages it cut short run now in the full loop",
+    steps
+  },
+  async (flow, loop) => {
+    await prReviewPath(flow);
+    await lastRoundAndFinish(flow, loop);
+  }
+);
+
 // src/audit/prose-tier.ts
 var runProseTier = async (context, steps = flowSteps) => {
   const plan = context.state.tier;
@@ -35352,6 +35693,19 @@ var autonomyFacts = (context) => {
     isActive: words.includes("active"),
     isHeadless: words.includes("headless")
   };
+};
+var selectFlow = ({
+  isAcceptedPark,
+  isLoop,
+  isSpecialist,
+  tier
+}) => {
+  if (isAcceptedPark) {
+    return isLoop ? runLoopStagesAfterAcceptedPark : runStagesAfterAcceptedPark;
+  }
+  if (tier === "prose") return runProseTier;
+  if (isLoop) return runLoopFlow;
+  return isSpecialist ? runFlow : runDefaultFlow;
 };
 var auditFlow = async (session) => {
   const { call, effects, options, preflight, stage: stage2, state, temporaryRoot } = session;
@@ -35428,7 +35782,7 @@ var auditFlow = async (session) => {
   if (accepted === void 0) {
     state.tier = planTier(context, {
       driver: options.recordedDriver ?? options.driver,
-      isSpecialist: options.isSpecialist
+      isSpecialist: options.isSpecialist || options.isLoop
     });
   }
   appendEvent(effects, preflight.auditFolder, {
@@ -35438,9 +35792,14 @@ var auditFlow = async (session) => {
     tier: state.tier?.tier ?? "full",
     ...state.tier === void 0 || state.tier.tier === "full" ? {} : { ancestor: state.tier.ancestor }
   });
-  const flow = state.tier?.tier === "prose" ? runProseTier : options.isSpecialist ? runFlow : runDefaultFlow;
+  const flow = selectFlow({
+    isAcceptedPark: accepted !== void 0,
+    isLoop: options.isLoop,
+    isSpecialist: options.isSpecialist,
+    tier: state.tier?.tier
+  });
   try {
-    await (accepted === void 0 ? flow(context) : runStagesAfterAcceptedPark(context));
+    await flow(context);
   } finally {
     releaseExcluded(context);
   }
@@ -36486,6 +36845,34 @@ var refutedSection = (findings) => {
   return rows.length === 0 ? [] : ["### Refuted", "", ...rows, ""];
 };
 
+// src/audit/comment-deferred.ts
+var DEFERRED_HEADING = "## Deferred (tracked)";
+var deferredSection = (findings) => {
+  const deferred = findings.flatMap(
+    (finding) => !finding.isSecurity && finding.outcome === "deferred" && finding.deferral !== void 0 ? [{ deferral: finding.deferral, finding }] : []
+  );
+  if (deferred.length === 0) return [];
+  return [
+    DEFERRED_HEADING,
+    "",
+    ...deferred.flatMap(({ deferral: { by, criterion }, finding }) => {
+      const reason = `criterion ${criterion}, by the ${by}: ${deferralCriterionText[criterion]}`;
+      const key = `class=audit-deferred path=${listText(finding.file) || "-"} line=${finding.line ?? 0}`;
+      return findingRow(
+        finding,
+        ` (${reason}) <!-- gaia-debt-key: v1 ${key} -->`,
+        false
+      );
+    }),
+    ""
+  ];
+};
+var loopFindingFields = (finding) => {
+  const authored = finding.isAuthored === true ? "yes" : "no";
+  const deferred = finding.deferral === void 0 ? "" : ` deferred=${finding.deferral.criterion}`;
+  return ` authored=${authored}${deferred}`;
+};
+
 // src/audit/record-tier-fields.ts
 var carriedFindings2 = (published) => {
   const plan = published.tier;
@@ -36905,10 +37292,7 @@ var bulletSection = (heading, items) => items.length === 0 ? [] : [heading, "", 
 var FINDING_LINE_PREFIX = "<!-- gaia-audit-finding:";
 var EMPTY_FIELD_VALUE = "none";
 var keyValue = (text) => defuseMarkup(text.trim().replaceAll(/\s+/g, "-")).replaceAll(" ", "_") || EMPTY_FIELD_VALUE;
-var runLine = (summary) => {
-  const audit = isSpecialistAudit(summary) ? "specialist" : "default";
-  return `<!-- gaia-audit-run: v1 audit=${audit} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
-};
+var runLine = (summary) => `<!-- gaia-audit-run: v1 audit=${auditLabel(summary)} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
 var renderFindingsBlock = (summary) => {
   const visible = summary.findings.filter((finding) => !finding.isSecurity);
   const diverted = summary.findings.length - visible.length;
@@ -36916,7 +37300,7 @@ var renderFindingsBlock = (summary) => {
     FINDINGS_START,
     runLine(summary),
     ...visible.map(
-      (finding) => `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0} -->`
+      (finding) => `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0}${auditLabel(summary) === "loop" ? loopFindingFields(finding) : ""} -->`
     ),
     `<!-- gaia-audit-diverted: ${diverted} -->`,
     FINDINGS_END
@@ -36977,6 +37361,7 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
     ],
     // A park lists it under the open requirement questions.
     ...isClean && hasSecurityQuestion(summary) ? [SECURITY_QUESTION_NOTE, ""] : [],
+    ...deferredSection(summary.findings),
     renderLeftovers(summary.leftovers),
     "",
     renderFindingsBlock(summary)
@@ -37469,6 +37854,7 @@ var publishVerdict = (context, summary) => {
       schema: 1,
       ...tierFields(published),
       verdict,
+      wall_seconds: published.wallSeconds,
       written_at: effects.now().toISOString()
     });
   };
@@ -37594,7 +37980,7 @@ var EXIT = {
   parked: 3,
   refused: 2
 };
-var USAGE = "usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n";
+var USAGE = "usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n";
 var offerLine2 = (state) => {
   const signal = state.specialistAuditSignal;
   if (state.route !== "default" || signal === void 0) return void 0;

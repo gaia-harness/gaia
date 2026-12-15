@@ -27,7 +27,7 @@ import {
 export type NarrowPlan = {
   /** The head the seed's review read: the delta starts here. */
   ancestor: string;
-  /** The seed's run took the specialist route. */
+  /** The seed's run ran the specialist route's stages: that route, or the full loop. */
   isSpecialistSeed: boolean;
   /** The paths changed since `ancestor` that the branch's own diff holds. */
   paths: string[];
@@ -210,6 +210,9 @@ const findSeed = (
 const findingKey = ({file, line, severity, summary}: RecordFinding): string =>
   JSON.stringify([file, line, severity, summary]);
 
+const isSpecialistSeedRoute = (route: AuditRecord['route']): boolean =>
+  route === 'specialist' || route === 'loop';
+
 /** Why this run cannot narrow from `seed`, if it cannot. */
 const whySeedUnusable = (
   seed: AuditRecord,
@@ -236,7 +239,7 @@ const whySeedUnusable = (
   }
 
   // A specialist reads what a default run did not.
-  return isSpecialist && seed.route !== 'specialist' ?
+  return isSpecialist && !isSpecialistSeedRoute(seed.route) ?
       'the earlier record was not a specialist audit'
     : undefined;
 };
@@ -381,7 +384,7 @@ export const planTier = (
 
   const scope = {
     ancestor,
-    isSpecialistSeed: seed.route === 'specialist',
+    isSpecialistSeed: isSpecialistSeedRoute(seed.route),
     paths,
     priorFindings: seed.findings,
     ...(seed.pr_reviewed_head === undefined ?

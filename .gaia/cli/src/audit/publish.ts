@@ -276,6 +276,7 @@ export const publishVerdict = (
       schema: 1,
       ...tierFields(published),
       verdict,
+      wall_seconds: published.wallSeconds,
       written_at: effects.now().toISOString(),
     });
   };

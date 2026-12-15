@@ -297,7 +297,9 @@ export const recheckFindings = (
     .filter(
       (finding) =>
         isRecheckable(finding) ||
-        (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome))
+        (!finding.isSecurity &&
+          (LEFT_STANDING.includes(finding.outcome) ||
+            finding.outcome === 'deferred'))
     )
     .map(toRecordFinding);
 

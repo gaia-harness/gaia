@@ -18,10 +18,11 @@ import {isCriticalOrMajor} from './state.js';
 
 // The location an accepted residual row shows (`renderLeftovers`): a finding
 // with no file or line reads `-:0` here as it does there.
-const rowLocation = (finding: Finding): string =>
+export const rowLocation = (finding: Finding): string =>
   `${finding.file || '-'}:${finding.line ?? 0}`;
 
-const findingRow = (
+/** One finding's row in the comment's lists, ending in `tail`. */
+export const findingRow = (
   finding: Finding,
   tail: string,
   isFolded: boolean
