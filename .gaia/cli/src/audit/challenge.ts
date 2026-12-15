@@ -10,6 +10,7 @@ import {
   requireCitation,
   VERDICT_TEXT_LIMIT,
 } from './citation.js';
+import {threatModelFile} from './machinery.js';
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, logEvent, severities} from './state.js';
@@ -211,6 +212,7 @@ const challengeOne = async (
       SCENARIO: finding.failureScenario,
       SEVERITY: finding.severity,
       SUMMARY: finding.summary,
+      THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
     }),
     shape: 'agentRead',
     step: freshStep(context, `challenge-${publicStem(context, finding)}`),

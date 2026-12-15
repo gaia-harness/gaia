@@ -29100,7 +29100,8 @@ var challengeOne = async (context, finding, options) => {
       RANGE: `${context.base}...HEAD`,
       SCENARIO: finding.failureScenario,
       SEVERITY: finding.severity,
-      SUMMARY: finding.summary
+      SUMMARY: finding.summary,
+      THREAT_MODEL_FILE: threatModelFile(context.machineryRoot)
     }),
     shape: "agentRead",
     step: freshStep(context, `challenge-${publicStem(context, finding)}`)
@@ -34610,6 +34611,7 @@ var rule = async (context, { finding, isConflict, why }) => {
       ),
       FIXES: fixes,
       REVIEWS: JSON.stringify(reviews, void 0, 2),
+      THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
       WHY: why
     }),
     shape: "readOnly",
@@ -35832,8 +35834,8 @@ var contextOnlyNote = ({
 }) => {
   const references = listAnd(contextOnlyIssues.map((number4) => `#${number4}`));
   const issuesNote = contextOnlyIssues.length === 0 ? "" : ` ${contextOnlyIssues.length === 1 ? "Issue" : "Issues"} ${references} ${contextOnlyIssues.length === 1 ? "was" : "were"} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
-  const droppedNote2 = contextOnlyDropped === 0 ? "" : ` ${plural2(contextOnlyDropped, "requirement")} with a source or text the audit cannot trust ${contextOnlyDropped === 1 ? "was" : "were"} dropped.`;
-  return `${issuesNote}${droppedNote2}`;
+  const droppedNote3 = contextOnlyDropped === 0 ? "" : ` ${plural2(contextOnlyDropped, "requirement")} with a source or text the audit cannot trust ${contextOnlyDropped === 1 ? "was" : "were"} dropped.`;
+  return `${issuesNote}${droppedNote3}`;
 };
 var emptySourcesText = (sources) => {
   const items = [

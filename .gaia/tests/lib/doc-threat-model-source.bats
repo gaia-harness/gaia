@@ -4,7 +4,7 @@
 # the audited branch. Every instruction file under .claude/ and .gaia/audit/
 # that names wiki/concepts/Machinery Threat Model.md reads it itself unless it
 # is exempted or reads the driver's copy (both listed below), and the challenger
-# and judge also read the machinery line of review.md, so this runs the
+# and judge read the machinery line of review.md themselves, so this runs the
 # merge-base and show commands each one is told to run against a branch that
 # forged both. The driver's copy is proven against the same forgeries in
 # .gaia/cli/src/audit/__tests__/machinery.test.ts (`the threat model page`).
@@ -110,8 +110,10 @@ EXEMPT_READERS='.claude/agents/audit-refuter.md
 .gaia/audit/checklists/maintainer-shell.md'
 
 # Prompts that read the copy the driver takes from the default branch's merge
-# base, filled in for {{THREAT_MODEL_FILE}}, and run no read of their own.
-DRIVER_READERS='.gaia/audit/prompts/review.md'
+# base, filled in for {{THREAT_MODEL_FILE}}, and run no read of the page.
+DRIVER_READERS='.gaia/audit/prompts/challenger.md
+.gaia/audit/prompts/judge.md
+.gaia/audit/prompts/review.md'
 
 # Every tracked instruction file that names the page, exempted or not.
 page_readers() {
@@ -149,8 +151,8 @@ page_readers() {
     file="$REPO_ROOT/$reader"
     grep -qF -- '{{THREAT_MODEL_FILE}}' "$file" ||
       { echo "$reader does not read the driver's copy" >&2; return 1; }
-    git_commands "$file" | grep -E 'merge-base|show' &&
-      { echo "$reader runs a read of its own" >&2; return 1; }
+    git_commands "$file" | grep -F -- "$PAGE" &&
+      { echo "$reader runs a read of the page" >&2; return 1; }
     grep -qF -- 'never from the audited branch' "$file" ||
       { echo "$reader does not forbid the branch's copy" >&2; return 1; }
     grep -qF -- 'when that file does not exist, nothing is out of model' "$file" ||
@@ -215,7 +217,7 @@ page_readers() {
 }
 
 @test "the challenger, judge and triage rule still read the merge base when origin/HEAD is not set" {
-  local branch reader
+  local branch reader shown
   for branch in main master; do
     forged_branch "$BATS_TEST_TMPDIR/$branch" 'BASE page' "$branch" no-head || return 1
 
@@ -223,7 +225,9 @@ page_readers() {
       .gaia/audit/prompts/challenger.md \
       .gaia/audit/prompts/judge.md \
       .claude/maintainers/harness-triage-threshold.md; do
-      run read_as_instructed "$REPO_ROOT/$reader" "$BATS_TEST_TMPDIR/$branch" "$PAGE"
+      shown="$LINE_FILE"
+      [ "$reader" = .claude/maintainers/harness-triage-threshold.md ] && shown="$PAGE"
+      run read_as_instructed "$REPO_ROOT/$reader" "$BATS_TEST_TMPDIR/$branch" "$shown"
       [ "$status" -eq 0 ] || { echo "$reader, origin/$branch: $output" >&2; return 1; }
       [ "$output" = 'BASE page' ] || { echo "$reader read: $output" >&2; return 1; }
     done
