@@ -16,9 +16,9 @@
 #
 # Knip reads the working tree, not a commit. It runs for the pushed sha that is
 # HEAD while no tracked file is modified; any other pushed sha whose change
-# needs knip prints SKIP, as does a package holding an untracked file (knip
-# would read a file the push does not carry) or whose knip is not installed,
-# and CI's knip is then the check.
+# needs knip prints SKIP, as does a run with no pnpm on PATH and a package
+# holding an untracked file (knip would read a file the push does not carry) or
+# whose knip is not installed, and CI's knip is then the check.
 #
 # Exit: 0 knip passed or had nothing to check; 1 knip reported a finding (its
 # output is above); 2 usage error.

@@ -15,7 +15,7 @@ In this repo a fix commit lands first.
 The verification (`bash .gaia/tests/verify-harness.sh branch`) runs next, then the first audit by `wiki/concepts/PR Merge Workflow.md` (`#### Run it`); a later commit follows `#### Before the first audit: verify your own work` in the same page.
 <!-- gaia:maintainer-only:end -->
 
-A residual this step settles defers a Minor on the branch's own test (`finding` builds every verdict as a Minor) by `wiki/concepts/Audit Disposition and Debt Fix.md` (`## Findings on lines the branch wrote`), so each `settle --as residual` passes `--criterion <n>`, the rubric criterion that holds; the script refuses any other value and records the criterion in the residual's reason.
+A residual this step settles defers a Minor on the branch's own test (`finding` builds every verdict as a Minor) by `wiki/concepts/Audit Disposition and Debt Fix.md` (`## Findings on lines the branch wrote`), so each `settle --as residual` passes `--criterion <n>`, the rubric criterion that holds; the script refuses a value outside 1 to 5 and records the criterion in the residual's reason.
 
 `<RESOLVED_ROOT>` is the working root. `<RUN_FOLDER>` is the run folder `.claude/doctrine/execution.md` names, at its main-checkout absolute path. Scratch files live in the session's scratchpad directory.
 
