@@ -3,8 +3,8 @@
 # Tests for .gaia/scripts/push-knip.sh over a scratch repository with a bare
 # origin. A stub pnpm on PATH logs the directory each knip ran in. Each line
 # of a package's control files is one finding, an unused export named by the
-# line, or `<issue type> <parent> <name>` for a member: `knip-findings` is
-# ignored, and the merge-base worktree's link to it is skipped, so it models a
+# line, `<issue type> <parent> <name>` for a member, or `cycles <file> <file>...`
+# for a circular dependency: `knip-findings` is ignored, and the merge-base worktree's link to it is skipped, so it models a
 # finding only the branch has; `knip-tracked-findings` is committed, so the
 # merge-base worktree carries it too. With any line the stub
 # prints them as knip's output, writes them as knip's JSON report, and exits 1;
