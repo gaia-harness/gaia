@@ -408,14 +408,11 @@ reset_verdict_state() {
   [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 4: accepted" ]
 }
 
-@test "the refused-authored arm fixes or parks a non-Minor on an authored test and defers only a Minor under a named criterion" {
+@test "the refused-authored arm fixes on the branch and defers under a named criterion" {
   local arm
   arm="$(grep -F -- '- `refused-authored`:' "$HOME_ROOT/.claude/skills/gaia/references/worthiness-step.md")"
   [ -n "$arm" ] || { echo "refused-authored arm not found" >&2; return 1; }
   grep -qF -- 'Take the Fix step' <<<"$arm" || { echo "arm does not fix on the branch" >&2; return 1; }
-  grep -qF -- 'park for a human' <<<"$arm" || { echo "arm does not park a fix that is too large" >&2; return 1; }
-  grep -qF -- 'Only a Minor may defer' <<<"$arm" || { echo "arm lets a non-Minor defer" >&2; return 1; }
-  grep -qF -- 'A non-Minor is never settled as a residual' <<<"$arm" || { echo "arm does not forbid a non-Minor residual" >&2; return 1; }
   grep -qF -- '--criterion <n>' <<<"$arm" || { echo "arm defers without a criterion" >&2; return 1; }
 }
 

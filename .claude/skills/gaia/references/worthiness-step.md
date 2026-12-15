@@ -73,7 +73,7 @@ Read the stdout word; a non-zero exit does not stop the step. One arm per word:
 
 - `filed` or `matched`: `settle --as filed`.
 - `diverted`: `settle --as filed`, so the test never re-files and never writes a second local record.
-- `refused-authored`: the site proved branch-authored, so the verdict is never filed. Take the Fix step for it when the rubric fixes it. When the fix is too large, park for a human (`.gaia/scripts/autonomy-park.sh`, or ask with a human present) and settle nothing. Only a Minor may defer: `settle --as residual --first-line <firstLine> --reason <artifact> --criterion <n>`, from the element, with the criterion 1 to 5 that holds. A non-Minor is never settled as a residual.
+- `refused-authored`: the site proved branch-authored, so the verdict is never filed. Take the Fix step for it when the rubric fixes it. Otherwise `settle --as residual --first-line <firstLine> --reason <artifact> --criterion <n>`, from the element, with the criterion 1 to 5 that holds.
 - `failed`, `absent` or `transient`: list it in the caller's summary and leave it unsettled.
 
 ### 7. Report
