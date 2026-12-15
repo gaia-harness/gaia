@@ -65,7 +65,7 @@ for pushed_sha in "$@"; do
   changed_paths=""
   change_known=0
   if merge_base="$(gaia_authorship_merge_base "$root" "$pushed_sha")"; then
-    changed_paths="$(git -C "$root" diff --name-only --no-renames "$merge_base" "$pushed_sha" -- 2>/dev/null)" && change_known=1
+    changed_paths="$(git -C "$root" diff --name-only -z --no-renames "$merge_base" "$pushed_sha" -- 2>/dev/null | tr '\0' '\n'; exit "${PIPESTATUS[0]}")" && change_known=1
   fi
   for index in "${!knip_directories[@]}"; do
     directory="${knip_directories[index]}"

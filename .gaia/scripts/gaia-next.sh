@@ -172,7 +172,7 @@ protected_path_named() {
   # none exists, and this one skips any entry holding a glob character.
   local entry
   gaia_safe_read_lines "$PROTECTED_GLOBS"
-  for entry in "${GAIA_SAFE_LINES[@]}"; do
+  for entry in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     case "$entry" in
       *' '*) ;;
       *) continue ;;
