@@ -4,11 +4,12 @@
  * file (its tests and direct callers), a file its finding names, a file swept
  * for a shared name the entry renamed, its follow-through
  * (`fix-follow-through.ts`), the release companions (`fix-companions.ts`)
- * and, in the maintainer repository, a `linguist-generated` file beside an
- * in-budget change to the `src/` folder beside it. A finding that names no file (a final-gate repair
- * among them) takes the pull request's changed files and those the run's
- * committed fixes changed in place of one. A path in any budgeted finding's
- * budget is in the fix's budget, whichever entry lists it.
+ * and, in the maintainer repository, a `linguist-generated` file when the fix
+ * changes an in-budget path in the `src/` folder beside it. A finding that
+ * names no file (a final-gate repair among them) takes the pull request's
+ * changed files and those the run's committed fixes changed in place of one.
+ * A path in any budgeted finding's budget is in the fix's budget, whichever
+ * entry lists it.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
@@ -164,8 +165,8 @@ const readEntries = (
   );
 };
 
-// The paths among `paths` whose git attributes mark them `linguist-generated`.
-// A failed lookup lists none, so a generated file stays out of budget.
+// A failed lookup lists none, so a generated file must pass the ordinary
+// budget, which fails toward a park.
 const generatedPaths = (
   context: FlowContext,
   paths: readonly string[]
@@ -265,8 +266,7 @@ const overruns = (
     }
   };
   // In the maintainer repository `.gitattributes` marks the CLI bundles the
-  // pre-commit hook rebuilds `linguist-generated`. A rebuild lands in the fix
-  // when the fix changes the bundle's source, the `src/` folder beside it.
+  // pre-commit hook rebuilds `linguist-generated`.
   const generated =
     context.isMaintainerRepo ? generatedPaths(context, changed) : [];
   const sources = changed.filter((file) => !generated.includes(file));
