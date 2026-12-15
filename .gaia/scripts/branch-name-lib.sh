@@ -4,7 +4,7 @@
 #
 # The one definition of how GAIA names the branches it creates, in both
 # directions: minting a name (gaia_branch_name) and reading one back
-# (gaia_branch_classify, gaia_branch_members). Every
+# (gaia_branch_classify, gaia_branch_members, gaia_branch_issue). Every
 # reader that recovers meaning from a branch name reads it through here, except
 # local-janitor.sh and the wiki CLI, which match the wiki landing shapes with
 # their own patterns, and
@@ -75,6 +75,12 @@
 #   Prints the issue numbers a `debt` branch names, one per line: every member
 #   of a batch, or the leading issue of a single. Prints nothing for any other
 #   branch. Returns 0.
+#
+# gaia_branch_issue <branch>
+#   Prints the issue number an ad-hoc `<type>/<issue>-<slug>` branch leads
+#   with, the shape `name adhoc --issue` mints. Prints nothing for every other
+#   kind and for an ad-hoc name with no leading number. A hand-named branch
+#   whose slug starts with digits reads as naming that issue. Returns 0.
 #
 # gaia_branch_list [directory]
 #   Prints every local branch and every remote-tracking branch of the
@@ -267,6 +273,24 @@ gaia_branch_members() {
       *) unit="" ;;
     esac
   done
+  return 0
+}
+
+gaia_branch_issue() {
+  local LC_ALL=C
+  local name type rest
+  _gaia_branch_set_class "${1-}"
+  [ "$_gaia_branch_mode" = "adhoc" ] || return 0
+  name="$_gaia_branch_normalized_name"
+  case "$name" in */*) ;; *) return 0 ;; esac
+  type="${name%%/*}"
+  rest="${name#*/}"
+  case "$type" in "" | *[!a-z]*) return 0 ;; esac
+  _gaia_branch_set_leading_digits "$rest"
+  [ -n "$_gaia_branch_digits" ] || return 0
+  case "${rest#"$_gaia_branch_digits"}" in
+    -?*) printf '%s\n' "$_gaia_branch_digits" ;;
+  esac
   return 0
 }
 

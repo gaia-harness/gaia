@@ -69,9 +69,17 @@ verdict() {
   [ "$output" = "50" ]
 }
 
-@test "branch arm: a non-debt branch naming a number keeps nothing" {
-  claims 11
-  printf 'fix/11-thing\nplan/spec-011-x\nchore/11-x-2026-09-20-0000\n' >"$TEST_DIRECTORY/branches"
+@test "branch arm: an ad-hoc <type>/<n>-<slug> branch keeps its issue, a number elsewhere in the name does not" {
+  claims 11 12 13
+  printf 'fix/11-thing\nplan/spec-012-x\nfeat/x-13\n' >"$TEST_DIRECTORY/branches"
+  verdict
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '12\n13')" ]
+}
+
+@test "hand claim: an ad-hoc pull request head with no closing line keeps its issue" {
+  claims 11 12
+  printf '[{"headRefName":"fix/12-claim-by-hand","body":""}]' >"$TEST_DIRECTORY/prs.json"
   verdict
   [ "$status" -eq 0 ]
   [ "$output" = "11" ]
