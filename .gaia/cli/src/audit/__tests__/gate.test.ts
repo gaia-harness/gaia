@@ -218,7 +218,7 @@ describe('runGate fix tier', () => {
     expect(result.isPassing).toBe(true);
   });
 
-  test('a manifest check that reports nothing on either index fails the gate', async () => {
+  test('a manifest check whose staged run prints no report fails the gate', async () => {
     const {context} = gateIn(['src/x.ts'], {
       gate: {'release-manifest': [1, 1]},
       gateOutput: {'release-manifest': ['timed out', 'timed out']},
@@ -252,6 +252,42 @@ describe('runGate fix tier', () => {
     expect(tail).toContain('app/c.ts');
     expect(tail).not.toContain('app/a.ts');
     expect(tail).not.toContain('app/b.ts');
+  });
+
+  test('a real index that gives no drift report fails the gate and says so, listing the staged drift', async () => {
+    const {context, effects} = gateIn(['src/x.ts'], {
+      gate: {'release-manifest': [1, 1]},
+      gateOutput: {
+        'release-manifest': [driftReport(['app/a.ts']), 'timed out'],
+      },
+      isMaintainerRepo: true,
+    });
+
+    const result = await runFixGate(context, 'fix-1-1', ['src/x.ts']);
+    const log = effects.files.get(result.logFile) ?? '';
+    const tail = log.slice(log.lastIndexOf('(real index)'));
+
+    expect(result).toMatchObject({
+      failedStep: 'release-manifest',
+      isPassing: false,
+    });
+    expect(tail).toContain('no drift report from the real index');
+    expect(tail).toContain('app/a.ts');
+    expect(tail).not.toContain('drift the fix made');
+  });
+
+  test("logs the real index run's output", async () => {
+    const {context, effects} = gateIn(['src/x.ts'], {
+      gate: {'release-manifest': [1, 1]},
+      gateOutput: {
+        'release-manifest': [driftReport(['app/a.ts']), 'manifest crashed'],
+      },
+      isMaintainerRepo: true,
+    });
+
+    const {logFile} = await runFixGate(context, 'fix-1-1', ['src/x.ts']);
+
+    expect(effects.files.get(logFile)).toContain('manifest crashed');
   });
 
   test('a fix that narrows a region drift the real index already reports passes', async () => {

@@ -33,7 +33,7 @@ export type World = {
   fixChanged: string[];
   /** Per gate step name, exit codes in order; a missing entry passes. */
   gate: Record<string, number[]>;
-  /** Per gate step name, what a failing call prints; a list, one per failing call in order. */
+  /** Per gate step name, what a failing call prints; a list gives one entry per call in order, and a passing call takes one without printing it. */
   gateOutput: Record<string, string | string[]>;
   /** Each path's `linguist-generated` value; a missing path is unspecified. */
   generated?: Record<string, string>;

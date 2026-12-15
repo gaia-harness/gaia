@@ -29956,14 +29956,23 @@ var isFixFailure = async (step, result, {
   if (staged === void 0 || staged.size === 0) return true;
   const before = await rerun();
   const known = driftItems(before);
-  const made = [...staged].filter((item) => known?.has(item) !== true);
+  const header = `===== ${step.name} (real index) exit ${before.exitCode}
+`;
+  if (known === void 0) {
+    log(
+      `${header}no drift report from the real index, so the staged copy's drift, to repair:
+${[...staged].join("\n")}
+`
+    );
+    return true;
+  }
+  const made = [...staged].filter((item) => !known.has(item));
   log(
-    `===== ${step.name} (real index) exit ${before.exitCode}
-${made.length === 0 ? "no drift the fix made\n" : `drift the fix made, to repair:
+    `${header}${made.length === 0 ? "no drift the fix made\n" : `drift the fix made, to repair:
 ${made.join("\n")}
 `}`
   );
-  return known === void 0 || made.length > 0;
+  return made.length > 0;
 };
 var stageWorkingIndex = (context, indexFile, paths) => {
   const realIndex = context.effects.run("git", [
@@ -30050,6 +30059,9 @@ var finalTierSteps = [
 ];
 var ORACLES_TIMEOUT_SECONDS = 1200;
 var LOG_TAIL_CHARACTERS = 2e4;
+var outputTail = ({ stderr, stdout }) => `${stdout.slice(-LOG_TAIL_CHARACTERS)}
+${stderr.slice(-LOG_TAIL_CHARACTERS)}
+`;
 var BOUNDED_RUN_SCRIPT = [
   "set -m",
   // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
@@ -30167,14 +30179,20 @@ var runSteps = async (context, {
     });
     context.effects.appendFile(
       logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
-${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
-===== ${step.name} exit ${result.exitCode}
+      `${outputTail(result)}===== ${step.name} exit ${result.exitCode}
 `
     );
     const isFailing = await isFixFailure(step, result, {
       log: (text) => context.effects.appendFile(logFile, text),
-      rerun: async () => runBoundedAsync(context, step.timeoutSeconds, argv)
+      rerun: async () => {
+        const realIndexRun = await runBoundedAsync(
+          context,
+          step.timeoutSeconds,
+          argv
+        );
+        context.effects.appendFile(logFile, outputTail(realIndexRun));
+        return realIndexRun;
+      }
     });
     if (isFailing) {
       logEvent(context, { failed: step.name, kind: "gate", label, tier });

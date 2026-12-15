@@ -79,8 +79,10 @@ const driftItems = (result: ProcessResult): Set<string> | undefined => {
  * author or main already left reports on both and is no fix's doing, which
  * the fixer could not repair in budget anyway. A check that reports nothing
  * it found, as when it crashes or times out, fails the fix.
- * `rerun` runs the same step on the real index; `log` appends to the gate log,
- * whose end the repair reads, so it closes on the drift the fix made.
+ * `rerun` runs the same step on the real index and logs its output; `log`
+ * appends to the gate log, whose end the repair reads, so it closes on the
+ * drift the fix made, or on all the staged drift when the real index gives no
+ * report to compare.
  */
 export const isFixFailure = async (
   step: GateStep,
@@ -100,17 +102,27 @@ export const isFixFailure = async (
 
   const before = await rerun();
   const known = driftItems(before);
-  const made = [...staged].filter((item) => known?.has(item) !== true);
+  const header = `===== ${step.name} (real index) exit ${before.exitCode}\n`;
+
+  if (known === undefined) {
+    log(
+      `${header}no drift report from the real index, so the staged copy's drift, to repair:\n${[...staged].join('\n')}\n`
+    );
+
+    return true;
+  }
+
+  const made = [...staged].filter((item) => !known.has(item));
 
   log(
-    `===== ${step.name} (real index) exit ${before.exitCode}\n${
+    `${header}${
       made.length === 0 ?
         'no drift the fix made\n'
       : `drift the fix made, to repair:\n${made.join('\n')}\n`
     }`
   );
 
-  return known === undefined || made.length > 0;
+  return made.length > 0;
 };
 
 /**

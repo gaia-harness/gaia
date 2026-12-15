@@ -87,6 +87,9 @@ export const finalTierSteps: readonly GateStep[] = [
 const ORACLES_TIMEOUT_SECONDS = 1200;
 const LOG_TAIL_CHARACTERS = 20_000;
 
+const outputTail = ({stderr, stdout}: ProcessResult): string =>
+  `${stdout.slice(-LOG_TAIL_CHARACTERS)}\n${stderr.slice(-LOG_TAIL_CHARACTERS)}\n`;
+
 // `effects.run` has no deadline of its own, and a spawnSync timeout signals
 // only the direct child, leaving a grandchild (a test worker, a dev server)
 // holding the output pipe so the call never returns. This wrapper starts the
@@ -299,13 +302,23 @@ const runSteps = async (
 
     context.effects.appendFile(
       logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
+      `${outputTail(result)}===== ${step.name} exit ${result.exitCode}\n`
     );
 
     // eslint-disable-next-line no-await-in-loop -- one rerun, only on a failing manifest step
     const isFailing = await isFixFailure(step, result, {
       log: (text) => context.effects.appendFile(logFile, text),
-      rerun: async () => runBoundedAsync(context, step.timeoutSeconds, argv),
+      rerun: async () => {
+        const realIndexRun = await runBoundedAsync(
+          context,
+          step.timeoutSeconds,
+          argv
+        );
+
+        context.effects.appendFile(logFile, outputTail(realIndexRun));
+
+        return realIndexRun;
+      },
     });
 
     if (isFailing) {
