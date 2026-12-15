@@ -3,8 +3,7 @@ import type {Effects} from './effects.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import type {QuotedRequirement, QuoteRedaction} from './requirement-quotes.js';
 
-// One local hook run on a short text; past this it counts as unchecked. It
-// bounds each run; once one run passes it, the call runs the hook no more.
+// One local hook run on a short text; past this it counts as unchecked.
 const SECRET_HOOK_TIMEOUT_SECONDS = 30;
 
 /** What a redacted text or quote reads as. */
