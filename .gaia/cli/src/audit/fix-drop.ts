@@ -5,6 +5,7 @@
  * other fixes go on to the gate and commit. A fix that does not separate
  * resets the whole round.
  */
+import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {BudgetOverrun} from './fix-budget.js';
 import {assessFixBudget, isRoundShared, noteTooWide} from './fix-budget.js';
@@ -254,9 +255,16 @@ export const refuseRemadeDrops = (session: FixSession): void => {
   const remade = paths.filter((file) => changed.has(file));
 
   if (remade.length > 0) {
+    // Only the findings the overrun dropped: a chained one stays open.
+    const overran = (session.dropped?.findings ?? []).filter(
+      (finding) => finding.outcome === 'scope-exceeded'
+    );
+    const [first] = overran;
+
     throw new FixAbandoned(
       `fix budget: a repair remade a dropped fix: ${remade.join(', ')}`,
-      'a gate repair remade a fix the scope budget dropped'
+      `a gate repair remade a fix the scope budget dropped: ${first === undefined ? 'a fix' : publicName(first)} needed more than its scope budget`,
+      {findingIds: overran.map((finding) => finding.id), kind: 'fix-budget'}
     );
   }
 };

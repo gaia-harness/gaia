@@ -260,18 +260,16 @@ describe('a fix past one finding’s budget', () => {
         entries: [kept, {...dropped, changed_paths: ['src/d.ts']}],
       }),
     ]);
-    const outcome = await runFix(
-      flowContext(effects, call),
-      'round-1',
-      targets
-    );
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).rejects.toBeInstanceOf(AuditStop);
 
     expect(specs[1]?.prompt).toContain('fixes for review#2');
-    expect(outcome.isCommitted).toBe(false);
     expect(commits(world)).toHaveLength(0);
-    // Refused as remade, before a budget check could charge the kept finding.
+    // Refused as remade, before a budget check could charge the kept finding,
+    // and parked named for the dropped finding's overrun.
     expect(targets[0]?.outcome).toBe('open');
-    expect(targets[0]?.notes.join(' ')).toContain('remade');
+    expect(targets[1]?.outcome).toBe('scope-exceeded');
   });
 
   test('says git could not list, not remade, when the listing fails', () => {

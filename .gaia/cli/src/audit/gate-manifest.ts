@@ -3,6 +3,7 @@
  * reads so a file the fixer created counts as shipped.
  */
 import path from 'node:path';
+import type {ProcessResult} from '../util/run-process.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {GateStep} from './gate.js';
 import type {FlowContext} from './state.js';
@@ -17,6 +18,33 @@ export const releaseManifestStep: GateStep = {
   command: 'node',
   name: 'release-manifest',
   timeoutSeconds: 300,
+};
+
+const outputLines = (result: ProcessResult): Set<string> =>
+  new Set(
+    `${result.stdout}\n${result.stderr}`
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '')
+  );
+
+/**
+ * Whether a failing manifest check on the staged copy holds a complaint the
+ * real index does not: a gap the author or main already left reports on both
+ * and is no fix's doing, which the fixer could not repair in budget anyway.
+ * `rerun` runs the same step on the real index.
+ */
+export const isNewManifestFailure = async (
+  staged: ProcessResult,
+  rerun: () => Promise<ProcessResult>
+): Promise<boolean> => {
+  const before = await rerun();
+
+  if (before.exitCode === 0) return true;
+
+  const known = outputLines(before);
+
+  return [...outputLines(staged)].some((line) => !known.has(line));
 };
 
 /**

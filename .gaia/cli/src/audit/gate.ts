@@ -6,7 +6,11 @@
  */
 import path from 'node:path';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
-import {releaseManifestStep, withWorkingIndex} from './gate-manifest.js';
+import {
+  isNewManifestFailure,
+  releaseManifestStep,
+  withWorkingIndex,
+} from './gate-manifest.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -295,7 +299,18 @@ const runSteps = async (
       `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
     );
 
-    if (result.exitCode !== 0) {
+    // A manifest gap the real index already reports is not this fix's.
+    const isPreExisting =
+      result.exitCode !== 0 &&
+      step.name === releaseManifestStep.name &&
+      // eslint-disable-next-line no-await-in-loop -- one rerun, only on this step's failure
+      !(await isNewManifestFailure(result, async () =>
+        runBoundedAsync(context, step.timeoutSeconds, {
+          argv: [step.command, ...step.args],
+        })
+      ));
+
+    if (result.exitCode !== 0 && !isPreExisting) {
       logEvent(context, {failed: step.name, kind: 'gate', label, tier});
 
       return {failedStep: step.name, isPassing: false, logFile};

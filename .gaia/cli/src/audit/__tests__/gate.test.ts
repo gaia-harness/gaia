@@ -162,6 +162,31 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world)).not.toContain('release-manifest');
   });
 
+  test('a manifest gap the real index already reports passes as pre-existing', async () => {
+    const {context} = gateIn(['src/x.ts'], {
+      gate: {'release-manifest': [1, 1]},
+      isMaintainerRepo: true,
+    });
+
+    const result = await runFixGate(context, 'fix-1-1', ['src/x.ts']);
+
+    expect(result.isPassing).toBe(true);
+  });
+
+  test('a manifest gap only the staged copy reports fails the gate', async () => {
+    const {context} = gateIn(['src/x.ts'], {
+      gate: {'release-manifest': [1, 0]},
+      isMaintainerRepo: true,
+    });
+
+    const result = await runFixGate(context, 'fix-1-1', ['src/x.ts']);
+
+    expect(result).toMatchObject({
+      failedStep: 'release-manifest',
+      isPassing: false,
+    });
+  });
+
   test('outside the maintainer repo no manifest check runs', async () => {
     const {context, effects, world} = gateIn(['src/a.ts']);
 

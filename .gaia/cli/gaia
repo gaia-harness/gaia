@@ -29715,6 +29715,16 @@ var releaseManifestStep = {
   name: "release-manifest",
   timeoutSeconds: 300
 };
+var outputLines = (result) => new Set(
+  `${result.stdout}
+${result.stderr}`.split("\n").map((line) => line.trim()).filter((line) => line !== "")
+);
+var isNewManifestFailure = async (staged, rerun) => {
+  const before = await rerun();
+  if (before.exitCode === 0) return true;
+  const known = outputLines(before);
+  return [...outputLines(staged)].some((line) => !known.has(line));
+};
 var stageWorkingIndex = (context, indexFile, paths) => {
   const realIndex = context.effects.run("git", [
     "-C",
@@ -29921,7 +29931,14 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
 ===== ${step.name} exit ${result.exitCode}
 `
     );
-    if (result.exitCode !== 0) {
+    const isPreExisting = result.exitCode !== 0 && step.name === releaseManifestStep.name && // eslint-disable-next-line no-await-in-loop -- one rerun, only on this step's failure
+    !await isNewManifestFailure(
+      result,
+      async () => runBoundedAsync(context, step.timeoutSeconds, {
+        argv: [step.command, ...step.args]
+      })
+    );
+    if (result.exitCode !== 0 && !isPreExisting) {
       logEvent(context, { failed: step.name, kind: "gate", label, tier });
       return { failedStep: step.name, isPassing: false, logFile };
     }
@@ -33001,9 +33018,14 @@ var refuseRemadeDrops = (session) => {
   const changed2 = /* @__PURE__ */ new Set([...tracked2, ...untracked]);
   const remade = paths.filter((file2) => changed2.has(file2));
   if (remade.length > 0) {
+    const overran = (session.dropped?.findings ?? []).filter(
+      (finding) => finding.outcome === "scope-exceeded"
+    );
+    const [first] = overran;
     throw new FixAbandoned(
       `fix budget: a repair remade a dropped fix: ${remade.join(", ")}`,
-      "a gate repair remade a fix the scope budget dropped"
+      `a gate repair remade a fix the scope budget dropped: ${first === void 0 ? "a fix" : publicName(first)} needed more than its scope budget`,
+      { findingIds: overran.map((finding) => finding.id), kind: "fix-budget" }
     );
   }
 };
