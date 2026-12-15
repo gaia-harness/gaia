@@ -28788,7 +28788,8 @@ var runsInRoot = (effects, pid, roots) => {
   const plain = commandLine2([]);
   if (plain === "") return false;
   const withEnvironment = commandLine2(["-E"]);
-  if (withEnvironment === "" || withEnvironment === plain) return true;
+  if (withEnvironment === "") return commandLine2([]) !== "";
+  if (withEnvironment === plain) return true;
   return roots.some(
     (root) => ` ${withEnvironment} `.includes(` TMPDIR=${root} `) || ` ${withEnvironment}`.includes(` TMPDIR=${root}/`)
   );

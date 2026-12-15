@@ -1281,6 +1281,28 @@ describe('the run temp root', () => {
     expect(isRootRemoved(effects)).toBe(false);
   });
 
+  test('a hook script that exits between the two environment reads does not hold the removal', async () => {
+    let plainReads = 0;
+    const effects = passingEffects((call) => {
+      if (call.command !== 'ps') return undefined;
+      if (call.args.includes('-A')) return ok(`4242 ${REAPER}\n`);
+      if (call.args.includes('-E')) return ok('');
+      plainReads += 1;
+
+      return ok(plainReads === 1 ? `${REAPER}\n` : '');
+    });
+
+    effects.setTimer = (_ms, callback) => {
+      queueMicrotask(callback);
+
+      return vi.fn();
+    };
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(isRootRemoved(effects)).toBe(true);
+  });
+
   test('the wait gives up on its last poll, with no sleep after it', async () => {
     const effects = reaperEffects(`TMPDIR=${TEMP_ROOT}`);
     let sleeps = 0;

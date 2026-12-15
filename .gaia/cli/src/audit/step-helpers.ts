@@ -198,8 +198,10 @@ const runsInRoot = (
   // Linux has no `-E` for a process whose environ cannot be read. Such a
   // process counts as this run's, so the wait errs toward keeping the root,
   // never toward removing it under a script; another session's script can then
-  // hold this run's cleanup.
-  if (withEnvironment === '' || withEnvironment === plain) return true;
+  // hold this run's cleanup. An empty `-E` from a process that exited between
+  // the two reads is told apart by asking again.
+  if (withEnvironment === '') return commandLine([]) !== '';
+  if (withEnvironment === plain) return true;
 
   return roots.some(
     (root) =>
