@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {matchingAccept} from '../accept.js';
 import {
   applyChallengerReply,
   challengeFindings,
@@ -517,11 +518,16 @@ describe('a requirement conflict on a Critical or Major', () => {
   test.each([
     ['a heading of the brief', '# Requirements says R2 wins'],
     ['one of the two requirements that conflict', 'names are trimmed'],
+    [
+      'a third requirement that states no precedence',
+      'the change leaves the rule file alone',
+    ],
   ])('a refute quoting %s parks', async (_name, evidence) => {
     const {context} = conflictContext(
       [
         '- R1 (pr body): names are kept as typed',
         '- R2 (pr body): names are trimmed',
+        '- R4 (pr body): the change leaves the rule file alone',
       ],
       {approach: '', decision: 'refute', evidence, reasoning: 'R2 wins.'}
     );
@@ -655,27 +661,125 @@ describe('a requirement conflict on a Critical or Major', () => {
     const parking = await settleConflicts(
       flowContext(replyingCall({}).call),
       conflicts,
-      judge
+      {judge}
     );
 
     expect(parking).toEqual(conflicts);
     expect(peak).toBe(1);
   });
 
-  test('a redirect sets the repair and leaves the finding open to fix', async () => {
-    const {context} = conflictContext([`- R3 (pr body): ${PRECEDENCE}`], {
-      approach: 'trim the name before saving it',
-      decision: 'redirect',
-      evidence: '',
-      reasoning: 'R2 wins and the finding rests on R2.',
-    });
-    const target = finding('r#1', 'Major');
+  test.each([
+    [PRECEDENCE, 'trim the name before saving it', 'fix'],
+    ['', undefined, 'park'],
+  ])(
+    'a redirect quoting "%s" sets direction %s and ends in %s',
+    async (evidence, direction, result) => {
+      const {context} = conflictContext(
+        [
+          '- R1 (pr body): names are kept as typed',
+          '- R2 (pr body): names are trimmed',
+          `- R3 (pr body): ${PRECEDENCE}`,
+        ],
+        {
+          approach: 'trim the name before saving it',
+          decision: 'redirect',
+          evidence,
+          reasoning: 'R2 wins and the finding rests on R2.',
+        }
+      );
+      const target = finding('r#1', 'Major');
+      const stop = await challengeSettling(context, target);
 
-    expect(await challengeSettling(context, target)).toBeUndefined();
-    expect(target).toMatchObject({
-      direction: 'trim the name before saving it',
-      outcome: 'open',
+      expect(stop instanceof AuditStop ? 'park' : 'fix').toBe(result);
+      expect(target.outcome).toBe('open');
+      expect(target.direction).toBe(direction);
+    }
+  );
+
+  test('an accepted conflict stays settled when another challenger is interrupted', async () => {
+    const conflicting = replyingCall({'challenge-r-1': CONFLICT});
+    const call = async (spec: Spec): Promise<CallResult> =>
+      spec.step === 'challenge-r-1' ?
+        conflicting.call(spec)
+      : rateLimitedCall();
+    const effects = withPrompts(fakeEffects());
+    const context = flowContext(call, effects);
+    const accepted = finding('r#1', 'Major');
+
+    context.state.everyAccept = [
+      {finding: {...accepted, number: 1}, reason: 'intended'},
+    ];
+
+    const running = challengeFindings(
+      context,
+      [accepted, finding('r#2', 'Major', {summary: 'another defect'})],
+      {settleConflicts}
+    ).catch((error: unknown) => error);
+
+    await flush();
+    effects.advance(60_000);
+
+    expect(await running).toMatchObject({verdict: 'interrupted'});
+    expect(accepted.outcome).toBe('recorded');
+  });
+
+  test('an accepted security conflict still parks', async () => {
+    const {call} = replyingCall({'challenge-security-1': CONFLICT});
+    const context = flowContext(call);
+    const target = finding('r#1', 'Major', {isSecurity: true});
+
+    context.state.findings.push(target);
+    context.state.everyAccept = [
+      {finding: {...target, number: 1}, reason: 'intended'},
+    ];
+
+    const stop = await challengeSettling(context, target);
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect((stop as AuditStop).stopping).toEqual([target]);
+    expect(target.outcome).toBe('open');
+  });
+
+  test.each(['Critical', 'Major'] as const)(
+    'a security conflict a matching accept names parks unruled: %s',
+    async (severity) => {
+      const {call, specs} = replyingCall({'challenge-security-1': CONFLICT});
+      const context = flowContext(call);
+      const target = finding('r#1', severity, {isSecurity: true});
+
+      context.state.findings.push(target);
+      context.state.everyAccept = [
+        {finding: {...target, number: 1}, reason: 'intended'},
+      ];
+
+      expect(matchingAccept(context.state.everyAccept, target)).toBeDefined();
+
+      const stop = await challengeSettling(context, target);
+
+      expect(stop).toBeInstanceOf(AuditStop);
+      expect(stop).toMatchObject({verdict: 'parked'});
+      expect((stop as AuditStop).stopping).toEqual([target]);
+      expect(target.outcome).toBe('open');
+      expect(specs.map((spec) => spec.step)).toEqual(['challenge-security-1']);
+    }
+  );
+
+  test('a conflict park offers only its conflicts to accept, not a standing finding no fix tried', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': CONFLICT,
+      'challenge-r-2': 'STANDS: real',
     });
+    const context = flowContext(call);
+    const conflicted = finding('r#1', 'Major');
+    const standing = finding('r#2', 'Critical');
+    const findings = [conflicted, standing];
+    const stop = await challengeFindings(context, findings).catch(
+      (error: unknown) => error
+    );
+
+    expect(acceptableStopping((stop as AuditStop).stopping, findings)).toEqual([
+      conflicted,
+    ]);
   });
 
   test('with no stated precedence it parks on a numbered stopping entry an accept clears on the same head', async () => {

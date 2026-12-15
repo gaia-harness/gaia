@@ -44,7 +44,8 @@ type ChallengeOptions = {
   isCitationRequired?: boolean;
   settleConflicts?: (
     context: FlowContext,
-    conflicts: readonly Finding[]
+    conflicts: readonly Finding[],
+    ruling?: {isRulingAllowed: boolean}
   ) => Promise<Finding[]>;
 };
 
@@ -271,6 +272,13 @@ const conflictParkReason = (finding: Finding): string => {
 };
 
 /**
+ * The stopping lists a requirement conflict parked on at the challenge step.
+ * No fix has tried the other findings still standing then, so a person is
+ * offered only the conflicts to accept (`acceptableStopping`).
+ */
+export const conflictStops = new WeakSet<readonly Finding[]>();
+
+/**
  * Challenges every open Critical or Major in `findings`, a bounded number at
  * once, then settles the requirement conflicts they raised. A failure stops
  * new calls, and every running call settles before the audit stops, so no
@@ -315,14 +323,18 @@ export const challengeFindings = async (
   // A requirement conflict outranks an interruption: a rerun would meet the
   // same conflict, so the human question is the useful stop. Nothing rules
   // on it then, since the interruption may be a rate limit the ruling would
-  // meet too.
+  // meet too; a person's accept still settles it.
   const parking =
-    failures.length > 0 || options.settleConflicts === undefined ?
+    options.settleConflicts === undefined ?
       conflicts
-    : await options.settleConflicts(context, conflicts);
+    : await options.settleConflicts(context, conflicts, {
+        isRulingAllowed: failures.length === 0,
+      });
   const [first] = parking;
 
   if (first !== undefined) {
+    conflictStops.add(parking);
+
     throw new AuditStop('parked', conflictParkReason(first), parking);
   }
 

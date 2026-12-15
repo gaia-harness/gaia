@@ -1,7 +1,7 @@
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
-import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
+import {conflictStops, NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
@@ -61,7 +61,9 @@ const isStanding = (finding: Finding): boolean =>
  * all of it stops the park, so it also holds every other Critical or Major
  * still standing, which the throw that parked never named. A park that named
  * none offers nothing. A scope-exceeded one `accepts` already settles is not
- * standing: an earlier head's accept would otherwise be asked for again.
+ * standing: an earlier head's accept would otherwise be asked for again. A
+ * requirement-conflict park from the challenge step offers only its conflicts
+ * (`conflictStops`): accepting a finding no fix tried would leave it unfixed.
  */
 export const acceptableStopping = (
   stopping: readonly Finding[],
@@ -69,6 +71,8 @@ export const acceptableStopping = (
   accepts: readonly Acceptance[] = []
 ): readonly Finding[] => {
   if (stopping.length === 0) return [];
+
+  if (conflictStops.has(stopping)) return stopping;
 
   const standing = findings.filter(
     (finding) =>

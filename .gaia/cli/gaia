@@ -28991,6 +28991,7 @@ var conflictParkReason = (finding) => {
   const subject = finding.isSecurity ? publicName(finding) : `the ${finding.severity} finding ${finding.id}`;
   return `${subject} conflicts with a stated requirement: every repair breaks another`;
 };
+var conflictStops = /* @__PURE__ */ new WeakSet();
 var challengeFindings = async (context, findings, options = {}) => {
   const queue = confirmedFindings(findings);
   const failures = [];
@@ -29013,9 +29014,12 @@ var challengeFindings = async (context, findings, options = {}) => {
     )
   );
   const conflicts = queue.filter(isOpenConflict);
-  const parking = failures.length > 0 || options.settleConflicts === void 0 ? conflicts : await options.settleConflicts(context, conflicts);
+  const parking = options.settleConflicts === void 0 ? conflicts : await options.settleConflicts(context, conflicts, {
+    isRulingAllowed: failures.length === 0
+  });
   const [first] = parking;
   if (first !== void 0) {
+    conflictStops.add(parking);
     throw new AuditStop("parked", conflictParkReason(first), parking);
   }
   if (failures.length > 0) throw failures[0];
@@ -33550,6 +33554,7 @@ var parkOnScopeExceeded = (findings, reason) => {
 var isStanding = (finding) => finding.discardedTestTargets !== void 0 || isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "protected" || finding.outcome === "scope-exceeded");
 var acceptableStopping = (stopping, findings, accepts = []) => {
   if (stopping.length === 0) return [];
+  if (conflictStops.has(stopping)) return stopping;
   const standing = findings.filter(
     (finding) => isStanding(finding) && !(finding.outcome === "scope-exceeded" && isAcceptedFinding(accepts, finding))
   );
@@ -34080,6 +34085,7 @@ var isNamedById = (verdict, { id }) => {
   const escapedId = id.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
   return new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict);
 };
+var isNamedIn = (text, side) => isNamedById(text, side) || quotedIn(text, [side]).length > 0;
 var quotesPrecedence = (context, finding, evidence) => {
   const verdict = finding.challengerText ?? "";
   const requirements = briefRequirements(context);
@@ -34087,15 +34093,16 @@ var quotesPrecedence = (context, finding, evidence) => {
   const sides = requirements.filter(
     (requirement) => quotedSides.includes(requirement) || isNamedById(verdict, requirement)
   );
-  return sides.length >= 2 && quotedIn(evidence, requirements).some(
-    (requirement) => !sides.some((side) => side.text.includes(requirement.text))
+  return quotedIn(evidence, requirements).some(
+    (requirement) => !sides.some((side) => side.text.includes(requirement.text)) && sides.filter((side) => isNamedIn(requirement.text, side)).length >= 2
   );
 };
 var standingDecision = (context, { finding, isConflict }, reply) => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
-  if (isConflict && decision === "refute") {
-    return quotesPrecedence(context, finding, reply.evidence ?? "") ? "refute" : "park";
+  if (isConflict && (decision === "refute" || decision === "redirect") && !quotesPrecedence(context, finding, reply.evidence ?? "")) {
+    return "park";
   }
+  if (isConflict && decision === "refute") return "refute";
   if (decision === "refute" && !citesResolvableFileLine(context, reply.evidence ?? "")) {
     return "park";
   }
@@ -34169,15 +34176,21 @@ var rule = async (context, { finding, isConflict, why }) => {
   return ruling;
 };
 var judgeFinding = async (context, finding, why) => rule(context, { finding, isConflict: false, why });
-var CONFLICT_WHY = "a requirement conflict: every repair breaks a stated requirement";
+var CONFLICT_WHY = "a requirement conflict: every repair breaks a stated requirement; a refute or a redirect stands only when `evidence` copies, exactly as the requirements file writes it, another requirement that names both sides and says which wins";
 var judgeConflict = async (context, finding) => rule(context, { finding, isConflict: true, why: CONFLICT_WHY });
-var settleConflicts = async (context, conflicts, judge2 = judgeConflict) => {
-  settleAcceptedByDesign(context.state.everyAccept ?? [], conflicts);
+var settleConflicts = async (context, conflicts, {
+  isRulingAllowed = true,
+  judge: judge2 = judgeConflict
+} = {}) => {
+  settleAcceptedByDesign(
+    context.state.everyAccept ?? [],
+    conflicts.filter((conflict) => !conflict.isSecurity)
+  );
   const parking = [];
   for (const finding of conflicts.filter(
     (conflict) => conflict.outcome === "open"
   )) {
-    if (finding.isSecurity) {
+    if (finding.isSecurity || !isRulingAllowed) {
       parking.push(finding);
     } else {
       const ruling = await judge2(context, finding);

@@ -119,12 +119,16 @@ const isNamedById = (verdict: string, {id}: BriefRequirement): boolean => {
   return new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict);
 };
 
+const isNamedIn = (text: string, side: BriefRequirement): boolean =>
+  isNamedById(text, side) || quotedIn(text, [side]).length > 0;
+
 // Whether `evidence` quotes, as `quotedIn` reads a quote, a third brief
-// requirement: the precedence must be the brief's own words, and neither side
-// of the conflict. A requirement whose text sits inside a side's text cannot
-// be told apart from a partial quote of that side, so it never counts. With
-// fewer than two sides found in the verdict, nothing can be told apart from a
-// side, so nothing passes.
+// requirement naming two sides of the conflict: the precedence must be the
+// brief's own words, and neither side of the conflict. A requirement whose
+// text sits inside a side's text cannot be told apart from a partial quote of
+// that side, so it never counts. A line naming only one side may be about
+// something else, so it parks. Which side the line says wins is the judge's
+// reading, not checked here.
 const quotesPrecedence = (
   context: FlowContext,
   finding: Finding,
@@ -138,17 +142,15 @@ const quotesPrecedence = (
       quotedSides.includes(requirement) || isNamedById(verdict, requirement)
   );
 
-  return (
-    sides.length >= 2 &&
-    quotedIn(evidence, requirements).some(
-      (requirement) =>
-        !sides.some((side) => side.text.includes(requirement.text))
-    )
+  return quotedIn(evidence, requirements).some(
+    (requirement) =>
+      !sides.some((side) => side.text.includes(requirement.text)) &&
+      sides.filter((side) => isNamedIn(requirement.text, side)).length >= 2
   );
 };
 
-// A requirement conflict is ruled from the brief alone, so its refute cites
-// the brief's precedence line, never a `file:line`.
+// A requirement conflict is ruled from the brief alone, so its refute and its
+// redirect cite the brief's precedence line, never a `file:line`.
 const standingDecision = (
   context: FlowContext,
   {finding, isConflict}: {finding: Finding; isConflict: boolean},
@@ -156,10 +158,15 @@ const standingDecision = (
 ): JudgeDecision => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
 
-  if (isConflict && decision === 'refute') {
-    return quotesPrecedence(context, finding, reply.evidence ?? '') ? 'refute'
-      : 'park';
+  if (
+    isConflict &&
+    (decision === 'refute' || decision === 'redirect') &&
+    !quotesPrecedence(context, finding, reply.evidence ?? '')
+  ) {
+    return 'park';
   }
+
+  if (isConflict && decision === 'refute') return 'refute';
 
   if (
     decision === 'refute' &&
@@ -188,8 +195,8 @@ const standingDecision = (
 
 type RulingRequest = {finding: Finding; isConflict: boolean; why: string};
 
-// One ruling, recorded. `isConflict` holds a refute to the brief's stated
-// precedence instead of a `file:line`.
+// One ruling, recorded. `isConflict` holds a refute or a redirect to the
+// brief's stated precedence, and a refute then needs no `file:line`.
 const rule = async (
   context: FlowContext,
   {finding, isConflict, why}: RulingRequest
@@ -277,7 +284,7 @@ export const judgeFinding = async (
 
 // The judge prompt reads this reason to rule on precedence alone.
 const CONFLICT_WHY =
-  'a requirement conflict: every repair breaks a stated requirement';
+  'a requirement conflict: every repair breaks a stated requirement; a refute or a redirect stands only when `evidence` copies, exactly as the requirements file writes it, another requirement that names both sides and says which wins';
 
 /** Asks the judge which side of `finding`'s requirement conflict the brief says wins. */
 export const judgeConflict = async (
@@ -289,23 +296,30 @@ export const judgeConflict = async (
 /**
  * Rules on each open requirement conflict in `conflicts` and returns the ones
  * that still park. A person's accept settles one with no ruling, so a
- * rerun that raises it again honors it. The judge settles the rest from the brief's
- * stated precedence: a refute disputes the finding, a redirect sets its
- * repair. A security finding, and one the judge parks, still park.
+ * rerun that raises it again honors it. The judge settles the rest from the
+ * brief's stated precedence: a refute disputes the finding, a redirect sets
+ * its repair. A security finding always parks, whatever was accepted, and so
+ * does one the judge parks, or any left when `isRulingAllowed` is false.
  */
 export const settleConflicts = async (
   context: FlowContext,
   conflicts: readonly Finding[],
-  judge: typeof judgeConflict = judgeConflict
+  {
+    isRulingAllowed = true,
+    judge = judgeConflict,
+  }: {isRulingAllowed?: boolean; judge?: typeof judgeConflict} = {}
 ): Promise<Finding[]> => {
-  settleAcceptedByDesign(context.state.everyAccept ?? [], conflicts);
+  settleAcceptedByDesign(
+    context.state.everyAccept ?? [],
+    conflicts.filter((conflict) => !conflict.isSecurity)
+  );
 
   const parking: Finding[] = [];
 
   for (const finding of conflicts.filter(
     (conflict) => conflict.outcome === 'open'
   )) {
-    if (finding.isSecurity) {
+    if (finding.isSecurity || !isRulingAllowed) {
       parking.push(finding);
     } else {
       // eslint-disable-next-line no-await-in-loop -- one Opus ruling at a time keeps this burst, right after the challengers', clear of the rate limit
