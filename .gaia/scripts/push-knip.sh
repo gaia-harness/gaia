@@ -18,9 +18,8 @@
 # HEAD while no tracked file is modified; any other pushed sha whose change
 # needs knip prints SKIP, as does a run with no pnpm on PATH, a package holding
 # an untracked file (knip would read a file the push does not carry), a package
-# whose untracked files git cannot list, a package whose knip is not
-# installed, or a run that cannot make its temporary directory; CI's knip is
-# then the check.
+# whose untracked files git cannot list, or a package whose knip is not
+# installed; CI's knip is then the check.
 #
 # A knip that reports findings is run again on HEAD's merge base, in a
 # temporary detached worktree that links this checkout's node_modules
@@ -29,9 +28,10 @@
 # PRE-EXISTING and passes, since Claude is blocked from `--no-verify` and
 # nothing else gets the push through. Findings are compared by file, issue
 # type and name, never by line, so a finding that only moved still matches.
-# When the comparison cannot run (a knip too old for --output-file, no jq, no
-# readable findings report, no merge base, or the worktree or the base knip
-# fails), every finding counts as new: the failure direction is a refused push.
+# When the comparison cannot run (a knip too old for --output-file, no
+# temporary directory, no jq, no readable findings report, no merge base, or
+# the worktree or the base knip fails), every finding counts as new: the
+# failure direction is a refused push.
 #
 # Exit: 0 knip passed, had nothing to check, or found only pre-existing
 # findings; 1 knip reported a finding absent on the merge base or not compared
@@ -116,7 +116,6 @@ push_knip_cleanup() {
   for link in ${base_links[@]+"${base_links[@]}"}; do rm -f "$link"; done
   if [ -n "$base_tree" ] && [ "$base_tree_state" = made ]; then
     git -C "$root" worktree remove --force "$base_tree" >/dev/null 2>&1
-    git -C "$root" worktree prune >/dev/null 2>&1
   fi
   [ -n "$scratch_directory" ] && rm -rf "$scratch_directory"
 }
@@ -192,7 +191,7 @@ push_knip_base_tree() {
 # comparison_failure set, when the comparison cannot run. Never call it in a
 # command substitution: the worktree it makes must reach the EXIT trap.
 push_knip_new_findings() {
-  local index="$1" head_report="$2" output_file="$3" base_report base_status head_fingerprints base_fingerprints
+  local index="$1" head_report="$2" output_file="$3" base_report base_output base_status head_fingerprints base_fingerprints
   if ! command -v jq >/dev/null 2>&1; then
     comparison_failure="jq is not on PATH"
     return 1
@@ -208,13 +207,34 @@ push_knip_new_findings() {
   base_report="$scratch_directory/base-$index.report"
   # pnpm installs before a script when it judges node_modules stale; here that
   # install would write through the links into <root>'s node_modules.
-  pnpm --config.verify-deps-before-run=false -C "$base_tree/${knip_directories[index]}" knip --reporter json --output-file "json=$base_report" >/dev/null 2>&1
+  base_output="$scratch_directory/base-$index.out"
+  pnpm --config.verify-deps-before-run=false -C "$base_tree/${knip_directories[index]}" knip --reporter json --output-file "json=$base_report" >"$base_output" 2>&1
   base_status=$?
   if [ "$base_status" -gt 1 ] || ! base_fingerprints="$(push_knip_fingerprints "$base_report")"; then
+    printf '  knip on merge base %s exited %s; the end of its output:\n' "$base_short_sha" "$base_status"
+    tail -n 20 "$base_output" | sed 's/^/    /'
     comparison_failure="knip could not run on merge base $base_short_sha"
     return 1
   fi
   LC_ALL=C comm -23 <(printf '%s\n' "$head_fingerprints") <(printf '%s\n' "$base_fingerprints") >"$output_file"
+}
+
+# push_knip_plain <label> <directory> <why>: run knip with no merge-base
+# comparison, so every finding counts; sets failed on a finding or a crash.
+push_knip_plain() {
+  local label="$1" directory="$2" why="$3" plain_status
+  pnpm -C "$directory" knip
+  plain_status=$?
+  if [ "$plain_status" -eq 0 ]; then
+    printf 'PASS  knip %s\n' "$label"
+  elif [ "$plain_status" -eq 1 ]; then
+    printf 'FAIL  knip %s: fix the findings above, commit, and push again (not compared with the merge base: %s)\n' "$label" "$why"
+    failed=1
+  else
+    printf 'FAIL  knip %s: knip exited %s, so it crashed or its configuration is wrong (its output is above); fix that and push again\n' \
+      "$label" "$plain_status"
+    failed=1
+  fi
 }
 
 failed=0
@@ -240,7 +260,8 @@ for index in "${!knip_directories[@]}"; do
   fi
   if [ -z "$scratch_directory" ]; then
     scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/push-knip.XXXXXX")" || {
-      printf 'SKIP  knip %s: no temporary directory could be made; CI runs knip\n' "$label"
+      printf '  no temporary directory could be made, so knip runs without the merge-base comparison\n'
+      push_knip_plain "$label" "$directory" "make a temporary directory to compare"
       continue
     }
   fi
@@ -252,18 +273,7 @@ for index in "${!knip_directories[@]}"; do
   # plain, with no merge-base comparison, so every finding counts.
   if [ "$knip_status" -eq 1 ] && grep -qF -- "Unknown option '--output-file'" "$head_output"; then
     printf '  this knip does not know --output-file, so it runs without the merge-base comparison\n'
-    pnpm -C "$directory" knip
-    knip_status=$?
-    if [ "$knip_status" -eq 0 ]; then
-      printf 'PASS  knip %s\n' "$label"
-    elif [ "$knip_status" -eq 1 ]; then
-      printf 'FAIL  knip %s: fix the findings above, commit, and push again (not compared with the merge base: upgrade knip to compare)\n' "$label"
-      failed=1
-    else
-      printf 'FAIL  knip %s: knip exited %s, so it crashed or its configuration is wrong (its output is above); fix that and push again\n' \
-        "$label" "$knip_status"
-      failed=1
-    fi
+    push_knip_plain "$label" "$directory" "upgrade knip to compare"
     continue
   fi
   if [ "$knip_status" -eq 0 ]; then
@@ -271,8 +281,9 @@ for index in "${!knip_directories[@]}"; do
     continue
   fi
   # Exit 1 is also what a rejected argument or a failed pnpm returns, with no
-  # report written; with jq on PATH, only a report that parses makes it a findings result.
-  if [ "$knip_status" -ne 1 ] || { command -v jq >/dev/null 2>&1 && ! jq -e . "$head_report" >/dev/null 2>&1; }; then
+  # report written; only a written report makes it a findings result, and with
+  # jq on PATH only one that parses.
+  if [ "$knip_status" -ne 1 ] || [ ! -s "$head_report" ] || { command -v jq >/dev/null 2>&1 && ! jq -e . "$head_report" >/dev/null 2>&1; }; then
     printf 'FAIL  knip %s: knip exited %s without a findings report, so it crashed or its configuration is wrong (its output is above); fix that and push again\n' \
       "$label" "$knip_status"
     failed=1

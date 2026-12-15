@@ -54,7 +54,7 @@ late_repairs_recommend_residual() {
   bullet=$(grep -E '^- `fix`, `delete`:' <<<"$late") || return 1
   grep -qF -- '`Accept all as recommended (Recommended)` or `Revise`' <<<"$bullet" || return 1
   grep -qF -- 'its recommendation: a residual when a criterion holds, else a repair' <<<"$bullet" || return 1
-  grep -qF -- 'an unattended run defers each test whose criterion holds and parks the rest' <<<"$bullet" || return 1
+  grep -qF -- 'an unattended run defers each test whose criterion holds and parks once for the rest' <<<"$bullet" || return 1
   grep -qF -- 'the Fix step takes only the tests left at a repair or picked to repair' <<<"$bullet" || return 1
   grep -qF -- 'the audit runs again' <<<"$bullet" || return 1
   grep -qF -- 'and those deferrals run first' <<<"$bullet" || return 1

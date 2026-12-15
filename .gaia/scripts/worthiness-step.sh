@@ -258,12 +258,14 @@ cmd_settle() {
     local rewritten_file
     [ -n "$scratch_directory" ] || scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/worthiness-step-XXXXXX")" || die_input 'cannot create a scratch directory'
     rewritten_file="$scratch_directory/recorded-residuals.jsonl"
-    # The row takes the deferred test's name and signal too, or prune would
-    # drop it as stale while the settlement at the new signal stands.
+    # The row always takes the deferred test's name and signal, or prune would
+    # drop it as stale while the settlement at the new signal stands; only a
+    # row that names no criterion takes the new reason.
     jq -c --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" \
       'if .finding_class == "holistic/unclassified" and .path == $p and .line == $l
-          and ((.reason // "") | test("^criterion [1-5]: ") | not)
-       then .reason = $r | .file = $p | .fullName = $n | .signal = $s else . end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
+       then (if (.reason // "") | test("^criterion [1-5]: ") then . else .reason = $r end)
+         | .file = $p | .fullName = $n | .signal = $s
+       else . end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
     cat "$rewritten_file" >"$residuals" || die_input "cannot rewrite $residuals"
     return 0
   fi

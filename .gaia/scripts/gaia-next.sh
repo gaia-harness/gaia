@@ -168,14 +168,15 @@ protected_path_named() {
       return 0
     fi
   done < <(grep -oE '[A-Za-z0-9._@+*-]*(/[A-Za-z0-9._@+*-]+)+/?|CLAUDE(\.local)?\.md' <<<"$named_text")
-  # The token pass splits at a space, so an entry holding one is matched as a
-  # fixed string instead, over the text with the ordinary other spellings of a
-  # space made plain: a URL's %20, a shell's backslash-escaped space, and a line
-  # wrap or run of whitespace. Glob entries are skipped: no root glob holds a
-  # space, and the package registry refuses a package path holding one. The
-  # pass is kept to entries holding a space because a fixed-string match on
-  # any other would match inside a longer path (CLAUDE.md in apps/web/CLAUDE.md).
-  local entry text
+  # The token pass splits at whitespace, so an entry holding any is matched as
+  # a fixed string instead, over the text with the ordinary other spellings of
+  # a space made plain: a URL's %20, a shell's backslash-escaped space, and a
+  # line wrap or run of whitespace. Glob entries are skipped: no root glob
+  # holds a space, and the package registry refuses a package path holding
+  # one. The pass is kept to entries holding whitespace because a fixed-string
+  # match on any other would match inside a longer path (CLAUDE.md in
+  # apps/web/CLAUDE.md).
+  local entry needle text
   # A non-breaking space (U+00A0, outside [:space:] in the C locale) folds to a
   # space too and a URL's %2F to a slash, and the match ignores case because the
   # path resolves to the same file on a case-insensitive filesystem.
@@ -183,13 +184,16 @@ protected_path_named() {
   gaia_safe_read_lines "$PROTECTED_GLOBS"
   for entry in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     case "$entry" in
-      *' '*) ;;
+      *[[:space:]]*) ;;
       *) continue ;;
     esac
-    case "$entry" in
+    # The entry's whitespace is squeezed as the text's is, or an entry holding
+    # a tab or two spaces in a row could never match.
+    needle="$(printf '%s' "$entry" | tr -s '[:space:]' ' ')"
+    case "$needle" in
       *'*'* | *'?'* | *'['*) continue ;;
     esac
-    if grep -qiF -- "$entry" <<<"$text"; then
+    if grep -qiF -- "$needle" <<<"$text"; then
       printf '%s\n' "$entry"
       return 0
     fi

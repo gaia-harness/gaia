@@ -2,6 +2,7 @@
  * The end of a fix: the commit and push of the repair, then the fixer's
  * dispositions read back onto the findings it was given.
  */
+import {homedir} from 'node:os';
 import path from 'node:path';
 import {settleDispute} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -10,6 +11,7 @@ import type {FixerEntry, FixSession} from './fix-session.js';
 import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {AuditStop} from './model.js';
+import {holdsSecurity} from './run-security.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
@@ -267,6 +269,15 @@ export const applyDispositions = async (
   }
 };
 
+// The tree's root and the home folder written relative, so a published path
+// names neither the machine nor its user.
+const withLocalPathsHidden = (text: string, root: string): string => {
+  const home = homedir();
+  const relative = text.replaceAll(root, '.');
+
+  return home.length > 1 ? relative.replaceAll(home, '~') : relative;
+};
+
 /**
  * Stages the declared and changed paths, commits through the hooks and
  * pushes; returns the committed paths, none when nothing was staged.
@@ -356,15 +367,23 @@ export const commitAndPush = async (
     // the refused ref come last and say nothing about why, so they are dropped
     // before the tail is taken. The server's `remote:` lines stay out of the
     // park reason, which is published; the event above keeps the output's tail locally.
-    const refusal = [push.stdout, push.stderr]
-      .join('\n')
-      .split('\n')
-      .filter(
-        (line) =>
-          !/^(?:error: failed to push|To \S+$|hint: |remote:)/.test(line)
-      )
-      .join('\n')
-      .trim();
+    // While the run holds a security finding or this fix wrote security tests,
+    // the output stays local too: it can name the file and symbol of an unpushed fix.
+    const isSecurityRun =
+      holdsSecurity(session.context.state.findings) ||
+      (session.hasSecurityWork ??
+        (readResult(session)?.securityBehaviors ?? []).length > 0);
+    const refusal = withLocalPathsHidden(
+      (isSecurityRun ? [] : [push.stdout, push.stderr])
+        .join('\n')
+        .split('\n')
+        .filter(
+          (line) =>
+            !/^(?:error: failed to push|To \S+$|hint: |remote:)/.test(line)
+        )
+        .join('\n'),
+      session.context.root
+    ).trim();
     // The tail starts at a whole line, unless one line alone is too long.
     const output =
       refusal.length > 600 ?

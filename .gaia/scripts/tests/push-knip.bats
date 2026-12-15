@@ -20,13 +20,15 @@ setup() {
   SCRIPT="$REPO_ROOT/.gaia/scripts/push-knip.sh"
   WORK="$BATS_TEST_TMPDIR/work"
   KNIP_LOG="$BATS_TEST_TMPDIR/knip.log"
-  export KNIP_LOG
+  KNIP_FLAG_LOG="$BATS_TEST_TMPDIR/knip-flags.log"
+  export KNIP_LOG KNIP_FLAG_LOG
   : >"$KNIP_LOG"
+  : >"$KNIP_FLAG_LOG"
 
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   cat >"$BATS_TEST_TMPDIR/bin/pnpm" <<'EOF'
 #!/usr/bin/env bash
-case "$1" in --config.*) shift ;; esac
+case "$1" in --config.*) printf '%s %s\n' "$1" "$3" >>"$KNIP_FLAG_LOG"; shift ;; esac
 [ "$1" = -C ] && [ "$3" = knip ] || exit 64
 printf '%s\n' "$2" >>"$KNIP_LOG"
 if [ -e "$2/knip-crash" ]; then
@@ -334,4 +336,50 @@ EOF
   [ "$status" -eq 2 ]
   run bash "$SCRIPT" "$WORK"
   [ "$status" -eq 2 ]
+}
+
+@test "the merge-base knip runs with pnpm's pre-run install turned off" {
+  commit_on_main apps/web/knip-tracked-findings 'shared'
+  change apps/web/index.ts
+  push_head
+  [ "$status" -eq 0 ]
+  grep -qF -- "PRE-EXISTING  knip apps/web" <<<"$output"
+  # Only the merge-base run carries a --config flag, and it names the base tree.
+  [ "$(wc -l <"$KNIP_FLAG_LOG" | tr -d ' ')" -eq 1 ]
+  grep -qE -- '^--config\.verify-deps-before-run=false .*/base/apps/web$' "$KNIP_FLAG_LOG"
+}
+
+@test "a merge-base knip that fails shows the end of its output" {
+  commit_on_main apps/web/knip-crash ''
+  git -C "$WORK" rm --quiet apps/web/knip-crash
+  git -C "$WORK" commit --quiet -m "drop the crash marker"
+  change apps/web/index.ts
+  printf 'branchFinding\n' >"$WORK/apps/web/knip-findings"
+  push_head
+  [ "$status" -eq 1 ]
+  grep -qE -- '^  knip on merge base [0-9a-f]{9} exited 2; the end of its output:$' <<<"$output"
+  grep -qxF -- "    knip: configuration error" <<<"$output"
+  grep -qF -- "not compared with the merge base (knip could not run on merge base" <<<"$output"
+}
+
+@test "with no temporary directory knip still runs, without the comparison" {
+  change apps/web/index.ts
+  printf 'branchFinding\n' >"$WORK/apps/web/knip-findings"
+  TMPDIR="$BATS_TEST_TMPDIR/no-such-directory" push_head
+  [ "$status" -eq 1 ]
+  grep -qF -- "no temporary directory could be made, so knip runs without the merge-base comparison" <<<"$output"
+  grep -qF -- "FAIL  knip apps/web: fix the findings above, commit, and push again (not compared with the merge base: make a temporary directory to compare)" <<<"$output"
+  grep -qF -- "SKIP" <<<"$output" && return 1
+  [ "$(wc -l <"$KNIP_LOG" | tr -d ' ')" -eq 1 ]
+}
+
+@test "without jq a knip that exits 1 without writing a report still fails as a crash" {
+  . "$REPO_ROOT/.gaia/tests/helpers/path.sh"
+  printf 'knip-reject\n' >>"$WORK/apps/web/.gitignore"
+  change apps/web/index.ts
+  : >"$WORK/apps/web/knip-reject"
+  PATH="$(path_shim_without jq)" run bash "$SCRIPT" "$WORK" "$(git -C "$WORK" rev-parse HEAD)"
+  [ "$status" -eq 1 ]
+  grep -qF -- "FAIL  knip apps/web: knip exited 1 without a findings report, so it crashed or its configuration is wrong" <<<"$output"
+  [[ "$output" != *'fix the findings above'* ]]
 }

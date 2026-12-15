@@ -413,7 +413,7 @@ reset_verdict_state() {
   [ "$(jq -r '.settlement' "$RUN_FOLDER/worthiness-settlements.jsonl")" = residual ]
 }
 
-@test "a deferral gives its criterion and its test's signal to an existing row for the same site that names none, and leaves a row that names one" {
+@test "a deferral gives its criterion and its test's signal to an existing row for the same site that names none, and keeps the reason of a row that names one while taking the new signal" {
   commit_widget_edits
   seed "$WIDGET" "first" fix
   local signal
@@ -428,11 +428,12 @@ reset_verdict_state() {
   [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 2: accepted" ]
   [ "$(jq -r '.signal' "$RUN_FOLDER/recorded-residuals.jsonl")" = "$signal" ]
 
-  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
+  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal later-signal \
     --first-line 3 --reason later --criterion 5
   [ "$status" -eq 0 ]
   [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 1 ]
   [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 2: accepted" ]
+  [ "$(jq -r '.signal' "$RUN_FOLDER/recorded-residuals.jsonl")" = later-signal ]
 }
 
 @test "the refused-authored arm fixes on the branch and defers under a named criterion" {
@@ -440,7 +441,7 @@ reset_verdict_state() {
   arm="$(grep -F -- '- `refused-authored`:' "$HOME_ROOT/.claude/skills/gaia/references/worthiness-step.md")"
   [ -n "$arm" ] || { echo "refused-authored arm not found" >&2; return 1; }
   grep -qF -- 'Take the Fix step' <<<"$arm" || { echo "arm does not fix on the branch" >&2; return 1; }
-  grep -qF -- 'defer ' <<<"$arm" || { echo "arm does not defer through defer" >&2; return 1; }
+  grep -qF -- '`defer --first-line' <<<"$arm" || { echo "arm does not defer through defer" >&2; return 1; }
   grep -qF -- '--criterion <n>' <<<"$arm" || { echo "arm defers without a criterion" >&2; return 1; }
 }
 

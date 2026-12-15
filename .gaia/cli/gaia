@@ -31245,6 +31245,7 @@ var markSecuritySeen = ({
 };
 
 // src/audit/fix-commit.ts
+import { homedir } from "node:os";
 import path28 from "node:path";
 
 // src/audit/fix-abandoned.ts
@@ -31729,6 +31730,11 @@ var applyDispositions = async (session, findings, committedPaths) => {
     }
   }
 };
+var withLocalPathsHidden = (text, root) => {
+  const home = homedir();
+  const relative = text.replaceAll(root, ".");
+  return home.length > 1 ? relative.replaceAll(home, "~") : relative;
+};
 var commitAndPush = async (session, label, record2) => {
   const paths = /* @__PURE__ */ new Set([
     ...declaredPaths(session),
@@ -31789,9 +31795,13 @@ var commitAndPush = async (session, label, record2) => {
       stderr: push.stderr.trim().slice(-500),
       stdout: push.stdout.trim().slice(-2e3)
     });
-    const refusal = [push.stdout, push.stderr].join("\n").split("\n").filter(
-      (line) => !/^(?:error: failed to push|To \S+$|hint: |remote:)/.test(line)
-    ).join("\n").trim();
+    const isSecurityRun = holdsSecurity(session.context.state.findings) || (session.hasSecurityWork ?? (readResult(session)?.securityBehaviors ?? []).length > 0);
+    const refusal = withLocalPathsHidden(
+      (isSecurityRun ? [] : [push.stdout, push.stderr]).join("\n").split("\n").filter(
+        (line) => !/^(?:error: failed to push|To \S+$|hint: |remote:)/.test(line)
+      ).join("\n"),
+      session.context.root
+    ).trim();
     const output2 = refusal.length > 600 ? refusal.slice(-600).replace(/^[^\n]*\n/, "") : refusal;
     throw new AuditStop(
       "parked",
@@ -44484,7 +44494,7 @@ var run10 = async (args) => {
 
 // src/fitness/inventory.ts
 import { lstatSync as lstatSync4, readdirSync as readdirSync8, readFileSync as readFileSync23, statSync as statSync10 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir as homedir2 } from "node:os";
 import path83 from "node:path";
 var STORE_NAMES = [
   "memory",
@@ -44697,7 +44707,7 @@ var run11 = (args) => {
     });
     return EXIT_CODES.COULD_NOT_RUN;
   }
-  const home = process.env.HOME ?? homedir();
+  const home = process.env.HOME ?? homedir2();
   process.stdout.write(
     `${JSON.stringify(redactDeep(buildInventory(root, home)), null, 2)}
 `

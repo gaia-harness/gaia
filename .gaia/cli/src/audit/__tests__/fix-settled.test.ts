@@ -8,7 +8,7 @@ import {AuditStop} from '../model.js';
 import {namesFile} from '../names-file.js';
 import {addFindings} from '../review.js';
 import {summary as auditSummary} from './comment-fixtures.js';
-import type {World} from './fix-world.js';
+import {fixOnce, HEAD_FILES} from './fix-once.js';
 import {
   finding,
   fixer,
@@ -17,31 +17,6 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
-
-const HEAD_FILES = {
-  'src/a.ts': 'export const oldName = 1;\n',
-  'src/b.ts': "import {oldName} from './a.js';\n",
-  'src/d.ts': '// reads oldName from the config\n',
-};
-
-type Entries = NonNullable<NonNullable<Parameters<typeof fixer>[2]>['entries']>;
-
-const fixOnce = (
-  world: World,
-  changes: string[],
-  target: ReturnType<typeof finding>,
-  entries?: Entries
-) => {
-  const effects = worldEffects(world);
-
-  effects.files.set('/tree/src/a.ts', 'export const newName = 1;\n');
-  const {call, specs} = scriptedCalls([
-    fixer(world, effects, {changes, entries}),
-  ]);
-  const context = flowContext(effects, call);
-
-  return {context, effects, run: runFix(context, 'round-1', [target]), specs};
-};
 
 const acceptedOverBudget = (summary: string) => {
   const [parked] = numberStopping([
@@ -272,13 +247,17 @@ describe('an accept of a finding past its budget', () => {
 describe('what a stopped fix still records', () => {
   test('a reported sibling is recorded when the push fails', async () => {
     const world = newWorld({headFiles: HEAD_FILES, pushExit: 1});
-    const {context, run} = fixOnce(world, ['src/a.ts'], finding(), [
-      {
-        changed_paths: ['src/a.ts'],
-        disposition: 'fixed',
-        siblings: ['src/d.ts'],
-      },
-    ]);
+    const {context, run} = fixOnce(world, {
+      changes: ['src/a.ts'],
+      entries: [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'fixed',
+          siblings: ['src/d.ts'],
+        },
+      ],
+      target: finding(),
+    });
 
     await expect(run).rejects.toThrow('could not push');
     expect(context.state.findings).toEqual([
@@ -287,135 +266,19 @@ describe('what a stopped fix still records', () => {
   });
 });
 
-describe('a refused push', () => {
-  test('parks naming what the push printed', async () => {
-    const world = newWorld({headFiles: HEAD_FILES, pushExit: 1});
-    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
-      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
-    ]);
-
-    await expect(run).rejects.toThrow('could not push the fix commit: refused');
-  });
-
-  test("keeps the refusal's own lines when git's push lines follow them", async () => {
-    const world = newWorld({
-      headFiles: HEAD_FILES,
-      pushExit: 1,
-      pushOutput: [
-        '  absent on merge base 0123abcd:',
-        '    app/a.ts\texports\tunusedAfterFix',
-        `FAIL  knip apps/web: ${'x'.repeat(250)}`,
-        "error: failed to push some refs to 'github.com:o/r.git'",
-        'To github.com:o/r.git',
-      ].join('\n'),
-    });
-    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
-      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
-    ]);
-
-    await expect(run).rejects.toThrow('unusedAfterFix');
-    await expect(run).rejects.not.toThrow('failed to push some refs');
-  });
-
-  test("leaves the server's remote lines out of the park reason", async () => {
-    const world = newWorld({
-      headFiles: HEAD_FILES,
-      pushExit: 1,
-      pushOutput: [
-        'remote: secret scanning refused https://internal.example/repo',
-        'FAIL  knip apps/web',
-      ].join('\n'),
-    });
-    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
-      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
-    ]);
-
-    await expect(run).rejects.toThrow('FAIL  knip apps/web');
-    await expect(run).rejects.not.toThrow('internal.example');
-  });
-
-  test('keeps a refusal line that starts like git\'s "To" line', async () => {
-    const world = newWorld({
-      headFiles: HEAD_FILES,
-      pushExit: 1,
-      pushOutput: [
-        'To fix this, remove the unused export',
-        'To github.com:o/r.git',
-      ].join('\n'),
-    });
-    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
-      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
-    ]);
-
-    await expect(run).rejects.toThrow(
-      /could not push the fix commit: To fix this, remove the unused export$/
-    );
-  });
-
-  test("keeps stdout's last line apart from stderr's first", async () => {
-    const world = newWorld({
-      headFiles: HEAD_FILES,
-      pushExit: 1,
-      pushOutput: 'To github.com:o/r.git',
-      pushStdout: 'FAIL  knip apps/web',
-    });
-    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
-      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
-    ]);
-
-    await expect(run).rejects.toThrow(
-      /^could not push the fix commit: FAIL {2}knip apps\/web$/
-    );
-  });
-
-  test('says only that the push failed when git printed nothing else', async () => {
-    const world = newWorld({
-      headFiles: HEAD_FILES,
-      pushExit: 1,
-      pushOutput: [
-        "error: failed to push some refs to 'github.com:o/r.git'",
-        'To github.com:o/r.git',
-      ].join('\n'),
-    });
-    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
-      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
-    ]);
-
-    await expect(run).rejects.toThrow(/^could not push the fix commit$/);
-  });
-
-  test('starts the kept tail at a whole line', async () => {
-    const world = newWorld({
-      headFiles: HEAD_FILES,
-      pushExit: 1,
-      pushOutput: [`early ${'x'.repeat(700)}`, 'FAIL  knip apps/web'].join(
-        '\n'
-      ),
-    });
-    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
-      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
-    ]);
-
-    await expect(run).rejects.toThrow(
-      /^could not push the fix commit: FAIL {2}knip apps\/web$/
-    );
-  });
-});
-
 describe('a finding that names no file', () => {
   test('a rename in a file the pull request changes widens its budget', async () => {
-    const {run} = fixOnce(
-      newWorld({headFiles: HEAD_FILES}),
-      ['src/a.ts', 'src/d.ts'],
-      finding({file: '', source: 'final-gate'}),
-      [
+    const {run} = fixOnce(newWorld({headFiles: HEAD_FILES}), {
+      changes: ['src/a.ts', 'src/d.ts'],
+      entries: [
         {
           changed_paths: ['src/a.ts', 'src/d.ts'],
           disposition: 'fixed',
           renamed: [{from: 'oldName', to: 'newName'}],
         },
-      ]
-    );
+      ],
+      target: finding({file: '', source: 'final-gate'}),
+    });
 
     await expect(run).resolves.toMatchObject({isCommitted: true});
   });
@@ -449,11 +312,10 @@ describe('the CHANGELOG check', () => {
       headFiles: {...HEAD_FILES, 'CHANGELOG.md': '## [Unreleased]\n\n- a\n'},
       hunks: '\u001B[36m@@ -9 +9 @@\u001B[m\n',
     });
-    const {context, effects, run} = fixOnce(
-      world,
-      ['src/a.ts', 'CHANGELOG.md'],
-      finding()
-    );
+    const {context, effects, run} = fixOnce(world, {
+      changes: ['src/a.ts', 'CHANGELOG.md'],
+      target: finding(),
+    });
 
     await expect(run).resolves.toMatchObject({isCommitted: false});
     expect(context.state.fixes[0]?.outcome).toContain('could not be checked');
