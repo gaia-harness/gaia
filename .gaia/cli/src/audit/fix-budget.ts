@@ -128,7 +128,7 @@ const isInBudget = (
 
 // A CI finding's `file` is a check's name and a held-out security test's is the
 // reverted test, so neither says where its repair belongs: no budget.
-export const hasBudget = (finding: Finding): boolean =>
+const hasBudget = (finding: Finding): boolean =>
   isCriticalOrMajor(finding) &&
   finding.file !== PR_BODY_FILE &&
   finding.source !== 'ci' &&
