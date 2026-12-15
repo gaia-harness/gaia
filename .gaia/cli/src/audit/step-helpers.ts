@@ -150,7 +150,7 @@ const BACKGROUND_POLL_MILLISECONDS = 100;
 // hold the run open for good.
 const MAXIMUM_BACKGROUND_POLLS = 600;
 
-// A shell, its options, then the absolute path it runs and that script's
+// `sh` or `bash`, its options, then the absolute path it runs and that script's
 // arguments. An editor or pager holding a script open is not running it.
 const SHELL_COMMAND = /^(?:\S*\/)?(?:ba)?sh(?: -\S+)* (\/.*)$/u;
 // Ends at the first `.sh` that closes a word, since a root can hold spaces.
