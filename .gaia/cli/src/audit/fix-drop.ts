@@ -3,7 +3,7 @@
  * separates cleanly from the round's other fixes: its paths go back to HEAD,
  * the finding is left `scope-exceeded` for the run's leftover park, and the
  * other fixes go on to the gate and commit. A fix that does not separate
- * resets the whole round, as any overrun did before.
+ * resets the whole round.
  */
 import {FixAbandoned} from './fix-abandoned.js';
 import type {BudgetOverrun} from './fix-budget.js';
@@ -54,11 +54,15 @@ const planDrop = (
   const {hasSecurityWork, writers} = session;
   const {generated, overruns, paths, tooWide} = overrun;
 
+  // A bundle no in-budget source rebuilt is charged as an overrun, often to
+  // no one; it goes back to HEAD or is rebuilt, so it charges no finding.
+  const charged = overruns.filter((over) => !generated.includes(over.file));
+
   if (
     targets.some((finding) => finding.isSecurity) ||
     hasSecurityWork === true ||
     writers.size > 0 ||
-    overruns.some((over) => over.isUnclaimed)
+    charged.some((over) => over.isUnclaimed)
   ) {
     return undefined;
   }
@@ -68,8 +72,10 @@ const planDrop = (
   const own = attributed.filter((file) => !shared.includes(file));
   const overrunning = new Set([
     ...tooWide.map(({finding}) => finding),
-    ...overruns.flatMap((over) => over.findings),
+    ...charged.flatMap((over) => over.findings),
   ]);
+
+  if (overrunning.size === 0) return undefined;
   const dropped = new Set(overrunning);
   const isDropped = (finding: Finding): boolean => dropped.has(finding);
 

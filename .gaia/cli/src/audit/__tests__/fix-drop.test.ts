@@ -315,6 +315,41 @@ describe('a fix past one finding’s budget', () => {
     expect(world.gone).toContain('src/d-helper.ts');
   });
 
+  test('keeps the other fix when no entry lists the bundle the dropped source rebuilt', async () => {
+    const {effects, restored, world} = treeWorld({
+      generated: {[BUNDLE]: 'set'},
+    });
+    const targets = [finding(), second()];
+    const changes = ['src/a.ts', 'src/d.ts', '.gaia/cli/src/x.ts', BUNDLE];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes,
+        declared: changes,
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts', '.gaia/cli/src/x.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(
+        flowContext(effects, call, {isMaintainerRepo: true}),
+        'round-1',
+        targets
+      )
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(targets.map((target) => target.outcome)).toEqual([
+      'fixed',
+      'scope-exceeded',
+    ]);
+    expect(restored).toContain(BUNDLE);
+  });
+
   test('leaves the CLI bundles to the rebuild and keeps the other fix', async () => {
     const {effects, restored, world} = treeWorld({
       generated: {[BUNDLE]: 'set'},

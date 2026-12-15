@@ -32891,7 +32891,8 @@ var ownersOf = (overrun, file2) => {
 var planDrop = (session, targets, overrun) => {
   const { hasSecurityWork, writers } = session;
   const { generated, overruns: overruns2, paths, tooWide: tooWide2 } = overrun;
-  if (targets.some((finding) => finding.isSecurity) || hasSecurityWork === true || writers.size > 0 || overruns2.some((over) => over.isUnclaimed)) {
+  const charged = overruns2.filter((over) => !generated.includes(over.file));
+  if (targets.some((finding) => finding.isSecurity) || hasSecurityWork === true || writers.size > 0 || charged.some((over) => over.isUnclaimed)) {
     return void 0;
   }
   const attributed = paths.filter((file2) => !generated.includes(file2));
@@ -32899,8 +32900,9 @@ var planDrop = (session, targets, overrun) => {
   const own2 = attributed.filter((file2) => !shared.includes(file2));
   const overrunning = /* @__PURE__ */ new Set([
     ...tooWide2.map(({ finding }) => finding),
-    ...overruns2.flatMap((over) => over.findings)
+    ...charged.flatMap((over) => over.findings)
   ]);
+  if (overrunning.size === 0) return void 0;
   const dropped = new Set(overrunning);
   const isDropped = (finding) => dropped.has(finding);
   const grow = () => {
