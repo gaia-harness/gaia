@@ -173,7 +173,7 @@ STUB
   remote_has_branch feat-adopter
 }
 
-@test "with the runner absent, the full hook hands the pushed shas to the knip check" {
+@test "with the runner absent, the full hook warns naming CI and hands the pushed shas to the knip check" {
   local sha
   sha="$(commit_on_branch feat-no-runner)"
   rm "$REPO/.gaia/tests/verify-harness.sh"
@@ -187,17 +187,17 @@ STUB
   run git -C "$REPO" push origin feat-no-runner
   [ "$status" -eq 0 ]
   [ "$(cat "$RUNNER_LOG")" = "knip $(cd "$REPO" && pwd -P) $sha" ]
+  grep -qF -- "verify-harness.sh is missing, so the distribution checks did not run; CI is the remaining check for them" <<<"$output"
   remote_has_branch feat-no-runner
 }
 
-@test "with the runner and the knip check both absent, the push passes with one warning line naming CI" {
+@test "with the runner and the knip check both absent, the push passes with a warning line naming CI for each" {
   commit_on_branch feat-open > /dev/null
   rm "$REPO/.gaia/tests/verify-harness.sh"
   rm -f "$REPO/.gaia/scripts/push-knip.sh"
   run git -C "$REPO" push origin feat-open
   [ "$status" -eq 0 ]
-  [ "$(grep -c '^pre-push:' <<<"$output")" -eq 1 ]
-  grep -qF -- "CI is the remaining check" <<<"$output"
+  [ "$(grep -c '^pre-push:.*CI is the remaining check' <<<"$output")" -eq 2 ]
   remote_has_branch feat-open
 }
 

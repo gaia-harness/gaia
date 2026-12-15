@@ -21,8 +21,8 @@
 # names a commit, as the audit driver sets it to the head its audit started on),
 # the release-scrub leak check (a bare build-staging into an empty directory),
 # 01-files-present, 02-marker-strip. Push mode runs the last three only, per
-# pushed commit, then .gaia/scripts/push-knip.sh over the pushed commits, whose
-# failure is never re-run on the merge base. No mode runs bats: required Linux
+# pushed commit, then .gaia/scripts/push-knip.sh over the pushed commits, which
+# compares knip's findings with the merge base itself. No mode runs bats: required Linux
 # CI runs the bats suites on every push, and the first audit and the audit driver's fix loop both wait for
 # that CI, so a local bats run would add minutes and catch only a macOS-only
 # regression (stock bash 3.2, BSD tools), which no required check runs. Round
@@ -42,7 +42,8 @@
 # A missing tool skips only the steps that need it, with a WARN naming the
 # install command; a skipped step never prints PASS.
 #
-# Exit: 0 no failure absent on the merge base; 1 at least one; 2 usage error;
+# Exit: 0 no failure that was not shown pre-existing on the merge base (push-knip's
+# own comparison counts, and a knip crash is a failure it never compared); 1 at least one; 2 usage error;
 # 3 branch mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
@@ -363,8 +364,8 @@ fi
 
 printf 'TOTAL %ss\n' "$SECONDS"
 if [ "$new_failure_count" -gt 0 ]; then
-  printf 'VERDICT  fail: %s check(s) with a failure absent on the merge base\n' "$new_failure_count"
+  printf 'VERDICT  fail: %s check(s) failed and were not shown pre-existing on the merge base\n' "$new_failure_count"
   exit 1
 fi
-printf 'VERDICT  verified: no failure absent on the merge base\n'
+printf 'VERDICT  verified: every failure, if any, was shown pre-existing on the merge base\n'
 exit 0

@@ -248,6 +248,19 @@ detached_park() {
                      {item: "issue #12", reason: "names wiki/concepts/Machinery Threat Model.md in the protected set"}]' <<<"$output"
 }
 
+@test "under autonomy a protected path holding a space is skipped in a blob link, shell-escaped, or wrapped at the space" {
+  backlog 11 'See https://github.com/o/r/blob/main/wiki/concepts/Machinery%20Threat%20Model.md#scope.' \
+    12 'Run cat wiki/concepts/Machinery\ Threat\ Model.md first.' \
+    13 $'Update wiki/concepts/Machinery\nThreat Model.md to cover X.' \
+    14 'A typo in wiki/concepts/Notebook.md.'
+  autonomy_on
+  debt
+  [ "$status" -eq 0 ]
+  jq -e '.job == "debt" and .issue == 14
+    and (.skipped | map(.item)) == ["issue #11", "issue #12", "issue #13"]
+    and all(.skipped[]; .reason == "names wiki/concepts/Machinery Threat Model.md in the protected set")' <<<"$output"
+}
+
 # bats test_tags=protected
 @test "under autonomy a footprint:unknown issue is skipped so the loop reaches the next one; an interactive run takes it" {
   backlog 11 'A call only a person can settle.' 12 'A typo.'
@@ -845,4 +858,16 @@ end_bullets() {
   [ "$(printf '%s\n' "$bullet" | grep -c .)" -eq 1 ]
   [[ "$bullet" == *'`ScheduleWakeup`'* ]]
   [[ "$bullet" == *'stop: true'* ]]
+}
+
+@test "under autonomy a protected path holding a space is skipped with a non-breaking space, other letter case, or an encoded slash" {
+  backlog 11 $'Update wiki/concepts/Machinery\xc2\xa0Threat\xc2\xa0Model.md to cover X.' \
+    12 'Update wiki/concepts/machinery threat model.md to cover X.' \
+    13 'See https://example.com/?path=wiki%2Fconcepts%2FMachinery%20Threat%20Model.md now.' \
+    14 'A typo in wiki/concepts/Notebook.md.'
+  autonomy_on
+  debt
+  [ "$status" -eq 0 ]
+  jq -e '.job == "debt" and .issue == 14
+    and (.skipped | map(.item)) == ["issue #11", "issue #12", "issue #13"]' <<<"$output"
 }

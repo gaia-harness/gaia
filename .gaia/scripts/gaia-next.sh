@@ -147,7 +147,7 @@ PROTECTED_GLOBS="" PROTECTED_READ=0
 # in the protected set, or `the protected set (unreadable)` when the set cannot
 # be read. Returns 1 when they name none.
 protected_path_named() {
-  local token
+  local token named_text
   if [ "$PROTECTED_READ" = 0 ]; then
     PROTECTED_GLOBS="$(autonomy_protected_globs "$tree_root" 2>/dev/null)" || PROTECTED_GLOBS=""
     PROTECTED_READ=1
@@ -156,6 +156,7 @@ protected_path_named() {
     printf 'the protected set (unreadable)\n'
     return 0
   fi
+  named_text="$(cat -- "$@" 2>/dev/null)"
   # A named path is a run of path characters holding a `/`, or a bare
   # CLAUDE.md or CLAUDE.local.md; a leading ./ and trailing dots are dropped.
   while IFS= read -r token; do
@@ -166,21 +167,33 @@ protected_path_named() {
       printf '%s\n' "$token"
       return 0
     fi
-  done < <(cat -- "$@" 2>/dev/null | grep -oE '[A-Za-z0-9._@+*-]*(/[A-Za-z0-9._@+*-]+)+/?|CLAUDE(\.local)?\.md')
-  # The token pass splits at a space, so an entry holding one is matched as a
-  # fixed string instead. A glob entry with a space would need its own pass;
-  # none exists, and this one skips any entry holding a glob character.
-  local entry
+  done < <(grep -oE '[A-Za-z0-9._@+*-]*(/[A-Za-z0-9._@+*-]+)+/?|CLAUDE(\.local)?\.md' <<<"$named_text")
+  # The token pass splits at whitespace, so an entry holding any is matched as
+  # a fixed string instead, over the text with the ordinary other spellings of
+  # a space made plain: a URL's %20, a shell's backslash-escaped space, and a
+  # line wrap or run of whitespace. Glob entries are skipped: no root glob
+  # holds a space, and the package registry refuses a package path holding
+  # one. The pass is kept to entries holding whitespace because a fixed-string
+  # match on any other would match inside a longer path (CLAUDE.md in
+  # apps/web/CLAUDE.md).
+  local entry needle text
+  # A non-breaking space (U+00A0, outside [:space:] in the C locale) folds to a
+  # space too and a URL's %2F to a slash, and the match ignores case because the
+  # path resolves to the same file on a case-insensitive filesystem.
+  text="$(sed -e 's/%20/ /g' -e 's/%2[Ff]/\//g' -e 's/\\ / /g' -e $'s/\xc2\xa0/ /g' <<<"$named_text" | tr -s '[:space:]' ' ')"
   gaia_safe_read_lines "$PROTECTED_GLOBS"
   for entry in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     case "$entry" in
-      *' '*) ;;
+      *[[:space:]]*) ;;
       *) continue ;;
     esac
-    case "$entry" in
+    # The entry's whitespace is squeezed as the text's is, or an entry holding
+    # a tab or two spaces in a row could never match.
+    needle="$(printf '%s' "$entry" | tr -s '[:space:]' ' ')"
+    case "$needle" in
       *'*'* | *'?'* | *'['*) continue ;;
     esac
-    if cat -- "$@" 2>/dev/null | grep -qF -- "$entry"; then
+    if grep -qiF -- "$needle" <<<"$text"; then
       printf '%s\n' "$entry"
       return 0
     fi

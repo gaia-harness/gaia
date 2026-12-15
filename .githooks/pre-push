@@ -6,8 +6,8 @@
 # It hands the shas a push would put on a remote branch to
 # .gaia/scripts/push-knip.sh, which runs knip in apps/web when the branch
 # changes it; that script owns every decision about what runs and what fails, so
-# this file holds no check logic and its exit status is the script's. A missing
-# script fails open with one line naming CI.
+# this file holds no check logic and its exit status is the script's. Each
+# missing script fails open with its own line naming CI.
 #
 # Tag pushes and ref deletions pass untouched: a deletion carries no commit to
 # verify. A push that mixes a tag with a branch verifies the branch.
@@ -53,6 +53,7 @@ if [ -f "$RUNNER" ]; then
   # shellcheck disable=SC2086
   exec bash "$RUNNER" push $BRANCH_SHAS
 fi
+printf 'pre-push: %s is missing, so the distribution checks did not run; CI is the remaining check for them\n' "$RUNNER"
 # gaia:maintainer-only:end
 
 if [ ! -f "$ROOT/.gaia/scripts/push-knip.sh" ]; then
