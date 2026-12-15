@@ -161,7 +161,7 @@ export const SKIPPED_MIDDLE = 'skipped the middle';
 export const inputOf = (effects: FakeEffects): string =>
   effects.files.get(`${FOLDER}/distiller-input.md`) ?? '';
 
-export const lastLineOf = (effects: FakeEffects): string =>
+const lastLineOf = (effects: FakeEffects): string =>
   inputOf(effects).trim().split('\n').at(-1) ?? '';
 
 export const readChecksOf = (effects: FakeEffects): string[] =>
@@ -169,7 +169,7 @@ export const readChecksOf = (effects: FakeEffects): string[] =>
     .split('\n')
     .filter((line) => line.startsWith('READ-CHECK-'));
 
-export const withoutMiddle = (checks: string[]): string[] =>
+const withoutMiddle = (checks: string[]): string[] =>
   checks.filter((_, index) => index !== Math.floor(checks.length / 2));
 
 /**
