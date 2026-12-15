@@ -1,9 +1,13 @@
 #!/usr/bin/env bats
 #
 # Tests for .gaia/scripts/push-knip.sh over a scratch repository with a bare
-# origin. A stub pnpm on PATH logs the directory each knip ran in and fails
-# when the fixture's control file for that directory is non-empty, printing it
-# as knip's output.
+# origin. A stub pnpm on PATH logs the directory each knip ran in. Each line
+# of a package's control files is one unused export: `knip-findings` is
+# ignored, and the merge-base worktree's link to it is skipped, so it models a
+# finding only the branch has; `knip-tracked-findings` is committed, so the
+# merge-base worktree carries it too. With any line the stub
+# prints them as knip's output, writes them as knip's JSON report, and exits 1;
+# a `knip-crash` file makes it exit 2 with no report.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/scripts/tests/push-knip.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
@@ -21,12 +25,28 @@ setup() {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   cat >"$BATS_TEST_TMPDIR/bin/pnpm" <<'EOF'
 #!/usr/bin/env bash
+case "$1" in --config.*) shift ;; esac
 [ "$1" = -C ] && [ "$3" = knip ] || exit 64
 printf '%s\n' "$2" >>"$KNIP_LOG"
-if [ -s "$2/knip-findings" ]; then
-  cat "$2/knip-findings"
-  exit 1
+if [ -e "$2/knip-crash" ]; then
+  printf 'knip: configuration error\n'
+  exit 2
 fi
+report=/dev/null
+for argument in "$@"; do
+  case "$argument" in json=*) report="${argument#json=}" ;; esac
+done
+control_files=("$2/knip-tracked-findings")
+[ -L "$2/knip-findings" ] || control_files+=("$2/knip-findings")
+findings="$(cat "${control_files[@]}" 2>/dev/null | sed '/^$/d')"
+if [ -z "$findings" ]; then
+  printf '{"issues":[]}\n' >"$report"
+  exit 0
+fi
+printf '%s\n' "$findings"
+printf '%s\n' "$findings" | jq -R -s -c \
+  '{issues: [{file: "index.ts", exports: (split("\n") | map(select(length > 0)) | map({name: ., line: 1}))}]}' >"$report"
+exit 1
 EOF
   chmod +x "$BATS_TEST_TMPDIR/bin/pnpm"
   PATH="$BATS_TEST_TMPDIR/bin:$PATH"
@@ -63,6 +83,18 @@ change() {
 
 push_head() {
   run bash "$SCRIPT" "$WORK" "$(git -C "$WORK" rev-parse HEAD)"
+}
+
+# commit_on_main <path> <line>: commit <line> to <path> on main and the
+# origin, then bring feature up to it, so the merge base carries it.
+commit_on_main() {
+  git -C "$WORK" checkout --quiet main
+  printf '%s\n' "$2" >>"$WORK/$1"
+  git -C "$WORK" add -A
+  git -C "$WORK" commit --quiet -m "main: $1"
+  git -C "$WORK" push --quiet origin main
+  git -C "$WORK" checkout --quiet feature
+  git -C "$WORK" merge --quiet --ff-only main
 }
 
 # bats test_tags=protected
@@ -150,6 +182,62 @@ push_head() {
   # Only apps/web changed, so a .gaia/cli line means the merge base was not computed.
   grep -qF -- 'SKIP  knip .gaia/cli' <<<"$output" && return 1
   grep -qF -- "SKIP  knip apps/web: pnpm is not on PATH; CI runs knip" <<<"$output"
+}
+
+@test "a finding also on the merge base passes as pre-existing, and the base worktree is removed" {
+  commit_on_main apps/web/knip-tracked-findings staleOnMain
+  change apps/web/index.ts
+  push_head
+  [ "$status" -eq 0 ]
+  grep -qF -- "staleOnMain" <<<"$output"
+  grep -qF -- "PRE-EXISTING  knip apps/web: every finding above is also on merge base $(git -C "$WORK" rev-parse --short=9 main), so this branch did not cause it" <<<"$output"
+  grep -qF -- 'FAIL  knip' <<<"$output" && return 1
+  # knip ran in the checkout, then in the merge-base worktree.
+  [ "$(wc -l <"$KNIP_LOG" | tr -d ' ')" -eq 2 ]
+  [ "$(git -C "$WORK" worktree list | wc -l | tr -d ' ')" -eq 1 ]
+}
+
+@test "a finding absent on the merge base fails and is named, beside a pre-existing one" {
+  commit_on_main apps/web/knip-tracked-findings staleOnMain
+  change apps/web/index.ts
+  printf 'addedOnBranch\n' >"$WORK/apps/web/knip-findings"
+  push_head
+  [ "$status" -eq 1 ]
+  grep -qF -- "  absent on merge base $(git -C "$WORK" rev-parse --short=9 main):" <<<"$output"
+  grep -qF -- "    index.ts	exports	addedOnBranch" <<<"$output"
+  grep -qF -- "    index.ts	exports	staleOnMain" <<<"$output" && return 1
+  grep -qF -- "FAIL  knip apps/web: fix the findings above" <<<"$output"
+  [ "$(git -C "$WORK" worktree list | wc -l | tr -d ' ')" -eq 1 ]
+}
+
+@test "a knip that exits without a findings report fails as a crash, not as findings" {
+  printf 'knip-crash\n' >>"$WORK/apps/web/.gitignore"
+  change apps/web/index.ts
+  : >"$WORK/apps/web/knip-crash"
+  push_head
+  [ "$status" -eq 1 ]
+  grep -qF -- "FAIL  knip apps/web: knip exited 2 without a findings report, so it crashed or its configuration is wrong (its output is above); fix that and push again" <<<"$output"
+  grep -qF -- 'fix the findings above' <<<"$output" && return 1
+  # No comparison ran: knip ran once.
+  [ "$(wc -l <"$KNIP_LOG" | tr -d ' ')" -eq 1 ]
+}
+
+@test "a failed untracked-file listing skips knip naming git, rather than reading as no untracked file" {
+  change apps/web/index.ts
+  local real_git
+  real_git="$(command -v git)"
+  cat >"$BATS_TEST_TMPDIR/bin/git" <<EOF
+#!/usr/bin/env bash
+case " \$* " in
+  *" ls-files --others --exclude-standard -z "*) exit 128 ;;
+esac
+exec "$real_git" "\$@"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  push_head
+  [ "$status" -eq 0 ]
+  [ ! -s "$KNIP_LOG" ]
+  grep -qF -- "SKIP  knip apps/web: git could not list the untracked files under it; CI runs knip" <<<"$output"
 }
 
 @test "a malformed sha or a missing argument is a usage error" {

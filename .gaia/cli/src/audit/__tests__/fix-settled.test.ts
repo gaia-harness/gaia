@@ -287,6 +287,17 @@ describe('what a stopped fix still records', () => {
   });
 });
 
+describe('a refused push', () => {
+  test('parks naming what the push printed', async () => {
+    const world = newWorld({headFiles: HEAD_FILES, pushExit: 1});
+    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
+      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+    ]);
+
+    await expect(run).rejects.toThrow('could not push the fix commit: refused');
+  });
+});
+
 describe('a finding that names no file', () => {
   test('a rename in a file the pull request changes widens its budget', async () => {
     const {run} = fixOnce(

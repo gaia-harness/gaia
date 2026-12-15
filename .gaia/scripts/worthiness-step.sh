@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The deterministic half of the worthiness step: what each test in
 # scope's stored state means (route), recording verdicts (record), settling a
-# test the step finished with (settle), building the filer's finding (finding)
+# test the step finished with (settle), deferring a verdict on the branch's own
+# test under a rubric criterion (defer), building the filer's finding (finding)
 # and dropping stale recorded residuals (prune). Dispatching the evaluator and
 # asking the human stay in the step's instructions.
 #
@@ -9,9 +10,17 @@
 #   worthiness-step.sh route  --root <tree> --run-folder <dir>
 #   worthiness-step.sh record --root <tree> --verdicts <file> [--expect <route-json-file>]
 #   worthiness-step.sh settle --run-folder <dir> --file <f> --full-name <n> --signal <s>
-#                             --as residual|refused|filed|fixed [--first-line <n> --reason <text> [--criterion <1-5>]]
+#                             --as residual|refused|filed|fixed [--first-line <n> --reason <text>]
+#   worthiness-step.sh defer  --run-folder <dir> --file <f> --full-name <n> --signal <s>
+#                             --first-line <n> --reason <text> --criterion <1-5>
 #   worthiness-step.sh finding --entry <file holding one route element>
 #   worthiness-step.sh prune  --root <tree> --run-folder <dir>
+#
+# A residual settled with `settle --as residual` names no criterion, so it
+# records a leftover (the audit driver's); every deferral the step itself makes
+# goes through `defer`, which requires one. defer records a residual whose
+# reason opens `criterion <n>: `, and gives that reason to an existing row for
+# the same site that names no criterion.
 #
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
@@ -203,32 +212,32 @@ cmd_record() {
   done
 }
 
+# cmd_settle <settle|defer> <argument>...
 cmd_settle() {
-  local run_folder='' file='' name='' signal='' kind='' first_line='' reason='' criterion='' criterion_given=0 now
+  local verb="$1" run_folder='' file='' name='' signal='' kind='' first_line='' reason='' criterion='' now
+  shift
+  [ "$verb" = defer ] && kind=residual
   while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --run-folder) require_value "$1" "$#"; run_folder="$(absolute "$2")"; shift 2 ;;
-      --file) require_value "$1" "$#"; file="$2"; shift 2 ;;
-      --full-name) require_value "$1" "$#"; name="$2"; shift 2 ;;
-      --signal) require_value "$1" "$#"; signal="$2"; shift 2 ;;
-      --as) require_value "$1" "$#"; kind="$2"; shift 2 ;;
-      --first-line) require_value "$1" "$#"; first_line="$2"; shift 2 ;;
-      --reason) require_value "$1" "$#"; reason="$2"; shift 2 ;;
-      --criterion) require_value "$1" "$#"; criterion="$2"; criterion_given=1; shift 2 ;;
+    case "$verb $1" in
+      *' --run-folder') require_value "$1" "$#"; run_folder="$(absolute "$2")"; shift 2 ;;
+      *' --file') require_value "$1" "$#"; file="$2"; shift 2 ;;
+      *' --full-name') require_value "$1" "$#"; name="$2"; shift 2 ;;
+      *' --signal') require_value "$1" "$#"; signal="$2"; shift 2 ;;
+      *' --first-line') require_value "$1" "$#"; first_line="$2"; shift 2 ;;
+      *' --reason') require_value "$1" "$#"; reason="$2"; shift 2 ;;
+      'settle --as') require_value "$1" "$#"; kind="$2"; shift 2 ;;
+      'defer --criterion') require_value "$1" "$#"; criterion="$2"; shift 2 ;;
       *) die_usage "unknown argument $1" ;;
     esac
   done
-  [ -n "$run_folder" ] && [ -n "$file" ] && [ -n "$name" ] && [ -n "$signal" ] || die_usage 'settle needs --run-folder, --file, --full-name and --signal'
+  [ -n "$run_folder" ] && [ -n "$file" ] && [ -n "$name" ] && [ -n "$signal" ] || die_usage "$verb needs --run-folder, --file, --full-name and --signal"
   case "$kind" in residual | refused | filed | fixed) ;; *) die_usage '--as must be residual, refused, filed or fixed' ;; esac
   if [ "$kind" = residual ]; then
-    case "$first_line" in '' | *[!0-9]* | 0) die_usage '--as residual needs --first-line, an integer of at least 1' ;; esac
-    [ -n "$reason" ] || die_usage '--as residual needs --reason'
+    case "$first_line" in '' | *[!0-9]* | 0) die_usage "$verb needs --first-line, an integer of at least 1" ;; esac
+    [ -n "$reason" ] || die_usage "$verb needs --reason"
   fi
-  # A deferral of a finding on the branch's own lines names the rubric criterion
-  # it was deferred under; a residual settled without one records a leftover.
-  if [ "$criterion_given" -eq 1 ]; then
-    [ "$kind" = residual ] || die_usage '--criterion applies only to --as residual'
-    case "$criterion" in [1-5]) ;; *) die_usage '--criterion must be one of 1 to 5' ;; esac
+  if [ "$verb" = defer ]; then
+    case "$criterion" in [1-5]) ;; *) die_usage 'defer needs --criterion, one of 1 to 5' ;; esac
     reason="criterion $criterion: $reason"
   fi
   command -v jq >/dev/null 2>&1 || die_input 'jq is not on PATH'
@@ -244,6 +253,15 @@ cmd_settle() {
   # One row per key: finding_class, path and line, as the renderer dedups.
   if [ -f "$residuals" ] && jq -e -s --arg p "$file" --argjson l "$first_line" \
     'any(.[]; .finding_class == "holistic/unclassified" and .path == $p and .line == $l)' "$residuals" >/dev/null 2>&1; then
+    [ "$verb" = defer ] || return 0
+    local rewritten_file
+    [ -n "$scratch_directory" ] || scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/worthiness-step-XXXXXX")" || die_input 'cannot create a scratch directory'
+    rewritten_file="$scratch_directory/recorded-residuals.jsonl"
+    jq -c --arg p "$file" --argjson l "$first_line" --arg r "$reason" \
+      'if .finding_class == "holistic/unclassified" and .path == $p and .line == $l
+          and ((.reason // "") | test("^criterion [1-5]: ") | not)
+       then .reason = $r else . end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
+    cat "$rewritten_file" >"$residuals" || die_input "cannot rewrite $residuals"
     return 0
   fi
   jq -nc --arg f "$file" --arg n "$name" --arg s "$signal" --arg r "$reason" --argjson l "$first_line" \
@@ -306,13 +324,13 @@ EOF
   cat "$kept_file" >"$residuals" || die_input "cannot rewrite $residuals"
 }
 
-[ "$#" -ge 1 ] || die_usage 'usage: worthiness-step.sh route|record|settle|finding|prune ...'
+[ "$#" -ge 1 ] || die_usage 'usage: worthiness-step.sh route|record|settle|defer|finding|prune ...'
 subcommand="$1"
 shift
 case "$subcommand" in
   route) cmd_route "$@" ;;
   record) cmd_record "$@" ;;
-  settle) cmd_settle "$@" ;;
+  settle | defer) cmd_settle "$subcommand" "$@" ;;
   finding) cmd_finding "$@" ;;
   prune) cmd_prune "$@" ;;
   *) die_usage "unknown subcommand $subcommand" ;;

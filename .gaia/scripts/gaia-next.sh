@@ -147,7 +147,7 @@ PROTECTED_GLOBS="" PROTECTED_READ=0
 # in the protected set, or `the protected set (unreadable)` when the set cannot
 # be read. Returns 1 when they name none.
 protected_path_named() {
-  local token
+  local token named_text
   if [ "$PROTECTED_READ" = 0 ]; then
     PROTECTED_GLOBS="$(autonomy_protected_globs "$tree_root" 2>/dev/null)" || PROTECTED_GLOBS=""
     PROTECTED_READ=1
@@ -156,6 +156,7 @@ protected_path_named() {
     printf 'the protected set (unreadable)\n'
     return 0
   fi
+  named_text="$(cat -- "$@" 2>/dev/null)"
   # A named path is a run of path characters holding a `/`, or a bare
   # CLAUDE.md or CLAUDE.local.md; a leading ./ and trailing dots are dropped.
   while IFS= read -r token; do
@@ -166,11 +167,16 @@ protected_path_named() {
       printf '%s\n' "$token"
       return 0
     fi
-  done < <(cat -- "$@" 2>/dev/null | grep -oE '[A-Za-z0-9._@+*-]*(/[A-Za-z0-9._@+*-]+)+/?|CLAUDE(\.local)?\.md')
+  done < <(grep -oE '[A-Za-z0-9._@+*-]*(/[A-Za-z0-9._@+*-]+)+/?|CLAUDE(\.local)?\.md' <<<"$named_text")
   # The token pass splits at a space, so an entry holding one is matched as a
-  # fixed string instead. A glob entry with a space would need its own pass;
-  # none exists, and this one skips any entry holding a glob character.
-  local entry
+  # fixed string instead, over the text with the ordinary other spellings of a
+  # space made plain: a URL's %20, a shell's backslash-escaped space, and a line
+  # wrap or run of whitespace. Glob entries are skipped: no root glob holds a
+  # space, and the package registry refuses a package path holding one. The
+  # pass is kept to entries holding a space because a fixed-string match on
+  # any other would match inside a longer path (CLAUDE.md in apps/web/CLAUDE.md).
+  local entry text
+  text="$(sed -e 's/%20/ /g' -e 's/\\ / /g' <<<"$named_text" | tr -s '[:space:]' ' ')"
   gaia_safe_read_lines "$PROTECTED_GLOBS"
   for entry in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     case "$entry" in
@@ -180,7 +186,7 @@ protected_path_named() {
     case "$entry" in
       *'*'* | *'?'* | *'['*) continue ;;
     esac
-    if cat -- "$@" 2>/dev/null | grep -qF -- "$entry"; then
+    if grep -qF -- "$entry" <<<"$text"; then
       printf '%s\n' "$entry"
       return 0
     fi

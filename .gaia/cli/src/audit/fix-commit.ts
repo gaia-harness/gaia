@@ -350,7 +350,11 @@ export const commitAndPush = async (
       stderr: push.stderr.trim().slice(-500),
     });
 
-    throw new AuditStop('parked', 'could not push the fix commit');
+    // The tail names what refused the push, such as the pre-push knip check
+    // on an export the fix left unused, so the park says what to fix.
+    const output = (push.stdout + push.stderr).trim().slice(-300);
+
+    throw new AuditStop('parked', `could not push the fix commit: ${output}`);
   }
 
   return staged;

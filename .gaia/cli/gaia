@@ -31788,7 +31788,8 @@ var commitAndPush = async (session, label, record2) => {
       kind: "push-failed",
       stderr: push.stderr.trim().slice(-500)
     });
-    throw new AuditStop("parked", "could not push the fix commit");
+    const output2 = (push.stdout + push.stderr).trim().slice(-300);
+    throw new AuditStop("parked", `could not push the fix commit: ${output2}`);
   }
   return staged;
 };

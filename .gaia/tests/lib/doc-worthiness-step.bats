@@ -55,10 +55,10 @@ late_repairs_recommend_residual() {
   bullet=$(grep -E '^- `fix`, `delete`:' <<<"$late") || return 1
   grep -qF -- '`Accept all as recommended (Recommended)` or `Revise`' <<<"$bullet" || return 1
   grep -qF -- 'the recommendation to record it as a residual' <<<"$bullet" || return 1
-  grep -qF -- 'any test in an unattended run, takes `settle --as residual`' <<<"$bullet" || return 1
+  grep -qF -- 'any test in an unattended run, is deferred' <<<"$bullet" || return 1
   grep -qF -- 'the Fix step takes only the tests the human picked to repair' <<<"$bullet" || return 1
   grep -qF -- 'the audit runs again' <<<"$bullet" || return 1
-  grep -qF -- 'and those settles run first' <<<"$bullet" || return 1
+  grep -qF -- 'and those deferrals run first' <<<"$bullet" || return 1
   grep -qF -- 'takes the File step like a `file` element, never a residual' <<<"$bullet" || return 1
   # Only the accept option may carry the label: strip it, then refuse any other.
   bullet=${bullet//'`Accept all as recommended (Recommended)`'/}

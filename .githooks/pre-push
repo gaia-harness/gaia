@@ -53,6 +53,7 @@ if [ -f "$RUNNER" ]; then
   # shellcheck disable=SC2086
   exec bash "$RUNNER" push $BRANCH_SHAS
 fi
+printf 'pre-push: %s is missing, so the distribution checks did not run; CI is the remaining check for them\n' "$RUNNER"
 # gaia:maintainer-only:end
 
 if [ ! -f "$ROOT/.gaia/scripts/push-knip.sh" ]; then

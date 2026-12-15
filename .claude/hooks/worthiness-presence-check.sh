@@ -356,7 +356,7 @@ reason="${reason}
 
 To unblock:
   1. Run the worthiness evaluator on the tests listed above, as .claude/skills/gaia/references/worthiness-step.md says, and record each verdict. A run with only keep verdicts needs no commit.
-  2. Fix a fix verdict on the branch: this is the recommendation. Before the fix, ask the human, and the question must state that the fix rotates the branch's audit clearance and the CI cycle it costs. Defer it instead only when one of the rubric's deferral criteria holds (wiki/concepts/Audit Disposition and Debt Fix.md, section Findings on lines the branch wrote), recording it as worthiness-step.md says.
+  2. Fix a fix verdict on the branch: this is the recommendation. Before the fix, ask the human, and the question must state that the fix rotates the branch's audit clearance and the CI cycle it costs. Defer it instead only when one of the rubric's deferral criteria holds (wiki/concepts/Audit Disposition and Debt Fix.md, section Findings on lines the branch wrote), recording it as worthiness-step.md says. Park it for the human when the fix is too large and no criterion holds.
   3. Retry gh pr merge.
 
 See wiki/decisions/Worthiness Presence Gate.md for the full contract."
