@@ -11,8 +11,6 @@ import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 
-export const deferralCriteria = [1, 2, 3, 4, 5] as const;
-
 /** Why a deferred Minor was not fixed in the run, and who decided. */
 export type Deferral = {
   by: 'driver' | 'judge';
@@ -20,15 +18,15 @@ export type Deferral = {
   reason: string;
 };
 
-export type DeferralCriterion = (typeof deferralCriteria)[number];
-
 export const deferralCriterionText = {
   1: 'a rare edge case, or it needs an unusual environment',
   2: 'the fix needs a design decision the issue did not make',
   3: 'the fix reaches past its scope budget, or into a protected path the unattended run may not edit',
   4: 'raised after the run had no fix round left, so fixing it would cost another audit run',
   5: "raised by the last fix review on an earlier finding's fix, with no fix review left to check its own",
-} as const satisfies Record<DeferralCriterion, string>;
+} as const;
+
+export type DeferralCriterion = keyof typeof deferralCriterionText;
 
 /**
  * Where in the loop a finding was raised: in a round whose fix is still to
@@ -37,7 +35,7 @@ export const deferralCriterionText = {
 export type RaisedIn = 'after-last-round' | 'last-fix-review' | 'round';
 
 /** A Minor on the pull request's own lines that this rubric governs. */
-export const isAuthoredMinor = (
+const isAuthoredMinor = (
   finding: Finding,
   isAuthored: (finding: Finding) => boolean
 ): boolean =>
@@ -138,7 +136,7 @@ export const deferByDriver = (
  * accepted residuals. In the full loop each one is a fault: it should have
  * been fixed, deferred or parked.
  */
-export const authoredLeftStanding = (
+const authoredLeftStanding = (
   findings: readonly Finding[],
   isAuthored: (finding: Finding) => boolean
 ): Finding[] =>

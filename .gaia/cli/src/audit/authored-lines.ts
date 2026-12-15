@@ -8,7 +8,7 @@ type LineRange = {first: number; last: number};
 const ADDED_HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm;
 
 /** The new-side line ranges a `--unified=0` diff adds. */
-export const addedLineRanges = (diff: string): LineRange[] =>
+const addedLineRanges = (diff: string): LineRange[] =>
   [...diff.matchAll(ADDED_HUNK)]
     .map((hunk) => {
       const first = Number(hunk[1]);

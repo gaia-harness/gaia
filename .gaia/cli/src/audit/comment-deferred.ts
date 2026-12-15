@@ -7,7 +7,7 @@ import {listText} from './comment-format.js';
 import {deferralCriterionText} from './minor-rubric.js';
 import type {Finding} from './state.js';
 
-export const DEFERRED_HEADING = '## Deferred (tracked)';
+const DEFERRED_HEADING = '## Deferred (tracked)';
 
 /** The deferred section, with a debt key per row; empty when nothing was deferred. */
 export const deferredSection = (findings: readonly Finding[]): string[] => {
