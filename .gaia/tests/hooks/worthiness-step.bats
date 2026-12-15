@@ -488,6 +488,22 @@ reset_verdict_state() {
   [ "$output" = clear ]
 }
 
+@test "a worthiness verdict is always a Minor: finding hard-codes the severity, so a Major on an authored test has no residual route and is fixed or parked" {
+  commit_widget_edits
+  seed "$WIDGET" "second" fix
+  run_route
+  jq -c '.[] | select(.fullName == "second")' <<<"$output" >"$BATS_TEST_TMPDIR/entry.json"
+  run bash "$STEP" finding --entry "$BATS_TEST_TMPDIR/entry.json"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.issue_severity' <<<"$output")" = Minor ]
+  # A severity flag on settle is not accepted, so a residual cannot be recorded for a Major.
+  run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name second --signal "$(signal_of "$WIDGET" second)" --as residual \
+    --first-line 3 --reason accepted --criterion 4 --severity Major
+  [ "$status" -ne 0 ] || { echo "settle accepted a severity: a Major could be deferred" >&2; return 1; }
+  [ -e "$RUN_FOLDER/worthiness-settlements.jsonl" ] && { echo "a residual was recorded for a Major" >&2; return 1; }
+  true
+}
+
 @test "prune drops a worthiness row whose signal changed, keeps a current one and a replay row" {
   commit_widget_edits
   local current stale
