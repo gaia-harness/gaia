@@ -251,7 +251,10 @@ const auditInRoot = async (
     stoppingFindings: acceptableStopping(
       stop.stopping,
       session.state.findings,
-      session.state.everyAccept
+      {
+        accepts: session.state.everyAccept,
+        isConflictPark: session.state.isConflictPark,
+      }
     ),
     verdict: stop.verdict,
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1000),

@@ -1,20 +1,23 @@
 /**
- * The default audit: one review against the brief, one fix of what it
- * raised, then the final gate with at most one repair, one worthiness pass
- * and the CI wait. No fix reviews, judge or PR review. After the fix, a
- * challenger takes one look at each non-security Major still open on a
- * protected path; a refute or downgrade removes only that finding's reason
- * to escalate. Then the specialist-audit signal decides whether the
- * specialist audit is offered; unattended, a fired signal runs the specialist
- * flow on top of the default fix instead of the default tail, since nobody is
- * there to be offered it.
+ * The default audit: one review against the brief, one fix of what it raised,
+ * then the final gate with at most one repair, one worthiness pass and the CI
+ * wait. No fix reviews or PR review. After the fix, a challenger takes one look
+ * at each non-security Major still open on a protected path; a refute or
+ * downgrade removes only that finding's reason to escalate, and the judge rules
+ * only on a requirement conflict it raises. Then the specialist-audit signal
+ * decides whether the specialist audit is offered; unattended, a fired signal
+ * runs the specialist flow on top of the default fix instead of the default
+ * tail, since nobody is there to be offered it.
  */
-import {challengeFindings, confirmedFindings} from './challenge.js';
+import {settleAcceptedConflicts} from './accept-settle.js';
+import {challengeFindings, confirmedFindings, publicName} from './challenge.js';
 import {waitForCi} from './ci.js';
+import {VERDICT_TEXT_LIMIT} from './citation.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
 import {repairFinalGate, runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
+import {settleConflicts} from './judge.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import {runProseCheck} from './prose-check.js';
@@ -120,11 +123,30 @@ const challengeProtectedMajors = async (
     kind: 'protected-major-challenge',
   });
 
-  // A requirement conflict parks naming no finding, so a person is offered
-  // nothing to accept and the Major still parks the audit.
   await steps.challengeFindings(context, protectedMajors, {
     isCitationRequired: true,
+    settleConflicts,
   });
+};
+
+// A judge redirect on a conflict sets a repair only a fix applies, and the
+// default flow's one fix ran before the challenger: the run parks on it with
+// the repair named for a person. An escalated specialist flow fixes it instead.
+const parkOnRedirect = (context: FlowContext): void => {
+  const redirected = confirmedFindings(context.state.findings).filter(
+    (finding) =>
+      finding.challenger === 'requirement-conflict' &&
+      finding.direction !== undefined
+  );
+  const [first] = redirected;
+
+  if (first === undefined) return;
+
+  throw new AuditStop(
+    'parked',
+    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${(first.direction ?? '').slice(0, VERDICT_TEXT_LIMIT)}`,
+    redirected
+  );
 };
 
 /** Runs the default audit after the brief; returns on clean and throws to stop. */
@@ -146,6 +168,9 @@ export const runDefaultFlow = async (
   );
 
   context.state.reviewedHead = context.preAuditHead;
+  // The fix runs before the challenger here, so an accepted conflict is
+  // settled first or the fix would try to repair it.
+  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   const open = findings.filter((finding) => finding.outcome === 'open');
 
   if (open.length > 0) await steps.runFix(context, 'review', open);
@@ -176,6 +201,8 @@ export const runDefaultFlow = async (
     signal.isFired ?
       `specialist audit offered: ${signal.reasons.join('; ')}`
     : 'specialist audit not offered: no signal fired';
+
+  parkOnRedirect(context);
 
   // Nothing in the default flow retries a fix, so each fix is checked at once.
   parkOnDiscardedTest(context);

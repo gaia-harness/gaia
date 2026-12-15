@@ -1,0 +1,274 @@
+import {describe, expect, test} from 'vitest';
+import {matchingAccept, numberStopping} from '../accept.js';
+import {challengeFindings} from '../challenge.js';
+import type {JudgeRuling} from '../judge.js';
+import {settleConflicts} from '../judge.js';
+import {acceptableStopping, unsettledQuestion} from '../leftover-settle.js';
+import type {CallResult} from '../model.js';
+import {AuditStop} from '../model.js';
+import type {Finding} from '../state.js';
+import {
+  challengeSettling,
+  CONFLICT,
+  conflictContext,
+  PRECEDENCE,
+} from './challenge-conflict-fixtures.js';
+import type {Spec} from './challenge-fixtures.js';
+import {
+  finding,
+  flowContext,
+  flush,
+  rateLimitedCall,
+  replyingCall,
+  unruled,
+  withPrompts,
+} from './challenge-fixtures.js';
+import {fakeEffects} from './fake-effects.js';
+
+describe('a requirement conflict on a Critical or Major', () => {
+  test('a ruling the rate limit interrupts parks that conflict and every one after it unruled', async () => {
+    const asked: string[] = [];
+
+    const judge = async (
+      _context: unknown,
+      conflict: Finding
+    ): Promise<JudgeRuling> => {
+      asked.push(conflict.id);
+
+      throw new AuditStop('interrupted', 'judge hit a rate limit');
+    };
+    const conflicts = ['r#1', 'r#2'].map((id) =>
+      finding(id, 'Major', {challenger: 'requirement-conflict'})
+    );
+
+    const parking = await settleConflicts(
+      flowContext(replyingCall({}).call),
+      conflicts,
+      {judge}
+    );
+
+    expect(parking).toEqual(conflicts);
+    expect(asked).toEqual(['r#1']);
+  });
+
+  test('rules on one conflict at a time', async () => {
+    let inFlight = 0;
+    let peak = 0;
+
+    const judge = async (): Promise<JudgeRuling> => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await flush();
+      inFlight -= 1;
+
+      return {
+        approach: '',
+        asked: 'park',
+        decision: 'park',
+        evidence: '',
+        reasoning: '',
+      };
+    };
+    const conflicts = ['r#1', 'r#2', 'r#3'].map((id) =>
+      finding(id, 'Major', {challenger: 'requirement-conflict'})
+    );
+
+    const parking = await settleConflicts(
+      flowContext(replyingCall({}).call),
+      conflicts,
+      {judge}
+    );
+
+    expect(parking).toEqual(conflicts);
+    expect(peak).toBe(1);
+  });
+
+  test.each([
+    [PRECEDENCE, 'trim the name before saving it', 'fix'],
+    ['', undefined, 'park'],
+  ])(
+    'a redirect quoting "%s" sets direction %s and ends in %s',
+    async (evidence, direction, result) => {
+      const {context} = conflictContext(
+        [
+          '- R1 (pr body): names are kept as typed',
+          '- R2 (pr body): names are trimmed',
+          `- R3 (pr body): ${PRECEDENCE}`,
+        ],
+        {
+          approach: 'trim the name before saving it',
+          decision: 'redirect',
+          evidence,
+          reasoning: 'R2 wins and the finding rests on R2.',
+        }
+      );
+      const target = finding('r#1', 'Major');
+      const stop = await challengeSettling(context, target);
+
+      expect(stop instanceof AuditStop ? 'park' : 'fix').toBe(result);
+      expect(target.outcome).toBe('open');
+      expect(target.direction).toBe(direction);
+    }
+  );
+
+  test('an accepted conflict stays settled when another challenger is interrupted', async () => {
+    const conflicting = replyingCall({'challenge-r-1': CONFLICT});
+    const call = async (spec: Spec): Promise<CallResult> =>
+      spec.step === 'challenge-r-1' ?
+        conflicting.call(spec)
+      : rateLimitedCall();
+    const effects = withPrompts(fakeEffects());
+    const context = flowContext(call, effects);
+    const accepted = finding('r#1', 'Major');
+
+    context.state.headAccepts = [
+      {finding: {...accepted, number: 1}, reason: 'intended'},
+    ];
+
+    const running = challengeFindings(
+      context,
+      [accepted, finding('r#2', 'Major', {summary: 'another defect'})],
+      {settleConflicts}
+    ).catch((error: unknown) => error);
+
+    await flush();
+    effects.advance(60_000);
+
+    expect(await running).toMatchObject({verdict: 'interrupted'});
+    expect(accepted.outcome).toBe('recorded');
+  });
+
+  test.each(['Critical', 'Major'] as const)(
+    'a security conflict a matching accept names is settled with no ruling: %s',
+    async (severity) => {
+      const {call, specs} = replyingCall({'challenge-security-1': CONFLICT});
+      const context = flowContext(call);
+      const target = finding('r#1', severity, {isSecurity: true});
+
+      context.state.findings.push(target);
+      context.state.headAccepts = [
+        {finding: {...target, number: 1}, reason: 'intended'},
+      ];
+
+      expect(matchingAccept(context.state.headAccepts, target)).toBeDefined();
+      expect(await challengeSettling(context, target)).toBeUndefined();
+      expect(target.outcome).toBe('recorded');
+      expect(specs.map((spec) => spec.step)).toEqual(['challenge-security-1']);
+    }
+  );
+
+  test('a security conflict accepted only on an earlier head parks again', async () => {
+    const {call} = replyingCall({'challenge-security-1': CONFLICT});
+    const context = flowContext(call);
+    const target = finding('r#1', 'Major', {isSecurity: true});
+
+    context.state.findings.push(target);
+    context.state.everyAccept = [
+      {finding: {...target, number: 1}, reason: 'intended'},
+    ];
+    context.state.headAccepts = [];
+
+    const stop = await challengeSettling(context, target);
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect((stop as AuditStop).stopping).toEqual([target]);
+  });
+
+  test('a conflict an accept settles leaves no unsettled question', async () => {
+    const target = finding('r#1', 'Major', {
+      challenger: 'requirement-conflict',
+      question: 'Which wins, R1 or R2?',
+    });
+    const context = flowContext(replyingCall({}).call);
+
+    context.state.headAccepts = [
+      {finding: {...target, number: 1}, reason: 'intended'},
+    ];
+
+    expect(await settleConflicts(context, [target])).toEqual([]);
+    expect(target.outcome).toBe('recorded');
+    expect(unsettledQuestion(target)).toBeUndefined();
+  });
+
+  test('a conflict park offers only its conflicts to accept', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': CONFLICT,
+      'challenge-r-2': 'STANDS: real',
+    });
+    const context = flowContext(call);
+    const conflicted = finding('r#1', 'Major');
+    const standing = finding('r#2', 'Critical');
+    const findings = [conflicted, standing];
+    const stop = await challengeFindings(context, findings, unruled).catch(
+      (error: unknown) => error
+    );
+
+    expect(
+      acceptableStopping((stop as AuditStop).stopping, findings, {
+        isConflictPark: context.state.isConflictPark,
+      })
+    ).toEqual([conflicted]);
+  });
+
+  test('with no stated precedence it parks on a numbered stopping entry an accept clears on the same head', async () => {
+    const requirements = [
+      '- R1 (pr body): names are kept as typed',
+      '- R2 (pr body): names are trimmed',
+    ];
+    const park = {
+      approach: '',
+      decision: 'park',
+      evidence: '',
+      reasoning: 'Nothing says which wins.',
+    };
+    const parked = conflictContext(requirements, park);
+    const target = finding('r#1', 'Major');
+    const stop = await challengeSettling(parked.context, target);
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect(stop).toMatchObject({verdict: 'parked'});
+
+    // Numbered as the park writes stopping-<pr>.json; the grant hook copies
+    // the entry the accept line names into the accept, unchanged.
+    const [entry] = numberStopping(
+      acceptableStopping((stop as AuditStop).stopping, [target])
+    );
+
+    expect(entry).toMatchObject({id: 'r#1', isConflict: true, number: 1});
+
+    const rerun = conflictContext(requirements, park);
+    const again = finding('r#1', 'Major');
+
+    rerun.context.state.headAccepts = [
+      {
+        finding: entry ?? {...target, number: 1},
+        reason: 'R1 is the intended behavior',
+      },
+    ];
+
+    expect(await challengeSettling(rerun.context, again)).toBeUndefined();
+    expect(again.outcome).toBe('recorded');
+    expect(rerun.specs.map((spec) => spec.step)).toEqual(['challenge-r-1']);
+  });
+
+  test('on a security finding it parks with no ruling', async () => {
+    const {call, specs} = replyingCall({'challenge-security-1': CONFLICT});
+    const context = flowContext(call);
+    const target = finding('r#1', 'Major', {isSecurity: true});
+
+    context.state.findings.push(target);
+
+    const stop = await challengeSettling(context, target);
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect((stop as AuditStop).stopping).toEqual([target]);
+    expect(specs.map((spec) => spec.step)).toEqual(['challenge-security-1']);
+  });
+});
+
+test('a route cannot leave out the conflict settlement', () => {
+  // @ts-expect-error -- the settlement is required, so no route leaves its conflicts unruled
+  const omitted: Parameters<typeof challengeFindings>[2] = {};
+
+  expect(omitted).toEqual({});
+});

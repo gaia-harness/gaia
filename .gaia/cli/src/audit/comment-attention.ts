@@ -53,8 +53,8 @@ const isAcceptedResidual = (summary: AuditSummary, finding: Finding): boolean =>
       leftover.summary === finding.summary
   );
 
-// A requirement conflict on a Critical or Major parks naming no stopping
-// finding (`challengeFindings`), so it is read from the findings themselves.
+// A requirement conflict still open on a Critical or Major blocks the merge
+// whether or not the park named it, so it is read from the findings too.
 const isBlocking = (finding: Finding, stopping: ReadonlySet<string>): boolean =>
   stopping.has(finding.id) ||
   (finding.challenger === 'requirement-conflict' &&

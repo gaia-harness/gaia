@@ -1,8 +1,10 @@
 /**
  * The judge: one fresh read-only call on a Critical or Major still standing
- * at the audit's bound. It refutes, redirects or parks; it never accepts.
+ * at the audit's bound, or on a requirement conflict the challenge step met.
+ * It refutes, redirects or parks; it never accepts.
  */
 import {z} from 'zod';
+import {settleAcceptedByDesign} from './accept-settle.js';
 import {citedFileLines} from './challenge-verdict.js';
 import {
   findingLocation,
@@ -10,10 +12,10 @@ import {
   publicName,
   publicStem,
 } from './challenge.js';
-import {citesResolvableFileLine} from './citation.js';
+import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
-import {readPrompt} from './model.js';
-import type {Finding, FlowContext} from './state.js';
+import {AuditStop, readPrompt} from './model.js';
+import type {Finding, FlowContext, Requirement} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, parseJson} from './step-helpers.js';
 
@@ -73,15 +75,102 @@ const readReply = (
   return fromText.success ? fromText.data : {};
 };
 
+// Shorter text is too likely to sit inside any evidence by chance.
+const MINIMUM_QUOTED_LENGTH = 12;
+
+type BriefRequirement = Pick<Requirement, 'id' | 'text'>;
+
+// The distilled requirements the brief was rendered from, not the rendered
+// lines: a source or a text can hold any character, a newline included.
+const briefRequirements = (context: FlowContext): BriefRequirement[] =>
+  context.state.requirements.map(({id, text}) => ({id, text: text.trim()}));
+
+// The requirements `text` quotes, verbatim. A requirement whose text sits
+// inside a longer requirement `text` also quotes is part of that quote, not
+// quoted on its own.
+const quotedIn = (
+  text: string,
+  requirements: readonly BriefRequirement[]
+): BriefRequirement[] => {
+  const quoted = requirements.filter(
+    (requirement) =>
+      requirement.text.length >= MINIMUM_QUOTED_LENGTH &&
+      text.includes(requirement.text)
+  );
+
+  return quoted.filter(
+    (requirement) =>
+      !quoted.some(
+        (other) =>
+          other.text.length > requirement.text.length &&
+          other.text.includes(requirement.text)
+      )
+  );
+};
+
+// `-` counts as part of an id, so `R1` is not found inside `R1-a`.
+const isNamedById = (verdict: string, {id}: BriefRequirement): boolean => {
+  const escapedId = id.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+
+  return new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict);
+};
+
+// Whether `evidence` quotes, as `quotedIn` reads a quote, a third brief
+// requirement: the precedence must be the brief's own words, and neither side
+// of the conflict. A requirement whose text sits inside a side's text cannot
+// be told apart from a partial quote of that side, so it never counts. With
+// fewer than two sides found in the verdict, nothing can be told apart from a
+// side, so nothing passes. A distilled precedence line rarely repeats the
+// sides' ids or whole text, so which sides it covers, and which it says wins,
+// is the judge's reading, not checked here.
+const quotesPrecedence = (
+  context: FlowContext,
+  finding: Finding,
+  evidence: string
+): boolean => {
+  const verdict = finding.challengerText ?? '';
+  const requirements = briefRequirements(context);
+  const quotedSides = quotedIn(verdict, requirements);
+  const sides = requirements.filter(
+    (requirement) =>
+      quotedSides.includes(requirement) || isNamedById(verdict, requirement)
+  );
+
+  return (
+    sides.length >= 2 &&
+    quotedIn(evidence, requirements).some(
+      (requirement) =>
+        !sides.some((side) => side.text.includes(requirement.text))
+    )
+  );
+};
+
+// A requirement conflict is ruled from the brief alone, so its refute and its
+// redirect cite the brief's precedence line, never a `file:line`.
 const standingDecision = (
   context: FlowContext,
+  {finding, isConflict}: {finding: Finding; isConflict: boolean},
   reply: z.infer<typeof judgeReplySchema>
 ): JudgeDecision => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
 
   if (
+    isConflict &&
+    (decision === 'refute' || decision === 'redirect') &&
+    !quotesPrecedence(context, finding, reply.evidence ?? '')
+  ) {
+    return 'park';
+  }
+
+  if (isConflict && decision === 'refute') return 'refute';
+
+  if (
     decision === 'refute' &&
-    !citesResolvableFileLine(context, reply.evidence ?? '')
+    !citesResolvableFileLine(
+      context,
+      reply.evidence ?? '',
+      `${reply.evidence ?? ''}\n${reply.reasoning ?? ''}`
+    )
   ) {
     return 'park';
   }
@@ -92,7 +181,11 @@ const standingDecision = (
   if (
     decision === 'refute' &&
     citedFileLines(reply.reasoning ?? '').length > 0 &&
-    !citesResolvableFileLine(context, firstSentence(reply.reasoning ?? ''))
+    !citesResolvableFileLine(
+      context,
+      firstSentence(reply.reasoning ?? ''),
+      `${reply.evidence ?? ''}\n${reply.reasoning ?? ''}`
+    )
   ) {
     return 'park';
   }
@@ -104,11 +197,13 @@ const standingDecision = (
   return decision ?? 'park';
 };
 
-/** Asks the judge to rule on `finding`, recording the ruling line. */
-export const judgeFinding = async (
+type RulingRequest = {finding: Finding; isConflict: boolean; why: string};
+
+// One ruling, recorded. `isConflict` holds a refute or a redirect to the
+// brief's stated precedence, and a refute then needs no `file:line`.
+const rule = async (
   context: FlowContext,
-  finding: Finding,
-  why: string
+  {finding, isConflict, why}: RulingRequest
 ): Promise<JudgeRuling> => {
   const fixes =
     context.state.fixes
@@ -158,7 +253,11 @@ export const judgeFinding = async (
   const ruling: JudgeRuling = {
     approach: reply.approach ?? '',
     asked: reply.decision ?? 'none',
-    decision: standingDecision(context, reply),
+    // A failed or killed call's output is no ruling, whatever it holds.
+    decision:
+      result.isOk ?
+        standingDecision(context, {finding, isConflict}, reply)
+      : 'park',
     evidence: reply.evidence ?? '',
     reasoning: reply.reasoning ?? '',
   };
@@ -182,4 +281,117 @@ export const judgeFinding = async (
   });
 
   return ruling;
+};
+
+/** Asks the judge to rule on `finding`, standing at the bound, recording the ruling line. */
+export const judgeFinding = async (
+  context: FlowContext,
+  finding: Finding,
+  why: string
+): Promise<JudgeRuling> => rule(context, {finding, isConflict: false, why});
+
+// The judge prompt reads this reason to rule on precedence alone.
+const CONFLICT_WHY =
+  'a requirement conflict: every repair breaks a stated requirement';
+
+/** Asks the judge which side of `finding`'s requirement conflict the brief says wins. */
+export const judgeConflict = async (
+  context: FlowContext,
+  finding: Finding
+): Promise<JudgeRuling> =>
+  rule(context, {finding, isConflict: true, why: CONFLICT_WHY});
+
+// The judge's ruling on `finding`'s conflict, or `interrupted` when a rate
+// limit stopped the call: it would meet the rest too.
+const rulingUnlessInterrupted = async (
+  context: FlowContext,
+  finding: Finding,
+  judge: typeof judgeConflict
+): Promise<'interrupted' | JudgeRuling> => {
+  try {
+    return await judge(context, finding);
+  } catch (error) {
+    if (error instanceof AuditStop && error.verdict === 'interrupted') {
+      return 'interrupted';
+    }
+
+    throw error;
+  }
+};
+
+// Applies a conflict ruling to `finding`: whether it settled the conflict.
+const applyConflictRuling = (
+  finding: Finding,
+  ruling: JudgeRuling
+): boolean => {
+  if (ruling.decision === 'refute') {
+    finding.outcome = 'disputed';
+    finding.isPrecedenceSettled = true;
+    finding.refutation = {
+      by: 'Requirements',
+      reason: ruling.evidence.slice(0, VERDICT_TEXT_LIMIT),
+    };
+
+    return true;
+  }
+
+  if (ruling.decision === 'redirect') {
+    finding.direction = ruling.approach;
+
+    return true;
+  }
+
+  return false;
+};
+
+/**
+ * Rules on each open requirement conflict in `conflicts` and returns the ones
+ * that still park. A person's accept on this head settles one with no ruling,
+ * security included, so a same-head rerun that raises it again honors it. The
+ * judge settles the rest from the brief's stated precedence: a refute disputes
+ * the finding, a redirect sets its repair. A security finding is never ruled
+ * on, so it parks, and so does one the judge parks, and every one left
+ * unruled when `isRulingAllowed` is false or a ruling is interrupted.
+ */
+export const settleConflicts = async (
+  context: FlowContext,
+  conflicts: readonly Finding[],
+  {
+    isRulingAllowed = true,
+    judge = judgeConflict,
+  }: {isRulingAllowed?: boolean; judge?: typeof judgeConflict} = {}
+): Promise<Finding[]> => {
+  const open = conflicts.filter((conflict) => conflict.outcome === 'open');
+
+  settleAcceptedByDesign(context.state.headAccepts ?? [], conflicts);
+
+  // A person's accept answered the conflict, so neither its question nor the
+  // conflict verdict may publish it as an unsettled requirement question.
+  for (const finding of open) {
+    if (finding.outcome === 'recorded') {
+      delete finding.question;
+      delete finding.challenger;
+    }
+  }
+
+  const parking: Finding[] = [];
+  let isRuling = isRulingAllowed;
+
+  for (const finding of conflicts.filter(
+    (conflict) => conflict.outcome === 'open'
+  )) {
+    const ruling =
+      finding.isSecurity || !isRuling ?
+        undefined
+        // eslint-disable-next-line no-await-in-loop -- one Opus ruling at a time keeps this burst, right after the challengers', clear of the rate limit
+      : await rulingUnlessInterrupted(context, finding, judge);
+
+    if (ruling === 'interrupted') isRuling = false;
+
+    if (typeof ruling !== 'object' || !applyConflictRuling(finding, ruling)) {
+      parking.push(finding);
+    }
+  }
+
+  return parking;
 };

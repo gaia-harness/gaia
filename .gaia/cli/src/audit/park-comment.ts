@@ -5,10 +5,12 @@
  * comment. A diverted security finding shows only its severity.
  */
 import type {Acceptance, StoppingFinding} from './accept.js';
-import {findingLocation} from './challenge.js';
+import {findingLocation, NOT_CHALLENGED_TEXT} from './challenge.js';
 import {codeSpan, defuseMarkup, listText} from './comment-format.js';
 
 const SECURITY_TEXT = 'a security finding (details kept on your machine)';
+
+const NOT_CHALLENGED_SUFFIX = ` · ${NOT_CHALLENGED_TEXT}`;
 
 const fence = (line: string, indent = ''): string[] => [
   `${indent}\`\`\``,
@@ -45,7 +47,7 @@ const quoteLines = (
         [...separator, `> ${label} · ${SECURITY_TEXT}`]
       : [
           ...separator,
-          `> ${label} · ${codeSpan(findingLocation(finding))}`,
+          `> ${label} · ${codeSpan(findingLocation(finding))}${finding.isNotChallenged === true ? NOT_CHALLENGED_SUFFIX : ''}`,
           text(finding.summary),
         ];
   });

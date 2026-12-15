@@ -2,7 +2,7 @@ import {describe, expect, test} from 'vitest';
 import {challengeFindings} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import {TIMED_OUT_EXIT} from '../effects.js';
-import {judgeFinding} from '../judge.js';
+import {judgeFinding, settleConflicts} from '../judge.js';
 import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
 import {publishVerdict} from '../publish.js';
 import {citedPath} from '../repo-relative.js';
@@ -685,7 +685,7 @@ describe('a security finding added after a ruling on a finding in its file', () 
       {file: 'src/a.ts', line: 12, severity: 'Major', summary: 'plain'},
     ]);
 
-    await challengeFindings(context, [earlier!]);
+    await challengeFindings(context, [earlier!], {settleConflicts});
     expect(calls.map((record) => record.label)).toEqual([
       `Second look: ${earlier!.id}`,
     ]);

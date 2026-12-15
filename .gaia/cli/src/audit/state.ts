@@ -28,9 +28,16 @@ export const severities = ['Critical', 'Major', 'Minor'] as const;
 /** How much of the pull request a run audits; `tier.ts` plans it. */
 export const tiers = ['delta', 'full', 'prose'] as const;
 
-/** A challenger's verdict on a Critical or Major finding. */
+/**
+ * A challenger's verdict on a Critical or Major finding, or `not-challenged`
+ * when its call failed twice and gave none.
+ */
 type ChallengerVerdict =
-  'downgrade' | 'refuted' | 'requirement-conflict' | 'stands';
+  | 'downgrade'
+  | 'not-challenged'
+  | 'refuted'
+  | 'requirement-conflict'
+  | 'stands';
 
 /**
  * What can happen to a finding by the end of the audit, in the order the PR
@@ -85,10 +92,12 @@ export type Finding = {
   isChallenged?: boolean;
   /**
    * The reviewer's own security flag. `isSecurity` is this flag or this run's
-   * shared-file rule (`run-security.ts`), recomputed as findings are added and
-   * again before publishing.
+   * shared-file rule (`run-security.ts`), recomputed as findings are added, when the
+   * leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
+  /** Set when the judge refuted a requirement conflict by the brief's quoted precedence. */
+  isPrecedenceSettled?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
   /** A review, a re-report or an earlier run's record says it repeats another finding's defect in unchanged code. */
@@ -190,8 +199,20 @@ export type AuditState = {
   fixes: FixRecord[];
   /** This run's PR review finished, whether or not its head could be read. */
   hasPrReviewRun?: boolean;
+  /**
+   * The accepts recorded on this head alone, the only ones that settle a
+   * requirement conflict (`settlingAccepts`): an accept on an earlier head
+   * binds the judging but does not clear a conflict the new code raises
+   * again. Absent when none can count.
+   */
+  headAccepts?: Acceptance[];
   /** The branch changes what records an accept, so no accept counts for it. */
   isAcceptUnavailable?: boolean;
+  /**
+   * A requirement conflict parked the run from a challenge step, so its
+   * stopping list holds only the conflicts.
+   */
+  isConflictPark?: boolean;
   /** The requirement distiller failed twice, so the audit judged nothing. */
   isDistillationFailed?: boolean;
   /**

@@ -13,8 +13,10 @@ import {
   callResult,
   finding,
   flowContext,
+  flush,
   rateLimitedCall,
   replyingCall,
+  unruled,
   withPrompts,
 } from './challenge-fixtures.js';
 import {summary} from './comment-fixtures.js';
@@ -66,13 +68,11 @@ const deferredCall = () => {
   return {call, peak: () => peak, pending};
 };
 
-const flush = async (): Promise<void> => {
-  for (let index = 0; index < 10; index += 1) await Promise.resolve();
-};
-
 describe('challengeFindings', () => {
   test('calls the refuter once per open Critical or Major with the finding, range and brief', async () => {
-    const {call, specs} = replyingCall({});
+    const {call, specs} = replyingCall({
+      'challenge-review-1-1': 'STANDS: real',
+    });
     const context = flowContext(call);
     const findings = [
       finding('review-1#1', 'Critical'),
@@ -80,7 +80,7 @@ describe('challengeFindings', () => {
       finding('review-1#3', 'Major', {outcome: 'refuted'}),
     ];
 
-    await challengeFindings(context, findings);
+    await challengeFindings(context, findings, unruled);
 
     expect(specs).toHaveLength(1);
     expect(specs[0]).toMatchObject({
@@ -102,7 +102,7 @@ describe('challengeFindings', () => {
     });
     const target = finding('r#1', 'Major');
 
-    await challengeFindings(flowContext(call), [target]);
+    await challengeFindings(flowContext(call), [target], unruled);
 
     expect(target).toMatchObject({
       challenger: 'refuted',
@@ -123,7 +123,7 @@ describe('challengeFindings', () => {
     await challengeFindings(
       flowContext(call, withSourceFile(withPrompts(fakeEffects()))),
       [uncited, cited],
-      {isCitationRequired: true}
+      {...unruled, isCitationRequired: true}
     );
 
     expect(uncited).toMatchObject({challenger: 'stands', outcome: 'open'});
@@ -146,7 +146,7 @@ describe('challengeFindings', () => {
       await challengeFindings(
         flowContext(call, withSourceFile(withPrompts(fakeEffects()))),
         [target],
-        {isCitationRequired: true}
+        {...unruled, isCitationRequired: true}
       );
 
       expect(target).toMatchObject({challenger: 'stands', outcome: 'open'});
@@ -160,6 +160,7 @@ describe('challengeFindings', () => {
     const target = finding('r#1', 'Major');
 
     await challengeFindings(flowContext(call), [target], {
+      ...unruled,
       isCitationRequired: true,
     });
 
@@ -179,6 +180,7 @@ describe('challengeFindings', () => {
     ];
 
     await challengeFindings(flowContext(call), targets, {
+      ...unruled,
       isCitationRequired: true,
     });
 
@@ -187,7 +189,7 @@ describe('challengeFindings', () => {
     }
   });
 
-  test('a requirement conflict in the default flow names no stopping finding', async () => {
+  test('a requirement conflict nothing rules on parks naming the finding', async () => {
     const {call} = replyingCall({
       'challenge-r-1': 'REQUIREMENT-CONFLICT: every repair breaks the brief',
     });
@@ -195,30 +197,18 @@ describe('challengeFindings', () => {
     const error: unknown = await challengeFindings(
       flowContext(call),
       [target],
-      {isCitationRequired: true}
+      unruled
     ).catch((error_: unknown) => error_);
 
     expect(error).toBeInstanceOf(AuditStop);
-    expect((error as AuditStop).stopping).toEqual([]);
-  });
-
-  test('a requirement conflict in the specialist flow names no stopping finding', async () => {
-    const {call} = replyingCall({
-      'challenge-r-1': 'REQUIREMENT-CONFLICT: every repair breaks the brief',
-    });
-    const error: unknown = await challengeFindings(flowContext(call), [
-      finding('r#1', 'Major'),
-    ]).catch((error_: unknown) => error_);
-
-    expect(error).toBeInstanceOf(AuditStop);
-    expect((error as AuditStop).stopping).toEqual([]);
+    expect((error as AuditStop).stopping).toEqual([target]);
   });
 
   test('DOWNGRADE re-tiers to the named lower tier and notes it', async () => {
     const {call} = replyingCall({'challenge-r-1': '- DOWNGRADE Major: rare'});
     const target = finding('r#1', 'Critical');
 
-    await challengeFindings(flowContext(call), [target]);
+    await challengeFindings(flowContext(call), [target], unruled);
 
     expect(target).toMatchObject({
       challenger: 'downgrade',
@@ -238,7 +228,7 @@ describe('challengeFindings', () => {
     const first = finding('r#1', 'Critical');
     const second = finding('r#2', 'Major');
 
-    await challengeFindings(flowContext(call), [first, second]);
+    await challengeFindings(flowContext(call), [first, second], unruled);
 
     expect(first.severity).toBe('Minor');
     expect(second.severity).toBe('Minor');
@@ -252,7 +242,7 @@ describe('challengeFindings', () => {
     const first = finding('r#1', 'Major');
     const second = finding('r#2', 'Major');
 
-    await challengeFindings(flowContext(call), [first, second]);
+    await challengeFindings(flowContext(call), [first, second], unruled);
 
     expect(first).toMatchObject({
       challenger: 'stands',
@@ -272,11 +262,13 @@ describe('challengeFindings', () => {
     const conflicted = finding('r#1', 'Major');
     const other = finding('r#2', 'Critical');
     let stop: unknown;
-    const running = challengeFindings(context, [conflicted, other]).catch(
-      (error: unknown) => {
-        stop = error;
-      }
-    );
+    const running = challengeFindings(
+      context,
+      [conflicted, other],
+      unruled
+    ).catch((error: unknown) => {
+      stop = error;
+    });
 
     await flush();
     pending[0]?.resolve(
@@ -305,7 +297,7 @@ describe('challengeFindings', () => {
       }).call
     );
     const findings = [finding('r#1', 'Major')];
-    const stop = await challengeFindings(context, findings).then(
+    const stop = await challengeFindings(context, findings, unruled).then(
       () => undefined,
       (error: unknown) => error as AuditStop
     );
@@ -329,7 +321,7 @@ describe('challengeFindings', () => {
     const findings = Array.from({length: 9}, (_, index) =>
       finding(`r#${index}`, 'Major')
     );
-    const running = challengeFindings(flowContext(call), findings);
+    const running = challengeFindings(flowContext(call), findings, unruled);
 
     for (let released = 0; released < findings.length; released += 1) {
       await flush();
@@ -357,7 +349,11 @@ describe('challengeFindings', () => {
     };
 
     const target = finding('r#1', 'Major');
-    const running = challengeFindings(flowContext(call, effects), [target]);
+    const running = challengeFindings(
+      flowContext(call, effects),
+      [target],
+      unruled
+    );
 
     await flush();
     effects.advance(59_999);
@@ -375,12 +371,64 @@ describe('challengeFindings', () => {
     expect(target.outcome).toBe('refuted');
   });
 
+  test("a failed challenger call is retried once and the retry's verdict applies", async () => {
+    const specs: Spec[] = [];
+    const results = [
+      callResult({isOk: false, result: 'partial: REFUTED: src/a.ts:9'}),
+      callResult({result: 'STANDS: no guard'}),
+    ];
+
+    const call = async (spec: Spec): Promise<CallResult> => {
+      specs.push(spec);
+
+      return results.shift() ?? callResult({});
+    };
+
+    const target = finding('r#1', 'Major');
+
+    await challengeFindings(flowContext(call), [target], unruled);
+
+    expect(specs.map((spec) => spec.step)).toEqual([
+      'challenge-r-1',
+      'challenge-r-1-retry',
+    ]);
+    expect(target).toMatchObject({
+      challenger: 'stands',
+      challengerText: 'STANDS: no guard',
+      outcome: 'open',
+    });
+  });
+
+  test('a challenger call that fails twice leaves the finding open, marked not challenged', async () => {
+    const results = [
+      callResult({isOk: false, result: 'REFUTED: guard at src/a.ts:9'}),
+      callResult({result: ''}),
+    ];
+    const target = finding('r#1', 'Major');
+
+    await challengeFindings(
+      flowContext(async () => results.shift() ?? callResult({})),
+      [target],
+      unruled
+    );
+
+    expect(target).toMatchObject({
+      challenger: 'not-challenged',
+      challengerText: 'not challenged: the challenger call failed twice',
+      outcome: 'open',
+    });
+    expect(target.isChallenged).toBeUndefined();
+    expect(confirmedFindings([target])).toEqual([target]);
+  });
+
   test('a second rate limit interrupts the audit', async () => {
     const effects = withPrompts(fakeEffects());
 
-    const running = challengeFindings(flowContext(rateLimitedCall, effects), [
-      finding('r#1', 'Major'),
-    ]);
+    const running = challengeFindings(
+      flowContext(rateLimitedCall, effects),
+      [finding('r#1', 'Major')],
+      unruled
+    );
 
     await flush();
     effects.advance(60_000);
@@ -397,9 +445,8 @@ describe('applyChallengerReply', () => {
     const context = flowContext(replyingCall({}).call);
     const target = finding('r#1', 'Minor');
 
-    expect(
-      applyChallengerReply(context, target, 'REQUIREMENT-CONFLICT: Q1 vs Q2')
-    ).toBeUndefined();
+    applyChallengerReply(context, target, 'REQUIREMENT-CONFLICT: Q1 vs Q2');
+
     expect(target.outcome).toBe('recorded');
     expect(target.question).toBe('Q1 vs Q2');
   });

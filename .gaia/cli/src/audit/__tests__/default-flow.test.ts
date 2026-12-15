@@ -1,154 +1,13 @@
 import {describe, expect, test} from 'vitest';
-import {applyChallengerReply} from '../challenge.js';
-import type {CiResult} from '../ci.js';
-import {requireCitation} from '../citation.js';
 import {refutedSection} from '../comment-attention.js';
 import {renderComment} from '../comment.js';
-import type {DefaultFlowSteps} from '../default-flow.js';
 import {runDefaultFlow} from '../default-flow.js';
+import {settleConflicts} from '../judge.js';
 import {AuditStop} from '../model.js';
 import {addFindings} from '../review.js';
-import type {Finding, FlowContext} from '../state.js';
 import {summary} from './comment-fixtures.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
-
-type Script = {
-  /** The challenger's reply to each finding it is given. */
-  challenge?: string;
-  ci?: CiResult[];
-  isUnattended?: boolean;
-  /** Whether the fix leaves the review's findings open. */
-  leavesOpen?: boolean;
-  /** The files the protected-path matcher confirms. */
-  protectedPaths?: string[];
-  review?: Partial<Finding>[];
-  signal?: string[];
-};
-
-const harness = (
-  script: Script
-): {context: FlowContext; log: string[]; steps: DefaultFlowSteps} => {
-  const log: string[] = [];
-  const context = flowContext(
-    fakeEffects({
-      // Only src/b.ts exists at HEAD, a regular file of 20 lines.
-      onRun: (call) => {
-        if (call.command !== 'git') return undefined;
-
-        if (call.args.includes('rev-parse')) return ok('head-1\n');
-
-        if (call.args.includes('ls-tree')) {
-          return call.args.at(-1) === 'src/b.ts' ?
-              ok('100644 blob abc\tsrc/b.ts\n')
-            : ok('');
-        }
-
-        return (
-          call.args.includes('cat-file') ?
-            call.args.at(-1) === 'HEAD:src/b.ts' ?
-              ok('line\n'.repeat(20))
-            : fail('missing', 128)
-          : undefined
-        );
-      },
-    }),
-    async () => {
-      throw new Error('the default flow never calls a model itself');
-    },
-    {isUnattendedAutonomy: script.isUnattended ?? false}
-  );
-  const ci = [...(script.ci ?? [])];
-  const reasons = script.signal ?? [];
-  const steps: DefaultFlowSteps = {
-    challengeFindings: async (flowContext_, findings, options) => {
-      log.push(`challenge ${findings.map((entry) => entry.id).join(',')}`);
-
-      for (const entry of findings) {
-        const reply = script.challenge ?? 'STANDS: no counter-evidence';
-        const reason = applyChallengerReply(
-          flowContext_,
-          entry,
-          options?.isCitationRequired ?
-            requireCitation(flowContext_, reply)
-          : reply
-        );
-
-        if (reason !== undefined) throw new AuditStop('parked', reason);
-      }
-    },
-    isProtectedPath: (_context, file) =>
-      (script.protectedPaths ?? []).includes(file),
-    repairFinalGate: async (_context, maximumRepairs) => {
-      log.push(`final-gate repairs<=${maximumRepairs}`);
-
-      return {after: 'c', before: 'c', heldOut: [], isCommitted: false};
-    },
-    runFix: async (_context, label, findings) => {
-      log.push(`fix ${label} ${findings.map((entry) => entry.id).join(',')}`);
-
-      for (const entry of findings) {
-        if (!script.leavesOpen) entry.outcome = 'fixed';
-      }
-
-      return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
-    },
-    runProseCheck: async (_context, since) => {
-      log.push(`prose since ${since}`);
-    },
-    runReview: async (_context, {step}) => {
-      log.push(`review ${step}`);
-
-      const raised = (script.review ?? []).map((partial, index) =>
-        finding({id: `${step}#${index + 1}`, source: step, ...partial})
-      );
-
-      context.state.findings.push(...raised);
-
-      return raised;
-    },
-    runSpecialistFlow: async (flowContext_, steps_) => {
-      const routed = steps_?.routeAudit(flowContext_);
-
-      log.push(`specialist ${routed?.route}: ${routed?.reason}`);
-    },
-    runWorthiness: async () => {
-      log.push('worthiness');
-    },
-    // Like signal.ts: a non-security Critical or Major not fixed or refuted
-    // fires the offer, so a refute or downgrade can lower it.
-    specialistAuditSignal: (_context, findings) => {
-      const unresolved = findings.filter(
-        (entry) =>
-          !entry.isSecurity &&
-          (entry.severity === 'Critical' || entry.severity === 'Major') &&
-          entry.outcome !== 'fixed' &&
-          entry.outcome !== 'refuted'
-      );
-      const allReasons = [
-        ...reasons,
-        ...unresolved.map(
-          (entry) =>
-            `the review left a ${entry.severity} unfixed (${entry.outcome}): ${entry.id}`
-        ),
-      ];
-
-      return {
-        findingCounts: {critical: 0, major: unresolved.length, security: 0},
-        firedPaths: [],
-        isFired: allReasons.length > 0,
-        reasons: allReasons,
-      };
-    },
-    waitForCi: async () => {
-      log.push('ci');
-
-      return ci.shift() ?? {kind: 'green'};
-    },
-  };
-
-  return {context, log, steps};
-};
+import {harness, protectedMajor} from './default-flow-harness.js';
+import {finding} from './fix-world.js';
 
 describe('runDefaultFlow', () => {
   test('one review, one fix, the final gate with one repair, worthiness and CI, then clean', async () => {
@@ -293,17 +152,6 @@ describe('runDefaultFlow', () => {
   );
 });
 
-const protectedMajor = ({
-  isSecurity = false,
-  ...script
-}: Script & {isSecurity?: boolean}): ReturnType<typeof harness> =>
-  harness({
-    leavesOpen: true,
-    protectedPaths: ['.claude/hooks/x.sh'],
-    review: [{file: '.claude/hooks/x.sh', isSecurity, severity: 'Major'}],
-    ...script,
-  });
-
 describe('a Major left open on a protected path', () => {
   test('a cited refute throws it out, keeping the reason, and the audit ends clean', async () => {
     const {context, log, steps} = protectedMajor({
@@ -357,6 +205,46 @@ describe('a Major left open on a protected path', () => {
       /a confirmed Major was left open: first-review#1/
     );
     expect(context.state.findings[0]?.challenger).toBe('stands');
+  });
+
+  test('a Major no challenger ruled on parks as a stopping finding, naming why', async () => {
+    const {context, steps} = protectedMajor({});
+
+    steps.challengeFindings = async (_context, findings) => {
+      for (const entry of findings) entry.challenger = 'not-challenged';
+    };
+
+    const stop: unknown = await runDefaultFlow(context, steps).catch(
+      (error: unknown) => error
+    );
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect((stop as AuditStop).message).toBe(
+      'a confirmed Major was left open: first-review#1 (not challenged: the challenger call failed twice)'
+    );
+    expect((stop as AuditStop).stopping).toEqual([context.state.findings[0]]);
+  });
+
+  test('with several Majors left open, the park reason names one no challenger ruled on', async () => {
+    const {context, steps} = harness({
+      leavesOpen: true,
+      protectedPaths: ['.claude/hooks/x.sh'],
+      review: [
+        {file: '.claude/hooks/x.sh', severity: 'Major'},
+        {file: '.claude/hooks/x.sh', severity: 'Major'},
+      ],
+    });
+
+    steps.challengeFindings = async (_context, findings) => {
+      for (const entry of findings) {
+        entry.challenger =
+          entry.id === 'first-review#2' ? 'not-challenged' : 'stands';
+      }
+    };
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(
+      'a confirmed Major was left open: first-review#2 (not challenged: the challenger call failed twice)'
+    );
   });
 
   test('a downgrade becomes a Minor leftover', async () => {
@@ -484,14 +372,16 @@ describe('a Major left open on a protected path', () => {
     expect(context.state.findings[0]?.challenger).toBeUndefined();
   });
 
-  test('a requirement conflict parks and offers a person nothing to accept', async () => {
-    const {context, steps} = protectedMajor({
-      challenge: 'REQUIREMENT-CONFLICT: the brief asks for both',
-    });
+  test('passes the conflict settlement to the challenger', async () => {
+    const {context, steps} = protectedMajor({});
+    let received: unknown;
 
-    await expect(runDefaultFlow(context, steps)).rejects.toMatchObject({
-      stopping: [],
-      verdict: 'parked',
-    });
+    steps.challengeFindings = async (_context, _findings, options) => {
+      received = options.settleConflicts;
+    };
+
+    await runDefaultFlow(context, steps).catch(() => undefined);
+
+    expect(received).toBe(settleConflicts);
   });
 });

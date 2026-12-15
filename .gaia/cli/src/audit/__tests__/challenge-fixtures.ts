@@ -16,7 +16,7 @@ const PROMPTS = path.resolve(
 );
 
 export const withPrompts = (effects: FakeEffects): FakeEffects => {
-  for (const name of ['challenger', 'dispute']) {
+  for (const name of ['challenger', 'dispute', 'judge']) {
     effects.files.set(
       `${MACHINERY}/.gaia/audit/prompts/${name}.md`,
       readFileSync(path.join(PROMPTS, `${name}.md`), 'utf8')
@@ -101,3 +101,17 @@ export const replyingCall = (replies: Record<string, string>) => {
 
 export const rateLimitedCall = async (): Promise<CallResult> =>
   callResult({isOk: false, isRateLimited: true});
+
+/** Lets every queued promise callback run. */
+export const flush = async (): Promise<void> => {
+  // eslint-disable-next-line no-await-in-loop -- each await yields one microtask turn, and the turns must run in order
+  for (let index = 0; index < 10; index += 1) await Promise.resolve();
+};
+
+/** Challenge options whose conflict settlement rules on none, so every conflict parks. */
+export const unruled = {
+  settleConflicts: async (
+    _context: FlowContext,
+    conflicts: readonly Finding[]
+  ): Promise<Finding[]> => [...conflicts],
+};

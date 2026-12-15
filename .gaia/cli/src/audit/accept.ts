@@ -21,6 +21,10 @@ import {parseJson} from './step-helpers.js';
 const stoppingFindingSchema = z.object({
   file: z.string(),
   id: z.string(),
+  /** Set when a challenger found it in conflict with a stated requirement. */
+  isConflict: z.boolean().optional(),
+  /** Set when its challenger call failed twice, so no challenger ruled on it. */
+  isNotChallenged: z.boolean().optional(),
   /** Set when the park stopped on it as past its scope budget. */
   isScopeExceeded: z.boolean().optional(),
   isSecurity: z.boolean(),
@@ -38,6 +42,8 @@ const stoppingFileSchema = z.object({
   base: z.string(),
   findings: z.array(stoppingFindingSchema),
   head: z.string(),
+  /** A requirement conflict parked the run, so `findings` holds only the conflicts. */
+  isConflictPark: z.boolean().optional(),
   /** False when the park cut a stage short. */
   isEveryStageRun: z.boolean(),
   pr: z.number().int().positive(),
@@ -141,6 +147,12 @@ export const numberStopping = (
     .map((finding, index) => ({
       file: finding.file,
       id: finding.id,
+      ...(finding.challenger === 'requirement-conflict' ?
+        {isConflict: true}
+      : {}),
+      ...(finding.challenger === 'not-challenged' ?
+        {isNotChallenged: true}
+      : {}),
       ...(finding.outcome === 'scope-exceeded' ? {isScopeExceeded: true} : {}),
       isSecurity: finding.isSecurity,
       ...(finding.line === undefined ? {} : {line: finding.line}),
@@ -159,13 +171,19 @@ export const writeStopping = (
   {
     base,
     head,
+    isConflictPark = false,
     isEveryStageRun,
-  }: {base: string; head: string; isEveryStageRun: boolean},
+  }: {
+    base: string;
+    head: string;
+    isConflictPark?: boolean;
+    isEveryStageRun: boolean;
+  },
   findings: readonly StoppingFinding[]
 ): void => {
   context.effects.writeFile(
     stoppingFile(context.mainRoot, context.pr),
-    `${JSON.stringify({base, findings, head, isEveryStageRun, pr: context.pr, schema: 1}, null, 2)}\n`
+    `${JSON.stringify({base, findings, head, isConflictPark, isEveryStageRun, pr: context.pr, schema: 1}, null, 2)}\n`
   );
 };
 
@@ -288,7 +306,10 @@ export const didParkRunEveryStage = (context: AcceptContext): boolean =>
  * The accepts that settle `head`'s park: defined only when the PR's last run
  * parked on findings at this head, reviewed from this merge base, and a person
  * accepted every one of them. A moved base changes the diff, which nobody
- * reviewed.
+ * reviewed. A requirement-conflict park offered only its conflicts, so
+ * accepting them settles nothing here: the whole flow runs again, the accepts
+ * settle the conflicts it meets, and every other finding is still fixed or
+ * parks.
  */
 export const acceptedPark = (
   context: AcceptContext & {base: string},
@@ -299,7 +320,8 @@ export const acceptedPark = (
   if (
     stopping?.head !== head ||
     stopping.base !== context.base ||
-    stopping.findings.length === 0
+    stopping.findings.length === 0 ||
+    stopping.isConflictPark === true
   ) {
     return undefined;
   }

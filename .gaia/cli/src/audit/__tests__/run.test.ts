@@ -149,6 +149,11 @@ const MINOR = {severity: 'Minor'} as const;
 
 const tail = ['final gate', 'oracles', 'worthiness', 'ci'];
 
+const conflictAccept = () => ({
+  finding: {...finding(), isConflict: true, number: 1},
+  reason: 'R1 wins',
+});
+
 describe('the light route', () => {
   test('fixes the Minors once with no challengers, then runs the gates and CI', async () => {
     const run = harness({reviews: {review: [MINOR]}, route: 'light'});
@@ -185,6 +190,16 @@ describe('the light route', () => {
     expect(run.context.state.route).toBe('light');
     // The harness's fix marks every finding it is handed `fixed`.
     expect(run.context.state.findings[0]?.outcome).toBe('recorded');
+  });
+
+  test('switches to specialist when the only accept of a conflict was on an earlier head', async () => {
+    const run = harness({reviews: {review: [MAJOR]}, route: 'light'});
+
+    run.context.state.everyAccept = [conflictAccept()];
+    run.context.state.headAccepts = [];
+    await runFlow(run.context, run.steps);
+
+    expect(run.context.state.route).toBe('specialist');
   });
 });
 
@@ -238,6 +253,50 @@ describe('the specialist route', () => {
     await runFlow(run.context, run.steps);
 
     expect(open).toEqual([]);
+    expect(run.context.state.findings[0]?.outcome).toBe('recorded');
+  });
+
+  test('a requirement conflict a person accepted is settled before any challenger or fix reads it', async () => {
+    const run = harness({reviews: {review: [MAJOR]}});
+    const open: string[] = [];
+
+    run.steps.challengeFindings = async (_context, findings) => {
+      open.push(...confirmedFindings(findings).map((entry) => entry.id));
+    };
+    run.context.state.headAccepts = [conflictAccept()];
+
+    await runFlow(run.context, run.steps);
+
+    expect(open).toEqual([]);
+    // The harness's fix marks every finding it is handed `fixed`.
+    expect(run.context.state.findings[0]?.outcome).toBe('recorded');
+  });
+
+  test('a carried judged finding a person accepted as a requirement conflict is settled, not fixed', async () => {
+    const run = harness({reviews: {review: [MAJOR]}});
+
+    run.context.state.tier = {
+      ancestor: 'a'.repeat(40),
+      isSpecialistSeed: true,
+      paths: ['src/a.ts'],
+      priorFindings: [
+        {
+          challenged: true,
+          file: 'src/a.ts',
+          id: 'review#1',
+          outcome: 'fixed',
+          severity: 'Major',
+          summary: 'carried',
+        },
+      ],
+      reason: 'delta',
+      tier: 'delta',
+    };
+    run.context.state.headAccepts = [conflictAccept()];
+
+    await runFlow(run.context, run.steps);
+
+    // The harness's fix marks every finding it is handed `fixed`.
     expect(run.context.state.findings[0]?.outcome).toBe('recorded');
   });
 

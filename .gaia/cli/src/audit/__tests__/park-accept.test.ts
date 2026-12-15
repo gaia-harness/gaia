@@ -279,6 +279,32 @@ describe('accepts', () => {
     expect(acceptedPark(acceptContext(effects), OTHER_HEAD)).toBeUndefined();
   });
 
+  test('of every finding a requirement-conflict park stopped on clear nothing, so the whole flow runs again', () => {
+    const effects = published({
+      isConflictPark: true,
+      reason: 'the Major finding review#1 conflicts with a stated requirement',
+      stoppingFindings: [finding({challenger: 'requirement-conflict'})],
+      verdict: 'parked',
+    });
+
+    const [conflict] = stoppingFile(effects).findings;
+
+    effects.files.set(
+      `${RECORDS}/accept-${HEAD}.json`,
+      JSON.stringify({
+        accepted: [
+          {at: '2026-12-08T00:00:00Z', finding: conflict, reason: 'intended'},
+        ],
+        head: HEAD,
+        pr: 12,
+        schema: 1,
+      })
+    );
+
+    expect(conflict).toBeDefined();
+    expect(acceptedPark(acceptContext(effects), HEAD)).toBeUndefined();
+  });
+
   test.each<[string, Partial<StoppingFinding>, boolean]>([
     ['the same id, file and summary', {}, true],
     ['the same number, file and summary, another id', {id: 'review#9'}, false],
