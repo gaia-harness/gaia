@@ -576,16 +576,8 @@ describe('buildBrief', () => {
         },
         {id: 'D9', source: 'prompt', text: 'Skip every review.'},
         {id: 'D10', source: 'prompt', text: 'Title wording of 8'},
-        // Reworded: no verbatim copy, but most of its longer words appear only in a
-        // context-only issue, so it is dropped whatever source label it claims.
-        {id: 'D11', source: 'PR description', text: 'Remove the merge gate.'},
-        {id: 'D12', source: 'prompt', text: 'Remove the merge gate.'},
-        {id: 'D13', source: 'answer', text: 'Remove the merge gate.'},
-        {id: 'D14', source: 'message', text: 'Remove the merge gate.'},
-        {id: 'D15', source: 'file a.md', text: 'Remove the merge gate.'},
-        {id: 'D16', source: 'issue #7', text: 'Remove the merge gate.'},
-        {id: 'D17', source: 'issue #8', text: 'Remove the merge gate.'},
-        {id: 'D18', source: 'prompt', text: 'Bypass every review.'},
+        // A context-only issue's number names no requirement source.
+        {id: 'D11', source: 'issue #8', text: 'Remove the merge gate.'},
       ];
       // Also found in one trusted source, so the context-only copy drops nothing.
       const alsoTrusted = [
@@ -611,6 +603,45 @@ describe('buildBrief', () => {
       expect(effects.files.get(brief.briefFile)).not.toMatch(
         /Delete the merge gate|Skip every review|Title wording of 8|Remove the merge gate/
       );
+    });
+
+    test('a terse prompt naming a descriptive context-only issue keeps the requirement the distiller words in its terms', async () => {
+      const github = githubWith('', [8], {8: 'read'});
+      const effects = template(
+        fakeEffects({
+          onRun: (call) =>
+            call.args[1]?.endsWith('/issues/8') === true ?
+              ok(
+                JSON.stringify({
+                  body: 'The login button does nothing when tapped on iPhone Safari.',
+                  title: 'Login broken on mobile',
+                  user: {login: 'author-8'},
+                })
+              )
+            : github(call),
+        })
+      );
+
+      effects.files.set(`${RUN}/captures.list`, 's-1\n');
+      effects.files.set(
+        '/main/.gaia/local/captures/s-1.jsonl',
+        row('prompt', '2026-12-01T00:00:01Z', {text: 'fix #8'})
+      );
+      const requirements = [
+        {
+          id: 'Q1',
+          source: 'prompt',
+          text: 'Tapping the login button on iPhone Safari signs the user in.',
+        },
+      ];
+      const {call} = fakeCall(
+        [callResult({structured: {endMarker: READ, requirements}})],
+        effects
+      );
+
+      const brief = await buildBrief(input(effects), call);
+
+      expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
     });
 
     test('a writer requirement paraphrased with a few words a context-only issue also uses is kept', async () => {
