@@ -6,6 +6,7 @@ import {
   finalTierSteps,
   fixTierSteps,
   maintainerFixTierSteps,
+  releaseManifestStep,
   valueSetsStep,
 } from '../gate.js';
 import type {CallResult, CallSpec} from '../model.js';
@@ -86,6 +87,7 @@ const stepNames = new Map(
     valueSetsStep,
     ...fixTierSteps,
     ...maintainerFixTierSteps,
+    releaseManifestStep,
     ...finalTierSteps,
   ].map((step) => [[step.command, ...step.args].join(' '), step.name])
 );
@@ -635,6 +637,10 @@ export const writer =
 
     return undefined;
   };
+
+/** The commits the fix made, as argv. */
+export const commits = (world: World): string[][] =>
+  world.runs.filter((argv) => argv[0] === 'git' && argv.includes('commit'));
 
 export const ranGateSteps = (world: World): string[] =>
   world.runs

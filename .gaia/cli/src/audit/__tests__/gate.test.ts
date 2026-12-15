@@ -70,7 +70,7 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world)).toContain('unit');
   });
 
-  test('the maintainer repo runs the harness round ahead of typecheck, lint and unit', async () => {
+  test('the maintainer repo runs the harness round and the manifest check ahead of typecheck, lint and unit', async () => {
     const {context, world} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
     await runGate(context, 'fix', 'fix-1-1');
@@ -78,6 +78,7 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world)).toEqual([
       'value-sets',
       'verify-harness',
+      'release-manifest',
       'typecheck',
       'lint',
       'unit',
@@ -106,7 +107,44 @@ describe('runGate fix tier', () => {
 
     await runGate(context, 'fix', 'fix-1-1');
 
-    expect(ranGateSteps(world)).toEqual(['value-sets', 'verify-harness']);
+    expect(ranGateSteps(world)).toEqual([
+      'value-sets',
+      'verify-harness',
+      'release-manifest',
+    ]);
+  });
+
+  test("the manifest check reads an index copy holding the fixer's new files", async () => {
+    const {context, effects} = gateIn(['.gaia/audit/prompts/new.md'], {
+      isMaintainerRepo: true,
+    });
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    const indexFile = `${AUDIT}/index-gate`;
+    const staged = effects.runs.find(
+      (run) => run.command === 'git' && run.args.at(-2) === 'add'
+    );
+    const manifest = effects.runs.find((run) =>
+      run.args.includes('.gaia/cli/gaia-maintainer')
+    );
+
+    expect(staged?.args.at(-1)).toBe('-A');
+    expect(staged?.options?.env?.GIT_INDEX_FILE).toBe(indexFile);
+    expect(manifest?.options?.env?.GIT_INDEX_FILE).toBe(indexFile);
+  });
+
+  test('outside the maintainer repo no manifest check runs', async () => {
+    const {context, effects, world} = gateIn(['src/a.ts']);
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world)).not.toContain('release-manifest');
+    expect(
+      effects.runs.some(
+        (run) => run.command === 'git' && run.args.includes('add')
+      )
+    ).toBe(false);
   });
 
   test('the first failing step stops the gate and is logged under its header', async () => {

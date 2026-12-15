@@ -29725,6 +29725,12 @@ var maintainerFixTierSteps = [
     timeoutSeconds: 1800
   }
 ];
+var releaseManifestStep = {
+  args: [".gaia/cli/gaia-maintainer", "release", "manifest", "--check"],
+  command: "node",
+  name: "release-manifest",
+  timeoutSeconds: 300
+};
 var finalTierSteps = [
   { args: ["pw"], command: "pnpm", name: "e2e", timeoutSeconds: 1800 },
   {
@@ -29815,10 +29821,13 @@ var isGateAffecting = (context, tier, paths) => {
 var tierSteps = (context, tier, paths) => {
   const isAffecting = isGateAffecting(context, tier, paths);
   if (tier === "final") return isAffecting ? finalTierSteps : [];
-  const harnessSteps = maintainerFixTierSteps.map((step) => ({
-    ...step,
-    env: { GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead }
-  }));
+  const harnessSteps = [
+    ...maintainerFixTierSteps.map((step) => ({
+      ...step,
+      env: { GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead }
+    })),
+    releaseManifestStep
+  ];
   if (!isAffecting) {
     const hasDelta = paths === void 0 || paths.length > 0;
     return [
@@ -29868,9 +29877,46 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
   });
   return { isPassing: true, logFile };
 };
+var stageWorkingIndex = (context, indexFile) => {
+  const realIndex = context.effects.run("git", [
+    "-C",
+    context.root,
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    "index"
+  ]);
+  if (realIndex.exitCode !== 0) {
+    return { isStaged: false, stderr: realIndex.stderr };
+  }
+  const copied = context.effects.run("cp", [
+    realIndex.stdout.trim(),
+    indexFile
+  ]);
+  if (copied.exitCode !== 0) return { isStaged: false, stderr: copied.stderr };
+  const added = context.effects.run("git", ["-C", context.root, "add", "-A"], {
+    env: { ...process.env, GIT_INDEX_FILE: indexFile }
+  });
+  return { isStaged: added.exitCode === 0, stderr: added.stderr };
+};
+var withWorkingIndex = (context, steps) => {
+  if (!steps.includes(releaseManifestStep)) return steps;
+  const indexFile = path17.join(context.auditFolder, "index-gate");
+  const { isStaged } = stageWorkingIndex(context, indexFile);
+  if (!isStaged) {
+    logEvent(context, { kind: "gate-index-unstaged" });
+    return steps;
+  }
+  return steps.map(
+    (step) => step === releaseManifestStep ? { ...step, env: { GIT_INDEX_FILE: indexFile } } : step
+  );
+};
 var runGate = async (context, tier, label) => {
   const logFile = path17.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, tier, changedPaths(context, tier));
+  const steps = withWorkingIndex(
+    context,
+    tierSteps(context, tier, changedPaths(context, tier))
+  );
   context.stage?.("Checks");
   return timeStage(
     context,
@@ -30819,28 +30865,15 @@ var resetTree = (context) => {
 };
 var workingTreeId = (session, name) => {
   const indexFile = path24.join(session.folder, `index-${name}`);
-  const realIndex = gitText(
-    session.context,
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-path",
-    "index"
-  );
-  const options = { env: { ...process.env, GIT_INDEX_FILE: indexFile } };
-  session.context.effects.run("cp", [realIndex, indexFile]);
-  const added = session.context.effects.run(
-    "git",
-    ["-C", session.context.root, "add", "-A"],
-    options
-  );
-  const written = session.context.effects.run(
+  const staged = stageWorkingIndex(session.context, indexFile);
+  const written = staged.isStaged ? session.context.effects.run(
     "git",
     ["-C", session.context.root, "write-tree"],
-    options
-  );
-  if (added.exitCode !== 0 || written.exitCode !== 0) {
+    { env: { ...process.env, GIT_INDEX_FILE: indexFile } }
+  ) : void 0;
+  if (written?.exitCode !== 0) {
     throw new Error(
-      `could not snapshot the working tree: ${added.stderr}${written.stderr}`.trim()
+      `could not snapshot the working tree: ${staged.stderr}${written?.stderr ?? ""}`.trim()
     );
   }
   return written.stdout.trim();
@@ -32589,15 +32622,10 @@ var generatedPaths = (context, paths) => {
     )
   );
 };
-var overruns = (session, targets, { fileless, paths }) => {
-  const {
-    context,
-    listedFiles: listed = /* @__PURE__ */ new Map(),
-    writers
-  } = session;
+var isRoundShared = (session, file2) => session.writers.has(file2) || isCompanion(session.context, file2);
+var attribute = (session, targets, fileless) => {
+  const { context, listedFiles: listed = /* @__PURE__ */ new Map() } = session;
   const budgeted = targets.filter(hasBudget);
-  if (budgeted.length === 0) return [];
-  const unbudgeted = targets.filter((finding) => !hasBudget(finding));
   const entries = readEntries(session);
   const renamesOf = new Map(
     budgeted.map((finding) => [
@@ -32609,27 +32637,50 @@ var overruns = (session, targets, { fileless, paths }) => {
       )
     ])
   );
-  const changed2 = paths.filter(
-    (file2) => !writers.has(file2) && !isCompanion(context, file2)
-  );
+  const memo2 = (answer) => {
+    const answers = /* @__PURE__ */ new Map();
+    return (file2) => {
+      const known = answers.get(file2) ?? answer(file2);
+      answers.set(file2, known);
+      return known;
+    };
+  };
+  return {
+    budgeted,
+    claimedBy: memo2(
+      (file2) => targets.filter(
+        (finding) => entries.get(findingClass(finding))?.changed.includes(file2) === true
+      )
+    ),
+    coveredBy: memo2(
+      (file2) => budgeted.filter(
+        (finding) => isInBudget(context, finding, {
+          anchors: anchorsOf(finding, fileless),
+          file: file2,
+          listed,
+          renames: renamesOf.get(finding) ?? []
+        })
+      )
+    )
+  };
+};
+var overruns = (session, targets, { attribution, paths }) => {
+  const { context } = session;
+  const { budgeted } = attribution;
+  if (budgeted.length === 0) return [];
+  const unbudgeted = targets.filter((finding) => !hasBudget(finding));
+  const changed2 = paths.filter((file2) => !isRoundShared(session, file2));
   const found = [];
   const check3 = (file2) => {
-    const isClaimedBy = (finding) => entries.get(findingClass(finding))?.changed.includes(file2) === true;
-    const claimants = budgeted.filter(isClaimedBy);
+    const claimers = attribution.claimedBy(file2);
+    const claimants = claimers.filter(hasBudget);
     const isUnbudgetedOwn = unbudgeted.some(
-      (finding) => isClaimedBy(finding) || file2 === finding.file || file2 === finding.trackedFile || isNamedBy(context, finding, file2)
+      (finding) => claimers.includes(finding) || file2 === finding.file || file2 === finding.trackedFile || isNamedBy(context, finding, file2)
     );
-    if (!isUnbudgetedOwn && !budgeted.some(
-      (finding) => isInBudget(context, finding, {
-        anchors: anchorsOf(finding, fileless),
-        file: file2,
-        listed,
-        renames: renamesOf.get(finding) ?? []
-      })
-    )) {
+    if (!isUnbudgetedOwn && attribution.coveredBy(file2).length === 0) {
       found.push({
         file: file2,
-        findings: claimants.length > 0 ? claimants : budgeted,
+        findings: claimants.length > 0 ? claimants : [...budgeted],
         isUnclaimed: claimants.length === 0 && budgeted.length > 1
       });
     }
@@ -32667,32 +32718,48 @@ var refuseEditedSiblings = (session, targets, paths) => {
     );
   }
 };
-var checkFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
-  const wide = tooWide(session, targets);
-  const [widest] = wide;
-  if (widest !== void 0) {
-    for (const { finding, reason } of wide) {
-      finding.notes.push(`cannot_fix: ${reason.slice(0, 400)}`);
-    }
-    throw new FixAbandoned(
-      `fix budget: ${wide.map(({ finding }) => finding.id).join(", ")} cannot_fix`,
-      `a fix needs more than its scope budget: ${publicName(widest.finding)}`,
-      { findingIds: wide.map(({ finding }) => finding.id), kind: "fix-budget" }
-    );
+var noteTooWide = (overrun) => {
+  for (const { finding, reason } of overrun.tooWide) {
+    finding.notes.push(`cannot_fix: ${reason.slice(0, 400)}`);
   }
+};
+var tooWideError = (wide) => new FixAbandoned(
+  `fix budget: ${wide.map(({ finding }) => finding.id).join(", ")} cannot_fix`,
+  `a fix needs more than its scope budget: ${wide[0] === void 0 ? "" : publicName(wide[0].finding)}`,
+  { findingIds: wide.map(({ finding }) => finding.id), kind: "fix-budget" }
+);
+var overrunError = (session, {
+  first,
+  found,
+  targets
+}) => {
+  const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
+  const named = first.isUnclaimed ? void 0 : first.findings[0];
+  const security = runSecuritySet(session.context.state.findings);
+  const isPathHidden = targets.some((finding) => finding.isSecurity) || security.isEveryFile || security.files.has(findingFile({ file: first.file }));
+  const where = isPathHidden ? " (recorded locally)" : ` changed ${first.file}`;
+  return new FixAbandoned(
+    `fix budget: ${found.map(({ file: file2 }) => file2).join(", ")}`,
+    named === void 0 ? `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? "a path recorded locally" : first.file}` : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
+    { findingIds: findings.map((finding) => finding.id), kind: "fix-budget" }
+  );
+};
+var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
+  const wide = tooWide(session, targets);
+  const cannotList = (reason) => wide.length > 0 ? tooWideError(wide) : new FixAbandoned(`fix budget: ${reason}`, reason);
   const tracked2 = listTrackedChanges(session.context);
   const untracked = listUntrackedPaths(session.context);
   if (tracked2 === void 0 || untracked === void 0) {
-    const reason = "git could not list what the fix changed";
-    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+    throw cannotList("git could not list what the fix changed");
   }
   let fileless = [];
   if (targets.some((finding) => hasBudget(finding) && finding.file === "")) {
     const byBranch = changedByBranch(session.context);
     const byFixes = changedByFixes(session.context);
     if (byBranch === void 0 || byFixes === void 0) {
-      const reason = "git could not list what the pull request or the run's fixes changed";
-      throw new FixAbandoned(`fix budget: ${reason}`, reason);
+      throw cannotList(
+        "git could not list what the pull request or the run's fixes changed"
+      );
     }
     fileless = [...byBranch, ...byFixes];
   }
@@ -32703,22 +32770,29 @@ var checkFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
       ...isAboutToCommit ? tracked2 : []
     ])
   ];
-  const found = overruns(session, targets, { fileless, paths });
+  const attribution = attribute(session, targets, fileless);
+  const found = overruns(session, targets, { attribution, paths });
   const [first] = found;
-  if (first === void 0) {
+  if (first === void 0 && wide.length === 0) {
     refuseEditedSiblings(session, targets, paths);
-    return;
+    return void 0;
   }
-  const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
-  const named = first.isUnclaimed ? void 0 : first.findings[0];
-  const security = runSecuritySet(session.context.state.findings);
-  const isPathHidden = targets.some((finding) => finding.isSecurity) || security.isEveryFile || security.files.has(findingFile({ file: first.file }));
-  const where = isPathHidden ? " (recorded locally)" : ` changed ${first.file}`;
-  throw new FixAbandoned(
-    `fix budget: ${found.map(({ file: file2 }) => file2).join(", ")}`,
-    named === void 0 ? `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? "a path recorded locally" : first.file}` : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
-    { findingIds: findings.map((finding) => finding.id), kind: "fix-budget" }
-  );
+  return {
+    ...attribution,
+    error: (
+      // A fixer's own cannot_fix is named first, as before any overrun.
+      wide.length > 0 || first === void 0 ? tooWideError(wide) : overrunError(session, { first, found, targets })
+    ),
+    overruns: found,
+    paths,
+    tooWide: wide
+  };
+};
+var checkFixBudget = (session, targets, options = {}) => {
+  const overrun = assessFixBudget(session, targets, options);
+  if (overrun === void 0) return;
+  noteTooWide(overrun);
+  throw overrun.error;
 };
 var MAINTAINER_PREFIX = "maintainer-fixer-";
 var maintainerFixerPrompts = (context) => {
@@ -32774,6 +32848,65 @@ var writeDispositions = (context, file2, {
 `;
   context.effects.writeFile(file2, text);
   return sha256(text);
+};
+
+// src/audit/fix-drop.ts
+var revertedPaths = (session, overrun, dropped) => {
+  const isDropped = (finding) => dropped.has(finding);
+  return overrun.paths.filter((file2) => {
+    if (overrun.overruns.some((over) => over.file === file2)) return true;
+    const claimants = overrun.claimedBy(file2);
+    const isShared = isRoundShared(session, file2);
+    if (claimants.length > 0) {
+      return isShared ? claimants.every(isDropped) : claimants.some(isDropped);
+    }
+    return !isShared && overrun.coveredBy(file2).some(isDropped);
+  });
+};
+var dropSet = (session, targets, overrun) => {
+  if (targets.some((finding) => finding.isSecurity) || (readResult(session)?.securityBehaviors ?? []).length > 0 || overrun.overruns.some((over) => over.isUnclaimed)) {
+    return void 0;
+  }
+  const dropped = /* @__PURE__ */ new Set([
+    ...overrun.tooWide.map(({ finding }) => finding),
+    ...overrun.overruns.flatMap((over) => over.findings)
+  ]);
+  let isGrowing = true;
+  while (isGrowing) {
+    const reverted = revertedPaths(session, overrun, dropped).filter(
+      (file2) => !isRoundShared(session, file2)
+    );
+    const more = targets.filter(
+      (finding) => !dropped.has(finding) && reverted.some((file2) => overrun.claimedBy(file2).includes(finding))
+    );
+    for (const finding of more) dropped.add(finding);
+    isGrowing = more.length > 0;
+  }
+  return dropped;
+};
+var dropOverBudget = (session, targets, options = {}) => {
+  const overrun = assessFixBudget(session, targets, options);
+  if (overrun === void 0) return [...targets];
+  noteTooWide(overrun);
+  const dropped = dropSet(session, targets, overrun);
+  const kept = targets.filter((finding) => dropped?.has(finding) !== true);
+  if (dropped === void 0 || kept.length === 0) throw overrun.error;
+  const reverted = revertedPaths(session, overrun, dropped);
+  for (const file2 of reverted) restoreFromTree(session, "HEAD", file2);
+  for (const finding of dropped) {
+    finding.outcome = "scope-exceeded";
+    finding.notes.push(
+      `fix ${session.round}: its fix needed more than its scope budget and was dropped; the round's other fixes were kept`
+    );
+  }
+  logEvent(session.context, {
+    dropped: [...dropped].map((finding) => finding.id).join(", "),
+    kind: "fix-dropped",
+    reverted: reverted.length,
+    round: session.round
+  });
+  checkFixBudget(session, kept, options);
+  return kept;
 };
 
 // src/audit/fix-guards.ts
@@ -33808,9 +33941,10 @@ var openSession = async (context, round, findings) => {
 var isIdle = (session) => trackedChanges(session.context).length === 0 && !(readResult(session)?.entries ?? []).some(
   (entry) => entry.disposition === "fixed" || entry.disposition === "disputed"
 );
-var gateWithRepairs = async (session) => {
+var gateWithRepairs = async (session, pass = "") => {
+  const stem = `fix-${session.round}${pass}`;
   const repaired = /* @__PURE__ */ new Set();
-  let gate = await runGate(session.context, "fix", `fix-${session.round}-1`);
+  let gate = await runGate(session.context, "fix", `${stem}-1`);
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? "unknown";
     if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
@@ -33843,8 +33977,12 @@ var gateWithRepairs = async (session) => {
     gate = await runGate(
       session.context,
       "fix",
-      `fix-${session.round}-${repaired.size + 1}`
+      `${stem}-${repaired.size + 1}`
     );
+  }
+  for (const check3 of [...fixTreeChecks, changelogScopeCheck]) {
+    const problem = check3(session.context);
+    if (problem !== void 0) throw problem;
   }
 };
 var fixAndCommit = async (session, {
@@ -33883,20 +34021,20 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     await continueFixer(session, "fixer-idle", {});
   }
   await verifyWithRetry(session, []);
-  checkFixBudget(session, findings);
+  const kept = dropOverBudget(session, findings);
   await runSecurityWriters(
     session,
     readResult(session)?.securityBehaviors ?? []
   );
   await gateWithRepairs(session);
-  for (const check3 of [...fixTreeChecks, changelogScopeCheck]) {
-    const problem = check3(session.context);
-    if (problem !== void 0) throw problem;
+  const committing = dropOverBudget(session, kept, { isAboutToCommit: true });
+  if (committing.length < kept.length) {
+    await gateWithRepairs(session, "-kept");
+    checkFixBudget(session, committing, { isAboutToCommit: true });
   }
-  checkFixBudget(session, findings, { isAboutToCommit: true });
   await settlePreAuditCi(session.context);
   const committedPaths = await commitAndPush(session, label, record2);
-  await applyDispositions(session, findings, committedPaths);
+  await applyDispositions(session, committing, committedPaths);
   recordReportedSiblings(session, findings, record2);
   logEvent(session.context, {
     fixed: findings.filter((finding) => finding.outcome === "fixed").length,
@@ -33906,6 +34044,7 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     outcome: record2.outcome,
     round: session.round
   });
+  return committing;
 };
 var runFix = async (context, label, findings) => {
   const before = gitText(context, "rev-parse", "HEAD");
@@ -33941,13 +34080,13 @@ var runFix = async (context, label, findings) => {
   const session = await openSession(context, record2.round, targets);
   let abandoned;
   try {
-    await fixAndCommit(session, {
+    const committed = await fixAndCommit(session, {
       enforcementPaths,
       findings: targets,
       label,
       record: record2
     });
-    if (record2.isCommitted) clearReprovenTests(session, targets);
+    if (record2.isCommitted) clearReprovenTests(session, committed);
   } catch (error62) {
     resetTree(context);
     if (!record2.isCommitted) {
@@ -52774,7 +52913,7 @@ var formFieldMarkup = (field2, text) => {
   ];
   const open2 = fitOnLine(`          <ConformField ${attributes.join(" ")}>`, [
     "          <ConformField",
-    ...attributes.map((attribute) => `            ${attribute}`),
+    ...attributes.map((attribute2) => `            ${attribute2}`),
     "          >"
   ]);
   const inputType = field2.kind === "number" ? "number" : "text";

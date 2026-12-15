@@ -11,6 +11,7 @@ import {fail, ok} from './fake-effects.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
+  commits,
   finding,
   fixer,
   flowContext,
@@ -33,9 +34,6 @@ vi.mock(import('../challenge.js'), async (importOriginal) => ({
 beforeEach(() => {
   vi.mocked(settleDispute).mockClear();
 });
-
-const commits = (world: World): string[][] =>
-  world.runs.filter((argv) => argv[0] === 'git' && argv.includes('commit'));
 
 const resets = (effectsRuns: {args: readonly string[]}[]): number =>
   effectsRuns.filter((call) => call.args.includes('reset')).length;
@@ -1414,6 +1412,27 @@ describe('the fix-tier gate', () => {
     ]);
 
     expect(specs[1]?.prompt).toContain('failed at its unit step');
+    expect(outcome.isCommitted).toBe(true);
+  });
+
+  test("a new shipped file's missing manifest answer gets a fixer repair in the maintainer repo", async () => {
+    const world = newWorld({gate: {'release-manifest': [1]}});
+    const effects = worldEffects(world);
+    const changes = ['src/a.ts', '.gaia/audit/prompts/new.md'];
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {
+        changes,
+        entries: [{changed_paths: changes, disposition: 'fixed'}],
+      }),
+      fixer(world, effects, {changes}),
+    ]);
+    const outcome = await runFix(
+      flowContext(effects, call, {isMaintainerRepo: true}),
+      'round-1',
+      [finding({direction: 'add .gaia/audit/prompts/new.md'})]
+    );
+
+    expect(specs[1]?.prompt).toContain('failed at its release-manifest step');
     expect(outcome.isCommitted).toBe(true);
   });
 

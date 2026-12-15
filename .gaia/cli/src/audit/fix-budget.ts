@@ -128,7 +128,7 @@ const isInBudget = (
 
 // A CI finding's `file` is a check's name and a held-out security test's is the
 // reverted test, so neither says where its repair belongs: no budget.
-const hasBudget = (finding: Finding): boolean =>
+export const hasBudget = (finding: Finding): boolean =>
   isCriticalOrMajor(finding) &&
   finding.file !== PR_BODY_FILE &&
   finding.source !== 'ci' &&
@@ -198,24 +198,33 @@ const generatedPaths = (
   );
 };
 
+/**
+ * Whether `file` serves the whole round rather than one finding: a security
+ * writer's test, bounded by the writer's own checks, or a release companion.
+ */
+export const isRoundShared = (session: FixSession, file: string): boolean =>
+  session.writers.has(file) || isCompanion(session.context, file);
+
+/** Who answers for each changed path: the entries that list it, the budgets that cover it. */
+type Attribution = {
+  /** The targets that have a scope budget. */
+  budgeted: readonly Finding[];
+  /** The targets whose fixer entry lists `file`. */
+  claimedBy: (file: string) => Finding[];
+  /** The budgeted targets whose budget covers `file`. */
+  coveredBy: (file: string) => Finding[];
+};
+
 /** One path past the budget and the findings it is charged to. */
 type Overrun = {file: string; findings: Finding[]; isUnclaimed: boolean};
 
-const overruns = (
+const attribute = (
   session: FixSession,
   targets: readonly Finding[],
-  {fileless, paths}: {fileless: readonly string[]; paths: readonly string[]}
-): Overrun[] => {
-  const {
-    context,
-    listedFiles: listed = new Map<string, string[]>(),
-    writers,
-  } = session;
+  fileless: readonly string[]
+): Attribution => {
+  const {context, listedFiles: listed = new Map<string, string[]>()} = session;
   const budgeted = targets.filter(hasBudget);
-
-  if (budgeted.length === 0) return [];
-
-  const unbudgeted = targets.filter((finding) => !hasBudget(finding));
   const entries = readEntries(session);
   const renamesOf = new Map(
     budgeted.map((finding) => [
@@ -227,31 +236,33 @@ const overruns = (
       ),
     ])
   );
-  // The writer's test files are bounded by its own checks.
-  const changed = paths.filter(
-    (file) => !writers.has(file) && !isCompanion(context, file)
-  );
-  const found: Overrun[] = [];
 
-  const check = (file: string): void => {
-    const isClaimedBy = (finding: Finding): boolean =>
-      entries.get(findingClass(finding))?.changed.includes(file) === true;
-    const claimants = budgeted.filter(isClaimedBy);
-    // A held-out test's repair is in code its finding never names, so its
-    // entry's claim is what puts the path in budget, whatever a budgeted entry
-    // also lists.
-    const isUnbudgetedOwn = unbudgeted.some(
-      (finding) =>
-        isClaimedBy(finding) ||
-        file === finding.file ||
-        file === finding.trackedFile ||
-        isNamedBy(context, finding, file)
-    );
+  // Read once per path: a budget check reads the file's HEAD text from git,
+  // and a drop asks again for every path on each pass.
+  const memo = (
+    answer: (file: string) => Finding[]
+  ): ((file: string) => Finding[]) => {
+    const answers = new Map<string, Finding[]>();
 
-    // Any budgeted finding's budget covers the path, whichever entry lists it.
-    if (
-      !isUnbudgetedOwn &&
-      !budgeted.some((finding) =>
+    return (file) => {
+      const known = answers.get(file) ?? answer(file);
+
+      answers.set(file, known);
+
+      return known;
+    };
+  };
+
+  return {
+    budgeted,
+    claimedBy: memo((file) =>
+      targets.filter(
+        (finding) =>
+          entries.get(findingClass(finding))?.changed.includes(file) === true
+      )
+    ),
+    coveredBy: memo((file) =>
+      budgeted.filter((finding) =>
         isInBudget(context, finding, {
           anchors: anchorsOf(finding, fileless),
           file,
@@ -259,12 +270,45 @@ const overruns = (
           renames: renamesOf.get(finding) ?? [],
         })
       )
-    ) {
+    ),
+  };
+};
+
+const overruns = (
+  session: FixSession,
+  targets: readonly Finding[],
+  {attribution, paths}: {attribution: Attribution; paths: readonly string[]}
+): Overrun[] => {
+  const {context} = session;
+  const {budgeted} = attribution;
+
+  if (budgeted.length === 0) return [];
+
+  const unbudgeted = targets.filter((finding) => !hasBudget(finding));
+  const changed = paths.filter((file) => !isRoundShared(session, file));
+  const found: Overrun[] = [];
+
+  const check = (file: string): void => {
+    const claimers = attribution.claimedBy(file);
+    const claimants = claimers.filter(hasBudget);
+    // A held-out test's repair is in code its finding never names, so its
+    // entry's claim is what puts the path in budget, whatever a budgeted entry
+    // also lists.
+    const isUnbudgetedOwn = unbudgeted.some(
+      (finding) =>
+        claimers.includes(finding) ||
+        file === finding.file ||
+        file === finding.trackedFile ||
+        isNamedBy(context, finding, file)
+    );
+
+    // Any budgeted finding's budget covers the path, whichever entry lists it.
+    if (!isUnbudgetedOwn && attribution.coveredBy(file).length === 0) {
       // A path nobody claims cannot be named for one finding among several, but
       // each is marked, so an accept of the park settles it on a later head.
       found.push({
         file,
-        findings: claimants.length > 0 ? claimants : budgeted,
+        findings: claimants.length > 0 ? claimants : [...budgeted],
         isUnclaimed: claimants.length === 0 && budgeted.length > 1,
       });
     }
@@ -344,82 +388,40 @@ const refuseEditedSiblings = (
   }
 };
 
-/**
- * Abandons the fix when it changed a path outside every budgeted finding's
- * budget, a Critical or Major entry was returned as needing more than its
- * budget, or it edited a sibling in code the pull request did not change, so
- * nothing is committed;
- * `settleAbandonedFix` parks on it. A security finding's path stays out of the
- * shown reason. `isAboutToCommit` also counts every tracked change: the
- * security writer and a gate repair's autofix edit files no one declared, and
- * the commit holds them.
- */
-export const checkFixBudget = (
+/** A fix past its budget: the whole-round abandon, and who answers for each path. */
+export type BudgetOverrun = Attribution & {
+  error: FixAbandoned;
+  overruns: readonly Overrun[];
+  /** Every path the check charged. */
+  paths: readonly string[];
+  /** The targets returned `cannot_fix` as wider than their budget, with the fixer's reason. */
+  tooWide: readonly {finding: Finding; reason: string}[];
+};
+
+/** Records on each too-wide finding the fixer's reason, once its fix is settled. */
+export const noteTooWide = (overrun: BudgetOverrun): void => {
+  for (const {finding, reason} of overrun.tooWide) {
+    finding.notes.push(`cannot_fix: ${reason.slice(0, 400)}`);
+  }
+};
+
+const tooWideError = (
+  wide: readonly {finding: Finding; reason: string}[]
+): FixAbandoned =>
+  new FixAbandoned(
+    `fix budget: ${wide.map(({finding}) => finding.id).join(', ')} cannot_fix`,
+    `a fix needs more than its scope budget: ${wide[0] === undefined ? '' : publicName(wide[0].finding)}`,
+    {findingIds: wide.map(({finding}) => finding.id), kind: 'fix-budget'}
+  );
+
+const overrunError = (
   session: FixSession,
-  targets: readonly Finding[],
-  {isAboutToCommit = false}: {isAboutToCommit?: boolean} = {}
-): void => {
-  const wide = tooWide(session, targets);
-  const [widest] = wide;
-
-  if (widest !== undefined) {
-    for (const {finding, reason} of wide) {
-      finding.notes.push(`cannot_fix: ${reason.slice(0, 400)}`);
-    }
-
-    throw new FixAbandoned(
-      `fix budget: ${wide.map(({finding}) => finding.id).join(', ')} cannot_fix`,
-      `a fix needs more than its scope budget: ${publicName(widest.finding)}`,
-      {findingIds: wide.map(({finding}) => finding.id), kind: 'fix-budget'}
-    );
-  }
-
-  // A declared path the tree no longer differs on (an edit the fixer undid)
-  // changes nothing, so it spends no budget.
-  const tracked = listTrackedChanges(session.context);
-  const untracked = listUntrackedPaths(session.context);
-
-  // Without both listings, an out-of-budget edit would commit unchecked.
-  if (tracked === undefined || untracked === undefined) {
-    const reason = 'git could not list what the fix changed';
-
-    throw new FixAbandoned(`fix budget: ${reason}`, reason);
-  }
-
-  // Listed once, so no later git failure can quietly shrink a budget. A git
-  // failure is no scope park: a person must not be asked to accept it.
-  let fileless: string[] = [];
-
-  if (targets.some((finding) => hasBudget(finding) && finding.file === '')) {
-    const byBranch = changedByBranch(session.context);
-    const byFixes = changedByFixes(session.context);
-
-    if (byBranch === undefined || byFixes === undefined) {
-      const reason =
-        "git could not list what the pull request or the run's fixes changed";
-
-      throw new FixAbandoned(`fix budget: ${reason}`, reason);
-    }
-
-    fileless = [...byBranch, ...byFixes];
-  }
-
-  const differing = new Set([...tracked, ...untracked]);
-  const paths = [
-    ...new Set([
-      ...declaredPaths(session).filter((file) => differing.has(file)),
-      ...(isAboutToCommit ? tracked : []),
-    ]),
-  ];
-  const found = overruns(session, targets, {fileless, paths});
-  const [first] = found;
-
-  if (first === undefined) {
-    refuseEditedSiblings(session, targets, paths);
-
-    return;
-  }
-
+  {
+    first,
+    found,
+    targets,
+  }: {first: Overrun; found: readonly Overrun[]; targets: readonly Finding[]}
+): FixAbandoned => {
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
   const named = first.isUnclaimed ? undefined : first.findings[0];
   // Any security target hides the path: the fixer may list a file it touched
@@ -432,13 +434,110 @@ export const checkFixBudget = (
     security.files.has(findingFile({file: first.file}));
   const where = isPathHidden ? ' (recorded locally)' : ` changed ${first.file}`;
 
-  throw new FixAbandoned(
+  return new FixAbandoned(
     `fix budget: ${found.map(({file}) => file).join(', ')}`,
     named === undefined ?
       `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? 'a path recorded locally' : first.file}`
     : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
     {findingIds: findings.map((finding) => finding.id), kind: 'fix-budget'}
   );
+};
+
+/**
+ * Reads the fix against its targets' budgets: undefined when it is within
+ * them, else the overrun with the abandon `checkFixBudget` throws. Throws
+ * itself when git cannot list the change, or the fix edited a sibling in code
+ * the pull request did not change. `isAboutToCommit` also counts every
+ * tracked change: the security writer and a gate repair's autofix edit files
+ * no one declared, and the commit holds them.
+ */
+export const assessFixBudget = (
+  session: FixSession,
+  targets: readonly Finding[],
+  {isAboutToCommit = false}: {isAboutToCommit?: boolean} = {}
+): BudgetOverrun | undefined => {
+  const wide = tooWide(session, targets);
+
+  // A git failure is no scope park: a person must not be asked to accept it.
+  // A fixer's own cannot_fix needs no listing, so it still parks.
+  const cannotList = (reason: string): FixAbandoned =>
+    wide.length > 0 ?
+      tooWideError(wide)
+    : new FixAbandoned(`fix budget: ${reason}`, reason);
+
+  // A declared path the tree no longer differs on (an edit the fixer undid)
+  // changes nothing, so it spends no budget.
+  const tracked = listTrackedChanges(session.context);
+  const untracked = listUntrackedPaths(session.context);
+
+  // Without both listings, an out-of-budget edit would commit unchecked.
+  if (tracked === undefined || untracked === undefined) {
+    throw cannotList('git could not list what the fix changed');
+  }
+
+  // Listed once, so no later git failure can quietly shrink a budget.
+  let fileless: string[] = [];
+
+  if (targets.some((finding) => hasBudget(finding) && finding.file === '')) {
+    const byBranch = changedByBranch(session.context);
+    const byFixes = changedByFixes(session.context);
+
+    if (byBranch === undefined || byFixes === undefined) {
+      throw cannotList(
+        "git could not list what the pull request or the run's fixes changed"
+      );
+    }
+
+    fileless = [...byBranch, ...byFixes];
+  }
+
+  const differing = new Set([...tracked, ...untracked]);
+  const paths = [
+    ...new Set([
+      ...declaredPaths(session).filter((file) => differing.has(file)),
+      ...(isAboutToCommit ? tracked : []),
+    ]),
+  ];
+  const attribution = attribute(session, targets, fileless);
+  const found = overruns(session, targets, {attribution, paths});
+  const [first] = found;
+
+  if (first === undefined && wide.length === 0) {
+    refuseEditedSiblings(session, targets, paths);
+
+    return undefined;
+  }
+
+  return {
+    ...attribution,
+    error:
+      // A fixer's own cannot_fix is named first, as before any overrun.
+      wide.length > 0 || first === undefined ?
+        tooWideError(wide)
+      : overrunError(session, {first, found, targets}),
+    overruns: found,
+    paths,
+    tooWide: wide,
+  };
+};
+
+/**
+ * Abandons the fix when `assessFixBudget` finds it past its budget, so
+ * nothing is committed; `settleAbandonedFix` parks on it. A security
+ * finding's path stays out of the shown reason.
+ */
+export const checkFixBudget = (
+  session: FixSession,
+  targets: readonly Finding[],
+  options: {isAboutToCommit?: boolean} = {}
+): void => {
+  const overrun = assessFixBudget(session, targets, options);
+
+  if (overrun === undefined) return;
+
+  noteTooWide(overrun);
+
+  throw overrun.error;
 };
 
 // Found by prefix, since a release-excluded prompt's name stays out of the

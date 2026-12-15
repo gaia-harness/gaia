@@ -67,6 +67,18 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
   },
 ];
 
+// `git ls-files` lists no file the fixer created, since nothing stages one
+// before the commit: run on the real index, the check would pass a new
+// shipped file with no manifest answer and CI would fail it instead.
+// `runGate` points it at a copy of the index holding the working tree
+// (`stageWorkingIndex`).
+export const releaseManifestStep: GateStep = {
+  args: ['.gaia/cli/gaia-maintainer', 'release', 'manifest', '--check'],
+  command: 'node',
+  name: 'release-manifest',
+  timeoutSeconds: 300,
+};
+
 export const finalTierSteps: readonly GateStep[] = [
   {args: ['pw'], command: 'pnpm', name: 'e2e', timeoutSeconds: 1800},
   {
@@ -235,10 +247,13 @@ const tierSteps = (
 
   // The round measures line growth from the head the audit started on, so it
   // charges the fixer only for its own growth, never the author's.
-  const harnessSteps = maintainerFixTierSteps.map((step) => ({
-    ...step,
-    env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead},
-  }));
+  const harnessSteps = [
+    ...maintainerFixTierSteps.map((step) => ({
+      ...step,
+      env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead},
+    })),
+    releaseManifestStep,
+  ];
 
   // The harness round covers shell and hook files no frontend pattern
   // selects, so it runs on any non-empty maintainer delta.
@@ -309,6 +324,66 @@ const runSteps = async (
 };
 
 /**
+ * Copies the real index to `indexFile` and stages the whole working tree in
+ * the copy, as a commit of it would stage it; no ref and no real index
+ * changes. Returns git's error output on failure.
+ */
+export const stageWorkingIndex = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  indexFile: string
+): {isStaged: boolean; stderr: string} => {
+  const realIndex = context.effects.run('git', [
+    '-C',
+    context.root,
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-path',
+    'index',
+  ]);
+
+  if (realIndex.exitCode !== 0) {
+    return {isStaged: false, stderr: realIndex.stderr};
+  }
+
+  const copied = context.effects.run('cp', [
+    realIndex.stdout.trim(),
+    indexFile,
+  ]);
+
+  if (copied.exitCode !== 0) return {isStaged: false, stderr: copied.stderr};
+
+  const added = context.effects.run('git', ['-C', context.root, 'add', '-A'], {
+    env: {...process.env, GIT_INDEX_FILE: indexFile},
+  });
+
+  return {isStaged: added.exitCode === 0, stderr: added.stderr};
+};
+
+// Without a staged copy the manifest check reads the real index: it still
+// catches a stale answer for a tracked file, and CI still checks a new one.
+const withWorkingIndex = (
+  context: FlowContext,
+  steps: readonly GateStep[]
+): readonly GateStep[] => {
+  if (!steps.includes(releaseManifestStep)) return steps;
+
+  const indexFile = path.join(context.auditFolder, 'index-gate');
+  const {isStaged} = stageWorkingIndex(context, indexFile);
+
+  if (!isStaged) {
+    logEvent(context, {kind: 'gate-index-unstaged'});
+
+    return steps;
+  }
+
+  return steps.map((step) =>
+    step === releaseManifestStep ?
+      {...step, env: {GIT_INDEX_FILE: indexFile}}
+    : step
+  );
+};
+
+/**
  * Runs one tier in the audited root, stopping at the first failing step.
  * Each step's output is appended to `<auditFolder>/gate-<label>.log` under a
  * header line naming the step.
@@ -319,7 +394,10 @@ export const runGate = async (
   label: string
 ): Promise<GateResult> => {
   const logFile = path.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, tier, changedPaths(context, tier));
+  const steps = withWorkingIndex(
+    context,
+    tierSteps(context, tier, changedPaths(context, tier))
+  );
 
   context.stage?.('Checks');
 
