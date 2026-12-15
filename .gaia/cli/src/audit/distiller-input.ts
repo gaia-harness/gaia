@@ -10,7 +10,17 @@
 import {createHash} from 'node:crypto';
 import type {CaptureKind} from './state.js';
 
-export type CaptureRow = {kind: CaptureKind; text: string; ts: string};
+export type CaptureRow = {
+  kind: CaptureKind;
+  text: string;
+  ts: string;
+  /**
+   * The words the user wrote, where `text` also holds words they did not: an
+   * answer row's answer and notes, each whole, without the question Claude
+   * asked or the labels around them.
+   */
+  userTexts?: readonly string[];
+};
 
 /** The rendered input and what a distiller that read all of it echoes. */
 export type DistillerInput = {
@@ -36,6 +46,12 @@ export type PullRequestContext = {
 // long-running branch still fits the distiller's window with room to reason.
 const INPUT_TOKEN_CAP = 150_000;
 const CHARACTERS_PER_TOKEN = 4;
+
+// Context-only issue text gets its own share of the cap, held on every run, so
+// untrusted text can never push a trusted capture out of the input. Holding it
+// only when a context-only issue is attached would make the kept captures
+// depend on whether one is. All context-only bodies share it, in order.
+const CONTEXT_ONLY_RESERVE_CHARACTERS = 10_000 * CHARACTERS_PER_TOKEN;
 
 // A check follows the line that brings a run to this many characters or lines.
 // A Read page ends at about 25,000 tokens or 2,000 lines, whichever comes
@@ -129,9 +145,9 @@ const DROPPED_NOTE_CHARACTERS = droppedNote(9_999_999).length + 2;
 const SECTION_RENUMBERING_CHARACTERS = 100;
 
 /**
- * Drops the oldest rows until the whole input fits under the cap.
- * `fixedCharacters`, the input rendered with no rows, carries the sections' own
- * checks and the end marker. The rows are charged the checks their running
+ * Drops the oldest rows until the whole input fits under the cap, less the
+ * context-only reserve. `fixedCharacters`, the input rendered with no rows and
+ * no context-only issue, carries the sections' own checks and the end marker. The rows are charged the checks their running
  * length adds to the captures section, as the renderer counts a run across rows.
  */
 export const capRows = (
@@ -140,6 +156,7 @@ export const capRows = (
 ): {dropped: number; kept: CaptureRow[]} => {
   const budget =
     INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN -
+    CONTEXT_ONLY_RESERVE_CHARACTERS -
     fixedCharacters -
     DROPPED_NOTE_CHARACTERS -
     SECTION_RENUMBERING_CHARACTERS -
@@ -172,6 +189,81 @@ export const capRows = (
   }
 
   return {dropped: rows.length - kept.length, kept};
+};
+
+const GRAPHEMES = new Intl.Segmenter();
+
+const truncatedNote = (count: number): string =>
+  `(${count} characters of this issue were left out to fit the input cap.)`;
+
+// An upper bound on what a section adds to the input: its line pieces, and a
+// check for each run of a limit plus the one that closes it.
+const sectionCharacters = (
+  issue: PullRequestContext['issues'][number]
+): number => {
+  const lines = issueSection(issue).flatMap((entry) => toLinePieces(entry));
+  const characters = lines.reduce((sum, line) => sum + line.length + 1, 0);
+  const checks =
+    Math.floor(characters / READ_CHECK_INTERVAL) +
+    Math.floor(lines.length / READ_CHECK_LINES) +
+    1;
+
+  return characters + checks * READ_CHECK_CHARACTERS;
+};
+
+/**
+ * The context with its context-only issue bodies cut, in order, to share the
+ * context-only reserve; a cut body ends with a note of how much was left out.
+ * Writer issues are untouched.
+ */
+const fitContextOnly = <Context extends PullRequestContext>(
+  context: Context
+): Context => {
+  let remaining = CONTEXT_ONLY_RESERVE_CHARACTERS;
+
+  const issues = context.issues.map((issue) => {
+    if (issue.isRequirementSource) return issue;
+
+    const cost = sectionCharacters(issue);
+
+    if (cost <= remaining) {
+      remaining -= cost;
+
+      return issue;
+    }
+
+    // Cut between graphemes, so no character is split in two.
+    const graphemes = Array.from(
+      GRAPHEMES.segment(issue.body),
+      ({segment}) => segment
+    );
+    const cutAt = (length: number): PullRequestContext['issues'][number] => ({
+      ...issue,
+      body: `${graphemes.slice(0, length).join('')}\n${truncatedNote(graphemes.slice(length).join('').length)}`,
+    });
+    // The longest prefix that fits, by binary search: a longer prefix never
+    // costs less.
+    let low = 0;
+    let high = graphemes.length - 1;
+
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+
+      if (sectionCharacters(cutAt(middle)) <= remaining) low = middle;
+      else high = middle - 1;
+    }
+
+    const cut = cutAt(low);
+
+    // A title alone past what is left still keeps its section, so the issue is
+    // named; each issue past the reserve overruns it by at most its section with
+    // no body kept but the left-out note.
+    remaining = Math.max(0, remaining - sectionCharacters(cut));
+
+    return cut;
+  });
+
+  return {...context, issues};
 };
 
 /** The input's top-level sections, each a list of lines, sources labelled. */
@@ -259,4 +351,23 @@ export const renderDistillerInput = (
     readChecks,
     text: `${body}\n# End of input\n\n${marker}\n`,
   };
+};
+
+/**
+ * The input's parts under the cap: the context with its context-only bodies
+ * cut to the reserve, and the newest capture rows that fit beside the rest.
+ * The rows are charged only for the trusted text, so no context-only text
+ * changes which rows are kept.
+ */
+export const fitDistillerInput = <Context extends PullRequestContext>(
+  rows: readonly CaptureRow[],
+  context: Context
+): {context: Context; dropped: number; kept: CaptureRow[]} => {
+  const trusted = {
+    ...context,
+    issues: context.issues.filter((issue) => issue.isRequirementSource),
+  };
+  const fixed = renderDistillerInput([], trusted, 0).text.length;
+
+  return {context: fitContextOnly(context), ...capRows(rows, fixed)};
 };

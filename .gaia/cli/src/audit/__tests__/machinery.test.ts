@@ -693,7 +693,8 @@ describe('a branch that weakens the audit machinery', () => {
     });
 
     test.each([
-      ['origin/HEAD', {isHeadSet: true, name: 'main'}],
+      // A name no fallback tries, so only origin/HEAD can find it.
+      ['origin/HEAD', {isHeadSet: true, name: 'trunk'}],
       ['origin/main', {isHeadSet: false, name: 'main'}],
       ['origin/master', {isHeadSet: false, name: 'master'}],
     ])('is found through %s', (_ref, defaultBranch) => {
