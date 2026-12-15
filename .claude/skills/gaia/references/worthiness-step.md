@@ -92,7 +92,7 @@ After `gaia audit run` ends `audit clean` and before the merge, the main thread 
 - `keep`, `settled`: nothing.
 - `evaluate`: the Evaluate step. It moves no HEAD. Route again afterwards.
 - `file`: the File step.
-- `residual`: defer it, from the element.
+- `residual`: defer it, from the element, when a criterion holds, else park it.
 - `fix`, `delete`: a `delete` element with `authored: false` is not the branch's test, so it takes the File step like a `file` element, never a residual, and stays off the list. With a human, print the other tests as one review list (`.claude/rules/user-questions.md`), each with its evidence and its recommendation: a residual when a criterion holds, else a repair; then ask `Accept all as recommended (Recommended)` or `Revise`. Each option whose answer can include a repair states in its description that a repair moves the head, so the audit runs again. The question never offers tech debt. A test left at a residual is deferred as above, and those deferrals run first; an unattended run defers each test whose criterion holds and parks the rest, since no human can approve moving a clean audit's head. Then the Fix step takes only the tests left at a repair or picked to repair, followed by the Judge again step; a picked delete goes straight to the Delete step's fixer, Quality Gate, commit and push. Either moves the head, so the audit runs again per `wiki/concepts/PR Merge Workflow.md` `## Run the audit`.
 
 A residual decided here is recorded for `/gaia-residue`.
