@@ -7,6 +7,7 @@ import picomatch from 'picomatch';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {isAcceptKey} from './accept.js';
+import {threatModelFile} from './machinery.js';
 import {AuditStop, readPrompt} from './model.js';
 import {absorbReReport, isCarried, namedSeverity} from './re-report.js';
 import {
@@ -127,7 +128,7 @@ const reviewPrompt = (
   context: FlowContext,
   {range, scope, step}: {range: string; scope?: ReviewScope; step: string}
 ): string => {
-  const {briefFile, hasRequirements} = context;
+  const {briefFile, hasRequirements, machineryRoot} = context;
   const checklists = matchedChecklists(
     context,
     changedPathsOf(context, step, range)
@@ -142,7 +143,9 @@ const reviewPrompt = (
         }).trim(),
       ]
     : []),
-    readPrompt(context, 'review', {}).trim(),
+    readPrompt(context, 'review', {
+      THREAT_MODEL_FILE: threatModelFile(machineryRoot),
+    }).trim(),
     ...(scope === undefined ? [] : [scopePrompt(context, scope)]),
     ...checklists.map(({body}) => body),
   ].join('\n\n');

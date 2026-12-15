@@ -2,10 +2,11 @@ import {z} from 'zod';
 /**
  * What must hold before an audit starts, each refusal one plain sentence:
  * the running bundle the main checkout's own, then a clean tree on a branch
- * and the PR open at the local head. Then the base, the audit folder and the trusted machinery copied from the base; then,
- * read from that copy, a same-repo PR, that bundle the default branch's
- * committed one, a recent enough claude and every required check green on the
- * head.
+ * and the PR open at the local head. Then the base, the audit folder, that
+ * bundle the default branch's committed one (fetching that branch), and the
+ * trusted machinery copied from the base; then, read from that copy, a
+ * same-repo PR, a recent enough claude, a readable path-classes file (default
+ * audit only) and every required check green on the head.
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
@@ -17,7 +18,8 @@ import {
 import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
-import {materializeMachinery} from './machinery.js';
+import type {MachineryResult} from './machinery.js';
+import {defaultBranchRefs, materializeMachinery} from './machinery.js';
 import {CLAUDE_VERSION_FLOOR, isVersionAtLeast} from './model.js';
 import {signalFileProblem} from './signal.js';
 import {GH_TIMEOUT_SECONDS, parseJson} from './step-helpers.js';
@@ -145,18 +147,6 @@ const fetchBranch = (
 
 const BUNDLE_PATH = '.gaia/cli/gaia';
 
-// `origin/HEAD` names the default branch; a clone without it gets the usual two.
-const defaultBranchRefs = (effects: Effects, mainRoot: string): string[] => {
-  const named = git(effects, mainRoot, [
-    'symbolic-ref',
-    '--quiet',
-    '--short',
-    'refs/remotes/origin/HEAD',
-  ]);
-
-  return named === '' ? ['origin/main', 'origin/master'] : [named];
-};
-
 // The path check alone trusts whatever file sits in the main checkout: a
 // branch's bundle copied over it, or the branch checked out there. So its
 // content must be the default branch's committed one. Refs are read here
@@ -193,6 +183,20 @@ const driverContentProblem = (
   }
 
   return `cannot read ${BUNDLE_PATH} on ${candidates.join(' or ')} to check the running driver against it${fetchFailure}`;
+};
+
+// The driver check's fetch of the default branch comes first, so the threat
+// model page the machinery copy takes from that branch's merge base is not stale.
+const checkedMachinery = (
+  effects: Effects,
+  options: AuditOptions,
+  input: {auditFolder: string; base: string; root: string}
+): MachineryResult => {
+  const driverProblem = driverContentProblem(effects, options);
+
+  return driverProblem === undefined ?
+      materializeMachinery(effects, input)
+    : {message: driverProblem, ok: false};
 };
 
 const checkPreflight = (
@@ -271,7 +275,11 @@ const checkPreflight = (
 
   effects.mkdir(auditFolder);
 
-  const machinery = materializeMachinery(effects, {auditFolder, base, root});
+  const machinery = checkedMachinery(effects, options, {
+    auditFolder,
+    base,
+    root,
+  });
 
   if (!machinery.ok) return refuse(machinery.message);
 
@@ -295,7 +303,6 @@ const checkPreflight = (
   // The specialist audit never reads the signal file, so only the default
   // one refuses.
   const problem =
-    driverContentProblem(effects, options) ??
     checkClaudeVersion(effects) ??
     (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot)) ??
     requiredChecksProblem({effects, machineryRoot, pr, root}, head, {

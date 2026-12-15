@@ -709,6 +709,23 @@ describe('runAudit', () => {
     expect(parkCall(effects)).toBeUndefined();
   });
 
+  test('the driver check fetches the default branch before the threat model merge base is read', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    const argvs = effects.runs.map((run) => argvOf(run).join(' '));
+    const lastFetch = argvs.findLastIndex((argv) =>
+      argv.includes(' fetch --no-tags origin main')
+    );
+    const threatModelBase = argvs.findIndex((argv) =>
+      argv.endsWith(' merge-base HEAD origin/main')
+    );
+
+    expect(lastFetch).toBeGreaterThanOrEqual(0);
+    expect(threatModelBase).toBeGreaterThan(lastFetch);
+  });
+
   test('the record names a symlinked bundle as the merge gate does, not by its target', async () => {
     const effects = passingEffects();
     const target = '/main/.gaia/cli/dist/gaia';

@@ -3,9 +3,11 @@
 # Who may say what is out of the machinery threat model: the merge base, never
 # the audited branch. Every instruction file under .claude/ and .gaia/audit/
 # that names wiki/concepts/Machinery Threat Model.md reads it itself unless it
-# is exempted below, and the challenger and judge also read the machinery line
-# of review.md, so this runs the merge-base and show commands each one is told
-# to run against a branch that forged both.
+# is exempted or reads the driver's copy (both listed below), and the challenger
+# and judge read the machinery line of review.md themselves, so this runs the
+# merge-base and show commands each one is told to run against a branch that
+# forged both. The driver's copy is proven against the same forgeries in
+# .gaia/cli/src/audit/__tests__/machinery.test.ts (`the threat model page`).
 #
 # Limit: it proves what the instructions say to run, not that a model obeys.
 
@@ -101,11 +103,18 @@ read_as_instructed() {
 }
 
 # Instruction files that name the page but run no read of their own.
-# audit-refuter.md runs the commands of its dispatch prompt, challenger.md; the
-# checklists are appended to review.md's prompt, which carries the read.
+# audit-refuter.md reads the page at the driver's copy its dispatch prompt
+# names; the checklists are appended to review.md's prompt, which carries the
+# read.
 EXEMPT_READERS='.claude/agents/audit-refuter.md
 .gaia/audit/checklists/maintainer-node.md
 .gaia/audit/checklists/maintainer-shell.md'
+
+# Prompts that read the copy the driver takes from the default branch's merge
+# base, filled in for {{THREAT_MODEL_FILE}}, and run no read of the page.
+DRIVER_READERS='.gaia/audit/prompts/challenger.md
+.gaia/audit/prompts/judge.md
+.gaia/audit/prompts/review.md'
 
 # Every tracked instruction file that names the page, exempted or not.
 page_readers() {
@@ -137,10 +146,22 @@ page_readers() {
   while IFS= read -r reader; do
     grep -qxF -- "$reader" <<<"$readers" ||
       { echo "stale exemption: $reader" >&2; return 1; }
-  done <<<"$EXEMPT_READERS"
+  done <<<"$EXEMPT_READERS"$'\n'"$DRIVER_READERS"
 
   while IFS= read -r reader; do
-    grep -qxF -- "$reader" <<<"$EXEMPT_READERS" && continue
+    file="$REPO_ROOT/$reader"
+    grep -qF -- '{{THREAT_MODEL_FILE}}' "$file" ||
+      { echo "$reader does not read the driver's copy" >&2; return 1; }
+    git_commands "$file" | grep -F -- "$PAGE" &&
+      { echo "$reader runs a read of the page" >&2; return 1; }
+    grep -qF -- 'never from the audited branch' "$file" ||
+      { echo "$reader does not forbid the branch's copy" >&2; return 1; }
+    grep -qF -- 'when that file does not exist, nothing is out of model' "$file" ||
+      { echo "$reader does not keep everything in model without a copy" >&2; return 1; }
+  done <<<"$DRIVER_READERS"
+
+  while IFS= read -r reader; do
+    grep -qxF -- "$reader" <<<"$EXEMPT_READERS"$'\n'"$DRIVER_READERS" && continue
     checked=$((checked + 1))
     file="$REPO_ROOT/$reader"
 
@@ -170,10 +191,19 @@ page_readers() {
   done <<<"$readers"
   [ "$checked" -gt 0 ] || { echo "no reader checked" >&2; return 1; }
 
-  # The refuter runs the commands of its dispatch prompt, challenger.md above;
-  # its agent definition speaks of the same text and must not allow the branch.
-  grep -qE 'only from the merge base, never from the audited branch' "$REPO_ROOT/.claude/agents/audit-refuter.md" ||
+  # The refuter's challenge prompt is challenger.md, whose {{THREAT_MODEL_FILE}}
+  # challenge.ts fills with the driver's copy; its agent definition must point
+  # at that copy, never the branch's.
+  local refuter="$REPO_ROOT/.claude/agents/audit-refuter.md"
+  grep -qF -- "the driver's copy whose path the dispatch prompt gives" "$refuter" ||
+    { echo "audit-refuter.md does not read the driver's copy" >&2; return 1; }
+  grep -qF -- 'never from the audited branch' "$refuter" ||
     { echo "audit-refuter.md does not forbid the branch's copy" >&2; return 1; }
+  grep -qF -- 'when that file does not exist, nothing is out of model' "$refuter" ||
+    { echo "audit-refuter.md does not keep everything in model without a copy" >&2; return 1; }
+  git_commands "$refuter" | grep -F -- "$PAGE" &&
+    { echo "audit-refuter.md runs a read of the page" >&2; return 1; }
+  true
 }
 
 # bats test_tags=protected
@@ -196,17 +226,18 @@ page_readers() {
   true
 }
 
-@test "the reviewer, challenger, judge and triage rule still read the merge base when origin/HEAD is not set" {
-  local branch reader
+@test "the challenger, judge and triage rule still read the merge base when origin/HEAD is not set" {
+  local branch reader shown
   for branch in main master; do
     forged_branch "$BATS_TEST_TMPDIR/$branch" 'BASE page' "$branch" no-head || return 1
 
     for reader in \
-      .gaia/audit/prompts/review.md \
       .gaia/audit/prompts/challenger.md \
       .gaia/audit/prompts/judge.md \
       .claude/maintainers/harness-triage-threshold.md; do
-      run read_as_instructed "$REPO_ROOT/$reader" "$BATS_TEST_TMPDIR/$branch" "$PAGE"
+      shown="$LINE_FILE"
+      [ "$reader" = .claude/maintainers/harness-triage-threshold.md ] && shown="$PAGE"
+      run read_as_instructed "$REPO_ROOT/$reader" "$BATS_TEST_TMPDIR/$branch" "$shown"
       [ "$status" -eq 0 ] || { echo "$reader, origin/$branch: $output" >&2; return 1; }
       [ "$output" = 'BASE page' ] || { echo "$reader read: $output" >&2; return 1; }
     done

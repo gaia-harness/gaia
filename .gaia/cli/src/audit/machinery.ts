@@ -171,6 +171,82 @@ const packageDescriptorFiles = (
     .filter((file) => present.has(file));
 };
 
+/**
+ * The standard a security or fail-open finding on machinery is held to. Not a
+ * trusted path: those come from the pull request base's merge base and refuse
+ * the audit when missing, but this page comes from the default branch's merge
+ * base, so a stacked pull request's base branch cannot supply it, and a base
+ * that predates it leaves no copy, which keeps every finding in model. Copied
+ * by itself, not with its folder. Protected and offered like the trusted paths.
+ */
+export const THREAT_MODEL_PAGE = 'wiki/concepts/Machinery Threat Model.md';
+
+/** Where a child reads the threat model page: absent when none was copied. */
+export const threatModelFile = (machineryRoot: string): string =>
+  path.join(machineryRoot, THREAT_MODEL_PAGE);
+
+// `origin/HEAD` names the default branch; a clone without it gets the usual two.
+export const defaultBranchRefs = (effects: Effects, root: string): string[] => {
+  const named = effects.run(
+    'git',
+    [
+      '-C',
+      root,
+      'symbolic-ref',
+      '--quiet',
+      '--short',
+      'refs/remotes/origin/HEAD',
+    ],
+    {timeoutSeconds: GIT_READ_TIMEOUT_SECONDS}
+  );
+  const ref = named.exitCode === 0 ? named.stdout.trim() : '';
+
+  return ref === '' ? ['origin/main', 'origin/master'] : [ref];
+};
+
+const defaultBranchMergeBase = (
+  effects: Effects,
+  root: string
+): string | undefined => {
+  for (const ref of defaultBranchRefs(effects, root)) {
+    const merged = effects.run('git', ['-C', root, 'merge-base', 'HEAD', ref], {
+      timeoutSeconds: GIT_READ_TIMEOUT_SECONDS,
+    });
+
+    if (merged.exitCode === 0) return merged.stdout.trim();
+  }
+
+  return undefined;
+};
+
+/**
+ * Copies the threat model page from the audited HEAD's merge base with the
+ * default branch into the machinery copy, at its repository path. Writes
+ * nothing when no merge base resolves, the page is absent there, or a read
+ * fails: a missing copy keeps every finding in model, the stricter reading.
+ */
+const copyThreatModel = (
+  effects: Effects,
+  {machineryRoot, root}: {machineryRoot: string; root: string}
+): void => {
+  const base = defaultBranchMergeBase(effects, root);
+
+  if (base === undefined || base === '') return;
+
+  const shown = effects.run(
+    'git',
+    ['-C', root, 'show', `${base}:${THREAT_MODEL_PAGE}`],
+    {timeoutSeconds: GIT_READ_TIMEOUT_SECONDS}
+  );
+
+  if (shown.exitCode !== 0) return;
+
+  const copy = threatModelFile(machineryRoot);
+
+  effects.mkdir(path.dirname(copy));
+  effects.writeFile(copy, shown.stdout);
+};
+
 export type MachineryResult =
   {machineryRoot: string; ok: true} | {message: string; ok: false};
 
@@ -252,6 +328,8 @@ export const materializeMachinery = (
       ok: false,
     };
   }
+
+  copyThreatModel(effects, {machineryRoot, root});
 
   return {machineryRoot, ok: true};
 };
