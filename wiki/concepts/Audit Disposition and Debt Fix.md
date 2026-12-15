@@ -73,7 +73,7 @@ A security-class finding's detail never reaches a public or internal issue or a 
 - `filed`: a new `tech-debt` issue was created and carries the key, verified by a re-query after creation.
 - `matched`: a dedup match resolved to an existing issue (open, or declined-closed); nothing was created, and it never counts as a new filing.
 - `diverted`: security-class diverted; no public issue, a local record only.
-- `refused-authored`: the finding's site is code this branch wrote, so no issue is created: the branch fixes its own code rather than filing it as debt.
+- `refused-authored`: the finding's site is code this branch wrote, so no issue is created; [[#Findings on lines the branch wrote]] disposes of it.
 - `absent`: the backend is definitively absent; nothing is filed.
 - `transient`: a transient `gh` failure; the finding is retained under the run folder's `filing-retry/` for a later retry, which dedup makes safe.
 - `failed`: a definitive filing failure on a present, writable backend; the finding has no disposition on record.
@@ -87,6 +87,23 @@ The filing script probes the issue backend before any non-security filing:
 - **Definitive-absent** → file nothing and record `absent`: nothing is filed and the caller carries on. Triggers: repo unresolvable, `gh` unauthenticated, Issues disabled (`gh repo view --json hasIssuesEnabled` false or a structurally-failing issue-list probe, never `gh repo view` resolution alone), or the viewer lacks write permission.
 - **Transient/ambiguous** → do not drop: timeout, rate-limit, 5xx. Record `transient` and retain the finding for a retry; dedup makes the retry safe. Never block a workflow.
 - **Present** → proceed with dedup, filing, or divert.
+
+## Findings on lines the branch wrote
+
+A finding on lines the pull request itself wrote is never waived. This rubric disposes of it:
+
+- Critical, Major and security findings: fixed in the pull request, or parked for a human when the fix is too large. Never deferred.
+- A Minor is fixed in the pull request when the fix rides an audit run already owed (a catch-up, a park, another finding's fix).
+- Otherwise a Minor is deferred when any of these holds:
+  1. it is a rare edge case or needs an unusual environment;
+  2. the fix needs a design decision the issue did not make;
+  3. the fix reaches outside the pull request's paths or into protected files;
+  4. the pull request is otherwise ready to merge and the fix would cost an extra audit run, above all when other pull requests wait on it;
+  5. it was raised on the fixes of an earlier finding after most of the run budget is used (the review-fix loop chasing its own output).
+- A deferred finding is tracked, never waived: it goes into queued work in the same area as a required item, or is filed. "It is only a Minor" is never the reason; one of the criteria must hold, and the record names which.
+- A finding whose only trigger is outside the threat model (crafted input, races) is closed as out of model, not tracked.
+
+`file-tech-debt.sh file` refuses such a finding (`refused-authored`), so a deferred one is tracked as an entry under the pull request body's `## Accepted residuals (recorded, not fixed)` heading whose text names its criterion, never a bare acceptance, or as a required item in queued work in the same area. [[#/gaia-residue: draining accepted residuals]] drains the residual entries.
 
 ## /gaia-debt: fixing the backlog
 
