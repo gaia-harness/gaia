@@ -12,8 +12,8 @@
 #           `debt/<n>-<slug>` does, and every member of a batch branch counts;
 #           or an ad-hoc `<type>/<n>-<slug>` branch leads with it, which keeps
 #           a hand claim live before its pull request opens. A hand-named
-#           branch whose slug starts with digits can keep a claim it never
-#           held; that only delays a stale release, the safe direction
+#           branch of that shape can keep a claim it never held; that only
+#           delays a stale release, the safe direction
 #   pr      an open pull request's head branch names it the same way, or its
 #           body carries a GitHub closing keyword against it (the
 #           close/fix/resolve family, any case, naming `#<n>`,
