@@ -276,7 +276,7 @@ describe('runGate fix tier', () => {
     expect(tail).not.toContain('drift the fix made');
   });
 
-  test("logs the real index run's output", async () => {
+  test('the gate log keeps what the real index run printed', async () => {
     const {context, effects} = gateIn(['src/x.ts'], {
       gate: {'release-manifest': [1, 1]},
       gateOutput: {
