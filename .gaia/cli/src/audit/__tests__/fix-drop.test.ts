@@ -97,11 +97,14 @@ describe('a fix past one finding’s budget', () => {
       {isAuthored: () => true, isUnacceptedAuthored: () => true},
       true,
     ],
-  ] as const)('a Minor has a budget only %s', (_name, loop, expected) => {
-    expect(
-      hasBudget({loop}, finding({file: 'src/d.ts', severity: 'Minor'}))
-    ).toBe(expected);
-  });
+  ] as const)(
+    'an authored Minor %s has a budget: %s',
+    (_name, loop, expected) => {
+      expect(
+        hasBudget({loop}, finding({file: 'src/d.ts', severity: 'Minor'}))
+      ).toBe(expected);
+    }
+  );
 
   test('drops a finding the fixer returned as wider than its budget, and commits the other', async () => {
     const {effects, restored, world} = treeWorld();
