@@ -247,6 +247,7 @@ describe('the fix budget', () => {
         generatedExit: 1,
         name: 'when its attributes cannot be read',
       },
+      {changes: [bundle], name: 'with only the bundle changed'},
       {changes: [source, bundle], mark: 'false', name: 'marked false'},
       {changes: [source, bundle], mark: 'unset', name: 'marked unset'},
     ])('parks $name', async ({changes, ...options}) => {
