@@ -29827,46 +29827,54 @@ var fitDistillerInput = (rows, context) => {
 import path17 from "node:path";
 var SECRET_HOOK_TIMEOUT_SECONDS = 30;
 var REDACTED = "[redacted: held a secret]";
-var redactSecrets = (effects, {
+var redactOne = async (requirement, check3, onQuoteRedacted) => {
+  const { id, quote, text } = requirement;
+  const joined = await check3(quote === void 0 ? text : `${text}
+${quote}`);
+  if (joined === "safe") return requirement;
+  const isTextSafe = await check3(text) === "safe";
+  const quoteCheck = quote === void 0 ? "safe" : await check3(quote);
+  const isNeitherFlagged = isTextSafe && quoteCheck === "safe";
+  const quoteReason = isNeitherFlagged ? joined : quoteCheck;
+  if (quote !== void 0 && quoteReason !== "safe") {
+    onQuoteRedacted?.(
+      id,
+      quoteReason === "secret" ? "quote held a secret" : "quote not checked for a secret"
+    );
+  }
+  return {
+    ...requirement,
+    ...(!isTextSafe || isNeitherFlagged) && { text: REDACTED },
+    ...quote !== void 0 && quoteReason !== "safe" && { quote: REDACTED }
+  };
+};
+var redactSecrets = async (effects, {
   machineryRoot,
   onQuoteRedacted,
   root
 }, requirements) => {
   const hook = path17.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
-  const check3 = (content) => {
+  const state = { hasTimedOut: false };
+  const check3 = async (content) => {
+    if (state.hasTimedOut) return "unchecked";
     const payload = JSON.stringify({
       tool_input: { content, file_path: "brief.md" },
       tool_name: "Write"
     });
-    const checked = effects.run("bash", [hook], {
+    const checked = await effects.runAsync("bash", [hook], {
       cwd: root,
       input: payload,
       timeoutSeconds: SECRET_HOOK_TIMEOUT_SECONDS
     });
+    if (checked.exitCode === TIMED_OUT_EXIT2) state.hasTimedOut = true;
     if (checked.exitCode !== 0) return "unchecked";
     return checked.stdout.includes('"deny"') ? "secret" : "safe";
   };
-  return requirements.map((requirement) => {
-    const { id, quote, text } = requirement;
-    const joined = check3(quote === void 0 ? text : `${text}
-${quote}`);
-    if (joined === "safe") return requirement;
-    const isTextSafe = check3(text) === "safe";
-    const quoteCheck = quote === void 0 ? "safe" : check3(quote);
-    const isNeitherFlagged = isTextSafe && quoteCheck === "safe";
-    const quoteReason = isNeitherFlagged ? joined : quoteCheck;
-    if (quote !== void 0 && quoteReason !== "safe") {
-      onQuoteRedacted?.(
-        id,
-        quoteReason === "secret" ? "quote held a secret" : "quote not checked for a secret"
-      );
-    }
-    return {
-      ...requirement,
-      ...(!isTextSafe || isNeitherFlagged) && { text: REDACTED },
-      ...quote !== void 0 && quoteReason !== "safe" && { quote: REDACTED }
-    };
-  });
+  const redacted = [];
+  for (const requirement of requirements) {
+    redacted.push(await redactOne(requirement, check3, onQuoteRedacted));
+  }
+  return redacted;
 };
 
 // src/audit/requirement-quotes.ts
@@ -29879,7 +29887,7 @@ var SPACELESS = String.raw`[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Th
 var SPACELESS_GAP = new RegExp(`(?<=${SPACELESS}) (?=${SPACELESS})`, "gu");
 var foldForMatch = (text) => collapseWhitespace(
   text.normalize("NFKC").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase()
-).replaceAll(SPACELESS_GAP, "");
+);
 var WORDS = new Intl.Segmenter(void 0, { granularity: "word" });
 var words = (text) => [...WORDS.segment(text)].filter(({ isWordLike }) => isWordLike === true);
 var foldedText = (text) => {
@@ -29902,6 +29910,11 @@ var containsWhole = (source, quote) => {
     if (isStartWhole && isEndWhole) return true;
   }
   return false;
+};
+var foundForm = (texts, quote) => {
+  const joined = quote.replaceAll(SPACELESS_GAP, "");
+  const forms = joined === quote ? [quote] : [quote, joined];
+  return forms.find((form) => texts.some((text) => containsWhole(text, form)));
 };
 var ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
 var FILE_LABEL_PATTERN = /^file (.+)$/i;
@@ -29970,10 +29983,9 @@ var withQuotedSources = (requirements, sources) => {
     const quoteWordCount = words(folded).length;
     if (quoteWordCount === 0) return "no quote";
     const texts = source.trim().split(SOURCE_SEPARATOR_PATTERN).flatMap((label) => foldedTextsOf(label.trim()));
-    if (!texts.some((text) => containsWhole(text, folded))) {
-      return "quote not in its source";
-    }
-    const isLongEnough = quoteWordCount >= MINIMUM_QUOTE_WORDS || texts.some(({ text }) => text === folded);
+    const found = foundForm(texts, folded);
+    if (found === void 0) return "quote not in its source";
+    const isLongEnough = quoteWordCount >= MINIMUM_QUOTE_WORDS || texts.some(({ text }) => text === found);
     return isLongEnough ? void 0 : "quote too short";
   };
   const kept = [];
@@ -30199,7 +30211,7 @@ var buildBrief = async (input2, call) => {
       sources.quoteDropped = checked.dropped;
     }
     const redacted = [];
-    requirements = redactSecrets(
+    requirements = await redactSecrets(
       effects,
       {
         machineryRoot,

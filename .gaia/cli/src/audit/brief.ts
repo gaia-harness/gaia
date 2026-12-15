@@ -414,7 +414,7 @@ export const buildBrief = async (
 
     const redacted: QuoteDrop[] = [];
 
-    requirements = redactSecrets(
+    requirements = await redactSecrets(
       effects,
       {
         machineryRoot,

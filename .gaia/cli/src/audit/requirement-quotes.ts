@@ -59,9 +59,8 @@ export const oneLine = (text: string): string =>
 const SPACELESS = String.raw`[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]`;
 const SPACELESS_GAP = new RegExp(`(?<=${SPACELESS}) (?=${SPACELESS})`, 'gu');
 
-// A distiller copying a span may straighten typographic quotes and dashes,
-// change a letter's case, or keep a line break the input added between two
-// characters of a spaceless script; none of those changes what the words say.
+// A distiller copying a span may straighten typographic quotes and dashes or
+// change a letter's case; none of those changes what the words say.
 const foldForMatch = (text: string): string =>
   collapseWhitespace(
     text
@@ -70,7 +69,7 @@ const foldForMatch = (text: string): string =>
       .replaceAll(/[“”„‟″]/gu, '"')
       .replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, '-')
       .toLowerCase()
-  ).replaceAll(SPACELESS_GAP, '');
+  );
 
 // Word segmentation, not spaces, finds words, so a script written without
 // spaces between words (Chinese, Japanese, Thai) is counted and bounded too.
@@ -113,6 +112,20 @@ const containsWhole = (source: FoldedText, quote: string): boolean => {
   }
 
   return false;
+};
+
+// A break the input added inside a spaceless-script line survives in the
+// quote as a space, so a quote not found as copied is tried again without
+// such spaces. Only the quote loses them: joining the source across its own
+// spaces lets word segmentation draw a word across the join.
+const foundForm = (
+  texts: readonly FoldedText[],
+  quote: string
+): string | undefined => {
+  const joined = quote.replaceAll(SPACELESS_GAP, '');
+  const forms = joined === quote ? [quote] : [quote, joined];
+
+  return forms.find((form) => texts.some((text) => containsWhole(text, form)));
 };
 
 const ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
@@ -243,13 +256,13 @@ export const withQuotedSources = (
       .split(SOURCE_SEPARATOR_PATTERN)
       .flatMap((label) => foldedTextsOf(label.trim()));
 
-    if (!texts.some((text) => containsWhole(text, folded))) {
-      return 'quote not in its source';
-    }
+    const found = foundForm(texts, folded);
+
+    if (found === undefined) return 'quote not in its source';
 
     const isLongEnough =
       quoteWordCount >= MINIMUM_QUOTE_WORDS ||
-      texts.some(({text}) => text === folded);
+      texts.some(({text}) => text === found);
 
     return isLongEnough ? undefined : 'quote too short';
   };

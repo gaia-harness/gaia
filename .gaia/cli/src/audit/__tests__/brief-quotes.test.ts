@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {buildBrief} from '../brief.js';
+import {TIMED_OUT_EXIT} from '../effects.js';
 import {
   callResult,
   fakeCall,
@@ -281,13 +282,13 @@ describe('buildBrief: the quote check', () => {
         'Rotate the deploy key sk-live-abc123 before the release ships.',
       ],
     });
-    const {files, run} = effects;
+    const {files, runAsync} = effects;
 
     // The secret hook denies any write holding the key.
-    effects.run = (command, args, options) =>
+    effects.runAsync = async (command, args, options) =>
       command === 'bash' && options?.input?.includes('sk-live') === true ?
         ok('{"hookSpecificOutput":{"permissionDecision":"deny"}}')
-      : run(command, args, options);
+      : runAsync(command, args, options);
 
     const brief = await distill(effects, [
       {
@@ -313,12 +314,12 @@ describe('buildBrief: the quote check', () => {
 
   test('a secret hook that cannot run drops each quoted requirement as unchecked, not as holding a secret', async () => {
     const effects = world({prompts: ['Keep the merge gate strict and fast.']});
-    const {run} = effects;
+    const {runAsync} = effects;
 
-    effects.run = (command, args, options) =>
+    effects.runAsync = async (command, args, options) =>
       command === 'bash' ?
         {exitCode: 127, stderr: 'no bash', stdout: ''}
-      : run(command, args, options);
+      : runAsync(command, args, options);
 
     const brief = await distill(effects, [
       {id: 'Q1', quote: 'merge gate strict', source: 'prompt', text: 'a'},
@@ -330,20 +331,25 @@ describe('buildBrief: the quote check', () => {
     ]);
   });
 
-  test('a secret hook that never exits is stopped at a bounded timeout and drops each quoted requirement as unchecked', async () => {
-    const effects = world({prompts: ['Keep the merge gate strict and fast.']});
-    const {run} = effects;
+  test('a secret hook that never exits is run once with a deadline, and every quoted requirement drops as unchecked', async () => {
+    const effects = world({
+      prompts: ['Keep the merge gate strict and fast, and ship it today.'],
+    });
+    const {runAsync} = effects;
+    let hookRuns = 0;
 
     // A run with no deadline never returns.
-    effects.run = (command, args, options) => {
-      if (command !== 'bash') return run(command, args, options);
+    effects.runAsync = async (command, args, options) => {
+      if (command !== 'bash') return runAsync(command, args, options);
+
+      hookRuns += 1;
 
       if (options?.timeoutSeconds === undefined) {
         throw new Error('the secret hook never exits');
       }
 
       return {
-        exitCode: 124,
+        exitCode: TIMED_OUT_EXIT,
         stderr: `timed out after ${options.timeoutSeconds}s`,
         stdout: '',
       };
@@ -351,11 +357,14 @@ describe('buildBrief: the quote check', () => {
 
     const brief = await distill(effects, [
       {id: 'Q1', quote: 'merge gate strict', source: 'prompt', text: 'a'},
+      {id: 'Q2', quote: 'ship it today', source: 'prompt', text: 'b'},
     ]);
 
+    expect(hookRuns).toBe(1);
     expect(brief.requirements).toEqual([]);
     expect(brief.sources.quoteDropped).toEqual([
       {id: 'Q1', reason: 'quote not checked for a secret'},
+      {id: 'Q2', reason: 'quote not checked for a secret'},
     ]);
   });
 
@@ -545,6 +554,18 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
     ]);
 
     expect(inputOf(effects)).toContain(quote);
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+  });
+
+  test('a quote that starts after a space in a script without spaces still starts on a word', async () => {
+    // Joined across the space, the source would read as a different first
+    // word, cutting the quote's own first word in two.
+    const effects = world({prompts: ['มา กลับบ้านก่อนเที่ยง']});
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: 'กลับบ้านก่อนเที่ยง', source: 'prompt', text: 'a'},
+    ]);
+
     expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
   });
 

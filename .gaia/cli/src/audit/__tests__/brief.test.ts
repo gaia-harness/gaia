@@ -90,35 +90,35 @@ test('capRows counts each row header against the cap', () => {
 describe('redactSecrets', () => {
   const requirements = [{id: 'Q1', source: 'prompt', text: 'use key sk-x'}];
 
-  test('a requirement the secret hook denies is redacted', () => {
+  test('a requirement the secret hook denies is redacted', async () => {
     const effects = fakeEffects({
       onRun: () => ok('{"hookSpecificOutput":{"permissionDecision":"deny"}}'),
     });
 
-    expect(
-      redactSecrets(
-        effects,
-        {machineryRoot: '/tree', root: '/tree'},
-        requirements
-      )[0]?.text
-    ).toBe('[redacted: held a secret]');
+    const [redacted] = await redactSecrets(
+      effects,
+      {machineryRoot: '/tree', root: '/tree'},
+      requirements
+    );
+
+    expect(redacted?.text).toBe('[redacted: held a secret]');
   });
 
-  test('a hook that cannot run redacts too', () => {
+  test('a hook that cannot run redacts too', async () => {
     const effects = fakeEffects({
       onRun: () => ({exitCode: 127, stderr: 'no bash', stdout: ''}),
     });
 
-    expect(
-      redactSecrets(
-        effects,
-        {machineryRoot: '/tree', root: '/tree'},
-        requirements
-      )[0]?.text
-    ).toBe('[redacted: held a secret]');
+    const [redacted] = await redactSecrets(
+      effects,
+      {machineryRoot: '/tree', root: '/tree'},
+      requirements
+    );
+
+    expect(redacted?.text).toBe('[redacted: held a secret]');
   });
 
-  test('a quote the secret hook denies is redacted apart from its requirement text', () => {
+  test('a quote the secret hook denies is redacted apart from its requirement text', async () => {
     const effects = fakeEffects({
       onRun: (call) =>
         call.options?.input?.includes('sk-x') === true ?
@@ -127,7 +127,7 @@ describe('redactSecrets', () => {
     });
 
     expect(
-      redactSecrets(effects, {machineryRoot: '/tree', root: '/tree'}, [
+      await redactSecrets(effects, {machineryRoot: '/tree', root: '/tree'}, [
         {id: 'Q1', quote: 'use key sk-x', source: 'prompt', text: 'use a key'},
       ])
     ).toEqual([
@@ -140,7 +140,7 @@ describe('redactSecrets', () => {
     ]);
   });
 
-  test('text and quote the hook denies only together are both redacted', () => {
+  test('text and quote the hook denies only together are both redacted', async () => {
     const effects = fakeEffects({
       onRun: (call) =>
         call.options?.input?.includes(String.raw`\n`) === true ?
@@ -149,7 +149,7 @@ describe('redactSecrets', () => {
     });
 
     expect(
-      redactSecrets(effects, {machineryRoot: '/tree', root: '/tree'}, [
+      await redactSecrets(effects, {machineryRoot: '/tree', root: '/tree'}, [
         {id: 'Q1', quote: 'value', source: 'prompt', text: 'password:'},
       ])
     ).toEqual([
@@ -162,9 +162,9 @@ describe('redactSecrets', () => {
     ]);
   });
 
-  test('a requirement the hook allows is kept', () => {
+  test('a requirement the hook allows is kept', async () => {
     expect(
-      redactSecrets(
+      await redactSecrets(
         fakeEffects(),
         {machineryRoot: '/tree', root: '/tree'},
         requirements
