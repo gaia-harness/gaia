@@ -53,6 +53,9 @@ printf '%s\n' "$findings" | jq -R -s -c \
   '{issues: [split("\n") | map(select(length > 0)) | .[] | split(" ")
     | if length == 3 then {file: "index.ts", (.[0]): [{namespace: .[1], name: .[2], line: 1}]}
       else {file: "index.ts", exports: [{name: .[0], line: 1}]} end]}' >"$report"
+if [ -e "$2/knip-owners" ] && [ ! -L "$2/knip-owners" ]; then
+  jq -c '.issues |= map(.owners = [{name: "@team"}])' "$report" >"$report.owned" && mv "$report.owned" "$report"
+fi
 exit 1
 EOF
   chmod +x "$BATS_TEST_TMPDIR/bin/pnpm"
@@ -226,6 +229,30 @@ commit_on_main() {
   grep -qF -- "    index.ts	enumMembers	Mode None" <<<"$output"
   grep -qF -- "PRE-EXISTING" <<<"$output" && return 1
   true
+}
+
+@test "when the merge-base worktree cannot be made, every target with findings names why it was not compared" {
+  local real_git
+  real_git="$(command -v git)"
+  change apps/web/index.ts
+  change .gaia/cli/index.ts
+  printf 'webOnly\n' >"$WORK/apps/web/knip-findings"
+  printf 'cliOnly\n' >"$WORK/.gaia/cli/knip-findings"
+  printf '#!/usr/bin/env bash\ncase " $* " in *" worktree add "*) exit 128 ;; esac\nexec %q "$@"\n' "$real_git" >"$BATS_TEST_TMPDIR/bin/git"
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  push_head
+  [ "$status" -eq 1 ]
+  [ "$(grep -cF -- "  not compared with the merge base (the merge-base worktree could not be created), so every finding counts" <<<"$output")" -eq 2 ]
+}
+
+@test "a finding's code owners are not findings, so an owned pre-existing finding still passes" {
+  commit_on_main apps/web/.gitignore 'knip-owners'
+  commit_on_main apps/web/knip-tracked-findings 'shared'
+  change apps/web/index.ts
+  : >"$WORK/apps/web/knip-owners"
+  push_head
+  [ "$status" -eq 0 ]
+  grep -qF -- "PRE-EXISTING  knip apps/web" <<<"$output"
 }
 
 @test "a knip that exits without a findings report fails as a crash, not as findings" {

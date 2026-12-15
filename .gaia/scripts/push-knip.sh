@@ -104,6 +104,7 @@ done
 scratch_directory=""
 base_tree=""
 base_tree_state=unmade
+base_tree_failure=""
 base_links=()
 
 # Called from the EXIT trap.
@@ -124,11 +125,12 @@ trap push_knip_cleanup EXIT
 # push_knip_fingerprints <knip json report>: one sorted line per finding,
 # `<file>\t<issue type>\t<name>`; fails when the report does not parse. The
 # name carries the finding's parent symbol and specifier where knip gives
-# them, so `None` in two enums stays two findings.
+# them, so `None` in two enums stays two findings. `owners`, which knip adds
+# from a CODEOWNERS file, is not an issue type.
 push_knip_fingerprints() {
   local fingerprints
   fingerprints="$(jq -r '.issues[] | .file as $file | to_entries[]
-    | select(.value | type == "array") | .key as $type | .value[]
+    | select((.value | type == "array") and .key != "owners") | .key as $type | .value[]
     | [$file, $type, (if type == "array" then (map(.name // "") | join(","))
         elif type == "object" then ([.namespace, .name, .specifier] | map(select(type == "string" and . != "")) | join(" "))
         else tostring end)] | @tsv' "$1" 2>/dev/null)" || return 1
@@ -154,8 +156,8 @@ push_knip_link_wanted() {
 # node_modules directory of <root> linked into the same place, so knip runs
 # there without an install, and every ignored entry under a knip target linked
 # too: knip loads the package's config files, which read its ignored files (an
-# env file, a linked worktree's port file, generated route types). Sets
-# comparison_failure on failure.
+# env file, a linked worktree's port file, generated route types). Fails, with
+# base_tree_failure set, on its first call and every later one.
 push_knip_base_tree() {
   local base_commit ignored_path relative_path
   case "$base_tree_state" in
@@ -163,9 +165,9 @@ push_knip_base_tree() {
     failed) return 1 ;;
   esac
   base_tree_state=failed
-  comparison_failure="the merge-base worktree could not be created"
+  base_tree_failure="the merge-base worktree could not be created"
   if ! base_commit="$(gaia_authorship_merge_base "$root" "$head_sha")"; then
-    comparison_failure="HEAD has no merge base with the default branch"
+    base_tree_failure="HEAD has no merge base with the default branch"
     return 1
   fi
   base_tree="$scratch_directory/base"
@@ -199,7 +201,10 @@ push_knip_new_findings() {
     comparison_failure="knip wrote no readable findings report"
     return 1
   fi
-  push_knip_base_tree || return 1
+  push_knip_base_tree || {
+    comparison_failure="$base_tree_failure"
+    return 1
+  }
   base_report="$scratch_directory/base-$index.report"
   # pnpm installs before a script when it judges node_modules stale; here that
   # install would write through the links into <root>'s node_modules.

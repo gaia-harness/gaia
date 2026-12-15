@@ -316,6 +316,57 @@ describe('a refused push', () => {
     await expect(run).rejects.toThrow('unusedAfterFix');
     await expect(run).rejects.not.toThrow('failed to push some refs');
   });
+
+  test('keeps a refusal line that starts like git\'s "To" line', async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      pushExit: 1,
+      pushOutput: [
+        'To fix this, remove the unused export',
+        'To github.com:o/r.git',
+      ].join('\n'),
+    });
+    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
+      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+    ]);
+
+    await expect(run).rejects.toThrow(
+      /could not push the fix commit: To fix this, remove the unused export$/
+    );
+  });
+
+  test('says only that the push failed when git printed nothing else', async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      pushExit: 1,
+      pushOutput: [
+        "error: failed to push some refs to 'github.com:o/r.git'",
+        'To github.com:o/r.git',
+      ].join('\n'),
+    });
+    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
+      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+    ]);
+
+    await expect(run).rejects.toThrow(/^could not push the fix commit$/);
+  });
+
+  test('starts the kept tail at a whole line', async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      pushExit: 1,
+      pushOutput: [`early ${'x'.repeat(700)}`, 'FAIL  knip apps/web'].join(
+        '\n'
+      ),
+    });
+    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
+      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+    ]);
+
+    await expect(run).rejects.toThrow(
+      /^could not push the fix commit: FAIL {2}knip apps\/web$/
+    );
+  });
 });
 
 describe('a finding that names no file', () => {

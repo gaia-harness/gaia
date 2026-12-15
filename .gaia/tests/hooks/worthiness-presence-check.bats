@@ -528,7 +528,7 @@ test("oops" => { syntax(((;'
     'ask the human' \
     'audit clearance and the CI cycle it costs' \
     "Defer it instead only when one of the rubric's deferral criteria holds" \
-    'Park it for the human when the fix is too large' \
+    'Park it when the fix is too large' \
     'Retry gh pr merge'; do
     grep -qF -- "$needle" <<<"$refusal" || { echo "row next-steps: the refusal lacks \"$needle\": $refusal" >&2; return 1; }
   done

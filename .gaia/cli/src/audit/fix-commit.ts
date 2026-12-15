@@ -354,14 +354,23 @@ export const commitAndPush = async (
     // the fix left unused, so the park says what to fix. Git's own lines about
     // the refused ref come last and say nothing about why, so they are dropped
     // before the tail is taken.
-    const output = (push.stdout + push.stderr)
+    const refusal = (push.stdout + push.stderr)
       .split('\n')
-      .filter((line) => !/^(?:error: failed to push|To |hint: )/.test(line))
+      .filter((line) => !/^(?:error: failed to push|To \S+$|hint: )/.test(line))
       .join('\n')
-      .trim()
-      .slice(-600);
+      .trim();
+    // The tail starts at a whole line, unless one line alone is too long.
+    const output =
+      refusal.length > 600 ?
+        refusal.slice(-600).replace(/^[^\n]*\n/, '')
+      : refusal;
 
-    throw new AuditStop('parked', `could not push the fix commit: ${output}`);
+    throw new AuditStop(
+      'parked',
+      output === '' ?
+        'could not push the fix commit'
+      : `could not push the fix commit: ${output}`
+    );
   }
 
   return staged;

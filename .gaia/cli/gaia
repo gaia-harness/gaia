@@ -31788,8 +31788,12 @@ var commitAndPush = async (session, label, record2) => {
       kind: "push-failed",
       stderr: push.stderr.trim().slice(-500)
     });
-    const output2 = (push.stdout + push.stderr).split("\n").filter((line) => !/^(?:error: failed to push|To |hint: )/.test(line)).join("\n").trim().slice(-600);
-    throw new AuditStop("parked", `could not push the fix commit: ${output2}`);
+    const refusal = (push.stdout + push.stderr).split("\n").filter((line) => !/^(?:error: failed to push|To \S+$|hint: )/.test(line)).join("\n").trim();
+    const output2 = refusal.length > 600 ? refusal.slice(-600).replace(/^[^\n]*\n/, "") : refusal;
+    throw new AuditStop(
+      "parked",
+      output2 === "" ? "could not push the fix commit" : `could not push the fix commit: ${output2}`
+    );
   }
   return staged;
 };
