@@ -190,7 +190,7 @@ page_readers() {
   done <<<"$readers"
   [ "$checked" -gt 0 ] || { echo "no reader checked" >&2; return 1; }
 
-  # The refuter's dispatch prompt is challenger.md, which fills in the driver's
+  # The refuter's challenge prompt is challenger.md, which fills in the driver's
   # copy; its agent definition must point at that copy, never the branch's.
   local refuter="$REPO_ROOT/.claude/agents/audit-refuter.md"
   grep -qF -- '{{THREAT_MODEL_FILE}}' "$refuter" ||
