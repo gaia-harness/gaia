@@ -103,7 +103,7 @@ read_as_instructed() {
 }
 
 # Instruction files that name the page but run no read of their own.
-# audit-refuter.md runs the commands of its dispatch prompt, challenger.md; the
+# audit-refuter.md takes the page from its dispatch prompt's driver copy; the
 # checklists are appended to review.md's prompt, which carries the read.
 EXEMPT_READERS='.claude/agents/audit-refuter.md
 .gaia/audit/checklists/maintainer-node.md
@@ -190,10 +190,18 @@ page_readers() {
   done <<<"$readers"
   [ "$checked" -gt 0 ] || { echo "no reader checked" >&2; return 1; }
 
-  # The refuter runs the commands of its dispatch prompt, challenger.md above;
-  # its agent definition speaks of the same text and must not allow the branch.
-  grep -qE 'only from the merge base, never from the audited branch' "$REPO_ROOT/.claude/agents/audit-refuter.md" ||
+  # The refuter's dispatch prompt is challenger.md, which fills in the driver's
+  # copy; its agent definition must point at that copy, never the branch's.
+  local refuter="$REPO_ROOT/.claude/agents/audit-refuter.md"
+  grep -qF -- '{{THREAT_MODEL_FILE}}' "$refuter" ||
+    { echo "audit-refuter.md does not read the driver's copy" >&2; return 1; }
+  grep -qF -- 'never from the audited branch' "$refuter" ||
     { echo "audit-refuter.md does not forbid the branch's copy" >&2; return 1; }
+  grep -qF -- 'when that file does not exist, nothing is out of model' "$refuter" ||
+    { echo "audit-refuter.md does not keep everything in model without a copy" >&2; return 1; }
+  git_commands "$refuter" | grep -F -- "$PAGE" &&
+    { echo "audit-refuter.md runs a read of the page" >&2; return 1; }
+  true
 }
 
 # bats test_tags=protected

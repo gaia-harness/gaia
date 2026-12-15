@@ -13,7 +13,7 @@ The dispatch prompt carries the finding (its location, failure mode and claimed 
 - a specific guard (`file:line`) that prevents the claimed input or state from reaching the defect, or
 - a test that already asserts the correct behavior, or
 - a demonstration that the path to the gap is unreachable, or
-- for a security or fail-open finding the machinery line of `.gaia/audit/prompts/review.md` leaves out (`wiki/concepts/Machinery Threat Model.md`): that line's `file:line`, cited first. Take that line's text, and the page, only from the merge base, never from the audited branch; cite the line number at which the audited branch's copy holds that same text (no such line means STANDS on this ground).
+- for a security or fail-open finding the machinery line of `.gaia/audit/prompts/review.md` leaves out (`wiki/concepts/Machinery Threat Model.md`): that line's `file:line`, cited first. Take that line's text only from the merge base, never from the audited branch, and the page only from the file the dispatch prompt names as `{{THREAT_MODEL_FILE}}`, the driver's copy, never from the audited branch; when that file does not exist, nothing is out of model. Cite the line number at which the audited branch's copy holds that same text (no such line means STANDS on this ground).
 
 Report exactly one verdict:
 - REFUTED: the gap cannot occur, or the finding is out of the machinery threat model; cite the counter-evidence.
