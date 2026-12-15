@@ -175,6 +175,18 @@ export const settleLeftovers = (context: FlowContext): void => {
   // A refutation since the last add can end a file's cover; a mark left stale
   // here would drop the finding from the leftovers that publish shows as public.
   markRunSecurity(findings, runSecuritySet(findings));
+
+  // A conflict the judge settled by precedence before its finding took the
+  // security mark reopens: a security conflict is never settled that way, so
+  // it parks like any open one.
+  for (const finding of findings) {
+    if (finding.isSecurity && finding.isPrecedenceSettled === true) {
+      finding.outcome = 'open';
+      delete finding.isPrecedenceSettled;
+      delete finding.refutation;
+    }
+  }
+
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
 

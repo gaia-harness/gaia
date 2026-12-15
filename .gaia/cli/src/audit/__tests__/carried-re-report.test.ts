@@ -3,7 +3,7 @@ import {applyChallengerReply} from '../challenge.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {AuditStop} from '../model.js';
 import type {RecordFinding} from '../record.js';
-import {recheckFindings} from '../review-scope.js';
+import {heldRunFindings, recheckFindings} from '../review-scope.js';
 import {addFindings, runReview} from '../review.js';
 import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
@@ -93,6 +93,26 @@ test.each([
   for (const reply of replies) applyChallengerReply(context, ruled, reply);
 
   expect(recheckFindings([ruled])[0]?.challenged).toBe(challenged);
+});
+
+test('a conflict the judge settled by precedence keeps that mark through the record and a re-report', () => {
+  const settled = newFinding({
+    id: 'review#4',
+    isPrecedenceSettled: true,
+    outcome: 'disputed',
+  });
+
+  expect(heldRunFindings([settled])).toEqual([
+    expect.objectContaining({precedence_settled: true}),
+  ]);
+
+  const context = carrying('disputed', {prior: {precedence_settled: true}});
+
+  addFindings(context, 'review', [RE_REPORT]);
+
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({isPrecedenceSettled: true, outcome: 'disputed'}),
+  ]);
 });
 
 test('the review event counts only the findings no earlier run carried', async () => {

@@ -28841,12 +28841,11 @@ var resolveBasename = (context, name) => {
 };
 var isOutsideTree = (relative) => relative.startsWith("/") || relative.startsWith("~") || relative.split("/").includes("..");
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
-var pathNamedElsewhere = (context, name, elsewhere) => {
-  const candidates = new Set(
-    citedFileLines(elsewhere).map(({ file: file2 }) => relativeTo(context, file2)).filter((path162) => path162.endsWith(`/${name}`) && !isOutsideTree(path162))
-  );
-  return candidates.size === 1 ? [...candidates][0] : void 0;
-};
+var pathsNamedElsewhere = (context, name, elsewhere) => [
+  ...new Set(
+    citedFileLines(elsewhere).map(({ file: file2 }) => relativeTo(context, file2)).filter((path162) => path162.endsWith(`/${name}`))
+  )
+];
 var trackedLineCount = (context, relative) => {
   if (relative === "" || isOutsideTree(relative)) return void 0;
   const listed = context.effects.run(
@@ -28871,10 +28870,13 @@ var isCitationResolvable = (context, { file: file2, line }, elsewhere) => {
   if (written === "" || written.includes("/") || written.startsWith("~")) {
     return isTrackedLine(context, written, line);
   }
-  const named = pathNamedElsewhere(context, written, elsewhere);
-  const namedLines = named === void 0 ? void 0 : trackedLineCount(context, named);
-  if (namedLines !== void 0) return line >= 1 && line <= namedLines;
-  const resolved = resolveBasename(context, written) ?? (named === void 0 ? written : void 0);
+  const named = pathsNamedElsewhere(context, written, elsewhere);
+  const [only, ...others] = named;
+  if (only !== void 0) {
+    const namedLines = others.length === 0 ? trackedLineCount(context, only) : void 0;
+    return namedLines !== void 0 && line >= 1 && line <= namedLines;
+  }
+  const resolved = resolveBasename(context, written);
   return resolved !== void 0 && isTrackedLine(context, resolved, line);
 };
 var citesResolvableFileLine = (context, text, elsewhere = "") => citedFileLines(text).slice(0, MAX_CITATIONS_CHECKED).some((citation) => isCitationResolvable(context, citation, elsewhere));
@@ -28895,6 +28897,7 @@ var requireCitation = (context, reply) => {
 var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
 var NOTE_TEXT_LIMIT = 300;
 var NOT_CHALLENGED_TEXT = "not challenged: the challenger call failed twice";
+var NOT_SETTLED_TEXT = "not settled: the dispute call failed twice";
 var disputeKeywords = [
   "BRIEF-CONTRADICTS",
   "BRIEF-REQUIRES",
@@ -29008,7 +29011,7 @@ var conflictParkReason = (finding) => {
   const subject = finding.isSecurity ? publicName(finding) : `the ${finding.severity} finding ${finding.id}`;
   return `${subject} conflicts with a stated requirement: every repair breaks another`;
 };
-var challengeFindings = async (context, findings, options = {}) => {
+var challengeFindings = async (context, findings, options) => {
   const queue = confirmedFindings(findings);
   const failures = [];
   let next = 0;
@@ -29030,7 +29033,7 @@ var challengeFindings = async (context, findings, options = {}) => {
     )
   );
   const conflicts = queue.filter(isOpenConflict);
-  const parking = options.settleConflicts === void 0 ? conflicts : await options.settleConflicts(context, conflicts, {
+  const parking = await options.settleConflicts(context, conflicts, {
     isRulingAllowed: failures.length === 0
   });
   const [first] = parking;
@@ -29042,7 +29045,7 @@ var challengeFindings = async (context, findings, options = {}) => {
 };
 var settleDispute = async (context, finding, reason) => {
   const step = freshStep(context, `dispute-${publicStem(context, finding)}`);
-  const result = await callStep(context, {
+  const reply = await callChallenger(context, {
     agent: "audit-refuter",
     kind: "dispute",
     label: `Dispute: ${publicName(finding)}`,
@@ -29056,7 +29059,20 @@ var settleDispute = async (context, finding, reason) => {
     shape: "agentRead",
     step
   });
-  const verdict = findVerdict(result.result, disputeKeywords);
+  if (reply === void 0) {
+    finding.outcome = isCriticalOrMajor(finding) ? "open" : "recorded";
+    finding.notes.push(
+      `dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}; brief: ${NOT_SETTLED_TEXT}`
+    );
+    logEvent(context, {
+      finding: finding.id,
+      kind: "dispute",
+      outcome: finding.outcome,
+      verdict: "not-settled"
+    });
+    return;
+  }
+  const verdict = findVerdict(reply, disputeKeywords);
   const keyword = verdict?.keyword ?? "BRIEF-SILENT";
   const line = verdict?.line ?? "BRIEF-SILENT (no verdict line)";
   finding.notes.push(
@@ -29093,6 +29109,11 @@ var recordFindingSchema = external_exports.strictObject({
   id: external_exports.string().optional(),
   line: external_exports.number().int().optional(),
   outcome: external_exports.literal(findingOutcomes).optional(),
+  /**
+   * The judge settled its requirement conflict by the brief's quoted
+   * precedence, so it does not fire the specialist signal again.
+   */
+  precedence_settled: external_exports.boolean().optional(),
   severity: external_exports.literal(severities),
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: external_exports.boolean().optional(),
@@ -30107,6 +30128,7 @@ var adoptCarried = (context, entry, tracked2) => {
     isSecurity: false,
     ...prior.challenged === true ? { isCarriedChallenged: true } : {},
     ...prior.sibling === true ? { isSibling: true } : {},
+    ...prior.precedence_settled === true ? { isPrecedenceSettled: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
     notes: ["carried from an earlier run"],
     // A settled outcome stays, and a finding parked unfixed stays open: only a
@@ -33544,6 +33566,7 @@ var toRecordFinding = ({
   id,
   isCarriedChallenged,
   isChallenged,
+  isPrecedenceSettled,
   isSibling,
   line,
   outcome,
@@ -33556,6 +33579,7 @@ var toRecordFinding = ({
   id,
   ...line === void 0 ? {} : { line },
   outcome,
+  ...isPrecedenceSettled === true ? { precedence_settled: true } : {},
   severity,
   ...isSibling === true || source === "sibling" ? { sibling: true } : {},
   summary
@@ -33650,6 +33674,13 @@ var parkOnLeftovers = (context) => {
 var settleLeftovers = (context) => {
   const { findings, leftovers } = context.state;
   markRunSecurity(findings, runSecuritySet(findings));
+  for (const finding of findings) {
+    if (finding.isSecurity && finding.isPrecedenceSettled === true) {
+      finding.outcome = "open";
+      delete finding.isPrecedenceSettled;
+      delete finding.refutation;
+    }
+  }
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
   for (const finding of findings) {
@@ -35220,6 +35251,18 @@ var challengeProtectedMajors = async (context, steps) => {
     settleConflicts
   });
 };
+var parkOnRedirect = (context) => {
+  const redirected = confirmedFindings(context.state.findings).filter(
+    (finding) => finding.challenger === "requirement-conflict" && finding.direction !== void 0
+  );
+  const [first] = redirected;
+  if (first === void 0) return;
+  throw new AuditStop(
+    "parked",
+    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${first.direction}`,
+    redirected
+  );
+};
 var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   context.state.route = "default";
   context.state.routeReason = "one review, one fix, one gate";
@@ -35245,6 +35288,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
     return;
   }
   context.state.routeReason = signal.isFired ? `specialist audit offered: ${signal.reasons.join("; ")}` : "specialist audit not offered: no signal fired";
+  parkOnRedirect(context);
   parkOnDiscardedTest(context);
   await steps.repairFinalGate(context, DEFAULT_FINAL_GATE_REPAIRS);
   parkOnDiscardedTest(context);

@@ -10,7 +10,7 @@
  * tail, since nobody is there to be offered it.
  */
 import {settleAcceptedConflicts} from './accept-settle.js';
-import {challengeFindings, confirmedFindings} from './challenge.js';
+import {challengeFindings, confirmedFindings, publicName} from './challenge.js';
 import {waitForCi} from './ci.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
@@ -128,6 +128,26 @@ const challengeProtectedMajors = async (
   });
 };
 
+// A judge redirect on a conflict sets a repair only a fix applies, and the
+// default flow's one fix ran before the challenger: the run parks on it with
+// the repair named for a person. An escalated specialist flow fixes it instead.
+const parkOnRedirect = (context: FlowContext): void => {
+  const redirected = confirmedFindings(context.state.findings).filter(
+    (finding) =>
+      finding.challenger === 'requirement-conflict' &&
+      finding.direction !== undefined
+  );
+  const [first] = redirected;
+
+  if (first === undefined) return;
+
+  throw new AuditStop(
+    'parked',
+    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${first.direction}`,
+    redirected
+  );
+};
+
 /** Runs the default audit after the brief; returns on clean and throws to stop. */
 export const runDefaultFlow = async (
   context: FlowContext,
@@ -180,6 +200,8 @@ export const runDefaultFlow = async (
     signal.isFired ?
       `specialist audit offered: ${signal.reasons.join('; ')}`
     : 'specialist audit not offered: no signal fired';
+
+  parkOnRedirect(context);
 
   // Nothing in the default flow retries a fix, so each fix is checked at once.
   parkOnDiscardedTest(context);

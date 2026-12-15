@@ -107,3 +107,11 @@ export const flush = async (): Promise<void> => {
   // eslint-disable-next-line no-await-in-loop -- each await yields one microtask turn, and the turns must run in order
   for (let index = 0; index < 10; index += 1) await Promise.resolve();
 };
+
+/** Challenge options whose conflict settlement rules on none, so every conflict parks. */
+export const unruled = {
+  settleConflicts: async (
+    _context: FlowContext,
+    conflicts: readonly Finding[]
+  ): Promise<Finding[]> => [...conflicts],
+};

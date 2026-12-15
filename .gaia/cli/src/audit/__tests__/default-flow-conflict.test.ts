@@ -35,8 +35,8 @@ const conflictRun = (
   };
 };
 
-const judged = (decision: string, evidence: string): string =>
-  JSON.stringify({approach: '', decision, evidence, reasoning: 'ruled'});
+const judged = (decision: string, evidence: string, approach = ''): string =>
+  JSON.stringify({approach, decision, evidence, reasoning: 'ruled'});
 
 describe('a requirement conflict on the default route', () => {
   test('the judge rules on it, and with no stated precedence the run parks on a numbered conflict', async () => {
@@ -74,6 +74,28 @@ describe('a requirement conflict on the default route', () => {
     expect(run.context.state.findings[0]).toMatchObject({
       outcome: 'disputed',
       refutation: {by: 'Requirements'},
+    });
+  });
+
+  test('attended, a judge redirect parks on the finding with the repair it named', async () => {
+    const run = conflictRun({
+      'challenge-first-review-1': CONFLICT,
+      'judge-first-review-1': judged(
+        'redirect',
+        `R3: ${PRECEDENCE}`,
+        'trim only on save'
+      ),
+    });
+    const stop = await runDefaultFlow(run.context, run.steps).catch(
+      (error: unknown) => error
+    );
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect(stop).toMatchObject({
+      message:
+        'the judge redirected the Major finding first-review#1, which the audit fixes only once: trim only on save',
+      stopping: [run.context.state.findings[0]],
+      verdict: 'parked',
     });
   });
 

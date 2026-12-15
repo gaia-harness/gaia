@@ -135,13 +135,20 @@ describe('requireCitation', () => {
   test.each([
     ['a path outside the tree', '/elsewhere/b.ts:12'],
     ['an untracked path', 'lib/b.ts:12'],
+    ['two paths, one of them tracked', 'src/b.ts:12 and ../vendor/b.ts:3'],
   ])(
-    'a basename the reply hints with %s resolves to the one tracked file of that name',
+    'a basename the reply names %s for stands rather than resolve to the one tracked file of that name',
     (_name, hint) => {
       const {context} = contextWith({'src/b.ts': regular(20)}, ['src/b.ts']);
-      const reply = `REFUTED: the guard at b.ts:12 rejects it. Compare ${hint}.`;
 
-      expect(requireCitation(context, reply)).toBe(reply);
+      expect(
+        isStands(
+          requireCitation(
+            context,
+            `REFUTED: the guard at b.ts:12 rejects it. Compare ${hint}.`
+          )
+        )
+      ).toBe(true);
     }
   );
 
@@ -170,15 +177,19 @@ describe('requireCitation', () => {
         ).toBe(true);
       }
     );
+
+    test('a refute that names no path for the basename stands', () => {
+      const {context} = contextWith(shared, Object.keys(shared));
+
+      expect(
+        isStands(requireCitation(context, 'REFUTED: the guard at b.ts:40.'))
+      ).toBe(true);
+    });
   });
 
-  test('a path that climbs out of the tree does not hide the repository path the reply names', () => {
-    const {context} = contextWith(
-      {'lib/b.ts': regular(20), 'src/b.ts': regular(20)},
-      ['lib/b.ts', 'src/b.ts']
-    );
-    const reply =
-      'REFUTED: the guard at b.ts:12 rejects it. See src/b.ts:12; compare ../vendor/b.ts:3.';
+  test('a basename only a root file has resolves to it', () => {
+    const {context} = contextWith({'b.ts': regular(20)}, ['b.ts']);
+    const reply = 'REFUTED: the guard at b.ts:12 rejects it.';
 
     expect(requireCitation(context, reply)).toBe(reply);
   });

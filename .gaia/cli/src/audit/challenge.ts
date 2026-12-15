@@ -13,7 +13,6 @@ import {
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, logEvent, severities} from './state.js';
-import {callStep} from './step-helpers.js';
 
 // Bounds the burst of children against the per-minute rate limit; a
 // challenger past the cap waits for a free slot.
@@ -25,6 +24,9 @@ const NOTE_TEXT_LIMIT = 300;
 export const NOT_CHALLENGED_TEXT =
   'not challenged: the challenger call failed twice';
 
+/** Why a fixer's dispute has no brief verdict: its call failed twice. */
+const NOT_SETTLED_TEXT = 'not settled: the dispute call failed twice';
+
 const disputeKeywords = [
   'BRIEF-CONTRADICTS',
   'BRIEF-REQUIRES',
@@ -34,11 +36,11 @@ const disputeKeywords = [
 /**
  * A refute with no `file:line` reads as STANDS when `isCitationRequired`.
  * `settleConflicts` rules on the open Critical and Major requirement
- * conflicts and returns the ones that still park; without it every one parks.
+ * conflicts and returns the ones that still park; every route passes it.
  */
 type ChallengeOptions = {
   isCitationRequired?: boolean;
-  settleConflicts?: (
+  settleConflicts: (
     context: FlowContext,
     conflicts: readonly Finding[],
     ruling?: {isRulingAllowed: boolean}
@@ -254,7 +256,7 @@ const conflictParkReason = (finding: Finding): string => {
 export const challengeFindings = async (
   context: FlowContext,
   findings: readonly Finding[],
-  options: ChallengeOptions = {}
+  options: ChallengeOptions
 ): Promise<void> => {
   const queue = confirmedFindings(findings);
   const failures: unknown[] = [];
@@ -291,12 +293,9 @@ export const challengeFindings = async (
   // same conflict, so the human question is the useful stop. Nothing rules
   // on it then, since the interruption may be a rate limit the ruling would
   // meet too; a person's accept still settles it.
-  const parking =
-    options.settleConflicts === undefined ?
-      conflicts
-    : await options.settleConflicts(context, conflicts, {
-        isRulingAllowed: failures.length === 0,
-      });
+  const parking = await options.settleConflicts(context, conflicts, {
+    isRulingAllowed: failures.length === 0,
+  });
   const [first] = parking;
 
   if (first !== undefined) {
@@ -315,7 +314,7 @@ export const settleDispute = async (
   reason: string
 ): Promise<void> => {
   const step = freshStep(context, `dispute-${publicStem(context, finding)}`);
-  const result = await callStep(context, {
+  const reply = await callChallenger(context, {
     agent: 'audit-refuter',
     kind: 'dispute',
     label: `Dispute: ${publicName(finding)}`,
@@ -330,7 +329,25 @@ export const settleDispute = async (
     step,
   });
 
-  const verdict = findVerdict(result.result, disputeKeywords);
+  // A call that failed twice is no verdict: a Critical or Major stays open,
+  // marked, and a Minor is recorded with no question, since no reading of the
+  // brief raised one.
+  if (reply === undefined) {
+    finding.outcome = isCriticalOrMajor(finding) ? 'open' : 'recorded';
+    finding.notes.push(
+      `dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}; brief: ${NOT_SETTLED_TEXT}`
+    );
+    logEvent(context, {
+      finding: finding.id,
+      kind: 'dispute',
+      outcome: finding.outcome,
+      verdict: 'not-settled',
+    });
+
+    return;
+  }
+
+  const verdict = findVerdict(reply, disputeKeywords);
   const keyword = verdict?.keyword ?? 'BRIEF-SILENT';
   const line = verdict?.line ?? 'BRIEF-SILENT (no verdict line)';
 

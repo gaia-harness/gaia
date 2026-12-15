@@ -2,7 +2,7 @@ import {describe, expect, test} from 'vitest';
 import {challengeFindings, settleDispute} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {judgeFinding} from '../judge.js';
+import {judgeFinding, settleConflicts} from '../judge.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
@@ -247,6 +247,29 @@ describe('a judge ruling on a security finding', () => {
   );
 });
 
+test('a conflict settled by precedence reopens and parks once its file takes the security mark', () => {
+  const context = flowContext(worldEffects(newWorld()), scriptedCalls([]).call);
+  const settled = finding({
+    challenger: 'requirement-conflict',
+    id: 'review#2',
+    isPrecedenceSettled: true,
+    outcome: 'disputed',
+    refutation: {by: 'Requirements', reason: 'the other side wins'},
+  });
+
+  context.state.findings.push(
+    settled,
+    finding({isSecurity: true, outcome: 'recorded', severity: 'Minor'})
+  );
+
+  expect(() => {
+    settleLeftovers(context);
+  }).toThrow(AuditStop);
+  expect(settled).toMatchObject({isSecurity: true, outcome: 'open'});
+  expect(settled.isPrecedenceSettled).toBeUndefined();
+  expect(settled.refutation).toBeUndefined();
+});
+
 const ID = 'review#1';
 
 const securityFinding = (overrides: Partial<Finding> = {}): Finding =>
@@ -307,7 +330,8 @@ describe('a diverted security finding', () => {
       async () =>
         auditStep(
           {},
-          async (context, target) => challengeFindings(context, [target]),
+          async (context, target) =>
+            challengeFindings(context, [target], {settleConflicts}),
           'REQUIREMENT-CONFLICT: two requirements disagree'
         ),
     ],

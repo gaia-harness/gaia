@@ -21,8 +21,10 @@ export const challengerKeywords = [
 
 const CITATION_READ_TIMEOUT_SECONDS = 30;
 
-// Each check runs up to three synchronous spawns, so a reply padded with
-// path-shaped tokens must not run them per token.
+// Each check runs up to three synchronous spawns (`ls-files` for a bare
+// basename the reply names no path for, then `ls-tree` and `cat-file`), each
+// bounded by the read timeout, so a reply padded with path-shaped tokens must
+// not run them per token.
 const MAX_CITATIONS_CHECKED = 3;
 
 // The one tracked file a bare basename stands for, or undefined when none has
@@ -64,22 +66,20 @@ const relativeTo = (context: FlowContext, file: string): string =>
     file.slice(context.root.length + 1)
   : file.replace(/^\.\//, '');
 
-// A bare basename the same reply also cites by one repository path stands for
-// that path, even when other tracked files share the name: the reply said
-// which. A path outside the audited tree names nothing here.
-const pathNamedElsewhere = (
+// Every path the same reply cites that ends in `/<name>`, outside the audited
+// tree included: a reply that names any path for a bare basename has said
+// which file it means, so the name never falls to another file of that name.
+const pathsNamedElsewhere = (
   context: FlowContext,
   name: string,
   elsewhere: string
-): string | undefined => {
-  const candidates = new Set(
+): string[] => [
+  ...new Set(
     citedFileLines(elsewhere)
       .map(({file}) => relativeTo(context, file))
-      .filter((path) => path.endsWith(`/${name}`) && !isOutsideTree(path))
-  );
-
-  return candidates.size === 1 ? [...candidates][0] : undefined;
-};
+      .filter((path) => path.endsWith(`/${name}`))
+  ),
+];
 
 // How many lines `relative` holds when it is a regular file at HEAD, else
 // undefined. An empty file holds none.
@@ -122,11 +122,11 @@ const isTrackedLine = (
 
 // Whether `file` is a regular tracked file at HEAD with at least `line`
 // lines. A path outside the audited tree, a directory, a symlink or an empty
-// file cannot hold the cited line. A bare basename stands for the repository
-// path the reply names for it when that path is tracked, whether or not it
-// holds the line; otherwise for the one tracked file of that name; otherwise,
-// only when the reply names no single repository path for it, for the root
-// file of that name.
+// file cannot hold the cited line. A bare basename stands for the path the
+// reply names for it, and resolves only when the reply names exactly one such
+// path and that path is tracked in the tree, whether or not it holds the line;
+// when the reply names none, it stands for the one tracked file of that name,
+// and two or more such files leave it unresolved.
 const isCitationResolvable = (
   context: FlowContext,
   {file, line}: {file: string; line: number},
@@ -138,23 +138,27 @@ const isCitationResolvable = (
     return isTrackedLine(context, written, line);
   }
 
-  const named = pathNamedElsewhere(context, written, elsewhere);
-  const namedLines =
-    named === undefined ? undefined : trackedLineCount(context, named);
+  const named = pathsNamedElsewhere(context, written, elsewhere);
 
-  if (namedLines !== undefined) return line >= 1 && line <= namedLines;
+  const [only, ...others] = named;
 
-  const resolved =
-    resolveBasename(context, written) ??
-    (named === undefined ? written : undefined);
+  if (only !== undefined) {
+    const namedLines =
+      others.length === 0 ? trackedLineCount(context, only) : undefined;
+
+    return namedLines !== undefined && line >= 1 && line <= namedLines;
+  }
+
+  const resolved = resolveBasename(context, written);
 
   return resolved !== undefined && isTrackedLine(context, resolved, line);
 };
 
 /**
  * Whether `text` cites a `file:line` that resolves at HEAD, the bar for a
- * refute no person reviews. A bare basename in `text` also resolves through
- * the one repository path `elsewhere` (the whole reply) cites for it.
+ * refute no person reviews. A bare basename in `text` resolves through the
+ * one path `elsewhere` (the whole reply) cites for it, or, when it cites none,
+ * through the one tracked file of that name.
  */
 export const citesResolvableFileLine = (
   context: FlowContext,

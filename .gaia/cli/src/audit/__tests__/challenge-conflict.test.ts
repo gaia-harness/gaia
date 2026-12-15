@@ -20,6 +20,7 @@ import {
   flush,
   rateLimitedCall,
   replyingCall,
+  unruled,
   withPrompts,
 } from './challenge-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
@@ -165,7 +166,7 @@ describe('a requirement conflict on a Critical or Major', () => {
     const conflicted = finding('r#1', 'Major');
     const standing = finding('r#2', 'Critical');
     const findings = [conflicted, standing];
-    const stop = await challengeFindings(context, findings).catch(
+    const stop = await challengeFindings(context, findings, unruled).catch(
       (error: unknown) => error
     );
 
@@ -230,4 +231,11 @@ describe('a requirement conflict on a Critical or Major', () => {
     expect((stop as AuditStop).stopping).toEqual([target]);
     expect(specs.map((spec) => spec.step)).toEqual(['challenge-security-1']);
   });
+});
+
+test('a route cannot leave out the conflict settlement', () => {
+  // @ts-expect-error -- the settlement is required, so no route leaves its conflicts unruled
+  const omitted: Parameters<typeof challengeFindings>[2] = {};
+
+  expect(omitted).toEqual({});
 });
