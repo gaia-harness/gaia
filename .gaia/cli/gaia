@@ -33576,10 +33576,11 @@ var parkOnStanding = (context) => {
     (finding) => finding.outcome === "open" && isCriticalOrMajor(finding)
   );
   const [first] = leftOpen;
+  const unchallenged = first?.challenger === "not-challenged" ? ` (${NOT_CHALLENGED_TEXT})` : "";
   if (first !== void 0) {
     throw new AuditStop(
       "parked",
-      `a confirmed ${first.severity} was left open: ${publicName(first)}${first.challenger === "not-challenged" ? " (not challenged: the challenger call failed twice)" : ""}`,
+      `a confirmed ${first.severity} was left open: ${publicName(first)}${unchallenged}`,
       leftOpen
     );
   }
@@ -34063,10 +34064,22 @@ var readReply = (structured, text) => {
   return fromText.success ? fromText.data : {};
 };
 var MINIMUM_QUOTED_LENGTH = 12;
-var REQUIREMENT_LINE = /^- [^\s(]+ \([^)]*\): (.+)$/;
-var quotesPrecedence = (context, finding, evidence) => (context.effects.readFile(context.briefFile) ?? "").split("\n").map((line) => REQUIREMENT_LINE.exec(line.trim())?.[1]?.trim() ?? "").some(
-  (text) => text.length >= MINIMUM_QUOTED_LENGTH && evidence.includes(text) && !(finding.challengerText ?? "").includes(text)
-);
+var REQUIREMENT_LINE = /^- ([^\s(]+) \([^)]*\): (.+)$/;
+var briefRequirements = (context) => (context.effects.readFile(context.briefFile) ?? "").split("\n").map((line) => REQUIREMENT_LINE.exec(line.trim())).filter((match) => match !== null).map(([, id = "", text = ""]) => ({ id, text: text.trim() }));
+var isNamedIn = (verdict, { id, text }) => {
+  const escapedId = id.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+  return verdict.includes(text) || new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict);
+};
+var quotesPrecedence = (context, finding, evidence) => {
+  const verdict = finding.challengerText ?? "";
+  const requirements = briefRequirements(context);
+  const sides = requirements.filter(
+    (requirement) => isNamedIn(verdict, requirement)
+  );
+  return sides.length >= 2 && requirements.some(
+    (requirement) => !sides.includes(requirement) && requirement.text.length >= MINIMUM_QUOTED_LENGTH && evidence.includes(requirement.text)
+  );
+};
 var standingDecision = (context, { finding, isConflict }, reply) => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
   if (isConflict && decision === "refute") {

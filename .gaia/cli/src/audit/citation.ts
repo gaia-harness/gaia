@@ -1,5 +1,6 @@
-import {gitZArgs, splitZStream} from '../util/git-z.js';
 /** The evidence bar for a refute no person reviews: a challenger's, or the judge's. */
+
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {
   citedFileLines,
   findVerdict,

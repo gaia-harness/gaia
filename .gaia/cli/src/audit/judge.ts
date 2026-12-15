@@ -78,26 +78,53 @@ const readReply = (
 const MINIMUM_QUOTED_LENGTH = 12;
 
 // A requirement as the brief lists it: `- <id> (<source>): <text>`.
-const REQUIREMENT_LINE = /^- [^\s(]+ \([^)]*\): (.+)$/;
+const REQUIREMENT_LINE = /^- ([^\s(]+) \([^)]*\): (.+)$/;
 
-// Whether `evidence` quotes, verbatim, the text of a brief requirement the
-// challenger did not quote as one side of the conflict: the precedence line
-// must be the brief's own words, and a third requirement, not either of the
-// two that conflict.
+type BriefRequirement = {id: string; text: string};
+
+const briefRequirements = (context: FlowContext): BriefRequirement[] =>
+  (context.effects.readFile(context.briefFile) ?? '')
+    .split('\n')
+    .map((line) => REQUIREMENT_LINE.exec(line.trim()))
+    .filter((match) => match !== null)
+    .map(([, id = '', text = '']) => ({id, text: text.trim()}));
+
+// Whether the challenger's verdict names `requirement`, by its id as a whole
+// word or by its text.
+const isNamedIn = (verdict: string, {id, text}: BriefRequirement): boolean => {
+  const escapedId = id.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+
+  return (
+    verdict.includes(text) ||
+    new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict)
+  );
+};
+
+// Whether `evidence` quotes, verbatim, the text of a brief requirement other
+// than the two sides the challenger named: the precedence must be the
+// brief's own words and a third requirement. With fewer than two sides found
+// in the verdict, nothing can be told apart from a side, so nothing passes.
 const quotesPrecedence = (
   context: FlowContext,
   finding: Finding,
   evidence: string
-): boolean =>
-  (context.effects.readFile(context.briefFile) ?? '')
-    .split('\n')
-    .map((line) => REQUIREMENT_LINE.exec(line.trim())?.[1]?.trim() ?? '')
-    .some(
-      (text) =>
-        text.length >= MINIMUM_QUOTED_LENGTH &&
-        evidence.includes(text) &&
-        !(finding.challengerText ?? '').includes(text)
-    );
+): boolean => {
+  const verdict = finding.challengerText ?? '';
+  const requirements = briefRequirements(context);
+  const sides = requirements.filter((requirement) =>
+    isNamedIn(verdict, requirement)
+  );
+
+  return (
+    sides.length >= 2 &&
+    requirements.some(
+      (requirement) =>
+        !sides.includes(requirement) &&
+        requirement.text.length >= MINIMUM_QUOTED_LENGTH &&
+        evidence.includes(requirement.text)
+    )
+  );
+};
 
 // A requirement conflict is ruled from the brief alone, so its refute cites
 // the brief's precedence line, never a `file:line`.
@@ -241,7 +268,7 @@ export const judgeConflict = async (
 /**
  * Rules on each open requirement conflict in `conflicts` and returns the ones
  * that still park. A person's accept settles one with no ruling, so a
- * same-head rerun honors it. The judge settles the rest from the brief's
+ * rerun that raises it again honors it. The judge settles the rest from the brief's
  * stated precedence: a refute disputes the finding, a redirect sets its
  * repair. A security finding, and one the judge parks, still park.
  */

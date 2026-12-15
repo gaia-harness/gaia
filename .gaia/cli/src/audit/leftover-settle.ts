@@ -1,7 +1,7 @@
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
-import {publicName} from './challenge.js';
+import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
@@ -120,11 +120,13 @@ const parkOnStanding = (context: FlowContext): void => {
     (finding) => finding.outcome === 'open' && isCriticalOrMajor(finding)
   );
   const [first] = leftOpen;
+  const unchallenged =
+    first?.challenger === 'not-challenged' ? ` (${NOT_CHALLENGED_TEXT})` : '';
 
   if (first !== undefined) {
     throw new AuditStop(
       'parked',
-      `a confirmed ${first.severity} was left open: ${publicName(first)}${first.challenger === 'not-challenged' ? ' (not challenged: the challenger call failed twice)' : ''}`,
+      `a confirmed ${first.severity} was left open: ${publicName(first)}${unchallenged}`,
       leftOpen
     );
   }

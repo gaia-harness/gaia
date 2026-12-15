@@ -25,7 +25,9 @@ const RATE_LIMIT_RETRY_MILLISECONDS = 60_000;
 
 const NOTE_TEXT_LIMIT = 300;
 
-const NOT_CHALLENGED_TEXT = 'not challenged: the challenger call failed twice';
+/** Why a finding stands with no challenger verdict: its call failed twice. */
+export const NOT_CHALLENGED_TEXT =
+  'not challenged: the challenger call failed twice';
 
 const disputeKeywords = [
   'BRIEF-CONTRADICTS',
