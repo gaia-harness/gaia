@@ -6,6 +6,7 @@ import {refutedSection} from '../comment-attention.js';
 import {renderComment} from '../comment.js';
 import type {DefaultFlowSteps} from '../default-flow.js';
 import {runDefaultFlow} from '../default-flow.js';
+import {settleConflicts} from '../judge.js';
 import {AuditStop} from '../model.js';
 import {addFindings} from '../review.js';
 import type {Finding, FlowContext} from '../state.js';
@@ -66,15 +67,14 @@ const harness = (
 
       for (const entry of findings) {
         const reply = script.challenge ?? 'STANDS: no counter-evidence';
-        const reason = applyChallengerReply(
+
+        applyChallengerReply(
           flowContext_,
           entry,
           options?.isCitationRequired ?
             requireCitation(flowContext_, reply)
           : reply
         );
-
-        if (reason !== undefined) throw new AuditStop('parked', reason);
       }
     },
     isProtectedPath: (_context, file) =>
@@ -502,14 +502,27 @@ describe('a Major left open on a protected path', () => {
     expect(context.state.findings[0]?.challenger).toBeUndefined();
   });
 
-  test('a requirement conflict parks and offers a person nothing to accept', async () => {
+  test('a requirement conflict nothing settles parks on the finding, for a person to accept', async () => {
     const {context, steps} = protectedMajor({
       challenge: 'REQUIREMENT-CONFLICT: the brief asks for both',
     });
 
     await expect(runDefaultFlow(context, steps)).rejects.toMatchObject({
-      stopping: [],
+      stopping: [context.state.findings[0]],
       verdict: 'parked',
     });
+  });
+
+  test('passes the conflict settlement to the challenger', async () => {
+    const {context, steps} = protectedMajor({});
+    let received: unknown;
+
+    steps.challengeFindings = async (_context, _findings, options) => {
+      received = options?.settleConflicts;
+    };
+
+    await runDefaultFlow(context, steps).catch(() => undefined);
+
+    expect(received).toBe(settleConflicts);
   });
 });

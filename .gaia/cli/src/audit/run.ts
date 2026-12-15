@@ -25,6 +25,7 @@ import {
 import type {FixOutcome} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
+import {settleConflicts} from './judge.js';
 import {
   isProtectedCritical,
   parkOnLeftovers,
@@ -87,7 +88,10 @@ const challenge = async (
 ): Promise<void> => {
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  await steps.challengeFindings(context, findings);
+  await steps.challengeFindings(context, findings, {
+    settleConflicts: async (flowContext, conflicts) =>
+      settleConflicts(flowContext, conflicts, steps.judgeFinding),
+  });
 };
 
 // `found` adds to a review's findings the ones its re-reports reopened (that fix

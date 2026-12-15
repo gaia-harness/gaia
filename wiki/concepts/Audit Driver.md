@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-10
+updated: 2026-12-15
 tags: [concept, audit, review]
 ---
 
@@ -26,7 +26,7 @@ Each new stage posts a pending `GAIA-Audit progress` status on the audited head,
 
 ## Routes
 
-- **The audit, the default**: one review against the brief, one fix of the Critical and Major findings it raised (its Minors recorded), the final gate with at most one repair, one worthiness pass and the CI wait. No fix reviews, judge or PR review. After the fix, each non-security Major still open on a path `.gaia/autonomy-protected-paths.json` protects gets one challenger: a refute throws it out when its first sentence cites a `file:line` that resolves at HEAD, a downgrade records it as a Minor, a requirement conflict parks at once, and anything else stays open, so it parks, or unattended escalates through the specialist-audit signal (below), which it computes next.
+- **The audit, the default**: one review against the brief, one fix of the Critical and Major findings it raised (its Minors recorded), the final gate with at most one repair, one worthiness pass and the CI wait. No fix reviews or PR review. After the fix, each non-security Major still open on a path `.gaia/autonomy-protected-paths.json` protects gets one challenger: a refute throws it out when its first sentence cites a `file:line` that resolves at HEAD (a bare file name resolves when exactly one tracked file has it), a downgrade records it as a Minor, a requirement conflict goes to the judge as in the specialist flow's challenge step (a redirect leaves it open, since nothing fixes it again), and anything else, a finding no challenger ruled on included, stays open, so it parks, or unattended escalates through the specialist-audit signal (below), which it computes next.
 - **The specialist audit, with `--specialist`**: the bounded flow below. Its first step picks the `light` or `specialist` route: `light` only when the quick classifier clears the whole branch and every changed path is in the web app, anything it cannot establish is `specialist`.
 - **Light**: review and one fix, no challengers, fix reviews or PR review. A light review that raises a Critical or Major, other than one a person accepted or a recorded sibling, switches to the specialist route with the same findings. An accepted one is not fixed: one accepted as past its scope budget stays `scope-exceeded`, any other is recorded.
 
@@ -60,7 +60,7 @@ The plan is logged on a `stage` event, `stage: "tier"`, with `tier`, `reason` an
 Nothing in the flow can add a round, except that a prose fix made on the last check left gets one recheck ([[#The prose check]]).
 
 1. **Review**: one read-only `/code-review` over the branch's range, with the brief and every checklist under `.gaia/audit/checklists` whose globs the range touches.
-2. **Challenge**: each Critical or Major, other than a sibling in a file the pull request did not change or one a person accepted as past its scope budget (both settled first), goes to a read-only challenger that may refute it, downgrade it, or report a requirement conflict. A Critical or Major that conflicts with a stated requirement parks.
+2. **Challenge**: each Critical or Major, other than a sibling in a file the pull request did not change or one a person accepted as past its scope budget (both settled first), goes to a read-only challenger that may refute it, downgrade it, or report a requirement conflict. A challenger call that fails twice is no verdict: the finding stays open, marked not challenged, and blocks a clean verdict like one that stands. A Critical or Major requirement conflict that a person already accepted is settled; any other goes to the judge, which rules from the brief alone: a refute whose evidence quotes, verbatim, the brief line saying the other requirement wins disputes it, a redirect sets its repair, and a park, or any security finding, parks with the finding numbered for an accept.
 3. **Fix, then fix reviews**: one fix of the open findings (the fixer under the verifier, the security writer, the fix-tier gate with its repairs, the commit and push), then a review of what the fix committed, up to a fixed cap.
 4. **Judge**: every confirmed Critical or Major still standing at the cap goes to one fresh read-only call that refutes it with evidence, redirects the repair once (one fix, one fix review; still standing parks), or parks. It never accepts a finding.
 5. **PR review**: one read-only reviewer over a bundle of the pull request (narrowed on a delta, [[#Re-audit tiers]]), with the brief as its spec. Its Critical and Major findings take the fix path with one fix review; its Minors, polish and PR-body findings are recorded, never fixed. The PR review runs inside the driver only on the specialist route.

@@ -16,7 +16,7 @@ const PROMPTS = path.resolve(
 );
 
 export const withPrompts = (effects: FakeEffects): FakeEffects => {
-  for (const name of ['challenger', 'dispute']) {
+  for (const name of ['challenger', 'dispute', 'judge']) {
     effects.files.set(
       `${MACHINERY}/.gaia/audit/prompts/${name}.md`,
       readFileSync(path.join(PROMPTS, `${name}.md`), 'utf8')

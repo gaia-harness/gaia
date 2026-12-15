@@ -28935,16 +28935,7 @@ var applyChallengerReply = (context, finding, reply) => {
     const noteDetail = (colon === -1 ? line : line.slice(colon + 1)).trim();
     const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
     finding.notes.push(`challenger: requirement conflict: ${question}`);
-    if (isCriticalOrMajor(finding)) {
-      logEvent(context, {
-        finding: finding.id,
-        kind: "challenger",
-        verdict: finding.challenger
-      });
-      const subject = finding.isSecurity ? publicName(finding) : `the ${finding.severity} finding ${finding.id}`;
-      return `${subject} conflicts with a stated requirement: every repair breaks another`;
-    }
-    finding.outcome = "recorded";
+    if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
   } else {
     finding.challenger = "stands";
   }
@@ -28954,7 +28945,6 @@ var applyChallengerReply = (context, finding, reply) => {
     severity: finding.severity,
     verdict: finding.challenger
   });
-  return void 0;
 };
 var markNotChallenged = (context, finding) => {
   finding.challenger = "not-challenged";
@@ -28985,9 +28975,9 @@ var challengeOne = async (context, finding, options) => {
   });
   if (reply === void 0) {
     markNotChallenged(context, finding);
-    return void 0;
+    return;
   }
-  return applyChallengerReply(
+  applyChallengerReply(
     context,
     finding,
     options.isCitationRequired ? requireCitation(context, reply) : reply
@@ -28996,20 +28986,21 @@ var challengeOne = async (context, finding, options) => {
 var confirmedFindings = (findings) => findings.filter(
   (finding) => finding.outcome === "open" && isCriticalOrMajor(finding)
 );
+var isOpenConflict = (finding) => finding.challenger === "requirement-conflict" && finding.outcome === "open";
+var conflictParkReason = (finding) => {
+  const subject = finding.isSecurity ? publicName(finding) : `the ${finding.severity} finding ${finding.id}`;
+  return `${subject} conflicts with a stated requirement: every repair breaks another`;
+};
 var challengeFindings = async (context, findings, options = {}) => {
   const queue = confirmedFindings(findings);
-  const parkReasons = [];
   const failures = [];
   let next = 0;
   const worker = async () => {
     const finding = queue[next];
-    if (finding === void 0 || parkReasons.length > 0 || failures.length > 0) {
-      return;
-    }
+    if (finding === void 0 || failures.length > 0) return;
     next += 1;
     try {
-      const reason = await challengeOne(context, finding, options);
-      if (reason !== void 0) parkReasons.push(reason);
+      await challengeOne(context, finding, options);
     } catch (error62) {
       failures.push(error62);
     }
@@ -29021,8 +29012,12 @@ var challengeFindings = async (context, findings, options = {}) => {
       worker
     )
   );
-  const [parkReason] = parkReasons;
-  if (parkReason !== void 0) throw new AuditStop("parked", parkReason);
+  const conflicts = queue.filter(isOpenConflict);
+  const parking = failures.length > 0 || options.settleConflicts === void 0 ? conflicts : await options.settleConflicts(context, conflicts);
+  const [first] = parking;
+  if (first !== void 0) {
+    throw new AuditStop("parked", conflictParkReason(first), parking);
+  }
   if (failures.length > 0) throw failures[0];
 };
 var settleDispute = async (context, finding, reason) => {
@@ -34067,8 +34062,15 @@ var readReply = (structured, text) => {
   );
   return fromText.success ? fromText.data : {};
 };
-var standingDecision = (context, reply) => {
+var MINIMUM_QUOTED_LENGTH = 12;
+var quotesBriefLine = (context, evidence) => (context.effects.readFile(context.briefFile) ?? "").split("\n").map((line) => line.trim().replace(/^[-*]\s+/, "")).flatMap((line) => [line, line.replace(/^[^:]*\):\s*/, "")]).some(
+  (quoted2) => quoted2.length >= MINIMUM_QUOTED_LENGTH && evidence.includes(quoted2)
+);
+var standingDecision = (context, reply, finding) => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
+  if (finding.challenger === "requirement-conflict" && decision === "refute") {
+    return quotesBriefLine(context, reply.evidence ?? "") ? "refute" : "park";
+  }
   if (decision === "refute" && !citesResolvableFileLine(context, reply.evidence ?? "")) {
     return "park";
   }
@@ -34122,7 +34124,7 @@ var judgeFinding = async (context, finding, why) => {
   const ruling = {
     approach: reply.approach ?? "",
     asked: reply.decision ?? "none",
-    decision: standingDecision(context, reply),
+    decision: standingDecision(context, reply, finding),
     evidence: reply.evidence ?? "",
     reasoning: reply.reasoning ?? ""
   };
@@ -34140,6 +34142,30 @@ var judgeFinding = async (context, finding, why) => {
     ...finding.isSecurity ? { reasoning } : {}
   });
   return ruling;
+};
+var CONFLICT_WHY = "the challenger found a requirement conflict: every repair breaks a stated requirement";
+var settleConflicts = async (context, conflicts, judge2 = judgeFinding) => {
+  settleAcceptedByDesign(context.state.everyAccept ?? [], conflicts);
+  const settled = await Promise.allSettled(
+    conflicts.filter((finding) => finding.outcome === "open").map(async (finding) => {
+      if (finding.isSecurity) return finding;
+      const ruling = await judge2(context, finding, CONFLICT_WHY);
+      if (ruling.decision === "park") return finding;
+      if (ruling.decision === "refute") {
+        finding.outcome = "disputed";
+        finding.refutation = {
+          by: "Requirements",
+          reason: ruling.evidence.slice(0, VERDICT_TEXT_LIMIT)
+        };
+      } else {
+        finding.direction = ruling.approach;
+      }
+      return void 0;
+    })
+  );
+  const failed = settled.find((result) => result.status === "rejected");
+  if (failed !== void 0) throw failed.reason;
+  return settled.map((result) => result.status === "fulfilled" ? result.value : void 0).filter((finding) => finding !== void 0);
 };
 
 // src/audit/pr-review.ts
@@ -34802,7 +34828,9 @@ var confirmedForRepair = (context, findings) => confirmedFindings(withoutReporte
 var challenge = async ({ context, steps }, findings) => {
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  await steps.challengeFindings(context, findings);
+  await steps.challengeFindings(context, findings, {
+    settleConflicts: async (flowContext, conflicts) => settleConflicts(flowContext, conflicts, steps.judgeFinding)
+  });
 };
 var withReopened = async (context, review) => {
   const { findings } = context.state;
@@ -35077,7 +35105,8 @@ var challengeProtectedMajors = async (context, steps) => {
     kind: "protected-major-challenge"
   });
   await steps.challengeFindings(context, protectedMajors, {
-    isCitationRequired: true
+    isCitationRequired: true,
+    settleConflicts
   });
 };
 var runDefaultFlow = async (context, steps = defaultFlowSteps) => {

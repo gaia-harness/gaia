@@ -1,10 +1,10 @@
 /**
  * The default audit: one review against the brief, one fix of what it
  * raised, then the final gate with at most one repair, one worthiness pass
- * and the CI wait. No fix reviews, judge or PR review. After the fix, a
- * challenger takes one look at each non-security Major still open on a
- * protected path; a refute or downgrade removes only that finding's reason
- * to escalate. Then the specialist-audit signal decides whether the
+ * and the CI wait. No fix reviews or PR review. After the fix, a challenger
+ * takes one look at each non-security Major still open on a protected path;
+ * a refute or downgrade removes only that finding's reason to escalate, and
+ * the judge rules only on a requirement conflict it raises. Then the specialist-audit signal decides whether the
  * specialist audit is offered; unattended, a fired signal runs the specialist
  * flow on top of the default fix instead of the default tail, since nobody is
  * there to be offered it.
@@ -15,6 +15,7 @@ import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
 import {repairFinalGate, runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
+import {settleConflicts} from './judge.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import {runProseCheck} from './prose-check.js';
@@ -120,10 +121,9 @@ const challengeProtectedMajors = async (
     kind: 'protected-major-challenge',
   });
 
-  // A requirement conflict parks naming no finding, so a person is offered
-  // nothing to accept and the Major still parks the audit.
   await steps.challengeFindings(context, protectedMajors, {
     isCitationRequired: true,
+    settleConflicts,
   });
 };
 

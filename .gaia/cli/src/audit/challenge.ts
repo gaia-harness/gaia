@@ -33,8 +33,18 @@ const disputeKeywords = [
   'BRIEF-SILENT',
 ] as const;
 
-/** A refute with no `file:line` reads as STANDS when `isCitationRequired`. */
-type ChallengeOptions = {isCitationRequired?: boolean};
+/**
+ * A refute with no `file:line` reads as STANDS when `isCitationRequired`.
+ * `settleConflicts` rules on the open Critical and Major requirement
+ * conflicts and returns the ones that still park; without it every one parks.
+ */
+type ChallengeOptions = {
+  isCitationRequired?: boolean;
+  settleConflicts?: (
+    context: FlowContext,
+    conflicts: readonly Finding[]
+  ) => Promise<Finding[]>;
+};
 
 type StepSpec = Omit<CallSpec, 'deadlineSeconds'>;
 
@@ -130,14 +140,14 @@ const downgradedSeverity = (current: Severity, line: string): Severity => {
 };
 
 /**
- * Applies one challenger reply to its finding. Returns the park reason when
- * the reply is a requirement conflict on a Critical or Major.
+ * Applies one challenger reply to its finding. A requirement conflict leaves
+ * a Critical or Major open for `challengeFindings` to settle.
  */
 export const applyChallengerReply = (
   context: FlowContext,
   finding: Finding,
   reply: string
-): string | undefined => {
+): void => {
   const verdict = findVerdict(reply, challengerKeywords);
   const keyword = verdict?.keyword ?? 'STANDS';
   const line = (verdict?.line ?? 'STANDS (no verdict line)').slice(
@@ -177,22 +187,7 @@ export const applyChallengerReply = (
 
     finding.notes.push(`challenger: requirement conflict: ${question}`);
 
-    if (isCriticalOrMajor(finding)) {
-      logEvent(context, {
-        finding: finding.id,
-        kind: 'challenger',
-        verdict: finding.challenger,
-      });
-
-      const subject =
-        finding.isSecurity ?
-          publicName(finding)
-        : `the ${finding.severity} finding ${finding.id}`;
-
-      return `${subject} conflicts with a stated requirement: every repair breaks another`;
-    }
-
-    finding.outcome = 'recorded';
+    if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
   } else {
     finding.challenger = 'stands';
   }
@@ -203,8 +198,6 @@ export const applyChallengerReply = (
     severity: finding.severity,
     verdict: finding.challenger,
   });
-
-  return undefined;
 };
 
 /**
@@ -227,7 +220,7 @@ const challengeOne = async (
   context: FlowContext,
   finding: Finding,
   options: ChallengeOptions
-): Promise<string | undefined> => {
+): Promise<void> => {
   const reply = await callChallenger(context, {
     agent: 'audit-refuter',
     kind: 'challenger',
@@ -247,10 +240,10 @@ const challengeOne = async (
   if (reply === undefined) {
     markNotChallenged(context, finding);
 
-    return undefined;
+    return;
   }
 
-  return applyChallengerReply(
+  applyChallengerReply(
     context,
     finding,
     options.isCitationRequired ? requireCitation(context, reply) : reply
@@ -263,10 +256,23 @@ export const confirmedFindings = (findings: readonly Finding[]): Finding[] =>
     (finding) => finding.outcome === 'open' && isCriticalOrMajor(finding)
   );
 
+const isOpenConflict = (finding: Finding): boolean =>
+  finding.challenger === 'requirement-conflict' && finding.outcome === 'open';
+
+const conflictParkReason = (finding: Finding): string => {
+  const subject =
+    finding.isSecurity ?
+      publicName(finding)
+    : `the ${finding.severity} finding ${finding.id}`;
+
+  return `${subject} conflicts with a stated requirement: every repair breaks another`;
+};
+
 /**
  * Challenges every open Critical or Major in `findings`, a bounded number at
- * once. A requirement conflict stops new calls, and every running call
- * settles before the audit parks, so no child outlives the stop.
+ * once, then settles the requirement conflicts they raised. A failure stops
+ * new calls, and every running call settles before the audit stops, so no
+ * child outlives the stop.
  */
 export const challengeFindings = async (
   context: FlowContext,
@@ -274,7 +280,6 @@ export const challengeFindings = async (
   options: ChallengeOptions = {}
 ): Promise<void> => {
   const queue = confirmedFindings(findings);
-  const parkReasons: string[] = [];
   const failures: unknown[] = [];
   let next = 0;
 
@@ -283,20 +288,12 @@ export const challengeFindings = async (
   const worker = async (): Promise<void> => {
     const finding = queue[next];
 
-    if (
-      finding === undefined ||
-      parkReasons.length > 0 ||
-      failures.length > 0
-    ) {
-      return;
-    }
+    if (finding === undefined || failures.length > 0) return;
 
     next += 1;
 
     try {
-      const reason = await challengeOne(context, finding, options);
-
-      if (reason !== undefined) parkReasons.push(reason);
+      await challengeOne(context, finding, options);
     } catch (error) {
       failures.push(error);
     }
@@ -311,11 +308,22 @@ export const challengeFindings = async (
     )
   );
 
-  // A requirement conflict outranks an interruption: a rerun would meet the
-  // same conflict, so the human question is the useful stop.
-  const [parkReason] = parkReasons;
+  const conflicts = queue.filter(isOpenConflict);
 
-  if (parkReason !== undefined) throw new AuditStop('parked', parkReason);
+  // A requirement conflict outranks an interruption: a rerun would meet the
+  // same conflict, so the human question is the useful stop. Nothing rules
+  // on it then, since the interruption may be a rate limit the ruling would
+  // meet too.
+  const parking =
+    failures.length > 0 || options.settleConflicts === undefined ?
+      conflicts
+    : await options.settleConflicts(context, conflicts);
+  const [first] = parking;
+
+  if (first !== undefined) {
+    throw new AuditStop('parked', conflictParkReason(first), parking);
+  }
+
   if (failures.length > 0) throw failures[0];
 };
 

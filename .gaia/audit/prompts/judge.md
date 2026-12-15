@@ -17,4 +17,6 @@ Decide exactly one:
 - redirect: the finding is real and a different repair would fix it. Put that approach, named concretely (what to change, where, and why it differs from the attempts above), in `approach`. The audit makes one last fix with it.
 - park: the finding is real or unsettled and no repair you can name will close it. The pull request is not merged; a human decides.
 
+When the challenger's verdict is `REQUIREMENT-CONFLICT`, rule only on which of its two requirements wins, from {{BRIEF_FILE}}: refute when a line there states that the requirement any repair would break wins, and put that line in `evidence` exactly as the file writes it (this refute needs no `file:line`); redirect when a line states that the finding's requirement wins, with the repair that keeps it in `approach`; park when no line states which wins.
+
 You can never accept the finding and let the pull request merge with it. Put your reasoning in `reasoning`.
