@@ -81,6 +81,28 @@ describe('renderComment', () => {
     );
   });
 
+  test('requirements dropped as context-only are counted, never reported as none found', () => {
+    const text = renderComment(
+      summary({
+        requirements: [],
+        sources: {
+          captureRows: 12,
+          contextOnlyDropped: 2,
+          contextOnlyIssues: [8],
+          droppedRows: 0,
+          issues: [],
+          sessions: 2,
+          usedPrDescription: true,
+        },
+      })
+    );
+
+    expect(text).not.toContain('No requirement found');
+    expect(text).toContain(
+      `Issue #8 was treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement. 2 requirements drawn from it were dropped.`
+    );
+  });
+
   test('unfixed and security findings share one subject in the offer clause', () => {
     const text = renderComment(
       summary({

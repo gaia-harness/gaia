@@ -28170,7 +28170,12 @@ var defaultBranchRefs = (effects, root) => {
   return ref === "" ? ["origin/main", "origin/master"] : [ref];
 };
 var defaultBranchMergeBase = (effects, root) => {
-  for (const ref of defaultBranchRefs(effects, root)) {
+  const refs = /* @__PURE__ */ new Set([
+    ...defaultBranchRefs(effects, root),
+    "origin/main",
+    "origin/master"
+  ]);
+  for (const ref of refs) {
     const merged = effects.run("git", ["-C", root, "merge-base", "HEAD", ref], {
       timeoutSeconds: GIT_READ_TIMEOUT_SECONDS
     });
@@ -29317,6 +29322,37 @@ var approvedWording = (description) => {
   return (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
 };
 
+// src/audit/context-only-requirements.ts
+var SOURCE_SEPARATOR_PATTERN = /[,;]| and /i;
+var PLAIN_SOURCE_PATTERN = /^(?:prompt|answer|message|pr description|file (?!.*(?:#|\bissues?\s*)\d).+)$/i;
+var ISSUE_SOURCE_PATTERN = /^issue #(\d+)$/i;
+var toWords = (text) => ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+var withoutContextOnlySources = (requirements, context, rows) => {
+  const writerIssues = context.issues.filter(
+    (issue2) => issue2.isRequirementSource
+  );
+  const sourceIssues = new Set(writerIssues.map((issue2) => issue2.number));
+  const issueWords = (issue2) => toWords(`${issue2.title}
+${issue2.body}`);
+  const contextOnly = context.issues.filter((issue2) => !issue2.isRequirementSource).map(issueWords);
+  const trusted = [
+    ...rows.map((row) => toWords(row.text)),
+    toWords(context.description),
+    ...writerIssues.map(issueWords)
+  ];
+  const isTrustedLabel = (label) => {
+    const issue2 = ISSUE_SOURCE_PATTERN.exec(label);
+    return issue2 === null ? PLAIN_SOURCE_PATTERN.test(label) : sourceIssues.has(Number(issue2[1]));
+  };
+  const isCopiedFromContext = (text) => {
+    const words = toWords(text);
+    return words.trim() !== "" && contextOnly.some((issue2) => issue2.includes(words)) && !trusted.some((source) => source.includes(words));
+  };
+  return requirements.filter(
+    ({ source, text }) => source.split(SOURCE_SEPARATOR_PATTERN).every((label) => isTrustedLabel(label.trim())) && !isCopiedFromContext(text)
+  );
+};
+
 // src/audit/distiller-input.ts
 import { createHash as createHash2 } from "node:crypto";
 var INPUT_TOKEN_CAP = 15e4;
@@ -29571,35 +29607,6 @@ var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
     return isSafe ? requirement : { ...requirement, text: "[redacted: held a secret]" };
   });
 };
-var SOURCE_SEPARATOR_PATTERN = /[,;]| and /i;
-var PLAIN_SOURCE_PATTERN = /^(?:prompt|answer|message|pr description|file (?!.*(?:#|\bissues?\s*)\d).+)$/i;
-var ISSUE_SOURCE_PATTERN = /^issue #(\d+)$/i;
-var toWords = (text) => ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
-var withoutContextOnlySources = (requirements, context, rows) => {
-  const writerIssues = context.issues.filter(
-    (issue2) => issue2.isRequirementSource
-  );
-  const sourceIssues = new Set(writerIssues.map((issue2) => issue2.number));
-  const issueWords = (issue2) => toWords(`${issue2.title}
-${issue2.body}`);
-  const contextOnly = context.issues.filter((issue2) => !issue2.isRequirementSource).map(issueWords);
-  const trusted = [
-    ...rows.map((row) => toWords(row.text)),
-    toWords(context.description),
-    ...writerIssues.map(issueWords)
-  ];
-  const isTrustedLabel = (label) => {
-    const issue2 = ISSUE_SOURCE_PATTERN.exec(label);
-    return issue2 === null ? PLAIN_SOURCE_PATTERN.test(label) : sourceIssues.has(Number(issue2[1]));
-  };
-  const isCopiedFromContext = (text) => {
-    const words = toWords(text);
-    return words.trim() !== "" && contextOnly.some((issue2) => issue2.includes(words)) && !trusted.some((source) => source.includes(words));
-  };
-  return requirements.filter(
-    ({ source, text }) => source.split(SOURCE_SEPARATOR_PATTERN).every((label) => isTrustedLabel(label.trim())) && !isCopiedFromContext(text)
-  );
-};
 var requirementLine = ({ id, source, text }) => `- ${id} (${source}): ${text}`;
 var renderBrief = (requirements, rulings) => {
   const listed = requirements.length === 0 ? `# Requirements
@@ -29694,11 +29701,9 @@ var buildBrief = async (input2, call) => {
         readChecks: template.includes("readChecks") ? distillerInput.readChecks : void 0
       }
     );
-    requirements = redactSecrets(
-      effects,
-      { machineryRoot, root },
-      withoutContextOnlySources(distilled, context, kept)
-    );
+    const trusted = withoutContextOnlySources(distilled, context, kept);
+    sources.contextOnlyDropped = distilled.length - trusted.length;
+    requirements = redactSecrets(effects, { machineryRoot, root }, trusted);
   }
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
   const approvedFile = path16.join(auditFolder, "approved.md");
@@ -35329,10 +35334,14 @@ var sourcesText = (sources) => {
   const dropped = sources.droppedRows === 0 ? "" : ` The ${sources.droppedRows} oldest captured prompts were left out to fit the input cap.`;
   return { dropped, read: listAnd(items) };
 };
-var contextOnlyNote = ({ contextOnlyIssues = [] }) => {
+var contextOnlyNote = ({
+  contextOnlyDropped = 0,
+  contextOnlyIssues = []
+}) => {
   if (contextOnlyIssues.length === 0) return "";
   const references = listAnd(contextOnlyIssues.map((number4) => `#${number4}`));
-  return ` ${contextOnlyIssues.length === 1 ? "Issue" : "Issues"} ${references} ${contextOnlyIssues.length === 1 ? "was" : "were"} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
+  const droppedNote2 = contextOnlyDropped === 0 ? "" : ` ${plural2(contextOnlyDropped, "requirement")} drawn from ${contextOnlyIssues.length === 1 ? "it" : "them"} ${contextOnlyDropped === 1 ? "was" : "were"} dropped.`;
+  return ` ${contextOnlyIssues.length === 1 ? "Issue" : "Issues"} ${references} ${contextOnlyIssues.length === 1 ? "was" : "were"} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.${droppedNote2}`;
 };
 var emptySourcesText = (sources) => {
   const items = [
@@ -35346,7 +35355,7 @@ var emptySourcesText = (sources) => {
 var emptyBriefLine = (summary) => {
   const { requirements, sources } = summary;
   const emptySources = sources === void 0 ? "" : emptySourcesText(sources);
-  return requirements.length === 0 && emptySources !== "" ? `No requirement found in ${emptySources}; the audit judged against the code alone.${sources === void 0 ? "" : contextOnlyNote(sources)}` : void 0;
+  return requirements.length === 0 && emptySources !== "" && (sources?.contextOnlyDropped ?? 0) === 0 ? `No requirement found in ${emptySources}; the audit judged against the code alone.${sources === void 0 ? "" : contextOnlyNote(sources)}` : void 0;
 };
 var judgedAgainstLines = (summary) => {
   if (summary.accepted.length > 0 && summary.sources === void 0 && summary.isDistillationFailed !== true) {
@@ -35723,6 +35732,10 @@ var driverContentProblem = (effects, { driver, mainRoot }) => {
   }
   return `cannot read ${BUNDLE_PATH} on ${candidates.join(" or ")} to check the running driver against it${fetchFailure}`;
 };
+var checkedMachinery = (effects, options, input2) => {
+  const driverProblem = driverContentProblem(effects, options);
+  return driverProblem === void 0 ? materializeMachinery(effects, input2) : { message: driverProblem, ok: false };
+};
 var checkPreflight = (effects, options) => {
   const { isSpecialist, mainRoot, pr, root } = options;
   if (git2(effects, root, ["status", "--porcelain", "--untracked-files=no"])) {
@@ -35773,7 +35786,11 @@ var checkPreflight = (effects, options) => {
   );
   const base = mergeBase.stdout.trim();
   effects.mkdir(auditFolder);
-  const machinery = materializeMachinery(effects, { auditFolder, base, root });
+  const machinery = checkedMachinery(effects, options, {
+    auditFolder,
+    base,
+    root
+  });
   if (!machinery.ok) return refuse(machinery.message);
   const { machineryRoot } = machinery;
   if (!isSameRepository(effects, { machineryRoot, root }, pr)) {
@@ -35783,7 +35800,7 @@ var checkPreflight = (effects, options) => {
   }
   const accept2 = { base, effects, mainRoot, pr };
   const isEndedByAccept = didParkRunEveryStage(accept2) && acceptedPark(accept2, head) !== void 0 && !isRecorderChanged({ base, effects, root }, head);
-  const problem = driverContentProblem(effects, options) ?? checkClaudeVersion(effects) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head, {
+  const problem = checkClaudeVersion(effects) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head, {
     isEveryRowRequired: isEndedByAccept
   });
   if (problem !== void 0) return refuse(problem);

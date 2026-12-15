@@ -707,6 +707,23 @@ describe('a branch that weakens the audit machinery', () => {
       expect(copiedPage(input)).toBe(BASE_PAGE);
     });
 
+    test('falls back to origin/main when origin/HEAD names a branch with no merge base', () => {
+      const input = weakenedBranch((root) => {
+        writeIn(root, THREAT_MODEL_PAGE, BASE_PAGE);
+      });
+
+      defaultBranchAt(input.root, input.base, {isHeadSet: false});
+      gitIn(
+        input.root,
+        'symbolic-ref',
+        'refs/remotes/origin/HEAD',
+        'refs/remotes/origin/renamed'
+      );
+      forgePage(input.root, 'FORGED committed\n');
+
+      expect(copiedPage(input)).toBe(BASE_PAGE);
+    });
+
     test('is not copied when the merge base lacks it, though the branch adds it', () => {
       const input = weakenedBranch();
 

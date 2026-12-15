@@ -332,6 +332,7 @@ describe('buildBrief', () => {
     );
     expect(brief.sources).toEqual({
       captureRows: 3,
+      contextOnlyDropped: 0,
       contextOnlyIssues: [],
       droppedRows: 0,
       issues: [7],
@@ -374,6 +375,7 @@ describe('buildBrief', () => {
       expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q4', 'Q6']);
       expect(brief.sources.issues).toEqual([7]);
       expect(brief.sources.contextOnlyIssues).toEqual([8, 9]);
+      expect(brief.sources.contextOnlyDropped).toBe(4);
       expect(effects.files.get(brief.briefFile)).not.toMatch(/issue #[89]/);
     });
 

@@ -34,14 +34,22 @@ const sourcesText = (
 };
 
 // Names the closing issues treated as context only, so a reader sees which set
-// no requirement, including any whose author's permission could not be read.
+// no requirement, including any whose author's permission could not be read,
+// and how many distilled requirements were dropped for coming from one.
 // Empty when none.
-const contextOnlyNote = ({contextOnlyIssues = []}: BriefSources): string => {
+const contextOnlyNote = ({
+  contextOnlyDropped = 0,
+  contextOnlyIssues = [],
+}: BriefSources): string => {
   if (contextOnlyIssues.length === 0) return '';
 
   const references = listAnd(contextOnlyIssues.map((number) => `#${number}`));
+  const droppedNote =
+    contextOnlyDropped === 0 ? '' : (
+      ` ${plural(contextOnlyDropped, 'requirement')} drawn from ${contextOnlyIssues.length === 1 ? 'it' : 'them'} ${contextOnlyDropped === 1 ? 'was' : 'were'} dropped.`
+    );
 
-  return ` ${contextOnlyIssues.length === 1 ? 'Issue' : 'Issues'} ${references} ${contextOnlyIssues.length === 1 ? 'was' : 'were'} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
+  return ` ${contextOnlyIssues.length === 1 ? 'Issue' : 'Issues'} ${references} ${contextOnlyIssues.length === 1 ? 'was' : 'were'} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.${droppedNote}`;
 };
 
 // The approved wording joins with no serial comma, unlike `listAnd`. Empty
@@ -63,13 +71,18 @@ const emptySourcesText = (sources: BriefSources): string => {
 
 /**
  * The warning for sources the distiller provably read to the end that held no
- * requirement; undefined otherwise.
+ * requirement; undefined otherwise, including when it found some that were
+ * then dropped as context-only.
  */
 export const emptyBriefLine = (summary: AuditSummary): string | undefined => {
   const {requirements, sources} = summary;
   const emptySources = sources === undefined ? '' : emptySourcesText(sources);
 
-  return requirements.length === 0 && emptySources !== '' ?
+  return (
+      requirements.length === 0 &&
+        emptySources !== '' &&
+        (sources?.contextOnlyDropped ?? 0) === 0
+    ) ?
       `No requirement found in ${emptySources}; the audit judged against the code alone.${sources === undefined ? '' : contextOnlyNote(sources)}`
     : undefined;
 };

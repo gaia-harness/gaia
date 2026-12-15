@@ -17,6 +17,7 @@ import {
 import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
+import type {MachineryResult} from './machinery.js';
 import {defaultBranchRefs, materializeMachinery} from './machinery.js';
 import {CLAUDE_VERSION_FLOOR, isVersionAtLeast} from './model.js';
 import {signalFileProblem} from './signal.js';
@@ -183,6 +184,20 @@ const driverContentProblem = (
   return `cannot read ${BUNDLE_PATH} on ${candidates.join(' or ')} to check the running driver against it${fetchFailure}`;
 };
 
+// The driver check's fetch of the default branch comes first, so the threat
+// model page the machinery copy takes from that branch's merge base is not stale.
+const checkedMachinery = (
+  effects: Effects,
+  options: AuditOptions,
+  input: {auditFolder: string; base: string; root: string}
+): MachineryResult => {
+  const driverProblem = driverContentProblem(effects, options);
+
+  return driverProblem === undefined ?
+      materializeMachinery(effects, input)
+    : {message: driverProblem, ok: false};
+};
+
 const checkPreflight = (
   effects: Effects,
   options: AuditOptions
@@ -259,7 +274,11 @@ const checkPreflight = (
 
   effects.mkdir(auditFolder);
 
-  const machinery = materializeMachinery(effects, {auditFolder, base, root});
+  const machinery = checkedMachinery(effects, options, {
+    auditFolder,
+    base,
+    root,
+  });
 
   if (!machinery.ok) return refuse(machinery.message);
 
@@ -283,7 +302,6 @@ const checkPreflight = (
   // The specialist audit never reads the signal file, so only the default
   // one refuses.
   const problem =
-    driverContentProblem(effects, options) ??
     checkClaudeVersion(effects) ??
     (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot)) ??
     requiredChecksProblem({effects, machineryRoot, pr, root}, head, {
