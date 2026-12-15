@@ -72,7 +72,9 @@ const flush = async (): Promise<void> => {
 
 describe('challengeFindings', () => {
   test('calls the refuter once per open Critical or Major with the finding, range and brief', async () => {
-    const {call, specs} = replyingCall({});
+    const {call, specs} = replyingCall({
+      'challenge-review-1-1': 'STANDS: real',
+    });
     const context = flowContext(call);
     const findings = [
       finding('review-1#1', 'Critical'),
@@ -373,6 +375,55 @@ describe('challengeFindings', () => {
       'challenge-r-1-retry',
     ]);
     expect(target.outcome).toBe('refuted');
+  });
+
+  test("a failed challenger call is retried once and the retry's verdict applies", async () => {
+    const specs: Spec[] = [];
+    const results = [
+      callResult({isOk: false, result: 'partial: REFUTED: src/a.ts:9'}),
+      callResult({result: 'STANDS: no guard'}),
+    ];
+
+    const call = async (spec: Spec): Promise<CallResult> => {
+      specs.push(spec);
+
+      return results.shift() ?? callResult({});
+    };
+
+    const target = finding('r#1', 'Major');
+
+    await challengeFindings(flowContext(call), [target]);
+
+    expect(specs.map((spec) => spec.step)).toEqual([
+      'challenge-r-1',
+      'challenge-r-1-retry',
+    ]);
+    expect(target).toMatchObject({
+      challenger: 'stands',
+      challengerText: 'STANDS: no guard',
+      outcome: 'open',
+    });
+  });
+
+  test('a challenger call that fails twice leaves the finding open, marked not challenged', async () => {
+    const results = [
+      callResult({isOk: false, result: 'REFUTED: guard at src/a.ts:9'}),
+      callResult({result: ''}),
+    ];
+    const target = finding('r#1', 'Major');
+
+    await challengeFindings(
+      flowContext(async () => results.shift() ?? callResult({})),
+      [target]
+    );
+
+    expect(target).toMatchObject({
+      challenger: 'not-challenged',
+      challengerText: 'not challenged: the challenger call failed twice',
+      outcome: 'open',
+    });
+    expect(target.isChallenged).toBeUndefined();
+    expect(confirmedFindings([target])).toEqual([target]);
   });
 
   test('a second rate limit interrupts the audit', async () => {

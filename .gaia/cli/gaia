@@ -28841,6 +28841,7 @@ var waitForHookScripts = async (effects, {
 var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
 var RATE_LIMIT_RETRY_MILLISECONDS = 6e4;
 var NOTE_TEXT_LIMIT = 300;
+var NOT_CHALLENGED_TEXT = "not challenged: the challenger call failed twice";
 var disputeKeywords = [
   "BRIEF-CONTRADICTS",
   "BRIEF-REQUIRES",
@@ -28859,10 +28860,11 @@ var freshStep = (context, base) => {
 var publicName = (finding) => finding.isSecurity ? "a security finding" : finding.id;
 var publicStem = (context, finding) => finding.isSecurity ? `security-${context.state.findings.indexOf(finding) + 1}` : pathSafe(finding.id);
 var findingLocation = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
-var callRetryingRateLimit = async (context, spec) => {
+var isFailedCall = (result) => !result.isOk || result.result.trim() === "";
+var callChallenger = async (context, spec) => {
   const first = await context.call(spec);
-  if (!first.isRateLimited) return first;
-  await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
+  if (!first.isRateLimited && !isFailedCall(first)) return first.result;
+  if (first.isRateLimited) await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
   const second = await context.call({
     ...spec,
     label: `${spec.label} (retry)`,
@@ -28871,7 +28873,7 @@ var callRetryingRateLimit = async (context, spec) => {
   if (second.isRateLimited) {
     throw new AuditStop("interrupted", `${spec.step} hit a rate limit`);
   }
-  return second;
+  return isFailedCall(second) ? void 0 : second.result;
 };
 var severityRank = (severity) => severities.indexOf(severity);
 var downgradedSeverity = (current, line) => {
@@ -28935,8 +28937,19 @@ var applyChallengerReply = (context, finding, reply) => {
   });
   return void 0;
 };
+var markNotChallenged = (context, finding) => {
+  finding.challenger = "not-challenged";
+  finding.challengerText = NOT_CHALLENGED_TEXT;
+  finding.notes.push(`challenger: ${NOT_CHALLENGED_TEXT}`);
+  logEvent(context, {
+    finding: finding.id,
+    kind: "challenger",
+    severity: finding.severity,
+    verdict: finding.challenger
+  });
+};
 var challengeOne = async (context, finding, options) => {
-  const result = await callRetryingRateLimit(context, {
+  const reply = await callChallenger(context, {
     agent: "audit-refuter",
     kind: "challenger",
     label: `Second look: ${publicName(finding)}`,
@@ -28951,8 +28964,15 @@ var challengeOne = async (context, finding, options) => {
     shape: "agentRead",
     step: freshStep(context, `challenge-${publicStem(context, finding)}`)
   });
-  const reply = options.isCitationRequired ? requireCitation(context, result.result) : result.result;
-  return applyChallengerReply(context, finding, reply);
+  if (reply === void 0) {
+    markNotChallenged(context, finding);
+    return void 0;
+  }
+  return applyChallengerReply(
+    context,
+    finding,
+    options.isCitationRequired ? requireCitation(context, reply) : reply
+  );
 };
 var confirmedFindings = (findings) => findings.filter(
   (finding) => finding.outcome === "open" && isCriticalOrMajor(finding)
@@ -29016,7 +29036,7 @@ var settleDispute = async (context, finding, reason) => {
   } else if (keyword === "BRIEF-CONTRADICTS") {
     finding.outcome = "disputed";
     finding.refutation = { by: "Requirements", reason: detail };
-  } else if (isCriticalOrMajor(finding) && (finding.challenger === "stands" || finding.challenger === "downgrade")) {
+  } else if (isCriticalOrMajor(finding) && (finding.challenger === "stands" || finding.challenger === "downgrade" || finding.challenger === "not-challenged")) {
     finding.outcome = "open";
   } else {
     finding.outcome = "recorded";
@@ -33545,7 +33565,7 @@ var parkOnStanding = (context) => {
   if (first !== void 0) {
     throw new AuditStop(
       "parked",
-      `a confirmed ${first.severity} was left open: ${publicName(first)}`,
+      `a confirmed ${first.severity} was left open: ${publicName(first)}${first.challenger === "not-challenged" ? " (not challenged: the challenger call failed twice)" : ""}`,
       leftOpen
     );
   }

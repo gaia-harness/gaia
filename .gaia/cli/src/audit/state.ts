@@ -28,9 +28,16 @@ export const severities = ['Critical', 'Major', 'Minor'] as const;
 /** How much of the pull request a run audits; `tier.ts` plans it. */
 export const tiers = ['delta', 'full', 'prose'] as const;
 
-/** A challenger's verdict on a Critical or Major finding. */
+/**
+ * A challenger's verdict on a Critical or Major finding, or `not-challenged`
+ * when its call failed twice and gave none.
+ */
 type ChallengerVerdict =
-  'downgrade' | 'refuted' | 'requirement-conflict' | 'stands';
+  | 'downgrade'
+  | 'not-challenged'
+  | 'refuted'
+  | 'requirement-conflict'
+  | 'stands';
 
 /**
  * What can happen to a finding by the end of the audit, in the order the PR

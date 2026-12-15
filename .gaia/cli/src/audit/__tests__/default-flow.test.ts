@@ -359,6 +359,24 @@ describe('a Major left open on a protected path', () => {
     expect(context.state.findings[0]?.challenger).toBe('stands');
   });
 
+  test('a Major no challenger ruled on parks as a stopping finding, naming why', async () => {
+    const {context, steps} = protectedMajor({});
+
+    steps.challengeFindings = async (_context, findings) => {
+      for (const entry of findings) entry.challenger = 'not-challenged';
+    };
+
+    const stop: unknown = await runDefaultFlow(context, steps).catch(
+      (error: unknown) => error
+    );
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect((stop as AuditStop).message).toBe(
+      'a confirmed Major was left open: first-review#1 (not challenged: the challenger call failed twice)'
+    );
+    expect((stop as AuditStop).stopping).toEqual([context.state.findings[0]]);
+  });
+
   test('a downgrade becomes a Minor leftover', async () => {
     const {context, steps} = protectedMajor({
       challenge: 'DOWNGRADE Minor: only a log line is wrong',

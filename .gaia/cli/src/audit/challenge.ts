@@ -25,6 +25,8 @@ const RATE_LIMIT_RETRY_MILLISECONDS = 60_000;
 
 const NOTE_TEXT_LIMIT = 300;
 
+const NOT_CHALLENGED_TEXT = 'not challenged: the challenger call failed twice';
+
 const disputeKeywords = [
   'BRIEF-CONTRADICTS',
   'BRIEF-REQUIRES',
@@ -81,15 +83,21 @@ export const findingLocation = (
 ): string =>
   finding.line === undefined ? finding.file : `${finding.file}:${finding.line}`;
 
-const callRetryingRateLimit = async (
+// A failed call is no verdict, so it is never read as one. The one retry
+// covers a rate limit and a failure alike: never a retry of a retry.
+const isFailedCall = (result: CallResult): boolean =>
+  !result.isOk || result.result.trim() === '';
+
+/** The challenger's reply, or undefined when its call failed twice. */
+const callChallenger = async (
   context: FlowContext,
   spec: StepSpec
-): Promise<CallResult> => {
+): Promise<string | undefined> => {
   const first = await context.call(spec);
 
-  if (!first.isRateLimited) return first;
+  if (!first.isRateLimited && !isFailedCall(first)) return first.result;
 
-  await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
+  if (first.isRateLimited) await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
 
   const second = await context.call({
     ...spec,
@@ -101,7 +109,7 @@ const callRetryingRateLimit = async (
     throw new AuditStop('interrupted', `${spec.step} hit a rate limit`);
   }
 
-  return second;
+  return isFailedCall(second) ? undefined : second.result;
 };
 
 const severityRank = (severity: Severity): number =>
@@ -199,12 +207,28 @@ export const applyChallengerReply = (
   return undefined;
 };
 
+/**
+ * Leaves `finding` open, as a STANDS would, but marked: no challenger ruled on
+ * it, so the judge and the record say so rather than show a verdict.
+ */
+const markNotChallenged = (context: FlowContext, finding: Finding): void => {
+  finding.challenger = 'not-challenged';
+  finding.challengerText = NOT_CHALLENGED_TEXT;
+  finding.notes.push(`challenger: ${NOT_CHALLENGED_TEXT}`);
+  logEvent(context, {
+    finding: finding.id,
+    kind: 'challenger',
+    severity: finding.severity,
+    verdict: finding.challenger,
+  });
+};
+
 const challengeOne = async (
   context: FlowContext,
   finding: Finding,
   options: ChallengeOptions
 ): Promise<string | undefined> => {
-  const result = await callRetryingRateLimit(context, {
+  const reply = await callChallenger(context, {
     agent: 'audit-refuter',
     kind: 'challenger',
     label: `Second look: ${publicName(finding)}`,
@@ -220,12 +244,17 @@ const challengeOne = async (
     step: freshStep(context, `challenge-${publicStem(context, finding)}`),
   });
 
-  const reply =
-    options.isCitationRequired ?
-      requireCitation(context, result.result)
-    : result.result;
+  if (reply === undefined) {
+    markNotChallenged(context, finding);
 
-  return applyChallengerReply(context, finding, reply);
+    return undefined;
+  }
+
+  return applyChallengerReply(
+    context,
+    finding,
+    options.isCitationRequired ? requireCitation(context, reply) : reply
+  );
 };
 
 /** The findings still open at Critical or Major. */
@@ -334,7 +363,9 @@ export const settleDispute = async (
     finding.refutation = {by: 'Requirements', reason: detail};
   } else if (
     isCriticalOrMajor(finding) &&
-    (finding.challenger === 'stands' || finding.challenger === 'downgrade')
+    (finding.challenger === 'stands' ||
+      finding.challenger === 'downgrade' ||
+      finding.challenger === 'not-challenged')
   ) {
     finding.outcome = 'open';
   } else {

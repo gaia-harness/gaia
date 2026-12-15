@@ -124,7 +124,7 @@ const parkOnStanding = (context: FlowContext): void => {
   if (first !== undefined) {
     throw new AuditStop(
       'parked',
-      `a confirmed ${first.severity} was left open: ${publicName(first)}`,
+      `a confirmed ${first.severity} was left open: ${publicName(first)}${first.challenger === 'not-challenged' ? ' (not challenged: the challenger call failed twice)' : ''}`,
       leftOpen
     );
   }
