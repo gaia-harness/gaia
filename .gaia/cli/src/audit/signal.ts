@@ -1,4 +1,3 @@
-import {settlingAccepts} from './accept-settle.js';
 /**
  * Whether the specialist audit is offered after the default one: a changed
  * path in the merge base's `specialist` path class, an enforcement path, or
@@ -9,6 +8,7 @@ import {settlingAccepts} from './accept-settle.js';
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to them takes effect only once it merges.
  */
+import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import type {Effects} from './effects.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
