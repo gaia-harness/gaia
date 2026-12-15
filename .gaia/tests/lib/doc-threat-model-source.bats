@@ -104,11 +104,8 @@ read_as_instructed() {
 
 # Instruction files that name the page but run no read of their own.
 # audit-refuter.md reads the page at the driver's copy its dispatch prompt
-# names; the checklists are appended to review.md's prompt, which carries the
-# read.
-EXEMPT_READERS='.claude/agents/audit-refuter.md
-.gaia/audit/checklists/maintainer-node.md
-.gaia/audit/checklists/maintainer-shell.md'
+# names.
+EXEMPT_READERS='.claude/agents/audit-refuter.md'
 
 # Prompts that read the copy the driver takes from the default branch's merge
 # base, filled in for {{THREAT_MODEL_FILE}}, and run no read of the page.
@@ -154,7 +151,7 @@ page_readers() {
       { echo "$reader does not read the driver's copy" >&2; return 1; }
     git_commands "$file" | grep -F -- "$PAGE" &&
       { echo "$reader runs a read of the page" >&2; return 1; }
-    grep -qF -- 'never from the audited branch' "$file" ||
+    grep -qF -- "never from the audited branch's \`$PAGE\`" "$file" ||
       { echo "$reader does not forbid the branch's copy" >&2; return 1; }
     grep -qF -- 'when that file does not exist, nothing is out of model' "$file" ||
       { echo "$reader does not keep everything in model without a copy" >&2; return 1; }

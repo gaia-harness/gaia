@@ -165,6 +165,10 @@ describe('buildBrief: closing issues by authors who cannot write to the reposito
       {id: 'Q2', source: 'the PR description', text: 'b'},
       {id: 'Q3', source: 'issue #7 (title)', text: 'c'},
       {id: 'Q4', source: 'issue #999', text: 'd'},
+      // A number outside an issue label names no issue.
+      {id: 'Q5', source: 'prompt (follow-up #9999)', text: 'e'},
+      {id: 'Q6', source: 'file docs/#12-notes.md', text: 'f'},
+      {id: 'Q7', source: 'prompt and issue #999', text: 'g'},
     ];
     const {call} = fakeCall(
       [callResult({structured: {endMarker: READ, requirements}})],
@@ -173,8 +177,35 @@ describe('buildBrief: closing issues by authors who cannot write to the reposito
 
     const brief = await buildBrief(input(effects), call);
 
-    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q2', 'Q3']);
-    expect(brief.sources.contextOnlyDropped).toBe(1);
+    expect(brief.requirements.map(({id}) => id)).toEqual([
+      'Q1',
+      'Q2',
+      'Q3',
+      'Q5',
+      'Q6',
+    ]);
+    expect(brief.sources.contextOnlyDropped).toBe(2);
+  });
+
+  test('with a context-only issue, a label naming it is dropped and a number in any other label drops it too', async () => {
+    const effects = mixedIssues();
+    const requirements = [
+      {id: 'Q1', source: 'issue #7', text: 'a'},
+      {id: 'Q2', source: 'issue #8', text: 'b'},
+      // Strict while untrusted text is present: a number outside an issue
+      // label could carry a context-only issue past the issue check.
+      {id: 'Q3', source: 'prompt (follow-up #9999)', text: 'c'},
+      {id: 'Q4', source: 'file docs/#12-notes.md', text: 'd'},
+    ];
+    const {call} = fakeCall(
+      [callResult({structured: {endMarker: READ, requirements}})],
+      effects
+    );
+
+    const brief = await buildBrief(input(effects), call);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+    expect(brief.sources.contextOnlyDropped).toBe(3);
   });
 
   test('a source outside the prompt labels is dropped', async () => {
