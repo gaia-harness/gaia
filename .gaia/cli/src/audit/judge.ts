@@ -294,9 +294,7 @@ export const judgeConflict = async (
   rule(context, {finding, isConflict: true, why: CONFLICT_WHY});
 
 // The judge's ruling on `finding`'s conflict, or `interrupted` when a rate
-// limit stopped the call: it would meet the rest too. The conflict still
-// outranks the interruption, since a rerun meets the same conflict, so the
-// caller parks it rather than stopping on the interruption.
+// limit stopped the call: it would meet the rest too.
 const rulingUnlessInterrupted = async (
   context: FlowContext,
   finding: Finding,
