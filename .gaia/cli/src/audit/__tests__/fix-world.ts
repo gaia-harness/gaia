@@ -33,7 +33,8 @@ export type World = {
   fixChanged: string[];
   /** Per gate step name, exit codes in order; a missing entry passes. */
   gate: Record<string, number[]>;
-  gateOutput: Record<string, string>;
+  /** Per gate step name, what a failing call prints; a list, one per failing call in order. */
+  gateOutput: Record<string, string | string[]>;
   /** Each path's `linguist-generated` value; a missing path is unspecified. */
   generated?: Record<string, string>;
   /** The exit of the git attribute lookup. */
@@ -413,7 +414,10 @@ const answerBounded = (
   if (name !== undefined) {
     const code = world.gate[name]?.shift() ?? 0;
 
-    return exit(code, code === 0 ? '' : (world.gateOutput[name] ?? 'failed'));
+    const output = world.gateOutput[name];
+    const printed = Array.isArray(output) ? output.shift() : output;
+
+    return exit(code, code === 0 ? '' : (printed ?? 'failed'));
   }
 
   const fixed = fixedOutputs.get(argv[0] ?? '');

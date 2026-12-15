@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {refuseRemadeDrops} from '../fix-drop.js';
+import {droppedNote, refuseRemadeDrops} from '../fix-drop.js';
 import type {FixSession} from '../fix-session.js';
 import {runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
@@ -369,6 +369,15 @@ describe('a fix past one finding’s budget', () => {
     );
   });
 
+  test('claims no revert for a dropped finding that changed nothing', () => {
+    const session = {
+      dropped: {findings: [second()], paths: []},
+    } as unknown as FixSession;
+
+    expect(droppedNote(session)).not.toContain('were reverted');
+    expect(droppedNote(session)).toContain('review#2 were dropped');
+  });
+
   test('takes out an untracked file the dropped fix made and declared nowhere', async () => {
     const {effects, world} = treeWorld();
     const targets = [finding(), second()];
@@ -633,6 +642,59 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
           },
         ],
       }),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).rejects.toBeInstanceOf(AuditStop);
+    expect(commits(world)).toHaveLength(0);
+  });
+
+  test('with a path no entry lists that only a kept budget covers', async () => {
+    const {effects, world} = treeWorld();
+    const targets = [finding({summary: namingE}), second()];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        // The fake stages only the first path it is given.
+        changes: ['src/d.ts', 'src/a.ts', 'src/c.ts', 'src/e.ts'],
+        declared: ['src/d.ts', 'src/a.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts', 'src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).rejects.toBeInstanceOf(AuditStop);
+    expect(commits(world)).toHaveLength(0);
+  });
+
+  test('with an untracked file no entry declares that a kept budget covers', async () => {
+    const {effects, world} = treeWorld();
+    const targets = [finding({summary: namingE}), second()];
+    const overrun = fixer(world, effects, {
+      changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+      entries: [
+        {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+        {
+          changed_paths: ['src/d.ts', 'src/c.ts'],
+          disposition: 'fixed',
+          finding_class: 'defect/review#2',
+        },
+      ],
+    });
+    const {call} = scriptedCalls([
+      (spec) => {
+        world.untracked.push('src/e.ts');
+
+        return overrun(spec);
+      },
     ]);
 
     await expect(

@@ -7,8 +7,9 @@
  */
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
+import {isRoundShared} from './fix-attribution.js';
 import type {BudgetOverrun} from './fix-budget.js';
-import {assessFixBudget, isRoundShared, noteTooWide} from './fix-budget.js';
+import {assessFixBudget, noteTooWide} from './fix-budget.js';
 import {isRebuiltBy} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
 import {
@@ -29,6 +30,8 @@ type Drop = {
   /** The CLI bundles a reverted source or no kept source rebuilds, so they go back to HEAD. */
   generated: readonly string[];
   reverted: readonly string[];
+  /** The untracked files the fixer declared nowhere, which none commits. */
+  stray: readonly string[];
 };
 
 // Whose change a path holds: the entries that list it, else, for a path no
@@ -39,13 +42,39 @@ const ownersOf = (overrun: BudgetOverrun, file: string): Finding[] => {
   return claimants.length > 0 ? claimants : overrun.coveredBy(file);
 };
 
+// Both listings, so a remade or stray path is never missed unchecked.
+const listChanges = (
+  session: FixSession
+): {tracked: string[]; untracked: string[]} => {
+  const tracked = listTrackedChanges(session.context);
+  const untracked = listUntrackedPaths(session.context);
+
+  if (tracked === undefined || untracked === undefined) {
+    const reason = 'git could not list what the fix changed';
+
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+
+  return {tracked, untracked};
+};
+
+// The untracked files the fixer declared nowhere: the dropped fix may have made
+// them, so none commits.
+const strayPaths = (session: FixSession): string[] => {
+  const {untracked} = listChanges(session);
+  const declared = declaredPaths(session);
+
+  return untracked.filter((file) => !declared.includes(file));
+};
+
 /**
  * The drop, or undefined when the fix cannot go alone and the whole round
  * must: a security target or security behaviors, whose changes no entry owns;
  * an overrun no finding claims among several; a round-shared path a dropped
- * finding may have changed; or a reverted path a kept finding's budget
- * reaches, where a kept fix may have edited it unlisted. The CLI bundles are
- * no finding's: the pre-commit hook rebuilds them from the kept sources.
+ * finding may have changed; or a reverted path, a path no entry lists or an
+ * untracked file the fixer declared nowhere, that a kept finding's budget
+ * reaches, since either fix may have made it. The CLI bundles are no
+ * finding's: the pre-commit hook rebuilds them from the kept sources.
  */
 const planDrop = (
   session: FixSession,
@@ -98,15 +127,20 @@ const planDrop = (
   };
   const reverted = grow();
 
+  const stray = strayPaths(session);
+  const isKeptCovered = (file: string): boolean =>
+    overrun.coveredBy(file).some((finding) => !isDropped(finding));
+
   const isSeparable =
+    ![...own, ...stray].some(
+      (file) => overrun.claimedBy(file).length === 0 && isKeptCovered(file)
+    ) &&
     shared.every((file) => {
       const claimants = overrun.claimedBy(file);
 
       return claimants.length > 0 && !claimants.some(isDropped);
     }) &&
-    reverted.every(
-      (file) => !overrun.coveredBy(file).some((finding) => !isDropped(finding))
-    );
+    !reverted.some(isKeptCovered);
 
   if (!isSeparable) return undefined;
 
@@ -124,40 +158,8 @@ const planDrop = (
         isRebuiltBy(bundle, reverted) || !isRebuiltBy(bundle, keptPaths)
     ),
     reverted,
+    stray,
   };
-};
-
-// Both listings, so a remade or stray path is never missed unchecked.
-const listChanges = (
-  session: FixSession
-): {tracked: string[]; untracked: string[]} => {
-  const tracked = listTrackedChanges(session.context);
-  const untracked = listUntrackedPaths(session.context);
-
-  if (tracked === undefined || untracked === undefined) {
-    const reason = 'git could not list what the fix changed';
-
-    throw new FixAbandoned(`fix budget: ${reason}`, reason);
-  }
-
-  return {tracked, untracked};
-};
-
-// The untracked files the fixer declared nowhere and no kept budget covers: the
-// dropped fix may have made them, and none would commit.
-const strayPaths = (
-  session: FixSession,
-  overrun: BudgetOverrun,
-  kept: readonly Finding[]
-): string[] => {
-  const {untracked} = listChanges(session);
-  const declared = declaredPaths(session);
-
-  return untracked.filter(
-    (file) =>
-      !declared.includes(file) &&
-      !overrun.coveredBy(file).some((finding) => kept.includes(finding))
-  );
 };
 
 const noteDropped = (session: FixSession, drop: Drop): void => {
@@ -214,9 +216,7 @@ export const dropOverBudget = (
 
   if (drop === undefined || kept.length === 0) throw overrun.error;
 
-  const stray = strayPaths(session, overrun, kept);
-
-  for (const file of [...drop.reverted, ...drop.generated, ...stray]) {
+  for (const file of [...drop.reverted, ...drop.generated, ...drop.stray]) {
     restoreFromTree(session, 'HEAD', file);
   }
 
@@ -236,7 +236,7 @@ export const dropOverBudget = (
     chained: [...drop.chained].map((finding) => finding.id).join(', '),
     dropped: [...drop.dropped].map((finding) => finding.id).join(', '),
     kind: 'fix-dropped',
-    removed: stray.length,
+    removed: drop.stray.length,
     reverted: drop.reverted.length + drop.generated.length,
     round: session.round,
   });
@@ -280,5 +280,5 @@ export const droppedNote = (session: FixSession): string => {
 
   return ids.length === 0 ?
       ''
-    : ` The fixes for ${ids.join(', ')} were reverted, each past its scope budget or sharing a file with one that was: do not make them again, and keep their entries in the result file unchanged.`;
+    : ` The fixes for ${ids.join(', ')} were dropped, any changes they made reverted, each past its scope budget or sharing a file with one that was: do not make them again, and keep their entries in the result file unchanged.`;
 };

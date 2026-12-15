@@ -29907,22 +29907,39 @@ var FixAbandoned = class extends Error {
 
 // src/audit/gate-manifest.ts
 var releaseManifestStep = {
-  args: [".gaia/cli/gaia-maintainer", "release", "manifest", "--check"],
+  args: [
+    ".gaia/cli/gaia-maintainer",
+    "release",
+    "manifest",
+    "--check",
+    "--json"
+  ],
   command: "node",
   name: "release-manifest",
   timeoutSeconds: 300
 };
-var outputLines = (result) => new Set(
-  `${result.stdout}
-${result.stderr}`.split("\n").map((line) => line.trim()).filter((line) => line !== "")
-);
+var driftReportSchema = external_exports.looseObject({
+  drift: external_exports.array(external_exports.unknown()),
+  extra: external_exports.array(external_exports.unknown()),
+  missing: external_exports.array(external_exports.unknown()),
+  regionDrift: external_exports.array(external_exports.unknown())
+});
+var driftItems = (result) => {
+  const report2 = driftReportSchema.safeParse(parseJson(result.stdout));
+  if (!report2.success) return void 0;
+  return new Set(
+    Object.entries(report2.data).flatMap(
+      ([kind, value]) => (Array.isArray(value) ? value : value === void 0 ? [] : [value]).map((entry) => `${kind} ${JSON.stringify(entry)}`)
+    )
+  );
+};
 var isFixFailure = async (step, result, rerun) => {
   if (result.exitCode === 0) return false;
   if (step.name !== releaseManifestStep.name) return true;
-  const before = await rerun();
-  if (before.exitCode === 0) return true;
-  const known = outputLines(before);
-  return [...outputLines(result)].some((line) => !known.has(line));
+  const staged = driftItems(result);
+  if (staged === void 0 || staged.size === 0) return true;
+  const known = driftItems(await rerun());
+  return known === void 0 || [...staged].some((item) => !known.has(item));
 };
 var stageWorkingIndex = (context, indexFile, paths) => {
   const realIndex = context.effects.run("git", [
@@ -30113,6 +30130,16 @@ var runSteps = async (context, {
   steps,
   tier
 }) => {
+  const logResult = (result, header) => {
+    context.effects.appendFile(
+      logFile,
+      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
+${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
+===== ${header} exit ${result.exitCode}
+`
+    );
+    return result;
+  };
   for (const step of steps) {
     const argv = [step.command, ...step.args];
     context.effects.appendFile(
@@ -30120,21 +30147,21 @@ var runSteps = async (context, {
       `===== ${step.name}: ${argv.join(" ")}
 `
     );
-    const result = await runBoundedAsync(context, step.timeoutSeconds, {
-      argv,
-      env: step.env && { ...process.env, ...step.env }
-    });
-    context.effects.appendFile(
-      logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
-${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
-===== ${step.name} exit ${result.exitCode}
-`
+    const result = logResult(
+      // eslint-disable-next-line no-await-in-loop -- the tier stops at its first failing step
+      await runBoundedAsync(context, step.timeoutSeconds, {
+        argv,
+        env: step.env && { ...process.env, ...step.env }
+      }),
+      step.name
     );
     const isFailing = await isFixFailure(
       step,
       result,
-      async () => runBoundedAsync(context, step.timeoutSeconds, argv)
+      async () => logResult(
+        await runBoundedAsync(context, step.timeoutSeconds, argv),
+        `${step.name} (real index)`
+      )
     );
     if (isFailing) {
       logEvent(context, { failed: step.name, kind: "gate", label, tier });
@@ -32565,6 +32592,126 @@ var heldRenames = (context, files, renames) => {
   );
 };
 
+// src/audit/fix-attribution.ts
+var anchorsOf = (finding, fileless) => finding.file === "" ? fileless : [finding.trackedFile ?? finding.file];
+var isNamedBy = (context, finding, file2) => [finding.summary, finding.failureScenario, finding.direction ?? ""].some(
+  (text) => hasPath(
+    text.replaceAll(`${context.root}/`, "").replaceAll(`${context.mainRoot}/`, ""),
+    file2
+  )
+);
+var isInBudget = (context, finding, {
+  anchors,
+  file: file2,
+  listed,
+  renames
+}) => {
+  if (file2 === finding.file || file2 === finding.trackedFile) return true;
+  if (isNamedBy(context, finding, file2)) return true;
+  if (anchors.includes(file2)) return true;
+  if (file2 === MANIFEST) return false;
+  const before = readHead(context, file2);
+  if (before === void 0) return false;
+  return anchors.some((anchor2) => namesFile(before, file2, anchor2)) || renames.some(({ from }) => hasWord(before, from)) || isFollowThrough(context, file2, { anchors, listed, text: before });
+};
+var hasBudget = (finding) => isCriticalOrMajor(finding) && finding.file !== PR_BODY_FILE && finding.source !== "ci" && !finding.source.startsWith("security-test-");
+var entryRenames = (entry) => (Array.isArray(entry.renamed) ? entry.renamed : []).filter(isRecord).map((rename) => ({
+  from: stringOrEmpty(rename.from),
+  to: stringOrEmpty(rename.to)
+}));
+var readEntries = (session) => {
+  const raw = readJson(session, session.resultFile);
+  const results = isRecord(raw) && Array.isArray(raw.results) ? raw.results : [];
+  return new Map(
+    results.filter(isRecord).map((entry) => [
+      stringOrEmpty(entry.finding_class),
+      {
+        changed: (Array.isArray(entry.changed_paths) ? entry.changed_paths : []).filter((file2) => typeof file2 === "string"),
+        renames: entryRenames(entry)
+      }
+    ])
+  );
+};
+var isRoundShared = (session, file2) => session.writers.has(file2) || isCompanion(session.context, file2);
+var attribute = (session, targets, fileless) => {
+  const { context, listedFiles: listed = /* @__PURE__ */ new Map() } = session;
+  const budgeted = targets.filter(hasBudget);
+  const entries = readEntries(session);
+  const renamesOf = new Map(
+    budgeted.map((finding) => [
+      finding,
+      heldRenames(
+        context,
+        anchorsOf(finding, fileless),
+        entries.get(findingClass(finding))?.renames ?? []
+      )
+    ])
+  );
+  const memo2 = (answer) => {
+    const answers = /* @__PURE__ */ new Map();
+    return (file2) => {
+      const known = answers.get(file2) ?? answer(file2);
+      answers.set(file2, known);
+      return known;
+    };
+  };
+  return {
+    budgeted,
+    claimedBy: memo2(
+      (file2) => targets.filter(
+        (finding) => entries.get(findingClass(finding))?.changed.includes(file2) === true
+      )
+    ),
+    coveredBy: memo2(
+      (file2) => budgeted.filter(
+        (finding) => isInBudget(context, finding, {
+          anchors: anchorsOf(finding, fileless),
+          file: file2,
+          listed,
+          renames: renamesOf.get(finding) ?? []
+        })
+      )
+    )
+  };
+};
+var overruns = (session, targets, {
+  attribution,
+  generated,
+  paths
+}) => {
+  const { context } = session;
+  const { budgeted } = attribution;
+  if (budgeted.length === 0) return [];
+  const unbudgeted = targets.filter((finding) => !hasBudget(finding));
+  const changed2 = paths.filter((file2) => !isRoundShared(session, file2));
+  const found = [];
+  const check3 = (file2) => {
+    const claimers = attribution.claimedBy(file2);
+    const claimants = claimers.filter(hasBudget);
+    const isUnbudgetedOwn = unbudgeted.some(
+      (finding) => claimers.includes(finding) || file2 === finding.file || file2 === finding.trackedFile || isNamedBy(context, finding, file2)
+    );
+    if (!isUnbudgetedOwn && attribution.coveredBy(file2).length === 0) {
+      found.push({
+        file: file2,
+        findings: claimants.length > 0 ? claimants : [...budgeted],
+        isUnclaimed: claimants.length === 0 && targets.length > 1
+      });
+    }
+  };
+  const sources = changed2.filter((file2) => !generated.includes(file2));
+  for (const file2 of sources) check3(file2);
+  const inBudget = sources.filter(
+    (source) => !found.some((overrun) => overrun.file === source)
+  );
+  for (const file2 of generated.filter(
+    (other) => !isRebuiltBy(other, inBudget)
+  )) {
+    check3(file2);
+  }
+  return found;
+};
+
 // src/audit/fix-siblings.ts
 import path36 from "node:path";
 var changedByBranch = (context) => {
@@ -32732,124 +32879,6 @@ var recordMinors = (findings) => {
       );
     }
   }
-};
-var anchorsOf = (finding, fileless) => finding.file === "" ? fileless : [finding.trackedFile ?? finding.file];
-var isNamedBy = (context, finding, file2) => [finding.summary, finding.failureScenario, finding.direction ?? ""].some(
-  (text) => hasPath(
-    text.replaceAll(`${context.root}/`, "").replaceAll(`${context.mainRoot}/`, ""),
-    file2
-  )
-);
-var isInBudget = (context, finding, {
-  anchors,
-  file: file2,
-  listed,
-  renames
-}) => {
-  if (file2 === finding.file || file2 === finding.trackedFile) return true;
-  if (isNamedBy(context, finding, file2)) return true;
-  if (anchors.includes(file2)) return true;
-  if (file2 === MANIFEST) return false;
-  const before = readHead(context, file2);
-  if (before === void 0) return false;
-  return anchors.some((anchor2) => namesFile(before, file2, anchor2)) || renames.some(({ from }) => hasWord(before, from)) || isFollowThrough(context, file2, { anchors, listed, text: before });
-};
-var hasBudget = (finding) => isCriticalOrMajor(finding) && finding.file !== PR_BODY_FILE && finding.source !== "ci" && !finding.source.startsWith("security-test-");
-var entryRenames = (entry) => (Array.isArray(entry.renamed) ? entry.renamed : []).filter(isRecord).map((rename) => ({
-  from: stringOrEmpty(rename.from),
-  to: stringOrEmpty(rename.to)
-}));
-var readEntries = (session) => {
-  const raw = readJson(session, session.resultFile);
-  const results = isRecord(raw) && Array.isArray(raw.results) ? raw.results : [];
-  return new Map(
-    results.filter(isRecord).map((entry) => [
-      stringOrEmpty(entry.finding_class),
-      {
-        changed: (Array.isArray(entry.changed_paths) ? entry.changed_paths : []).filter((file2) => typeof file2 === "string"),
-        renames: entryRenames(entry)
-      }
-    ])
-  );
-};
-var isRoundShared = (session, file2) => session.writers.has(file2) || isCompanion(session.context, file2);
-var attribute = (session, targets, fileless) => {
-  const { context, listedFiles: listed = /* @__PURE__ */ new Map() } = session;
-  const budgeted = targets.filter(hasBudget);
-  const entries = readEntries(session);
-  const renamesOf = new Map(
-    budgeted.map((finding) => [
-      finding,
-      heldRenames(
-        context,
-        anchorsOf(finding, fileless),
-        entries.get(findingClass(finding))?.renames ?? []
-      )
-    ])
-  );
-  const memo2 = (answer) => {
-    const answers = /* @__PURE__ */ new Map();
-    return (file2) => {
-      const known = answers.get(file2) ?? answer(file2);
-      answers.set(file2, known);
-      return known;
-    };
-  };
-  return {
-    budgeted,
-    claimedBy: memo2(
-      (file2) => targets.filter(
-        (finding) => entries.get(findingClass(finding))?.changed.includes(file2) === true
-      )
-    ),
-    coveredBy: memo2(
-      (file2) => budgeted.filter(
-        (finding) => isInBudget(context, finding, {
-          anchors: anchorsOf(finding, fileless),
-          file: file2,
-          listed,
-          renames: renamesOf.get(finding) ?? []
-        })
-      )
-    )
-  };
-};
-var overruns = (session, targets, {
-  attribution,
-  generated,
-  paths
-}) => {
-  const { context } = session;
-  const { budgeted } = attribution;
-  if (budgeted.length === 0) return [];
-  const unbudgeted = targets.filter((finding) => !hasBudget(finding));
-  const changed2 = paths.filter((file2) => !isRoundShared(session, file2));
-  const found = [];
-  const check3 = (file2) => {
-    const claimers = attribution.claimedBy(file2);
-    const claimants = claimers.filter(hasBudget);
-    const isUnbudgetedOwn = unbudgeted.some(
-      (finding) => claimers.includes(finding) || file2 === finding.file || file2 === finding.trackedFile || isNamedBy(context, finding, file2)
-    );
-    if (!isUnbudgetedOwn && attribution.coveredBy(file2).length === 0) {
-      found.push({
-        file: file2,
-        findings: claimants.length > 0 ? claimants : [...budgeted],
-        isUnclaimed: claimants.length === 0 && targets.length > 1
-      });
-    }
-  };
-  const sources = changed2.filter((file2) => !generated.includes(file2));
-  for (const file2 of sources) check3(file2);
-  const inBudget = sources.filter(
-    (source) => !found.some((overrun) => overrun.file === source)
-  );
-  for (const file2 of generated.filter(
-    (other) => !isRebuiltBy(other, inBudget)
-  )) {
-    check3(file2);
-  }
-  return found;
 };
 var tooWide = (session, targets) => {
   const { context } = session;
@@ -33020,6 +33049,20 @@ var ownersOf = (overrun, file2) => {
   const claimants = overrun.claimedBy(file2);
   return claimants.length > 0 ? claimants : overrun.coveredBy(file2);
 };
+var listChanges = (session) => {
+  const tracked2 = listTrackedChanges(session.context);
+  const untracked = listUntrackedPaths(session.context);
+  if (tracked2 === void 0 || untracked === void 0) {
+    const reason = "git could not list what the fix changed";
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+  return { tracked: tracked2, untracked };
+};
+var strayPaths = (session) => {
+  const { untracked } = listChanges(session);
+  const declared = declaredPaths(session);
+  return untracked.filter((file2) => !declared.includes(file2));
+};
 var planDrop = (session, targets, overrun) => {
   const { hasSecurityWork, writers } = session;
   const { generated, overruns: overruns2, paths, tooWide: tooWide2 } = overrun;
@@ -33048,12 +33091,14 @@ var planDrop = (session, targets, overrun) => {
     return more.length === 0 ? reverting : grow();
   };
   const reverted = grow();
-  const isSeparable = shared.every((file2) => {
+  const stray = strayPaths(session);
+  const isKeptCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding));
+  const isSeparable = ![...own2, ...stray].some(
+    (file2) => overrun.claimedBy(file2).length === 0 && isKeptCovered(file2)
+  ) && shared.every((file2) => {
     const claimants = overrun.claimedBy(file2);
     return claimants.length > 0 && !claimants.some(isDropped);
-  }) && reverted.every(
-    (file2) => !overrun.coveredBy(file2).some((finding) => !isDropped(finding))
-  );
+  }) && !reverted.some(isKeptCovered);
   if (!isSeparable) return void 0;
   const keptPaths = own2.filter((file2) => !reverted.includes(file2));
   return {
@@ -33066,24 +33111,9 @@ var planDrop = (session, targets, overrun) => {
     generated: generated.filter(
       (bundle) => isRebuiltBy(bundle, reverted) || !isRebuiltBy(bundle, keptPaths)
     ),
-    reverted
+    reverted,
+    stray
   };
-};
-var listChanges = (session) => {
-  const tracked2 = listTrackedChanges(session.context);
-  const untracked = listUntrackedPaths(session.context);
-  if (tracked2 === void 0 || untracked === void 0) {
-    const reason = "git could not list what the fix changed";
-    throw new FixAbandoned(`fix budget: ${reason}`, reason);
-  }
-  return { tracked: tracked2, untracked };
-};
-var strayPaths = (session, overrun, kept) => {
-  const { untracked } = listChanges(session);
-  const declared = declaredPaths(session);
-  return untracked.filter(
-    (file2) => !declared.includes(file2) && !overrun.coveredBy(file2).some((finding) => kept.includes(finding))
-  );
 };
 var noteDropped = (session, drop) => {
   for (const finding of drop.dropped) {
@@ -33108,8 +33138,7 @@ var dropOverBudget = (session, targets, options = {}) => {
   const drop = planDrop(session, targets, overrun);
   const kept = targets.filter((finding) => drop?.dropped.has(finding) !== true);
   if (drop === void 0 || kept.length === 0) throw overrun.error;
-  const stray = strayPaths(session, overrun, kept);
-  for (const file2 of [...drop.reverted, ...drop.generated, ...stray]) {
+  for (const file2 of [...drop.reverted, ...drop.generated, ...drop.stray]) {
     restoreFromTree(session, "HEAD", file2);
   }
   if (assessFixBudget(session, kept, options) !== void 0) {
@@ -33124,7 +33153,7 @@ var dropOverBudget = (session, targets, options = {}) => {
     chained: [...drop.chained].map((finding) => finding.id).join(", "),
     dropped: [...drop.dropped].map((finding) => finding.id).join(", "),
     kind: "fix-dropped",
-    removed: stray.length,
+    removed: drop.stray.length,
     reverted: drop.reverted.length + drop.generated.length,
     round: session.round
   });
@@ -33150,7 +33179,7 @@ var refuseRemadeDrops = (session) => {
 };
 var droppedNote2 = (session) => {
   const ids = (session.dropped?.findings ?? []).map((finding) => finding.id);
-  return ids.length === 0 ? "" : ` The fixes for ${ids.join(", ")} were reverted, each past its scope budget or sharing a file with one that was: do not make them again, and keep their entries in the result file unchanged.`;
+  return ids.length === 0 ? "" : ` The fixes for ${ids.join(", ")} were dropped, any changes they made reverted, each past its scope budget or sharing a file with one that was: do not make them again, and keep their entries in the result file unchanged.`;
 };
 
 // src/audit/fix-guards.ts

@@ -2,11 +2,13 @@
  * The maintainer fix tier's release manifest check, and the index copy it
  * reads so a file the fixer created counts as shipped.
  */
+import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {GateStep} from './gate.js';
 import type {FlowContext} from './state.js';
+import {parseJson} from './step-helpers.js';
 
 // `git ls-files` lists no file the fixer created, since nothing stages one
 // before the commit: run on the real index, the check would pass a new
@@ -14,26 +16,53 @@ import type {FlowContext} from './state.js';
 // `withWorkingIndex` points it at a copy of the index holding what the commit
 // would stage.
 export const releaseManifestStep: GateStep = {
-  args: ['.gaia/cli/gaia-maintainer', 'release', 'manifest', '--check'],
+  args: [
+    '.gaia/cli/gaia-maintainer',
+    'release',
+    'manifest',
+    '--check',
+    '--json',
+  ],
   command: 'node',
   name: 'release-manifest',
   timeoutSeconds: 300,
 };
 
-const outputLines = (result: ProcessResult): Set<string> =>
-  new Set(
-    `${result.stdout}\n${result.stderr}`
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== '')
+// The check's `--json` report holds one array per kind of drift, and the
+// version drift when there is one.
+const driftReportSchema = z.looseObject({
+  drift: z.array(z.unknown()),
+  extra: z.array(z.unknown()),
+  missing: z.array(z.unknown()),
+  regionDrift: z.array(z.unknown()),
+});
+
+// One item per reported drift, whatever its kind, so two runs compare by what
+// each found rather than by report lines, whose counts change with any file
+// either run adds. Undefined when the output holds no report: the check
+// crashed or timed out.
+const driftItems = (result: ProcessResult): Set<string> | undefined => {
+  const report = driftReportSchema.safeParse(parseJson(result.stdout));
+
+  if (!report.success) return undefined;
+
+  return new Set(
+    Object.entries(report.data).flatMap(([kind, value]) =>
+      (Array.isArray(value) ? value
+      : value === undefined ? []
+      : [value]
+      ).map((entry) => `${kind} ${JSON.stringify(entry)}`)
+    )
   );
+};
 
 /**
  * Whether a gate step's result fails the fix. A failing manifest check on the
- * staged copy fails it unless the real index's run also fails and prints
- * every output line the staged run prints: a gap the author or main already
- * left reports on both and is no fix's doing, which the fixer could not repair
- * in budget anyway.
+ * staged copy fails it unless both it and the real index's run report drift
+ * and the real index's report holds every drift the staged one does: a gap the
+ * author or main already left reports on both and is no fix's doing, which
+ * the fixer could not repair in budget anyway. A check that reports nothing
+ * it found, as when it crashes or times out, fails the fix.
  * `rerun` runs the same step on the real index.
  */
 export const isFixFailure = async (
@@ -45,13 +74,13 @@ export const isFixFailure = async (
 
   if (step.name !== releaseManifestStep.name) return true;
 
-  const before = await rerun();
+  const staged = driftItems(result);
 
-  if (before.exitCode === 0) return true;
+  if (staged === undefined || staged.size === 0) return true;
 
-  const known = outputLines(before);
+  const known = driftItems(await rerun());
 
-  return [...outputLines(result)].some((line) => !known.has(line));
+  return known === undefined || [...staged].some((item) => !known.has(item));
 };
 
 /**

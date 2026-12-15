@@ -21,6 +21,7 @@ const gateIn = (
   options: {
     auditChanged?: string[];
     gate?: Record<string, number[]>;
+    gateOutput?: Record<string, string[]>;
     isMaintainerRepo?: boolean;
   } = {}
 ) => {
@@ -28,6 +29,7 @@ const gateIn = (
     auditChanged: options.auditChanged ?? changed,
     changed,
     gate: options.gate ?? {},
+    gateOutput: options.gateOutput ?? {},
   });
   const effects = worldEffects(world);
   const context = flowContext(effects, scriptedCalls([]).call, {
@@ -36,6 +38,15 @@ const gateIn = (
 
   return {context, effects, world};
 };
+
+// The manifest check's `--json` report with these files missing and extra.
+const driftReport = (missing: string[], extra: string[] = []): string =>
+  JSON.stringify({
+    drift: [],
+    extra: extra.map((file) => ({actual: 'shipped', file})),
+    missing: missing.map((file) => ({expected: 'shipped', file})),
+    regionDrift: [],
+  });
 
 describe('runGate fix tier', () => {
   test('a markdown-only fix runs value sets alone', async () => {
@@ -165,12 +176,71 @@ describe('runGate fix tier', () => {
   test('a manifest gap the real index already reports passes as pre-existing', async () => {
     const {context} = gateIn(['src/x.ts'], {
       gate: {'release-manifest': [1, 1]},
+      gateOutput: {
+        'release-manifest': [
+          driftReport(['app/a.ts']),
+          driftReport(['app/a.ts']),
+        ],
+      },
       isMaintainerRepo: true,
     });
 
     const result = await runFixGate(context, 'fix-1-1', ['src/x.ts']);
 
     expect(result.isPassing).toBe(true);
+  });
+
+  test("a pre-existing gap passes beside the fix's own answered new file", async () => {
+    const {context} = gateIn(['src/x.ts'], {
+      gate: {'release-manifest': [1, 1]},
+      gateOutput: {
+        // The real index lists no file the fixer made, so its answer reads
+        // as extra there.
+        'release-manifest': [
+          driftReport(['app/a.ts']),
+          driftReport(['app/a.ts'], ['app/b.ts']),
+        ],
+      },
+      isMaintainerRepo: true,
+    });
+
+    const result = await runFixGate(context, 'fix-1-1', ['src/x.ts']);
+
+    expect(result.isPassing).toBe(true);
+  });
+
+  test('a manifest check that reports nothing on either index fails the gate', async () => {
+    const {context} = gateIn(['src/x.ts'], {
+      gate: {'release-manifest': [1, 1]},
+      gateOutput: {'release-manifest': ['timed out', 'timed out']},
+      isMaintainerRepo: true,
+    });
+
+    const result = await runFixGate(context, 'fix-1-1', ['src/x.ts']);
+
+    expect(result).toMatchObject({
+      failedStep: 'release-manifest',
+      isPassing: false,
+    });
+  });
+
+  test("logs the real index's manifest run", async () => {
+    const {context, effects} = gateIn(['src/x.ts'], {
+      gate: {'release-manifest': [1, 1]},
+      gateOutput: {
+        'release-manifest': [
+          driftReport(['app/a.ts']),
+          driftReport(['app/a.ts']),
+        ],
+      },
+      isMaintainerRepo: true,
+    });
+
+    const {logFile} = await runFixGate(context, 'fix-1-1', ['src/x.ts']);
+
+    expect(effects.files.get(logFile)).toContain(
+      '===== release-manifest (real index) exit 1'
+    );
   });
 
   test('a manifest gap only the staged copy reports fails the gate', async () => {
