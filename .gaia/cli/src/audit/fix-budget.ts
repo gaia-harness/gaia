@@ -4,8 +4,8 @@
  * file (its tests and direct callers), a file its finding names, a file swept
  * for a shared name the entry renamed, its follow-through
  * (`fix-follow-through.ts`), the release companions (`fix-companions.ts`)
- * and, beside an in-budget change to the CLI source, the CLI bundles rebuilt
- * from it. A finding that names no file (a final-gate repair
+ * and, in the maintainer repository, a `linguist-generated` file beside an
+ * in-budget change to the `src/` folder beside it. A finding that names no file (a final-gate repair
  * among them) takes the pull request's changed files and those the run's
  * committed fixes changed in place of one. A path in any budgeted finding's
  * budget is in the fix's budget, whichever entry lists it.
@@ -37,12 +37,7 @@ import {hasPath, hasWord, namesFile} from './names-file.js';
 import {findingFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, PROSE_SOURCE} from './state.js';
-import {isRecord, stringOrEmpty} from './step-helpers.js';
-
-// The CLI bundles the maintainer pre-commit hook rebuilds from `.gaia/cli/src`.
-// sanctioned copy of .gaia/scripts/cli-autobundle.sh#cli_bundles
-const CLI_BUNDLES = ['.gaia/cli/gaia', '.gaia/cli/gaia-maintainer'];
-const CLI_SOURCE = '.gaia/cli/src/';
+import {git, isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The reason prefix, in any case, of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
 const SCOPE_REASON = /^\s*scope\s*:/i;
@@ -169,6 +164,35 @@ const readEntries = (
   );
 };
 
+// The paths among `paths` whose git attributes mark them `linguist-generated`.
+// A failed lookup lists none, so a generated file stays out of budget.
+const generatedPaths = (
+  context: FlowContext,
+  paths: readonly string[]
+): string[] => {
+  if (paths.length === 0) return [];
+
+  const looked = git(
+    context,
+    'check-attr',
+    '-z',
+    'linguist-generated',
+    '--',
+    ...paths
+  );
+
+  if (looked.exitCode !== 0) return [];
+
+  const fields = looked.stdout.split('\0');
+
+  return paths.filter((file) =>
+    fields.some(
+      (field, index) =>
+        index % 3 === 0 && field === file && fields[index + 2] === 'set'
+    )
+  );
+};
+
 /** One path past the budget and the findings it is charged to. */
 type Overrun = {file: string; findings: Finding[]; isUnclaimed: boolean};
 
@@ -240,24 +264,24 @@ const overruns = (
       });
     }
   };
-  const sources = changed.filter((file) => !CLI_BUNDLES.includes(file));
+  // In the maintainer repository `.gitattributes` marks the CLI bundles the
+  // pre-commit hook rebuilds `linguist-generated`. A rebuild lands in the fix
+  // when the fix changes the bundle's source, the `src/` folder beside it.
+  const generated =
+    context.isMaintainerRepo ? generatedPaths(context, changed) : [];
+  const sources = changed.filter((file) => !generated.includes(file));
 
   for (const file of sources) check(file);
 
-  // A rebuilt bundle is in budget beside the in-budget source it was built
-  // from.
-  const hasInBudgetSource = sources.some(
-    (file) =>
-      file.startsWith(CLI_SOURCE) &&
-      !found.some((overrun) => overrun.file === file)
-  );
+  const isBuiltByFix = (file: string): boolean =>
+    sources.some(
+      (source) =>
+        source.startsWith(`${path.posix.dirname(file)}/src/`) &&
+        !found.some((overrun) => overrun.file === source)
+    );
 
-  if (!hasInBudgetSource) {
-    for (const file of changed.filter((bundle) =>
-      CLI_BUNDLES.includes(bundle)
-    )) {
-      check(file);
-    }
+  for (const file of generated.filter((other) => !isBuiltByFix(other))) {
+    check(file);
   }
 
   return found;

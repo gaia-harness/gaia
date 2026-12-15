@@ -40,8 +40,6 @@ if [ "$#" -ne 1 ]; then
 fi
 root=$1
 cli_directory=".gaia/cli"
-# The audit's fix budget keeps a marker-checked copy of this list.
-cli_bundles=(.gaia/cli/gaia .gaia/cli/gaia-maintainer)
 
 # --quiet exits 0 with nothing staged under the pathspecs, 1 with something
 # staged, and higher when git itself fails.
@@ -84,6 +82,6 @@ if ! build_output=$(pnpm -C "$root/$cli_directory" bundle 2>&1); then
   exit 1
 fi
 
-git -C "$root" add -- "${cli_bundles[@]}" || exit 1
-echo "CLI bundles rebuilt and staged (${cli_bundles[*]})."
+git -C "$root" add -- "$cli_directory/gaia" "$cli_directory/gaia-maintainer" || exit 1
+echo "CLI bundles rebuilt and staged (.gaia/cli/gaia, .gaia/cli/gaia-maintainer)."
 exit 0

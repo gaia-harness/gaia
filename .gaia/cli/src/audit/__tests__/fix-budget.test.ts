@@ -41,10 +41,12 @@ const fixWith = async (
   changes: string[],
   {
     entries,
+    isMaintainerRepo = false,
     target = finding(),
     world = newWorld({headFiles: HEAD_FILES}),
   }: {
     entries?: Entries;
+    isMaintainerRepo?: boolean;
     target?: ReturnType<typeof finding>;
     world?: World;
   } = {}
@@ -58,7 +60,7 @@ const fixWith = async (
       entries: entries ?? [{changed_paths: changes, disposition: 'fixed'}],
     }),
   ]);
-  const context = flowContext(effects, call);
+  const context = flowContext(effects, call, {isMaintainerRepo});
   const run = runFix(context, 'round-1', [target]);
 
   return {context, run, specs, target, world};
@@ -170,37 +172,54 @@ describe('the fix budget', () => {
     }
   );
 
-  describe('the rebuilt CLI bundles', () => {
+  describe('a generated file the fix rebuilt', () => {
     const source = '.gaia/cli/src/audit/a.ts';
-    const bundles = ['.gaia/cli/gaia', '.gaia/cli/gaia-maintainer'];
-    const world = (): World =>
-      newWorld({
-        headFiles: {
-          ...HEAD_FILES,
-          ...Object.fromEntries(bundles.map((file) => [file, 'bundle\n'])),
-          [source]: 'export const a = 1;\n',
-        },
+    const bundle = '.gaia/cli/gaia';
+    const rebuilt = async (
+      changes: string[],
+      {isMaintainerRepo = true, target = finding({file: source})} = {}
+    ) =>
+      fixWith(changes, {
+        isMaintainerRepo,
+        target,
+        world: newWorld({
+          generated: [bundle],
+          headFiles: {...HEAD_FILES, [bundle]: 'bundle\n', [source]: '1\n'},
+        }),
       });
 
-    test('a fix to its own CLI source commits with the bundles rebuilt from it', async () => {
-      const {run, world: fixed} = await fixWith([source, ...bundles], {
-        target: finding({file: source}),
-        world: world(),
-      });
+    test('commits beside the in-budget change to the src folder beside it', async () => {
+      const {run, world} = await rebuilt([source, bundle]);
 
       await expect(run).resolves.toMatchObject({isCommitted: true});
-      expect(commits(fixed)).toHaveLength(1);
+      expect(commits(world)).toHaveLength(1);
     });
 
-    test('a bundle changed with no in-budget CLI source parks and commits nothing', async () => {
-      const [bundle = ''] = bundles;
-      const {run, world: fixed} = await fixWith(['src/a.ts', bundle], {
-        world: world(),
-      });
+    test.each([
+      {
+        changes: ['src/a.ts', bundle],
+        isMaintainerRepo: true,
+        name: 'with no change to the src folder beside it',
+        target: finding(),
+      },
+      {
+        changes: ['.gaia/cli/templates/a.md', bundle],
+        isMaintainerRepo: true,
+        name: 'beside a change in its folder outside src',
+        target: finding({file: '.gaia/cli/templates/a.md'}),
+      },
+      {
+        changes: [source, bundle],
+        isMaintainerRepo: false,
+        name: 'outside the maintainer repository',
+        target: finding({file: source}),
+      },
+    ])('parks $name', async ({changes, isMaintainerRepo, target}) => {
+      const {run, world} = await rebuilt(changes, {isMaintainerRepo, target});
       const stop = await park(run);
 
       expect(stop.message).toContain(`changed ${bundle}, outside its file`);
-      expect(commits(fixed)).toHaveLength(0);
+      expect(commits(world)).toHaveLength(0);
     });
   });
 

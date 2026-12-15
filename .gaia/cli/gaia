@@ -32521,8 +32521,6 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
 };
 
 // src/audit/fix-budget.ts
-var CLI_BUNDLES = [".gaia/cli/gaia", ".gaia/cli/gaia-maintainer"];
-var CLI_SOURCE = ".gaia/cli/src/";
 var SCOPE_REASON = /^\s*scope\s*:/i;
 var recordMinors = (findings) => {
   for (const finding of findings) {
@@ -32573,6 +32571,24 @@ var readEntries = (session) => {
     ])
   );
 };
+var generatedPaths = (context, paths) => {
+  if (paths.length === 0) return [];
+  const looked = git(
+    context,
+    "check-attr",
+    "-z",
+    "linguist-generated",
+    "--",
+    ...paths
+  );
+  if (looked.exitCode !== 0) return [];
+  const fields = looked.stdout.split("\0");
+  return paths.filter(
+    (file2) => fields.some(
+      (field2, index) => index % 3 === 0 && field2 === file2 && fields[index + 2] === "set"
+    )
+  );
+};
 var overruns = (session, targets, { fileless, paths }) => {
   const {
     context,
@@ -32618,17 +32634,14 @@ var overruns = (session, targets, { fileless, paths }) => {
       });
     }
   };
-  const sources = changed2.filter((file2) => !CLI_BUNDLES.includes(file2));
+  const generated = context.isMaintainerRepo ? generatedPaths(context, changed2) : [];
+  const sources = changed2.filter((file2) => !generated.includes(file2));
   for (const file2 of sources) check3(file2);
-  const hasInBudgetSource = sources.some(
-    (file2) => file2.startsWith(CLI_SOURCE) && !found.some((overrun) => overrun.file === file2)
+  const isBuiltByFix = (file2) => sources.some(
+    (source) => source.startsWith(`${path35.posix.dirname(file2)}/src/`) && !found.some((overrun) => overrun.file === source)
   );
-  if (!hasInBudgetSource) {
-    for (const file2 of changed2.filter(
-      (bundle) => CLI_BUNDLES.includes(bundle)
-    )) {
-      check3(file2);
-    }
+  for (const file2 of generated.filter((other) => !isBuiltByFix(other))) {
+    check3(file2);
   }
   return found;
 };
@@ -33344,7 +33357,7 @@ var logOldGit = (context, exitCode) => {
     reason: "this git rejects the attribute-source options a narrowed review needs; upgrade to git 2.41 or newer"
   });
 };
-var generatedPaths = (context, revision, paths) => {
+var generatedPaths2 = (context, revision, paths) => {
   if (paths.length === 0) return /* @__PURE__ */ new Set();
   const checked = git(
     context,
@@ -33394,7 +33407,7 @@ var writeReviewScope = (context, {
 }) => {
   const attributesFile = path39.join(context.auditFolder, "scope-attributes");
   context.effects.writeFile(attributesFile, ATTRIBUTES);
-  const generated = generatedPaths(context, context.base, paths);
+  const generated = generatedPaths2(context, context.base, paths);
   if (generated === void 0) return void 0;
   const shown = paths.filter((file2) => !generated.has(file2));
   const diff = shown.length === 0 ? void 0 : git(
