@@ -177,8 +177,8 @@ protected_path_named() {
   # any other would match inside a longer path (CLAUDE.md in apps/web/CLAUDE.md).
   local entry text
   # A non-breaking space (U+00A0, outside [:space:] in the C locale) folds to a
-  # space too, and the match ignores case because the path resolves to the same
-  # file on a case-insensitive filesystem.
+  # space too and a URL's %2F to a slash, and the match ignores case because the
+  # path resolves to the same file on a case-insensitive filesystem.
   text="$(sed -e 's/%20/ /g' -e 's/%2[Ff]/\//g' -e 's/\\ / /g' -e $'s/\xc2\xa0/ /g' <<<"$named_text" | tr -s '[:space:]' ' ')"
   gaia_safe_read_lines "$PROTECTED_GLOBS"
   for entry in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do

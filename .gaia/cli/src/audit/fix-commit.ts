@@ -355,7 +355,7 @@ export const commitAndPush = async (
     // the fix left unused, so the park says what to fix. Git's own lines about
     // the refused ref come last and say nothing about why, so they are dropped
     // before the tail is taken. The server's `remote:` lines stay out of the
-    // park reason, which is published; the event above keeps them locally.
+    // park reason, which is published; the event above keeps the output's tail locally.
     const refusal = [push.stdout, push.stderr]
       .join('\n')
       .split('\n')

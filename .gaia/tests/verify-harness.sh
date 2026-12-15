@@ -367,5 +367,5 @@ if [ "$new_failure_count" -gt 0 ]; then
   printf 'VERDICT  fail: %s check(s) failed and were not shown pre-existing on the merge base\n' "$new_failure_count"
   exit 1
 fi
-printf 'VERDICT  verified: no failure absent on the merge base\n'
+printf 'VERDICT  verified: every failure, if any, was shown pre-existing on the merge base\n'
 exit 0
