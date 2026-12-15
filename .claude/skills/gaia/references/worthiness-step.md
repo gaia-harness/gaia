@@ -59,7 +59,7 @@ The caller then confirms every changed path is in the list, runs the Quality Gat
 
 ### 4. Judge again once
 
-Return to route and evaluate what it now names, so the changed tests are judged a second time after the fix commit; the latest verdict at a signal wins, so the new one replaces the stored `fix`. A `residual` route is deferred. A `delete` from this judgment takes the Delete step.
+Return to route and evaluate what it now names, so the changed tests are judged a second time after the fix commit; the latest verdict at a signal wins, so the new one replaces the stored `fix`. A `residual` route is deferred when a criterion holds, else parked. A `delete` from this judgment takes the Delete step.
 
 ### 5. Delete
 
@@ -87,12 +87,12 @@ Residuals, refused deletes and filings go in the caller's summary.
 
 ## The late pass
 
-After `gaia audit run` ends `audit clean` and before the merge, the main thread runs `route` again, because a test can still reach it unjudged: one the audit's worthiness pass left at `evaluate` (its evaluator failed) or never routed (`route` did not answer). The audit already recorded every other non-`keep` verdict as a residual. The late pass recommends a residual where a criterion holds, so the clean audit stays the last word. Each route value has one arm:
+After `gaia audit run` ends `audit clean` and before the merge, the main thread runs `route` again, because a test can still reach it unjudged: one the audit's worthiness pass left at `evaluate` (its evaluator failed) or never routed (`route` did not answer). The audit already recorded every other non-`keep` verdict as a residual. The late pass recommends a residual where a criterion holds. Each route value has one arm:
 
 - `keep`, `settled`: nothing.
 - `evaluate`: the Evaluate step. It moves no HEAD. Route again afterwards.
 - `file`: the File step.
 - `residual`: defer it, from the element.
-- `fix`, `delete`: a `delete` element with `authored: false` is not the branch's test, so it takes the File step like a `file` element, never a residual, and stays off the list. With a human, print the other tests as one review list (`.claude/rules/user-questions.md`), each with its evidence and its recommendation: a residual when a criterion holds, else a repair; then ask `Accept all as recommended (Recommended)` or `Revise`. The `Revise` description states that a repair moves the head, so the audit runs again. The question never offers tech debt. A test left at a residual is deferred as above, and those deferrals run first; an unattended run defers each test whose criterion holds and parks the rest. Then the Fix step takes only the tests left at a repair or picked to repair, followed by the Judge again step; a picked delete goes straight to the Delete step's fixer, Quality Gate, commit and push. Either moves the head, so the audit runs again per `wiki/concepts/PR Merge Workflow.md` `## Run the audit`.
+- `fix`, `delete`: a `delete` element with `authored: false` is not the branch's test, so it takes the File step like a `file` element, never a residual, and stays off the list. With a human, print the other tests as one review list (`.claude/rules/user-questions.md`), each with its evidence and its recommendation: a residual when a criterion holds, else a repair; then ask `Accept all as recommended (Recommended)` or `Revise`. Each option whose answer can include a repair states in its description that a repair moves the head, so the audit runs again. The question never offers tech debt. A test left at a residual is deferred as above, and those deferrals run first; an unattended run defers each test whose criterion holds and parks the rest, since no human can approve moving a clean audit's head. Then the Fix step takes only the tests left at a repair or picked to repair, followed by the Judge again step; a picked delete goes straight to the Delete step's fixer, Quality Gate, commit and push. Either moves the head, so the audit runs again per `wiki/concepts/PR Merge Workflow.md` `## Run the audit`.
 
 A residual decided here is recorded for `/gaia-residue`.

@@ -156,8 +156,8 @@ push_knip_link_wanted() {
 # node_modules directory of <root> linked into the same place, so knip runs
 # there without an install, and every ignored entry under a knip target linked
 # too: knip loads the package's config files, which read its ignored files (an
-# env file, a linked worktree's port file, generated route types). Fails, with
-# base_tree_failure set, on its first call and every later one.
+# env file, a linked worktree's port file, generated route types). On failure
+# it sets base_tree_failure, and every later call fails too.
 push_knip_base_tree() {
   local base_commit ignored_path relative_path
   case "$base_tree_state" in
