@@ -28778,15 +28778,19 @@ var SCRIPT_PATH = /^.*?\.sh(?= |$)/u;
 var runsInRoot = (effects, pid, roots) => {
   const environment = effects.readFile(`/proc/${pid}/environ`);
   if (environment !== void 0) {
-    const entries = environment.split("\0");
-    return roots.some((root) => entries.includes(`TMPDIR=${root}`));
+    return environment.split("\0").some(
+      (entry) => entry.startsWith("TMPDIR=") && roots.some(
+        (root) => `${entry.slice("TMPDIR=".length)}/`.startsWith(`${root}/`)
+      )
+    );
   }
   const commandLine2 = (flags) => effects.run("ps", [...flags, "-ww", "-o", "command=", "-p", pid]).stdout.trim();
+  const plain = commandLine2([]);
+  if (plain === "") return false;
   const withEnvironment = commandLine2(["-E"]);
-  if (withEnvironment === "") return false;
-  if (withEnvironment === commandLine2([])) return true;
+  if (withEnvironment === "" || withEnvironment === plain) return true;
   return roots.some(
-    (root) => ` ${withEnvironment} `.includes(` TMPDIR=${root} `)
+    (root) => ` ${withEnvironment} `.includes(` TMPDIR=${root} `) || ` ${withEnvironment}`.includes(` TMPDIR=${root}/`)
   );
 };
 var waitForHookScripts = async (effects, {
@@ -28812,10 +28816,9 @@ var waitForHookScripts = async (effects, {
     return script2 !== void 0 && spellings(script2).some((spelled2) => hookScripts.has(spelled2));
   };
   const isOurs = /* @__PURE__ */ new Map();
-  let running = [];
-  for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
-    const listed = effects.run("ps", ["-A", "-ww", "-o", "pid=,args="]);
-    running = listed.stdout.split("\n").flatMap((line) => {
+  const poll = () => (
+    // `-ww` keeps a long command line whole.
+    effects.run("ps", ["-A", "-ww", "-o", "pid=,args="]).stdout.split("\n").flatMap((line) => {
       const trimmed = line.trim();
       const gap = trimmed.indexOf(" ");
       const pid = trimmed.slice(0, gap);
@@ -28823,9 +28826,12 @@ var waitForHookScripts = async (effects, {
       if (gap < 1 || !isHookScript(args)) return [];
       if (!isOurs.has(pid)) isOurs.set(pid, runsInRoot(effects, pid, roots));
       return isOurs.get(pid) === true ? [args] : [];
-    });
-    if (running.length === 0) return [];
+    })
+  );
+  let running = poll();
+  for (let polls = 1; running.length > 0 && polls < MAXIMUM_BACKGROUND_POLLS; polls += 1) {
     await sleep({ effects }, BACKGROUND_POLL_MILLISECONDS);
+    running = poll();
   }
   return running;
 };
@@ -34232,7 +34238,7 @@ var attemptReview = async (context, paths, attempt) => {
 var runPrReview = async (context) => {
   const directory = makeTempDirectory(context, "the PR review");
   const scratch = makeTempDirectory(
-    context,
+    { ...context, temporaryRoot: directory },
     "the PR reviewer's scratch folder"
   );
   const head = git(context, "rev-parse", "HEAD");

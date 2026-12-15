@@ -249,9 +249,10 @@ const attemptReview = async (
 /** Runs the PR review; parks on a failed bundle, a moved tree, or no array twice. */
 export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
   const directory = makeTempDirectory(context, 'the PR review');
-  // A headless reviewer lists no scratchpad, so it is handed one the run removes.
+  // A headless reviewer lists no scratchpad, so it is handed one inside the PR
+  // review folder, which the run removes.
   const scratch = makeTempDirectory(
-    context,
+    {...context, temporaryRoot: directory},
     "the PR reviewer's scratch folder"
   );
   // The head the bundle holds, which the record keeps for the next PR review.

@@ -323,14 +323,18 @@ const fixedOutputs = new Map([
 ]);
 
 // `ls` of the prompts folder lists prompts; any other, the checklists. A
-// `mktemp` answers only inside the run's temp root, so a scratch folder made
-// anywhere else parks the fix.
+// `mktemp` answers only inside the run's temp root or a folder it made there,
+// so a scratch folder made anywhere else parks the fix.
 const fixedOutput = (
   command: string,
   args: readonly string[]
 ): string | undefined => {
   if (command === 'mktemp') {
-    return args[1]?.startsWith(`${TEMPORARY_ROOT}/`) === true ?
+    return (
+        [TEMPORARY_ROOT, SCRATCH].some(
+          (parent) => args[1]?.startsWith(`${parent}/`) === true
+        )
+      ) ?
         `${SCRATCH}\n`
       : undefined;
   }

@@ -157,10 +157,10 @@ const SHELL_COMMAND = /^(?:\S*\/)?(?:ba)?sh(?: -\S+)* (\/.*)$/u;
 const SCRIPT_PATH = /^.*?\.sh(?= |$)/u;
 
 /**
- * Whether process `pid` runs with one of `roots` as `TMPDIR`, or hides its
- * environment. Linux exposes a process's environment as a file; macOS `ps -E`
- * appends it to the command line, space-separated. A process `ps` no longer
- * lists has exited, so it is not this run's.
+ * Whether process `pid` runs with its `TMPDIR` at or under one of `roots`, or
+ * hides its environment. Linux exposes a process's environment as a file;
+ * macOS `ps -E` appends it to the command line, space-separated. A process `ps`
+ * no longer lists has exited, so it is not this run's.
  */
 const runsInRoot = (
   effects: FlowContext['effects'],
@@ -169,29 +169,42 @@ const runsInRoot = (
 ): boolean => {
   const environment = effects.readFile(`/proc/${pid}/environ`);
 
+  // A trailing slash, or a folder a child makes under the root, is still the
+  // root's.
   if (environment !== undefined) {
-    const entries = environment.split('\0');
-
-    return roots.some((root) => entries.includes(`TMPDIR=${root}`));
+    return environment
+      .split('\0')
+      .some(
+        (entry) =>
+          entry.startsWith('TMPDIR=') &&
+          roots.some((root) =>
+            `${entry.slice('TMPDIR='.length)}/`.startsWith(`${root}/`)
+          )
+      );
   }
 
   const commandLine = (flags: string[]): string =>
     effects
       .run('ps', [...flags, '-ww', '-o', 'command=', '-p', pid])
       .stdout.trim();
+  const plain = commandLine([]);
+
+  if (plain === '') return false;
+
   const withEnvironment = commandLine(['-E']);
 
-  if (withEnvironment === '') return false;
-
   // macOS shows no environment for a platform binary, such as the stock
-  // /bin/bash the hooks run under when it is first on PATH. Such a process
-  // counts as this run's, so the wait errs toward keeping the root, never
-  // toward removing it under a script; another session's script can then hold
-  // this run's cleanup.
-  if (withEnvironment === commandLine([])) return true;
+  // /bin/bash the hooks run under when it is first on PATH, and procps `ps` on
+  // Linux has no `-E` for a process whose environ cannot be read. Such a
+  // process counts as this run's, so the wait errs toward keeping the root,
+  // never toward removing it under a script; another session's script can then
+  // hold this run's cleanup.
+  if (withEnvironment === '' || withEnvironment === plain) return true;
 
-  return roots.some((root) =>
-    ` ${withEnvironment} `.includes(` TMPDIR=${root} `)
+  return roots.some(
+    (root) =>
+      ` ${withEnvironment} `.includes(` TMPDIR=${root} `) ||
+      ` ${withEnvironment}`.includes(` TMPDIR=${root}/`)
   );
 };
 
@@ -202,10 +215,10 @@ const runsInRoot = (
  * group of its own and the child's group never holds them: a shell running the
  * machinery copy's usage-flush.sh or the main checkout's state-reaper.sh or
  * notebook/reconcile.sh, whether the command line spells that root by its
- * symlink or its real path. Then kept only when
- * the process's own `TMPDIR` is this root or cannot be read, so another
- * session's reaper or another run's flusher holds this one only when macOS
- * hides its environment.
+ * symlink or its real path. A match is waited for only when the process's own
+ * `TMPDIR` is at or under this root or cannot be read, so another session's
+ * reaper or another run's flusher holds this one only when its environment is
+ * hidden.
  */
 export const waitForHookScripts = async (
   effects: FlowContext['effects'],
@@ -240,28 +253,34 @@ export const waitForHookScripts = async (
   };
   // A pid's environment never changes, so each is read once.
   const isOurs = new Map<string, boolean>();
-  let running: string[] = [];
-
-  for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
+  const poll = (): string[] =>
     // `-ww` keeps a long command line whole.
-    const listed = effects.run('ps', ['-A', '-ww', '-o', 'pid=,args=']);
+    effects
+      .run('ps', ['-A', '-ww', '-o', 'pid=,args='])
+      .stdout.split('\n')
+      .flatMap((line) => {
+        const trimmed = line.trim();
+        const gap = trimmed.indexOf(' ');
+        const pid = trimmed.slice(0, gap);
+        const args = trimmed.slice(gap + 1);
 
-    running = listed.stdout.split('\n').flatMap((line) => {
-      const trimmed = line.trim();
-      const gap = trimmed.indexOf(' ');
-      const pid = trimmed.slice(0, gap);
-      const args = trimmed.slice(gap + 1);
+        if (gap < 1 || !isHookScript(args)) return [];
+        if (!isOurs.has(pid)) isOurs.set(pid, runsInRoot(effects, pid, roots));
 
-      if (gap < 1 || !isHookScript(args)) return [];
-      if (!isOurs.has(pid)) isOurs.set(pid, runsInRoot(effects, pid, roots));
+        return isOurs.get(pid) === true ? [args] : [];
+      });
+  // The last poll is the answer, so a script that exits during the final
+  // sleep is not named.
+  let running = poll();
 
-      return isOurs.get(pid) === true ? [args] : [];
-    });
-
-    if (running.length === 0) return [];
-
+  for (
+    let polls = 1;
+    running.length > 0 && polls < MAXIMUM_BACKGROUND_POLLS;
+    polls += 1
+  ) {
     // eslint-disable-next-line no-await-in-loop -- each poll follows the last
     await sleep({effects}, BACKGROUND_POLL_MILLISECONDS);
+    running = poll();
   }
 
   return running;
