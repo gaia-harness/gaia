@@ -108,7 +108,7 @@ export const isProtectedPath = (
   return status === 'protected';
 };
 
-/** The fixer's cannot_fix for one finding: unattended on a protected path, the protected handling; else a Minor recorded and a Critical or Major left open. A repair past the scope budget abandons the fix before this (`checkFixBudget`). */
+/** The fixer's cannot_fix for one finding: unattended on a protected path, the protected handling; else a Minor recorded and a Critical or Major left open. A repair past its finding's scope budget is dropped, or abandons the fix, before this (`dropOverBudget`). */
 export const applyCannotFix = (
   context: FlowContext,
   finding: Finding,

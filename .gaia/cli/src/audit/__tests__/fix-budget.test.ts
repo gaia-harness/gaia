@@ -7,6 +7,7 @@ import {PROSE_SOURCE} from '../state.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
+  commits,
   finding,
   fixer,
   flowContext,
@@ -15,9 +16,6 @@ import {
   worldEffects,
   writer,
 } from './fix-world.js';
-
-const commits = (world: World): string[][] =>
-  world.runs.filter((argv) => argv[0] === 'git' && argv.includes('commit'));
 
 const park = async (run: Promise<unknown>): Promise<AuditStop> => {
   const stop = await run.catch((error: unknown) => error);
