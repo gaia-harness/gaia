@@ -2,11 +2,11 @@ import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {ProcessResult} from '../../util/run-process.js';
+import {releaseManifestStep} from '../gate-manifest.js';
 import {
   finalTierSteps,
   fixTierSteps,
   maintainerFixTierSteps,
-  releaseManifestStep,
   valueSetsStep,
 } from '../gate.js';
 import type {CallResult, CallSpec} from '../model.js';
