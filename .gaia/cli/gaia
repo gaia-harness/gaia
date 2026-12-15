@@ -30323,6 +30323,9 @@ var addOnce = ({ state }, finding) => {
 };
 var carriedFindings = ({ state: { tier: plan } }) => plan === void 0 || plan.tier === "full" ? [] : plan.priorFindings;
 var isCarried = (context, { id }) => carriedFindings(context).some((prior) => prior.id === id);
+var isCarriedDeferred = (context, { id }) => carriedFindings(context).some(
+  (prior) => prior.id === id && prior.outcome === "deferred"
+);
 var isCarriedJudged = (context, { id }) => carriedFindings(context).some(
   (prior) => prior.id === id && prior.challenged === true && (prior.outcome === "fixed" || prior.outcome === "scope-exceeded") && isCriticalOrMajor(prior)
 );
@@ -35591,11 +35594,14 @@ var fixReview = async (flow, { label, maximumFixReviews }, { fix, review }) => {
     deferByDriver(context, minors, "last-fix-review");
     return void 0;
   }
-  if (major.length === 0 && minors.length === 0) return void 0;
+  const leftOpen = authoredOpenMinors(context, context.state.findings);
+  if (major.length === 0 && minors.length === 0 && leftOpen.length === 0) {
+    return void 0;
+  }
   return fixAndHold(flow, step, [
     .../* @__PURE__ */ new Set([
       ...confirmedForRepair(context, context.state.findings),
-      ...authoredOpenMinors(context, context.state.findings),
+      ...leftOpen,
       ...minors
     ])
   ]);
@@ -35887,6 +35893,7 @@ var authoredLines = (context) => {
       return false;
     }
     if (finding.file === PR_BODY_FILE || finding.file === "") return false;
+    if (isCarriedDeferred(context, finding)) return true;
     const plan = context.state.tier;
     const carriedAt = plan !== void 0 && plan.tier !== "full" && isCarried(context, finding) ? plan.ancestor : void 0;
     const revision = finding.raisedAt ?? carriedAt ?? headSha2();
@@ -37306,20 +37313,20 @@ var refutedSection = (findings) => {
 
 // src/audit/comment-deferred.ts
 var DEFERRED_HEADING = "## Deferred (tracked)";
+var deferralText = ({ deferral }) => deferral === void 0 ? "deferred in an earlier run" : `criterion ${deferral.criterion}, by the ${deferral.by}: ${deferralCriterionText[deferral.criterion]}`;
 var deferredSection = (findings) => {
-  const deferred = findings.flatMap(
-    (finding) => !finding.isSecurity && finding.outcome === "deferred" && finding.deferral !== void 0 ? [{ deferral: finding.deferral, finding }] : []
+  const deferred = findings.filter(
+    (finding) => !finding.isSecurity && finding.outcome === "deferred"
   );
   if (deferred.length === 0) return [];
   return [
     DEFERRED_HEADING,
     "",
-    ...deferred.flatMap(({ deferral: { by, criterion }, finding }) => {
-      const reason = `criterion ${criterion}, by the ${by}: ${deferralCriterionText[criterion]}`;
+    ...deferred.flatMap((finding) => {
       const key = `class=audit-deferred path=${listText(finding.file) || "-"} line=${finding.line ?? 0}`;
       return findingRow(
         finding,
-        ` (${reason}) <!-- gaia-debt-key: v1 ${key} -->`,
+        ` (${deferralText(finding)}) <!-- gaia-debt-key: v1 ${key} -->`,
         false
       );
     }),

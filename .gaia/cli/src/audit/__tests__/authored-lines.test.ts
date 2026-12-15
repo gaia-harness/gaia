@@ -122,6 +122,48 @@ describe('authoredLines', () => {
     ).toBe(true);
   });
 
+  test('a carried finding an earlier run deferred is authored where the ancestor adds no line', () => {
+    const ancestor = 'a'.repeat(40);
+    const state = emptyAuditState();
+
+    state.tier = {
+      ancestor,
+      isSpecialistSeed: false,
+      paths: ['src/a.ts'],
+      priorFindings: [
+        {
+          file: 'src/a.ts',
+          id: 'fix-review-1#1',
+          outcome: 'deferred',
+          severity: 'Minor',
+          summary: 'x',
+        },
+      ],
+      reason: 'delta',
+      tier: 'delta',
+    };
+    // Line 40 counts in a head after that run's fix commit, which added it;
+    // the ancestor's diff does not add it.
+    const isAuthoredCarried = authoredLines({
+      base: BASE,
+      effects: fakeEffects({
+        onRun: ({args}) => {
+          if (args.includes('rev-parse')) return ok(`${'h'.repeat(40)}\n`);
+
+          return ok(args.includes(`${BASE}...${ancestor}`) ? DIFF_A : '');
+        },
+      }),
+      root: '/t',
+      state,
+    });
+
+    expect(
+      isAuthoredCarried(
+        finding({file: 'src/a.ts', id: 'fix-review-1#1', line: 40})
+      )
+    ).toBe(true);
+  });
+
   test('a glob character in the file name matches no other file', () => {
     const pathspecs: string[] = [];
     const isAuthoredGlob = authoredLines({

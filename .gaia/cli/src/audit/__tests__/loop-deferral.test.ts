@@ -213,6 +213,18 @@ describe('a fix review with another fix left', () => {
     expect(run.log).toContain('fix fix-review-1 review#2,fix-review-1#1');
     expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
   });
+
+  test('retries an authored Minor an earlier fix left open when that review raises nothing', async () => {
+    const run = harness({
+      fixLeaves: {'review#2': 'open'},
+      reviews: {review: [MAJOR, MINOR]},
+    });
+
+    await runLoopFlow(run.context, run.steps);
+
+    expect(run.log).toContain('fix fix-review-1 review#2');
+    expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
+  });
 });
 
 describe('after the last fix round', () => {

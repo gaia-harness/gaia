@@ -160,6 +160,22 @@ const MAJOR = {severity: 'Major'} as const;
 const byId = (context: FlowContext, id: string): Finding | undefined =>
   context.state.findings.find((entry) => entry.id === id);
 
+// A fixer that never addresses `id`: every retry leaves it open.
+const neverAddressing = (run: Harness, id: string): Harness => {
+  const firstFix = run.steps.runFix;
+
+  run.steps.runFix = async (context, label, findings) => {
+    const outcome = await firstFix(context, label, findings);
+    const left = findings.find((entry) => entry.id === id);
+
+    if (left !== undefined) left.outcome = 'open';
+
+    return outcome;
+  };
+
+  return run;
+};
+
 const stopOf = async (run: Harness): Promise<unknown> =>
   runLoopFlow(run.context, run.steps).then(
     () => undefined,
@@ -382,11 +398,14 @@ describe('an authored Minor in the full loop', () => {
   });
 
   test('one no fixer addressed never reaches the judge, and parks', async () => {
-    const run = harness({
-      fixLeaves: {'review#1': 'open'},
-      judgeMinors: {'review#1': 'defer-edge'},
-      reviews: {review: [MINOR]},
-    });
+    const run = neverAddressing(
+      harness({
+        fixLeaves: {'review#1': 'open'},
+        judgeMinors: {'review#1': 'defer-edge'},
+        reviews: {review: [MINOR]},
+      }),
+      'review#1'
+    );
 
     const stopped = await stopOf(run);
 
@@ -413,14 +432,17 @@ describe('an authored Minor in the full loop', () => {
   });
 
   test('a dispute the brief settles as required never reaches the judge, and parks', async () => {
-    const run = harness({
-      fixLeaves: {'review#1': 'open'},
-      fixNotes: {
-        'review#1': 'dispute: intended; brief: BRIEF-REQUIRES: keep it',
-      },
-      judgeMinors: {'review#1': 'defer-design'},
-      reviews: {review: [MINOR]},
-    });
+    const run = neverAddressing(
+      harness({
+        fixLeaves: {'review#1': 'open'},
+        fixNotes: {
+          'review#1': 'dispute: intended; brief: BRIEF-REQUIRES: keep it',
+        },
+        judgeMinors: {'review#1': 'defer-design'},
+        reviews: {review: [MINOR]},
+      }),
+      'review#1'
+    );
 
     const stopped = await stopOf(run);
 

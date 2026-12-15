@@ -9,16 +9,17 @@ import type {Finding} from './state.js';
 
 const DEFERRED_HEADING = '## Deferred (tracked)';
 
+// The record keeps no deferral's criterion, so one an earlier run deferred and
+// this run re-reported carries none; without a row it would show nowhere.
+const deferralText = ({deferral}: Finding): string =>
+  deferral === undefined ?
+    'deferred in an earlier run'
+  : `criterion ${deferral.criterion}, by the ${deferral.by}: ${deferralCriterionText[deferral.criterion]}`;
+
 /** The deferred section, with a debt key per row; empty when nothing was deferred. */
 export const deferredSection = (findings: readonly Finding[]): string[] => {
-  const deferred = findings.flatMap((finding) =>
-    (
-      !finding.isSecurity &&
-      finding.outcome === 'deferred' &&
-      finding.deferral !== undefined
-    ) ?
-      [{deferral: finding.deferral, finding}]
-    : []
+  const deferred = findings.filter(
+    (finding) => !finding.isSecurity && finding.outcome === 'deferred'
   );
 
   if (deferred.length === 0) return [];
@@ -26,13 +27,12 @@ export const deferredSection = (findings: readonly Finding[]): string[] => {
   return [
     DEFERRED_HEADING,
     '',
-    ...deferred.flatMap(({deferral: {by, criterion}, finding}) => {
-      const reason = `criterion ${criterion}, by the ${by}: ${deferralCriterionText[criterion]}`;
+    ...deferred.flatMap((finding) => {
       const key = `class=audit-deferred path=${listText(finding.file) || '-'} line=${finding.line ?? 0}`;
 
       return findingRow(
         finding,
-        ` (${reason}) <!-- gaia-debt-key: v1 ${key} -->`,
+        ` (${deferralText(finding)}) <!-- gaia-debt-key: v1 ${key} -->`,
         false
       );
     }),

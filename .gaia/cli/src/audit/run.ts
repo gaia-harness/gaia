@@ -260,14 +260,19 @@ const fixReview = async (
     return undefined;
   }
 
-  if (major.length === 0 && minors.length === 0) return undefined;
-
   // An authored Minor an earlier fix left open (no fixer entry, dropped as
-  // chained, or a claimed fix the tree does not show) is retried with the new ones.
+  // chained, or a claimed fix the tree does not show) is retried with the new
+  // ones, even when this review raised nothing. None outside the full loop.
+  const leftOpen = authoredOpenMinors(context, context.state.findings);
+
+  if (major.length === 0 && minors.length === 0 && leftOpen.length === 0) {
+    return undefined;
+  }
+
   return fixAndHold(flow, step, [
     ...new Set([
       ...confirmedForRepair(context, context.state.findings),
-      ...authoredOpenMinors(context, context.state.findings),
+      ...leftOpen,
       ...minors,
     ]),
   ]);

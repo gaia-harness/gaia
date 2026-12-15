@@ -75,6 +75,18 @@ export const isCarried = (
 ): boolean => carriedFindings(context).some((prior) => prior.id === id);
 
 /**
+ * Whether an earlier run deferred the carried finding under `id`: only the full
+ * loop defers, and only a Minor on the pull request's own lines.
+ */
+export const isCarriedDeferred = (
+  context: Pick<FlowContext, 'state'>,
+  {id}: Finding
+): boolean =>
+  carriedFindings(context).some(
+    (prior) => prior.id === id && prior.outcome === 'deferred'
+  );
+
+/**
  * Whether a carried finding was a Critical or Major that run had challenged and
  * sent to a fix, so its re-report is not challenged a second time.
  */

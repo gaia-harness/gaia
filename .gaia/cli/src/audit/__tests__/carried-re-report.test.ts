@@ -1,5 +1,6 @@
 import {expect, test} from 'vitest';
 import {applyChallengerReply} from '../challenge.js';
+import {deferredSection} from '../comment-deferred.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
@@ -159,7 +160,7 @@ const reReportDeferredMinor = (context: FlowContext): void => {
   addFindings(context, 'review', [{...RE_REPORT, severity: 'Minor'}]);
 };
 
-test('a carried deferred Minor a review re-reports stays deferred outside the full loop, never a residual', () => {
+test('a carried deferred Minor a review re-reports stays deferred outside the full loop, shown as deferred, never a residual', () => {
   const context = carrying('deferred', {prior: {severity: 'Minor'}});
 
   reReportDeferredMinor(context);
@@ -169,6 +170,10 @@ test('a carried deferred Minor a review re-reports stays deferred outside the fu
 
   settleLeftovers(context);
   expect(context.state.leftovers).toEqual([]);
+  // Not a leftover, so the summary comment shows it only in this section.
+  expect(deferredSection(context.state.findings).join('\n')).toMatch(
+    /carried.*\(deferred in an earlier run\)/
+  );
 });
 
 test('a carried deferred Minor a review re-reports is settled again in the full loop', () => {
