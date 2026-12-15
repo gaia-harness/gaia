@@ -28158,14 +28158,18 @@ var packageDescriptorFiles = (effects, input2, tree) => {
 var THREAT_MODEL_PAGE = "wiki/concepts/Machinery Threat Model.md";
 var threatModelFile = (machineryRoot) => path8.join(machineryRoot, THREAT_MODEL_PAGE);
 var defaultBranchRefs = (effects, root) => {
-  const named = effects.run("git", [
-    "-C",
-    root,
-    "symbolic-ref",
-    "--quiet",
-    "--short",
-    "refs/remotes/origin/HEAD"
-  ]);
+  const named = effects.run(
+    "git",
+    [
+      "-C",
+      root,
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD"
+    ],
+    { timeoutSeconds: GIT_READ_TIMEOUT_SECONDS }
+  );
   const ref = named.exitCode === 0 ? named.stdout.trim() : "";
   return ref === "" ? ["origin/main", "origin/master"] : [ref];
 };
@@ -29317,6 +29321,64 @@ var approvedWording = (description) => {
   return (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
 };
 
+// src/audit/closing-issues.ts
+var WRITE_PERMISSIONS = /* @__PURE__ */ new Set(["admin", "write"]);
+var LOGIN_PATTERN = /^[\w-]+$/;
+var closingReferenceSchema = external_exports.object({
+  number: external_exports.number(),
+  repository: external_exports.object({ name: external_exports.string(), owner: external_exports.object({ login: external_exports.string() }) }).optional()
+});
+var issueSchema = external_exports.object({
+  body: external_exports.string().nullable(),
+  title: external_exports.string(),
+  user: external_exports.object({ login: external_exports.string() }).nullable()
+});
+var canWrite = (effects, root, login) => {
+  if (login === void 0 || !LOGIN_PATTERN.test(login)) return false;
+  const permission = effects.run(
+    "gh",
+    [
+      "api",
+      `repos/{owner}/{repo}/collaborators/${login}/permission`,
+      "--jq",
+      ".permission"
+    ],
+    { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+  );
+  return permission.exitCode === 0 && WRITE_PERMISSIONS.has(permission.stdout.trim());
+};
+var thisRepository = (effects, root) => {
+  const read = effects.run(
+    "gh",
+    ["api", "repos/{owner}/{repo}", "--jq", ".full_name"],
+    { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+  );
+  return read.exitCode === 0 ? read.stdout.trim().toLowerCase() : "";
+};
+var readClosingIssues = (effects, root, references) => {
+  if (references.length === 0) return [];
+  const repository = thisRepository(effects, root);
+  return references.flatMap(({ number: number4, repository: owning }) => {
+    const owningName = owning === void 0 ? "" : `${owning.owner.login}/${owning.name}`.toLowerCase();
+    if (repository === "" || owningName !== repository) return [];
+    const issue2 = effects.run(
+      "gh",
+      ["api", `repos/{owner}/{repo}/issues/${number4}`],
+      { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+    );
+    if (issue2.exitCode !== 0) return [];
+    const { body, title, user } = issueSchema.parse(JSON.parse(issue2.stdout));
+    return [
+      {
+        body: body ?? "",
+        isRequirementSource: canWrite(effects, root, user?.login),
+        number: number4,
+        title
+      }
+    ];
+  });
+};
+
 // src/audit/context-only-requirements.ts
 var ISSUE_NUMBER_PATTERN = /#(\d+)/g;
 var SOURCE_SEPARATOR_PATTERN = /(?:[,;]|\band\b)(?=\s*(?:prompt|answer|message|pr description|file|issue)\b)/i;
@@ -29554,58 +29616,24 @@ var readCaptureRows = (effects, mainRoot, runFolder) => {
 var GAIA_SPAN_PATTERN = /<!-- ?(gaia[:-][\w:-]*?):start ?-->[\s\S]*?<!-- ?\1:end ?-->/g;
 var GAIA_COMMENT_PATTERN = /<!-- ?gaia[:-][^>]*-->/g;
 var stripGaiaSpans = (body) => body.replaceAll(GAIA_SPAN_PATTERN, "").replaceAll(GAIA_COMMENT_PATTERN, "").trim();
-var WRITE_PERMISSIONS = /* @__PURE__ */ new Set(["admin", "write"]);
-var LOGIN_PATTERN = /^[a-z\d-]+$/i;
-var issueSchema = external_exports.object({
-  body: external_exports.string().nullable(),
-  number: external_exports.number(),
-  title: external_exports.string(),
-  user: external_exports.object({ login: external_exports.string() }).nullable()
-});
-var canWrite = (effects, root, login) => {
-  if (login === void 0 || !LOGIN_PATTERN.test(login)) return false;
-  const permission = effects.run(
-    "gh",
-    [
-      "api",
-      `repos/{owner}/{repo}/collaborators/${login}/permission`,
-      "--jq",
-      ".permission"
-    ],
-    { cwd: root }
-  );
-  return permission.exitCode === 0 && WRITE_PERMISSIONS.has(permission.stdout.trim());
-};
 var readPullRequest = (effects, root, pr) => {
   const view = effects.run(
     "gh",
     ["pr", "view", String(pr), "--json", "body,closingIssuesReferences"],
-    { cwd: root }
+    { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
   );
   if (view.exitCode !== 0) {
     throw new Error(`gh pr view ${pr} failed: ${view.stderr.trim()}`);
   }
   const parsed = external_exports.object({
     body: external_exports.string().nullable(),
-    closingIssuesReferences: external_exports.array(external_exports.object({ number: external_exports.number() }))
+    closingIssuesReferences: external_exports.array(closingReferenceSchema)
   }).parse(JSON.parse(view.stdout));
-  const issues = parsed.closingIssuesReferences.flatMap(({ number: number4 }) => {
-    const issue2 = effects.run(
-      "gh",
-      ["api", `repos/{owner}/{repo}/issues/${number4}`],
-      { cwd: root }
-    );
-    if (issue2.exitCode !== 0) return [];
-    const { body, title, user } = issueSchema.parse(JSON.parse(issue2.stdout));
-    return [
-      {
-        body: body ?? "",
-        isRequirementSource: canWrite(effects, root, user?.login),
-        number: number4,
-        title
-      }
-    ];
-  });
+  const issues = readClosingIssues(
+    effects,
+    root,
+    parsed.closingIssuesReferences
+  );
   return { description: stripGaiaSpans(parsed.body ?? ""), issues };
 };
 var redactSecrets = (effects, { machineryRoot, root }, requirements) => {

@@ -187,14 +187,18 @@ export const threatModelFile = (machineryRoot: string): string =>
 
 // `origin/HEAD` names the default branch; a clone without it gets the usual two.
 export const defaultBranchRefs = (effects: Effects, root: string): string[] => {
-  const named = effects.run('git', [
-    '-C',
-    root,
-    'symbolic-ref',
-    '--quiet',
-    '--short',
-    'refs/remotes/origin/HEAD',
-  ]);
+  const named = effects.run(
+    'git',
+    [
+      '-C',
+      root,
+      'symbolic-ref',
+      '--quiet',
+      '--short',
+      'refs/remotes/origin/HEAD',
+    ],
+    {timeoutSeconds: GIT_READ_TIMEOUT_SECONDS}
+  );
   const ref = named.exitCode === 0 ? named.stdout.trim() : '';
 
   return ref === '' ? ['origin/main', 'origin/master'] : [ref];

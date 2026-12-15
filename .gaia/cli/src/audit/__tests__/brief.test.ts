@@ -73,20 +73,34 @@ const input = (effects: FakeEffects): BriefInput => ({
 
 // Each closing issue's author is `author-<n>`; the permission each author
 // holds, by issue number, defaults to write. `undefined` makes the read fail.
+// The audited repository is `owner/repo`. An issue numbered in `foreign` is
+// referenced from `elsewhere/repo`; issue 42's author has an Enterprise
+// Managed User login with an underscore.
 const githubWith =
   (
     body: string,
     issues: number[] = [],
-    permissions: Readonly<Record<number, string | undefined>> = {}
+    permissions: Readonly<Record<number, string | undefined>> = {},
+    foreign: readonly number[] = []
   ) =>
   (call: RunCall) => {
     if (call.command === 'gh' && call.args[0] === 'pr') {
       return ok(
         JSON.stringify({
           body,
-          closingIssuesReferences: issues.map((number) => ({number})),
+          closingIssuesReferences: issues.map((number) => ({
+            number,
+            repository: {
+              name: 'repo',
+              owner: {login: foreign.includes(number) ? 'elsewhere' : 'Owner'},
+            },
+          })),
         })
       );
+    }
+
+    if (call.command === 'gh' && call.args[1] === 'repos/{owner}/{repo}') {
+      return ok('owner/repo\n');
     }
 
     const issue = /^repos\/\{owner\}\/\{repo\}\/issues\/(\d+)$/.exec(
@@ -99,12 +113,14 @@ const githubWith =
           body: `issue ${issue[1]} body`,
           number: Number(issue[1]),
           title: `Issue ${issue[1]}`,
-          user: {login: `author-${issue[1]}`},
+          user: {
+            login: issue[1] === '42' ? 'author_42' : `author-${issue[1]}`,
+          },
         })
       );
     }
 
-    const author = /collaborators\/author-(\d+)\/permission$/.exec(
+    const author = /collaborators\/author[-_](\d+)\/permission$/.exec(
       call.args[1] ?? ''
     );
 
@@ -406,6 +422,26 @@ describe('buildBrief', () => {
         'Q9',
         'Q10',
       ]);
+    });
+
+    test("a closing issue in another repository is not read from this one, and an underscore login's write access is read", async () => {
+      const effects = template(
+        fakeEffects({
+          onRun: githubWith('Do the thing.', [7, 42, 50], {}, [50]),
+        })
+      );
+      const {call} = fakeCall(
+        [callResult({structured: {endMarker: READ, requirements: []}})],
+        effects
+      );
+
+      const brief = await buildBrief(input(effects), call);
+
+      expect(brief.sources.issues).toEqual([7, 42]);
+      expect(brief.sources.contextOnlyIssues).toEqual([]);
+      expect(
+        effects.runs.some((run) => run.args[1]?.endsWith('/issues/50'))
+      ).toBe(false);
     });
 
     test('a file path holding a comma or " and " stays one label', async () => {

@@ -2,9 +2,10 @@ import {z} from 'zod';
 /**
  * What must hold before an audit starts, each refusal one plain sentence:
  * the running bundle the main checkout's own, then a clean tree on a branch
- * and the PR open at the local head. Then the base, the audit folder and the trusted machinery copied from the base; then,
- * read from that copy, a same-repo PR, that bundle the default branch's
- * committed one, a recent enough claude and every required check green on the
+ * and the PR open at the local head. Then the base, the audit folder, that
+ * bundle the default branch's committed one (fetching that branch), and the
+ * trusted machinery copied from the base; then, read from that copy, a
+ * same-repo PR, a recent enough claude and every required check green on the
  * head.
  */
 import path from 'node:path';

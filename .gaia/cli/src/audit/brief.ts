@@ -10,6 +10,7 @@ import {z} from 'zod';
  */
 import path from 'node:path';
 import {approvedWording} from './approved-wording.js';
+import {closingReferenceSchema, readClosingIssues} from './closing-issues.js';
 import {withoutContextOnlySources} from './context-only-requirements.js';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
 import {capRows, renderDistillerInput} from './distiller-input.js';
@@ -18,7 +19,7 @@ import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
 import type {Requirement} from './state.js';
 import {captureKinds, requirementSchema} from './state.js';
-import {parseJson} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, parseJson} from './step-helpers.js';
 
 export type Brief = {
   /** The PR body's approved wording, verbatim; empty when it has none. */
@@ -45,7 +46,7 @@ export type BriefInput = {
 /** What the brief was built from, for the comment's sources line. */
 export type BriefSources = {
   captureRows: number;
-  /** Distilled requirements the context-only filter dropped: an untrusted source label, or text copied from a context-only issue or made mostly of words only such an issue uses. */
+  /** Distilled requirements the context-only filter dropped; `withoutContextOnlySources` says which. */
   contextOnlyDropped?: number;
   /** Closing issues read as context only: absent from runs before the rule. */
   contextOnlyIssues?: number[];
@@ -166,47 +167,6 @@ export const stripGaiaSpans = (body: string): string =>
     .replaceAll(GAIA_COMMENT_PATTERN, '')
     .trim();
 
-// The repository permissions that can open a same-repository pull request.
-const WRITE_PERMISSIONS = new Set(['admin', 'write']);
-// A GitHub login; anything else (a bot's `name[bot]`, an unreadable author) is
-// never put in an API path and is read as no write access.
-const LOGIN_PATTERN = /^[a-z\d-]+$/i;
-
-const issueSchema = z.object({
-  body: z.string().nullable(),
-  number: z.number(),
-  title: z.string(),
-  user: z.object({login: z.string()}).nullable(),
-});
-
-/**
- * Whether `login` can write to the repository. Anyone can open an issue, so
- * an issue states requirements only when its author could also have opened
- * the pull request; a permission that cannot be read counts as none.
- */
-const canWrite = (
-  effects: Effects,
-  root: string,
-  login: string | undefined
-): boolean => {
-  if (login === undefined || !LOGIN_PATTERN.test(login)) return false;
-
-  const permission = effects.run(
-    'gh',
-    [
-      'api',
-      `repos/{owner}/{repo}/collaborators/${login}/permission`,
-      '--jq',
-      '.permission',
-    ],
-    {cwd: root}
-  );
-
-  return (
-    permission.exitCode === 0 && WRITE_PERMISSIONS.has(permission.stdout.trim())
-  );
-};
-
 const readPullRequest = (
   effects: Effects,
   root: string,
@@ -215,7 +175,7 @@ const readPullRequest = (
   const view = effects.run(
     'gh',
     ['pr', 'view', String(pr), '--json', 'body,closingIssuesReferences'],
-    {cwd: root}
+    {cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS}
   );
 
   if (view.exitCode !== 0) {
@@ -225,29 +185,14 @@ const readPullRequest = (
   const parsed = z
     .object({
       body: z.string().nullable(),
-      closingIssuesReferences: z.array(z.object({number: z.number()})),
+      closingIssuesReferences: z.array(closingReferenceSchema),
     })
     .parse(JSON.parse(view.stdout));
-  const issues = parsed.closingIssuesReferences.flatMap(({number}) => {
-    const issue = effects.run(
-      'gh',
-      ['api', `repos/{owner}/{repo}/issues/${number}`],
-      {cwd: root}
-    );
-
-    if (issue.exitCode !== 0) return [];
-
-    const {body, title, user} = issueSchema.parse(JSON.parse(issue.stdout));
-
-    return [
-      {
-        body: body ?? '',
-        isRequirementSource: canWrite(effects, root, user?.login),
-        number,
-        title,
-      },
-    ];
-  });
+  const issues = readClosingIssues(
+    effects,
+    root,
+    parsed.closingIssuesReferences
+  );
 
   return {description: stripGaiaSpans(parsed.body ?? ''), issues};
 };

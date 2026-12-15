@@ -29,9 +29,10 @@ const wordsOf = (padded: string): string[] =>
  * by a writer. With a context-only issue among the closing ones, it also drops
  * a source outside the prompt's labels and text found word for word in a
  * context-only issue and in no trusted source, or made mostly of words of four
- * or more letters that only a context-only issue uses (a reworded demand): the
- * issue's text can tell the distiller which label to write. A paraphrase that
- * keeps its trusted words, or borrows only a few of the issue's, still passes.
+ * or more characters that only a context-only issue uses (a reworded demand):
+ * the issue's text can tell the distiller which label to write. A paraphrase
+ * with no more than half its longer words found only in a context-only issue
+ * still passes.
  * Without a context-only issue there is no untrusted text, so a loosely worded
  * label keeps its requirement.
  */
@@ -75,8 +76,6 @@ export const withoutContextOnlySources = (
   const trustedWords = new Set(trusted.flatMap(wordsOf));
   const contextWords = new Set(contextOnly.flatMap(wordsOf));
 
-  // A reworded copy is mostly context-only vocabulary; a writer's demand the
-  // distiller phrased with a few common words the issue also uses is not.
   const isMostlyContextWords = (words: string): boolean => {
     const distinctive = wordsOf(words);
     const contextHits = distinctive.filter(
