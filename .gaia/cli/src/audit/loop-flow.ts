@@ -4,7 +4,6 @@
  * request's own lines is fixed in the round that raised it or deferred under a
  * named criterion, never left as an accepted residual.
  */
-import path from 'node:path';
 import {authoredLines} from './authored-lines.js';
 import {confirmedFindings, publicName} from './challenge.js';
 import {firstSentence} from './comment-format.js';
@@ -22,10 +21,7 @@ import {
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
 import {AuditStop} from './model.js';
-import {carriedDeferral} from './re-report.js';
-import {auditRecordSchema, recordDirectory} from './record.js';
-import type {RecordFinding} from './record.js';
-import {LEFT_STANDING} from './review-scope.js';
+import {isKeptDeferred, parkedMinors} from './parked-minors.js';
 import {
   finishFlow,
   fixAndHold,
@@ -36,8 +32,7 @@ import {
 import type {Flow} from './run.js';
 import {firstReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext, LoopContext} from './state.js';
-import {isCriticalOrMajor, logEvent, PR_BODY_FILE} from './state.js';
-import {parseJson} from './step-helpers.js';
+import {logEvent, PROSE_SOURCE} from './state.js';
 
 /** The steps the loop orders; vitest swaps in fakes. */
 export type LoopSteps = FlowSteps & {
@@ -102,6 +97,14 @@ const isFixerDeclined = (finding: Finding): boolean =>
       (note) => note.startsWith('cannot_fix:') || note.startsWith('dispute:')
     ));
 
+// The authored findings the loop's fix rounds own. A prose-check one, carried
+// from a parked run, is settled after the last round instead, as one the
+// prose check raised then.
+const isRoundAuthored =
+  (loop: LoopContext) =>
+  (finding: Finding): boolean =>
+    finding.source !== PROSE_SOURCE && loop.isUnacceptedAuthored(finding);
+
 // The authored Minors the last fix round left standing: one past the pull
 // request's reach is the driver's to defer, the ones the fixer declined or
 // disputed go to the judge in one call, and a redirect gets one more fix.
@@ -112,7 +115,7 @@ const settleUnfixedMinors = async (
   const {context, steps} = flow;
   const unfixed = authoredStandingMinors(
     context.state.findings,
-    loop.isUnacceptedAuthored
+    isRoundAuthored(loop)
   );
 
   deferByDriver(context, unfixed, 'round');
@@ -169,7 +172,7 @@ const lastRoundAndFinish = async (
   await settleUnfixedMinors(flow, loop);
   parkOnAuthoredStandingMinors(
     flow.context.state.findings,
-    loop.isUnacceptedAuthored
+    isRoundAuthored(loop)
   );
   loop.lastRoundFindings = new Set(flow.context.state.findings);
   await finishFlow(flow);
@@ -223,68 +226,6 @@ export const runLoopFlow = async (
     }
   );
 
-// A Minor the parked run's record left standing or deferred, never a PR-body one.
-const isCarriedMinor = (
-  finding: RecordFinding
-): finding is RecordFinding & {id: string} =>
-  finding.id !== undefined &&
-  !isCriticalOrMajor(finding) &&
-  finding.file !== PR_BODY_FILE &&
-  (finding.outcome === 'open' ||
-    finding.outcome === 'deferred' ||
-    (finding.outcome !== undefined && LEFT_STANDING.includes(finding.outcome)));
-
-// A Minor the fixer left or disputed takes the rerun's fix round again; one
-// past its scope budget or on a protected path (`scope-exceeded`,
-// `protected`), or deferred, keeps its outcome.
-// subset of .gaia/cli/src/audit/state.ts#findingOutcomes
-const REFIXED: readonly Finding['outcome'][] = ['open', 'polish', 'recorded'];
-
-/**
- * The Minors the parked run left at this head, from its record, as this run's:
- * the rerun starts at the PR review, so nothing else raises them again.
- */
-const parkedMinors = (context: FlowContext): Finding[] => {
-  const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      context.effects.readFile(
-        path.join(
-          recordDirectory(context.mainRoot),
-          `record-${context.preAuditHead}.json`
-        )
-      ) ?? ''
-    )
-  );
-
-  if (
-    !parsed.success ||
-    parsed.data.pr !== context.pr ||
-    parsed.data.head !== context.preAuditHead
-  ) {
-    return [];
-  }
-
-  return (parsed.data.findings ?? []).filter(isCarriedMinor).map((prior) => ({
-    category: 'defect',
-    ...carriedDeferral(prior),
-    failureScenario: '',
-    file: prior.file,
-    id: prior.id,
-    isSecurity: false,
-    ...(prior.sibling === true ? {isSibling: true} : {}),
-    ...(prior.line === undefined ? {} : {line: prior.line}),
-    notes: ['carried from the parked run at this head'],
-    outcome:
-      prior.outcome === undefined || REFIXED.includes(prior.outcome) ?
-        'open'
-      : prior.outcome,
-    ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
-    severity: prior.severity,
-    source: prior.id.slice(0, prior.id.lastIndexOf('#')),
-    summary: prior.summary,
-  }));
-};
-
 /** The full loop's rerun after a person accepted every finding of a park: the PR review and everything after it. */
 export const runLoopStagesAfterAcceptedPark = async (
   context: FlowContext,
@@ -298,9 +239,13 @@ export const runLoopStagesAfterAcceptedPark = async (
       steps,
     },
     async (flow, loop) => {
-      // One a person accepted stays settled, never fixed again.
-      const carried = parkedMinors(flow.context).filter(
-        loop.isUnacceptedAuthored
+      // One a person accepted stays settled, never fixed again. A deferred one
+      // is tracked work whatever its authorship reads at this head.
+      const isKept = isKeptDeferred(flow.context);
+      const carried = parkedMinors(flow.context).filter((finding) =>
+        finding.outcome === 'deferred' ?
+          isKept(finding)
+        : loop.isUnacceptedAuthored(finding)
       );
 
       flow.context.state.findings.push(...carried);

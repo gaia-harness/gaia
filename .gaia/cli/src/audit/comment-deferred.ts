@@ -21,9 +21,8 @@ const deferralText = ({deferral}: Finding): string =>
   : `criterion ${deferral.criterion}, by the ${deferral.by}: ${deferralCriterionText[deferral.criterion]}`;
 
 // A narrow run can carry an earlier run's deferred findings in its record
-// without re-reporting them (which ones: `carriedFindings` in
-// `record-tier-fields.ts`, not the private one in `re-report.ts`); the row is rebuilt
-// from the record so the comment, which the residue tally reads, keeps the debt key.
+// without re-reporting them; the row is rebuilt from the record so the comment,
+// which the residue tally reads, keeps the debt key.
 const carriedRow = (prior: RecordFinding): Finding => ({
   category: 'defect',
   ...carriedDeferral(prior),
@@ -72,7 +71,7 @@ export const deferredSection = (
       return findingRow(
         finding,
         ` (${deferralText(finding)}) <!-- gaia-debt-key: v1 ${key} -->`,
-        false
+        true
       );
     }),
     DEFERRED_END,

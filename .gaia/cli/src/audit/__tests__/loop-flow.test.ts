@@ -265,6 +265,16 @@ describe('an authored Minor in the full loop', () => {
     },
     {
       expected: {outcome: 'fixed'},
+      logged: ['fix pr-review fix-review-1#1'],
+      name: 'left open by the fix before the last fix review is retried in the PR review fix',
+      script: {
+        fixLeaves: {'fix-review-1#1': 'open'},
+        reviews: {'fix-review-1': [MINOR], review: [MAJOR]},
+      },
+      target: 'fix-review-1#1',
+    },
+    {
+      expected: {outcome: 'fixed'},
       logged: ['fix pr-review pr-review#1'],
       name: 'raised by the PR review rides its fix',
       script: {prReview: [MINOR]},
@@ -479,6 +489,27 @@ describe('an authored Minor in the full loop', () => {
       {class: 'audit-recorded', path: NOT_AUTHORED},
     ]);
     expect(byId(run.context, 'review#1')?.isAuthored).toBe(false);
+  });
+});
+
+describe('an authored Critical or Major the loop leaves standing', () => {
+  test('parks before the CI wait', async () => {
+    const run = harness({
+      fixLeaves: {'review#1': 'polish'},
+      reviews: {review: [MAJOR]},
+    });
+    const {waitForCi} = run.steps;
+
+    run.steps.waitForCi = async (...parameters) => {
+      run.log.push('ci');
+
+      return waitForCi(...parameters);
+    };
+
+    const stopped = await stopOf(run);
+
+    expect(stopped).toBeInstanceOf(AuditStop);
+    expect(run.log).not.toContain('ci');
   });
 });
 

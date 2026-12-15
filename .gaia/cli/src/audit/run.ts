@@ -37,6 +37,7 @@ import {
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
 import {AuditStop} from './model.js';
+import {isKeptDeferred, parkedMinors} from './parked-minors.js';
 import {proseBudget} from './prose-check.js';
 import {isCarriedJudged} from './re-report.js';
 import {firstReviewRange, fixReviewRange} from './scoped-review.js';
@@ -339,8 +340,9 @@ export const reviewOnce = async (
 /**
  * PR-review Critical and Major take the fix path with one fix review; its
  * Minors, polish and PR-body findings are recorded, never fixed, except that
- * the full loop fixes its authored Minors with them, and with the `carried`
- * ones an earlier run at this head left unfixed.
+ * the full loop fixes its authored Minors with them, with any an earlier fix
+ * left open, and with the `carried` ones an earlier run at this head left
+ * unfixed.
  */
 export const prReviewPath = async (
   flow: Flow,
@@ -358,7 +360,7 @@ export const prReviewPath = async (
   await challenge(flow, openFindings(unchallenged));
 
   const minors = authoredOpenMinors(context, [
-    ...new Set([...found, ...carried]),
+    ...new Set([...found, ...carried, ...context.state.findings]),
   ]);
 
   for (const finding of openFindings(found)) {
@@ -501,6 +503,10 @@ export const runStagesAfterAcceptedPark = async (
   context.state.routeReason =
     'a person accepted every finding the last park stopped on; the stages it cut short run now';
   logEvent(context, {kind: 'route', route: 'specialist'});
+  // A full loop's park leaves deferred findings, tracked work this run keeps.
+  context.state.findings.push(
+    ...parkedMinors(context).filter(isKeptDeferred(context))
+  );
 
   await prReviewPath(flow);
   await finishFlow(flow);

@@ -172,6 +172,15 @@ const parkOnStanding = (context: FlowContext): void => {
 export const parkOnLeftovers = (context: FlowContext): void => {
   try {
     parkOnStanding(context);
+
+    // The full loop parks on an authored Critical or Major left standing in any
+    // outcome, not only open; Minors wait for `settleAuthored`, which may defer them.
+    if (context.loop !== undefined) {
+      parkOnAuthoredLeftStanding(
+        context.state.findings.filter(isCriticalOrMajor),
+        context.loop.isUnacceptedAuthored
+      );
+    }
   } catch (error) {
     context.state.isEveryStageRun = true;
 

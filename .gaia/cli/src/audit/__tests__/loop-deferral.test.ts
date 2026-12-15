@@ -9,6 +9,7 @@ import type {LoopSteps} from '../loop-flow.js';
 import {AuditStop} from '../model.js';
 import {recordDirectory} from '../record.js';
 import type {AuditRecord} from '../record.js';
+import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
@@ -27,6 +28,7 @@ type Script = {
 
 // Every finding is on the pull request's own lines.
 const isEveryFindingAuthored = (): boolean => true;
+const isNoFindingAuthored = (): boolean => false;
 
 const harness = (script: Script): Harness => {
   const log: string[] = [];
@@ -355,6 +357,19 @@ const parkedRecord = (
   written_at: '2026-12-16T00:00:00.000Z',
 });
 
+const writeParkedRecord = (
+  run: Harness,
+  findings: NonNullable<AuditRecord['findings']>
+): void => {
+  run.context.effects.writeFile(
+    path.join(
+      recordDirectory(run.context.mainRoot),
+      `record-${PARKED_HEAD}.json`
+    ),
+    JSON.stringify(parkedRecord(findings))
+  );
+};
+
 describe("an accepted park's rerun in the full loop", () => {
   test('fixes the authored Minors the parked run left unfixed, never one a person accepted', async () => {
     const run = harness({});
@@ -369,40 +384,32 @@ describe("an accepted park's rerun in the full loop", () => {
     run.context.state.everyAccept = [
       {finding: numberStopping([accepted])[0]!, reason: 'intended'},
     ];
-    run.context.effects.writeFile(
-      path.join(
-        recordDirectory(run.context.mainRoot),
-        `record-${PARKED_HEAD}.json`
-      ),
-      JSON.stringify(
-        parkedRecord([
-          {
-            file: 'src/a.ts',
-            id: 'review#1',
-            line: 3,
-            outcome: 'open',
-            severity: 'Major',
-            summary: 'the park',
-          },
-          {
-            file: 'src/a.ts',
-            id: 'review#2',
-            line: 3,
-            outcome: 'recorded',
-            severity: 'Minor',
-            summary: 'left unfixed',
-          },
-          {
-            file: 'src/a.ts',
-            id: 'review#3',
-            line: 3,
-            outcome: 'recorded',
-            severity: 'Minor',
-            summary: 'accepted',
-          },
-        ])
-      )
-    );
+    writeParkedRecord(run, [
+      {
+        file: 'src/a.ts',
+        id: 'review#1',
+        line: 3,
+        outcome: 'open',
+        severity: 'Major',
+        summary: 'the park',
+      },
+      {
+        file: 'src/a.ts',
+        id: 'review#2',
+        line: 3,
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'left unfixed',
+      },
+      {
+        file: 'src/a.ts',
+        id: 'review#3',
+        line: 3,
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'accepted',
+      },
+    ]);
 
     await runLoopStagesAfterAcceptedPark(run.context, run.steps);
 
@@ -416,30 +423,103 @@ describe("an accepted park's rerun in the full loop", () => {
     const run = harness({});
 
     run.context.preAuditHead = PARKED_HEAD;
-    run.context.effects.writeFile(
-      path.join(
-        recordDirectory(run.context.mainRoot),
-        `record-${PARKED_HEAD}.json`
-      ),
-      JSON.stringify(
-        parkedRecord([
-          {
-            deferral: {by: 'judge', criterion: 2},
-            file: 'src/a.ts',
-            id: 'review#2',
-            line: 3,
-            outcome: 'deferred',
-            severity: 'Minor',
-            summary: 'needs a design call',
-          },
-        ])
-      )
-    );
+    writeParkedRecord(run, [
+      {
+        deferral: {by: 'judge', criterion: 2},
+        file: 'src/a.ts',
+        id: 'review#2',
+        line: 3,
+        outcome: 'deferred',
+        severity: 'Minor',
+        summary: 'needs a design call',
+      },
+    ]);
 
     await runLoopStagesAfterAcceptedPark(run.context, run.steps);
 
     expect(byId(run.context, 'review#2')).toMatchObject({
       deferral: {by: 'judge', criterion: 2},
+      outcome: 'deferred',
+    });
+  });
+
+  test('keeps a deferred Minor whose line no longer reads as authored', async () => {
+    const run = harness({});
+
+    run.steps.authoredLines = () => isNoFindingAuthored;
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        deferral: {by: 'driver', criterion: 4},
+        file: 'src/a.ts',
+        id: 'review#2',
+        line: 3,
+        outcome: 'deferred',
+        severity: 'Minor',
+        summary: 'raised too late',
+      },
+    ]);
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(byId(run.context, 'review#2')).toMatchObject({
+      deferral: {by: 'driver', criterion: 4},
+      outcome: 'deferred',
+    });
+  });
+
+  test('a rerun without --loop still tracks the deferred Minors of a loop park', async () => {
+    const run = harness({});
+
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        deferral: {by: 'judge', criterion: 1},
+        file: 'src/a.ts',
+        id: 'review#2',
+        line: 3,
+        outcome: 'deferred',
+        severity: 'Minor',
+        summary: 'a rare edge',
+      },
+      {
+        file: 'src/a.ts',
+        id: 'review#3',
+        line: 3,
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'recorded for follow-up',
+      },
+    ]);
+
+    await runStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(byId(run.context, 'review#2')).toMatchObject({
+      deferral: {by: 'judge', criterion: 1},
+      outcome: 'deferred',
+    });
+    expect(byId(run.context, 'review#3')).toBeUndefined();
+  });
+
+  test('defers a carried prose-check Minor as raised after the last round, never parking on it', async () => {
+    const run = harness({});
+
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        file: 'src/a.ts',
+        id: 'prose-check#1',
+        line: 3,
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'a stale sentence',
+      },
+    ]);
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(byId(run.context, 'prose-check#1')).toMatchObject({
+      deferral: {by: 'driver', criterion: 4},
       outcome: 'deferred',
     });
   });

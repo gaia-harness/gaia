@@ -34481,6 +34481,12 @@ var parkOnStanding2 = (context) => {
 var parkOnLeftovers = (context) => {
   try {
     parkOnStanding2(context);
+    if (context.loop !== void 0) {
+      parkOnAuthoredLeftStanding(
+        context.state.findings.filter(isCriticalOrMajor),
+        context.loop.isUnacceptedAuthored
+      );
+    }
   } catch (error62) {
     context.state.isEveryStageRun = true;
     throw error62;
@@ -35710,6 +35716,43 @@ var flowSteps = {
   waitForCi
 };
 
+// src/audit/parked-minors.ts
+import path49 from "node:path";
+var isCarriedMinor = (finding) => finding.id !== void 0 && !isCriticalOrMajor(finding) && finding.file !== PR_BODY_FILE && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
+var REFIXED = ["open", "polish", "recorded"];
+var parkedMinors = (context) => {
+  const parsed = auditRecordSchema.safeParse(
+    parseJson(
+      context.effects.readFile(
+        path49.join(
+          recordDirectory(context.mainRoot),
+          `record-${context.preAuditHead}.json`
+        )
+      ) ?? ""
+    )
+  );
+  if (!parsed.success || parsed.data.pr !== context.pr || parsed.data.head !== context.preAuditHead) {
+    return [];
+  }
+  return (parsed.data.findings ?? []).filter(isCarriedMinor).map((prior) => ({
+    category: "defect",
+    ...carriedDeferral(prior),
+    failureScenario: "",
+    file: prior.file,
+    id: prior.id,
+    isSecurity: false,
+    ...prior.sibling === true ? { isSibling: true } : {},
+    ...prior.line === void 0 ? {} : { line: prior.line },
+    notes: ["carried from the parked run at this head"],
+    outcome: prior.outcome === void 0 || REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
+    ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
+    severity: prior.severity,
+    source: prior.id.slice(0, prior.id.lastIndexOf("#")),
+    summary: prior.summary
+  }));
+};
+var isKeptDeferred = (context) => (finding) => finding.outcome === "deferred" && !isAcceptedFinding(context.state.everyAccept ?? [], finding);
+
 // src/audit/scoped-review.ts
 var wholeBranch = (context) => ({
   range: `${context.base}...HEAD`
@@ -35958,7 +36001,7 @@ var prReviewPath = async (flow, carried = []) => {
   }
   await challenge(flow, openFindings(unchallenged));
   const minors = authoredOpenMinors(context, [
-    .../* @__PURE__ */ new Set([...found, ...carried])
+    .../* @__PURE__ */ new Set([...found, ...carried, ...context.state.findings])
   ]);
   for (const finding of openFindings(found)) {
     if (!isCriticalOrMajor(finding) && !minors.includes(finding)) {
@@ -36039,6 +36082,9 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
   context.state.route = "specialist";
   context.state.routeReason = "a person accepted every finding the last park stopped on; the stages it cut short run now";
   logEvent(context, { kind: "route", route: "specialist" });
+  context.state.findings.push(
+    ...parkedMinors(context).filter(isKeptDeferred(context))
+  );
   await prReviewPath(flow);
   await finishFlow(flow);
 };
@@ -36172,9 +36218,6 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   settleLeftovers(context);
 };
 
-// src/audit/loop-flow.ts
-import path50 from "node:path";
-
 // src/audit/authored-lines.ts
 var ADDED_HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm;
 var addedLineRanges = (diff) => [...diff.matchAll(ADDED_HUNK)].map((hunk) => {
@@ -36233,7 +36276,7 @@ var authoredLines = (context) => {
 };
 
 // src/audit/judge-minors.ts
-import path49 from "node:path";
+import path50 from "node:path";
 var PROMPT = "judge-minors";
 var REVIEW_PROMPT = ".gaia/audit/prompts/review.md";
 var HEAD_READ_TIMEOUT_SECONDS = 30;
@@ -36257,7 +36300,7 @@ var minorRulingsSchema = external_exports.object({
 var MINOR_RULINGS_SCHEMA = external_exports.toJSONSchema(minorRulingsSchema);
 var machineryLines = (context) => new Set(
   (context.effects.readFile(
-    path49.join(context.machineryRoot, REVIEW_PROMPT)
+    path50.join(context.machineryRoot, REVIEW_PROMPT)
   ) ?? "").split("\n").filter((line) => line.includes(THREAT_MODEL_PAGE))
 );
 var reviewPromptAtHead = (context) => {
@@ -36291,7 +36334,7 @@ var minorRefutation = (context, { evidence, reasoning }) => {
 var judgeMinors = async (context, findings) => {
   if (findings.length === 0) return [];
   if (context.effects.readFile(
-    path49.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT}.md`)
+    path50.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT}.md`)
   ) === void 0) {
     throw new AuditStop(
       "parked",
@@ -36376,11 +36419,12 @@ var followMinorRedirects = async (flow, redirected) => {
 var isFixerDeclined = (finding) => finding.outcome === "polish" || finding.outcome === "recorded" && finding.notes.some(
   (note) => note.startsWith("cannot_fix:") || note.startsWith("dispute:")
 );
+var isRoundAuthored = (loop) => (finding) => finding.source !== PROSE_SOURCE && loop.isUnacceptedAuthored(finding);
 var settleUnfixedMinors = async (flow, loop) => {
   const { context, steps } = flow;
   const unfixed = authoredStandingMinors(
     context.state.findings,
-    loop.isUnacceptedAuthored
+    isRoundAuthored(loop)
   );
   deferByDriver(context, unfixed, "round");
   const rulings = await steps.judgeMinors(
@@ -36420,7 +36464,7 @@ var lastRoundAndFinish = async (flow, loop) => {
   await settleUnfixedMinors(flow, loop);
   parkOnAuthoredStandingMinors(
     flow.context.state.findings,
-    loop.isUnacceptedAuthored
+    isRoundAuthored(loop)
   );
   loop.lastRoundFindings = new Set(flow.context.state.findings);
   await finishFlow(flow);
@@ -36457,39 +36501,6 @@ var runLoopFlow = async (context, steps = loopSteps) => withLoop(
     await lastRoundAndFinish(flow, loop);
   }
 );
-var isCarriedMinor = (finding) => finding.id !== void 0 && !isCriticalOrMajor(finding) && finding.file !== PR_BODY_FILE && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
-var REFIXED = ["open", "polish", "recorded"];
-var parkedMinors = (context) => {
-  const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      context.effects.readFile(
-        path50.join(
-          recordDirectory(context.mainRoot),
-          `record-${context.preAuditHead}.json`
-        )
-      ) ?? ""
-    )
-  );
-  if (!parsed.success || parsed.data.pr !== context.pr || parsed.data.head !== context.preAuditHead) {
-    return [];
-  }
-  return (parsed.data.findings ?? []).filter(isCarriedMinor).map((prior) => ({
-    category: "defect",
-    ...carriedDeferral(prior),
-    failureScenario: "",
-    file: prior.file,
-    id: prior.id,
-    isSecurity: false,
-    ...prior.sibling === true ? { isSibling: true } : {},
-    ...prior.line === void 0 ? {} : { line: prior.line },
-    notes: ["carried from the parked run at this head"],
-    outcome: prior.outcome === void 0 || REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
-    ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
-    severity: prior.severity,
-    source: prior.id.slice(0, prior.id.lastIndexOf("#")),
-    summary: prior.summary
-  }));
-};
 var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withLoop(
   context,
   {
@@ -36497,8 +36508,9 @@ var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withL
     steps
   },
   async (flow, loop) => {
+    const isKept = isKeptDeferred(flow.context);
     const carried = parkedMinors(flow.context).filter(
-      loop.isUnacceptedAuthored
+      (finding) => finding.outcome === "deferred" ? isKept(finding) : loop.isUnacceptedAuthored(finding)
     );
     flow.context.state.findings.push(...carried);
     await prReviewPath(flow, carried);
@@ -37760,7 +37772,7 @@ var deferredSection = (findings, carried = []) => {
       return findingRow(
         finding,
         ` (${deferralText(finding)}) <!-- gaia-debt-key: v1 ${key} -->`,
-        false
+        true
       );
     }),
     DEFERRED_END,
@@ -51988,14 +52000,14 @@ var emptyAttributionCache = () => ({
   high_water_merged_at: null,
   prs: {},
   resolutions: {},
-  schema: "v4"
+  schema: "v5"
 });
 var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isValidResidueKey = (value) => isRecord3(value) && typeof value.class === "string" && typeof value.line === "number" && typeof value.path === "string";
 var isValidAttributedEntry = (value) => isRecord3(value) && typeof value.disposition === "string" && typeof value.failure_mode === "string" && typeof value.raw_key === "string" && isValidResidueKey(value.key);
 var isValidResolution = (value) => isRecord3(value) && typeof value.resolution === "string" && typeof value.resolved_line_text === "string";
 var isValidPrEntry = (value) => isRecord3(value) && typeof value.headRefOid === "string" && typeof value.mergedAt === "string" && isRecord3(value.attribution) && Array.isArray(value.attribution.entries) && value.attribution.entries.every(isValidAttributedEntry) && Array.isArray(value.attribution.keyless) && Array.isArray(value.attribution.malformed) && value.attribution.malformed.every(isRecord3);
-var isValidCache = (value) => isRecord3(value) && value.schema === "v4" && (value.high_water_merged_at === null || typeof value.high_water_merged_at === "string") && isRecord3(value.prs) && isRecord3(value.resolutions) && Object.values(value.prs).every(isValidPrEntry) && Object.values(value.resolutions).every(isValidResolution);
+var isValidCache = (value) => isRecord3(value) && value.schema === "v5" && (value.high_water_merged_at === null || typeof value.high_water_merged_at === "string") && isRecord3(value.prs) && isRecord3(value.resolutions) && Object.values(value.prs).every(isValidPrEntry) && Object.values(value.resolutions).every(isValidResolution);
 var attributionCachePath = (repoRoot) => path115.join(repoRoot, ...CACHE_DIR_SEGMENTS, ATTRIBUTION_CACHE_FILE);
 var readAttributionCache = (repoRoot) => {
   try {

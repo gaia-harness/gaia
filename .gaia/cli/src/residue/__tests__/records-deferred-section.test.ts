@@ -13,7 +13,7 @@ const comment = renderComment(
         line: 9,
         outcome: 'deferred',
         severity: 'Minor',
-        summary: 'Rare edge case left for later.',
+        summary: 'Rare edge case left for later. It fires only on a rerun.',
       }),
     ],
     leftovers: [
@@ -44,6 +44,7 @@ describe('the residue reader and the Deferred section', () => {
     expect(entries[0]?.failure_mode).toContain(
       'Rare edge case left for later.'
     );
+    expect(entries[0]?.failure_mode).toContain('It fires only on a rerun.');
   });
 
   test('ignores a Deferred section in a stranger’s comment', () => {
