@@ -41,6 +41,7 @@ import {
   recordUnchangedSiblings,
 } from './fix-siblings.js';
 import {runBoundedAsync, runGate} from './gate.js';
+import {isLoopAuthoredMinor} from './minor-rubric.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
 import {addFindings} from './review.js';
@@ -328,7 +329,10 @@ export const runFix = async (
 ): Promise<FixOutcome> => {
   const before = gitText(context, 'rev-parse', 'HEAD');
 
-  recordMinors(findings);
+  // The full loop's fixer fixes, declines or disputes an authored Minor.
+  recordMinors(
+    findings.filter((finding) => !isLoopAuthoredMinor(context, finding))
+  );
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
 

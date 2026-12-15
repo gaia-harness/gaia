@@ -42,6 +42,14 @@ export const isAuthoredMinor = (
 ): boolean =>
   !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
 
+/** An authored Minor in the full loop; never one in any other flow. */
+export const isLoopAuthoredMinor = (
+  context: Pick<FlowContext, 'loop'>,
+  finding: Finding
+): boolean =>
+  context.loop !== undefined &&
+  isAuthoredMinor(finding, context.loop.isAuthored);
+
 const driverCriterion = (
   finding: Finding,
   raisedIn: RaisedIn
@@ -73,17 +81,11 @@ export const driverDeferral = (
 export const authoredOpenMinors = (
   context: Pick<FlowContext, 'loop'>,
   findings: readonly Finding[]
-): Finding[] => {
-  const {loop} = context;
-
-  return loop === undefined ?
-      []
-    : findings.filter(
-        (finding) =>
-          finding.outcome === 'open' &&
-          isAuthoredMinor(finding, loop.isAuthored)
-      );
-};
+): Finding[] =>
+  findings.filter(
+    (finding) =>
+      finding.outcome === 'open' && isLoopAuthoredMinor(context, finding)
+  );
 
 /** Marks `finding` deferred under `deferral`. */
 export const deferFinding = (

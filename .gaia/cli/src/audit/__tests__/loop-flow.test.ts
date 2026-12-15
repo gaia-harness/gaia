@@ -3,16 +3,25 @@ import {parseAuditArguments} from '../arguments.js';
 import {selectFlow} from '../audit-flow.js';
 import {renderComment} from '../comment.js';
 import {runDefaultFlow} from '../default-flow.js';
+import {runFix} from '../fix.js';
 import type {FixOutcome} from '../fix.js';
 import type {MinorRuling} from '../judge-minors.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from '../loop-flow.js';
 import type {LoopSteps} from '../loop-flow.js';
 import {AuditStop} from '../model.js';
 import {runProseTier} from '../prose-tier.js';
+import {addFindings} from '../review.js';
 import {runFlow, runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
+import {
+  finding,
+  fixer,
+  flowContext,
+  newWorld,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
 
 type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
 
@@ -430,5 +439,39 @@ describe('the full loop in the summary comment', () => {
     );
 
     expect(residuals).not.toContain('audit-deferred');
+  });
+});
+
+// Runs one real fix over an authored Minor and an older one.
+const fixMinors = async (isLoop: boolean) => {
+  const world = newWorld({headFiles: {'src/a.ts': 'export const a = 1;\n'}});
+  const effects = worldEffects(world);
+  const {call, specs} = scriptedCalls([fixer(world, effects)]);
+  const context = flowContext(effects, call);
+
+  if (isLoop) context.loop = {isAuthored: isAuthoredFile};
+  const raised = addFindings(context, 'review', [
+    {file: 'src/a.ts', severity: 'Minor', summary: 'authored nit'},
+    {file: NOT_AUTHORED, severity: 'Minor', summary: 'older nit'},
+  ]);
+
+  await runFix(context, 'round-1', raised);
+
+  return {outcomes: raised.map((entry) => entry.outcome), specs};
+};
+
+describe("the full loop's fix round", () => {
+  test('hands an authored Minor to the fixer and records the rest', async () => {
+    const {outcomes, specs} = await fixMinors(true);
+
+    expect(specs.length).toBeGreaterThan(0);
+    expect(outcomes).toEqual(['fixed', 'recorded']);
+  });
+
+  test('records every Minor outside the loop', async () => {
+    const {outcomes, specs} = await fixMinors(false);
+
+    expect(specs).toEqual([]);
+    expect(outcomes).toEqual(['recorded', 'recorded']);
   });
 });

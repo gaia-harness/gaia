@@ -33854,6 +33854,7 @@ var deferralCriterionText = {
   5: "raised by the last fix review on an earlier finding's fix, with no fix review left to check its own"
 };
 var isAuthoredMinor = (finding, isAuthored) => !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
+var isLoopAuthoredMinor = (context, finding) => context.loop !== void 0 && isAuthoredMinor(finding, context.loop.isAuthored);
 var driverCriterion = (finding, raisedIn) => {
   if (finding.outcome === "protected" || finding.outcome === "scope-exceeded") {
     return 3;
@@ -33866,12 +33867,9 @@ var driverDeferral = (finding, raisedIn) => {
   const criterion = driverCriterion(finding, raisedIn);
   return criterion === void 0 ? void 0 : { by: "driver", criterion, reason: deferralCriterionText[criterion] };
 };
-var authoredOpenMinors = (context, findings) => {
-  const { loop } = context;
-  return loop === void 0 ? [] : findings.filter(
-    (finding) => finding.outcome === "open" && isAuthoredMinor(finding, loop.isAuthored)
-  );
-};
+var authoredOpenMinors = (context, findings) => findings.filter(
+  (finding) => finding.outcome === "open" && isLoopAuthoredMinor(context, finding)
+);
 var deferFinding = (context, finding, deferral) => {
   finding.outcome = "deferred";
   finding.deferral = deferral;
@@ -34367,7 +34365,9 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
 };
 var runFix = async (context, label, findings) => {
   const before = gitText(context, "rev-parse", "HEAD");
-  recordMinors(findings);
+  recordMinors(
+    findings.filter((finding) => !isLoopAuthoredMinor(context, finding))
+  );
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
   const open2 = findings.filter((finding) => finding.outcome === "open");
