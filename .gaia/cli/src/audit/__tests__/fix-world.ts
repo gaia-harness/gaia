@@ -33,6 +33,10 @@ export type World = {
   /** Per gate step name, exit codes in order; a missing entry passes. */
   gate: Record<string, number[]>;
   gateOutput: Record<string, string>;
+  /** Each path's `linguist-generated` value; a missing path is unspecified. */
+  generated?: Record<string, string>;
+  /** The exit of the git attribute lookup. */
+  generatedExit?: number;
   /** Untracked paths an `rm` removed: git matches no pathspec for them. */
   gone: string[];
   head: string;
@@ -163,6 +167,35 @@ const answerTree = (world: World, args: readonly string[]): ProcessResult => {
   return ok(files.join('\0'));
 };
 
+// `check-attr -z linguist-generated -- <paths>`: a path, attribute, value triple each.
+const answerAttributes = (
+  world: World,
+  args: readonly string[]
+): ProcessResult =>
+  exit(
+    world.generatedExit ?? 0,
+    args
+      .slice(args.indexOf('--') + 1)
+      .map(
+        (file) =>
+          `${file}\0linguist-generated\0${world.generated?.[file] ?? 'unspecified'}\0`
+      )
+      .join('')
+  );
+
+// What a file holds at HEAD, and the git attributes of the paths asked about.
+const answerRead = (
+  world: World,
+  joined: string,
+  args: readonly string[]
+): ProcessResult | undefined => {
+  if (joined.startsWith('show HEAD:')) return answerShow(world, joined);
+
+  return joined.startsWith('check-attr ') ?
+      answerAttributes(world, args)
+    : undefined;
+};
+
 const LOG_LISTING = '-c core.quotepath=false log -z ';
 
 // The changed-file listings, in the line form and the NUL-separated one.
@@ -219,7 +252,9 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
 
   if (joined.includes('--git-path index')) return ok(`${ROOT}/.git/index\n`);
 
-  if (joined.startsWith('show HEAD:')) return answerShow(world, joined);
+  const read = answerRead(world, joined, args);
+
+  if (read !== undefined) return read;
 
   if (joined.includes(' ls-tree -z ')) return answerTree(world, args);
 

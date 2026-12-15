@@ -3,11 +3,13 @@
  * entry may change only its finding's file, the files that already named that
  * file (its tests and direct callers), a file its finding names, a file swept
  * for a shared name the entry renamed, its follow-through
- * (`fix-follow-through.ts`) and the release companions
- * (`fix-companions.ts`). A finding that names no file (a final-gate repair
- * among them) takes the pull request's changed files and those the run's
- * committed fixes changed in place of one. A path in any budgeted finding's
- * budget is in the fix's budget, whichever entry lists it.
+ * (`fix-follow-through.ts`), the release companions (`fix-companions.ts`)
+ * and, in the maintainer repository, a `linguist-generated` file when the fix
+ * changes an in-budget path in the `src/` folder beside it. A finding that
+ * names no file (a final-gate repair among them) takes the pull request's
+ * changed files and those the run's committed fixes changed in place of one.
+ * A path in any budgeted finding's budget is in the fix's budget, whichever
+ * entry lists it.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
@@ -36,7 +38,7 @@ import {hasPath, hasWord, namesFile} from './names-file.js';
 import {findingFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, PROSE_SOURCE} from './state.js';
-import {isRecord, stringOrEmpty} from './step-helpers.js';
+import {git, isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The reason prefix, in any case, of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
 const SCOPE_REASON = /^\s*scope\s*:/i;
@@ -163,6 +165,39 @@ const readEntries = (
   );
 };
 
+// A failed lookup lists none, so a generated file must pass the ordinary
+// budget, which fails toward a park.
+const generatedPaths = (
+  context: FlowContext,
+  paths: readonly string[]
+): string[] => {
+  if (paths.length === 0) return [];
+
+  const looked = git(
+    context,
+    'check-attr',
+    '-z',
+    'linguist-generated',
+    '--',
+    ...paths
+  );
+
+  if (looked.exitCode !== 0) return [];
+
+  const fields = looked.stdout.split('\0');
+
+  // A bare `linguist-generated` prints `set`; `linguist-generated=true`
+  // prints `true`.
+  return paths.filter((file) =>
+    fields.some(
+      (field, index) =>
+        index % 3 === 0 &&
+        field === file &&
+        ['set', 'true'].includes(fields[index + 2] ?? '')
+    )
+  );
+};
+
 /** One path past the budget and the findings it is charged to. */
 type Overrun = {file: string; findings: Finding[]; isUnclaimed: boolean};
 
@@ -198,7 +233,7 @@ const overruns = (
   );
   const found: Overrun[] = [];
 
-  for (const file of changed) {
+  const check = (file: string): void => {
     const isClaimedBy = (finding: Finding): boolean =>
       entries.get(findingClass(finding))?.changed.includes(file) === true;
     const claimants = budgeted.filter(isClaimedBy);
@@ -233,6 +268,24 @@ const overruns = (
         isUnclaimed: claimants.length === 0 && budgeted.length > 1,
       });
     }
+  };
+  // In the maintainer repository `.gitattributes` marks the CLI bundles the
+  // pre-commit hook rebuilds `linguist-generated`.
+  const generated =
+    context.isMaintainerRepo ? generatedPaths(context, changed) : [];
+  const sources = changed.filter((file) => !generated.includes(file));
+
+  for (const file of sources) check(file);
+
+  const isBuiltByFix = (file: string): boolean =>
+    sources.some(
+      (source) =>
+        source.startsWith(`${path.posix.dirname(file)}/src/`) &&
+        !found.some((overrun) => overrun.file === source)
+    );
+
+  for (const file of generated.filter((other) => !isBuiltByFix(other))) {
+    check(file);
   }
 
   return found;

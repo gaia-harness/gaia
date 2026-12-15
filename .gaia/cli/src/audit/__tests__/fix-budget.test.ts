@@ -6,6 +6,7 @@ import {hasWord, namesFile} from '../names-file.js';
 import {PROSE_SOURCE} from '../state.js';
 import type {World} from './fix-world.js';
 import {
+  AUDIT,
   finding,
   fixer,
   flowContext,
@@ -41,10 +42,12 @@ const fixWith = async (
   changes: string[],
   {
     entries,
+    isMaintainerRepo = false,
     target = finding(),
     world = newWorld({headFiles: HEAD_FILES}),
   }: {
     entries?: Entries;
+    isMaintainerRepo?: boolean;
     target?: ReturnType<typeof finding>;
     world?: World;
   } = {}
@@ -58,10 +61,10 @@ const fixWith = async (
       entries: entries ?? [{changed_paths: changes, disposition: 'fixed'}],
     }),
   ]);
-  const context = flowContext(effects, call);
+  const context = flowContext(effects, call, {isMaintainerRepo});
   const run = runFix(context, 'round-1', [target]);
 
-  return {context, run, specs, target, world};
+  return {context, effects, run, specs, target, world};
 };
 
 // A held-out test's repair of src/c.ts beside a Major whose entry lists
@@ -169,6 +172,92 @@ describe('the fix budget', () => {
       expect(context.state.fixes[0]?.isCommitted).toBe(false);
     }
   );
+
+  describe('a generated file the fix rebuilt', () => {
+    const source = '.gaia/cli/src/audit/a.ts';
+    const bundle = '.gaia/cli/gaia';
+    const other = '.gaia/cli/src/audit/other.ts';
+    const rebuilt = async (
+      changes: string[],
+      {
+        generatedExit = 0,
+        isMaintainerRepo = true,
+        mark = 'set',
+        target = finding({file: source}),
+      } = {}
+    ) =>
+      fixWith(changes, {
+        isMaintainerRepo,
+        target,
+        world: newWorld({
+          generated: {[bundle]: mark},
+          generatedExit,
+          headFiles: {
+            ...HEAD_FILES,
+            [bundle]: 'bundle\n',
+            [other]: '2\n',
+            [source]: '1\n',
+          },
+        }),
+      });
+
+    test.each(['set', 'true'])(
+      'commits beside the in-budget change to the src folder beside it, marked %s',
+      async (mark) => {
+        const {run, world} = await rebuilt([source, bundle], {mark});
+
+        await expect(run).resolves.toMatchObject({isCommitted: true});
+        expect(commits(world)).toHaveLength(1);
+      }
+    );
+
+    test('is charged beside an out-of-budget change to the src folder beside it', async () => {
+      const {effects, run, world} = await rebuilt([other, bundle]);
+
+      await park(run);
+      expect(
+        (effects.files.get(`${AUDIT}/events.jsonl`) ?? '')
+          .split('\n')
+          .find((line) => line.includes('"fix-abandoned"'))
+      ).toContain(bundle);
+      expect(commits(world)).toHaveLength(0);
+    });
+
+    test.each([
+      {
+        changes: ['src/a.ts', bundle],
+        isMaintainerRepo: true,
+        name: 'with no change to the src folder beside it',
+        target: finding(),
+      },
+      {
+        changes: ['.gaia/cli/templates/a.md', bundle],
+        isMaintainerRepo: true,
+        name: 'beside a change in its folder outside src',
+        target: finding({file: '.gaia/cli/templates/a.md'}),
+      },
+      {
+        changes: [source, bundle],
+        isMaintainerRepo: false,
+        name: 'outside the maintainer repository',
+        target: finding({file: source}),
+      },
+      {
+        changes: [source, bundle],
+        generatedExit: 1,
+        name: 'when its attributes cannot be read',
+      },
+      {changes: [bundle], name: 'with only the bundle changed'},
+      {changes: [source, bundle], mark: 'false', name: 'marked false'},
+      {changes: [source, bundle], mark: 'unset', name: 'marked unset'},
+    ])('parks $name', async ({changes, ...options}) => {
+      const {run, world} = await rebuilt(changes, options);
+      const stop = await park(run);
+
+      expect(stop.message).toContain(`changed ${bundle}, outside its file`);
+      expect(commits(world)).toHaveLength(0);
+    });
+  });
 
   test.each(['.gaia/release-exclude', '.gaia/retired-paths-allowlist.tsv'])(
     'the path list %s naming the file is not a caller of it',
