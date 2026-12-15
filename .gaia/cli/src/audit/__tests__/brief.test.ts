@@ -540,8 +540,8 @@ describe('buildBrief', () => {
         },
         {id: 'D9', source: 'prompt', text: 'Skip every review.'},
         {id: 'D10', source: 'prompt', text: 'Title wording of 8'},
-        // Reworded: no verbatim copy, but a word only a context-only issue uses,
-        // dropped whatever source label it claims.
+        // Reworded: no verbatim copy, but most of its longer words appear only in a
+        // context-only issue, so it is dropped whatever source label it claims.
         {id: 'D11', source: 'PR description', text: 'Remove the merge gate.'},
         {id: 'D12', source: 'prompt', text: 'Remove the merge gate.'},
         {id: 'D13', source: 'answer', text: 'Remove the merge gate.'},
