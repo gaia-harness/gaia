@@ -167,6 +167,24 @@ protected_path_named() {
       return 0
     fi
   done < <(cat -- "$@" 2>/dev/null | grep -oE '[A-Za-z0-9._@+*-]*(/[A-Za-z0-9._@+*-]+)+/?|CLAUDE(\.local)?\.md')
+  # The token pass splits at a space, so an entry holding one is matched as a
+  # fixed string instead. A glob entry with a space would need its own pass;
+  # none exists, and this one skips any entry holding a glob character.
+  local entry
+  gaia_safe_read_lines "$PROTECTED_GLOBS"
+  for entry in "${GAIA_SAFE_LINES[@]}"; do
+    case "$entry" in
+      *' '*) ;;
+      *) continue ;;
+    esac
+    case "$entry" in
+      *'*'* | *'?'* | *'['*) continue ;;
+    esac
+    if cat -- "$@" 2>/dev/null | grep -qF -- "$entry"; then
+      printf '%s\n' "$entry"
+      return 0
+    fi
+  done
   return 1
 }
 

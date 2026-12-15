@@ -236,6 +236,19 @@ detached_park() {
 }
 
 # bats test_tags=protected
+@test "under autonomy an issue naming a protected path that holds a space is skipped, bare or in backticks; a path cut at the space is not" {
+  backlog 11 'Update wiki/concepts/Machinery Threat Model.md to cover X.' \
+    12 'Update `wiki/concepts/Machinery Threat Model.md` to cover X.' \
+    13 'Notes under wiki/concepts/Machinery only.'
+  autonomy_on
+  debt
+  [ "$status" -eq 0 ]
+  jq -e '.job == "debt" and .issue == 13
+    and .skipped == [{item: "issue #11", reason: "names wiki/concepts/Machinery Threat Model.md in the protected set"},
+                     {item: "issue #12", reason: "names wiki/concepts/Machinery Threat Model.md in the protected set"}]' <<<"$output"
+}
+
+# bats test_tags=protected
 @test "under autonomy a footprint:unknown issue is skipped so the loop reaches the next one; an interactive run takes it" {
   backlog 11 'A call only a person can settle.' 12 'A typo.'
   jq '(.[] | select(.number == 11)) += {labels: ["tech-debt", "footprint:unknown"]}' "$BATS_TEST_TMPDIR/backlog.json" > "$BATS_TEST_TMPDIR/labeled.json"
