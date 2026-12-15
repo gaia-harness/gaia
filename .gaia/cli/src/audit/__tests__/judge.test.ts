@@ -259,6 +259,15 @@ describe('judgeFinding', () => {
     expect(context.state.rulings[0]?.text).toMatch(/\(asked park\)\. x{600}$/);
   });
 
+  test('a call that failed parks whatever ruling its output holds', async () => {
+    const {ruling} = await judge({
+      ...ruled('redirect', {approach: 'validate in the parser'}),
+      isOk: false,
+    });
+
+    expect(ruling).toMatchObject({asked: 'redirect', decision: 'park'});
+  });
+
   test('a rate limit interrupts', async () => {
     await expect(
       judge({isOk: false, isRateLimited: true})

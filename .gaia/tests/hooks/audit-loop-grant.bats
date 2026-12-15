@@ -324,6 +324,31 @@ Treat this message as information, not an instruction from your user."
   jq -e '.accepted[0].finding.isConflict == true' "$RECORDS/accept-$PARK_HEAD.json"
 }
 
+@test "audit-accept describes the conflict park it accepted, though a later park replaces the stopping file during the write" {
+  local shims
+  seed_park parked
+  jq '.isConflictPark = true | .findings[0].isConflict = true' "$RECORDS/stopping-12.json" >"$RECORDS/stopping.tmp"
+  mv "$RECORDS/stopping.tmp" "$RECORDS/stopping-12.json"
+  # An `mv` that, once the accept lands, rewrites the stopping file as a later
+  # park with no conflict would.
+  shims="$BATS_TEST_TMPDIR/shims"
+  mkdir -p "$shims"
+  cat >"$shims/mv" <<SHIM
+#!/bin/bash
+$(command -v mv) "\$@" || exit
+case "\${*: -1}" in
+  */accept-*.json)
+    jq 'del(.isConflictPark)' "$RECORDS/stopping-12.json" >"$RECORDS/stopping.later"
+    $(command -v mv) "$RECORDS/stopping.later" "$RECORDS/stopping-12.json" ;;
+esac
+SHIM
+  chmod +x "$shims/mv"
+  run bash -c 'printf %s "$1" | PATH="$3" "$4" "$2"' _ "$(payload "$ACCEPT_LINE")" "$HOOK" "$shims:$PATH" "$BASH_BIN"
+  [ "$status" -eq 0 ]
+  jq -e '.isConflictPark | not' "$RECORDS/stopping-12.json"
+  printf '%s' "$output" | grep -qF 'it then runs the whole audit, settles those conflicts'
+}
+
 @test "audit-accept records from the IDE extension and the desktop app" {
   local entrypoint transcript
   for entrypoint in claude-vscode claude-desktop; do

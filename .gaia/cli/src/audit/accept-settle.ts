@@ -53,8 +53,9 @@ export const settleAcceptedOverBudget = (
 
 /**
  * Settles each open Critical or Major in `findings` that a person accepted as
- * a requirement conflict, before any fix: the rerun's challenger may not
- * report the conflict again, and the default route fixes before it challenges.
+ * a requirement conflict, given this head's accepts only, before any fix: the
+ * rerun's challenger may not report the conflict again, and the default route
+ * fixes before it challenges.
  */
 export const settleAcceptedConflicts = (
   accepts: readonly Acceptance[],

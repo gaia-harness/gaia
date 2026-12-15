@@ -2,6 +2,7 @@ import {describe, expect, test} from 'vitest';
 import type {StoppingFinding} from '../accept.js';
 import {numberStopping} from '../accept.js';
 import {challengeFindings} from '../challenge.js';
+import {VERDICT_TEXT_LIMIT} from '../citation.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {AuditStop} from '../model.js';
 import {replyingCall} from './challenge-fixtures.js';
@@ -99,7 +100,49 @@ describe('a requirement conflict on the default route', () => {
     });
   });
 
+  test('a redirect park keeps the repair to the verdict text limit', async () => {
+    const run = conflictRun({
+      'challenge-first-review-1': CONFLICT,
+      'judge-first-review-1': judged(
+        'redirect',
+        `R3: ${PRECEDENCE}`,
+        'x'.repeat(VERDICT_TEXT_LIMIT + 50)
+      ),
+    });
+    const stop = await runDefaultFlow(run.context, run.steps).catch(
+      (error: unknown) => error
+    );
+
+    expect((stop as AuditStop).message).toMatch(
+      new RegExp(`: x{${VERDICT_TEXT_LIMIT}}$`)
+    );
+  });
+
   test('on the rerun, an accepted conflict is settled before the fix or the challenger reads it', async () => {
+    const run = conflictRun({'challenge-first-review-1': 'STANDS: it breaks'});
+    const accepted: StoppingFinding = {
+      file: '.claude/hooks/x.sh',
+      id: 'first-review#1',
+      isConflict: true,
+      isSecurity: false,
+      line: 3,
+      number: 1,
+      severity: 'Major',
+      summary: 'a defect',
+    };
+
+    run.context.state.headAccepts = [
+      {finding: accepted, reason: 'R1 is the intended behavior'},
+    ];
+
+    await runDefaultFlow(run.context, run.steps);
+
+    expect(run.log).not.toContain('fix review first-review#1');
+    expect(run.calledSteps).toEqual([]);
+    expect(run.context.state.findings[0]?.outcome).toBe('recorded');
+  });
+
+  test('a conflict accepted only on an earlier head is fixed again, not settled', async () => {
     const run = conflictRun({'challenge-first-review-1': 'STANDS: it breaks'});
     const accepted: StoppingFinding = {
       file: '.claude/hooks/x.sh',
@@ -115,11 +158,10 @@ describe('a requirement conflict on the default route', () => {
     run.context.state.everyAccept = [
       {finding: accepted, reason: 'R1 is the intended behavior'},
     ];
+    run.context.state.headAccepts = [];
 
-    await runDefaultFlow(run.context, run.steps);
+    await runDefaultFlow(run.context, run.steps).catch(() => undefined);
 
-    expect(run.log).not.toContain('fix review first-review#1');
-    expect(run.calledSteps).toEqual([]);
-    expect(run.context.state.findings[0]?.outcome).toBe('recorded');
+    expect(run.log).toContain('fix review first-review#1');
   });
 });

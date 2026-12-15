@@ -27522,7 +27522,9 @@ import path14 from "node:path";
 // src/audit/challenge-verdict.ts
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
-var FILE_LINE = /(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
+var PATH_LIKE = String.raw`(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*`;
+var FILE_LINE = new RegExp(String.raw`${PATH_LIKE}:\d+`, "g");
+var PATH_TOKEN = new RegExp(PATH_LIKE, "g");
 var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
   "astro",
   "awk",
@@ -27646,6 +27648,12 @@ var citedFileLines = (text) => [...text.matchAll(FILE_LINE)].filter(([token]) =>
     line: Number(token.slice(colon + 1))
   };
 });
+var withoutClosingDots = (token) => {
+  let end = token.length;
+  while (end > 0 && token.charAt(end - 1) === ".") end -= 1;
+  return token.slice(0, end);
+};
+var namedPaths = (text) => [...text.matchAll(PATH_TOKEN)].map(([token]) => withoutClosingDots(token)).filter((token) => token.includes("/"));
 var stripMarkup = (text) => {
   let start = 0;
   let end = text.length;
@@ -28463,7 +28471,7 @@ var nameRestPattern = (extension) => new RegExp(
 );
 var QUOTED_NAME_REST = nameRestPattern(String.raw`\p{L}[\p{L}\p{N}]*`);
 var BARE_NAME_REST = nameRestPattern("mdx?");
-var PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
+var PATH_TOKEN2 = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
 var PLAIN_NAME = String.raw`[\p{L}\p{M}\p{N}_~$+-]`;
 var NAME = String.raw`(?:${PLAIN_NAME}|@(?!L?\d))`;
 var FOLDER_PATH = String.raw`(?:\.?${NAME}*\/)+${NAME}+`;
@@ -28486,7 +28494,7 @@ var unwrap = (cited) => {
 };
 var extensionCut = (unwrapped2, isQuoted) => {
   let named = EXTENSION_PATH.exec(unwrapped2)?.[0];
-  if (named === void 0) return PATH_TOKEN.exec(unwrapped2)?.[0] ?? "";
+  if (named === void 0) return PATH_TOKEN2.exec(unwrapped2)?.[0] ?? "";
   const nameRest = isQuoted ? QUOTED_NAME_REST : BARE_NAME_REST;
   for (let rest = nameRest.exec(unwrapped2.slice(named.length)); rest !== null; rest = nameRest.exec(unwrapped2.slice(named.length))) {
     named += rest[0];
@@ -28899,7 +28907,7 @@ var isOutsideTree = (relative) => relative.startsWith("/") || relative.startsWit
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
 var pathsNamedElsewhere = (context, name, elsewhere) => [
   ...new Set(
-    citedFileLines(elsewhere).map(({ file: file2 }) => relativeTo(context, file2)).filter((path162) => path162.endsWith(`/${name}`))
+    namedPaths(elsewhere).map((file2) => relativeTo(context, file2)).filter((path162) => path162.endsWith(`/${name}`))
   )
 ];
 var trackedLineCount = (context, relative) => {
@@ -28931,11 +28939,9 @@ var isCitationResolvable = (context, { file: file2, line }, elsewhere) => {
     const isOneFile = named.length <= MAX_CITATIONS_CHECKED && new Set(named.map((path162) => comparableFile(path162))).size === 1;
     const lineCounts = isOneFile ? new Map(
       named.map((path162) => {
+        const compared = comparableFile(path162);
         const asWritten = trackedLineCount(context, path162);
-        return asWritten === void 0 ? [
-          comparableFile(path162),
-          trackedLineCount(context, comparableFile(path162))
-        ] : [path162, asWritten];
+        return asWritten !== void 0 || compared === path162 ? [path162, asWritten] : [compared, trackedLineCount(context, compared)];
       })
     ) : /* @__PURE__ */ new Map();
     const [only, ...others] = lineCounts.values();
@@ -34241,7 +34247,8 @@ var rule = async (context, { finding, isConflict, why }) => {
   const ruling = {
     approach: reply.approach ?? "",
     asked: reply.decision ?? "none",
-    decision: standingDecision(context, { finding, isConflict }, reply),
+    // A failed or killed call's output is no ruling, whatever it holds.
+    decision: result.isOk ? standingDecision(context, { finding, isConflict }, reply) : "park",
     evidence: reply.evidence ?? "",
     reasoning: reply.reasoning ?? ""
   };
@@ -34293,7 +34300,14 @@ var settleConflicts = async (context, conflicts, {
   isRulingAllowed = true,
   judge: judge2 = judgeConflict
 } = {}) => {
-  settleAcceptedByDesign(context.state.everyAccept ?? [], conflicts);
+  const open2 = conflicts.filter((conflict) => conflict.outcome === "open");
+  settleAcceptedByDesign(context.state.headAccepts ?? [], conflicts);
+  for (const finding of open2) {
+    if (finding.outcome === "recorded") {
+      delete finding.question;
+      delete finding.challenger;
+    }
+  }
   const parking = [];
   let isRuling = isRulingAllowed;
   for (const finding of conflicts.filter(
@@ -34968,7 +34982,7 @@ var confirmedForRepair = (context, findings) => confirmedFindings(withoutReporte
 var challenge = async ({ context, steps }, findings) => {
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
+  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   await steps.challengeFindings(context, findings, { settleConflicts });
 };
 var withReopened = async (context, review) => {
@@ -35186,7 +35200,7 @@ var runFlow = async (context, steps = flowSteps) => {
   context.state.reviewedHead = context.preAuditHead;
   const isLightDone = routed.route === "light" && await lightRoute(flow, findings);
   if (!isLightDone) {
-    settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
+    settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
     await challenge(flow, unjudged(context, findings));
     await boundedFix(flow, findings, {
       label: "review",
@@ -35257,7 +35271,7 @@ var parkOnRedirect = (context) => {
   if (first === void 0) return;
   throw new AuditStop(
     "parked",
-    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${first.direction}`,
+    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${(first.direction ?? "").slice(0, VERDICT_TEXT_LIMIT)}`,
     redirected
   );
 };
@@ -35272,7 +35286,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
     range
   );
   context.state.reviewedHead = context.preAuditHead;
-  settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
+  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   const open2 = findings.filter((finding) => finding.outcome === "open");
   if (open2.length > 0) await steps.runFix(context, "review", open2);
   if (!context.isUnattendedAutonomy) parkOnDiscardedTest(context);
@@ -35360,9 +35374,10 @@ var auditFlow = async (session) => {
     }
   }
   if (!state.isAcceptUnavailable) {
+    state.headAccepts = readAccepts(acceptContext, preflight.preAuditHead);
     state.everyAccept = [
       ...earlierAccepts(acceptContext, preflight.preAuditHead),
-      ...readAccepts(acceptContext, preflight.preAuditHead)
+      ...state.headAccepts
     ];
   }
   const rulings = acceptRulings(state.everyAccept ?? []);

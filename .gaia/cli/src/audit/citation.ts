@@ -4,6 +4,7 @@ import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {
   citedFileLines,
   findVerdict,
+  namedPaths,
   verdictDetail,
 } from './challenge-verdict.js';
 import {firstSentence} from './comment-format.js';
@@ -24,10 +25,10 @@ const CITATION_READ_TIMEOUT_SECONDS = 30;
 
 // Each check runs synchronous spawns (`ls-files` for a bare basename the reply
 // names no path for, then `ls-tree` and `cat-file`, for each path the reply
-// names for it up to this many, again in its compared spelling when the path
-// as written is not a regular file at HEAD), each bounded by the read
-// timeout, so a reply padded with path-shaped tokens must not run them per
-// token.
+// names for it up to this many, again in its compared spelling when that
+// differs and the path as written is not a regular file at HEAD), each
+// bounded by the read timeout, so a reply padded with path-shaped tokens must
+// not run them per token.
 const MAX_CITATIONS_CHECKED = 3;
 
 // The one tracked file a bare basename stands for, or undefined when none has
@@ -69,17 +70,18 @@ const relativeTo = (context: FlowContext, file: string): string =>
     file.slice(context.root.length + 1)
   : file.replace(/^\.\//, '');
 
-// Every path the same reply cites that ends in `/<name>`, outside the audited
-// tree included: a reply that names any path for a bare basename has said
-// which file it means, so the name never falls to another file of that name.
+// Every path the same reply names that ends in `/<name>`, with or without a
+// `:line`, outside the audited tree included: a reply that names any path for
+// a bare basename has said which file it means, so the name never falls to
+// another file of that name.
 const pathsNamedElsewhere = (
   context: FlowContext,
   name: string,
   elsewhere: string
 ): string[] => [
   ...new Set(
-    citedFileLines(elsewhere)
-      .map(({file}) => relativeTo(context, file))
+    namedPaths(elsewhere)
+      .map((file) => relativeTo(context, file))
       .filter((path) => path.endsWith(`/${name}`))
   ),
 ];
@@ -154,14 +156,12 @@ const isCitationResolvable = (
       isOneFile ?
         new Map(
           named.map((path) => {
+            const compared = comparableFile(path);
             const asWritten = trackedLineCount(context, path);
 
-            return asWritten === undefined ?
-                [
-                  comparableFile(path),
-                  trackedLineCount(context, comparableFile(path)),
-                ]
-              : [path, asWritten];
+            return asWritten !== undefined || compared === path ?
+                [path, asWritten]
+              : [compared, trackedLineCount(context, compared)];
           })
         )
       : new Map<string, number | undefined>();

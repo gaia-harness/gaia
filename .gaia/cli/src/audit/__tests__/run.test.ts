@@ -253,7 +253,7 @@ describe('the specialist route', () => {
     run.steps.challengeFindings = async (_context, findings) => {
       open.push(...confirmedFindings(findings).map((entry) => entry.id));
     };
-    run.context.state.everyAccept = [conflictAccept()];
+    run.context.state.headAccepts = [conflictAccept()];
 
     await runFlow(run.context, run.steps);
 
@@ -282,7 +282,7 @@ describe('the specialist route', () => {
       reason: 'delta',
       tier: 'delta',
     };
-    run.context.state.everyAccept = [conflictAccept()];
+    run.context.state.headAccepts = [conflictAccept()];
 
     await runFlow(run.context, run.steps);
 

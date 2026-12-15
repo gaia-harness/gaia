@@ -12,6 +12,7 @@
 import {settleAcceptedConflicts} from './accept-settle.js';
 import {challengeFindings, confirmedFindings, publicName} from './challenge.js';
 import {waitForCi} from './ci.js';
+import {VERDICT_TEXT_LIMIT} from './citation.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
 import {repairFinalGate, runFix} from './fix.js';
@@ -143,7 +144,7 @@ const parkOnRedirect = (context: FlowContext): void => {
 
   throw new AuditStop(
     'parked',
-    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${first.direction}`,
+    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${(first.direction ?? '').slice(0, VERDICT_TEXT_LIMIT)}`,
     redirected
   );
 };
@@ -169,7 +170,7 @@ export const runDefaultFlow = async (
   context.state.reviewedHead = context.preAuditHead;
   // The fix runs before the challenger here, so an accepted conflict is
   // settled first or the fix would try to repair it.
-  settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
+  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   const open = findings.filter((finding) => finding.outcome === 'open');
 
   if (open.length > 0) await steps.runFix(context, 'review', open);

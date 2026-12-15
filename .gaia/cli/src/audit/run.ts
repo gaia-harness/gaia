@@ -90,7 +90,7 @@ const challenge = async (
 ): Promise<void> => {
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
+  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   await steps.challengeFindings(context, findings, {settleConflicts});
 };
 
@@ -468,7 +468,7 @@ export const runFlow = async (
 
   if (!isLightDone) {
     // A carried finding skips the challengers, not the fix.
-    settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
+    settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
     await challenge(flow, unjudged(context, findings));
     await boundedFix(flow, findings, {
       label: 'review',

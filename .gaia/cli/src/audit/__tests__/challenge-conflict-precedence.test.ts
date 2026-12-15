@@ -64,10 +64,13 @@ describe("a requirement conflict: what settles it by the brief's precedence", ()
     ['a heading of the brief', '# Requirements says R2 wins'],
     ['one of the two requirements that conflict', 'names are trimmed'],
   ])('a refute quoting %s parks', async (_name, evidence) => {
+    // A third requirement the evidence could quote, so only what the case
+    // names makes it park.
     const {context} = conflictContext(
       [
         '- R1 (pr body): names are kept as typed',
         '- R2 (pr body): names are trimmed',
+        '- R3 (pr body): the form saves on blur',
       ],
       {approach: '', decision: 'refute', evidence, reasoning: 'R2 wins.'}
     );

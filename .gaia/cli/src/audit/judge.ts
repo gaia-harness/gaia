@@ -253,7 +253,11 @@ const rule = async (
   const ruling: JudgeRuling = {
     approach: reply.approach ?? '',
     asked: reply.decision ?? 'none',
-    decision: standingDecision(context, {finding, isConflict}, reply),
+    // A failed or killed call's output is no ruling, whatever it holds.
+    decision:
+      result.isOk ?
+        standingDecision(context, {finding, isConflict}, reply)
+      : 'park',
     evidence: reply.evidence ?? '',
     reasoning: reply.reasoning ?? '',
   };
@@ -342,12 +346,12 @@ const applyConflictRuling = (
 
 /**
  * Rules on each open requirement conflict in `conflicts` and returns the ones
- * that still park. A person's accept settles one with no ruling, security
- * included, so a rerun that raises it again honors it. The judge settles the
- * rest from the brief's stated precedence: a refute disputes the finding, a
- * redirect sets its repair. A security finding is never ruled on, so it parks,
- * and so does one the judge parks, and every one left unruled when
- * `isRulingAllowed` is false or a ruling is interrupted.
+ * that still park. A person's accept on this head settles one with no ruling,
+ * security included, so a same-head rerun that raises it again honors it. The
+ * judge settles the rest from the brief's stated precedence: a refute disputes
+ * the finding, a redirect sets its repair. A security finding is never ruled
+ * on, so it parks, and so does one the judge parks, and every one left
+ * unruled when `isRulingAllowed` is false or a ruling is interrupted.
  */
 export const settleConflicts = async (
   context: FlowContext,
@@ -357,7 +361,18 @@ export const settleConflicts = async (
     judge = judgeConflict,
   }: {isRulingAllowed?: boolean; judge?: typeof judgeConflict} = {}
 ): Promise<Finding[]> => {
-  settleAcceptedByDesign(context.state.everyAccept ?? [], conflicts);
+  const open = conflicts.filter((conflict) => conflict.outcome === 'open');
+
+  settleAcceptedByDesign(context.state.headAccepts ?? [], conflicts);
+
+  // A person's accept answered the conflict, so neither its question nor the
+  // conflict verdict may publish it as an unsettled requirement question.
+  for (const finding of open) {
+    if (finding.outcome === 'recorded') {
+      delete finding.question;
+      delete finding.challenger;
+    }
+  }
 
   const parking: Finding[] = [];
   let isRuling = isRulingAllowed;

@@ -163,6 +163,8 @@ describe('requireCitation', () => {
 
   test.each([
     ['a path outside the tree', '/elsewhere/b.ts:12'],
+    ['a path outside the tree with no line', '/elsewhere/x/b.ts'],
+    ['an untracked path with no line', 'lib/b.ts'],
     ['an untracked path', 'lib/b.ts:12'],
     ['two paths, one of them tracked', 'src/b.ts:12 and ../vendor/b.ts:3'],
   ])(
@@ -221,6 +223,20 @@ describe('requireCitation', () => {
     const reply = 'REFUTED: the guard at b.ts:12 rejects it.';
 
     expect(requireCitation(context, reply)).toBe(reply);
+  });
+
+  test('a named path with no diff prefix to drop is looked up once', () => {
+    const {context, spawned} = contextWith({'src/b.ts': regular(20)}, [
+      'src/b.ts',
+    ]);
+
+    requireCitation(context, 'REFUTED: the guard at b.ts:12. See lib/b.ts:12.');
+
+    expect(
+      spawned.filter(
+        (args) => args.includes('ls-tree') && args.at(-1) === 'lib/b.ts'
+      )
+    ).toHaveLength(1);
   });
 
   test('checks only the first few citations', () => {

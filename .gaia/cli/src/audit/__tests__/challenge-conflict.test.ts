@@ -3,7 +3,7 @@ import {matchingAccept, numberStopping} from '../accept.js';
 import {challengeFindings} from '../challenge.js';
 import type {JudgeRuling} from '../judge.js';
 import {settleConflicts} from '../judge.js';
-import {acceptableStopping} from '../leftover-settle.js';
+import {acceptableStopping, unsettledQuestion} from '../leftover-settle.js';
 import type {CallResult} from '../model.js';
 import {AuditStop} from '../model.js';
 import type {Finding} from '../state.js';
@@ -121,7 +121,7 @@ describe('a requirement conflict on a Critical or Major', () => {
     const context = flowContext(call, effects);
     const accepted = finding('r#1', 'Major');
 
-    context.state.everyAccept = [
+    context.state.headAccepts = [
       {finding: {...accepted, number: 1}, reason: 'intended'},
     ];
 
@@ -146,16 +146,49 @@ describe('a requirement conflict on a Critical or Major', () => {
       const target = finding('r#1', severity, {isSecurity: true});
 
       context.state.findings.push(target);
-      context.state.everyAccept = [
+      context.state.headAccepts = [
         {finding: {...target, number: 1}, reason: 'intended'},
       ];
 
-      expect(matchingAccept(context.state.everyAccept, target)).toBeDefined();
+      expect(matchingAccept(context.state.headAccepts, target)).toBeDefined();
       expect(await challengeSettling(context, target)).toBeUndefined();
       expect(target.outcome).toBe('recorded');
       expect(specs.map((spec) => spec.step)).toEqual(['challenge-security-1']);
     }
   );
+
+  test('a security conflict accepted only on an earlier head parks again', async () => {
+    const {call} = replyingCall({'challenge-security-1': CONFLICT});
+    const context = flowContext(call);
+    const target = finding('r#1', 'Major', {isSecurity: true});
+
+    context.state.findings.push(target);
+    context.state.everyAccept = [
+      {finding: {...target, number: 1}, reason: 'intended'},
+    ];
+    context.state.headAccepts = [];
+
+    const stop = await challengeSettling(context, target);
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect((stop as AuditStop).stopping).toEqual([target]);
+  });
+
+  test('a conflict an accept settles leaves no unsettled question', async () => {
+    const target = finding('r#1', 'Major', {
+      challenger: 'requirement-conflict',
+      question: 'Which wins, R1 or R2?',
+    });
+    const context = flowContext(replyingCall({}).call);
+
+    context.state.headAccepts = [
+      {finding: {...target, number: 1}, reason: 'intended'},
+    ];
+
+    expect(await settleConflicts(context, [target])).toEqual([]);
+    expect(target.outcome).toBe('recorded');
+    expect(unsettledQuestion(target)).toBeUndefined();
+  });
 
   test('a conflict park offers only its conflicts to accept', async () => {
     const {call} = replyingCall({
@@ -206,7 +239,7 @@ describe('a requirement conflict on a Critical or Major', () => {
     const rerun = conflictContext(requirements, park);
     const again = finding('r#1', 'Major');
 
-    rerun.context.state.everyAccept = [
+    rerun.context.state.headAccepts = [
       {
         finding: entry ?? {...target, number: 1},
         reason: 'R1 is the intended behavior',

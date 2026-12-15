@@ -199,6 +199,12 @@ export type AuditState = {
   fixes: FixRecord[];
   /** This run's PR review finished, whether or not its head could be read. */
   hasPrReviewRun?: boolean;
+  /**
+   * The accepts recorded on this head alone, the only ones that settle a
+   * requirement conflict: an accept on an earlier head binds the judging but
+   * never clears a conflict the new code raises again. Absent when none can count.
+   */
+  headAccepts?: Acceptance[];
   /** The branch changes what records an accept, so no accept counts for it. */
   isAcceptUnavailable?: boolean;
   /**
