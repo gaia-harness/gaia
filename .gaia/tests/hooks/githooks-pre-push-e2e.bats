@@ -246,7 +246,7 @@ path_without() {
 }
 
 @test "nothing the hook or the runner adds ships, and the shipped hooks match the source less their maintainer-only blocks" {
-  # The exclusion below is not vacuous: both files are tracked on the fixture.
+  # The checks below are not vacuous: both files are tracked on the fixture.
   [ -n "$(git -C "$REPO" ls-files -z -- .githooks/pre-push | tr -d '\0')" ]
   [ -n "$(git -C "$REPO" ls-files -z -- .gaia/tests/verify-harness.sh | tr -d '\0')" ]
 
@@ -255,7 +255,8 @@ path_without() {
   run bash "$REPO/.gaia/tests/distribution/lib/build-staging.sh" "$staging"
   [ "$status" -eq 0 ]
 
-  [ ! -e "$staging/.githooks/pre-push" ]
+  [ -e "$staging/.githooks/pre-push" ]
+  grep -qF -- '.gaia/tests' "$staging/.githooks/pre-push" && return 1
   [ ! -e "$staging/.gaia/tests/verify-harness.sh" ]
   [ ! -e "$staging/.gaia/tests/helpers/verify-run-record.sh" ]
   [ ! -e "$staging/.gaia/tests/whole-tree-mark-guard.sh" ]

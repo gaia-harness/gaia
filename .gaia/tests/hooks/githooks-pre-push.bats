@@ -3,7 +3,8 @@
 # Tests for .githooks/pre-push.
 #
 # The hook holds no check logic. It reads the pushed refs, keeps the non-delete
-# branch updates, and hands their shas to the verification runner's `push` mode.
+# branch updates, and hands their shas to the verification runner's `push` mode,
+# or, where the runner is absent (an adopter clone), to push-knip.sh.
 # These tests drive real `git push` commands against a bare remote, with the
 # hook installed through core.hooksPath and the runner replaced by a stub that
 # logs its argv and exits with the status a control file names. What the
@@ -145,14 +146,27 @@ NOTE='pre-push: no branch update in this push, nothing to verify'
   if remote_has_branch feat-red; then return 1; fi
 }
 
-@test "a missing runner fails open with one warning line naming CI" {
-  commit_on_branch feat-open > /dev/null
+# bats test_tags=protected
+@test "without the runner, as on an adopter clone, the hook hands the pushed shas to the knip check and takes its status" {
+  local sha
+  sha="$(commit_on_branch feat-adopter)"
   rm "$REPO/.gaia/tests/verify-harness.sh"
-  run git -C "$REPO" push origin feat-open
+  mkdir -p "$REPO/.gaia/scripts"
+  cat > "$REPO/.gaia/scripts/push-knip.sh" <<STUB
+#!/usr/bin/env bash
+printf 'knip %s\n' "\$*" >> "$RUNNER_LOG"
+exit "\$(cat "$RUNNER_STATUS")"
+STUB
+  printf '1\n' > "$RUNNER_STATUS"
+  run git -C "$REPO" push origin feat-adopter
+  [ "$status" -ne 0 ]
+  [ "$(cat "$RUNNER_LOG")" = "knip $(cd "$REPO" && pwd -P) $sha" ]
+  if remote_has_branch feat-adopter; then return 1; fi
+
+  printf '0\n' > "$RUNNER_STATUS"
+  run git -C "$REPO" push origin feat-adopter
   [ "$status" -eq 0 ]
-  [ "$(grep -c '^pre-push:' <<<"$output")" -eq 1 ]
-  grep -qF -- "CI is the remaining check" <<<"$output"
-  remote_has_branch feat-open
+  remote_has_branch feat-adopter
 }
 
 @test "no skip spelling lets a refused push through" {

@@ -1,29 +1,19 @@
 #!/usr/bin/env sh
-# Maintainer-only pre-push verification. Git runs this directly through
-# `core.hooksPath` and feeds it one line per ref on stdin:
+# Pre-push check. Git runs this directly through `core.hooksPath` (set by the
+# root `prepare` script) and feeds it one line per ref on stdin:
 #   <local ref> <local sha> <remote ref> <remote sha>
 #
-# It verifies only the commits a push would put on a remote branch, by handing
-# their shas to the verification runner's `push` mode, which runs the three
-# distribution checks (the release-scrub leak check, 01-files-present and
-# 02-marker-strip) and nothing else. No bats suite and no shell-lint run here;
-# shell-lint belongs to the runner's branch and round modes, and no runner mode
-# runs bats, which required CI does. The runner owns every check and every
-# decision about what counts as a failure, so this file holds no check logic
-# and its exit status is the runner's.
+# It hands the shas a push would put on a remote branch to
+# .gaia/scripts/push-knip.sh, which runs knip for each package the branch
+# changes; that script owns every decision about what runs and what fails, so
+# this file holds no check logic and its exit status is the script's.
 #
-# Tag pushes and ref deletions pass untouched: the SPEC allocator reserves a
-# number by pushing a tag under a short timeout, and a deletion carries no
-# commit to verify. A push that mixes a tag with a branch verifies the branch.
+# Tag pushes and ref deletions pass untouched: a deletion carries no commit to
+# verify. A push that mixes a tag with a branch verifies the branch.
 #
 # No environment variable or flag skips it, on purpose. `git push --no-verify`
 # is the one bypass git itself offers, and `block-no-verify.sh` stops Claude
 # from using it.
-#
-# `.githooks/` ships to adopters, so this file is release-excluded: the runner
-# lives under the release-excluded `.gaia/tests` and an adopter clone would
-# have nothing to call. A missing runner therefore fails open with one line,
-# leaving CI as the remaining check.
 
 ROOT=$(git rev-parse --show-toplevel) || exit 1
 
@@ -49,12 +39,21 @@ if [ -z "$BRANCH_SHAS" ]; then
   exit 0
 fi
 
+# gaia:maintainer-only:start
+# GAIA's own repository: the verification runner's `push` mode runs the
+# distribution checks (the release-scrub leak check, 01-files-present and
+# 02-marker-strip) and then push-knip.sh. Tag pushes pass untouched here
+# because the SPEC allocator reserves a number by pushing a tag under a short
+# timeout. The runner lives under the release-excluded `.gaia/tests`, so this
+# block is stripped from the released copy.
 RUNNER="$ROOT/.gaia/tests/verify-harness.sh"
-if [ ! -f "$RUNNER" ]; then
-  printf 'pre-push: %s is missing, so this push is not verified locally; CI is the remaining check\n' "$RUNNER"
-  exit 0
+if [ -f "$RUNNER" ]; then
+  # Word splitting is the point: BRANCH_SHAS holds hexadecimal shas only.
+  # shellcheck disable=SC2086
+  exec bash "$RUNNER" push $BRANCH_SHAS
 fi
+# gaia:maintainer-only:end
 
 # Word splitting is the point: BRANCH_SHAS holds hexadecimal shas only.
 # shellcheck disable=SC2086
-exec bash "$RUNNER" push $BRANCH_SHAS
+exec bash "$ROOT/.gaia/scripts/push-knip.sh" "$ROOT" $BRANCH_SHAS

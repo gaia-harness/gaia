@@ -7,7 +7,7 @@
 # feature branch checked out. It carries:
 #
 #   - stub checks at the real relative paths (shell-lint, build-staging, 01,
-#     02; the fitness CLI stub, which reports in JSON, is vhf_write_fitness_stub).
+#     02, push-knip; the fitness CLI stub, which reports in JSON, is vhf_write_fitness_stub).
 #     Each resolves its root from the working directory, logs
 #     "<name>|<toplevel>" to $VERIFY_FIXTURE_LOG, and fails, printing the
 #     file's content as its diagnostic, when the tracked control/<name> file is
@@ -175,6 +175,7 @@ vhf_init() {
   vhf_write_stub .gaia/tests/distribution/lib/build-staging.sh build-staging
   vhf_write_stub .gaia/tests/distribution/01-files-present.sh 01-files-present
   vhf_write_stub .gaia/tests/distribution/02-marker-strip.sh 02-marker-strip
+  vhf_write_stub .gaia/scripts/push-knip.sh push-knip
   printf '#!/bin/sh\nexit 0\n' >"$VHF_ROOT/.gaia/cli/gaia-maintainer"
   chmod +x "$VHF_ROOT/.gaia/cli/gaia-maintainer"
   vhf_write_fitness_stub

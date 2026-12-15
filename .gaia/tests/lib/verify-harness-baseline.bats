@@ -181,6 +181,23 @@ case_fixture() {
 }
 
 # bats test_tags=protected
+# bats test_tags=protected
+@test "push mode runs the knip check after the distribution checks, and its failure fails the push" {
+  fixture
+  printf 'x two\n' >src/x-input.txt
+  vhf_commit "a change"
+  run_runner push "$(vhf_git rev-parse HEAD)"
+  [ "$status" -eq 0 ]
+  [ "$(vhf_log_entries push-knip)" = "$VHF_ROOT" ]
+
+  vhf_control push-knip "FAIL  knip apps/web: an unused export"
+  vhf_commit "an unused export"
+  run_runner push "$(vhf_git rev-parse HEAD)"
+  [ "$status" -eq 1 ]
+  has "FAIL  knip apps/web: an unused export"
+  has "  reproduce: bash .gaia/scripts/push-knip.sh \"\$(git rev-parse --show-toplevel)\" $(vhf_git rev-parse HEAD)"
+}
+
 @test "push mode names the next step for a new runtime-dependency leak, not for one main already has" {
   local leak_report
   leak_report='runtime-dependency leaks (1):
