@@ -32905,7 +32905,7 @@ var isSettledOutsideRun = (context, finding) => (
   // left open still needs the specialist audit's challenger to read the ruling.
   (finding.outcome === "recorded" || finding.outcome === "scope-exceeded") && isAcceptedFinding(context.state.everyAccept ?? [], finding) || finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling")
 );
-var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome) && finding.refutation?.by !== "Requirements";
+var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome) && finding.isPrecedenceSettled !== true;
 var findingReasons = (unresolved, findings) => {
   const severe = unresolved.map(
     (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
@@ -34235,6 +34235,7 @@ var rulingUnlessInterrupted = async (context, finding, judge2) => {
 var applyConflictRuling = (finding, ruling) => {
   if (ruling.decision === "refute") {
     finding.outcome = "disputed";
+    finding.isPrecedenceSettled = true;
     finding.refutation = {
       by: "Requirements",
       reason: ruling.evidence.slice(0, VERDICT_TEXT_LIMIT)

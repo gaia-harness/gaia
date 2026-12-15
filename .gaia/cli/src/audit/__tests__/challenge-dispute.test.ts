@@ -69,6 +69,7 @@ describe('settleDispute', () => {
       by: 'Requirements',
       reason: '"Q3: allow it"',
     });
+    expect(target.isPrecedenceSettled).toBeUndefined();
   });
 
   test('BRIEF-SILENT on a challenger-confirmed Major leaves it open for the judge', async () => {

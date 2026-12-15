@@ -34,6 +34,7 @@ describe("a requirement conflict: what settles it by the brief's precedence", ()
     ]);
     expect(specs[1]?.prompt).toContain(CONFLICT);
     expect(target).toMatchObject({
+      isPrecedenceSettled: true,
       outcome: 'disputed',
       refutation: {by: 'Requirements', reason: `R3 says: ${PRECEDENCE}`},
     });

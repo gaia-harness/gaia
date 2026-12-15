@@ -127,15 +127,15 @@ export const isSettledOutsideRun = (
   (finding.outcome === 'recorded' &&
     (finding.isSibling === true || finding.source === 'sibling'));
 
-// A finding the brief's own words settled (a requirement conflict's stated
-// precedence, or the brief ruling on a fixer's dispute) needs no specialist
-// audit either. A security finding is never settled that way: it fires by
-// its own count below.
+// A requirement conflict the judge settled by the brief's quoted precedence
+// needs no specialist audit either; a fixer's dispute the brief settled still
+// does. A security finding is never settled that way: it fires by its own
+// count below.
 const isUnresolvedSevere = (finding: Finding): boolean =>
   !finding.isSecurity &&
   isCriticalOrMajor(finding) &&
   !resolvedOutcomes.has(finding.outcome) &&
-  finding.refutation?.by !== 'Requirements';
+  finding.isPrecedenceSettled !== true;
 
 const findingReasons = (
   unresolved: readonly Finding[],

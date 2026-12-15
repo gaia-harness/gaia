@@ -7,7 +7,8 @@ type Entry = {content: string; mode: string};
 
 // `entries` is what HEAD holds, keyed by path; an entry's `mode` (`040000` for
 // a directory, `120000` for a symlink) is what `ls-tree` reports for it.
-const contextWith = (entries: Record<string, Entry>) => {
+// `listed` is what `ls-files` reports for a basename glob.
+const contextWith = (entries: Record<string, Entry>, listed: string[] = []) => {
   const spawned: string[][] = [];
   const effects = fakeEffects({
     onRun: (call) => {
@@ -15,6 +16,17 @@ const contextWith = (entries: Record<string, Entry>) => {
       spawned.push([...call.args]);
 
       const target = call.args.at(-1) ?? '';
+
+      if (call.args.includes('ls-files')) {
+        const name = target.replace(/^:\(glob\)\*\*\//, '');
+
+        return ok(
+          listed
+            .filter((path) => path === name || path.endsWith(`/${name}`))
+            .map((path) => `${path}\0`)
+            .join('')
+        );
+      }
 
       if (call.args.includes('ls-tree')) {
         const entry = entries[target];
@@ -109,6 +121,29 @@ describe('requireCitation', () => {
     );
     expect(isStands(requireCitation(context, reply))).toBe(true);
   });
+
+  test('a shared basename resolves through the full path the rest of the reply names', () => {
+    const {context} = contextWith({'src/b.ts': regular(20)}, [
+      'src/b.ts',
+      'lib/b.ts',
+    ]);
+    const reply = 'REFUTED: the guard at b.ts:12 rejects it. See src/b.ts:12.';
+
+    expect(requireCitation(context, reply)).toBe(reply);
+  });
+
+  test.each([
+    ['a path outside the tree', '/elsewhere/b.ts:12'],
+    ['an untracked path', 'lib/b.ts:12'],
+  ])(
+    'a basename the reply hints with %s resolves to the one tracked file of that name',
+    (_name, hint) => {
+      const {context} = contextWith({'src/b.ts': regular(20)}, ['src/b.ts']);
+      const reply = `REFUTED: the guard at b.ts:12 rejects it. Compare ${hint}.`;
+
+      expect(requireCitation(context, reply)).toBe(reply);
+    }
+  );
 
   test('checks only the first few citations', () => {
     const {context, spawned} = contextWith({});

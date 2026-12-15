@@ -322,6 +322,7 @@ const applyConflictRuling = (
 ): boolean => {
   if (ruling.decision === 'refute') {
     finding.outcome = 'disputed';
+    finding.isPrecedenceSettled = true;
     finding.refutation = {
       by: 'Requirements',
       reason: ruling.evidence.slice(0, VERDICT_TEXT_LIMIT),

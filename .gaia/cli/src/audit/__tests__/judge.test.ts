@@ -321,6 +321,18 @@ describe('judgeFinding', () => {
     expect(ruling).toMatchObject({asked: 'refute', decision: 'refute'});
   });
 
+  test('a refute whose evidence cites a shared basename stands when its reasoning names one of them in full', async () => {
+    const {ruling} = await judge(
+      ruled('refute', {
+        evidence: 'guard at b.ts:40',
+        reasoning: 'The guard at src/b.ts:40 rejects it. More detail.',
+      }),
+      twoFilesNamedB
+    );
+
+    expect(ruling).toMatchObject({asked: 'refute', decision: 'refute'});
+  });
+
   test('a refute citing a basename two tracked files share reads as park when nothing names one in full', async () => {
     const {ruling} = await judge(
       ruled('refute', {

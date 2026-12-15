@@ -149,6 +149,11 @@ const MINOR = {severity: 'Minor'} as const;
 
 const tail = ['final gate', 'oracles', 'worthiness', 'ci'];
 
+const conflictAccept = () => ({
+  finding: {...finding(), isConflict: true, number: 1},
+  reason: 'R1 wins',
+});
+
 describe('the light route', () => {
   test('fixes the Minors once with no challengers, then runs the gates and CI', async () => {
     const run = harness({reviews: {review: [MINOR]}, route: 'light'});
@@ -248,13 +253,39 @@ describe('the specialist route', () => {
     run.steps.challengeFindings = async (_context, findings) => {
       open.push(...confirmedFindings(findings).map((entry) => entry.id));
     };
-    run.context.state.everyAccept = [
-      {finding: {...finding(), isConflict: true, number: 1}, reason: 'R1 wins'},
-    ];
+    run.context.state.everyAccept = [conflictAccept()];
 
     await runFlow(run.context, run.steps);
 
     expect(open).toEqual([]);
+    // The harness's fix marks every finding it is handed `fixed`.
+    expect(run.context.state.findings[0]?.outcome).toBe('recorded');
+  });
+
+  test('a carried judged finding a person accepted as a requirement conflict is settled, not fixed', async () => {
+    const run = harness({reviews: {review: [MAJOR]}});
+
+    run.context.state.tier = {
+      ancestor: 'a'.repeat(40),
+      isSpecialistSeed: true,
+      paths: ['src/a.ts'],
+      priorFindings: [
+        {
+          challenged: true,
+          file: 'src/a.ts',
+          id: 'review#1',
+          outcome: 'fixed',
+          severity: 'Major',
+          summary: 'carried',
+        },
+      ],
+      reason: 'delta',
+      tier: 'delta',
+    };
+    run.context.state.everyAccept = [conflictAccept()];
+
+    await runFlow(run.context, run.steps);
+
     // The harness's fix marks every finding it is handed `fixed`.
     expect(run.context.state.findings[0]?.outcome).toBe('recorded');
   });
