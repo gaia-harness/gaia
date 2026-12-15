@@ -92,8 +92,8 @@ export type Finding = {
   isChallenged?: boolean;
   /**
    * The reviewer's own security flag. `isSecurity` is this flag or this run's
-   * shared-file rule (`run-security.ts`), recomputed as findings are added and
-   * again before publishing.
+   * shared-file rule (`run-security.ts`), recomputed as findings are added, when the
+   * leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
   /** Set when the judge refuted a requirement conflict by the brief's quoted precedence. */

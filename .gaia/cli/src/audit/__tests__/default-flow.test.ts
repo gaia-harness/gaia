@@ -377,7 +377,7 @@ describe('a Major left open on a protected path', () => {
     let received: unknown;
 
     steps.challengeFindings = async (_context, _findings, options) => {
-      received = options?.settleConflicts;
+      received = options.settleConflicts;
     };
 
     await runDefaultFlow(context, steps).catch(() => undefined);

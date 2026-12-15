@@ -28843,16 +28843,10 @@ var clearOfSecurity = (findings) => {
 var markRunSecurity = (findings, set2) => {
   for (const finding of findings) {
     finding.isSecurity = isFlagged(finding) || isCoveredBy(set2, finding);
-    if (finding.isPrecedenceSettled === true) {
-      if (finding.isSecurity && finding.outcome === "disputed") {
-        finding.outcome = "open";
-      } else if (!finding.isSecurity && finding.outcome === "open") {
-        finding.outcome = "disputed";
-      }
-    }
   }
   return findings;
 };
+var isSecurityHeldConflict = (finding, set2) => finding.isPrecedenceSettled === true && finding.outcome === "disputed" && (isFlagged(finding) || isCoveredBy(set2, finding));
 var securityIds = (findings) => {
   const set2 = runSecuritySet(findings);
   return new Set(
@@ -33628,15 +33622,17 @@ var parkOnScopeExceeded = (findings, reason) => {
     exceeded
   );
 };
-var isStanding = (finding) => finding.discardedTestTargets !== void 0 || isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "protected" || finding.outcome === "scope-exceeded");
+var isLeftOpen = (finding, set2) => isCriticalOrMajor(finding) && (finding.outcome === "open" || isSecurityHeldConflict(finding, set2));
+var isStanding = (finding, set2) => finding.discardedTestTargets !== void 0 || isLeftOpen(finding, set2) || isCriticalOrMajor(finding) && (finding.outcome === "protected" || finding.outcome === "scope-exceeded");
 var acceptableStopping = (stopping, findings, {
   accepts = [],
   isConflictPark = false
 } = {}) => {
   if (stopping.length === 0) return [];
   if (isConflictPark) return stopping;
+  const set2 = runSecuritySet(findings);
   const standing = findings.filter(
-    (finding) => isStanding(finding) && !(finding.outcome === "scope-exceeded" && isAcceptedFinding(accepts, finding))
+    (finding) => isStanding(finding, set2) && !(finding.outcome === "scope-exceeded" && isAcceptedFinding(accepts, finding))
   );
   return [.../* @__PURE__ */ new Set([...stopping, ...standing])];
 };
@@ -33657,8 +33653,9 @@ var parkOnStanding = (context) => {
       (finding) => !isAcceptedFinding(context.state.everyAccept ?? [], finding)
     )
   );
+  const set2 = runSecuritySet(context.state.findings);
   const leftOpen = context.state.findings.filter(
-    (finding) => finding.outcome === "open" && isCriticalOrMajor(finding)
+    (finding) => isLeftOpen(finding, set2)
   );
   const first = leftOpen.find((finding) => finding.challenger === "not-challenged") ?? leftOpen[0];
   const unchallenged = first?.challenger === "not-challenged" ? ` (${NOT_CHALLENGED_TEXT})` : "";

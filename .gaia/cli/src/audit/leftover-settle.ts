@@ -5,7 +5,12 @@ import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
-import {markRunSecurity, runSecuritySet} from './run-security.js';
+import {
+  isSecurityHeldConflict,
+  markRunSecurity,
+  runSecuritySet,
+} from './run-security.js';
+import type {RunSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
@@ -49,12 +54,15 @@ export const parkOnScopeExceeded = (
   );
 };
 
-const isStanding = (finding: Finding): boolean =>
+const isLeftOpen = (finding: Finding, set: RunSecuritySet): boolean =>
+  isCriticalOrMajor(finding) &&
+  (finding.outcome === 'open' || isSecurityHeldConflict(finding, set));
+
+const isStanding = (finding: Finding, set: RunSecuritySet): boolean =>
   finding.discardedTestTargets !== undefined ||
+  isLeftOpen(finding, set) ||
   (isCriticalOrMajor(finding) &&
-    (finding.outcome === 'open' ||
-      finding.outcome === 'protected' ||
-      finding.outcome === 'scope-exceeded'));
+    (finding.outcome === 'protected' || finding.outcome === 'scope-exceeded'));
 
 /**
  * What a person may accept after a park that stopped on `stopping`: accepting
@@ -77,9 +85,10 @@ export const acceptableStopping = (
 
   if (isConflictPark) return stopping;
 
+  const set = runSecuritySet(findings);
   const standing = findings.filter(
     (finding) =>
-      isStanding(finding) &&
+      isStanding(finding, set) &&
       !(
         finding.outcome === 'scope-exceeded' &&
         isAcceptedFinding(accepts, finding)
@@ -123,8 +132,9 @@ const parkOnStanding = (context: FlowContext): void => {
     )
   );
 
-  const leftOpen = context.state.findings.filter(
-    (finding) => finding.outcome === 'open' && isCriticalOrMajor(finding)
+  const set = runSecuritySet(context.state.findings);
+  const leftOpen = context.state.findings.filter((finding) =>
+    isLeftOpen(finding, set)
   );
   // The reason names one finding, so it names one no challenger ruled on
   // when there is one: that is what a person needs to know first.

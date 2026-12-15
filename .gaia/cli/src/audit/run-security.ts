@@ -86,9 +86,6 @@ export const clearOfSecurity = (findings: readonly Finding[]): Finding[] => {
  * returns them: a mark the set gave is taken back once the set no longer
  * covers the file. Applied as findings enter state, when the leftovers settle,
  * and again before publishing.
- * A conflict the judge settled by precedence is open while it holds the mark,
- * since a security conflict is never settled that way, and goes back to
- * disputed, its ruling kept, when the mark is taken back.
  */
 export const markRunSecurity = <Marked extends Finding>(
   findings: Marked[],
@@ -96,18 +93,24 @@ export const markRunSecurity = <Marked extends Finding>(
 ): Marked[] => {
   for (const finding of findings) {
     finding.isSecurity = isFlagged(finding) || isCoveredBy(set, finding);
-
-    if (finding.isPrecedenceSettled === true) {
-      if (finding.isSecurity && finding.outcome === 'disputed') {
-        finding.outcome = 'open';
-      } else if (!finding.isSecurity && finding.outcome === 'open') {
-        finding.outcome = 'disputed';
-      }
-    }
   }
 
   return findings;
 };
+
+/**
+ * A requirement conflict the judge settled by precedence that `set` now
+ * covers: it stands, since a security conflict is never settled that way. Read
+ * from the set at each park, so a cover a later refute ends restores the
+ * ruling, and the outcome stays disputed so no challenger or fixer takes it up.
+ */
+export const isSecurityHeldConflict = (
+  finding: Finding,
+  set: RunSecuritySet
+): boolean =>
+  finding.isPrecedenceSettled === true &&
+  finding.outcome === 'disputed' &&
+  (isFlagged(finding) || isCoveredBy(set, finding));
 
 /** The ids of `findings` the set covers or that carry the security mark. */
 const securityIds = (findings: readonly Finding[]): ReadonlySet<string> => {

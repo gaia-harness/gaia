@@ -22,10 +22,10 @@ export const challengerKeywords = [
 
 const CITATION_READ_TIMEOUT_SECONDS = 30;
 
-// Each check runs up to three synchronous spawns (`ls-files` for a bare
-// basename the reply names no path for, then `ls-tree` and `cat-file`), each
-// bounded by the read timeout, so a reply padded with path-shaped tokens must
-// not run them per token.
+// Each check runs synchronous spawns (`ls-files` for a bare basename the reply
+// names no path for, then `ls-tree` and `cat-file`, for each path the reply
+// names for it up to this many), each bounded by the read timeout, so a reply
+// padded with path-shaped tokens must not run them per token.
 const MAX_CITATIONS_CHECKED = 3;
 
 // The one tracked file a bare basename stands for, or undefined when none has
@@ -125,7 +125,8 @@ const isTrackedLine = (
 // lines. A path outside the audited tree, a directory, a symlink or an empty
 // file cannot hold the cited line. A bare basename stands for the path the
 // reply names for it, never another file of that name: it resolves only when
-// the reply names exactly one such path and that file holds the line; when the
+// every path the reply names for it spells one file and that file holds the
+// line; when the
 // reply names none, it stands for the one tracked file of that name, and two
 // or more such files leave it unresolved.
 const isCitationResolvable = (
@@ -178,7 +179,7 @@ const isCitationResolvable = (
 /**
  * Whether `text` cites a `file:line` that resolves at HEAD, the bar for a
  * refute no person reviews. A bare basename in `text` resolves through the
- * one path `elsewhere` (the whole reply) cites for it, or, when it cites none,
+ * one file `elsewhere` (the whole reply) cites for it, or, when it cites none,
  * through the one tracked file of that name.
  */
 export const citesResolvableFileLine = (

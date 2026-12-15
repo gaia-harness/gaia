@@ -71,7 +71,7 @@ export const harness = (
         applyChallengerReply(
           flowContext_,
           entry,
-          options?.isCitationRequired ?
+          options.isCitationRequired ?
             requireCitation(flowContext_, reply)
           : reply
         );
