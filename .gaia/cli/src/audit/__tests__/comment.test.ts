@@ -62,6 +62,25 @@ describe('renderComment', () => {
     expect(text).not.toContain('Judged against');
   });
 
+  test('closing issues read as context only are named after the sources', () => {
+    const text = renderComment(
+      summary({
+        sources: {
+          captureRows: 12,
+          contextOnlyIssues: [8, 9],
+          droppedRows: 0,
+          issues: [],
+          sessions: 2,
+          usedPrDescription: true,
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'Issues #8 and #9 were read as context only: an author who cannot write to the repository, or whose permission could not be read, sets no requirement.'
+    );
+  });
+
   test('unfixed and security findings share one subject in the offer clause', () => {
     const text = renderComment(
       summary({

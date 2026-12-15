@@ -44,6 +44,8 @@ export type BriefInput = {
 /** What the brief was built from, for the comment's sources line. */
 export type BriefSources = {
   captureRows: number;
+  /** Closing issues read as context only: absent from runs before the rule. */
+  contextOnlyIssues?: number[];
   /** Oldest capture rows left out to keep the input under the cap. */
   droppedRows: number;
   /** The closing issues that state requirements; context-only ones are left out. */
@@ -276,25 +278,25 @@ export const redactSecrets = (
 const ISSUE_NUMBER_PATTERN = /#(\d+)/g;
 
 /**
- * Drops every requirement whose source names a context-only issue, alone or
- * beside another source: the prompt asks for none, and this keeps the rule
- * when a reply ignores it.
+ * Keeps a requirement only when every issue its source names states
+ * requirements: a context-only issue's text can name any number, so one
+ * missing from that set is dropped too. The prompt asks for no such source,
+ * and this keeps the rule when a reply ignores it.
  */
 export const withoutContextOnlySources = (
   requirements: readonly Requirement[],
   context: PullRequestContext
 ): Requirement[] => {
-  const contextOnly = new Set(
+  const sourceIssues = new Set(
     context.issues
-      .filter((issue) => !issue.isRequirementSource)
+      .filter((issue) => issue.isRequirementSource)
       .map((issue) => issue.number)
   );
 
-  return requirements.filter(
-    ({source}) =>
-      ![...source.matchAll(ISSUE_NUMBER_PATTERN)].some(([, issueNumber]) =>
-        contextOnly.has(Number(issueNumber))
-      )
+  return requirements.filter(({source}) =>
+    [...source.matchAll(ISSUE_NUMBER_PATTERN)].every(([, issueNumber]) =>
+      sourceIssues.has(Number(issueNumber))
+    )
   );
 };
 
@@ -411,6 +413,9 @@ export const buildBrief = async (
   const {dropped, kept} = capRows(rows, fixed);
   const sources: BriefSources = {
     captureRows: kept.length,
+    contextOnlyIssues: context.issues
+      .filter((issue) => !issue.isRequirementSource)
+      .map((issue) => issue.number),
     droppedRows: dropped,
     issues: context.issues
       .filter((issue) => issue.isRequirementSource)

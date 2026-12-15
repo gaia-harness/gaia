@@ -80,8 +80,12 @@ const CONTEXT_ONLY_PIECE = linePiecePattern(
   LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length
 );
 
+// Every line break a reader may honour, not only `\n`.
+const LINE_BREAK_PATTERN = /\r\n?|[\v\f\u0085\u2028\u2029]/g;
+
 const quotedPieces = (text: string): string[] =>
   text
+    .replaceAll(LINE_BREAK_PATTERN, '\n')
     .split('\n')
     .flatMap((line) => splitLongLine(line, CONTEXT_ONLY_PIECE))
     .map((piece) => `${CONTEXT_ONLY_PREFIX}${piece}`);

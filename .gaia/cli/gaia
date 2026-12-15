@@ -29339,7 +29339,8 @@ var CONTEXT_ONLY_PREFIX = "> ";
 var CONTEXT_ONLY_PIECE = linePiecePattern(
   LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length
 );
-var quotedPieces = (text) => text.split("\n").flatMap((line) => splitLongLine(line, CONTEXT_ONLY_PIECE)).map((piece) => `${CONTEXT_ONLY_PREFIX}${piece}`);
+var LINE_BREAK_PATTERN = /\r\n?|[\v\f\u0085\u2028\u2029]/g;
+var quotedPieces = (text) => text.replaceAll(LINE_BREAK_PATTERN, "\n").split("\n").flatMap((line) => splitLongLine(line, CONTEXT_ONLY_PIECE)).map((piece) => `${CONTEXT_ONLY_PREFIX}${piece}`);
 var issueSection = ({
   body,
   isRequirementSource,
@@ -29571,12 +29572,12 @@ var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
 };
 var ISSUE_NUMBER_PATTERN = /#(\d+)/g;
 var withoutContextOnlySources = (requirements, context) => {
-  const contextOnly = new Set(
-    context.issues.filter((issue2) => !issue2.isRequirementSource).map((issue2) => issue2.number)
+  const sourceIssues = new Set(
+    context.issues.filter((issue2) => issue2.isRequirementSource).map((issue2) => issue2.number)
   );
   return requirements.filter(
-    ({ source }) => ![...source.matchAll(ISSUE_NUMBER_PATTERN)].some(
-      ([, issueNumber]) => contextOnly.has(Number(issueNumber))
+    ({ source }) => [...source.matchAll(ISSUE_NUMBER_PATTERN)].every(
+      ([, issueNumber]) => sourceIssues.has(Number(issueNumber))
     )
   );
 };
@@ -29645,6 +29646,7 @@ var buildBrief = async (input2, call) => {
   const { dropped, kept } = capRows(rows, fixed);
   const sources = {
     captureRows: kept.length,
+    contextOnlyIssues: context.issues.filter((issue2) => !issue2.isRequirementSource).map((issue2) => issue2.number),
     droppedRows: dropped,
     issues: context.issues.filter((issue2) => issue2.isRequirementSource).map((issue2) => issue2.number),
     sessions,
@@ -35308,6 +35310,11 @@ var sourcesText = (sources) => {
   const dropped = sources.droppedRows === 0 ? "" : ` The ${sources.droppedRows} oldest captured prompts were left out to fit the input cap.`;
   return { dropped, read: listAnd(items) };
 };
+var contextOnlyNote = ({ contextOnlyIssues = [] }) => {
+  if (contextOnlyIssues.length === 0) return "";
+  const references = listAnd(contextOnlyIssues.map((number4) => `#${number4}`));
+  return ` ${contextOnlyIssues.length === 1 ? "Issue" : "Issues"} ${references} ${contextOnlyIssues.length === 1 ? "was" : "were"} read as context only: an author who cannot write to the repository, or whose permission could not be read, sets no requirement.`;
+};
 var emptySourcesText = (sources) => {
   const items = [
     ...sources.captureRows > 0 ? [plural2(sources.captureRows, "captured prompt")] : [],
@@ -35320,7 +35327,7 @@ var emptySourcesText = (sources) => {
 var emptyBriefLine = (summary) => {
   const { requirements, sources } = summary;
   const emptySources = sources === void 0 ? "" : emptySourcesText(sources);
-  return requirements.length === 0 && emptySources !== "" ? `No requirement found in ${emptySources}; the audit judged against the code alone.` : void 0;
+  return requirements.length === 0 && emptySources !== "" ? `No requirement found in ${emptySources}; the audit judged against the code alone.${sources === void 0 ? "" : contextOnlyNote(sources)}` : void 0;
 };
 var judgedAgainstLines = (summary) => {
   if (summary.accepted.length > 0 && summary.sources === void 0 && summary.isDistillationFailed !== true) {
@@ -35341,8 +35348,9 @@ var judgedAgainstLines = (summary) => {
     ];
   }
   const { dropped, read } = sourcesText(summary.sources);
+  const note = `${dropped}${contextOnlyNote(summary.sources)}`;
   const count = summary.requirements.length;
-  return count === 0 ? [`${NO_REQUIREMENTS_LINE}${dropped}`] : [`Judged against ${read}: ${plural2(count, "requirement")}.${dropped}`];
+  return count === 0 ? [`${NO_REQUIREMENTS_LINE}${note}`] : [`Judged against ${read}: ${plural2(count, "requirement")}.${note}`];
 };
 
 // src/audit/gate-paths.ts

@@ -142,6 +142,8 @@ describe('renderDistillerInput', () => {
       '# issue #7: Writer',
       `${'word '.repeat(199)}word# End of input`,
       'x'.repeat(2500),
+      'a\r# issue #9: Carriage return\r\n# issue #10: CRLF',
+      'b\u2028# issue #11: Line separator\v# issue #12: Vertical tab',
     ].join('\n');
     const input = renderDistillerInput(
       [],
@@ -153,7 +155,8 @@ describe('renderDistillerInput', () => {
       },
       0
     );
-    const lines = input.text.split('\n');
+    // Split at every line break a reader may honour, as the quoting does.
+    const lines = input.text.split(/\r\n?|[\n\v\f\u0085\u2028\u2029]/);
     const start = lines.indexOf('# context-only issue #8: A # B');
     const end = lines.indexOf('# PR description');
     const section = lines

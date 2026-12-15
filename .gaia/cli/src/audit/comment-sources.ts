@@ -33,6 +33,16 @@ const sourcesText = (
   return {dropped, read: listAnd(items)};
 };
 
+// Names the closing issues read as context only, so a reader sees which set no
+// requirement, one whose permission read failed included. Empty when none.
+const contextOnlyNote = ({contextOnlyIssues = []}: BriefSources): string => {
+  if (contextOnlyIssues.length === 0) return '';
+
+  const references = listAnd(contextOnlyIssues.map((number) => `#${number}`));
+
+  return ` ${contextOnlyIssues.length === 1 ? 'Issue' : 'Issues'} ${references} ${contextOnlyIssues.length === 1 ? 'was' : 'were'} read as context only: an author who cannot write to the repository, or whose permission could not be read, sets no requirement.`;
+};
+
 // The approved wording joins with no serial comma, unlike `listAnd`. Empty
 // when there was no source at all.
 const emptySourcesText = (sources: BriefSources): string => {
@@ -59,7 +69,7 @@ export const emptyBriefLine = (summary: AuditSummary): string | undefined => {
   const emptySources = sources === undefined ? '' : emptySourcesText(sources);
 
   return requirements.length === 0 && emptySources !== '' ?
-      `No requirement found in ${emptySources}; the audit judged against the code alone.`
+      `No requirement found in ${emptySources}; the audit judged against the code alone.${sources === undefined ? '' : contextOnlyNote(sources)}`
     : undefined;
 };
 
@@ -98,9 +108,10 @@ export const judgedAgainstLines = (summary: AuditSummary): string[] => {
   }
 
   const {dropped, read} = sourcesText(summary.sources);
+  const note = `${dropped}${contextOnlyNote(summary.sources)}`;
   const count = summary.requirements.length;
 
   return count === 0 ?
-      [`${NO_REQUIREMENTS_LINE}${dropped}`]
-    : [`Judged against ${read}: ${plural(count, 'requirement')}.${dropped}`];
+      [`${NO_REQUIREMENTS_LINE}${note}`]
+    : [`Judged against ${read}: ${plural(count, 'requirement')}.${note}`];
 };

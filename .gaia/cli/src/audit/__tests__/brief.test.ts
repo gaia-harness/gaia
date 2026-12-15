@@ -332,6 +332,7 @@ describe('buildBrief', () => {
     );
     expect(brief.sources).toEqual({
       captureRows: 3,
+      contextOnlyIssues: [],
       droppedRows: 0,
       issues: [7],
       sessions: 2,
@@ -352,6 +353,7 @@ describe('buildBrief', () => {
         {id: 'Q4', source: 'PR description', text: 'do the thing'},
         {id: 'Q5', source: 'PR description, Issue #8', text: 'shared'},
         {id: 'Q6', source: 'issue #7, PR description', text: 'both trusted'},
+        {id: 'Q7', source: 'issue #999', text: 'an issue nothing closes'},
       ];
       const {call} = fakeCall(
         [callResult({structured: {endMarker: READ, requirements}})],
@@ -371,6 +373,7 @@ describe('buildBrief', () => {
       );
       expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q4', 'Q6']);
       expect(brief.sources.issues).toEqual([7]);
+      expect(brief.sources.contextOnlyIssues).toEqual([8, 9]);
       expect(effects.files.get(brief.briefFile)).not.toMatch(/issue #[89]/);
     });
 
