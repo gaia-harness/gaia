@@ -82,7 +82,7 @@ export const clearOfSecurity = (findings: readonly Finding[]): Finding[] => {
 };
 
 /**
- * A security finding is never deferred: a deferred one flagged as security
+ * A flagged security finding is never deferred: a deferred one flagged as security
  * reopens, so the security handling settles it.
  */
 export const reopenDeferredSecurity = (finding: Finding): void => {
@@ -90,7 +90,7 @@ export const reopenDeferredSecurity = (finding: Finding): void => {
 
   finding.outcome = 'open';
   delete finding.deferral;
-  finding.notes.push('deferred, then marked security: reopened');
+  finding.notes.push('deferred, then flagged security: reopened');
 };
 
 /**

@@ -28923,7 +28923,7 @@ var reopenDeferredSecurity = (finding) => {
   if (finding.outcome !== "deferred") return;
   finding.outcome = "open";
   delete finding.deferral;
-  finding.notes.push("deferred, then marked security: reopened");
+  finding.notes.push("deferred, then flagged security: reopened");
 };
 var markRunSecurity = (findings, set2) => {
   for (const finding of findings) {
