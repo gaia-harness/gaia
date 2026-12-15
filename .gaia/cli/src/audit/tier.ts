@@ -407,7 +407,8 @@ export const planTier = (
     : {prReviewedHead: seed.pr_reviewed_head}),
   };
 
-  // The prose tier runs no PR review, which a specialist request asks for.
+  // The prose tier runs no PR review, which a specialist or full-loop request
+  // asks for.
   if (
     route === 'default' &&
     seed.verdict === 'clean' &&

@@ -269,7 +269,8 @@ const fixReview = async (
 };
 
 // One review's findings through a fix and at most `maximumFixReviews` fix
-// reviews. Minors are recorded, never fixed (`runFix`).
+// reviews. Minors are recorded, never fixed (`runFix`), except the full loop's
+// authored ones.
 const boundedFix = async (
   flow: Flow,
   findings: readonly Finding[],

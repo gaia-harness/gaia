@@ -135,8 +135,8 @@ const settleUnfixedMinors = async (
   if (redirected.length > 0) await followMinorRedirects(flow, redirected);
 };
 
-// Records which findings each one is on the pull request's own lines, for the
-// comment, whether the run finished or stopped.
+// Records whether each non-security finding is on the pull request's own lines,
+// for the comment.
 const markAuthorship = (context: FlowContext, loop: LoopContext): void => {
   for (const finding of context.state.findings) {
     if (!finding.isSecurity) finding.isAuthored = loop.isAuthored(finding);

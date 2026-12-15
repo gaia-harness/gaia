@@ -25,7 +25,7 @@ export type DeferralCriterion = (typeof deferralCriteria)[number];
 export const deferralCriterionText = {
   1: 'a rare edge case, or it needs an unusual environment',
   2: 'the fix needs a design decision the issue did not make',
-  3: 'the fix reaches outside the pull request or into a protected or enforcement path',
+  3: 'the fix reaches past its scope budget, or into a protected path the unattended run may not edit',
   4: 'raised after the run had no fix round left, so fixing it would cost another audit run',
   5: "raised by the last fix review on an earlier finding's fix, with no fix review left to check its own",
 } as const satisfies Record<DeferralCriterion, string>;

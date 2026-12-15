@@ -1,7 +1,8 @@
 /**
- * What a fix may change. A Minor is recorded, not fixed. A Critical or Major
- * entry may change only its finding's file, the files that already named that
- * file (its tests and direct callers), a file its finding names, a file swept
+ * What a fix may change. Outside the full loop a Minor is recorded, not fixed.
+ * A Critical or Major entry may change only its finding's file, the files that
+ * already named that file (its tests and direct callers), a file its finding
+ * names, a file swept
  * for a shared name the entry renamed, its follow-through
  * (`fix-follow-through.ts`), the release companions (`fix-companions.ts`)
  * and, in the maintainer repository, a `linguist-generated` file when the fix

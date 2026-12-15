@@ -15,7 +15,7 @@ describe('driverDeferral', () => {
     ],
     ['a Minor whose fix reaches a protected path', 'protected', 'round', 3],
     [
-      'a Minor whose fix exceeds the pull request',
+      'a Minor whose fix exceeds its scope budget',
       'scope-exceeded',
       'round',
       3,

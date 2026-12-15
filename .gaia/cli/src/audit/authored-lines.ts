@@ -21,12 +21,13 @@ export const addedLineRanges = (diff: string): LineRange[] =>
 type FileDiff = undefined | {isChanged: boolean; ranges: LineRange[]};
 
 /**
- * A reader of authorship over `base...raisedAt`, so the audit's own fix
- * commits count as the pull request's lines. A finding with no line, or line 0, is
- * authored when its file changed. A sibling (a repeat in unchanged code) and a
- * PR-body finding are never authored. When the diff cannot be read the finding
- * counts as authored: that direction can only make the audit fix or defer
- * something it could have left as a residual, never the reverse. Rename
+ * A reader of authorship over `base...raisedAt` (HEAD when unset), so the
+ * audit's own fix commits count as the pull request's lines. A finding with no
+ * line, or line 0, is authored when its file changed. A sibling (a repeat in
+ * unchanged code) and a PR-body finding are never authored. When the diff
+ * cannot be read the finding counts as authored: that direction can only make
+ * the audit fix, defer or park on something it could have left as a residual,
+ * never the reverse. Rename
  * detection cannot see a path outside the `-- <file>` filter, so a moved file
  * reads as wholly added, which errs the same way.
  */
