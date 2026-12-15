@@ -15,6 +15,7 @@ import {
   settleAcceptedByDesign,
   settleAcceptedConflicts,
   settleAcceptedOverBudget,
+  settlingAccepts,
 } from './accept-settle.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
@@ -330,7 +331,7 @@ const lightRoute = async (
   // alone what a person accepted.
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  settleAcceptedByDesign(context.state.everyAccept ?? [], findings);
+  settleAcceptedByDesign(settlingAccepts(context.state), findings);
 
   if (
     findings.some(

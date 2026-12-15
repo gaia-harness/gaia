@@ -29749,6 +29749,13 @@ var buildBrief = async (input2, call) => {
 };
 
 // src/audit/accept-settle.ts
+var settlingAccepts = ({
+  everyAccept = [],
+  headAccepts = []
+}) => [
+  ...everyAccept.filter(({ finding }) => finding.isConflict !== true),
+  ...headAccepts.filter(({ finding }) => finding.isConflict === true)
+];
 var settleAccepted = (accepts, findings, { note, outcome }) => {
   for (const finding of findings) {
     const accept2 = finding.outcome === "open" && isCriticalOrMajor(finding) ? matchingAccept(accepts, finding) : void 0;
@@ -32937,7 +32944,7 @@ var resolvedOutcomes = /* @__PURE__ */ new Set([
 var isSettledOutsideRun = (context, finding) => (
   // An accept counts only once a flow settled the finding under it: one the fix
   // left open still needs the specialist audit's challenger to read the ruling.
-  (finding.outcome === "recorded" || finding.outcome === "scope-exceeded") && isAcceptedFinding(context.state.everyAccept ?? [], finding) || finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling")
+  (finding.outcome === "recorded" || finding.outcome === "scope-exceeded") && isAcceptedFinding(settlingAccepts(context.state), finding) || finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling")
 );
 var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome) && finding.isPrecedenceSettled !== true;
 var findingReasons = (unresolved, findings) => {
@@ -35124,7 +35131,7 @@ var lightRoute = async (flow, findings) => {
   const { context } = flow;
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  settleAcceptedByDesign(context.state.everyAccept ?? [], findings);
+  settleAcceptedByDesign(settlingAccepts(context.state), findings);
   if (findings.some(
     (finding) => isCriticalOrMajor(finding) && !isSettledOutsideRun(context, finding)
   )) {

@@ -7,6 +7,21 @@ import type {Acceptance} from './accept.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
+/**
+ * The accepts that may settle a finding: any head's, except a requirement
+ * conflict's, which counts only on the head it was recorded on.
+ */
+export const settlingAccepts = ({
+  everyAccept = [],
+  headAccepts = [],
+}: {
+  everyAccept?: readonly Acceptance[];
+  headAccepts?: readonly Acceptance[];
+}): Acceptance[] => [
+  ...everyAccept.filter(({finding}) => finding.isConflict !== true),
+  ...headAccepts.filter(({finding}) => finding.isConflict === true),
+];
+
 // Gives each open Critical or Major in `findings` that one of `accepts` settles
 // the outcome and note given.
 const settleAccepted = (

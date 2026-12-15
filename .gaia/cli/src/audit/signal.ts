@@ -1,3 +1,4 @@
+import {settlingAccepts} from './accept-settle.js';
 /**
  * Whether the specialist audit is offered after the default one: a changed
  * path in the merge base's `specialist` path class, an enforcement path, or
@@ -123,7 +124,7 @@ export const isSettledOutsideRun = (
   // An accept counts only once a flow settled the finding under it: one the fix
   // left open still needs the specialist audit's challenger to read the ruling.
   ((finding.outcome === 'recorded' || finding.outcome === 'scope-exceeded') &&
-    isAcceptedFinding(context.state.everyAccept ?? [], finding)) ||
+    isAcceptedFinding(settlingAccepts(context.state), finding)) ||
   (finding.outcome === 'recorded' &&
     (finding.isSibling === true || finding.source === 'sibling'));
 

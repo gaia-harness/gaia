@@ -191,6 +191,16 @@ describe('the light route', () => {
     // The harness's fix marks every finding it is handed `fixed`.
     expect(run.context.state.findings[0]?.outcome).toBe('recorded');
   });
+
+  test('switches to specialist when the only accept of a conflict was on an earlier head', async () => {
+    const run = harness({reviews: {review: [MAJOR]}, route: 'light'});
+
+    run.context.state.everyAccept = [conflictAccept()];
+    run.context.state.headAccepts = [];
+    await runFlow(run.context, run.steps);
+
+    expect(run.context.state.route).toBe('specialist');
+  });
 });
 
 describe('the specialist route', () => {

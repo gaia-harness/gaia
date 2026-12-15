@@ -180,8 +180,8 @@ const isCitationResolvable = (
 /**
  * Whether `text` cites a `file:line` that resolves at HEAD, the bar for a
  * refute no person reviews. A bare basename in `text` resolves through the
- * one file `elsewhere` (the whole reply) cites for it, or, when it cites none,
- * through the one tracked file of that name.
+ * one file `elsewhere` (the whole reply) names for it, with or without a
+ * line, or, when it names none, through the one tracked file of that name.
  */
 export const citesResolvableFileLine = (
   context: FlowContext,
