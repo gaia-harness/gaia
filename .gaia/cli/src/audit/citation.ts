@@ -58,8 +58,9 @@ const relativeTo = (context: FlowContext, file: string): string =>
     file.slice(context.root.length + 1)
   : file.replace(/^\.\//, '');
 
-// A bare basename the same reply also cites by one full path stands for that
-// path, even when other tracked files share the name: the reply said which.
+// A bare basename the same reply also cites by one repository path stands for
+// that path, even when other tracked files share the name: the reply said
+// which. A path outside the audited tree names nothing here.
 const pathNamedElsewhere = (
   context: FlowContext,
   name: string,
@@ -68,27 +69,22 @@ const pathNamedElsewhere = (
   const candidates = new Set(
     citedFileLines(elsewhere)
       .map(({file}) => relativeTo(context, file))
-      .filter((path) => path.endsWith(`/${name}`))
+      .filter(
+        (path) =>
+          path.endsWith(`/${name}`) &&
+          !path.startsWith('/') &&
+          !path.startsWith('~')
+      )
   );
 
   return candidates.size === 1 ? [...candidates][0] : undefined;
 };
 
-// Whether `file` is a regular tracked file at HEAD with at least `line`
-// lines. A path outside the audited tree (`~/`, another absolute path), a
-// directory, a symlink or an empty file cannot hold the cited line.
-const isCitationResolvable = (
+const isTrackedLine = (
   context: FlowContext,
-  {file, line}: {file: string; line: number},
-  elsewhere: string
+  relative: string,
+  line: number
 ): boolean => {
-  const written = relativeTo(context, file);
-  const relative =
-    written === '' || written.includes('/') || written.startsWith('~') ?
-      written
-    : (pathNamedElsewhere(context, written, elsewhere) ??
-      resolveBasename(context, written));
-
   if (
     relative === '' ||
     relative.startsWith('/') ||
@@ -120,6 +116,30 @@ const isCitationResolvable = (
     shown.exitCode === 0 &&
     shown.stdout !== '' &&
     line <= shown.stdout.replace(/\n$/, '').split('\n').length
+  );
+};
+
+// Whether `file` is a regular tracked file at HEAD with at least `line`
+// lines. A path outside the audited tree (`~/`, another absolute path), a
+// directory, a symlink or an empty file cannot hold the cited line. A bare
+// basename tries the path the reply names for it first, then the one tracked
+// file of that name.
+const isCitationResolvable = (
+  context: FlowContext,
+  {file, line}: {file: string; line: number},
+  elsewhere: string
+): boolean => {
+  const written = relativeTo(context, file);
+
+  if (written === '' || written.includes('/') || written.startsWith('~')) {
+    return isTrackedLine(context, written, line);
+  }
+
+  const named = pathNamedElsewhere(context, written, elsewhere);
+
+  return (
+    (named !== undefined && isTrackedLine(context, named, line)) ||
+    isTrackedLine(context, resolveBasename(context, written), line)
   );
 };
 
@@ -162,7 +182,7 @@ export const requireCitation = (
     isCutMidToken ? detail.slice(0, detail.lastIndexOf(' ') + 1) : detail
   );
 
-  if (citesResolvableFileLine(context, shown)) return reply;
+  if (citesResolvableFileLine(context, shown, reply)) return reply;
 
   return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdict.line}`;
 };

@@ -467,6 +467,8 @@ export const runFlow = async (
     routed.route === 'light' && (await lightRoute(flow, findings));
 
   if (!isLightDone) {
+    // A carried finding skips the challengers, not the fix.
+    settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
     await challenge(flow, unjudged(context, findings));
     await boundedFix(flow, findings, {
       label: 'review',

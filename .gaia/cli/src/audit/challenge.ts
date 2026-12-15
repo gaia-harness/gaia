@@ -179,7 +179,7 @@ export const applyChallengerReply = (
  * it, so the judge and the record say so rather than show a verdict. The judge
  * reads the mark when it rules at the bound: the specialist route tries a fix
  * first, since one that holds needs no ruling, and the default route, with no
- * judge, parks on it.
+ * judge at the bound, parks on it or, unattended, escalates.
  */
 const markNotChallenged = (context: FlowContext, finding: Finding): void => {
   finding.challenger = 'not-challenged';

@@ -28842,13 +28842,13 @@ var resolveBasename = (context, name) => {
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
 var pathNamedElsewhere = (context, name, elsewhere) => {
   const candidates = new Set(
-    citedFileLines(elsewhere).map(({ file: file2 }) => relativeTo(context, file2)).filter((path162) => path162.endsWith(`/${name}`))
+    citedFileLines(elsewhere).map(({ file: file2 }) => relativeTo(context, file2)).filter(
+      (path162) => path162.endsWith(`/${name}`) && !path162.startsWith("/") && !path162.startsWith("~")
+    )
   );
   return candidates.size === 1 ? [...candidates][0] : void 0;
 };
-var isCitationResolvable = (context, { file: file2, line }, elsewhere) => {
-  const written = relativeTo(context, file2);
-  const relative = written === "" || written.includes("/") || written.startsWith("~") ? written : pathNamedElsewhere(context, written, elsewhere) ?? resolveBasename(context, written);
+var isTrackedLine = (context, relative, line) => {
   if (relative === "" || relative.startsWith("/") || relative.startsWith("~") || line < 1) {
     return false;
   }
@@ -28867,6 +28867,14 @@ var isCitationResolvable = (context, { file: file2, line }, elsewhere) => {
   );
   return shown.exitCode === 0 && shown.stdout !== "" && line <= shown.stdout.replace(/\n$/, "").split("\n").length;
 };
+var isCitationResolvable = (context, { file: file2, line }, elsewhere) => {
+  const written = relativeTo(context, file2);
+  if (written === "" || written.includes("/") || written.startsWith("~")) {
+    return isTrackedLine(context, written, line);
+  }
+  const named = pathNamedElsewhere(context, written, elsewhere);
+  return named !== void 0 && isTrackedLine(context, named, line) || isTrackedLine(context, resolveBasename(context, written), line);
+};
 var citesResolvableFileLine = (context, text, elsewhere = "") => citedFileLines(text).slice(0, MAX_CITATIONS_CHECKED).some((citation) => isCitationResolvable(context, citation, elsewhere));
 var requireCitation = (context, reply) => {
   const verdict = findVerdict(reply, challengerKeywords);
@@ -28877,7 +28885,7 @@ var requireCitation = (context, reply) => {
   const shown = firstSentence(
     isCutMidToken ? detail.slice(0, detail.lastIndexOf(" ") + 1) : detail
   );
-  if (citesResolvableFileLine(context, shown)) return reply;
+  if (citesResolvableFileLine(context, shown, reply)) return reply;
   return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdict.line}`;
 };
 
@@ -34129,7 +34137,12 @@ var standingDecision = (context, { finding, isConflict }, reply) => {
     return "park";
   }
   if (isConflict && decision === "refute") return "refute";
-  if (decision === "refute" && !citesResolvableFileLine(context, reply.evidence ?? "")) {
+  if (decision === "refute" && !citesResolvableFileLine(
+    context,
+    reply.evidence ?? "",
+    `${reply.evidence ?? ""}
+${reply.reasoning ?? ""}`
+  )) {
     return "park";
   }
   if (decision === "refute" && citedFileLines(reply.reasoning ?? "").length > 0 && !citesResolvableFileLine(
@@ -35131,6 +35144,7 @@ var runFlow = async (context, steps = flowSteps) => {
   context.state.reviewedHead = context.preAuditHead;
   const isLightDone = routed.route === "light" && await lightRoute(flow, findings);
   if (!isLightDone) {
+    settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
     await challenge(flow, unjudged(context, findings));
     await boundedFix(flow, findings, {
       label: "review",

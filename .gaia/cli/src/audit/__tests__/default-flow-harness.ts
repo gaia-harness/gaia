@@ -115,15 +115,17 @@ export const harness = (
     runWorthiness: async () => {
       log.push('worthiness');
     },
-    // Like signal.ts: a non-security Critical or Major not fixed or refuted
-    // fires the offer, so a refute or downgrade can lower it.
+    // A reduced signal.ts: a non-security Critical or Major not fixed,
+    // refuted or settled by the brief fires the offer, so a refute or
+    // downgrade can lower it.
     specialistAuditSignal: (_context, findings) => {
       const unresolved = findings.filter(
         (entry) =>
           !entry.isSecurity &&
           (entry.severity === 'Critical' || entry.severity === 'Major') &&
           entry.outcome !== 'fixed' &&
-          entry.outcome !== 'refuted'
+          entry.outcome !== 'refuted' &&
+          entry.refutation?.by !== 'Requirements'
       );
       const allReasons = [
         ...reasons,

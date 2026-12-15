@@ -166,7 +166,11 @@ const standingDecision = (
 
   if (
     decision === 'refute' &&
-    !citesResolvableFileLine(context, reply.evidence ?? '')
+    !citesResolvableFileLine(
+      context,
+      reply.evidence ?? '',
+      `${reply.evidence ?? ''}\n${reply.reasoning ?? ''}`
+    )
   ) {
     return 'park';
   }
