@@ -159,7 +159,7 @@ archive_run_folder() {
     # With no stamp, `audit/` may be the run folder of a branch named
     # `<folder>/audit`, so its files are not this folder's to archive.
     if [ -n "$newest" ] && [ "${#loose[@]}" -gt 0 ]; then
-      archive_into "$destination_folder/audit-files.$newest.tar.gz" "$audit_folder" "${loose[@]}" || failed=1
+      archive_into "$destination_folder/audit-files.$newest.tar.gz" "$audit_folder" ${loose[@]+"${loose[@]}"} || failed=1
     fi
   fi
   return "$failed"
