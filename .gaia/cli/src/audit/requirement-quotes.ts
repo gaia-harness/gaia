@@ -50,8 +50,18 @@ const MINIMUM_QUOTE_WORDS = 3;
 export const collapseWhitespace = (text: string): string =>
   text.replaceAll(/\s+/gu, ' ').trim();
 
-// A distiller copying a span may straighten typographic quotes and dashes or
-// change a letter's case; none of those changes what the words say.
+/** One line, as `brief.md` prints a requirement: U+0085 is a break `\s` misses. */
+export const oneLine = (text: string): string =>
+  collapseWhitespace(text.replaceAll('\u0085', ' '));
+
+// Scripts written without spaces between words. The distiller input breaks a
+// long line where it must, so a copied span can hold a break its source lacks.
+const SPACELESS = String.raw`[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]`;
+const SPACELESS_GAP = new RegExp(`(?<=${SPACELESS}) (?=${SPACELESS})`, 'gu');
+
+// A distiller copying a span may straighten typographic quotes and dashes,
+// change a letter's case, or keep a line break the input added between two
+// characters of a spaceless script; none of those changes what the words say.
 const foldForMatch = (text: string): string =>
   collapseWhitespace(
     text
@@ -60,7 +70,7 @@ const foldForMatch = (text: string): string =>
       .replaceAll(/[“”„‟″]/gu, '"')
       .replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, '-')
       .toLowerCase()
-  );
+  ).replaceAll(SPACELESS_GAP, '');
 
 // Word segmentation, not spaces, finds words, so a script written without
 // spaces between words (Chinese, Japanese, Thai) is counted and bounded too.

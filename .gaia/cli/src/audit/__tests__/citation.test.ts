@@ -216,6 +216,16 @@ describe('requireCitation', () => {
         isStands(requireCitation(context, 'REFUTED: the guard at b.ts:40.'))
       ).toBe(true);
     });
+
+    test.each(['./b.ts:40', '/tree/b.ts:40'])(
+      'an explicit top-level path %s is looked up as written',
+      (cited) => {
+        const {context} = contextWith(shared, Object.keys(shared));
+        const reply = `REFUTED: the guard at ${cited} rejects it.`;
+
+        expect(requireCitation(context, reply)).toBe(reply);
+      }
+    );
   });
 
   test('a basename only a root file has resolves to it', () => {

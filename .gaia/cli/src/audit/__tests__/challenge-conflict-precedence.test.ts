@@ -40,6 +40,33 @@ describe("a requirement conflict: what settles it by the brief's precedence", ()
     });
   });
 
+  test('a precedence requirement holding a line break settles the conflict when the refute quotes it as the brief prints it', async () => {
+    const {context} = conflictContext(
+      [
+        '- R1 (pr body): names are kept as typed',
+        '- R2 (pr body): names are trimmed',
+        `- R3 (pr body): ${PRECEDENCE}`,
+      ],
+      {
+        approach: '',
+        decision: 'refute',
+        evidence: `R3 says: ${PRECEDENCE}`,
+        reasoning: 'R3 states R2 wins.',
+      }
+    );
+
+    context.state.requirements[2] = {
+      id: 'R3',
+      source: 'pr body',
+      text: 'when R1 and R2\ndisagree,  R2 wins',
+    };
+
+    const target = finding('r#1', 'Major');
+
+    expect(await challengeSettling(context, target)).toBeUndefined();
+    expect(target.outcome).toBe('disputed');
+  });
+
   test('a refute whose evidence quotes no line of the brief parks', async () => {
     const {context} = conflictContext(
       [

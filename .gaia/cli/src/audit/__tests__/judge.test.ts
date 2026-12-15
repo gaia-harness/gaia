@@ -259,13 +259,26 @@ describe('judgeFinding', () => {
     expect(context.state.rulings[0]?.text).toMatch(/\(asked park\)\. x{600}$/);
   });
 
-  test('a call that failed parks whatever ruling its output holds', async () => {
-    const {ruling} = await judge({
-      ...ruled('redirect', {approach: 'validate in the parser'}),
+  test('a call that failed parks and publishes none of its partial output', async () => {
+    const {context, ruling} = await judge({
+      ...ruled('redirect', {
+        approach: 'validate in the parser',
+        evidence: 'partial evidence at src/b.ts:4',
+        reasoning: 'partial reasoning',
+      }),
       isOk: false,
     });
 
-    expect(ruling).toMatchObject({asked: 'redirect', decision: 'park'});
+    expect(ruling).toEqual({
+      approach: '',
+      asked: 'none',
+      decision: 'park',
+      evidence: '',
+      reasoning: 'the judge call failed',
+    });
+    expect(context.state.rulings[0]?.text).toBe(
+      'Judge on review-1#1 (src/a.ts:12): park (asked none). the judge call failed'
+    );
   });
 
   test('a rate limit interrupts', async () => {

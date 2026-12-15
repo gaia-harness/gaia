@@ -139,7 +139,9 @@ const isCitationResolvable = (
 ): boolean => {
   const written = relativeTo(context, file);
 
-  if (written === '' || written.includes('/') || written.startsWith('~')) {
+  // Bare-ness is read from the token as the reply wrote it: `./name` or an
+  // absolute path into the tree names one file, not any file of that name.
+  if (written === '' || file.includes('/') || file.startsWith('~')) {
     return isTrackedLine(context, written, line);
   }
 

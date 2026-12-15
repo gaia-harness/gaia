@@ -2,14 +2,18 @@ import path from 'node:path';
 import type {Effects} from './effects.js';
 import type {QuotedRequirement, QuoteRedaction} from './requirement-quotes.js';
 
+// One local hook run on a short text; past this it counts as unchecked.
+const SECRET_HOOK_TIMEOUT_SECONDS = 30;
+
 /** What a redacted text or quote reads as. */
 export const REDACTED = '[redacted: held a secret]';
 
 /**
  * Replaces any requirement text or quote the secret-write hook would refuse to
  * write, so a key pasted into a prompt never reaches the PR comment. A hook
- * that cannot run redacts too: posting an unchecked line is the unsafe
- * direction. `onQuoteRedacted` hears why each quote was redacted.
+ * that cannot run, or runs past its timeout, redacts too: posting an
+ * unchecked line is the unsafe direction. `onQuoteRedacted` hears why each
+ * quote was redacted.
  */
 export const redactSecrets = (
   effects: Effects,
@@ -31,7 +35,11 @@ export const redactSecrets = (
       tool_input: {content, file_path: 'brief.md'},
       tool_name: 'Write',
     });
-    const checked = effects.run('bash', [hook], {cwd: root, input: payload});
+    const checked = effects.run('bash', [hook], {
+      cwd: root,
+      input: payload,
+      timeoutSeconds: SECRET_HOOK_TIMEOUT_SECONDS,
+    });
 
     if (checked.exitCode !== 0) return 'unchecked';
 

@@ -20,7 +20,7 @@ import {AuditStop} from './model.js';
 import {REDACTED, redactSecrets} from './redact-secrets.js';
 import type {QuotedRequirement, QuoteDrop} from './requirement-quotes.js';
 import {
-  collapseWhitespace,
+  oneLine,
   trackedFileReader,
   withQuotedSources,
 } from './requirement-quotes.js';
@@ -117,12 +117,13 @@ const captureRow = (row: z.infer<typeof captureRowSchema>): CaptureRow => {
   const answer =
     typeof row.answer === 'string' ? row.answer : JSON.stringify(row.answer);
   const notes = row.notes === undefined ? '' : `\nNotes: ${row.notes}`;
+  const written = [answer, row.notes].filter((text) => text !== undefined);
 
   return {
     kind: row.kind,
     text: `Question: ${row.question ?? ''}\nAnswer: ${answer}${notes}`,
     ts: row.ts,
-    userTexts: row.notes === undefined ? [answer] : [answer, row.notes],
+    userTexts: written.length === 0 ? [row.text ?? ''] : written,
   };
 };
 
@@ -212,10 +213,6 @@ const readPullRequest = (
 
   return {description: stripGaiaSpans(parsed.body ?? ''), issues, leftOut};
 };
-
-// U+0085 is a line break that `\s` does not match.
-const oneLine = (text: string): string =>
-  collapseWhitespace(text.replaceAll('\u0085', ' '));
 
 /**
  * One requirement as the brief lists it, its quote on the indented line below.

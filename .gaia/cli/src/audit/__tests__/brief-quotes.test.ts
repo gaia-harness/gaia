@@ -31,7 +31,12 @@ const world = ({
   prompts = [],
   tracked = {},
 }: {
-  answers?: readonly {answer: string; question: string}[];
+  answers?: readonly {
+    answer?: string;
+    notes?: string;
+    question: string;
+    text?: string;
+  }[];
   description?: string;
   issues?: Readonly<Record<number, Issue>>;
   prompt?: string;
@@ -325,6 +330,35 @@ describe('buildBrief: the quote check', () => {
     ]);
   });
 
+  test('a secret hook that never exits is stopped at a bounded timeout and drops each quoted requirement as unchecked', async () => {
+    const effects = world({prompts: ['Keep the merge gate strict and fast.']});
+    const {run} = effects;
+
+    // A run with no deadline never returns.
+    effects.run = (command, args, options) => {
+      if (command !== 'bash') return run(command, args, options);
+
+      if (options?.timeoutSeconds === undefined) {
+        throw new Error('the secret hook never exits');
+      }
+
+      return {
+        exitCode: 124,
+        stderr: `timed out after ${options.timeoutSeconds}s`,
+        stdout: '',
+      };
+    };
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: 'merge gate strict', source: 'prompt', text: 'a'},
+    ]);
+
+    expect(brief.requirements).toEqual([]);
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q1', reason: 'quote not checked for a secret'},
+    ]);
+  });
+
   test('a distiller prompt that never asks for a quote drops nothing for lacking one', async () => {
     const effects = world({
       prompt: 'Read {{INPUT_FILE}} whole.',
@@ -377,15 +411,16 @@ describe('buildBrief: context-only issue text and the capture budget', () => {
     expect(captureSection(withIssues)).toBe(captureSection(without));
     expect(inputOf(withIssues).length).toBeLessThanOrEqual(600_000);
     expect(inputOf(withIssues)).toMatch(
-      /> \(\d+ characters of this issue were left out to fit the input cap\.\)/
+      /> \(\d+ UTF-16 code units of this issue were left out to fit the input cap\.\)/
     );
     expect(inputOf(withIssues)).toContain(
-      '# context-only issue #10: Context 10'
+      '(2 context-only issues were left out to fit the input cap.)'
     );
+    expect(crowded.sources.contextOnlyIssues).toEqual([8, 9, 10]);
   });
 
-  test('the cut note counts the characters left out, as the input cap does, not the graphemes', async () => {
-    // Each emoji is one grapheme but two characters.
+  test('the cut note counts the UTF-16 code units left out, as the input cap does, and names that unit', async () => {
+    // Each emoji is one grapheme but two UTF-16 code units.
     const body = '\u{1F600}'.repeat(60_000);
     const effects = world({
       issues: {8: {body, isWriter: false, title: 'Context 8'}},
@@ -396,7 +431,7 @@ describe('buildBrief: context-only issue text and the capture budget', () => {
 
     const distillerInput = inputOf(effects);
     const leftOut = Number(
-      /> \((\d+) characters of this issue were left out/.exec(
+      /> \((\d+) UTF-16 code units of this issue were left out/.exec(
         distillerInput
       )?.[1]
     );
@@ -404,6 +439,30 @@ describe('buildBrief: context-only issue text and the capture budget', () => {
 
     expect(kept).toBeGreaterThan(0);
     expect(kept * 2 + leftOut).toBe(body.length);
+  });
+
+  test('many context-only issues past the reserve add nothing past it in total, and the left-out ones are still listed', async () => {
+    const small = Object.fromEntries(
+      Array.from({length: 100}, (_, index) => [
+        index + 9,
+        {body: 'context', isWriter: false, title: 'x'.repeat(250)},
+      ])
+    );
+    const without = world({prompts});
+    const withIssues = world({issues: {8: largeIssue(8), ...small}, prompts});
+
+    await distill(without, []);
+    const crowded = await distill(withIssues, []);
+
+    // The context-only reserve: 10,000 tokens at four characters each.
+    expect(
+      inputOf(withIssues).length - inputOf(without).length
+    ).toBeLessThanOrEqual(40_000);
+    expect(inputOf(withIssues)).toContain('# context-only issue #8: Context 8');
+    expect(inputOf(withIssues)).toMatch(
+      /\(\d+ context-only issues were left out to fit the input cap\.\)/
+    );
+    expect(crowded.sources.contextOnlyIssues).toHaveLength(101);
   });
 });
 
@@ -470,6 +529,48 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
 
     expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q2']);
   });
+
+  test('a quote in a script without spaces matches across the break that splits its long line in the input', async () => {
+    // Twenty-four code points, so the input's 1,000-code-point line break
+    // falls inside the forty-second copy.
+    const sentence =
+      '\u30ED\u30B0\u30A4\u30F3\u753B\u9762\u306B\u30D1\u30B9\u30EF\u30FC\u30C9\u518D\u8A2D\u5B9A\u30EA\u30F3\u30AF\u3092\u8FFD\u52A0\u3057\u3066\u3002';
+    const breakAt = 1000 % sentence.length;
+    // The sentence as the distiller copies it from the input.
+    const quote = `${sentence.slice(0, breakAt)}\n${sentence.slice(breakAt)}`;
+    const effects = world({prompts: [sentence.repeat(50)]});
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote, source: 'prompt', text: 'a'},
+    ]);
+
+    expect(inputOf(effects)).toContain(quote);
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+  });
+
+  test.each([
+    ['only notes', {notes: 'Keep the merge gate strict.'}],
+    ['no answer or notes', {text: 'Keep the merge gate strict.'}],
+  ])(
+    'an answer row with %s is quoted from what the user wrote',
+    async (_name, fields) => {
+      const effects = world({
+        answers: [{question: 'Anything else to add?', ...fields}],
+      });
+
+      const brief = await distill(effects, [
+        {
+          id: 'Q1',
+          quote: 'Keep the merge gate strict',
+          source: 'answer',
+          text: 'a',
+        },
+        {id: 'Q2', quote: 'Anything else to add', source: 'answer', text: 'b'},
+      ]);
+
+      expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+    }
+  );
 
   test("an answer source counts only for the user's answer and notes, never the question Claude asked", async () => {
     const effects = world({
