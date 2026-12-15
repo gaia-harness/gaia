@@ -3,11 +3,15 @@ import {applyChallengerReply, settleDispute} from '../challenge.js';
 import type {Finding, FlowContext} from '../state.js';
 import type {Spec} from './challenge-fixtures.js';
 import {
+  callResult,
   finding,
   flowContext,
+  flush,
   rateLimitedCall,
   replyingCall,
+  withPrompts,
 } from './challenge-fixtures.js';
+import {fakeEffects} from './fake-effects.js';
 
 const dispute = async (
   reply: string,
@@ -69,6 +73,7 @@ describe('settleDispute', () => {
       by: 'Requirements',
       reason: '"Q3: allow it"',
     });
+    expect(target.isPrecedenceSettled).toBeUndefined();
   });
 
   test('BRIEF-SILENT on a challenger-confirmed Major leaves it open for the judge', async () => {
@@ -79,6 +84,17 @@ describe('settleDispute', () => {
     expect(target.outcome).toBe('open');
     expect(target.question).toBeUndefined();
   });
+
+  test.each(['not-challenged', 'requirement-conflict'] as const)(
+    'BRIEF-SILENT on a %s Major leaves it open',
+    async (challenger) => {
+      const target = finding('r#1', 'Major', {challenger});
+
+      await dispute('BRIEF-SILENT: needs a rule', target);
+
+      expect(target.outcome).toBe('open');
+    }
+  );
 
   test('BRIEF-SILENT on a challenger-downgraded Major leaves it open for the judge', async () => {
     const target = finding('r#1', 'Major', {challenger: 'downgrade'});
@@ -103,13 +119,64 @@ describe('settleDispute', () => {
     expect(unchallenged.outcome).toBe('recorded');
   });
 
-  test('a rate limit interrupts', async () => {
-    await expect(
-      settleDispute(
-        flowContext(rateLimitedCall),
-        finding('r#1', 'Major'),
-        'why'
-      )
-    ).rejects.toMatchObject({verdict: 'interrupted'});
+  test('a second rate limit interrupts', async () => {
+    const effects = withPrompts(fakeEffects());
+    const running = settleDispute(
+      flowContext(rateLimitedCall, effects),
+      finding('r#1', 'Major'),
+      'why'
+    );
+
+    await flush();
+    effects.advance(60_000);
+
+    await expect(running).rejects.toMatchObject({verdict: 'interrupted'});
   });
+
+  test('a dispute call that fails once is retried and its second verdict applies', async () => {
+    const results = [
+      callResult({isOk: false, result: 'BRIEF-CONTRADICTS: "allow it"'}),
+      callResult({result: 'BRIEF-SILENT: needs a rule'}),
+    ];
+    const target = finding('r#1', 'Major', {
+      challenger: 'stands',
+      outcome: 'disputed',
+    });
+
+    await settleDispute(
+      flowContext(async () => results.shift() ?? callResult({})),
+      target,
+      'out of scope'
+    );
+
+    expect(target.outcome).toBe('open');
+    expect(target.refutation).toBeUndefined();
+  });
+
+  test.each([
+    ['Major', 'open'],
+    ['Minor', 'recorded'],
+  ] as const)(
+    'a dispute call that fails twice is no verdict: a %s is left %s and marked not settled',
+    async (severity, outcome) => {
+      const results = [
+        callResult({isOk: false, result: 'BRIEF-CONTRADICTS: "allow it"'}),
+        callResult({result: ''}),
+      ];
+      const target = finding('r#1', severity, {outcome: 'disputed'});
+
+      await settleDispute(
+        flowContext(async () => results.shift() ?? callResult({})),
+        target,
+        'out of scope'
+      );
+
+      expect(target.outcome).toBe(outcome);
+      expect(target.refutation).toBeUndefined();
+      expect(target.question).toBeUndefined();
+      expect(target.notes).toEqual([
+        'dispute: out of scope; brief: not settled: the dispute call failed twice',
+      ]);
+    }
+  );
 });

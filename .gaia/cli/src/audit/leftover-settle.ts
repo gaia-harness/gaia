@@ -1,11 +1,16 @@
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
-import {publicName} from './challenge.js';
+import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
-import {markRunSecurity, runSecuritySet} from './run-security.js';
+import {
+  isSecurityHeldConflict,
+  markRunSecurity,
+  runSecuritySet,
+} from './run-security.js';
+import type {RunSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
@@ -49,30 +54,41 @@ export const parkOnScopeExceeded = (
   );
 };
 
-const isStanding = (finding: Finding): boolean =>
+const isLeftOpen = (finding: Finding, set: RunSecuritySet): boolean =>
+  isCriticalOrMajor(finding) &&
+  (finding.outcome === 'open' || isSecurityHeldConflict(finding, set));
+
+const isStanding = (finding: Finding, set: RunSecuritySet): boolean =>
   finding.discardedTestTargets !== undefined ||
+  isLeftOpen(finding, set) ||
   (isCriticalOrMajor(finding) &&
-    (finding.outcome === 'open' ||
-      finding.outcome === 'protected' ||
-      finding.outcome === 'scope-exceeded'));
+    (finding.outcome === 'protected' || finding.outcome === 'scope-exceeded'));
 
 /**
  * What a person may accept after a park that stopped on `stopping`: accepting
  * all of it stops the park, so it also holds every other Critical or Major
  * still standing, which the throw that parked never named. A park that named
  * none offers nothing. A scope-exceeded one `accepts` already settles is not
- * standing: an earlier head's accept would otherwise be asked for again.
+ * standing: an earlier head's accept would otherwise be asked for again. A
+ * requirement-conflict park offers only its conflicts: accepting them reruns
+ * the whole flow (`acceptedPark`), which fixes or parks on the rest.
  */
 export const acceptableStopping = (
   stopping: readonly Finding[],
   findings: readonly Finding[],
-  accepts: readonly Acceptance[] = []
+  {
+    accepts = [],
+    isConflictPark = false,
+  }: {accepts?: readonly Acceptance[]; isConflictPark?: boolean} = {}
 ): readonly Finding[] => {
   if (stopping.length === 0) return [];
 
+  if (isConflictPark) return stopping;
+
+  const set = runSecuritySet(findings);
   const standing = findings.filter(
     (finding) =>
-      isStanding(finding) &&
+      isStanding(finding, set) &&
       !(
         finding.outcome === 'scope-exceeded' &&
         isAcceptedFinding(accepts, finding)
@@ -116,15 +132,22 @@ const parkOnStanding = (context: FlowContext): void => {
     )
   );
 
-  const leftOpen = context.state.findings.filter(
-    (finding) => finding.outcome === 'open' && isCriticalOrMajor(finding)
+  const set = runSecuritySet(context.state.findings);
+  const leftOpen = context.state.findings.filter((finding) =>
+    isLeftOpen(finding, set)
   );
-  const [first] = leftOpen;
+  // The reason names one finding, so it names one no challenger ruled on
+  // when there is one: that is what a person needs to know first.
+  const first =
+    leftOpen.find((finding) => finding.challenger === 'not-challenged') ??
+    leftOpen[0];
+  const unchallenged =
+    first?.challenger === 'not-challenged' ? ` (${NOT_CHALLENGED_TEXT})` : '';
 
   if (first !== undefined) {
     throw new AuditStop(
       'parked',
-      `a confirmed ${first.severity} was left open: ${publicName(first)}`,
+      `a confirmed ${first.severity} was left open: ${publicName(first)}${unchallenged}`,
       leftOpen
     );
   }
@@ -162,6 +185,7 @@ export const settleLeftovers = (context: FlowContext): void => {
   // A refutation since the last add can end a file's cover; a mark left stale
   // here would drop the finding from the leftovers that publish shows as public.
   markRunSecurity(findings, runSecuritySet(findings));
+
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
 

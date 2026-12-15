@@ -67,6 +67,8 @@ export type AuditSummary = {
   head: string;
   /** No accept counts for this branch; see `AuditState`. */
   isAcceptUnavailable?: boolean;
+  /** A requirement conflict parked the run; see `AuditState`. */
+  isConflictPark?: boolean;
   /** The distiller failed; see `AuditState`. */
   isDistillationFailed?: boolean;
   /** The flow reached its end; see `AuditState`. */

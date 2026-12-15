@@ -581,6 +581,8 @@ export const fixer =
     options: {
       behaviors?: {behavior: string; kind: string}[];
       changes?: string[];
+      /** The top-level `changed_paths`, when it lists less than `changes`. */
+      declared?: string[];
       entries?: Entry[];
     } = {}
   ): ScriptedCall =>
@@ -593,7 +595,7 @@ export const fixer =
     effects.files.set(
       RESULT_FILE,
       JSON.stringify({
-        changed_paths: changes,
+        changed_paths: options.declared ?? changes,
         results: (
           options.entries ?? [{changed_paths: changes, disposition: 'fixed'}]
         ).map((entry) => ({finding_class: 'defect/review#1', ...entry})),
@@ -635,6 +637,10 @@ export const writer =
 
     return undefined;
   };
+
+/** The commits the fix made, as argv. */
+export const commits = (world: World): string[][] =>
+  world.runs.filter((argv) => argv[0] === 'git' && argv.includes('commit'));
 
 export const ranGateSteps = (world: World): string[] =>
   world.runs

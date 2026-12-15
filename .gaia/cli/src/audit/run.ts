@@ -13,7 +13,9 @@
  */
 import {
   settleAcceptedByDesign,
+  settleAcceptedConflicts,
   settleAcceptedOverBudget,
+  settlingAccepts,
 } from './accept-settle.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
@@ -25,6 +27,7 @@ import {
 import type {FixOutcome} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
+import {settleConflicts} from './judge.js';
 import {
   isProtectedCritical,
   parkOnLeftovers,
@@ -80,14 +83,16 @@ const confirmedForRepair = (
 ): Finding[] => confirmedFindings(withoutReportedSiblings(context, findings));
 
 // Settles what needs no ruling before the challengers, so none rules on a
-// sibling left alone or on a finding a person already accepted as over budget.
+// sibling left alone or on a finding a person already accepted as over budget
+// or as a requirement conflict.
 const challenge = async (
   {context, steps}: Flow,
   findings: readonly Finding[]
 ): Promise<void> => {
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  await steps.challengeFindings(context, findings);
+  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
+  await steps.challengeFindings(context, findings, {settleConflicts});
 };
 
 // `found` adds to a review's findings the ones its re-reports reopened (that fix
@@ -314,8 +319,8 @@ const prReviewPath = async (flow: Flow): Promise<void> => {
 };
 
 // A light review that raises a Critical or Major, other than an accepted one
-// or a recorded sibling, switches to the specialist route with the same
-// findings.
+// (a requirement conflict's accept counts only on its own head) or a recorded
+// sibling, switches to the specialist route with the same findings.
 const lightRoute = async (
   flow: Flow,
   findings: readonly Finding[]
@@ -326,7 +331,7 @@ const lightRoute = async (
   // alone what a person accepted.
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  settleAcceptedByDesign(context.state.everyAccept ?? [], findings);
+  settleAcceptedByDesign(settlingAccepts(context.state), findings);
 
   if (
     findings.some(
@@ -463,6 +468,8 @@ export const runFlow = async (
     routed.route === 'light' && (await lightRoute(flow, findings));
 
   if (!isLightDone) {
+    // A carried finding skips the challengers, not the fix.
+    settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
     await challenge(flow, unjudged(context, findings));
     await boundedFix(flow, findings, {
       label: 'review',

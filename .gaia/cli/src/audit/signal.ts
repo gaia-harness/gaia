@@ -8,6 +8,7 @@
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to them takes effect only once it merges.
  */
+import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import type {Effects} from './effects.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
@@ -128,14 +129,19 @@ export const isSettledOutsideRun = (
   // An accept counts only once a flow settled the finding under it: one the fix
   // left open still needs the specialist audit's challenger to read the ruling.
   ((finding.outcome === 'recorded' || finding.outcome === 'scope-exceeded') &&
-    isAcceptedFinding(context.state.everyAccept ?? [], finding)) ||
+    isAcceptedFinding(settlingAccepts(context.state), finding)) ||
   (finding.outcome === 'recorded' &&
     (finding.isSibling === true || finding.source === 'sibling'));
 
+// A requirement conflict the judge settled by the brief's quoted precedence
+// needs no specialist audit either; a fixer's dispute the brief settled still
+// does. A security finding is never settled that way: it fires by its own
+// count below.
 const isUnresolvedSevere = (finding: Finding): boolean =>
   !finding.isSecurity &&
   isCriticalOrMajor(finding) &&
-  !resolvedOutcomes.has(finding.outcome);
+  !resolvedOutcomes.has(finding.outcome) &&
+  finding.isPrecedenceSettled !== true;
 
 const findingReasons = (
   unresolved: readonly Finding[],

@@ -150,6 +150,18 @@ worktree_spelling() {
   [ -z "$(gaia_branch_members "main")" ]
 }
 
+@test "issue prints the number an ad-hoc branch leads with, or nothing" {
+  [ "$(gaia_branch_issue "fix/4225-claim-rule")" = "4225" ]
+  [ "$(gaia_branch_issue "worktree-fix+4225-claim-rule")" = "4225" ]
+  [ "$(gaia_branch_issue "$(gaia_branch_name adhoc --type fix --issue 77 --slug "x y")")" = "77" ]
+  [ -z "$(gaia_branch_issue "fix/claim-rule")" ]
+  [ -z "$(gaia_branch_issue "fix/4225")" ]
+  [ -z "$(gaia_branch_issue "chore/2026-09-20-0000")" ]
+  [ -z "$(gaia_branch_issue "feat/plan-024-x")" ]
+  [ -z "$(gaia_branch_issue "debt/2159-slug")" ]
+  [ -z "$(gaia_branch_issue "main")" ]
+}
+
 # ========== 6. minting ==========
 
 @test "name: each kind mints its canonical shape" {

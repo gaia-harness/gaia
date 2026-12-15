@@ -588,6 +588,23 @@ _gaia_reaper_refusal() {
   return 1
 }
 
+# gaia:maintainer-only:start
+# gaia_reaper_archive_runs <local-root> <relative-path>: with the row fields
+# loaded, archives the audit runs at or under a `runs` row directory; rc 0
+# for any other row or when nothing needs archiving, non-zero when the archive
+# fails (a write fails or a folder cannot be read).
+gaia_reaper_archive_runs() {
+  local found
+  [ "$_gaia_reaper_row_id" = runs ] || return 0
+  [ -d "$1/$2" ] && [ ! -L "$1/$2" ] || return 0
+  # A folder find cannot read may hide audit runs, so it fails the archive
+  # rather than reading as nothing to archive.
+  found="$(find -P "$1/$2" \( -type d -name audit -o -type f -name pr-review.json \) -print -quit 2>/dev/null)" || return 1
+  [ -n "$found" ] || return 0
+  bash "${BASH_SOURCE[0]%/*}/audit-run-archive.sh" "$1" "$2" >/dev/null 2>&1
+}
+# gaia:maintainer-only:end
+
 # gaia_reaper_safe_remove <local-root> <row-json> <relative-path>...: removes
 # each candidate that passes the checks above. A symlink is unlinked, never
 # followed. Directories and files go in one batched `rm -rf`. rc 0 always.
@@ -607,6 +624,15 @@ gaia_reaper_safe_remove() {
       continue
     fi
     target="$local_root/$relative"
+    # gaia:maintainer-only:start
+    # A run folder, or a prefix folder holding several, keeps the only raw
+    # audit outputs and pull request review records; archive them first, and
+    # keep the folder for a later pass when that fails.
+    if ! gaia_reaper_archive_runs "$local_root" "$relative"; then
+      printf 'refused %s: its audit runs could not be archived\n' "$relative"
+      continue
+    fi
+    # gaia:maintainer-only:end
     if [ -L "$target" ]; then
       if rm -f -- "$target" 2>/dev/null && [ ! -L "$target" ]; then
         printf 'removed %s\n' "$relative"
