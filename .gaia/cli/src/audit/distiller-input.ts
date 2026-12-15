@@ -99,7 +99,8 @@ const issueSection = ({
   isRequirementSource ?
     [`# issue #${number}: ${title}`, '', body, '']
   : [
-      `# context-only issue #${number}: ${title.replaceAll(/\s+/g, ' ')}`,
+      // `\s` misses U+0085, so the breaks are normalized first.
+      `# context-only issue #${number}: ${title.replaceAll(LINE_BREAK_PATTERN, '\n').replaceAll(/\s+/g, ' ')}`,
       '',
       ...quotedPieces(body),
       '',

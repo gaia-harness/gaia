@@ -29347,7 +29347,8 @@ var issueSection = ({
   number: number4,
   title
 }) => isRequirementSource ? [`# issue #${number4}: ${title}`, "", body, ""] : [
-  `# context-only issue #${number4}: ${title.replaceAll(/\s+/g, " ")}`,
+  // `\s` misses U+0085, so the breaks are normalized first.
+  `# context-only issue #${number4}: ${title.replaceAll(LINE_BREAK_PATTERN, "\n").replaceAll(/\s+/g, " ")}`,
   "",
   ...quotedPieces(body),
   ""
@@ -29570,15 +29571,33 @@ var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
     return isSafe ? requirement : { ...requirement, text: "[redacted: held a secret]" };
   });
 };
-var ISSUE_NUMBER_PATTERN = /#(\d+)/g;
-var withoutContextOnlySources = (requirements, context) => {
-  const sourceIssues = new Set(
-    context.issues.filter((issue2) => issue2.isRequirementSource).map((issue2) => issue2.number)
+var SOURCE_SEPARATOR_PATTERN = /[,;]| and /i;
+var PLAIN_SOURCE_PATTERN = /^(?:prompt|answer|message|pr description|file (?!.*(?:#|\bissues?\s*)\d).+)$/i;
+var ISSUE_SOURCE_PATTERN = /^issue #(\d+)$/i;
+var toWords = (text) => ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+var withoutContextOnlySources = (requirements, context, rows) => {
+  const writerIssues = context.issues.filter(
+    (issue2) => issue2.isRequirementSource
   );
+  const sourceIssues = new Set(writerIssues.map((issue2) => issue2.number));
+  const issueWords = (issue2) => toWords(`${issue2.title}
+${issue2.body}`);
+  const contextOnly = context.issues.filter((issue2) => !issue2.isRequirementSource).map(issueWords);
+  const trusted = [
+    ...rows.map((row) => toWords(row.text)),
+    toWords(context.description),
+    ...writerIssues.map(issueWords)
+  ];
+  const isTrustedLabel = (label) => {
+    const issue2 = ISSUE_SOURCE_PATTERN.exec(label);
+    return issue2 === null ? PLAIN_SOURCE_PATTERN.test(label) : sourceIssues.has(Number(issue2[1]));
+  };
+  const isCopiedFromContext = (text) => {
+    const words = toWords(text);
+    return words.trim() !== "" && contextOnly.some((issue2) => issue2.includes(words)) && !trusted.some((source) => source.includes(words));
+  };
   return requirements.filter(
-    ({ source }) => [...source.matchAll(ISSUE_NUMBER_PATTERN)].every(
-      ([, issueNumber]) => sourceIssues.has(Number(issueNumber))
-    )
+    ({ source, text }) => source.split(SOURCE_SEPARATOR_PATTERN).every((label) => isTrustedLabel(label.trim())) && !isCopiedFromContext(text)
   );
 };
 var requirementLine = ({ id, source, text }) => `- ${id} (${source}): ${text}`;
@@ -29678,7 +29697,7 @@ var buildBrief = async (input2, call) => {
     requirements = redactSecrets(
       effects,
       { machineryRoot, root },
-      withoutContextOnlySources(distilled, context)
+      withoutContextOnlySources(distilled, context, kept)
     );
   }
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
