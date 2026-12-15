@@ -6,7 +6,7 @@
 # verdict routing of the worthiness step. This suite pins:
 #
 #   - the late pass's one arm per route value, recommending a residual for a
-#     fix or delete;
+#     fix or delete where a rubric criterion holds, else a repair;
 #   - no file under .claude or .gaia/scripts runs the ledger writer with node;
 #   - maintainer-only markers balanced, and the verification command named
 #     only inside a marked block.
@@ -45,20 +45,19 @@ late_arm_present() {
 }
 
 # late_repairs_recommend_residual <file>: the late pass's fix and delete arm
-# recommends a residual, so a picker that takes the recommendation keeps the
-# clean round the last word; only a repair the human picks reaches a new
-# audit, and an unattended run settles a residual.
+# recommends a residual where a criterion holds, else a repair; only a repair
+# reaches a new audit, and an unattended run defers or parks, never repairs.
 late_repairs_recommend_residual() {
   local late bullet
   late=$(section_text "$1" "$H_LATE")
   [ -n "$late" ] || return 1
   bullet=$(grep -E '^- `fix`, `delete`:' <<<"$late") || return 1
   grep -qF -- '`Accept all as recommended (Recommended)` or `Revise`' <<<"$bullet" || return 1
-  grep -qF -- 'the recommendation to record it as a residual' <<<"$bullet" || return 1
-  grep -qF -- 'any test in an unattended run, takes `settle --as residual`' <<<"$bullet" || return 1
-  grep -qF -- 'the Fix step takes only the tests the human picked to repair' <<<"$bullet" || return 1
+  grep -qF -- 'its recommendation: a residual when a criterion holds, else a repair' <<<"$bullet" || return 1
+  grep -qF -- 'an unattended run defers each test whose criterion holds and parks once for the rest' <<<"$bullet" || return 1
+  grep -qF -- 'the Fix step takes only the tests left at a repair or picked to repair' <<<"$bullet" || return 1
   grep -qF -- 'the audit runs again' <<<"$bullet" || return 1
-  grep -qF -- 'and those settles run first' <<<"$bullet" || return 1
+  grep -qF -- 'and those deferrals run first' <<<"$bullet" || return 1
   grep -qF -- 'takes the File step like a `file` element, never a residual' <<<"$bullet" || return 1
   # Only the accept option may carry the label: strip it, then refuse any other.
   bullet=${bullet//'`Accept all as recommended (Recommended)`'/}
@@ -99,7 +98,7 @@ markers_balanced() {
 
 # ---------- late pass ----------
 
-@test "the late pass has one arm per route value and recommends a residual for a fix or delete" {
+@test "the late pass has one arm per route value and recommends a residual for a fix or delete where a criterion holds" {
   local arm
   for arm in "${LATE_ARMS[@]}"; do
     late_arm_present "$REF" "$arm" || return 1

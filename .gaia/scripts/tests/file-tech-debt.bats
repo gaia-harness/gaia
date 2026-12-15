@@ -990,13 +990,14 @@ run_fixture_file() {
 assert_refused_authored() {
   [ "$status" -eq 0 ]
   [ "$output" = refused-authored ]
-  [[ "$stderr" == *"fix on the branch"* ]]
-  [[ "$stderr" == *"accepted residual"* ]]
+  [[ "$stderr" == *"never waived"* ]]
+  grep -qF criterion <<<"$stderr"
+  [[ "$stderr" == *"Findings on lines the branch wrote"* ]]
   [ "$(jq -r '.outcome' "$OUTCOMES")" = refused-authored ]
   [ ! -s "$STUB/log" ]
 }
 
-@test "an authored line on a feature branch creates no issue and names both routes" {
+@test "an authored line on a feature branch creates no issue and names the section that disposes of it" {
   build_fixture
   git -C "$FIX" checkout -q feature
   make_finding '.line = 5'

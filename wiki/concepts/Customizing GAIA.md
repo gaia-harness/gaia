@@ -45,7 +45,7 @@ jq -r --arg path '<repo-relative path>' '.files[$path] // "adopter-owned"' .gaia
 | Statusline left side | `/setup-gaia` records the choice per machine | per-machine | [[Claude Integration]] (statusline paragraph), `.claude/skills/gaia/references/setup/statusline-left.md` | the statusline still shows GAIA's nudges |
 | Turn off the adoption ping | the `GAIA_TELEMETRY_PING_DISABLE` environment variable | per-machine | [[GAIA CLI#Adoption ping]] | none needed |
 
-Files with no adopter extension point, where the only change is an edit to an `owned` file: `.githooks/pre-commit` (a package changes what it runs through its own `package.json` scripts, which [[Pre-commit Hooks]] names), `.gaia/conventional-commits.json` ([[Naming Conventions]]), and the generator templates under `.gaia/cli/templates/` ([[CLI Scaffolding]]).
+Files with no adopter extension point, where the only change is an edit to an `owned` file: `.githooks/pre-commit` (a package changes what it runs through its own `package.json` scripts, which [[Pre-commit Hooks]] names), `.githooks/pre-push`, `.gaia/conventional-commits.json` ([[Naming Conventions]]), and the generator templates under `.gaia/cli/templates/` ([[CLI Scaffolding]]).
 
 Replacing `statusLine` in any settings file with a command that does not run `.gaia/statusline/gaia-statusline.sh` stops the GAIA nudges and the context readings the context checkpoint relies on; `statusline-left.md` (`## The routing warning`) says how to keep both.
 

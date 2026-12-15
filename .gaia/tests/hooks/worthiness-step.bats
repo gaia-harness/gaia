@@ -387,6 +387,64 @@ reset_verdict_state() {
   [ "$(state_checksum)" = "$before" ]
 }
 
+@test "a deferral records its criterion in its reason; defer refuses a missing criterion or one outside 1 to 5, settle refuses any criterion, and neither appends" {
+  commit_widget_edits
+  seed "$WIDGET" "first" fix
+  local signal bad
+  signal="$(signal_of "$WIDGET" first)"
+  for bad in 0 6 x ''; do
+    run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
+      --first-line 3 --reason accepted --criterion "$bad"
+    [ "$status" -eq 2 ] || { echo "row criterion '$bad': status $status" >&2; return 1; }
+  done
+  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
+    --first-line 3 --reason accepted
+  [ "$status" -eq 2 ] || { echo "row defer-without-criterion: status $status" >&2; return 1; }
+  run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" --as residual \
+    --first-line 3 --reason accepted --criterion 4
+  [ "$status" -eq 2 ] || { echo "row criterion-on-settle: status $status" >&2; return 1; }
+  [ -e "$RUN_FOLDER/recorded-residuals.jsonl" ] && { echo "row refused: a residual was recorded" >&2; return 1; }
+  [ -e "$RUN_FOLDER/worthiness-settlements.jsonl" ] && { echo "row refused: a settlement was recorded" >&2; return 1; }
+
+  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
+    --first-line 3 --reason accepted --criterion 4
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 4: accepted" ]
+  [ "$(jq -r '.settlement' "$RUN_FOLDER/worthiness-settlements.jsonl")" = residual ]
+}
+
+@test "a deferral gives its criterion and its test's signal to an existing row for the same site that names none, and keeps the reason of a row that names one while taking the new signal" {
+  commit_widget_edits
+  seed "$WIDGET" "first" fix
+  local signal
+  signal="$(signal_of "$WIDGET" first)"
+  run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal earlier-signal --as residual \
+    --first-line 3 --reason 'fix: a leftover'
+  [ "$status" -eq 0 ]
+  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
+    --first-line 3 --reason accepted --criterion 2
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 1 ]
+  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 2: accepted" ]
+  [ "$(jq -r '.signal' "$RUN_FOLDER/recorded-residuals.jsonl")" = "$signal" ]
+
+  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal later-signal \
+    --first-line 3 --reason later --criterion 5
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 1 ]
+  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 2: accepted" ]
+  [ "$(jq -r '.signal' "$RUN_FOLDER/recorded-residuals.jsonl")" = later-signal ]
+}
+
+@test "the refused-authored arm fixes on the branch and defers under a named criterion" {
+  local arm
+  arm="$(grep -F -- '- `refused-authored`:' "$HOME_ROOT/.claude/skills/gaia/references/worthiness-step.md")"
+  [ -n "$arm" ] || { echo "refused-authored arm not found" >&2; return 1; }
+  grep -qF -- 'Take the Fix step' <<<"$arm" || { echo "arm does not fix on the branch" >&2; return 1; }
+  grep -qF -- '`defer --first-line' <<<"$arm" || { echo "arm does not defer through defer" >&2; return 1; }
+  grep -qF -- '--criterion <n>' <<<"$arm" || { echo "arm defers without a criterion" >&2; return 1; }
+}
+
 @test "settle and record validation refusals append nothing: settle as residual without a first line or a reason, a fix verdict with no artifact" {
   run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file f --full-name n --signal s --as residual --reason r
   [ "$status" -eq 2 ] || { echo "row settle-without-first-line: status $status" >&2; return 1; }
@@ -457,6 +515,16 @@ reset_verdict_state() {
   run bash "$HOME_ROOT/.gaia/scripts/file-tech-debt.sh" screen --finding "$BATS_TEST_TMPDIR/finding.json"
   [ "$status" -eq 0 ]
   [ "$output" = clear ]
+}
+
+@test "finding builds every worthiness verdict as a Minor" {
+  commit_widget_edits
+  seed "$WIDGET" "second" fix
+  run_route
+  jq -c '.[] | select(.fullName == "second")' <<<"$output" >"$BATS_TEST_TMPDIR/entry.json"
+  run bash "$STEP" finding --entry "$BATS_TEST_TMPDIR/entry.json"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.issue_severity' <<<"$output")" = Minor ]
 }
 
 @test "prune drops a worthiness row whose signal changed, keeps a current one and a replay row" {

@@ -17,7 +17,7 @@
 #                            worktree so a forced removal never walks into the
 #                            verified checkout's dependencies
 #   base_worktree_map_file   "<merge-base> <path>" for each base worktree
-#   new_failure_count        checks with at least one failure absent on the base
+#   new_failure_count        checks with at least one failure not shown pre-existing on the base
 #   jq_missing, rsync_missing  the runner's tool probes, read by the distribution step
 #
 # Pre-existing classification never downgrades on doubt: an item counts as

@@ -9,7 +9,7 @@
 # Usage:
 #   bash .gaia/tests/verify-harness.sh branch          # the committed branch, before its first audit
 #   bash .gaia/tests/verify-harness.sh round           # the audit driver's gate on one fix's delta
-#   bash .gaia/tests/verify-harness.sh push <sha>...   # the pre-push hook's entry: distribution checks only
+#   bash .gaia/tests/verify-harness.sh push <sha>...   # the pre-push hook's entry: distribution checks and knip
 #
 # Checks, in order, each run with the tree under check as its working
 # directory: shell-lint (branch, round: its shellcheck and bash-3.2 parse
@@ -21,8 +21,9 @@
 # names a commit, as the audit driver sets it to the head its audit started on),
 # the release-scrub leak check (a bare build-staging into an empty directory),
 # 01-files-present, 02-marker-strip. Push mode runs the last three only, per
-# pushed commit. No mode runs bats: required Linux CI runs the bats suites on
-# every push, and the first audit and the audit driver's fix loop both wait for
+# pushed commit, then .gaia/scripts/push-knip.sh over the pushed commits, which
+# compares knip's findings with the merge base itself. No mode runs bats: required Linux
+# CI runs the bats suites on every push, and the first audit and the audit driver's fix loop both wait for
 # that CI, so a local bats run would add minutes and catch only a macOS-only
 # regression (stock bash 3.2, BSD tools), which no required check runs. Round
 # mode's delta (the uncommitted tracked changes when there are
@@ -41,7 +42,8 @@
 # A missing tool skips only the steps that need it, with a WARN naming the
 # install command; a skipped step never prints PASS.
 #
-# Exit: 0 no failure absent on the merge base; 1 at least one; 2 usage error;
+# Exit: 0 no failure that was not shown pre-existing on the merge base (push-knip's
+# own comparison counts, and a knip crash is a failure it never compared); 1 at least one; 2 usage error;
 # 3 branch mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
@@ -335,6 +337,7 @@ if [ -n "$release_bookkeeping" ]; then
   verify_run_release_check "$release_bookkeeping"
 elif [ "$mode" = push ]; then
   verify_run_pushed_commits
+  verify_run_push_knip
 else
   verify_report_merge_base HEAD "" && merge_base="$(verify_merge_base HEAD)"
   binary_missing=0
@@ -361,8 +364,8 @@ fi
 
 printf 'TOTAL %ss\n' "$SECONDS"
 if [ "$new_failure_count" -gt 0 ]; then
-  printf 'VERDICT  fail: %s check(s) with a failure absent on the merge base\n' "$new_failure_count"
+  printf 'VERDICT  fail: %s check(s) failed and were not shown pre-existing on the merge base\n' "$new_failure_count"
   exit 1
 fi
-printf 'VERDICT  verified: no failure absent on the merge base\n'
+printf 'VERDICT  verified: every failure, if any, was shown pre-existing on the merge base\n'
 exit 0

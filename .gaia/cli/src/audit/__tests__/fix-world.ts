@@ -54,6 +54,10 @@ export type World = {
   /** Paths changed before the audit's own commits; else `auditChanged`. */
   pullRequestChanged?: string[];
   pushExit: number;
+  /** What a refused push prints; else the generic refusal. */
+  pushOutput?: string;
+  /** What a refused push prints on stdout, beside `pushOutput` on stderr. */
+  pushStdout?: string;
   /** The route classifier's one line. */
   route: string;
   /** Bounded runs, as argv. */
@@ -400,7 +404,17 @@ const answerBounded = (
     return exit(world.commitExit);
   }
 
-  if (argv[0] === 'git' && argv.includes('push')) return exit(world.pushExit);
+  if (argv[0] === 'git' && argv.includes('push')) {
+    if (world.pushExit !== 0 && world.pushOutput !== undefined) {
+      return {
+        exitCode: world.pushExit,
+        stderr: world.pushOutput,
+        stdout: world.pushStdout ?? '',
+      };
+    }
+
+    return exit(world.pushExit);
+  }
 
   if (argv.includes('vitest') || argv.includes('playwright')) {
     return exit(world.securityRuns.shift() ?? 0);

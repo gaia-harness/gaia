@@ -511,7 +511,7 @@ test("oops" => { syntax(((;'
 
 # The refusal reaches Claude, so naming the ledger writer in it would offer a
 # way to record a verdict without the review the gate exists to require.
-@test "the refusal names the gate and the evaluator as the one unblock path, offers no direct ledger write, and tells the agent to fix on the branch or ask with the rotation and CI cost, without debt wording" {
+@test "the refusal names the gate and the evaluator as the one unblock path, offers no direct ledger write, and tells the agent to fix on the branch or ask with the rotation and CI cost, defer under a criterion or park, without debt wording" {
   local refusal needle
   commit_file "apps/web/app/components/Foo/tests/index.test.tsx" "$EMERGENT_TEST"
   run_merge_hook
@@ -527,7 +527,8 @@ test("oops" => { syntax(((;'
     'Fix a fix verdict on the branch: this is the recommendation' \
     'ask the human' \
     'audit clearance and the CI cycle it costs' \
-    'Accepted residual is the alternative' \
+    "Defer it instead only when one of the rubric's deferral criteria holds" \
+    'Park it when the fix is too large' \
     'Retry gh pr merge'; do
     grep -qF -- "$needle" <<<"$refusal" || { echo "row next-steps: the refusal lacks \"$needle\": $refusal" >&2; return 1; }
   done
