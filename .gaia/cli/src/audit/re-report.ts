@@ -173,9 +173,9 @@ const adoptCarried = (
     finding.notes.push('deferred in an earlier run: settled again');
   }
 
-  // A loop park may have left an authored Minor the fixer declined or disputed
-  // (`recorded`, `polish`) because the judge call failed. The decline note is
-  // not carried, so the judge would never see it again: reopen it for the loop
+  // A loop park before the Minor judge ruled, or a failed judge call, can leave
+  // an authored Minor `recorded` or `polish`. The record keeps no decline note,
+  // so a recorded one would never reach the judge again: reopen it for the loop
   // to fix, unless a person accepted it.
   if (
     context.loop !== undefined &&

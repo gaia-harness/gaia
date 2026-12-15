@@ -10,26 +10,32 @@ const deferred = () =>
     deferral: {by: 'driver', criterion: 3, reason: 'too far'},
     file: 'src/auth.ts',
     id: 'review#2',
+    isFlaggedSecurity: false,
     outcome: 'deferred',
     severity: 'Minor',
   });
 
-test('a deferred Minor in a file a security finding covers is reopened, never left deferred', () => {
+test('a deferred Minor a security finding only covers stays deferred once the cover is refuted', () => {
   const minor = deferred();
-  const findings = [
-    finding({
-      file: 'src/auth.ts',
-      id: 'review#1',
-      isSecurity: true,
-      outcome: 'open',
-    }),
-    minor,
-  ];
+  const cover = finding({
+    file: 'src/auth.ts',
+    id: 'review#1',
+    isSecurity: true,
+    outcome: 'open',
+  });
+  const findings = [cover, minor];
 
   markRunSecurity(findings, runSecuritySet(findings));
+  expect(minor.isSecurity).toBe(true);
 
-  expect(minor).toMatchObject({isSecurity: true, outcome: 'open'});
-  expect(minor.deferral).toBeUndefined();
+  cover.outcome = 'refuted';
+  markRunSecurity(findings, runSecuritySet(findings));
+
+  expect(minor).toMatchObject({
+    deferral: {by: 'driver', criterion: 3},
+    isSecurity: false,
+    outcome: 'deferred',
+  });
 });
 
 test('a deferred Minor a re-report flags as security is reopened, never left deferred', () => {

@@ -10,8 +10,8 @@ import {listText} from './comment-format.js';
 import {deferralCriterionText} from './minor-rubric.js';
 import type {Finding} from './state.js';
 
-// A record older than the deferral's criterion carries none, so one an earlier
-// run deferred and this run re-reported has none; without a row it would show
+// A record written before records kept the deferral carries none, so one an
+// earlier run deferred and this run re-reported has none; without a row it would show
 // nowhere.
 const deferralText = ({deferral}: Finding): string =>
   deferral === undefined ?

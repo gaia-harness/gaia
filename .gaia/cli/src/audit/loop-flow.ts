@@ -235,7 +235,8 @@ const isCarriedMinor = (
     (finding.outcome !== undefined && LEFT_STANDING.includes(finding.outcome)));
 
 // A Minor the fixer left or disputed takes the rerun's fix round again; one
-// past the pull request's reach, or deferred, keeps its outcome.
+// past its scope budget or on a protected path (`scope-exceeded`,
+// `protected`), or deferred, keeps its outcome.
 // subset of .gaia/cli/src/audit/state.ts#findingOutcomes
 const REFIXED: readonly Finding['outcome'][] = ['open', 'polish', 'recorded'];
 

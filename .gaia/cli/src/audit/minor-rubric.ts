@@ -63,8 +63,8 @@ export const unacceptedAuthored =
     isAuthored(finding);
 
 /**
- * An authored Minor the full loop still settles; never one in any other flow,
- * nor a prose-check finding, whose check bounds its own fixes.
+ * An authored Minor the full loop's fix rounds take; never one in any other
+ * flow, nor a prose-check finding, whose check bounds its own fixes.
  */
 export const isLoopAuthoredMinor = (
   context: Pick<FlowContext, 'loop'>,

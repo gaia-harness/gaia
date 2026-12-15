@@ -28928,7 +28928,7 @@ var reopenDeferredSecurity = (finding) => {
 var markRunSecurity = (findings, set2) => {
   for (const finding of findings) {
     finding.isSecurity = isFlagged(finding) || isCoveredBy(set2, finding);
-    if (finding.isSecurity) reopenDeferredSecurity(finding);
+    if (finding.isFlaggedSecurity === true) reopenDeferredSecurity(finding);
   }
   return findings;
 };
