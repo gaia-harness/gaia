@@ -283,15 +283,6 @@ const runSteps = async (
     tier: GateTier;
   }
 ): Promise<GateResult> => {
-  const logResult = (result: ProcessResult, header: string): ProcessResult => {
-    context.effects.appendFile(
-      logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${header} exit ${result.exitCode}\n`
-    );
-
-    return result;
-  };
-
   for (const step of steps) {
     const argv = [step.command, ...step.args];
 
@@ -300,22 +291,22 @@ const runSteps = async (
       `===== ${step.name}: ${argv.join(' ')}\n`
     );
 
-    const result = logResult(
-      // eslint-disable-next-line no-await-in-loop -- the tier stops at its first failing step
-      await runBoundedAsync(context, step.timeoutSeconds, {
-        argv,
-        env: step.env && {...process.env, ...step.env},
-      }),
-      step.name
+    // eslint-disable-next-line no-await-in-loop -- the tier stops at its first failing step
+    const result = await runBoundedAsync(context, step.timeoutSeconds, {
+      argv,
+      env: step.env && {...process.env, ...step.env},
+    });
+
+    context.effects.appendFile(
+      logFile,
+      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
     );
 
     // eslint-disable-next-line no-await-in-loop -- one rerun, only on a failing manifest step
-    const isFailing = await isFixFailure(step, result, async () =>
-      logResult(
-        await runBoundedAsync(context, step.timeoutSeconds, argv),
-        `${step.name} (real index)`
-      )
-    );
+    const isFailing = await isFixFailure(step, result, {
+      log: (text) => context.effects.appendFile(logFile, text),
+      rerun: async () => runBoundedAsync(context, step.timeoutSeconds, argv),
+    });
 
     if (isFailing) {
       logEvent(context, {failed: step.name, kind: 'gate', label, tier});

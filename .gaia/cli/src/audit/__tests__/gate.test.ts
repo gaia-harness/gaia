@@ -48,6 +48,15 @@ const driftReport = (missing: string[], extra: string[] = []): string =>
     regionDrift: [],
   });
 
+// The report with one region missing these files.
+const regionReport = (missing: string[]): string =>
+  JSON.stringify({
+    drift: [],
+    extra: [],
+    missing: [],
+    regionDrift: [{extra: [], missing, regionId: 'docs'}],
+  });
+
 describe('runGate fix tier', () => {
   test('a markdown-only fix runs value sets alone', async () => {
     const {context, world} = gateIn(['wiki/page.md', '.claude/rules/x.md']);
@@ -222,6 +231,44 @@ describe('runGate fix tier', () => {
       failedStep: 'release-manifest',
       isPassing: false,
     });
+  });
+
+  test('ends the gate log with the manifest drift the fix made', async () => {
+    const {context, effects} = gateIn(['src/x.ts'], {
+      gate: {'release-manifest': [1, 1]},
+      gateOutput: {
+        'release-manifest': [
+          driftReport(['app/a.ts', 'app/c.ts']),
+          driftReport(['app/a.ts'], ['app/b.ts']),
+        ],
+      },
+      isMaintainerRepo: true,
+    });
+
+    const {logFile} = await runFixGate(context, 'fix-1-1', ['src/x.ts']);
+    const log = effects.files.get(logFile) ?? '';
+    const tail = log.slice(log.lastIndexOf('(real index)'));
+
+    expect(tail).toContain('app/c.ts');
+    expect(tail).not.toContain('app/a.ts');
+    expect(tail).not.toContain('app/b.ts');
+  });
+
+  test('a fix that narrows a region drift the real index already reports passes', async () => {
+    const {context} = gateIn(['src/x.ts'], {
+      gate: {'release-manifest': [1, 1]},
+      gateOutput: {
+        'release-manifest': [
+          regionReport(['b.md']),
+          regionReport(['a.md', 'b.md']),
+        ],
+      },
+      isMaintainerRepo: true,
+    });
+
+    const result = await runFixGate(context, 'fix-1-1', ['src/x.ts']);
+
+    expect(result.isPassing).toBe(true);
   });
 
   test("logs the real index's manifest run", async () => {

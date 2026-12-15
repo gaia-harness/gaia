@@ -34,26 +34,42 @@ const driftReportSchema = z.looseObject({
   drift: z.array(z.unknown()),
   extra: z.array(z.unknown()),
   missing: z.array(z.unknown()),
-  regionDrift: z.array(z.unknown()),
+  regionDrift: z.array(
+    z.object({
+      contractDrift: z.string().optional(),
+      extra: z.array(z.string()),
+      missing: z.array(z.string()),
+      regionId: z.string(),
+    })
+  ),
 });
 
-// One item per reported drift, whatever its kind, so two runs compare by what
-// each found rather than by report lines, whose counts change with any file
-// either run adds. Undefined when the output holds no report: the check
-// crashed or timed out.
+// One item per reported drift, whatever its kind, and one per path of a
+// region, so two runs compare by what each found rather than by report lines,
+// whose counts change with any file either run adds. Undefined when the output
+// holds no report: the check crashed or timed out.
 const driftItems = (result: ProcessResult): Set<string> | undefined => {
   const report = driftReportSchema.safeParse(parseJson(result.stdout));
 
   if (!report.success) return undefined;
 
-  return new Set(
-    Object.entries(report.data).flatMap(([kind, value]) =>
+  const {regionDrift, ...rest} = report.data;
+
+  return new Set([
+    ...Object.entries(rest).flatMap(([kind, value]) =>
       (Array.isArray(value) ? value
       : value === undefined ? []
       : [value]
       ).map((entry) => `${kind} ${JSON.stringify(entry)}`)
-    )
-  );
+    ),
+    ...regionDrift.flatMap(({contractDrift, extra, missing, regionId}) => [
+      ...missing.map((file) => `region ${regionId} missing ${file}`),
+      ...extra.map((file) => `region ${regionId} extra ${file}`),
+      ...(contractDrift === undefined ?
+        []
+      : [`region ${regionId} contract ${contractDrift}`]),
+    ]),
+  ]);
 };
 
 /**
@@ -63,12 +79,16 @@ const driftItems = (result: ProcessResult): Set<string> | undefined => {
  * author or main already left reports on both and is no fix's doing, which
  * the fixer could not repair in budget anyway. A check that reports nothing
  * it found, as when it crashes or times out, fails the fix.
- * `rerun` runs the same step on the real index.
+ * `rerun` runs the same step on the real index; `log` appends to the gate log,
+ * whose end the repair reads, so it closes on the drift the fix made.
  */
 export const isFixFailure = async (
   step: GateStep,
   result: ProcessResult,
-  rerun: () => Promise<ProcessResult>
+  {
+    log,
+    rerun,
+  }: {log: (text: string) => void; rerun: () => Promise<ProcessResult>}
 ): Promise<boolean> => {
   if (result.exitCode === 0) return false;
 
@@ -78,9 +98,19 @@ export const isFixFailure = async (
 
   if (staged === undefined || staged.size === 0) return true;
 
-  const known = driftItems(await rerun());
+  const before = await rerun();
+  const known = driftItems(before);
+  const made = [...staged].filter((item) => known?.has(item) !== true);
 
-  return known === undefined || [...staged].some((item) => !known.has(item));
+  log(
+    `===== ${step.name} (real index) exit ${before.exitCode}\n${
+      made.length === 0 ?
+        'no drift the fix made\n'
+      : `drift the fix made, to repair:\n${made.join('\n')}\n`
+    }`
+  );
+
+  return known === undefined || made.length > 0;
 };
 
 /**

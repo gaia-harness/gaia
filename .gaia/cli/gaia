@@ -29922,24 +29922,48 @@ var driftReportSchema = external_exports.looseObject({
   drift: external_exports.array(external_exports.unknown()),
   extra: external_exports.array(external_exports.unknown()),
   missing: external_exports.array(external_exports.unknown()),
-  regionDrift: external_exports.array(external_exports.unknown())
+  regionDrift: external_exports.array(
+    external_exports.object({
+      contractDrift: external_exports.string().optional(),
+      extra: external_exports.array(external_exports.string()),
+      missing: external_exports.array(external_exports.string()),
+      regionId: external_exports.string()
+    })
+  )
 });
 var driftItems = (result) => {
   const report2 = driftReportSchema.safeParse(parseJson(result.stdout));
   if (!report2.success) return void 0;
-  return new Set(
-    Object.entries(report2.data).flatMap(
+  const { regionDrift, ...rest } = report2.data;
+  return /* @__PURE__ */ new Set([
+    ...Object.entries(rest).flatMap(
       ([kind, value]) => (Array.isArray(value) ? value : value === void 0 ? [] : [value]).map((entry) => `${kind} ${JSON.stringify(entry)}`)
-    )
-  );
+    ),
+    ...regionDrift.flatMap(({ contractDrift, extra, missing, regionId }) => [
+      ...missing.map((file2) => `region ${regionId} missing ${file2}`),
+      ...extra.map((file2) => `region ${regionId} extra ${file2}`),
+      ...contractDrift === void 0 ? [] : [`region ${regionId} contract ${contractDrift}`]
+    ])
+  ]);
 };
-var isFixFailure = async (step, result, rerun) => {
+var isFixFailure = async (step, result, {
+  log,
+  rerun
+}) => {
   if (result.exitCode === 0) return false;
   if (step.name !== releaseManifestStep.name) return true;
   const staged = driftItems(result);
   if (staged === void 0 || staged.size === 0) return true;
-  const known = driftItems(await rerun());
-  return known === void 0 || [...staged].some((item) => !known.has(item));
+  const before = await rerun();
+  const known = driftItems(before);
+  const made = [...staged].filter((item) => known?.has(item) !== true);
+  log(
+    `===== ${step.name} (real index) exit ${before.exitCode}
+${made.length === 0 ? "no drift the fix made\n" : `drift the fix made, to repair:
+${made.join("\n")}
+`}`
+  );
+  return known === void 0 || made.length > 0;
 };
 var stageWorkingIndex = (context, indexFile, paths) => {
   const realIndex = context.effects.run("git", [
@@ -30130,16 +30154,6 @@ var runSteps = async (context, {
   steps,
   tier
 }) => {
-  const logResult = (result, header) => {
-    context.effects.appendFile(
-      logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
-${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
-===== ${header} exit ${result.exitCode}
-`
-    );
-    return result;
-  };
   for (const step of steps) {
     const argv = [step.command, ...step.args];
     context.effects.appendFile(
@@ -30147,22 +30161,21 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
       `===== ${step.name}: ${argv.join(" ")}
 `
     );
-    const result = logResult(
-      // eslint-disable-next-line no-await-in-loop -- the tier stops at its first failing step
-      await runBoundedAsync(context, step.timeoutSeconds, {
-        argv,
-        env: step.env && { ...process.env, ...step.env }
-      }),
-      step.name
+    const result = await runBoundedAsync(context, step.timeoutSeconds, {
+      argv,
+      env: step.env && { ...process.env, ...step.env }
+    });
+    context.effects.appendFile(
+      logFile,
+      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
+${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
+===== ${step.name} exit ${result.exitCode}
+`
     );
-    const isFailing = await isFixFailure(
-      step,
-      result,
-      async () => logResult(
-        await runBoundedAsync(context, step.timeoutSeconds, argv),
-        `${step.name} (real index)`
-      )
-    );
+    const isFailing = await isFixFailure(step, result, {
+      log: (text) => context.effects.appendFile(logFile, text),
+      rerun: async () => runBoundedAsync(context, step.timeoutSeconds, argv)
+    });
     if (isFailing) {
       logEvent(context, { failed: step.name, kind: "gate", label, tier });
       return { failedStep: step.name, isPassing: false, logFile };
