@@ -75,6 +75,8 @@ export type AuditSummary = {
   isDistillationFailed?: boolean;
   /** The flow reached its end; see `AuditState`. */
   isEveryStageRun: boolean;
+  /** `--loop` was given; names the audit when it stopped before routing. */
+  isLoopRequested?: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
   isUnattended: boolean;

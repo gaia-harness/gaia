@@ -21,7 +21,7 @@ export type Deferral = {
 export const deferralCriterionText = {
   1: 'a rare edge case, or it needs an unusual environment',
   2: 'the fix needs a design decision the issue did not make',
-  3: 'the fix reaches past its scope budget, or into a protected path the unattended run may not edit',
+  3: "the fix reaches past its scope budget, or into a path the run may not edit: protected in an unattended run, on the fix verifier's enforcement list, or outside the repository",
   4: 'raised after the run had no fix round left, so fixing it would cost another audit run',
   5: "raised by the last fix review on an earlier finding's fix, with no fix review left to check its own",
 } as const;
@@ -33,6 +33,14 @@ export type DeferralCriterion = keyof typeof deferralCriterionText;
  * come, by the last fix review the bound allows, or after the last fix round.
  */
 export type RaisedIn = 'after-last-round' | 'last-fix-review' | 'round';
+
+/**
+ * The note on a loop's authored Minor whose own file no fixer may edit (on the
+ * fix verifier's enforcement list, or outside the repository): settled as a
+ * fixer decline, but past the pull request's reach, so the driver defers it.
+ */
+export const PAST_REACH_NOTE =
+  "past the pull request's reach: no fixer may edit its file";
 
 /** A Minor on the pull request's own lines that this rubric governs. */
 const isAuthoredMinor = (
@@ -66,7 +74,11 @@ const driverCriterion = (
   finding: Finding,
   raisedIn: RaisedIn
 ): DeferralCriterion | undefined => {
-  if (finding.outcome === 'protected' || finding.outcome === 'scope-exceeded') {
+  if (
+    finding.outcome === 'protected' ||
+    finding.outcome === 'scope-exceeded' ||
+    finding.notes.includes(PAST_REACH_NOTE)
+  ) {
     return 3;
   }
 
@@ -156,12 +168,7 @@ export const authoredStandingMinors = (
     (finding) => !isCriticalOrMajor(finding)
   );
 
-/** Parks when an authored finding would settle as an accepted residual. */
-export const parkOnAuthoredLeftStanding = (
-  findings: readonly Finding[],
-  isAuthored: (finding: Finding) => boolean
-): void => {
-  const standing = authoredLeftStanding(findings, isAuthored);
+const parkOnStanding = (standing: readonly Finding[]): void => {
   const [first] = standing;
 
   if (first === undefined) return;
@@ -171,4 +178,20 @@ export const parkOnAuthoredLeftStanding = (
     `a finding on the pull request's own lines was neither fixed nor deferred: ${publicName(first)}`,
     standing
   );
+};
+
+/** Parks when an authored finding would settle as an accepted residual. */
+export const parkOnAuthoredLeftStanding = (
+  findings: readonly Finding[],
+  isAuthored: (finding: Finding) => boolean
+): void => {
+  parkOnStanding(authoredLeftStanding(findings, isAuthored));
+};
+
+/** Parks when an authored Minor would settle as an accepted residual. */
+export const parkOnAuthoredStandingMinors = (
+  findings: readonly Finding[],
+  isAuthored: (finding: Finding) => boolean
+): void => {
+  parkOnStanding(authoredStandingMinors(findings, isAuthored));
 };

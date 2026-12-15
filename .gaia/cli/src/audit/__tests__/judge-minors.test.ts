@@ -76,8 +76,12 @@ const ruleOn = async (
   };
 };
 
-const ruling = (id: string, decision: string, evidence = '') => ({
-  approach: '',
+const ruling = (
+  id: string,
+  decision: string,
+  {approach = '', evidence = ''} = {}
+) => ({
+  approach,
   decision,
   evidence,
   id,
@@ -90,7 +94,7 @@ describe('judgeMinors', () => {
       structured: {
         rulings: [
           ruling('review#1', 'defer-edge'),
-          ruling('review#2', 'redirect'),
+          ruling('review#2', 'redirect', {approach: 'another way'}),
           ruling('review#9', 'defer-design'),
         ],
       },
@@ -107,8 +111,21 @@ describe('judgeMinors', () => {
     const {ruled} = await ruleOn({
       structured: {
         rulings: [
-          ruling('review#1', 'out-of-model', 'nowhere.ts:3'),
+          ruling('review#1', 'out-of-model', {evidence: 'nowhere.ts:3'}),
           ruling('review#2', 'out-of-model'),
+        ],
+      },
+    });
+
+    expect(ruled).toEqual({});
+  });
+
+  test('a redirect with no approach is no ruling', async () => {
+    const {ruled} = await ruleOn({
+      structured: {
+        rulings: [
+          ruling('review#1', 'redirect'),
+          ruling('review#2', 'redirect', {approach: ' '}),
         ],
       },
     });

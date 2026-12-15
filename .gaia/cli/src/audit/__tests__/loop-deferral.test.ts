@@ -1,0 +1,262 @@
+import {describe, expect, test} from 'vitest';
+import {routeUnfixable} from '../fix-routing.js';
+import type {FixOutcome} from '../fix.js';
+import type {MinorRuling} from '../judge-minors.js';
+import {runLoopFlow} from '../loop-flow.js';
+import type {LoopSteps} from '../loop-flow.js';
+import {AuditStop} from '../model.js';
+import type {Finding, FlowContext} from '../state.js';
+import {fakeEffects} from './fake-effects.js';
+import {finding, flowContext} from './fix-world.js';
+
+type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
+
+type Script = {
+  /** Finding ids their first fix leaves unfixed, and the outcome it gives them. */
+  fixLeaves?: Record<string, Finding['outcome']>;
+  /** What the judge rules on an unfixed Minor, by finding id; no ruling when absent. */
+  judgeMinors?: Record<string, MinorRuling['decision']>;
+  repairsFinalGate?: boolean;
+  /** Findings each review raises, by step label. */
+  reviews?: Record<string, Partial<Finding>[]>;
+};
+
+const isEveryFindingAuthored = (): boolean => true;
+
+// Every finding is on the pull request's own lines.
+const harness = (script: Script): Harness => {
+  const log: string[] = [];
+  const context = flowContext(fakeEffects(), async () => {
+    throw new Error('the loop never calls a model itself');
+  });
+  let commits = 0;
+  const leftOnce = new Set<string>();
+
+  const fixOutcome = (isCommitted: boolean): FixOutcome => {
+    commits += isCommitted ? 1 : 0;
+
+    return {
+      after: `c${commits}`,
+      before: `c${commits - 1}`,
+      heldOut: [],
+      isCommitted,
+    };
+  };
+
+  const steps: LoopSteps = {
+    authoredLines: () => isEveryFindingAuthored,
+    challengeFindings: async () => {},
+    judgeFinding: async () => ({
+      approach: '',
+      asked: 'refute',
+      decision: 'refute',
+      evidence: 'src/a.ts:3',
+      reasoning: 'not reachable',
+    }),
+    judgeMinors: async (_context, findings) => {
+      log.push(`judge minors ${findings.map((entry) => entry.id).join(',')}`);
+
+      return findings.flatMap((entry) => {
+        const decision = script.judgeMinors?.[entry.id];
+
+        return decision === undefined ?
+            []
+          : [
+              {
+                approach: 'another way',
+                decision,
+                evidence: 'src/a.ts:3',
+                finding: entry,
+                reasoning: 'ruled.',
+              },
+            ];
+      });
+    },
+    repairFinalGate: async () => {
+      log.push('final gate');
+
+      return fixOutcome(script.repairsFinalGate === true);
+    },
+    routeAudit: () => {
+      throw new Error('the loop has no routes');
+    },
+    runFix: async (_context, label, findings) => {
+      log.push(`fix ${label} ${findings.map((entry) => entry.id).join(',')}`);
+
+      for (const entry of findings) {
+        const left = script.fixLeaves?.[entry.id];
+
+        entry.outcome =
+          left === undefined || leftOnce.has(entry.id) ? 'fixed' : left;
+        leftOnce.add(entry.id);
+
+        if (left !== undefined && entry.outcome === left) {
+          entry.notes.push('cannot_fix: test');
+        }
+      }
+
+      return fixOutcome(findings.length > 0);
+    },
+    runOracles: async () => '',
+    runProseCheck: async () => {},
+    runPrReview: async () => {
+      log.push('pr review');
+
+      return [];
+    },
+    runReview: async (_context, {step}) => {
+      log.push(`review ${step}`);
+
+      const raised = (script.reviews?.[step] ?? []).map((partial, index) =>
+        finding({id: `${step}#${index + 1}`, source: step, ...partial})
+      );
+
+      context.state.findings.push(...raised);
+
+      return raised;
+    },
+    runWorthiness: async () => {},
+    waitForCi: async () => ({kind: 'green'}),
+  };
+
+  return {context, log, steps};
+};
+
+const MINOR = {severity: 'Minor'} as const;
+const MAJOR = {severity: 'Major'} as const;
+
+const ENFORCED = '.gaia/scripts/enforced.sh';
+const OUTSIDE = '/elsewhere/outside.ts';
+
+const byId = (context: FlowContext, id: string): Finding | undefined =>
+  context.state.findings.find((entry) => entry.id === id);
+
+const stopOf = async (run: Harness): Promise<unknown> =>
+  runLoopFlow(run.context, run.steps).then(
+    () => undefined,
+    (error: unknown) => error
+  );
+
+// The real routing ahead of the fixer, as `runFix` runs it.
+const routedHarness = (): Harness => {
+  const run = harness({
+    reviews: {
+      review: [
+        {...MINOR, file: ENFORCED},
+        {...MINOR, file: OUTSIDE},
+      ],
+    },
+  });
+  const {runFix} = run.steps;
+
+  run.steps.runFix = async (context, label, findings) =>
+    runFix(context, label, routeUnfixable(context, findings, [ENFORCED]));
+
+  return run;
+};
+
+describe('an authored Minor whose own file no fixer may edit', () => {
+  test('is deferred by the driver under criterion 3, never judged', async () => {
+    const run = routedHarness();
+
+    await runLoopFlow(run.context, run.steps);
+
+    for (const id of ['review#1', 'review#2']) {
+      expect(byId(run.context, id)).toMatchObject({
+        deferral: {by: 'driver', criterion: 3},
+        outcome: 'deferred',
+      });
+    }
+
+    expect(run.log).not.toContainEqual(
+      expect.stringMatching(/^judge minors .*review#/)
+    );
+    expect(run.context.state.leftovers).toEqual([]);
+  });
+
+  test('outside the loop, keeps only the cannot_fix note', () => {
+    const context = flowContext(fakeEffects(), async () => {
+      throw new Error('no model call expected');
+    });
+    const routed = [
+      finding({...MINOR, file: ENFORCED}),
+      finding({...MINOR, file: OUTSIDE, id: 'review#2'}),
+    ];
+
+    expect(routeUnfixable(context, routed, [ENFORCED])).toEqual([]);
+    expect(routed.map(({notes, outcome}) => ({notes, outcome}))).toEqual([
+      {
+        notes: [
+          `cannot_fix: ${ENFORCED} is on the fix verifier's enforcement list, which no fixer may edit`,
+        ],
+        outcome: 'recorded',
+      },
+      {
+        notes: [
+          'cannot_fix: its file is outside the repository, which no fixer may edit',
+        ],
+        outcome: 'recorded',
+      },
+    ]);
+  });
+});
+
+describe('a fix review with another fix left', () => {
+  test("retries an authored Minor an earlier fix left open with that review's own", async () => {
+    const run = harness({
+      fixLeaves: {'review#2': 'open'},
+      reviews: {'fix-review-1': [MINOR], review: [MAJOR, MINOR]},
+    });
+
+    await runLoopFlow(run.context, run.steps);
+
+    expect(run.log).toContain('fix fix-review-1 review#2,fix-review-1#1');
+    expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
+  });
+});
+
+describe('after the last fix round', () => {
+  test('a fixed authored Minor the final-gate fix review reopens is deferred under criterion 4', async () => {
+    const run = harness({repairsFinalGate: true, reviews: {review: [MINOR]}});
+    const {runReview} = run.steps;
+
+    // The fix review re-reports the fixed Minor, which reopens it.
+    run.steps.runReview = async (context, options, range) => {
+      if (options.step !== 'final-gate-fix-review') {
+        return runReview(context, options, range);
+      }
+
+      const reopened = byId(run.context, 'review#1')!;
+
+      reopened.outcome = 'open';
+      reopened.notes.push('re-reported after its fix');
+
+      return [reopened];
+    };
+
+    await runLoopFlow(run.context, run.steps);
+
+    expect(byId(run.context, 'review#1')).toMatchObject({
+      deferral: {by: 'driver', criterion: 4},
+      outcome: 'deferred',
+    });
+    expect(run.context.state.leftovers).toEqual([]);
+  });
+
+  test('an authored Minor the last round left standing parks before the final gate', async () => {
+    const run = harness({
+      fixLeaves: {'review#1': 'recorded'},
+      reviews: {review: [MINOR]},
+    });
+
+    const stopped = await stopOf(run);
+
+    expect(stopped).toBeInstanceOf(AuditStop);
+    expect((stopped as AuditStop).message).toMatch(
+      "a finding on the pull request's own lines was neither fixed nor deferred"
+    );
+    expect(run.log).not.toContain('final gate');
+    // The stages it cut short run again once a person accepts it.
+    expect(run.context.state.isEveryStageRun).not.toBe(true);
+  });
+});

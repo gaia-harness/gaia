@@ -1,4 +1,5 @@
 /** Whether a finding sits on lines the pull request wrote. */
+import {isCarried} from './re-report.js';
 import type {Finding, FlowContext} from './state.js';
 import {PR_BODY_FILE} from './state.js';
 import {git} from './step-helpers.js';
@@ -21,8 +22,10 @@ const addedLineRanges = (diff: string): LineRange[] =>
 type FileDiff = undefined | {isChanged: boolean; ranges: LineRange[]};
 
 /**
- * A reader of authorship over `base...raisedAt` (HEAD when unset), so the
- * audit's own fix commits count as the pull request's lines. A finding with no
+ * A reader of authorship over `base...raisedAt`, so the audit's own fix
+ * commits count as the pull request's lines. A carried finding has no
+ * `raisedAt` and keeps its record's line, which counts in the head the earlier
+ * run reviewed (the narrow plan's `ancestor`); any other unset one reads HEAD. A finding with no
  * line, or line 0, is authored when its file changed. A sibling (a repeat in
  * unchanged code) and a PR-body finding are never authored. When the diff
  * cannot be read the finding counts as authored: that direction can only make
@@ -32,7 +35,7 @@ type FileDiff = undefined | {isChanged: boolean; ranges: LineRange[]};
  * reads as wholly added, which errs the same way.
  */
 export const authoredLines = (
-  context: Pick<FlowContext, 'base' | 'effects' | 'root'>
+  context: Pick<FlowContext, 'base' | 'effects' | 'root' | 'state'>
 ): ((finding: Finding) => boolean) => {
   const diffs = new Map<string, FileDiff>();
 
@@ -48,7 +51,8 @@ export const authoredLines = (
         '--unified=0',
         `${context.base}...${revision}`,
         '--',
-        file
+        // Literal, so a glob character in the name matches no other file.
+        `:(literal)${file}`
       );
 
       diffs.set(
@@ -79,8 +83,17 @@ export const authoredLines = (
 
     if (finding.file === PR_BODY_FILE || finding.file === '') return false;
 
+    const plan = context.state.tier;
+    const carriedAt =
+      (
+        plan !== undefined &&
+        plan.tier !== 'full' &&
+        isCarried(context, finding)
+      ) ?
+        plan.ancestor
+      : undefined;
     // HEAD moves with each fix commit, so it is read as a sha for the cache.
-    const revision = finding.raisedAt ?? headSha();
+    const revision = finding.raisedAt ?? carriedAt ?? headSha();
 
     if (revision === undefined) return true;
 

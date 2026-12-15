@@ -110,6 +110,10 @@ export const auditLabel = (
 ): 'default' | 'loop' | 'specialist' => {
   if (summary.route === 'loop') return 'loop';
 
+  if (summary.route === 'none' && summary.isLoopRequested === true) {
+    return 'loop';
+  }
+
   return isSpecialistAudit(summary) ? 'specialist' : 'default';
 };
 

@@ -1,6 +1,7 @@
 import {expect, test} from 'vitest';
 import {applyChallengerReply} from '../challenge.js';
 import type {FlowSteps} from '../flow-steps.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import type {RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
@@ -153,3 +154,29 @@ test.each([
     expect(asked).toEqual(challenged);
   }
 );
+
+const reReportDeferredMinor = (context: FlowContext): void => {
+  addFindings(context, 'review', [{...RE_REPORT, severity: 'Minor'}]);
+};
+
+test('a carried deferred Minor a review re-reports stays deferred outside the full loop, never a residual', () => {
+  const context = carrying('deferred', {prior: {severity: 'Minor'}});
+
+  reReportDeferredMinor(context);
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({id: 'review#4', outcome: 'deferred'}),
+  ]);
+
+  settleLeftovers(context);
+  expect(context.state.leftovers).toEqual([]);
+});
+
+test('a carried deferred Minor a review re-reports is settled again in the full loop', () => {
+  const context = carrying('deferred', {prior: {severity: 'Minor'}});
+
+  context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+  reReportDeferredMinor(context);
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({id: 'review#4', outcome: 'open'}),
+  ]);
+});

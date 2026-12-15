@@ -65,12 +65,14 @@ const addOnce = ({state}: FlowContext, finding: Finding): void => {
 };
 
 // The findings the narrow plan carries from the earlier run.
-const carriedFindings = ({state: {tier: plan}}: FlowContext) =>
+const carriedFindings = ({state: {tier: plan}}: Pick<FlowContext, 'state'>) =>
   plan === undefined || plan.tier === 'full' ? [] : plan.priorFindings;
 
 /** Whether an earlier run carried a finding under `id`, so it is not new. */
-export const isCarried = (context: FlowContext, {id}: Finding): boolean =>
-  carriedFindings(context).some((prior) => prior.id === id);
+export const isCarried = (
+  context: Pick<FlowContext, 'state'>,
+  {id}: Finding
+): boolean => carriedFindings(context).some((prior) => prior.id === id);
 
 /**
  * Whether a carried finding was a Critical or Major that run had challenged and
@@ -119,9 +121,10 @@ const adoptCarried = (
     summary: prior.summary,
   };
 
-  // The record keeps no deferral's criterion, so a deferred one re-reported is
-  // settled again in this run.
-  if (finding.outcome === 'deferred') {
+  // The record keeps no deferral's criterion, so in the full loop a deferred
+  // one re-reported is settled again. Any other flow keeps it deferred: it
+  // would record it, and a deferred finding is never an accepted residual.
+  if (finding.outcome === 'deferred' && context.loop !== undefined) {
     finding.outcome = 'open';
     finding.notes.push('deferred in an earlier run: settled again');
   }

@@ -9,13 +9,14 @@ import {confirmedFindings, publicName} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
-import {judgeMinors} from './judge-minors.js';
+import {judgeMinors, minorRefutation} from './judge-minors.js';
 import type {MinorRuling} from './judge-minors.js';
 import {
   authoredOpenMinors,
   authoredStandingMinors,
   deferByDriver,
   deferFinding,
+  parkOnAuthoredStandingMinors,
   unacceptedAuthored,
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
@@ -113,12 +114,16 @@ const settleUnfixedMinors = async (
   );
   const redirected: Finding[] = [];
 
-  for (const {approach, decision, finding, reasoning} of rulings) {
+  for (const ruling of rulings) {
+    const {approach, decision, finding, reasoning} = ruling;
     const reason = firstSentence(reasoning);
 
     if (decision === 'out-of-model') {
       finding.outcome = 'refuted';
-      finding.refutation = {by: 'Judge', reason};
+      finding.refutation = {
+        by: 'Judge',
+        reason: minorRefutation(context, ruling),
+      };
     } else if (decision === 'redirect') {
       finding.direction = approach;
       finding.outcome = 'open';
@@ -143,13 +148,20 @@ const markAuthorship = (context: FlowContext, loop: LoopContext): void => {
   }
 };
 
-// The last fix round, then the stages after it. A finding raised after this
-// point has no fix round left (deferral criterion 4).
+// The last fix round, then the stages after it. A finding raised or reopened
+// after this point has no fix round left (deferral criterion 4). An authored
+// Minor the round left standing parks here, since no later stage fixes it:
+// the final gate, the prose check and CI would be paid for nothing, and an
+// accept of it reruns them.
 const lastRoundAndFinish = async (
   flow: Flow & {steps: LoopSteps},
   loop: LoopContext
 ): Promise<void> => {
   await settleUnfixedMinors(flow, loop);
+  parkOnAuthoredStandingMinors(
+    flow.context.state.findings,
+    loop.isUnacceptedAuthored
+  );
   loop.lastRoundFindings = new Set(flow.context.state.findings);
   await finishFlow(flow);
 };

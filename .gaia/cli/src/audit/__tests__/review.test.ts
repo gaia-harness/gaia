@@ -664,12 +664,6 @@ test('a carried recorded Minor raised to Major stays recorded', () => {
 test.each([
   ['a carried fix re-reported', {outcome: 'fixed'}, 'Minor', 'open'],
   ['a carried Minor raised to Critical', {}, 'Critical', 'open'],
-  [
-    'a carried deferred Minor re-reported',
-    {outcome: 'deferred'},
-    'Minor',
-    'open',
-  ],
 ] as const)('%s reopens', (_kind, carried, severity, outcome) => {
   const context = carrying(carried);
 

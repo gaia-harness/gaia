@@ -6,8 +6,10 @@
  * ruling stays unfixed, and the settle guard parks on it.
  */
 import {z} from 'zod';
+import {citedFileLines} from './challenge-verdict.js';
 import {findingLocation, freshStep} from './challenge.js';
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
+import {firstSentence} from './comment-format.js';
 import {readPrompt} from './model.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -43,10 +45,36 @@ export type MinorRuling = Omit<
 };
 
 // Out of model refutes the finding, so like the judge's own refute it needs a
-// `file:line` the driver can resolve; without one the finding stays unfixed.
-const isStanding = (context: FlowContext, ruling: MinorRuling): boolean =>
-  ruling.decision !== 'out-of-model' ||
-  citesResolvableFileLine(context, ruling.evidence);
+// `file:line` the driver can resolve, and like its redirect a redirect needs an
+// approach; without one the finding stays unfixed.
+const isStanding = (context: FlowContext, ruling: MinorRuling): boolean => {
+  if (ruling.decision === 'redirect') return ruling.approach.trim() !== '';
+
+  return (
+    ruling.decision !== 'out-of-model' ||
+    citesResolvableFileLine(context, ruling.evidence)
+  );
+};
+
+/**
+ * The refutation an out-of-model ruling records: its reasoning's first
+ * sentence, which the comment shows, led by the resolved `file:line` from its
+ * evidence when that sentence cites none.
+ */
+export const minorRefutation = (
+  context: FlowContext,
+  {evidence, reasoning}: Pick<MinorRuling, 'evidence' | 'reasoning'>
+): string => {
+  const reason = firstSentence(reasoning);
+
+  if (citesResolvableFileLine(context, reason)) return reason;
+
+  const cited = citedFileLines(evidence)
+    .map(({file, line}) => `${file}:${line}`)
+    .find((citation) => citesResolvableFileLine(context, citation));
+
+  return cited === undefined ? reason : `${cited}: ${reason}`;
+};
 
 /** Asks the judge, in one call, to rule on each of `findings`; a failed call rules on none. */
 export const judgeMinors = async (

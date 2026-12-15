@@ -183,22 +183,18 @@ export const parkOnLeftovers = (context: FlowContext): void => {
 // Minor raised after the last fix round, or whose fix reaches past the pull
 // request, is deferred; any other one still standing parks, since the loop
 // leaves none as an accepted residual. A finding a person accepted stays
-// settled. No mark of the last round reads every finding as raised in it.
+// settled. The loop parks on every authored Minor still standing when it marks
+// the last round, so once marked, one standing here was raised or reopened
+// after it, with no fix round left either way. No mark reads every finding as
+// raised in a round.
 const settleAuthored = (context: FlowContext, loop: LoopContext): void => {
   const isAuthored = loop.isUnacceptedAuthored;
 
-  for (const minor of authoredStandingMinors(
-    context.state.findings,
-    isAuthored
-  )) {
-    const isInLastRound = loop.lastRoundFindings?.has(minor) ?? true;
-
-    deferByDriver(
-      context,
-      [minor],
-      isInLastRound ? 'round' : 'after-last-round'
-    );
-  }
+  deferByDriver(
+    context,
+    authoredStandingMinors(context.state.findings, isAuthored),
+    loop.lastRoundFindings === undefined ? 'round' : 'after-last-round'
+  );
 
   parkOnAuthoredLeftStanding(context.state.findings, isAuthored);
 };

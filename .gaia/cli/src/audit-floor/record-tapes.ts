@@ -45,7 +45,7 @@ import {
 import type {LineRange, RunTape, Tape} from './tape.js';
 
 /** One archived audit run, as the measurement table holds it. */
-const measuredRunSchema = z
+export const measuredRunSchema = z
   .object({
     base: z.string(),
     end: z.string(),
@@ -74,7 +74,10 @@ const measuredRunSchema = z
   })
   .transform((run) => ({
     ...run,
-    isSpecialist: run.route.includes('specialist'),
+    // A loop run runs every stage the specialist route runs, so it replays as one.
+    isSpecialist: run.route.some(
+      (route) => route === 'loop' || route === 'specialist'
+    ),
     lastFixHead: run.fixes.findLast((fix) => fix.outcome === 'committed')?.head,
   }));
 

@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {authoredLines} from '../authored-lines.js';
-import {PR_BODY_FILE} from '../state.js';
+import {emptyAuditState, PR_BODY_FILE} from '../state.js';
 import {finding} from './comment-fixtures.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 
@@ -29,14 +29,17 @@ const isAuthored = authoredLines({
     onRun: ({args}) => {
       if (args.includes('rev-parse')) return ok(`${'h'.repeat(40)}\n`);
 
-      if (args.at(-1) === 'src/a.ts') return ok(DIFF_A);
+      if (args.at(-1) === ':(literal)src/a.ts') return ok(DIFF_A);
 
-      if (args.at(-1) === 'src/gone.ts') return fail('bad revision', 128);
+      if (args.at(-1) === ':(literal)src/gone.ts') {
+        return fail('bad revision', 128);
+      }
 
       return ok('');
     },
   }),
   root: '/t',
+  state: emptyAuditState(),
 });
 
 describe('authoredLines', () => {
@@ -76,11 +79,67 @@ describe('authoredLines', () => {
         },
       }),
       root: '/t',
+      state: emptyAuditState(),
     });
     const carried = finding({file: 'src/a.ts', line: 10});
 
     expect(isAuthoredNow(carried)).toBe(true);
     head = 'moved';
     expect(isAuthoredNow(carried)).toBe(false);
+  });
+
+  test('a carried finding reads the head its earlier run reviewed, not HEAD', () => {
+    const ancestor = 'a'.repeat(40);
+    const state = emptyAuditState();
+
+    state.tier = {
+      ancestor,
+      isSpecialistSeed: false,
+      paths: ['src/a.ts'],
+      priorFindings: [
+        {file: 'src/a.ts', id: 'review#4', severity: 'Minor', summary: 'x'},
+      ],
+      reason: 'delta',
+      tier: 'delta',
+    };
+    // Line 10 was added by the head the earlier run reviewed; HEAD has since
+    // shifted it, so the diff at HEAD adds nothing there.
+    const isAuthoredCarried = authoredLines({
+      base: BASE,
+      effects: fakeEffects({
+        onRun: ({args}) => {
+          if (args.includes('rev-parse')) return ok(`${'h'.repeat(40)}\n`);
+
+          return ok(args.includes(`${BASE}...${ancestor}`) ? DIFF_A : '');
+        },
+      }),
+      root: '/t',
+      state,
+    });
+
+    expect(
+      isAuthoredCarried(finding({file: 'src/a.ts', id: 'review#4', line: 10}))
+    ).toBe(true);
+  });
+
+  test('a glob character in the file name matches no other file', () => {
+    const pathspecs: string[] = [];
+    const isAuthoredGlob = authoredLines({
+      base: BASE,
+      effects: fakeEffects({
+        onRun: ({args}) => {
+          if (args.includes('rev-parse')) return ok(`${'h'.repeat(40)}\n`);
+
+          pathspecs.push(args.at(-1) ?? '');
+
+          return ok('');
+        },
+      }),
+      root: '/t',
+      state: emptyAuditState(),
+    });
+
+    isAuthoredGlob(finding({file: 'src/*.ts', line: 10}));
+    expect(pathspecs).toEqual([':(literal)src/*.ts']);
   });
 });

@@ -1,5 +1,6 @@
 /** Why the specialist audit ran or was offered, as the audit comment words it. */
 import {
+  auditLabel,
   isSpecialistAudit,
   listAnd,
   listText,
@@ -90,6 +91,10 @@ export const offerLines = (summary: AuditSummary): string[] => {
     return [
       `Light route: ${listText(summary.routeReason)}; challengers, fix reviews and the PR review were skipped.`,
     ];
+  }
+
+  if (auditLabel(summary) === 'loop') {
+    return ['Asked for with `--loop`, the full review-and-fix loop.'];
   }
 
   if (isSpecialistAudit(summary)) {
