@@ -25,8 +25,9 @@ const CITATION_READ_TIMEOUT_SECONDS = 30;
 // Each check runs synchronous spawns (`ls-files` for a bare basename the reply
 // names no path for, then `ls-tree` and `cat-file`, for each path the reply
 // names for it up to this many, again in its compared spelling when the path
-// as written is not tracked), each bounded by the read timeout, so a reply
-// padded with path-shaped tokens must not run them per token.
+// as written is not a regular file at HEAD), each bounded by the read
+// timeout, so a reply padded with path-shaped tokens must not run them per
+// token.
 const MAX_CITATIONS_CHECKED = 3;
 
 // The one tracked file a bare basename stands for, or undefined when none has
