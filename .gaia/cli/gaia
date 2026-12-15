@@ -32912,7 +32912,7 @@ var dropOverBudget = (session, targets, options = {}) => {
   for (const finding of dropped) {
     finding.outcome = "scope-exceeded";
     finding.notes.push(
-      `fix ${session.round}: its fix was dropped: it, or a fix sharing a path with it, needed more than its scope budget`
+      `fix ${session.round}: its fix was dropped: it needed more than its scope budget, or shared a path with a dropped fix`
     );
   }
   logEvent(session.context, {
