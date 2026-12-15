@@ -144,7 +144,7 @@ push_head() {
   rm "$BATS_TEST_TMPDIR/bin/pnpm"
   local bin_without_pnpm="$BATS_TEST_TMPDIR/bare-bin" tool
   mkdir -p "$bin_without_pnpm"
-  for tool in git bash dirname tr cat; do ln -s "$(command -v "$tool")" "$bin_without_pnpm/$tool"; done
+  for tool in git bash dirname tr cat env; do ln -s "$(command -v "$tool")" "$bin_without_pnpm/$tool"; done
   PATH="$bin_without_pnpm" run bash "$SCRIPT" "$WORK" "$(git -C "$WORK" rev-parse HEAD)"
   [ "$status" -eq 0 ]
   grep -qF -- "SKIP  knip apps/web: pnpm is not on PATH; CI runs knip" <<<"$output"

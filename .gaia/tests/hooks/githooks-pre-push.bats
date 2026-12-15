@@ -190,6 +190,17 @@ STUB
   remote_has_branch feat-no-runner
 }
 
+@test "with the runner and the knip check both absent, the push passes with one warning line naming CI" {
+  commit_on_branch feat-open > /dev/null
+  rm "$REPO/.gaia/tests/verify-harness.sh"
+  rm -f "$REPO/.gaia/scripts/push-knip.sh"
+  run git -C "$REPO" push origin feat-open
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^pre-push:' <<<"$output")" -eq 1 ]
+  grep -qF -- "CI is the remaining check" <<<"$output"
+  remote_has_branch feat-open
+}
+
 @test "no skip spelling lets a refused push through" {
   commit_on_branch feat-skip > /dev/null
   printf '1\n' > "$RUNNER_STATUS"

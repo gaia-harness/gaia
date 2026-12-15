@@ -6,7 +6,8 @@
 # It hands the shas a push would put on a remote branch to
 # .gaia/scripts/push-knip.sh, which runs knip in apps/web when the branch
 # changes it; that script owns every decision about what runs and what fails, so
-# this file holds no check logic and its exit status is the script's.
+# this file holds no check logic and its exit status is the script's. A missing
+# script fails open with one line naming CI.
 #
 # Tag pushes and ref deletions pass untouched: a deletion carries no commit to
 # verify. A push that mixes a tag with a branch verifies the branch.
@@ -54,6 +55,10 @@ if [ -f "$RUNNER" ]; then
 fi
 # gaia:maintainer-only:end
 
+if [ ! -f "$ROOT/.gaia/scripts/push-knip.sh" ]; then
+  printf 'pre-push: .gaia/scripts/push-knip.sh is missing, so knip did not run; CI is the remaining check\n'
+  exit 0
+fi
 # Word splitting is the point: BRANCH_SHAS holds hexadecimal shas only.
 # shellcheck disable=SC2086
 exec bash "$ROOT/.gaia/scripts/push-knip.sh" "$ROOT" $BRANCH_SHAS

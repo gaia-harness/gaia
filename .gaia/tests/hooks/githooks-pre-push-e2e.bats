@@ -245,7 +245,7 @@ path_without() {
   done
 }
 
-@test "nothing the hook or the runner adds ships, and the shipped hooks match the source less their maintainer-only blocks" {
+@test "the runner never ships, the hook and its knip check do, and the shipped hooks match the source less their maintainer-only blocks" {
   # The checks below are not vacuous: both files are tracked on the fixture.
   [ -n "$(git -C "$REPO" ls-files -z -- .githooks/pre-push | tr -d '\0')" ]
   [ -n "$(git -C "$REPO" ls-files -z -- .gaia/tests/verify-harness.sh | tr -d '\0')" ]
