@@ -146,6 +146,20 @@ const adoptCarried = (
     finding.notes.push('deferred in an earlier run: settled again');
   }
 
+  // A loop park may have left an authored Minor the fixer declined or disputed
+  // (`recorded`, `polish`) because the judge call failed. The decline note is
+  // not carried, so the judge would never see it again: reopen it for the loop
+  // to fix, unless a person accepted it.
+  if (
+    context.loop !== undefined &&
+    (finding.outcome === 'recorded' || finding.outcome === 'polish') &&
+    !isCriticalOrMajor(finding) &&
+    context.loop.isUnacceptedAuthored(finding)
+  ) {
+    finding.outcome = 'open';
+    finding.notes.push('declined in an earlier run: settled again');
+  }
+
   // A person may have narrowed the code since the park: try the fix again. It
   // is not a fix that did not hold, which the judge counts. One a person
   // accepted stays settled: retried, it would park every later head again.

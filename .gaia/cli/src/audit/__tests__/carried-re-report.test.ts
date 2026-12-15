@@ -187,6 +187,37 @@ test('a carried deferred Minor a review re-reports is settled again in the full 
   ]);
 });
 
+test.each(['recorded', 'polish'] as const)(
+  'a carried %s authored Minor a review re-reports reopens in the full loop, and stays outside it',
+  (outcome) => {
+    const inLoop = carrying(outcome, {prior: {severity: 'Minor'}});
+
+    inLoop.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+    reReportDeferredMinor(inLoop);
+    expect(inLoop.state.findings).toEqual([
+      expect.objectContaining({id: 'review#4', outcome: 'open'}),
+    ]);
+
+    const unauthored = carrying(outcome, {prior: {severity: 'Minor'}});
+
+    unauthored.loop = {
+      isAuthored: () => true,
+      isUnacceptedAuthored: () => false,
+    };
+    reReportDeferredMinor(unauthored);
+    expect(unauthored.state.findings).toEqual([
+      expect.objectContaining({id: 'review#4', outcome}),
+    ]);
+
+    const outside = carrying(outcome, {prior: {severity: 'Minor'}});
+
+    reReportDeferredMinor(outside);
+    expect(outside.state.findings).toEqual([
+      expect.objectContaining({id: 'review#4', outcome}),
+    ]);
+  }
+);
+
 test('a carried fixed Minor the record raised at a later head reads as authored at that head in the full loop', () => {
   const raisedAt = 'c'.repeat(40);
   const context = carrying('fixed', {

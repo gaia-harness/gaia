@@ -30362,6 +30362,10 @@ var adoptCarried = (context, entry, tracked2) => {
     finding.outcome = "open";
     finding.notes.push("deferred in an earlier run: settled again");
   }
+  if (context.loop !== void 0 && (finding.outcome === "recorded" || finding.outcome === "polish") && !isCriticalOrMajor(finding) && context.loop.isUnacceptedAuthored(finding)) {
+    finding.outcome = "open";
+    finding.notes.push("declined in an earlier run: settled again");
+  }
   if (finding.outcome === "scope-exceeded") {
     const accept2 = matchingAccept(context.state.everyAccept ?? [], finding);
     if (accept2 === void 0) {
