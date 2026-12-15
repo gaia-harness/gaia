@@ -25,11 +25,11 @@ const CITATION_READ_TIMEOUT_SECONDS = 30;
 // path-shaped tokens must not run them per token.
 const MAX_CITATIONS_CHECKED = 3;
 
-// The one tracked file a bare basename stands for, or undefined when none or
-// two or more have it, since the citation could mean either. The glob
-// pathspec keeps the listing to the matches, where a whole-tree listing could
-// pass the spawn's output limit in a large repository; the `ls-tree HEAD`
-// check after it still requires the file at HEAD.
+// The one tracked file a bare basename stands for, or undefined when none has
+// it or two or more do. The glob pathspec keeps the listing to the matches,
+// where a whole-tree listing could pass the spawn's output limit in a large
+// repository; the `ls-tree HEAD` check after it still requires the file at
+// HEAD.
 const resolveBasename = (
   context: FlowContext,
   name: string
@@ -121,12 +121,12 @@ const isTrackedLine = (
 ): boolean => line >= 1 && line <= (trackedLineCount(context, relative) ?? 0);
 
 // Whether `file` is a regular tracked file at HEAD with at least `line`
-// lines. A path outside the audited tree (`~/`, another absolute path), a
-// directory, a symlink or an empty file cannot hold the cited line. A bare
-// basename stands for the repository path the reply names for it when that
-// path is tracked, whether or not it holds the line; otherwise for the one
-// tracked file of that name. After a named path that is not tracked, the name
-// as written never stands in, since it could mean any file sharing it.
+// lines. A path outside the audited tree, a directory, a symlink or an empty
+// file cannot hold the cited line. A bare basename stands for the repository
+// path the reply names for it when that path is tracked, whether or not it
+// holds the line; otherwise for the one tracked file of that name; otherwise,
+// only when the reply names no single repository path for it, for the root
+// file of that name.
 const isCitationResolvable = (
   context: FlowContext,
   {file, line}: {file: string; line: number},
