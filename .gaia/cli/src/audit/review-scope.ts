@@ -145,7 +145,7 @@ const writeScopeFiles = (
 
   context.effects.writeFile(contextFile, content);
   // The raise head is the driver's, for reading authorship: a reviewer is
-  // handed the findings as before.
+  // handed the findings without it.
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(

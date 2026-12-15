@@ -125,8 +125,8 @@ const adoptCarried = (
     ...(prior.sibling === true ? {isSibling: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
     notes: ['carried from an earlier run'],
-    // Only the full loop reads authorship, so another flow keeps the line
-    // unanchored as before.
+    // Only the full loop reads authorship, so another flow leaves the line
+    // unanchored.
     ...(prior.raised_at === undefined || context.loop === undefined ?
       {}
     : {raisedAt: prior.raised_at}),
