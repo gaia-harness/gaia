@@ -8,6 +8,8 @@ import {DEFERRED_END, DEFERRED_START} from '../residue/leftovers.js';
 import {findingRow} from './comment-attention.js';
 import {listText} from './comment-format.js';
 import {deferralCriterionText} from './minor-rubric.js';
+import {carriedDeferral} from './re-report.js';
+import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
 
 // A record written before records kept the deferral carries none, so one an
@@ -18,11 +20,44 @@ const deferralText = ({deferral}: Finding): string =>
     'deferred in an earlier run'
   : `criterion ${deferral.criterion}, by the ${deferral.by}: ${deferralCriterionText[deferral.criterion]}`;
 
-/** The deferred section, with a debt key per row; empty when nothing was deferred. */
-export const deferredSection = (findings: readonly Finding[]): string[] => {
-  const deferred = findings.filter(
-    (finding) => !finding.isSecurity && finding.outcome === 'deferred'
-  );
+// A narrow run carries an earlier run's deferred findings in its record without
+// re-reporting them; the row is rebuilt from the record so the comment, which
+// the residue tally reads, keeps the debt key.
+const carriedRow = (prior: RecordFinding): Finding => ({
+  category: 'defect',
+  ...carriedDeferral(prior),
+  failureScenario: '',
+  file: prior.file,
+  id: prior.id ?? '',
+  isSecurity: false,
+  ...(prior.line === undefined ? {} : {line: prior.line}),
+  notes: [],
+  outcome: 'deferred',
+  severity: prior.severity,
+  source: 'carried',
+  summary: prior.summary,
+});
+
+/**
+ * The deferred section, with a debt key per row; empty when nothing was
+ * deferred. `carried` holds the earlier run's findings a narrow run kept
+ * without re-reporting.
+ */
+export const deferredSection = (
+  findings: readonly Finding[],
+  carried: readonly RecordFinding[] = []
+): string[] => {
+  const reported = new Set(findings.map(({id}) => id));
+  const deferred = [
+    ...findings,
+    ...carried
+      .filter(
+        (prior) =>
+          prior.outcome === 'deferred' &&
+          (prior.id === undefined || !reported.has(prior.id))
+      )
+      .map(carriedRow),
+  ].filter((finding) => !finding.isSecurity && finding.outcome === 'deferred');
 
   if (deferred.length === 0) return [];
 

@@ -37710,10 +37710,28 @@ var refutedSection = (findings) => {
 
 // src/audit/comment-deferred.ts
 var deferralText = ({ deferral }) => deferral === void 0 ? "deferred in an earlier run" : `criterion ${deferral.criterion}, by the ${deferral.by}: ${deferralCriterionText[deferral.criterion]}`;
-var deferredSection = (findings) => {
-  const deferred = findings.filter(
-    (finding) => !finding.isSecurity && finding.outcome === "deferred"
-  );
+var carriedRow = (prior) => ({
+  category: "defect",
+  ...carriedDeferral(prior),
+  failureScenario: "",
+  file: prior.file,
+  id: prior.id ?? "",
+  isSecurity: false,
+  ...prior.line === void 0 ? {} : { line: prior.line },
+  notes: [],
+  outcome: "deferred",
+  severity: prior.severity,
+  source: "carried",
+  summary: prior.summary
+});
+var deferredSection = (findings, carried = []) => {
+  const reported = new Set(findings.map(({ id }) => id));
+  const deferred = [
+    ...findings,
+    ...carried.filter(
+      (prior) => prior.outcome === "deferred" && (prior.id === void 0 || !reported.has(prior.id))
+    ).map(carriedRow)
+  ].filter((finding) => !finding.isSecurity && finding.outcome === "deferred");
   if (deferred.length === 0) return [];
   return [
     DEFERRED_START,
@@ -38234,7 +38252,7 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
     ],
     // A park lists it under the open requirement questions.
     ...isClean && hasSecurityQuestion(summary) ? [SECURITY_QUESTION_NOTE, ""] : [],
-    ...deferredSection(summary.findings),
+    ...deferredSection(summary.findings, carriedFindings2(summary)),
     renderLeftovers(summary.leftovers),
     "",
     renderFindingsBlock(summary)

@@ -40,6 +40,7 @@ import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {acceptedLines} from './park-comment.js';
 import type {PricedCall} from './price-calls.js';
+import {carriedFindings} from './record-tier-fields.js';
 import {isStandingSecurity} from './security-record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {
@@ -296,7 +297,7 @@ export const renderComment = (
     ...(isClean && hasSecurityQuestion(summary) ?
       [SECURITY_QUESTION_NOTE, '']
     : []),
-    ...deferredSection(summary.findings),
+    ...deferredSection(summary.findings, carriedFindings(summary)),
     renderLeftovers(summary.leftovers),
     '',
     renderFindingsBlock(summary),

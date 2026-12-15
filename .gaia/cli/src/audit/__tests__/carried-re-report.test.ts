@@ -245,3 +245,27 @@ test('a carried fixed Minor the record raised at a later head reads as authored 
   expect(reopened).toEqual(expect.objectContaining({outcome: 'open'}));
   expect(reopened !== undefined && isAuthored(reopened)).toBe(true);
 });
+
+test('a deferred finding a narrow run carries without re-reporting keeps its row and debt key', () => {
+  const carried: RecordFinding = {
+    deferral: {by: 'driver', criterion: 1},
+    file: 'src/b.ts',
+    id: 'review#4',
+    line: 7,
+    outcome: 'deferred',
+    severity: 'Minor',
+    summary: 'carried',
+  };
+  const section = deferredSection([], [carried]).join('\n');
+
+  expect(section).toContain('class=audit-deferred path=src/b.ts line=7');
+  expect(
+    deferredSection([newFinding()], [{...carried, id: 'x'}]).length
+  ).toBeGreaterThan(0);
+  expect(
+    deferredSection(
+      [{...newFinding(), id: 'review#4', outcome: 'open'}],
+      [carried]
+    )
+  ).toEqual([]);
+});
