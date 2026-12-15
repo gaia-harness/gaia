@@ -488,7 +488,7 @@ reset_verdict_state() {
   [ "$output" = clear ]
 }
 
-@test "a worthiness verdict is always a Minor: finding hard-codes the severity, so a Major on an authored test has no residual route and is fixed or parked" {
+@test "a worthiness verdict is always a Minor: finding builds every worthiness verdict as a Minor, and settle accepts no severity flag" {
   commit_widget_edits
   seed "$WIDGET" "second" fix
   run_route
