@@ -35578,6 +35578,7 @@ var followMinorRedirects = async (flow, redirected) => {
     "last-fix-review"
   );
 };
+var isFixerDeclined = (finding) => finding.outcome === "polish" || finding.outcome === "recorded" && finding.notes.some((note) => note.startsWith("cannot_fix:"));
 var settleUnfixedMinors = async (flow, loop) => {
   const { context, steps } = flow;
   const unfixed = authoredStandingMinors(
@@ -35587,7 +35588,7 @@ var settleUnfixedMinors = async (flow, loop) => {
   deferByDriver(context, unfixed, "round");
   const rulings = await steps.judgeMinors(
     context,
-    unfixed.filter((finding) => finding.outcome !== "deferred")
+    unfixed.filter(isFixerDeclined)
   );
   const redirected = [];
   for (const { approach, decision, finding, reasoning } of rulings) {

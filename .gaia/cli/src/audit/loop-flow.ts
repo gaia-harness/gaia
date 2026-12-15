@@ -79,9 +79,17 @@ const followMinorRedirects = async (
   );
 };
 
+// The fixer declined it (its `cannot_fix` note) or disputed it as polish: only
+// then may the judge defer it. One no fixer addressed stays for the settle
+// guard, since a deferral must not stand in for a fix nobody attempted.
+const isFixerDeclined = (finding: Finding): boolean =>
+  finding.outcome === 'polish' ||
+  (finding.outcome === 'recorded' &&
+    finding.notes.some((note) => note.startsWith('cannot_fix:')));
+
 // The authored Minors the last fix round left standing: one past the pull
-// request's reach is the driver's to defer, the rest go to the judge in one
-// call, and a redirect gets one more fix.
+// request's reach is the driver's to defer, the ones the fixer declined or
+// disputed go to the judge in one call, and a redirect gets one more fix.
 const settleUnfixedMinors = async (
   flow: Flow & {steps: LoopSteps},
   loop: LoopContext
@@ -96,7 +104,7 @@ const settleUnfixedMinors = async (
 
   const rulings = await steps.judgeMinors(
     context,
-    unfixed.filter((finding) => finding.outcome !== 'deferred')
+    unfixed.filter(isFixerDeclined)
   );
   const redirected: Finding[] = [];
 

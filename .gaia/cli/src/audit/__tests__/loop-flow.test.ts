@@ -106,6 +106,9 @@ const harness = (script: Script): Harness => {
         entry.outcome =
           left === undefined || leftOnce.has(entry.id) ? 'fixed' : left;
         leftOnce.add(entry.id);
+
+        // The fixer's own decline is what makes a Minor the judge's to rule on.
+        if (entry.outcome === 'recorded') entry.notes.push('cannot_fix: test');
       }
 
       return fixOutcome(findings.length > 0);
@@ -354,6 +357,20 @@ describe('an authored Minor in the full loop', () => {
     expect((stopped as AuditStop).message).toMatch(
       "a finding on the pull request's own lines was neither fixed nor deferred"
     );
+  });
+
+  test('one no fixer addressed never reaches the judge, and parks', async () => {
+    const run = harness({
+      fixLeaves: {'review#1': 'open'},
+      judgeMinors: {'review#1': 'defer-edge'},
+      reviews: {review: [MINOR]},
+    });
+
+    const stopped = await stopOf(run);
+
+    expect(run.log).toContain('judge minors ');
+    expect(stopped).toBeInstanceOf(AuditStop);
+    expect(byId(run.context, 'review#1')?.deferral).toBeUndefined();
   });
 
   test('a Minor on lines the pull request did not write keeps the default handling', async () => {
