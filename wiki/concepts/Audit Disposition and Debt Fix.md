@@ -105,7 +105,7 @@ A finding on lines the pull request itself wrote is never waived. This rubric di
 
 The threat model is [[Machinery Threat Model]], which covers GAIA's machinery only: a finding in application code keeps the full review, so crafted input never closes it as out of model.
 
-`file-tech-debt.sh file` refuses such a finding (`refused-authored`), so a deferred one is tracked as an entry under the pull request body's `## Accepted residuals (recorded, not fixed)` heading whose text names its criterion, never a bare acceptance, or as a required item in queued work in the same area. [[#/gaia-residue: draining accepted residuals]] drains the residual entries.
+`file-tech-debt.sh file` refuses such a finding (`refused-authored`), so a deferred one is tracked as an entry under the pull request body's `## Accepted residuals (recorded, not fixed)` heading whose text names its criterion, never a bare acceptance, or as a required item in queued work in the same area. The entry carries the `<!-- gaia-debt-key: v1 class=<finding_class> path=<path> line=<integer> -->` key line, because [[#/gaia-residue: draining accepted residuals]] counts a keyless entry as keyless and never offers it. The audit driver's own `audit-recorded` leftover rows name no criterion, so the one who defers a finding under this rubric writes the keyed, criterion-naming entry; a bare leftover row is not a deferral.
 
 ## /gaia-debt: fixing the backlog
 
