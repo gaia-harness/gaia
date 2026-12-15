@@ -98,7 +98,7 @@ After the audit's fix, the specialist-audit signal decides whether the specialis
 
 - **The signal closes its own paths to the later fixes**: a final-gate repair, CI fix or prose fix in a default audit that touches a path the signal fires on, and that the branch had not changed when the signal read it, is abandoned and the run parks, so no such path changes with no offer. The park names the path, except when one of the fix's findings is a security finding: then it leaves the path out and publishes "(recorded locally)". This holds whether or not the signal fired.
 - **A PR that edits `.gaia/audit/path-classes.json` fires the offer itself**: the file counts as machinery.
-- **An edit to the file applies only to audits after it merges.** The signal reads the file from the merge base, so a branch cannot switch off its own offer. A malformed file at the merge base refuses the audit before any model call; `--specialist` does not read it.
+- **An edit to the file applies only to audits after it merges.** The signal reads the file from the merge base, so a branch cannot switch off its own offer. A malformed file at the merge base refuses the audit before any model call; a `--specialist` or `--loop` run is not refused, and runs at the full tier.
 
 The audit prints the offer line before its verdict line. Unattended, a fired signal runs the specialist flow on top of the audit's fix instead of offering it, since nobody is there to answer.
 
