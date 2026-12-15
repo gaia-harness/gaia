@@ -9,6 +9,7 @@
  * runs the specialist flow on top of the default fix instead of the default
  * tail, since nobody is there to be offered it.
  */
+import {settleAcceptedConflicts} from './accept-settle.js';
 import {challengeFindings, confirmedFindings} from './challenge.js';
 import {waitForCi} from './ci.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
@@ -146,6 +147,9 @@ export const runDefaultFlow = async (
   );
 
   context.state.reviewedHead = context.preAuditHead;
+  // The fix runs before the challenger here, so an accepted conflict is
+  // settled first or the fix would try to repair it.
+  settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
   const open = findings.filter((finding) => finding.outcome === 'open');
 
   if (open.length > 0) await steps.runFix(context, 'review', open);

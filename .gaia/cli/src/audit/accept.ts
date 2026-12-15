@@ -21,6 +21,10 @@ import {parseJson} from './step-helpers.js';
 const stoppingFindingSchema = z.object({
   file: z.string(),
   id: z.string(),
+  /** Set when a challenger found it in conflict with a stated requirement. */
+  isConflict: z.boolean().optional(),
+  /** Set when its challenger call failed twice, so no challenger ruled on it. */
+  isNotChallenged: z.boolean().optional(),
   /** Set when the park stopped on it as past its scope budget. */
   isScopeExceeded: z.boolean().optional(),
   isSecurity: z.boolean(),
@@ -143,6 +147,12 @@ export const numberStopping = (
     .map((finding, index) => ({
       file: finding.file,
       id: finding.id,
+      ...(finding.challenger === 'requirement-conflict' ?
+        {isConflict: true}
+      : {}),
+      ...(finding.challenger === 'not-challenged' ?
+        {isNotChallenged: true}
+      : {}),
       ...(finding.outcome === 'scope-exceeded' ? {isScopeExceeded: true} : {}),
       isSecurity: finding.isSecurity,
       ...(finding.line === undefined ? {} : {line: finding.line}),

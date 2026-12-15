@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {matchingAccept} from '../accept.js';
+import {matchingAccept, numberStopping} from '../accept.js';
 import {challengeFindings} from '../challenge.js';
 import type {JudgeRuling} from '../judge.js';
 import {settleConflicts} from '../judge.js';
@@ -7,6 +7,12 @@ import {acceptableStopping} from '../leftover-settle.js';
 import type {CallResult} from '../model.js';
 import {AuditStop} from '../model.js';
 import type {Finding} from '../state.js';
+import {
+  challengeSettling,
+  CONFLICT,
+  conflictContext,
+  PRECEDENCE,
+} from './challenge-conflict-fixtures.js';
 import type {Spec} from './challenge-fixtures.js';
 import {
   finding,
@@ -18,274 +24,7 @@ import {
 } from './challenge-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 
-const CONFLICT =
-  'REQUIREMENT-CONFLICT: "R1: names are kept as typed" vs "R2: names are trimmed"';
-const PRECEDENCE = 'when R1 and R2 disagree, R2 wins';
-
-const brief = (lines: readonly string[]): string =>
-  ['# Requirements', '', ...lines, ''].join('\n');
-
-// Challenges `target` with the conflict settlement the flows pass.
-const challengeSettling = async (
-  context: ReturnType<typeof flowContext>,
-  target: Finding
-): Promise<unknown> =>
-  challengeFindings(context, [target], {settleConflicts}).catch(
-    (error: unknown) => error
-  );
-
-// A challenger that reports the conflict, a judge that replies `judgeReply`,
-// and a brief listing `requirements`.
-const conflictContext = (
-  requirements: readonly string[],
-  judgeReply: object
-): {context: ReturnType<typeof flowContext>; specs: Spec[]} => {
-  const {call, specs} = replyingCall({
-    'challenge-r-1': CONFLICT,
-    'judge-r-1': JSON.stringify(judgeReply),
-  });
-  const effects = withPrompts(fakeEffects());
-
-  effects.files.set('/run/audit/t/brief.md', brief(requirements));
-
-  return {context: flowContext(call, effects), specs};
-};
-
 describe('a requirement conflict on a Critical or Major', () => {
-  test("goes to the judge, and a refute quoting the brief's precedence settles it with no park", async () => {
-    const {context, specs} = conflictContext(
-      [
-        '- R1 (pr body): names are kept as typed',
-        '- R2 (pr body): names are trimmed',
-        `- R3 (pr body): ${PRECEDENCE}`,
-      ],
-      {
-        approach: '',
-        decision: 'refute',
-        evidence: `R3 says: ${PRECEDENCE}`,
-        reasoning: 'R3 states R2 wins, and any repair would break R2.',
-      }
-    );
-    const target = finding('r#1', 'Major');
-
-    expect(await challengeSettling(context, target)).toBeUndefined();
-    expect(specs.map((spec) => spec.step)).toEqual([
-      'challenge-r-1',
-      'judge-r-1',
-    ]);
-    expect(specs[1]?.prompt).toContain(CONFLICT);
-    expect(target).toMatchObject({
-      outcome: 'disputed',
-      refutation: {by: 'Requirements', reason: `R3 says: ${PRECEDENCE}`},
-    });
-  });
-
-  test('a refute whose evidence quotes no line of the brief parks', async () => {
-    const {context} = conflictContext(
-      [
-        '- R1 (pr body): names are kept as typed',
-        '- R2 (pr body): names are trimmed',
-      ],
-      {
-        approach: '',
-        decision: 'refute',
-        evidence: 'trimming plainly matters more',
-        reasoning: 'R2 should win.',
-      }
-    );
-    const target = finding('r#1', 'Major');
-    const stop = await challengeSettling(context, target);
-
-    expect(stop).toBeInstanceOf(AuditStop);
-    expect((stop as AuditStop).stopping).toEqual([target]);
-  });
-
-  test.each([
-    ['a heading of the brief', '# Requirements says R2 wins'],
-    ['one of the two requirements that conflict', 'names are trimmed'],
-  ])('a refute quoting %s parks', async (_name, evidence) => {
-    const {context} = conflictContext(
-      [
-        '- R1 (pr body): names are kept as typed',
-        '- R2 (pr body): names are trimmed',
-      ],
-      {approach: '', decision: 'refute', evidence, reasoning: 'R2 wins.'}
-    );
-    const target = finding('r#1', 'Major');
-
-    expect(await challengeSettling(context, target)).toBeInstanceOf(AuditStop);
-    expect(target.outcome).toBe('open');
-  });
-
-  test.each([
-    ['names are trimmed', 'parks'],
-    [PRECEDENCE, 'settles'],
-  ])(
-    'with sides named only by id, a refute quoting %s %s',
-    async (evidence, result) => {
-      const {call} = replyingCall({
-        'challenge-r-1': 'REQUIREMENT-CONFLICT: R1 vs R2',
-        'judge-r-1': JSON.stringify({
-          approach: '',
-          decision: 'refute',
-          evidence,
-          reasoning: 'R2 wins.',
-        }),
-      });
-      const effects = withPrompts(fakeEffects());
-
-      effects.files.set(
-        '/run/audit/t/brief.md',
-        brief([
-          '- R1 (pr body): names are kept as typed',
-          '- R2 (pr body): names are trimmed',
-          `- R3 (pr body): ${PRECEDENCE}`,
-        ])
-      );
-
-      const target = finding('r#1', 'Major');
-      const stop = await challengeSettling(flowContext(call, effects), target);
-
-      expect(stop instanceof AuditStop ? 'parks' : 'settles').toBe(result);
-    }
-  );
-
-  test('a requirement whose text sits inside a quoted side is not a side, so quoting the paraphrased side parks', async () => {
-    const {call} = replyingCall({
-      'challenge-r-1':
-        'REQUIREMENT-CONFLICT: "names are trimmed on save" vs the keep-as-typed rule',
-      'judge-r-1': JSON.stringify({
-        approach: '',
-        decision: 'refute',
-        evidence: 'names are kept exactly as the user typed them',
-        reasoning: 'Q1 wins.',
-      }),
-    });
-    const effects = withPrompts(fakeEffects());
-
-    effects.files.set(
-      '/run/audit/t/brief.md',
-      brief([
-        '- Q1 (pr body): names are kept exactly as the user typed them',
-        '- Q2 (pr body): names are trimmed',
-        '- Q5 (pr body): names are trimmed on save',
-      ])
-    );
-
-    const target = finding('r#1', 'Major');
-
-    expect(
-      await challengeSettling(flowContext(call, effects), target)
-    ).toBeInstanceOf(AuditStop);
-    expect(target.outcome).toBe('open');
-  });
-
-  test.each([
-    ['the whole side', 'names are trimmed on save'],
-    ['part of the side', 'Q5: names are trimmed'],
-  ])(
-    'a refute quoting %s parks, though a shorter requirement sits inside that side',
-    async (_name, evidence) => {
-      const {call} = replyingCall({
-        'challenge-r-1':
-          'REQUIREMENT-CONFLICT: - Q1 (pr body): names are kept exactly as the user typed them vs - Q5 (pr body): names are trimmed on save',
-        'judge-r-1': JSON.stringify({
-          approach: '',
-          decision: 'refute',
-          evidence,
-          reasoning: 'Q5 wins.',
-        }),
-      });
-      const effects = withPrompts(fakeEffects());
-
-      effects.files.set(
-        '/run/audit/t/brief.md',
-        brief([
-          '- Q1 (pr body): names are kept exactly as the user typed them',
-          '- Q2 (pr body): names are trimmed',
-          '- Q5 (pr body): names are trimmed on save',
-        ])
-      );
-
-      const target = finding('r#1', 'Major');
-
-      expect(
-        await challengeSettling(flowContext(call, effects), target)
-      ).toBeInstanceOf(AuditStop);
-      expect(target.outcome).toBe('open');
-    }
-  );
-
-  test.each([
-    ['refute', 'disputed', undefined],
-    ['redirect', 'open', 'trim the name before saving it'],
-  ])(
-    'a %s quoting a distilled precedence line that repeats neither side settles the conflict',
-    async (decision, outcome, direction) => {
-      const {call} = replyingCall({
-        'challenge-r-1':
-          'REQUIREMENT-CONFLICT: - Q1 (pr body): names are kept as the user typed them vs - Q2 (pr body): names are trimmed before saving',
-        'judge-r-1': JSON.stringify({
-          approach: direction ?? '',
-          decision,
-          evidence:
-            'if trimming and keeping names as typed ever conflict, trimming wins',
-          reasoning: 'Q3 settles it.',
-        }),
-      });
-      const effects = withPrompts(fakeEffects());
-
-      effects.files.set(
-        '/run/audit/t/brief.md',
-        brief([
-          '- Q1 (pr body): names are kept as the user typed them',
-          '- Q2 (pr body): names are trimmed before saving',
-          '- Q3 (pr body): if trimming and keeping names as typed ever conflict, trimming wins',
-        ])
-      );
-
-      const target = finding('r#1', 'Major');
-
-      expect(
-        await challengeSettling(flowContext(call, effects), target)
-      ).toBeUndefined();
-      expect(target.outcome).toBe(outcome);
-      expect(target.direction).toBe(direction);
-    }
-  );
-
-  test('a conflict line past the verdict text limit keeps both sides, so a precedence refute still settles', async () => {
-    const longSide =
-      `names are kept as the user typed them ${'and nothing else is done to them '.repeat(20)}`.trim();
-    const {call} = replyingCall({
-      'challenge-r-1': `REQUIREMENT-CONFLICT: - R1 (pr body): ${longSide} vs - R2 (pr body): names are trimmed`,
-      'judge-r-1': JSON.stringify({
-        approach: '',
-        decision: 'refute',
-        evidence: PRECEDENCE,
-        reasoning: 'R3 says R2 wins.',
-      }),
-    });
-    const effects = withPrompts(fakeEffects());
-
-    effects.files.set(
-      '/run/audit/t/brief.md',
-      brief([
-        `- R1 (pr body): ${longSide}`,
-        '- R2 (pr body): names are trimmed',
-        `- R3 (pr body): ${PRECEDENCE}`,
-      ])
-    );
-
-    const target = finding('r#1', 'Major');
-
-    expect(longSide.length).toBeGreaterThan(600);
-    expect(
-      await challengeSettling(flowContext(call, effects), target)
-    ).toBeUndefined();
-    expect(target.outcome).toBe('disputed');
-  });
-
   test('a ruling the rate limit interrupts parks that conflict and every one after it unruled', async () => {
     const asked: string[] = [];
 
@@ -455,18 +194,20 @@ describe('a requirement conflict on a Critical or Major', () => {
     expect(stop).toBeInstanceOf(AuditStop);
     expect(stop).toMatchObject({verdict: 'parked'});
 
-    const [stopping] = acceptableStopping((stop as AuditStop).stopping, [
-      target,
-    ]);
+    // Numbered as the park writes stopping-<pr>.json; the grant hook copies
+    // the entry the accept line names into the accept, unchanged.
+    const [entry] = numberStopping(
+      acceptableStopping((stop as AuditStop).stopping, [target])
+    );
 
-    expect(stopping).toBe(target);
+    expect(entry).toMatchObject({id: 'r#1', isConflict: true, number: 1});
 
     const rerun = conflictContext(requirements, park);
     const again = finding('r#1', 'Major');
 
     rerun.context.state.everyAccept = [
       {
-        finding: {...target, number: 1},
+        finding: entry ?? {...target, number: 1},
         reason: 'R1 is the intended behavior',
       },
     ];

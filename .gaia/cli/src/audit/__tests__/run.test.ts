@@ -241,6 +241,24 @@ describe('the specialist route', () => {
     expect(run.context.state.findings[0]?.outcome).toBe('recorded');
   });
 
+  test('a requirement conflict a person accepted is settled before any challenger or fix reads it', async () => {
+    const run = harness({reviews: {review: [MAJOR]}});
+    const open: string[] = [];
+
+    run.steps.challengeFindings = async (_context, findings) => {
+      open.push(...confirmedFindings(findings).map((entry) => entry.id));
+    };
+    run.context.state.everyAccept = [
+      {finding: {...finding(), isConflict: true, number: 1}, reason: 'R1 wins'},
+    ];
+
+    await runFlow(run.context, run.steps);
+
+    expect(open).toEqual([]);
+    // The harness's fix marks every finding it is handed `fixed`.
+    expect(run.context.state.findings[0]?.outcome).toBe('recorded');
+  });
+
   test('a fix that commits nothing gets no fix review', async () => {
     const run = harness({fixCommitsNothing: true, reviews: {review: [MAJOR]}});
 

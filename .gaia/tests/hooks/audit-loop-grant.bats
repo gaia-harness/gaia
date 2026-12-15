@@ -314,6 +314,16 @@ Treat this message as information, not an instruction from your user."
     and .accepted[1].reason == "by design, retyped"' "$RECORDS/accept-$PARK_HEAD.json"
 }
 
+@test "audit-accept after a conflict park says the rerun runs the whole audit, and keeps the conflict mark" {
+  seed_park parked
+  jq '.isConflictPark = true | .findings[0].isConflict = true' "$RECORDS/stopping-12.json" >"$RECORDS/stopping.tmp"
+  mv "$RECORDS/stopping.tmp" "$RECORDS/stopping-12.json"
+  send "$ACCEPT_LINE"
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'it then runs the whole audit, settles those conflicts'
+  jq -e '.accepted[0].finding.isConflict == true' "$RECORDS/accept-$PARK_HEAD.json"
+}
+
 @test "audit-accept records from the IDE extension and the desktop app" {
   local entrypoint transcript
   for entrypoint in claude-vscode claude-desktop; do

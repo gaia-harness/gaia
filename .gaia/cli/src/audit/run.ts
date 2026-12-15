@@ -13,6 +13,7 @@
  */
 import {
   settleAcceptedByDesign,
+  settleAcceptedConflicts,
   settleAcceptedOverBudget,
 } from './accept-settle.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
@@ -81,13 +82,15 @@ const confirmedForRepair = (
 ): Finding[] => confirmedFindings(withoutReportedSiblings(context, findings));
 
 // Settles what needs no ruling before the challengers, so none rules on a
-// sibling left alone or on a finding a person already accepted as over budget.
+// sibling left alone or on a finding a person already accepted as over budget
+// or as a requirement conflict.
 const challenge = async (
   {context, steps}: Flow,
   findings: readonly Finding[]
 ): Promise<void> => {
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
   await steps.challengeFindings(context, findings, {settleConflicts});
 };
 

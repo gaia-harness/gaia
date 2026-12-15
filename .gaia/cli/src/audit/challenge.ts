@@ -4,24 +4,20 @@
  */
 import path from 'node:path';
 import {findVerdict, verdictDetail} from './challenge-verdict.js';
+import {callChallenger} from './challenger-call.js';
 import {
   challengerKeywords,
   requireCitation,
   VERDICT_TEXT_LIMIT,
 } from './citation.js';
-import type {CallResult, CallSpec} from './model.js';
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, logEvent, severities} from './state.js';
-import {callStep, sleep} from './step-helpers.js';
+import {callStep} from './step-helpers.js';
 
 // Bounds the burst of children against the per-minute rate limit; a
 // challenger past the cap waits for a free slot.
 const MAXIMUM_CONCURRENT_CHALLENGERS = 6;
-
-// A per-minute limit clears within the minute, so one wait of a minute
-// separates a burst from a real usage cut.
-const RATE_LIMIT_RETRY_MILLISECONDS = 60_000;
 
 const NOTE_TEXT_LIMIT = 300;
 
@@ -48,8 +44,6 @@ type ChallengeOptions = {
     ruling?: {isRulingAllowed: boolean}
   ) => Promise<Finding[]>;
 };
-
-type StepSpec = Omit<CallSpec, 'deadlineSeconds'>;
 
 /** A finding id as a file stem under `calls/`. */
 export const pathSafe = (id: string): string => id.replaceAll(/[^\w.-]+/g, '-');
@@ -96,35 +90,6 @@ export const findingLocation = (
 ): string =>
   finding.line === undefined ? finding.file : `${finding.file}:${finding.line}`;
 
-// A failed call is no verdict, so it is never read as one. The one retry
-// covers a rate limit and a failure alike: never a retry of a retry.
-const isFailedCall = (result: CallResult): boolean =>
-  !result.isOk || result.result.trim() === '';
-
-/** The challenger's reply, or undefined when its call failed twice. */
-const callChallenger = async (
-  context: FlowContext,
-  spec: StepSpec
-): Promise<string | undefined> => {
-  const first = await context.call(spec);
-
-  if (!first.isRateLimited && !isFailedCall(first)) return first.result;
-
-  if (first.isRateLimited) await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
-
-  const second = await context.call({
-    ...spec,
-    label: `${spec.label} (retry)`,
-    step: `${spec.step}-retry`,
-  });
-
-  if (second.isRateLimited) {
-    throw new AuditStop('interrupted', `${spec.step} hit a rate limit`);
-  }
-
-  return isFailedCall(second) ? undefined : second.result;
-};
-
 const severityRank = (severity: Severity): number =>
   severities.indexOf(severity);
 
@@ -155,7 +120,8 @@ export const applyChallengerReply = (
   const keyword = verdict?.keyword ?? 'STANDS';
   const whole = verdict?.line ?? 'STANDS (no verdict line)';
   // A conflict's line quotes two whole requirement lines, and the judge's
-  // precedence check finds the sides in it, so a cut could drop one.
+  // precedence check finds the sides in it, so a cut could drop one. Only
+  // `challengerText` keeps it whole; what reaches the PR is cut.
   const line =
     keyword === 'REQUIREMENT-CONFLICT' ? whole : (
       whole.slice(0, VERDICT_TEXT_LIMIT)
@@ -184,11 +150,13 @@ export const applyChallengerReply = (
 
     const detail = verdictDetail(keyword, line);
 
-    if (detail !== '') finding.question = detail;
+    if (detail !== '') finding.question = detail.slice(0, VERDICT_TEXT_LIMIT);
 
     // Unlike `detail`, the judge's note keeps everything after the first colon.
     const colon = line.indexOf(':');
-    const noteDetail = (colon === -1 ? line : line.slice(colon + 1)).trim();
+    const noteDetail = (colon === -1 ? line : line.slice(colon + 1))
+      .trim()
+      .slice(0, VERDICT_TEXT_LIMIT);
     const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
 
     finding.notes.push(`challenger: requirement conflict: ${question}`);
@@ -208,7 +176,10 @@ export const applyChallengerReply = (
 
 /**
  * Leaves `finding` open, as a STANDS would, but marked: no challenger ruled on
- * it, so the judge and the record say so rather than show a verdict.
+ * it, so the judge and the record say so rather than show a verdict. The judge
+ * reads the mark when it rules at the bound: the specialist route tries a fix
+ * first, since one that holds needs no ruling, and the default route, with no
+ * judge, parks on it.
  */
 const markNotChallenged = (context: FlowContext, finding: Finding): void => {
   finding.challenger = 'not-challenged';

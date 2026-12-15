@@ -78,6 +78,10 @@ gaia_record_park_accept() {
   fi
   gaia_loop_unlock "$accept_file"
   recorded_message="Recorded: audit-accept $accept_pr $accept_number for commit ${accept_head:0:7}. Run the audit again once every finding the park listed is accepted: it then stops parking on them, and runs any stage the park cut short."
+  # A conflict park listed only its conflicts, so its rerun runs the whole audit.
+  if [ "$(jq -r '.isConflictPark // false' "$stopping_file" 2>/dev/null)" = true ]; then
+    recorded_message="Recorded: audit-accept $accept_pr $accept_number for commit ${accept_head:0:7}. Run the audit again once every conflict the park listed is accepted: it then runs the whole audit, settles those conflicts, and still fixes or parks on any other finding."
+  fi
   _gl_say "$recorded_message" "$recorded_message Claude: the human typed this line. Do not edit the accept or the stopping file."
   return 0
 }

@@ -53,21 +53,41 @@ const resolveBasename = (context: FlowContext, name: string): string => {
     : name;
 };
 
+const relativeTo = (context: FlowContext, file: string): string =>
+  file.startsWith(`${context.root}/`) ?
+    file.slice(context.root.length + 1)
+  : file.replace(/^\.\//, '');
+
+// A bare basename the same reply also cites by one full path stands for that
+// path, even when other tracked files share the name: the reply said which.
+const pathNamedElsewhere = (
+  context: FlowContext,
+  name: string,
+  elsewhere: string
+): string | undefined => {
+  const candidates = new Set(
+    citedFileLines(elsewhere)
+      .map(({file}) => relativeTo(context, file))
+      .filter((path) => path.endsWith(`/${name}`))
+  );
+
+  return candidates.size === 1 ? [...candidates][0] : undefined;
+};
+
 // Whether `file` is a regular tracked file at HEAD with at least `line`
 // lines. A path outside the audited tree (`~/`, another absolute path), a
 // directory, a symlink or an empty file cannot hold the cited line.
 const isCitationResolvable = (
   context: FlowContext,
-  {file, line}: {file: string; line: number}
+  {file, line}: {file: string; line: number},
+  elsewhere: string
 ): boolean => {
-  const written =
-    file.startsWith(`${context.root}/`) ?
-      file.slice(context.root.length + 1)
-    : file.replace(/^\.\//, '');
+  const written = relativeTo(context, file);
   const relative =
     written === '' || written.includes('/') || written.startsWith('~') ?
       written
-    : resolveBasename(context, written);
+    : (pathNamedElsewhere(context, written, elsewhere) ??
+      resolveBasename(context, written));
 
   if (
     relative === '' ||
@@ -103,14 +123,19 @@ const isCitationResolvable = (
   );
 };
 
-/** Whether `text` cites a `file:line` that resolves at HEAD, the bar for a refute no person reviews. */
+/**
+ * Whether `text` cites a `file:line` that resolves at HEAD, the bar for a
+ * refute no person reviews. A bare basename in `text` also resolves through
+ * the one full path `elsewhere` (the rest of the same reply) cites for it.
+ */
 export const citesResolvableFileLine = (
   context: FlowContext,
-  text: string
+  text: string,
+  elsewhere = ''
 ): boolean =>
   citedFileLines(text)
     .slice(0, MAX_CITATIONS_CHECKED)
-    .some((citation) => isCitationResolvable(context, citation));
+    .some((citation) => isCitationResolvable(context, citation, elsewhere));
 
 /**
  * `reply` with a refute that cites no usable `file:line` turned into a STANDS. The

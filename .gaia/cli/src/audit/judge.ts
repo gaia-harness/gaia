@@ -1,6 +1,7 @@
 /**
  * The judge: one fresh read-only call on a Critical or Major still standing
- * at the audit's bound. It refutes, redirects or parks; it never accepts.
+ * at the audit's bound, or on a requirement conflict the challenge step met.
+ * It refutes, redirects or parks; it never accepts.
  */
 import {z} from 'zod';
 import {settleAcceptedByDesign} from './accept-settle.js';
@@ -14,7 +15,7 @@ import {
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {AuditStop, readPrompt} from './model.js';
-import type {Finding, FlowContext} from './state.js';
+import type {Finding, FlowContext, Requirement} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, parseJson} from './step-helpers.js';
 
@@ -77,17 +78,12 @@ const readReply = (
 // Shorter text is too likely to sit inside any evidence by chance.
 const MINIMUM_QUOTED_LENGTH = 12;
 
-// A requirement as the brief lists it: `- <id> (<source>): <text>`.
-const REQUIREMENT_LINE = /^- ([^\s(]+) \([^)]*\): (.+)$/;
+type BriefRequirement = Pick<Requirement, 'id' | 'text'>;
 
-type BriefRequirement = {id: string; text: string};
-
+// The distilled requirements the brief was rendered from, not the rendered
+// lines: a source or a text can hold any character, a newline included.
 const briefRequirements = (context: FlowContext): BriefRequirement[] =>
-  (context.effects.readFile(context.briefFile) ?? '')
-    .split('\n')
-    .map((line) => REQUIREMENT_LINE.exec(line.trim()))
-    .filter((match) => match !== null)
-    .map(([, id = '', text = '']) => ({id, text: text.trim()}));
+  context.state.requirements.map(({id, text}) => ({id, text: text.trim()}));
 
 // The requirements `text` quotes, verbatim. A requirement whose text sits
 // inside a longer requirement `text` also quotes is part of that quote, not
@@ -181,7 +177,11 @@ const standingDecision = (
   if (
     decision === 'refute' &&
     citedFileLines(reply.reasoning ?? '').length > 0 &&
-    !citesResolvableFileLine(context, firstSentence(reply.reasoning ?? ''))
+    !citesResolvableFileLine(
+      context,
+      firstSentence(reply.reasoning ?? ''),
+      `${reply.evidence ?? ''}\n${reply.reasoning ?? ''}`
+    )
   ) {
     return 'park';
   }

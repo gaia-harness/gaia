@@ -52,6 +52,25 @@ export const settleAcceptedOverBudget = (
 };
 
 /**
+ * Settles each open Critical or Major in `findings` that a person accepted as
+ * a requirement conflict, before any fix: the rerun's challenger may not
+ * report the conflict again, and the default route fixes before it challenges.
+ */
+export const settleAcceptedConflicts = (
+  accepts: readonly Acceptance[],
+  findings: readonly Finding[]
+): void => {
+  settleAccepted(
+    accepts.filter(({finding}) => finding.isConflict === true),
+    findings,
+    {
+      note: 'a person accepted this requirement conflict as by design: not fixed',
+      outcome: 'recorded',
+    }
+  );
+};
+
+/**
  * Settles each open Critical or Major in `findings` a person accepted for any
  * reason, for a fix that runs with no challenger to read the ruling.
  */

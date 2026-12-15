@@ -27679,128 +27679,6 @@ var verdictDetail = (keyword, line) => (
   line.slice(keyword.length).replace(/^[\s*]*(?:`+(?=[\s*:\-–—.,;]|$))?[\s*]*[:\-–—.,;]?\s*/, "").trim()
 );
 
-// src/audit/comment-format.ts
-var SECONDS_PER_HOUR = 3600;
-var SECONDS_PER_MINUTE = 60;
-var money = (dollars) => `$${dollars.toFixed(2)}`;
-var twoDigits = (value) => String(value).padStart(2, "0");
-var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
-var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll("--!>", "- -!>").replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, "< ");
-var cell = (text) => defuseMarkup(text).replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
-var listText = (text) => defuseMarkup(text).replaceAll(/\s+/g, " ").trim();
-var codeSpan = (text) => {
-  const longestRun = Math.max(
-    0,
-    ...(text.match(/`+/g) ?? []).map((run84) => run84.length)
-  );
-  if (longestRun === 0) return `\`${text}\``;
-  const fence2 = "`".repeat(longestRun + 1);
-  return `${fence2} ${text} ${fence2}`;
-};
-var asSentenceEnd = (reason) => {
-  const text = reason.trim() || "no reason was recorded";
-  const stripped = text.replace(/(?<![.…])[.…]+$/, "") || text;
-  return /[!.?…]["')\]’”]*$/.test(stripped) ? stripped : `${stripped}.`;
-};
-var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-var listAnd = (items) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1) ?? ""}`;
-var capitalized = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-var modelDisplayName = (id) => {
-  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
-  if (match === null) return id;
-  const [, family = "", major = "", minor] = match;
-  const version2 = minor === void 0 ? major : `${major}.${minor}`;
-  return `${capitalized(family)} ${version2}`;
-};
-var isSpecialistRoute = (route) => route === "light" || route === "specialist";
-var isSpecialistAudit = (summary) => isSpecialistRoute(summary.route) || summary.route === "none" && summary.isSpecialistRequested;
-var totalCost = (summary) => summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
-var ABBREVIATIONS = /* @__PURE__ */ new Set(["cf", "e.g", "etc", "i.e", "vs"]);
-var endsSentence = (text, index) => {
-  if (!/^ [\da-z`'"(*[]/i.test(text.slice(index + 1, index + 3))) {
-    return false;
-  }
-  const word = text.slice(text.lastIndexOf(" ", index) + 1, index).replace(/^["'(*[]+/, "");
-  return !ABBREVIATIONS.has(word.toLowerCase());
-};
-var firstSentence = (text) => {
-  const flat = text.replaceAll(/\s+/g, " ").trim();
-  let isInCode = false;
-  for (let index = 0; index < flat.length; index += 1) {
-    const character = flat[index] ?? "";
-    if (character === "`") {
-      isInCode = !isInCode && flat.includes("`", index + 1);
-    }
-    if (!isInCode && ".!?".includes(character) && endsSentence(flat, index)) {
-      return flat.slice(0, index + 1);
-    }
-  }
-  return flat;
-};
-
-// src/audit/citation.ts
-var VERDICT_TEXT_LIMIT = 600;
-var challengerKeywords = [
-  "DOWNGRADE",
-  "REFUTED",
-  "REQUIREMENT-CONFLICT",
-  "STANDS"
-];
-var CITATION_READ_TIMEOUT_SECONDS = 30;
-var MAX_CITATIONS_CHECKED = 3;
-var resolveBasename = (context, name) => {
-  const literal2 = name.replaceAll(/[*?[\]\\]/g, String.raw`\$&`);
-  const listed = context.effects.run(
-    "git",
-    [
-      "-C",
-      context.root,
-      ...gitZArgs("ls-files", [
-        "--with-tree=HEAD",
-        "--",
-        `:(glob)**/${literal2}`
-      ])
-    ],
-    { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
-  );
-  const matches = splitZStream(listed.stdout);
-  return listed.exitCode === 0 && matches.length === 1 ? matches[0] ?? name : name;
-};
-var isCitationResolvable = (context, { file: file2, line }) => {
-  const written = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
-  const relative = written === "" || written.includes("/") || written.startsWith("~") ? written : resolveBasename(context, written);
-  if (relative === "" || relative.startsWith("/") || relative.startsWith("~") || line < 1) {
-    return false;
-  }
-  const listed = context.effects.run(
-    "git",
-    ["-C", context.root, "ls-tree", "HEAD", "--", relative],
-    { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
-  );
-  if (listed.exitCode !== 0 || !/^100(?:644|755) blob /.test(listed.stdout)) {
-    return false;
-  }
-  const shown = context.effects.run(
-    "git",
-    ["-C", context.root, "cat-file", "blob", `HEAD:${relative}`],
-    { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
-  );
-  return shown.exitCode === 0 && shown.stdout !== "" && line <= shown.stdout.replace(/\n$/, "").split("\n").length;
-};
-var citesResolvableFileLine = (context, text) => citedFileLines(text).slice(0, MAX_CITATIONS_CHECKED).some((citation) => isCitationResolvable(context, citation));
-var requireCitation = (context, reply) => {
-  const verdict = findVerdict(reply, challengerKeywords);
-  if (verdict?.keyword !== "REFUTED") return reply;
-  const kept = verdict.line.slice(0, VERDICT_TEXT_LIMIT);
-  const isCutMidToken = verdict.line.length > VERDICT_TEXT_LIMIT && /\S/.test(verdict.line.charAt(VERDICT_TEXT_LIMIT));
-  const detail = verdictDetail(verdict.keyword, kept);
-  const shown = firstSentence(
-    isCutMidToken ? detail.slice(0, detail.lastIndexOf(" ") + 1) : detail
-  );
-  if (citesResolvableFileLine(context, shown)) return reply;
-  return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdict.line}`;
-};
-
 // src/audit/model.ts
 import path10 from "node:path";
 
@@ -28856,9 +28734,155 @@ var waitForHookScripts = async (effects, {
   return running;
 };
 
+// src/audit/challenger-call.ts
+var RATE_LIMIT_RETRY_MILLISECONDS = 6e4;
+var isFailedCall = (result) => !result.isOk || result.result.trim() === "";
+var callChallenger = async (context, spec) => {
+  const first = await context.call(spec);
+  if (!first.isRateLimited && !isFailedCall(first)) return first.result;
+  if (first.isRateLimited) await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
+  const second = await context.call({
+    ...spec,
+    label: `${spec.label} (retry)`,
+    step: `${spec.step}-retry`
+  });
+  if (second.isRateLimited) {
+    throw new AuditStop("interrupted", `${spec.step} hit a rate limit`);
+  }
+  return isFailedCall(second) ? void 0 : second.result;
+};
+
+// src/audit/comment-format.ts
+var SECONDS_PER_HOUR = 3600;
+var SECONDS_PER_MINUTE = 60;
+var money = (dollars) => `$${dollars.toFixed(2)}`;
+var twoDigits = (value) => String(value).padStart(2, "0");
+var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
+var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll("--!>", "- -!>").replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, "< ");
+var cell = (text) => defuseMarkup(text).replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
+var listText = (text) => defuseMarkup(text).replaceAll(/\s+/g, " ").trim();
+var codeSpan = (text) => {
+  const longestRun = Math.max(
+    0,
+    ...(text.match(/`+/g) ?? []).map((run84) => run84.length)
+  );
+  if (longestRun === 0) return `\`${text}\``;
+  const fence2 = "`".repeat(longestRun + 1);
+  return `${fence2} ${text} ${fence2}`;
+};
+var asSentenceEnd = (reason) => {
+  const text = reason.trim() || "no reason was recorded";
+  const stripped = text.replace(/(?<![.…])[.…]+$/, "") || text;
+  return /[!.?…]["')\]’”]*$/.test(stripped) ? stripped : `${stripped}.`;
+};
+var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+var listAnd = (items) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1) ?? ""}`;
+var capitalized = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+var modelDisplayName = (id) => {
+  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
+  if (match === null) return id;
+  const [, family = "", major = "", minor] = match;
+  const version2 = minor === void 0 ? major : `${major}.${minor}`;
+  return `${capitalized(family)} ${version2}`;
+};
+var isSpecialistRoute = (route) => route === "light" || route === "specialist";
+var isSpecialistAudit = (summary) => isSpecialistRoute(summary.route) || summary.route === "none" && summary.isSpecialistRequested;
+var totalCost = (summary) => summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
+var ABBREVIATIONS = /* @__PURE__ */ new Set(["cf", "e.g", "etc", "i.e", "vs"]);
+var endsSentence = (text, index) => {
+  if (!/^ [\da-z`'"(*[]/i.test(text.slice(index + 1, index + 3))) {
+    return false;
+  }
+  const word = text.slice(text.lastIndexOf(" ", index) + 1, index).replace(/^["'(*[]+/, "");
+  return !ABBREVIATIONS.has(word.toLowerCase());
+};
+var firstSentence = (text) => {
+  const flat = text.replaceAll(/\s+/g, " ").trim();
+  let isInCode = false;
+  for (let index = 0; index < flat.length; index += 1) {
+    const character = flat[index] ?? "";
+    if (character === "`") {
+      isInCode = !isInCode && flat.includes("`", index + 1);
+    }
+    if (!isInCode && ".!?".includes(character) && endsSentence(flat, index)) {
+      return flat.slice(0, index + 1);
+    }
+  }
+  return flat;
+};
+
+// src/audit/citation.ts
+var VERDICT_TEXT_LIMIT = 600;
+var challengerKeywords = [
+  "DOWNGRADE",
+  "REFUTED",
+  "REQUIREMENT-CONFLICT",
+  "STANDS"
+];
+var CITATION_READ_TIMEOUT_SECONDS = 30;
+var MAX_CITATIONS_CHECKED = 3;
+var resolveBasename = (context, name) => {
+  const literal2 = name.replaceAll(/[*?[\]\\]/g, String.raw`\$&`);
+  const listed = context.effects.run(
+    "git",
+    [
+      "-C",
+      context.root,
+      ...gitZArgs("ls-files", [
+        "--with-tree=HEAD",
+        "--",
+        `:(glob)**/${literal2}`
+      ])
+    ],
+    { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
+  );
+  const matches = splitZStream(listed.stdout);
+  return listed.exitCode === 0 && matches.length === 1 ? matches[0] ?? name : name;
+};
+var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
+var pathNamedElsewhere = (context, name, elsewhere) => {
+  const candidates = new Set(
+    citedFileLines(elsewhere).map(({ file: file2 }) => relativeTo(context, file2)).filter((path162) => path162.endsWith(`/${name}`))
+  );
+  return candidates.size === 1 ? [...candidates][0] : void 0;
+};
+var isCitationResolvable = (context, { file: file2, line }, elsewhere) => {
+  const written = relativeTo(context, file2);
+  const relative = written === "" || written.includes("/") || written.startsWith("~") ? written : pathNamedElsewhere(context, written, elsewhere) ?? resolveBasename(context, written);
+  if (relative === "" || relative.startsWith("/") || relative.startsWith("~") || line < 1) {
+    return false;
+  }
+  const listed = context.effects.run(
+    "git",
+    ["-C", context.root, "ls-tree", "HEAD", "--", relative],
+    { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
+  );
+  if (listed.exitCode !== 0 || !/^100(?:644|755) blob /.test(listed.stdout)) {
+    return false;
+  }
+  const shown = context.effects.run(
+    "git",
+    ["-C", context.root, "cat-file", "blob", `HEAD:${relative}`],
+    { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
+  );
+  return shown.exitCode === 0 && shown.stdout !== "" && line <= shown.stdout.replace(/\n$/, "").split("\n").length;
+};
+var citesResolvableFileLine = (context, text, elsewhere = "") => citedFileLines(text).slice(0, MAX_CITATIONS_CHECKED).some((citation) => isCitationResolvable(context, citation, elsewhere));
+var requireCitation = (context, reply) => {
+  const verdict = findVerdict(reply, challengerKeywords);
+  if (verdict?.keyword !== "REFUTED") return reply;
+  const kept = verdict.line.slice(0, VERDICT_TEXT_LIMIT);
+  const isCutMidToken = verdict.line.length > VERDICT_TEXT_LIMIT && /\S/.test(verdict.line.charAt(VERDICT_TEXT_LIMIT));
+  const detail = verdictDetail(verdict.keyword, kept);
+  const shown = firstSentence(
+    isCutMidToken ? detail.slice(0, detail.lastIndexOf(" ") + 1) : detail
+  );
+  if (citesResolvableFileLine(context, shown)) return reply;
+  return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdict.line}`;
+};
+
 // src/audit/challenge.ts
 var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
-var RATE_LIMIT_RETRY_MILLISECONDS = 6e4;
 var NOTE_TEXT_LIMIT = 300;
 var NOT_CHALLENGED_TEXT = "not challenged: the challenger call failed twice";
 var disputeKeywords = [
@@ -28879,21 +28903,6 @@ var freshStep = (context, base) => {
 var publicName = (finding) => finding.isSecurity ? "a security finding" : finding.id;
 var publicStem = (context, finding) => finding.isSecurity ? `security-${context.state.findings.indexOf(finding) + 1}` : pathSafe(finding.id);
 var findingLocation = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
-var isFailedCall = (result) => !result.isOk || result.result.trim() === "";
-var callChallenger = async (context, spec) => {
-  const first = await context.call(spec);
-  if (!first.isRateLimited && !isFailedCall(first)) return first.result;
-  if (first.isRateLimited) await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
-  const second = await context.call({
-    ...spec,
-    label: `${spec.label} (retry)`,
-    step: `${spec.step}-retry`
-  });
-  if (second.isRateLimited) {
-    throw new AuditStop("interrupted", `${spec.step} hit a rate limit`);
-  }
-  return isFailedCall(second) ? void 0 : second.result;
-};
 var severityRank = (severity) => severities.indexOf(severity);
 var downgradedSeverity = (current, line) => {
   const rest = line.slice("DOWNGRADE".length);
@@ -28928,9 +28937,9 @@ var applyChallengerReply = (context, finding, reply) => {
   } else if (keyword === "REQUIREMENT-CONFLICT") {
     finding.challenger = "requirement-conflict";
     const detail = verdictDetail(keyword, line);
-    if (detail !== "") finding.question = detail;
+    if (detail !== "") finding.question = detail.slice(0, VERDICT_TEXT_LIMIT);
     const colon = line.indexOf(":");
-    const noteDetail = (colon === -1 ? line : line.slice(colon + 1)).trim();
+    const noteDetail = (colon === -1 ? line : line.slice(colon + 1)).trim().slice(0, VERDICT_TEXT_LIMIT);
     const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
     finding.notes.push(`challenger: requirement conflict: ${question}`);
     if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
@@ -29119,6 +29128,10 @@ var recordDirectory = (mainRoot) => path14.join(mainRoot, ".gaia/local/protected
 var stoppingFindingSchema = external_exports.object({
   file: external_exports.string(),
   id: external_exports.string(),
+  /** Set when a challenger found it in conflict with a stated requirement. */
+  isConflict: external_exports.boolean().optional(),
+  /** Set when its challenger call failed twice, so no challenger ruled on it. */
+  isNotChallenged: external_exports.boolean().optional(),
   /** Set when the park stopped on it as past its scope budget. */
   isScopeExceeded: external_exports.boolean().optional(),
   isSecurity: external_exports.boolean(),
@@ -29197,6 +29210,8 @@ var numberStopping = (findings) => severities.flatMap(
 ).map((finding, index) => ({
   file: finding.file,
   id: finding.id,
+  ...finding.challenger === "requirement-conflict" ? { isConflict: true } : {},
+  ...finding.challenger === "not-challenged" ? { isNotChallenged: true } : {},
   ...finding.outcome === "scope-exceeded" ? { isScopeExceeded: true } : {},
   isSecurity: finding.isSecurity,
   ...finding.line === void 0 ? {} : { line: finding.line },
@@ -29634,6 +29649,46 @@ var buildBrief = async (input2, call) => {
   effects.writeFile(approvedFile, approved === "" ? "" : `${approved}
 `);
   return { approvedFile, briefFile, requirements, sources };
+};
+
+// src/audit/accept-settle.ts
+var settleAccepted = (accepts, findings, { note, outcome }) => {
+  for (const finding of findings) {
+    const accept2 = finding.outcome === "open" && isCriticalOrMajor(finding) ? matchingAccept(accepts, finding) : void 0;
+    if (accept2 !== void 0) {
+      finding.outcome = outcome;
+      finding.notes.push(note);
+      if (accept2.finding.summary !== finding.summary) {
+        finding.echoedAccept = accept2.finding.summary;
+      }
+    }
+  }
+};
+var settleAcceptedOverBudget = (accepts, findings) => {
+  settleAccepted(
+    accepts.filter(({ finding }) => finding.isScopeExceeded === true),
+    findings,
+    {
+      note: "a person accepted this as by design: not retried",
+      outcome: "scope-exceeded"
+    }
+  );
+};
+var settleAcceptedConflicts = (accepts, findings) => {
+  settleAccepted(
+    accepts.filter(({ finding }) => finding.isConflict === true),
+    findings,
+    {
+      note: "a person accepted this requirement conflict as by design: not fixed",
+      outcome: "recorded"
+    }
+  );
+};
+var settleAcceptedByDesign = (accepts, findings) => {
+  settleAccepted(accepts, findings, {
+    note: "a person accepted this as by design: not fixed",
+    outcome: "recorded"
+  });
 };
 
 // src/audit/ci.ts
@@ -32069,36 +32124,6 @@ var parkOnDiscardedTest = (context) => {
 // src/audit/fix.ts
 import path41 from "node:path";
 
-// src/audit/accept-settle.ts
-var settleAccepted = (accepts, findings, { note, outcome }) => {
-  for (const finding of findings) {
-    const accept2 = finding.outcome === "open" && isCriticalOrMajor(finding) ? matchingAccept(accepts, finding) : void 0;
-    if (accept2 !== void 0) {
-      finding.outcome = outcome;
-      finding.notes.push(note);
-      if (accept2.finding.summary !== finding.summary) {
-        finding.echoedAccept = accept2.finding.summary;
-      }
-    }
-  }
-};
-var settleAcceptedOverBudget = (accepts, findings) => {
-  settleAccepted(
-    accepts.filter(({ finding }) => finding.isScopeExceeded === true),
-    findings,
-    {
-      note: "a person accepted this as by design: not retried",
-      outcome: "scope-exceeded"
-    }
-  );
-};
-var settleAcceptedByDesign = (accepts, findings) => {
-  settleAccepted(accepts, findings, {
-    note: "a person accepted this as by design: not fixed",
-    outcome: "recorded"
-  });
-};
-
 // src/audit/fix-budget.ts
 import path35 from "node:path";
 
@@ -32872,7 +32897,7 @@ var isSettledOutsideRun = (context, finding) => (
   // left open still needs the specialist audit's challenger to read the ruling.
   (finding.outcome === "recorded" || finding.outcome === "scope-exceeded") && isAcceptedFinding(context.state.everyAccept ?? [], finding) || finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling")
 );
-var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome);
+var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome) && finding.refutation?.by !== "Requirements";
 var findingReasons = (unresolved, findings) => {
   const severe = unresolved.map(
     (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
@@ -34072,8 +34097,7 @@ var readReply = (structured, text) => {
   return fromText.success ? fromText.data : {};
 };
 var MINIMUM_QUOTED_LENGTH = 12;
-var REQUIREMENT_LINE = /^- ([^\s(]+) \([^)]*\): (.+)$/;
-var briefRequirements = (context) => (context.effects.readFile(context.briefFile) ?? "").split("\n").map((line) => REQUIREMENT_LINE.exec(line.trim())).filter((match) => match !== null).map(([, id = "", text = ""]) => ({ id, text: text.trim() }));
+var briefRequirements = (context) => context.state.requirements.map(({ id, text }) => ({ id, text: text.trim() }));
 var quotedIn = (text, requirements) => {
   const quoted2 = requirements.filter(
     (requirement) => requirement.text.length >= MINIMUM_QUOTED_LENGTH && text.includes(requirement.text)
@@ -34108,7 +34132,12 @@ var standingDecision = (context, { finding, isConflict }, reply) => {
   if (decision === "refute" && !citesResolvableFileLine(context, reply.evidence ?? "")) {
     return "park";
   }
-  if (decision === "refute" && citedFileLines(reply.reasoning ?? "").length > 0 && !citesResolvableFileLine(context, firstSentence(reply.reasoning ?? ""))) {
+  if (decision === "refute" && citedFileLines(reply.reasoning ?? "").length > 0 && !citesResolvableFileLine(
+    context,
+    firstSentence(reply.reasoning ?? ""),
+    `${reply.evidence ?? ""}
+${reply.reasoning ?? ""}`
+  )) {
     return "park";
   }
   if (decision === "redirect" && (reply.approach ?? "").trim() === "") {
@@ -34884,6 +34913,7 @@ var confirmedForRepair = (context, findings) => confirmedFindings(withoutReporte
 var challenge = async ({ context, steps }, findings) => {
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
   await steps.challengeFindings(context, findings, { settleConflicts });
 };
 var withReopened = async (context, review) => {
@@ -35174,6 +35204,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
     range
   );
   context.state.reviewedHead = context.preAuditHead;
+  settleAcceptedConflicts(context.state.everyAccept ?? [], findings);
   const open2 = findings.filter((finding) => finding.outcome === "open");
   if (open2.length > 0) await steps.runFix(context, "review", open2);
   if (!context.isUnattendedAutonomy) parkOnDiscardedTest(context);
@@ -36646,6 +36677,7 @@ var costSection = (summary) => {
 
 // src/audit/park-comment.ts
 var SECURITY_TEXT = "a security finding (details kept on your machine)";
+var NOT_CHALLENGED_SUFFIX = ` \xB7 ${NOT_CHALLENGED_TEXT}`;
 var fence = (line, indent2 = "") => [
   `${indent2}\`\`\``,
   `${indent2}${line}`,
@@ -36661,7 +36693,7 @@ var quoteLines = (findings, reason, isDefused) => {
     const separator = index === 0 ? [] : [">"];
     return finding.isSecurity ? [...separator, `> ${label} \xB7 ${SECURITY_TEXT}`] : [
       ...separator,
-      `> ${label} \xB7 ${codeSpan(findingLocation(finding))}`,
+      `> ${label} \xB7 ${codeSpan(findingLocation(finding))}${finding.isNotChallenged === true ? NOT_CHALLENGED_SUFFIX : ""}`,
       text(finding.summary)
     ];
   });
