@@ -408,6 +408,44 @@ describe('buildBrief', () => {
       ]);
     });
 
+    test('a file path holding a comma or " and " stays one label', async () => {
+      const effects = mixedIssues();
+      const requirements = [
+        {id: 'Q1', source: 'file wiki/Shell Testing and CI.md', text: 'a'},
+        {id: 'Q2', source: 'file a, b.md; prompt', text: 'b'},
+        {id: 'Q3', source: 'file x.md and issue #8', text: 'c'},
+      ];
+      const {call} = fakeCall(
+        [callResult({structured: {endMarker: READ, requirements}})],
+        effects
+      );
+
+      const brief = await buildBrief(input(effects), call);
+
+      expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q2']);
+    });
+
+    test('with no context-only issue, only a named issue that is not a writer closing one drops a requirement', async () => {
+      const effects = template(
+        fakeEffects({onRun: githubWith('Do the thing.', [7])})
+      );
+      const requirements = [
+        {id: 'Q1', source: 'prompt (latest)', text: 'a'},
+        {id: 'Q2', source: 'the PR description', text: 'b'},
+        {id: 'Q3', source: 'issue #7 (title)', text: 'c'},
+        {id: 'Q4', source: 'issue #999', text: 'd'},
+      ];
+      const {call} = fakeCall(
+        [callResult({structured: {endMarker: READ, requirements}})],
+        effects
+      );
+
+      const brief = await buildBrief(input(effects), call);
+
+      expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q2', 'Q3']);
+      expect(brief.sources.contextOnlyDropped).toBe(1);
+    });
+
     test('a source outside the prompt labels is dropped', async () => {
       const effects = mixedIssues();
       const requirements = [

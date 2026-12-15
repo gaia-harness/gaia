@@ -200,18 +200,11 @@ export const defaultBranchRefs = (effects: Effects, root: string): string[] => {
   return ref === '' ? ['origin/main', 'origin/master'] : [ref];
 };
 
-// A dangling or unfetched `origin/HEAD` target falls back to the usual two.
 const defaultBranchMergeBase = (
   effects: Effects,
   root: string
 ): string | undefined => {
-  const refs = new Set([
-    ...defaultBranchRefs(effects, root),
-    'origin/main',
-    'origin/master',
-  ]);
-
-  for (const ref of refs) {
+  for (const ref of defaultBranchRefs(effects, root)) {
     const merged = effects.run('git', ['-C', root, 'merge-base', 'HEAD', ref], {
       timeoutSeconds: GIT_READ_TIMEOUT_SECONDS,
     });

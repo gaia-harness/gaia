@@ -35,21 +35,23 @@ const sourcesText = (
 
 // Names the closing issues treated as context only, so a reader sees which set
 // no requirement, including any whose author's permission could not be read,
-// and how many distilled requirements were dropped for coming from one.
-// Empty when none.
+// then how many distilled requirements the context-only filter dropped.
+// Empty when neither applies.
 const contextOnlyNote = ({
   contextOnlyDropped = 0,
   contextOnlyIssues = [],
 }: BriefSources): string => {
-  if (contextOnlyIssues.length === 0) return '';
-
   const references = listAnd(contextOnlyIssues.map((number) => `#${number}`));
+  const issuesNote =
+    contextOnlyIssues.length === 0 ?
+      ''
+    : ` ${contextOnlyIssues.length === 1 ? 'Issue' : 'Issues'} ${references} ${contextOnlyIssues.length === 1 ? 'was' : 'were'} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
   const droppedNote =
     contextOnlyDropped === 0 ? '' : (
-      ` ${plural(contextOnlyDropped, 'requirement')} drawn from ${contextOnlyIssues.length === 1 ? 'it' : 'them'} ${contextOnlyDropped === 1 ? 'was' : 'were'} dropped.`
+      ` ${plural(contextOnlyDropped, 'requirement')} with a source or text the audit cannot trust ${contextOnlyDropped === 1 ? 'was' : 'were'} dropped.`
     );
 
-  return ` ${contextOnlyIssues.length === 1 ? 'Issue' : 'Issues'} ${references} ${contextOnlyIssues.length === 1 ? 'was' : 'were'} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.${droppedNote}`;
+  return `${issuesNote}${droppedNote}`;
 };
 
 // The approved wording joins with no serial comma, unlike `listAnd`. Empty
@@ -70,21 +72,22 @@ const emptySourcesText = (sources: BriefSources): string => {
 };
 
 /**
- * The warning for sources the distiller provably read to the end that held no
- * requirement; undefined otherwise, including when it found some that were
- * then dropped as context-only.
+ * The warning for sources the distiller provably read to the end that left no
+ * requirement, whether it found none or the context-only filter dropped every
+ * one; undefined otherwise.
  */
 export const emptyBriefLine = (summary: AuditSummary): string | undefined => {
   const {requirements, sources} = summary;
-  const emptySources = sources === undefined ? '' : emptySourcesText(sources);
 
-  return (
-      requirements.length === 0 &&
-        emptySources !== '' &&
-        (sources?.contextOnlyDropped ?? 0) === 0
-    ) ?
-      `No requirement found in ${emptySources}; the audit judged against the code alone.${sources === undefined ? '' : contextOnlyNote(sources)}`
-    : undefined;
+  if (sources === undefined || requirements.length > 0) return undefined;
+
+  const emptySources = emptySourcesText(sources);
+  const outcome =
+    (sources.contextOnlyDropped ?? 0) === 0 ? 'found in' : 'kept from';
+
+  return emptySources === '' ? undefined : (
+      `No requirement ${outcome} ${emptySources}; the audit judged against the code alone.${contextOnlyNote(sources)}`
+    );
 };
 
 /** The summary's one "Judged against" line: the sources read and the requirement count. */

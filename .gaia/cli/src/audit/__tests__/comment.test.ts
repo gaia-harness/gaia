@@ -97,9 +97,35 @@ describe('renderComment', () => {
       })
     );
 
-    expect(text).not.toContain('No requirement found');
     expect(text).toContain(
-      `Issue #8 was treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement. 2 requirements drawn from it were dropped.`
+      'No requirement kept from 12 captured prompts and the PR description; the audit judged against the code alone.'
+    );
+    expect(text).toContain(
+      `Issue #8 was treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement. 2 requirements with a source or text the audit cannot trust were dropped.`
+    );
+  });
+
+  test('requirements dropped with no context-only issue are still counted', () => {
+    const text = renderComment(
+      summary({
+        requirements: [],
+        sources: {
+          captureRows: 12,
+          contextOnlyDropped: 1,
+          contextOnlyIssues: [],
+          droppedRows: 0,
+          issues: [],
+          sessions: 2,
+          usedPrDescription: true,
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'No requirement kept from 12 captured prompts and the PR description; the audit judged against the code alone.'
+    );
+    expect(text).toContain(
+      '1 requirement with a source or text the audit cannot trust was dropped.'
     );
   });
 

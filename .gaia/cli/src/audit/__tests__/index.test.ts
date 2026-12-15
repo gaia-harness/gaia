@@ -715,15 +715,15 @@ describe('runAudit', () => {
     await runAudit(effects, OPTIONS, async () => {});
 
     const argvs = effects.runs.map((run) => argvOf(run).join(' '));
-    const driverChecked = argvs.findIndex((argv) =>
-      argv.includes(' hash-object ')
+    const lastFetch = argvs.findLastIndex((argv) =>
+      argv.includes(' fetch --no-tags origin main')
     );
     const threatModelBase = argvs.findIndex((argv) =>
       argv.endsWith(' merge-base HEAD origin/main')
     );
 
-    expect(driverChecked).toBeGreaterThanOrEqual(0);
-    expect(threatModelBase).toBeGreaterThan(driverChecked);
+    expect(lastFetch).toBeGreaterThanOrEqual(0);
+    expect(threatModelBase).toBeGreaterThan(lastFetch);
   });
 
   test('the record names a symlinked bundle as the merge gate does, not by its target', async () => {

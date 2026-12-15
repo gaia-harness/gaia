@@ -45,7 +45,7 @@ export type BriefInput = {
 /** What the brief was built from, for the comment's sources line. */
 export type BriefSources = {
   captureRows: number;
-  /** Distilled requirements dropped as coming from a context-only issue. */
+  /** Distilled requirements the context-only filter dropped: an untrusted source label, or text found only in a context-only issue. */
   contextOnlyDropped?: number;
   /** Closing issues read as context only: absent from runs before the rule. */
   contextOnlyIssues?: number[];

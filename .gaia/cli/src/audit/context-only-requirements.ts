@@ -1,8 +1,12 @@
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
 import type {Requirement} from './state.js';
 
-// A source is one or more of the distiller prompt's labels, joined.
-const SOURCE_SEPARATOR_PATTERN = /[,;]| and /i;
+const ISSUE_NUMBER_PATTERN = /#(\d+)/g;
+// A source is one or more of the distiller prompt's labels, joined. A
+// separator splits only before another label, so a `file` path that holds a
+// comma or " and " stays one label.
+const SOURCE_SEPARATOR_PATTERN =
+  /(?:[,;]|\band\b)(?=\s*(?:prompt|answer|message|pr description|file|issue)\b)/i;
 // A `file` label that also names an issue would carry it past the issue check.
 const PLAIN_SOURCE_PATTERN =
   /^(?:prompt|answer|message|pr description|file (?!.*(?:#|\bissues?\s*)\d).+)$/i;
@@ -16,11 +20,13 @@ const toWords = (text: string): string =>
     .trim()} `;
 
 /**
- * Drops what a context-only issue may have put in the list: a source outside
- * the prompt's labels, an issue that is not a closing one by a writer, or text
- * found word for word in a context-only issue and in no trusted source. The
- * last check is there because the issue's text can tell the distiller which
- * label to write. A paraphrase under a trusted label still passes it.
+ * Keeps a requirement only when every issue its source names is a closing one
+ * by a writer. With a context-only issue among the closing ones, it also drops
+ * a source outside the prompt's labels and text found word for word in a
+ * context-only issue and in no trusted source: the issue's text can tell the
+ * distiller which label to write. A paraphrase under a trusted label still
+ * passes. Without one there is no untrusted text, so a loosely worded label
+ * keeps its requirement.
  */
 export const withoutContextOnlySources = (
   requirements: readonly Requirement[],
@@ -31,11 +37,20 @@ export const withoutContextOnlySources = (
     (issue) => issue.isRequirementSource
   );
   const sourceIssues = new Set(writerIssues.map((issue) => issue.number));
+  const namesOnlyWriterIssues = (source: string): boolean =>
+    [...source.matchAll(ISSUE_NUMBER_PATTERN)].every(([, issueNumber]) =>
+      sourceIssues.has(Number(issueNumber))
+    );
   const issueWords = (issue: PullRequestContext['issues'][number]): string =>
     toWords(`${issue.title}\n${issue.body}`);
   const contextOnly = context.issues
     .filter((issue) => !issue.isRequirementSource)
     .map(issueWords);
+
+  if (contextOnly.length === 0) {
+    return requirements.filter(({source}) => namesOnlyWriterIssues(source));
+  }
+
   const trusted = [
     ...rows.map((row) => toWords(row.text)),
     toWords(context.description),
@@ -63,6 +78,7 @@ export const withoutContextOnlySources = (
   return requirements.filter(
     ({source, text}) =>
       source
+        .trim()
         .split(SOURCE_SEPARATOR_PATTERN)
         .every((label) => isTrustedLabel(label.trim())) &&
       !isCopiedFromContext(text)
