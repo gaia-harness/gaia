@@ -296,6 +296,26 @@ describe('a refused push', () => {
 
     await expect(run).rejects.toThrow('could not push the fix commit: refused');
   });
+
+  test("keeps the refusal's own lines when git's push lines follow them", async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      pushExit: 1,
+      pushOutput: [
+        '  absent on merge base 0123abcd:',
+        '    app/a.ts\texports\tunusedAfterFix',
+        `FAIL  knip apps/web: ${'x'.repeat(250)}`,
+        "error: failed to push some refs to 'github.com:o/r.git'",
+        'To github.com:o/r.git',
+      ].join('\n'),
+    });
+    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
+      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+    ]);
+
+    await expect(run).rejects.toThrow('unusedAfterFix');
+    await expect(run).rejects.not.toThrow('failed to push some refs');
+  });
 });
 
 describe('a finding that names no file', () => {

@@ -350,9 +350,16 @@ export const commitAndPush = async (
       stderr: push.stderr.trim().slice(-500),
     });
 
-    // The tail names what refused the push, such as the pre-push knip check
-    // on an export the fix left unused, so the park says what to fix.
-    const output = (push.stdout + push.stderr).trim().slice(-300);
+    // What refused the push, such as the pre-push knip check naming an export
+    // the fix left unused, so the park says what to fix. Git's own lines about
+    // the refused ref come last and say nothing about why, so they are dropped
+    // before the tail is taken.
+    const output = (push.stdout + push.stderr)
+      .split('\n')
+      .filter((line) => !/^(?:error: failed to push|To |hint: )/.test(line))
+      .join('\n')
+      .trim()
+      .slice(-600);
 
     throw new AuditStop('parked', `could not push the fix commit: ${output}`);
   }

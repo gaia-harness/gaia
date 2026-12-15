@@ -17,22 +17,26 @@
 # Knip reads the working tree, not a commit. It runs for the pushed sha that is
 # HEAD while no tracked file is modified; any other pushed sha whose change
 # needs knip prints SKIP, as does a run with no pnpm on PATH, a package holding
-# an untracked file (knip would read a file the push does not carry), or a
-# package whose knip is not installed; CI's knip is then the check.
+# an untracked file (knip would read a file the push does not carry), a package
+# whose untracked files git cannot list, a package whose knip is not
+# installed, or a run that cannot make its temporary directory; CI's knip is
+# then the check.
 #
 # A knip that reports findings is run again on HEAD's merge base, in a
-# temporary detached worktree sharing this checkout's installed and ignored
-# files. When every
+# temporary detached worktree that links this checkout's node_modules
+# directories and the ignored entries under each knip target. When every
 # finding is also there, the branch did not cause it: the target prints
-# PRE-EXISTING and passes, since `--no-verify` is blocked and nothing else
-# could get the push through. Findings are compared by file, issue type and
-# name, never by line, so a finding that only moved still matches. When the
-# comparison cannot run (no merge base, no jq, the worktree or the base knip
-# fails), every finding counts as new: the failure direction is a refused push.
+# PRE-EXISTING and passes, since Claude is blocked from `--no-verify` and
+# nothing else gets the push through. Findings are compared by file, issue
+# type and name, never by line, so a finding that only moved still matches.
+# When the comparison cannot run (no jq, no readable findings report, no merge
+# base, or the worktree or the base knip fails), every finding counts as new:
+# the failure direction is a refused push.
 #
 # Exit: 0 knip passed, had nothing to check, or found only pre-existing
-# findings; 1 knip reported a finding absent on the merge base, or exited
-# without a findings report (its output is above); 2 usage error.
+# findings; 1 knip reported a finding absent on the merge base or not compared
+# with it, or exited without a findings report (its output is above); 2 usage
+# error.
 
 push_knip_usage() {
   printf 'usage: bash .gaia/scripts/push-knip.sh <root> <sha>...\n' >&2
@@ -118,13 +122,16 @@ push_knip_cleanup() {
 trap push_knip_cleanup EXIT
 
 # push_knip_fingerprints <knip json report>: one sorted line per finding,
-# `<file>\t<issue type>\t<name>`; fails when the report does not parse.
+# `<file>\t<issue type>\t<name>`; fails when the report does not parse. The
+# name carries the finding's parent symbol and specifier where knip gives
+# them, so `None` in two enums stays two findings.
 push_knip_fingerprints() {
   local fingerprints
   fingerprints="$(jq -r '.issues[] | .file as $file | to_entries[]
     | select(.value | type == "array") | .key as $type | .value[]
     | [$file, $type, (if type == "array" then (map(.name // "") | join(","))
-        elif type == "object" then (.name // "") else tostring end)] | @tsv' "$1" 2>/dev/null)" || return 1
+        elif type == "object" then ([.namespace, .name, .specifier] | map(select(type == "string" and . != "")) | join(" "))
+        else tostring end)] | @tsv' "$1" 2>/dev/null)" || return 1
   [ -z "$fingerprints" ] || printf '%s\n' "$fingerprints" | LC_ALL=C sort -u
 }
 

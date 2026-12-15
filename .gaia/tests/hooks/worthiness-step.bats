@@ -413,12 +413,12 @@ reset_verdict_state() {
   [ "$(jq -r '.settlement' "$RUN_FOLDER/worthiness-settlements.jsonl")" = residual ]
 }
 
-@test "a deferral gives its criterion to an existing row for the same site that names none, and leaves a row that names one" {
+@test "a deferral gives its criterion and its test's signal to an existing row for the same site that names none, and leaves a row that names one" {
   commit_widget_edits
   seed "$WIDGET" "first" fix
   local signal
   signal="$(signal_of "$WIDGET" first)"
-  run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" --as residual \
+  run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal earlier-signal --as residual \
     --first-line 3 --reason 'fix: a leftover'
   [ "$status" -eq 0 ]
   run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
@@ -426,6 +426,7 @@ reset_verdict_state() {
   [ "$status" -eq 0 ]
   [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 1 ]
   [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 2: accepted" ]
+  [ "$(jq -r '.signal' "$RUN_FOLDER/recorded-residuals.jsonl")" = "$signal" ]
 
   run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
     --first-line 3 --reason later --criterion 5

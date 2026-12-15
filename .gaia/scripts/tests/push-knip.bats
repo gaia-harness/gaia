@@ -2,7 +2,8 @@
 #
 # Tests for .gaia/scripts/push-knip.sh over a scratch repository with a bare
 # origin. A stub pnpm on PATH logs the directory each knip ran in. Each line
-# of a package's control files is one unused export: `knip-findings` is
+# of a package's control files is one finding, an unused export named by the
+# line, or `<issue type> <parent> <name>` for a member: `knip-findings` is
 # ignored, and the merge-base worktree's link to it is skipped, so it models a
 # finding only the branch has; `knip-tracked-findings` is committed, so the
 # merge-base worktree carries it too. With any line the stub
@@ -45,7 +46,9 @@ if [ -z "$findings" ]; then
 fi
 printf '%s\n' "$findings"
 printf '%s\n' "$findings" | jq -R -s -c \
-  '{issues: [{file: "index.ts", exports: (split("\n") | map(select(length > 0)) | map({name: ., line: 1}))}]}' >"$report"
+  '{issues: [split("\n") | map(select(length > 0)) | .[] | split(" ")
+    | if length == 3 then {file: "index.ts", (.[0]): [{namespace: .[1], name: .[2], line: 1}]}
+      else {file: "index.ts", exports: [{name: .[0], line: 1}]} end]}' >"$report"
 exit 1
 EOF
   chmod +x "$BATS_TEST_TMPDIR/bin/pnpm"
@@ -208,6 +211,17 @@ commit_on_main() {
   grep -qF -- "    index.ts	exports	staleOnMain" <<<"$output" && return 1
   grep -qF -- "FAIL  knip apps/web: fix the findings above" <<<"$output"
   [ "$(git -C "$WORK" worktree list | wc -l | tr -d ' ')" -eq 1 ]
+}
+
+@test "a member named like one on the merge base but under another parent is new, not pre-existing" {
+  commit_on_main apps/web/knip-tracked-findings 'enumMembers Status None'
+  change apps/web/index.ts
+  printf 'enumMembers Mode None\n' >"$WORK/apps/web/knip-findings"
+  push_head
+  [ "$status" -eq 1 ]
+  grep -qF -- "    index.ts	enumMembers	Mode None" <<<"$output"
+  grep -qF -- "PRE-EXISTING" <<<"$output" && return 1
+  true
 }
 
 @test "a knip that exits without a findings report fails as a crash, not as findings" {
