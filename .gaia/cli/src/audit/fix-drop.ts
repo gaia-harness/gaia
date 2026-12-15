@@ -3,6 +3,7 @@
  * paths go back to HEAD, the finding is left `scope-exceeded` for the run's
  * leftover park, and the round's other fixes go on to the gate and commit.
  */
+import {FixAbandoned} from './fix-abandoned.js';
 import type {BudgetOverrun} from './fix-budget.js';
 import {
   assessFixBudget,
@@ -11,13 +12,18 @@ import {
   noteTooWide,
 } from './fix-budget.js';
 import type {FixSession} from './fix-session.js';
-import {readResult, restoreFromTree} from './fix-session.js';
+import {
+  listTrackedChanges,
+  listUntrackedPaths,
+  readResult,
+  restoreFromTree,
+} from './fix-session.js';
 import type {Finding} from './state.js';
 import {logEvent} from './state.js';
 
 // The paths dropping `dropped` puts back: each overrun, each path a dropped
-// entry lists, and a path no entry lists that a dropped finding's budget
-// covers. A path shared by the round goes back only when every entry that
+// entry lists, and a path no entry lists that only dropped findings' budgets
+// cover. A path shared by the round goes back only when every entry that
 // lists it is dropped, so a drop never takes a kept finding with it there.
 const revertedPaths = (
   session: FixSession,
@@ -36,7 +42,9 @@ const revertedPaths = (
       return isShared ? claimants.every(isDropped) : claimants.some(isDropped);
     }
 
-    return !isShared && overrun.coveredBy(file).some(isDropped);
+    const covering = overrun.coveredBy(file);
+
+    return !isShared && covering.length > 0 && covering.every(isDropped);
   });
 };
 
@@ -94,9 +102,16 @@ export const dropOverBudget = (
   targets: readonly Finding[],
   options: {isAboutToCommit?: boolean} = {}
 ): Finding[] => {
-  const overrun = assessFixBudget(session, targets, options);
+  const first = assessFixBudget(session, targets, options);
 
-  if (overrun === undefined) return [...targets];
+  if (first === undefined) return [...targets];
+
+  // A drop reads every tracked change, so a dropped finding's edit to a path
+  // it never declared goes back with it rather than commit under a kept one.
+  const overrun =
+    options.isAboutToCommit === true ?
+      first
+    : (assessFixBudget(session, targets, {isAboutToCommit: true}) ?? first);
 
   // Settled either way below: dropped alone, or abandoned with the round.
   noteTooWide(overrun);
@@ -109,6 +124,11 @@ export const dropOverBudget = (
   const reverted = revertedPaths(session, overrun, dropped);
 
   for (const file of reverted) restoreFromTree(session, 'HEAD', file);
+
+  session.dropped = {
+    findings: [...(session.dropped?.findings ?? []), ...dropped],
+    paths: [...(session.dropped?.paths ?? []), ...reverted],
+  };
 
   for (const finding of dropped) {
     finding.outcome = 'scope-exceeded';
@@ -128,4 +148,41 @@ export const dropOverBudget = (
   checkFixBudget(session, kept, options);
 
   return kept;
+};
+
+/**
+ * Abandons the round when a path a drop put back differs from HEAD again: a
+ * gate repair remade a dropped fix, which would commit under a kept finding.
+ */
+export const refuseRemadeDrops = (session: FixSession): void => {
+  const paths = session.dropped?.paths ?? [];
+
+  if (paths.length === 0) return;
+
+  const tracked = listTrackedChanges(session.context);
+  const untracked = listUntrackedPaths(session.context);
+  // Unlisted, every dropped path counts as remade: none may commit unchecked.
+  const changed =
+    tracked === undefined || untracked === undefined ?
+      undefined
+    : new Set([...tracked, ...untracked]);
+  const remade = paths.filter(
+    (file) => changed === undefined || changed.has(file)
+  );
+
+  if (remade.length > 0) {
+    throw new FixAbandoned(
+      `fix budget: a repair remade a dropped fix: ${remade.join(', ')}`,
+      'a gate repair remade a fix the scope budget dropped'
+    );
+  }
+};
+
+/** The gate repair's note naming the dropped fixes, empty when none were. */
+export const droppedNote = (session: FixSession): string => {
+  const ids = (session.dropped?.findings ?? []).map((finding) => finding.id);
+
+  return ids.length === 0 ?
+      ''
+    : ` The fixes for ${ids.join(', ')} went past their scope budget and were reverted: do not make them again.`;
 };

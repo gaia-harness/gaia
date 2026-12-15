@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
 import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
-import {runBounded, runGate, runOracles} from '../gate.js';
+import {runBounded, runFixGate, runGate, runOracles} from '../gate.js';
 import {argvOf, fakeEffects} from './fake-effects.js';
 import {
   AUDIT,
@@ -132,6 +132,20 @@ describe('runGate fix tier', () => {
     expect(staged?.args.at(-1)).toBe('-A');
     expect(staged?.options?.env?.GIT_INDEX_FILE).toBe(indexFile);
     expect(manifest?.options?.env?.GIT_INDEX_FILE).toBe(indexFile);
+  });
+
+  test('the manifest check stages only the paths the commit will stage', async () => {
+    const {context, effects} = gateIn(['src/a.ts', 'notes.tmp.md'], {
+      isMaintainerRepo: true,
+    });
+
+    await runFixGate(context, 'fix-1-1', ['src/a.ts']);
+
+    const staged = effects.runs.find(
+      (run) => run.command === 'git' && run.args.includes('add')
+    );
+
+    expect(staged?.args.slice(-3)).toEqual(['-A', '--', 'src/a.ts']);
   });
 
   test('outside the maintainer repo no manifest check runs', async () => {

@@ -49,6 +49,8 @@ export type FixSession = {
   context: FlowContext;
   dispositionsFile: string;
   dispositionsSha: string;
+  /** The findings whose fixes a drop took out, and the paths it put back to HEAD. */
+  dropped?: {findings: Finding[]; paths: string[]};
   /** The round's opening prompt, sent again while no session exists. */
   fixerPrompt: string;
   /** The fixer's session id, for its continuations. */
@@ -248,6 +250,11 @@ export const declaredPaths = (session: FixSession): string[] => {
       ) !== undefined
   );
 };
+
+/** The paths a commit of the fix stages: every declared path and tracked change. */
+export const commitPaths = (session: FixSession): string[] => [
+  ...new Set([...declaredPaths(session), ...trackedChanges(session.context)]),
+];
 
 /**
  * Runs the pinned verifier's check on the fixer's latest result. A refusal

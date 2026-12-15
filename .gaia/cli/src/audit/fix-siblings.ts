@@ -223,8 +223,11 @@ export const recordReportedSiblings = (
 
     if (origin === undefined) return [];
 
-    // An abandoned fix changed nothing, so it left nothing stale.
-    const stale = isCommitted ? entry.staleReferences : [];
+    // An abandoned or dropped fix changed nothing, so it left nothing stale.
+    const stale =
+      isCommitted && origin.outcome !== 'scope-exceeded' ?
+        entry.staleReferences
+      : [];
 
     return [
       ...entry.siblings

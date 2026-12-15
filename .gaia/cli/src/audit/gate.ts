@@ -70,8 +70,8 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
 // `git ls-files` lists no file the fixer created, since nothing stages one
 // before the commit: run on the real index, the check would pass a new
 // shipped file with no manifest answer and CI would fail it instead.
-// `runGate` points it at a copy of the index holding the working tree
-// (`stageWorkingIndex`).
+// `runGate` points it at a copy of the index holding what the commit would
+// stage (`stageWorkingIndex`).
 export const releaseManifestStep: GateStep = {
   args: ['.gaia/cli/gaia-maintainer', 'release', 'manifest', '--check'],
   command: 'node',
@@ -324,13 +324,14 @@ const runSteps = async (
 };
 
 /**
- * Copies the real index to `indexFile` and stages the whole working tree in
- * the copy, as a commit of it would stage it; no ref and no real index
- * changes. Returns git's error output on failure.
+ * Copies the real index to `indexFile` and stages the working tree in the
+ * copy, only `paths` when given, as a commit of it would stage it; no ref and
+ * no real index changes. Returns git's error output on failure.
  */
 export const stageWorkingIndex = (
   context: Pick<FlowContext, 'effects' | 'root'>,
-  indexFile: string
+  indexFile: string,
+  paths?: readonly string[]
 ): {isStaged: boolean; stderr: string} => {
   const realIndex = context.effects.run('git', [
     '-C',
@@ -352,9 +353,13 @@ export const stageWorkingIndex = (
 
   if (copied.exitCode !== 0) return {isStaged: false, stderr: copied.stderr};
 
-  const added = context.effects.run('git', ['-C', context.root, 'add', '-A'], {
-    env: {...process.env, GIT_INDEX_FILE: indexFile},
-  });
+  if (paths?.length === 0) return {isStaged: true, stderr: ''};
+
+  const added = context.effects.run(
+    'git',
+    ['-C', context.root, 'add', '-A', ...(paths ? ['--', ...paths] : [])],
+    {env: {...process.env, GIT_INDEX_FILE: indexFile}}
+  );
 
   return {isStaged: added.exitCode === 0, stderr: added.stderr};
 };
@@ -363,12 +368,13 @@ export const stageWorkingIndex = (
 // catches a stale answer for a tracked file, and CI still checks a new one.
 const withWorkingIndex = (
   context: FlowContext,
-  steps: readonly GateStep[]
+  steps: readonly GateStep[],
+  stagePaths: readonly string[] | undefined
 ): readonly GateStep[] => {
   if (!steps.includes(releaseManifestStep)) return steps;
 
   const indexFile = path.join(context.auditFolder, 'index-gate');
-  const {isStaged} = stageWorkingIndex(context, indexFile);
+  const {isStaged} = stageWorkingIndex(context, indexFile, stagePaths);
 
   if (!isStaged) {
     logEvent(context, {kind: 'gate-index-unstaged'});
@@ -383,6 +389,28 @@ const withWorkingIndex = (
   );
 };
 
+const runTier = async (
+  context: FlowContext,
+  {
+    label,
+    stagePaths,
+    tier,
+  }: {label: string; stagePaths?: readonly string[]; tier: GateTier}
+): Promise<GateResult> => {
+  const logFile = path.join(context.auditFolder, `gate-${label}.log`);
+  const steps = withWorkingIndex(
+    context,
+    tierSteps(context, tier, changedPaths(context, tier)),
+    stagePaths
+  );
+
+  context.stage?.('Checks');
+
+  return timeStage(context, 'Checks', async () =>
+    runSteps(context, {label, logFile, steps, tier})
+  );
+};
+
 /**
  * Runs one tier in the audited root, stopping at the first failing step.
  * Each step's output is appended to `<auditFolder>/gate-<label>.log` under a
@@ -392,19 +420,17 @@ export const runGate = async (
   context: FlowContext,
   tier: GateTier,
   label: string
-): Promise<GateResult> => {
-  const logFile = path.join(context.auditFolder, `gate-${label}.log`);
-  const steps = withWorkingIndex(
-    context,
-    tierSteps(context, tier, changedPaths(context, tier))
-  );
+): Promise<GateResult> => runTier(context, {label, tier});
 
-  context.stage?.('Checks');
-
-  return timeStage(context, 'Checks', async () =>
-    runSteps(context, {label, logFile, steps, tier})
-  );
-};
+/**
+ * The fix tier, its release manifest check reading `stagePaths`, the paths
+ * the fix's commit stages, rather than the whole tree.
+ */
+export const runFixGate = async (
+  context: FlowContext,
+  label: string,
+  stagePaths: readonly string[]
+): Promise<GateResult> => runTier(context, {label, stagePaths, tier: 'fix'});
 
 /**
  * Runs react-doctor, knip and the advisories over the audited change. The

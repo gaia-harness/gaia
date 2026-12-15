@@ -304,12 +304,13 @@ const overruns = (
 
     // Any budgeted finding's budget covers the path, whichever entry lists it.
     if (!isUnbudgetedOwn && attribution.coveredBy(file).length === 0) {
-      // A path nobody claims cannot be named for one finding among several, but
-      // each is marked, so an accept of the park settles it on a later head.
+      // A path nobody claims cannot be named for one finding among several,
+      // budgeted or not, but each is marked, so an accept of the park settles
+      // it on a later head.
       found.push({
         file,
         findings: claimants.length > 0 ? claimants : [...budgeted],
-        isUnclaimed: claimants.length === 0 && budgeted.length > 1,
+        isUnclaimed: claimants.length === 0 && targets.length > 1,
       });
     }
   };

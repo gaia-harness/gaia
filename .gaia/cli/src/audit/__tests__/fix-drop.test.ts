@@ -57,6 +57,8 @@ const treeWorld = (overrides: Partial<World> = {}) => {
 
 const second = (): ReturnType<typeof finding> =>
   finding({file: 'src/d.ts', id: 'review#2'});
+// A summary naming src/e.ts puts it in the finding's budget.
+const namingE = 'a defect reaching src/e.ts';
 const third = (): ReturnType<typeof finding> =>
   finding({file: 'src/e.ts', id: 'review#3'});
 
@@ -191,6 +193,124 @@ describe('a fix past one finding’s budget', () => {
       restored.toSorted((left, right) => left.localeCompare(right))
     ).toEqual(['src/c.ts', 'src/d.ts']);
   });
+
+  test("keeps a path no entry lists while a kept finding's budget covers it", async () => {
+    const {effects, restored, world} = treeWorld();
+    const targets = [
+      finding({summary: namingE}),
+      finding({file: 'src/d.ts', id: 'review#2', summary: namingE}),
+    ];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        // The fake stages only the first path it is given.
+        changes: ['src/d.ts', 'src/a.ts', 'src/c.ts', 'src/e.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts', 'src/c.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(targets.map((target) => target.outcome)).toEqual([
+      'scope-exceeded',
+      'fixed',
+    ]);
+    expect(
+      restored.toSorted((left, right) => left.localeCompare(right))
+    ).toEqual(['src/a.ts', 'src/c.ts']);
+  });
+
+  test("puts back a dropped finding's edit to a path it never declared", async () => {
+    const {effects, restored, world} = treeWorld();
+    const targets = [finding({summary: namingE}), second()];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        // The fake stages only the first path it is given.
+        changes: ['src/d.ts', 'src/a.ts', 'src/c.ts', 'src/e.ts'],
+        declared: ['src/d.ts', 'src/a.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts', 'src/c.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(targets.map((target) => target.outcome)).toEqual([
+      'scope-exceeded',
+      'fixed',
+    ]);
+    expect(restored).toContain('src/e.ts');
+  });
+
+  test('abandons the round when a gate repair remakes a dropped fix', async () => {
+    const {effects, world} = treeWorld({gate: {unit: [1]}});
+    const targets = [
+      finding({summary: 'a defect reaching src/d.ts'}),
+      second(),
+    ];
+    const kept = {changed_paths: ['src/a.ts'], disposition: 'fixed'};
+    const dropped = {disposition: 'fixed', finding_class: 'defect/review#2'};
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [kept, {...dropped, changed_paths: ['src/d.ts', 'src/c.ts']}],
+      }),
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts'],
+        entries: [kept, {...dropped, changed_paths: ['src/d.ts']}],
+      }),
+    ]);
+    const outcome = await runFix(
+      flowContext(effects, call),
+      'round-1',
+      targets
+    );
+
+    expect(specs[1]?.prompt).toContain('fixes for review#2');
+    expect(outcome.isCommitted).toBe(false);
+    expect(commits(world)).toHaveLength(0);
+  });
+
+  test("records no stale line for a dropped finding's reverted fix", async () => {
+    const {effects, world} = treeWorld();
+    const targets = [finding(), second()];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts', 'src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+            stale_references: ['docs/d.md'],
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', targets);
+
+    expect(targets[1]?.outcome).toBe('scope-exceeded');
+    expect(
+      context.state.findings.some((entry) => entry.file === 'docs/d.md')
+    ).toBe(false);
+  });
 });
 
 // Two findings, the second past its budget through src/c.ts.
@@ -243,6 +363,32 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
     const {run, world} = overrunBeside(overrides);
 
     await expect(run).rejects.toBeInstanceOf(AuditStop);
+    expect(commits(world)).toHaveLength(0);
+  });
+
+  test('with a path no entry lists beside an unbudgeted target', async () => {
+    const {effects, world} = treeWorld();
+    const targets = [
+      finding(),
+      finding({file: 'unit', id: 'ci#1', source: 'ci'}),
+    ];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: [],
+            disposition: 'fixed',
+            finding_class: 'defect/ci#1',
+          },
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).rejects.toBeInstanceOf(AuditStop);
     expect(commits(world)).toHaveLength(0);
   });
 });

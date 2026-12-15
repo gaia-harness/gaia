@@ -16,7 +16,7 @@ import {
 import {applyDispositions, commitAndPush} from './fix-commit.js';
 import {changelogScopeCheck} from './fix-companions.js';
 import {writeDispositions} from './fix-dispositions.js';
-import {dropOverBudget} from './fix-drop.js';
+import {dropOverBudget, droppedNote, refuseRemadeDrops} from './fix-drop.js';
 import {excludeUntracked} from './fix-exclude.js';
 import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {fixTreeChecks} from './fix-guards.js';
@@ -28,6 +28,7 @@ import {
 import {repairWriterFile, runSecurityWriters} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
+  commitPaths,
   declaredPaths,
   readResult,
   resetTree,
@@ -40,7 +41,7 @@ import {
   recordReportedSiblings,
   recordUnchangedSiblings,
 } from './fix-siblings.js';
-import {runBoundedAsync, runGate} from './gate.js';
+import {runBoundedAsync, runFixGate, runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
 import {addFindings} from './review.js';
@@ -147,7 +148,11 @@ const gateWithRepairs = async (
 ): Promise<void> => {
   const stem = `fix-${session.round}${pass}`;
   const repaired = new Set<string>();
-  let gate = await runGate(session.context, 'fix', `${stem}-1`);
+  let gate = await runFixGate(
+    session.context,
+    `${stem}-1`,
+    commitPaths(session)
+  );
 
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
@@ -181,6 +186,7 @@ const gateWithRepairs = async (
 
       // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
       await continueFixer(session, 'fixer-gate', {
+        DROPPED: droppedNote(session),
         LOG: gate.logFile,
         STEP: failedStep,
       });
@@ -189,10 +195,10 @@ const gateWithRepairs = async (
     }
 
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
-    gate = await runGate(
+    gate = await runFixGate(
       session.context,
-      'fix',
-      `${stem}-${repaired.size + 1}`
+      `${stem}-${repaired.size + 1}`,
+      commitPaths(session)
     );
   }
 
@@ -280,6 +286,8 @@ const fixAndCommit = async (
     await gateWithRepairs(session, '-kept');
     checkFixBudget(session, committing, {isAboutToCommit: true});
   }
+
+  refuseRemadeDrops(session);
 
   await settlePreAuditCi(session.context);
 

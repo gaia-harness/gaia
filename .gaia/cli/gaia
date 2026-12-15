@@ -29877,7 +29877,7 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
   });
   return { isPassing: true, logFile };
 };
-var stageWorkingIndex = (context, indexFile) => {
+var stageWorkingIndex = (context, indexFile, paths) => {
   const realIndex = context.effects.run("git", [
     "-C",
     context.root,
@@ -29894,15 +29894,18 @@ var stageWorkingIndex = (context, indexFile) => {
     indexFile
   ]);
   if (copied.exitCode !== 0) return { isStaged: false, stderr: copied.stderr };
-  const added = context.effects.run("git", ["-C", context.root, "add", "-A"], {
-    env: { ...process.env, GIT_INDEX_FILE: indexFile }
-  });
+  if (paths?.length === 0) return { isStaged: true, stderr: "" };
+  const added = context.effects.run(
+    "git",
+    ["-C", context.root, "add", "-A", ...paths ? ["--", ...paths] : []],
+    { env: { ...process.env, GIT_INDEX_FILE: indexFile } }
+  );
   return { isStaged: added.exitCode === 0, stderr: added.stderr };
 };
-var withWorkingIndex = (context, steps) => {
+var withWorkingIndex = (context, steps, stagePaths) => {
   if (!steps.includes(releaseManifestStep)) return steps;
   const indexFile = path17.join(context.auditFolder, "index-gate");
-  const { isStaged } = stageWorkingIndex(context, indexFile);
+  const { isStaged } = stageWorkingIndex(context, indexFile, stagePaths);
   if (!isStaged) {
     logEvent(context, { kind: "gate-index-unstaged" });
     return steps;
@@ -29911,11 +29914,16 @@ var withWorkingIndex = (context, steps) => {
     (step) => step === releaseManifestStep ? { ...step, env: { GIT_INDEX_FILE: indexFile } } : step
   );
 };
-var runGate = async (context, tier, label) => {
+var runTier = async (context, {
+  label,
+  stagePaths,
+  tier
+}) => {
   const logFile = path17.join(context.auditFolder, `gate-${label}.log`);
   const steps = withWorkingIndex(
     context,
-    tierSteps(context, tier, changedPaths(context, tier))
+    tierSteps(context, tier, changedPaths(context, tier)),
+    stagePaths
   );
   context.stage?.("Checks");
   return timeStage(
@@ -29924,6 +29932,8 @@ var runGate = async (context, tier, label) => {
     async () => runSteps(context, { label, logFile, steps, tier })
   );
 };
+var runGate = async (context, tier, label) => runTier(context, { label, tier });
+var runFixGate = async (context, label, stagePaths) => runTier(context, { label, stagePaths, tier: "fix" });
 var runOracles = async (context) => {
   const script2 = path17.join(
     context.machineryRoot,
@@ -30949,6 +30959,9 @@ var declaredPaths = (session) => {
     ) !== void 0
   );
 };
+var commitPaths = (session) => [
+  .../* @__PURE__ */ new Set([...declaredPaths(session), ...trackedChanges(session.context)])
+];
 var verify = async (session, extraDeclared) => {
   const raw = readJson(session, session.resultFile);
   if (!isRecord(raw)) {
@@ -31226,11 +31239,8 @@ var applyDispositions = async (session, findings, committedPaths) => {
   }
 };
 var commitAndPush = async (session, label, record2) => {
-  const paths = /* @__PURE__ */ new Set([
-    ...declaredPaths(session),
-    ...trackedChanges(session.context)
-  ]);
-  if (paths.size > 0) {
+  const paths = commitPaths(session);
+  if (paths.length > 0) {
     const added = git(session.context, "add", "-A", "--", ...paths);
     if (added.exitCode !== 0) {
       throw new FixAbandoned(
@@ -32515,7 +32525,7 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
       (finding) => findingClass(finding) === entry.findingClass
     );
     if (origin === void 0) return [];
-    const stale = isCommitted ? entry.staleReferences : [];
+    const stale = isCommitted && origin.outcome !== "scope-exceeded" ? entry.staleReferences : [];
     return [
       ...entry.siblings.map((cited) => spelled(context, cited)).map((file2) => ({
         ...sameDefect(origin, file2),
@@ -32681,7 +32691,7 @@ var overruns = (session, targets, { attribution, paths }) => {
       found.push({
         file: file2,
         findings: claimants.length > 0 ? claimants : [...budgeted],
-        isUnclaimed: claimants.length === 0 && budgeted.length > 1
+        isUnclaimed: claimants.length === 0 && targets.length > 1
       });
     }
   };
@@ -32860,7 +32870,8 @@ var revertedPaths = (session, overrun, dropped) => {
     if (claimants.length > 0) {
       return isShared ? claimants.every(isDropped) : claimants.some(isDropped);
     }
-    return !isShared && overrun.coveredBy(file2).some(isDropped);
+    const covering = overrun.coveredBy(file2);
+    return !isShared && covering.length > 0 && covering.every(isDropped);
   });
 };
 var dropSet = (session, targets, overrun) => {
@@ -32885,14 +32896,19 @@ var dropSet = (session, targets, overrun) => {
   return dropped;
 };
 var dropOverBudget = (session, targets, options = {}) => {
-  const overrun = assessFixBudget(session, targets, options);
-  if (overrun === void 0) return [...targets];
+  const first = assessFixBudget(session, targets, options);
+  if (first === void 0) return [...targets];
+  const overrun = options.isAboutToCommit === true ? first : assessFixBudget(session, targets, { isAboutToCommit: true }) ?? first;
   noteTooWide(overrun);
   const dropped = dropSet(session, targets, overrun);
   const kept = targets.filter((finding) => dropped?.has(finding) !== true);
   if (dropped === void 0 || kept.length === 0) throw overrun.error;
   const reverted = revertedPaths(session, overrun, dropped);
   for (const file2 of reverted) restoreFromTree(session, "HEAD", file2);
+  session.dropped = {
+    findings: [...session.dropped?.findings ?? [], ...dropped],
+    paths: [...session.dropped?.paths ?? [], ...reverted]
+  };
   for (const finding of dropped) {
     finding.outcome = "scope-exceeded";
     finding.notes.push(
@@ -32907,6 +32923,26 @@ var dropOverBudget = (session, targets, options = {}) => {
   });
   checkFixBudget(session, kept, options);
   return kept;
+};
+var refuseRemadeDrops = (session) => {
+  const paths = session.dropped?.paths ?? [];
+  if (paths.length === 0) return;
+  const tracked2 = listTrackedChanges(session.context);
+  const untracked = listUntrackedPaths(session.context);
+  const changed2 = tracked2 === void 0 || untracked === void 0 ? void 0 : /* @__PURE__ */ new Set([...tracked2, ...untracked]);
+  const remade = paths.filter(
+    (file2) => changed2 === void 0 || changed2.has(file2)
+  );
+  if (remade.length > 0) {
+    throw new FixAbandoned(
+      `fix budget: a repair remade a dropped fix: ${remade.join(", ")}`,
+      "a gate repair remade a fix the scope budget dropped"
+    );
+  }
+};
+var droppedNote2 = (session) => {
+  const ids = (session.dropped?.findings ?? []).map((finding) => finding.id);
+  return ids.length === 0 ? "" : ` The fixes for ${ids.join(", ")} went past their scope budget and were reverted: do not make them again.`;
 };
 
 // src/audit/fix-guards.ts
@@ -33944,7 +33980,11 @@ var isIdle = (session) => trackedChanges(session.context).length === 0 && !(read
 var gateWithRepairs = async (session, pass = "") => {
   const stem = `fix-${session.round}${pass}`;
   const repaired = /* @__PURE__ */ new Set();
-  let gate = await runGate(session.context, "fix", `${stem}-1`);
+  let gate = await runFixGate(
+    session.context,
+    `${stem}-1`,
+    commitPaths(session)
+  );
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? "unknown";
     if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
@@ -33969,15 +34009,16 @@ var gateWithRepairs = async (session, pass = "") => {
         (file2) => !declared.includes(file2)
       );
       await continueFixer(session, "fixer-gate", {
+        DROPPED: droppedNote2(session),
         LOG: gate.logFile,
         STEP: failedStep
       });
       await verifyWithRetry(session, [...session.securityPaths, ...gatePaths]);
     }
-    gate = await runGate(
+    gate = await runFixGate(
       session.context,
-      "fix",
-      `${stem}-${repaired.size + 1}`
+      `${stem}-${repaired.size + 1}`,
+      commitPaths(session)
     );
   }
   for (const check3 of [...fixTreeChecks, changelogScopeCheck]) {
@@ -34032,6 +34073,7 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     await gateWithRepairs(session, "-kept");
     checkFixBudget(session, committing, { isAboutToCommit: true });
   }
+  refuseRemadeDrops(session);
   await settlePreAuditCi(session.context);
   const committedPaths = await commitAndPush(session, label, record2);
   await applyDispositions(session, committing, committedPaths);
