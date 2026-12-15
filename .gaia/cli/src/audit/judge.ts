@@ -112,18 +112,19 @@ const quotedIn = (
   );
 };
 
-// Whether the challenger's verdict names `requirement` by its id as a whole
-// word.
+// `-` counts as part of an id, so `R1` is not found inside `R1-a`.
 const isNamedById = (verdict: string, {id}: BriefRequirement): boolean => {
   const escapedId = id.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 
   return new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict);
 };
 
-// Whether `evidence` quotes, verbatim, the text of a brief requirement other
-// than the two sides the challenger named: the precedence must be the
-// brief's own words and a third requirement. With fewer than two sides found
-// in the verdict, nothing can be told apart from a side, so nothing passes.
+// Whether `evidence` quotes, as `quotedIn` reads a quote, a third brief
+// requirement: the precedence must be the brief's own words, and neither side
+// of the conflict. A requirement whose text sits inside a side's text cannot
+// be told apart from a partial quote of that side, so it never counts. With
+// fewer than two sides found in the verdict, nothing can be told apart from a
+// side, so nothing passes.
 const quotesPrecedence = (
   context: FlowContext,
   finding: Finding,
@@ -140,7 +141,8 @@ const quotesPrecedence = (
   return (
     sides.length >= 2 &&
     quotedIn(evidence, requirements).some(
-      (requirement) => !sides.includes(requirement)
+      (requirement) =>
+        !sides.some((side) => side.text.includes(requirement.text))
     )
   );
 };

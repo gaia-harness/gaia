@@ -34088,7 +34088,7 @@ var quotesPrecedence = (context, finding, evidence) => {
     (requirement) => quotedSides.includes(requirement) || isNamedById(verdict, requirement)
   );
   return sides.length >= 2 && quotedIn(evidence, requirements).some(
-    (requirement) => !sides.includes(requirement)
+    (requirement) => !sides.some((side) => side.text.includes(requirement.text))
   );
 };
 var standingDecision = (context, { finding, isConflict }, reply) => {
