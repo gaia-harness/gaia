@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
 import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
-import {runBounded, runGate, runOracles} from '../gate.js';
+import {runBounded, runFixGate, runGate, runOracles} from '../gate.js';
 import {argvOf, fakeEffects} from './fake-effects.js';
 import {
   AUDIT,
@@ -84,6 +84,37 @@ describe('runGate fix tier', () => {
     ]);
   });
 
+  test('the maintainer fix tier runs the manifest step after value sets and ahead of the harness round', async () => {
+    const {context, effects} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
+
+    await runFixGate(context, 'fix-1-1', () => ({
+      args: ['manifest-check'],
+      command: 'node',
+      name: 'release-manifest',
+      timeoutSeconds: 1,
+    }));
+
+    const order = effects.runs
+      .filter((run) => run.isAsync)
+      .map((run) => [run.command, ...run.args].join(' '));
+
+    expect(order.slice(0, 3)).toEqual([
+      '.gaia/cli/gaia value-sets',
+      'node manifest-check',
+      'bash .gaia/tests/verify-harness.sh round',
+    ]);
+  });
+
+  test('an adopter fix tier never builds the manifest step', async () => {
+    const {context} = gateIn(['src/a.ts']);
+
+    await expect(
+      runFixGate(context, 'fix-1-1', () => {
+        throw new Error('built');
+      })
+    ).resolves.toMatchObject({isPassing: true});
+  });
+
   test("the harness round measures line growth from the audit's starting head, not the PR base", async () => {
     const {context, effects} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
@@ -147,6 +178,29 @@ describe('runBounded', () => {
 
     expect(result.exitCode).toBe(124);
     expect(result.stderr.trim()).toBe('timed out after 1s');
+  });
+
+  test("a quick command returns at once, its stderr intact, with nothing left holding the caller's pipe", () => {
+    const context = {effects: realEffects, root: tmpdir()};
+    // A job left holding a copy of the stderr pipe keeps the synchronous
+    // caller waiting until that job ends: the watcher's deadline sleep, the
+    // whole bound. Which job wins the fork is a race an instant command
+    // often loses, so several runs.
+    const bound = 30;
+    const slowest = Math.max(
+      ...Array.from({length: 20}, () => {
+        const started = Date.now();
+
+        runBounded(context, bound, ['true']);
+
+        return Date.now() - started;
+      })
+    );
+
+    expect(slowest).toBeLessThan(10_000);
+    expect(
+      runBounded(context, bound, ['bash', '-c', 'echo own >&2']).stderr
+    ).toBe('own\n');
   });
 
   test('a run inside its deadline keeps its own exit status however far the shell second counter reads', () => {

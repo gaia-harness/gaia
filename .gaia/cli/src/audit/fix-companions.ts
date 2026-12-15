@@ -1,7 +1,7 @@
 /**
  * The release companions a fix may change past its findings' own files: the
  * CHANGELOG.md entry it made false, and the release manifest's ship answer for
- * a file it adds.
+ * a file it adds or the dropped entry of a shipped file it deletes.
  */
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
@@ -41,8 +41,9 @@ const parseManifest = (
   }
 };
 
-// Whether the manifest only gained answers for files the fix creates.
-const isNewFileAnswer = (context: FlowContext): boolean => {
+// Whether the manifest only gained answers for files the fix creates and lost
+// the entries of shipped files it deletes, every other entry unchanged.
+const isFileSetAnswer = (context: FlowContext): boolean => {
   const read = (file: string): string | undefined =>
     context.effects.readFile(path.join(context.root, file)) ?? undefined;
   const before = parseManifest(readHead(context, MANIFEST) ?? '');
@@ -50,24 +51,28 @@ const isNewFileAnswer = (context: FlowContext): boolean => {
 
   if (before === undefined || after === undefined) return false;
 
+  const isAdded = (file: string): boolean =>
+    readHead(context, file) === undefined && read(file) !== undefined;
+  const isDeleted = (file: string): boolean =>
+    readHead(context, file) !== undefined && read(file) === undefined;
+
   return (
     isDeepStrictEqual(before.rest, after.rest) &&
     Object.entries(before.files).every(([file, answer]) =>
-      isDeepStrictEqual(after.files[file], answer)
+      file in after.files ?
+        isDeepStrictEqual(after.files[file], answer)
+      : isDeleted(file)
     ) &&
     Object.keys(after.files)
       .filter((file) => !(file in before.files))
-      .every(
-        (file) =>
-          readHead(context, file) === undefined && read(file) !== undefined
-      )
+      .every(isAdded)
   );
 };
 
 /** Whether `file` is a companion this fix may change without a budget. */
 export const isCompanion = (context: FlowContext, file: string): boolean =>
   file === CHANGELOG ||
-  (file === MANIFEST && context.isMaintainerRepo && isNewFileAnswer(context));
+  (file === MANIFEST && context.isMaintainerRepo && isFileSetAnswer(context));
 
 // The 1-based line span of `## [Unreleased]` in `text`, heading included.
 const unreleasedSpan = (

@@ -11,6 +11,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {isRoundShared} from './fix-attribution.js';
 import type {BudgetOverrun} from './fix-budget.js';
 import {assessFixBudget, noteTooWide} from './fix-budget.js';
+import {findingClass} from './fix-commit.js';
 import {isRebuiltBy} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
 import {
@@ -110,8 +111,18 @@ const planDrop = (
   const dropped = new Set(overrunning);
   const isDropped = (finding: Finding): boolean => dropped.has(finding);
 
-  // A kept finding whose entry lists a reverted path goes too, since its fix
-  // would be left half-made.
+  const dispositions = new Map(
+    (readResult(session)?.entries ?? []).map((entry) => [
+      entry.findingClass,
+      entry.disposition,
+    ])
+  );
+  const isFixed = (finding: Finding): boolean =>
+    dispositions.get(findingClass(finding)) === 'fixed';
+
+  // A kept finding whose `fixed` entry lists a reverted path goes too, since
+  // its fix would be left half-made. Any other disposition stays kept, so
+  // the commit still settles its dispute or its cannot_fix.
   const grow = (): string[] => {
     const reverting = own.filter((file) =>
       ownersOf(overrun, file).some(isDropped)
@@ -119,6 +130,7 @@ const planDrop = (
     const more = targets.filter(
       (finding) =>
         !isDropped(finding) &&
+        isFixed(finding) &&
         reverting.some((file) => overrun.claimedBy(file).includes(finding))
     );
 
@@ -230,7 +242,8 @@ export const dropOverBudget = (
 
   session.dropped = {
     findings: [...(session.dropped?.findings ?? []), ...drop.dropped],
-    paths: [...(session.dropped?.paths ?? []), ...drop.reverted],
+    // The stray files too: a repair that makes one again remakes the drop.
+    paths: [...(session.dropped?.paths ?? []), ...drop.reverted, ...drop.stray],
   };
   noteDropped(session, drop);
   logEvent(session.context, {

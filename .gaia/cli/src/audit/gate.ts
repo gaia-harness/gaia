@@ -17,11 +17,13 @@ export type GateResult = {
   logFile: string;
 };
 
-type GateStep = {
+export type GateStep = {
   args: readonly string[];
   command: string;
   /** Added to the driver's environment for this step. */
   env?: Readonly<Record<string, string>>;
+  /** Whether the result fails the step, and what to add to the log; else a non-zero exit fails it. */
+  judge?: (result: ProcessResult) => {isFailing: boolean; log: string};
   name: string;
   timeoutSeconds: number;
 };
@@ -96,10 +98,18 @@ const LOG_TAIL_CHARACTERS = 20_000;
 // shows as `Z`. Once the command exits, its group is stopped (TERM, then KILL
 // past a five-second grace): a grandchild left in it would hold the output
 // pipe, and the synchronous caller would wait on it past the bound.
+// Under `set -m` both bash and the child set the child's process group, and
+// when the child wins, bash's own call fails with EPERM and bash prints
+// `child setpgid ... Operation not permitted` on its stderr, which is the
+// command's: the group is already what was asked for, so bash's stderr goes to
+// /dev/null while it starts the two jobs, and the command keeps the real one
+// through fd 3. No job keeps fd 3 open: it is the caller's stderr pipe, and a
+// leftover holder would keep the synchronous caller waiting.
 const BOUNDED_RUN_SCRIPT = [
   'set -m',
+  'exec 3>&2 2>/dev/null',
   // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
-  '"${@:2}" &',
+  '"${@:2}" 2>&3 3>&- &',
   'child=$!',
   '(',
   '  fired=0',
@@ -111,8 +121,9 @@ const BOUNDED_RUN_SCRIPT = [
   '  sleep 5 & wait "$!"',
   '  kill -KILL -- "-$child"',
   '  exit "$fired"',
-  ') >/dev/null 2>&1 &',
+  ') >/dev/null 2>&1 3>&- &',
   'watcher=$!',
+  'exec 2>&3 3>&-',
   'wait "$child"',
   'status=$?',
   'kill -- "-$watcher" 2>/dev/null',
@@ -226,8 +237,15 @@ const isGateAffecting = (
 /** The steps a tier runs for what changed, in order. */
 const tierSteps = (
   context: FlowContext,
-  tier: GateTier,
-  paths: readonly string[] | undefined
+  {
+    manifestStep,
+    paths,
+    tier,
+  }: {
+    manifestStep?: () => GateStep;
+    paths: readonly string[] | undefined;
+    tier: GateTier;
+  }
 ): readonly GateStep[] => {
   const isAffecting = isGateAffecting(context, tier, paths);
 
@@ -239,28 +257,24 @@ const tierSteps = (
     ...step,
     env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead},
   }));
+  const hasDelta = paths === undefined || paths.length > 0;
+  // Built only when it runs: building it stages the index copy it reads.
+  const maintainerSteps = (): GateStep[] =>
+    context.isMaintainerRepo && hasDelta ?
+      [...(manifestStep ? [manifestStep()] : []), ...harnessSteps]
+    : [];
 
   // The harness round covers shell and hook files no frontend pattern
   // selects, so it runs on any non-empty maintainer delta.
-  if (!isAffecting) {
-    const hasDelta = paths === undefined || paths.length > 0;
-
-    return [
-      valueSetsStep,
-      ...(context.isMaintainerRepo && hasDelta ? harnessSteps : []),
-    ];
-  }
+  if (!isAffecting) return [valueSetsStep, ...maintainerSteps()];
 
   // The harness round runs ahead of typecheck, lint and unit: it is cheaper;
   // its header in .gaia/tests/verify-harness.sh lists what it runs.
-  return [
-    valueSetsStep,
-    ...(context.isMaintainerRepo ? harnessSteps : []),
-    ...fixTierSteps,
-  ];
+  return [valueSetsStep, ...maintainerSteps(), ...fixTierSteps];
 };
 
-const runSteps = async (
+/** Runs `steps` in order, logging each, and stops at the first that fails. */
+export const runSteps = async (
   context: FlowContext,
   {
     label,
@@ -286,12 +300,18 @@ const runSteps = async (
       env: step.env && {...process.env, ...step.env},
     });
 
+    const verdict = step.judge?.(result) ?? {
+      isFailing: result.exitCode !== 0,
+      log: '',
+    };
+
+    // The judge's note goes last: a repair reads the log's end.
     context.effects.appendFile(
       logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
+      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n${verdict.log}`
     );
 
-    if (result.exitCode !== 0) {
+    if (verdict.isFailing) {
       logEvent(context, {failed: step.name, kind: 'gate', label, tier});
 
       return {failedStep: step.name, isPassing: false, logFile};
@@ -308,6 +328,28 @@ const runSteps = async (
   return {isPassing: true, logFile};
 };
 
+const runTier = async (
+  context: FlowContext,
+  {
+    label,
+    manifestStep,
+    tier,
+  }: {label: string; manifestStep?: () => GateStep; tier: GateTier}
+): Promise<GateResult> => {
+  const logFile = path.join(context.auditFolder, `gate-${label}.log`);
+  const steps = tierSteps(context, {
+    manifestStep,
+    paths: changedPaths(context, tier),
+    tier,
+  });
+
+  context.stage?.('Checks');
+
+  return timeStage(context, 'Checks', async () =>
+    runSteps(context, {label, logFile, steps, tier})
+  );
+};
+
 /**
  * Runs one tier in the audited root, stopping at the first failing step.
  * Each step's output is appended to `<auditFolder>/gate-<label>.log` under a
@@ -317,16 +359,14 @@ export const runGate = async (
   context: FlowContext,
   tier: GateTier,
   label: string
-): Promise<GateResult> => {
-  const logFile = path.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, tier, changedPaths(context, tier));
+): Promise<GateResult> => runTier(context, {label, tier});
 
-  context.stage?.('Checks');
-
-  return timeStage(context, 'Checks', async () =>
-    runSteps(context, {label, logFile, steps, tier})
-  );
-};
+/** The fix tier, with `manifestStep` building its release manifest step in the maintainer repository. */
+export const runFixGate = async (
+  context: FlowContext,
+  label: string,
+  manifestStep: () => GateStep
+): Promise<GateResult> => runTier(context, {label, manifestStep, tier: 'fix'});
 
 /**
  * Runs react-doctor, knip and the advisories over the audited change. The

@@ -401,6 +401,75 @@ describe('a fix past one finding’s budget', () => {
     expect(world.gone).toContain('src/d-helper.ts');
   });
 
+  test('keeps a disputed entry that lists a path the drop puts back, so its dispute is settled', async () => {
+    const {effects, world} = treeWorld();
+    const targets = [finding(), second()];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/d.ts', 'src/c.ts'],
+        entries: [
+          {
+            changed_paths: ['src/d.ts'],
+            disposition: 'disputed',
+            reason: 'not a defect',
+          },
+          {
+            changed_paths: ['src/d.ts', 'src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+      // The dispute call: reached only when the drop keeps the finding.
+      () => ({result: 'BRIEF-CONTRADICTS: "Q1: allow it"'}),
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', targets);
+
+    const notes = targets[0]?.notes.join(' ') ?? '';
+
+    expect(notes).toContain('dispute: not a defect');
+    expect(notes).not.toContain('left open to be retried');
+    expect(targets[1]?.outcome).toBe('scope-exceeded');
+  });
+
+  test('abandons the round when a gate repair remakes a stray file the drop took out', async () => {
+    const {effects, world} = treeWorld({gate: {unit: [1]}});
+    const targets = [finding(), second()];
+    const kept = {changed_paths: ['src/a.ts'], disposition: 'fixed'};
+    const dropped = {
+      changed_paths: ['src/d.ts', 'src/c.ts'],
+      disposition: 'fixed',
+      finding_class: 'defect/review#2',
+    };
+    const overrun = fixer(world, effects, {
+      changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+      entries: [kept, dropped],
+    });
+    const repair = fixer(world, effects, {
+      changes: ['src/a.ts'],
+      entries: [kept, dropped],
+    });
+    const {call} = scriptedCalls([
+      (spec) => {
+        world.untracked.push('src/d-helper.ts');
+
+        return overrun(spec);
+      },
+      (spec) => {
+        world.untracked.push('src/d-helper.ts');
+
+        return repair(spec);
+      },
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).rejects.toBeInstanceOf(AuditStop);
+    expect(world.gone).toContain('src/d-helper.ts');
+    expect(commits(world)).toHaveLength(0);
+  });
+
   test("records no stale line for a dropped finding's reverted fix", async () => {
     const {effects, world} = treeWorld();
     const targets = [finding(), second()];

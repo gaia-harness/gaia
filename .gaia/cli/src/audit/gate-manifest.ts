@@ -1,0 +1,160 @@
+/**
+ * The maintainer fix tier's release manifest check. `git ls-files` lists no
+ * file the fixer created, since nothing stages one before the commit, so on
+ * the real index the check would pass a new shipped file with no answer and
+ * CI would fail it instead. The step reads an index copy staged with what the
+ * commit would stage, and fails the fix only on drift the check did not
+ * already report when the round opened.
+ */
+import {z} from 'zod';
+import path from 'node:path';
+import type {ProcessResult} from '../util/run-process.js';
+import {FixAbandoned} from './fix-abandoned.js';
+import type {FixSession} from './fix-session.js';
+import {declaredPaths, stageIndexCopy, trackedChanges} from './fix-session.js';
+import type {GateStep} from './gate.js';
+import {runBoundedAsync} from './gate.js';
+import type {FlowContext} from './state.js';
+import {parseJson} from './step-helpers.js';
+
+const MANIFEST_CLI = '.gaia/cli/gaia-maintainer';
+
+const CHECK_ARGS = [MANIFEST_CLI, 'release', 'manifest', '--check', '--json'];
+
+const CHECK_TIMEOUT_SECONDS = 300;
+
+// The check's `--json` report holds one array per kind of drift, and the
+// version drift when there is one.
+const driftReportSchema = z.looseObject({
+  drift: z.array(z.unknown()),
+  extra: z.array(z.unknown()),
+  missing: z.array(z.unknown()),
+  regionDrift: z.array(
+    z.object({
+      contractDrift: z.string().optional(),
+      extra: z.array(z.string()),
+      missing: z.array(z.string()),
+      regionId: z.string(),
+    })
+  ),
+});
+
+// One item per reported drift, whatever its kind, and one per path of a
+// region, so two runs compare by what each found rather than by report lines,
+// whose counts change with any file either run adds. Undefined when the output
+// holds no report: the check crashed or timed out.
+const driftItems = (result: ProcessResult): Set<string> | undefined => {
+  if (result.exitCode === 0) return new Set();
+
+  const report = driftReportSchema.safeParse(parseJson(result.stdout));
+
+  if (!report.success) return undefined;
+
+  const {regionDrift, ...rest} = report.data;
+
+  return new Set([
+    ...Object.entries(rest).flatMap(([kind, value]) =>
+      (Array.isArray(value) ? value
+      : value === undefined ? []
+      : [value]
+      ).map((entry) => `${kind} ${JSON.stringify(entry)}`)
+    ),
+    ...regionDrift.flatMap(({contractDrift, extra, missing, regionId}) => [
+      ...missing.map((file) => `region ${regionId} missing ${file}`),
+      ...extra.map((file) => `region ${regionId} extra ${file}`),
+      ...(contractDrift === undefined ?
+        []
+      : [`region ${regionId} contract ${contractDrift}`]),
+    ]),
+  ]);
+};
+
+/**
+ * The drift the check reports on the real index, read when a round opens and
+ * the tree is still its HEAD, so a gap the pull request already had is never
+ * charged to the fix. Undefined when the check gave no report.
+ */
+export const readManifestBaseline = async (
+  context: FlowContext
+): Promise<ReadonlySet<string> | undefined> =>
+  driftItems(
+    await runBoundedAsync(context, CHECK_TIMEOUT_SECONDS, [
+      'node',
+      ...CHECK_ARGS,
+    ])
+  );
+
+// The repair the fixer runs: the answer command against the same index copy,
+// where its new file is listed. On the real index `--ship` refuses a file git
+// does not track, and the fix verifier refuses a change to the real index.
+const repairNote = (root: string, indexFile: string): string => {
+  const command = `GIT_INDEX_FILE=${indexFile} node ${path.join(root, MANIFEST_CLI)} release manifest`;
+
+  return [
+    'To repair: for a file the fix adds whose neighbours ship, run',
+    `  ${command} --ship <path>`,
+    'For a shipped file the fix deletes, run the same command with no --ship: it drops the entry.',
+    'Then list .gaia/manifest.json in changed_paths.',
+  ].join('\n');
+};
+
+/**
+ * The release manifest step for one gate pass of a fix: it stages the index
+ * copy now, from what the commit would stage, and judges the check against
+ * the round's baseline. Abandons the fix when no copy can be staged: on the
+ * real index the step would pass a new shipped file with no answer.
+ */
+export const releaseManifestStep = (session: FixSession): GateStep => {
+  const {context, folder, manifestBaseline} = session;
+  const indexFile = path.join(folder, 'index-gate');
+  const stagePaths = [
+    ...new Set([...declaredPaths(session), ...trackedChanges(context)]),
+  ];
+  const {isStaged, stderr} = stageIndexCopy(context, indexFile, stagePaths);
+
+  if (!isStaged) {
+    throw new FixAbandoned(
+      `gate: the index copy was not staged: ${stderr.trim().slice(-300)}`,
+      'the release manifest check could not read what the fix would commit'
+    );
+  }
+
+  return {
+    args: CHECK_ARGS,
+    command: 'node',
+    env: {GIT_INDEX_FILE: indexFile},
+    judge: (result) => {
+      const staged = driftItems(result);
+
+      if (staged === undefined) {
+        return {isFailing: true, log: 'the check printed no drift report\n'};
+      }
+
+      const made = [...staged].filter(
+        (item) => manifestBaseline?.has(item) !== true
+      );
+
+      if (made.length === 0) {
+        return {
+          isFailing: false,
+          log:
+            staged.size === 0 ?
+              ''
+            : 'every drift reported was there when the round opened\n',
+        };
+      }
+
+      const known =
+        manifestBaseline === undefined ?
+          'the round-open check gave no report, so all of it counts; '
+        : '';
+
+      return {
+        isFailing: true,
+        log: `${known}drift the fix made:\n${made.join('\n')}\n${repairNote(context.root, indexFile)}\n`,
+      };
+    },
+    name: 'release-manifest',
+    timeoutSeconds: CHECK_TIMEOUT_SECONDS,
+  };
+};

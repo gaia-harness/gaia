@@ -40,7 +40,8 @@ import {
   recordReportedSiblings,
   recordUnchangedSiblings,
 } from './fix-siblings.js';
-import {runBoundedAsync, runGate} from './gate.js';
+import {readManifestBaseline, releaseManifestStep} from './gate-manifest.js';
+import {runBoundedAsync, runFixGate, runGate} from './gate.js';
 import {isLoopAuthoredMinor} from './minor-rubric.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
@@ -119,6 +120,10 @@ const openSession = async (
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
+    manifestBaseline:
+      context.isMaintainerRepo ?
+        await readManifestBaseline(context)
+      : undefined,
     repairedSteps: new Set(),
     resultFile: path.join(scratch, 'fixer-result.json'),
     round,
@@ -150,7 +155,9 @@ const gateWithRepairs = async (
 ): Promise<void> => {
   const stem = `fix-${session.round}${pass}`;
   const repaired = session.repairedSteps;
-  let gate = await runGate(session.context, 'fix', `${stem}-1`);
+  const manifestStep = (): ReturnType<typeof releaseManifestStep> =>
+    releaseManifestStep(session);
+  let gate = await runFixGate(session.context, `${stem}-1`, manifestStep);
 
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
@@ -199,10 +206,10 @@ const gateWithRepairs = async (
     }
 
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
-    gate = await runGate(
+    gate = await runFixGate(
       session.context,
-      'fix',
-      `${stem}-${repaired.size + 1}`
+      `${stem}-${repaired.size + 1}`,
+      manifestStep
     );
   }
 
