@@ -302,8 +302,8 @@ const checkPreflight = (
     acceptedPark(accept, head) !== undefined &&
     !isRecorderChanged({base, effects, root}, head);
 
-  // The specialist audit never reads the signal file, so only the others
-  // refuse.
+  // The specialist audit runs with an invalid path-classes file (its tier
+  // falls back to full), so only the others refuse.
   const problem =
     checkClaudeVersion(effects) ??
     (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot)) ??
