@@ -352,15 +352,24 @@ export const runAudit = async (
     });
   } finally {
     // Every child has settled by now, but its hooks' background scripts may
-    // still be using the root.
-    if (!options.isKeepTemp) {
-      await waitForHookScripts(rooted, {
-        machineryRoot: preflight.machineryRoot,
-        mainRoot: options.mainRoot,
-      });
-    }
+    // still be using the root; one still running when the wait gives up keeps
+    // it, since removing it would fail that script mid-write.
+    const stillRunning =
+      options.isKeepTemp ?
+        []
+      : await waitForHookScripts(rooted, {
+          machineryRoot: preflight.machineryRoot,
+          mainRoot: options.mainRoot,
+          temporaryRoot,
+        });
 
-    if (options.isKeepTemp) {
+    if (stillRunning.length > 0) {
+      process.stderr.write(
+        `gaia audit: kept temp root ${temporaryRoot}: hook scripts still running:\n${stillRunning
+          .map((line) => `  ${line}\n`)
+          .join('')}`
+      );
+    } else if (options.isKeepTemp) {
       process.stderr.write(`gaia audit: kept temp root ${temporaryRoot}\n`);
     } else if (effects.run('rm', ['-rf', temporaryRoot]).exitCode !== 0) {
       process.stderr.write(

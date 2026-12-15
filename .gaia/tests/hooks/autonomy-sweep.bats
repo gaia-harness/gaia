@@ -364,6 +364,22 @@ reapply_command() { grep -o 'git -C [^ ]* cat-file blob [0-9a-f]* > [^ ]*' <<<"$
   true
 }
 
+@test "the carry across an explained commit makes its scratch folder under TMPDIR and removes it" {
+  recorded_edit_then_main main g
+  local command='git fetch -q origin && git stash -q && git merge -q --ff-only origin/main && git stash pop -q'
+  local temporary="$BATS_TEST_TMPDIR/sweep-temp" bin="$BATS_TEST_TMPDIR/bin" log="$BATS_TEST_TMPDIR/merge-file.log"
+  mkdir -p "$temporary" "$bin"
+  # A git that logs each merge-file call's arguments, then runs the real one.
+  printf '#!/bin/sh\ncase " $* " in *" merge-file "*) printf "%%s\\n" "$*" >>"%s" ;; esac\nexec "%s" "$@"\n' \
+    "$log" "$(command -v git)" >"$bin/git"
+  chmod +x "$bin/git"
+  shell "$command"
+  TMPDIR="$temporary" hook_event "$SWEEP" PostToolUse Bash "$(jq -nc --arg c "$command" '{command: $c}')" "$TREE" "$bin:$PATH"
+  silent
+  grep -qF -- "$temporary/autonomy-sweep." "$log"
+  [ -z "$(find "$temporary" -name 'autonomy-sweep.*')" ]
+}
+
 # bats test_tags=protected
 @test "the human's uncommitted protected work that conflicts with an explained commit is kept, pinned and named, and the run held" {
   recorded_edit_then_main a main

@@ -6,6 +6,7 @@ import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
+import {spellings} from './repo-relative.js';
 import type {FlowContext} from './state.js';
 
 /** One GitHub round trip; a minute covers a slow API without hanging the audit. */
@@ -111,7 +112,8 @@ export const mktempDirectory = (
 
 /**
  * A fresh temp directory outside `.gaia/local`, which some scripts refuse,
- * inside the run's temp root so the run's end removes it (unless `--keep-temp`).
+ * inside the run's temp root so the run's end removes it (unless `--keep-temp`,
+ * or a hook script that may use the root outlasts the wait).
  * A template, not `TMPDIR`: macOS `mktemp -d` ignores `TMPDIR`.
  */
 export const makeTempDirectory = (
@@ -148,32 +150,141 @@ const BACKGROUND_POLL_MILLISECONDS = 100;
 // hold the run open for good.
 const MAXIMUM_BACKGROUND_POLLS = 600;
 
+// `sh` or `bash`, its options, then the absolute path it runs and that script's
+// arguments. An editor or pager holding a script open is not running it.
+const SHELL_COMMAND = /^(?:\S*\/)?(?:ba)?sh(?: -\S+)* (\/.*)$/u;
+// Ends at the first `.sh` that closes a word, since a root can hold spaces.
+const SCRIPT_PATH = /^.*?\.sh(?= |$)/u;
+
 /**
- * Waits for the scripts a model child's hooks leave running with the temp root
- * as `TMPDIR`. Found by command line: each hook leads a process group of its
- * own, so the child's group never holds them. The flusher runs from the
- * machinery copy; the reaper and reconcile run from the main checkout.
+ * Whether process `pid` runs with its `TMPDIR` at or under one of `roots`, or
+ * hides its environment. Linux exposes a process's environment as a file;
+ * macOS `ps -E` appends it to the command line, space-separated. A process `ps`
+ * no longer lists has exited, so it is not this run's.
+ */
+const runsInRoot = (
+  effects: FlowContext['effects'],
+  pid: string,
+  roots: string[]
+): boolean => {
+  const environment = effects.readFile(`/proc/${pid}/environ`);
+
+  // A trailing slash, or a folder a child makes under the root, is still the
+  // root's.
+  if (environment !== undefined) {
+    return environment
+      .split('\0')
+      .some(
+        (entry) =>
+          entry.startsWith('TMPDIR=') &&
+          roots.some((root) =>
+            `${entry.slice('TMPDIR='.length)}/`.startsWith(`${root}/`)
+          )
+      );
+  }
+
+  const commandLine = (flags: string[]): string =>
+    effects
+      .run('ps', [...flags, '-ww', '-o', 'command=', '-p', pid])
+      .stdout.trim();
+  const plain = commandLine([]);
+
+  if (plain === '') return false;
+
+  const withEnvironment = commandLine(['-E']);
+
+  // macOS shows no environment for a platform binary, such as the stock
+  // /bin/bash the hooks run under when it is first on PATH, and procps `ps` on
+  // Linux, reached only when a process's environ cannot be read, has no `-E`
+  // at all. Such a
+  // process counts as this run's, so the wait errs toward keeping the root,
+  // never toward removing it under a script; another session's script can then
+  // hold this run's cleanup. An empty `-E` from a process that exited between
+  // the two reads is told apart by asking again.
+  if (withEnvironment === '') return commandLine([]) !== '';
+  if (withEnvironment === plain) return true;
+
+  return roots.some(
+    (root) =>
+      ` ${withEnvironment} `.includes(` TMPDIR=${root} `) ||
+      ` ${withEnvironment}`.includes(` TMPDIR=${root}/`)
+  );
+};
+
+/**
+ * Waits for the scripts a model child's hooks leave running with this run's
+ * temp root as `TMPDIR`; returns the command lines of any still running when
+ * the wait gives up. Found by command line, since each hook leads a process
+ * group of its own and the child's group never holds them: a shell running the
+ * machinery copy's usage-flush.sh or the main checkout's state-reaper.sh or
+ * notebook/reconcile.sh, whether the command line spells that root by its
+ * symlink or its real path. A match is waited for only when the process's own
+ * `TMPDIR` is at or under this root or cannot be read, so another session's
+ * reaper or another run's flusher holds this one only when its environment is
+ * hidden.
  */
 export const waitForHookScripts = async (
   effects: FlowContext['effects'],
-  {machineryRoot, mainRoot}: {machineryRoot: string; mainRoot: string}
-): Promise<void> => {
-  const fromMain = [
-    '.gaia/scripts/state-reaper.sh',
-    '.gaia/scripts/notebook/reconcile.sh',
-  ].map((script) => path.join(mainRoot, script));
-  const isHookScript = (line: string): boolean =>
-    (line.includes(`${machineryRoot}/`) &&
-      line.includes('/.gaia/scripts/usage-flush.sh')) ||
-    fromMain.some((script) => line.includes(script));
+  {
+    machineryRoot,
+    mainRoot,
+    temporaryRoot,
+  }: {machineryRoot: string; mainRoot: string; temporaryRoot: string}
+): Promise<string[]> => {
+  const under = (root: string, ...scripts: string[]): string[] =>
+    spellings(root).flatMap((spelled) =>
+      scripts.flatMap((script) => spellings(path.join(spelled, script)))
+    );
+  const hookScripts = new Set([
+    ...under(machineryRoot, '.gaia/scripts/usage-flush.sh'),
+    ...under(
+      mainRoot,
+      '.gaia/scripts/state-reaper.sh',
+      '.gaia/scripts/notebook/reconcile.sh'
+    ),
+  ]);
+  const roots = spellings(temporaryRoot);
 
-  for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
+  const isHookScript = (line: string): boolean => {
+    const operand = SHELL_COMMAND.exec(line)?.[1] ?? '';
+    const script = SCRIPT_PATH.exec(operand)?.[0];
+
+    return (
+      script !== undefined &&
+      spellings(script).some((spelled) => hookScripts.has(spelled))
+    );
+  };
+  // A pid's environment never changes, so each is read once.
+  const isOurs = new Map<string, boolean>();
+  const poll = (): string[] =>
     // `-ww` keeps a long command line whole.
-    const listed = effects.run('ps', ['-A', '-ww', '-o', 'args=']);
+    effects
+      .run('ps', ['-A', '-ww', '-o', 'pid=,args='])
+      .stdout.split('\n')
+      .flatMap((line) => {
+        const trimmed = line.trim();
+        const gap = trimmed.indexOf(' ');
+        const pid = trimmed.slice(0, gap);
+        const args = trimmed.slice(gap + 1);
 
-    if (!listed.stdout.split('\n').some(isHookScript)) return;
+        if (gap < 1 || !isHookScript(args)) return [];
+        if (!isOurs.has(pid)) isOurs.set(pid, runsInRoot(effects, pid, roots));
 
+        return isOurs.get(pid) === true ? [args] : [];
+      });
+  // The last poll is the answer, so a script that exits during the final
+  // sleep is not named.
+  let running = poll();
+
+  for (
+    let polls = 1;
+    running.length > 0 && polls < MAXIMUM_BACKGROUND_POLLS;
+    polls += 1
+  ) {
     // eslint-disable-next-line no-await-in-loop -- each poll follows the last
     await sleep({effects}, BACKGROUND_POLL_MILLISECONDS);
+    running = poll();
   }
+
+  return running;
 };

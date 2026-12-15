@@ -36,8 +36,13 @@ const setup = (options: {
 }): Setup => {
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
-      // Only a folder inside the run's temp root is made; anywhere else fails.
+      // Only a folder inside the run's temp root is made, and the reviewer's
+      // scratch folder inside the PR review folder; anywhere else fails.
       if (call.command === 'mktemp') {
+        if (call.args[1]?.startsWith(`${TEMP}/`) === true) {
+          return ok(`${TEMP}/scratch\n`);
+        }
+
         return call.args[1]?.startsWith('/tmp-root/') === true ?
             ok(`${TEMP}\n`)
           : fail('outside the temp root', 1);
@@ -71,7 +76,7 @@ const setup = (options: {
   effects.files.set('/brief.md', 'the brief');
   effects.files.set(
     `${MACHINERY}/.gaia/audit/prompts/pr-review.md`,
-    'Bundle: {{BUNDLE}}\nOutput: {{OUTPUT}}\n'
+    'Bundle: {{BUNDLE}}\nOutput: {{OUTPUT}}\nScratch: {{SCRATCH}}\n'
   );
   effects.files.set(
     `${MACHINERY}/.gaia/audit/prompts/review-delta.md`,
@@ -132,7 +137,7 @@ describe('runPrReview', () => {
       shape: 'agentWrite',
     });
     expect(calls[0]?.prompt).toBe(
-      `Bundle: ${TEMP}/bundle\nOutput: ${TEMP}/pr-review.json\n`
+      `Bundle: ${TEMP}/bundle\nOutput: ${TEMP}/pr-review.json\nScratch: ${TEMP}/scratch\n`
     );
   });
 

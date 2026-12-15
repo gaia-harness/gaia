@@ -1160,7 +1160,10 @@ carry_edit() {
     '100644 100644 100644' | '100755 100755 100755') ;;
     *) return 1 ;;
   esac
-  scratch=$(mktemp -d) || return 2
+  # A template, since macOS mktemp ignores TMPDIR without one: a kill before the
+  # RETURN trap fires then leaves the folder in the caller's temp root.
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/autonomy-sweep.XXXXXX") || return 2
+  trap 'rm -rf "$scratch"; trap - RETURN' RETURN
   if git -C "$tree" cat-file blob "${base% *}" >"$scratch/base" &&
     git -C "$tree" cat-file blob "${ours% *}" >"$scratch/ours" &&
     git -C "$tree" cat-file blob "${theirs% *}" >"$scratch/theirs"; then
@@ -1169,7 +1172,6 @@ carry_edit() {
   else
     status=2
   fi
-  rm -rf "$scratch"
   [ "$status" -ne 0 ] || CARRIED="$blob ${ours#* }"
   return "$status"
 }

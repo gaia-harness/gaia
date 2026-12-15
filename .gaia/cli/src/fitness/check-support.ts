@@ -38,7 +38,9 @@ export const registerScratchProjects = (): ((
 };
 
 /** A temporary directory removed after the test, for files outside any project. */
-export const registerTemporaryDirectories = (): (() => string) => {
+export const registerTemporaryDirectories = (
+  prefix = 'gaia-fitness-aux-'
+): (() => string) => {
   const created: string[] = [];
 
   afterEach(() => {
@@ -48,7 +50,7 @@ export const registerTemporaryDirectories = (): (() => string) => {
   });
 
   return () => {
-    const directory = mkdtempSync(path.join(tmpdir(), 'gaia-fitness-aux-'));
+    const directory = mkdtempSync(path.join(tmpdir(), prefix));
 
     created.push(directory);
 

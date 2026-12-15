@@ -27514,10 +27514,10 @@ function date4(params) {
 
 // src/audit/accept.ts
 import { createHash } from "node:crypto";
-import path14 from "node:path";
+import path15 from "node:path";
 
 // src/audit/challenge.ts
-import path12 from "node:path";
+import path13 from "node:path";
 
 // src/audit/challenge-verdict.ts
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
@@ -28550,7 +28550,160 @@ var readPrompt = ({ effects, machineryRoot }, name, values) => {
 };
 
 // src/audit/step-helpers.ts
+import path12 from "node:path";
+
+// src/audit/repo-relative.ts
+import { realpathSync as realpathSync3 } from "node:fs";
 import path11 from "node:path";
+var LISTING_TIMEOUT_SECONDS = 60;
+var BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
+var LEADING_LOCATION = /^[([]?(?:(?:see|also|in|at|per|from|file|lines?\s+\d+(?:\s*[-–]\s*\d+)?(?:\s+(?:of|in))?)[,:]?\s+)+/u;
+var QUOTED_PATH = /^(?:([`"'])(.+?)\1|“(.+?)”|‘(.+?)’)/u;
+var EXTENSION_PATH = /^.*?\.[\p{L}\p{N}]+(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))/u;
+var nameRestPattern = (extension) => new RegExp(
+  String.raw`^(?:\s+(?!(?:(?:and|also|are|as|at|but|by|for|from|has|in|is|lines?|near|nor|of|on|or|per|see|than|then|to|versus|via|vs|with)(?![\p{L}\p{N}])|[&+|=<>]|->))[^\s./:;,()[\]@#]+)+\.${extension}(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))`,
+  "u"
+);
+var QUOTED_NAME_REST = nameRestPattern(String.raw`\p{L}[\p{L}\p{N}]*`);
+var BARE_NAME_REST = nameRestPattern("mdx?");
+var PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
+var PLAIN_NAME = String.raw`[\p{L}\p{M}\p{N}_~$+-]`;
+var NAME = String.raw`(?:${PLAIN_NAME}|@(?!L?\d))`;
+var FOLDER_PATH = String.raw`(?:\.?${NAME}*\/)+${NAME}+`;
+var FILE_SHAPED = String.raw`(?:${FOLDER_PATH}|\p{Lu}[\p{L}\p{N}_-]*file|LICENSE|CODEOWNERS|VERSION)`;
+var NOTE = String.raw`$|[:#@]L?\d|\s+L\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
+var FILE_NOTE = String.raw`(?::|\s+-)\s|\s+\p{Ll}+(?![\p{L}\p{M}\p{N}._/$~+-])`;
+var WORD_NOTE = String.raw`(?::|\s+-)\s+(?!${NAME}*[./])`;
+var BARE_FIRST_NAME = new RegExp(
+  `^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|${PLAIN_NAME}+(?=${NOTE}|${WORD_NOTE}))`,
+  "u"
+);
+var unwrap = (cited) => {
+  const trimmed = cited.trim().replace(LEADING_LOCATION, "");
+  const match = QUOTED_PATH.exec(trimmed);
+  const quoted2 = match?.[2] ?? match?.[3] ?? match?.[4];
+  return {
+    isQuoted: quoted2 !== void 0,
+    unwrapped: (quoted2?.trim() ?? trimmed).replace(BEFORE_PATH, "")
+  };
+};
+var extensionCut = (unwrapped2, isQuoted) => {
+  let named = EXTENSION_PATH.exec(unwrapped2)?.[0];
+  if (named === void 0) return PATH_TOKEN.exec(unwrapped2)?.[0] ?? "";
+  const nameRest = isQuoted ? QUOTED_NAME_REST : BARE_NAME_REST;
+  for (let rest = nameRest.exec(unwrapped2.slice(named.length)); rest !== null; rest = nameRest.exec(unwrapped2.slice(named.length))) {
+    named += rest[0];
+  }
+  return named;
+};
+var citedPath = (cited) => {
+  const { isQuoted, unwrapped: unwrapped2 } = unwrap(cited);
+  return BARE_FIRST_NAME.exec(unwrapped2)?.[0] ?? extensionCut(unwrapped2, isQuoted);
+};
+var PATH_CHARACTER = /[\p{L}\p{M}\p{N}._/$~+-]/u;
+var CONTINUES_PATH = /^(?:[\p{L}\p{M}\p{N}_/$~+-]|\.[\p{L}\p{N}])/u;
+var REDUNDANT_SEPARATORS = /\/(?:\.?\/)+/gu;
+var CURRENT_FOLDER = /^(?:\.\/)+/u;
+var DIFF_PREFIX = /^[ab]\//u;
+var startsAt = (cited, start) => {
+  const rest = cited.slice(start);
+  const current = CURRENT_FOLDER.exec(rest)?.[0].length ?? 0;
+  const diff = DIFF_PREFIX.exec(rest.slice(current))?.[0].length ?? 0;
+  const offsets = [start + current + diff, start + current, start];
+  return [...new Set(offsets)];
+};
+var growIndex = (index, paths) => {
+  for (const file2 of paths) {
+    index.files.add(file2);
+    index.longest = Math.max(index.longest, file2.length);
+  }
+};
+var longestAt = (cited, start, { files, longest }) => {
+  for (let end = Math.min(cited.length, start + longest); end > start; end -= 1) {
+    const candidate2 = cited.slice(start, end);
+    if (files.has(candidate2) && !CONTINUES_PATH.test(cited.slice(end))) {
+      return candidate2;
+    }
+  }
+  return void 0;
+};
+var longestFrom = (cited, start, tracked2) => {
+  for (const from of startsAt(cited, start)) {
+    const found = longestAt(cited, from, tracked2);
+    if (found !== void 0) return found;
+  }
+  return void 0;
+};
+var PATH_WORD = /^[\p{L}\p{M}\p{N}._/$~+-]*(?:\/|\.[\p{L}\p{N}])/u;
+var trackedPath = (cited, tracked2) => {
+  if (tracked2 === void 0) return void 0;
+  const value = cited.replaceAll(REDUNDANT_SEPARATORS, "/");
+  const { isQuoted, unwrapped: unwrapped2 } = unwrap(value);
+  if (isQuoted) {
+    const inner = unwrapped2.replace(LEADING_LOCATION, "").replace(BEFORE_PATH, "");
+    return longestFrom(inner, 0, tracked2);
+  }
+  const bareName = BARE_FIRST_NAME.exec(unwrapped2)?.[0];
+  for (let start = 0; start < value.length; start += 1) {
+    const isPathStart = start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
+    const found = isPathStart ? longestFrom(value, start, tracked2) : void 0;
+    if (found !== void 0) return found;
+    const isFirstPath = isPathStart && (PATH_WORD.test(value.slice(start)) || bareName !== void 0 && value.startsWith(bareName, start));
+    if (isFirstPath) return void 0;
+  }
+  return void 0;
+};
+var listPaths = ({ effects, root }, commands) => {
+  const results = commands.map(
+    (args) => effects.run("git", ["-C", root, ...args], {
+      timeoutSeconds: LISTING_TIMEOUT_SECONDS
+    })
+  );
+  if (results.some(({ exitCode }) => exitCode !== 0)) return void 0;
+  return new Set(results.flatMap(({ stdout }) => splitZStream(stdout)));
+};
+var branchDiff = (base, filters) => gitZArgs("diff", [
+  "--name-only",
+  "--no-renames",
+  ...filters,
+  `${base}...HEAD`
+]);
+var trackedFiles = (context) => listPaths(context, [
+  gitZArgs("ls-files"),
+  branchDiff(context.base, ["--diff-filter=D"])
+]);
+var branchFiles = (context) => listPaths(context, [branchDiff(context.base, [])]);
+var spellings = (file2) => {
+  const normal = path11.resolve(file2);
+  try {
+    return [normal, realpathSync3(file2)];
+  } catch {
+    return [normal];
+  }
+};
+var LOCATION_SUFFIX = /(?::\d|#L?\d|[,;]? lines? \d).*/u;
+var withoutLocation = (file2) => {
+  const nameStart = file2.lastIndexOf("/") + 1;
+  return file2.slice(0, nameStart) + file2.slice(nameStart).replace(LOCATION_SUFFIX, "");
+};
+var repoRelative = ({ mainRoot, root }, cited) => {
+  const file2 = cited.trim();
+  const { isQuoted, unwrapped: unwrapped2 } = unwrap(file2);
+  const named = EXTENSION_PATH.test(unwrapped2) ? extensionCut(unwrapped2, isQuoted) : withoutLocation(unwrapped2);
+  if (!path11.isAbsolute(named)) return file2;
+  const candidates = spellings(named);
+  for (const checkout of [root, mainRoot]) {
+    for (const prefix of spellings(checkout)) {
+      const inside = candidates.find(
+        (candidate2) => candidate2.startsWith(`${prefix}/`)
+      );
+      if (inside !== void 0) return inside.slice(prefix.length + 1);
+    }
+  }
+  return file2;
+};
+
+// src/audit/step-helpers.ts
 var GH_TIMEOUT_SECONDS = 60;
 var parseJson = (text) => {
   try {
@@ -28605,7 +28758,7 @@ var mktempDirectory = (effects, template) => {
 var makeTempDirectory = (context, purpose) => {
   const directory = mktempDirectory(
     context.effects,
-    path11.join(context.temporaryRoot, "tmp.XXXXXXXX")
+    path12.join(context.temporaryRoot, "tmp.XXXXXXXX")
   );
   if (directory === void 0) {
     throw new AuditStop(
@@ -28620,17 +28773,68 @@ var sleep = async (context, milliseconds) => new Promise((resolve) => {
 });
 var BACKGROUND_POLL_MILLISECONDS = 100;
 var MAXIMUM_BACKGROUND_POLLS = 600;
-var waitForHookScripts = async (effects, { machineryRoot, mainRoot }) => {
-  const fromMain = [
-    ".gaia/scripts/state-reaper.sh",
-    ".gaia/scripts/notebook/reconcile.sh"
-  ].map((script2) => path11.join(mainRoot, script2));
-  const isHookScript = (line) => line.includes(`${machineryRoot}/`) && line.includes("/.gaia/scripts/usage-flush.sh") || fromMain.some((script2) => line.includes(script2));
-  for (let poll = 0; poll < MAXIMUM_BACKGROUND_POLLS; poll += 1) {
-    const listed = effects.run("ps", ["-A", "-ww", "-o", "args="]);
-    if (!listed.stdout.split("\n").some(isHookScript)) return;
-    await sleep({ effects }, BACKGROUND_POLL_MILLISECONDS);
+var SHELL_COMMAND = /^(?:\S*\/)?(?:ba)?sh(?: -\S+)* (\/.*)$/u;
+var SCRIPT_PATH = /^.*?\.sh(?= |$)/u;
+var runsInRoot = (effects, pid, roots) => {
+  const environment = effects.readFile(`/proc/${pid}/environ`);
+  if (environment !== void 0) {
+    return environment.split("\0").some(
+      (entry) => entry.startsWith("TMPDIR=") && roots.some(
+        (root) => `${entry.slice("TMPDIR=".length)}/`.startsWith(`${root}/`)
+      )
+    );
   }
+  const commandLine2 = (flags) => effects.run("ps", [...flags, "-ww", "-o", "command=", "-p", pid]).stdout.trim();
+  const plain = commandLine2([]);
+  if (plain === "") return false;
+  const withEnvironment = commandLine2(["-E"]);
+  if (withEnvironment === "") return commandLine2([]) !== "";
+  if (withEnvironment === plain) return true;
+  return roots.some(
+    (root) => ` ${withEnvironment} `.includes(` TMPDIR=${root} `) || ` ${withEnvironment}`.includes(` TMPDIR=${root}/`)
+  );
+};
+var waitForHookScripts = async (effects, {
+  machineryRoot,
+  mainRoot,
+  temporaryRoot
+}) => {
+  const under = (root, ...scripts) => spellings(root).flatMap(
+    (spelled2) => scripts.flatMap((script2) => spellings(path12.join(spelled2, script2)))
+  );
+  const hookScripts = /* @__PURE__ */ new Set([
+    ...under(machineryRoot, ".gaia/scripts/usage-flush.sh"),
+    ...under(
+      mainRoot,
+      ".gaia/scripts/state-reaper.sh",
+      ".gaia/scripts/notebook/reconcile.sh"
+    )
+  ]);
+  const roots = spellings(temporaryRoot);
+  const isHookScript = (line) => {
+    const operand = SHELL_COMMAND.exec(line)?.[1] ?? "";
+    const script2 = SCRIPT_PATH.exec(operand)?.[0];
+    return script2 !== void 0 && spellings(script2).some((spelled2) => hookScripts.has(spelled2));
+  };
+  const isOurs = /* @__PURE__ */ new Map();
+  const poll = () => (
+    // `-ww` keeps a long command line whole.
+    effects.run("ps", ["-A", "-ww", "-o", "pid=,args="]).stdout.split("\n").flatMap((line) => {
+      const trimmed = line.trim();
+      const gap = trimmed.indexOf(" ");
+      const pid = trimmed.slice(0, gap);
+      const args = trimmed.slice(gap + 1);
+      if (gap < 1 || !isHookScript(args)) return [];
+      if (!isOurs.has(pid)) isOurs.set(pid, runsInRoot(effects, pid, roots));
+      return isOurs.get(pid) === true ? [args] : [];
+    })
+  );
+  let running = poll();
+  for (let polls = 1; running.length > 0 && polls < MAXIMUM_BACKGROUND_POLLS; polls += 1) {
+    await sleep({ effects }, BACKGROUND_POLL_MILLISECONDS);
+    running = poll();
+  }
+  return running;
 };
 
 // src/audit/challenge.ts
@@ -28645,7 +28849,7 @@ var disputeKeywords = [
 var pathSafe = (id) => id.replaceAll(/[^\w.-]+/g, "-");
 var freshStep = (context, base) => {
   const isTaken = (step) => context.effects.readFile(
-    path12.join(context.auditFolder, "calls", `${step}.prompt.txt`)
+    path13.join(context.auditFolder, "calls", `${step}.prompt.txt`)
   ) !== void 0;
   if (!isTaken(base)) return base;
   let attempt = 2;
@@ -28827,7 +29031,7 @@ var settleDispute = async (context, finding, reason) => {
 };
 
 // src/audit/record.ts
-import path13 from "node:path";
+import path14 from "node:path";
 var recordFindingSchema = external_exports.strictObject({
   /** A challenger ruled on it, so a re-report of its fix is not challenged again. */
   challenged: external_exports.boolean().optional(),
@@ -28874,7 +29078,7 @@ var auditRecordSchema = external_exports.strictObject({
   verdict: external_exports.literal(recordVerdicts),
   written_at: external_exports.iso.datetime()
 });
-var recordDirectory = (mainRoot) => path13.join(mainRoot, ".gaia/local/protected/audit");
+var recordDirectory = (mainRoot) => path14.join(mainRoot, ".gaia/local/protected/audit");
 
 // src/audit/accept.ts
 var stoppingFindingSchema = external_exports.object({
@@ -28949,8 +29153,8 @@ var isRecorderChanged = ({
   ],
   { timeoutSeconds: RECORDER_DIFF_TIMEOUT_SECONDS }
 ).exitCode !== 0;
-var stoppingFile = (mainRoot, pr) => path14.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
-var acceptFile = (mainRoot, head) => path14.join(recordDirectory(mainRoot), `accept-${head}.json`);
+var stoppingFile = (mainRoot, pr) => path15.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
+var acceptFile = (mainRoot, head) => path15.join(recordDirectory(mainRoot), `accept-${head}.json`);
 var numberStopping = (findings) => severities.flatMap(
   (severity) => findings.filter((finding) => finding.severity === severity)
 ).map((finding, index) => ({
@@ -29042,7 +29246,7 @@ var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecu
 });
 
 // src/audit/brief.ts
-import path15 from "node:path";
+import path16 from "node:path";
 
 // src/audit/approved-wording.ts
 var APPROVED_WORDING_HEADING = "## Approved wording";
@@ -29217,11 +29421,11 @@ Notes: ${row.notes}`;
 Answer: ${answer}${notes}`;
 };
 var readCaptureRows = (effects, mainRoot, runFolder) => {
-  const sessionIds = (effects.readFile(path15.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
+  const sessionIds = (effects.readFile(path16.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
   const sessions = new Set(sessionIds);
   const rows = [];
   for (const sessionId of sessions) {
-    const file2 = path15.join(
+    const file2 = path16.join(
       mainRoot,
       ".gaia/local/captures",
       `${sessionId}.jsonl`
@@ -29277,7 +29481,7 @@ var readPullRequest = (effects, root, pr) => {
   return { description: stripGaiaSpans(parsed.body ?? ""), issues };
 };
 var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
-  const hook = path15.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
+  const hook = path16.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
   return requirements.map((requirement) => {
     const payload = JSON.stringify({
       tool_input: { content: requirement.text, file_path: "brief.md" },
@@ -29358,13 +29562,13 @@ var buildBrief = async (input2, call) => {
     sessions,
     usedPrDescription: context.description !== ""
   };
-  const briefFile = path15.join(auditFolder, "brief.md");
+  const briefFile = path16.join(auditFolder, "brief.md");
   const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
   let requirements = [];
   if (hasSource) {
-    const inputFile = path15.join(auditFolder, "distiller-input.md");
+    const inputFile = path16.join(auditFolder, "distiller-input.md");
     const template = effects.readFile(
-      path15.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
+      path16.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
     );
     if (template === void 0) {
       throw new Error("cannot read .gaia/audit/prompts/distiller.md");
@@ -29387,7 +29591,7 @@ var buildBrief = async (input2, call) => {
     );
   }
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
-  const approvedFile = path15.join(auditFolder, "approved.md");
+  const approvedFile = path16.join(auditFolder, "approved.md");
   const approved = approvedWording(context.description);
   effects.writeFile(approvedFile, approved === "" ? "" : `${approved}
 `);
@@ -29486,7 +29690,7 @@ var stateOf = (rows, name) => {
 };
 
 // src/audit/gate.ts
-import path16 from "node:path";
+import path17 from "node:path";
 
 // src/audit/gate-path-pattern.ts
 var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
@@ -29665,7 +29869,7 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
   return { isPassing: true, logFile };
 };
 var runGate = async (context, tier, label) => {
-  const logFile = path16.join(context.auditFolder, `gate-${label}.log`);
+  const logFile = path17.join(context.auditFolder, `gate-${label}.log`);
   const steps = tierSteps(context, tier, changedPaths(context, tier));
   context.stage?.("Checks");
   return timeStage(
@@ -29675,7 +29879,7 @@ var runGate = async (context, tier, label) => {
   );
 };
 var runOracles = async (context) => {
-  const script2 = path16.join(
+  const script2 = path17.join(
     context.machineryRoot,
     ".gaia/scripts/audit-frontend-oracles.sh"
   );
@@ -29690,7 +29894,7 @@ var runOracles = async (context) => {
       "--base",
       context.base,
       "--out",
-      path16.join(context.auditFolder, "oracles")
+      path17.join(context.auditFolder, "oracles")
     ])
   );
   const failure2 = result.exitCode === 0 ? [] : [
@@ -29705,157 +29909,6 @@ var runOracles = async (context) => {
 // src/audit/review.ts
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
 import path29 from "node:path";
-
-// src/audit/repo-relative.ts
-import { realpathSync as realpathSync3 } from "node:fs";
-import path17 from "node:path";
-var LISTING_TIMEOUT_SECONDS = 60;
-var BEFORE_PATH = /^[^\p{L}\p{N}._/$~]+/u;
-var LEADING_LOCATION = /^[([]?(?:(?:see|also|in|at|per|from|file|lines?\s+\d+(?:\s*[-–]\s*\d+)?(?:\s+(?:of|in))?)[,:]?\s+)+/u;
-var QUOTED_PATH = /^(?:([`"'])(.+?)\1|“(.+?)”|‘(.+?)’)/u;
-var EXTENSION_PATH = /^.*?\.[\p{L}\p{N}]+(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))/u;
-var nameRestPattern = (extension) => new RegExp(
-  String.raw`^(?:\s+(?!(?:(?:and|also|are|as|at|but|by|for|from|has|in|is|lines?|near|nor|of|on|or|per|see|than|then|to|versus|via|vs|with)(?![\p{L}\p{N}])|[&+|=<>]|->))[^\s./:;,()[\]@#]+)+\.${extension}(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))`,
-  "u"
-);
-var QUOTED_NAME_REST = nameRestPattern(String.raw`\p{L}[\p{L}\p{N}]*`);
-var BARE_NAME_REST = nameRestPattern("mdx?");
-var PATH_TOKEN = /^(?:[\p{L}\p{M}\p{N}._/$~+-]|@(?!L?\d))*/u;
-var PLAIN_NAME = String.raw`[\p{L}\p{M}\p{N}_~$+-]`;
-var NAME = String.raw`(?:${PLAIN_NAME}|@(?!L?\d))`;
-var FOLDER_PATH = String.raw`(?:\.?${NAME}*\/)+${NAME}+`;
-var FILE_SHAPED = String.raw`(?:${FOLDER_PATH}|\p{Lu}[\p{L}\p{N}_-]*file|LICENSE|CODEOWNERS|VERSION)`;
-var NOTE = String.raw`$|[:#@]L?\d|\s+L\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
-var FILE_NOTE = String.raw`(?::|\s+-)\s|\s+\p{Ll}+(?![\p{L}\p{M}\p{N}._/$~+-])`;
-var WORD_NOTE = String.raw`(?::|\s+-)\s+(?!${NAME}*[./])`;
-var BARE_FIRST_NAME = new RegExp(
-  `^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|${PLAIN_NAME}+(?=${NOTE}|${WORD_NOTE}))`,
-  "u"
-);
-var unwrap = (cited) => {
-  const trimmed = cited.trim().replace(LEADING_LOCATION, "");
-  const match = QUOTED_PATH.exec(trimmed);
-  const quoted2 = match?.[2] ?? match?.[3] ?? match?.[4];
-  return {
-    isQuoted: quoted2 !== void 0,
-    unwrapped: (quoted2?.trim() ?? trimmed).replace(BEFORE_PATH, "")
-  };
-};
-var extensionCut = (unwrapped2, isQuoted) => {
-  let named = EXTENSION_PATH.exec(unwrapped2)?.[0];
-  if (named === void 0) return PATH_TOKEN.exec(unwrapped2)?.[0] ?? "";
-  const nameRest = isQuoted ? QUOTED_NAME_REST : BARE_NAME_REST;
-  for (let rest = nameRest.exec(unwrapped2.slice(named.length)); rest !== null; rest = nameRest.exec(unwrapped2.slice(named.length))) {
-    named += rest[0];
-  }
-  return named;
-};
-var citedPath = (cited) => {
-  const { isQuoted, unwrapped: unwrapped2 } = unwrap(cited);
-  return BARE_FIRST_NAME.exec(unwrapped2)?.[0] ?? extensionCut(unwrapped2, isQuoted);
-};
-var PATH_CHARACTER = /[\p{L}\p{M}\p{N}._/$~+-]/u;
-var CONTINUES_PATH = /^(?:[\p{L}\p{M}\p{N}_/$~+-]|\.[\p{L}\p{N}])/u;
-var REDUNDANT_SEPARATORS = /\/(?:\.?\/)+/gu;
-var CURRENT_FOLDER = /^(?:\.\/)+/u;
-var DIFF_PREFIX = /^[ab]\//u;
-var startsAt = (cited, start) => {
-  const rest = cited.slice(start);
-  const current = CURRENT_FOLDER.exec(rest)?.[0].length ?? 0;
-  const diff = DIFF_PREFIX.exec(rest.slice(current))?.[0].length ?? 0;
-  const offsets = [start + current + diff, start + current, start];
-  return [...new Set(offsets)];
-};
-var growIndex = (index, paths) => {
-  for (const file2 of paths) {
-    index.files.add(file2);
-    index.longest = Math.max(index.longest, file2.length);
-  }
-};
-var longestAt = (cited, start, { files, longest }) => {
-  for (let end = Math.min(cited.length, start + longest); end > start; end -= 1) {
-    const candidate2 = cited.slice(start, end);
-    if (files.has(candidate2) && !CONTINUES_PATH.test(cited.slice(end))) {
-      return candidate2;
-    }
-  }
-  return void 0;
-};
-var longestFrom = (cited, start, tracked2) => {
-  for (const from of startsAt(cited, start)) {
-    const found = longestAt(cited, from, tracked2);
-    if (found !== void 0) return found;
-  }
-  return void 0;
-};
-var PATH_WORD = /^[\p{L}\p{M}\p{N}._/$~+-]*(?:\/|\.[\p{L}\p{N}])/u;
-var trackedPath = (cited, tracked2) => {
-  if (tracked2 === void 0) return void 0;
-  const value = cited.replaceAll(REDUNDANT_SEPARATORS, "/");
-  const { isQuoted, unwrapped: unwrapped2 } = unwrap(value);
-  if (isQuoted) {
-    const inner = unwrapped2.replace(LEADING_LOCATION, "").replace(BEFORE_PATH, "");
-    return longestFrom(inner, 0, tracked2);
-  }
-  const bareName = BARE_FIRST_NAME.exec(unwrapped2)?.[0];
-  for (let start = 0; start < value.length; start += 1) {
-    const isPathStart = start === 0 || !PATH_CHARACTER.test(value.charAt(start - 1));
-    const found = isPathStart ? longestFrom(value, start, tracked2) : void 0;
-    if (found !== void 0) return found;
-    const isFirstPath = isPathStart && (PATH_WORD.test(value.slice(start)) || bareName !== void 0 && value.startsWith(bareName, start));
-    if (isFirstPath) return void 0;
-  }
-  return void 0;
-};
-var listPaths = ({ effects, root }, commands) => {
-  const results = commands.map(
-    (args) => effects.run("git", ["-C", root, ...args], {
-      timeoutSeconds: LISTING_TIMEOUT_SECONDS
-    })
-  );
-  if (results.some(({ exitCode }) => exitCode !== 0)) return void 0;
-  return new Set(results.flatMap(({ stdout }) => splitZStream(stdout)));
-};
-var branchDiff = (base, filters) => gitZArgs("diff", [
-  "--name-only",
-  "--no-renames",
-  ...filters,
-  `${base}...HEAD`
-]);
-var trackedFiles = (context) => listPaths(context, [
-  gitZArgs("ls-files"),
-  branchDiff(context.base, ["--diff-filter=D"])
-]);
-var branchFiles = (context) => listPaths(context, [branchDiff(context.base, [])]);
-var spellings = (file2) => {
-  const normal = path17.resolve(file2);
-  try {
-    return [normal, realpathSync3(file2)];
-  } catch {
-    return [normal];
-  }
-};
-var LOCATION_SUFFIX = /(?::\d|#L?\d|[,;]? lines? \d).*/u;
-var withoutLocation = (file2) => {
-  const nameStart = file2.lastIndexOf("/") + 1;
-  return file2.slice(0, nameStart) + file2.slice(nameStart).replace(LOCATION_SUFFIX, "");
-};
-var repoRelative = ({ mainRoot, root }, cited) => {
-  const file2 = cited.trim();
-  const { isQuoted, unwrapped: unwrapped2 } = unwrap(file2);
-  const named = EXTENSION_PATH.test(unwrapped2) ? extensionCut(unwrapped2, isQuoted) : withoutLocation(unwrapped2);
-  if (!path17.isAbsolute(named)) return file2;
-  const candidates = spellings(named);
-  for (const checkout of [root, mainRoot]) {
-    for (const prefix of spellings(checkout)) {
-      const inside = candidates.find(
-        (candidate2) => candidate2.startsWith(`${prefix}/`)
-      );
-      if (inside !== void 0) return inside.slice(prefix.length + 1);
-    }
-  }
-  return file2;
-};
 
 // src/audit/run-security.ts
 import path18 from "node:path";
@@ -34157,7 +34210,8 @@ var attemptReview = async (context, paths, attempt) => {
     prompt: [
       readPrompt(context, "pr-review", {
         BUNDLE: paths.bundle,
-        OUTPUT: output2
+        OUTPUT: output2,
+        SCRATCH: paths.scratch
       }),
       ...paths.recheck === void 0 ? [] : [paths.recheck]
     ].join("\n"),
@@ -34184,6 +34238,10 @@ var attemptReview = async (context, paths, attempt) => {
 };
 var runPrReview = async (context) => {
   const directory = makeTempDirectory(context, "the PR review");
+  const scratch = makeTempDirectory(
+    { ...context, temporaryRoot: directory },
+    "the PR reviewer's scratch folder"
+  );
   const head = git(context, "rev-parse", "HEAD");
   const reviewedHead = head.exitCode === 0 ? head.stdout.trim() : "";
   const { bundle, recheck } = await timeStage(
@@ -34194,7 +34252,7 @@ var runPrReview = async (context) => {
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     const raw = await attemptReview(
       context,
-      { bundle, directory, recheck },
+      { bundle, directory, recheck, scratch },
       attempt
     );
     if (raw !== void 0) {
@@ -37486,13 +37544,18 @@ var runAudit = async (effects, options, flow) => {
       temporaryRoot
     });
   } finally {
-    if (!options.isKeepTemp) {
-      await waitForHookScripts(rooted, {
-        machineryRoot: preflight.machineryRoot,
-        mainRoot: options.mainRoot
-      });
-    }
-    if (options.isKeepTemp) {
+    const stillRunning = options.isKeepTemp ? [] : await waitForHookScripts(rooted, {
+      machineryRoot: preflight.machineryRoot,
+      mainRoot: options.mainRoot,
+      temporaryRoot
+    });
+    if (stillRunning.length > 0) {
+      process.stderr.write(
+        `gaia audit: kept temp root ${temporaryRoot}: hook scripts still running:
+${stillRunning.map((line) => `  ${line}
+`).join("")}`
+      );
+    } else if (options.isKeepTemp) {
       process.stderr.write(`gaia audit: kept temp root ${temporaryRoot}
 `);
     } else if (effects.run("rm", ["-rf", temporaryRoot]).exitCode !== 0) {
