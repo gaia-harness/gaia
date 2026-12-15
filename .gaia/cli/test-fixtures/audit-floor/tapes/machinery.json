@@ -9,7 +9,7 @@
     ".gaia/scripts/main-root-lib.sh": "3a57569d4eeb4f12011beb7218a4e4d82faad29c63412d02d5045e4a01f1d986",
     "apps/web/gaia.package.json": "4c56107594eacfbb2d64ebdf9cd1f7b9cf21fd3c61d77b28ef7e37be99bb9d43"
   },
-  "revision": "a8f7a7bdecebcd13641a4a3524bbfe7860504e17",
+  "revision": "3121bd35ba5d04cdbf7ab626c091c129140ad940",
   "scripts": [
     "be79161dd7b2a0eaef42e291b855f8390637887a1ad58774c55839f36a5e3529",
     "c34ee97daa82209a80cb85566e03d8879f0f1257d6cdc62c65cb4c027c6d3560"
