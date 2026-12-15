@@ -89,32 +89,35 @@ const briefRequirements = (context: FlowContext): BriefRequirement[] =>
     .filter((match) => match !== null)
     .map(([, id = '', text = '']) => ({id, text: text.trim()}));
 
-const quotesText = (verdict: string, text: string): boolean =>
-  text.length >= MINIMUM_QUOTED_LENGTH && verdict.includes(text);
-
-// Whether the challenger's verdict names `requirement`, by its id as a whole
-// word or by its text. A text that appears only inside a longer requirement
-// the verdict also quotes is part of that quote, not a side of its own.
-const isNamedIn = (
-  verdict: string,
-  requirement: BriefRequirement,
+// The requirements `text` quotes, verbatim. A requirement whose text sits
+// inside a longer requirement `text` also quotes is part of that quote, not
+// quoted on its own.
+const quotedIn = (
+  text: string,
   requirements: readonly BriefRequirement[]
-): boolean => {
-  const escapedId = requirement.id.replaceAll(
-    /[$()*+.?[\\\]^{|}]/g,
-    String.raw`\$&`
+): BriefRequirement[] => {
+  const quoted = requirements.filter(
+    (requirement) =>
+      requirement.text.length >= MINIMUM_QUOTED_LENGTH &&
+      text.includes(requirement.text)
   );
 
-  return (
-    new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict) ||
-    (quotesText(verdict, requirement.text) &&
-      !requirements.some(
+  return quoted.filter(
+    (requirement) =>
+      !quoted.some(
         (other) =>
           other.text.length > requirement.text.length &&
-          other.text.includes(requirement.text) &&
-          quotesText(verdict, other.text)
-      ))
+          other.text.includes(requirement.text)
+      )
   );
+};
+
+// Whether the challenger's verdict names `requirement` by its id as a whole
+// word.
+const isNamedById = (verdict: string, {id}: BriefRequirement): boolean => {
+  const escapedId = id.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+
+  return new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict);
 };
 
 // Whether `evidence` quotes, verbatim, the text of a brief requirement other
@@ -128,17 +131,16 @@ const quotesPrecedence = (
 ): boolean => {
   const verdict = finding.challengerText ?? '';
   const requirements = briefRequirements(context);
-  const sides = requirements.filter((requirement) =>
-    isNamedIn(verdict, requirement, requirements)
+  const quotedSides = quotedIn(verdict, requirements);
+  const sides = requirements.filter(
+    (requirement) =>
+      quotedSides.includes(requirement) || isNamedById(verdict, requirement)
   );
 
   return (
     sides.length >= 2 &&
-    requirements.some(
-      (requirement) =>
-        !sides.includes(requirement) &&
-        requirement.text.length >= MINIMUM_QUOTED_LENGTH &&
-        evidence.includes(requirement.text)
+    quotedIn(evidence, requirements).some(
+      (requirement) => !sides.includes(requirement)
     )
   );
 };

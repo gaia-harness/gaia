@@ -594,6 +594,36 @@ describe('a requirement conflict on a Critical or Major', () => {
     expect(target.outcome).toBe('open');
   });
 
+  test('a refute quoting one side parks, though a shorter requirement sits inside that side', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1':
+        'REQUIREMENT-CONFLICT: - Q1 (pr body): names are kept exactly as the user typed them vs - Q5 (pr body): names are trimmed on save',
+      'judge-r-1': JSON.stringify({
+        approach: '',
+        decision: 'refute',
+        evidence: 'names are trimmed on save',
+        reasoning: 'Q5 wins.',
+      }),
+    });
+    const effects = withPrompts(fakeEffects());
+
+    effects.files.set(
+      '/run/audit/t/brief.md',
+      brief([
+        '- Q1 (pr body): names are kept exactly as the user typed them',
+        '- Q2 (pr body): names are trimmed',
+        '- Q5 (pr body): names are trimmed on save',
+      ])
+    );
+
+    const target = finding('r#1', 'Major');
+
+    expect(
+      await challengeSettling(flowContext(call, effects), target)
+    ).toBeInstanceOf(AuditStop);
+    expect(target.outcome).toBe('open');
+  });
+
   test('rules on one conflict at a time', async () => {
     let inFlight = 0;
     let peak = 0;

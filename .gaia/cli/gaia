@@ -34066,24 +34066,29 @@ var readReply = (structured, text) => {
 var MINIMUM_QUOTED_LENGTH = 12;
 var REQUIREMENT_LINE = /^- ([^\s(]+) \([^)]*\): (.+)$/;
 var briefRequirements = (context) => (context.effects.readFile(context.briefFile) ?? "").split("\n").map((line) => REQUIREMENT_LINE.exec(line.trim())).filter((match) => match !== null).map(([, id = "", text = ""]) => ({ id, text: text.trim() }));
-var quotesText = (verdict, text) => text.length >= MINIMUM_QUOTED_LENGTH && verdict.includes(text);
-var isNamedIn = (verdict, requirement, requirements) => {
-  const escapedId = requirement.id.replaceAll(
-    /[$()*+.?[\\\]^{|}]/g,
-    String.raw`\$&`
+var quotedIn = (text, requirements) => {
+  const quoted2 = requirements.filter(
+    (requirement) => requirement.text.length >= MINIMUM_QUOTED_LENGTH && text.includes(requirement.text)
   );
-  return new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict) || quotesText(verdict, requirement.text) && !requirements.some(
-    (other) => other.text.length > requirement.text.length && other.text.includes(requirement.text) && quotesText(verdict, other.text)
+  return quoted2.filter(
+    (requirement) => !quoted2.some(
+      (other) => other.text.length > requirement.text.length && other.text.includes(requirement.text)
+    )
   );
+};
+var isNamedById = (verdict, { id }) => {
+  const escapedId = id.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+  return new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict);
 };
 var quotesPrecedence = (context, finding, evidence) => {
   const verdict = finding.challengerText ?? "";
   const requirements = briefRequirements(context);
+  const quotedSides = quotedIn(verdict, requirements);
   const sides = requirements.filter(
-    (requirement) => isNamedIn(verdict, requirement, requirements)
+    (requirement) => quotedSides.includes(requirement) || isNamedById(verdict, requirement)
   );
-  return sides.length >= 2 && requirements.some(
-    (requirement) => !sides.includes(requirement) && requirement.text.length >= MINIMUM_QUOTED_LENGTH && evidence.includes(requirement.text)
+  return sides.length >= 2 && quotedIn(evidence, requirements).some(
+    (requirement) => !sides.includes(requirement)
   );
 };
 var standingDecision = (context, { finding, isConflict }, reply) => {
