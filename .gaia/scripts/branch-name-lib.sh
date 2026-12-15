@@ -77,9 +77,10 @@
 #   branch. Returns 0.
 #
 # gaia_branch_issue <branch>
-#   Prints the issue number an ad-hoc `<type>/<issue>-<slug>` branch leads
-#   with, the shape `name adhoc --issue` mints. Prints nothing for every other
-#   kind and for an ad-hoc name with no leading number. A hand-named branch
+#   Normalizes <branch>, then prints the issue number an ad-hoc
+#   `<type>/<issue>-<slug>` branch leads with, the shape `name adhoc --issue`
+#   mints. Prints nothing for every other kind and for an ad-hoc name without
+#   a leading `<issue>-<slug>` whose slug holds a letter. A hand-named branch
 #   whose slug starts with digits reads as naming that issue. Returns 0.
 #
 # gaia_branch_list [directory]
@@ -288,8 +289,10 @@ gaia_branch_issue() {
   case "$type" in "" | *[!a-z]*) return 0 ;; esac
   _gaia_branch_set_leading_digits "$rest"
   [ -n "$_gaia_branch_digits" ] || return 0
+  # The slug needs a letter, so a timestamp-shaped rest (`2026-09-20-0000`)
+  # names no issue.
   case "${rest#"$_gaia_branch_digits"}" in
-    -?*) printf '%s\n' "$_gaia_branch_digits" ;;
+    -*[a-z]*) printf '%s\n' "$_gaia_branch_digits" ;;
   esac
   return 0
 }

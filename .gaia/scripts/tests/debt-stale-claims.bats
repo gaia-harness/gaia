@@ -69,12 +69,12 @@ verdict() {
   [ "$output" = "50" ]
 }
 
-@test "branch arm: an ad-hoc <type>/<n>-<slug> branch keeps its issue, a number elsewhere in the name does not" {
-  claims 11 12 13
-  printf 'fix/11-thing\nplan/spec-012-x\nfeat/x-13\n' >"$TEST_DIRECTORY/branches"
+@test "branch arm: an ad-hoc <type>/<n>-<slug> branch keeps its issue, a number elsewhere or a timestamp does not" {
+  claims 11 12 13 2026
+  printf 'fix/11-thing\nplan/spec-012-x\nfeat/x-13\nchore/2026-09-20-0000\n' >"$TEST_DIRECTORY/branches"
   verdict
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf '12\n13')" ]
+  [ "$output" = "$(printf '12\n13\n2026')" ]
 }
 
 @test "hand claim: an ad-hoc pull request head with no closing line keeps its issue" {

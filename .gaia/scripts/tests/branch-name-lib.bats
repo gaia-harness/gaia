@@ -156,6 +156,7 @@ worktree_spelling() {
   [ "$(gaia_branch_issue "$(gaia_branch_name adhoc --type fix --issue 77 --slug "x y")")" = "77" ]
   [ -z "$(gaia_branch_issue "fix/claim-rule")" ]
   [ -z "$(gaia_branch_issue "fix/4225")" ]
+  [ -z "$(gaia_branch_issue "chore/2026-09-20-0000")" ]
   [ -z "$(gaia_branch_issue "feat/plan-024-x")" ]
   [ -z "$(gaia_branch_issue "debt/2159-slug")" ]
   [ -z "$(gaia_branch_issue "main")" ]

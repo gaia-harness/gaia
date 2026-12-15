@@ -24,4 +24,4 @@ Outside a GAIA skill, before the first edit this session will commit, read and f
 
 ## Scope
 
-Every issue being worked carries the claim, `tech-debt` included: `/gaia-debt` sets it on the issues it picks, and any other session claims by hand as above. `/gaia-debt` owns only the release of a stale `tech-debt` claim, through its reconcile.
+`/gaia-debt` claims the issues it picks; any other session claims by hand as above, a `tech-debt` issue included. `/gaia-debt`'s reconcile owns releasing a stale `tech-debt` claim.
