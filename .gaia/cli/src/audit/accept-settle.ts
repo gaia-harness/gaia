@@ -7,6 +7,21 @@ import type {Acceptance} from './accept.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
+/**
+ * The accepts that may settle a finding: any head's, except a requirement
+ * conflict's, which counts only on the head it was recorded on.
+ */
+export const settlingAccepts = ({
+  everyAccept = [],
+  headAccepts = [],
+}: {
+  everyAccept?: readonly Acceptance[];
+  headAccepts?: readonly Acceptance[];
+}): Acceptance[] => [
+  ...everyAccept.filter(({finding}) => finding.isConflict !== true),
+  ...headAccepts.filter(({finding}) => finding.isConflict === true),
+];
+
 // Gives each open Critical or Major in `findings` that one of `accepts` settles
 // the outcome and note given.
 const settleAccepted = (
@@ -47,6 +62,26 @@ export const settleAcceptedOverBudget = (
     {
       note: 'a person accepted this as by design: not retried',
       outcome: 'scope-exceeded',
+    }
+  );
+};
+
+/**
+ * Settles each open Critical or Major in `findings` that a person accepted as
+ * a requirement conflict, given this head's accepts only, before any fix: the
+ * rerun's challenger may not report the conflict again, and the default route
+ * fixes before it challenges.
+ */
+export const settleAcceptedConflicts = (
+  accepts: readonly Acceptance[],
+  findings: readonly Finding[]
+): void => {
+  settleAccepted(
+    accepts.filter(({finding}) => finding.isConflict === true),
+    findings,
+    {
+      note: 'a person accepted this requirement conflict as by design: not fixed',
+      outcome: 'recorded',
     }
   );
 };

@@ -262,11 +262,9 @@ describe('an accept of a finding past its budget', () => {
     const unrelated = finding({id: 'review#2', summary: 'another defect'});
 
     expect(
-      acceptableStopping(
-        [unrelated],
-        [accepted, unrelated],
-        acceptedOverBudget(accepted.summary)
-      )
+      acceptableStopping([unrelated], [accepted, unrelated], {
+        accepts: acceptedOverBudget(accepted.summary),
+      })
     ).toEqual([unrelated]);
   });
 });

@@ -4,11 +4,12 @@
 const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
 const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
 
-// A path-like token, absolute or `~/` allowed, then `:line`. Not preceded by
-// a word or path character, so the `/host.com:443` tail of
-// `https://host.com:443` cannot match as an absolute path; a colon may
-// precede it (`see:src/a.ts:12`).
-const FILE_LINE = /(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
+// A path-like token, absolute or `~/` allowed. Not preceded by a word or path
+// character, so the `/host.com:443` tail of `https://host.com:443` cannot
+// match as an absolute path; a colon may precede it (`see:src/a.ts:12`).
+const PATH_LIKE = String.raw`(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*`;
+const FILE_LINE = new RegExp(String.raw`${PATH_LIKE}:\d+`, 'g');
+const PATH_TOKEN = new RegExp(PATH_LIKE, 'g');
 
 // A bare `name.tld:port` has the same shape as `file.ext:line`, so without a
 // directory only a known source extension, a known dotfile or a known extensionless
@@ -158,6 +159,23 @@ export const citedFileLines = (text: string): {file: string; line: number}[] =>
         line: Number(token.slice(colon + 1)),
       };
     });
+
+const withoutClosingDots = (token: string): string => {
+  let end = token.length;
+
+  while (end > 0 && token.charAt(end - 1) === '.') end -= 1;
+
+  return token.slice(0, end);
+};
+
+/**
+ * Every path with a `/` that `text` names, with or without a `:line`, less a
+ * sentence's closing dot.
+ */
+export const namedPaths = (text: string): string[] =>
+  [...text.matchAll(PATH_TOKEN)]
+    .map(([token]) => withoutClosingDots(token))
+    .filter((token) => token.includes('/'));
 
 /** Whether `text` cites a `file:line`, the evidence a refute must carry where it decides a merge. */
 export const citesFileLine = (text: string): boolean =>

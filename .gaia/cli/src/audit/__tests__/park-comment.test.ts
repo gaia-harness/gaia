@@ -123,3 +123,25 @@ test('a clean run republished as parked lists each accepted residual once', () =
   expect(text).not.toContain('### Unfixed');
   expect(text).toContain('## Accepted residuals (recorded, not fixed)');
 });
+
+test('a numbered finding no challenger ruled on carries the mark into the stopping entry and the park block', () => {
+  const unchallenged = finding({
+    challenger: 'not-challenged',
+    id: 'F2',
+    outcome: 'open',
+    summary: 'The lock is never released.',
+  });
+  const entries = numberStopping([stopping, unchallenged]);
+
+  expect(entries.map((entry) => entry.isNotChallenged)).toEqual([
+    undefined,
+    true,
+  ]);
+
+  const quoted = parkBlock(7, entries, {reason: 'parked'}).join('\n');
+
+  expect(quoted).toContain(
+    '> **2. Major** · `src/a.ts:4` · not challenged: the challenger call failed twice'
+  );
+  expect(quoted).not.toContain('**1. Major** · `src/a.ts:4` · not challenged');
+});
