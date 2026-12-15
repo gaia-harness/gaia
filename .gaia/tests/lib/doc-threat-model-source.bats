@@ -207,7 +207,7 @@ page_readers() {
 }
 
 # bats test_tags=protected
-@test "the challenger and judges take the machinery line they cite from the merge base, never the audited branch" {
+@test "the challenger and judge take the machinery line they cite from the merge base, never the audited branch" {
   forged_branch "$BATS_TEST_TMPDIR/with-line" 'BASE line' || return 1
   forged_branch "$BATS_TEST_TMPDIR/without-line" '' || return 1
 
