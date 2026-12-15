@@ -29,9 +29,9 @@
 # PRE-EXISTING and passes, since Claude is blocked from `--no-verify` and
 # nothing else gets the push through. Findings are compared by file, issue
 # type and name, never by line, so a finding that only moved still matches.
-# When the comparison cannot run (no jq, no readable findings report, no merge
-# base, or the worktree or the base knip fails), every finding counts as new:
-# the failure direction is a refused push.
+# When the comparison cannot run (a knip too old for --output-file, no jq, no
+# readable findings report, no merge base, or the worktree or the base knip
+# fails), every finding counts as new: the failure direction is a refused push.
 #
 # Exit: 0 knip passed, had nothing to check, or found only pre-existing
 # findings; 1 knip reported a finding absent on the merge base or not compared
