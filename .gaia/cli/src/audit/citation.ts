@@ -25,13 +25,15 @@ const CITATION_READ_TIMEOUT_SECONDS = 30;
 // path-shaped tokens must not run them per token.
 const MAX_CITATIONS_CHECKED = 3;
 
-// A bare basename stands for the one tracked file that has it. Two or more
-// leave it as written, since the citation could mean either; a root file of
-// that name then still resolves as itself. The glob pathspec keeps the listing
-// to the matches, where a whole-tree listing could pass the spawn's output
-// limit in a large repository; the `ls-tree HEAD` check after it still
-// requires the file at HEAD.
-const resolveBasename = (context: FlowContext, name: string): string => {
+// The one tracked file a bare basename stands for, or undefined when none or
+// two or more have it, since the citation could mean either. The glob
+// pathspec keeps the listing to the matches, where a whole-tree listing could
+// pass the spawn's output limit in a large repository; the `ls-tree HEAD`
+// check after it still requires the file at HEAD.
+const resolveBasename = (
+  context: FlowContext,
+  name: string
+): string | undefined => {
   const literal = name.replaceAll(/[*?[\]\\]/g, String.raw`\$&`);
   const listed = context.effects.run(
     'git',
@@ -48,10 +50,14 @@ const resolveBasename = (context: FlowContext, name: string): string => {
   );
   const matches = splitZStream(listed.stdout);
 
-  return listed.exitCode === 0 && matches.length === 1 ?
-      (matches[0] ?? name)
-    : name;
+  return listed.exitCode === 0 && matches.length === 1 ? matches[0] : undefined;
 };
+
+// `~/`, an absolute path, or one that climbs out with `..`.
+const isOutsideTree = (relative: string): boolean =>
+  relative.startsWith('/') ||
+  relative.startsWith('~') ||
+  relative.split('/').includes('..');
 
 const relativeTo = (context: FlowContext, file: string): string =>
   file.startsWith(`${context.root}/`) ?
@@ -69,30 +75,19 @@ const pathNamedElsewhere = (
   const candidates = new Set(
     citedFileLines(elsewhere)
       .map(({file}) => relativeTo(context, file))
-      .filter(
-        (path) =>
-          path.endsWith(`/${name}`) &&
-          !path.startsWith('/') &&
-          !path.startsWith('~')
-      )
+      .filter((path) => path.endsWith(`/${name}`) && !isOutsideTree(path))
   );
 
   return candidates.size === 1 ? [...candidates][0] : undefined;
 };
 
-const isTrackedLine = (
+// How many lines `relative` holds when it is a regular file at HEAD, else
+// undefined. An empty file holds none.
+const trackedLineCount = (
   context: FlowContext,
-  relative: string,
-  line: number
-): boolean => {
-  if (
-    relative === '' ||
-    relative.startsWith('/') ||
-    relative.startsWith('~') ||
-    line < 1
-  ) {
-    return false;
-  }
+  relative: string
+): number | undefined => {
+  if (relative === '' || isOutsideTree(relative)) return undefined;
 
   const listed = context.effects.run(
     'git',
@@ -103,7 +98,7 @@ const isTrackedLine = (
   // `100644 blob <sha>\t<path>` or `100755 ...`: a regular file, never a tree
   // (`040000`) or a symlink (`120000`), whose content is not a line of source.
   if (listed.exitCode !== 0 || !/^100(?:644|755) blob /.test(listed.stdout)) {
-    return false;
+    return undefined;
   }
 
   const shown = context.effects.run(
@@ -112,18 +107,26 @@ const isTrackedLine = (
     {timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS}
   );
 
-  return (
-    shown.exitCode === 0 &&
-    shown.stdout !== '' &&
-    line <= shown.stdout.replace(/\n$/, '').split('\n').length
-  );
+  if (shown.exitCode !== 0) return undefined;
+
+  return shown.stdout === '' ?
+      0
+    : shown.stdout.replace(/\n$/, '').split('\n').length;
 };
+
+const isTrackedLine = (
+  context: FlowContext,
+  relative: string,
+  line: number
+): boolean => line >= 1 && line <= (trackedLineCount(context, relative) ?? 0);
 
 // Whether `file` is a regular tracked file at HEAD with at least `line`
 // lines. A path outside the audited tree (`~/`, another absolute path), a
 // directory, a symlink or an empty file cannot hold the cited line. A bare
-// basename tries the path the reply names for it first, then the one tracked
-// file of that name.
+// basename stands for the repository path the reply names for it when that
+// path is tracked, whether or not it holds the line; otherwise for the one
+// tracked file of that name. After a named path that is not tracked, the name
+// as written never stands in, since it could mean any file sharing it.
 const isCitationResolvable = (
   context: FlowContext,
   {file, line}: {file: string; line: number},
@@ -136,17 +139,22 @@ const isCitationResolvable = (
   }
 
   const named = pathNamedElsewhere(context, written, elsewhere);
+  const namedLines =
+    named === undefined ? undefined : trackedLineCount(context, named);
 
-  return (
-    (named !== undefined && isTrackedLine(context, named, line)) ||
-    isTrackedLine(context, resolveBasename(context, written), line)
-  );
+  if (namedLines !== undefined) return line >= 1 && line <= namedLines;
+
+  const resolved =
+    resolveBasename(context, written) ??
+    (named === undefined ? written : undefined);
+
+  return resolved !== undefined && isTrackedLine(context, resolved, line);
 };
 
 /**
  * Whether `text` cites a `file:line` that resolves at HEAD, the bar for a
  * refute no person reviews. A bare basename in `text` also resolves through
- * the one full path `elsewhere` (the rest of the same reply) cites for it.
+ * the one repository path `elsewhere` (the whole reply) cites for it.
  */
 export const citesResolvableFileLine = (
   context: FlowContext,

@@ -28837,43 +28837,45 @@ var resolveBasename = (context, name) => {
     { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
   );
   const matches = splitZStream(listed.stdout);
-  return listed.exitCode === 0 && matches.length === 1 ? matches[0] ?? name : name;
+  return listed.exitCode === 0 && matches.length === 1 ? matches[0] : void 0;
 };
+var isOutsideTree = (relative) => relative.startsWith("/") || relative.startsWith("~") || relative.split("/").includes("..");
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
 var pathNamedElsewhere = (context, name, elsewhere) => {
   const candidates = new Set(
-    citedFileLines(elsewhere).map(({ file: file2 }) => relativeTo(context, file2)).filter(
-      (path162) => path162.endsWith(`/${name}`) && !path162.startsWith("/") && !path162.startsWith("~")
-    )
+    citedFileLines(elsewhere).map(({ file: file2 }) => relativeTo(context, file2)).filter((path162) => path162.endsWith(`/${name}`) && !isOutsideTree(path162))
   );
   return candidates.size === 1 ? [...candidates][0] : void 0;
 };
-var isTrackedLine = (context, relative, line) => {
-  if (relative === "" || relative.startsWith("/") || relative.startsWith("~") || line < 1) {
-    return false;
-  }
+var trackedLineCount = (context, relative) => {
+  if (relative === "" || isOutsideTree(relative)) return void 0;
   const listed = context.effects.run(
     "git",
     ["-C", context.root, "ls-tree", "HEAD", "--", relative],
     { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
   );
   if (listed.exitCode !== 0 || !/^100(?:644|755) blob /.test(listed.stdout)) {
-    return false;
+    return void 0;
   }
   const shown = context.effects.run(
     "git",
     ["-C", context.root, "cat-file", "blob", `HEAD:${relative}`],
     { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
   );
-  return shown.exitCode === 0 && shown.stdout !== "" && line <= shown.stdout.replace(/\n$/, "").split("\n").length;
+  if (shown.exitCode !== 0) return void 0;
+  return shown.stdout === "" ? 0 : shown.stdout.replace(/\n$/, "").split("\n").length;
 };
+var isTrackedLine = (context, relative, line) => line >= 1 && line <= (trackedLineCount(context, relative) ?? 0);
 var isCitationResolvable = (context, { file: file2, line }, elsewhere) => {
   const written = relativeTo(context, file2);
   if (written === "" || written.includes("/") || written.startsWith("~")) {
     return isTrackedLine(context, written, line);
   }
   const named = pathNamedElsewhere(context, written, elsewhere);
-  return named !== void 0 && isTrackedLine(context, named, line) || isTrackedLine(context, resolveBasename(context, written), line);
+  const namedLines = named === void 0 ? void 0 : trackedLineCount(context, named);
+  if (namedLines !== void 0) return line >= 1 && line <= namedLines;
+  const resolved = resolveBasename(context, written) ?? (named === void 0 ? written : void 0);
+  return resolved !== void 0 && isTrackedLine(context, resolved, line);
 };
 var citesResolvableFileLine = (context, text, elsewhere = "") => citedFileLines(text).slice(0, MAX_CITATIONS_CHECKED).some((citation) => isCitationResolvable(context, citation, elsewhere));
 var requireCitation = (context, reply) => {

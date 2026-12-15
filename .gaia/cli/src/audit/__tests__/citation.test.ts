@@ -145,6 +145,44 @@ describe('requireCitation', () => {
     }
   );
 
+  describe('when three tracked files share the basename, one at the root', () => {
+    const shared = {
+      'b.ts': regular(50),
+      'lib/b.ts': regular(10),
+      'src/b.ts': regular(60),
+    };
+
+    test.each([
+      ['a tracked path too short for the line', 'lib/b.ts:40'],
+      ['an untracked path', 'vendor/b.ts:40'],
+    ])(
+      'a refute the reply hints with %s stands rather than resolve to another file',
+      (_name, hint) => {
+        const {context} = contextWith(shared, Object.keys(shared));
+
+        expect(
+          isStands(
+            requireCitation(
+              context,
+              `REFUTED: the guard at b.ts:40 rejects it. See ${hint}.`
+            )
+          )
+        ).toBe(true);
+      }
+    );
+  });
+
+  test('a path that climbs out of the tree does not hide the repository path the reply names', () => {
+    const {context} = contextWith(
+      {'lib/b.ts': regular(20), 'src/b.ts': regular(20)},
+      ['lib/b.ts', 'src/b.ts']
+    );
+    const reply =
+      'REFUTED: the guard at b.ts:12 rejects it. See src/b.ts:12; compare ../vendor/b.ts:3.';
+
+    expect(requireCitation(context, reply)).toBe(reply);
+  });
+
   test('checks only the first few citations', () => {
     const {context, spawned} = contextWith({});
     const tokens = Array.from({length: 30}, (_, index) => `src/f${index}.ts:1`);
