@@ -461,6 +461,38 @@ describe('an authored Minor in the full loop', () => {
     expect(byId(run.context, 'review#1')?.deferral).toBeUndefined();
   });
 
+  test.each<[string, Finding['outcome'], string[]]>([
+    ['cannot fix', 'recorded', ['cannot_fix: too large']],
+    ['calls polish', 'polish', []],
+  ])(
+    'one the brief requires, which a later fixer says it %s, never reaches the judge, and parks',
+    async (_name, outcome, laterNotes) => {
+      const run = harness({
+        fixLeaves: {'review#1': outcome},
+        fixNotes: {
+          'review#1': 'dispute: intended; brief: BRIEF-REQUIRES: keep it',
+        },
+        judgeMinors: {'review#1': 'defer-design'},
+        reviews: {review: [MINOR]},
+      });
+      const firstFix = run.steps.runFix;
+
+      run.steps.runFix = async (context, label, findings) => {
+        const fixed = await firstFix(context, label, findings);
+
+        byId(run.context, 'review#1')?.notes.push(...laterNotes);
+
+        return fixed;
+      };
+
+      const stopped = await stopOf(run);
+
+      expect(run.log).toContain('judge minors ');
+      expect(stopped).toBeInstanceOf(AuditStop);
+      expect(byId(run.context, 'review#1')?.deferral).toBeUndefined();
+    }
+  );
+
   test('one a person accepted is never judged or deferred again', async () => {
     const run = harness({
       fixLeaves: {'review#1': 'recorded'},

@@ -36416,9 +36416,12 @@ var followMinorRedirects = async (flow, redirected) => {
     "last-fix-review"
   );
 };
-var isFixerDeclined = (finding) => finding.outcome === "polish" || finding.outcome === "recorded" && finding.notes.some(
-  (note) => note.startsWith("cannot_fix:") || note.startsWith("dispute:")
+var isBriefRequired = (finding) => finding.notes.some(
+  (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-REQUIRES")
 );
+var isFixerDeclined = (finding) => !isBriefRequired(finding) && (finding.outcome === "polish" || finding.outcome === "recorded" && finding.notes.some(
+  (note) => note.startsWith("cannot_fix:") || note.startsWith("dispute:")
+));
 var isRoundAuthored = (loop) => (finding) => finding.source !== PROSE_SOURCE && loop.isUnacceptedAuthored(finding);
 var settleUnfixedMinors = async (flow, loop) => {
   const { context, steps } = flow;
@@ -36597,6 +36600,15 @@ var auditFlow = async (session) => {
     });
     if (didParkRunEveryStage(acceptContext)) {
       state.routeReason = "a person accepted every finding the last park stopped on";
+      const parked = {
+        effects,
+        mainRoot: options.mainRoot,
+        pr: options.pr,
+        preAuditHead: preflight.preAuditHead
+      };
+      state.findings.push(
+        ...parkedMinors(parked).filter(isKeptDeferred({ state }))
+      );
       return;
     }
   }

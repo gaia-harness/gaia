@@ -89,13 +89,21 @@ const followMinorRedirects = async (
 // disputed it in a way the brief did not settle (left `recorded` with its
 // `dispute:` note): only then may the judge defer it. One no fixer addressed
 // parks the run before the final gate, since a deferral must not stand in for a fix
-// nobody attempted, and one the brief requires stays open for it too.
+// nobody attempted. One the brief requires parks too, however a later fixer
+// declined it.
+const isBriefRequired = (finding: Finding): boolean =>
+  finding.notes.some(
+    (note) =>
+      note.startsWith('dispute:') && note.includes('; brief: BRIEF-REQUIRES')
+  );
+
 const isFixerDeclined = (finding: Finding): boolean =>
-  finding.outcome === 'polish' ||
-  (finding.outcome === 'recorded' &&
-    finding.notes.some(
-      (note) => note.startsWith('cannot_fix:') || note.startsWith('dispute:')
-    ));
+  !isBriefRequired(finding) &&
+  (finding.outcome === 'polish' ||
+    (finding.outcome === 'recorded' &&
+      finding.notes.some(
+        (note) => note.startsWith('cannot_fix:') || note.startsWith('dispute:')
+      )));
 
 // The authored findings the loop's fix rounds own. A prose-check one, carried
 // from a parked run, is settled after the last round instead, as one the
