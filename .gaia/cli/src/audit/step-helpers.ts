@@ -195,7 +195,8 @@ const runsInRoot = (
 
   // macOS shows no environment for a platform binary, such as the stock
   // /bin/bash the hooks run under when it is first on PATH, and procps `ps` on
-  // Linux has no `-E` for a process whose environ cannot be read. Such a
+  // Linux, reached only when a process's environ cannot be read, has no `-E`
+  // at all. Such a
   // process counts as this run's, so the wait errs toward keeping the root,
   // never toward removing it under a script; another session's script can then
   // hold this run's cleanup. An empty `-E` from a process that exited between
