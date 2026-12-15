@@ -257,7 +257,7 @@ const fitContextOnly = <Context extends PullRequestContext>(
 
     // A title alone past what is left still keeps its section, so the issue is
     // named; each issue past the reserve overruns it by at most its section with
-    // the left-out note as its whole body.
+    // no body kept but the left-out note.
     remaining = Math.max(0, remaining - sectionCharacters(cut));
 
     return cut;
