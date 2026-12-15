@@ -35580,8 +35580,11 @@ var fixReview = async (flow, { label, maximumFixReviews }, { fix, review }) => {
   }
   if (major.length === 0 && minors.length === 0) return void 0;
   return fixAndHold(flow, step, [
-    ...confirmedForRepair(context, context.state.findings),
-    ...minors
+    .../* @__PURE__ */ new Set([
+      ...confirmedForRepair(context, context.state.findings),
+      ...authoredOpenMinors(context, context.state.findings),
+      ...minors
+    ])
   ]);
 };
 var boundedFix = async (flow, findings, bound) => {
