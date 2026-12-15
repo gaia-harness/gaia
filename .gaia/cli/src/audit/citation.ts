@@ -24,7 +24,8 @@ const CITATION_READ_TIMEOUT_SECONDS = 30;
 
 // Each check runs synchronous spawns (`ls-files` for a bare basename the reply
 // names no path for, then `ls-tree` and `cat-file`, for each path the reply
-// names for it up to this many), each bounded by the read timeout, so a reply
+// names for it up to this many, again in its compared spelling when the path
+// as written is not tracked), each bounded by the read timeout, so a reply
 // padded with path-shaped tokens must not run them per token.
 const MAX_CITATIONS_CHECKED = 3;
 
@@ -126,9 +127,8 @@ const isTrackedLine = (
 // file cannot hold the cited line. A bare basename stands for the path the
 // reply names for it, never another file of that name: it resolves only when
 // every path the reply names for it spells one file and that file holds the
-// line; when the
-// reply names none, it stands for the one tracked file of that name, and two
-// or more such files leave it unresolved.
+// line; when the reply names none, it stands for the one tracked file of that
+// name, and two or more such files leave it unresolved.
 const isCitationResolvable = (
   context: FlowContext,
   {file, line}: {file: string; line: number},
