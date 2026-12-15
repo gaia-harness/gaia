@@ -78,7 +78,7 @@ Read the stdout word; a non-zero exit does not stop the step. One arm per word:
 
 - `filed` or `matched`: `settle --as filed`.
 - `diverted`: `settle --as filed`, so the test never re-files and never writes a second local record.
-- `refused-authored`: the site proved branch-authored, so the verdict is never filed. Take the Fix step for it when the rubric fixes it. Otherwise `defer --first-line <firstLine> --reason <artifact> --criterion <n>`, from the element.
+- `refused-authored`: the site proved branch-authored, so the verdict is never filed. Take the Fix step for it when the rubric fixes it. Otherwise, when a criterion holds, `defer --first-line <firstLine> --reason <artifact> --criterion <n>`, from the element; else park it.
 - `failed`, `absent` or `transient`: list it in the caller's summary and leave it unsettled.
 
 ### 7. Report

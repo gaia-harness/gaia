@@ -354,7 +354,8 @@ export const commitAndPush = async (
     // the fix left unused, so the park says what to fix. Git's own lines about
     // the refused ref come last and say nothing about why, so they are dropped
     // before the tail is taken.
-    const refusal = (push.stdout + push.stderr)
+    const refusal = [push.stdout, push.stderr]
+      .join('\n')
       .split('\n')
       .filter((line) => !/^(?:error: failed to push|To \S+$|hint: )/.test(line))
       .join('\n')

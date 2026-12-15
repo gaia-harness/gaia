@@ -335,6 +335,22 @@ describe('a refused push', () => {
     );
   });
 
+  test("keeps stdout's last line apart from stderr's first", async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      pushExit: 1,
+      pushOutput: 'To github.com:o/r.git',
+      pushStdout: 'FAIL  knip apps/web',
+    });
+    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
+      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+    ]);
+
+    await expect(run).rejects.toThrow(
+      /^could not push the fix commit: FAIL {2}knip apps\/web$/
+    );
+  });
+
   test('says only that the push failed when git printed nothing else', async () => {
     const world = newWorld({
       headFiles: HEAD_FILES,

@@ -45,6 +45,10 @@ if [ -e "$2/knip-oldflag" ] && [ -n "${report#/dev/null}" ]; then
   printf "Unknown option '--output-file'\n"
   exit 1
 fi
+if [ -e "$2/knip-plain-crash" ]; then
+  printf 'knip: configuration error\n'
+  exit 2
+fi
 control_files=("$2/knip-tracked-findings")
 [ -L "$2/knip-findings" ] || control_files+=("$2/knip-findings")
 findings="$(cat "${control_files[@]}" 2>/dev/null | sed '/^$/d')"
@@ -293,6 +297,18 @@ commit_on_main() {
   grep -qF -- "FAIL  knip apps/web: fix the findings above" <<<"$output"
   grep -qF -- "so it crashed" <<<"$output" && return 1
   [ "$(wc -l <"$KNIP_LOG" | tr -d ' ')" -eq 2 ]
+}
+
+@test "a knip that does not know --output-file and then crashes fails as a crash, not as findings" {
+  printf 'knip-oldflag\nknip-plain-crash\n' >>"$WORK/apps/web/.gitignore"
+  change apps/web/index.ts
+  : >"$WORK/apps/web/knip-oldflag"
+  : >"$WORK/apps/web/knip-plain-crash"
+  push_head
+  [ "$status" -eq 1 ]
+  grep -qF -- "FAIL  knip apps/web: knip exited 2, so it crashed or its configuration is wrong" <<<"$output"
+  grep -qF -- 'fix the findings above' <<<"$output" && return 1
+  true
 }
 
 @test "a failed untracked-file listing skips knip naming git, rather than reading as no untracked file" {

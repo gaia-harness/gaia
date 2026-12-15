@@ -256,8 +256,12 @@ for index in "${!knip_directories[@]}"; do
     knip_status=$?
     if [ "$knip_status" -eq 0 ]; then
       printf 'PASS  knip %s\n' "$label"
-    else
+    elif [ "$knip_status" -eq 1 ]; then
       printf 'FAIL  knip %s: fix the findings above, commit, and push again (not compared with the merge base: upgrade knip to compare)\n' "$label"
+      failed=1
+    else
+      printf 'FAIL  knip %s: knip exited %s, so it crashed or its configuration is wrong (its output is above); fix that and push again\n' \
+        "$label" "$knip_status"
       failed=1
     fi
     continue
