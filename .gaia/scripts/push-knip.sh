@@ -247,7 +247,7 @@ for index in "${!knip_directories[@]}"; do
     continue
   fi
   # Exit 1 is also what a rejected argument or a failed pnpm returns, with no
-  # report written; only a report that parses makes it a findings result.
+  # report written; with jq on PATH, only a report that parses makes it a findings result.
   if [ "$knip_status" -ne 1 ] || { command -v jq >/dev/null 2>&1 && ! jq -e . "$head_report" >/dev/null 2>&1; }; then
     printf 'FAIL  knip %s: knip exited %s without a findings report, so it crashed or its configuration is wrong (its output is above); fix that and push again\n' \
       "$label" "$knip_status"
