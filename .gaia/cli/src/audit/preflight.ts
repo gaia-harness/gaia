@@ -5,8 +5,8 @@ import {z} from 'zod';
  * and the PR open at the local head. Then the base, the audit folder, that
  * bundle the default branch's committed one (fetching that branch), and the
  * trusted machinery copied from the base; then, read from that copy, a
- * same-repo PR, a recent enough claude, a readable path-classes file (every audit
- * but the specialist one) and every required check green on the head.
+ * same-repo PR, a recent enough claude, a valid path-classes file or none (default
+ * audit only) and every required check green on the head.
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
@@ -205,7 +205,7 @@ const checkPreflight = (
   effects: Effects,
   options: AuditOptions
 ): PreflightResult => {
-  const {isSpecialist, mainRoot, pr, root} = options;
+  const {isLoop, isSpecialist, mainRoot, pr, root} = options;
 
   if (git(effects, root, ['status', '--porcelain', '--untracked-files=no'])) {
     return refuse('commit or discard tracked changes first');
@@ -302,11 +302,13 @@ const checkPreflight = (
     acceptedPark(accept, head) !== undefined &&
     !isRecorderChanged({base, effects, root}, head);
 
-  // The specialist audit runs with an invalid path-classes file (its tier
-  // falls back to full), so only the others refuse.
+  // Only the default audit's specialist-audit signal needs a valid file; the
+  // other audits' tier planning falls back to the full tier without one.
   const problem =
     checkClaudeVersion(effects) ??
-    (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot)) ??
+    (isSpecialist || isLoop ? undefined : (
+      signalFileProblem(effects, machineryRoot)
+    )) ??
     requiredChecksProblem({effects, machineryRoot, pr, root}, head, {
       isEveryRowRequired: isEndedByAccept,
     });

@@ -36637,7 +36637,7 @@ var checkedMachinery = (effects, options, input2) => {
   return driverProblem === void 0 ? materializeMachinery(effects, input2) : { message: driverProblem, ok: false };
 };
 var checkPreflight = (effects, options) => {
-  const { isSpecialist, mainRoot, pr, root } = options;
+  const { isLoop, isSpecialist, mainRoot, pr, root } = options;
   if (git2(effects, root, ["status", "--porcelain", "--untracked-files=no"])) {
     return refuse("commit or discard tracked changes first");
   }
@@ -36700,7 +36700,7 @@ var checkPreflight = (effects, options) => {
   }
   const accept2 = { base, effects, mainRoot, pr };
   const isEndedByAccept = didParkRunEveryStage(accept2) && acceptedPark(accept2, head) !== void 0 && !isRecorderChanged({ base, effects, root }, head);
-  const problem = checkClaudeVersion(effects) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head, {
+  const problem = checkClaudeVersion(effects) ?? (isSpecialist || isLoop ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head, {
     isEveryRowRequired: isEndedByAccept
   });
   if (problem !== void 0) return refuse(problem);
