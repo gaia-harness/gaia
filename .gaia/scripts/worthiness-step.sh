@@ -19,8 +19,9 @@
 # A residual settled with `settle --as residual` names no criterion, so it
 # records a leftover (the audit driver's); every deferral the step itself makes
 # goes through `defer`, which requires one. defer records a residual whose
-# reason opens `criterion <n>: `, and gives that reason to an existing row for
-# the same site that names no criterion.
+# reason opens `criterion <n>: `, and gives that reason, with the deferred
+# test's name and signal, to an existing row for the same site that names no
+# criterion.
 #
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
