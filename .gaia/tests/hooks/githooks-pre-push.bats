@@ -147,10 +147,14 @@ NOTE='pre-push: no branch update in this push, nothing to verify'
 }
 
 # bats test_tags=protected
-@test "without the runner, as on an adopter clone, the hook hands the pushed shas to the knip check and takes its status" {
+@test "the released hook, its maintainer-only block stripped, hands the pushed shas to the knip check and never the runner" {
   local sha
   sha="$(commit_on_branch feat-adopter)"
-  rm "$REPO/.gaia/tests/verify-harness.sh"
+  # The release's marker-strip, as the end-to-end suite applies it. The runner
+  # stub stays in place, so a released hook that still reached it would log it.
+  grep -qxF '# gaia:maintainer-only:start' "$HOOK_SOURCE"
+  sed '/^# gaia:maintainer-only:start$/,/^# gaia:maintainer-only:end$/d' "$HOOK_SOURCE" > "$HOOKS/pre-push"
+  grep -qF -- '.gaia/tests' "$HOOKS/pre-push" && return 1
   mkdir -p "$REPO/.gaia/scripts"
   cat > "$REPO/.gaia/scripts/push-knip.sh" <<STUB
 #!/usr/bin/env bash
