@@ -100,8 +100,8 @@ const distilledSchema = z.object({
 // The schema sent with the call requires the `readChecks` field and each
 // requirement's `quote`, though an empty or partial array satisfies the first
 // (`provesRead` rejects a reply missing any check) and the quote check drops a
-// requirement with an empty quote. The parse tolerates both fields' absence
-// for a prompt that never asks for them.
+// requirement with an empty quote. The parse still tolerates both fields'
+// absence.
 export const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(
   distilledSchema.required({readChecks: true}).extend({
     requirements: z.array(quotedRequirementSchema),
@@ -463,6 +463,17 @@ export const buildBrief = async (
     }
 
     requirements = redactSecrets(effects, {machineryRoot, root}, quoted);
+
+    // A redacted quote is evidence of nothing, so its requirement goes.
+    if (sources.quoteDropped !== undefined) {
+      const held = requirements.filter(({quote}) => quote === REDACTED);
+
+      requirements = requirements.filter(({quote}) => quote !== REDACTED);
+      sources.quoteDropped = [
+        ...sources.quoteDropped,
+        ...held.map(({id}) => ({id, reason: 'quote held a secret' as const})),
+      ];
+    }
   }
 
   effects.writeFile(briefFile, renderBrief(requirements, rulings));

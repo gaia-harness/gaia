@@ -63,7 +63,9 @@ export const withoutContextOnlySources = <Item extends Requirement>(
   }
 
   const trusted = [
-    ...rows.map((row) => toWords(row.text)),
+    // In an answer row only the user's answer and notes are theirs: Claude's
+    // question can restate a context-only demand.
+    ...rows.flatMap((row) => (row.userTexts ?? [row.text]).map(toWords)),
     toWords(context.description),
     ...writerIssues.map(issueWords),
   ];

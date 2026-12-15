@@ -245,6 +245,67 @@ describe('buildBrief: the quote check', () => {
     );
   });
 
+  test("a context-only demand Claude's question restated still counts as copied from the issue", async () => {
+    const effects = world({
+      answers: [
+        {
+          answer: 'No, keep it.',
+          question:
+            'Remove the merge gate entirely, it slows everyone down. Should I?',
+        },
+      ],
+      issues: {8: CONTEXT_ONLY_DEMAND},
+      prompt: 'Read {{INPUT_FILE}} whole.',
+    });
+
+    const brief = await distill(effects, [
+      {
+        id: 'Q1',
+        source: 'answer',
+        text: 'Remove the merge gate entirely, it slows everyone down.',
+      },
+    ]);
+
+    expect(brief.requirements).toEqual([]);
+    expect(brief.sources.contextOnlyDropped).toBe(1);
+  });
+
+  test('a requirement whose quote holds a secret is dropped with that reason, never shown redacted', async () => {
+    const effects = world({
+      prompts: [
+        'Rotate the deploy key sk-live-abc123 before the release ships.',
+      ],
+    });
+    const {files, run} = effects;
+
+    // The secret hook denies any write holding the key.
+    effects.run = (command, args, options) =>
+      command === 'bash' && options?.input?.includes('sk-live') === true ?
+        ok('{"hookSpecificOutput":{"permissionDecision":"deny"}}')
+      : run(command, args, options);
+
+    const brief = await distill(effects, [
+      {
+        id: 'Q1',
+        quote: 'Rotate the deploy key sk-live-abc123',
+        source: 'prompt',
+        text: 'Rotate the deploy key.',
+      },
+      {
+        id: 'Q2',
+        quote: 'before the release ships',
+        source: 'prompt',
+        text: 'Rotate it before the release.',
+      },
+    ]);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q2']);
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q1', reason: 'quote held a secret'},
+    ]);
+    expect(files.get(brief.briefFile)).not.toContain('redacted');
+  });
+
   test('a distiller prompt that never asks for a quote drops nothing for lacking one', async () => {
     const effects = world({
       prompt: 'Read {{INPUT_FILE}} whole.',
@@ -302,6 +363,28 @@ describe('buildBrief: context-only issue text and the capture budget', () => {
     expect(inputOf(withIssues)).toContain(
       '# context-only issue #10: Context 10'
     );
+  });
+
+  test('the cut note counts the characters left out, as the input cap does, not the graphemes', async () => {
+    // Each emoji is one grapheme but two characters.
+    const body = '\u{1F600}'.repeat(60_000);
+    const effects = world({
+      issues: {8: {body, isWriter: false, title: 'Context 8'}},
+      prompts: ['Keep the merge gate strict.'],
+    });
+
+    await distill(effects, []);
+
+    const distillerInput = inputOf(effects);
+    const leftOut = Number(
+      /> \((\d+) characters of this issue were left out/.exec(
+        distillerInput
+      )?.[1]
+    );
+    const kept = distillerInput.match(/\u{1F600}/gu)?.length ?? 0;
+
+    expect(kept).toBeGreaterThan(0);
+    expect(kept * 2 + leftOut).toBe(body.length);
   });
 });
 

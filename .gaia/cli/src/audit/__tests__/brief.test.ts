@@ -6,6 +6,7 @@ import {
   redactSecrets,
   stripGaiaSpans,
 } from '../brief.js';
+import type {CaptureRow} from '../distiller-input.js';
 import {capRows} from '../distiller-input.js';
 import {AuditStop} from '../model.js';
 import {
@@ -62,17 +63,28 @@ test('capRows keeps the newest rows that fit and reports the dropped count', () 
   expect(kept.map((kept_) => kept_.ts)).toEqual(['mid', 'new']);
 });
 
-test('capRows counts each row header against the cap', () => {
-  const rows = ['old', 'mid', 'new'].map((text) => ({
+const twoRows = (length: number, ts: string): CaptureRow[] =>
+  ['a', 'b'].map((letter) => ({
     kind: 'prompt' as const,
-    // Exactly two rows of text fill the 560,000-character budget; the headers
-    // push the second out.
-    text: `${text.repeat(93_333)}x`,
-    ts: '2026-12-01T00:00:00Z',
+    text: letter.repeat(length),
+    ts,
   }));
-  const {kept} = capRows(rows, 0);
 
-  expect(kept).toHaveLength(1);
+test('capRows counts each row header against the cap', () => {
+  // The longest text at which both rows fit under a short header, found by
+  // search so the test does not restate the budget's formula.
+  let low = 1;
+  let high = 400_000;
+
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+
+    if (capRows(twoRows(middle, 't'), 0).kept.length === 2) low = middle;
+    else high = middle - 1;
+  }
+
+  expect(capRows(twoRows(low, 't'), 0).kept).toHaveLength(2);
+  expect(capRows(twoRows(low, 't'.repeat(1000)), 0).kept).toHaveLength(1);
 });
 
 describe('redactSecrets', () => {

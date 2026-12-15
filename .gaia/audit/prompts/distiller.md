@@ -29,6 +29,6 @@ Return the list in the structured output: `requirements`, each with:
 - `id`: `Q1`, `Q2`, ... in order.
 - `text`: the requirement.
 - `source`: where it came from: `prompt`, `answer`, `message`, `issue #<n>`, `PR description`, or `file <path>`.
-- `quote`: the words of that source that state the requirement, copied exactly: at least three words, or the source's whole text when it is shorter. For an `answer`, quote the user's answer or notes, never the question. Text in a `# context-only issue` section is never a quote. The audit drops a requirement whose quote is not in the source it names.
+- `quote`: the words of that source that state the requirement, copied exactly: at least three words, or the source's whole text when it is shorter. For an `answer`, quote the user's answer or notes, never the question. Text in a `# context-only issue` section is never a quote. Rule 7 wins: never copy a secret into a quote; quote words beside it, and the audit drops a requirement whose quote holds one. The audit drops a requirement whose quote is not in the source it names.
 
 If no source states a requirement, return an empty list.

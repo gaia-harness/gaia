@@ -29564,7 +29564,9 @@ ${issue2.body}`);
     return requirements.filter(({ source }) => namesOnlyWriterIssues(source));
   }
   const trusted = [
-    ...rows.map((row) => toWords(row.text)),
+    // In an answer row only the user's answer and notes are theirs: Claude's
+    // question can restate a context-only demand.
+    ...rows.flatMap((row) => (row.userTexts ?? [row.text]).map(toWords)),
     toWords(context.description),
     ...writerIssues.map(issueWords)
   ];
@@ -29667,7 +29669,7 @@ var fitContextOnly = (context) => {
     const cutAt = (length) => ({
       ...issue2,
       body: `${graphemes.slice(0, length).join("")}
-${truncatedNote(graphemes.length - length)}`
+${truncatedNote(graphemes.slice(length).join("").length)}`
     });
     let low = 0;
     let high = graphemes.length - 1;
@@ -30104,6 +30106,14 @@ var buildBrief = async (input2, call) => {
       sources.quoteDropped = checked.dropped;
     }
     requirements = redactSecrets(effects, { machineryRoot, root }, quoted2);
+    if (sources.quoteDropped !== void 0) {
+      const held = requirements.filter(({ quote }) => quote === REDACTED);
+      requirements = requirements.filter(({ quote }) => quote !== REDACTED);
+      sources.quoteDropped = [
+        ...sources.quoteDropped,
+        ...held.map(({ id }) => ({ id, reason: "quote held a secret" }))
+      ];
+    }
   }
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
   const approvedFile = path18.join(auditFolder, "approved.md");

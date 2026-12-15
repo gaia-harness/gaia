@@ -239,7 +239,7 @@ const fitContextOnly = <Context extends PullRequestContext>(
     );
     const cutAt = (length: number): PullRequestContext['issues'][number] => ({
       ...issue,
-      body: `${graphemes.slice(0, length).join('')}\n${truncatedNote(graphemes.length - length)}`,
+      body: `${graphemes.slice(0, length).join('')}\n${truncatedNote(graphemes.slice(length).join('').length)}`,
     });
     // The longest prefix that fits, by binary search: a longer prefix never
     // costs less.

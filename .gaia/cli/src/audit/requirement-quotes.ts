@@ -24,7 +24,11 @@ export type QuotedRequirement = Requirement & {quote?: string};
 /** Why the quote check drops a requirement; never the quote itself. */
 export type QuoteDrop = {
   id: string;
-  reason: 'no quote' | 'quote not in its source' | 'quote too short';
+  reason:
+    | 'no quote'
+    | 'quote held a secret'
+    | 'quote not in its source'
+    | 'quote too short';
 };
 
 export type QuoteSources = {
