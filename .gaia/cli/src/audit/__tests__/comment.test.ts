@@ -77,7 +77,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'Issues #8 and #9 were read as context only: an author who cannot write to the repository, or whose permission could not be read, sets no requirement.'
+      `Issues #8 and #9 were treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`
     );
   });
 

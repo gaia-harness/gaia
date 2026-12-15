@@ -33,14 +33,15 @@ const sourcesText = (
   return {dropped, read: listAnd(items)};
 };
 
-// Names the closing issues read as context only, so a reader sees which set no
-// requirement, one whose permission read failed included. Empty when none.
+// Names the closing issues treated as context only, so a reader sees which set
+// no requirement, including any whose author's permission could not be read.
+// Empty when none.
 const contextOnlyNote = ({contextOnlyIssues = []}: BriefSources): string => {
   if (contextOnlyIssues.length === 0) return '';
 
   const references = listAnd(contextOnlyIssues.map((number) => `#${number}`));
 
-  return ` ${contextOnlyIssues.length === 1 ? 'Issue' : 'Issues'} ${references} ${contextOnlyIssues.length === 1 ? 'was' : 'were'} read as context only: an author who cannot write to the repository, or whose permission could not be read, sets no requirement.`;
+  return ` ${contextOnlyIssues.length === 1 ? 'Issue' : 'Issues'} ${references} ${contextOnlyIssues.length === 1 ? 'was' : 'were'} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
 };
 
 // The approved wording joins with no serial comma, unlike `listAnd`. Empty

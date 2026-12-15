@@ -35313,7 +35313,7 @@ var sourcesText = (sources) => {
 var contextOnlyNote = ({ contextOnlyIssues = [] }) => {
   if (contextOnlyIssues.length === 0) return "";
   const references = listAnd(contextOnlyIssues.map((number4) => `#${number4}`));
-  return ` ${contextOnlyIssues.length === 1 ? "Issue" : "Issues"} ${references} ${contextOnlyIssues.length === 1 ? "was" : "were"} read as context only: an author who cannot write to the repository, or whose permission could not be read, sets no requirement.`;
+  return ` ${contextOnlyIssues.length === 1 ? "Issue" : "Issues"} ${references} ${contextOnlyIssues.length === 1 ? "was" : "were"} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
 };
 var emptySourcesText = (sources) => {
   const items = [
