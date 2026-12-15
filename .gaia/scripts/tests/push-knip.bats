@@ -33,6 +33,10 @@ if [ -e "$2/knip-crash" ]; then
   printf 'knip: configuration error\n'
   exit 2
 fi
+if [ -e "$2/knip-reject" ]; then
+  printf 'knip: unknown option\n'
+  exit 1
+fi
 report=/dev/null
 for argument in "$@"; do
   case "$argument" in json=*) report="${argument#json=}" ;; esac
@@ -233,6 +237,17 @@ commit_on_main() {
   grep -qF -- "FAIL  knip apps/web: knip exited 2 without a findings report, so it crashed or its configuration is wrong (its output is above); fix that and push again" <<<"$output"
   grep -qF -- 'fix the findings above' <<<"$output" && return 1
   # No comparison ran: knip ran once.
+  [ "$(wc -l <"$KNIP_LOG" | tr -d ' ')" -eq 1 ]
+}
+
+@test "a knip that exits 1 without writing a report fails as a crash, not as findings" {
+  printf 'knip-reject\n' >>"$WORK/apps/web/.gitignore"
+  change apps/web/index.ts
+  : >"$WORK/apps/web/knip-reject"
+  push_head
+  [ "$status" -eq 1 ]
+  grep -qF -- "FAIL  knip apps/web: knip exited 1 without a findings report, so it crashed or its configuration is wrong" <<<"$output"
+  grep -qF -- 'fix the findings above' <<<"$output" && return 1
   [ "$(wc -l <"$KNIP_LOG" | tr -d ' ')" -eq 1 ]
 }
 
