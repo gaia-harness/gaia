@@ -283,7 +283,7 @@ const ISSUE_NUMBER_PATTERN = /#(\d+)/g;
  * missing from that set is dropped too. The prompt asks for no such source,
  * and this keeps the rule when a reply ignores it.
  */
-export const withoutContextOnlySources = (
+const withoutContextOnlySources = (
   requirements: readonly Requirement[],
   context: PullRequestContext
 ): Requirement[] => {
