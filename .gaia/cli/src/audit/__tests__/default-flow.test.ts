@@ -377,6 +377,28 @@ describe('a Major left open on a protected path', () => {
     expect((stop as AuditStop).stopping).toEqual([context.state.findings[0]]);
   });
 
+  test('with several Majors left open, the park reason names one no challenger ruled on', async () => {
+    const {context, steps} = harness({
+      leavesOpen: true,
+      protectedPaths: ['.claude/hooks/x.sh'],
+      review: [
+        {file: '.claude/hooks/x.sh', severity: 'Major'},
+        {file: '.claude/hooks/x.sh', severity: 'Major'},
+      ],
+    });
+
+    steps.challengeFindings = async (_context, findings) => {
+      for (const entry of findings) {
+        entry.challenger =
+          entry.id === 'first-review#2' ? 'not-challenged' : 'stands';
+      }
+    };
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(
+      'a confirmed Major was left open: first-review#2 (not challenged: the challenger call failed twice)'
+    );
+  });
+
   test('a downgrade becomes a Minor leftover', async () => {
     const {context, steps} = protectedMajor({
       challenge: 'DOWNGRADE Minor: only a log line is wrong',
@@ -502,12 +524,25 @@ describe('a Major left open on a protected path', () => {
     expect(context.state.findings[0]?.challenger).toBeUndefined();
   });
 
-  test('a requirement conflict nothing settles parks on the finding, for a person to accept', async () => {
-    const {context, steps} = protectedMajor({
-      challenge: 'REQUIREMENT-CONFLICT: the brief asks for both',
-    });
+  test("a requirement conflict the challenge step parks on ends the run on that park, not the leftovers' park", async () => {
+    const {context, steps} = protectedMajor({});
+    const reason =
+      'the Major finding first-review#1 conflicts with a stated requirement';
+
+    steps.challengeFindings = async (flowContext_, findings) => {
+      for (const entry of findings) {
+        applyChallengerReply(
+          flowContext_,
+          entry,
+          'REQUIREMENT-CONFLICT: the brief asks for both'
+        );
+      }
+
+      throw new AuditStop('parked', reason, findings);
+    };
 
     await expect(runDefaultFlow(context, steps)).rejects.toMatchObject({
+      message: reason,
       stopping: [context.state.findings[0]],
       verdict: 'parked',
     });

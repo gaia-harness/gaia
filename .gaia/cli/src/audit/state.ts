@@ -199,6 +199,11 @@ export type AuditState = {
   hasPrReviewRun?: boolean;
   /** The branch changes what records an accept, so no accept counts for it. */
   isAcceptUnavailable?: boolean;
+  /**
+   * A requirement conflict parked the run from a challenge step, so its
+   * stopping list holds only the conflicts.
+   */
+  isConflictPark?: boolean;
   /** The requirement distiller failed twice, so the audit judged nothing. */
   isDistillationFailed?: boolean;
   /**

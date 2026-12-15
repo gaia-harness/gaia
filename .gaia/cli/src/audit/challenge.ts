@@ -153,10 +153,13 @@ export const applyChallengerReply = (
 ): void => {
   const verdict = findVerdict(reply, challengerKeywords);
   const keyword = verdict?.keyword ?? 'STANDS';
-  const line = (verdict?.line ?? 'STANDS (no verdict line)').slice(
-    0,
-    VERDICT_TEXT_LIMIT
-  );
+  const whole = verdict?.line ?? 'STANDS (no verdict line)';
+  // A conflict's line quotes two whole requirement lines, and the judge's
+  // precedence check finds the sides in it, so a cut could drop one.
+  const line =
+    keyword === 'REQUIREMENT-CONFLICT' ? whole : (
+      whole.slice(0, VERDICT_TEXT_LIMIT)
+    );
 
   finding.challengerText = line;
   finding.isChallenged = true;
@@ -272,13 +275,6 @@ const conflictParkReason = (finding: Finding): string => {
 };
 
 /**
- * The stopping lists a requirement conflict parked on at the challenge step.
- * No fix has tried the other findings still standing then, so a person is
- * offered only the conflicts to accept (`acceptableStopping`).
- */
-export const conflictStops = new WeakSet<readonly Finding[]>();
-
-/**
  * Challenges every open Critical or Major in `findings`, a bounded number at
  * once, then settles the requirement conflicts they raised. A failure stops
  * new calls, and every running call settles before the audit stops, so no
@@ -333,7 +329,7 @@ export const challengeFindings = async (
   const [first] = parking;
 
   if (first !== undefined) {
-    conflictStops.add(parking);
+    context.state.isConflictPark = true;
 
     throw new AuditStop('parked', conflictParkReason(first), parking);
   }

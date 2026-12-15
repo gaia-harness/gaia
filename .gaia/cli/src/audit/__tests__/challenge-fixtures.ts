@@ -101,3 +101,9 @@ export const replyingCall = (replies: Record<string, string>) => {
 
 export const rateLimitedCall = async (): Promise<CallResult> =>
   callResult({isOk: false, isRateLimited: true});
+
+/** Lets every queued promise callback run. */
+export const flush = async (): Promise<void> => {
+  // eslint-disable-next-line no-await-in-loop -- each await yields one microtask turn, and the turns must run in order
+  for (let index = 0; index < 10; index += 1) await Promise.resolve();
+};

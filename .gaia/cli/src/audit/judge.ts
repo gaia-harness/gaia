@@ -13,7 +13,7 @@ import {
 } from './challenge.js';
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
-import {readPrompt} from './model.js';
+import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, parseJson} from './step-helpers.js';
@@ -119,16 +119,14 @@ const isNamedById = (verdict: string, {id}: BriefRequirement): boolean => {
   return new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict);
 };
 
-const isNamedIn = (text: string, side: BriefRequirement): boolean =>
-  isNamedById(text, side) || quotedIn(text, [side]).length > 0;
-
 // Whether `evidence` quotes, as `quotedIn` reads a quote, a third brief
-// requirement naming at least two sides of the conflict: the precedence must
-// be the brief's own words, and neither side of the conflict. A requirement whose
-// text sits inside a side's text cannot be told apart from a partial quote of
-// that side, so it never counts. A line naming only one side may be about
-// something else, so it parks. Which side the line says wins is the judge's
-// reading, not checked here.
+// requirement: the precedence must be the brief's own words, and neither side
+// of the conflict. A requirement whose text sits inside a side's text cannot
+// be told apart from a partial quote of that side, so it never counts. With
+// fewer than two sides found in the verdict, nothing can be told apart from a
+// side, so nothing passes. A distilled precedence line rarely repeats the
+// sides' ids or whole text, so which sides it covers, and which it says wins,
+// is the judge's reading, not checked here.
 const quotesPrecedence = (
   context: FlowContext,
   finding: Finding,
@@ -142,10 +140,12 @@ const quotesPrecedence = (
       quotedSides.includes(requirement) || isNamedById(verdict, requirement)
   );
 
-  return quotedIn(evidence, requirements).some(
-    (requirement) =>
-      !sides.some((side) => side.text.includes(requirement.text)) &&
-      sides.filter((side) => isNamedIn(requirement.text, side)).length >= 2
+  return (
+    sides.length >= 2 &&
+    quotedIn(evidence, requirements).some(
+      (requirement) =>
+        !sides.some((side) => side.text.includes(requirement.text))
+    )
   );
 };
 
@@ -284,7 +284,7 @@ export const judgeFinding = async (
 
 // The judge prompt reads this reason to rule on precedence alone.
 const CONFLICT_WHY =
-  'a requirement conflict: every repair breaks a stated requirement; a refute or a redirect stands only when `evidence` copies, exactly as the requirements file writes it, another requirement that names both sides and says which wins';
+  'a requirement conflict: every repair breaks a stated requirement';
 
 /** Asks the judge which side of `finding`'s requirement conflict the brief says wins. */
 export const judgeConflict = async (
@@ -293,13 +293,58 @@ export const judgeConflict = async (
 ): Promise<JudgeRuling> =>
   rule(context, {finding, isConflict: true, why: CONFLICT_WHY});
 
+// The judge's ruling on `finding`'s conflict, or `interrupted` when a rate
+// limit stopped the call: it would meet the rest too. The conflict still
+// outranks the interruption, since a rerun meets the same conflict, so the
+// caller parks it rather than stopping on the interruption.
+const rulingUnlessInterrupted = async (
+  context: FlowContext,
+  finding: Finding,
+  judge: typeof judgeConflict
+): Promise<'interrupted' | JudgeRuling> => {
+  try {
+    return await judge(context, finding);
+  } catch (error) {
+    if (error instanceof AuditStop && error.verdict === 'interrupted') {
+      return 'interrupted';
+    }
+
+    throw error;
+  }
+};
+
+// Applies a conflict ruling to `finding`: whether it settled the conflict.
+const applyConflictRuling = (
+  finding: Finding,
+  ruling: JudgeRuling
+): boolean => {
+  if (ruling.decision === 'refute') {
+    finding.outcome = 'disputed';
+    finding.refutation = {
+      by: 'Requirements',
+      reason: ruling.evidence.slice(0, VERDICT_TEXT_LIMIT),
+    };
+
+    return true;
+  }
+
+  if (ruling.decision === 'redirect') {
+    finding.direction = ruling.approach;
+
+    return true;
+  }
+
+  return false;
+};
+
 /**
  * Rules on each open requirement conflict in `conflicts` and returns the ones
- * that still park. A person's accept settles one with no ruling, so a
- * rerun that raises it again honors it. The judge settles the rest from the
- * brief's stated precedence: a refute disputes the finding, a redirect sets
- * its repair. A security finding always parks, whatever was accepted, and so
- * does one the judge parks, or any left when `isRulingAllowed` is false.
+ * that still park. A person's accept settles one with no ruling, security
+ * included, so a rerun that raises it again honors it. The judge settles the
+ * rest from the brief's stated precedence: a refute disputes the finding, a
+ * redirect sets its repair. A security finding is never ruled on, so it parks,
+ * and so does one the judge parks, and every one left unruled when
+ * `isRulingAllowed` is false or a ruling is interrupted.
  */
 export const settleConflicts = async (
   context: FlowContext,
@@ -309,33 +354,24 @@ export const settleConflicts = async (
     judge = judgeConflict,
   }: {isRulingAllowed?: boolean; judge?: typeof judgeConflict} = {}
 ): Promise<Finding[]> => {
-  settleAcceptedByDesign(
-    context.state.everyAccept ?? [],
-    conflicts.filter((conflict) => !conflict.isSecurity)
-  );
+  settleAcceptedByDesign(context.state.everyAccept ?? [], conflicts);
 
   const parking: Finding[] = [];
+  let isRuling = isRulingAllowed;
 
   for (const finding of conflicts.filter(
     (conflict) => conflict.outcome === 'open'
   )) {
-    if (finding.isSecurity || !isRulingAllowed) {
-      parking.push(finding);
-    } else {
-      // eslint-disable-next-line no-await-in-loop -- one Opus ruling at a time keeps this burst, right after the challengers', clear of the rate limit
-      const ruling = await judge(context, finding);
+    const ruling =
+      finding.isSecurity || !isRuling ?
+        undefined
+        // eslint-disable-next-line no-await-in-loop -- one Opus ruling at a time keeps this burst, right after the challengers', clear of the rate limit
+      : await rulingUnlessInterrupted(context, finding, judge);
 
-      if (ruling.decision === 'refute') {
-        finding.outcome = 'disputed';
-        finding.refutation = {
-          by: 'Requirements',
-          reason: ruling.evidence.slice(0, VERDICT_TEXT_LIMIT),
-        };
-      } else if (ruling.decision === 'redirect') {
-        finding.direction = ruling.approach;
-      } else {
-        parking.push(finding);
-      }
+    if (ruling === 'interrupted') isRuling = false;
+
+    if (typeof ruling !== 'object' || !applyConflictRuling(finding, ruling)) {
+      parking.push(finding);
     }
   }
 

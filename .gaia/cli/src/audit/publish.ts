@@ -295,6 +295,7 @@ export const publishVerdict = (
   const stoppingTarget = {
     base,
     head: published.head,
+    isConflictPark: published.isConflictPark === true,
     isEveryStageRun: published.isEveryStageRun,
   };
 
