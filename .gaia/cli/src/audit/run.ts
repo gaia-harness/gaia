@@ -319,7 +319,7 @@ const prReviewPath = async (flow: Flow): Promise<void> => {
 };
 
 // A light review that raises a Critical or Major, other than an accepted one
-// (a requirement conflict's accept only on its own head) or a recorded
+// (a requirement conflict's accept counts only on its own head) or a recorded
 // sibling, switches to the specialist route with the same findings.
 const lightRoute = async (
   flow: Flow,
