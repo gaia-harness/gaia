@@ -4,8 +4,8 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {runTypeScript} from './run-typescript-fixture.js';
 
-// Longer than any platform's socket path limit (104 on macOS, 108 on Linux)
-// once a socket name is joined to it.
+// The largest socket path limit (104 characters on macOS, 108 on Linux): a
+// folder name this long puts any socket under it past both.
 const SOCKET_PATH_LIMIT = 108;
 
 let scratch = '';
