@@ -128,6 +128,28 @@ describe('redactSecrets', () => {
     ]);
   });
 
+  test('text and quote the hook denies only together are both redacted', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.options?.input?.includes(String.raw`\n`) === true ?
+          ok('{"hookSpecificOutput":{"permissionDecision":"deny"}}')
+        : ok(''),
+    });
+
+    expect(
+      redactSecrets(effects, {machineryRoot: '/tree', root: '/tree'}, [
+        {id: 'Q1', quote: 'value', source: 'prompt', text: 'password:'},
+      ])
+    ).toEqual([
+      {
+        id: 'Q1',
+        quote: '[redacted: held a secret]',
+        source: 'prompt',
+        text: '[redacted: held a secret]',
+      },
+    ]);
+  });
+
   test('a requirement the hook allows is kept', () => {
     expect(
       redactSecrets(

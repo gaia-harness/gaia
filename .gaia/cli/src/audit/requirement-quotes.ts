@@ -4,6 +4,9 @@
  * a requirement whose quote is not in that source's text is dropped. A demand
  * from a context-only issue that the distiller rewords under a trusted label
  * has no such span to quote, so the rewording no longer carries it through.
+ * Its limit: a quote of a few shared words in a trusted source still passes,
+ * so the brief shows each quote and tells every reader that a requirement
+ * binds only as far as its quote supports it.
  */
 import path from 'node:path';
 import {
@@ -12,6 +15,7 @@ import {
   SOURCE_SEPARATOR_PATTERN,
 } from './context-only-requirements.js';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
+import type {Effects} from './effects.js';
 import type {Requirement} from './state.js';
 
 /** A distilled requirement with the span it quotes from its source. */
@@ -20,7 +24,7 @@ export type QuotedRequirement = Requirement & {quote?: string};
 /** Why the quote check drops a requirement; never the quote itself. */
 export type QuoteDrop = {
   id: string;
-  reason: 'no quote' | 'quote not in its source';
+  reason: 'no quote' | 'quote not in its source' | 'quote too short';
 };
 
 export type QuoteSources = {
@@ -30,18 +34,76 @@ export type QuoteSources = {
   rows: readonly CaptureRow[];
 };
 
-/**
- * Whitespace runs collapsed to one space, trimmed: a quote that crosses a line
- * break or a wrapped line still matches, and everything else must match exactly.
- */
-export const normalize = (text: string): string =>
+// A local `git show` of one blob; past this the file is treated as unreadable.
+const GIT_SHOW_TIMEOUT_SECONDS = 30;
+
+// A quote shorter than this many words is too likely to sit in any trusted
+// source by chance, unless it is that source's whole text (a terse prompt).
+const MINIMUM_QUOTE_WORDS = 3;
+
+/** Whitespace runs collapsed to one space, trimmed. */
+export const collapseWhitespace = (text: string): string =>
   text.replaceAll(/\s+/gu, ' ').trim();
+
+// A distiller copying a span may straighten typographic quotes and dashes or
+// change a letter's case; none of those changes what the words say.
+const foldForMatch = (text: string): string =>
+  collapseWhitespace(
+    text
+      .normalize('NFKC')
+      .replaceAll(/[‘’‚‛′]/gu, "'")
+      .replaceAll(/[“”„‟″]/gu, '"')
+      .replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, '-')
+      .toLowerCase()
+  );
+
+const isWordCharacter = (character: string | undefined): boolean =>
+  character !== undefined && /[\p{L}\p{N}]/u.test(character);
+
+const wordCount = (text: string): number =>
+  text.split(' ').filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+
+/** Whether `quote` occurs in `text` without starting or ending inside a word. */
+const containsWhole = (text: string, quote: string): boolean => {
+  const startsWithWord = isWordCharacter(quote[0]);
+  const endsWithWord = isWordCharacter(quote.at(-1));
+
+  for (
+    let at = text.indexOf(quote);
+    at !== -1;
+    at = text.indexOf(quote, at + 1)
+  ) {
+    const isStartWhole = !startsWithWord || !isWordCharacter(text[at - 1]);
+    const isEndWhole =
+      !endsWithWord || !isWordCharacter(text[at + quote.length]);
+
+    if (isStartWhole && isEndWhole) return true;
+  }
+
+  return false;
+};
 
 const ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
 const FILE_LABEL_PATTERN = /^file (.+)$/i;
 
+// What a distiller may wrap around a path or append to it: backticks or
+// quotes, a `:line` or `:start-end` suffix, an `#anchor`.
+const pathOf = (labelled: string): string => {
+  const unwrapped = labelled
+    .trim()
+    .replace(/^[`'"]/u, '')
+    .replace(/[`'"]$/u, '')
+    .replace(/:\d+(?:-\d+)?$/u, '');
+  // A `#` that opens a file name, as in `#12-notes.md`, is part of the name.
+  const anchor = unwrapped.indexOf('#', unwrapped.lastIndexOf('/') + 2);
+
+  return anchor === -1 ? unwrapped : unwrapped.slice(0, anchor);
+};
+
 const issueText = (issue: PullRequestContext['issues'][number]): string =>
   `${issue.title}\n${issue.body}`;
+
+const rowText = (row: CaptureRow): string => row.userText ?? row.text;
 
 /**
  * The trusted texts one source label names. A label the distiller prompt does
@@ -57,14 +119,14 @@ const textsOf = (label: string, sources: QuoteSources): string[] => {
   const rowKind = ROW_LABEL_PATTERN.exec(label)?.[1]?.toLowerCase();
 
   if (rowKind !== undefined) {
-    return rows.filter((row) => row.kind === rowKind).map((row) => row.text);
+    return rows.filter((row) => row.kind === rowKind).map(rowText);
   }
   if (/^pr description$/i.test(label)) return [context.description];
 
   const file = FILE_LABEL_PATTERN.exec(label)?.[1];
 
   if (file !== undefined) {
-    const text = readRepositoryFile(file.trim());
+    const text = readRepositoryFile(pathOf(file));
 
     return text === undefined ? [] : [text];
   }
@@ -82,41 +144,53 @@ const textsOf = (label: string, sources: QuoteSources): string[] => {
   }
 
   return [
-    ...rows.map((row) => row.text),
+    ...rows.map(rowText),
     context.description,
     ...writerIssues.map(issueText),
   ];
 };
 
-/** Reads `relativePath` under `root`, refusing a path that leaves it. */
-export const repositoryFileReader =
-  (readFile: (file: string) => string | undefined, root: string) =>
+/**
+ * Reads `relativePath` as the audited head's commit holds it. Only a tracked
+ * file counts: an ignored one, such as the run's own files, can hold
+ * context-only text word for word. A path that leaves the root is refused.
+ */
+export const trackedFileReader =
+  (effects: Effects, root: string) =>
   (relativePath: string): string | undefined => {
     const relative = path.relative(root, path.resolve(root, relativePath));
     const isOutside =
       relative === '' || relative.startsWith('..') || path.isAbsolute(relative);
 
-    return isOutside ? undefined : readFile(path.join(root, relative));
+    if (isOutside) return undefined;
+
+    const shown = effects.run(
+      'git',
+      ['-C', root, 'show', `HEAD:${relative.split(path.sep).join('/')}`],
+      {cwd: root, timeoutSeconds: GIT_SHOW_TIMEOUT_SECONDS}
+    );
+
+    return shown.exitCode === 0 ? shown.stdout : undefined;
   };
 
 /**
- * Keeps each requirement whose quote appears in the text of a source its
- * `source` names, and reports every other one with its reason.
+ * Keeps each requirement whose quote appears, as whole words, in the text of
+ * a source its `source` names, and reports every other one with its reason.
  */
 export const withQuotedSources = (
   requirements: readonly QuotedRequirement[],
   sources: QuoteSources
 ): {dropped: QuoteDrop[]; kept: QuotedRequirement[]} => {
-  const normalizedByLabel = new Map<string, string[]>();
+  const foldedByLabel = new Map<string, string[]>();
 
-  const normalizedTextsOf = (label: string): string[] => {
-    const cached = normalizedByLabel.get(label);
+  const foldedTextsOf = (label: string): string[] => {
+    const cached = foldedByLabel.get(label);
 
     if (cached !== undefined) return cached;
 
-    const texts = textsOf(label, sources).map(normalize);
+    const texts = textsOf(label, sources).map(foldForMatch);
 
-    normalizedByLabel.set(label, texts);
+    foldedByLabel.set(label, texts);
 
     return texts;
   };
@@ -125,20 +199,23 @@ export const withQuotedSources = (
     quote = '',
     source,
   }: QuotedRequirement): QuoteDrop['reason'] | undefined => {
-    const normalized = normalize(quote);
+    const folded = foldForMatch(quote);
 
-    if (!/[\p{L}\p{N}]/u.test(normalized)) return 'no quote';
+    if (wordCount(folded) === 0) return 'no quote';
 
-    const isQuoted = source
+    const texts = source
       .trim()
       .split(SOURCE_SEPARATOR_PATTERN)
-      .some((label) =>
-        normalizedTextsOf(label.trim()).some((text) =>
-          text.includes(normalized)
-        )
-      );
+      .flatMap((label) => foldedTextsOf(label.trim()));
 
-    return isQuoted ? undefined : 'quote not in its source';
+    if (!texts.some((text) => containsWhole(text, folded))) {
+      return 'quote not in its source';
+    }
+
+    const isLongEnough =
+      wordCount(folded) >= MINIMUM_QUOTE_WORDS || texts.includes(folded);
+
+    return isLongEnough ? undefined : 'quote too short';
   };
   const kept: QuotedRequirement[] = [];
   const dropped: QuoteDrop[] = [];

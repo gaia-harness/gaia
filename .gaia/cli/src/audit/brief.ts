@@ -19,8 +19,8 @@ import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
 import type {QuotedRequirement, QuoteDrop} from './requirement-quotes.js';
 import {
-  normalize,
-  repositoryFileReader,
+  collapseWhitespace,
+  trackedFileReader,
   withQuotedSources,
 } from './requirement-quotes.js';
 import {captureKinds, requirementSchema} from './state.js';
@@ -108,15 +108,23 @@ export const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(
   })
 );
 
-const rowText = (row: z.infer<typeof captureRowSchema>): string => {
-  if (row.kind !== 'answer') return row.text ?? '';
-
+const answerText = (row: z.infer<typeof captureRowSchema>): string => {
   const answer =
     typeof row.answer === 'string' ? row.answer : JSON.stringify(row.answer);
   const notes = row.notes === undefined ? '' : `\nNotes: ${row.notes}`;
 
-  return `Question: ${row.question ?? ''}\nAnswer: ${answer}${notes}`;
+  return `Answer: ${answer}${notes}`;
 };
+
+const captureRow = (row: z.infer<typeof captureRowSchema>): CaptureRow =>
+  row.kind === 'answer' ?
+    {
+      kind: row.kind,
+      text: `Question: ${row.question ?? ''}\n${answerText(row)}`,
+      ts: row.ts,
+      userText: answerText(row),
+    }
+  : {kind: row.kind, text: row.text ?? '', ts: row.ts};
 
 /** Every capture row of the listed sessions, oldest first, repeats dropped. */
 export const readCaptureRows = (
@@ -142,13 +150,7 @@ export const readCaptureRows = (
     for (const line of (effects.readFile(file) ?? '').split('\n')) {
       const row = captureRowSchema.safeParse(parseJson(line));
 
-      if (row.success) {
-        rows.push({
-          kind: row.data.kind,
-          text: rowText(row.data),
-          ts: row.data.ts,
-        });
-      }
+      if (row.success) rows.push(captureRow(row.data));
     }
   }
 
@@ -215,8 +217,9 @@ const REDACTED = '[redacted: held a secret]';
 
 /**
  * Replaces any requirement text or quote the secret-write hook would refuse to
- * write, so a key pasted into a prompt never reaches the PR comment. A hook that cannot
- * run redacts too: posting an unchecked line is the unsafe direction.
+ * write, so a key pasted into a prompt never reaches the PR comment. A hook
+ * that cannot run redacts too: posting an unchecked line is the unsafe
+ * direction.
  */
 export const redactSecrets = (
   effects: Effects,
@@ -243,10 +246,17 @@ export const redactSecrets = (
       return requirement;
     }
 
+    const isTextSafe = isSafe(text);
+    const isQuoteSafe = quote === undefined || isSafe(quote);
+    // A secret that spans the join, or a hook that fails only on the longer
+    // input, flags neither part alone: redact both.
+    const isNeitherFlagged = isTextSafe && isQuoteSafe;
+
     return {
       ...requirement,
-      ...(!isSafe(text) && {text: REDACTED}),
-      ...(quote !== undefined && !isSafe(quote) && {quote: REDACTED}),
+      ...((!isTextSafe || isNeitherFlagged) && {text: REDACTED}),
+      ...(quote !== undefined &&
+        (!isQuoteSafe || isNeitherFlagged) && {quote: REDACTED}),
     };
   });
 };
@@ -263,7 +273,13 @@ const requirementLine = ({
 }: QuotedRequirement): string =>
   quote === undefined ?
     `- ${id} (${source}): ${text}`
-  : `- ${id} (${source}): ${text}\n  Quote: "${normalize(quote)}"`;
+  : `- ${id} (${source}): ${text}\n  Quote: "${collapseWhitespace(quote)}"`;
+
+/** The brief's note on quotes, so every step that reads it holds to it. */
+const quoteNote = (requirements: readonly QuotedRequirement[]): string =>
+  requirements.some(({quote}) => quote !== undefined) ?
+    "Each `Quote:` line holds the words of the requirement's source it rests on; a requirement binds only as far as its quote supports it.\n\n"
+  : '';
 
 /**
  * The `brief.md` every later step reads by absolute path. A person's ruling
@@ -276,7 +292,7 @@ const renderBrief = (
   const listed =
     requirements.length === 0 ?
       `# Requirements\n\n${NO_REQUIREMENTS_LINE}\n`
-    : `# Requirements\n\n${requirements.map(requirementLine).join('\n')}\n`;
+    : `# Requirements\n\n${quoteNote(requirements)}${requirements.map(requirementLine).join('\n')}\n`;
 
   return rulings.length === 0 ?
       listed
@@ -430,10 +446,7 @@ export const buildBrief = async (
     if (template.includes('`quote`')) {
       const checked = withQuotedSources(trusted, {
         context,
-        readRepositoryFile: repositoryFileReader(
-          (file) => effects.readFile(file),
-          root
-        ),
+        readRepositoryFile: trackedFileReader(effects, root),
         rows: kept,
       });
 

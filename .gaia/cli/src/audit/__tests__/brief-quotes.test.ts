@@ -20,18 +20,23 @@ const QUOTING_PROMPT =
 type Issue = {body: string; isWriter: boolean; title: string};
 
 // A pull request described as `description`, closing `issues` by number, with
-// one prompt capture per entry of `prompts`, and a distiller prompt that asks
-// for quotes unless `prompt` says otherwise.
+// one prompt capture per entry of `prompts` and one answer capture per entry
+// of `answers`, the files `tracked` names at the head commit, and a distiller
+// prompt that asks for quotes unless `prompt` says otherwise.
 const world = ({
+  answers = [],
   description = '',
   issues = {},
   prompt = QUOTING_PROMPT,
   prompts = [],
+  tracked = {},
 }: {
+  answers?: readonly {answer: string; question: string}[];
   description?: string;
   issues?: Readonly<Record<number, Issue>>;
   prompt?: string;
   prompts?: readonly string[];
+  tracked?: Readonly<Record<string, string>>;
 }): FakeEffects => {
   const numbers = Object.keys(issues).map(Number);
   const permissions = Object.fromEntries(
@@ -44,6 +49,16 @@ const world = ({
   const effects = template(
     fakeEffects({
       onRun: (call) => {
+        const shown = /^HEAD:(.+)$/.exec(call.args[3] ?? '')?.[1];
+
+        if (call.command === 'git' && shown !== undefined) {
+          const text = tracked[shown];
+
+          return text === undefined ?
+              {exitCode: 128, stderr: 'fatal: not in HEAD', stdout: ''}
+            : ok(text);
+        }
+
         const number = Number(/\/issues\/(\d+)$/.exec(call.args[1] ?? '')?.[1]);
         const issue = issues[number];
 
@@ -65,11 +80,14 @@ const world = ({
   effects.files.set(`${RUN}/captures.list`, 's-1\n');
   effects.files.set(
     '/main/.gaia/local/captures/s-1.jsonl',
-    prompts
-      .map((text, index) =>
+    [
+      ...prompts.map((text, index) =>
         row('prompt', `2026-12-01T00:00:0${index}Z`, {text})
-      )
-      .join('\n')
+      ),
+      ...answers.map((answer, index) =>
+        row('answer', `2026-12-01T00:01:0${index}Z`, answer)
+      ),
+    ].join('\n')
   );
 
   return effects;
@@ -164,10 +182,11 @@ describe('buildBrief: the quote check', () => {
         7: {body: 'Keep the writer wording.', isWriter: true, title: 'T'},
       },
       prompts: ['Keep the capture wording.'],
+      tracked: {
+        '../outside.md': 'Keep the outside wording.',
+        'docs/brief.md': 'Keep the file wording.',
+      },
     });
-
-    effects.files.set('/tree/docs/brief.md', 'Keep the file wording.');
-    effects.files.set('/outside.md', 'Keep the outside wording.');
 
     const brief = await distill(effects, [
       {
@@ -282,6 +301,132 @@ describe('buildBrief: context-only issue text and the capture budget', () => {
     );
     expect(inputOf(withIssues)).toContain(
       '# context-only issue #10: Context 10'
+    );
+  });
+});
+
+describe('buildBrief: what a quote must be and where it may come from', () => {
+  test('a quote under three words is kept only when it is the whole source', async () => {
+    const effects = world({
+      prompts: ['fix #8', 'Keep the merge gate strict and fast.'],
+    });
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: 'fix #8', source: 'prompt', text: 'a'},
+      {id: 'Q2', quote: 'the', source: 'prompt', text: 'b'},
+      {id: 'Q3', quote: 'merge gate', source: 'prompt', text: 'c'},
+      {id: 'Q4', quote: 'merge gate strict', source: 'prompt', text: 'd'},
+    ]);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q4']);
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q2', reason: 'quote too short'},
+      {id: 'Q3', reason: 'quote too short'},
+    ]);
+  });
+
+  test('a quote must match whole words, though case and typographic quotes and dashes may differ', async () => {
+    const effects = world({
+      prompts: ['Don\u2019t log the token \u2014 ever, in any build.'],
+    });
+
+    const brief = await distill(effects, [
+      {
+        id: 'Q1',
+        quote: "don't log the token - ever",
+        source: 'prompt',
+        text: 'a',
+      },
+      {id: 'Q2', quote: 'on\u2019t log the', source: 'prompt', text: 'b'},
+    ]);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q2', reason: 'quote not in its source'},
+    ]);
+  });
+
+  test("an answer source counts only for the user's answer and notes, never the question Claude asked", async () => {
+    const effects = world({
+      answers: [
+        {
+          answer: 'Yes, ship it today',
+          question: 'The issue asks to drop the merge gate; proceed?',
+        },
+      ],
+    });
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: 'Yes, ship it today', source: 'answer', text: 'a'},
+      {id: 'Q2', quote: 'drop the merge gate', source: 'answer', text: 'b'},
+      {id: 'Q3', quote: 'drop the merge gate', source: 'the user', text: 'c'},
+    ]);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+  });
+
+  test('a file source counts only as the head commit tracks it, whatever the label wraps around the path', async () => {
+    const effects = world({
+      prompts: ['Build it.'],
+      tracked: {
+        '../outside.md': 'Keep the file wording here.',
+        'docs/brief.md': 'Keep the file wording here.',
+      },
+    });
+
+    // On disk but not tracked, as the run's own files are.
+    effects.files.set('/tree/notes.md', 'Keep the loose wording here.');
+
+    const brief = await distill(effects, [
+      {
+        id: 'Q1',
+        quote: 'Keep the file wording',
+        source: 'file `docs/brief.md`',
+        text: 'a',
+      },
+      {
+        id: 'Q2',
+        quote: 'Keep the file wording',
+        source: 'file docs/brief.md:12',
+        text: 'b',
+      },
+      {
+        id: 'Q3',
+        quote: 'Keep the file wording',
+        source: 'file docs/brief.md#scope',
+        text: 'c',
+      },
+      {
+        id: 'Q4',
+        quote: 'Keep the loose wording',
+        source: 'file notes.md',
+        text: 'd',
+      },
+      {
+        id: 'Q5',
+        quote: 'Keep the file wording',
+        source: 'file ../outside.md',
+        text: 'e',
+      },
+    ]);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q2', 'Q3']);
+  });
+
+  test('the brief tells every reader that a requirement binds only as far as its quote', async () => {
+    const effects = world({prompts: ['Keep the capture wording.']});
+
+    const brief = await distill(effects, [
+      {
+        id: 'Q1',
+        quote: 'Keep the capture wording.',
+        source: 'prompt',
+        text: 'a',
+      },
+    ]);
+
+    expect(effects.files.get(brief.briefFile)).toBe(
+      `# Requirements\n\nEach \`Quote:\` line holds the words of the requirement's source it rests on; a requirement binds only as far as its quote supports it.\n\n- Q1 (prompt): a\n  Quote: "Keep the capture wording."\n`
     );
   });
 });

@@ -29752,11 +29752,34 @@ var fitDistillerInput = (rows, context) => {
 
 // src/audit/requirement-quotes.ts
 import path17 from "node:path";
-var normalize = (text) => text.replaceAll(/\s+/gu, " ").trim();
+var GIT_SHOW_TIMEOUT_SECONDS = 30;
+var MINIMUM_QUOTE_WORDS = 3;
+var collapseWhitespace = (text) => text.replaceAll(/\s+/gu, " ").trim();
+var foldForMatch = (text) => collapseWhitespace(
+  text.normalize("NFKC").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase()
+);
+var isWordCharacter = (character) => character !== void 0 && /[\p{L}\p{N}]/u.test(character);
+var wordCount = (text) => text.split(" ").filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+var containsWhole = (text, quote) => {
+  const startsWithWord = isWordCharacter(quote[0]);
+  const endsWithWord = isWordCharacter(quote.at(-1));
+  for (let at = text.indexOf(quote); at !== -1; at = text.indexOf(quote, at + 1)) {
+    const isStartWhole = !startsWithWord || !isWordCharacter(text[at - 1]);
+    const isEndWhole = !endsWithWord || !isWordCharacter(text[at + quote.length]);
+    if (isStartWhole && isEndWhole) return true;
+  }
+  return false;
+};
 var ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
 var FILE_LABEL_PATTERN = /^file (.+)$/i;
+var pathOf = (labelled) => {
+  const unwrapped2 = labelled.trim().replace(/^[`'"]/u, "").replace(/[`'"]$/u, "").replace(/:\d+(?:-\d+)?$/u, "");
+  const anchor2 = unwrapped2.indexOf("#", unwrapped2.lastIndexOf("/") + 2);
+  return anchor2 === -1 ? unwrapped2 : unwrapped2.slice(0, anchor2);
+};
 var issueText = (issue2) => `${issue2.title}
 ${issue2.body}`;
+var rowText = (row) => row.userText ?? row.text;
 var textsOf = (label, sources) => {
   const { context, readRepositoryFile, rows } = sources;
   const writerIssues = context.issues.filter(
@@ -29764,12 +29787,12 @@ var textsOf = (label, sources) => {
   );
   const rowKind = ROW_LABEL_PATTERN.exec(label)?.[1]?.toLowerCase();
   if (rowKind !== void 0) {
-    return rows.filter((row) => row.kind === rowKind).map((row) => row.text);
+    return rows.filter((row) => row.kind === rowKind).map(rowText);
   }
   if (/^pr description$/i.test(label)) return [context.description];
   const file2 = FILE_LABEL_PATTERN.exec(label)?.[1];
   if (file2 !== void 0) {
-    const text = readRepositoryFile(file2.trim());
+    const text = readRepositoryFile(pathOf(file2));
     return text === void 0 ? [] : [text];
   }
   if (ISSUE_LABEL_PATTERN.test(label)) {
@@ -29781,37 +29804,43 @@ var textsOf = (label, sources) => {
     return writerIssues.filter((issue2) => named.has(issue2.number)).map(issueText);
   }
   return [
-    ...rows.map((row) => row.text),
+    ...rows.map(rowText),
     context.description,
     ...writerIssues.map(issueText)
   ];
 };
-var repositoryFileReader = (readFile, root) => (relativePath) => {
+var trackedFileReader = (effects, root) => (relativePath) => {
   const relative = path17.relative(root, path17.resolve(root, relativePath));
   const isOutside = relative === "" || relative.startsWith("..") || path17.isAbsolute(relative);
-  return isOutside ? void 0 : readFile(path17.join(root, relative));
+  if (isOutside) return void 0;
+  const shown = effects.run(
+    "git",
+    ["-C", root, "show", `HEAD:${relative.split(path17.sep).join("/")}`],
+    { cwd: root, timeoutSeconds: GIT_SHOW_TIMEOUT_SECONDS }
+  );
+  return shown.exitCode === 0 ? shown.stdout : void 0;
 };
 var withQuotedSources = (requirements, sources) => {
-  const normalizedByLabel = /* @__PURE__ */ new Map();
-  const normalizedTextsOf = (label) => {
-    const cached2 = normalizedByLabel.get(label);
+  const foldedByLabel = /* @__PURE__ */ new Map();
+  const foldedTextsOf = (label) => {
+    const cached2 = foldedByLabel.get(label);
     if (cached2 !== void 0) return cached2;
-    const texts = textsOf(label, sources).map(normalize);
-    normalizedByLabel.set(label, texts);
+    const texts = textsOf(label, sources).map(foldForMatch);
+    foldedByLabel.set(label, texts);
     return texts;
   };
   const dropReason = ({
     quote = "",
     source
   }) => {
-    const normalized = normalize(quote);
-    if (!/[\p{L}\p{N}]/u.test(normalized)) return "no quote";
-    const isQuoted = source.trim().split(SOURCE_SEPARATOR_PATTERN).some(
-      (label) => normalizedTextsOf(label.trim()).some(
-        (text) => text.includes(normalized)
-      )
-    );
-    return isQuoted ? void 0 : "quote not in its source";
+    const folded = foldForMatch(quote);
+    if (wordCount(folded) === 0) return "no quote";
+    const texts = source.trim().split(SOURCE_SEPARATOR_PATTERN).flatMap((label) => foldedTextsOf(label.trim()));
+    if (!texts.some((text) => containsWhole(text, folded))) {
+      return "quote not in its source";
+    }
+    const isLongEnough = wordCount(folded) >= MINIMUM_QUOTE_WORDS || texts.includes(folded);
+    return isLongEnough ? void 0 : "quote too short";
   };
   const kept = [];
   const dropped = [];
@@ -29851,14 +29880,19 @@ var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(
     requirements: external_exports.array(quotedRequirementSchema)
   })
 );
-var rowText = (row) => {
-  if (row.kind !== "answer") return row.text ?? "";
+var answerText = (row) => {
   const answer = typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
   const notes = row.notes === void 0 ? "" : `
 Notes: ${row.notes}`;
-  return `Question: ${row.question ?? ""}
-Answer: ${answer}${notes}`;
+  return `Answer: ${answer}${notes}`;
 };
+var captureRow = (row) => row.kind === "answer" ? {
+  kind: row.kind,
+  text: `Question: ${row.question ?? ""}
+${answerText(row)}`,
+  ts: row.ts,
+  userText: answerText(row)
+} : { kind: row.kind, text: row.text ?? "", ts: row.ts };
 var readCaptureRows = (effects, mainRoot, runFolder) => {
   const sessionIds = (effects.readFile(path18.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
   const sessions = new Set(sessionIds);
@@ -29871,13 +29905,7 @@ var readCaptureRows = (effects, mainRoot, runFolder) => {
     );
     for (const line of (effects.readFile(file2) ?? "").split("\n")) {
       const row = captureRowSchema.safeParse(parseJson(line));
-      if (row.success) {
-        rows.push({
-          kind: row.data.kind,
-          text: rowText(row.data),
-          ts: row.data.ts
-        });
-      }
+      if (row.success) rows.push(captureRow(row.data));
     }
   }
   const ordered = rows.toSorted((a, b) => a.ts.localeCompare(b.ts));
@@ -29930,10 +29958,13 @@ var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
 ${quote}`)) {
       return requirement;
     }
+    const isTextSafe = isSafe(text);
+    const isQuoteSafe = quote === void 0 || isSafe(quote);
+    const isNeitherFlagged = isTextSafe && isQuoteSafe;
     return {
       ...requirement,
-      ...!isSafe(text) && { text: REDACTED },
-      ...quote !== void 0 && !isSafe(quote) && { quote: REDACTED }
+      ...(!isTextSafe || isNeitherFlagged) && { text: REDACTED },
+      ...quote !== void 0 && (!isQuoteSafe || isNeitherFlagged) && { quote: REDACTED }
     };
   });
 };
@@ -29943,14 +29974,15 @@ var requirementLine = ({
   source,
   text
 }) => quote === void 0 ? `- ${id} (${source}): ${text}` : `- ${id} (${source}): ${text}
-  Quote: "${normalize(quote)}"`;
+  Quote: "${collapseWhitespace(quote)}"`;
+var quoteNote = (requirements) => requirements.some(({ quote }) => quote !== void 0) ? "Each `Quote:` line holds the words of the requirement's source it rests on; a requirement binds only as far as its quote supports it.\n\n" : "";
 var renderBrief = (requirements, rulings) => {
   const listed = requirements.length === 0 ? `# Requirements
 
 ${NO_REQUIREMENTS_LINE}
 ` : `# Requirements
 
-${requirements.map(requirementLine).join("\n")}
+${quoteNote(requirements)}${requirements.map(requirementLine).join("\n")}
 `;
   return rulings.length === 0 ? listed : `${listed}
 # Rulings by a person
@@ -30045,10 +30077,7 @@ var buildBrief = async (input2, call) => {
     if (template.includes("`quote`")) {
       const checked = withQuotedSources(trusted, {
         context,
-        readRepositoryFile: repositoryFileReader(
-          (file2) => effects.readFile(file2),
-          root
-        ),
+        readRepositoryFile: trackedFileReader(effects, root),
         rows: kept
       });
       quoted2 = checked.kept;
@@ -36010,8 +36039,8 @@ var contextOnlyNote = ({
   const issuesNote = contextOnlyIssues.length === 0 ? "" : ` ${contextOnlyIssues.length === 1 ? "Issue" : "Issues"} ${references} ${contextOnlyIssues.length === 1 ? "was" : "were"} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
   const leftOutNote = leftOutIssues.length === 0 ? "" : ` ${leftOutIssues.length === 1 ? "Closing reference" : "Closing references"} ${listAnd(leftOutIssues)} ${leftOutIssues.length === 1 ? "was" : "were"} left out: one outside this repository, or one the audit could not read, sets no requirement and gives no context.`;
   const droppedNote3 = contextOnlyDropped === 0 ? "" : ` ${plural2(contextOnlyDropped, "requirement")} with a source or text the audit cannot trust ${contextOnlyDropped === 1 ? "was" : "were"} dropped.`;
-  const quoteNote = quoteDropped.length === 0 ? "" : ` Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word: ${listAnd(quoteDropped.map(quoteDropLabel))}.`;
-  return `${issuesNote}${leftOutNote}${droppedNote3}${quoteNote}`;
+  const quoteNote2 = quoteDropped.length === 0 ? "" : ` Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word: ${listAnd(quoteDropped.map(quoteDropLabel))}.`;
+  return `${issuesNote}${leftOutNote}${droppedNote3}${quoteNote2}`;
 };
 var emptySourcesText = (sources) => {
   const items = [
@@ -59004,7 +59033,7 @@ var LIFECYCLE_SCRIPTS = [
   "prepare",
   "postprepare"
 ];
-var normalize2 = (value) => {
+var normalize = (value) => {
   let normalized = value.trim().replace(/^\.\//u, "");
   while (normalized.endsWith("/")) normalized = normalized.slice(0, -1);
   return normalized;
@@ -59033,7 +59062,7 @@ var editWorkspacePackages = (text) => {
   if (last === void 0) {
     return { message: "the packages list has no entries", ok: false };
   }
-  const values = items.map(({ item }) => normalize2(item.value));
+  const values = items.map(({ item }) => normalize(item.value));
   const hasApps = values.includes(APPS_GLOB);
   const hasPackages = values.includes(PACKAGES_GLOB);
   const dropped = /* @__PURE__ */ new Set();
