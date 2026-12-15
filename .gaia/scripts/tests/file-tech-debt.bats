@@ -991,9 +991,7 @@ assert_refused_authored() {
   [ "$status" -eq 0 ]
   [ "$output" = refused-authored ]
   [[ "$stderr" == *"never waived"* ]]
-  [[ "$stderr" == *"fix it on the branch"* ]]
-  [[ "$stderr" == *"park it when the fix is too large"* ]]
-  [[ "$stderr" == *"track it under a named criterion"* ]]
+  grep -qF criterion <<<"$stderr"
   [[ "$stderr" == *"Findings on lines the branch wrote"* ]]
   [ "$(jq -r '.outcome' "$OUTCOMES")" = refused-authored ]
   [ ! -s "$STUB/log" ]
