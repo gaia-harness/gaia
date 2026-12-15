@@ -1,0 +1,1159 @@
+[
+  {
+    "id": "L001",
+    "pr": 4145,
+    "file": ".claude/skills/gaia/references/pr-review.md",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "agree",
+    "occurrences": [
+      {
+        "run": "2026-12-11T10-59-26.400Z",
+        "line": 143,
+        "severity": "Major",
+        "step": "review",
+        "summary": "The sanctioned way through for a commit after the review (an audit re-run) cannot finish the documented PR review procedure. Step 7 says to run `pr-review-gate.sh check --out-of-scope` 'always before gh pr merge', that the merge hook 'refuse[s] until it passes', and unattended runs 'merge only once `pr-review-gate.sh check` passes' (line 156). But `.gaia/scripts/pr-review-gate.sh` check (lines 129-142) calls `pr_review_verdict` only and never reads the driver's clean record, so it keeps failing with 'commits after the review' after the audit ends clean. Its refusal also does not name `gaia audit run` (Q11 parity), and `gaia wiki chain finish` (chain.ts) gates on the same check, so a wiki-chain PR with a later commit has no way through. Fix: have `pr-review-gate.sh check` accept the driver's clean record for the current head the way the hook does, name the audit in its 'commits after the review' refusal, and correct the step 7 and unattended text (Q15)."
+      }
+    ]
+  },
+  {
+    "id": "L002",
+    "pr": 4145,
+    "file": ".gaia/cli/src/audit/distiller-input.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-11T14-03-14.475Z",
+        "line": 91,
+        "severity": "Major",
+        "step": "review",
+        "summary": "capRows charges each row at least one whole read check (30 characters), however short the row, while the renderer adds a check only once a run reaches 4,000 characters or 1,000 lines across rows. With many short capture rows the budget fills early, and the oldest rows (often the original task statement) are dropped when they would have fit. Fix: charge checks on running totals (e.g. floor of cumulative characters/4000 plus cumulative lines/1000), or sum the fractional cost per row and take the ceiling once."
+      }
+    ]
+  },
+  {
+    "id": "L003",
+    "pr": 4145,
+    "file": ".gaia/scripts/pr-review-gate.sh",
+    "label": "not-real",
+    "status": "maintainer",
+    "occurrences": [
+      {
+        "run": "2026-12-11T15-07-28.947Z",
+        "line": 110,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "When the merge hook's record-check file is missing, `check` may exit 1 with a misleading 'does not pass the record check' line instead of exit 2 ('cannot load'). `driver_record_clears` does `. \"$script_directory/../../.claude/hooks/pr-merge-audit-check-binding.sh\" || exit 3`, but this repo's own `pr-review-record.sh` header says a failed source under bash 3.2 ends the shell before any `||` runs, so the `exit 3` may never be reached on macOS. Fix: test the file first (`[ -f \"$binding\" ] || exit 3`) before sourcing it, as pr-review-record.sh does."
+      }
+    ]
+  },
+  {
+    "id": "L004",
+    "pr": 4145,
+    "file": ".gaia/scripts/pr-review-gate.sh",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-11T12-23-53.789Z",
+        "line": 168,
+        "severity": "Major",
+        "step": "review",
+        "summary": "`pr-review-gate.sh check` passes a complete review even when the driver's clean record for that head fails the merge hook's own record check. On a complete review the check only reads the record's `verdict` and exits 0 if it says clean. The hook does more: a clean record sends it to the full check of `pr`, `head`, `base` and `driver`, and it denies if any of those fail. So the check and the hook disagree, which breaks Q27 (\"must apply the merge hook's own record check\"). A second, smaller gap: when the review is incomplete and the head's record is parked, the check prints the commits-after-the-review reason, while the hook names the parked verdict. Fix: when the review passes and a record exists, run `driver_record_clears` on it too (any record there must clear, not just say clean). When the review fails and the record is not clean, print the record's verdict the way the hook does."
+      }
+    ]
+  },
+  {
+    "id": "L005",
+    "pr": 4148,
+    "file": ".gaia/tests/hooks/autonomy-gate-guarded-spellings.bats",
+    "label": "not-real",
+    "status": "adjudicated",
+    "occurrences": [
+      {
+        "run": "2026-12-11T04-08-42.371Z",
+        "line": 312,
+        "severity": "Major",
+        "step": "review",
+        "summary": "The test for the former joined-paren crash cannot fail if the crash comes back. It checks only `denied`, and a crashed scan child (non-zero status) is turned into deny_unverified by bash_gate_within_deadline, the same verdict as the deliberate _GAIA_AUTONOMY_UNREAD rule (the `*Q*` case). The 'could not verify' loops at lines 184 and 276 have the same blind spot: a crash, or the 6 s deadline under load, gives the same reason text. Fix: run the arm directly (source the libraries, call gaia_autonomy_bash_gate) and assert exit 0 with _GAIA_AUTONOMY_UNREAD=1, or make the gate report a crashed scan in a different way."
+      }
+    ]
+  },
+  {
+    "id": "L006",
+    "pr": 4150,
+    "file": ".claude/hooks/block-secrets-write.sh",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-12T04-15-27.577Z",
+        "line": 97,
+        "severity": "Major",
+        "step": "review",
+        "summary": "Q8 says the reads that feed a check in block-secrets-write.sh and block-pr-reviewer-audit-read.sh must not depend on a here-string, but three still do. They are the content read here (`jq ... <<<\"$payload\"`) and the `confirmed_type` and Glob `pattern` reads at block-pr-reviewer-audit-read.sh:89 and :334. A failed read now refuses (exit 2), so a denied call stays denied. But bash 3.2 writes every here-string to a temp file, so on stock macOS bash with TMPDIR not writable or full, every Edit/Write/MultiEdit and every pr-reviewer call is refused rather than checked. Fix: feed these jq calls by pipe or process substitution (`printf '%s' \"$payload\" | jq ...`), as lib/hook-payload.sh already does."
+      }
+    ]
+  },
+  {
+    "id": "L007",
+    "pr": 4150,
+    "file": ".gaia/tests/hooks/block-worktree-path-mismatch.bats",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-12T04-15-27.577Z",
+        "line": 564,
+        "severity": "Major",
+        "step": "review",
+        "summary": "Q5 requires a case in each of the four guards' own suites that fails against main's hook. block-worktree-path-mismatch.bats has none: its only change copies lib/hook-payload.sh into the staged lib directory, and every case still passes against main's hook. The refusal is pinned only in hook-payload-fail-closed.bats. Fix: add a case to block-worktree-path-mismatch.bats that sends an unreadable payload (truncated JSON, or a NUL in file_path) and asserts exit 2 plus the 'cannot read this call's hook payload' line."
+      }
+    ]
+  },
+  {
+    "id": "L008",
+    "pr": 4150,
+    "file": ".gaia/tests/hooks/hook-no-temp-file.bats",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-11T09-23-55.350Z",
+        "line": 30,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "The four block-pr-reviewer-audit-read rows can't fail for the code they claim to pin. The payload is about 70KB, so the hook's `agent_type` read (`jq ... <<<\"$payload\"`, line 89) needs a here-string temp file. Under `ulimit -f 0` that read fails, `gaia_hook_payload_refuse` exits 2, and `is_refused` accepts any exit 2. Reverting the swaps in `lexical_paths`, `first_audit_token` or `check_state_access` back to here-strings would leave the test green. Two more rows are pinned only by other branches: the `-c core.hooksPath` row is denied by `parse_git_globals` before the changed grep at block-no-verify.sh:222, and the `--no-preserve-root /` row is still denied by the `/` operand arm if that grep regresses. Fix: arm the limit after the confirmation read (the BASH_ENV DEBUG-trap approach the secrets suite uses), require a deny decision for these rows, and pick rows that only the changed line can deny."
+      },
+      {
+        "run": "2026-12-12T04-15-27.577Z",
+        "line": 31,
+        "severity": "Major",
+        "step": "review",
+        "summary": "The four block-pr-reviewer-audit-read rows pass whether or not that hook's reads stopped using here-strings. With the file-size limit in place, the hook's `confirmed_type` jq read (block-pr-reviewer-audit-read.sh:89) still uses `<<<\"$payload\"`. The ~70 KB payload forces a temp file on every bash version, so that read fails, the hook refuses with exit 2, and `is_refused` counts exit 2 as a pass. None of the `first_audit_token`, `lexical_paths` or `check_state_access` code these rows claim to cover ever runs. Fix: switch the limit on only after the `confirmed_type` read (the BASH_ENV/DEBUG-trap approach block-secrets-write.bats uses), require a deny JSON rather than any exit 2 for these rows, or make the `confirmed_type` read stop using a here-string."
+      },
+      {
+        "run": "2026-12-12T04-15-27.577Z",
+        "line": 30,
+        "severity": "Major",
+        "step": "review",
+        "summary": "On a pull request, CI's change-scoped bats legs will never select this suite. The rows name hooks without the extension (`block-rm-rf`, `block-no-verify`, ...) and build the path as `$HOOKS/$hook.sh`. bats-suites-for-change.sh selects a suite only when it contains a changed file's basename (`block-rm-rf.sh`), and none of block-rm-rf.sh, block-no-verify.sh, block-pattern-kill.sh, block-sensitive-read.sh or block-pr-reviewer-audit-read.sh appears in the file. The suite is not marked whole-tree, so it runs only on push-to-main and manual full runs. Fix: write each row with its `.sh` basename, or tag the test whole-tree."
+      }
+    ]
+  },
+  {
+    "id": "L009",
+    "pr": 4150,
+    "file": ".gaia/tests/hooks/hook-no-temp-file.bats",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-11T20-13-19.517Z",
+        "line": 302,
+        "severity": "Major",
+        "step": "review",
+        "summary": "Q9 asks to re-create the test over all 27 deny sites. The jq-cannot-print tests reach 19 of them, and 8 have no case. Fix: add failing-jq rows for each uncovered site, shown failing against the code before the fix."
+      }
+    ]
+  },
+  {
+    "id": "L010",
+    "pr": 4150,
+    "file": ".gaia/tests/hooks/hook-payload-fail-closed.bats",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-12T04-15-27.577Z",
+        "line": 213,
+        "severity": "Major",
+        "step": "review",
+        "summary": "Q12 and Q7 require the suite to show each advisory hook still exits 0 with no output on an unreadable payload. Only classify-git-command.sh is tested. capture-gh-artifact.sh, debt-sentinel-touch.sh, issue-claim-release.sh and pr-merge-cost.sh have no case. Fix: run the advisory assertion over all five hooks in a table, each with a payload that gets past that hook's own prefilter."
+      }
+    ]
+  },
+  {
+    "id": "L011",
+    "pr": 4161,
+    "file": ".gaia/cli/src/audit/review-scope.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-12T12-30-57.537Z",
+        "line": 96,
+        "severity": "Major",
+        "step": "review",
+        "summary": "On some machines every fix review in a full audit becomes a whole-branch review. As far as I recall, `git --attr-source` arrived in git 2.42 (please verify), but the toolchain floor is 2.40. Any binary file in a shown path also makes `writeReviewScope` return undefined, and `fixReviewRange` then falls back to `wholeBranch` instead of the old `before...after` range. Fix: when the scope cannot be written, use the plain fix range, not the whole branch. Gate `--attr-source` on the git version, or log once that delta tiers are off."
+      }
+    ]
+  },
+  {
+    "id": "L012",
+    "pr": 4161,
+    "file": ".gaia/cli/src/audit/review-scope.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-12T11-29-12.560Z",
+        "line": 170,
+        "severity": "Major",
+        "step": "review",
+        "summary": "Findings a run leaves standing are dropped from the record, so the next delta run never re-checks them. `isRecheckable` keeps only `open` and `fixed` outcomes. But `settleLeftovers` turns every open finding into `recorded` at the end of every flow, and PR-review Minors and protected-path findings are `recorded`/`polish`/`protected` from the start. Fix: carry `recorded`, `polish` and `protected` non-security findings into the record's `findings` (and into `recheckRunFindings`)."
+      }
+    ]
+  },
+  {
+    "id": "L013",
+    "pr": 4161,
+    "file": ".gaia/cli/src/audit/review.ts",
+    "label": "not-real",
+    "status": "agreed",
+    "occurrences": [
+      {
+        "run": "2026-12-12T12-30-57.537Z",
+        "line": 238,
+        "severity": "Major",
+        "step": "review",
+        "summary": "`absorbReReport` matches a re-report on `id` alone, so a new finding that reuses an existing id is dropped. The filter returns false unless the entry flags security in another file. The reopened original also keeps its stale summary and line, so the next fixer gets the old description. Fix: treat an entry as a re-report only when its id and file match the original; otherwise add it as new. Record the re-report's summary in the original's notes."
+      }
+    ]
+  },
+  {
+    "id": "L014",
+    "pr": 4161,
+    "file": ".gaia/cli/src/audit/scoped-review.ts",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-12T12-30-57.537Z",
+        "line": 75,
+        "severity": "Major",
+        "step": "review",
+        "summary": "Once the run holds a security finding, a fix that touches a protected or enforcement path no longer gets a whole-branch re-review. `fixReviewRange` returns the plain fix range before it reads the fix paths, and the same early return covers a merge base without `review-delta.md`. Audit Driver.md states this behavior as designed. Fix: check `fullAuditReasons` on the fix paths before the security/prompt early return, and return `wholeBranch` when any reason applies."
+      }
+    ]
+  },
+  {
+    "id": "L015",
+    "pr": 4161,
+    "file": ".gaia/cli/src/audit/tier-paths.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-12T11-29-12.560Z",
+        "line": 85,
+        "severity": "Major",
+        "step": "review",
+        "summary": "With `color.ui=always` in the user's git config, a wiki page named by an instruction file can take the prose tier. The instruction-mention `git grep` runs without `--no-color`, so colour codes wrap each `wiki/` match, and `mentions.includes(file)` then never matches the page path. The shell twin in audit-scope.sh passes `--no-color` and `-c grep.lineNumber=false`, and writeReviewScope also passes `--no-color`. Fix: add `--no-color` (and ideally `-c color.ui=never`) to this git grep, plus a test with colour forced on."
+      }
+    ]
+  },
+  {
+    "id": "L016",
+    "pr": 4161,
+    "file": ".gaia/cli/src/audit/tier.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "agree",
+    "occurrences": [
+      {
+        "run": "2026-12-12T16-07-48.988Z",
+        "line": 195,
+        "severity": "Major",
+        "step": "review",
+        "summary": "A rerun on a head that already has a record can lose that record's standing findings and publish clean. `findSeed` skips any record whose `head` equals HEAD and falls back to an older record, so the newer run's left-standing findings are never re-checked, and code before the older seed is never re-reviewed. Fix: when this PR's newest reviewed record is on HEAD (or any newer skipped record carries findings), plan `full`, or hand that record's findings to the re-check."
+      }
+    ]
+  },
+  {
+    "id": "L017",
+    "pr": 4161,
+    "file": ".gaia/cli/src/audit/tier.ts",
+    "label": "not-real",
+    "status": "agreed",
+    "occurrences": [
+      {
+        "run": "2026-12-12T12-30-57.537Z",
+        "line": 249,
+        "severity": "Major",
+        "step": "review",
+        "summary": "If the merge base's path-classes.json has no `instruction` key, the prose tier treats instruction prose as plain Markdown. `readPathClasses` returns `instruction: parsed.data.instruction ?? []`, and `planTier` only rejects a legacy or unreadable file. With no globs, `instructionProseFor` matches nothing and `instructionWikiMentions` returns '', so no file and no named wiki page counts as instruction. Fix: when `instruction` is absent, plan `full` (or treat every file as instruction prose)."
+      }
+    ]
+  },
+  {
+    "id": "L018",
+    "pr": 4164,
+    "file": ".github/workflows/audit-ci-tests.yml",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-12T05-38-45.405Z",
+        "line": 328,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "The new suite asserts what `.gaia/audit/prompts/challenger.md` and `judge.md` say, but no bats filter in this workflow matches `.gaia/audit/prompts/**`; the only `.gaia/audit` entry is `path-classes.json`. A pull request that edits only those prompts does not start the bats legs, so the suite does not run before merge. Fix: add `.gaia/audit/prompts/**`, or at least the two prompt files, to the `scoped` filter."
+      }
+    ]
+  },
+  {
+    "id": "L019",
+    "pr": 4166,
+    "file": ".gaia/tests/hooks/autonomy-clearance.bats",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-12T09-01-37.319Z",
+        "line": 28,
+        "severity": "Major",
+        "step": "review",
+        "summary": "The test for the `P=$P` fix only calls `_gaia_autonomy_expand` directly, but a command through the gate does reach the loop, so Q8 asks for a gate-level test. Before the fix, `P=$P; ls $P` misses the clearance (its value names an assigned name), binds P to `$P`, and loops until the 6 s scan deadline denies it; commit 3e5d62fa6 says as much. With the fix the direct test passes, but without it the test hangs, because no BATS_TEST_TIMEOUT is set, so it never fails first. Fix: add a gate case in autonomy-gate.bats (switch on, `bash_call 'P=$P; ls $P'`, expect silent; and `P=$P; echo x > $P`, expect the could-not-verify deny), and put a time bound on the direct case so it fails instead of hanging."
+      }
+    ]
+  },
+  {
+    "id": "L020",
+    "pr": 4176,
+    "file": ".gaia/cli/src/audit/__tests__/run-security.test.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-12T20-03-11.101Z",
+        "line": 189,
+        "severity": "Major",
+        "step": "review",
+        "summary": "Several tracked-file tests now pass without testing what they name. The new per-head cache (`listedAtHead`, review.ts:183) returns the first listing whenever HEAD has not moved, and these fakes always answer `rev-parse HEAD` with the same sha. So the second listing never runs in the cases 'the file leaves the listing', 'ls-files fails on a later add' and 'the diff fails on a later add' (line 189), or in both cases of 'keeps one key for a file once $name' (line 1382). Fix: move HEAD between the two adds in these fakes, as the timeout tests already do with `head = 'e'.repeat(40)`."
+      }
+    ]
+  },
+  {
+    "id": "L021",
+    "pr": 4177,
+    "file": ".claude/hooks/autonomy-sweep.sh",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T03-15-37.388Z",
+        "line": 84,
+        "severity": "Major",
+        "step": "review",
+        "summary": "With the switch off, the gate and the sweep often get no fast exit. They skip only when the switch file is absent, but the wiki's own 'Off' command and its 'Set a usage line' command leave .gaia/local/protected/autonomy.json in place. With the file present and the switch off, every tool call reads the payload, sources jq-availability, hook-payload, autonomy-lib (which loads main-root-lib and safe-read) and exclusive-lock-lib, runs jq and git, and only then exits on autonomy_active. The same holds in autonomy-gate.sh:54 and autonomy-session-start.sh. Fix: make the fast exit read the file cheaply (for example, no `\"enabled\": true` in its bytes means exit), or have the Off command remove the switch fields' file. Add a cost test with an off file that is still present."
+      }
+    ]
+  },
+  {
+    "id": "L022",
+    "pr": 4177,
+    "file": ".claude/hooks/autonomy-sweep.sh",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T02-12-22.543Z",
+        "line": 360,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "When the sweep cannot load jq-availability.sh, it refuses every call except Read/Grep/Glob, including `git merge --abort` and the park command. The header (lines 268-271) says the bare abort gets through whenever a library the sweep needs will not load, and `load()` and `unresolved_checkout` both let it through, but this one load path skips `park_call`/`abort_call`. Fix: in that `|| { ... }` block, add `park_call && exit 0; abort_call && exit 0` before `refuse_plain`, and add jq-availability.sh to the 'library the trusted tree cannot load' test (autonomy-sweep.bats:1897)."
+      }
+    ]
+  },
+  {
+    "id": "L023",
+    "pr": 4177,
+    "file": ".claude/hooks/autonomy-sweep.sh",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T04-25-37.978Z",
+        "line": 417,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "The park command the hooks print may not be recognised, so a held run cannot park. PARK_SCRIPT is built with `printf '%q'` (line 364, and line 182 of autonomy-gate.sh). For a path with non-ASCII bytes, %q can print ANSI-C quoting such as `$'/Users/Jos\\303\\251/...'`, likely in a C or POSIX locale, which headless and scheduled runs often have. park_command_is never decodes `$'...'` for the script word, so the printed command does not match _sweep_park_path. plain_arguments does handle `$'...'`, but only for the arguments after the script. Fix: let park_command_is decode `$'...'` the way plain_arguments does, or quote the script path with single quotes instead of %q. Add a test that a held run in a non-ASCII path, under LC_ALL=C, can run the printed park command."
+      }
+    ]
+  },
+  {
+    "id": "L024",
+    "pr": 4177,
+    "file": ".claude/hooks/autonomy-sweep.sh",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T03-15-37.388Z",
+        "line": 505,
+        "severity": "Major",
+        "step": "review",
+        "summary": "The first call of an epoch records every worktree inside one PreToolUse hook with a 10 s timeout, and nothing is kept if it is killed. A repository with many worktrees can exceed the timeout on every call, so the run is refused forever with Claude Code's generic timeout message and never parks. A second session waiting on the baseline lock gives up after 5 s (lock_take) and parks for no reason. Fix: record trees one at a time and keep the progress, or move the epoch build out of the hook's critical path. Make a lock wait or a timed-out build park with the sweep's own message, and bound the build against the hook timeout."
+      }
+    ]
+  },
+  {
+    "id": "L025",
+    "pr": 4177,
+    "file": ".claude/hooks/autonomy-sweep.sh",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T03-15-37.388Z",
+        "line": 591,
+        "severity": "Major",
+        "step": "review",
+        "summary": "Merging or rebasing main parks the run whenever both sides touched the same protected file. For an auto-merged file, the merge commit differs from both parents, so `git log -- path` lists it. Its `git show -p` is a dense combined diff that hides hunks taken whole from one side, so patch-id prints nothing and the commit is never matched. A rebased branch commit whose diff context changed because main edited nearby lines gets a new patch-id that matches nothing. Both are marked UNEXPLAINED, the file is restored to the pre-merge content and the commit is held. Fix: explain a merge commit whose tree for the path equals a clean `git merge-tree` of its parents, where every parent is explained. Compare rebased commits by a context-free key, or by the result of merge-tree replaying the original commit."
+      }
+    ]
+  },
+  {
+    "id": "L026",
+    "pr": 4177,
+    "file": ".claude/hooks/autonomy-sweep.sh",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T04-25-37.978Z",
+        "line": 1252,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A human cannot accept a held commit the way the refusal says to. The refusal says to run `git update-ref -d refs/gaia/autonomy-held/<commit>`, but nothing records that the human accepted it. Within the same epoch the next sweep still finds the commit unexplained, so commit_report creates the ref again, the file is restored to the baseline again and the run parks again. Fix: record the acceptance (for example a refs/gaia/autonomy-accepted/<commit> ref that commits_explained treats as explained and commit_report skips), or reword the instruction to say acceptance only takes effect in a new epoch (switch off and on)."
+      }
+    ]
+  },
+  {
+    "id": "L027",
+    "pr": 4177,
+    "file": ".claude/hooks/autonomy-sweep.sh",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T03-02-19.427Z",
+        "line": 1280,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A merge, rebase, cherry-pick or revert the human left conflicted on a protected path before switch-on parks every lane on every call. sweep_once collects the conflicted paths (lines 1280-1283) whenever an operation is in progress and report() holds the run, without checking the baseline. Because worktree sessions also sweep the main checkout at PreToolUse and Stop, a paused human merge in main parks every unattended worktree lane, and parks it again after each park, until a human resolves it. This breaks Q4 (the human's uncommitted protected work at switch-on survives and parks nothing). Fix: do not park when the conflicted path is in the epoch baseline as dirty with the same disk and index state, or record the in-progress operation in the baseline and exempt it."
+      }
+    ]
+  },
+  {
+    "id": "L028",
+    "pr": 4177,
+    "file": ".claude/hooks/autonomy-sweep.sh",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "higher",
+    "occurrences": [
+      {
+        "run": "2026-12-14T00-32-08.775Z",
+        "line": 1348,
+        "severity": "Major",
+        "step": "review",
+        "summary": "A human's uncommitted protected work recorded in the baseline is silently given up once HEAD has moved since the baseline, which breaks Q7. In sweep_once, a path absent from `changed` whose disk content equals HEAD's but not the baseline's reaches the clause `[ \"$current\" = \"$head_entry\" ] && [ \"$current\" != \"$trusted\" ]`. Then `explained` returns 0, because no commit in the range touches the path. trusted becomes head_entry, and nothing is restored, held or reported. Fix: when the baseline holds a dirty entry for the path and no commit touches it, keep the baseline as trusted, so a discard is restored like any other change. If a stash, rebase and pop sequence has to pass, allow it only while a stash or operation is in progress."
+      }
+    ]
+  },
+  {
+    "id": "L029",
+    "pr": 4177,
+    "file": ".gaia/tests/helpers/autonomy-gate-tree.sh",
+    "label": "real",
+    "status": "maintainer",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T03-15-37.388Z",
+        "line": 97,
+        "severity": "Major",
+        "step": "review",
+        "summary": "The cost tests were changed from median wall time to mean CPU time in a review-fix commit (d90898da4), so the 250 ms, 200 ms and 3 s bounds no longer bound the latency a call waits. CPU time leaves out the sweep's `sleep 0.3` in settled(), the up-to-5 s lock waits and git's I/O waits, so a sweep that blocks for seconds still passes. Q19 says the bounds must hold on Linux CI and must not be re-pinned to make them pass; changing what is measured re-pins them. Fix: keep a wall-time bound (median of runs, on a dedicated shard as PINNED_AUTONOMY_GATE already provides) for the 250 ms Bash-call ceiling, and keep CPU time only as an extra check."
+      }
+    ]
+  },
+  {
+    "id": "L030",
+    "pr": 4177,
+    "file": ".githooks/pre-commit",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T09-42-01.858Z",
+        "line": 22,
+        "severity": "Major",
+        "step": "review",
+        "summary": "The commit check runs before `cli-autobundle.sh` (line 52), which rebuilds and stages `.gaia/cli/gaia`. That bundle is now a protected root entry. So the protected change it stages is never checked, and a commit plus push in one call ships it before any sweep sees it. Fix: run `autonomy-sweep.sh --commit-check` after every step that stages files (after the autobundle and the labels arm), or run it again at the end of the hook."
+      }
+    ]
+  },
+  {
+    "id": "L031",
+    "pr": 4186,
+    "file": ".gaia/cli/src/audit/fixer-calls.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T07-48-15.295Z",
+        "line": 105,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A restarted fixer is now told not to declare helper files the security writer created, but those files are never declared anywhere else, so the round is refused"
+      }
+    ]
+  },
+  {
+    "id": "L032",
+    "pr": 4186,
+    "file": ".gaia/cli/src/audit/fixer-calls.ts",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T07-48-15.295Z",
+        "line": 112,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A gate failure in a helper file the writer created now cannot be repaired when the fixer has no session. gateWithRepairs (fix.ts:147) sends a failure to the wri"
+      }
+    ]
+  },
+  {
+    "id": "L033",
+    "pr": 4186,
+    "file": ".gaia/cli/src/audit/result-carry.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T07-48-15.295Z",
+        "line": 19,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "An earlier call's disposition can override the restarted fixer's own. carryResult merges results using member+finding_class+path+line, but applyDispositions (fi"
+      }
+    ]
+  },
+  {
+    "id": "L034",
+    "pr": 4186,
+    "file": ".gaia/cli/src/audit/result-carry.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T07-48-15.295Z",
+        "line": 53,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A changed path with a non-ASCII character in its name is dropped from the carried-over result, and writer paths with such names are recorded in quoted form. The"
+      }
+    ]
+  },
+  {
+    "id": "L035",
+    "pr": 4186,
+    "file": ".gaia/cli/src/audit/result-carry.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T07-48-15.295Z",
+        "line": 78,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "The carry-over can put back a reverted path that the restarted call had corrected. changed_paths are filtered to paths still changed, but earlier reverted_paths"
+      }
+    ]
+  },
+  {
+    "id": "L036",
+    "pr": 4186,
+    "file": ".gaia/manifest.json",
+    "label": "real",
+    "status": "maintainer",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T07-48-15.295Z",
+        "line": 242,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "The ship decisions for the two new prompts are still not recorded the way distribution-vet requires. The branch has no chore(manifest) commit, and no commit body has a ship line for fixer-restart.md or security-writer-restart.md. Both entries landed inside fix(audit) commits (dcc2d6454, f1a587c3f). Fix: add a `chore(manifest): answer distribution for ...` commit whose body has `ship .gaia/audit/prompts/fixer-restart.md | considered category <N>, or none | <reason>`, and the same line for security-writer-restart.md."
+      }
+    ]
+  },
+  {
+    "id": "L037",
+    "pr": 4191,
+    "file": ".gaia/audit/prompts/fixer.md",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "agree",
+    "occurrences": [
+      {
+        "run": "2026-12-13T11-18-35.237Z",
+        "line": 6,
+        "severity": "Major",
+        "step": "review",
+        "summary": "The narrowed fixer prompt says nothing about entries that have no budget. Every fix, CI and final-gate repairs included, is told to 'Change only each entry's own file, its tests and its direct callers' and to answer cannot_fix 'scope:' when it needs more. A CI entry's path is a check name and a final-gate entry has no path, so the prompt steers the fixer to the scope answer that parks (see the tooWide finding). Fix: state in fixer.md that an entry whose path is a CI check name, a final-gate step or a held-out security test has no scope budget, or omit the budget line for those fixes."
+      }
+    ]
+  },
+  {
+    "id": "L038",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/accept.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "agree",
+    "occurrences": [
+      {
+        "run": "2026-12-13T14-42-02.487Z",
+        "line": 214,
+        "severity": "Major",
+        "step": "review",
+        "summary": "An accept of one finding can settle a different finding that later takes the same id. `isAcceptedFinding` matches on id and file only (no summary), but a full run numbers ids from 1 again; `isSameFinding`'s own comment in this file says 'a later run reuses an id (`review#1`) for another finding'. `adoptCarried` (re-report.ts:88) and `parkOnStanding` (leftover-settle.ts:100) use it to keep a carried scope-exceeded finding unretried and unparked. Fix: match the accept on content too (summary, or a stable key written into the record), or only accept matches from the head and run that parked on that finding."
+      }
+    ]
+  },
+  {
+    "id": "L039",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-budget.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T11-18-35.237Z",
+        "line": 100,
+        "severity": "Major",
+        "step": "review",
+        "summary": "A declared rename brings into budget every file in the repository that contains the old name as a word anywhere. The fixer prompt asks for every rename to be listed in `renamed`, so renaming a common local identifier opens almost the whole tree, and the fix is no longer bounded (Q6). Fix: limit the rename sweep to files that named the finding's file before the fix, or require the old name to be an export of the finding's file."
+      }
+    ]
+  },
+  {
+    "id": "L040",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-budget.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T11-18-35.237Z",
+        "line": 108,
+        "severity": "Major",
+        "step": "review",
+        "summary": "A final-gate repair has no scope budget at all. Its finding is a Major with file '', and `hasBudget` excludes every finding with an empty file, so `overruns` returns [] and the repair may change any file. Requirement Q8 asks for a budget on every Critical and Major fix, and Q11 exempts only CI failures and held-out security tests. Fix: give final-gate repairs a budget (for example the files the failing step's log names, or the branch's changed files), or add the exemption to the brief, the wiki and fixer.md."
+      }
+    ]
+  },
+  {
+    "id": "L041",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-budget.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "agree",
+    "occurrences": [
+      {
+        "run": "2026-12-13T11-18-35.237Z",
+        "line": 208,
+        "severity": "Major",
+        "step": "review",
+        "summary": "A CI, final-gate or held-out security-test fix that the fixer returns as `cannot_fix` with a reason starting `scope:` parks the run as scope-exceeded, though these findings have no budget. `tooWide` checks only isCriticalOrMajor, disposition and the reason prefix, and never `hasBudget`, so the scope abandon path applies to the CI (Critical), final-gate (Major, file '') and `security-test-N` (Major) findings that Q11 exempts. Fix: add `hasBudget(finding)` to the `tooWide` predicate, and add a test for a CI entry returned `scope:`."
+      },
+      {
+        "run": "2026-12-13T11-18-35.237Z",
+        "line": 179,
+        "severity": "Major",
+        "step": "review",
+        "summary": "When an unbudgeted finding shares a fix with a budgeted one, the unbudgeted finding's repair is charged to the budgeted finding, which then parks scope-exceeded. `isUnbudgetedOwn` accepts a path only when it equals the unbudgeted finding's own file or is named by it, but a held-out security test's file is the test, while its repair is in code. So the path falls through to `owners = budgeted` and overruns. `fixReview` passes `confirmedFindings(context.state.findings)`, which includes held-out `security-test-N` Majors, so the two kinds really are mixed. Fix: treat a path claimed by an unbudgeted entry's changed_paths as in budget, and charge only unclaimed paths to budgeted findings."
+      },
+      {
+        "run": "2026-12-13T19-41-48.570Z",
+        "line": 192,
+        "severity": "Major",
+        "step": "review",
+        "summary": "A Critical or Major fix can change files outside its budget without the check noticing. If no budgeted entry claims a path but an unbudgeted finding in the same fix does (a held-out `security-test-*` finding, or one whose text names the path), `isUnbudgetedOwn` skips the budget check for that path entirely. Fix: count an unbudgeted claim as covering a path only when no budgeted finding also lists it, or charge any unbudgeted claim in a mixed fix to the budgeted findings."
+      },
+      {
+        "run": "2026-12-13T20-42-43.506Z",
+        "line": 193,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A held-out security test's repair can park a valid fix as `scope-exceeded`, though Q12 says held-out tests have no budget. In `overruns`, `isUnbudgetedOwn` only counts an unbudgeted target's claim when no budgeted entry also claims the path (`claimants.length === 0`). So a file the fixer lists under both the held-out test's entry and a review Major's entry is charged to the Major's budget. Fix: let an unbudgeted target's claim, file or naming clear the path whatever the budgeted entries list."
+      }
+    ]
+  },
+  {
+    "id": "L042",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-budget.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T11-18-35.237Z",
+        "line": 266,
+        "severity": "Major",
+        "step": "review",
+        "summary": "A fix can park as scope-exceeded over a file it no longer changes. `checkFixBudget` checks `declaredPaths(session)`, which includes `reverted_paths` and any path listed in changed_paths, whether or not the tree still holds a change there. fixer-verifier.md tells the fixer to 'rewrite {{RESULT}} with every path you changed or reverted declared', so an out-of-budget edit the fixer already undid still parks the fix. Fix: check only paths that differ from HEAD (tracked changes plus untracked files), excluding revertedPaths."
+      }
+    ]
+  },
+  {
+    "id": "L043",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-companions.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T14-42-02.487Z",
+        "line": 108,
+        "severity": "Major",
+        "step": "review",
+        "summary": "The CHANGELOG [Unreleased] check can pass an edit to a released section, or an added line. `changelogScopeCheck` runs `git diff -U0 HEAD -- CHANGELOG.md` without `--no-color --no-ext-diff`. With `color.ui=always` or a `diff.external` driver in the user's git config, no line matches the `^@@` regex, so `hunks` is empty and both the added-line and the inside-the-section checks pass. Q16 now relies on this check alone, since the verifier no longer refuses CHANGELOG.md. Fix: pass `--no-color --no-ext-diff`, as `hunksBetween` in fix-commit.ts and review-scope.ts do, and abandon when the diff has output but no hunk header parses."
+      }
+    ]
+  },
+  {
+    "id": "L044",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-follow-through.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "agree",
+    "occurrences": [
+      {
+        "run": "2026-12-13T16-51-49.330Z",
+        "line": 44,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A test that imports a direct caller through the `~/` alias (or a `#`/package path) is refused as out of budget, so the fix parks `scope-exceeded`. `isCallerTest` only follows `relativeImports`, which keeps quoted specifiers that start with `.`. Q15 allows any test that imports a direct caller, and Q21 requires detection to cover `~/` alias and folder-index imports. `resolvesTo` in names-file.ts already resolves `~/`, but this path never uses it. Fix: resolve every quoted specifier of the test, `~/` and `#` included, against the caller candidates (for example a shared resolver built on `resolvesTo`). Add a test with a `~/` caller import."
+      }
+    ]
+  },
+  {
+    "id": "L045",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-session.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T12-50-13.728Z",
+        "line": 171,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "Once a restore removes a path, that path stays dropped from the commit even if a later step creates it again. restoreFromTree adds the path to session.removedPa"
+      }
+    ]
+  },
+  {
+    "id": "L046",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-settle-abandoned.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "agree",
+    "occurrences": [
+      {
+        "run": "2026-12-13T14-42-02.487Z",
+        "line": 107,
+        "severity": "Major",
+        "step": "review",
+        "summary": "An accepted scope-exceeded finding can still be retried and re-parked on a later run, against Q23. The accept is honoured only when a narrow-tier review echoes the carried id (`adoptCarried`). In a full run, or when a review re-raises the defect without the id, it is a new finding: it goes back to the fixer, exceeds the budget again, and `settleAbandonedFix` calls `parkOnScopeExceeded(targets, ...)` without consulting `state.everyAccept`. Fix: before `runFix` targets a Critical or Major, or before this park, drop or settle targets that match an accepted scope-exceeded finding by file and content. Add a test for the full-run re-raise."
+      }
+    ]
+  },
+  {
+    "id": "L047",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-siblings.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T20-42-43.506Z",
+        "line": 20,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "Each audit run widens the next run's fix scope, which the brief forbids (Q4, Q14). `changedByBranch` diffs `base...preAuditHead`. That range includes the `fix(audit)` commits of earlier audit runs, even though the docstring says it leaves the audit's own fix commits out. So the next run counts a file an earlier run's fix touched as a file the pull request changed: a finding with no file gets that file's tests and callers in its budget, a review-marked sibling there goes to the fixer instead of being recorded, and a sibling the fixer reports there is left open and parks. Fix: leave out every audit fix commit, not only this run's (for example the commits in earlier records' `fixes`, or the pull request head before its first audit), and fix the docstring."
+      }
+    ]
+  },
+  {
+    "id": "L048",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-siblings.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T11-18-35.237Z",
+        "line": 81,
+        "severity": "Major",
+        "step": "review",
+        "summary": "A sibling the fixer reports is silently dropped when any finding in the run already names that file: an unrelated defect, a refuted one, or another origin's sibling. `isKnown` checks only `finding.file === file`, so the repeated defect is neither fixed nor recorded. Requirements Q12 and Q14 say each listed file becomes a recorded finding. Fix: dedupe on origin as well as file, for example skip only when a sibling finding from the same origin exists, and still record when only an unrelated finding shares the file."
+      }
+    ]
+  },
+  {
+    "id": "L049",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-siblings.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "agree",
+    "occurrences": [
+      {
+        "run": "2026-12-13T12-50-13.728Z",
+        "line": 99,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A defect the fixer finds in a file the pull request changed is recorded instead of fixed, so the run can still end clean. recordReportedSiblings turns every pat"
+      }
+    ]
+  },
+  {
+    "id": "L050",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/fix-siblings.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T21-32-20.255Z",
+        "line": 168,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A fix commit can edit a sibling file and still record it as left unedited. Brief Q16 says the fix commits must leave a sibling path in code the PR did not change unedited. Today only the fixer prompt says so. `recordReportedSiblings` records each `siblings` path as 'not fixed in the run' without checking whether the fix changed it, and `checkFixBudget` (fix-budget.ts:317) accepts the edit when the path is in budget, for example a direct caller. The same gap covers a review-marked sibling that `recordUnchangedSiblings` records but whose file is in another finding's budget. Fix: in `checkFixBudget`, after the gate's repairs and before the commit, abandon or revert when a changed path is listed in any entry's `siblings`, or is the file of a recorded sibling the PR did not change."
+      }
+    ]
+  },
+  {
+    "id": "L051",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/names-file.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T11-18-35.237Z",
+        "line": 113,
+        "severity": "Major",
+        "step": "review",
+        "summary": "The budget still finds callers by bare basename. When the importer is not a module (Markdown, shell, YAML, JSON), `namesFile` falls back to `hasWord(text, base)`. When both are modules it accepts `quoted.includes(base)`. So any document that mentions `utils.ts`, or a path to a different `x/utils.ts`, puts that document in the budget of every `utils.ts` finding. Requirement Q10 says tests and callers are found by what imports the file, not by a bare basename. Fix: for a module target, accept only `resolvesTo` and `hasPath`. Keep basename matching only for non-module targets with a non-module importer, and qualify it by directory where possible."
+      }
+    ]
+  },
+  {
+    "id": "L052",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/names-file.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T14-42-02.487Z",
+        "line": 143,
+        "severity": "Major",
+        "step": "review",
+        "summary": "For any target that is not a JS/TS module, a file that only mentions the bare basename puts that file in the budget. Q7 says naming must be an import, 'not a bare basename'. `namesBase` matches the basename with no folders, and `SHARED_STEMS` excludes only CLAUDE, index, README and SKILL, so common names like `package.json`, `settings.json` or `tsconfig.json` open many unrelated files. Fix: require the repo path or a folder-qualified spelling for non-module targets too, or a sourcing form (`. \"$dir/x.sh\"`, `source`) rather than any mention. At minimum, add the common config basenames to the shared stems."
+      }
+    ]
+  },
+  {
+    "id": "L053",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/re-report.ts",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "agree",
+    "occurrences": [
+      {
+        "run": "2026-12-13T12-50-13.728Z",
+        "line": 87,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A carried scope-exceeded finding that a person accepted still parks every later head. When a later review re-reports it, adoptCarried keeps its outcome as 'scop"
+      },
+      {
+        "run": "2026-12-13T20-42-43.506Z",
+        "line": 85,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A carried sibling in a file the pull request did not change can go to the fixer, against Q14. Records drop `isSibling` (`toRecordFinding`), and `adoptCarried` does not restore it. `absorbReReport` also ignores `sibling: true` on a re-report, and `withoutReportedSiblings` lets carried `sibling#N` findings through. A recorded sibling that a later review raises in severity reopens (`isReopenable` allows `recorded`) and `recordUnchangedSiblings` no longer catches it. Fix: carry the sibling mark (or `source`) in the record, and apply the unchanged-file check to carried `sibling` findings and to re-reports flagged `sibling`."
+      }
+    ]
+  },
+  {
+    "id": "L054",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/run.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T16-51-49.330Z",
+        "line": 216,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "A Critical or Major sibling the fixer reports in a file the pull request changes is still fixed in the specialist route, so it does not park without another fix round (Q10). `recordReportedSiblings` (fix-siblings.ts:163) adds it open to `context.state.findings`. `fixReview` then sends every confirmed finding in state to the next fix (run.ts:216), and `judgeStanding` (run.ts:159) puts it before the judge, whose redirect is one more fix and fix review. The same happens when an unattended default audit hands over to the specialist flow, because the open sibling fires the signal. Fix: keep a fixer-reported sibling (`source === 'sibling'`, outcome open) out of `confirmedFindings` in `fixReview` and `judgeStanding` so it only parks. Add a flow-level test that it parks with no further fixer call."
+      }
+    ]
+  },
+  {
+    "id": "L055",
+    "pr": 4191,
+    "file": ".gaia/cli/src/audit/signal.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-13T20-42-43.506Z",
+        "line": 119,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "On the light route, a Major a person accepted as by design is sent to the fixer with no challenger. `isSettledOutsideRun` treats an accept of any kind as settling the finding, so `lightRoute` stays light. But `runFix` only settles accepts of `scope-exceeded` findings (`settleAcceptedOverBudget` keeps only `isScopeExceeded`), so the accepted Major is still open and is fixed. Before this change it switched to the specialist route, where the challenger reads the ruling. Fix: limit `isSettledOutsideRun` to scope-exceeded accepts, or settle every accepted finding before `fixAndHold` in `lightRoute`."
+      }
+    ]
+  },
+  {
+    "id": "L056",
+    "pr": 4195,
+    "file": ".claude/hooks/autonomy-sweep.sh",
+    "label": "real",
+    "status": "disputed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T09-20-33.453Z",
+        "line": 1163,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "Hooks that run inside every audit model child still call a bare `mktemp -d` with no EXIT trap: `carry_edit` here and `gate_scope_init_from_base` in `.claude/hooks/pr-merge-audit-check-bypass.sh:248`. On macOS a bare `mktemp -d` ignores TMPDIR, so a hook killed mid-call leaves its folder in the system temp dir, outside the run's temp root. That is exactly the case Q9 exists to close. Fix: use `mktemp -d \"${TMPDIR:-/tmp}/autonomy-sweep.XXXXXX\"` (and a similar template in the bypass hook), and add a mktemp-log placement test for each."
+      }
+    ]
+  },
+  {
+    "id": "L057",
+    "pr": 4195,
+    "file": ".claude/skills/gaia/references/fitness.md",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T08-39-55.649Z",
+        "line": 35,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "fitness, debt and pr-review now make their folders only with `mktemp -d <scratchpad>/...` and give no command for a session that lists no scratchpad. The old bare `mktemp -d` worked everywhere. `pr-reviewer.md` and `subagent-dispatch.md` both handle the no-scratchpad case, so the repo itself expects it, and fitness.md even names headless `claude -p` runs. Same defect at `.claude/skills/gaia/references/debt.md:98` and `.claude/skills/gaia/references/pr-review.md:31`. Fix: add the same fallback pr-reviewer.md has (a `$TMPDIR` template plus a removal the guard allows), or say which step stops."
+      }
+    ]
+  },
+  {
+    "id": "L058",
+    "pr": 4195,
+    "file": ".claude/skills/gaia/references/pr-review.md",
+    "label": "real",
+    "status": "adjudicated",
+    "severityFit": "agree",
+    "occurrences": [
+      {
+        "run": "2026-12-14T07-42-36.974Z",
+        "line": 58,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "The /gaia pr-review skill dispatches pr-reviewer through `Agent` with only a Bundle and an Output line. It neither gives the reviewer a TMPDIR inside a temp root nor passes it a scratchpad path. pr-reviewer.md:55 now tells a reviewer with no scratchpad listed to `mktemp -d \"$TMPDIR/pr-review-check.XXXXXX\"` and leave it, because 'the run that launched you removes its temp root'. On this route no run does that. If the subagent sees no scratchpad, its check folder stays in the user's system TMPDIR. This breaks Q16 and Q1. Fix: pass the session scratchpad path in the dispatch prompt and have pr-reviewer.md use it. Or limit the leave-it fallback to the audit route, which is the only one with a removed temp root."
+      }
+    ]
+  },
+  {
+    "id": "L059",
+    "pr": 4195,
+    "file": ".gaia/cli/src/audit/effects.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T08-39-55.649Z",
+        "line": 79,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "Each audit model child still leaves Claude Code's own per-session folders (`claude-<uid>/.../scratchpad`, which the scratch-copy guidance now points at) outside the run's temp root, and nothing removes them. `withTemporaryRoot` sets only `TMPDIR`, but Claude Code puts these under `CLAUDE_CODE_TMPDIR`, else `/tmp`, never under `TMPDIR` (the repo's own `.claude/hooks/block-rm-rf.sh` lines 517-523 say so). Fix: also set `CLAUDE_CODE_TMPDIR` to the root in `withRoot` for every child, or name this residual next to Q20's."
+      }
+    ]
+  },
+  {
+    "id": "L060",
+    "pr": 4195,
+    "file": ".gaia/cli/src/audit/index.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T01-36-59.954Z",
+        "line": 154,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "No test checks that the model context gets `childEffects`, which is what gives model child sessions the temp root as TMPDIR. The test 'a model child, started detached, gets it as TMPDIR too' calls `withTemporaryRoot` directly and never goes through `runAudit`. Fix: drive `runAudit` through a `session.call` and check that `effects.spawned[0].env.TMPDIR` equals the root."
+      }
+    ]
+  },
+  {
+    "id": "L061",
+    "pr": 4195,
+    "file": ".gaia/cli/src/audit/index.ts",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T01-36-59.954Z",
+        "line": 241,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "Several processes the run starts never get the temp root as TMPDIR: preflight, `writeChildIsolation`, the progress status posts, `priceCalls`, and the publish step (`autonomy-park.sh`, `usage.sh`, `gh`). They all use the raw `effects`, and the root is removed before `publishVerdict` runs. Fix: remove the root after publish and clear, and give publish and progress `childEffects`, or narrow Q3 and the code comment to say only the flow and model calls get it."
+      }
+    ]
+  },
+  {
+    "id": "L062",
+    "pr": 4195,
+    "file": ".gaia/cli/src/audit/index.ts",
+    "label": "real",
+    "status": "maintainer",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T06-00-25.327Z",
+        "line": 339,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "An audit run that gets SIGINT or SIGTERM after its flow ends leaves its temp root on disk. `runUntilSignal` removes its SIGINT/SIGTERM handlers when the flow settles, so a signal during `progress.stop`, `priceCalls`, `publishVerdict` (including its `settleStatus` wait) or `progress.clear` hits Node's default handler. Node exits and `runAudit`'s `finally` never runs `rm -rf`. Fix: install a handler for the whole `try` in `runAudit` that removes the root (or records the signal and lets the `finally` run), and add a test that signals during publish."
+      },
+      {
+        "run": "2026-12-14T06-34-14.364Z",
+        "line": 352,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "An audit run deletes its temp root while background processes from its model children may still be using it. The finally block runs `rm -rf` on the root assuming 'Every child has settled', but `superviseChild` never kills a model child's process group after a normal exit. The children's Stop and SessionStart hooks start `usage-flush.sh` (usage-capture.sh) and the reaper and `notebook/reconcile.sh` (state-reaper-session-start.sh) in the background and disown them, and these inherit TMPDIR set to the root. Fix: wait for or account for each child's group before removing the root, or don't hand the root as TMPDIR to model-child hooks whose work must outlive the child. Then correct the comment."
+      },
+      {
+        "run": "2026-12-14T07-42-36.974Z",
+        "line": 353,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "No test needs the `finally` that removes the temp root. All four 'run removes it' cases throw inside the flow, and auditInRoot's own catch handles those, so nothing throws out of auditInRoot. Rewriting it as `const code = await auditInRoot(...); cleanup(); return code;` keeps every test green. Yet appendEvent, progress.stop/clear, priceCalls or emptyBriefLine throwing would then leak the root. This breaks Q3/Q4 (each driver cleanup has a test that fails without it). Fix: add a test where a step outside the flow throws, for example writeFile/appendFile failing on the start event or progress.clear rejecting, and assert `rm -rf <root>` still runs."
+      }
+    ]
+  },
+  {
+    "id": "L063",
+    "pr": 4195,
+    "file": ".gaia/scripts/notebook/reconcile.sh",
+    "label": "real",
+    "status": "maintainer",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T07-42-36.974Z",
+        "line": 44,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "reconcile.sh still makes its work folder with a bare `mktemp -d`. The PR treats it as a script the audit run starts: `waitForHookScripts` waits for it (step-helpers.ts:163) and the PR adds it to autonomy-protected-paths. It runs from every audit child's SessionStart hook (state-reaper-session-start.sh:91) with the temp root as TMPDIR. On macOS a bare `mktemp -d` ignores TMPDIR, so the folder lands in the system temp dir, not the run's root. This breaks Q9. Fix: use `mktemp -d \"${TMPDIR:-/tmp}/gaia-notebook-reconcile.XXXXXX\"` and add a mktemp-log test. Also check autonomy-sweep.sh:1163, which the pre-commit hook runs on every audit fix commit, in case that path can reach the bare `mktemp -d` there. Q19 may exempt this, but the PR itself waits for this script as a TMPDIR user."
+      }
+    ]
+  },
+  {
+    "id": "L064",
+    "pr": 4195,
+    "file": ".gaia/scripts/pr-review-guard.sh",
+    "label": "real",
+    "status": "agreed",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T01-36-59.954Z",
+        "line": 155,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "No test checks that the shell scripts' new `${TMPDIR:-/tmp}/<name>.XXXXXX` templates create their folders inside the run's temp root. The only checks of this kind are for the CLI's own `makeTempDirectory` (fix-world and pr-review fakes) and one made-up inline bash script in index.test.ts. Fix: add bats or vitest cases that run each templated script with TMPDIR set to a scratch root and check that its work folder appears there, for example using a killed or failing path, or a `trap` that is skipped."
+      }
+    ]
+  },
+  {
+    "id": "L065",
+    "pr": 4195,
+    "file": ".gaia/scripts/usage-flush.sh",
+    "label": "real",
+    "status": "maintainer",
+    "severityFit": "lower",
+    "occurrences": [
+      {
+        "run": "2026-12-14T07-42-36.974Z",
+        "line": 117,
+        "severity": "Major",
+        "step": "first-review",
+        "summary": "No test asserts that the new templated `mktemp -d` in usage-flush.sh makes its folder under TMPDIR. Every other templated site got a mktemp-log test; the flusher did not. The kill test in usage-flush-ledger-reads.bats:139 only sets TMPDIR and never checks where UF_WORK landed. This breaks Q10. Fix: in a flush test, add `install_mktemp_log` and `assert_mktemp_under_tmpdir`, plus a grep for `$TMPDIR/gaia-usage-flush.`."
+      }
+    ]
+  }
+]

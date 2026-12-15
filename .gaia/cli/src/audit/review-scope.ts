@@ -17,11 +17,48 @@ export type ReviewScope = {
 
 // git's built-in function-context drivers, so `diff -W` widens a hunk to its
 // whole section or function rather than to a blank-line-bounded guess.
-const ATTRIBUTES = '*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n';
+export const SCOPE_ATTRIBUTES =
+  '*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n';
 
 // git's well-known empty tree: as the attribute source it holds no
 // `.gitattributes`.
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+/**
+ * The git arguments of a scoped review's diff: each changed hunk of `paths`
+ * between `from` and `to`, widened to its enclosing function or section.
+ */
+export const scopeDiffArguments = ({
+  attributesFile,
+  from,
+  paths,
+  to,
+}: {
+  attributesFile: string;
+  from: string;
+  paths: readonly string[];
+  to: string;
+}): string[] => [
+  // The repository's own in-tree `-diff`, `binary` and `diff=<driver>`
+  // attributes would otherwise hide text files.
+  `--attr-source=${EMPTY_TREE}`,
+  '-c',
+  `core.attributesFile=${attributesFile}`,
+  'diff',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--no-color',
+  '--no-renames',
+  '-W',
+  from,
+  to,
+  '--',
+  ...paths.map((file) => `:(literal)${file}`),
+];
+
+/** Whether a scoped review's diff shows a file git reads as binary. */
+export const showsBinary = (diff: string): boolean =>
+  diff.split('\n').some((line) => line.startsWith('Binary files '));
 
 // git's exit status for an option it does not know.
 const UNKNOWN_OPTION_EXIT = 129;
@@ -38,6 +75,33 @@ const logOldGit = (context: FlowContext, exitCode: number): void => {
   });
 };
 
+/** The git arguments that ask which of `paths` are generated at `revision`. */
+export const generatedAttributeArguments = (
+  revision: string,
+  paths: readonly string[]
+): string[] => [
+  'check-attr',
+  '-z',
+  '--source',
+  revision,
+  'linguist-generated',
+  '--',
+  ...paths,
+];
+
+/** The paths a `generatedAttributeArguments` answer marks generated. */
+export const parseGeneratedPaths = (stdout: string): Set<string> => {
+  // `-z` prints a path, attribute, value triple per path.
+  const fields = stdout.split('\0');
+
+  return new Set(
+    fields.filter(
+      (_, index) =>
+        index % 3 === 0 && ['set', 'true'].includes(fields[index + 2] ?? '')
+    )
+  );
+};
+
 /**
  * The paths the repository marks `linguist-generated` at `revision`; undefined
  * when git cannot answer.
@@ -50,16 +114,7 @@ const generatedPaths = (
   // check-attr refuses an empty path list.
   if (paths.length === 0) return new Set();
 
-  const checked = git(
-    context,
-    'check-attr',
-    '-z',
-    '--source',
-    revision,
-    'linguist-generated',
-    '--',
-    ...paths
-  );
+  const checked = git(context, ...generatedAttributeArguments(revision, paths));
 
   if (checked.exitCode !== 0) {
     logOldGit(context, checked.exitCode);
@@ -67,15 +122,7 @@ const generatedPaths = (
     return undefined;
   }
 
-  // `-z` prints a path, attribute, value triple per path.
-  const fields = checked.stdout.split('\0');
-
-  return new Set(
-    fields.filter(
-      (_, index) =>
-        index % 3 === 0 && ['set', 'true'].includes(fields[index + 2] ?? '')
-    )
-  );
+  return parseGeneratedPaths(checked.stdout);
 };
 
 const writeScopeFiles = (
@@ -130,7 +177,7 @@ export const writeReviewScope = (
 ): ReviewScope | undefined => {
   const attributesFile = path.join(context.auditFolder, 'scope-attributes');
 
-  context.effects.writeFile(attributesFile, ATTRIBUTES);
+  context.effects.writeFile(attributesFile, SCOPE_ATTRIBUTES);
 
   // The merge base's attributes, never the reviewed revision's: a branch that
   // marks its own file generated would otherwise hide its content.
@@ -145,21 +192,7 @@ export const writeReviewScope = (
       undefined
     : git(
         context,
-        // The repository's own in-tree `-diff`, `binary` and `diff=<driver>`
-        // attributes would otherwise hide text files.
-        `--attr-source=${EMPTY_TREE}`,
-        '-c',
-        `core.attributesFile=${attributesFile}`,
-        'diff',
-        '--no-ext-diff',
-        '--no-textconv',
-        '--no-color',
-        '--no-renames',
-        '-W',
-        from,
-        to,
-        '--',
-        ...shown.map((file) => `:(literal)${file}`)
+        ...scopeDiffArguments({attributesFile, from, paths: shown, to})
       );
 
   if (diff !== undefined && diff.exitCode !== 0) {
@@ -172,11 +205,7 @@ export const writeReviewScope = (
   // `$GIT_DIR/info/attributes`, which `--attr-source` does not replace) would
   // hide a text file's content, so a shown file git calls binary makes the
   // scope unreadable and the caller falls back to a wider review.
-  if (
-    diff?.stdout.split('\n').some((line) => line.startsWith('Binary files '))
-  ) {
-    return undefined;
-  }
+  if (diff !== undefined && showsBinary(diff.stdout)) return undefined;
 
   // A name is quoted, since git allows a newline in one.
   const generatedList = [...generated]

@@ -33420,8 +33420,31 @@ var repairWriterFile = async (session, file2, gate) => {
 
 // src/audit/review-scope.ts
 import path39 from "node:path";
-var ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
+var SCOPE_ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
 var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+var scopeDiffArguments = ({
+  attributesFile,
+  from,
+  paths,
+  to
+}) => [
+  // The repository's own in-tree `-diff`, `binary` and `diff=<driver>`
+  // attributes would otherwise hide text files.
+  `--attr-source=${EMPTY_TREE}`,
+  "-c",
+  `core.attributesFile=${attributesFile}`,
+  "diff",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-color",
+  "--no-renames",
+  "-W",
+  from,
+  to,
+  "--",
+  ...paths.map((file2) => `:(literal)${file2}`)
+];
+var showsBinary = (diff) => diff.split("\n").some((line) => line.startsWith("Binary files "));
 var UNKNOWN_OPTION_EXIT = 129;
 var logOldGit = (context, exitCode) => {
   if (exitCode !== UNKNOWN_OPTION_EXIT) return;
@@ -33430,28 +33453,31 @@ var logOldGit = (context, exitCode) => {
     reason: "this git rejects the attribute-source options a narrowed review needs; upgrade to git 2.41 or newer"
   });
 };
-var generatedPaths2 = (context, revision, paths) => {
-  if (paths.length === 0) return /* @__PURE__ */ new Set();
-  const checked = git(
-    context,
-    "check-attr",
-    "-z",
-    "--source",
-    revision,
-    "linguist-generated",
-    "--",
-    ...paths
-  );
-  if (checked.exitCode !== 0) {
-    logOldGit(context, checked.exitCode);
-    return void 0;
-  }
-  const fields = checked.stdout.split("\0");
+var generatedAttributeArguments = (revision, paths) => [
+  "check-attr",
+  "-z",
+  "--source",
+  revision,
+  "linguist-generated",
+  "--",
+  ...paths
+];
+var parseGeneratedPaths = (stdout) => {
+  const fields = stdout.split("\0");
   return new Set(
     fields.filter(
       (_, index) => index % 3 === 0 && ["set", "true"].includes(fields[index + 2] ?? "")
     )
   );
+};
+var generatedPaths2 = (context, revision, paths) => {
+  if (paths.length === 0) return /* @__PURE__ */ new Set();
+  const checked = git(context, ...generatedAttributeArguments(revision, paths));
+  if (checked.exitCode !== 0) {
+    logOldGit(context, checked.exitCode);
+    return void 0;
+  }
+  return parseGeneratedPaths(checked.stdout);
 };
 var writeScopeFiles = (context, {
   content,
@@ -33479,35 +33505,19 @@ var writeReviewScope = (context, {
   to
 }) => {
   const attributesFile = path39.join(context.auditFolder, "scope-attributes");
-  context.effects.writeFile(attributesFile, ATTRIBUTES);
+  context.effects.writeFile(attributesFile, SCOPE_ATTRIBUTES);
   const generated = generatedPaths2(context, context.base, paths);
   if (generated === void 0) return void 0;
   const shown = paths.filter((file2) => !generated.has(file2));
   const diff = shown.length === 0 ? void 0 : git(
     context,
-    // The repository's own in-tree `-diff`, `binary` and `diff=<driver>`
-    // attributes would otherwise hide text files.
-    `--attr-source=${EMPTY_TREE}`,
-    "-c",
-    `core.attributesFile=${attributesFile}`,
-    "diff",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--no-color",
-    "--no-renames",
-    "-W",
-    from,
-    to,
-    "--",
-    ...shown.map((file2) => `:(literal)${file2}`)
+    ...scopeDiffArguments({ attributesFile, from, paths: shown, to })
   );
   if (diff !== void 0 && diff.exitCode !== 0) {
     logOldGit(context, diff.exitCode);
     return void 0;
   }
-  if (diff?.stdout.split("\n").some((line) => line.startsWith("Binary files "))) {
-    return void 0;
-  }
+  if (diff !== void 0 && showsBinary(diff.stdout)) return void 0;
   const generatedList = [...generated].map(
     (file2) => `# Generated files changed (content not shown): ${JSON.stringify(file2)}
 `

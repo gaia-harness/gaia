@@ -219,6 +219,23 @@ _gaia_reaper_reap_branch_spent() {
     case "$key" in session-*/*) ;; session-*) [ -n "$_gaia_reaper_row_session_days" ] && window="$_gaia_reaper_row_session_days" ;; esac
     gaia_reaper_entry_older_than "$local_root/$relative" "$window" && keyed+=("$relative")
   done <<<"$candidates"
+  # gaia:maintainer-only:start
+  # Archiving takes as long as tarring every candidate's runs, so it runs
+  # before the re-check rather than between the re-check and the delete; the
+  # delete's own archive call then skips the stamps saved here and picks up
+  # only what was written since.
+  if [ "${#keyed[@]}" -gt 0 ]; then
+    local -a archived=()
+    for relative in "${keyed[@]}"; do
+      if gaia_reaper_archive_runs "$local_root" "$relative"; then
+        archived+=("$relative")
+      else
+        printf 'refused %s: its audit runs could not be archived\n' "$relative"
+      fi
+    done
+    keyed=(${archived[@]+"${archived[@]}"})
+  fi
+  # gaia:maintainer-only:end
   if [ "${#keyed[@]}" -gt 0 ]; then
     _gaia_reaper_recheck_branches "$main_root" "$_gaia_reaper_row_id" || return 0
     live_keys="$(gaia_reaper_live_keys "$function_name")" || return 0
