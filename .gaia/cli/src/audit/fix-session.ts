@@ -9,11 +9,10 @@ import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
 import type {Writer} from './fix-writer.js';
-import {stageWorkingIndex} from './gate-manifest.js';
 import {runBoundedAsync} from './gate.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {git, isRecord, stringOrEmpty} from './step-helpers.js';
+import {git, gitText, isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
 const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
@@ -127,19 +126,31 @@ export const resetTree = (context: FlowContext): void => {
  */
 export const workingTreeId = (session: FixSession, name: string): string => {
   const indexFile = path.join(session.folder, `index-${name}`);
-  const staged = stageWorkingIndex(session.context, indexFile);
-  const written =
-    staged.isStaged ?
-      session.context.effects.run(
-        'git',
-        ['-C', session.context.root, 'write-tree'],
-        {env: {...process.env, GIT_INDEX_FILE: indexFile}}
-      )
-    : undefined;
+  const realIndex = gitText(
+    session.context,
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-path',
+    'index'
+  );
+  const options = {env: {...process.env, GIT_INDEX_FILE: indexFile}};
 
-  if (written?.exitCode !== 0) {
+  session.context.effects.run('cp', [realIndex, indexFile]);
+
+  const added = session.context.effects.run(
+    'git',
+    ['-C', session.context.root, 'add', '-A'],
+    options
+  );
+  const written = session.context.effects.run(
+    'git',
+    ['-C', session.context.root, 'write-tree'],
+    options
+  );
+
+  if (added.exitCode !== 0 || written.exitCode !== 0) {
     throw new Error(
-      `could not snapshot the working tree: ${staged.stderr}${written?.stderr ?? ''}`.trim()
+      `could not snapshot the working tree: ${added.stderr}${written.stderr}`.trim()
     );
   }
 
@@ -255,11 +266,6 @@ export const declaredPaths = (session: FixSession): string[] => {
       ) !== undefined
   );
 };
-
-/** The paths a commit of the fix stages: every declared path and tracked change. */
-export const commitPaths = (session: FixSession): string[] => [
-  ...new Set([...declaredPaths(session), ...trackedChanges(session.context)]),
-];
 
 /**
  * Runs the pinned verifier's check on the fixer's latest result. A refusal

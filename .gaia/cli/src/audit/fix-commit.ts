@@ -7,7 +7,7 @@ import {settleDispute} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {excludeUntracked} from './fix-exclude.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
-import {commitPaths, readResult} from './fix-session.js';
+import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {AuditStop} from './model.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
@@ -276,9 +276,12 @@ export const commitAndPush = async (
   label: string,
   record: FixRecord
 ): Promise<string[]> => {
-  const paths = commitPaths(session);
+  const paths = new Set([
+    ...declaredPaths(session),
+    ...trackedChanges(session.context),
+  ]);
 
-  if (paths.length > 0) {
+  if (paths.size > 0) {
     const added = git(session.context, 'add', '-A', '--', ...paths);
 
     // A path that matches nothing makes git stage none of the list.

@@ -1415,27 +1415,6 @@ describe('the fix-tier gate', () => {
     expect(outcome.isCommitted).toBe(true);
   });
 
-  test("a new shipped file's missing manifest answer gets a fixer repair in the maintainer repo", async () => {
-    const world = newWorld({gate: {'release-manifest': [1]}});
-    const effects = worldEffects(world);
-    const changes = ['src/a.ts', '.gaia/audit/prompts/new.md'];
-    const {call, specs} = scriptedCalls([
-      fixer(world, effects, {
-        changes,
-        entries: [{changed_paths: changes, disposition: 'fixed'}],
-      }),
-      fixer(world, effects, {changes}),
-    ]);
-    const outcome = await runFix(
-      flowContext(effects, call, {isMaintainerRepo: true}),
-      'round-1',
-      [finding({direction: 'add .gaia/audit/prompts/new.md'})]
-    );
-
-    expect(specs[1]?.prompt).toContain('failed at its release-manifest step');
-    expect(outcome.isCommitted).toBe(true);
-  });
-
   test('the same step failing after its repair abandons the fix', async () => {
     const world = newWorld({gate: {unit: [1, 1]}});
     const effects = worldEffects(world);

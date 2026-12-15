@@ -6,11 +6,6 @@
  */
 import path from 'node:path';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
-import {
-  isFixFailure,
-  releaseManifestStep,
-  withWorkingIndex,
-} from './gate-manifest.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -22,7 +17,7 @@ export type GateResult = {
   logFile: string;
 };
 
-export type GateStep = {
+type GateStep = {
   args: readonly string[];
   command: string;
   /** Added to the driver's environment for this step. */
@@ -31,7 +26,6 @@ export type GateStep = {
   timeoutSeconds: number;
 };
 
-type GateRun = {label: string; stagePaths?: readonly string[]; tier: GateTier};
 type GateTier = 'final' | 'fix';
 
 /**
@@ -86,9 +80,6 @@ export const finalTierSteps: readonly GateStep[] = [
 
 const ORACLES_TIMEOUT_SECONDS = 1200;
 const LOG_TAIL_CHARACTERS = 20_000;
-
-const outputTail = ({stderr, stdout}: ProcessResult): string =>
-  `${stdout.slice(-LOG_TAIL_CHARACTERS)}\n${stderr.slice(-LOG_TAIL_CHARACTERS)}\n`;
 
 // `effects.run` has no deadline of its own, and a spawnSync timeout signals
 // only the direct child, leaving a grandchild (a test worker, a dev server)
@@ -244,13 +235,10 @@ const tierSteps = (
 
   // The round measures line growth from the head the audit started on, so it
   // charges the fixer only for its own growth, never the author's.
-  const harnessSteps = [
-    ...maintainerFixTierSteps.map((step) => ({
-      ...step,
-      env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead},
-    })),
-    releaseManifestStep,
-  ];
+  const harnessSteps = maintainerFixTierSteps.map((step) => ({
+    ...step,
+    env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead},
+  }));
 
   // The harness round covers shell and hook files no frontend pattern
   // selects, so it runs on any non-empty maintainer delta.
@@ -287,41 +275,23 @@ const runSteps = async (
   }
 ): Promise<GateResult> => {
   for (const step of steps) {
-    const argv = [step.command, ...step.args];
-
     context.effects.appendFile(
       logFile,
-      `===== ${step.name}: ${argv.join(' ')}\n`
+      `===== ${step.name}: ${[step.command, ...step.args].join(' ')}\n`
     );
 
     // eslint-disable-next-line no-await-in-loop -- the tier stops at its first failing step
     const result = await runBoundedAsync(context, step.timeoutSeconds, {
-      argv,
+      argv: [step.command, ...step.args],
       env: step.env && {...process.env, ...step.env},
     });
 
     context.effects.appendFile(
       logFile,
-      `${outputTail(result)}===== ${step.name} exit ${result.exitCode}\n`
+      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
     );
 
-    // eslint-disable-next-line no-await-in-loop -- one rerun, only on a failing manifest step
-    const isFailing = await isFixFailure(step, result, {
-      log: (text) => context.effects.appendFile(logFile, text),
-      rerun: async () => {
-        const realIndexRun = await runBoundedAsync(
-          context,
-          step.timeoutSeconds,
-          argv
-        );
-
-        context.effects.appendFile(logFile, outputTail(realIndexRun));
-
-        return realIndexRun;
-      },
-    });
-
-    if (isFailing) {
+    if (result.exitCode !== 0) {
       logEvent(context, {failed: step.name, kind: 'gate', label, tier});
 
       return {failedStep: step.name, isPassing: false, logFile};
@@ -338,24 +308,6 @@ const runSteps = async (
   return {isPassing: true, logFile};
 };
 
-const runTier = async (
-  context: FlowContext,
-  {label, stagePaths, tier}: GateRun
-): Promise<GateResult> => {
-  const logFile = path.join(context.auditFolder, `gate-${label}.log`);
-  const steps = withWorkingIndex(
-    context,
-    tierSteps(context, tier, changedPaths(context, tier)),
-    stagePaths
-  );
-
-  context.stage?.('Checks');
-
-  return timeStage(context, 'Checks', async () =>
-    runSteps(context, {label, logFile, steps, tier})
-  );
-};
-
 /**
  * Runs one tier in the audited root, stopping at the first failing step.
  * Each step's output is appended to `<auditFolder>/gate-<label>.log` under a
@@ -365,14 +317,16 @@ export const runGate = async (
   context: FlowContext,
   tier: GateTier,
   label: string
-): Promise<GateResult> => runTier(context, {label, tier});
+): Promise<GateResult> => {
+  const logFile = path.join(context.auditFolder, `gate-${label}.log`);
+  const steps = tierSteps(context, tier, changedPaths(context, tier));
 
-/** The fix tier, its release manifest check staging only `stagePaths`. */
-export const runFixGate = async (
-  context: FlowContext,
-  label: string,
-  stagePaths: readonly string[]
-): Promise<GateResult> => runTier(context, {label, stagePaths, tier: 'fix'});
+  context.stage?.('Checks');
+
+  return timeStage(context, 'Checks', async () =>
+    runSteps(context, {label, logFile, steps, tier})
+  );
+};
 
 /**
  * Runs react-doctor, knip and the advisories over the audited change. The

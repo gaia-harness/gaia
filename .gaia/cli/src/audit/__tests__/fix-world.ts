@@ -2,7 +2,6 @@ import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {ProcessResult} from '../../util/run-process.js';
-import {releaseManifestStep} from '../gate-manifest.js';
 import {
   finalTierSteps,
   fixTierSteps,
@@ -33,8 +32,7 @@ export type World = {
   fixChanged: string[];
   /** Per gate step name, exit codes in order; a missing entry passes. */
   gate: Record<string, number[]>;
-  /** Per gate step name, what a failing call prints; a list gives one entry per call in order, and a passing call takes one without printing it. */
-  gateOutput: Record<string, string | string[]>;
+  gateOutput: Record<string, string>;
   /** Each path's `linguist-generated` value; a missing path is unspecified. */
   generated?: Record<string, string>;
   /** The exit of the git attribute lookup. */
@@ -88,7 +86,6 @@ const stepNames = new Map(
     valueSetsStep,
     ...fixTierSteps,
     ...maintainerFixTierSteps,
-    releaseManifestStep,
     ...finalTierSteps,
   ].map((step) => [[step.command, ...step.args].join(' '), step.name])
 );
@@ -414,10 +411,7 @@ const answerBounded = (
   if (name !== undefined) {
     const code = world.gate[name]?.shift() ?? 0;
 
-    const output = world.gateOutput[name];
-    const printed = Array.isArray(output) ? output.shift() : output;
-
-    return exit(code, code === 0 ? '' : (printed ?? 'failed'));
+    return exit(code, code === 0 ? '' : (world.gateOutput[name] ?? 'failed'));
   }
 
   const fixed = fixedOutputs.get(argv[0] ?? '');

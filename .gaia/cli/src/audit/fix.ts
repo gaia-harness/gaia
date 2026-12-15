@@ -28,7 +28,6 @@ import {
 import {repairWriterFile, runSecurityWriters} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
-  commitPaths,
   declaredPaths,
   readResult,
   resetTree,
@@ -41,7 +40,7 @@ import {
   recordReportedSiblings,
   recordUnchangedSiblings,
 } from './fix-siblings.js';
-import {runBoundedAsync, runFixGate, runGate} from './gate.js';
+import {runBoundedAsync, runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
 import {addFindings} from './review.js';
@@ -150,11 +149,7 @@ const gateWithRepairs = async (
 ): Promise<void> => {
   const stem = `fix-${session.round}${pass}`;
   const repaired = session.repairedSteps;
-  let gate = await runFixGate(
-    session.context,
-    `${stem}-1`,
-    commitPaths(session)
-  );
+  let gate = await runGate(session.context, 'fix', `${stem}-1`);
 
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
@@ -203,10 +198,10 @@ const gateWithRepairs = async (
     }
 
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
-    gate = await runFixGate(
+    gate = await runGate(
       session.context,
-      `${stem}-${repaired.size + 1}`,
-      commitPaths(session)
+      'fix',
+      `${stem}-${repaired.size + 1}`
     );
   }
 
