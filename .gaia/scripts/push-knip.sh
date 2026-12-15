@@ -245,8 +245,23 @@ for index in "${!knip_directories[@]}"; do
     }
   fi
   head_report="$scratch_directory/head-$index.report"
-  pnpm -C "$directory" knip --reporter symbols --reporter json --output-file "json=$head_report"
-  knip_status=$?
+  head_output="$scratch_directory/head-$index.out"
+  pnpm -C "$directory" knip --reporter symbols --reporter json --output-file "json=$head_report" 2>&1 | tee "$head_output"
+  knip_status="${PIPESTATUS[0]}"
+  # A knip older than --output-file rejects the flag and runs nothing; run it
+  # plain, with no merge-base comparison, so every finding counts.
+  if [ "$knip_status" -eq 1 ] && grep -qF -- "Unknown option '--output-file'" "$head_output"; then
+    printf '  this knip does not know --output-file, so it runs without the merge-base comparison\n'
+    pnpm -C "$directory" knip
+    knip_status=$?
+    if [ "$knip_status" -eq 0 ]; then
+      printf 'PASS  knip %s\n' "$label"
+    else
+      printf 'FAIL  knip %s: fix the findings above, commit, and push again (not compared with the merge base: upgrade knip to compare)\n' "$label"
+      failed=1
+    fi
+    continue
+  fi
   if [ "$knip_status" -eq 0 ]; then
     printf 'PASS  knip %s\n' "$label"
     continue

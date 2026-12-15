@@ -41,6 +41,10 @@ report=/dev/null
 for argument in "$@"; do
   case "$argument" in json=*) report="${argument#json=}" ;; esac
 done
+if [ -e "$2/knip-oldflag" ] && [ -n "${report#/dev/null}" ]; then
+  printf "Unknown option '--output-file'\n"
+  exit 1
+fi
 control_files=("$2/knip-tracked-findings")
 [ -L "$2/knip-findings" ] || control_files+=("$2/knip-findings")
 findings="$(cat "${control_files[@]}" 2>/dev/null | sed '/^$/d')"
@@ -276,6 +280,19 @@ commit_on_main() {
   grep -qF -- "FAIL  knip apps/web: knip exited 1 without a findings report, so it crashed or its configuration is wrong" <<<"$output"
   grep -qF -- 'fix the findings above' <<<"$output" && return 1
   [ "$(wc -l <"$KNIP_LOG" | tr -d ' ')" -eq 1 ]
+}
+
+@test "a knip that does not know --output-file runs plain and fails on findings without a comparison" {
+  printf 'knip-oldflag\nknip-findings\n' >>"$WORK/apps/web/.gitignore"
+  change apps/web/index.ts
+  : >"$WORK/apps/web/knip-oldflag"
+  printf 'oldFlagFinding\n' >"$WORK/apps/web/knip-findings"
+  push_head
+  [ "$status" -eq 1 ]
+  grep -qF -- "this knip does not know --output-file" <<<"$output"
+  grep -qF -- "FAIL  knip apps/web: fix the findings above" <<<"$output"
+  grep -qF -- "so it crashed" <<<"$output" && return 1
+  [ "$(wc -l <"$KNIP_LOG" | tr -d ' ')" -eq 2 ]
 }
 
 @test "a failed untracked-file listing skips knip naming git, rather than reading as no untracked file" {
