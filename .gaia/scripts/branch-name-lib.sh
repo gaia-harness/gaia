@@ -81,7 +81,7 @@
 #   `<type>/<issue>-<slug>` branch leads with, the shape `name adhoc --issue`
 #   mints. Prints nothing for every other kind and for an ad-hoc name without
 #   a leading `<issue>-<slug>` whose slug holds a letter. A hand-named branch
-#   whose slug starts with digits reads as naming that issue. Returns 0.
+#   of that shape reads as naming that issue. Returns 0.
 #
 # gaia_branch_list [directory]
 #   Prints every local branch and every remote-tracking branch of the

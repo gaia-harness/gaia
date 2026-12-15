@@ -40,7 +40,7 @@ gaia_pull_gate "ad-hoc work"
 
 On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `ad-hoc work`, this run's original arguments and the exit code, before anything below creates a branch, worktree or claim.
 
-For a `tech-debt` issue, tell the user to run `/gaia-debt <n>` instead, adding `worktree` or `branch` when they named an isolation mode: it claims the issue and runs the security, staleness and design screens this lifecycle lacks.
+For a `tech-debt` issue, tell the user to run `/gaia-debt <n>` instead, adding `worktree` or `branch` when they named an isolation mode: it claims the issue and runs the security, staleness and design screens this lifecycle lacks. If the user goes ahead here anyway, claim it like any other issue.
 
 ## 2. Name
 
