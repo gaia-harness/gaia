@@ -29719,11 +29719,13 @@ var outputLines = (result) => new Set(
   `${result.stdout}
 ${result.stderr}`.split("\n").map((line) => line.trim()).filter((line) => line !== "")
 );
-var isNewManifestFailure = async (staged, rerun) => {
+var isFixFailure = async (step, result, rerun) => {
+  if (result.exitCode === 0) return false;
+  if (step.name !== releaseManifestStep.name) return true;
   const before = await rerun();
   if (before.exitCode === 0) return true;
   const known = outputLines(before);
-  return [...outputLines(staged)].some((line) => !known.has(line));
+  return [...outputLines(result)].some((line) => !known.has(line));
 };
 var stageWorkingIndex = (context, indexFile, paths) => {
   const realIndex = context.effects.run("git", [
@@ -29915,13 +29917,14 @@ var runSteps = async (context, {
   tier
 }) => {
   for (const step of steps) {
+    const argv = [step.command, ...step.args];
     context.effects.appendFile(
       logFile,
-      `===== ${step.name}: ${[step.command, ...step.args].join(" ")}
+      `===== ${step.name}: ${argv.join(" ")}
 `
     );
     const result = await runBoundedAsync(context, step.timeoutSeconds, {
-      argv: [step.command, ...step.args],
+      argv,
       env: step.env && { ...process.env, ...step.env }
     });
     context.effects.appendFile(
@@ -29931,14 +29934,12 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
 ===== ${step.name} exit ${result.exitCode}
 `
     );
-    const isPreExisting = result.exitCode !== 0 && step.name === releaseManifestStep.name && // eslint-disable-next-line no-await-in-loop -- one rerun, only on this step's failure
-    !await isNewManifestFailure(
+    const isFailing = await isFixFailure(
+      step,
       result,
-      async () => runBoundedAsync(context, step.timeoutSeconds, {
-        argv: [step.command, ...step.args]
-      })
+      async () => runBoundedAsync(context, step.timeoutSeconds, argv)
     );
-    if (result.exitCode !== 0 && !isPreExisting) {
+    if (isFailing) {
       logEvent(context, { failed: step.name, kind: "gate", label, tier });
       return { failedStep: step.name, isPassing: false, logFile };
     }
@@ -29951,11 +29952,7 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
   });
   return { isPassing: true, logFile };
 };
-var runTier = async (context, {
-  label,
-  stagePaths,
-  tier
-}) => {
+var runTier = async (context, { label, stagePaths, tier }) => {
   const logFile = path18.join(context.auditFolder, `gate-${label}.log`);
   const steps = withWorkingIndex(
     context,
@@ -32763,8 +32760,8 @@ var refuseEditedSiblings = (session, targets, paths) => {
     );
   }
 };
-var noteTooWide = (overrun) => {
-  for (const { finding, reason } of overrun.tooWide) {
+var noteTooWide = (wide) => {
+  for (const { finding, reason } of wide) {
     finding.notes.push(`cannot_fix: ${reason.slice(0, 400)}`);
   }
 };
@@ -32791,7 +32788,12 @@ var overrunError = (session, {
 };
 var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
   const wide = tooWide(session, targets);
-  const cannotList = (reason) => wide.length > 0 ? tooWideError(wide) : new FixAbandoned(`fix budget: ${reason}`, reason);
+  const cannotList = (reason) => {
+    if (wide.length === 0)
+      return new FixAbandoned(`fix budget: ${reason}`, reason);
+    noteTooWide(wide);
+    return tooWideError(wide);
+  };
   const tracked2 = listTrackedChanges(session.context);
   const untracked = listUntrackedPaths(session.context);
   if (tracked2 === void 0 || untracked === void 0) {
@@ -32841,7 +32843,7 @@ var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
 var checkFixBudget = (session, targets, options = {}) => {
   const overrun = assessFixBudget(session, targets, options);
   if (overrun === void 0) return;
-  noteTooWide(overrun);
+  noteTooWide(overrun.tooWide);
   throw overrun.error;
 };
 var MAINTAINER_PREFIX = "maintainer-fixer-";
@@ -32946,7 +32948,11 @@ var planDrop = (session, targets, overrun) => {
       [...dropped].filter((finding) => !overrunning.has(finding))
     ),
     dropped,
-    generated: generated.filter((bundle) => !isRebuiltBy(bundle, keptPaths)),
+    // A bundle a reverted source rebuilds holds the dropped fix's compiled
+    // code, so the gate must not run on it even when a kept source shares it.
+    generated: generated.filter(
+      (bundle) => isRebuiltBy(bundle, reverted) || !isRebuiltBy(bundle, keptPaths)
+    ),
     reverted
   };
 };
@@ -32970,7 +32976,7 @@ var noteDropped = (session, drop) => {
   for (const finding of drop.dropped) {
     if (drop.chained.has(finding)) {
       finding.notes.push(
-        `fix ${session.round}: its fix was dropped with a fix past its scope budget, since its entry lists a file that fix changed; left open for a later run`
+        `fix ${session.round}: its fix was dropped with a fix past its scope budget, since its entry lists a file that fix changed; left open to be retried`
       );
     } else {
       finding.outcome = "scope-exceeded";
@@ -32985,7 +32991,7 @@ var dropOverBudget = (session, targets, options = {}) => {
   const first = assessFixBudget(session, targets, options);
   if (first === void 0) return [...targets];
   const overrun = options.isAboutToCommit === true ? first : assessFixBudget(session, targets, { isAboutToCommit: true }) ?? first;
-  noteTooWide(overrun);
+  noteTooWide(overrun.tooWide);
   const drop = planDrop(session, targets, overrun);
   const kept = targets.filter((finding) => drop?.dropped.has(finding) !== true);
   if (drop === void 0 || kept.length === 0) throw overrun.error;
@@ -33031,7 +33037,7 @@ var refuseRemadeDrops = (session) => {
 };
 var droppedNote2 = (session) => {
   const ids = (session.dropped?.findings ?? []).map((finding) => finding.id);
-  return ids.length === 0 ? "" : ` The fixes for ${ids.join(", ")} were reverted, each past its scope budget or sharing a file with one that was: do not make them again.`;
+  return ids.length === 0 ? "" : ` The fixes for ${ids.join(", ")} were reverted, each past its scope budget or sharing a file with one that was: do not make them again, and keep their entries in the result file unchanged.`;
 };
 
 // src/audit/fix-guards.ts
@@ -34051,6 +34057,7 @@ var openSession = async (context, round, findings) => {
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
+    repairedSteps: /* @__PURE__ */ new Set(),
     resultFile: path43.join(scratch, "fixer-result.json"),
     round,
     scratch,
@@ -34068,7 +34075,7 @@ var isIdle = (session) => trackedChanges(session.context).length === 0 && !(read
 );
 var gateWithRepairs = async (session, pass = "") => {
   const stem = `fix-${session.round}${pass}`;
-  const repaired = /* @__PURE__ */ new Set();
+  const repaired = session.repairedSteps;
   let gate = await runFixGate(
     session.context,
     `${stem}-1`,

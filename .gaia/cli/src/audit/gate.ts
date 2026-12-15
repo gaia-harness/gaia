@@ -7,7 +7,7 @@
 import path from 'node:path';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
 import {
-  isNewManifestFailure,
+  isFixFailure,
   releaseManifestStep,
   withWorkingIndex,
 } from './gate-manifest.js';
@@ -31,6 +31,7 @@ export type GateStep = {
   timeoutSeconds: number;
 };
 
+type GateRun = {label: string; stagePaths?: readonly string[]; tier: GateTier};
 type GateTier = 'final' | 'fix';
 
 /**
@@ -283,14 +284,16 @@ const runSteps = async (
   }
 ): Promise<GateResult> => {
   for (const step of steps) {
+    const argv = [step.command, ...step.args];
+
     context.effects.appendFile(
       logFile,
-      `===== ${step.name}: ${[step.command, ...step.args].join(' ')}\n`
+      `===== ${step.name}: ${argv.join(' ')}\n`
     );
 
     // eslint-disable-next-line no-await-in-loop -- the tier stops at its first failing step
     const result = await runBoundedAsync(context, step.timeoutSeconds, {
-      argv: [step.command, ...step.args],
+      argv,
       env: step.env && {...process.env, ...step.env},
     });
 
@@ -299,18 +302,12 @@ const runSteps = async (
       `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
     );
 
-    // A manifest gap the real index already reports is not this fix's.
-    const isPreExisting =
-      result.exitCode !== 0 &&
-      step.name === releaseManifestStep.name &&
-      // eslint-disable-next-line no-await-in-loop -- one rerun, only on this step's failure
-      !(await isNewManifestFailure(result, async () =>
-        runBoundedAsync(context, step.timeoutSeconds, {
-          argv: [step.command, ...step.args],
-        })
-      ));
+    // eslint-disable-next-line no-await-in-loop -- one rerun, only on a failing manifest step
+    const isFailing = await isFixFailure(step, result, async () =>
+      runBoundedAsync(context, step.timeoutSeconds, argv)
+    );
 
-    if (result.exitCode !== 0 && !isPreExisting) {
+    if (isFailing) {
       logEvent(context, {failed: step.name, kind: 'gate', label, tier});
 
       return {failedStep: step.name, isPassing: false, logFile};
@@ -329,11 +326,7 @@ const runSteps = async (
 
 const runTier = async (
   context: FlowContext,
-  {
-    label,
-    stagePaths,
-    tier,
-  }: {label: string; stagePaths?: readonly string[]; tier: GateTier}
+  {label, stagePaths, tier}: GateRun
 ): Promise<GateResult> => {
   const logFile = path.join(context.auditFolder, `gate-${label}.log`);
   const steps = withWorkingIndex(
@@ -360,10 +353,7 @@ export const runGate = async (
   label: string
 ): Promise<GateResult> => runTier(context, {label, tier});
 
-/**
- * The fix tier, its release manifest check reading `stagePaths`, the paths
- * the fix's commit stages, rather than the whole tree.
- */
+/** The fix tier, its release manifest check staging only `stagePaths`. */
 export const runFixGate = async (
   context: FlowContext,
   label: string,

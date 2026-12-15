@@ -29,22 +29,28 @@ const outputLines = (result: ProcessResult): Set<string> =>
   );
 
 /**
- * Whether a failing manifest check on the staged copy holds a complaint the
- * real index does not: a gap the author or main already left reports on both
- * and is no fix's doing, which the fixer could not repair in budget anyway.
- * `rerun` runs the same step on the real index.
+ * Whether a gate step's result fails the fix. A failing manifest check on the
+ * staged copy fails it only when it prints an output line the real index's
+ * run does not: a gap the author or main already left reports on both and is
+ * no fix's doing, which the fixer could not repair in budget anyway. `rerun`
+ * runs the same step on the real index.
  */
-export const isNewManifestFailure = async (
-  staged: ProcessResult,
+export const isFixFailure = async (
+  step: GateStep,
+  result: ProcessResult,
   rerun: () => Promise<ProcessResult>
 ): Promise<boolean> => {
+  if (result.exitCode === 0) return false;
+
+  if (step.name !== releaseManifestStep.name) return true;
+
   const before = await rerun();
 
   if (before.exitCode === 0) return true;
 
   const known = outputLines(before);
 
-  return [...outputLines(staged)].some((line) => !known.has(line));
+  return [...outputLines(result)].some((line) => !known.has(line));
 };
 
 /**

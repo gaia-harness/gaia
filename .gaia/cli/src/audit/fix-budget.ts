@@ -373,8 +373,8 @@ export type BudgetOverrun = Attribution & {
 };
 
 /** Records on each too-wide finding the fixer's reason, once its fix is settled. */
-export const noteTooWide = (overrun: BudgetOverrun): void => {
-  for (const {finding, reason} of overrun.tooWide) {
+export const noteTooWide = (wide: BudgetOverrun['tooWide']): void => {
+  for (const {finding, reason} of wide) {
     finding.notes.push(`cannot_fix: ${reason.slice(0, 400)}`);
   }
 };
@@ -433,11 +433,16 @@ export const assessFixBudget = (
   const wide = tooWide(session, targets);
 
   // A git failure is no scope park: a person must not be asked to accept it.
-  // A fixer's own cannot_fix needs no listing, so it still parks.
-  const cannotList = (reason: string): FixAbandoned =>
-    wide.length > 0 ?
-      tooWideError(wide)
-    : new FixAbandoned(`fix budget: ${reason}`, reason);
+  // A fixer's own cannot_fix needs no listing, so it still parks, noted here
+  // since no caller gets an overrun to note.
+  const cannotList = (reason: string): FixAbandoned => {
+    if (wide.length === 0)
+      return new FixAbandoned(`fix budget: ${reason}`, reason);
+
+    noteTooWide(wide);
+
+    return tooWideError(wide);
+  };
 
   // A declared path the tree no longer differs on (an edit the fixer undid)
   // changes nothing, so it spends no budget.
@@ -517,7 +522,7 @@ export const checkFixBudget = (
 
   if (overrun === undefined) return;
 
-  noteTooWide(overrun);
+  noteTooWide(overrun.tooWide);
 
   throw overrun.error;
 };

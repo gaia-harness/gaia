@@ -3,7 +3,7 @@
  * separates cleanly from the round's other fixes: its paths go back to HEAD,
  * the finding is left `scope-exceeded` for the run's leftover park, and the
  * other fixes go on to the gate and commit. A fix that does not separate
- * resets the whole round.
+ * abandons the whole round, which parks.
  */
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -26,7 +26,7 @@ type Drop = {
   /** Kept findings dropped only because their entries list a reverted path. */
   chained: ReadonlySet<Finding>;
   dropped: ReadonlySet<Finding>;
-  /** The CLI bundles no kept source rebuilds, so they go back to HEAD. */
+  /** The CLI bundles a reverted source or no kept source rebuilds, so they go back to HEAD. */
   generated: readonly string[];
   reverted: readonly string[];
 };
@@ -117,7 +117,12 @@ const planDrop = (
       [...dropped].filter((finding) => !overrunning.has(finding))
     ),
     dropped,
-    generated: generated.filter((bundle) => !isRebuiltBy(bundle, keptPaths)),
+    // A bundle a reverted source rebuilds holds the dropped fix's compiled
+    // code, so the gate must not run on it even when a kept source shares it.
+    generated: generated.filter(
+      (bundle) =>
+        isRebuiltBy(bundle, reverted) || !isRebuiltBy(bundle, keptPaths)
+    ),
     reverted,
   };
 };
@@ -160,10 +165,10 @@ const noteDropped = (session: FixSession, drop: Drop): void => {
     // Published with the finding, so a note names no path: a path can be a
     // diverted security finding's.
     if (drop.chained.has(finding)) {
-      // Its own fix was within budget, so a later run retries it rather than
-      // an accept settling it as over budget.
+      // Its own fix was within budget, so it is retried rather than an accept
+      // settling it as over budget.
       finding.notes.push(
-        `fix ${session.round}: its fix was dropped with a fix past its scope budget, since its entry lists a file that fix changed; left open for a later run`
+        `fix ${session.round}: its fix was dropped with a fix past its scope budget, since its entry lists a file that fix changed; left open to be retried`
       );
     } else {
       finding.outcome = 'scope-exceeded';
@@ -202,7 +207,7 @@ export const dropOverBudget = (
     : (assessFixBudget(session, targets, {isAboutToCommit: true}) ?? first);
 
   // Settled either way below: dropped alone, or abandoned with the round.
-  noteTooWide(overrun);
+  noteTooWide(overrun.tooWide);
 
   const drop = planDrop(session, targets, overrun);
   const kept = targets.filter((finding) => drop?.dropped.has(finding) !== true);
@@ -275,5 +280,5 @@ export const droppedNote = (session: FixSession): string => {
 
   return ids.length === 0 ?
       ''
-    : ` The fixes for ${ids.join(', ')} were reverted, each past its scope budget or sharing a file with one that was: do not make them again.`;
+    : ` The fixes for ${ids.join(', ')} were reverted, each past its scope budget or sharing a file with one that was: do not make them again, and keep their entries in the result file unchanged.`;
 };

@@ -119,6 +119,7 @@ const openSession = async (
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
+    repairedSteps: new Set(),
     resultFile: path.join(scratch, 'fixer-result.json'),
     round,
     scratch,
@@ -147,7 +148,7 @@ const gateWithRepairs = async (
   pass = ''
 ): Promise<void> => {
   const stem = `fix-${session.round}${pass}`;
-  const repaired = new Set<string>();
+  const repaired = session.repairedSteps;
   let gate = await runFixGate(
     session.context,
     `${stem}-1`,

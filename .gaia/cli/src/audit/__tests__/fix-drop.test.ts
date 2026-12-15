@@ -21,6 +21,7 @@ const BUNDLE = '.gaia/cli/gaia';
 
 const HEAD_FILES = {
   '.gaia/cli/src/x.ts': 'export const ten = 10;\n',
+  '.gaia/cli/src/y.ts': 'export const eleven = 11;\n',
   '.gaia/manifest.json': JSON.stringify({files: {}}),
   [BUNDLE]: 'bundle\n',
   'src/a.ts': 'export const one = 1;\n',
@@ -134,6 +135,29 @@ describe('a fix past one finding’s budget', () => {
     expect(restored).toEqual([]);
   });
 
+  test("keeps a wider-than-budget finding's reason when git cannot list the change", async () => {
+    const {effects, world} = treeWorld({headDiffExit: 128});
+    const targets = [finding(), second()];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            disposition: 'cannot_fix',
+            finding_class: 'defect/review#2',
+            reason: 'scope: needs a split',
+          },
+        ],
+      }),
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', targets).catch(
+      () => undefined
+    );
+    expect(targets[1]?.notes).toContain('cannot_fix: scope: needs a split');
+  });
+
   test('drops a finding whose entry lists a path the drop puts back', async () => {
     const {effects, restored, world} = treeWorld();
     const targets = [finding(), second(), third()];
@@ -216,6 +240,34 @@ describe('a fix past one finding’s budget', () => {
     ).toEqual(['src/c.ts', 'src/d.ts']);
   });
 
+  test('spends no second repair on a step the first gate repaired', async () => {
+    const {effects, world} = treeWorld({gate: {unit: [1, 0, 1]}});
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const kept = {changed_paths: ['src/a.ts'], disposition: 'fixed'};
+    const charged = {disposition: 'fixed', finding_class: 'defect/review#2'};
+    const targets = [finding(), second()];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts'],
+        entries: [kept, {...charged, changed_paths: ['src/d.ts']}],
+      }),
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [kept, {...charged, changed_paths: ['src/d.ts', 'src/c.ts']}],
+      }),
+      fixer(world, effects, {
+        changes: ['src/a.ts'],
+        entries: [kept, {...charged, changed_paths: ['src/d.ts', 'src/c.ts']}],
+      }),
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', targets).catch(
+      () => undefined
+    );
+    expect(commits(world)).toHaveLength(0);
+  });
+
   test("puts back a dropped finding's edit to a path it never declared", async () => {
     const {effects, restored, world} = treeWorld();
     const targets = [finding({summary: namingE}), second()];
@@ -265,6 +317,9 @@ describe('a fix past one finding’s budget', () => {
     ).rejects.toBeInstanceOf(AuditStop);
 
     expect(specs[1]?.prompt).toContain('fixes for review#2');
+    expect(specs[1]?.prompt).toContain(
+      'keep their entries in the result file unchanged'
+    );
     expect(commits(world)).toHaveLength(0);
     // Refused as remade, before a budget check could charge the kept finding,
     // and parked named for the dropped finding's overrun.
@@ -325,6 +380,49 @@ describe('a fix past one finding’s budget', () => {
         declared: changes,
         entries: [
           {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts', '.gaia/cli/src/x.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(
+        flowContext(effects, call, {isMaintainerRepo: true}),
+        'round-1',
+        targets
+      )
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(targets.map((target) => target.outcome)).toEqual([
+      'fixed',
+      'scope-exceeded',
+    ]);
+    expect(restored).toContain(BUNDLE);
+  });
+
+  test('puts back a bundle the dropped source rebuilt though a kept source shares it', async () => {
+    const {effects, restored, world} = treeWorld({
+      generated: {[BUNDLE]: 'set'},
+    });
+    const targets = [
+      finding({file: '.gaia/cli/src/y.ts'}),
+      finding({file: 'src/d.ts', id: 'review#2'}),
+    ];
+    const changes = [
+      '.gaia/cli/src/y.ts',
+      'src/d.ts',
+      '.gaia/cli/src/x.ts',
+      BUNDLE,
+    ];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes,
+        declared: changes,
+        entries: [
+          {changed_paths: ['.gaia/cli/src/y.ts'], disposition: 'fixed'},
           {
             changed_paths: ['src/d.ts', '.gaia/cli/src/x.ts'],
             disposition: 'fixed',

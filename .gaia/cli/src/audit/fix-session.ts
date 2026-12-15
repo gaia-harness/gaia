@@ -66,6 +66,8 @@ export type FixSession = {
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** Files a restore removed because its tree never held them: no longer the fix's to stage. */
   removedPaths?: Set<string>;
+  /** The gate steps repaired so far, across every gate pass of this fix. */
+  repairedSteps: Set<string>;
   /** In a scratch folder: the fixer may not write under `.gaia/local`. */
   resultFile: string;
   round: number;
