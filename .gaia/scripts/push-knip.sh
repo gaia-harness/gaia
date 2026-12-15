@@ -200,7 +200,7 @@ push_knip_new_findings() {
     return 1
   fi
   push_knip_base_tree || return 1
-  base_report="$scratch_directory/base-$index.json"
+  base_report="$scratch_directory/base-$index.report"
   # pnpm installs before a script when it judges node_modules stale; here that
   # install would write through the links into <root>'s node_modules.
   pnpm --config.verify-deps-before-run=false -C "$base_tree/${knip_directories[index]}" knip --reporter json --output-file "json=$base_report" >/dev/null 2>&1
@@ -239,7 +239,7 @@ for index in "${!knip_directories[@]}"; do
       continue
     }
   fi
-  head_report="$scratch_directory/head-$index.json"
+  head_report="$scratch_directory/head-$index.report"
   pnpm -C "$directory" knip --reporter symbols --reporter json --output-file "json=$head_report"
   knip_status=$?
   if [ "$knip_status" -eq 0 ]; then
