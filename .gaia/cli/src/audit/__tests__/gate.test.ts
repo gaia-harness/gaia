@@ -3,6 +3,7 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
+import {FixAbandoned} from '../fix-abandoned.js';
 import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
 import {runBounded, runFixGate, runGate, runOracles} from '../gate.js';
 import {argvOf, fakeEffects} from './fake-effects.js';
@@ -146,6 +147,19 @@ describe('runGate fix tier', () => {
     );
 
     expect(staged?.args.slice(-3)).toEqual(['-A', '--', 'src/a.ts']);
+  });
+
+  test('abandons the fix rather than check the manifest on the real index', async () => {
+    const {context, world} = gateIn(['.gaia/audit/prompts/new.md'], {
+      isMaintainerRepo: true,
+    });
+
+    world.addExit = 1;
+
+    await expect(
+      runFixGate(context, 'fix-1-1', ['.gaia/audit/prompts/new.md'])
+    ).rejects.toBeInstanceOf(FixAbandoned);
+    expect(ranGateSteps(world)).not.toContain('release-manifest');
   });
 
   test('outside the maintainer repo no manifest check runs', async () => {

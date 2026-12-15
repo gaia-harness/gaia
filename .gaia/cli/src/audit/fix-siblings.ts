@@ -215,7 +215,7 @@ export const recordReportedSiblings = (
   targets: readonly Finding[],
   {isCommitted}: {isCommitted: boolean}
 ): void => {
-  const {context} = session;
+  const {context, dropped} = session;
   const reported = (readResult(session)?.entries ?? []).flatMap((entry) => {
     const origin = targets.find(
       (finding) => findingClass(finding) === entry.findingClass
@@ -225,7 +225,11 @@ export const recordReportedSiblings = (
 
     // An abandoned or dropped fix changed nothing, so it left nothing stale.
     const stale =
-      isCommitted && origin.outcome !== 'scope-exceeded' ?
+      (
+        isCommitted &&
+        origin.outcome !== 'scope-exceeded' &&
+        dropped?.findings.includes(origin) !== true
+      ) ?
         entry.staleReferences
       : [];
 

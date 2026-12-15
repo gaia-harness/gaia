@@ -58,6 +58,8 @@ export type FixSession = {
   fixerSession: string | undefined;
   /** `<auditFolder>/fix-<round>`: the driver's own files for this fix. */
   folder: string;
+  /** Whether the fixer's first result declared security behaviors: a drop then resets the round. */
+  hasSecurityWork?: boolean;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
   /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */

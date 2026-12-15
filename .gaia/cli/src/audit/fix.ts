@@ -276,6 +276,7 @@ const fixAndCommit = async (
     readResult(session)?.securityBehaviors ?? []
   );
   await gateWithRepairs(session);
+  refuseRemadeDrops(session);
 
   // Again after the writers and the gate's repairs, which edit the same tree.
   const committing = dropOverBudget(session, kept, {isAboutToCommit: true});
@@ -284,10 +285,9 @@ const fixAndCommit = async (
   // without it. Past this gate, any overrun abandons the whole round.
   if (committing.length < kept.length) {
     await gateWithRepairs(session, '-kept');
+    refuseRemadeDrops(session);
     checkFixBudget(session, committing, {isAboutToCommit: true});
   }
-
-  refuseRemadeDrops(session);
 
   await settlePreAuditCi(session.context);
 
@@ -314,8 +314,9 @@ const fixAndCommit = async (
  * the fixer may not edit is settled without a fixer call (`routeUnfixable`). Before it commits, the tree must pass
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure
  * abandons the fix. A fix past one finding's budget drops that finding's fix
- * alone (`dropOverBudget`), which leaves it `scope-exceeded` for the leftover
- * park; one that cannot be dropped alone abandons the fix and parks.
+ * alone when it separates cleanly (`dropOverBudget`), which leaves it
+ * `scope-exceeded` for the leftover park; one that does not abandons the fix
+ * and parks.
  */
 export const runFix = async (
   context: FlowContext,

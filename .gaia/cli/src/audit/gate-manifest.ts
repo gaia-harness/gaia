@@ -3,9 +3,9 @@
  * reads so a file the fixer created counts as shipped.
  */
 import path from 'node:path';
+import {FixAbandoned} from './fix-abandoned.js';
 import type {GateStep} from './gate.js';
 import type {FlowContext} from './state.js';
-import {logEvent} from './state.js';
 
 // `git ls-files` lists no file the fixer created, since nothing stages one
 // before the commit: run on the real index, the check would pass a new
@@ -62,9 +62,8 @@ export const stageWorkingIndex = (
 
 /**
  * Points the release manifest step, when the tier runs it, at an index copy
- * staged with `stagePaths`. Without a staged copy the step reads the real
- * index: it still catches a stale answer for a tracked file, and CI still
- * checks a new one.
+ * staged with `stagePaths`. Abandons the fix when no copy can be staged: on
+ * the real index the step would pass a new shipped file with no answer.
  */
 export const withWorkingIndex = (
   context: FlowContext,
@@ -74,12 +73,13 @@ export const withWorkingIndex = (
   if (!steps.includes(releaseManifestStep)) return steps;
 
   const indexFile = path.join(context.auditFolder, 'index-gate');
-  const {isStaged} = stageWorkingIndex(context, indexFile, stagePaths);
+  const {isStaged, stderr} = stageWorkingIndex(context, indexFile, stagePaths);
 
   if (!isStaged) {
-    logEvent(context, {kind: 'gate-index-unstaged'});
-
-    return steps;
+    throw new FixAbandoned(
+      `gate: the index copy was not staged: ${stderr.trim().slice(-300)}`,
+      'the release manifest check could not read what the fix would commit'
+    );
   }
 
   return steps.map((step) =>

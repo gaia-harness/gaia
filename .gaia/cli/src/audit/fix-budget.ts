@@ -17,6 +17,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass, protectedPathStatus} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
 import {isFollowThrough} from './fix-follow-through.js';
+import {generatedPaths, isRebuiltBy} from './fix-generated.js';
 import {readHead} from './fix-head.js';
 import {heldRenames} from './fix-renames.js';
 import type {Rename} from './fix-renames.js';
@@ -38,7 +39,7 @@ import {hasPath, hasWord, namesFile} from './names-file.js';
 import {findingFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, PROSE_SOURCE} from './state.js';
-import {git, isRecord, stringOrEmpty} from './step-helpers.js';
+import {isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The reason prefix, in any case, of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
 const SCOPE_REASON = /^\s*scope\s*:/i;
@@ -165,39 +166,6 @@ const readEntries = (
   );
 };
 
-// A failed lookup lists none, so a generated file must pass the ordinary
-// budget, which fails toward a park.
-const generatedPaths = (
-  context: FlowContext,
-  paths: readonly string[]
-): string[] => {
-  if (paths.length === 0) return [];
-
-  const looked = git(
-    context,
-    'check-attr',
-    '-z',
-    'linguist-generated',
-    '--',
-    ...paths
-  );
-
-  if (looked.exitCode !== 0) return [];
-
-  const fields = looked.stdout.split('\0');
-
-  // A bare `linguist-generated` prints `set`; `linguist-generated=true`
-  // prints `true`.
-  return paths.filter((file) =>
-    fields.some(
-      (field, index) =>
-        index % 3 === 0 &&
-        field === file &&
-        ['set', 'true'].includes(fields[index + 2] ?? '')
-    )
-  );
-};
-
 /**
  * Whether `file` serves the whole round rather than one finding: a security
  * writer's test, bounded by the writer's own checks, or a release companion.
@@ -277,7 +245,15 @@ const attribute = (
 const overruns = (
   session: FixSession,
   targets: readonly Finding[],
-  {attribution, paths}: {attribution: Attribution; paths: readonly string[]}
+  {
+    attribution,
+    generated,
+    paths,
+  }: {
+    attribution: Attribution;
+    generated: readonly string[];
+    paths: readonly string[];
+  }
 ): Overrun[] => {
   const {context} = session;
   const {budgeted} = attribution;
@@ -314,22 +290,17 @@ const overruns = (
       });
     }
   };
-  // In the maintainer repository `.gitattributes` marks the CLI bundles the
-  // pre-commit hook rebuilds `linguist-generated`.
-  const generated =
-    context.isMaintainerRepo ? generatedPaths(context, changed) : [];
   const sources = changed.filter((file) => !generated.includes(file));
 
   for (const file of sources) check(file);
 
-  const isBuiltByFix = (file: string): boolean =>
-    sources.some(
-      (source) =>
-        source.startsWith(`${path.posix.dirname(file)}/src/`) &&
-        !found.some((overrun) => overrun.file === source)
-    );
+  const inBudget = sources.filter(
+    (source) => !found.some((overrun) => overrun.file === source)
+  );
 
-  for (const file of generated.filter((other) => !isBuiltByFix(other))) {
+  for (const file of generated.filter(
+    (other) => !isRebuiltBy(other, inBudget)
+  )) {
     check(file);
   }
 
@@ -392,6 +363,8 @@ const refuseEditedSiblings = (
 /** A fix past its budget: the whole-round abandon, and who answers for each path. */
 export type BudgetOverrun = Attribution & {
   error: FixAbandoned;
+  /** The charged paths that are CLI bundles the pre-commit hook rebuilds. */
+  generated: readonly string[];
   overruns: readonly Overrun[];
   /** Every path the check charged. */
   paths: readonly string[];
@@ -500,7 +473,16 @@ export const assessFixBudget = (
     ]),
   ];
   const attribution = attribute(session, targets, fileless);
-  const found = overruns(session, targets, {attribution, paths});
+  // In the maintainer repository `.gitattributes` marks the CLI bundles the
+  // pre-commit hook rebuilds `linguist-generated`.
+  const generated =
+    session.context.isMaintainerRepo ?
+      generatedPaths(
+        session.context,
+        paths.filter((file) => !isRoundShared(session, file))
+      )
+    : [];
+  const found = overruns(session, targets, {attribution, generated, paths});
   const [first] = found;
 
   if (first === undefined && wide.length === 0) {
@@ -516,6 +498,7 @@ export const assessFixBudget = (
       wide.length > 0 || first === undefined ?
         tooWideError(wide)
       : overrunError(session, {first, found, targets}),
+    generated,
     overruns: found,
     paths,
     tooWide: wide,
