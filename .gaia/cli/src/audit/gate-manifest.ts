@@ -10,8 +10,8 @@ import {logEvent} from './state.js';
 // `git ls-files` lists no file the fixer created, since nothing stages one
 // before the commit: run on the real index, the check would pass a new
 // shipped file with no manifest answer and CI would fail it instead.
-// `runFixGate` points it at a copy of the index holding what the commit would
-// stage (`stageWorkingIndex`).
+// `withWorkingIndex` points it at a copy of the index holding what the commit
+// would stage.
 export const releaseManifestStep: GateStep = {
   args: ['.gaia/cli/gaia-maintainer', 'release', 'manifest', '--check'],
   command: 'node',
