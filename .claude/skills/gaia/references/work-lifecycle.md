@@ -40,7 +40,7 @@ gaia_pull_gate "ad-hoc work"
 
 On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `ad-hoc work`, this run's original arguments and the exit code, before anything below creates a branch, worktree or claim.
 
-A `tech-debt` issue is never claimed by hand. Tell the user to run `/gaia-debt <n>` instead, adding `worktree` or `branch` when they named an isolation mode, because `/gaia-debt` owns that claim and the stale-claim reconcile that reads it.
+For a `tech-debt` issue, tell the user to run `/gaia-debt <n>` instead, adding `worktree` or `branch` when they named an isolation mode: it claims the issue and runs the security, staleness and design screens this lifecycle lacks. If the user goes ahead here anyway, claim it like any other issue.
 
 ## 2. Name
 
@@ -318,7 +318,7 @@ When the pull was skipped or failed, run nothing and add `ask Claude to run the 
 gh issue edit <n> --remove-label in-progress
 ```
 
-Say which issues were released. A `tech-debt` issue is left alone: `/gaia-debt` owns its claim and releases a stale one in its reconcile. A pull request closed so that a replacement takes over the same issue keeps the claim: the replacement still holds it.
+Say which issues were released. A pull request closed so that a replacement takes over the same issue keeps the claim: the replacement still holds it.
 
 ## Releasing an empty worktree
 
