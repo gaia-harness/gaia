@@ -89,14 +89,31 @@ const briefRequirements = (context: FlowContext): BriefRequirement[] =>
     .filter((match) => match !== null)
     .map(([, id = '', text = '']) => ({id, text: text.trim()}));
 
+const quotesText = (verdict: string, text: string): boolean =>
+  text.length >= MINIMUM_QUOTED_LENGTH && verdict.includes(text);
+
 // Whether the challenger's verdict names `requirement`, by its id as a whole
-// word or by its text.
-const isNamedIn = (verdict: string, {id, text}: BriefRequirement): boolean => {
-  const escapedId = id.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+// word or by its text. A text that appears only inside a longer requirement
+// the verdict also quotes is part of that quote, not a side of its own.
+const isNamedIn = (
+  verdict: string,
+  requirement: BriefRequirement,
+  requirements: readonly BriefRequirement[]
+): boolean => {
+  const escapedId = requirement.id.replaceAll(
+    /[$()*+.?[\\\]^{|}]/g,
+    String.raw`\$&`
+  );
 
   return (
-    verdict.includes(text) ||
-    new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict)
+    new RegExp(String.raw`(?<![\w-])${escapedId}(?![\w-])`).test(verdict) ||
+    (quotesText(verdict, requirement.text) &&
+      !requirements.some(
+        (other) =>
+          other.text.length > requirement.text.length &&
+          other.text.includes(requirement.text) &&
+          quotesText(verdict, other.text)
+      ))
   );
 };
 
@@ -112,7 +129,7 @@ const quotesPrecedence = (
   const verdict = finding.challengerText ?? '';
   const requirements = briefRequirements(context);
   const sides = requirements.filter((requirement) =>
-    isNamedIn(verdict, requirement)
+    isNamedIn(verdict, requirement, requirements)
   );
 
   return (

@@ -19,7 +19,7 @@ Report exactly one verdict:
 - REFUTED: the gap cannot occur, or the finding is out of the machinery threat model; cite the counter-evidence.
 - DOWNGRADE: it occurs but is smaller; cite the evidence and name the tier it warrants, never a higher one.
 - STANDS: no concrete counter-evidence found.
-- REQUIREMENT-CONFLICT: every repair of the finding breaks a stated requirement under the finding's condition; quote the requirement the finding rests on and the one any repair would break.
+- REQUIREMENT-CONFLICT: every repair of the finding breaks a stated requirement under the finding's condition; quote the requirement the finding rests on and the one any repair would break, each as its whole line, id included, exactly as the requirements write it.
 
 Do not refute on intuition. If you cannot cite counter-evidence, the verdict is STANDS. Counter-evidence against the harm the finding argues, while the gap itself still occurs, is DOWNGRADE at most (an HttpOnly cookie keeps a value from page scripts, never from loader data, served HTML, responses or logs), unless the finding is out of the machinery threat model.
 

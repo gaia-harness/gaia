@@ -564,6 +564,36 @@ describe('a requirement conflict on a Critical or Major', () => {
     }
   );
 
+  test('a requirement whose text sits inside a quoted side is not a side, so quoting the paraphrased side parks', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1':
+        'REQUIREMENT-CONFLICT: "names are trimmed on save" vs the keep-as-typed rule',
+      'judge-r-1': JSON.stringify({
+        approach: '',
+        decision: 'refute',
+        evidence: 'names are kept exactly as the user typed them',
+        reasoning: 'Q1 wins.',
+      }),
+    });
+    const effects = withPrompts(fakeEffects());
+
+    effects.files.set(
+      '/run/audit/t/brief.md',
+      brief([
+        '- Q1 (pr body): names are kept exactly as the user typed them',
+        '- Q2 (pr body): names are trimmed',
+        '- Q5 (pr body): names are trimmed on save',
+      ])
+    );
+
+    const target = finding('r#1', 'Major');
+
+    expect(
+      await challengeSettling(flowContext(call, effects), target)
+    ).toBeInstanceOf(AuditStop);
+    expect(target.outcome).toBe('open');
+  });
+
   test('rules on one conflict at a time', async () => {
     let inFlight = 0;
     let peak = 0;
