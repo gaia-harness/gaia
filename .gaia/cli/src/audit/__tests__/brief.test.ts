@@ -51,8 +51,9 @@ test('stripGaiaSpans removes GAIA marker spans and stray markers only', () => {
 test('capRows keeps the newest rows that fit and reports the dropped count', () => {
   const rows = ['old', 'mid', 'new'].map((text) => ({
     kind: 'prompt' as const,
-    // 297,000 characters each: two fit the 600,000-character budget.
-    text: text.repeat(99_000),
+    // 270,000 characters each: two fit the 560,000-character budget left
+    // beside the context-only reserve.
+    text: text.repeat(90_000),
     ts: text,
   }));
   const {dropped, kept} = capRows(rows, 0);
@@ -64,8 +65,9 @@ test('capRows keeps the newest rows that fit and reports the dropped count', () 
 test('capRows counts each row header against the cap', () => {
   const rows = ['old', 'mid', 'new'].map((text) => ({
     kind: 'prompt' as const,
-    // Exactly two rows of text fit; the headers push the second out.
-    text: text.repeat(100_000),
+    // Exactly two rows of text fill the 560,000-character budget; the headers
+    // push the second out.
+    text: `${text.repeat(93_333)}x`,
     ts: '2026-12-01T00:00:00Z',
   }));
   const {kept} = capRows(rows, 0);
@@ -102,6 +104,28 @@ describe('redactSecrets', () => {
         requirements
       )[0]?.text
     ).toBe('[redacted: held a secret]');
+  });
+
+  test('a quote the secret hook denies is redacted apart from its requirement text', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.options?.input?.includes('sk-x') === true ?
+          ok('{"hookSpecificOutput":{"permissionDecision":"deny"}}')
+        : ok(''),
+    });
+
+    expect(
+      redactSecrets(effects, {machineryRoot: '/tree', root: '/tree'}, [
+        {id: 'Q1', quote: 'use key sk-x', source: 'prompt', text: 'use a key'},
+      ])
+    ).toEqual([
+      {
+        id: 'Q1',
+        quote: '[redacted: held a secret]',
+        source: 'prompt',
+        text: 'use a key',
+      },
+    ]);
   });
 
   test('a requirement the hook allows is kept', () => {

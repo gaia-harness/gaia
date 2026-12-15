@@ -1,1 +1,1 @@
-Also review the change against the requirements in {{BRIEF_FILE}} and report every place it violates a requirement there.
+Also review the change against the requirements in {{BRIEF_FILE}} and report every place it violates a requirement there. A requirement's `Quote:` line holds the words of its source it rests on; it binds only as far as that quote supports it.

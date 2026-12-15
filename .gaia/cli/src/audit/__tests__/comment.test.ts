@@ -148,6 +148,30 @@ describe('renderComment', () => {
     );
   });
 
+  test('each requirement the quote check dropped is named with its reason, and an id outside the distiller form is not echoed', () => {
+    const text = renderComment(
+      summary({
+        requirements: [{id: 'Q1', source: 'prompt', text: 'x'}],
+        sources: {
+          captureRows: 1,
+          droppedRows: 0,
+          issues: [],
+          quoteDropped: [
+            {id: 'Q2', reason: 'no quote'},
+            {id: '**bold**', reason: 'quote not in its source'},
+          ],
+          sessions: 1,
+          usedPrDescription: false,
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word: Q2 (no quote) and a requirement (quote not in its source).'
+    );
+    expect(text).not.toContain('**bold**');
+  });
+
   test('unfixed and security findings share one subject in the offer clause', () => {
     const text = renderComment(
       summary({

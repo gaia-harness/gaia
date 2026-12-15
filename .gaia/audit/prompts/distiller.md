@@ -29,5 +29,6 @@ Return the list in the structured output: `requirements`, each with:
 - `id`: `Q1`, `Q2`, ... in order.
 - `text`: the requirement.
 - `source`: where it came from: `prompt`, `answer`, `message`, `issue #<n>`, `PR description`, or `file <path>`.
+- `quote`: the words of that source that state the requirement, copied exactly; only whitespace may differ. Text in a `# context-only issue` section is never a quote. The audit drops a requirement whose quote is not in the source it names.
 
 If no source states a requirement, return an empty list.

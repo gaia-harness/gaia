@@ -4,6 +4,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {THREAT_MODEL_PAGE} from '../machinery.js';
 import {PATH_CLASS_KEYS, PATH_CLASSES_FILE} from '../path-classes.js';
 import {specialistAuditSignal} from '../signal.js';
 import type {Finding} from '../state.js';
@@ -126,6 +127,7 @@ describe('specialistAuditSignal: changed paths', () => {
     PATH_CLASSES_FILE,
     '.gaia/audit/specialist-audit-signal.json',
     '.gaia/audit/full-audit-signal.json',
+    THREAT_MODEL_PAGE,
   ])('the audit machinery fires on %s whatever the config says', (file) => {
     expect(signalFor([file], {signalFile: null}).isFired).toBe(true);
   });

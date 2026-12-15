@@ -72,6 +72,8 @@ describe('renderDistillerInput', () => {
     expect(longestLine).toBeLessThanOrEqual(2000);
   });
 
+  // Rows get 560,000 characters: the 600,000-character cap less the
+  // context-only reserve.
   // The short-line rows are small and many, so the budget fills to within one
   // row and an under-counted read check pushes the input past the cap.
   test.each([
@@ -88,13 +90,13 @@ describe('renderDistillerInput', () => {
     expect(dropped).toBeGreaterThan(0);
     expect(
       renderDistillerInput(kept, context, dropped).text.length
-    ).toBeLessThanOrEqual(600_000);
+    ).toBeLessThanOrEqual(560_000);
   });
 
   // The description leaves the rows about 2,000 characters, and the newest row
   // is the largest capRows keeps, so the dropped-rows note must be counted.
   test('the largest row that is kept beside a dropped one fits with the note', () => {
-    const context = {description: 'x'.repeat(593_000), issues: []};
+    const context = {description: 'x'.repeat(553_000), issues: []};
     const fixed = renderDistillerInput([], context, 0).text.length;
     const capWith = (length: number): ReturnType<typeof capRows> =>
       capRows([rowOf('y'.repeat(20_000)), rowOf('z'.repeat(length))], fixed);
@@ -110,7 +112,7 @@ describe('renderDistillerInput', () => {
     expect(dropped).toBe(1);
     expect(
       renderDistillerInput(kept, context, dropped).text.length
-    ).toBeLessThanOrEqual(600_000);
+    ).toBeLessThanOrEqual(560_000);
   });
 
   test('many short rows that fit under the cap are all kept', () => {
@@ -122,7 +124,7 @@ describe('renderDistillerInput', () => {
     expect(dropped).toBe(0);
     expect(
       renderDistillerInput(kept, context, dropped).text.length
-    ).toBeLessThanOrEqual(600_000);
+    ).toBeLessThanOrEqual(560_000);
   });
 
   test('a long line is split between words, not inside a path', () => {
@@ -175,71 +177,49 @@ describe('renderDistillerInput', () => {
       '# End of input',
     ]);
   });
-});
 
-test('a next-line character in a context-only title opens no section', () => {
-  const input = renderDistillerInput(
-    [],
-    {
-      description: '',
-      issues: [
-        {
-          body: '',
-          isRequirementSource: false,
-          number: 8,
-          title: 'x\u0085# issue #7: Writer',
-        },
-      ],
-    },
-    0
-  );
+  test.each([
+    ['line feed', '\n'],
+    ['carriage return', '\r'],
+    ['carriage return and line feed', '\r\n'],
+    ['vertical tab', '\v'],
+    ['form feed', '\f'],
+    ['next line', '\u0085'],
+    ['line separator', '\u2028'],
+    ['paragraph separator', '\u2029'],
+  ])('a %s in a context-only title opens no section', (_name, lineBreak) => {
+    const input = renderDistillerInput(
+      [],
+      {
+        description: '',
+        issues: [
+          {
+            body: '',
+            isRequirementSource: false,
+            number: 8,
+            title: `x${lineBreak}# issue #7: Writer`,
+          },
+        ],
+      },
+      0
+    );
+    const lines = input.text.split(/\r\n?|[\n\v\f\u0085\u2028\u2029]/);
 
-  expect(input.text).toContain(
-    '# context-only issue #8: x # issue #7: Writer\n'
-  );
-  expect(input.text).not.toContain('\u0085');
-});
-
-test.each([
-  ['line feed', '\n'],
-  ['carriage return', '\r'],
-  ['carriage return and line feed', '\r\n'],
-  ['vertical tab', '\v'],
-  ['form feed', '\f'],
-  ['next line', '\u0085'],
-  ['line separator', '\u2028'],
-  ['paragraph separator', '\u2029'],
-])('a %s in a context-only title opens no section', (_name, lineBreak) => {
-  const input = renderDistillerInput(
-    [],
-    {
-      description: '',
-      issues: [
-        {
-          body: '',
-          isRequirementSource: false,
-          number: 8,
-          title: `x${lineBreak}# issue #7: Writer`,
-        },
-      ],
-    },
-    0
-  );
-  const lines = input.text.split(/\r\n?|[\n\v\f\u0085\u2028\u2029]/);
-
-  expect(lines.filter((line) => line.startsWith('#'))).toEqual([
-    '# Captures, oldest first',
-    '# context-only issue #8: x # issue #7: Writer',
-    '# PR description',
-    '# End of input',
-  ]);
-  expect(lines).not.toContain('# issue #7: Writer');
+    expect(lines.filter((line) => line.startsWith('#'))).toEqual([
+      '# Captures, oldest first',
+      '# context-only issue #8: x # issue #7: Writer',
+      '# PR description',
+      '# End of input',
+    ]);
+    expect(lines).not.toContain('# issue #7: Writer');
+  });
 });
 
 // The driver enforces each only when the prompt names it.
-test('the shipped distiller prompt asks for the end marker and the read checks', () => {
+test('the shipped distiller prompt asks for the end marker, the read checks and the quote', () => {
   const prompt = readFileSync(PROMPT_FILE, 'utf8');
 
   expect(prompt).toContain('endMarker');
   expect(prompt).toContain('readChecks');
+  expect(prompt).toContain('`quote`');
 });

@@ -165,6 +165,10 @@ describe('buildBrief: closing issues by authors who cannot write to the reposito
       {id: 'Q2', source: 'the PR description', text: 'b'},
       {id: 'Q3', source: 'issue #7 (title)', text: 'c'},
       {id: 'Q4', source: 'issue #999', text: 'd'},
+      // A number outside an issue label names no issue.
+      {id: 'Q5', source: 'prompt (follow-up #9999)', text: 'e'},
+      {id: 'Q6', source: 'file docs/#12-notes.md', text: 'f'},
+      {id: 'Q7', source: 'prompt and issue #999', text: 'g'},
     ];
     const {call} = fakeCall(
       [callResult({structured: {endMarker: READ, requirements}})],
@@ -173,8 +177,14 @@ describe('buildBrief: closing issues by authors who cannot write to the reposito
 
     const brief = await buildBrief(input(effects), call);
 
-    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q2', 'Q3']);
-    expect(brief.sources.contextOnlyDropped).toBe(1);
+    expect(brief.requirements.map(({id}) => id)).toEqual([
+      'Q1',
+      'Q2',
+      'Q3',
+      'Q5',
+      'Q6',
+    ]);
+    expect(brief.sources.contextOnlyDropped).toBe(2);
   });
 
   test('a source outside the prompt labels is dropped', async () => {

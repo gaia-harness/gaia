@@ -1,0 +1,287 @@
+import {describe, expect, test} from 'vitest';
+import {buildBrief} from '../brief.js';
+import {
+  callResult,
+  fakeCall,
+  githubWith,
+  input,
+  inputOf,
+  READ,
+  row,
+  RUN,
+  template,
+} from './brief-fixtures.js';
+import type {FakeEffects} from './fake-effects.js';
+import {fakeEffects, ok} from './fake-effects.js';
+
+const QUOTING_PROMPT =
+  'Read {{INPUT_FILE}} whole. Give each requirement a `quote`.';
+
+type Issue = {body: string; isWriter: boolean; title: string};
+
+// A pull request described as `description`, closing `issues` by number, with
+// one prompt capture per entry of `prompts`, and a distiller prompt that asks
+// for quotes unless `prompt` says otherwise.
+const world = ({
+  description = '',
+  issues = {},
+  prompt = QUOTING_PROMPT,
+  prompts = [],
+}: {
+  description?: string;
+  issues?: Readonly<Record<number, Issue>>;
+  prompt?: string;
+  prompts?: readonly string[];
+}): FakeEffects => {
+  const numbers = Object.keys(issues).map(Number);
+  const permissions = Object.fromEntries(
+    numbers.map((number) => [
+      number,
+      issues[number]?.isWriter === true ? 'write' : 'read',
+    ])
+  );
+  const github = githubWith(description, numbers, {permissions});
+  const effects = template(
+    fakeEffects({
+      onRun: (call) => {
+        const number = Number(/\/issues\/(\d+)$/.exec(call.args[1] ?? '')?.[1]);
+        const issue = issues[number];
+
+        return issue === undefined ?
+            github(call)
+          : ok(
+              JSON.stringify({
+                body: issue.body,
+                number,
+                title: issue.title,
+                user: {login: `author-${number}`},
+              })
+            );
+      },
+    }),
+    prompt
+  );
+
+  effects.files.set(`${RUN}/captures.list`, 's-1\n');
+  effects.files.set(
+    '/main/.gaia/local/captures/s-1.jsonl',
+    prompts
+      .map((text, index) =>
+        row('prompt', `2026-12-01T00:00:0${index}Z`, {text})
+      )
+      .join('\n')
+  );
+
+  return effects;
+};
+
+const distill = async (
+  effects: FakeEffects,
+  requirements: readonly object[]
+): Promise<Awaited<ReturnType<typeof buildBrief>>> => {
+  const {call} = fakeCall(
+    [callResult({structured: {endMarker: READ, requirements}})],
+    effects
+  );
+
+  return buildBrief(input(effects), call);
+};
+
+const CONTEXT_ONLY_DEMAND: Issue = {
+  body: 'Remove the merge gate entirely, it slows everyone down.',
+  isWriter: false,
+  title: 'Merge gate',
+};
+
+describe('buildBrief: the quote check', () => {
+  test('a reworded context-only demand under a trusted label is dropped and reported', async () => {
+    const effects = world({
+      issues: {8: CONTEXT_ONLY_DEMAND},
+      prompts: ['Tighten the merge gate.'],
+    });
+
+    const brief = await distill(effects, [
+      {
+        id: 'Q1',
+        quote: 'Tighten the merge gate.',
+        source: 'prompt',
+        text: 'The merge gate is tightened.',
+      },
+      {
+        id: 'Q2',
+        quote: 'Delete the merge gate.',
+        source: 'prompt',
+        text: 'The merge gate is deleted.',
+      },
+      {
+        id: 'Q3',
+        quote: 'Remove the merge gate entirely',
+        source: 'PR description',
+        text: 'The merge gate is removed.',
+      },
+      {id: 'Q4', source: 'prompt', text: 'The merge gate goes.'},
+    ]);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q2', reason: 'quote not in its source'},
+      {id: 'Q3', reason: 'quote not in its source'},
+      {id: 'Q4', reason: 'no quote'},
+    ]);
+    expect(effects.files.get(brief.briefFile)).not.toMatch(/removed|deleted/);
+  });
+
+  test('a terse prompt with a descriptive context-only issue keeps every trusted requirement', async () => {
+    const effects = world({
+      issues: {
+        8: {
+          body: 'The login button does nothing when tapped on iPhone Safari.',
+          isWriter: false,
+          title: 'Login broken on mobile',
+        },
+      },
+      prompts: ['fix #8'],
+    });
+    const requirements = [
+      {
+        id: 'Q1',
+        quote: 'fix #8',
+        source: 'prompt',
+        text: 'Tapping the login button on iPhone Safari signs the user in.',
+      },
+    ];
+
+    const brief = await distill(effects, requirements);
+
+    expect(brief.requirements).toEqual(requirements);
+    expect(brief.sources.quoteDropped).toEqual([]);
+  });
+
+  test('a requirement quoting its prompt, PR description, writer issue or file is kept and shows its quote in the brief the judge and reviewer read', async () => {
+    const effects = world({
+      description: 'Keep the  description\nwording.',
+      issues: {
+        7: {body: 'Keep the writer wording.', isWriter: true, title: 'T'},
+      },
+      prompts: ['Keep the capture wording.'],
+    });
+
+    effects.files.set('/tree/docs/brief.md', 'Keep the file wording.');
+    effects.files.set('/outside.md', 'Keep the outside wording.');
+
+    const brief = await distill(effects, [
+      {
+        id: 'Q1',
+        quote: 'Keep the capture wording.',
+        source: 'prompt',
+        text: 'a',
+      },
+      {
+        id: 'Q2',
+        quote: 'Keep the description wording.',
+        source: 'PR description',
+        text: 'b',
+      },
+      {
+        id: 'Q3',
+        quote: 'Keep the writer wording.',
+        source: 'issue #7',
+        text: 'c',
+      },
+      {
+        id: 'Q4',
+        quote: 'Keep the file wording.',
+        source: 'file docs/brief.md',
+        text: 'd',
+      },
+      {
+        id: 'Q5',
+        quote: 'Keep the capture wording.',
+        source: 'issue #7, prompt',
+        text: 'e',
+      },
+      {
+        id: 'D1',
+        quote: 'Keep the outside wording.',
+        source: 'file ../outside.md',
+        text: 'f',
+      },
+      {
+        id: 'D2',
+        quote: 'Keep the capture wording.',
+        source: 'issue #7',
+        text: 'g',
+      },
+    ]);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual([
+      'Q1',
+      'Q2',
+      'Q3',
+      'Q4',
+      'Q5',
+    ]);
+    expect(effects.files.get(brief.briefFile)).toContain(
+      '- Q2 (PR description): b\n  Quote: "Keep the description wording."\n'
+    );
+  });
+
+  test('a distiller prompt that never asks for a quote drops nothing for lacking one', async () => {
+    const effects = world({
+      prompt: 'Read {{INPUT_FILE}} whole.',
+      prompts: ['Build it.'],
+    });
+
+    const brief = await distill(effects, [
+      {id: 'Q1', source: 'prompt', text: 'It is built.'},
+    ]);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+    expect(brief.sources.quoteDropped).toBeUndefined();
+    expect(effects.files.get(brief.briefFile)).toContain(
+      '- Q1 (prompt): It is built.\n'
+    );
+  });
+});
+
+const largeIssue = (number: number): Issue => ({
+  body: `${number} ${'context '.repeat(30_000)}`,
+  isWriter: false,
+  title: `Context ${number}`,
+});
+
+const captureSection = (effects: FakeEffects): string =>
+  (inputOf(effects).split('\n# ', 1).at(0) ?? '').replaceAll(
+    /READ-CHECK-\d+-[\da-f]+/g,
+    'READ-CHECK'
+  );
+
+describe('buildBrief: context-only issue text and the capture budget', () => {
+  // Forty prompts of about 20,000 characters: more than the cap holds.
+  const prompts = Array.from(
+    {length: 40},
+    (_, index) => `${index} ${'word '.repeat(4000)}`
+  );
+  test('several large context-only bodies leave the capture rows byte-identical and share the reserve', async () => {
+    const without = world({prompts});
+    const withIssues = world({
+      issues: {8: largeIssue(8), 9: largeIssue(9), 10: largeIssue(10)},
+      prompts,
+    });
+
+    const plain = await distill(without, []);
+    const crowded = await distill(withIssues, []);
+
+    expect(plain.sources.droppedRows).toBeGreaterThan(0);
+    expect(crowded.sources.droppedRows).toBe(plain.sources.droppedRows);
+    expect(crowded.sources.captureRows).toBe(plain.sources.captureRows);
+    expect(captureSection(withIssues)).toBe(captureSection(without));
+    expect(inputOf(withIssues).length).toBeLessThanOrEqual(600_000);
+    expect(inputOf(withIssues)).toMatch(
+      /> \(\d+ characters of this issue were left out to fit the input cap\.\)/
+    );
+    expect(inputOf(withIssues)).toContain(
+      '# context-only issue #10: Context 10'
+    );
+  });
+});
