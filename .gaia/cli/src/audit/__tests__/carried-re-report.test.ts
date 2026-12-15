@@ -1,4 +1,5 @@
 import {expect, test} from 'vitest';
+import {authoredLines} from '../authored-lines.js';
 import {applyChallengerReply} from '../challenge.js';
 import {deferredSection} from '../comment-deferred.js';
 import type {FlowSteps} from '../flow-steps.js';
@@ -184,4 +185,32 @@ test('a carried deferred Minor a review re-reports is settled again in the full 
   expect(context.state.findings).toEqual([
     expect.objectContaining({id: 'review#4', outcome: 'open'}),
   ]);
+});
+
+test('a carried fixed Minor the record raised at a later head reads as authored at that head in the full loop', () => {
+  const raisedAt = 'c'.repeat(40);
+  const context = carrying('fixed', {
+    isChallenged: false,
+    prior: {line: 40, raised_at: raisedAt, severity: 'Minor'},
+  });
+
+  context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+  reReportDeferredMinor(context);
+
+  const [reopened] = context.state.findings;
+  // Line 40 is added only at the head the record names, not at the ancestor.
+  const isAuthored = authoredLines({
+    ...context,
+    effects: fakeEffects({
+      onRun: ({args}) =>
+        ok(
+          args.includes(`${context.base}...${raisedAt}`) ?
+            '@@ -39,0 +40 @@\n+added\n'
+          : ''
+        ),
+    }),
+  });
+
+  expect(reopened).toEqual(expect.objectContaining({outcome: 'open'}));
+  expect(reopened !== undefined && isAuthored(reopened)).toBe(true);
 });

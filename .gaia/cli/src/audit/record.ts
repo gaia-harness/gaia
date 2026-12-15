@@ -20,6 +20,11 @@ const recordFindingSchema = z.strictObject({
   id: z.string().optional(),
   line: z.number().int().optional(),
   outcome: z.literal(findingOutcomes).optional(),
+  /** The head `line` counts in; older records carry none. */
+  raised_at: z
+    .string()
+    .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
+    .optional(),
   severity: z.literal(severities),
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: z.boolean().optional(),

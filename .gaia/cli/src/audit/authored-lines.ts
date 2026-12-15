@@ -23,11 +23,11 @@ type FileDiff = undefined | {isChanged: boolean; ranges: LineRange[]};
 
 /**
  * A reader of authorship over `base...raisedAt`, so the audit's own fix
- * commits count as the pull request's lines. A carried finding has no
- * `raisedAt` and keeps its record's line, read at the head the earlier run
- * reviewed (the narrow plan's `ancestor`), though one raised after that run's
- * fix commits counts in a later head; one that run deferred is authored. Any
- * other unset one reads HEAD. A finding with no
+ * commits count as the pull request's lines. A carried finding keeps its
+ * record's line and, under the full loop, the head that line counts in; one
+ * from an older record without that head reads at the head the earlier run
+ * reviewed (the narrow plan's `ancestor`), and one that run deferred is
+ * authored. Any other unset one reads HEAD. A finding with no
  * line, or line 0, is authored when its file changed. A sibling (a repeat in
  * unchanged code) and a PR-body finding are never authored. When the diff
  * cannot be read the finding counts as authored: that direction can only make
@@ -85,9 +85,10 @@ export const authoredLines = (
 
     if (finding.file === PR_BODY_FILE || finding.file === '') return false;
 
-    // Deferred only because it was authored. Its record's line may count in a
-    // head after that run's fix commits, which the ancestor read below cannot
-    // place, and a misread there would settle it as an accepted residual.
+    // Deferred only because it was authored. An older record keeps no head
+    // for its line, which may count after that run's fix commits where the
+    // ancestor read below cannot place it, and a misread there would settle it
+    // as an accepted residual.
     if (isCarriedDeferred(context, finding)) return true;
 
     const plan = context.state.tier;

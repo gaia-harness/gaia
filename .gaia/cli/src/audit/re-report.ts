@@ -125,6 +125,11 @@ const adoptCarried = (
     ...(prior.sibling === true ? {isSibling: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
     notes: ['carried from an earlier run'],
+    // Only the full loop reads authorship, so another flow keeps the line
+    // unanchored as before.
+    ...(prior.raised_at === undefined || context.loop === undefined ?
+      {}
+    : {raisedAt: prior.raised_at}),
     // A settled outcome stays, and a finding parked unfixed stays open: only a
     // fixed one reopens as a fix that did not hold.
     outcome: prior.outcome ?? 'open',

@@ -29252,6 +29252,8 @@ var recordFindingSchema = external_exports.strictObject({
   id: external_exports.string().optional(),
   line: external_exports.number().int().optional(),
   outcome: external_exports.literal(findingOutcomes).optional(),
+  /** The head `line` counts in; older records carry none. */
+  raised_at: external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/).optional(),
   severity: external_exports.literal(severities),
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: external_exports.boolean().optional(),
@@ -30346,6 +30348,9 @@ var adoptCarried = (context, entry, tracked2) => {
     ...prior.sibling === true ? { isSibling: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
     notes: ["carried from an earlier run"],
+    // Only the full loop reads authorship, so another flow keeps the line
+    // unanchored as before.
+    ...prior.raised_at === void 0 || context.loop === void 0 ? {} : { raisedAt: prior.raised_at },
     // A settled outcome stays, and a finding parked unfixed stays open: only a
     // fixed one reopens as a fix that did not hold.
     outcome: prior.outcome ?? "open",
@@ -31679,7 +31684,11 @@ var writeScopeFiles = (context, {
   context.effects.writeFile(contextFile, content);
   context.effects.writeFile(
     priorFindingsFile,
-    `${JSON.stringify(priorFindings, null, 2)}
+    `${JSON.stringify(
+      priorFindings.map(({ raised_at: _raisedAt, ...finding }) => finding),
+      null,
+      2
+    )}
 `
   );
   return { contextFile, priorFindingsFile };
@@ -31734,6 +31743,7 @@ var toRecordFinding = ({
   isSibling,
   line,
   outcome,
+  raisedAt,
   severity,
   source,
   summary
@@ -31743,6 +31753,7 @@ var toRecordFinding = ({
   id,
   ...line === void 0 ? {} : { line },
   outcome,
+  ...raisedAt === void 0 ? {} : { raised_at: raisedAt },
   severity,
   ...isSibling === true || source === "sibling" ? { sibling: true } : {},
   summary

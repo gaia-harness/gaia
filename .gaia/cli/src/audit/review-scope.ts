@@ -144,9 +144,15 @@ const writeScopeFiles = (
   );
 
   context.effects.writeFile(contextFile, content);
+  // The raise head is the driver's, for reading authorship: a reviewer is
+  // handed the findings as before.
   context.effects.writeFile(
     priorFindingsFile,
-    `${JSON.stringify(priorFindings, null, 2)}\n`
+    `${JSON.stringify(
+      priorFindings.map(({raised_at: _raisedAt, ...finding}) => finding),
+      null,
+      2
+    )}\n`
   );
 
   return {contextFile, priorFindingsFile};
@@ -250,6 +256,7 @@ const toRecordFinding = ({
   isSibling,
   line,
   outcome,
+  raisedAt,
   severity,
   source,
   summary,
@@ -261,6 +268,7 @@ const toRecordFinding = ({
   id,
   ...(line === undefined ? {} : {line}),
   outcome,
+  ...(raisedAt === undefined ? {} : {raised_at: raisedAt}),
   severity,
   ...(isSibling === true || source === 'sibling' ? {sibling: true} : {}),
   summary,
