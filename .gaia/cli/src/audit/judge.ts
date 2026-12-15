@@ -123,8 +123,8 @@ const isNamedIn = (text: string, side: BriefRequirement): boolean =>
   isNamedById(text, side) || quotedIn(text, [side]).length > 0;
 
 // Whether `evidence` quotes, as `quotedIn` reads a quote, a third brief
-// requirement naming two sides of the conflict: the precedence must be the
-// brief's own words, and neither side of the conflict. A requirement whose
+// requirement naming at least two sides of the conflict: the precedence must
+// be the brief's own words, and neither side of the conflict. A requirement whose
 // text sits inside a side's text cannot be told apart from a partial quote of
 // that side, so it never counts. A line naming only one side may be about
 // something else, so it parks. Which side the line says wins is the judge's
