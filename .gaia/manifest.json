@@ -371,6 +371,7 @@
     ".gaia/scripts/precommit-packages.sh": "owned",
     ".gaia/scripts/prose-neighbours.mjs": "owned",
     ".gaia/scripts/provision-wait.sh": "owned",
+    ".gaia/scripts/push-knip.sh": "owned",
     ".gaia/scripts/rate-limit-main-root-probe-lib.sh": "owned",
     ".gaia/scripts/rate-limits-lib.sh": "owned",
     ".gaia/scripts/rate-limits-programs-lib.sh": "owned",
@@ -445,6 +446,7 @@
     ".githooks/commit-msg": "owned",
     ".githooks/post-commit": "owned",
     ".githooks/pre-commit": "owned",
+    ".githooks/pre-push": "owned",
     ".github/actions/gaia-apt-cache/action.yml": "owned",
     ".github/actions/gaia-apt-cache/apt-cached-install.sh": "owned",
     ".github/actions/gaia-setup-node/action.yml": "owned",
@@ -853,7 +855,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-14T00:20:53.102Z",
+  "generated": "2026-12-15T14:18:40.300Z",
   "regions": [],
   "version": "2.3.1"
 }

@@ -9,7 +9,7 @@
 # Usage:
 #   bash .gaia/tests/verify-harness.sh branch          # the committed branch, before its first audit
 #   bash .gaia/tests/verify-harness.sh round           # the audit driver's gate on one fix's delta
-#   bash .gaia/tests/verify-harness.sh push <sha>...   # the pre-push hook's entry: distribution checks only
+#   bash .gaia/tests/verify-harness.sh push <sha>...   # the pre-push hook's entry: distribution checks and knip
 #
 # Checks, in order, each run with the tree under check as its working
 # directory: shell-lint (branch, round: its shellcheck and bash-3.2 parse
@@ -21,8 +21,9 @@
 # names a commit, as the audit driver sets it to the head its audit started on),
 # the release-scrub leak check (a bare build-staging into an empty directory),
 # 01-files-present, 02-marker-strip. Push mode runs the last three only, per
-# pushed commit. No mode runs bats: required Linux CI runs the bats suites on
-# every push, and the first audit and the audit driver's fix loop both wait for
+# pushed commit, then .gaia/scripts/push-knip.sh over the pushed commits, whose
+# failure is never re-run on the merge base. No mode runs bats: required Linux
+# CI runs the bats suites on every push, and the first audit and the audit driver's fix loop both wait for
 # that CI, so a local bats run would add minutes and catch only a macOS-only
 # regression (stock bash 3.2, BSD tools), which no required check runs. Round
 # mode's delta (the uncommitted tracked changes when there are
@@ -335,6 +336,7 @@ if [ -n "$release_bookkeeping" ]; then
   verify_run_release_check "$release_bookkeeping"
 elif [ "$mode" = push ]; then
   verify_run_pushed_commits
+  verify_run_push_knip
 else
   verify_report_merge_base HEAD "" && merge_base="$(verify_merge_base HEAD)"
   binary_missing=0

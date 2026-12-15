@@ -527,7 +527,7 @@ test("oops" => { syntax(((;'
     'Fix a fix verdict on the branch: this is the recommendation' \
     'ask the human' \
     'audit clearance and the CI cycle it costs' \
-    'Accepted residual is the alternative' \
+    "Defer it instead only when one of the rubric's deferral criteria holds" \
     'Retry gh pr merge'; do
     grep -qF -- "$needle" <<<"$refusal" || { echo "row next-steps: the refusal lacks \"$needle\": $refusal" >&2; return 1; }
   done

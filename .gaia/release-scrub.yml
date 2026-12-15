@@ -59,11 +59,12 @@ transforms:
   # (rather than folded into that transform's paths) so the
   # .prettierignore-specific rationale above stays intact.
   # **/*.sh is broad by design: any maintainer-only block wrapped in shipped
-  # shell is meant to be stripped, wherever it lands. .githooks/pre-commit is
-  # listed by name because it has no .sh extension.
+  # shell is meant to be stripped, wherever it lands. .githooks/pre-commit and
+  # .githooks/pre-push are listed by name because they have no .sh extension.
   - type: marker-strip
     paths:
       - ".githooks/pre-commit"
+      - ".githooks/pre-push"
       - "**/*.sh"
     start: "# gaia:maintainer-only:start"
     end: "# gaia:maintainer-only:end"

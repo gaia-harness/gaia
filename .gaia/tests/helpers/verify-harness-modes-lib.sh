@@ -115,6 +115,15 @@ verify_run_pushed_commits() {
   done
 }
 
+# verify_run_push_knip: push-knip.sh over every pushed commit, from the
+# checkout being pushed; its own SKIP, PASS and FAIL lines and knip's output are
+# the report.
+verify_run_push_knip() {
+  bash "$verified_root/.gaia/scripts/push-knip.sh" "$verified_root" "${pushed_shas[@]}" && return 0
+  printf '  reproduce: bash .gaia/scripts/push-knip.sh "$(git rev-parse --show-toplevel)" %s\n' "${pushed_shas[*]}"
+  new_failure_count=$((new_failure_count + 1))
+}
+
 # verify_run_release_check <classification>: run `release manifest --check` in
 # place of the full verification, and report every other step skipped.
 verify_run_release_check() {

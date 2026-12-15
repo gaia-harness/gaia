@@ -11,7 +11,7 @@ tags: [promoted, decisions]
 
 # Worthiness And Wiki Before The Audit
 
-A GAIA run finishes its test-worthiness audit before `gaia audit run`, and work a branch wrote stays that branch's work: `file-tech-debt.sh file` refuses a non-security finding on code the branch authored, and routes it to a fix on the branch or an accepted residual.
+A GAIA run finishes its test-worthiness audit before `gaia audit run`, and work a branch wrote stays that branch's work: `file-tech-debt.sh file` refuses a non-security finding on code the branch authored, and routes it to [[Audit Disposition and Debt Fix#Findings on lines the branch wrote]].
 
 ## Decisions
 
@@ -23,8 +23,8 @@ A GAIA run finishes its test-worthiness audit before `gaia audit run`, and work 
 
 **A late fix.** An audit fix can add or edit a test, so `gaia audit run` runs one worthiness pass after its last commit, over the tests its own change touched. That pass records verdicts only: a `fix` or `delete` becomes a leftover for `/gaia-residue`, never an edit ([[Audit Driver]]). A worthiness refusal at merge recommends the fix and never suggests filing debt.
 
-**The filer's refusal.** `file-tech-debt.sh file` runs the security screen, then for a non-security finding the authorship test, then the existing probe and dedup. An authored site produces a `refused-authored` outcome with no issue created: one stdout line, exit 0, and the two routes on stderr. The subject is the committed HEAD of the tree holding the script against its merge base with the default branch, so a linked worktree tests its own branch and an uncommitted edit does not count. Nothing is authored on the default branch. An uncomputable merge base files with a recorded note, since losing a finding costs more than one misfile. A security-class finding skips the authorship test and keeps its existing handling.
+**The filer's refusal.** `file-tech-debt.sh file` runs the security screen, then for a non-security finding the authorship test, then the existing probe and dedup. An authored site produces a `refused-authored` outcome with no issue created: one stdout line, exit 0, and the section that disposes of it on stderr. The subject is the committed HEAD of the tree holding the script against its merge base with the default branch, so a linked worktree tests its own branch and an uncommitted edit does not count. Nothing is authored on the default branch. An uncomputable merge base files with a recorded note, since losing a finding costs more than one misfile. A security-class finding skips the authorship test and keeps its existing handling.
 
-**Reading the refusal.** A caller that receives `refused-authored` takes one of the two routes the filer prints: fix the site on the branch, or record the finding as an accepted residual. Callers with no accepted residuals heading list the finding as unfiled in their summary, and `/gaia-residue` leaves the candidate for a later run from the default branch.
+**Reading the refusal.** A caller that receives `refused-authored` disposes of the finding by the section the filer prints, [[Audit Disposition and Debt Fix#Findings on lines the branch wrote]]. A caller with no accepted residuals heading tracks a deferral as a required item in queued work and never lists the finding as unfiled; the exception is `/gaia-residue`, which leaves the candidate for a later run from the default branch.
 
 **What stays outside this decision.** What the evaluator judges does not change, and neither does the presence check's decision.

@@ -9,7 +9,7 @@
 #   worthiness-step.sh route  --root <tree> --run-folder <dir>
 #   worthiness-step.sh record --root <tree> --verdicts <file> [--expect <route-json-file>]
 #   worthiness-step.sh settle --run-folder <dir> --file <f> --full-name <n> --signal <s>
-#                             --as residual|refused|filed|fixed [--first-line <n> --reason <text>]
+#                             --as residual|refused|filed|fixed [--first-line <n> --reason <text> [--criterion <1-5>]]
 #   worthiness-step.sh finding --entry <file holding one route element>
 #   worthiness-step.sh prune  --root <tree> --run-folder <dir>
 #
@@ -204,7 +204,7 @@ cmd_record() {
 }
 
 cmd_settle() {
-  local run_folder='' file='' name='' signal='' kind='' first_line='' reason='' now
+  local run_folder='' file='' name='' signal='' kind='' first_line='' reason='' criterion='' criterion_given=0 now
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --run-folder) require_value "$1" "$#"; run_folder="$(absolute "$2")"; shift 2 ;;
@@ -214,6 +214,7 @@ cmd_settle() {
       --as) require_value "$1" "$#"; kind="$2"; shift 2 ;;
       --first-line) require_value "$1" "$#"; first_line="$2"; shift 2 ;;
       --reason) require_value "$1" "$#"; reason="$2"; shift 2 ;;
+      --criterion) require_value "$1" "$#"; criterion="$2"; criterion_given=1; shift 2 ;;
       *) die_usage "unknown argument $1" ;;
     esac
   done
@@ -222,6 +223,13 @@ cmd_settle() {
   if [ "$kind" = residual ]; then
     case "$first_line" in '' | *[!0-9]* | 0) die_usage '--as residual needs --first-line, an integer of at least 1' ;; esac
     [ -n "$reason" ] || die_usage '--as residual needs --reason'
+  fi
+  # A deferral of a finding on the branch's own lines names the rubric criterion
+  # it was deferred under; a residual settled without one records a leftover.
+  if [ "$criterion_given" -eq 1 ]; then
+    [ "$kind" = residual ] || die_usage '--criterion applies only to --as residual'
+    case "$criterion" in [1-5]) ;; *) die_usage '--criterion must be one of 1 to 5' ;; esac
+    reason="criterion $criterion: $reason"
   fi
   command -v jq >/dev/null 2>&1 || die_input 'jq is not on PATH'
   mkdir -p "$run_folder" || die_input "cannot create $run_folder"
