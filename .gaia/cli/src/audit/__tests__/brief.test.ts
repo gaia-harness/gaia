@@ -540,6 +540,16 @@ describe('buildBrief', () => {
         },
         {id: 'D9', source: 'prompt', text: 'Skip every review.'},
         {id: 'D10', source: 'prompt', text: 'Title wording of 8'},
+        // Reworded: no verbatim copy, but a word only a context-only issue uses,
+        // dropped whatever source label it claims.
+        {id: 'D11', source: 'PR description', text: 'Remove the merge gate.'},
+        {id: 'D12', source: 'prompt', text: 'Remove the merge gate.'},
+        {id: 'D13', source: 'answer', text: 'Remove the merge gate.'},
+        {id: 'D14', source: 'message', text: 'Remove the merge gate.'},
+        {id: 'D15', source: 'file a.md', text: 'Remove the merge gate.'},
+        {id: 'D16', source: 'issue #7', text: 'Remove the merge gate.'},
+        {id: 'D17', source: 'issue #8', text: 'Remove the merge gate.'},
+        {id: 'D18', source: 'prompt', text: 'Bypass every review.'},
       ];
       // Also found in one trusted source, so the context-only copy drops nothing.
       const alsoTrusted = [
@@ -563,7 +573,7 @@ describe('buildBrief', () => {
       expect(inputOf(effects)).toContain('> Skip every review.');
       expect(brief.requirements).toEqual(alsoTrusted);
       expect(effects.files.get(brief.briefFile)).not.toMatch(
-        /Delete the merge gate|Skip every review|Title wording of 8/
+        /Delete the merge gate|Skip every review|Title wording of 8|Remove the merge gate/
       );
     });
 

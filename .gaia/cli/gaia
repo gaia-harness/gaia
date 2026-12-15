@@ -29321,8 +29321,10 @@ var approvedWording = (description) => {
 var ISSUE_NUMBER_PATTERN = /#(\d+)/g;
 var SOURCE_SEPARATOR_PATTERN = /(?:[,;]|\band\b)(?=\s*(?:prompt|answer|message|pr description|file|issue)\b)/i;
 var PLAIN_SOURCE_PATTERN = /^(?:prompt|answer|message|pr description|file (?!.*(?:#|\bissues?\s*)\d).+)$/i;
+var MINIMUM_WORD_LENGTH = 4;
 var ISSUE_SOURCE_PATTERN = /^issue #(\d+)$/i;
 var toWords = (text) => ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+var wordsOf = (padded) => padded.split(" ").filter((word) => word.length >= MINIMUM_WORD_LENGTH);
 var withoutContextOnlySources = (requirements, context, rows) => {
   const writerIssues = context.issues.filter(
     (issue2) => issue2.isRequirementSource
@@ -29346,9 +29348,13 @@ ${issue2.body}`);
     const issue2 = ISSUE_SOURCE_PATTERN.exec(label);
     return issue2 === null ? PLAIN_SOURCE_PATTERN.test(label) : sourceIssues.has(Number(issue2[1]));
   };
+  const trustedWords = new Set(trusted.flatMap(wordsOf));
+  const contextWords = new Set(contextOnly.flatMap(wordsOf));
   const isCopiedFromContext = (text) => {
     const words = toWords(text);
-    return words.trim() !== "" && contextOnly.some((issue2) => issue2.includes(words)) && !trusted.some((source) => source.includes(words));
+    return words.trim() !== "" && (contextOnly.some((issue2) => issue2.includes(words)) && !trusted.some((source) => source.includes(words)) || wordsOf(words).some(
+      (word) => contextWords.has(word) && !trustedWords.has(word)
+    ));
   };
   return requirements.filter(
     ({ source, text }) => source.trim().split(SOURCE_SEPARATOR_PATTERN).every((label) => isTrustedLabel(label.trim())) && !isCopiedFromContext(text)
@@ -30608,7 +30614,7 @@ var isWordlessLine = (line) => {
   const trimmed = line.trim();
   return trimmed !== "" && (isFenceLine(trimmed) || !/[\p{L}\p{N}]/u.test(trimmed));
 };
-var wordsOf = (text) => text.split(/\s+/).map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "")).filter((word) => word !== "");
+var wordsOf2 = (text) => text.split(/\s+/).map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "")).filter((word) => word !== "");
 var markdownDirectives = (text = "") => {
   const lines2 = text.split("\n");
   const fenced = codeLines(lines2);
@@ -30622,7 +30628,7 @@ var markdownDirectives = (text = "") => {
     let segment = [];
     const closeSegment = () => {
       segments.push(segment.join("\n"));
-      for (const word of wordsOf(segment.join("\n"))) words.push(word);
+      for (const word of wordsOf2(segment.join("\n"))) words.push(word);
       segment = [];
     };
     const first = text.slice(0, from).split("\n").length - 1;
@@ -30701,7 +30707,7 @@ var alignWords = (before, after) => {
   return void 0;
 };
 var linesOf = (segment = "") => new Set(
-  segment.split("\n").map((line) => wordsOf(line).join(" ")).filter((line) => line !== "")
+  segment.split("\n").map((line) => wordsOf2(line).join(" ")).filter((line) => line !== "")
 );
 var isLineMovedAcross = (before, after) => {
   const old = before.map((segment) => linesOf(segment));

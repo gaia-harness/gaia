@@ -10,6 +10,8 @@ const SOURCE_SEPARATOR_PATTERN =
 // A `file` label that also names an issue would carry it past the issue check.
 const PLAIN_SOURCE_PATTERN =
   /^(?:prompt|answer|message|pr description|file (?!.*(?:#|\bissues?\s*)\d).+)$/i;
+// Shorter words are too common to tie a requirement to an issue's text.
+const MINIMUM_WORD_LENGTH = 4;
 const ISSUE_SOURCE_PATTERN = /^issue #(\d+)$/i;
 
 /** Lower-cased words only, space-padded so a match starts and ends on a word. */
@@ -19,13 +21,17 @@ const toWords = (text: string): string =>
     .replaceAll(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()} `;
 
+const wordsOf = (padded: string): string[] =>
+  padded.split(' ').filter((word) => word.length >= MINIMUM_WORD_LENGTH);
+
 /**
  * Keeps a requirement only when every issue its source names is a closing one
  * by a writer. With a context-only issue among the closing ones, it also drops
  * a source outside the prompt's labels and text found word for word in a
- * context-only issue and in no trusted source: the issue's text can tell the
- * distiller which label to write. A paraphrase under a trusted label still
- * passes. Without one there is no untrusted text, so a loosely worded label
+ * context-only issue and in no trusted source, or holding a word of four or
+ * more letters that only a context-only issue uses (a reworded demand): the
+ * issue's text can tell the distiller which label to write. A paraphrase in
+ * trusted words under a trusted label still passes. Without one there is no untrusted text, so a loosely worded label
  * keeps its requirement.
  */
 export const withoutContextOnlySources = (
@@ -65,13 +71,19 @@ export const withoutContextOnlySources = (
       : sourceIssues.has(Number(issue[1]));
   };
 
+  const trustedWords = new Set(trusted.flatMap(wordsOf));
+  const contextWords = new Set(contextOnly.flatMap(wordsOf));
+
   const isCopiedFromContext = (text: string): boolean => {
     const words = toWords(text);
 
     return (
       words.trim() !== '' &&
-      contextOnly.some((issue) => issue.includes(words)) &&
-      !trusted.some((source) => source.includes(words))
+      ((contextOnly.some((issue) => issue.includes(words)) &&
+        !trusted.some((source) => source.includes(words))) ||
+        wordsOf(words).some(
+          (word) => contextWords.has(word) && !trustedWords.has(word)
+        ))
     );
   };
 
