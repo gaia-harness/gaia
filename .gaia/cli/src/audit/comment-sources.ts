@@ -70,7 +70,7 @@ const contextOnlyNote = ({
   const quoteNote =
     quoteDropped.length === 0 ?
       ''
-    : ` Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word: ${listAnd(quoteDropped.map(quoteDropLabel))}.`;
+    : ` Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word and the quote passes the secret check: ${listAnd(quoteDropped.map(quoteDropLabel))}.`;
 
   return `${issuesNote}${leftOutNote}${droppedNote}${quoteNote}`;
 };

@@ -17,7 +17,7 @@ import {fitDistillerInput, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
-import {redactSecrets} from './redact-secrets.js';
+import {REDACTED, redactSecrets} from './redact-secrets.js';
 import type {QuotedRequirement, QuoteDrop} from './requirement-quotes.js';
 import {
   collapseWhitespace,
@@ -429,9 +429,7 @@ export const buildBrief = async (
 
     // A redacted quote is evidence of nothing, so its requirement goes.
     if (sources.quoteDropped !== undefined) {
-      const redactedIds = new Set(redacted.map(({id}) => id));
-
-      requirements = requirements.filter(({id}) => !redactedIds.has(id));
+      requirements = requirements.filter(({quote}) => quote !== REDACTED);
       sources.quoteDropped = [...sources.quoteDropped, ...redacted];
     }
   }

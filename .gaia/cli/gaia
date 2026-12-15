@@ -30130,8 +30130,7 @@ var buildBrief = async (input2, call) => {
       quoted2
     );
     if (sources.quoteDropped !== void 0) {
-      const redactedIds = new Set(redacted.map(({ id }) => id));
-      requirements = requirements.filter(({ id }) => !redactedIds.has(id));
+      requirements = requirements.filter(({ quote }) => quote !== REDACTED);
       sources.quoteDropped = [...sources.quoteDropped, ...redacted];
     }
   }
@@ -36089,7 +36088,7 @@ var contextOnlyNote = ({
   const issuesNote = contextOnlyIssues.length === 0 ? "" : ` ${contextOnlyIssues.length === 1 ? "Issue" : "Issues"} ${references} ${contextOnlyIssues.length === 1 ? "was" : "were"} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
   const leftOutNote = leftOutIssues.length === 0 ? "" : ` ${leftOutIssues.length === 1 ? "Closing reference" : "Closing references"} ${listAnd(leftOutIssues)} ${leftOutIssues.length === 1 ? "was" : "were"} left out: one outside this repository, or one the audit could not read, sets no requirement and gives no context.`;
   const droppedNote3 = contextOnlyDropped === 0 ? "" : ` ${plural2(contextOnlyDropped, "requirement")} with a source or text the audit cannot trust ${contextOnlyDropped === 1 ? "was" : "were"} dropped.`;
-  const quoteNote2 = quoteDropped.length === 0 ? "" : ` Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word: ${listAnd(quoteDropped.map(quoteDropLabel))}.`;
+  const quoteNote2 = quoteDropped.length === 0 ? "" : ` Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word and the quote passes the secret check: ${listAnd(quoteDropped.map(quoteDropLabel))}.`;
   return `${issuesNote}${leftOutNote}${droppedNote3}${quoteNote2}`;
 };
 var emptySourcesText = (sources) => {

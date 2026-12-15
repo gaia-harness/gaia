@@ -2,7 +2,8 @@ import path from 'node:path';
 import type {Effects} from './effects.js';
 import type {QuotedRequirement, QuoteRedaction} from './requirement-quotes.js';
 
-const REDACTED = '[redacted: held a secret]';
+/** What a redacted text or quote reads as. */
+export const REDACTED = '[redacted: held a secret]';
 
 /**
  * Replaces any requirement text or quote the secret-write hook would refuse to

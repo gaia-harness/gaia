@@ -167,7 +167,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word: Q2 (no quote) and a requirement (quote not in its source).'
+      'Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word and the quote passes the secret check: Q2 (no quote) and a requirement (quote not in its source).'
     );
     expect(text).not.toContain('**bold**');
   });
