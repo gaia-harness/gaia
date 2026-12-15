@@ -42,7 +42,8 @@
 # A missing tool skips only the steps that need it, with a WARN naming the
 # install command; a skipped step never prints PASS.
 #
-# Exit: 0 no failure absent on the merge base; 1 at least one; 2 usage error;
+# Exit: 0 no failure that was not shown pre-existing on the merge base (push-knip's
+# own comparison counts, and a knip crash is a failure it never compared); 1 at least one; 2 usage error;
 # 3 branch mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
@@ -363,7 +364,7 @@ fi
 
 printf 'TOTAL %ss\n' "$SECONDS"
 if [ "$new_failure_count" -gt 0 ]; then
-  printf 'VERDICT  fail: %s check(s) with a failure absent on the merge base\n' "$new_failure_count"
+  printf 'VERDICT  fail: %s check(s) failed and were not shown pre-existing on the merge base\n' "$new_failure_count"
   exit 1
 fi
 printf 'VERDICT  verified: no failure absent on the merge base\n'

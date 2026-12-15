@@ -348,16 +348,21 @@ export const commitAndPush = async (
     logEvent(session.context, {
       kind: 'push-failed',
       stderr: push.stderr.trim().slice(-500),
+      stdout: push.stdout.trim().slice(-2000),
     });
 
     // What refused the push, such as the pre-push knip check naming an export
     // the fix left unused, so the park says what to fix. Git's own lines about
     // the refused ref come last and say nothing about why, so they are dropped
-    // before the tail is taken.
+    // before the tail is taken. The server's `remote:` lines stay out of the
+    // park reason, which is published; the event above keeps them locally.
     const refusal = [push.stdout, push.stderr]
       .join('\n')
       .split('\n')
-      .filter((line) => !/^(?:error: failed to push|To \S+$|hint: )/.test(line))
+      .filter(
+        (line) =>
+          !/^(?:error: failed to push|To \S+$|hint: |remote:)/.test(line)
+      )
       .join('\n')
       .trim();
     // The tail starts at a whole line, unless one line alone is too long.

@@ -31786,9 +31786,12 @@ var commitAndPush = async (session, label, record2) => {
   if (push.exitCode !== 0) {
     logEvent(session.context, {
       kind: "push-failed",
-      stderr: push.stderr.trim().slice(-500)
+      stderr: push.stderr.trim().slice(-500),
+      stdout: push.stdout.trim().slice(-2e3)
     });
-    const refusal = [push.stdout, push.stderr].join("\n").split("\n").filter((line) => !/^(?:error: failed to push|To \S+$|hint: )/.test(line)).join("\n").trim();
+    const refusal = [push.stdout, push.stderr].join("\n").split("\n").filter(
+      (line) => !/^(?:error: failed to push|To \S+$|hint: |remote:)/.test(line)
+    ).join("\n").trim();
     const output2 = refusal.length > 600 ? refusal.slice(-600).replace(/^[^\n]*\n/, "") : refusal;
     throw new AuditStop(
       "parked",

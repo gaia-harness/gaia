@@ -317,6 +317,23 @@ describe('a refused push', () => {
     await expect(run).rejects.not.toThrow('failed to push some refs');
   });
 
+  test("leaves the server's remote lines out of the park reason", async () => {
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      pushExit: 1,
+      pushOutput: [
+        'remote: secret scanning refused https://internal.example/repo',
+        'FAIL  knip apps/web',
+      ].join('\n'),
+    });
+    const {run} = fixOnce(world, ['src/a.ts'], finding(), [
+      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+    ]);
+
+    await expect(run).rejects.toThrow('FAIL  knip apps/web');
+    await expect(run).rejects.not.toThrow('internal.example');
+  });
+
   test('keeps a refusal line that starts like git\'s "To" line', async () => {
     const world = newWorld({
       headFiles: HEAD_FILES,

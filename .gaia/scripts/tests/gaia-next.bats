@@ -859,3 +859,14 @@ end_bullets() {
   [[ "$bullet" == *'`ScheduleWakeup`'* ]]
   [[ "$bullet" == *'stop: true'* ]]
 }
+
+@test "under autonomy a protected path holding a space is skipped with a non-breaking space or other letter case" {
+  backlog 11 $'Update wiki/concepts/Machinery\xc2\xa0Threat\xc2\xa0Model.md to cover X.' \
+    12 'Update wiki/concepts/machinery threat model.md to cover X.' \
+    13 'A typo in wiki/concepts/Notebook.md.'
+  autonomy_on
+  debt
+  [ "$status" -eq 0 ]
+  jq -e '.job == "debt" and .issue == 13
+    and (.skipped | map(.item)) == ["issue #11", "issue #12"]' <<<"$output"
+}

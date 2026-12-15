@@ -176,7 +176,10 @@ protected_path_named() {
   # pass is kept to entries holding a space because a fixed-string match on
   # any other would match inside a longer path (CLAUDE.md in apps/web/CLAUDE.md).
   local entry text
-  text="$(sed -e 's/%20/ /g' -e 's/\\ / /g' <<<"$named_text" | tr -s '[:space:]' ' ')"
+  # A non-breaking space (U+00A0, outside [:space:] in the C locale) folds to a
+  # space too, and the match ignores case because the path resolves to the same
+  # file on a case-insensitive filesystem.
+  text="$(sed -e 's/%20/ /g' -e 's/%2[Ff]/\//g' -e 's/\\ / /g' -e $'s/\xc2\xa0/ /g' <<<"$named_text" | tr -s '[:space:]' ' ')"
   gaia_safe_read_lines "$PROTECTED_GLOBS"
   for entry in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     case "$entry" in
@@ -186,7 +189,7 @@ protected_path_named() {
     case "$entry" in
       *'*'* | *'?'* | *'['*) continue ;;
     esac
-    if grep -qF -- "$entry" <<<"$text"; then
+    if grep -qiF -- "$entry" <<<"$text"; then
       printf '%s\n' "$entry"
       return 0
     fi
