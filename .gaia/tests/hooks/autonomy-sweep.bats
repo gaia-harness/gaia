@@ -2133,6 +2133,8 @@ bash_call_passes() {
 .gaia/tests/helpers/verify-run-record.sh
 .gaia/scripts/main-root-lib.sh
 .gaia/scripts/exclusive-lock-lib.sh
+.gaia/scripts/push-knip.sh
+.gaia/scripts/branch-authorship-lib.sh
 .gaia/tests/distribution/lib/build-staging.sh
 .gaia/tests/distribution/lib/lib.sh
 .gaia/tests/distribution/01-files-present.sh

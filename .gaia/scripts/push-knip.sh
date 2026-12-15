@@ -16,8 +16,9 @@
 #
 # Knip reads the working tree, not a commit. It runs for the pushed sha that is
 # HEAD while no tracked file is modified; any other pushed sha whose change
-# needs knip prints SKIP, as does a package whose knip is not installed, and
-# CI's knip is then the check.
+# needs knip prints SKIP, as does a package holding an untracked file (knip
+# would read a file the push does not carry) or whose knip is not installed,
+# and CI's knip is then the check.
 #
 # Exit: 0 knip passed or had nothing to check; 1 knip reported a finding (its
 # output is above); 2 usage error.
@@ -86,8 +87,17 @@ for index in "${!knip_directories[@]}"; do
   [ "${needed[index]}" -eq 1 ] || continue
   label="${knip_labels[index]}"
   directory="$root/${knip_directories[index]}"
-  if ! command -v pnpm >/dev/null 2>&1 || [ ! -x "$directory/node_modules/.bin/knip" ]; then
+  if ! command -v pnpm >/dev/null 2>&1; then
+    printf 'SKIP  knip %s: pnpm is not on PATH; CI runs knip\n' "$label"
+    continue
+  fi
+  if [ ! -x "$directory/node_modules/.bin/knip" ]; then
     printf 'SKIP  knip %s: knip is not installed (run pnpm install); CI runs knip\n' "$label"
+    continue
+  fi
+  untracked="$(git -C "$root" ls-files --others --exclude-standard -z -- "${knip_directories[index]}" 2>/dev/null | tr '\0' '\n')"
+  if [ -n "$untracked" ]; then
+    printf 'SKIP  knip %s: an untracked file under it is not in the push, and knip would read it; CI runs knip\n' "$label"
     continue
   fi
   if pnpm -C "$directory" knip; then

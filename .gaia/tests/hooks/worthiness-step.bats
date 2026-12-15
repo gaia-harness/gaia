@@ -387,6 +387,27 @@ reset_verdict_state() {
   [ "$(state_checksum)" = "$before" ]
 }
 
+@test "a deferral settled under a rubric criterion records the criterion in its reason; a criterion outside 1 to 5, or on a settlement that is not a residual, is refused and appends nothing" {
+  commit_widget_edits
+  seed "$WIDGET" "first" fix
+  local signal bad
+  signal="$(signal_of "$WIDGET" first)"
+  for bad in 0 6 x ''; do
+    run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" --as residual \
+      --first-line 3 --reason accepted --criterion "$bad"
+    [ "$status" -eq 2 ] || { echo "row criterion '$bad': status $status" >&2; return 1; }
+  done
+  run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" --as fixed --criterion 4
+  [ "$status" -eq 2 ] || { echo "row criterion-on-fixed: status $status" >&2; return 1; }
+  [ -e "$RUN_FOLDER/recorded-residuals.jsonl" ] && { echo "row refused: a residual was recorded" >&2; return 1; }
+  [ -e "$RUN_FOLDER/worthiness-settlements.jsonl" ] && { echo "row refused: a settlement was recorded" >&2; return 1; }
+
+  run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" --as residual \
+    --first-line 3 --reason accepted --criterion 4
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 4: accepted" ]
+}
+
 @test "settle and record validation refusals append nothing: settle as residual without a first line or a reason, a fix verdict with no artifact" {
   run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file f --full-name n --signal s --as residual --reason r
   [ "$status" -eq 2 ] || { echo "row settle-without-first-line: status $status" >&2; return 1; }

@@ -181,7 +181,7 @@ case_fixture() {
 }
 
 # bats test_tags=protected
-@test "push mode runs the knip check after the distribution checks, and its failure fails the push" {
+@test "push mode runs the knip check, and its failure fails the push" {
   fixture
   printf 'x two\n' >src/x-input.txt
   vhf_commit "a change"

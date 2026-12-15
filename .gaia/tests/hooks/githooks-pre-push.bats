@@ -173,6 +173,23 @@ STUB
   remote_has_branch feat-adopter
 }
 
+@test "with the runner absent, the full hook hands the pushed shas to the knip check" {
+  local sha
+  sha="$(commit_on_branch feat-no-runner)"
+  rm "$REPO/.gaia/tests/verify-harness.sh"
+  mkdir -p "$REPO/.gaia/scripts"
+  cat > "$REPO/.gaia/scripts/push-knip.sh" <<STUB
+#!/usr/bin/env bash
+printf 'knip %s\n' "\$*" >> "$RUNNER_LOG"
+exit "\$(cat "$RUNNER_STATUS")"
+STUB
+  printf '0\n' > "$RUNNER_STATUS"
+  run git -C "$REPO" push origin feat-no-runner
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RUNNER_LOG")" = "knip $(cd "$REPO" && pwd -P) $sha" ]
+  remote_has_branch feat-no-runner
+}
+
 @test "no skip spelling lets a refused push through" {
   commit_on_branch feat-skip > /dev/null
   printf '1\n' > "$RUNNER_STATUS"

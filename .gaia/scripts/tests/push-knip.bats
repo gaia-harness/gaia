@@ -71,14 +71,14 @@ push_head() {
   push_head
   [ "$status" -eq 0 ]
   [ "$(cat "$KNIP_LOG")" = "$WORK/apps/web" ]
-  [[ "$output" == *"PASS  knip apps/web"* ]]
+  grep -qF -- "PASS  knip apps/web" <<<"$output"
 
   : >"$KNIP_LOG"
   printf 'Unused exports (1)\nadded  apps/web/index.ts\n' >"$WORK/apps/web/knip-findings"
   push_head
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Unused exports (1)"* ]]
-  [[ "$output" == *"FAIL  knip apps/web: fix the findings above, commit, and push again; a finding this branch did not cause means a stale install or base (run pnpm install, then merge the default branch)"* ]]
+  grep -qF -- "Unused exports (1)" <<<"$output"
+  grep -qF -- "FAIL  knip apps/web: fix the findings above, commit, and push again; a finding this branch did not cause means a stale install or base (run pnpm install, then merge the default branch)" <<<"$output"
 }
 
 @test "a branch that changes .gaia/cli runs knip there and not in apps/web" {
@@ -112,13 +112,13 @@ push_head() {
   run bash "$SCRIPT" "$WORK" "$older_sha"
   [ "$status" -eq 0 ]
   [ ! -s "$KNIP_LOG" ]
-  [[ "$output" == *"SKIP  knip apps/web @${older_sha:0:9}: knip reads the working tree, and that commit is not a clean HEAD; CI runs knip"* ]]
+  grep -qF -- "SKIP  knip apps/web @${older_sha:0:9}: knip reads the working tree, and that commit is not a clean HEAD; CI runs knip" <<<"$output"
 
   printf 'more\n' >>"$WORK/apps/web/index.ts"
   push_head
   [ "$status" -eq 0 ]
   [ ! -s "$KNIP_LOG" ]
-  [[ "$output" == *"SKIP  knip apps/web @"* ]]
+  grep -qF -- "SKIP  knip apps/web @" <<<"$output"
 }
 
 @test "a package whose knip is not installed is skipped with the install step" {
@@ -127,7 +127,27 @@ push_head() {
   push_head
   [ "$status" -eq 0 ]
   [ ! -s "$KNIP_LOG" ]
-  [[ "$output" == *"SKIP  knip apps/web: knip is not installed (run pnpm install); CI runs knip"* ]]
+  grep -qF -- "SKIP  knip apps/web: knip is not installed (run pnpm install); CI runs knip" <<<"$output"
+}
+
+@test "an untracked file under a package skips its knip and names CI" {
+  change apps/web/index.ts
+  printf 'export const scratch = 1;\n' >"$WORK/apps/web/scratch.ts"
+  push_head
+  [ "$status" -eq 0 ]
+  [ ! -s "$KNIP_LOG" ]
+  grep -qF -- "SKIP  knip apps/web: an untracked file under it is not in the push, and knip would read it; CI runs knip" <<<"$output"
+}
+
+@test "with no pnpm on PATH knip is skipped naming pnpm, not the install step" {
+  change apps/web/index.ts
+  rm "$BATS_TEST_TMPDIR/bin/pnpm"
+  local bin_without_pnpm="$BATS_TEST_TMPDIR/bare-bin" tool
+  mkdir -p "$bin_without_pnpm"
+  for tool in git bash dirname tr cat; do ln -s "$(command -v "$tool")" "$bin_without_pnpm/$tool"; done
+  PATH="$bin_without_pnpm" run bash "$SCRIPT" "$WORK" "$(git -C "$WORK" rev-parse HEAD)"
+  [ "$status" -eq 0 ]
+  grep -qF -- "SKIP  knip apps/web: pnpm is not on PATH; CI runs knip" <<<"$output"
 }
 
 @test "a malformed sha or a missing argument is a usage error" {
