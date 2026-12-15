@@ -12,11 +12,11 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import * as runProcess from '../../util/run-process.js';
+import {typeScriptArguments} from '../../util/run-typescript-fixture.js';
 import {relocateCodifyState} from '../state-dir.js';
 import {run as runTally} from '../tally.js';
 
 const CLI_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
-const TSX_BINARY = path.join(CLI_ROOT, 'node_modules', '.bin', 'tsx');
 const CLI_ENTRY = path.join(CLI_ROOT, 'src', 'index.ts');
 
 const git = (cwd: string, ...args: string[]): void => {
@@ -36,7 +36,10 @@ const git = (cwd: string, ...args: string[]): void => {
 };
 
 const spawnCli = (cwd: string, args: string[]): ReturnType<typeof spawnSync> =>
-  spawnSync(TSX_BINARY, [CLI_ENTRY, ...args], {cwd, encoding: 'utf8'});
+  spawnSync(process.execPath, typeScriptArguments(CLI_ENTRY, args), {
+    cwd,
+    encoding: 'utf8',
+  });
 
 const VERSION_ONE_LEDGER = JSON.stringify({declines: [], version: 1});
 const VERSION_TWO_LEDGER = JSON.stringify({declines: [], version: 2});

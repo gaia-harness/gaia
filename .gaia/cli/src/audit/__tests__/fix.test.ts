@@ -11,6 +11,7 @@ import {fail, ok} from './fake-effects.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
+  commits,
   finding,
   fixer,
   flowContext,
@@ -33,9 +34,6 @@ vi.mock(import('../challenge.js'), async (importOriginal) => ({
 beforeEach(() => {
   vi.mocked(settleDispute).mockClear();
 });
-
-const commits = (world: World): string[][] =>
-  world.runs.filter((argv) => argv[0] === 'git' && argv.includes('commit'));
 
 const resets = (effectsRuns: {args: readonly string[]}[]): number =>
   effectsRuns.filter((call) => call.args.includes('reset')).length;

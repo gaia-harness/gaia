@@ -49,18 +49,24 @@ export type FixSession = {
   context: FlowContext;
   dispositionsFile: string;
   dispositionsSha: string;
+  /** The findings whose fixes a drop took out, and the paths it put back to HEAD. */
+  dropped?: {findings: Finding[]; paths: string[]};
   /** The round's opening prompt, sent again while no session exists. */
   fixerPrompt: string;
   /** The fixer's session id, for its continuations. */
   fixerSession: string | undefined;
   /** `<auditFolder>/fix-<round>`: the driver's own files for this fix. */
   folder: string;
+  /** Whether the fixer's first result declared security behaviors: a drop then resets the round. */
+  hasSecurityWork?: boolean;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
   /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** Files a restore removed because its tree never held them: no longer the fix's to stage. */
   removedPaths?: Set<string>;
+  /** The gate steps repaired so far, across every gate pass of this fix. */
+  repairedSteps: Set<string>;
   /** In a scratch folder: the fixer may not write under `.gaia/local`. */
   resultFile: string;
   round: number;
@@ -368,11 +374,13 @@ const verify = async (
 
 /**
  * Verifies, giving the fixer its one verifier continuation per fix on a
- * refusal; a refusal past it abandons the fix.
+ * refusal, with `dropped` naming any fixes a drop reverted; a refusal past it
+ * abandons the fix.
  */
 export const verifyWithRetry = async (
   session: FixSession,
-  extraDeclared: readonly string[]
+  extraDeclared: readonly string[],
+  dropped = ''
 ): Promise<void> => {
   let verdict = await verify(session, extraDeclared);
 
@@ -381,6 +389,7 @@ export const verifyWithRetry = async (
   if (!session.hasUsedVerifierRetry) {
     session.hasUsedVerifierRetry = true;
     await continueFixer(session, 'fixer-verifier', {
+      DROPPED: dropped,
       ERRORS: verdict.errors.join('\n'),
     });
     verdict = await verify(session, extraDeclared);

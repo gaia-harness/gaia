@@ -16,6 +16,7 @@ import {
 import {applyDispositions, commitAndPush} from './fix-commit.js';
 import {changelogScopeCheck} from './fix-companions.js';
 import {writeDispositions} from './fix-dispositions.js';
+import {dropOverBudget, droppedNote, refuseRemadeDrops} from './fix-drop.js';
 import {excludeUntracked} from './fix-exclude.js';
 import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {fixTreeChecks} from './fix-guards.js';
@@ -117,6 +118,7 @@ const openSession = async (
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
+    repairedSteps: new Set(),
     resultFile: path.join(scratch, 'fixer-result.json'),
     round,
     scratch,
@@ -136,10 +138,18 @@ const isIdle = (session: FixSession): boolean =>
     (entry) => entry.disposition === 'fixed' || entry.disposition === 'disputed'
   );
 
-/** The fix tier after the fix, each failing step repaired once, two in all. */
-const gateWithRepairs = async (session: FixSession): Promise<void> => {
-  const repaired = new Set<string>();
-  let gate = await runGate(session.context, 'fix', `fix-${session.round}-1`);
+/**
+ * The fix tier after the fix, each failing step repaired once and two in all
+ * across the fix's gate passes, then the tree checks. `pass` keeps a second
+ * gate's logs apart from the first.
+ */
+const gateWithRepairs = async (
+  session: FixSession,
+  pass = ''
+): Promise<void> => {
+  const stem = `fix-${session.round}${pass}`;
+  const repaired = session.repairedSteps;
+  let gate = await runGate(session.context, 'fix', `${stem}-1`);
 
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
@@ -171,21 +181,34 @@ const gateWithRepairs = async (session: FixSession): Promise<void> => {
         (file) => !declared.includes(file)
       );
 
+      const dropped = droppedNote(session);
+
       // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
       await continueFixer(session, 'fixer-gate', {
+        DROPPED: dropped,
         LOG: gate.logFile,
         STEP: failedStep,
       });
       // eslint-disable-next-line no-await-in-loop -- the verifier judges the repair just made
-      await verifyWithRetry(session, [...session.securityPaths, ...gatePaths]);
+      await verifyWithRetry(
+        session,
+        [...session.securityPaths, ...gatePaths],
+        dropped
+      );
     }
 
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
     gate = await runGate(
       session.context,
       'fix',
-      `fix-${session.round}-${repaired.size + 1}`
+      `${stem}-${repaired.size + 1}`
     );
+  }
+
+  for (const check of [...fixTreeChecks, changelogScopeCheck]) {
+    const problem = check(session.context);
+
+    if (problem !== undefined) throw problem;
   }
 };
 
@@ -202,7 +225,7 @@ const fixAndCommit = async (
     label: string;
     record: FixRecord;
   }
-): Promise<void> => {
+): Promise<Finding[]> => {
   const neighboursFile = await fixerNeighbours(session.context, session.round);
 
   session.listedFiles = listedFiles(
@@ -249,27 +272,31 @@ const fixAndCommit = async (
 
   await verifyWithRetry(session, []);
   // Before the writers and the gate, so a fix past its budget spends neither.
-  checkFixBudget(session, findings);
+  const kept = dropOverBudget(session, findings);
+
   await runSecurityWriters(
     session,
     readResult(session)?.securityBehaviors ?? []
   );
   await gateWithRepairs(session);
-
-  for (const check of [...fixTreeChecks, changelogScopeCheck]) {
-    const problem = check(session.context);
-
-    if (problem !== undefined) throw problem;
-  }
+  refuseRemadeDrops(session);
 
   // Again after the writers and the gate's repairs, which edit the same tree.
-  checkFixBudget(session, findings, {isAboutToCommit: true});
+  const committing = dropOverBudget(session, kept, {isAboutToCommit: true});
+
+  // The gate passed with the dropped fix in the tree: the kept ones must pass
+  // without it. Past this gate, any overrun abandons the whole round.
+  if (committing.length < kept.length) {
+    await gateWithRepairs(session, '-kept');
+    refuseRemadeDrops(session);
+    checkFixBudget(session, committing, {isAboutToCommit: true});
+  }
 
   await settlePreAuditCi(session.context);
 
   const committedPaths = await commitAndPush(session, label, record);
 
-  await applyDispositions(session, findings, committedPaths);
+  await applyDispositions(session, committing, committedPaths);
   recordReportedSiblings(session, findings, record);
   logEvent(session.context, {
     fixed: findings.filter((finding) => finding.outcome === 'fixed').length,
@@ -279,6 +306,8 @@ const fixAndCommit = async (
     outcome: record.outcome,
     round: session.round,
   });
+
+  return committing;
 };
 
 /**
@@ -287,7 +316,10 @@ const fixAndCommit = async (
  * and a finding about the PR body are recorded, never fixed, and one on a path
  * the fixer may not edit is settled without a fixer call (`routeUnfixable`). Before it commits, the tree must pass
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure
- * abandons the fix, and one past the budget parks.
+ * abandons the fix. A fix past one finding's budget drops that finding's fix
+ * alone when it separates cleanly (`dropOverBudget`), which leaves it
+ * `scope-exceeded` for the leftover park; one that does not abandons the fix
+ * and parks.
  */
 export const runFix = async (
   context: FlowContext,
@@ -336,14 +368,14 @@ export const runFix = async (
   let abandoned: FixAbandoned | undefined;
 
   try {
-    await fixAndCommit(session, {
+    const committed = await fixAndCommit(session, {
       enforcementPaths,
       findings: targets,
       label,
       record,
     });
 
-    if (record.isCommitted) clearReprovenTests(session, targets);
+    if (record.isCommitted) clearReprovenTests(session, committed);
   } catch (error) {
     // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
     // fixer's uncommitted edits; the next run would start on them.
