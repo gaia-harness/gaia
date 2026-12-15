@@ -415,6 +415,19 @@
       }
     },
     {
+      "id": "audit-run-archive",
+      "path": "protected/audit-runs/",
+      "match": "prefix",
+      "kind": "dir",
+      "scope": "main-only",
+      "keyed_by": null,
+      "why": "A compressed copy of each `gaia audit run` folder (and another beside it each time a changed run is archived again) and of the branch's pull request review record, saved by audit-run-archive.sh as the reaper removes a branch's run folder. They are the only raw review, challenger and fixer outputs, which the audit's reliability floor is measured from. A project without the maintainer tree never writes it.",
+      "writer": "code",
+      "retention": {
+        "class": "keep"
+      }
+    },
+    {
       "id": "harness-verify-pass",
       "path": "protected/verify-pass/",
       "match": "prefix",

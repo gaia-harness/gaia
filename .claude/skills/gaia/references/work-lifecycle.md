@@ -40,7 +40,7 @@ gaia_pull_gate "ad-hoc work"
 
 On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `ad-hoc work`, this run's original arguments and the exit code, before anything below creates a branch, worktree or claim.
 
-A `tech-debt` issue is never claimed by hand. Tell the user to run `/gaia-debt <n>` instead, adding `worktree` or `branch` when they named an isolation mode, because `/gaia-debt` owns that claim and the stale-claim reconcile that reads it.
+For a `tech-debt` issue, tell the user to run `/gaia-debt <n>` instead, adding `worktree` or `branch` when they named an isolation mode: it claims the issue and runs the security, staleness and design screens this lifecycle lacks. If the user goes ahead here anyway, claim it like any other issue.
 
 ## 2. Name
 
@@ -120,7 +120,7 @@ Rules every arm shares:
 - When a pull fails (a dirty tree, a diverged default branch), report it and stop.
 - When the main checkout's HEAD is a branch other than the default branch and other than the merged branch, a peer session holds it: skip the checkout and the pull, and say so.
 - Every worktree arm runs the pre-removal check, `bash .gaia/scripts/worktree-removal-check.sh --tree <worktree path>`, before it removes anything. It stops on uncommitted changes (untracked files included), and on commits ahead of the branch's upstream while that ref exists. A non-zero exit ends cleanup with the worktree and branch kept: no `ExitWorktree` removal, no `git worktree remove --force`, no branch delete, no pull, no install.
-- After the branch delete, every arm runs `state-cleanup.sh --branch <branch-name>`, which removes the merged branch's own audit, run and PR-cache state. It refuses while the branch or a worktree holding it still exists, so a cleanup that stopped early leaves that state to the daily backstop reaper, and it never touches the `protected/` folder of `.gaia/local`.
+- After the branch delete, every arm runs `state-cleanup.sh --branch <branch-name>`, which removes the merged branch's own audit, run and PR-cache state. It refuses while the branch or a worktree holding it still exists, so a cleanup that stopped early leaves that state to the daily backstop reaper, and it never removes anything from the `protected/` folder of `.gaia/local`.
 - A stop is reported, never swallowed. Relay the check's whole output (the paths, the unpushed count, and the next step with the exact removal commands), and the calling run's report names the kept worktree. An unattended run puts it in its final report, so kept worktrees never pile up silently.
 - The worktree arms run `pnpm install --frozen-lockfile` in the main checkout only when the pull ran and `pnpm-lock.yaml` differs between the pre-pull and post-pull HEAD. When the pull fails or is skipped, run no install and print the pull and the install as the next steps. A failed install is reported with its next step and does not undo the removal.
 
@@ -318,7 +318,7 @@ When the pull was skipped or failed, run nothing and add `ask Claude to run the 
 gh issue edit <n> --remove-label in-progress
 ```
 
-Say which issues were released. A `tech-debt` issue is left alone: `/gaia-debt` owns its claim and releases a stale one in its reconcile. A pull request closed so that a replacement takes over the same issue keeps the claim: the replacement still holds it.
+Say which issues were released. A pull request closed so that a replacement takes over the same issue keeps the claim: the replacement still holds it.
 
 ## Releasing an empty worktree
 

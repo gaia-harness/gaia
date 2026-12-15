@@ -421,6 +421,54 @@ describe('specialistAuditSignal: review findings', () => {
     }
   );
 
+  test('a Major the brief settled by its stated precedence does not fire', () => {
+    const signal = signalFor([], {
+      findings: [
+        finding({
+          isPrecedenceSettled: true,
+          outcome: 'disputed',
+          refutation: {by: 'Requirements', reason: 'R3: R2 wins'},
+          severity: 'Major',
+        }),
+      ],
+    });
+
+    expect(signal.isFired).toBe(false);
+  });
+
+  test("a Major the brief settled on a fixer's dispute fires", () => {
+    const signal = signalFor([], {
+      findings: [
+        finding({
+          id: 'first-review#1',
+          outcome: 'disputed',
+          refutation: {by: 'Requirements', reason: 'R3 forbids the repair'},
+          severity: 'Major',
+        }),
+      ],
+    });
+
+    expect(signal.reasons).toEqual([
+      'the review left a Major unfixed (disputed): first-review#1',
+    ]);
+  });
+
+  test('a security Major the brief settled by precedence still fires', () => {
+    const signal = signalFor([], {
+      findings: [
+        finding({
+          isPrecedenceSettled: true,
+          isSecurity: true,
+          outcome: 'disputed',
+          refutation: {by: 'Requirements', reason: 'R3: R2 wins'},
+          severity: 'Major',
+        }),
+      ],
+    });
+
+    expect(signal.reasons).toEqual(['the review raised 1 security finding']);
+  });
+
   test('a security finding fires whether fixed or not', () => {
     const signal = signalFor([], {
       findings: [

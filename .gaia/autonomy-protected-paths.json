@@ -110,7 +110,8 @@
     ".gaia/scripts/guard-discovery-lib.sh",
     ".gaia/scripts/awk-interp-lib.sh",
     ".gaia/scripts/hook-registration-lib.sh",
-    ".gaia/scripts/hook-read-order-lib.sh"
+    ".gaia/scripts/hook-read-order-lib.sh",
+    ".gaia/scripts/audit-run-archive.sh"
   ],
   "package": [
     ".claude/settings.json",

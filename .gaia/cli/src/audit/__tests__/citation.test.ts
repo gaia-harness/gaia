@@ -7,7 +7,8 @@ type Entry = {content: string; mode: string};
 
 // `entries` is what HEAD holds, keyed by path; an entry's `mode` (`040000` for
 // a directory, `120000` for a symlink) is what `ls-tree` reports for it.
-const contextWith = (entries: Record<string, Entry>) => {
+// `listed` is what `ls-files` reports for a basename glob.
+const contextWith = (entries: Record<string, Entry>, listed: string[] = []) => {
   const spawned: string[][] = [];
   const effects = fakeEffects({
     onRun: (call) => {
@@ -15,6 +16,17 @@ const contextWith = (entries: Record<string, Entry>) => {
       spawned.push([...call.args]);
 
       const target = call.args.at(-1) ?? '';
+
+      if (call.args.includes('ls-files')) {
+        const name = target.replace(/^:\(glob\)\*\*\//, '');
+
+        return ok(
+          listed
+            .filter((path) => path === name || path.endsWith(`/${name}`))
+            .map((path) => `${path}\0`)
+            .join('')
+        );
+      }
 
       if (call.args.includes('ls-tree')) {
         const entry = entries[target];
@@ -108,6 +120,123 @@ describe('requireCitation', () => {
       true
     );
     expect(isStands(requireCitation(context, reply))).toBe(true);
+  });
+
+  test('a shared basename resolves through the full path the rest of the reply names', () => {
+    const {context} = contextWith({'src/b.ts': regular(20)}, [
+      'src/b.ts',
+      'lib/b.ts',
+    ]);
+    const reply = 'REFUTED: the guard at b.ts:12 rejects it. See src/b.ts:12.';
+
+    expect(requireCitation(context, reply)).toBe(reply);
+  });
+
+  test.each([
+    ['a diff prefix', 'b/src/b.ts:12'],
+    ['two spellings of it', 'src/b.ts:12 and b/src/b.ts:12'],
+  ])(
+    'a shared basename resolves through the full path the reply names in %s',
+    (_name, hint) => {
+      const {context} = contextWith({'src/b.ts': regular(20)}, ['src/b.ts']);
+      const reply = `REFUTED: the guard at b.ts:12 rejects it. See ${hint}.`;
+
+      expect(requireCitation(context, reply)).toBe(reply);
+    }
+  );
+
+  test('a path under a real top-level b/ folder is looked up as written', () => {
+    const {context} = contextWith(
+      {'b/lib/util.ts': regular(10), 'lib/util.ts': regular(200)},
+      ['b/lib/util.ts', 'lib/util.ts']
+    );
+
+    expect(
+      isStands(
+        requireCitation(
+          context,
+          'REFUTED: the guard at util.ts:150 rejects it. See b/lib/util.ts:150.'
+        )
+      )
+    ).toBe(true);
+  });
+
+  test.each([
+    ['a path outside the tree', '/elsewhere/b.ts:12'],
+    ['a path outside the tree with no line', '/elsewhere/x/b.ts'],
+    ['an untracked path with no line', 'lib/b.ts'],
+    ['an untracked path', 'lib/b.ts:12'],
+    ['two paths, one of them tracked', 'src/b.ts:12 and ../vendor/b.ts:3'],
+  ])(
+    'a basename the reply names %s for stands rather than resolve to the one tracked file of that name',
+    (_name, hint) => {
+      const {context} = contextWith({'src/b.ts': regular(20)}, ['src/b.ts']);
+
+      expect(
+        isStands(
+          requireCitation(
+            context,
+            `REFUTED: the guard at b.ts:12 rejects it. Compare ${hint}.`
+          )
+        )
+      ).toBe(true);
+    }
+  );
+
+  describe('when three tracked files share the basename, one at the root', () => {
+    const shared = {
+      'b.ts': regular(50),
+      'lib/b.ts': regular(10),
+      'src/b.ts': regular(60),
+    };
+
+    test.each([
+      ['a tracked path too short for the line', 'lib/b.ts:40'],
+      ['an untracked path', 'vendor/b.ts:40'],
+    ])(
+      'a refute the reply hints with %s stands rather than resolve to another file',
+      (_name, hint) => {
+        const {context} = contextWith(shared, Object.keys(shared));
+
+        expect(
+          isStands(
+            requireCitation(
+              context,
+              `REFUTED: the guard at b.ts:40 rejects it. See ${hint}.`
+            )
+          )
+        ).toBe(true);
+      }
+    );
+
+    test('a refute that names no path for the basename stands', () => {
+      const {context} = contextWith(shared, Object.keys(shared));
+
+      expect(
+        isStands(requireCitation(context, 'REFUTED: the guard at b.ts:40.'))
+      ).toBe(true);
+    });
+  });
+
+  test('a basename only a root file has resolves to it', () => {
+    const {context} = contextWith({'b.ts': regular(20)}, ['b.ts']);
+    const reply = 'REFUTED: the guard at b.ts:12 rejects it.';
+
+    expect(requireCitation(context, reply)).toBe(reply);
+  });
+
+  test('a named path with no diff prefix to drop is looked up once', () => {
+    const {context, spawned} = contextWith({'src/b.ts': regular(20)}, [
+      'src/b.ts',
+    ]);
+
+    requireCitation(context, 'REFUTED: the guard at b.ts:12. See lib/b.ts:12.');
+
+    expect(
+      spawned.filter(
+        (args) => args.includes('ls-tree') && args.at(-1) === 'lib/b.ts'
+      )
+    ).toHaveLength(1);
   });
 
   test('checks only the first few citations', () => {

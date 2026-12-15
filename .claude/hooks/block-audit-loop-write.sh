@@ -38,8 +38,10 @@
 # to this guard.
 # The reaper prunes spent entries under the protected folder, which Claude never
 # writes or deletes, so the reaper and its SessionStart launcher run only as
-# hooks too. The post-merge cleanup script never touches the protected folder
-# and stays executable.
+# hooks too. The post-merge cleanup script never removes anything from the
+# protected folder and stays executable: in the maintainer repo it adds audit
+# run archives under protected/audit-runs/, which no gate reads, so running
+# it can forge nothing.
 #
 # WHAT IS COVERED.
 #   Edit / Write / MultiEdit: .tool_input.file_path is resolved physically (the
