@@ -17,7 +17,7 @@ describe('judgeFinding on a refute citing a file by its basename', () => {
   test('a refute citing a file by its basename stands when one tracked file has that name', async () => {
     const {ruling} = await judge(
       ruled('refute', {
-        evidence: 'guard at src/b.ts:40',
+        evidence: 'guard at b.ts:40',
         reasoning: 'The guard at b.ts:40 rejects it. More detail.',
       })
     );

@@ -36,7 +36,7 @@ const disputeKeywords = [
 /**
  * A refute with no `file:line` reads as STANDS when `isCitationRequired`.
  * `settleConflicts` rules on the open Critical and Major requirement
- * conflicts and returns the ones that still park; every route passes it.
+ * conflicts and returns the ones that still park.
  */
 type ChallengeOptions = {
   isCitationRequired?: boolean;

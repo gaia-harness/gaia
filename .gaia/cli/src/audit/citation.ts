@@ -123,10 +123,10 @@ const isTrackedLine = (
 // Whether `file` is a regular tracked file at HEAD with at least `line`
 // lines. A path outside the audited tree, a directory, a symlink or an empty
 // file cannot hold the cited line. A bare basename stands for the path the
-// reply names for it, and resolves only when the reply names exactly one such
-// path and that path is tracked in the tree, whether or not it holds the line;
-// when the reply names none, it stands for the one tracked file of that name,
-// and two or more such files leave it unresolved.
+// reply names for it, never another file of that name: it resolves only when
+// the reply names exactly one such path and that file holds the line; when the
+// reply names none, it stands for the one tracked file of that name, and two
+// or more such files leave it unresolved.
 const isCitationResolvable = (
   context: FlowContext,
   {file, line}: {file: string; line: number},

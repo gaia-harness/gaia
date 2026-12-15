@@ -95,7 +95,7 @@ test.each([
   expect(recheckFindings([ruled])[0]?.challenged).toBe(challenged);
 });
 
-test('a conflict the judge settled by precedence keeps that mark through the record and a re-report', () => {
+test('a conflict the judge settled by precedence keeps that mark through the fix review hand-off and a carried re-report', () => {
   const settled = newFinding({
     id: 'review#4',
     isPrecedenceSettled: true,
