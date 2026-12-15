@@ -1,3 +1,4 @@
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 /** The evidence bar for a refute no person reviews: a challenger's, or the judge's. */
 import {
   citedFileLines,
@@ -19,9 +20,37 @@ export const challengerKeywords = [
 
 const CITATION_READ_TIMEOUT_SECONDS = 30;
 
-// Each check runs up to two synchronous spawns, so a reply padded with
+// Each check runs up to three synchronous spawns, so a reply padded with
 // path-shaped tokens must not run them per token.
 const MAX_CITATIONS_CHECKED = 3;
+
+// A bare basename stands for the one tracked file that has it. Two or more
+// leave it as written, since the citation could mean either; a root file of
+// that name then still resolves as itself. The glob pathspec keeps the listing
+// to the matches, where a whole-tree listing could pass the spawn's output
+// limit in a large repository; the `ls-tree HEAD` check after it still
+// requires the file at HEAD.
+const resolveBasename = (context: FlowContext, name: string): string => {
+  const literal = name.replaceAll(/[*?[\]\\]/g, String.raw`\$&`);
+  const listed = context.effects.run(
+    'git',
+    [
+      '-C',
+      context.root,
+      ...gitZArgs('ls-files', [
+        '--with-tree=HEAD',
+        '--',
+        `:(glob)**/${literal}`,
+      ]),
+    ],
+    {timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS}
+  );
+  const matches = splitZStream(listed.stdout);
+
+  return listed.exitCode === 0 && matches.length === 1 ?
+      (matches[0] ?? name)
+    : name;
+};
 
 // Whether `file` is a regular tracked file at HEAD with at least `line`
 // lines. A path outside the audited tree (`~/`, another absolute path), a
@@ -30,10 +59,14 @@ const isCitationResolvable = (
   context: FlowContext,
   {file, line}: {file: string; line: number}
 ): boolean => {
-  const relative =
+  const written =
     file.startsWith(`${context.root}/`) ?
       file.slice(context.root.length + 1)
     : file.replace(/^\.\//, '');
+  const relative =
+    written === '' || written.includes('/') || written.startsWith('~') ?
+      written
+    : resolveBasename(context, written);
 
   if (
     relative === '' ||

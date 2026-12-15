@@ -27748,8 +27748,27 @@ var challengerKeywords = [
 ];
 var CITATION_READ_TIMEOUT_SECONDS = 30;
 var MAX_CITATIONS_CHECKED = 3;
+var resolveBasename = (context, name) => {
+  const literal2 = name.replaceAll(/[*?[\]\\]/g, String.raw`\$&`);
+  const listed = context.effects.run(
+    "git",
+    [
+      "-C",
+      context.root,
+      ...gitZArgs("ls-files", [
+        "--with-tree=HEAD",
+        "--",
+        `:(glob)**/${literal2}`
+      ])
+    ],
+    { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
+  );
+  const matches = splitZStream(listed.stdout);
+  return listed.exitCode === 0 && matches.length === 1 ? matches[0] ?? name : name;
+};
 var isCitationResolvable = (context, { file: file2, line }) => {
-  const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
+  const written = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
+  const relative = written === "" || written.includes("/") || written.startsWith("~") ? written : resolveBasename(context, written);
   if (relative === "" || relative.startsWith("/") || relative.startsWith("~") || line < 1) {
     return false;
   }

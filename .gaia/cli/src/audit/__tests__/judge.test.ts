@@ -287,6 +287,36 @@ describe('judgeFinding', () => {
     ]);
   });
 
+  test('a refute citing a file by its basename stands when one tracked file has that name', async () => {
+    const {ruling} = await judge(
+      ruled('refute', {
+        evidence: 'guard at src/b.ts:40',
+        reasoning: 'The guard at b.ts:40 rejects it. More detail.',
+      })
+    );
+
+    expect(ruling).toMatchObject({asked: 'refute', decision: 'refute'});
+  });
+
+  test('a refute citing a basename two tracked files share reads as park', async () => {
+    const {ruling} = await judge(
+      ruled('refute', {
+        evidence: 'guard at src/b.ts:40',
+        reasoning: 'The guard at b.ts:40 rejects it. More detail.',
+      }),
+      (context) => {
+        const inner = context.effects.run;
+
+        context.effects.run = (command, args, options) =>
+          args.includes('ls-files') ?
+            ok('src/b.ts\0lib/b.ts\0')
+          : inner(command, args, options);
+      }
+    );
+
+    expect(ruling).toMatchObject({asked: 'refute', decision: 'park'});
+  });
+
   test('refute citing a file with no extension stands', async () => {
     const {context, ruling} = await judge(
       ruled('refute', {evidence: 'guard at Makefile:12'})
