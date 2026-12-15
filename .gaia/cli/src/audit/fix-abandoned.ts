@@ -4,7 +4,12 @@
  * path past a finding's scope budget.
  */
 export type FixGuardFailure =
-  | {findingIds: readonly string[]; kind: 'fix-budget'}
+  | {
+      findingIds: readonly string[];
+      /** Every path past the budget is one no finding claims, so it is charged to every budgeted target. */
+      isUnclaimed?: boolean;
+      kind: 'fix-budget';
+    }
   | {kind: 'approved-wording'; lines: readonly string[]}
   | {kind: 'unoffered-machinery'; publicDetail: string};
 

@@ -9,6 +9,7 @@ import {askAboutApprovedWording} from './fix-guards.js';
 import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
+import {isLoopAuthoredMinor} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import type {Finding, FixRecord} from './state.js';
 import {logEvent} from './state.js';
@@ -98,10 +99,19 @@ export const settleAbandonedFix = (
   }
 
   if (error.guard?.kind === 'fix-budget') {
-    const ids = error.guard.findingIds;
+    const {findingIds: ids, isUnclaimed} = error.guard;
 
     for (const finding of targets.filter((target) => ids.includes(target.id))) {
-      finding.outcome = 'scope-exceeded';
+      // A path no finding claims says nothing about whose fix overran, so the
+      // full loop retries its authored Minors in a later round, or parks on
+      // them after the last, rather than defer each as past its own budget.
+      if (isUnclaimed && isLoopAuthoredMinor(context, finding)) {
+        finding.notes.push(
+          `fix ${record.round} changed a path no finding claims: retried in a later round`
+        );
+      } else {
+        finding.outcome = 'scope-exceeded';
+      }
     }
 
     parkOnScopeExceeded(targets, error.shownReason);

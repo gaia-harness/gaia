@@ -25,6 +25,7 @@ const recordedCriteria = {
  * and outcome are optional, since older records carry neither.
  */
 const recordFindingSchema = z.strictObject({
+  category: z.string().optional(),
   /** A challenger ruled on it, so a re-report of its fix is not challenged again. */
   challenged: z.boolean().optional(),
   /** Why a `deferred` one was deferred; older records carry none. */
@@ -39,9 +40,12 @@ const recordFindingSchema = z.strictObject({
       ),
     })
     .optional(),
+  failure_scenario: z.string().optional(),
   file: z.string(),
   id: z.string().optional(),
   line: z.number().int().optional(),
+  /** The fixer's `cannot_fix:` and `dispute:` notes, which a carried Minor's next fix and judge read. */
+  notes: z.array(z.string()).optional(),
   outcome: z.literal(findingOutcomes).optional(),
   /** The head `line` counts in; older records carry none. */
   raised_at: z

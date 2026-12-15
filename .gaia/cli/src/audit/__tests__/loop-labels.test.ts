@@ -1,21 +1,8 @@
 import {describe, expect, test} from 'vitest';
-import {measuredRunSchema} from '../../audit-floor/record-tapes.js';
 import {auditLabel} from '../comment-format.js';
 import {offerLines} from '../comment-offer.js';
 import {elapsedSeconds} from '../index.js';
 import {summary} from './comment-fixtures.js';
-
-const row = (route: string[]): unknown => ({
-  base: 'b',
-  end: '2026-12-01T00:00:00.000Z',
-  fixes: [],
-  head: 'h',
-  n: 1,
-  pr: 7,
-  route,
-  run: 'run-1',
-  verdict: 'clean',
-});
 
 describe('how a loop run is labelled', () => {
   test('a loop run says it was asked for with --loop, not --specialist', () => {
@@ -34,11 +21,6 @@ describe('how a loop run is labelled', () => {
 });
 
 describe('how a loop run is recorded', () => {
-  test('a measured run on the loop route replays as a specialist run', () => {
-    expect(measuredRunSchema.parse(row(['loop'])).isSpecialist).toBe(true);
-    expect(measuredRunSchema.parse(row(['default'])).isSpecialist).toBe(false);
-  });
-
   test('a run whose clock stepped back records zero seconds', () => {
     expect(elapsedSeconds(10_000, 4000)).toBe(0);
     expect(elapsedSeconds(1000, 4400)).toBe(3);

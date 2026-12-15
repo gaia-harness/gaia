@@ -13,6 +13,7 @@ import {
   isRecorderChanged,
   readAccepts,
 } from './accept.js';
+import type {Acceptance} from './accept.js';
 import {buildBrief, DistillationStop} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
@@ -23,8 +24,8 @@ import {runFlow, runStagesAfterAcceptedPark} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
-import {planTier} from './tier.js';
-import type {RunRoute, TierPlan} from './tier.js';
+import {planTier, runRoute} from './tier.js';
+import type {TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
 
 // Read at the merge base, like the rest of the machinery: a branch that
@@ -35,19 +36,6 @@ const isMaintainerRepository = (
 ): boolean =>
   git(context, 'cat-file', '-e', `${context.base}:${MAINTAINER_MARKER_PATH}`)
     .exitCode === 0;
-
-// The route the run was asked for, which decides what its tier may narrow from.
-const runRoute = ({
-  isLoop,
-  isSpecialist,
-}: {
-  isLoop: boolean;
-  isSpecialist: boolean;
-}): RunRoute => {
-  if (isLoop) return 'loop';
-
-  return isSpecialist ? 'specialist' : 'default';
-};
 
 /**
  * The autonomy switch's state and whether the session is headless, from one
@@ -115,6 +103,13 @@ export const auditFlow: AuditFlow = async (session) => {
     root: options.root,
   };
   const acceptContext = {effects, mainRoot: options.mainRoot, pr: options.pr};
+  // This head's accepts with every earlier head's, which bind its judging.
+  const withEarlierAccepts = (
+    headAccepts: readonly Acceptance[]
+  ): Acceptance[] => [
+    ...earlierAccepts(acceptContext, preflight.preAuditHead),
+    ...headAccepts,
+  ];
 
   const autonomy = autonomyFacts(roots);
 
@@ -161,9 +156,10 @@ export const auditFlow: AuditFlow = async (session) => {
         pr: options.pr,
         preAuditHead: preflight.preAuditHead,
       } as FlowContext;
-
       state.findings.push(
-        ...parkedMinors(parked).filter(isKeptDeferred({state}))
+        ...parkedMinors(parked).filter(
+          isKeptDeferred(withEarlierAccepts(state.accepted))
+        )
       );
 
       return;
@@ -175,10 +171,7 @@ export const auditFlow: AuditFlow = async (session) => {
   // which `acceptRulings` drops.
   if (!state.isAcceptUnavailable) {
     state.headAccepts = readAccepts(acceptContext, preflight.preAuditHead);
-    state.everyAccept = [
-      ...earlierAccepts(acceptContext, preflight.preAuditHead),
-      ...state.headAccepts,
-    ];
+    state.everyAccept = withEarlierAccepts(state.headAccepts);
   }
 
   const rulings = acceptRulings(state.everyAccept ?? []);

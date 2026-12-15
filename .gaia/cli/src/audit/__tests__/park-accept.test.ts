@@ -956,4 +956,77 @@ describe('accepts', () => {
       {deferral: {criterion: 5}, id: 'review#9', outcome: 'deferred'},
     ]);
   });
+
+  test('a rerun on the accepted head drops a deferred finding a person accepted', async () => {
+    const effects = published(parked);
+    const recordFile = `${RECORDS}/record-${HEAD}.json`;
+    const record = JSON.parse(effects.files.get(recordFile) ?? '{}') as {
+      findings?: unknown[];
+    };
+    const deferred = {
+      file: 'src/a.ts',
+      id: 'review#9',
+      severity: 'Minor',
+      summary: 'a deferred nit',
+    } as const;
+
+    effects.files.set(
+      recordFile,
+      JSON.stringify({
+        ...record,
+        findings: [
+          ...(record.findings ?? []),
+          {
+            ...deferred,
+            deferral: {by: 'driver', criterion: 5},
+            line: 3,
+            outcome: 'deferred',
+          },
+        ],
+      })
+    );
+    effects.files.set(
+      `${RECORDS}/accept-${HEAD}.json`,
+      JSON.stringify({
+        accepted: [
+          ...numberStopping(parked.stoppingFindings),
+          {...deferred, isSecurity: false, number: 3},
+        ].map((accepted, index) => ({
+          at: '2026-12-08T00:00:00Z',
+          finding: accepted,
+          reason: `reason ${index + 1}`,
+        })),
+        head: HEAD,
+        pr: 12,
+        schema: 1,
+      })
+    );
+
+    const state = emptyAuditState();
+
+    await auditFlow({
+      call: () => {
+        throw new Error('no model call may run');
+      },
+      effects,
+      options: {
+        isSpecialist: false,
+        mainRoot: '/main',
+        pr: 12,
+        root: '/main/.claude/worktrees/x',
+      },
+      preflight: {
+        auditFolder: FOLDER,
+        base: 'b'.repeat(40),
+        isEndedByAccept: true,
+        machineryRoot: '/machinery',
+        preAuditHead: HEAD,
+        runFolder: '/main/.gaia/local/runs/feat/x',
+      },
+      state,
+    } as unknown as Parameters<typeof auditFlow>[0]);
+
+    expect(state.accepted).toHaveLength(3);
+    expect(state.findings).toEqual([]);
+  });
 });

@@ -1,13 +1,14 @@
 /** The Minors a parked run's record left at the head an accepted park reruns. */
 import path from 'node:path';
 import {isAcceptedFinding} from './accept.js';
+import type {Acceptance} from './accept.js';
 import {carriedDeferral} from './re-report.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {RecordFinding} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
-import {parseJson} from './step-helpers.js';
+import {git, parseJson} from './step-helpers.js';
 
 // A Minor the parked run's record left standing or deferred, never a PR-body one.
 const isCarriedMinor = (
@@ -51,15 +52,15 @@ export const parkedMinors = (context: FlowContext): Finding[] => {
   }
 
   return (parsed.data.findings ?? []).filter(isCarriedMinor).map((prior) => ({
-    category: 'defect',
+    category: prior.category ?? 'defect',
     ...carriedDeferral(prior),
-    failureScenario: '',
+    failureScenario: prior.failure_scenario ?? '',
     file: prior.file,
     id: prior.id,
     isSecurity: false,
     ...(prior.sibling === true ? {isSibling: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
-    notes: ['carried from the parked run at this head'],
+    notes: [...(prior.notes ?? []), 'carried from the parked run at this head'],
     outcome:
       prior.outcome === undefined || REFIXED.includes(prior.outcome) ?
         'open'
@@ -73,7 +74,64 @@ export const parkedMinors = (context: FlowContext): Finding[] => {
 
 /** A carried deferred finding: tracked work any rerun keeps, unless a person accepted it. */
 export const isKeptDeferred =
-  (context: Pick<FlowContext, 'state'>) =>
+  (accepts: readonly Acceptance[]) =>
   (finding: Finding): boolean =>
-    finding.outcome === 'deferred' &&
-    !isAcceptedFinding(context.state.everyAccept ?? [], finding);
+    finding.outcome === 'deferred' && !isAcceptedFinding(accepts, finding);
+
+// Whether a line counted at `since` still counts at `to`: the file is unchanged
+// between them.
+const isLineKept = (
+  context: FlowContext,
+  file: string,
+  {since, to}: {since: string; to: string}
+): boolean =>
+  since === to ||
+  git(context, 'diff', '--quiet', since, to, '--', file).exitCode === 0;
+
+/**
+ * The Minors in `found` that raise a `carried` open one again, each folded
+ * into the carried one, so the fix gets one entry for the defect; the caller
+ * drops them. A raise is the same file and line, counted in text unchanged
+ * between the two raises; one on a file a fix edited since stays its own
+ * entry, the safe side: a second fix entry, never a lost finding.
+ */
+export const foldReRaised = (
+  context: FlowContext,
+  found: readonly Finding[],
+  carried: readonly Finding[]
+): Set<Finding> => {
+  const folded = new Set<Finding>();
+  const minors = found.filter(
+    (raised) =>
+      !isCriticalOrMajor(raised) &&
+      raised.line !== undefined &&
+      raised.raisedAt !== undefined &&
+      !carried.includes(raised)
+  );
+
+  for (const raised of minors) {
+    const prior = carried.find(
+      (entry) =>
+        entry.outcome === 'open' &&
+        entry.file === raised.file &&
+        entry.line === raised.line &&
+        entry.raisedAt !== undefined &&
+        isLineKept(context, entry.file, {
+          since: entry.raisedAt,
+          to: raised.raisedAt ?? '',
+        })
+    );
+
+    if (prior !== undefined) {
+      prior.notes.push(`raised again by the PR review as ${raised.id}`);
+
+      if (prior.failureScenario === '') {
+        prior.failureScenario = raised.failureScenario;
+      }
+
+      folded.add(raised);
+    }
+  }
+
+  return folded;
+};

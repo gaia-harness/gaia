@@ -32,7 +32,7 @@ import {
 import type {Flow} from './run.js';
 import {firstReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext, LoopContext} from './state.js';
-import {logEvent, PROSE_SOURCE} from './state.js';
+import {isFixerNote, logEvent, PROSE_SOURCE} from './state.js';
 
 /** The steps the loop orders; vitest swaps in fakes. */
 export type LoopSteps = FlowSteps & {
@@ -100,10 +100,7 @@ const isBriefRequired = (finding: Finding): boolean =>
 const isFixerDeclined = (finding: Finding): boolean =>
   !isBriefRequired(finding) &&
   (finding.outcome === 'polish' ||
-    (finding.outcome === 'recorded' &&
-      finding.notes.some(
-        (note) => note.startsWith('cannot_fix:') || note.startsWith('dispute:')
-      )));
+    (finding.outcome === 'recorded' && finding.notes.some(isFixerNote)));
 
 // The authored findings the loop's fix rounds own. A prose-check one, carried
 // from a parked run, is settled after the last round instead, as one the
@@ -249,7 +246,7 @@ export const runLoopStagesAfterAcceptedPark = async (
     async (flow, loop) => {
       // One a person accepted stays settled, never fixed again. A deferred one
       // is tracked work whatever its authorship reads at this head.
-      const isKept = isKeptDeferred(flow.context);
+      const isKept = isKeptDeferred(flow.context.state.everyAccept ?? []);
       const carried = parkedMinors(flow.context).filter((finding) =>
         finding.outcome === 'deferred' ?
           isKept(finding)

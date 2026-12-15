@@ -126,7 +126,7 @@ export const carriedDeferral = ({
 
 // The finding an earlier run left under the id `entry` echoes, which the narrow
 // plan carries, rebuilt as this run's; the caller adds it once it accepts the
-// re-report. The record holds no scenario or category, so `entry` gives them.
+// re-report. `entry` gives the scenario and category, as the re-report states them.
 const adoptCarried = (
   context: FlowContext,
   entry: Record<string, unknown>,

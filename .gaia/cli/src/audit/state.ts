@@ -418,3 +418,7 @@ export const timeStage = async <T>(
     });
   }
 };
+
+/** A fixer's note on why it declined or disputed a finding, which the judge reads. */
+export const isFixerNote = (note: string): boolean =>
+  note.startsWith('cannot_fix:') || note.startsWith('dispute:');

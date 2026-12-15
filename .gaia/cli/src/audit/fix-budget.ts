@@ -170,7 +170,11 @@ const overrunError = (
     named === undefined ?
       `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? 'a path recorded locally' : first.file}`
     : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
-    {findingIds: findings.map((finding) => finding.id), kind: 'fix-budget'}
+    {
+      findingIds: findings.map((finding) => finding.id),
+      isUnclaimed: found.every((overrun) => overrun.isUnclaimed),
+      kind: 'fix-budget',
+    }
   );
 };
 

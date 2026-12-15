@@ -95,6 +95,14 @@ const withFirstCallDropped = (): {dropKey: string; tape: RunTape} => {
   return {dropKey, tape: {...tape, rules: {driver: {...driver, calls}}}};
 };
 
+const tapeOf = (pullRequest: number, run: number): RunTape => {
+  const tape = tapes.find(({n, pr}) => pr === pullRequest && n === run);
+
+  if (tape === undefined) throw new Error(`no tape ${pullRequest}-${run}`);
+
+  return tape;
+};
+
 describe('audit floor replay', () => {
   test('the floor holds tapes and labelled rows, and every row it counts has a tape for each run that raised it', () => {
     const counted = labels.filter(isCounted);
@@ -304,6 +312,19 @@ describe('audit floor replay', () => {
     },
     5 * REPLAY_TIMEOUT
   );
+
+  // A loop run narrows only from a loop seed, as the live driver plans it; a
+  // specialist run over the same specialist seed narrows.
+  test('a loop run over a specialist seed replays full', () => {
+    const tape = tapeOf(4164, 3);
+
+    expect(
+      replayRun({...tape, route: 'specialist'}, 'driver', REPOSITORY).plan.tier
+    ).toBe('delta');
+    expect(
+      replayRun({...tape, route: 'loop'}, 'driver', REPOSITORY).plan.tier
+    ).toBe('full');
+  });
 
   test('a tape missing an answer reports the question instead of guessing', () => {
     const {dropKey, tape} = withFirstCallDropped();
