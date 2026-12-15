@@ -133,6 +133,19 @@ describe('requireCitation', () => {
   });
 
   test.each([
+    ['a diff prefix', 'b/src/b.ts:12'],
+    ['two spellings of it', 'src/b.ts:12 and b/src/b.ts:12'],
+  ])(
+    'a shared basename resolves through the full path the reply names in %s',
+    (_name, hint) => {
+      const {context} = contextWith({'src/b.ts': regular(20)}, ['src/b.ts']);
+      const reply = `REFUTED: the guard at b.ts:12 rejects it. See ${hint}.`;
+
+      expect(requireCitation(context, reply)).toBe(reply);
+    }
+  );
+
+  test.each([
     ['a path outside the tree', '/elsewhere/b.ts:12'],
     ['an untracked path', 'lib/b.ts:12'],
     ['two paths, one of them tracked', 'src/b.ts:12 and ../vendor/b.ts:3'],

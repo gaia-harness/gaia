@@ -85,6 +85,8 @@ export const clearOfSecurity = (findings: readonly Finding[]): Finding[] => {
  * Sets each finding's mark, in place, to its own flag or the set's cover, and
  * returns them: a mark the set gave is taken back once the set no longer
  * covers the file. Applied as findings enter state and again before publishing.
+ * A conflict the judge settled by precedence reopens once it takes the mark: a
+ * security conflict is never settled that way, so every later park sees it open.
  */
 export const markRunSecurity = <Marked extends Finding>(
   findings: Marked[],
@@ -92,6 +94,12 @@ export const markRunSecurity = <Marked extends Finding>(
 ): Marked[] => {
   for (const finding of findings) {
     finding.isSecurity = isFlagged(finding) || isCoveredBy(set, finding);
+
+    if (finding.isSecurity && finding.isPrecedenceSettled === true) {
+      finding.outcome = 'open';
+      delete finding.isPrecedenceSettled;
+      delete finding.refutation;
+    }
   }
 
   return findings;

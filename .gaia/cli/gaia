@@ -27514,10 +27514,10 @@ function date4(params) {
 
 // src/audit/accept.ts
 import { createHash } from "node:crypto";
-import path15 from "node:path";
+import path16 from "node:path";
 
 // src/audit/challenge.ts
-import path13 from "node:path";
+import path14 from "node:path";
 
 // src/audit/challenge-verdict.ts
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
@@ -28811,6 +28811,66 @@ var firstSentence = (text) => {
   return flat;
 };
 
+// src/audit/run-security.ts
+import path13 from "node:path";
+var comparableFile = (file2) => {
+  const named = citedPath(file2);
+  return named === "" ? "" : path13.posix.normalize(named).replace(/^[ab]\//, "").replace(/\/$/, "");
+};
+var findingFile = (finding) => finding.trackedFile ?? comparableFile(finding.file);
+var isFlagged = (finding) => finding.isFlaggedSecurity ?? finding.isSecurity;
+var runSecuritySet = (findings) => {
+  const security = findings.filter(
+    (finding) => isFlagged(finding) && finding.outcome !== "refuted"
+  );
+  return {
+    files: new Set(security.map((finding) => findingFile(finding))),
+    // A security finding with no file cannot say which findings share its
+    // file, so every finding counts as security for publication. So does any
+    // security finding once a finding is `isUnlisted`: a listing failed during
+    // the run, so a finding may name a security finding's file in another spelling.
+    isEveryFile: security.length > 0 && (security.some((finding) => findingFile(finding) === "") || findings.some((finding) => finding.isUnlisted))
+  };
+};
+var isCoveredBy = (set2, finding) => set2.isEveryFile || set2.files.has(findingFile(finding));
+var holdsSecurity = (findings) => runSecuritySet(findings).files.size > 0;
+var clearOfSecurity = (findings) => {
+  const set2 = runSecuritySet(findings);
+  return findings.filter(
+    (finding) => !finding.isSecurity && !isCoveredBy(set2, finding)
+  );
+};
+var markRunSecurity = (findings, set2) => {
+  for (const finding of findings) {
+    finding.isSecurity = isFlagged(finding) || isCoveredBy(set2, finding);
+    if (finding.isSecurity && finding.isPrecedenceSettled === true) {
+      finding.outcome = "open";
+      delete finding.isPrecedenceSettled;
+      delete finding.refutation;
+    }
+  }
+  return findings;
+};
+var securityIds = (findings) => {
+  const set2 = runSecuritySet(findings);
+  return new Set(
+    findings.filter((finding) => finding.isSecurity || isCoveredBy(set2, finding)).map((finding) => finding.id)
+  );
+};
+var publicRunText = (rulings, calls, findings) => {
+  const ids = securityIds(findings);
+  const alternatives = [...ids].map(escapeRegExp).join("|");
+  const idPattern = ids.size === 0 ? void 0 : new RegExp(String.raw`(?<![\w#-])(${alternatives})(?![\w#-])`, "g");
+  return {
+    calls: calls.map(
+      (call) => idPattern === void 0 ? call : { ...call, label: call.label.replace(idPattern, "a security finding") }
+    ),
+    rulings: rulings.map(
+      (ruling) => ids.has(ruling.findingId) ? ruling.securityText : ruling.text
+    )
+  };
+};
+
 // src/audit/citation.ts
 var VERDICT_TEXT_LIMIT = 600;
 var challengerKeywords = [
@@ -28843,7 +28903,7 @@ var isOutsideTree = (relative) => relative.startsWith("/") || relative.startsWit
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
 var pathsNamedElsewhere = (context, name, elsewhere) => [
   ...new Set(
-    citedFileLines(elsewhere).map(({ file: file2 }) => relativeTo(context, file2)).filter((path162) => path162.endsWith(`/${name}`))
+    citedFileLines(elsewhere).map(({ file: file2 }) => comparableFile(relativeTo(context, file2))).filter((path162) => path162.endsWith(`/${name}`))
   )
 ];
 var trackedLineCount = (context, relative) => {
@@ -28906,7 +28966,7 @@ var disputeKeywords = [
 var pathSafe = (id) => id.replaceAll(/[^\w.-]+/g, "-");
 var freshStep = (context, base) => {
   const isTaken = (step) => context.effects.readFile(
-    path13.join(context.auditFolder, "calls", `${step}.prompt.txt`)
+    path14.join(context.auditFolder, "calls", `${step}.prompt.txt`)
   ) !== void 0;
   if (!isTaken(base)) return base;
   let attempt = 2;
@@ -29101,7 +29161,7 @@ var settleDispute = async (context, finding, reason) => {
 };
 
 // src/audit/record.ts
-import path14 from "node:path";
+import path15 from "node:path";
 var recordFindingSchema = external_exports.strictObject({
   /** A challenger ruled on it, so a re-report of its fix is not challenged again. */
   challenged: external_exports.boolean().optional(),
@@ -29109,11 +29169,6 @@ var recordFindingSchema = external_exports.strictObject({
   id: external_exports.string().optional(),
   line: external_exports.number().int().optional(),
   outcome: external_exports.literal(findingOutcomes).optional(),
-  /**
-   * The judge settled its requirement conflict by the brief's quoted
-   * precedence, so it does not fire the specialist signal again.
-   */
-  precedence_settled: external_exports.boolean().optional(),
   severity: external_exports.literal(severities),
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: external_exports.boolean().optional(),
@@ -29153,7 +29208,7 @@ var auditRecordSchema = external_exports.strictObject({
   verdict: external_exports.literal(recordVerdicts),
   written_at: external_exports.iso.datetime()
 });
-var recordDirectory = (mainRoot) => path14.join(mainRoot, ".gaia/local/protected/audit");
+var recordDirectory = (mainRoot) => path15.join(mainRoot, ".gaia/local/protected/audit");
 
 // src/audit/accept.ts
 var stoppingFindingSchema = external_exports.object({
@@ -29234,8 +29289,8 @@ var isRecorderChanged = ({
   ],
   { timeoutSeconds: RECORDER_DIFF_TIMEOUT_SECONDS }
 ).exitCode !== 0;
-var stoppingFile = (mainRoot, pr) => path15.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
-var acceptFile = (mainRoot, head) => path15.join(recordDirectory(mainRoot), `accept-${head}.json`);
+var stoppingFile = (mainRoot, pr) => path16.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
+var acceptFile = (mainRoot, head) => path16.join(recordDirectory(mainRoot), `accept-${head}.json`);
 var numberStopping = (findings) => severities.flatMap(
   (severity) => findings.filter((finding) => finding.severity === severity)
 ).map((finding, index) => ({
@@ -29330,7 +29385,7 @@ var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecu
 });
 
 // src/audit/brief.ts
-import path16 from "node:path";
+import path17 from "node:path";
 
 // src/audit/approved-wording.ts
 var APPROVED_WORDING_HEADING = "## Approved wording";
@@ -29505,11 +29560,11 @@ Notes: ${row.notes}`;
 Answer: ${answer}${notes}`;
 };
 var readCaptureRows = (effects, mainRoot, runFolder) => {
-  const sessionIds = (effects.readFile(path16.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
+  const sessionIds = (effects.readFile(path17.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
   const sessions = new Set(sessionIds);
   const rows = [];
   for (const sessionId of sessions) {
-    const file2 = path16.join(
+    const file2 = path17.join(
       mainRoot,
       ".gaia/local/captures",
       `${sessionId}.jsonl`
@@ -29565,7 +29620,7 @@ var readPullRequest = (effects, root, pr) => {
   return { description: stripGaiaSpans(parsed.body ?? ""), issues };
 };
 var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
-  const hook = path16.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
+  const hook = path17.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
   return requirements.map((requirement) => {
     const payload = JSON.stringify({
       tool_input: { content: requirement.text, file_path: "brief.md" },
@@ -29646,13 +29701,13 @@ var buildBrief = async (input2, call) => {
     sessions,
     usedPrDescription: context.description !== ""
   };
-  const briefFile = path16.join(auditFolder, "brief.md");
+  const briefFile = path17.join(auditFolder, "brief.md");
   const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
   let requirements = [];
   if (hasSource) {
-    const inputFile = path16.join(auditFolder, "distiller-input.md");
+    const inputFile = path17.join(auditFolder, "distiller-input.md");
     const template = effects.readFile(
-      path16.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
+      path17.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
     );
     if (template === void 0) {
       throw new Error("cannot read .gaia/audit/prompts/distiller.md");
@@ -29675,7 +29730,7 @@ var buildBrief = async (input2, call) => {
     );
   }
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
-  const approvedFile = path16.join(auditFolder, "approved.md");
+  const approvedFile = path17.join(auditFolder, "approved.md");
   const approved = approvedWording(context.description);
   effects.writeFile(approvedFile, approved === "" ? "" : `${approved}
 `);
@@ -29814,7 +29869,7 @@ var stateOf = (rows, name) => {
 };
 
 // src/audit/gate.ts
-import path17 from "node:path";
+import path18 from "node:path";
 
 // src/audit/gate-path-pattern.ts
 var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
@@ -29993,7 +30048,7 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
   return { isPassing: true, logFile };
 };
 var runGate = async (context, tier, label) => {
-  const logFile = path17.join(context.auditFolder, `gate-${label}.log`);
+  const logFile = path18.join(context.auditFolder, `gate-${label}.log`);
   const steps = tierSteps(context, tier, changedPaths(context, tier));
   context.stage?.("Checks");
   return timeStage(
@@ -30003,7 +30058,7 @@ var runGate = async (context, tier, label) => {
   );
 };
 var runOracles = async (context) => {
-  const script2 = path17.join(
+  const script2 = path18.join(
     context.machineryRoot,
     ".gaia/scripts/audit-frontend-oracles.sh"
   );
@@ -30018,7 +30073,7 @@ var runOracles = async (context) => {
       "--base",
       context.base,
       "--out",
-      path17.join(context.auditFolder, "oracles")
+      path18.join(context.auditFolder, "oracles")
     ])
   );
   const failure2 = result.exitCode === 0 ? [] : [
@@ -30033,61 +30088,6 @@ var runOracles = async (context) => {
 // src/audit/review.ts
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
 import path29 from "node:path";
-
-// src/audit/run-security.ts
-import path18 from "node:path";
-var comparableFile = (file2) => {
-  const named = citedPath(file2);
-  return named === "" ? "" : path18.posix.normalize(named).replace(/^[ab]\//, "").replace(/\/$/, "");
-};
-var findingFile = (finding) => finding.trackedFile ?? comparableFile(finding.file);
-var isFlagged = (finding) => finding.isFlaggedSecurity ?? finding.isSecurity;
-var runSecuritySet = (findings) => {
-  const security = findings.filter(
-    (finding) => isFlagged(finding) && finding.outcome !== "refuted"
-  );
-  return {
-    files: new Set(security.map((finding) => findingFile(finding))),
-    // A security finding with no file cannot say which findings share its
-    // file, so every finding counts as security for publication. So does any
-    // security finding once a finding is `isUnlisted`: a listing failed during
-    // the run, so a finding may name a security finding's file in another spelling.
-    isEveryFile: security.length > 0 && (security.some((finding) => findingFile(finding) === "") || findings.some((finding) => finding.isUnlisted))
-  };
-};
-var isCoveredBy = (set2, finding) => set2.isEveryFile || set2.files.has(findingFile(finding));
-var holdsSecurity = (findings) => runSecuritySet(findings).files.size > 0;
-var clearOfSecurity = (findings) => {
-  const set2 = runSecuritySet(findings);
-  return findings.filter(
-    (finding) => !finding.isSecurity && !isCoveredBy(set2, finding)
-  );
-};
-var markRunSecurity = (findings, set2) => {
-  for (const finding of findings) {
-    finding.isSecurity = isFlagged(finding) || isCoveredBy(set2, finding);
-  }
-  return findings;
-};
-var securityIds = (findings) => {
-  const set2 = runSecuritySet(findings);
-  return new Set(
-    findings.filter((finding) => finding.isSecurity || isCoveredBy(set2, finding)).map((finding) => finding.id)
-  );
-};
-var publicRunText = (rulings, calls, findings) => {
-  const ids = securityIds(findings);
-  const alternatives = [...ids].map(escapeRegExp).join("|");
-  const idPattern = ids.size === 0 ? void 0 : new RegExp(String.raw`(?<![\w#-])(${alternatives})(?![\w#-])`, "g");
-  return {
-    calls: calls.map(
-      (call) => idPattern === void 0 ? call : { ...call, label: call.label.replace(idPattern, "a security finding") }
-    ),
-    rulings: rulings.map(
-      (ruling) => ids.has(ruling.findingId) ? ruling.securityText : ruling.text
-    )
-  };
-};
 
 // src/audit/re-report.ts
 var namedSeverity = (value) => severities.find(
@@ -30128,7 +30128,6 @@ var adoptCarried = (context, entry, tracked2) => {
     isSecurity: false,
     ...prior.challenged === true ? { isCarriedChallenged: true } : {},
     ...prior.sibling === true ? { isSibling: true } : {},
-    ...prior.precedence_settled === true ? { isPrecedenceSettled: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
     notes: ["carried from an earlier run"],
     // A settled outcome stays, and a finding parked unfixed stays open: only a
@@ -33566,7 +33565,6 @@ var toRecordFinding = ({
   id,
   isCarriedChallenged,
   isChallenged,
-  isPrecedenceSettled,
   isSibling,
   line,
   outcome,
@@ -33579,7 +33577,6 @@ var toRecordFinding = ({
   id,
   ...line === void 0 ? {} : { line },
   outcome,
-  ...isPrecedenceSettled === true ? { precedence_settled: true } : {},
   severity,
   ...isSibling === true || source === "sibling" ? { sibling: true } : {},
   summary
@@ -33674,13 +33671,6 @@ var parkOnLeftovers = (context) => {
 var settleLeftovers = (context) => {
   const { findings, leftovers } = context.state;
   markRunSecurity(findings, runSecuritySet(findings));
-  for (const finding of findings) {
-    if (finding.isSecurity && finding.isPrecedenceSettled === true) {
-      finding.outcome = "open";
-      delete finding.isPrecedenceSettled;
-      delete finding.refutation;
-    }
-  }
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
   for (const finding of findings) {

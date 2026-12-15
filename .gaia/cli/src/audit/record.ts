@@ -20,11 +20,6 @@ const recordFindingSchema = z.strictObject({
   id: z.string().optional(),
   line: z.number().int().optional(),
   outcome: z.literal(findingOutcomes).optional(),
-  /**
-   * The judge settled its requirement conflict by the brief's quoted
-   * precedence, so it does not fire the specialist signal again.
-   */
-  precedence_settled: z.boolean().optional(),
   severity: z.literal(severities),
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: z.boolean().optional(),

@@ -102,7 +102,6 @@ const adoptCarried = (
     isSecurity: false,
     ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
     ...(prior.sibling === true ? {isSibling: true} : {}),
-    ...(prior.precedence_settled === true ? {isPrecedenceSettled: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
     notes: ['carried from an earlier run'],
     // A settled outcome stays, and a finding parked unfixed stays open: only a

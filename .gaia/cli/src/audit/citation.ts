@@ -7,6 +7,7 @@ import {
   verdictDetail,
 } from './challenge-verdict.js';
 import {firstSentence} from './comment-format.js';
+import {comparableFile} from './run-security.js';
 import type {FlowContext} from './state.js';
 
 /** The part of a verdict line the record and the PR comment keep. */
@@ -67,8 +68,9 @@ const relativeTo = (context: FlowContext, file: string): string =>
   : file.replace(/^\.\//, '');
 
 // Every path the same reply cites that ends in `/<name>`, outside the audited
-// tree included: a reply that names any path for a bare basename has said
-// which file it means, so the name never falls to another file of that name.
+// tree included, each in the spelling findings compare by (`comparableFile`):
+// a reply that names any path for a bare basename has said which file it
+// means, so the name never falls to another file of that name.
 const pathsNamedElsewhere = (
   context: FlowContext,
   name: string,
@@ -76,7 +78,7 @@ const pathsNamedElsewhere = (
 ): string[] => [
   ...new Set(
     citedFileLines(elsewhere)
-      .map(({file}) => relativeTo(context, file))
+      .map(({file}) => comparableFile(relativeTo(context, file)))
       .filter((path) => path.endsWith(`/${name}`))
   ),
 ];

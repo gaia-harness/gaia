@@ -3,10 +3,14 @@ import {challengeFindings, settleDispute} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {judgeFinding, settleConflicts} from '../judge.js';
-import {settleLeftovers} from '../leftover-settle.js';
+import {parkOnLeftovers, settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
-import {publicRunText} from '../run-security.js';
+import {
+  markRunSecurity,
+  publicRunText,
+  runSecuritySet,
+} from '../run-security.js';
 import {runFlow} from '../run.js';
 import type {
   Finding,
@@ -268,6 +272,31 @@ test('a conflict settled by precedence reopens and parks once its file takes the
   expect(settled).toMatchObject({isSecurity: true, outcome: 'open'});
   expect(settled.isPrecedenceSettled).toBeUndefined();
   expect(settled.refutation).toBeUndefined();
+});
+
+test('a conflict settled by precedence reopens as it takes the security mark, before any later park', () => {
+  const context = flowContext(worldEffects(newWorld()), scriptedCalls([]).call);
+  const settled = finding({
+    challenger: 'requirement-conflict',
+    id: 'review#2',
+    isPrecedenceSettled: true,
+    outcome: 'disputed',
+    refutation: {by: 'Requirements', reason: 'the other side wins'},
+  });
+
+  context.state.findings.push(
+    settled,
+    finding({isSecurity: true, outcome: 'recorded', severity: 'Minor'})
+  );
+  markRunSecurity(
+    context.state.findings,
+    runSecuritySet(context.state.findings)
+  );
+
+  expect(() => {
+    parkOnLeftovers(context);
+  }).toThrow(AuditStop);
+  expect(settled).toMatchObject({isSecurity: true, outcome: 'open'});
 });
 
 const ID = 'review#1';
