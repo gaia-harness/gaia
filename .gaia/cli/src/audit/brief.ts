@@ -260,19 +260,24 @@ export const redactSecrets = (
   });
 };
 
+// U+0085 is a line break that `\s` does not match.
+const oneLine = (text: string): string =>
+  collapseWhitespace(text.replaceAll('\u0085', ' '));
+
 /**
- * One requirement as the brief lists it, its quote on the indented line below
- * with whitespace runs collapsed, so neither can open a line of its own.
+ * One requirement as the brief lists it, its quote on the indented line below.
+ * Every field is collapsed to one line, so none can open a line of its own.
  */
 const requirementLine = ({
   id,
   quote,
   source,
   text,
-}: QuotedRequirement): string =>
-  quote === undefined ?
-    `- ${id} (${source}): ${text}`
-  : `- ${id} (${source}): ${text}\n  Quote: "${collapseWhitespace(quote)}"`;
+}: QuotedRequirement): string => {
+  const head = `- ${oneLine(id)} (${oneLine(source)}): ${oneLine(text)}`;
+
+  return quote === undefined ? head : `${head}\n  Quote: "${oneLine(quote)}"`;
+};
 
 /** The brief's note on quotes, so every step that reads it holds to it. */
 const quoteNote = (requirements: readonly QuotedRequirement[]): string =>
@@ -438,9 +443,12 @@ export const buildBrief = async (
 
     sources.contextOnlyDropped = distilled.length - trusted.length;
 
-    // A prompt from a merge base that never asks for a quote gets none back,
+    // A prompt from a merge base that never asks for a quote gets an unchecked
+    // one the schema forced, so it is removed rather than shown as evidence,
     // and checking would drop every requirement.
-    let quoted = trusted;
+    let quoted: QuotedRequirement[] = trusted.map(
+      ({quote: _unchecked, ...rest}) => rest
+    );
 
     if (template.includes('`quote`')) {
       const checked = withQuotedSources(trusted, {

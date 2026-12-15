@@ -29982,13 +29982,17 @@ ${quote}`)) {
     };
   });
 };
+var oneLine = (text) => collapseWhitespace(text.replaceAll("\x85", " "));
 var requirementLine = ({
   id,
   quote,
   source,
   text
-}) => quote === void 0 ? `- ${id} (${source}): ${text}` : `- ${id} (${source}): ${text}
-  Quote: "${collapseWhitespace(quote)}"`;
+}) => {
+  const head = `- ${oneLine(id)} (${oneLine(source)}): ${oneLine(text)}`;
+  return quote === void 0 ? head : `${head}
+  Quote: "${oneLine(quote)}"`;
+};
 var quoteNote = (requirements) => requirements.some(({ quote }) => quote !== void 0) ? "Each `Quote:` line holds the words of the requirement's source it rests on; a requirement binds only as far as its quote supports it.\n\n" : "";
 var renderBrief = (requirements, rulings) => {
   const listed = requirements.length === 0 ? `# Requirements
@@ -30087,7 +30091,9 @@ var buildBrief = async (input2, call) => {
     );
     const trusted = withoutContextOnlySources(distilled, context, kept);
     sources.contextOnlyDropped = distilled.length - trusted.length;
-    let quoted2 = trusted;
+    let quoted2 = trusted.map(
+      ({ quote: _unchecked, ...rest }) => rest
+    );
     if (template.includes("`quote`")) {
       const checked = withQuotedSources(trusted, {
         context,
@@ -36967,7 +36973,7 @@ var residueText = (body, comments) => {
 ${leftovers}
 `;
 };
-var oneLine = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
+var oneLine2 = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
 var leadRowLines = ({
   head,
   isFolded,
@@ -36990,13 +36996,13 @@ var leadRowLines = ({
 var unsettledTail = (question) => question === void 0 ? "" : ` Unsettled: ${asSentenceEnd(question)}`;
 var renderLeftovers = (entries) => {
   const items = entries.flatMap((entry) => {
-    const severity = entry.severity === void 0 ? "" : `**${oneLine(entry.severity)}** `;
-    const question = entry.question === void 0 ? void 0 : oneLine(entry.question);
+    const severity = entry.severity === void 0 ? "" : `**${oneLine2(entry.severity)}** `;
+    const question = entry.question === void 0 ? void 0 : oneLine2(entry.question);
     return leadRowLines({
-      head: `- ${severity}\`${oneLine(entry.path)}:${entry.line}\``,
+      head: `- ${severity}\`${oneLine2(entry.path)}:${entry.line}\``,
       isFolded: true,
-      summary: oneLine(entry.summary),
-      tail: `${unsettledTail(question)} <!-- gaia-debt-key: v1 class=${oneLine(entry.class)} path=${oneLine(entry.path)} line=${entry.line} -->`
+      summary: oneLine2(entry.summary),
+      tail: `${unsettledTail(question)} <!-- gaia-debt-key: v1 class=${oneLine2(entry.class)} path=${oneLine2(entry.path)} line=${entry.line} -->`
     });
   });
   return [
@@ -53459,12 +53465,12 @@ var block2 = (...lines2) => lines2.map((line) => `${line}
 `).join("");
 var indent = (depth) => " ".repeat(depth);
 var destructure = (head, names, tail) => {
-  const oneLine2 = `${head}{${names.join(", ")}}${tail}`;
-  if (oneLine2.length <= MAX_LINE_LENGTH) return oneLine2;
+  const oneLine3 = `${head}{${names.join(", ")}}${tail}`;
+  if (oneLine3.length <= MAX_LINE_LENGTH) return oneLine3;
   const members2 = names.map((name) => `  ${name},`);
   return [`${head}{`, ...members2, `}${tail}`].join("\n");
 };
-var fitOnLine = (oneLine2, wrapped) => oneLine2.length <= MAX_LINE_LENGTH ? block2(oneLine2) : block2(...wrapped);
+var fitOnLine = (oneLine3, wrapped) => oneLine3.length <= MAX_LINE_LENGTH ? block2(oneLine3) : block2(...wrapped);
 var metaElement = (depth, content) => {
   const pad = indent(depth);
   return fitOnLine(`${pad}<meta content=${content} name="description" />`, [
