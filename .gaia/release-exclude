@@ -58,6 +58,10 @@
 # .gaia/cli/src/, .gaia/cli/gaia-maintainer and .gaia/scripts/tests/ inside
 # an adopter bundle.
 .gaia/scripts/check-main-root-derivation.sh
+# audit-run-archive.sh keeps the maintainer's raw audit run folders for the
+# audit's own reliability measurement; its one caller is a maintainer-only
+# block of the state reaper that the release scrub strips.
+.gaia/scripts/audit-run-archive.sh
 # The git path-quoting lint guards GAIA's own framework shell and its CI
 # workflow YAML against an unquoted `diff --name-only` or `ls-files`, either of
 # which lets git C-quote a path the caller then parses. Withheld on the reasoning
@@ -155,6 +159,7 @@
 wiki/entities
 wiki/meta
 wiki/concepts/Release Workflow.md
+wiki/concepts/Audit Reliability Floor.md
 wiki/concepts/Release-Notes.md
 wiki/decisions/Bundle-time Scrub.md
 wiki/decisions/CLI-Binary-Split.md

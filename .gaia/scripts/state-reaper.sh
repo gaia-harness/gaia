@@ -179,6 +179,10 @@ state_reaper_main() {
         "removed "*) count=$((count + 1)) ;;
         "skipped "*) skipped_lines="${skipped_lines:+$skipped_lines
 }${line#skipped }" ;;
+        # A folder the delete refused (one whose audit runs could not be
+        # archived, say) is kept, so it is recorded with the skipped ones.
+        "refused "*) skipped_lines="${skipped_lines:+$skipped_lines
+}${line#refused }" ;;
       esac
     done <<<"$output"
     if [ "$count" -gt 0 ]; then

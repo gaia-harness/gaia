@@ -133,6 +133,12 @@ jobs:
               # shellcheck can see, and a semantic weakening -- dropping the
               # template `diff -rq`, inverting a `cmp` -- is invisible to it.
               - '.gaia/scripts/verify-cli-bundle-fresh.sh'
+              # The audit floor's replay (src/audit-floor/__tests__/replay.test.ts)
+              # reads the path classes and prompts here from this checkout, so an
+              # edit to them alone can change which labelled findings a tier rule
+              # drops. Without this line such a pull request resolves
+              # `code=false` and skips the replay.
+              - '.gaia/audit/**'
               # The Vitest steps run under this temp-dir leak check, so an edit
               # to it alone must re-run them.
               - '.gaia/tests/tmpdir-leak-check.sh'
