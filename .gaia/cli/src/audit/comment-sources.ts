@@ -3,6 +3,7 @@ import type {BriefSources} from './brief.js';
 import {NO_REQUIREMENTS_LINE} from './brief.js';
 import {listAnd, plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
+import type {QuoteDrop} from './requirement-quotes.js';
 
 // The sources read, with no closing period, then the note on capture rows
 // left out to fit the input cap.
@@ -33,14 +34,24 @@ const sourcesText = (
   return {dropped, read: listAnd(items)};
 };
 
+// The distiller writes the id; one outside its `Q<n>` form is not echoed into
+// the comment.
+const requirementId = (id: string): string =>
+  /^Q\d{1,4}$/.test(id) ? id : 'a requirement';
+
+const quoteDropLabel = ({id, reason}: QuoteDrop): string =>
+  `${requirementId(id)} (${reason})`;
+
 // Names the closing issues treated as context only, so a reader sees which set
 // no requirement, including any whose author's permission could not be read,
 // then the closing references left unread, then how many distilled
-// requirements the context-only filter dropped. Empty when none applies.
+// requirements the context-only filter dropped, then each one the quote check
+// dropped with its reason. Empty when none applies.
 const contextOnlyNote = ({
   contextOnlyDropped = 0,
   contextOnlyIssues = [],
   leftOutIssues = [],
+  quoteDropped = [],
 }: BriefSources): string => {
   const references = listAnd(contextOnlyIssues.map((number) => `#${number}`));
   const issuesNote =
@@ -56,7 +67,12 @@ const contextOnlyNote = ({
       ` ${plural(contextOnlyDropped, 'requirement')} with a source or text the audit cannot trust ${contextOnlyDropped === 1 ? 'was' : 'were'} dropped.`
     );
 
-  return `${issuesNote}${leftOutNote}${droppedNote}`;
+  const quoteNote =
+    quoteDropped.length === 0 ?
+      ''
+    : ` Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word and the quote passes the secret check: ${listAnd(quoteDropped.map(quoteDropLabel))}.`;
+
+  return `${issuesNote}${leftOutNote}${droppedNote}${quoteNote}`;
 };
 
 // The approved wording joins with no serial comma, unlike `listAnd`. Empty
@@ -78,8 +94,8 @@ const emptySourcesText = (sources: BriefSources): string => {
 
 /**
  * The warning for sources the distiller provably read to the end that left no
- * requirement, whether it found none or the context-only filter dropped every
- * one; undefined otherwise.
+ * requirement, whether it found none or the context-only filter and the quote
+ * check dropped every one; undefined otherwise.
  */
 export const emptyBriefLine = (summary: AuditSummary): string | undefined => {
   const {requirements, sources} = summary;
@@ -87,8 +103,9 @@ export const emptyBriefLine = (summary: AuditSummary): string | undefined => {
   if (sources === undefined || requirements.length > 0) return undefined;
 
   const emptySources = emptySourcesText(sources);
-  const outcome =
-    (sources.contextOnlyDropped ?? 0) === 0 ? 'found in' : 'kept from';
+  const isAnyDropped =
+    (sources.contextOnlyDropped ?? 0) + (sources.quoteDropped?.length ?? 0) > 0;
+  const outcome = isAnyDropped ? 'kept from' : 'found in';
 
   return emptySources === '' ? undefined : (
       `No requirement ${outcome} ${emptySources}; the audit judged against the code alone.${contextOnlyNote(sources)}`

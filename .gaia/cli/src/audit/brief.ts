@@ -13,11 +13,17 @@ import {approvedWording} from './approved-wording.js';
 import {closingReferenceSchema, readClosingIssues} from './closing-issues.js';
 import {withoutContextOnlySources} from './context-only-requirements.js';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
-import {capRows, renderDistillerInput} from './distiller-input.js';
+import {fitDistillerInput, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
-import type {Requirement} from './state.js';
+import {REDACTED, redactSecrets} from './redact-secrets.js';
+import type {QuotedRequirement, QuoteDrop} from './requirement-quotes.js';
+import {
+  collapseWhitespace,
+  trackedFileReader,
+  withQuotedSources,
+} from './requirement-quotes.js';
 import {captureKinds, requirementSchema} from './state.js';
 import {GH_TIMEOUT_SECONDS, parseJson} from './step-helpers.js';
 
@@ -25,7 +31,7 @@ export type Brief = {
   /** The PR body's approved wording, verbatim; empty when it has none. */
   approvedFile: string;
   briefFile: string;
-  requirements: Requirement[];
+  requirements: QuotedRequirement[];
   sources: BriefSources;
 };
 
@@ -56,6 +62,8 @@ export type BriefSources = {
   issues: number[];
   /** Closing references not read, so neither source nor context. */
   leftOutIssues?: string[];
+  /** Requirements the quote check dropped, each with its reason. */
+  quoteDropped?: QuoteDrop[];
   sessions: number;
   usedPrDescription: boolean;
 };
@@ -80,30 +88,42 @@ const captureRowSchema = z.looseObject({
   ts: z.string(),
 });
 
+const quotedRequirementSchema = requirementSchema.extend({quote: z.string()});
+
 const distilledSchema = z.object({
   /** The input's last line, echoed back: catches a distiller that stopped early. */
   endMarker: z.string(),
   /** Every read check in the input, echoed back: catches a skipped Read page. */
   readChecks: z.array(z.string()).optional(),
-  requirements: z.array(requirementSchema),
+  requirements: z.array(quotedRequirementSchema.partial({quote: true})),
 });
 
-// The schema sent with the call requires the `readChecks` field, though an
-// empty or partial array satisfies it: `provesRead` rejects a reply missing any
-// check. The parse tolerates the field's absence for a prompt that never asks
-// for checks.
+// The schema sent with the call requires the `readChecks` field and each
+// requirement's `quote`, though an empty or partial array satisfies the first
+// (`provesRead` rejects a reply missing any check) and the quote check drops a
+// requirement with an empty quote. The parse still tolerates both fields'
+// absence.
 export const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(
-  distilledSchema.required({readChecks: true})
+  distilledSchema.required({readChecks: true}).extend({
+    requirements: z.array(quotedRequirementSchema),
+  })
 );
 
-const rowText = (row: z.infer<typeof captureRowSchema>): string => {
-  if (row.kind !== 'answer') return row.text ?? '';
+const captureRow = (row: z.infer<typeof captureRowSchema>): CaptureRow => {
+  if (row.kind !== 'answer') {
+    return {kind: row.kind, text: row.text ?? '', ts: row.ts};
+  }
 
   const answer =
     typeof row.answer === 'string' ? row.answer : JSON.stringify(row.answer);
   const notes = row.notes === undefined ? '' : `\nNotes: ${row.notes}`;
 
-  return `Question: ${row.question ?? ''}\nAnswer: ${answer}${notes}`;
+  return {
+    kind: row.kind,
+    text: `Question: ${row.question ?? ''}\nAnswer: ${answer}${notes}`,
+    ts: row.ts,
+    userTexts: row.notes === undefined ? [answer] : [answer, row.notes],
+  };
 };
 
 /** Every capture row of the listed sessions, oldest first, repeats dropped. */
@@ -130,13 +150,7 @@ export const readCaptureRows = (
     for (const line of (effects.readFile(file) ?? '').split('\n')) {
       const row = captureRowSchema.safeParse(parseJson(line));
 
-      if (row.success) {
-        rows.push({
-          kind: row.data.kind,
-          text: rowText(row.data),
-          ts: row.data.ts,
-        });
-      }
+      if (row.success) rows.push(captureRow(row.data));
     }
   }
 
@@ -199,48 +213,43 @@ const readPullRequest = (
   return {description: stripGaiaSpans(parsed.body ?? ''), issues, leftOut};
 };
 
+// U+0085 is a line break that `\s` does not match.
+const oneLine = (text: string): string =>
+  collapseWhitespace(text.replaceAll('\u0085', ' '));
+
 /**
- * Replaces any requirement the secret-write hook would refuse to write, so a
- * key pasted into a prompt never reaches the PR comment. A hook that cannot
- * run redacts too: posting an unchecked line is the unsafe direction.
+ * One requirement as the brief lists it, its quote on the indented line below.
+ * Every field is collapsed to one line, so none can open a line of its own.
  */
-export const redactSecrets = (
-  effects: Effects,
-  {machineryRoot, root}: {machineryRoot: string; root: string},
-  requirements: readonly Requirement[]
-): Requirement[] => {
-  const hook = path.join(machineryRoot, '.claude/hooks/block-secrets-write.sh');
+const requirementLine = ({
+  id,
+  quote,
+  source,
+  text,
+}: QuotedRequirement): string => {
+  const head = `- ${oneLine(id)} (${oneLine(source)}): ${oneLine(text)}`;
 
-  return requirements.map((requirement) => {
-    const payload = JSON.stringify({
-      tool_input: {content: requirement.text, file_path: 'brief.md'},
-      tool_name: 'Write',
-    });
-    const checked = effects.run('bash', [hook], {cwd: root, input: payload});
-    const isSafe = checked.exitCode === 0 && !checked.stdout.includes('"deny"');
-
-    return isSafe ? requirement : (
-        {...requirement, text: '[redacted: held a secret]'}
-      );
-  });
+  return quote === undefined ? head : `${head}\n  Quote: "${oneLine(quote)}"`;
 };
 
-/** One requirement as the brief lists it. */
-const requirementLine = ({id, source, text}: Requirement): string =>
-  `- ${id} (${source}): ${text}`;
+/** The brief's note on quotes, so every step that reads it holds to it. */
+const quoteNote = (requirements: readonly QuotedRequirement[]): string =>
+  requirements.some(({quote}) => quote !== undefined) ?
+    "Each `Quote:` line holds the words of the requirement's source it rests on; a requirement binds only as far as its quote supports it.\n\n"
+  : '';
 
 /**
  * The `brief.md` every later step reads by absolute path. A person's ruling
  * binds the judging steps the way a requirement does.
  */
 const renderBrief = (
-  requirements: readonly Requirement[],
+  requirements: readonly QuotedRequirement[],
   rulings: readonly string[]
 ): string => {
   const listed =
     requirements.length === 0 ?
       `# Requirements\n\n${NO_REQUIREMENTS_LINE}\n`
-    : `# Requirements\n\n${requirements.map(requirementLine).join('\n')}\n`;
+    : `# Requirements\n\n${quoteNote(requirements)}${requirements.map(requirementLine).join('\n')}\n`;
 
   return rulings.length === 0 ?
       listed
@@ -249,7 +258,7 @@ const renderBrief = (
 
 type DistillAttempt =
   | {kind: 'invalid'}
-  | {kind: 'ok'; requirements: Requirement[]}
+  | {kind: 'ok'; requirements: QuotedRequirement[]}
   | {kind: 'unread'};
 
 /** What a reply must echo; an absent part is one the prompt never asks for. */
@@ -273,7 +282,7 @@ const distill = async (
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>,
   prompt: string,
   proof: ReadProof
-): Promise<Requirement[]> => {
+): Promise<QuotedRequirement[]> => {
   const attempt = async (
     step: string,
     label: string
@@ -333,9 +342,10 @@ export const buildBrief = async (
     runFolder,
   } = input;
   const {rows, sessions} = readCaptureRows(effects, mainRoot, runFolder);
-  const context = readPullRequest(effects, root, pr);
-  const fixed = renderDistillerInput([], context, 0).text.length;
-  const {dropped, kept} = capRows(rows, fixed);
+  const {context, dropped, kept} = fitDistillerInput(
+    rows,
+    readPullRequest(effects, root, pr)
+  );
   const sources: BriefSources = {
     captureRows: kept.length,
     contextOnlyIssues: context.issues
@@ -352,7 +362,7 @@ export const buildBrief = async (
   const briefFile = path.join(auditFolder, 'brief.md');
   const hasSource =
     kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
-  let requirements: Requirement[] = [];
+  let requirements: QuotedRequirement[] = [];
 
   if (hasSource) {
     const inputFile = path.join(auditFolder, 'distiller-input.md');
@@ -385,7 +395,43 @@ export const buildBrief = async (
     const trusted = withoutContextOnlySources(distilled, context, kept);
 
     sources.contextOnlyDropped = distilled.length - trusted.length;
-    requirements = redactSecrets(effects, {machineryRoot, root}, trusted);
+
+    // A prompt from a merge base that never asks for a quote still gets one,
+    // forced by the schema and never asked to be verbatim, so it is removed
+    // unchecked: checking would drop requirements over a quote nobody asked for,
+    // and showing it would pass a guess off as evidence.
+    let quoted: QuotedRequirement[] = trusted.map(
+      ({quote: _unchecked, ...rest}) => rest
+    );
+
+    if (template.includes('`quote`')) {
+      const checked = withQuotedSources(trusted, {
+        context,
+        readRepositoryFile: trackedFileReader(effects, root),
+        rows: kept,
+      });
+
+      quoted = checked.kept;
+      sources.quoteDropped = checked.dropped;
+    }
+
+    const redacted: QuoteDrop[] = [];
+
+    requirements = redactSecrets(
+      effects,
+      {
+        machineryRoot,
+        onQuoteRedacted: (id, reason) => redacted.push({id, reason}),
+        root,
+      },
+      quoted
+    );
+
+    // A redacted quote is evidence of nothing, so its requirement goes.
+    if (sources.quoteDropped !== undefined) {
+      requirements = requirements.filter(({quote}) => quote !== REDACTED);
+      sources.quoteDropped = [...sources.quoteDropped, ...redacted];
+    }
   }
 
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
