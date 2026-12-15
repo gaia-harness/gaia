@@ -46,7 +46,7 @@ import {
 import type {LineRange, RunTape, Tape} from './tape.js';
 
 /** One archived audit run, as the measurement table holds it. */
-export const measuredRunSchema = z
+const measuredRunSchema = z
   .object({
     base: z.string(),
     end: z.string(),
