@@ -5,8 +5,8 @@ import {z} from 'zod';
  * and the PR open at the local head. Then the base, the audit folder, that
  * bundle the default branch's committed one (fetching that branch), and the
  * trusted machinery copied from the base; then, read from that copy, a
- * same-repo PR, a recent enough claude and every required check green on the
- * head.
+ * same-repo PR, a recent enough claude, a readable path-classes file (default
+ * audit only) and every required check green on the head.
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
