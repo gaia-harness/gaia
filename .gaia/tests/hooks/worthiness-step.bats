@@ -488,7 +488,7 @@ reset_verdict_state() {
   [ "$output" = clear ]
 }
 
-@test "a worthiness verdict is always a Minor: finding builds every worthiness verdict as a Minor, and settle accepts no severity flag" {
+@test "finding builds every worthiness verdict as a Minor, and settle accepts no severity flag" {
   commit_widget_edits
   seed "$WIDGET" "second" fix
   run_route
