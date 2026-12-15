@@ -20,9 +20,9 @@ const deferralText = ({deferral}: Finding): string =>
     'deferred in an earlier run'
   : `criterion ${deferral.criterion}, by the ${deferral.by}: ${deferralCriterionText[deferral.criterion]}`;
 
-// A narrow run carries an earlier run's deferred findings in its record without
-// re-reporting them; the row is rebuilt from the record so the comment, which
-// the residue tally reads, keeps the debt key.
+// A narrow run can carry an earlier run's deferred findings in its record
+// without re-reporting them (which ones: `carriedFindings`); the row is rebuilt
+// from the record so the comment, which the residue tally reads, keeps the debt key.
 const carriedRow = (prior: RecordFinding): Finding => ({
   category: 'defect',
   ...carriedDeferral(prior),
