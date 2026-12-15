@@ -368,11 +368,13 @@ const verify = async (
 
 /**
  * Verifies, giving the fixer its one verifier continuation per fix on a
- * refusal; a refusal past it abandons the fix.
+ * refusal, with `dropped` naming any fixes a drop reverted; a refusal past it
+ * abandons the fix.
  */
 export const verifyWithRetry = async (
   session: FixSession,
-  extraDeclared: readonly string[]
+  extraDeclared: readonly string[],
+  dropped = ''
 ): Promise<void> => {
   let verdict = await verify(session, extraDeclared);
 
@@ -381,6 +383,7 @@ export const verifyWithRetry = async (
   if (!session.hasUsedVerifierRetry) {
     session.hasUsedVerifierRetry = true;
     await continueFixer(session, 'fixer-verifier', {
+      DROPPED: dropped,
       ERRORS: verdict.errors.join('\n'),
     });
     verdict = await verify(session, extraDeclared);

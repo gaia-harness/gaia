@@ -140,8 +140,9 @@ const isIdle = (session: FixSession): boolean =>
   );
 
 /**
- * The fix tier after the fix, each failing step repaired once, two in all,
- * then the tree checks. `pass` keeps a second gate's logs apart from the first.
+ * The fix tier after the fix, each failing step repaired once and two in all
+ * across the fix's gate passes, then the tree checks. `pass` keeps a second
+ * gate's logs apart from the first.
  */
 const gateWithRepairs = async (
   session: FixSession,
@@ -185,14 +186,20 @@ const gateWithRepairs = async (
         (file) => !declared.includes(file)
       );
 
+      const dropped = droppedNote(session);
+
       // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
       await continueFixer(session, 'fixer-gate', {
-        DROPPED: droppedNote(session),
+        DROPPED: dropped,
         LOG: gate.logFile,
         STEP: failedStep,
       });
       // eslint-disable-next-line no-await-in-loop -- the verifier judges the repair just made
-      await verifyWithRetry(session, [...session.securityPaths, ...gatePaths]);
+      await verifyWithRetry(
+        session,
+        [...session.securityPaths, ...gatePaths],
+        dropped
+      );
     }
 
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made

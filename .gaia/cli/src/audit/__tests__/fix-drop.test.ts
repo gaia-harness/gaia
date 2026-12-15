@@ -327,6 +327,35 @@ describe('a fix past one finding’s budget', () => {
     expect(targets[1]?.outcome).toBe('scope-exceeded');
   });
 
+  test('tells a verifier continuation after a drop to keep the dropped entries', async () => {
+    const {effects, world} = treeWorld({
+      gate: {unit: [1]},
+      verdicts: [[], ['missing-disposition: review#2'], []],
+    });
+    const kept = {changed_paths: ['src/a.ts'], disposition: 'fixed'};
+    const dropped = {
+      changed_paths: ['src/d.ts', 'src/c.ts'],
+      disposition: 'fixed',
+      finding_class: 'defect/review#2',
+    };
+    const repair = {changes: ['src/a.ts'], entries: [kept, dropped]};
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [kept, dropped],
+      }),
+      fixer(world, effects, repair),
+      fixer(world, effects, repair),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', [finding(), second()])
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(specs[2]?.prompt).toContain(
+      'keep their entries in the result file unchanged'
+    );
+  });
+
   test('says git could not list, not remade, when the listing fails', () => {
     const world = newWorld({headDiffExit: 128});
     const context = flowContext(worldEffects(world), scriptedCalls([]).call);

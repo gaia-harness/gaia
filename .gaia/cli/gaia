@@ -31063,12 +31063,13 @@ var verify = async (session, extraDeclared) => {
   });
   return { errors, isPassing: check3.exitCode === 0 };
 };
-var verifyWithRetry = async (session, extraDeclared) => {
+var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
   let verdict = await verify(session, extraDeclared);
   if (verdict.isPassing) return;
   if (!session.hasUsedVerifierRetry) {
     session.hasUsedVerifierRetry = true;
     await continueFixer(session, "fixer-verifier", {
+      DROPPED: dropped,
       ERRORS: verdict.errors.join("\n")
     });
     verdict = await verify(session, extraDeclared);
@@ -34104,12 +34105,17 @@ var gateWithRepairs = async (session, pass = "") => {
       const gatePaths = trackedChanges(session.context).filter(
         (file2) => !declared.includes(file2)
       );
+      const dropped = droppedNote2(session);
       await continueFixer(session, "fixer-gate", {
-        DROPPED: droppedNote2(session),
+        DROPPED: dropped,
         LOG: gate.logFile,
         STEP: failedStep
       });
-      await verifyWithRetry(session, [...session.securityPaths, ...gatePaths]);
+      await verifyWithRetry(
+        session,
+        [...session.securityPaths, ...gatePaths],
+        dropped
+      );
     }
     gate = await runFixGate(
       session.context,
