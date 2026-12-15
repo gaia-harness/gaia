@@ -5,6 +5,7 @@ import {
   confirmedFindings,
 } from '../challenge.js';
 import {renderComment} from '../comment.js';
+import type {JudgeRuling} from '../judge.js';
 import {settleConflicts} from '../judge.js';
 import {acceptableStopping} from '../leftover-settle.js';
 import type {CallResult} from '../model.js';
@@ -511,6 +512,55 @@ describe('a requirement conflict on a Critical or Major', () => {
 
     expect(stop).toBeInstanceOf(AuditStop);
     expect((stop as AuditStop).stopping).toEqual([target]);
+  });
+
+  test.each([
+    ['a heading of the brief', '# Requirements says R2 wins'],
+    ['one of the two requirements that conflict', 'names are trimmed'],
+  ])('a refute quoting %s parks', async (_name, evidence) => {
+    const {context} = conflictContext(
+      [
+        '- R1 (pr body): names are kept as typed',
+        '- R2 (pr body): names are trimmed',
+      ],
+      {approach: '', decision: 'refute', evidence, reasoning: 'R2 wins.'}
+    );
+    const target = finding('r#1', 'Major');
+
+    expect(await challengeSettling(context, target)).toBeInstanceOf(AuditStop);
+    expect(target.outcome).toBe('open');
+  });
+
+  test('rules on one conflict at a time', async () => {
+    let inFlight = 0;
+    let peak = 0;
+
+    const judge = async (): Promise<JudgeRuling> => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await flush();
+      inFlight -= 1;
+
+      return {
+        approach: '',
+        asked: 'park',
+        decision: 'park',
+        evidence: '',
+        reasoning: '',
+      };
+    };
+    const conflicts = ['r#1', 'r#2', 'r#3'].map((id) =>
+      finding(id, 'Major', {challenger: 'requirement-conflict'})
+    );
+
+    const parking = await settleConflicts(
+      flowContext(replyingCall({}).call),
+      conflicts,
+      judge
+    );
+
+    expect(parking).toEqual(conflicts);
+    expect(peak).toBe(1);
   });
 
   test('a redirect sets the repair and leaves the finding open to fix', async () => {

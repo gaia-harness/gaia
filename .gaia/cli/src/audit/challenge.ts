@@ -373,7 +373,8 @@ export const settleDispute = async (
     isCriticalOrMajor(finding) &&
     (finding.challenger === 'stands' ||
       finding.challenger === 'downgrade' ||
-      finding.challenger === 'not-challenged')
+      finding.challenger === 'not-challenged' ||
+      finding.challenger === 'requirement-conflict')
   ) {
     finding.outcome = 'open';
   } else {

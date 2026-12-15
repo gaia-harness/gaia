@@ -77,31 +77,40 @@ const readReply = (
 // Shorter text is too likely to sit inside any evidence by chance.
 const MINIMUM_QUOTED_LENGTH = 12;
 
-// Whether `evidence` quotes a line of the brief verbatim: a requirement's
-// text after its `- <id> (<source>): ` prefix, or a whole line less its list
-// marker. A conflict refute's evidence is the precedence the brief states, so
-// it must be the brief's own words, not the judge's paraphrase.
-const quotesBriefLine = (context: FlowContext, evidence: string): boolean =>
+// A requirement as the brief lists it: `- <id> (<source>): <text>`.
+const REQUIREMENT_LINE = /^- [^\s(]+ \([^)]*\): (.+)$/;
+
+// Whether `evidence` quotes, verbatim, the text of a brief requirement the
+// challenger did not quote as one side of the conflict: the precedence line
+// must be the brief's own words, and a third requirement, not either of the
+// two that conflict.
+const quotesPrecedence = (
+  context: FlowContext,
+  finding: Finding,
+  evidence: string
+): boolean =>
   (context.effects.readFile(context.briefFile) ?? '')
     .split('\n')
-    .map((line) => line.trim().replace(/^[-*]\s+/, ''))
-    .flatMap((line) => [line, line.replace(/^[^:]*\):\s*/, '')])
+    .map((line) => REQUIREMENT_LINE.exec(line.trim())?.[1]?.trim() ?? '')
     .some(
-      (quoted) =>
-        quoted.length >= MINIMUM_QUOTED_LENGTH && evidence.includes(quoted)
+      (text) =>
+        text.length >= MINIMUM_QUOTED_LENGTH &&
+        evidence.includes(text) &&
+        !(finding.challengerText ?? '').includes(text)
     );
 
 // A requirement conflict is ruled from the brief alone, so its refute cites
 // the brief's precedence line, never a `file:line`.
 const standingDecision = (
   context: FlowContext,
-  reply: z.infer<typeof judgeReplySchema>,
-  finding: Finding
+  {finding, isConflict}: {finding: Finding; isConflict: boolean},
+  reply: z.infer<typeof judgeReplySchema>
 ): JudgeDecision => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
 
-  if (finding.challenger === 'requirement-conflict' && decision === 'refute') {
-    return quotesBriefLine(context, reply.evidence ?? '') ? 'refute' : 'park';
+  if (isConflict && decision === 'refute') {
+    return quotesPrecedence(context, finding, reply.evidence ?? '') ? 'refute'
+      : 'park';
   }
 
   if (
@@ -129,11 +138,13 @@ const standingDecision = (
   return decision ?? 'park';
 };
 
-/** Asks the judge to rule on `finding`, recording the ruling line. */
-export const judgeFinding = async (
+type RulingRequest = {finding: Finding; isConflict: boolean; why: string};
+
+// One ruling, recorded. `isConflict` holds a refute to the brief's stated
+// precedence instead of a `file:line`.
+const rule = async (
   context: FlowContext,
-  finding: Finding,
-  why: string
+  {finding, isConflict, why}: RulingRequest
 ): Promise<JudgeRuling> => {
   const fixes =
     context.state.fixes
@@ -183,7 +194,7 @@ export const judgeFinding = async (
   const ruling: JudgeRuling = {
     approach: reply.approach ?? '',
     asked: reply.decision ?? 'none',
-    decision: standingDecision(context, reply, finding),
+    decision: standingDecision(context, {finding, isConflict}, reply),
     evidence: reply.evidence ?? '',
     reasoning: reply.reasoning ?? '',
   };
@@ -209,8 +220,23 @@ export const judgeFinding = async (
   return ruling;
 };
 
+/** Asks the judge to rule on `finding`, standing at the bound, recording the ruling line. */
+export const judgeFinding = async (
+  context: FlowContext,
+  finding: Finding,
+  why: string
+): Promise<JudgeRuling> => rule(context, {finding, isConflict: false, why});
+
+// The judge prompt reads this reason to rule on precedence alone.
 const CONFLICT_WHY =
-  'the challenger found a requirement conflict: every repair breaks a stated requirement';
+  'a requirement conflict: every repair breaks a stated requirement';
+
+/** Asks the judge which side of `finding`'s requirement conflict the brief says wins. */
+export const judgeConflict = async (
+  context: FlowContext,
+  finding: Finding
+): Promise<JudgeRuling> =>
+  rule(context, {finding, isConflict: true, why: CONFLICT_WHY});
 
 /**
  * Rules on each open requirement conflict in `conflicts` and returns the ones
@@ -222,40 +248,34 @@ const CONFLICT_WHY =
 export const settleConflicts = async (
   context: FlowContext,
   conflicts: readonly Finding[],
-  judge: typeof judgeFinding = judgeFinding
+  judge: typeof judgeConflict = judgeConflict
 ): Promise<Finding[]> => {
   settleAcceptedByDesign(context.state.everyAccept ?? [], conflicts);
 
-  // Every ruling settles before a failed one stops the audit, so no child
-  // outlives the stop.
-  const settled = await Promise.allSettled(
-    conflicts
-      .filter((finding) => finding.outcome === 'open')
-      .map(async (finding): Promise<Finding | undefined> => {
-        if (finding.isSecurity) return finding;
+  const parking: Finding[] = [];
 
-        const ruling = await judge(context, finding, CONFLICT_WHY);
+  for (const finding of conflicts.filter(
+    (conflict) => conflict.outcome === 'open'
+  )) {
+    if (finding.isSecurity) {
+      parking.push(finding);
+    } else {
+      // eslint-disable-next-line no-await-in-loop -- one Opus ruling at a time keeps this burst, right after the challengers', clear of the rate limit
+      const ruling = await judge(context, finding);
 
-        if (ruling.decision === 'park') return finding;
+      if (ruling.decision === 'refute') {
+        finding.outcome = 'disputed';
+        finding.refutation = {
+          by: 'Requirements',
+          reason: ruling.evidence.slice(0, VERDICT_TEXT_LIMIT),
+        };
+      } else if (ruling.decision === 'redirect') {
+        finding.direction = ruling.approach;
+      } else {
+        parking.push(finding);
+      }
+    }
+  }
 
-        if (ruling.decision === 'refute') {
-          finding.outcome = 'disputed';
-          finding.refutation = {
-            by: 'Requirements',
-            reason: ruling.evidence.slice(0, VERDICT_TEXT_LIMIT),
-          };
-        } else {
-          finding.direction = ruling.approach;
-        }
-
-        return undefined;
-      })
-  );
-  const failed = settled.find((result) => result.status === 'rejected');
-
-  if (failed !== undefined) throw failed.reason;
-
-  return settled
-    .map((result) => (result.status === 'fulfilled' ? result.value : undefined))
-    .filter((finding) => finding !== undefined);
+  return parking;
 };

@@ -29050,7 +29050,7 @@ var settleDispute = async (context, finding, reason) => {
   } else if (keyword === "BRIEF-CONTRADICTS") {
     finding.outcome = "disputed";
     finding.refutation = { by: "Requirements", reason: detail };
-  } else if (isCriticalOrMajor(finding) && (finding.challenger === "stands" || finding.challenger === "downgrade" || finding.challenger === "not-challenged")) {
+  } else if (isCriticalOrMajor(finding) && (finding.challenger === "stands" || finding.challenger === "downgrade" || finding.challenger === "not-challenged" || finding.challenger === "requirement-conflict")) {
     finding.outcome = "open";
   } else {
     finding.outcome = "recorded";
@@ -34063,13 +34063,14 @@ var readReply = (structured, text) => {
   return fromText.success ? fromText.data : {};
 };
 var MINIMUM_QUOTED_LENGTH = 12;
-var quotesBriefLine = (context, evidence) => (context.effects.readFile(context.briefFile) ?? "").split("\n").map((line) => line.trim().replace(/^[-*]\s+/, "")).flatMap((line) => [line, line.replace(/^[^:]*\):\s*/, "")]).some(
-  (quoted2) => quoted2.length >= MINIMUM_QUOTED_LENGTH && evidence.includes(quoted2)
+var REQUIREMENT_LINE = /^- [^\s(]+ \([^)]*\): (.+)$/;
+var quotesPrecedence = (context, finding, evidence) => (context.effects.readFile(context.briefFile) ?? "").split("\n").map((line) => REQUIREMENT_LINE.exec(line.trim())?.[1]?.trim() ?? "").some(
+  (text) => text.length >= MINIMUM_QUOTED_LENGTH && evidence.includes(text) && !(finding.challengerText ?? "").includes(text)
 );
-var standingDecision = (context, reply, finding) => {
+var standingDecision = (context, { finding, isConflict }, reply) => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
-  if (finding.challenger === "requirement-conflict" && decision === "refute") {
-    return quotesBriefLine(context, reply.evidence ?? "") ? "refute" : "park";
+  if (isConflict && decision === "refute") {
+    return quotesPrecedence(context, finding, reply.evidence ?? "") ? "refute" : "park";
   }
   if (decision === "refute" && !citesResolvableFileLine(context, reply.evidence ?? "")) {
     return "park";
@@ -34082,7 +34083,7 @@ var standingDecision = (context, reply, finding) => {
   }
   return decision ?? "park";
 };
-var judgeFinding = async (context, finding, why) => {
+var rule = async (context, { finding, isConflict, why }) => {
   const fixes = context.state.fixes.filter((fix) => fix.isCommitted).map((fix) => `${fix.before}..${fix.after} (${fix.label})`).join("\n") || "none committed";
   const reviews = context.state.findings.filter(isFixReviewFinding).map(({ file: file2, line, outcome, severity, source, summary }) => ({
     file: file2,
@@ -34124,7 +34125,7 @@ var judgeFinding = async (context, finding, why) => {
   const ruling = {
     approach: reply.approach ?? "",
     asked: reply.decision ?? "none",
-    decision: standingDecision(context, reply, finding),
+    decision: standingDecision(context, { finding, isConflict }, reply),
     evidence: reply.evidence ?? "",
     reasoning: reply.reasoning ?? ""
   };
@@ -34143,29 +34144,33 @@ var judgeFinding = async (context, finding, why) => {
   });
   return ruling;
 };
-var CONFLICT_WHY = "the challenger found a requirement conflict: every repair breaks a stated requirement";
-var settleConflicts = async (context, conflicts, judge2 = judgeFinding) => {
+var judgeFinding = async (context, finding, why) => rule(context, { finding, isConflict: false, why });
+var CONFLICT_WHY = "a requirement conflict: every repair breaks a stated requirement";
+var judgeConflict = async (context, finding) => rule(context, { finding, isConflict: true, why: CONFLICT_WHY });
+var settleConflicts = async (context, conflicts, judge2 = judgeConflict) => {
   settleAcceptedByDesign(context.state.everyAccept ?? [], conflicts);
-  const settled = await Promise.allSettled(
-    conflicts.filter((finding) => finding.outcome === "open").map(async (finding) => {
-      if (finding.isSecurity) return finding;
-      const ruling = await judge2(context, finding, CONFLICT_WHY);
-      if (ruling.decision === "park") return finding;
+  const parking = [];
+  for (const finding of conflicts.filter(
+    (conflict) => conflict.outcome === "open"
+  )) {
+    if (finding.isSecurity) {
+      parking.push(finding);
+    } else {
+      const ruling = await judge2(context, finding);
       if (ruling.decision === "refute") {
         finding.outcome = "disputed";
         finding.refutation = {
           by: "Requirements",
           reason: ruling.evidence.slice(0, VERDICT_TEXT_LIMIT)
         };
-      } else {
+      } else if (ruling.decision === "redirect") {
         finding.direction = ruling.approach;
+      } else {
+        parking.push(finding);
       }
-      return void 0;
-    })
-  );
-  const failed = settled.find((result) => result.status === "rejected");
-  if (failed !== void 0) throw failed.reason;
-  return settled.map((result) => result.status === "fulfilled" ? result.value : void 0).filter((finding) => finding !== void 0);
+    }
+  }
+  return parking;
 };
 
 // src/audit/pr-review.ts
@@ -34828,9 +34833,7 @@ var confirmedForRepair = (context, findings) => confirmedFindings(withoutReporte
 var challenge = async ({ context, steps }, findings) => {
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  await steps.challengeFindings(context, findings, {
-    settleConflicts: async (flowContext, conflicts) => settleConflicts(flowContext, conflicts, steps.judgeFinding)
-  });
+  await steps.challengeFindings(context, findings, { settleConflicts });
 };
 var withReopened = async (context, review) => {
   const { findings } = context.state;
@@ -39617,9 +39620,9 @@ var loadSuppressionSource = (input2) => {
 };
 var canonicalRuleIds = (catalog) => {
   const canonical2 = /* @__PURE__ */ new Map();
-  for (const rule of catalog) {
-    canonical2.set(rule.ruleId, rule.ruleId);
-    for (const alias of rule.aliases ?? []) canonical2.set(alias, rule.ruleId);
+  for (const rule2 of catalog) {
+    canonical2.set(rule2.ruleId, rule2.ruleId);
+    for (const alias of rule2.aliases ?? []) canonical2.set(alias, rule2.ruleId);
   }
   return canonical2;
 };
@@ -41558,17 +41561,17 @@ var reanchorSpec = (spec, prefix) => {
   }
   return `${prefix}${spec.replace(/^(?:\.\/|\/)/, "")}`;
 };
-var reanchorRule = (rule, prefix, label) => {
-  const parts = PATH_RULE.exec(rule);
+var reanchorRule = (rule2, prefix, label) => {
+  const parts = PATH_RULE.exec(rule2);
   if (parts === null) {
-    return rule;
+    return rule2;
   }
   const [, tool = "", spec = ""] = parts;
   const anchored = reanchorSpec(spec, prefix);
   requireSafePath(anchored, label);
   return `${tool}(${anchored})`;
 };
-var reanchorPermissionList = (list, prefix, label) => stringList(list, label).map((rule) => reanchorRule(rule, prefix, label));
+var reanchorPermissionList = (list, prefix, label) => stringList(list, label).map((rule2) => reanchorRule(rule2, prefix, label));
 var unique = (entries) => [...new Set(entries)];
 var reanchorSandbox = (sandbox, prefix) => {
   if (!isObject3(sandbox) || !isObject3(sandbox.filesystem)) {
@@ -41606,8 +41609,8 @@ var parseOverlayPermissions = (permissions) => {
   for (const list of PERMISSION_LISTS) {
     const label = `the overlay permissions.${list}`;
     parsed[list] = stringList(permissions[list] ?? [], label);
-    for (const rule of parsed[list]) {
-      const spec = PATH_RULE.exec(rule)?.[2];
+    for (const rule2 of parsed[list]) {
+      const spec = PATH_RULE.exec(rule2)?.[2];
       if (spec !== void 0) {
         requireSafePath(spec, label);
       }
@@ -41662,11 +41665,11 @@ var buildPermissions = (rootPermissions, overlay, prefix) => {
   const rootDeny = stringList(rootPermissions.deny ?? [], "permissions.deny");
   const forbidden = /* @__PURE__ */ new Set([
     ...rootDeny,
-    ...rootDeny.map((rule) => reanchorRule(rule, prefix, "permissions.deny"))
+    ...rootDeny.map((rule2) => reanchorRule(rule2, prefix, "permissions.deny"))
   ]);
   for (const list of PERMISSION_LISTS) {
     const additions = overlay.permissions[list];
-    const attempt = list === "deny" ? void 0 : additions.find((rule) => forbidden.has(rule));
+    const attempt = list === "deny" ? void 0 : additions.find((rule2) => forbidden.has(rule2));
     if (attempt !== void 0) {
       throw new SettingsGenerationError(
         `the overlay permissions.${list} entry "${attempt}" equals a root permissions.deny entry and would re-open what the root denies. Next step: remove it from the overlay.`
@@ -42801,7 +42804,7 @@ var FIXABLE_CATEGORIES = /* @__PURE__ */ new Set([
 ]);
 var compareFindings = (a, b) => compareBytes(a.file, b.file) || a.line - b.line || compareBytes(a.rule_id, b.rule_id);
 var matchesSelector = (selector, ruleId) => ruleId === selector || ruleId.startsWith(`${selector}.`);
-var ruleMatches = (rule, selector) => [rule.ruleId, ...rule.aliases ?? []].some(
+var ruleMatches = (rule2, selector) => [rule2.ruleId, ...rule2.aliases ?? []].some(
   (id) => matchesSelector(selector, id)
 );
 var hasHookEntry = (parsed) => {
@@ -42839,17 +42842,17 @@ var LINTED_OWNERSHIPS = /* @__PURE__ */ new Set([
   "gaia-shipped",
   "unknown"
 ]);
-var buildFinding = (rule, raw, ownership) => ({
+var buildFinding = (rule2, raw, ownership) => ({
   /* eslint-disable perfectionist/sort-objects -- the printed key order is part of the report contract */
-  rule_id: rule.ruleId,
-  category: rule.category,
-  severity: rule.severity,
+  rule_id: rule2.ruleId,
+  category: rule2.category,
+  severity: rule2.severity,
   file: raw.file,
   line: raw.line,
   message: raw.message,
   remediation: raw.remediation,
   ownership,
-  fixable: FIXABLE_CATEGORIES.has(rule.category) && rule.severity !== "info" && ownership === "adopter"
+  fixable: FIXABLE_CATEGORIES.has(rule2.category) && rule2.severity !== "info" && ownership === "adopter"
   /* eslint-enable perfectionist/sort-objects */
 });
 var partitionFindings = (rawFindings, scope) => {
@@ -42870,7 +42873,7 @@ var runCheck = (options) => {
   const catalog = options.catalog ?? RULE_CATALOG;
   const only = options.only ?? [];
   const selected = only.length === 0 ? catalog : catalog.filter(
-    (rule) => only.some((selector) => ruleMatches(rule, selector))
+    (rule2) => only.some((selector) => ruleMatches(rule2, selector))
   );
   const parseRuleSelected = only.length === 0 || only.some((selector) => matchesSelector(selector, CONFIG_PARSE_RULE_ID));
   const discovery = discoverFiles(root);
@@ -42918,10 +42921,10 @@ var runCheck = (options) => {
     root
   });
   const rawFindings = [];
-  for (const rule of selected) {
-    for (const raw of runWithBatchedIgnores(() => rule.check(context))) {
+  for (const rule2 of selected) {
+    for (const raw of runWithBatchedIgnores(() => rule2.check(context))) {
       rawFindings.push(
-        buildFinding(rule, raw, ownershipOf.get(raw.file) ?? "unknown")
+        buildFinding(rule2, raw, ownershipOf.get(raw.file) ?? "unknown")
       );
     }
   }
@@ -42955,10 +42958,10 @@ var runCheck = (options) => {
     canonical2
   );
   const structuralIds = new Set(
-    knownRules.filter((rule) => rule.structural === true).map((rule) => rule.ruleId)
+    knownRules.filter((rule2) => rule2.structural === true).map((rule2) => rule2.ruleId)
   );
   const selectedCategories = new Set(
-    selected.map((rule) => rule.category)
+    selected.map((rule2) => rule2.category)
   );
   if (parseRuleSelected) selectedCategories.add("settings");
   const categories = CATEGORIES.map((name) => {
@@ -43066,7 +43069,7 @@ var run8 = (args) => {
   if (!parsed.ok) return usageError(parsed.message);
   const { base, configPath, enforce, failOn, only, root, scope } = parsed.options;
   for (const selector of [...enforce, ...only]) {
-    if (!RULE_CATALOG.some((rule) => ruleMatches(rule, selector))) {
+    if (!RULE_CATALOG.some((rule2) => ruleMatches(rule2, selector))) {
       return usageError(`${selector} matches no rule id or alias`);
     }
   }
@@ -43679,11 +43682,11 @@ var SKIPPED_DIRECTORIES2 = /* @__PURE__ */ new Set([
 ]);
 var WORKTREES_DIRECTORY = ".claude/worktrees";
 var DEAD_PATH_RULE = (() => {
-  const rule = INVENTORY_ONLY_RULES.find(
+  const rule2 = INVENTORY_ONLY_RULES.find(
     (candidate2) => candidate2.ruleId === "memory.dead-path"
   );
-  if (rule === void 0) throw new Error("memory.dead-path is not cataloged");
-  return rule;
+  if (rule2 === void 0) throw new Error("memory.dead-path is not cataloged");
+  return rule2;
 })();
 var memoryKey = (root) => root.replaceAll(/[^\dA-Z-]/gi, "-");
 var isDirectoryNotLink = (directory) => {
@@ -44141,22 +44144,22 @@ var run12 = async (args) => {
 
 // src/fitness/rules-command.ts
 var listRules = () => {
-  const graded = RULE_CATALOG.map((rule) => ({
-    rule_id: rule.ruleId,
-    category: rule.category,
-    severity: rule.severity,
-    applies_to: rule.appliesTo,
-    detection: rule.detection,
-    aliases: rule.aliases ?? [],
-    ...rule.models === void 0 ? {} : { models: rule.models }
+  const graded = RULE_CATALOG.map((rule2) => ({
+    rule_id: rule2.ruleId,
+    category: rule2.category,
+    severity: rule2.severity,
+    applies_to: rule2.appliesTo,
+    detection: rule2.detection,
+    aliases: rule2.aliases ?? [],
+    ...rule2.models === void 0 ? {} : { models: rule2.models }
   }));
-  const inventoryOnly = INVENTORY_ONLY_RULES.map((rule) => ({
-    rule_id: rule.ruleId,
-    category: rule.category,
-    severity: rule.severity,
-    applies_to: rule.appliesTo,
-    detection: rule.detection,
-    aliases: rule.aliases,
+  const inventoryOnly = INVENTORY_ONLY_RULES.map((rule2) => ({
+    rule_id: rule2.ruleId,
+    category: rule2.category,
+    severity: rule2.severity,
+    applies_to: rule2.appliesTo,
+    detection: rule2.detection,
+    aliases: rule2.aliases,
     inventory_only: true
   }));
   const everything = [...graded, ...inventoryOnly];
@@ -56290,9 +56293,9 @@ var GROUP_RULES = [
 ];
 var buildExactIndex = (rules) => {
   const out = /* @__PURE__ */ new Map();
-  for (const rule of rules) {
-    for (const name of rule.exactNames) {
-      out.set(name, rule.group);
+  for (const rule2 of rules) {
+    for (const name of rule2.exactNames) {
+      out.set(name, rule2.group);
     }
   }
   return out;
@@ -56300,9 +56303,9 @@ var buildExactIndex = (rules) => {
 var EXACT_INDEX = buildExactIndex(GROUP_RULES);
 var buildPrefixList = (rules) => {
   const out = [];
-  for (const rule of rules) {
-    for (const prefix of rule.prefixes ?? []) {
-      out.push({ group: rule.group, prefix });
+  for (const rule2 of rules) {
+    for (const prefix of rule2.prefixes ?? []) {
+      out.push({ group: rule2.group, prefix });
     }
   }
   return out.toSorted((a, b) => b.prefix.length - a.prefix.length);

@@ -88,10 +88,7 @@ const challenge = async (
 ): Promise<void> => {
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  await steps.challengeFindings(context, findings, {
-    settleConflicts: async (flowContext, conflicts) =>
-      settleConflicts(flowContext, conflicts, steps.judgeFinding),
-  });
+  await steps.challengeFindings(context, findings, {settleConflicts});
 };
 
 // `found` adds to a review's findings the ones its re-reports reopened (that fix

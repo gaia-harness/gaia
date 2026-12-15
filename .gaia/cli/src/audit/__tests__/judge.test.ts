@@ -6,6 +6,7 @@ import {judgeFinding} from '../judge.js';
 import type {CallResult, CallSpec} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
+import type {FakeEffects} from './fake-effects.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {withFilesAtHead} from './head-files.js';
 
@@ -315,6 +316,32 @@ describe('judgeFinding', () => {
     );
 
     expect(ruling).toMatchObject({asked: 'refute', decision: 'park'});
+  });
+
+  test('at the bound, a finding the challenger found in conflict still needs a file:line to refute', async () => {
+    const conflicted = finding({
+      challenger: 'requirement-conflict',
+      challengerText: 'REQUIREMENT-CONFLICT: R1 vs R2',
+    });
+    const cited = await judge(
+      ruled('refute', {evidence: 'guard at src/b.ts:40'}),
+      () => {},
+      conflicted
+    );
+    const quoted = await judge(
+      ruled('refute', {evidence: 'R3: when R1 and R2 disagree, R2 wins'}),
+      (context) => {
+        (context.effects as FakeEffects).files.set(
+          context.briefFile,
+          '- R3 (pr body): when R1 and R2 disagree, R2 wins\n'
+        );
+      },
+      {...conflicted}
+    );
+
+    expect(cited.ruling.decision).toBe('refute');
+    expect(quoted.ruling.decision).toBe('park');
+    expect(cited.specs[0]?.prompt).toContain('standing after fix review 2');
   });
 
   test('refute citing a file with no extension stands', async () => {

@@ -80,6 +80,17 @@ describe('settleDispute', () => {
     expect(target.question).toBeUndefined();
   });
 
+  test.each(['not-challenged', 'requirement-conflict'] as const)(
+    'BRIEF-SILENT on a %s Major leaves it open',
+    async (challenger) => {
+      const target = finding('r#1', 'Major', {challenger});
+
+      await dispute('BRIEF-SILENT: needs a rule', target);
+
+      expect(target.outcome).toBe('open');
+    }
+  );
+
   test('BRIEF-SILENT on a challenger-downgraded Major leaves it open for the judge', async () => {
     const target = finding('r#1', 'Major', {challenger: 'downgrade'});
 
