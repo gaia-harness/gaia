@@ -147,6 +147,8 @@ push_head() {
   for tool in git bash dirname tr cat env; do ln -s "$(command -v "$tool")" "$bin_without_pnpm/$tool"; done
   PATH="$bin_without_pnpm" run bash "$SCRIPT" "$WORK" "$(git -C "$WORK" rev-parse HEAD)"
   [ "$status" -eq 0 ]
+  # Only apps/web changed, so a .gaia/cli line means the merge base was not computed.
+  grep -qF -- 'SKIP  knip .gaia/cli' <<<"$output" && return 1
   grep -qF -- "SKIP  knip apps/web: pnpm is not on PATH; CI runs knip" <<<"$output"
 }
 
