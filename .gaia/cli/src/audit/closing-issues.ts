@@ -66,27 +66,40 @@ const thisRepository = (effects: Effects, root: string): string => {
   return read.exitCode === 0 ? read.stdout.trim().toLowerCase() : '';
 };
 
+type ClosingIssues = {
+  issues: PullRequestContext['issues'];
+  /** Each reference left out, as `#<n>` or `<owner>/<name>#<n>`. */
+  leftOut: string[];
+};
+
 /**
  * Reads each closing issue from this repository and marks whether its author
  * can write there. A reference to another repository, or one whose repository
- * cannot be told, is left out: the same number here is an unrelated issue.
+ * cannot be told, is left out: the same number here is an unrelated issue. So
+ * is an issue that cannot be read. `leftOut` names each, for the summary.
  */
 export const readClosingIssues = (
   effects: Effects,
   root: string,
   references: readonly ClosingReference[]
-): PullRequestContext['issues'] => {
-  if (references.length === 0) return [];
+): ClosingIssues => {
+  if (references.length === 0) return {issues: [], leftOut: []};
 
   const repository = thisRepository(effects, root);
-
-  return references.flatMap(({number, repository: owning}) => {
+  const leftOut: string[] = [];
+  const issues = references.flatMap(({number, repository: owning}) => {
     const owningName =
       owning === undefined ? '' : (
         `${owning.owner.login}/${owning.name}`.toLowerCase()
       );
 
-    if (repository === '' || owningName !== repository) return [];
+    if (repository === '' || owningName !== repository) {
+      leftOut.push(
+        owningName === '' ? `#${number}` : `${owningName}#${number}`
+      );
+
+      return [];
+    }
 
     const issue = effects.run(
       'gh',
@@ -94,7 +107,11 @@ export const readClosingIssues = (
       {cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS}
     );
 
-    if (issue.exitCode !== 0) return [];
+    if (issue.exitCode !== 0) {
+      leftOut.push(`#${number}`);
+
+      return [];
+    }
 
     const {body, title, user} = issueSchema.parse(JSON.parse(issue.stdout));
 
@@ -107,4 +124,6 @@ export const readClosingIssues = (
       },
     ];
   });
+
+  return {issues, leftOut};
 };

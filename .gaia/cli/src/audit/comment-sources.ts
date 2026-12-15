@@ -35,23 +35,28 @@ const sourcesText = (
 
 // Names the closing issues treated as context only, so a reader sees which set
 // no requirement, including any whose author's permission could not be read,
-// then how many distilled requirements the context-only filter dropped.
-// Empty when neither applies.
+// then the closing references left unread, then how many distilled
+// requirements the context-only filter dropped. Empty when none applies.
 const contextOnlyNote = ({
   contextOnlyDropped = 0,
   contextOnlyIssues = [],
+  leftOutIssues = [],
 }: BriefSources): string => {
   const references = listAnd(contextOnlyIssues.map((number) => `#${number}`));
   const issuesNote =
     contextOnlyIssues.length === 0 ?
       ''
     : ` ${contextOnlyIssues.length === 1 ? 'Issue' : 'Issues'} ${references} ${contextOnlyIssues.length === 1 ? 'was' : 'were'} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
+  const leftOutNote =
+    leftOutIssues.length === 0 ?
+      ''
+    : ` ${leftOutIssues.length === 1 ? 'Closing reference' : 'Closing references'} ${listAnd(leftOutIssues)} ${leftOutIssues.length === 1 ? 'was' : 'were'} left out: one outside this repository, or one the audit could not read, sets no requirement and gives no context.`;
   const droppedNote =
     contextOnlyDropped === 0 ? '' : (
       ` ${plural(contextOnlyDropped, 'requirement')} with a source or text the audit cannot trust ${contextOnlyDropped === 1 ? 'was' : 'were'} dropped.`
     );
 
-  return `${issuesNote}${droppedNote}`;
+  return `${issuesNote}${leftOutNote}${droppedNote}`;
 };
 
 // The approved wording joins with no serial comma, unlike `listAnd`. Empty

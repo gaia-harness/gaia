@@ -103,8 +103,9 @@ read_as_instructed() {
 }
 
 # Instruction files that name the page but run no read of their own.
-# audit-refuter.md takes the page from its dispatch prompt's driver copy; the
-# checklists are appended to review.md's prompt, which carries the read.
+# audit-refuter.md reads the page at the driver's copy its dispatch prompt
+# names; the checklists are appended to review.md's prompt, which carries the
+# read.
 EXEMPT_READERS='.claude/agents/audit-refuter.md
 .gaia/audit/checklists/maintainer-node.md
 .gaia/audit/checklists/maintainer-shell.md'
@@ -190,10 +191,11 @@ page_readers() {
   done <<<"$readers"
   [ "$checked" -gt 0 ] || { echo "no reader checked" >&2; return 1; }
 
-  # The refuter's challenge prompt is challenger.md, which fills in the driver's
-  # copy; its agent definition must point at that copy, never the branch's.
+  # The refuter's challenge prompt is challenger.md, whose {{THREAT_MODEL_FILE}}
+  # challenge.ts fills with the driver's copy; its agent definition must point
+  # at that copy, never the branch's.
   local refuter="$REPO_ROOT/.claude/agents/audit-refuter.md"
-  grep -qF -- '{{THREAT_MODEL_FILE}}' "$refuter" ||
+  grep -qF -- "the driver's copy whose path the dispatch prompt gives" "$refuter" ||
     { echo "audit-refuter.md does not read the driver's copy" >&2; return 1; }
   grep -qF -- 'never from the audited branch' "$refuter" ||
     { echo "audit-refuter.md does not forbid the branch's copy" >&2; return 1; }

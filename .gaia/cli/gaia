@@ -29507,17 +29507,26 @@ var thisRepository = (effects, root) => {
   return read.exitCode === 0 ? read.stdout.trim().toLowerCase() : "";
 };
 var readClosingIssues = (effects, root, references) => {
-  if (references.length === 0) return [];
+  if (references.length === 0) return { issues: [], leftOut: [] };
   const repository = thisRepository(effects, root);
-  return references.flatMap(({ number: number4, repository: owning }) => {
+  const leftOut = [];
+  const issues = references.flatMap(({ number: number4, repository: owning }) => {
     const owningName = owning === void 0 ? "" : `${owning.owner.login}/${owning.name}`.toLowerCase();
-    if (repository === "" || owningName !== repository) return [];
+    if (repository === "" || owningName !== repository) {
+      leftOut.push(
+        owningName === "" ? `#${number4}` : `${owningName}#${number4}`
+      );
+      return [];
+    }
     const issue2 = effects.run(
       "gh",
       ["api", `repos/{owner}/{repo}/issues/${number4}`],
       { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
     );
-    if (issue2.exitCode !== 0) return [];
+    if (issue2.exitCode !== 0) {
+      leftOut.push(`#${number4}`);
+      return [];
+    }
     const { body, title, user } = issueSchema.parse(JSON.parse(issue2.stdout));
     return [
       {
@@ -29528,6 +29537,7 @@ var readClosingIssues = (effects, root, references) => {
       }
     ];
   });
+  return { issues, leftOut };
 };
 
 // src/audit/context-only-requirements.ts
@@ -29769,12 +29779,12 @@ var readPullRequest = (effects, root, pr) => {
     body: external_exports.string().nullable(),
     closingIssuesReferences: external_exports.array(closingReferenceSchema)
   }).parse(JSON.parse(view.stdout));
-  const issues = readClosingIssues(
+  const { issues, leftOut } = readClosingIssues(
     effects,
     root,
     parsed.closingIssuesReferences
   );
-  return { description: stripGaiaSpans(parsed.body ?? ""), issues };
+  return { description: stripGaiaSpans(parsed.body ?? ""), issues, leftOut };
 };
 var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
   const hook = path17.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
@@ -29856,6 +29866,7 @@ var buildBrief = async (input2, call) => {
     contextOnlyIssues: context.issues.filter((issue2) => !issue2.isRequirementSource).map((issue2) => issue2.number),
     droppedRows: dropped,
     issues: context.issues.filter((issue2) => issue2.isRequirementSource).map((issue2) => issue2.number),
+    leftOutIssues: context.leftOut,
     sessions,
     usedPrDescription: context.description !== ""
   };
@@ -35830,12 +35841,14 @@ var sourcesText = (sources) => {
 };
 var contextOnlyNote = ({
   contextOnlyDropped = 0,
-  contextOnlyIssues = []
+  contextOnlyIssues = [],
+  leftOutIssues = []
 }) => {
   const references = listAnd(contextOnlyIssues.map((number4) => `#${number4}`));
   const issuesNote = contextOnlyIssues.length === 0 ? "" : ` ${contextOnlyIssues.length === 1 ? "Issue" : "Issues"} ${references} ${contextOnlyIssues.length === 1 ? "was" : "were"} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
+  const leftOutNote = leftOutIssues.length === 0 ? "" : ` ${leftOutIssues.length === 1 ? "Closing reference" : "Closing references"} ${listAnd(leftOutIssues)} ${leftOutIssues.length === 1 ? "was" : "were"} left out: one outside this repository, or one the audit could not read, sets no requirement and gives no context.`;
   const droppedNote3 = contextOnlyDropped === 0 ? "" : ` ${plural2(contextOnlyDropped, "requirement")} with a source or text the audit cannot trust ${contextOnlyDropped === 1 ? "was" : "were"} dropped.`;
-  return `${issuesNote}${droppedNote3}`;
+  return `${issuesNote}${leftOutNote}${droppedNote3}`;
 };
 var emptySourcesText = (sources) => {
   const items = [

@@ -81,6 +81,25 @@ describe('renderComment', () => {
     );
   });
 
+  test('closing references left unread are named after the sources', () => {
+    const text = renderComment(
+      summary({
+        sources: {
+          captureRows: 12,
+          droppedRows: 0,
+          issues: [7],
+          leftOutIssues: ['elsewhere/repo#50', '#8'],
+          sessions: 2,
+          usedPrDescription: true,
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'Closing references elsewhere/repo#50 and #8 were left out: one outside this repository, or one the audit could not read, sets no requirement and gives no context.'
+    );
+  });
+
   test('requirements dropped as context-only are counted, never reported as none found', () => {
     const text = renderComment(
       summary({

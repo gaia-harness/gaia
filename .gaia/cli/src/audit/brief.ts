@@ -54,6 +54,8 @@ export type BriefSources = {
   droppedRows: number;
   /** The closing issues that state requirements; context-only ones are left out. */
   issues: number[];
+  /** Closing references not read, so neither source nor context. */
+  leftOutIssues?: string[];
   sessions: number;
   usedPrDescription: boolean;
 };
@@ -171,7 +173,7 @@ const readPullRequest = (
   effects: Effects,
   root: string,
   pr: number
-): PullRequestContext => {
+): PullRequestContext & {leftOut: string[]} => {
   const view = effects.run(
     'gh',
     ['pr', 'view', String(pr), '--json', 'body,closingIssuesReferences'],
@@ -188,13 +190,13 @@ const readPullRequest = (
       closingIssuesReferences: z.array(closingReferenceSchema),
     })
     .parse(JSON.parse(view.stdout));
-  const issues = readClosingIssues(
+  const {issues, leftOut} = readClosingIssues(
     effects,
     root,
     parsed.closingIssuesReferences
   );
 
-  return {description: stripGaiaSpans(parsed.body ?? ''), issues};
+  return {description: stripGaiaSpans(parsed.body ?? ''), issues, leftOut};
 };
 
 /**
@@ -343,6 +345,7 @@ export const buildBrief = async (
     issues: context.issues
       .filter((issue) => issue.isRequirementSource)
       .map((issue) => issue.number),
+    leftOutIssues: context.leftOut,
     sessions,
     usedPrDescription: context.description !== '',
   };
