@@ -3,8 +3,9 @@
  * entry may change only its finding's file, the files that already named that
  * file (its tests and direct callers), a file its finding names, a file swept
  * for a shared name the entry renamed, its follow-through
- * (`fix-follow-through.ts`) and the release companions
- * (`fix-companions.ts`). A finding that names no file (a final-gate repair
+ * (`fix-follow-through.ts`), the release companions (`fix-companions.ts`)
+ * and, beside an in-budget change to the CLI source, the CLI bundles rebuilt
+ * from it. A finding that names no file (a final-gate repair
  * among them) takes the pull request's changed files and those the run's
  * committed fixes changed in place of one. A path in any budgeted finding's
  * budget is in the fix's budget, whichever entry lists it.
@@ -37,6 +38,11 @@ import {findingFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, PROSE_SOURCE} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
+
+// The CLI bundles the maintainer pre-commit hook rebuilds from `.gaia/cli/src`.
+// sanctioned copy of .gaia/scripts/cli-autobundle.sh#cli_bundles
+const CLI_BUNDLES = ['.gaia/cli/gaia', '.gaia/cli/gaia-maintainer'];
+const CLI_SOURCE = '.gaia/cli/src/';
 
 /** The reason prefix, in any case, of a cannot_fix whose repair needs more than its scope budget (`.gaia/audit/prompts/fixer.md`). */
 const SCOPE_REASON = /^\s*scope\s*:/i;
@@ -198,7 +204,7 @@ const overruns = (
   );
   const found: Overrun[] = [];
 
-  for (const file of changed) {
+  const check = (file: string): void => {
     const isClaimedBy = (finding: Finding): boolean =>
       entries.get(findingClass(finding))?.changed.includes(file) === true;
     const claimants = budgeted.filter(isClaimedBy);
@@ -232,6 +238,25 @@ const overruns = (
         findings: claimants.length > 0 ? claimants : budgeted,
         isUnclaimed: claimants.length === 0 && budgeted.length > 1,
       });
+    }
+  };
+  const sources = changed.filter((file) => !CLI_BUNDLES.includes(file));
+
+  for (const file of sources) check(file);
+
+  // A rebuilt bundle is in budget beside the in-budget source it was built
+  // from.
+  const hasInBudgetSource = sources.some(
+    (file) =>
+      file.startsWith(CLI_SOURCE) &&
+      !found.some((overrun) => overrun.file === file)
+  );
+
+  if (!hasInBudgetSource) {
+    for (const file of changed.filter((bundle) =>
+      CLI_BUNDLES.includes(bundle)
+    )) {
+      check(file);
     }
   }
 

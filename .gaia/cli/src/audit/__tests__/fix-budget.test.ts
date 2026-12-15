@@ -170,6 +170,40 @@ describe('the fix budget', () => {
     }
   );
 
+  describe('the rebuilt CLI bundles', () => {
+    const source = '.gaia/cli/src/audit/a.ts';
+    const bundles = ['.gaia/cli/gaia', '.gaia/cli/gaia-maintainer'];
+    const world = (): World =>
+      newWorld({
+        headFiles: {
+          ...HEAD_FILES,
+          ...Object.fromEntries(bundles.map((file) => [file, 'bundle\n'])),
+          [source]: 'export const a = 1;\n',
+        },
+      });
+
+    test('a fix to its own CLI source commits with the bundles rebuilt from it', async () => {
+      const {run, world: fixed} = await fixWith([source, ...bundles], {
+        target: finding({file: source}),
+        world: world(),
+      });
+
+      await expect(run).resolves.toMatchObject({isCommitted: true});
+      expect(commits(fixed)).toHaveLength(1);
+    });
+
+    test('a bundle changed with no in-budget CLI source parks and commits nothing', async () => {
+      const [bundle = ''] = bundles;
+      const {run, world: fixed} = await fixWith(['src/a.ts', bundle], {
+        world: world(),
+      });
+      const stop = await park(run);
+
+      expect(stop.message).toContain(`changed ${bundle}, outside its file`);
+      expect(commits(fixed)).toHaveLength(0);
+    });
+  });
+
   test.each(['.gaia/release-exclude', '.gaia/retired-paths-allowlist.tsv'])(
     'the path list %s naming the file is not a caller of it',
     async (list) => {

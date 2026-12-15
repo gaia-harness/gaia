@@ -32521,6 +32521,8 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
 };
 
 // src/audit/fix-budget.ts
+var CLI_BUNDLES = [".gaia/cli/gaia", ".gaia/cli/gaia-maintainer"];
+var CLI_SOURCE = ".gaia/cli/src/";
 var SCOPE_REASON = /^\s*scope\s*:/i;
 var recordMinors = (findings) => {
   for (const finding of findings) {
@@ -32595,7 +32597,7 @@ var overruns = (session, targets, { fileless, paths }) => {
     (file2) => !writers.has(file2) && !isCompanion(context, file2)
   );
   const found = [];
-  for (const file2 of changed2) {
+  const check3 = (file2) => {
     const isClaimedBy = (finding) => entries.get(findingClass(finding))?.changed.includes(file2) === true;
     const claimants = budgeted.filter(isClaimedBy);
     const isUnbudgetedOwn = unbudgeted.some(
@@ -32614,6 +32616,18 @@ var overruns = (session, targets, { fileless, paths }) => {
         findings: claimants.length > 0 ? claimants : budgeted,
         isUnclaimed: claimants.length === 0 && budgeted.length > 1
       });
+    }
+  };
+  const sources = changed2.filter((file2) => !CLI_BUNDLES.includes(file2));
+  for (const file2 of sources) check3(file2);
+  const hasInBudgetSource = sources.some(
+    (file2) => file2.startsWith(CLI_SOURCE) && !found.some((overrun) => overrun.file === file2)
+  );
+  if (!hasInBudgetSource) {
+    for (const file2 of changed2.filter(
+      (bundle) => CLI_BUNDLES.includes(bundle)
+    )) {
+      check3(file2);
     }
   }
   return found;
