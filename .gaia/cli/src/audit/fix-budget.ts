@@ -165,10 +165,6 @@ const readEntries = (
   );
 };
 
-// The values `git check-attr` prints for an attribute that is not set:
-// `linguist-generated=true` prints `true`, so a set value is any other.
-const NOT_SET = new Set(['false', 'unset', 'unspecified']);
-
 // A failed lookup lists none, so a generated file must pass the ordinary
 // budget, which fails toward a park.
 const generatedPaths = (
@@ -190,12 +186,14 @@ const generatedPaths = (
 
   const fields = looked.stdout.split('\0');
 
+  // A bare `linguist-generated` prints `set`; `linguist-generated=true`
+  // prints `true`.
   return paths.filter((file) =>
     fields.some(
       (field, index) =>
         index % 3 === 0 &&
         field === file &&
-        !NOT_SET.has(fields[index + 2] ?? 'unspecified')
+        ['set', 'true'].includes(fields[index + 2] ?? '')
     )
   );
 };
