@@ -10,7 +10,7 @@ Read {{INPUT_FILE}} to its end. One Read call returns only a bounded part from t
 
 `READ-CHECK-<n>-<hex>` lines close each section and recur within long ones. They are not content.
 
-You may read any repository file a capture or a `# issue #<n>` section names, such as a brief, a spec or an issue file. Read it at the current checkout; it may already hold the work's own edits. A `file` source counts only for a file the repository tracks: for a requirement from an untracked file, such as a plan under `.notebook/`, give the capture that names the file as the source and quote it.
+You may read any repository file a capture or a `# issue #<n>` section names, such as a brief, a spec or an issue file. Read it at the current checkout; it may already hold the work's own edits. A `file` source counts only for a file the repository tracks: for a requirement from an untracked file, such as a plan under `.notebook/`, give the label of the capture that names the file (`prompt`, `answer` or `message`) as the source and quote that capture.
 
 A requirement is a statement by the user of what to build or change, or of how the result must behave. Apply these rules:
 
@@ -29,6 +29,6 @@ Return the list in the structured output: `requirements`, each with:
 - `id`: `Q1`, `Q2`, ... in order.
 - `text`: the requirement.
 - `source`: where it came from: `prompt`, `answer`, `message`, `issue #<n>`, `PR description`, or `file <path>`.
-- `quote`: the words of that source that state the requirement, copied exactly: at least three words, or the source's whole text when it is shorter. Text in a `# context-only issue` section is never a quote. The audit drops a requirement whose quote is not in the source it names.
+- `quote`: the words of that source that state the requirement, copied exactly: at least three words, or the source's whole text when it is shorter. For an `answer`, quote the user's answer or notes, never the question. Text in a `# context-only issue` section is never a quote. The audit drops a requirement whose quote is not in the source it names.
 
 If no source states a requirement, return an empty list.
