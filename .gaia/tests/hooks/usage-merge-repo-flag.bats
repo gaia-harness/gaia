@@ -112,6 +112,7 @@ foreign_spellings() {
     "gh pr merge feat/cur --repo x/y" \
     "gh pr merge --repo o/other 45" \
     "gh pr merge -R other/r 45" \
+    "gh pr merge -sR x/y 45" \
     "gh pr merge -R ghe.example.com/o/r 45" \
     "gh pr merge -R https://gitlab.com/o/r 45" \
     "gh pr merge -R o/r -R x/y 45" \
@@ -173,6 +174,22 @@ gh pr merge -R git@github.com:o/r.git 45
 gh -R o/r pr merge 45
 gh --repo=O/r pr merge 45 --squash
 SPELLINGS
+}
+
+@test "a repo flag naming origin is passed on to gh pr view" {
+  git -C "$REPO" remote add origin https://github.com/o/r.git
+  run_merge "gh pr merge -R o/r 45"
+  argv_has '^pr view 45 --repo o/r --json'
+}
+
+# gh resolves a GitHub URL whatever host a proxy origin carries.
+@test "a proxy origin matches on owner/repo, for a flag and for a PR URL" {
+  cp "$GH_STUB_DIRECTORY/view-45.json" "$GH_STUB_DIRECTORY/view.json"
+  git -C "$REPO" remote add origin http://local_proxy@127.0.0.1:8080/git/o/r
+  run_merge "gh pr merge https://github.com/o/r/pull/45"
+  [ "$(merge_rows 45)" -eq 1 ]
+  run_merge "gh pr merge -R github.com/o/r 45"
+  [ "$(merge_rows 45)" -eq 2 ]
 }
 
 # An ssh origin's host can be a config alias, so only its owner/repo is compared.

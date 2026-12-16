@@ -106,21 +106,69 @@ branch="$(git branch --show-current 2>/dev/null || true)"
 # The PR-to-branch edge is written before the cache and breadcrumb exits below,
 # so a cache that cannot be written never costs the merge hook its way back to
 # the branch. No network call.
+# The registration runs this on every `gh` call, so quoted text in another gh
+# command (`gh pr edit --body` holding a `gh pr create` line) can arm it, and the
+# pull request URL that command prints names no create. The top-level commands
+# are read to tell the two apart; a create in a shape this read does not enter
+# (a substitution, a prefix assignment) still records, because no top-level gh
+# command contradicts it. A heredoc the arming walk proves is data is masked.
+_gh_create_seen=0 _gh_other_seen=0 _gh_prefix_repository=""
+_gh_read_statements() {
+  local text="$1" offset=0 guard=0 next_offset rest after_newline newline=$'\n'
+  while [ "$guard" -lt 64 ] && [ "$offset" -lt "${#text}" ]; do
+    guard=$((guard + 1))
+    GAIA_FIRST_COMMAND_WORDS=()
+    gaia_scan_first_command "$text" "$offset" || true
+    next_offset="$GAIA_FIRST_COMMAND_END"
+    if [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -ge 1 ] && [ "${GAIA_FIRST_COMMAND_WORDS[0]}" = gh ]; then
+      if gaia_gh_subcommand_index &&
+        [ "${GAIA_FIRST_COMMAND_WORDS[$GAIA_GH_SUBCOMMAND_INDEX]:-}" = pr ] &&
+        [ "${GAIA_FIRST_COMMAND_WORDS[$((GAIA_GH_SUBCOMMAND_INDEX + 1))]:-}" = create ]; then
+        _gh_create_seen=1
+        [ "$GAIA_GH_PREFIX_REPOSITORY_GIVEN" = 0 ] || _gh_prefix_repository="$GAIA_GH_PREFIX_REPOSITORY"
+      else
+        _gh_other_seen=1
+      fi
+    fi
+    # A comment closed the command: skip to the end of its line.
+    if [ "$next_offset" -gt 0 ] && [ "${text:$((next_offset - 1)):1}" = '#' ]; then
+      rest="${text:$next_offset}"
+      after_newline="${rest#*"$newline"}"
+      [ "$after_newline" != "$rest" ] || break
+      next_offset=$((next_offset + ${#rest} - ${#after_newline}))
+    fi
+    [ "$next_offset" -gt "$offset" ] || break
+    offset="$next_offset"
+  done
+}
+# verb-arming.sh loads the scanner only when its own decision needed it.
+if ! type gaia_scan_first_command >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  "${BASH:-bash}" -n "$_hook_library_directory/repo-scope.sh" 2>/dev/null && . "$_hook_library_directory/repo-scope.sh" 2>/dev/null || true
+fi
+if type gaia_scan_first_command >/dev/null 2>&1; then
+  _gh_read_statements "${GAIA_VERB_ARM_VIEW:-$command}"
+fi
+if [ "$_gh_other_seen" = 1 ] && [ "$_gh_create_seen" = 0 ]; then exit 0; fi
+
 # A repo flag naming a repository other than origin means the PR lives there, so
-# its number names nothing on the local branch and no edge is written. The scan
-# reads the whole text after the create verb, so a multi-line `--body` ahead of
-# the flag cannot hide it, and the whole command when gh's flag sits ahead of the
-# subcommand (the arming mask then differs) or the verb is not spelled plainly.
-# The created URL is not compared with origin, because a fork workflow creates a
-# PR in the upstream repository from the local branch.
+# its number names nothing on the local branch and no edge is written. The
+# create's own flag ahead of `pr` comes from the read above; the rest is scanned
+# from the text after the verb, so a multi-line `--body` ahead of the flag cannot
+# hide it, and a later command's flag skips the edge too. The created URL is not
+# compared with origin, because a fork workflow creates a PR in the upstream
+# repository from the local branch.
 _gh_fragment='gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)'
-_gh_scan_text=$command
 gaia_verb_arm_mask "$command"
-if [ "$GAIA_VERB_ARM_MASKED" = "$command" ] && [[ $command =~ $_gh_fragment ]]; then
-  _gh_scan_text="${command#*"${BASH_REMATCH[0]}"}"
+_gh_after_verb="$GAIA_VERB_ARM_MASKED"
+if [[ $GAIA_VERB_ARM_MASKED =~ $_gh_fragment ]]; then
+  _gh_after_verb="${GAIA_VERB_ARM_MASKED#*"${BASH_REMATCH[0]}"}"
 fi
 _gh_foreign=0
-if gaia_gh_text_names_other_repository "$_gh_scan_text" .; then _gh_foreign=1; fi
+if [ -n "$_gh_prefix_repository" ] && ! gaia_gh_repository_names_origin "$_gh_prefix_repository" .; then
+  _gh_foreign=1
+fi
+if gaia_gh_text_names_other_repository "$_gh_after_verb" .; then _gh_foreign=1; fi
 if [ "${GAIA_USAGE_HOOKS_DISABLE:-}" != 1 ] && [ -n "$branch" ] && [ "$_gh_foreign" = 0 ]; then
   _usage_sh="${_hook_library_directory:+$_hook_library_directory/../../../.gaia/scripts/usage.sh}"
   if [ -n "$_usage_sh" ] && [ -f "$_usage_sh" ]; then

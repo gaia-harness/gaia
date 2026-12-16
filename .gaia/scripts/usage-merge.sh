@@ -197,7 +197,11 @@ fi
 gh_view_file="$UM_WORK/gh.json"
 if command -v gh >/dev/null 2>&1; then
   if [ -n "$UM_GH_ARGUMENT" ]; then
-    GH_PROMPT_DISABLED=1 gh pr view "$UM_GH_ARGUMENT" --json number,headRefName,state,mergedAt </dev/null >"$gh_view_file" 2>/dev/null 3>&- &
+    # The read names the repository the merge named: gh's own default repository
+    # in a fork clone is the upstream, not origin.
+    repository_flags=()
+    [ -z "$GAIA_GH_HOME_REPOSITORY_FLAG" ] || repository_flags=(--repo "$GAIA_GH_HOME_REPOSITORY_FLAG")
+    GH_PROMPT_DISABLED=1 gh pr view "$UM_GH_ARGUMENT" ${repository_flags[@]+"${repository_flags[@]}"} --json number,headRefName,state,mergedAt </dev/null >"$gh_view_file" 2>/dev/null 3>&- &
     gh_pid=$!
   elif [ "$UM_NAMED" = 0 ]; then
     GH_PROMPT_DISABLED=1 gh pr view --json number,headRefName,state,mergedAt </dev/null >"$gh_view_file" 2>/dev/null 3>&- &

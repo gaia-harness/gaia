@@ -436,8 +436,33 @@ gh pr create -R other/gaia --title t
 gh pr create -R ghe.example.com/gaia-react/gaia
 gh -R x/y pr create --title t
 gh --repo=x/y pr create
+gh pr create -dR x/y --title t
 gh -R gaia-react/gaia pr create -R x/y
 SPELLINGS
+}
+
+# The registration runs the hook on every gh call, so quoted text in another gh
+# command can arm it; an earlier command's repo flag says nothing about the create.
+@test "a create quoted in another gh command records nothing, and another command's repo flag does not block a create" {
+  local quoted_command
+  build_repo
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git remote add origin https://github.com/gaia-react/gaia.git
+  git checkout -b feat/quoted-gh --quiet
+
+  for quoted_command in $'gh pr edit 12 --body "steps:\ngh pr create --draft"' \
+    'gh pr comment 12 --body "rebase && gh pr create --draft"'; do
+    run_hook "$quoted_command" "https://github.com/gaia-react/gaia/pull/12"
+    check_status_zero "$quoted_command"
+    check_no_pr_edge "$quoted_command"
+    check_no_breadcrumb "$quoted_command"
+  done
+
+  run_hook "gh -R x/y issue view 5 && gh pr create --draft" "https://github.com/gaia-react/gaia/pull/13"
+  check_status_zero earlier-flag
+  [ "$(jq -sc '[.[] | .child]' "$(edge_file)")" = '["pr:13"]' ] \
+    || { echo "case earlier-flag: ledger is $(cat "$(edge_file)")"; return 1; }
 }
 
 # The seam (GAIA_USAGE_HOOKS_DISABLE) keeps the real ledger untouched while the
