@@ -690,6 +690,45 @@ describe("an accepted park's rerun in the full loop", () => {
     expect(byId(run.context, 'pr-review#1')).toBeUndefined();
   });
 
+  test('fixes a PR-review raise of a carried deferred prose-check Minor in place of it', async () => {
+    const run = harness({});
+    const raisedAt = 'b'.repeat(40);
+
+    run.steps.runPrReview = async (context) => {
+      const raised = finding({
+        ...MINOR,
+        id: 'pr-review#1',
+        line: 3,
+        raisedAt,
+        source: 'pr-review',
+        summary: 'a stale sentence',
+      });
+
+      context.state.findings.push(raised);
+
+      return [raised];
+    };
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        deferral: {by: 'driver', criterion: 4},
+        file: 'src/a.ts',
+        id: 'prose-check#1',
+        line: 3,
+        outcome: 'deferred',
+        raised_at: raisedAt,
+        severity: 'Minor',
+        summary: 'a stale sentence',
+      },
+    ]);
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(run.log).toContain('fix pr-review pr-review#1');
+    expect(byId(run.context, 'pr-review#1')?.outcome).toBe('fixed');
+    expect(byId(run.context, 'prose-check#1')).toBeUndefined();
+  });
+
   test('keeps a deferred Minor deferred under the criterion its record kept', async () => {
     const run = harness({});
 

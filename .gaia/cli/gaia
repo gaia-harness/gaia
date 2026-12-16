@@ -35800,6 +35800,23 @@ var parkedMinors = (context) => {
 };
 var isKeptDeferred = (accepts) => (finding) => finding.outcome === "deferred" && !isAcceptedFinding(accepts, finding);
 var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
+var foldOne = (context, { prior, raised }) => {
+  const isDeferred = prior.outcome === "deferred";
+  const isPriorTaken = isLoopAuthoredMinor(context, prior);
+  if (isDeferred && !isPriorTaken && isLoopAuthoredMinor(context, raised)) {
+    raised.notes.push(`raises again ${prior.id}, deferred in an earlier run`);
+    return prior;
+  }
+  if (isDeferred && isPriorTaken) settleDeferredAgain(prior);
+  prior.notes.push(`raised again by the PR review as ${raised.id}`);
+  if (prior.failureScenario === "") {
+    prior.failureScenario = raised.failureScenario;
+  }
+  if (prior.category === "defect" && raised.category !== "") {
+    prior.category = raised.category;
+  }
+  return raised;
+};
 var foldReRaised = (context, found, carried) => {
   const folded = /* @__PURE__ */ new Set();
   const minors = found.filter(
@@ -35812,19 +35829,7 @@ var foldReRaised = (context, found, carried) => {
         to: raised.raisedAt ?? ""
       })
     );
-    if (prior !== void 0) {
-      if (prior.outcome === "deferred" && isLoopAuthoredMinor(context, prior)) {
-        settleDeferredAgain(prior);
-      }
-      prior.notes.push(`raised again by the PR review as ${raised.id}`);
-      if (prior.failureScenario === "") {
-        prior.failureScenario = raised.failureScenario;
-      }
-      if (prior.category === "defect" && raised.category !== "") {
-        prior.category = raised.category;
-      }
-      folded.add(raised);
-    }
+    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
   }
   return folded;
 };
