@@ -60,10 +60,11 @@
 # evaded by determined obfuscation. It does not reach MCP-mediated shell
 # execution (an MCP server's own shell tool), a subprocess that opens the file
 # itself (a Node or Python script reading it directly), or a deliberately
-# obfuscated reader. A shell variable is resolved only when the command sets
-# it to literal words, by a `for NAME in` word list or a `NAME=value`
-# assignment; one exported earlier, or set by a command substitution, is
-# not, so a read through it is judged on its text alone.
+# obfuscated reader. A shell variable is resolved only in a bare `$NAME` or
+# `${NAME}` reference, and only when the command sets it to literal words, by a
+# `for NAME in` word list or a `NAME=value` assignment; an operator form such as
+# `${NAME%x}`, or a variable exported earlier or set by a command substitution,
+# is judged on its text alone.
 #
 # ONE MORE SPELLING IS OPEN AND IS NONE OF THOSE. The operand walk splits a
 # segment on whitespace before quotes are stripped, so a quoted path CONTAINING

@@ -6,8 +6,9 @@
 # and whose _gaia_ro_strip_quotes_to_reply this file calls. Does no work at
 # source time.
 
-# Shell variables the command binds to known words, so a read through one is
-# judged the same as a read of each word. Two spellings bind: a
+# Shell variables the command binds to known words, so a read through a bare
+# `$NAME` or `${NAME}` reference is judged the same as a read of each word; an
+# operator form such as `${NAME%x}` is judged on its text alone. Two spellings bind: a
 # `for NAME in WORD...` word list, and a `NAME=WORD` assignment. A variable set
 # any other way (exported earlier, or by a command substitution) binds
 # nothing, and a read through it is judged on its text alone. Parallel arrays,
