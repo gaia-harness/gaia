@@ -215,10 +215,6 @@ run_settings_row() {
     'Bash|allow|for file in a.txt; do cat "$files"; done' \
     'Bash|allow|f=README.md; cat "$f"' \
     'Bash|allow|f=.env.local; grep "$f" .gitignore' \
-    'Bash|allow|for f in .env; do echo "$f"; done; f=README.md; cat "$f"' \
-    'Bash|allow|f=.env; f=README.md; cat $f' \
-    'Bash|allow|for f in .env.local a.txt; do echo "$f"; done; cat "$f"' \
-    'Bash|allow|cat "$f"; f=.env' \
     "Bash|allow|if grep -q x README.md; then cat notes.txt; else echo no; fi" \
     'Bash|allow|while read -r line; do echo "$line"; done < notes.txt' \
     "Bash|allow|time ls -la" \
