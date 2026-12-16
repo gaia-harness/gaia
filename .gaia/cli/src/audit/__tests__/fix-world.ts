@@ -3,6 +3,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {ProcessResult} from '../../util/run-process.js';
 import {
+  cliBundleStep,
   finalTierSteps,
   fixTierSteps,
   maintainerFixTierSteps,
@@ -87,6 +88,7 @@ const RESULT_FILE = `${SCRATCH}/fixer-result.json`;
 
 const stepNames = new Map(
   [
+    cliBundleStep,
     valueSetsStep,
     ...fixTierSteps,
     ...maintainerFixTierSteps,

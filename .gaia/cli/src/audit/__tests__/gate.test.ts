@@ -84,6 +84,55 @@ describe('runGate fix tier', () => {
     ]);
   });
 
+  test('a maintainer fix to CLI source rebuilds the bundles before value sets runs one', async () => {
+    const {context, world} = gateIn(['.gaia/cli/src/audit/x.ts'], {
+      isMaintainerRepo: true,
+    });
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world).slice(0, 3)).toEqual([
+      'cli-bundle',
+      'value-sets',
+      'verify-harness',
+    ]);
+  });
+
+  test('a maintainer fix to the CLI package or its TypeScript config rebuilds the bundles too', async () => {
+    for (const file of ['.gaia/cli/package.json', '.gaia/cli/tsconfig.json']) {
+      const {context, world} = gateIn([file], {isMaintainerRepo: true});
+
+      await runGate(context, 'fix', 'fix-1-1');
+
+      expect(ranGateSteps(world)[0]).toBe('cli-bundle');
+    }
+  });
+
+  test('a failed bundle build fails the gate before value sets', async () => {
+    const {context, world} = gateIn(['.gaia/cli/src/audit/x.ts'], {
+      gate: {'cli-bundle': [1]},
+      isMaintainerRepo: true,
+    });
+
+    const result = await runGate(context, 'fix', 'fix-1-1');
+
+    expect(result).toMatchObject({failedStep: 'cli-bundle', isPassing: false});
+    expect(ranGateSteps(world)).toEqual(['cli-bundle']);
+  });
+
+  test('a fix outside the CLI inputs, or an adopter fix to CLI source, never rebuilds the bundles', async () => {
+    const maintainer = gateIn(['src/a.ts', '.gaia/scripts/x.sh'], {
+      isMaintainerRepo: true,
+    });
+    const adopter = gateIn(['.gaia/cli/src/audit/x.ts']);
+
+    await runGate(maintainer.context, 'fix', 'fix-1-1');
+    await runGate(adopter.context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(maintainer.world)).not.toContain('cli-bundle');
+    expect(ranGateSteps(adopter.world)).not.toContain('cli-bundle');
+  });
+
   test('the maintainer fix tier runs the manifest step after value sets and ahead of the harness round', async () => {
     const {context, effects} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 

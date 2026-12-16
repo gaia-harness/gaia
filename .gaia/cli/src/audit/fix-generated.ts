@@ -50,3 +50,13 @@ export const isRebuiltBy = (
   sources.some((source) =>
     source.startsWith(`${path.posix.dirname(bundle)}/src/`)
   );
+
+// The inputs the pre-commit hook (`.gaia/scripts/cli-autobundle.sh`) rebuilds
+// the bundles for, so a delta that leaves them alone commits the bundles HEAD
+// holds.
+const CLI_BUNDLE_INPUT_PATTERN =
+  /^(?:\.gaia\/cli\/(?:src\/|package\.json$|tsconfig[^/]*\.json$)|pnpm-lock\.yaml$)/;
+
+/** Whether a change to `file` makes the CLI bundles rebuild. */
+export const isCliBundleInput = (file: string): boolean =>
+  CLI_BUNDLE_INPUT_PATTERN.test(file);

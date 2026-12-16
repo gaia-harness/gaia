@@ -1,7 +1,13 @@
 import {describe, expect, test} from 'vitest';
 import {runFix} from '../fix.js';
 import {BUNDLE, second, treeWorld} from './fix-drop-world.js';
-import {finding, fixer, flowContext, scriptedCalls} from './fix-world.js';
+import {
+  finding,
+  fixer,
+  flowContext,
+  ranGateSteps,
+  scriptedCalls,
+} from './fix-world.js';
 
 describe('a dropped fix and the CLI bundles', () => {
   test('keeps the other fix when no entry lists the bundle the dropped source rebuilt', async () => {
@@ -39,7 +45,7 @@ describe('a dropped fix and the CLI bundles', () => {
     expect(restored).toContain(BUNDLE);
   });
 
-  test('puts back a bundle the dropped source rebuilt though a kept source shares it', async () => {
+  test('leaves a bundle a kept source shares with the dropped source to the gate rebuild', async () => {
     const {effects, restored, world} = treeWorld({
       generated: {[BUNDLE]: 'set'},
     });
@@ -79,7 +85,12 @@ describe('a dropped fix and the CLI bundles', () => {
       'fixed',
       'scope-exceeded',
     ]);
-    expect(restored).toContain(BUNDLE);
+    // The gate rebuilds it from the kept source before any step runs it.
+    expect(restored).not.toContain(BUNDLE);
+    expect(ranGateSteps(world).slice(0, 2)).toEqual([
+      'cli-bundle',
+      'value-sets',
+    ]);
   });
 
   test('leaves the CLI bundles to the rebuild and keeps the other fix', async () => {

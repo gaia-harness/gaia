@@ -356,7 +356,7 @@ describe('a fix past one finding’s budget', () => {
     const context = flowContext(worldEffects(world), scriptedCalls([]).call);
     const session = {
       context,
-      dropped: {findings: [], paths: ['src/c.ts']},
+      dropped: {findings: [], paths: ['src/c.ts'], stray: []},
     } as unknown as FixSession;
 
     expect(() => refuseRemadeDrops(session)).toThrow(
@@ -366,7 +366,7 @@ describe('a fix past one finding’s budget', () => {
 
   test('claims no revert for a dropped finding that changed nothing', () => {
     const session = {
-      dropped: {findings: [second()], paths: []},
+      dropped: {findings: [second()], paths: [], stray: []},
     } as unknown as FixSession;
 
     expect(droppedNote(session)).not.toContain('were reverted');
@@ -433,7 +433,87 @@ describe('a fix past one finding’s budget', () => {
     expect(targets[1]?.outcome).toBe('scope-exceeded');
   });
 
+  test('separates a drop that puts back a path a kept dispute covers, and still settles the dispute', async () => {
+    const {effects, world} = treeWorld();
+    const disputed = finding({file: 'src/d.ts', id: 'review#3'});
+    const targets = [finding(), second(), disputed];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts', 'src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+          {
+            changed_paths: ['src/d.ts'],
+            disposition: 'disputed',
+            finding_class: 'defect/review#3',
+            reason: 'not a defect',
+          },
+        ],
+      }),
+      () => ({result: 'BRIEF-CONTRADICTS: "Q1: allow it"'}),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(targets.map((target) => target.outcome)).toEqual([
+      'fixed',
+      'scope-exceeded',
+      expect.not.stringMatching(/^fixed$/),
+    ]);
+    expect(disputed.notes.join(' ')).toContain('dispute: not a defect');
+  });
+
   test('abandons the round when a gate repair remakes a stray file the drop took out', async () => {
+    const {effects, world} = treeWorld({gate: {unit: [1]}});
+    const targets = [finding(), second()];
+    const kept = {changed_paths: ['src/a.ts'], disposition: 'fixed'};
+    const dropped = {
+      changed_paths: ['src/d.ts', 'src/c.ts'],
+      disposition: 'fixed',
+      finding_class: 'defect/review#2',
+    };
+    const overrun = fixer(world, effects, {
+      changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+      entries: [kept, dropped],
+    });
+    const repair = fixer(world, effects, {
+      changes: ['src/a.ts'],
+      declared: ['src/a.ts', 'src/d-helper.ts'],
+      entries: [kept, dropped],
+    });
+    // Set once the context exists: the remade file is read from its root.
+    let root = '';
+    const {call} = scriptedCalls([
+      (spec) => {
+        world.untracked.push('src/d-helper.ts');
+
+        return overrun(spec);
+      },
+      (spec) => {
+        world.untracked.push('src/d-helper.ts');
+        effects.files.set(`${root}/src/d-helper.ts`, 'remade');
+
+        return repair(spec);
+      },
+    ]);
+    const context = flowContext(effects, call);
+
+    root = context.root;
+
+    await expect(runFix(context, 'round-1', targets)).rejects.toBeInstanceOf(
+      AuditStop
+    );
+    expect(world.gone).toContain('src/d-helper.ts');
+    expect(commits(world)).toHaveLength(0);
+  });
+
+  test('commits the kept fix when a gate step makes again a stray file no result declares', async () => {
     const {effects, world} = treeWorld({gate: {unit: [1]}});
     const targets = [finding(), second()];
     const kept = {changed_paths: ['src/a.ts'], disposition: 'fixed'};
@@ -465,9 +545,8 @@ describe('a fix past one finding’s budget', () => {
 
     await expect(
       runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
-    expect(world.gone).toContain('src/d-helper.ts');
-    expect(commits(world)).toHaveLength(0);
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(commits(world)).toHaveLength(1);
   });
 
   test("records no stale line for a dropped finding's reverted fix", async () => {

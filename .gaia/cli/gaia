@@ -30247,7 +30247,7 @@ var settleAcceptedByDesign = (accepts, findings) => {
 };
 
 // src/audit/ci.ts
-import path33 from "node:path";
+import path34 from "node:path";
 
 // src/audit/ci-checks.ts
 var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
@@ -30338,7 +30338,33 @@ var stateOf = (rows, name) => {
 };
 
 // src/audit/gate.ts
+import path21 from "node:path";
+
+// src/audit/fix-generated.ts
 import path20 from "node:path";
+var generatedPaths = (context, paths) => {
+  if (paths.length === 0) return [];
+  const looked = git(
+    context,
+    "check-attr",
+    "-z",
+    "linguist-generated",
+    "--",
+    ...paths
+  );
+  if (looked.exitCode !== 0) return [];
+  const fields = looked.stdout.split("\0");
+  return paths.filter(
+    (file2) => fields.some(
+      (field2, index) => index % 3 === 0 && field2 === file2 && ["set", "true"].includes(fields[index + 2] ?? "")
+    )
+  );
+};
+var isRebuiltBy = (bundle, sources) => sources.some(
+  (source) => source.startsWith(`${path20.posix.dirname(bundle)}/src/`)
+);
+var CLI_BUNDLE_INPUT_PATTERN = /^(?:\.gaia\/cli\/(?:src\/|package\.json$|tsconfig[^/]*\.json$)|pnpm-lock\.yaml$)/;
+var isCliBundleInput = (file2) => CLI_BUNDLE_INPUT_PATTERN.test(file2);
 
 // src/audit/gate-path-pattern.ts
 var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
@@ -30350,6 +30376,12 @@ var valueSetsStep = {
   args: ["value-sets"],
   command: ".gaia/cli/gaia",
   name: "value-sets",
+  timeoutSeconds: 300
+};
+var cliBundleStep = {
+  args: ["-C", ".gaia/cli", "bundle"],
+  command: "pnpm",
+  name: "cli-bundle",
   timeoutSeconds: 300
 };
 var fixTierSteps = [
@@ -30475,8 +30507,13 @@ var tierSteps = (context, {
   }));
   const hasDelta = paths === void 0 || paths.length > 0;
   const maintainerSteps = () => context.isMaintainerRepo && hasDelta ? [...manifestStep ? [manifestStep()] : [], ...harnessSteps] : [];
-  if (!isAffecting) return [valueSetsStep, ...maintainerSteps()];
-  return [valueSetsStep, ...maintainerSteps(), ...fixTierSteps];
+  const isRebuildingBundles = context.isMaintainerRepo && (paths === void 0 || paths.some(isCliBundleInput));
+  const leadSteps = [
+    ...isRebuildingBundles ? [cliBundleStep] : [],
+    valueSetsStep
+  ];
+  if (!isAffecting) return [...leadSteps, ...maintainerSteps()];
+  return [...leadSteps, ...maintainerSteps(), ...fixTierSteps];
 };
 var runSteps = async (context, {
   label,
@@ -30523,7 +30560,7 @@ var runTier = async (context, {
   manifestStep,
   tier
 }) => {
-  const logFile = path20.join(context.auditFolder, `gate-${label}.log`);
+  const logFile = path21.join(context.auditFolder, `gate-${label}.log`);
   const steps = tierSteps(context, {
     manifestStep,
     paths: changedPaths(context, tier),
@@ -30539,7 +30576,7 @@ var runTier = async (context, {
 var runGate = async (context, tier, label) => runTier(context, { label, tier });
 var runFixGate = async (context, label, manifestStep) => runTier(context, { label, manifestStep, tier: "fix" });
 var runOracles = async (context) => {
-  const script2 = path20.join(
+  const script2 = path21.join(
     context.machineryRoot,
     ".gaia/scripts/audit-frontend-oracles.sh"
   );
@@ -30554,7 +30591,7 @@ var runOracles = async (context) => {
       "--base",
       context.base,
       "--out",
-      path20.join(context.auditFolder, "oracles")
+      path21.join(context.auditFolder, "oracles")
     ])
   );
   const failure2 = result.exitCode === 0 ? [] : [
@@ -30568,10 +30605,10 @@ var runOracles = async (context) => {
 
 // src/audit/review.ts
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import path32 from "node:path";
+import path33 from "node:path";
 
 // src/audit/review-scope.ts
-import path21 from "node:path";
+import path22 from "node:path";
 var SCOPE_ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
 var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var scopeDiffArguments = ({
@@ -30622,7 +30659,7 @@ var parseGeneratedPaths = (stdout) => {
     )
   );
 };
-var generatedPaths = (context, revision, paths) => {
+var generatedPaths2 = (context, revision, paths) => {
   if (paths.length === 0) return /* @__PURE__ */ new Set();
   const checked = git(context, ...generatedAttributeArguments(revision, paths));
   if (checked.exitCode !== 0) {
@@ -30636,8 +30673,8 @@ var writeScopeFiles = (context, {
   label,
   priorFindings
 }) => {
-  const contextFile = path21.join(context.auditFolder, `${label}-context.diff`);
-  const priorFindingsFile = path21.join(
+  const contextFile = path22.join(context.auditFolder, `${label}-context.diff`);
+  const priorFindingsFile = path22.join(
     context.auditFolder,
     `${label}-prior-findings.json`
   );
@@ -30660,9 +30697,9 @@ var writeReviewScope = (context, {
   priorFindings,
   to
 }) => {
-  const attributesFile = path21.join(context.auditFolder, "scope-attributes");
+  const attributesFile = path22.join(context.auditFolder, "scope-attributes");
   context.effects.writeFile(attributesFile, SCOPE_ATTRIBUTES);
-  const generated = generatedPaths(context, context.base, paths);
+  const generated = generatedPaths2(context, context.base, paths);
   if (generated === void 0) return void 0;
   const shown = paths.filter((file2) => !generated.has(file2));
   const diff = shown.length === 0 ? void 0 : git(
@@ -30936,11 +30973,11 @@ var absorbReReport = (context, entry, tracked2) => {
 };
 
 // src/audit/tier.ts
-import path31 from "node:path";
+import path32 from "node:path";
 
 // src/audit/path-classes.ts
 var import_picomatch = __toESM(require_picomatch2(), 1);
-import path22 from "node:path";
+import path23 from "node:path";
 var PATH_CLASSES_FILE = ".gaia/audit/path-classes.json";
 var LEGACY_SIGNAL_FILES = [
   ".gaia/audit/specialist-audit-signal.json",
@@ -31012,7 +31049,7 @@ var parseJson2 = (file2, text) => {
 var readLegacy = (effects, machineryRoot) => {
   const legacy = LEGACY_SIGNAL_FILES.map((file2) => ({
     file: file2,
-    text: effects.readFile(path22.join(machineryRoot, file2))
+    text: effects.readFile(path23.join(machineryRoot, file2))
   })).find((candidate2) => candidate2.text !== void 0);
   if (legacy?.text !== void 0) {
     const { file: file2, text } = legacy;
@@ -31040,7 +31077,7 @@ var readLegacy = (effects, machineryRoot) => {
   };
 };
 var readPathClasses = (effects, machineryRoot) => {
-  const text = effects.readFile(path22.join(machineryRoot, PATH_CLASSES_FILE));
+  const text = effects.readFile(path23.join(machineryRoot, PATH_CLASSES_FILE));
   if (text === void 0) return readLegacy(effects, machineryRoot);
   const parsedJson = parseJson2(PATH_CLASSES_FILE, text);
   if (!parsedJson.ok) return parsedJson.result;
@@ -31082,7 +31119,7 @@ var EXIT_CODES = {
 
 // src/labels/registry.ts
 import { existsSync as existsSync3, readFileSync as readFileSync5 } from "node:fs";
-import path23 from "node:path";
+import path24 from "node:path";
 
 // src/schemas/labels.ts
 var LABEL_AXES = [
@@ -31219,10 +31256,10 @@ var summarizeZodError = (filePath, error62) => {
 };
 
 // src/labels/registry.ts
-var labelsRegistryPath = (repoRoot) => path23.join(repoRoot, ".gaia", "labels.json");
-var forensicsWorkflowPath = (repoRoot) => path23.join(repoRoot, ".github", "workflows", "forensics-triage.yml");
+var labelsRegistryPath = (repoRoot) => path24.join(repoRoot, ".gaia", "labels.json");
+var forensicsWorkflowPath = (repoRoot) => path24.join(repoRoot, ".github", "workflows", "forensics-triage.yml");
 var hasDependabot = (repoRoot) => ["dependabot.yml", "dependabot.yaml"].some(
-  (fileName) => existsSync3(path23.join(repoRoot, ".github", fileName))
+  (fileName) => existsSync3(path24.join(repoRoot, ".github", fileName))
 );
 var readRegistry = (repoRoot) => {
   const filePath = labelsRegistryPath(repoRoot);
@@ -31261,7 +31298,7 @@ var suggestedColorFor = (registry2, name) => {
   const family = registry2.labels.filter((entry) => entry.color !== null && entry.name.startsWith(prefix)).toSorted((a, b) => a.name.localeCompare(b.name));
   return family[0]?.color ?? null;
 };
-var resolveAudience = (repoRoot) => existsSync3(path23.join(repoRoot, ".gaia", "cli", "src")) ? "maintainer" : "adopter";
+var resolveAudience = (repoRoot) => existsSync3(path24.join(repoRoot, ".gaia", "cli", "src")) ? "maintainer" : "adopter";
 var resolveFeatures = (repoRoot) => {
   const features = ["tech-debt"];
   if (hasDependabot(repoRoot)) features.push("dependabot");
@@ -31507,7 +31544,7 @@ var whyNotProse = ({
 };
 
 // src/audit/security-record.ts
-import path24 from "node:path";
+import path25 from "node:path";
 var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed" && (finding.outcome !== "refuted" || isFlagged(finding));
 var isStandingSecurity = (finding) => isUnfixedSecurity(finding) && finding.outcome !== "refuted";
 var securityRecordName = (pr) => `security-${pr}.json`;
@@ -31527,7 +31564,7 @@ var writeSecurityRecord = ({
   mainRoot,
   pr
 }, head, findings) => {
-  const file2 = path24.join(recordDirectory(mainRoot), securityRecordName(pr));
+  const file2 = path25.join(recordDirectory(mainRoot), securityRecordName(pr));
   const text = isAdded ? effects.readFile(file2) : void 0;
   const earlier = writtenRecordSchema.safeParse(
     text === void 0 ? { findings: [] } : parseJson(text)
@@ -31563,7 +31600,7 @@ var writeSecurityRecord = ({
 };
 
 // src/audit/security-seen.ts
-import path25 from "node:path";
+import path26 from "node:path";
 var securitySeenName = (pr) => `security-seen-${pr}`;
 var markSecuritySeen = ({
   effects,
@@ -31573,7 +31610,7 @@ var markSecuritySeen = ({
   const directory = recordDirectory(mainRoot);
   effects.mkdir(directory);
   effects.writeFile(
-    path25.join(directory, securitySeenName(pr)),
+    path26.join(directory, securitySeenName(pr)),
     `${effects.now().toISOString()}
 `
   );
@@ -31581,7 +31618,7 @@ var markSecuritySeen = ({
 
 // src/audit/fix-commit.ts
 import { homedir } from "node:os";
-import path29 from "node:path";
+import path30 from "node:path";
 
 // src/audit/fix-abandoned.ts
 var FixAbandoned = class extends Error {
@@ -31597,14 +31634,14 @@ var FixAbandoned = class extends Error {
 };
 
 // src/audit/fix-exclude.ts
-import path28 from "node:path";
+import path29 from "node:path";
 
 // src/audit/fix-session.ts
 import { createHash as createHash3 } from "node:crypto";
-import path27 from "node:path";
+import path28 from "node:path";
 
 // src/audit/fix-fixer.ts
-import path26 from "node:path";
+import path27 from "node:path";
 var fixerLabel = (round, attempt, isRestart = false) => {
   const pass = attempt === 1 ? [] : attempt === 2 ? ["second pass"] : [`pass ${attempt}`];
   const notes = isRestart ? [...pass, "restart"] : pass;
@@ -31631,7 +31668,7 @@ var callFixer = async (session, prompt, { isRestart = false } = {}) => {
 };
 var restartNote = (session) => {
   const securityPaths = session.securityPaths.join(", ") || "none";
-  const file2 = path26.join(
+  const file2 = path27.join(
     session.context.machineryRoot,
     ".gaia/audit/prompts/fixer-restart.md"
   );
@@ -31715,7 +31752,7 @@ var stageIndexCopy = (context, indexFile, paths) => {
   return { isStaged: added.exitCode === 0, stderr: added.stderr };
 };
 var workingTreeId = (session, name) => {
-  const indexFile = path27.join(session.folder, `index-${name}`);
+  const indexFile = path28.join(session.folder, `index-${name}`);
   const staged = stageIndexCopy(session.context, indexFile);
   const written = session.context.effects.run(
     "git",
@@ -31741,7 +31778,7 @@ var restoreFromTree = (session, tree, file2) => {
   ) : session.context.effects.run("rm", [
     "-f",
     "--",
-    path27.join(session.context.root, file2)
+    path28.join(session.context.root, file2)
   ]);
   if (restored.exitCode !== 0) {
     throw new FixAbandoned(
@@ -31796,7 +31833,7 @@ var declaredPaths = (session) => {
   ].filter(
     (file2) => session.removedPaths?.has(file2) !== true || // A later repair or writer can create a removed file again.
     session.context.effects.readFile(
-      path27.join(session.context.root, file2)
+      path28.join(session.context.root, file2)
     ) !== void 0
   );
 };
@@ -31813,7 +31850,7 @@ var verify = async (session, extraDeclared) => {
     `${JSON.stringify({ ...raw, attempt: session.attempts, round: session.round })}
 `
   );
-  const out = path27.join(session.folder, `verifier-${session.attempts}.json`);
+  const out = path28.join(session.folder, `verifier-${session.attempts}.json`);
   const args = [
     session.verifierScript,
     "check",
@@ -31837,7 +31874,7 @@ var verify = async (session, extraDeclared) => {
     out
   ];
   if (extraDeclared.length > 0) {
-    const extraFile = path27.join(
+    const extraFile = path28.join(
       session.folder,
       `extra-${session.attempts}.paths`
     );
@@ -31910,8 +31947,8 @@ var excludeFile = (context) => (
     "info/exclude"
   )
 );
-var excludeStart = (context) => `# gaia audit exclusions start ${path28.basename(context.auditFolder)}`;
-var excludeEnd = (context) => `# gaia audit exclusions end ${path28.basename(context.auditFolder)}`;
+var excludeStart = (context) => `# gaia audit exclusions start ${path29.basename(context.auditFolder)}`;
+var excludeEnd = (context) => `# gaia audit exclusions end ${path29.basename(context.auditFolder)}`;
 var excludePattern = (file2) => {
   const escaped2 = file2.replaceAll(/[*?[\\\]]/g, String.raw`\$&`);
   return `/${escaped2}`;
@@ -31921,7 +31958,7 @@ var excludeUntracked = (context) => {
   if (untracked.length === 0) return;
   const exclude = excludeFile(context);
   const existing = context.effects.readFile(exclude) ?? "";
-  context.effects.mkdir(path28.dirname(exclude));
+  context.effects.mkdir(path29.dirname(exclude));
   context.effects.appendFile(
     exclude,
     [
@@ -31977,7 +32014,7 @@ var protectedPathStatus = (context, file2, { alsoRoot = "" } = {}) => {
       "-c",
       PROTECTED_PATH_SCRIPT,
       "confirm-protected-path",
-      path29.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      path30.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       // The merge base's copy, so the audited branch cannot shorten the set
       // through its own `.gaia/packages.json`; `alsoRoot` only adds to it.
       context.machineryRoot,
@@ -32159,7 +32196,7 @@ var commitAndPush = async (session, label, record2) => {
 };
 
 // src/audit/fix-routing.ts
-import path30 from "node:path";
+import path31 from "node:path";
 var ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
 var ENFORCEMENT_LIST_PATH = ".gaia/scripts/audit-fix-verify-state-lib.sh";
 var tryReadEnforcementPaths = (context) => {
@@ -32170,7 +32207,7 @@ var tryReadEnforcementPaths = (context) => {
       // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
       '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
       "enforcement-paths",
-      path30.join(context.machineryRoot, ENFORCEMENT_LIST_PATH)
+      path31.join(context.machineryRoot, ENFORCEMENT_LIST_PATH)
     ],
     { timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS }
   );
@@ -32181,7 +32218,7 @@ var tryReadEnforcementPaths = (context) => {
   return stdout.split("\n").filter((line) => line !== "");
 };
 var readEnforcementPaths = (context) => tryReadEnforcementPaths(context) ?? [];
-var enforcementPromptList = (enforcementPaths, machineryRoot) => enforcementPaths.join(", ") || `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path30.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
+var enforcementPromptList = (enforcementPaths, machineryRoot) => enforcementPaths.join(", ") || `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path31.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
 var declinePastReach = (context, finding, reason) => {
   applyCannotFix(context, finding, { protectedPath: "", reason });
   if (isLoopAuthoredMinor(context, finding)) {
@@ -32189,7 +32226,7 @@ var declinePastReach = (context, finding, reason) => {
   }
 };
 var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((finding) => {
-  if (path30.isAbsolute(finding.file)) {
+  if (path31.isAbsolute(finding.file)) {
     declinePastReach(
       context,
       finding,
@@ -32305,7 +32342,7 @@ var unprovableModePaths = (context, range) => {
 // src/audit/tier.ts
 var DELTA_PROMPT = "review-delta";
 var hasDeltaPrompt = (context) => context.effects.readFile(
-  path31.join(
+  path32.join(
     context.machineryRoot,
     ".gaia/audit/prompts",
     `${DELTA_PROMPT}.md`
@@ -32332,7 +32369,7 @@ var whyPrReviewHistory = (context) => {
   const parsed = prReviewRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
-        path31.join(context.runFolder, PR_REVIEW_RECORD)
+        path32.join(context.runFolder, PR_REVIEW_RECORD)
       ) ?? ""
     )
   );
@@ -32348,7 +32385,7 @@ var whySecurityHistory = (context, names) => {
   const parsed = securityRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
-        path31.join(recordDirectory(context.mainRoot), recordName)
+        path32.join(recordDirectory(context.mainRoot), recordName)
       ) ?? ""
     )
   );
@@ -32365,7 +32402,7 @@ var readRecords = (context, names) => {
     (entry) => /^record-[0-9a-f]{40}\.json$/.test(entry)
   )) {
     const json2 = parseJson(
-      context.effects.readFile(path31.join(directory, name)) ?? ""
+      context.effects.readFile(path32.join(directory, name)) ?? ""
     );
     const parsed = auditRecordSchema.safeParse(json2);
     if (parsed.success) {
@@ -32409,12 +32446,12 @@ var whySeedUnusable = (seed, { records, route }) => {
   return isUsable(seed.route) ? void 0 : `the earlier record was not a ${kind} audit`;
 };
 var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
-var isTestFile = (file2) => TEST_FILE2.test(path31.posix.basename(file2));
+var isTestFile = (file2) => TEST_FILE2.test(path32.posix.basename(file2));
 var isBesideTest = (context, file2) => {
-  const folder = path31.posix.dirname(file2);
+  const folder = path32.posix.dirname(file2);
   const listed = git(context, "ls-files", "-z", "--", `:(literal)${folder}`);
   if (listed.exitCode !== 0) return void 0;
-  return listed.stdout.split("\0").some((entry) => path31.posix.dirname(entry) === folder && isTestFile(entry));
+  return listed.stdout.split("\0").some((entry) => path32.posix.dirname(entry) === folder && isTestFile(entry));
 };
 var whyNotProseTier = (context, {
   ancestor,
@@ -32512,7 +32549,7 @@ var scopePrompt = (context, scope) => {
 // src/audit/review.ts
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
 var readChecklist = (context, fileName) => {
-  const file2 = path32.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
+  const file2 = path33.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
   const text = context.effects.readFile(file2);
   if (text === void 0) {
     throw new Error(`cannot read the ${fileName} checklist`);
@@ -32530,7 +32567,7 @@ var readChecklist = (context, fileName) => {
   };
 };
 var matchedChecklists = (context, changedPaths3) => {
-  const directory = path32.join(context.machineryRoot, CHECKLIST_DIRECTORY);
+  const directory = path33.join(context.machineryRoot, CHECKLIST_DIRECTORY);
   const listed = context.effects.run("ls", ["-1", directory]);
   if (listed.exitCode !== 0) {
     throw new Error("cannot list the review checklists");
@@ -32740,7 +32777,7 @@ var readRequiredNames = (context) => {
     "-c",
     'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
     "read-required",
-    path33.join(
+    path34.join(
       context.machineryRoot,
       ".gaia/scripts/pr-wait-merge-green-lib.sh"
     ),
@@ -32870,7 +32907,7 @@ var waitForCi = async (context) => {
     async () => context.effects.runAsync(
       "bash",
       [
-        path33.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
+        path34.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
         "--pr",
         String(context.pr),
         "--until-green",
@@ -32951,7 +32988,7 @@ import path45 from "node:path";
 import path39 from "node:path";
 
 // src/audit/fix-companions.ts
-import path34 from "node:path";
+import path35 from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 // src/audit/fix-head.ts
@@ -32994,7 +33031,7 @@ var parseManifest = (text) => {
   }
 };
 var isFileSetAnswer = (context) => {
-  const read = (file2) => context.effects.readFile(path34.join(context.root, file2)) ?? void 0;
+  const read = (file2) => context.effects.readFile(path35.join(context.root, file2)) ?? void 0;
   const before = parseManifest(readHead(context, MANIFEST) ?? "");
   const after = parseManifest(read(MANIFEST) ?? "");
   if (before === void 0 || after === void 0) return false;
@@ -33087,7 +33124,7 @@ var changelogScopeCheck = (context) => {
 };
 
 // src/audit/names-file.ts
-import path35 from "node:path";
+import path36 from "node:path";
 var MODULE_EXTENSIONS = [
   ".cjs",
   ".js",
@@ -33106,17 +33143,17 @@ var hasPath = (text, file2) => new RegExp(
   String.raw`(?<![\w./-])(?:\./)?${escaped(file2)}(?![\w/-]|\.\w)`
 ).test(text);
 var withoutModuleExtension = (file2) => {
-  const extension = path35.posix.extname(file2);
+  const extension = path36.posix.extname(file2);
   return MODULE_EXTENSIONS.includes(extension) ? file2.slice(0, -extension.length) : file2;
 };
 var resolvesTo = (specifier, importer, target) => {
   const stem = withoutModuleExtension(target);
   const spellings2 = [
     stem,
-    ...path35.posix.basename(stem) === "index" ? [path35.posix.dirname(stem)] : []
+    ...path36.posix.basename(stem) === "index" ? [path36.posix.dirname(stem)] : []
   ];
   if (specifier.startsWith(".")) {
-    const joined = path35.posix.join(path35.posix.dirname(importer), specifier);
+    const joined = path36.posix.join(path36.posix.dirname(importer), specifier);
     return spellings2.includes(
       withoutModuleExtension(joined.replace(/\/$/, ""))
     );
@@ -33132,18 +33169,18 @@ var resolvesTo = (specifier, importer, target) => {
     return root === "" ? !NESTED_PACKAGE.test(importer) : importer.startsWith(root);
   });
 };
-var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path35.posix.extname(file2));
+var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path36.posix.extname(file2));
 var importedModules = (text, importer, files) => {
   const specifiers = [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
   return files.filter(
     (file2) => isModulePath(file2) && specifiers.some((specifier) => resolvesTo(specifier, importer, file2))
   );
 };
-var isSharedName = (file2) => SHARED_STEMS.includes(path35.posix.basename(file2, path35.posix.extname(file2)));
+var isSharedName = (file2) => SHARED_STEMS.includes(path36.posix.basename(file2, path36.posix.extname(file2)));
 var VARIABLE_ROOT = /\$\{?\w+\}?\//g;
 var SHELL_EXTENSIONS = [".bash", ".sh"];
 var namesBase = (text, importer, target) => {
-  const base = path35.posix.basename(target);
+  const base = path36.posix.basename(target);
   const mention = new RegExp(
     String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escaped(base)}(?![\w$-])`,
     "g"
@@ -33156,14 +33193,14 @@ var namesBase = (text, importer, target) => {
       (folder) => !["", ".", ".."].includes(folder) && !folder.includes("$")
     );
     if (folders.length > 0) {
-      return `/${path35.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
+      return `/${path36.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
     }
     const isVariableRooted = text[match.index - 1] === "/" || prefix.includes("$");
-    if (isVariableRooted && SHELL_EXTENSIONS.includes(path35.posix.extname(target))) {
+    if (isVariableRooted && SHELL_EXTENSIONS.includes(path36.posix.extname(target))) {
       return true;
     }
     const steps = segments.filter((segment) => !segment.includes("$"));
-    return path35.posix.join(path35.posix.dirname(importer), ...steps, base) === target;
+    return path36.posix.join(path36.posix.dirname(importer), ...steps, base) === target;
   });
 };
 var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
@@ -33172,12 +33209,12 @@ var runsModule = (text, target) => new RegExp(
 ).test(text.replaceAll(VARIABLE_ROOT, ""));
 var namesFile = (text, importer, target) => {
   if (PATH_LIST.test(importer)) return false;
-  if (isModulePath(target) && path35.posix.extname(importer) === ".md") {
+  if (isModulePath(target) && path36.posix.extname(importer) === ".md") {
     return runsModule(text, target);
   }
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target)) return true;
-  const base = path35.posix.basename(target);
-  const extension = path35.posix.extname(base);
+  const base = path36.posix.basename(target);
+  const extension = path36.posix.extname(base);
   const stem = base.slice(0, base.length - extension.length);
   const isModule = isModulePath(target);
   const isShared = SHARED_STEMS.includes(stem);
@@ -33189,7 +33226,7 @@ var namesFile = (text, importer, target) => {
     return true;
   }
   if (isShared) {
-    const parent = path35.posix.basename(path35.posix.dirname(target));
+    const parent = path36.posix.basename(path36.posix.dirname(target));
     return !isModule && hasWord(text, `${parent}/${base}`);
   }
   return !isModule && namesBase(text, importer, target);
@@ -33225,30 +33262,6 @@ var isCallerTest = (context, test, { anchors, text }) => (isTestFile(test) || te
   return moduleText !== void 0 && anchors.some((anchor2) => namesFile(moduleText, module, anchor2));
 });
 var isFollowThrough = (context, file2, facts) => isWikiFollowThrough(context, file2, facts) || isCallerTest(context, file2, facts);
-
-// src/audit/fix-generated.ts
-import path36 from "node:path";
-var generatedPaths2 = (context, paths) => {
-  if (paths.length === 0) return [];
-  const looked = git(
-    context,
-    "check-attr",
-    "-z",
-    "linguist-generated",
-    "--",
-    ...paths
-  );
-  if (looked.exitCode !== 0) return [];
-  const fields = looked.stdout.split("\0");
-  return paths.filter(
-    (file2) => fields.some(
-      (field2, index) => index % 3 === 0 && field2 === file2 && ["set", "true"].includes(fields[index + 2] ?? "")
-    )
-  );
-};
-var isRebuiltBy = (bundle, sources) => sources.some(
-  (source) => source.startsWith(`${path36.posix.dirname(bundle)}/src/`)
-);
 
 // src/audit/fix-renames.ts
 import path37 from "node:path";
@@ -33644,7 +33657,7 @@ var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
     ])
   ];
   const attribution = attribute(session, targets, fileless);
-  const generated = session.context.isMaintainerRepo ? generatedPaths2(
+  const generated = session.context.isMaintainerRepo ? generatedPaths(
     session.context,
     paths.filter((file2) => !isRoundShared(session, file2))
   ) : [];
@@ -33783,7 +33796,7 @@ var planDrop = (session, targets, overrun) => {
   };
   const reverted = grow();
   const stray = strayPaths(session);
-  const isKeptCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding));
+  const isKeptCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding) && isFixed(finding));
   const isSeparable = ![...own2, ...stray].some(
     (file2) => overrun.claimedBy(file2).length === 0 && isKeptCovered(file2)
   ) && shared.every((file2) => {
@@ -33791,17 +33804,16 @@ var planDrop = (session, targets, overrun) => {
     return claimants.length > 0 && !claimants.some(isDropped);
   }) && !reverted.some(isKeptCovered);
   if (!isSeparable) return void 0;
-  const keptPaths = own2.filter((file2) => !reverted.includes(file2));
+  const keptPaths = attributed.filter((file2) => !reverted.includes(file2));
   return {
     chained: new Set(
       [...dropped].filter((finding) => !overrunning.has(finding))
     ),
     dropped,
-    // A bundle a reverted source rebuilds holds the dropped fix's compiled
-    // code, so the gate must not run on it even when a kept source shares it.
-    generated: generated.filter(
-      (bundle) => isRebuiltBy(bundle, reverted) || !isRebuiltBy(bundle, keptPaths)
-    ),
+    // The fix gate rebuilds the bundles when a kept path is one of their
+    // inputs, which takes the dropped fix's compiled code out of them;
+    // otherwise nothing rebuilds them, so they go back to HEAD.
+    generated: keptPaths.some(isCliBundleInput) ? [] : generated,
     reverted,
     stray
   };
@@ -33837,8 +33849,8 @@ var dropOverBudget = (session, targets, options = {}) => {
   }
   session.dropped = {
     findings: [...session.dropped?.findings ?? [], ...drop.dropped],
-    // The stray files too: a repair that makes one again remakes the drop.
-    paths: [...session.dropped?.paths ?? [], ...drop.reverted, ...drop.stray]
+    paths: [...session.dropped?.paths ?? [], ...drop.reverted],
+    stray: [...session.dropped?.stray ?? [], ...drop.stray]
   };
   noteDropped(session, drop);
   logEvent(session.context, {
@@ -33852,11 +33864,15 @@ var dropOverBudget = (session, targets, options = {}) => {
   return kept;
 };
 var refuseRemadeDrops = (session) => {
-  const paths = session.dropped?.paths ?? [];
-  if (paths.length === 0) return;
+  const { paths = [], stray = [] } = session.dropped ?? {};
+  if (paths.length === 0 && stray.length === 0) return;
   const { tracked: tracked2, untracked } = listChanges(session);
   const changed2 = /* @__PURE__ */ new Set([...tracked2, ...untracked]);
-  const remade = paths.filter((file2) => changed2.has(file2));
+  const declared = new Set(declaredPaths(session));
+  const remade = [
+    ...paths.filter((file2) => changed2.has(file2)),
+    ...stray.filter((file2) => changed2.has(file2) && declared.has(file2))
+  ];
   if (remade.length > 0) {
     const overran = (session.dropped?.findings ?? []).filter(
       (finding) => finding.outcome === "scope-exceeded"

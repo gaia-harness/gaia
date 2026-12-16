@@ -50,7 +50,12 @@ export type FixSession = {
   dispositionsFile: string;
   dispositionsSha: string;
   /** The findings whose fixes a drop took out, and the paths it put back to HEAD. */
-  dropped?: {findings: Finding[]; paths: string[]};
+  dropped?: {
+    findings: Finding[];
+    paths: string[];
+    /** The undeclared untracked files a drop deleted. */
+    stray: string[];
+  };
   /** The round's opening prompt, sent again while no session exists. */
   fixerPrompt: string;
   /** The fixer's session id, for its continuations. */

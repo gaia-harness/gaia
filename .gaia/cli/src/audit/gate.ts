@@ -6,6 +6,7 @@
  */
 import path from 'node:path';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
+import {isCliBundleInput} from './fix-generated.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -43,6 +44,17 @@ export const valueSetsStep: GateStep = {
   args: ['value-sets'],
   command: '.gaia/cli/gaia',
   name: 'value-sets',
+  timeoutSeconds: 300,
+};
+
+/**
+ * Rebuilds the committed CLI bundles in the maintainer repository, so the
+ * steps after it run the code the commit will hold.
+ */
+export const cliBundleStep: GateStep = {
+  args: ['-C', '.gaia/cli', 'bundle'],
+  command: 'pnpm',
+  name: 'cli-bundle',
   timeoutSeconds: 300,
 };
 
@@ -263,14 +275,23 @@ const tierSteps = (
     context.isMaintainerRepo && hasDelta ?
       [...(manifestStep ? [manifestStep()] : []), ...harnessSteps]
     : [];
+  // Ahead of value sets, which runs a bundle too. A failed build fails the
+  // gate like any step, so a repair sees it.
+  const isRebuildingBundles =
+    context.isMaintainerRepo &&
+    (paths === undefined || paths.some(isCliBundleInput));
+  const leadSteps = [
+    ...(isRebuildingBundles ? [cliBundleStep] : []),
+    valueSetsStep,
+  ];
 
   // The harness round covers shell and hook files no frontend pattern
   // selects, so it runs on any non-empty maintainer delta.
-  if (!isAffecting) return [valueSetsStep, ...maintainerSteps()];
+  if (!isAffecting) return [...leadSteps, ...maintainerSteps()];
 
   // The harness round runs ahead of typecheck, lint and unit: it is cheaper;
   // its header in .gaia/tests/verify-harness.sh lists what it runs.
-  return [valueSetsStep, ...maintainerSteps(), ...fixTierSteps];
+  return [...leadSteps, ...maintainerSteps(), ...fixTierSteps];
 };
 
 /** Runs `steps` in order, logging each, and stops at the first that fails. */

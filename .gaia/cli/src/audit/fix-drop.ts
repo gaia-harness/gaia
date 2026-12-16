@@ -12,7 +12,7 @@ import {isRoundShared} from './fix-attribution.js';
 import type {BudgetOverrun} from './fix-budget.js';
 import {assessFixBudget, noteTooWide} from './fix-budget.js';
 import {findingClass} from './fix-commit.js';
-import {isRebuiltBy} from './fix-generated.js';
+import {isCliBundleInput} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
@@ -29,7 +29,7 @@ type Drop = {
   /** Kept findings dropped only because their entries list a reverted path. */
   chained: ReadonlySet<Finding>;
   dropped: ReadonlySet<Finding>;
-  /** The CLI bundles a reverted source or no kept source rebuilds, so they go back to HEAD. */
+  /** The CLI bundles, when no kept path rebuilds them, so they go back to HEAD. */
   generated: readonly string[];
   reverted: readonly string[];
   /** The untracked files the fixer declared nowhere, which none commits. */
@@ -75,8 +75,9 @@ const strayPaths = (session: FixSession): string[] => {
  * an overrun no finding claims among several; a round-shared path a dropped
  * finding may have changed; or a reverted path, a path no entry lists or an
  * untracked file the fixer declared nowhere, that a kept finding's budget
- * reaches, since either fix may have made it. The CLI bundles are no
- * finding's: the pre-commit hook rebuilds them from the kept sources.
+ * reaches when its entry is `fixed`, since either fix may have made it. The
+ * CLI bundles are no finding's: the fix gate rebuilds them from the kept
+ * sources.
  */
 const planDrop = (
   session: FixSession,
@@ -141,8 +142,12 @@ const planDrop = (
   const reverted = grow();
 
   const stray = strayPaths(session);
+  // Only a kept fix can lose work to a path going back: a dispute or a
+  // cannot_fix is settled on its entry, whatever the tree holds.
   const isKeptCovered = (file: string): boolean =>
-    overrun.coveredBy(file).some((finding) => !isDropped(finding));
+    overrun
+      .coveredBy(file)
+      .some((finding) => !isDropped(finding) && isFixed(finding));
 
   const isSeparable =
     ![...own, ...stray].some(
@@ -157,19 +162,17 @@ const planDrop = (
 
   if (!isSeparable) return undefined;
 
-  const keptPaths = own.filter((file) => !reverted.includes(file));
+  const keptPaths = attributed.filter((file) => !reverted.includes(file));
 
   return {
     chained: new Set(
       [...dropped].filter((finding) => !overrunning.has(finding))
     ),
     dropped,
-    // A bundle a reverted source rebuilds holds the dropped fix's compiled
-    // code, so the gate must not run on it even when a kept source shares it.
-    generated: generated.filter(
-      (bundle) =>
-        isRebuiltBy(bundle, reverted) || !isRebuiltBy(bundle, keptPaths)
-    ),
+    // The fix gate rebuilds the bundles when a kept path is one of their
+    // inputs, which takes the dropped fix's compiled code out of them;
+    // otherwise nothing rebuilds them, so they go back to HEAD.
+    generated: keptPaths.some(isCliBundleInput) ? [] : generated,
     reverted,
     stray,
   };
@@ -242,8 +245,8 @@ export const dropOverBudget = (
 
   session.dropped = {
     findings: [...(session.dropped?.findings ?? []), ...drop.dropped],
-    // The stray files too: a repair that makes one again remakes the drop.
-    paths: [...(session.dropped?.paths ?? []), ...drop.reverted, ...drop.stray],
+    paths: [...(session.dropped?.paths ?? []), ...drop.reverted],
+    stray: [...(session.dropped?.stray ?? []), ...drop.stray],
   };
   noteDropped(session, drop);
   logEvent(session.context, {
@@ -265,13 +268,19 @@ export const dropOverBudget = (
  * a kept finding instead.
  */
 export const refuseRemadeDrops = (session: FixSession): void => {
-  const paths = session.dropped?.paths ?? [];
+  const {paths = [], stray = []} = session.dropped ?? {};
 
-  if (paths.length === 0) return;
+  if (paths.length === 0 && stray.length === 0) return;
 
   const {tracked, untracked} = listChanges(session);
   const changed = new Set([...tracked, ...untracked]);
-  const remade = paths.filter((file) => changed.has(file));
+  // A stray made again commits only once a result declares it; undeclared,
+  // it may be a gate step's own output, such as a test's new snapshot.
+  const declared = new Set(declaredPaths(session));
+  const remade = [
+    ...paths.filter((file) => changed.has(file)),
+    ...stray.filter((file) => changed.has(file) && declared.has(file)),
+  ];
 
   if (remade.length > 0) {
     // Only the findings the overrun dropped: a chained one stays open.
