@@ -27,6 +27,7 @@ import {
   scopeDiffArguments,
   showsBinary,
 } from '../audit/review-scope.js';
+import {runRoute} from '../audit/run-route.js';
 import {markSecuritySeen} from '../audit/security-seen.js';
 import {recordRoutes} from '../audit/state.js';
 import type {NarrowPlan} from '../audit/tier.js';
@@ -74,11 +75,13 @@ export const measuredRunSchema = z
   })
   .transform((run) => ({
     ...run,
-    // A loop run runs every stage the specialist route runs, so it replays as one.
-    isSpecialist: run.route.some(
-      (route) => route === 'loop' || route === 'specialist'
-    ),
     lastFixHead: run.fixes.findLast((fix) => fix.outcome === 'committed')?.head,
+    // A loop run narrows only from a loop seed, so it never replays as a
+    // specialist one.
+    route: runRoute({
+      isLoop: run.route.includes('loop'),
+      isSpecialist: run.route.includes('specialist'),
+    }),
   }));
 
 type MeasuredRun = z.infer<typeof measuredRunSchema>;
@@ -116,7 +119,7 @@ const synthesizedRecord = (
   reason: run.verdict,
   reviewed: !hasSecurity,
   reviewed_head: scopeRuleSeeds[rule](run),
-  route: run.isSpecialist ? 'specialist' : 'default',
+  route: run.route,
   route_reason: 'replayed',
   schema: 1,
   tier: 'full',
@@ -321,9 +324,9 @@ export const recordTapes = ({
       const tape: RunTape = {
         base: run.base,
         head: run.head,
-        isSpecialist: run.isSpecialist,
         n: run.n,
         pr: run.pr,
+        route: run.route,
         ...(securityRuns !== undefined && typeof recordedTier === 'string' ?
           {recordedTier}
         : {}),

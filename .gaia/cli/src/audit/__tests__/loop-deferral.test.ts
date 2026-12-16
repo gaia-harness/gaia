@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import path from 'node:path';
 import {numberStopping} from '../accept.js';
+import {FixAbandoned} from '../fix-abandoned.js';
 import {routeUnfixable} from '../fix-routing.js';
 import type {FixOutcome} from '../fix.js';
 import type {MinorRuling} from '../judge-minors.js';
@@ -129,6 +130,7 @@ const harness = (script: Script): Harness => {
 };
 
 const MINOR = {severity: 'Minor'} as const;
+const RAISED_CATEGORY = 'robustness';
 const MAJOR = {severity: 'Major'} as const;
 
 const ENFORCED = '.gaia/scripts/enforced.sh';
@@ -370,6 +372,62 @@ const writeParkedRecord = (
   );
 };
 
+// The fixes `isAbandoned` picks go past their budget and do not separate.
+const abandonWhen = (
+  run: Harness,
+  isAbandoned: (label: string, findings: readonly Finding[]) => boolean,
+  head: string
+): void => {
+  const {runFix} = run.steps;
+
+  run.steps.runFix = async (context, label, findings) => {
+    if (!isAbandoned(label, findings)) return runFix(context, label, findings);
+
+    run.log.push(`abandon ${label}`);
+
+    return {
+      abandoned: new FixAbandoned('fix budget', 'past its budget'),
+      after: head,
+      before: head,
+      heldOut: [],
+      isCommitted: false,
+    };
+  };
+};
+
+describe('a round with a Critical or Major and an authored Minor', () => {
+  test("an abandoned fix of the Minor keeps the Major's fix and the bound going", async () => {
+    const run = harness({reviews: {review: [MAJOR, MINOR]}});
+
+    abandonWhen(
+      run,
+      (_label, findings) =>
+        findings.some((entry) => entry.severity === 'Minor'),
+      'c1'
+    );
+    await stopOf(run);
+
+    expect(run.log.slice(0, 4)).toEqual([
+      'review review',
+      'fix review review#1',
+      'abandon review-minors',
+      'review fix-review-1',
+    ]);
+    expect(byId(run.context, 'review#1')?.outcome).toBe('fixed');
+  });
+
+  test('an abandoned fix of the Major leaves the Minor for a later round', async () => {
+    const run = harness({reviews: {review: [MAJOR, MINOR]}});
+
+    abandonWhen(run, (label) => label === 'review', 'c0');
+    await stopOf(run);
+
+    expect(run.log).not.toContain('fix review-minors review#2');
+    expect(run.log).not.toContain('review fix-review-1');
+    expect(run.log).toContain('fix pr-review review#2');
+  });
+});
+
 describe("an accepted park's rerun in the full loop", () => {
   test('fixes the authored Minors the parked run left unfixed, never one a person accepted', async () => {
     const run = harness({});
@@ -417,6 +475,258 @@ describe("an accepted park's rerun in the full loop", () => {
     expect(byId(run.context, 'review#2')?.outcome).toBe('fixed');
     expect(byId(run.context, 'review#1')).toBeUndefined();
     expect(byId(run.context, 'review#3')).toBeUndefined();
+  });
+
+  test("hands the fixer a carried Minor's failure scenario, category and earlier fixer notes", async () => {
+    const run = harness({});
+    const handed: Finding[] = [];
+    const {runFix} = run.steps;
+
+    run.steps.runFix = async (context, label, findings) => {
+      handed.push(
+        ...findings.map((entry) => ({...entry, notes: [...entry.notes]}))
+      );
+
+      return runFix(context, label, findings);
+    };
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        category: 'robustness',
+        failure_scenario: 'an empty list throws',
+        file: 'src/a.ts',
+        id: 'review#2',
+        line: 3,
+        notes: ['cannot_fix: needs a schema change'],
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'left unfixed',
+      },
+    ]);
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(handed).toMatchObject([
+      {
+        category: 'robustness',
+        failureScenario: 'an empty list throws',
+        id: 'review#2',
+        notes: [
+          'cannot_fix: needs a schema change',
+          'carried from the parked run at this head',
+        ],
+      },
+    ]);
+  });
+
+  test('parks on a carried Minor this run left standing with no fixer note of its own, never judging it on an earlier one', async () => {
+    const run = harness({judgeMinors: {'review#2': 'defer-design'}});
+
+    run.steps.runFix = async (_context, label, findings) => {
+      run.log.push(
+        `fix ${label} ${findings.map((entry) => entry.id).join(',')}`
+      );
+
+      for (const entry of findings) entry.outcome = 'recorded';
+
+      return {after: 'c0', before: 'c0', heldOut: [], isCommitted: false};
+    };
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        file: 'src/a.ts',
+        id: 'review#2',
+        line: 3,
+        notes: ['cannot_fix: needs a schema change'],
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'left unfixed',
+      },
+    ]);
+
+    const stopped = await runLoopStagesAfterAcceptedPark(
+      run.context,
+      run.steps
+    ).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+
+    expect(stopped).toBeInstanceOf(AuditStop);
+    expect(run.log).not.toContain('judge minors review#2');
+    expect(byId(run.context, 'review#2')?.outcome).toBe('recorded');
+  });
+
+  test.each([
+    {
+      fixed: 'review#2',
+      isFolded: true,
+      line: 3,
+      name: 'folds a PR-review Minor with the same line and summary into the carried one',
+    },
+    {
+      fixed: 'review#2',
+      isDeferred: true,
+      isFolded: true,
+      line: 3,
+      name: 'folds a PR-review Minor into a carried deferred one and fixes it',
+    },
+    {
+      fixed: 'pr-review#1,review#2',
+      isFolded: false,
+      line: 9,
+      name: 'keeps a PR-review Minor on another line as its own entry',
+    },
+    {
+      fixed: 'pr-review#1,review#2',
+      isFolded: false,
+      line: 3,
+      name: 'keeps another defect on the same line as its own entry',
+      summary: 'an unescaped pattern',
+    },
+    {
+      fixed: 'review#2',
+      isFolded: false,
+      isSecurity: true,
+      line: 3,
+      name: 'keeps a security raise on the same line as its own entry',
+    },
+  ])(
+    '$name',
+    async ({
+      fixed,
+      isDeferred = false,
+      isFolded,
+      isSecurity = false,
+      line,
+      summary = 'left unfixed',
+    }) => {
+      const run = harness({});
+      const raisedAt = 'b'.repeat(40);
+
+      run.steps.runPrReview = async (context) => {
+        const raised = finding({
+          ...MINOR,
+          category: RAISED_CATEGORY,
+          failureScenario: 'an empty list throws',
+          id: 'pr-review#1',
+          isSecurity,
+          line,
+          raisedAt,
+          source: 'pr-review',
+          summary,
+        });
+
+        context.state.findings.push(raised);
+
+        return [raised];
+      };
+      run.context.preAuditHead = PARKED_HEAD;
+      writeParkedRecord(run, [
+        {
+          file: 'src/a.ts',
+          id: 'review#2',
+          line: 3,
+          ...(isDeferred ?
+            {deferral: {by: 'judge', criterion: 2}, outcome: 'deferred'}
+          : {outcome: 'recorded'}),
+          raised_at: raisedAt,
+          severity: 'Minor',
+          summary: 'left unfixed',
+        },
+      ]);
+
+      await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+      expect(byId(run.context, 'pr-review#1') === undefined).toBe(isFolded);
+      expect(byId(run.context, 'review#2')?.category).toBe(
+        isFolded ? RAISED_CATEGORY : 'defect'
+      );
+      expect(run.log).toContain(`fix pr-review ${fixed}`);
+      expect(byId(run.context, 'review#2')).not.toHaveProperty('deferral');
+    }
+  );
+
+  test("folds the PR review's raise into an unauthored carried deferred Minor, which stays deferred", async () => {
+    const run = harness({});
+    const raisedAt = 'b'.repeat(40);
+
+    run.steps.authoredLines = () => isNoFindingAuthored;
+
+    run.steps.runPrReview = async (context) => {
+      const raised = finding({
+        ...MINOR,
+        id: 'pr-review#1',
+        line: 3,
+        raisedAt,
+        source: 'pr-review',
+        summary: 'needs a design call',
+      });
+
+      context.state.findings.push(raised);
+
+      return [raised];
+    };
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        deferral: {by: 'judge', criterion: 2},
+        file: 'src/a.ts',
+        id: 'review#2',
+        line: 3,
+        outcome: 'deferred',
+        raised_at: raisedAt,
+        severity: 'Minor',
+        summary: 'needs a design call',
+      },
+    ]);
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(byId(run.context, 'review#2')).toMatchObject({
+      deferral: {by: 'judge', criterion: 2},
+      outcome: 'deferred',
+    });
+    expect(byId(run.context, 'pr-review#1')).toBeUndefined();
+  });
+
+  test('fixes a PR-review raise of a carried deferred prose-check Minor in place of it', async () => {
+    const run = harness({});
+    const raisedAt = 'b'.repeat(40);
+
+    run.steps.runPrReview = async (context) => {
+      const raised = finding({
+        ...MINOR,
+        id: 'pr-review#1',
+        line: 3,
+        raisedAt,
+        source: 'pr-review',
+        summary: 'a stale sentence',
+      });
+
+      context.state.findings.push(raised);
+
+      return [raised];
+    };
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        deferral: {by: 'driver', criterion: 4},
+        file: 'src/a.ts',
+        id: 'prose-check#1',
+        line: 3,
+        outcome: 'deferred',
+        raised_at: raisedAt,
+        severity: 'Minor',
+        summary: 'a stale sentence',
+      },
+    ]);
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(run.log).toContain('fix pr-review pr-review#1');
+    expect(byId(run.context, 'pr-review#1')?.outcome).toBe('fixed');
+    expect(byId(run.context, 'prose-check#1')).toBeUndefined();
   });
 
   test('keeps a deferred Minor deferred under the criterion its record kept', async () => {

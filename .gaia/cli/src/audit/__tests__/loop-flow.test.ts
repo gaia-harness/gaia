@@ -238,8 +238,8 @@ describe('an authored Minor in the full loop', () => {
   }>([
     {
       expected: {outcome: 'fixed'},
-      logged: ['fix review review#1,review#2'],
-      name: 'raised by the review rides its fix',
+      logged: ['fix review review#1', 'fix review-minors review#2'],
+      name: "raised by the review is fixed after the round's Critical and Major, in its own fix",
       script: {reviews: {review: [MAJOR, MINOR]}},
       target: 'review#2',
     },

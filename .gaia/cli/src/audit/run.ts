@@ -37,7 +37,7 @@ import {
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
 import {AuditStop} from './model.js';
-import {isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {foldReRaised, isKeptDeferred, parkedMinors} from './parked-minors.js';
 import {proseBudget} from './prose-check.js';
 import {isCarriedJudged} from './re-report.js';
 import {firstReviewRange, fixReviewRange} from './scoped-review.js';
@@ -71,6 +71,42 @@ export const fixAndHold = async (
   flow.heldOut.push(...fix.heldOut);
 
   return fix;
+};
+
+/**
+ * One round's fix. In the full loop an authored Minor goes in its own fix after
+ * the round's Critical and Major one, so an overrun of a Minor's scope budget
+ * that does not separate abandons only the Minors' fix. When the first fix is
+ * abandoned the bound stops on that abandon as it would with no Minors in the
+ * round: the PR review's fix retries them, and one left at that fix parks.
+ */
+const fixRound = async (
+  flow: Flow,
+  label: string,
+  findings: readonly Finding[]
+): Promise<FixOutcome> => {
+  const minors = authoredOpenMinors(flow.context, findings);
+  const rest = findings.filter((finding) => !minors.includes(finding));
+
+  if (minors.length === 0 || confirmedFindings(rest).length === 0) {
+    return fixAndHold(flow, label, findings);
+  }
+
+  const first = await fixAndHold(flow, label, rest);
+
+  if (first.abandoned !== undefined) return first;
+
+  const second = await fixAndHold(flow, `${label}-minors`, minors);
+
+  if (!first.isCommitted) return second;
+
+  return second.isCommitted ?
+      {
+        ...second,
+        before: first.before,
+        heldOut: [...first.heldOut, ...second.heldOut],
+      }
+    : {...first, heldOut: [...first.heldOut, ...second.heldOut]};
 };
 
 // The findings no earlier run already judged worth fixing.
@@ -279,7 +315,7 @@ const fixReview = async (
     return undefined;
   }
 
-  return fixAndHold(flow, step, [
+  return fixRound(flow, step, [
     ...new Set([
       ...confirmedForRepair(context, context.state.findings),
       ...leftOpen,
@@ -297,7 +333,7 @@ const boundedFix = async (
   bound: Bound
 ): Promise<void> => {
   const {label, maximumFixReviews} = bound;
-  let fix: FixOutcome | undefined = await fixAndHold(
+  let fix: FixOutcome | undefined = await fixRound(
     flow,
     label,
     openFindings(withoutReportedSiblings(flow.context, findings))
@@ -349,9 +385,15 @@ export const prReviewPath = async (
   carried: readonly Finding[] = []
 ): Promise<void> => {
   const {context, steps} = flow;
-  const {found, unchallenged} = await withReopened(context, async () =>
+  const reviewed = await withReopened(context, async () =>
     steps.runPrReview(context)
   );
+  const folded = foldReRaised(context, reviewed.found, carried);
+  const isKept = (finding: Finding): boolean => !folded.has(finding);
+  const found = reviewed.found.filter(isKept);
+  const unchallenged = reviewed.unchallenged.filter(isKept);
+
+  context.state.findings = context.state.findings.filter(isKept);
 
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = 'recorded';
@@ -505,7 +547,9 @@ export const runStagesAfterAcceptedPark = async (
   logEvent(context, {kind: 'route', route: 'specialist'});
   // A full loop's park leaves deferred findings, tracked work this run keeps.
   context.state.findings.push(
-    ...parkedMinors(context).filter(isKeptDeferred(context))
+    ...parkedMinors(context).filter(
+      isKeptDeferred(context.state.everyAccept ?? [])
+    )
   );
 
   await prReviewPath(flow);

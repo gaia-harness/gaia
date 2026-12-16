@@ -77,11 +77,11 @@ Each tally emits one batch, never the whole population. Report `remaining_count`
 
 For each candidate present: its canonical disposition (accept, defer or waive), its failure mode, its cited path and line, its resolved line text, and its resolution class.
 
-A candidate whose resolution is `gone` is labelled a likely-already-fixed dismiss candidate and still requires a human disposition; content vanishing is evidence of a fix, not proof of one, so it is never applied unattended. A candidate carrying a `previously_promoted_issue` is labelled as previously promoted to that issue, which closed as completed, and dismiss is presented as the default disposition for it.
+A candidate whose resolution is `gone` is labelled likely already fixed and, unless it is a `defer` one, a dismiss candidate; it still requires a human disposition; content vanishing is evidence of a fix, not proof of one, so it is never applied unattended. A candidate carrying a `previously_promoted_issue` is labelled as previously promoted to that issue, which closed as completed, and dismiss is presented as the default disposition for it unless it is a `defer` candidate.
 
 ## The three arms
 
-State the default posture explicitly before offering them: dismiss or keep is the default, and promotion is the exception that needs a reason. Offer the arms for each candidate as one `AskUserQuestion` (header `Residual`) with the options `Dismiss`, `Keep` and `Promote`, the arm the evidence supports leading and marked ` (Recommended)`; that is `Dismiss` for a `gone` or previously promoted candidate, otherwise `Promote` for a `defer` candidate (tracked work the audit deferred), and never `Promote` without a reason stated in its description. Promoting freely grows the backlog instead of draining it.
+State the default posture explicitly before offering them: for any candidate but a `defer` one, dismiss or keep is the default, and promotion is the exception that needs a reason. A `defer` candidate is tracked work the audit deferred, so promotion is its default and dismissing it needs a reason the human states. Offer the arms for each candidate as one `AskUserQuestion` (header `Residual`) with the options `Dismiss`, `Keep` and `Promote`, the arm the evidence supports leading and marked ` (Recommended)`; that is `Promote` for a `defer` candidate, otherwise `Dismiss` for a `gone` or previously promoted candidate, and never `Promote` without a reason stated in its description. Promoting freely grows the backlog instead of draining it.
 
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: before recommending an arm for a residual on a harness path, Read `.claude/maintainers/harness-triage-threshold.md`; never promote a residual it waives.
@@ -104,7 +104,9 @@ When the recipe refuses to file because the key matches one of its own dedup arm
 
 ### Dismiss
 
-The safe arm, and the default. It may be offered in a batch, bounded by the batch size, and the batch takes an explicit confirmation that lists every entry it will dismiss before anything is appended, asked as an `AskUserQuestion` (header `Dismiss all`): `Dismiss them all (Recommended)` or `Review them one at a time`. Each dismissal appends one `dismissed` record.
+The safe arm, and the default for any candidate but a `defer` one. It may be offered in a batch of the batch's non-`defer` candidates, bounded by the batch size, and the batch takes an explicit confirmation that lists every entry it will dismiss before anything is appended, asked as an `AskUserQuestion` (header `Dismiss all`): `Dismiss them all (Recommended)` or `Review them one at a time`. Each dismissal appends one `dismissed` record.
+
+Dismissing a `defer` candidate drops tracked work from tracking, so dismiss one only on a reason the human states, which becomes its record's reason.
 
 ### Keep
 

@@ -2,7 +2,7 @@
 import path from 'node:path';
 import type {RecordFinding} from './record.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {isFixerNote, logEvent} from './state.js';
 import {git} from './step-helpers.js';
 
 /** A scoped review's two inputs, written into the audit folder. */
@@ -144,12 +144,21 @@ const writeScopeFiles = (
   );
 
   context.effects.writeFile(contextFile, content);
-  // The raise head is the driver's, for reading authorship: a reviewer is
-  // handed the findings without it.
+  // The raise head (for reading authorship), category, scenario and fixer notes
+  // are the driver's, kept in the record for a later run: a reviewer is handed
+  // the findings without them.
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(
-      priorFindings.map(({raised_at: _raisedAt, ...finding}) => finding),
+      priorFindings.map(
+        ({
+          category: _category,
+          failure_scenario: _failureScenario,
+          notes: _notes,
+          raised_at: _raisedAt,
+          ...finding
+        }) => finding
+      ),
       null,
       2
     )}\n`
@@ -249,34 +258,44 @@ export const writeWholeRangeScope = (
 });
 
 const toRecordFinding = ({
+  category,
   deferral,
+  failureScenario,
   file,
   id,
   isCarriedChallenged,
   isChallenged,
   isSibling,
   line,
+  notes,
   outcome,
   raisedAt,
   severity,
   source,
   summary,
-}: Finding): RecordFinding => ({
-  ...(isChallenged !== true && isCarriedChallenged !== true ?
-    {}
-  : {challenged: true}),
-  ...(deferral === undefined ?
-    {}
-  : {deferral: {by: deferral.by, criterion: deferral.criterion}}),
-  file,
-  id,
-  ...(line === undefined ? {} : {line}),
-  outcome,
-  ...(raisedAt === undefined ? {} : {raised_at: raisedAt}),
-  severity,
-  ...(isSibling === true || source === 'sibling' ? {sibling: true} : {}),
-  summary,
-});
+}: Finding): RecordFinding => {
+  const fixerNotes = notes.filter(isFixerNote);
+
+  return {
+    category,
+    ...(isChallenged !== true && isCarriedChallenged !== true ?
+      {}
+    : {challenged: true}),
+    ...(deferral === undefined ?
+      {}
+    : {deferral: {by: deferral.by, criterion: deferral.criterion}}),
+    ...(failureScenario === '' ? {} : {failure_scenario: failureScenario}),
+    file,
+    id,
+    ...(line === undefined ? {} : {line}),
+    ...(fixerNotes.length === 0 ? {} : {notes: fixerNotes}),
+    outcome,
+    ...(raisedAt === undefined ? {} : {raised_at: raisedAt}),
+    severity,
+    ...(isSibling === true || source === 'sibling' ? {sibling: true} : {}),
+    summary,
+  };
+};
 
 /**
  * A finding a scoped review re-checks, with the id the review echoes on a

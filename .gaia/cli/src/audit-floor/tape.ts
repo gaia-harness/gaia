@@ -11,12 +11,13 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {auditRecordSchema} from '../audit/record.js';
+import {runRoutes} from '../audit/run-route.js';
 import {securityRecordName} from '../audit/security-record.js';
 import {securitySeenName} from '../audit/security-seen.js';
 import type {FlowContext} from '../audit/state.js';
 import {parseJson} from '../audit/step-helpers.js';
 import {planTier} from '../audit/tier.js';
-import type {TierPlan} from '../audit/tier.js';
+import type {RunRoute, TierPlan} from '../audit/tier.js';
 import type {ProcessResult} from '../util/run-process.js';
 
 /** The fixed paths a replayed run's context names; a recording maps them to real ones. */
@@ -64,7 +65,6 @@ export type Tape = z.infer<typeof tapeSchema>;
 export const runTapeSchema = z.object({
   base: z.string(),
   head: z.string(),
-  isSpecialist: z.boolean(),
   n: z.number().int().min(2),
   pr: z.number().int().positive(),
   /**
@@ -73,6 +73,7 @@ export const runTapeSchema = z.object({
    * requests that history forced full.
    */
   recordedTier: z.string().optional(),
+  route: z.literal(runRoutes),
   rules: z.record(z.string(), tapeSchema),
   run: z.string(),
 });
@@ -235,7 +236,7 @@ const noteInlineScript = (
  * answering every question; recording and replaying both plan through here.
  */
 export const planReplayRun = (
-  {base, isSpecialist, pr}: {base: string; isSpecialist: boolean; pr: number},
+  {base, pr, route}: {base: string; pr: number; route: RunRoute},
   effects: Effects
 ): TierPlan =>
   planTier(
@@ -249,7 +250,7 @@ export const planReplayRun = (
       root: REPLAY_ROOTS.root,
       runFolder: REPLAY_ROOTS.run,
     } as unknown as FlowContext,
-    {driver: REPLAY_DRIVER, route: isSpecialist ? 'specialist' : 'default'}
+    {driver: REPLAY_DRIVER, route}
   );
 
 const refuse = (name: string): never => {

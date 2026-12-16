@@ -28293,6 +28293,8 @@ var timeStage = async (context, name, run84) => {
     });
   }
 };
+var isPolishReason = (reason) => /^polish\b/i.test(reason);
+var isFixerNote = (note) => note.startsWith("cannot_fix:") || note.startsWith("dispute:") || isPolishReason(note);
 
 // src/audit/supervise.ts
 var DEADLINE_EXIT_CODE = 124;
@@ -29262,6 +29264,7 @@ var recordedCriteria = {
   5: true
 };
 var recordFindingSchema = external_exports.strictObject({
+  category: external_exports.string().optional(),
   /** A challenger ruled on it, so a re-report of its fix is not challenged again. */
   challenged: external_exports.boolean().optional(),
   /** Why a `deferred` one was deferred; older records carry none. */
@@ -29273,9 +29276,12 @@ var recordFindingSchema = external_exports.strictObject({
       (value) => typeof value === "number" && Object.hasOwn(recordedCriteria, value)
     )
   }).optional(),
+  failure_scenario: external_exports.string().optional(),
   file: external_exports.string(),
   id: external_exports.string().optional(),
   line: external_exports.number().int().optional(),
+  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which, in a `--loop` run, a carried finding's next fix and the judge read. */
+  notes: external_exports.array(external_exports.string()).optional(),
   outcome: external_exports.literal(findingOutcomes).optional(),
   /** The head `line` counts in; older records carry none. */
   raised_at: external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/).optional(),
@@ -30802,7 +30808,15 @@ var writeScopeFiles = (context, {
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(
-      priorFindings.map(({ raised_at: _raisedAt, ...finding }) => finding),
+      priorFindings.map(
+        ({
+          category: _category,
+          failure_scenario: _failureScenario,
+          notes: _notes,
+          raised_at: _raisedAt,
+          ...finding
+        }) => finding
+      ),
       null,
       2
     )}
@@ -30853,30 +30867,39 @@ var writeWholeRangeScope = (context, {
   isWholeRange: true
 });
 var toRecordFinding = ({
+  category,
   deferral,
+  failureScenario,
   file: file2,
   id,
   isCarriedChallenged,
   isChallenged,
   isSibling,
   line,
+  notes,
   outcome,
   raisedAt,
   severity,
   source,
   summary
-}) => ({
-  ...isChallenged !== true && isCarriedChallenged !== true ? {} : { challenged: true },
-  ...deferral === void 0 ? {} : { deferral: { by: deferral.by, criterion: deferral.criterion } },
-  file: file2,
-  id,
-  ...line === void 0 ? {} : { line },
-  outcome,
-  ...raisedAt === void 0 ? {} : { raised_at: raisedAt },
-  severity,
-  ...isSibling === true || source === "sibling" ? { sibling: true } : {},
-  summary
-});
+}) => {
+  const fixerNotes = notes.filter(isFixerNote);
+  return {
+    category,
+    ...isChallenged !== true && isCarriedChallenged !== true ? {} : { challenged: true },
+    ...deferral === void 0 ? {} : { deferral: { by: deferral.by, criterion: deferral.criterion } },
+    ...failureScenario === "" ? {} : { failure_scenario: failureScenario },
+    file: file2,
+    id,
+    ...line === void 0 ? {} : { line },
+    ...fixerNotes.length === 0 ? {} : { notes: fixerNotes },
+    outcome,
+    ...raisedAt === void 0 ? {} : { raised_at: raisedAt },
+    severity,
+    ...isSibling === true || source === "sibling" ? { sibling: true } : {},
+    summary
+  };
+};
 var isRecheckable = (finding) => !finding.isSecurity && (finding.outcome === "open" || finding.outcome === "fixed");
 var LEFT_STANDING = [
   "polish",
@@ -31003,16 +31026,26 @@ var carriedDeferral = ({
     reason: deferralCriterionText[deferral.criterion]
   }
 };
+var CARRIED_NOTE = "carried from ";
+var carriedNotes = (prior, from) => [...prior.notes ?? [], `${CARRIED_NOTE}${from}`];
+var keptForFix = (context, prior) => context.loop === void 0 ? {} : prior;
+var thisRunNotes = ({ notes }) => notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
+var settleDeferredAgain = (finding) => {
+  finding.outcome = "open";
+  delete finding.deferral;
+  finding.notes.push("deferred in an earlier run: settled again");
+};
 var adoptCarried = (context, entry, tracked2) => {
   const prior = carriedFindings(context).find(
     (finding2) => finding2.id === entry.id
   );
   if (prior?.id === void 0) return void 0;
   const trackedFile = trackedPath(prior.file, tracked2);
+  const kept = keptForFix(context, prior);
   const finding = {
     category: stringOrEmpty(entry.category) || "defect",
     ...carriedDeferral(prior),
-    failureScenario: stringOrEmpty(entry.failure_scenario),
+    failureScenario: stringOrEmpty(entry.failure_scenario) || (kept.failure_scenario ?? ""),
     file: prior.file,
     ...trackedFile === void 0 ? {} : { trackedFile },
     id: prior.id,
@@ -31020,7 +31053,7 @@ var adoptCarried = (context, entry, tracked2) => {
     ...prior.challenged === true ? { isCarriedChallenged: true } : {},
     ...prior.sibling === true ? { isSibling: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
-    notes: ["carried from an earlier run"],
+    notes: carriedNotes(kept, "an earlier run"),
     // Only the full loop reads authorship, so another flow leaves the line
     // unanchored.
     ...prior.raised_at === void 0 || context.loop === void 0 ? {} : { raisedAt: prior.raised_at },
@@ -31032,9 +31065,7 @@ var adoptCarried = (context, entry, tracked2) => {
     summary: prior.summary
   };
   if (finding.outcome === "deferred" && context.loop !== void 0) {
-    finding.outcome = "open";
-    delete finding.deferral;
-    finding.notes.push("deferred in an earlier run: settled again");
+    settleDeferredAgain(finding);
   }
   if (context.loop !== void 0 && (finding.outcome === "recorded" || finding.outcome === "polish") && !isCriticalOrMajor(finding) && context.loop.isUnacceptedAuthored(finding)) {
     finding.outcome = "open";
@@ -32215,7 +32246,7 @@ var applyEntry = async (session, finding, {
         `fix ${session.round}: the fixer claimed a repair the committed tree does not show`
       );
     }
-  } else if (entry.disposition === "disputed" && !isCriticalOrMajor(finding) && /^polish\b/i.test(entry.reason)) {
+  } else if (entry.disposition === "disputed" && !isCriticalOrMajor(finding) && isPolishReason(entry.reason)) {
     finding.outcome = entry.changedPaths.includes(finding.file) && committedPaths.includes(finding.file) && isCitedLineCommitted(session, finding) ? "fixed" : "polish";
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === "disputed") {
@@ -33760,6 +33791,9 @@ var overrunError = (session, {
   targets
 }) => {
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
+  const claimed = new Set(
+    found.filter((overrun) => !overrun.isUnclaimed).flatMap((overrun) => overrun.findings)
+  );
   const named = first.isUnclaimed ? void 0 : first.findings[0];
   const security = runSecuritySet(session.context.state.findings);
   const isPathHidden = targets.some((finding) => finding.isSecurity) || security.isEveryFile || security.files.has(findingFile({ file: first.file }));
@@ -33767,7 +33801,11 @@ var overrunError = (session, {
   return new FixAbandoned(
     `fix budget: ${found.map(({ file: file2 }) => file2).join(", ")}`,
     named === void 0 ? `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? "a path recorded locally" : first.file}` : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
-    { findingIds: findings.map((finding) => finding.id), kind: "fix-budget" }
+    {
+      findingIds: findings.map((finding) => finding.id),
+      kind: "fix-budget",
+      unclaimedIds: findings.filter((finding) => !claimed.has(finding)).map((finding) => finding.id)
+    }
   );
 };
 var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
@@ -33854,6 +33892,10 @@ ${readPrompt(context, name.slice(0, -".md".length), { ROOT: context.root })}`
 };
 
 // src/audit/fix-dispositions.ts
+var earlierNotes = ({ notes }) => {
+  const earlier = notes.filter(isFixerNote);
+  return earlier.length === 0 ? {} : { earlier_notes: earlier };
+};
 var writeDispositions = (context, file2, {
   findings,
   round,
@@ -33865,6 +33907,8 @@ var writeDispositions = (context, file2, {
       entries: findings.map((finding) => ({
         direction: finding.direction ?? "",
         disposition: "fix",
+        // Only the full loop hands the fixer an earlier fixer's notes.
+        ...context.loop === void 0 ? {} : earlierNotes(finding),
         failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),
         line: finding.line ?? 0,
@@ -34764,9 +34808,15 @@ var settleAbandonedFix = (session, {
     );
   }
   if (error62.guard?.kind === "fix-budget") {
-    const ids = error62.guard.findingIds;
+    const { findingIds: ids, unclaimedIds = [] } = error62.guard;
     for (const finding of targets.filter((target) => ids.includes(target.id))) {
-      finding.outcome = "scope-exceeded";
+      if (unclaimedIds.includes(finding.id) && isLoopAuthoredMinor(context, finding)) {
+        finding.notes.push(
+          `fix ${record2.round} changed a path no finding claims: left open to retry`
+        );
+      } else {
+        finding.outcome = "scope-exceeded";
+      }
     }
     parkOnScopeExceeded(targets, error62.shownReason);
   }
@@ -36287,15 +36337,15 @@ var parkedMinors = (context) => {
     return [];
   }
   return (parsed.data.findings ?? []).filter(isCarriedMinor).map((prior) => ({
-    category: "defect",
+    category: prior.category ?? "defect",
     ...carriedDeferral(prior),
-    failureScenario: "",
+    failureScenario: prior.failure_scenario ?? "",
     file: prior.file,
     id: prior.id,
     isSecurity: false,
     ...prior.sibling === true ? { isSibling: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
-    notes: ["carried from the parked run at this head"],
+    notes: carriedNotes(prior, "the parked run at this head"),
     outcome: prior.outcome === void 0 || REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
     ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
     severity: prior.severity,
@@ -36303,7 +36353,41 @@ var parkedMinors = (context) => {
     summary: prior.summary
   }));
 };
-var isKeptDeferred = (context) => (finding) => finding.outcome === "deferred" && !isAcceptedFinding(context.state.everyAccept ?? [], finding);
+var isKeptDeferred = (accepts) => (finding) => finding.outcome === "deferred" && !isAcceptedFinding(accepts, finding);
+var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
+var foldOne = (context, { prior, raised }) => {
+  const isDeferred = prior.outcome === "deferred";
+  const isPriorTaken = isLoopAuthoredMinor(context, prior);
+  if (isDeferred && !isPriorTaken && isLoopAuthoredMinor(context, raised)) {
+    raised.notes.push(`raises again ${prior.id}, deferred in an earlier run`);
+    return prior;
+  }
+  if (isDeferred && isPriorTaken) settleDeferredAgain(prior);
+  prior.notes.push(`raised again by the PR review as ${raised.id}`);
+  if (prior.failureScenario === "") {
+    prior.failureScenario = raised.failureScenario;
+  }
+  if (prior.category === "defect" && raised.category !== "") {
+    prior.category = raised.category;
+  }
+  return raised;
+};
+var foldReRaised = (context, found, carried) => {
+  const folded = /* @__PURE__ */ new Set();
+  const minors = found.filter(
+    (raised) => !isCriticalOrMajor(raised) && !raised.isSecurity && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && !carried.includes(raised)
+  );
+  for (const raised of minors) {
+    const prior = carried.find(
+      (entry) => (entry.outcome === "open" || entry.outcome === "deferred") && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
+        since: entry.raisedAt,
+        to: raised.raisedAt ?? ""
+      })
+    );
+    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
+  }
+  return folded;
+};
 
 // src/audit/scoped-review.ts
 var wholeBranch = (context) => ({
@@ -36392,6 +36476,22 @@ var fixAndHold = async (flow, label, findings) => {
   const fix = await flow.steps.runFix(flow.context, label, findings);
   flow.heldOut.push(...fix.heldOut);
   return fix;
+};
+var fixRound = async (flow, label, findings) => {
+  const minors = authoredOpenMinors(flow.context, findings);
+  const rest = findings.filter((finding) => !minors.includes(finding));
+  if (minors.length === 0 || confirmedFindings(rest).length === 0) {
+    return fixAndHold(flow, label, findings);
+  }
+  const first = await fixAndHold(flow, label, rest);
+  if (first.abandoned !== void 0) return first;
+  const second = await fixAndHold(flow, `${label}-minors`, minors);
+  if (!first.isCommitted) return second;
+  return second.isCommitted ? {
+    ...second,
+    before: first.before,
+    heldOut: [...first.heldOut, ...second.heldOut]
+  } : { ...first, heldOut: [...first.heldOut, ...second.heldOut] };
 };
 var unjudged = (context, findings) => findings.filter((finding) => !isCarriedJudged(context, finding));
 var confirmedForRepair = (context, findings) => confirmedFindings(withoutReportedSiblings(context, findings));
@@ -36504,7 +36604,7 @@ var fixReview = async (flow, { label, maximumFixReviews }, { fix, review }) => {
   if (major.length === 0 && minors.length === 0 && leftOpen.length === 0) {
     return void 0;
   }
-  return fixAndHold(flow, step, [
+  return fixRound(flow, step, [
     .../* @__PURE__ */ new Set([
       ...confirmedForRepair(context, context.state.findings),
       ...leftOpen,
@@ -36514,7 +36614,7 @@ var fixReview = async (flow, { label, maximumFixReviews }, { fix, review }) => {
 };
 var boundedFix = async (flow, findings, bound) => {
   const { label, maximumFixReviews } = bound;
-  let fix = await fixAndHold(
+  let fix = await fixRound(
     flow,
     label,
     openFindings(withoutReportedSiblings(flow.context, findings))
@@ -36544,10 +36644,15 @@ var reviewOnce = async (flow, label, fix) => {
 };
 var prReviewPath = async (flow, carried = []) => {
   const { context, steps } = flow;
-  const { found, unchallenged } = await withReopened(
+  const reviewed = await withReopened(
     context,
     async () => steps.runPrReview(context)
   );
+  const folded = foldReRaised(context, reviewed.found, carried);
+  const isKept = (finding) => !folded.has(finding);
+  const found = reviewed.found.filter(isKept);
+  const unchallenged = reviewed.unchallenged.filter(isKept);
+  context.state.findings = context.state.findings.filter(isKept);
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = "recorded";
   }
@@ -36635,7 +36740,9 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
   context.state.routeReason = "a person accepted every finding the last park stopped on; the stages it cut short run now";
   logEvent(context, { kind: "route", route: "specialist" });
   context.state.findings.push(
-    ...parkedMinors(context).filter(isKeptDeferred(context))
+    ...parkedMinors(context).filter(
+      isKeptDeferred(context.state.everyAccept ?? [])
+    )
   );
   await prReviewPath(flow);
   await finishFlow(flow);
@@ -36971,9 +37078,7 @@ var followMinorRedirects = async (flow, redirected) => {
 var isBriefRequired = (finding) => finding.notes.some(
   (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-REQUIRES")
 );
-var isFixerDeclined = (finding) => !isBriefRequired(finding) && (finding.outcome === "polish" || finding.outcome === "recorded" && finding.notes.some(
-  (note) => note.startsWith("cannot_fix:") || note.startsWith("dispute:")
-));
+var isFixerDeclined = (finding) => !isBriefRequired(finding) && (finding.outcome === "polish" || finding.outcome === "recorded" && thisRunNotes(finding).some(isFixerNote));
 var isRoundAuthored = (loop) => (finding) => finding.source !== PROSE_SOURCE && loop.isUnacceptedAuthored(finding);
 var settleUnfixedMinors = async (flow, loop) => {
   const { context, steps } = flow;
@@ -37063,7 +37168,7 @@ var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withL
     steps
   },
   async (flow, loop) => {
-    const isKept = isKeptDeferred(flow.context);
+    const isKept = isKeptDeferred(flow.context.state.everyAccept ?? []);
     const carried = parkedMinors(flow.context).filter(
       (finding) => finding.outcome === "deferred" ? isKept(finding) : loop.isUnacceptedAuthored(finding)
     );
@@ -37088,8 +37193,10 @@ var runProseTier = async (context, steps = flowSteps) => {
   settleLeftovers(context);
 };
 
-// src/audit/audit-flow.ts
-var isMaintainerRepository = (context) => git(context, "cat-file", "-e", `${context.base}:${MAINTAINER_MARKER_PATH}`).exitCode === 0;
+// src/audit/run-route.ts
+var runRoutes = recordRoutes.filter(
+  (route) => route !== "light" && route !== "none"
+);
 var runRoute = ({
   isLoop,
   isSpecialist
@@ -37097,6 +37204,9 @@ var runRoute = ({
   if (isLoop) return "loop";
   return isSpecialist ? "specialist" : "default";
 };
+
+// src/audit/audit-flow.ts
+var isMaintainerRepository = (context) => git(context, "cat-file", "-e", `${context.base}:${MAINTAINER_MARKER_PATH}`).exitCode === 0;
 var autonomyFacts = (context) => {
   const probe = context.effects.run(
     "bash",
@@ -37137,6 +37247,10 @@ var auditFlow = async (session) => {
     root: options.root
   };
   const acceptContext = { effects, mainRoot: options.mainRoot, pr: options.pr };
+  const withEarlierAccepts = (headAccepts) => [
+    ...earlierAccepts(acceptContext, preflight.preAuditHead),
+    ...headAccepts
+  ];
   const autonomy = autonomyFacts(roots);
   state.isUnattended = autonomy.isActive || autonomy.isHeadless;
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
@@ -37159,17 +37273,16 @@ var auditFlow = async (session) => {
         preAuditHead: preflight.preAuditHead
       };
       state.findings.push(
-        ...parkedMinors(parked).filter(isKeptDeferred({ state }))
+        ...parkedMinors(parked).filter(
+          isKeptDeferred(withEarlierAccepts(state.accepted))
+        )
       );
       return;
     }
   }
   if (!state.isAcceptUnavailable) {
     state.headAccepts = readAccepts(acceptContext, preflight.preAuditHead);
-    state.everyAccept = [
-      ...earlierAccepts(acceptContext, preflight.preAuditHead),
-      ...state.headAccepts
-    ];
+    state.everyAccept = withEarlierAccepts(state.headAccepts);
   }
   const rulings = acceptRulings(state.everyAccept ?? []);
   const brief = await buildBrief(
