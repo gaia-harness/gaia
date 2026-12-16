@@ -144,9 +144,9 @@ _gaia_ro_stdin_text_pattern='^[0-9]*<<(<|-)?(.*)$'
 _gaia_ro_redirect_pending=''
 
 # Take one token of a reader's operand walk if it is a redirect or the target
-# of one; return 1 to leave it to the walk. A write target is still judged by
-# path; stdin text is not judged. Reset _gaia_ro_redirect_pending before each
-# walk.
+# of one; return 1 to leave it to the walk. A write or read-write target is
+# judged by path; stdin text is not judged. Reset _gaia_ro_redirect_pending
+# before each walk.
 _gaia_ro_take_redirect() {
   local token="$1" kind target
   if [ -n "$_gaia_ro_redirect_pending" ]; then
