@@ -47,6 +47,10 @@ const setup = (): FlowContext => {
   });
 };
 
+const noManifestStep = (): never => {
+  throw new Error('no manifest step outside the maintainer repository');
+};
+
 describe(
   'the fix tier and a file the fix added',
   {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
@@ -56,8 +60,9 @@ describe(
 
       write(context.root, 'added notes.txt', 'two\n');
 
-      const gate = await runFixGate(context, 'fix-1-1', () => {
-        throw new Error('no manifest step outside the maintainer repository');
+      const gate = await runFixGate(context, 'fix-1-1', {
+        manifestStep: noManifestStep,
+        newFiles: ['added notes.txt'],
       });
 
       expect(gate.isPassing).toBe(true);
@@ -68,6 +73,21 @@ describe(
         git(context.root, 'ls-files', '--others', '--exclude-standard')
       ).toBe('added notes.txt\n');
       expect(git(context.root, 'diff', '--cached', '--name-only')).toBe('');
+    });
+
+    test('leaves an untracked file the fix did not declare unmarked', async () => {
+      const context = setup();
+
+      write(context.root, 'stray.txt', 'scratch\n');
+
+      await runFixGate(context, 'fix-1-1', {
+        manifestStep: noManifestStep,
+        newFiles: ['declared.txt'],
+      });
+
+      expect(
+        readFileSync(path.join(context.root, 'seen.txt'), 'utf8')
+      ).not.toContain('stray.txt');
     });
   }
 );

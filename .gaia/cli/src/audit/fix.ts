@@ -177,9 +177,13 @@ const gateWithRepairs = async (
 ): Promise<void> => {
   const stem = `fix-${session.round}${pass}`;
   const repaired = session.repairedSteps;
-  const manifestStep = (): ReturnType<typeof releaseManifestStep> =>
-    releaseManifestStep(session);
-  let gate = await runFixGate(session.context, `${stem}-1`, manifestStep);
+  // The declared paths are the new files the commit stages, so the checks read.
+  const fixGate = async (run: number) =>
+    runFixGate(session.context, `${stem}-${run}`, {
+      manifestStep: () => releaseManifestStep(session),
+      newFiles: declaredPaths(session),
+    });
+  let gate = await fixGate(1);
   let runs = 1;
   let isManifestRepaired = false;
 
@@ -235,7 +239,7 @@ const gateWithRepairs = async (
 
     runs += 1;
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
-    gate = await runFixGate(session.context, `${stem}-${runs}`, manifestStep);
+    gate = await fixGate(runs);
   }
 
   for (const check of [...fixTreeChecks, changelogScopeCheck]) {

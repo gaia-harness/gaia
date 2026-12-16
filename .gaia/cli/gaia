@@ -30541,12 +30541,13 @@ var isRebuiltBy = (bundle, sources) => {
 };
 
 // src/audit/gate-new-files.ts
-var markNewFiles = (context) => {
+var markNewFiles = (context, newFiles) => {
+  if (newFiles.length === 0) return [];
   const listed = git(
     context,
     ...gitZArgs("ls-files", ["--others", "--exclude-standard"])
   );
-  const added = listed.exitCode === 0 ? splitZStream(listed.stdout) : [];
+  const added = listed.exitCode === 0 ? splitZStream(listed.stdout).filter((file2) => newFiles.includes(file2)) : [];
   if (added.length === 0) return [];
   const marked = git(
     context,
@@ -30558,8 +30559,8 @@ var markNewFiles = (context) => {
   );
   return marked.exitCode === 0 ? added : [];
 };
-var withNewFilesMarked = async (context, checks) => {
-  const marked = markNewFiles(context);
+var withNewFilesMarked = async (context, newFiles, checks) => {
+  const marked = markNewFiles(context, newFiles);
   try {
     return await checks();
   } finally {
@@ -30720,6 +30721,7 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
 var runTier = async (context, {
   label,
   manifestStep,
+  newFiles = [],
   tier
 }) => {
   const logFile = path21.join(context.auditFolder, `gate-${label}.log`);
@@ -30734,10 +30736,13 @@ var runTier = async (context, {
     "Checks",
     async () => runSteps(context, { label, logFile, steps, tier })
   );
-  return tier === "fix" ? withNewFilesMarked(context, run84) : run84();
+  return withNewFilesMarked(context, newFiles, run84);
 };
 var runGate = async (context, tier, label) => runTier(context, { label, tier });
-var runFixGate = async (context, label, manifestStep) => runTier(context, { label, manifestStep, tier: "fix" });
+var runFixGate = async (context, label, {
+  manifestStep,
+  newFiles
+}) => runTier(context, { label, manifestStep, newFiles, tier: "fix" });
 var runOracles = async (context) => {
   const script2 = path21.join(
     context.machineryRoot,
@@ -35392,8 +35397,11 @@ var isRepairSpent = (repaired, failedStep, isManifestRepaired) => {
 var gateWithRepairs = async (session, pass = "") => {
   const stem = `fix-${session.round}${pass}`;
   const repaired = session.repairedSteps;
-  const manifestStep = () => releaseManifestStep(session);
-  let gate = await runFixGate(session.context, `${stem}-1`, manifestStep);
+  const fixGate = async (run84) => runFixGate(session.context, `${stem}-${run84}`, {
+    manifestStep: () => releaseManifestStep(session),
+    newFiles: declaredPaths(session)
+  });
+  let gate = await fixGate(1);
   let runs = 1;
   let isManifestRepaired = false;
   while (!gate.isPassing) {
@@ -35434,7 +35442,7 @@ var gateWithRepairs = async (session, pass = "") => {
       );
     }
     runs += 1;
-    gate = await runFixGate(session.context, `${stem}-${runs}`, manifestStep);
+    gate = await fixGate(runs);
   }
   for (const check3 of [...fixTreeChecks, changelogScopeCheck]) {
     const problem = check3(session.context);

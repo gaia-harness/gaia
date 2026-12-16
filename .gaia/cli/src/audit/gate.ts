@@ -281,8 +281,14 @@ const runTier = async (
   {
     label,
     manifestStep,
+    newFiles = [],
     tier,
-  }: {label: string; manifestStep?: () => GateStep; tier: GateTier}
+  }: {
+    label: string;
+    manifestStep?: () => GateStep;
+    newFiles?: readonly string[];
+    tier: GateTier;
+  }
 ): Promise<GateResult> => {
   const logFile = path.join(context.auditFolder, `gate-${label}.log`);
   const steps = tierSteps(context, {
@@ -298,7 +304,7 @@ const runTier = async (
       runSteps(context, {label, logFile, steps, tier})
     );
 
-  return tier === 'fix' ? withNewFilesMarked(context, run) : run();
+  return withNewFilesMarked(context, newFiles, run);
 };
 
 /**
@@ -312,12 +318,20 @@ export const runGate = async (
   label: string
 ): Promise<GateResult> => runTier(context, {label, tier});
 
-/** The fix tier, with `manifestStep` building its release manifest step in the maintainer repository. */
+/**
+ * The fix tier, with `manifestStep` building its release manifest step in the
+ * maintainer repository, and `newFiles`, the paths the fix's commit stages,
+ * marked intent-to-add while it runs when they are untracked.
+ */
 export const runFixGate = async (
   context: FlowContext,
   label: string,
-  manifestStep: () => GateStep
-): Promise<GateResult> => runTier(context, {label, manifestStep, tier: 'fix'});
+  {
+    manifestStep,
+    newFiles,
+  }: {manifestStep: () => GateStep; newFiles: readonly string[]}
+): Promise<GateResult> =>
+  runTier(context, {label, manifestStep, newFiles, tier: 'fix'});
 
 /**
  * Runs react-doctor, knip and the advisories over the audited change. The

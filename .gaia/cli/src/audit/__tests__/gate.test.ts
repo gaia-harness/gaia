@@ -132,12 +132,15 @@ describe('runGate fix tier', () => {
   test('the maintainer fix tier runs the manifest step after value sets and ahead of the harness round', async () => {
     const {context, effects} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
-    await runFixGate(context, 'fix-1-1', () => ({
-      args: ['manifest-check'],
-      command: 'node',
-      name: 'release-manifest',
-      timeoutSeconds: 1,
-    }));
+    await runFixGate(context, 'fix-1-1', {
+      manifestStep: () => ({
+        args: ['manifest-check'],
+        command: 'node',
+        name: 'release-manifest',
+        timeoutSeconds: 1,
+      }),
+      newFiles: [],
+    });
 
     const order = effects.runs
       .filter((run) => run.isAsync)
@@ -154,8 +157,11 @@ describe('runGate fix tier', () => {
     const {context} = gateIn(['src/a.ts']);
 
     await expect(
-      runFixGate(context, 'fix-1-1', () => {
-        throw new Error('built');
+      runFixGate(context, 'fix-1-1', {
+        manifestStep: () => {
+          throw new Error('built');
+        },
+        newFiles: [],
       })
     ).resolves.toMatchObject({isPassing: true});
   });
@@ -177,15 +183,18 @@ describe('runGate fix tier', () => {
       });
       let ranAtBuild: string[] | undefined;
 
-      await runFixGate(context, 'fix-1-1', () => {
-        ranAtBuild = ranGateSteps(world);
+      await runFixGate(context, 'fix-1-1', {
+        manifestStep: () => {
+          ranAtBuild = ranGateSteps(world);
 
-        return {
-          args: ['manifest-check'],
-          command: 'node',
-          name: 'release-manifest',
-          timeoutSeconds: 1,
-        };
+          return {
+            args: ['manifest-check'],
+            command: 'node',
+            name: 'release-manifest',
+            timeoutSeconds: 1,
+          };
+        },
+        newFiles: [],
       });
 
       expect(ranAtBuild).toEqual(ranBeforeBuild);

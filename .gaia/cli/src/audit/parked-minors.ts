@@ -97,8 +97,8 @@ const isLineKept = (
 // Settles one raise of `prior` and returns the finding the caller drops. A
 // carried one no fix round takes, such as a prose-check one, open or deferred,
 // gives way to a raise a round takes, so the defect is fixed in this run; a
-// deferred one a round takes is settled again with it; any other keeps the
-// raise, the one entry tracking the defect.
+// deferred one a round takes is settled again with it; any other absorbs the
+// raise and stays the one entry tracking the defect.
 const foldOne = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
