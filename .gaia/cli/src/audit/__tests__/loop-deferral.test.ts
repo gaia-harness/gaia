@@ -647,7 +647,7 @@ describe("an accepted park's rerun in the full loop", () => {
     }
   );
 
-  test('keeps a carried deferred Minor no fix round takes deferred when the PR review raises it again', async () => {
+  test("folds the PR review's raise into an unauthored carried deferred Minor, which stays deferred", async () => {
     const run = harness({});
     const raisedAt = 'b'.repeat(40);
 
@@ -687,7 +687,7 @@ describe("an accepted park's rerun in the full loop", () => {
       deferral: {by: 'judge', criterion: 2},
       outcome: 'deferred',
     });
-    expect(byId(run.context, 'pr-review#1')).toBeDefined();
+    expect(byId(run.context, 'pr-review#1')).toBeUndefined();
   });
 
   test('keeps a deferred Minor deferred under the criterion its record kept', async () => {

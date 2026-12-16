@@ -96,11 +96,12 @@ const isLineKept = (
 
 /**
  * The Minors in `found` that raise a `carried` open or deferred one again,
- * each folded into the carried one, so the fix gets one entry for the defect;
- * the caller drops them. A raise is the same file, line and summary, the line counted in
- * text unchanged between the two raises, and never a security one: the
- * carried Minor is not security. Any other stays its own entry, the safe side:
- * a second fix entry, never a lost finding.
+ * each folded into the carried one, so the defect keeps one entry; the caller
+ * drops them. A raise is the same
+ * file, line and summary, the line counted in text unchanged between the two
+ * raises, and never a security one: the carried Minor is not security. Any
+ * other stays its own entry, the safe side: a second fix entry, never a lost
+ * finding.
  */
 export const foldReRaised = (
   context: FlowContext,
@@ -121,11 +122,7 @@ export const foldReRaised = (
   for (const raised of minors) {
     const prior = carried.find(
       (entry) =>
-        // A deferred one reopens only for the loop's fix rounds to take;
-        // any other stays tracked work, and the raise its own entry.
-        (entry.outcome === 'open' ||
-          (entry.outcome === 'deferred' &&
-            isLoopAuthoredMinor(context, entry))) &&
+        (entry.outcome === 'open' || entry.outcome === 'deferred') &&
         entry.file === raised.file &&
         entry.line === raised.line &&
         entry.summary === raised.summary &&
@@ -137,9 +134,12 @@ export const foldReRaised = (
     );
 
     if (prior !== undefined) {
-      // Raised again, a deferred one is settled again with the fix of the
-      // raise, never left listed as tracked work beside it.
-      if (prior.outcome === 'deferred') settleDeferredAgain(prior);
+      // Raised again, a deferred one the loop's fix rounds take is settled
+      // again with them; any other stays deferred, the one entry tracking
+      // the defect.
+      if (prior.outcome === 'deferred' && isLoopAuthoredMinor(context, prior)) {
+        settleDeferredAgain(prior);
+      }
 
       prior.notes.push(`raised again by the PR review as ${raised.id}`);
 
