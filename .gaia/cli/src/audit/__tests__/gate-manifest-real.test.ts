@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {FixAbandoned} from '../fix-abandoned.js';
@@ -196,6 +196,9 @@ describe(
       await expect(gatePass(session, 'gate-1')).rejects.toThrow(
         /cannot be checked: app\/new\.ts/
       );
+      expect(
+        readFileSync(path.join(context.auditFolder, 'gate-1.log'), 'utf8')
+      ).toContain('===== release-manifest exit 3');
     });
 
     test('with no report when the round opened or at the gate, a fix that adds a file the release excludes passes', async () => {

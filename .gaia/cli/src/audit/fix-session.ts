@@ -72,7 +72,7 @@ export type FixSession = {
   manifestBaseline?: ReadonlySet<string>;
   /** Files a restore removed because its tree never held them: no longer the fix's to stage. */
   removedPaths?: Set<string>;
-  /** The gate steps repaired so far, across every gate pass of this fix. */
+  /** The gate steps repaired so far, across this fix's gate and its rerun after a drop. */
   repairedSteps: Set<string>;
   /** In a scratch folder: the fixer may not write under `.gaia/local`. */
   resultFile: string;

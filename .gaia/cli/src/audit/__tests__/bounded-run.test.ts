@@ -37,15 +37,16 @@ describe('runBounded', () => {
     // caller waiting until that job ends: the watcher's deadline sleep, the
     // whole bound. Which job wins the fork is a race an instant command
     // often loses, so several runs, each checked as it returns so a held pipe
-    // costs one bound, not one per run.
-    const bound = 3;
+    // costs one bound, not one per run. The limit sits a second under the
+    // bound, so only a held pipe crosses it, not a run slowed by load.
+    const bound = 5;
 
     for (let run = 0; run < 20; run += 1) {
       const started = Date.now();
 
       runBounded(context, bound, ['true']);
 
-      expect(Date.now() - started).toBeLessThan(2000);
+      expect(Date.now() - started).toBeLessThan((bound - 1) * 1000);
     }
 
     expect(

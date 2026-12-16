@@ -234,16 +234,27 @@ export const runSteps = async (
       env: step.env && {...process.env, ...step.env},
     });
 
-    const verdict = step.judge?.(result) ?? {
-      isFailing: result.exitCode !== 0,
-      log: '',
-    };
-
-    // The judge's note goes last: a repair reads the log's end.
+    // The output is logged before the judge, which may abandon the fix by
+    // throwing; the judge's note goes last, since a repair reads the log's end.
     context.effects.appendFile(
       logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n${verdict.log}`
+      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}\n${result.stderr.slice(-LOG_TAIL_CHARACTERS)}\n===== ${step.name} exit ${result.exitCode}\n`
     );
+
+    let verdict: ReturnType<NonNullable<GateStep['judge']>>;
+
+    try {
+      verdict = step.judge?.(result) ?? {
+        isFailing: result.exitCode !== 0,
+        log: '',
+      };
+    } catch (error) {
+      logEvent(context, {failed: step.name, kind: 'gate', label, tier});
+
+      throw error;
+    }
+
+    if (verdict.log !== '') context.effects.appendFile(logFile, verdict.log);
 
     if (verdict.isFailing) {
       logEvent(context, {failed: step.name, kind: 'gate', label, tier});

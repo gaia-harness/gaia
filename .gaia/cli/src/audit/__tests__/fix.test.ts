@@ -1497,7 +1497,7 @@ describe('the fix-tier gate', () => {
     const world = newWorld({gate: {lint: [1], unit: [1]}});
     const effects = worldEffects(world);
     const {runAsync} = effects;
-    // The round-open check, then the first gate pass; later passes are clean.
+    // The round-open check, then the first gate run; later runs are clean.
     const manifestExits = [0, 1];
 
     effects.runAsync = async (command, args, options) =>
@@ -1523,7 +1523,7 @@ describe('the fix-tier gate', () => {
     const world = newWorld();
     const effects = worldEffects(world);
     const {runAsync} = effects;
-    // The round-open check, then the first gate pass; later passes are clean.
+    // The round-open check, then the first gate run; later runs are clean.
     const report = {
       exitCode: 1,
       stderr: '',
@@ -1549,6 +1549,7 @@ describe('the fix-tier gate', () => {
     );
 
     expect(specs[2]?.prompt).toContain('failed at its release-manifest step');
+    expect(specs[2]?.prompt).not.toContain('a test you wrote');
     expect(outcome.isCommitted).toBe(true);
   });
 

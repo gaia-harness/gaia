@@ -30656,17 +30656,24 @@ var runSteps = async (context, {
       argv: [step.command, ...step.args],
       env: step.env && { ...process.env, ...step.env }
     });
-    const verdict = step.judge?.(result) ?? {
-      isFailing: result.exitCode !== 0,
-      log: ""
-    };
     context.effects.appendFile(
       logFile,
       `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
 ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
 ===== ${step.name} exit ${result.exitCode}
-${verdict.log}`
+`
     );
+    let verdict;
+    try {
+      verdict = step.judge?.(result) ?? {
+        isFailing: result.exitCode !== 0,
+        log: ""
+      };
+    } catch (error62) {
+      logEvent(context, { failed: step.name, kind: "gate", label, tier });
+      throw error62;
+    }
+    if (verdict.log !== "") context.effects.appendFile(logFile, verdict.log);
     if (verdict.isFailing) {
       logEvent(context, { failed: step.name, kind: "gate", label, tier });
       return { failedStep: step.name, isPassing: false, logFile };
@@ -33974,13 +33981,16 @@ var planDrop = (session, targets, overrun) => {
       entry.disposition
     ])
   );
-  const isFixed = (finding) => dispositions.get(findingClass(finding)) === "fixed";
+  const isFix = (finding) => {
+    const disposition = dispositions.get(findingClass(finding));
+    return disposition !== "disputed" && disposition !== "cannot_fix";
+  };
   const grow = () => {
     const reverting = own2.filter(
       (file2) => ownersOf(overrun, file2).some(isDropped)
     );
     const more = targets.filter(
-      (finding) => !isDropped(finding) && isFixed(finding) && reverting.some((file2) => overrun.claimedBy(file2).includes(finding))
+      (finding) => !isDropped(finding) && isFix(finding) && reverting.some((file2) => overrun.claimedBy(file2).includes(finding))
     );
     for (const finding of more) dropped.add(finding);
     return more.length === 0 ? reverting : grow();
@@ -33988,7 +33998,7 @@ var planDrop = (session, targets, overrun) => {
   const reverted = grow();
   const stray = strayPaths(session);
   const isKeptCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding));
-  const isKeptFixCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding) && isFixed(finding));
+  const isKeptFixCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding) && isFix(finding));
   const isSeparable = ![...own2, ...stray].some(
     (file2) => overrun.claimedBy(file2).length === 0 && isKeptCovered(file2)
   ) && shared.every((file2) => {
@@ -35010,7 +35020,7 @@ var MERGE_ENTRIES_SCRIPT = [
   "const [cli,...given]=process.argv.slice(1)",
   'const root=path.resolve(cli,"../../..")',
   "const paths=given.map((p)=>path.relative(root,path.resolve(root,p)))",
-  'const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{cwd:root,maxBuffer:1e9}))',
+  `const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{cwd:root,maxBuffer:1e9,timeout:${CHECK_TIMEOUT_SECONDS * 1e3}}))`,
   'const file=path.join(root,".gaia/manifest.json")',
   'const manifest=JSON.parse(fs.readFileSync(file,"utf8"))',
   "const unknown=given.filter((_,i)=>!(paths[i] in expected.files)&&(!(paths[i] in manifest.files)||fs.existsSync(path.join(root,paths[i]))))",

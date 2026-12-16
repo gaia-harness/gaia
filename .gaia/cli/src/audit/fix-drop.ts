@@ -118,12 +118,19 @@ const planDrop = (
       entry.disposition,
     ])
   );
-  const isFixed = (finding: Finding): boolean =>
-    dispositions.get(findingClass(finding)) === 'fixed';
 
-  // A kept finding whose `fixed` entry lists a reverted path goes too, since
-  // its fix would be left half-made. Any other disposition stays kept, so
-  // the commit still settles its dispute or its cannot_fix.
+  // A dispute or a cannot_fix is settled on its entry, whatever the tree
+  // holds. Any other finding, one with no entry included, may have edited
+  // its files, so it counts as a fix.
+  const isFix = (finding: Finding): boolean => {
+    const disposition = dispositions.get(findingClass(finding));
+
+    return disposition !== 'disputed' && disposition !== 'cannot_fix';
+  };
+
+  // A kept fix that claims a reverted path goes too, since it would be left
+  // half-made. A dispute or a cannot_fix stays kept, so the commit still
+  // settles it.
   const grow = (): string[] => {
     const reverting = own.filter((file) =>
       ownersOf(overrun, file).some(isDropped)
@@ -131,7 +138,7 @@ const planDrop = (
     const more = targets.filter(
       (finding) =>
         !isDropped(finding) &&
-        isFixed(finding) &&
+        isFix(finding) &&
         reverting.some((file) => overrun.claimedBy(file).includes(finding))
     );
 
@@ -144,12 +151,11 @@ const planDrop = (
   const stray = strayPaths(session);
   const isKeptCovered = (file: string): boolean =>
     overrun.coveredBy(file).some((finding) => !isDropped(finding));
-  // Only a kept fix can lose work to a path going back: a dispute or a
-  // cannot_fix is settled on its entry, whatever the tree holds.
+  // Only a kept fix can lose work to a path going back.
   const isKeptFixCovered = (file: string): boolean =>
     overrun
       .coveredBy(file)
-      .some((finding) => !isDropped(finding) && isFixed(finding));
+      .some((finding) => !isDropped(finding) && isFix(finding));
 
   // Budgets pool across the fix's targets: a path no entry lists that a kept
   // finding's budget reaches may be that finding's work, so the drop does not

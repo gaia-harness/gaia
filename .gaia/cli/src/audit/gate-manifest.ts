@@ -50,14 +50,15 @@ export const MANIFEST_STEP_NAME = 'release-manifest';
 // an absolute path name the same entry as `app/x.ts`. A path that is neither
 // in the expected manifest nor a deleted shipped file would otherwise be a
 // silent no-op the fixer reads as a repair, so it fails the command before
-// anything is written. It runs inside single quotes, so it holds none.
+// anything is written. The manifest build it runs has the check's own bound.
+// It runs inside single quotes, so it holds none.
 const MERGE_ENTRIES_SCRIPT = [
   'const fs=require("fs")',
   'const path=require("path")',
   'const [cli,...given]=process.argv.slice(1)',
   'const root=path.resolve(cli,"../../..")',
   'const paths=given.map((p)=>path.relative(root,path.resolve(root,p)))',
-  'const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{cwd:root,maxBuffer:1e9}))',
+  `const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{cwd:root,maxBuffer:1e9,timeout:${CHECK_TIMEOUT_SECONDS * 1000}}))`,
   'const file=path.join(root,".gaia/manifest.json")',
   'const manifest=JSON.parse(fs.readFileSync(file,"utf8"))',
   'const unknown=given.filter((_,i)=>!(paths[i] in expected.files)&&(!(paths[i] in manifest.files)||fs.existsSync(path.join(root,paths[i]))))',
@@ -255,7 +256,7 @@ const needingAnswers = (
 };
 
 /**
- * The release manifest step for one gate pass of a fix: it stages the index
+ * The release manifest step for one gate run of a fix: it stages the index
  * copy now, from what the commit would stage, and judges the check against
  * the round's baseline. Abandons the fix when no copy can be staged: on the
  * real index the step would pass a new shipped file with no answer.
