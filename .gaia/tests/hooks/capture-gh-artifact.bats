@@ -485,6 +485,32 @@ SPELLINGS
     || { echo "case earlier-flag: ledger is $(cat "$(edge_file)")"; return 1; }
 }
 
+# The top-level read does not enter a substitution, so a create there is placed
+# neither by another gh command beside it nor by its own prefix flag.
+@test "a create inside a substitution records beside another gh command, and not when its prefix flag names another repository" {
+  local create_command
+  build_repo
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git remote add origin https://github.com/gaia-react/gaia.git
+  git checkout -b feat/substitution --quiet
+
+  run_hook 'PR_URL=$(gh pr create --draft --title t) && gh pr view "$PR_URL" --json url' \
+    "https://github.com/gaia-react/gaia/pull/14"
+  check_status_zero beside-gh-command
+  [ "$(jq -sc '[.[] | .child]' "$(edge_file)" 2>/dev/null)" = '["pr:14"]' ] \
+    || { echo "case beside-gh-command: no edge"; return 1; }
+  check_breadcrumb_for beside-gh-command feat/substitution
+
+  rm -f "$(edge_file)"
+  for create_command in 'url=$(gh -R upstream/repo pr create --title t --body b) && echo "$url"' \
+    'url=$(gh --repo=upstream/repo pr create --fill) && gh pr view "$url"'; do
+    run_hook "$create_command" "https://github.com/upstream/repo/pull/812"
+    check_status_zero "$create_command"
+    check_no_pr_edge "$create_command"
+  done
+}
+
 # The seam (GAIA_USAGE_HOOKS_DISABLE) keeps the real ledger untouched while the
 # breadcrumb still lands; an unwritable breadcrumb cache must not take the edge
 # down with it.
