@@ -81,7 +81,7 @@ A candidate whose resolution is `gone` is labelled a likely-already-fixed dismis
 
 ## The three arms
 
-State the default posture explicitly before offering them: for any candidate but a `defer` one, dismiss or keep is the default, and promotion is the exception that needs a reason. A `defer` candidate is tracked work the audit deferred, so promotion is its default and dismissing it needs a reason. Offer the arms for each candidate as one `AskUserQuestion` (header `Residual`) with the options `Dismiss`, `Keep` and `Promote`, the arm the evidence supports leading and marked ` (Recommended)`; that is `Dismiss` for a `gone` or previously promoted candidate, otherwise `Promote` for a `defer` candidate (tracked work the audit deferred), and never `Promote` without a reason stated in its description. Promoting freely grows the backlog instead of draining it.
+State the default posture explicitly before offering them: for any candidate but a `defer` one, dismiss or keep is the default, and promotion is the exception that needs a reason. A `defer` candidate is tracked work the audit deferred, so promotion is its default and dismissing it needs a reason. Offer the arms for each candidate as one `AskUserQuestion` (header `Residual`) with the options `Dismiss`, `Keep` and `Promote`, the arm the evidence supports leading and marked ` (Recommended)`; that is `Dismiss` for a `gone` or previously promoted candidate, otherwise `Promote` for a `defer` candidate, and never `Promote` without a reason stated in its description. Promoting freely grows the backlog instead of draining it.
 
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: before recommending an arm for a residual on a harness path, Read `.claude/maintainers/harness-triage-threshold.md`; never promote a residual it waives.
@@ -106,7 +106,7 @@ When the recipe refuses to file because the key matches one of its own dedup arm
 
 The safe arm, and the default for any candidate but a `defer` one. It may be offered in a batch of the batch's non-`defer` candidates, bounded by the batch size, and the batch takes an explicit confirmation that lists every entry it will dismiss before anything is appended, asked as an `AskUserQuestion` (header `Dismiss all`): `Dismiss them all (Recommended)` or `Review them one at a time`. Each dismissal appends one `dismissed` record.
 
-A `defer` candidate never enters a batch dismissal: dismissing it drops tracked work from tracking. Offer it on its own, `Promote` leading, and dismiss it only on a reason the human states, which becomes its record's reason.
+Dismissing a `defer` candidate drops tracked work from tracking, so dismiss one only on a reason the human states, which becomes its record's reason.
 
 ### Keep
 
