@@ -346,6 +346,33 @@ run_settings_row() {
   done
 }
 
+# bats test_tags=protected
+@test "a read-write redirect target is judged as a read" {
+  local command
+  for command in \
+    'cat <> .env' \
+    'cat <>.env' \
+    'cat 0<>.env' \
+    'grep x <>.env' \
+    'grep x 0<> .env' \
+    'exec 3<> .env; cat <&3' \
+    'exec 3<>.env; cat <&3' \
+    'cat <<<x<>.env' \
+    'cat <> certs/server.key' \
+    'cat 0<> .env' \
+    'cat<>.env' \
+    'cat <>certs/server.key' \
+    'cat 0<> certs/server.key' \
+    'cat 0<>certs/server.key' \
+    'grep x <> certs/server.key' \
+    'grep x 0<>certs/server.key' \
+    'exec 3<> .env' \
+    'exec 3<>certs/server.key'; do
+    run_verdict_row "Bash|deny|$command" || return 1
+  done
+  run_verdict_row 'Bash|allow|cat <> notes.txt'
+}
+
 @test "a here-string or heredoc word is stdin text, not a read" {
   local command
   # shellcheck disable=SC2016

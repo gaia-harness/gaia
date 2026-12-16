@@ -135,9 +135,11 @@ _gaia_ro_emit() {
 
 # A redirect token, alone or glued to its target. A write (`>`, `>>`, `>|`,
 # `&>`, `2>`) names a file the command writes; a here-string (`<<<`) or a
-# heredoc delimiter (`<<`, `<<-`) is text on stdin, no file at all. A read
-# (`<`, `<>`) matches neither, so its target stays an operand.
+# heredoc delimiter (`<<`, `<<-`) is text on stdin, no file at all. A
+# read-write (`<>`) opens its target for reading, so the target is judged. A
+# plain read (`<`) matches none of these, so its target stays an operand.
 _gaia_ro_write_redirect_pattern='^([0-9]+|&)?>(>|\|)?(.*)$'
+_gaia_ro_read_write_redirect_pattern='^[0-9]*<>(.*)$'
 _gaia_ro_stdin_text_pattern='^[0-9]*<<(<|-)?(.*)$'
 _gaia_ro_redirect_pending=''
 
@@ -152,6 +154,8 @@ _gaia_ro_take_redirect() {
     _gaia_ro_redirect_pending=''
   elif [[ "$token" =~ $_gaia_ro_write_redirect_pattern ]]; then
     kind='write' target=${BASH_REMATCH[3]}
+  elif [[ "$token" =~ $_gaia_ro_read_write_redirect_pattern ]]; then
+    kind='read-write' target=${BASH_REMATCH[1]}
   elif [[ "$token" =~ $_gaia_ro_stdin_text_pattern ]]; then
     kind='text' target=${BASH_REMATCH[2]}
   else
@@ -159,7 +163,7 @@ _gaia_ro_take_redirect() {
   fi
   if [ -z "$target" ]; then
     _gaia_ro_redirect_pending=$kind
-  elif [ "$kind" = 'write' ]; then
+  elif [ "$kind" != 'text' ]; then
     _gaia_ro_emit "$target"
   else
     # The shell ends a stdin word at the next redirect (`<<<x<.env` reads
@@ -280,7 +284,7 @@ _gaia_ro_grep_operands() {
   done
 }
 
-# Redirection FROM a path: `< <path>` or `$(< <path>)`. Applies regardless of
+# Redirection FROM a path: `< <path>`, `<> <path>` or `$(< <path>)`. Applies regardless of
 # command word, since the target may be a bare assignment (`x=$(<f)`) with no
 # recognizable command word at all.
 _gaia_ro_redirect_operand() {
@@ -297,7 +301,7 @@ _gaia_ro_redirect_operand() {
     *'<'*) : ;;
     *) return 0 ;;
   esac
-  rest=$(printf '%s' "$segment" | sed -E 's/^.*<[[:space:]]*//')
+  rest=$(printf '%s' "$segment" | sed -E 's/^.*<>?[[:space:]]*//')
   candidate=$(printf '%s' "$rest" | sed -E 's/[[:space:])].*$//')
   if [ -n "$candidate" ]; then _gaia_ro_emit "$candidate"; fi
   return 0
