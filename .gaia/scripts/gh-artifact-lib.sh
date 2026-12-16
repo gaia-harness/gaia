@@ -312,11 +312,34 @@ gaia_gh_repository_names_origin() {
   return 0
 }
 
+# gaia_gh_first_statement <text>
+# Sets GAIA_GH_STATEMENT to the first command of <text>, so a flag a later
+# command takes (`grep -R`) is not read as gh's. <text> whole when the command
+# scanner (.claude/hooks/lib/repo-scope.sh) is not loaded, or when the command
+# holds a substitution, a heredoc, `$'` or `>&`, which the scanner can cut
+# short. Whole errs toward reading a later flag as gh's.
+GAIA_GH_STATEMENT=""
+
+gaia_gh_first_statement() {
+  local continuation=$'\\\n'
+  GAIA_GH_STATEMENT="${1//"$continuation"/ }"
+  type gaia_scan_first_command >/dev/null 2>&1 || return 0
+  # The scanner reports byte offsets, so the slice below must count bytes.
+  local LC_ALL=C
+  gaia_scan_first_command "$GAIA_GH_STATEMENT" 0 || true
+  local statement="${GAIA_GH_STATEMENT:0:$GAIA_FIRST_COMMAND_END}"
+  # shellcheck disable=SC2016  # literal patterns, never expanded
+  case "$statement" in
+    *'<<'* | *'$('* | *'`'* | *"\$'"* | *'>&'*) return 0 ;;
+  esac
+  GAIA_GH_STATEMENT="$statement"
+}
+
 # gaia_gh_text_names_other_repository <command-text> <checkout>
 # 0 when any repository flag in <command-text> (`-R x`, `-Rx`, `-R=x`,
 # `--repo x`, `--repo=x`) has a value that does not name origin. Every
-# occurrence is read, quoted prose and later commands included, so a caller
-# errs toward treating the call as another repository's. Sets GAIA_GH_HOME_REPOSITORY_FLAG to the last value naming
+# occurrence is read, quoted prose included, so a caller errs toward treating
+# the call as another repository's. Sets GAIA_GH_HOME_REPOSITORY_FLAG to the last value naming
 # origin, empty when none, for a caller that must hand gh the same repository.
 GAIA_GH_HOME_REPOSITORY_FLAG=""
 

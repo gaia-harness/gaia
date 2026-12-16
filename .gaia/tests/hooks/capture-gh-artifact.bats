@@ -518,6 +518,52 @@ SPELLINGS
   done
 }
 
+# The pull request URL may be another command's, so no edge is written, but the
+# session still opened a pull request from this branch and keeps the proof.
+@test "a create in a substitution beside another gh command keeps the ownership breadcrumb" {
+  build_repo
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git remote add origin https://github.com/gaia-react/gaia.git
+  git checkout -b feat/owned --quiet
+
+  run_hook 'PR_URL=$(gh pr create --draft --fill) && gh pr view "$PR_URL"' \
+    "url: https://github.com/gaia-react/gaia/pull/14"
+  check_status_zero substitution-beside-view
+  check_breadcrumb_for substitution-beside-view feat/owned
+  check_no_pr_edge substitution-beside-view
+}
+
+@test "a repo flag stops the edge only in the create's own statement" {
+  local create_command
+  build_repo
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git remote add origin https://github.com/gaia-react/gaia.git
+  git checkout -b feat/later-flag --quiet
+
+  for create_command in 'gh pr create --draft --fill && ls -laR dist' \
+    'gh pr create --draft --fill; grep -R TODO app' \
+    'url=$(gh pr create --draft --fill) && cp -R dist out'; do
+    rm -f "$(edge_file)"
+    run_hook "$create_command" "https://github.com/gaia-react/gaia/pull/15"
+    check_status_zero "$create_command"
+    [ "$(jq -sc '[.[] | .child]' "$(edge_file)" 2>/dev/null)" = '["pr:15"]' ] \
+      || { echo "case $create_command: no edge"; return 1; }
+  done
+
+  # The create's own flag after a body the command scanner cannot read through.
+  rm -f "$(edge_file)"
+  create_command=$'gh pr create --body "$(cat <<\'E\'\nsay "hi; then && done\nE\n)" -R upstream/repo'
+  run_hook "$create_command" "https://github.com/upstream/repo/pull/812"
+  check_status_zero flag-after-heredoc
+  check_no_pr_edge flag-after-heredoc
+
+  run_hook 'gh pr create --title t 2>&1 -R upstream/repo' "https://github.com/upstream/repo/pull/812"
+  check_status_zero flag-after-redirect
+  check_no_pr_edge flag-after-redirect
+}
+
 # The seam (GAIA_USAGE_HOOKS_DISABLE) keeps the real ledger untouched while the
 # breadcrumb still lands; an unwritable breadcrumb cache must not take the edge
 # down with it.

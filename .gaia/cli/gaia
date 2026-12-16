@@ -39051,13 +39051,13 @@ var isUnexpectedFigure = (stdout) => stdout !== "" && !stdout.startsWith(USAGE_I
 var isReadoutFailed = (usage) => usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr) || isUnexpectedFigure(usage.stdout.trim());
 var BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 var isNoRecord = (usage) => usage.stdout.trim() === "" && !isReadoutFailed(usage);
-var hasSpend = (view) => {
-  if (view.exitCode !== 0) return false;
+var spendTotal = (view) => {
+  if (view.exitCode !== 0) return void 0;
   try {
     const parsed = JSON.parse(view.stdout);
-    return (parsed.sum?.total ?? 0) > 0;
+    return parsed.sum?.total;
   } catch {
-    return false;
+    return void 0;
   }
 };
 var buildCostFigure = (usage) => {
@@ -39080,6 +39080,45 @@ var logUsageMarkers = (context, usage) => {
     kind: "build-cost-markers",
     markers: markers.slice(-MARKER_TAIL_CHARACTERS)
   });
+};
+var headBranchUsage = (context, readUsage) => {
+  const { auditFolder, effects, pr } = context;
+  const lookup2 = runBounded(context, GH_TIMEOUT_SECONDS, [
+    "gh",
+    "pr",
+    "view",
+    String(pr),
+    "--json",
+    "headRefName,isCrossRepository",
+    "--jq",
+    'if .isCrossRepository then "" else .headRefName end'
+  ]);
+  if (lookup2.exitCode !== 0) {
+    appendEvent(effects, auditFolder, {
+      error: lookup2.stderr.trim(),
+      exit_code: lookup2.exitCode,
+      kind: "build-cost-head-lookup-failed"
+    });
+    return void 0;
+  }
+  const headBranch = lookup2.stdout.trim();
+  if (headBranch === "") return void 0;
+  const headArguments = ["--branch", headBranch];
+  const headUsage = readUsage(headArguments);
+  if (BRANCH_REFUSED_LINE.test(headUsage.stderr)) return void 0;
+  if (headUsage.exitCode === 0 && isOneSentence(headUsage.stdout.trim())) {
+    const view = readUsage(headArguments, "--json");
+    const total = spendTotal(view);
+    if (total === 0) return void 0;
+    if (total === void 0) {
+      appendEvent(effects, auditFolder, {
+        error: view.stderr.trim(),
+        exit_code: view.exitCode,
+        kind: "build-cost-head-view-failed"
+      });
+    }
+  }
+  return headUsage;
 };
 var replaceBuildCost = (context, calls) => {
   const { auditFolder, effects, machineryRoot, pr } = context;
@@ -39107,32 +39146,7 @@ var replaceBuildCost = (context, calls) => {
   });
   let usage = readUsage([]);
   if (isNoRecord(usage)) {
-    const lookup2 = runBounded(context, GH_TIMEOUT_SECONDS, [
-      "gh",
-      "pr",
-      "view",
-      String(pr),
-      "--json",
-      "headRefName,isCrossRepository",
-      "--jq",
-      'if .isCrossRepository then "" else .headRefName end'
-    ]);
-    if (lookup2.exitCode !== 0) {
-      appendEvent(effects, auditFolder, {
-        error: lookup2.stderr.trim(),
-        exit_code: lookup2.exitCode,
-        kind: "build-cost-head-lookup-failed"
-      });
-    }
-    const headBranch = lookup2.exitCode === 0 ? lookup2.stdout.trim() : "";
-    if (headBranch !== "") {
-      const headArguments = ["--branch", headBranch];
-      const headUsage = readUsage(headArguments);
-      const isZeroFigure = headUsage.exitCode === 0 && isOneSentence(headUsage.stdout.trim()) && !hasSpend(readUsage(headArguments, "--json"));
-      if (!BRANCH_REFUSED_LINE.test(headUsage.stderr) && !isZeroFigure) {
-        usage = headUsage;
-      }
-    }
+    usage = headBranchUsage(context, readUsage) ?? usage;
   }
   logUsageMarkers(context, usage);
   const figure = buildCostFigure(usage);

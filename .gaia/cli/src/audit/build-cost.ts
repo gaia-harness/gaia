@@ -82,20 +82,21 @@ const isReadoutFailed = (usage: ProcessResult): boolean =>
 
 const BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 
-// Empty with nothing wrong: no edge or merge row resolved a branch, or the
-// one they named holds no spend.
+// Empty with nothing wrong: no edge or merge row resolved a branch, or the one
+// they named holds no spend (an older usage.sh prints a zero figure instead).
 const isNoRecord = (usage: ProcessResult): boolean =>
   usage.stdout.trim() === '' && !isReadoutFailed(usage);
 
-const hasSpend = (view: ProcessResult): boolean => {
-  if (view.exitCode !== 0) return false;
+// Undefined when the view could not be read, which proves nothing about spend.
+const spendTotal = (view: ProcessResult): number | undefined => {
+  if (view.exitCode !== 0) return undefined;
 
   try {
     const parsed = JSON.parse(view.stdout) as {sum?: {total?: number}};
 
-    return (parsed.sum?.total ?? 0) > 0;
+    return parsed.sum?.total;
   } catch {
-    return false;
+    return undefined;
   }
 };
 
@@ -141,6 +142,72 @@ const logUsageMarkers = (
   });
 };
 
+type ReadUsage = (
+  branchArguments: readonly string[],
+  format?: '--json' | '--line'
+) => ProcessResult;
+
+// The head branch's readout, or undefined when it adds nothing. Never for a
+// fork, whose branch name can match an unrelated local one. It is a second
+// readout rather than a usage.sh flag because usage.sh runs from the merge
+// base, where a new flag is refused.
+const headBranchUsage = (
+  context: PublishContext,
+  readUsage: ReadUsage
+): ProcessResult | undefined => {
+  const {auditFolder, effects, pr} = context;
+  const lookup = runBounded(context, GH_TIMEOUT_SECONDS, [
+    'gh',
+    'pr',
+    'view',
+    String(pr),
+    '--json',
+    'headRefName,isCrossRepository',
+    '--jq',
+    'if .isCrossRepository then "" else .headRefName end',
+  ]);
+
+  // A failed lookup only loses the fallback, so publish goes on.
+  if (lookup.exitCode !== 0) {
+    appendEvent(effects, auditFolder, {
+      error: lookup.stderr.trim(),
+      exit_code: lookup.exitCode,
+      kind: 'build-cost-head-lookup-failed',
+    });
+
+    return undefined;
+  }
+
+  const headBranch = lookup.stdout.trim();
+
+  if (headBranch === '') return undefined;
+
+  const headArguments = ['--branch', headBranch];
+  const headUsage = readUsage(headArguments);
+
+  // A head branch named like the default branch is refused, not failed.
+  if (BRANCH_REFUSED_LINE.test(headUsage.stderr)) return undefined;
+
+  // A merge-base usage.sh can print a figure for a branch with no spend, so a
+  // head figure is dropped when its view totals zero.
+  if (headUsage.exitCode === 0 && isOneSentence(headUsage.stdout.trim())) {
+    const view = readUsage(headArguments, '--json');
+    const total = spendTotal(view);
+
+    if (total === 0) return undefined;
+
+    if (total === undefined) {
+      appendEvent(effects, auditFolder, {
+        error: view.stderr.trim(),
+        exit_code: view.exitCode,
+        kind: 'build-cost-head-view-failed',
+      });
+    }
+  }
+
+  return headUsage;
+};
+
 /** Writes the build-cost block into the PR body, dropping the head stamp. */
 export const replaceBuildCost = (
   context: PublishContext,
@@ -183,46 +250,9 @@ export const replaceBuildCost = (
 
   // The recorded link is read first: a branch pushed under another name has its
   // spend under the local one. The head name fills in only when that yields no
-  // figure, and never for a fork, whose branch name can match an unrelated local
-  // one. It is a second readout rather than a usage.sh flag because usage.sh
-  // runs from the merge base, where a new flag is refused.
+  // figure.
   if (isNoRecord(usage)) {
-    const lookup = runBounded(context, GH_TIMEOUT_SECONDS, [
-      'gh',
-      'pr',
-      'view',
-      String(pr),
-      '--json',
-      'headRefName,isCrossRepository',
-      '--jq',
-      'if .isCrossRepository then "" else .headRefName end',
-    ]);
-
-    // A failed lookup only loses the fallback, so publish goes on.
-    if (lookup.exitCode !== 0) {
-      appendEvent(effects, auditFolder, {
-        error: lookup.stderr.trim(),
-        exit_code: lookup.exitCode,
-        kind: 'build-cost-head-lookup-failed',
-      });
-    }
-    const headBranch = lookup.exitCode === 0 ? lookup.stdout.trim() : '';
-
-    if (headBranch !== '') {
-      const headArguments = ['--branch', headBranch];
-      const headUsage = readUsage(headArguments);
-      // A merge-base usage.sh can print a figure for a branch with no spend,
-      // so a head figure counts only when its view holds some.
-      const isZeroFigure =
-        headUsage.exitCode === 0 &&
-        isOneSentence(headUsage.stdout.trim()) &&
-        !hasSpend(readUsage(headArguments, '--json'));
-
-      // A head branch named like the default branch is refused, not failed.
-      if (!BRANCH_REFUSED_LINE.test(headUsage.stderr) && !isZeroFigure) {
-        usage = headUsage;
-      }
-    }
+    usage = headBranchUsage(context, readUsage) ?? usage;
   }
 
   logUsageMarkers(context, usage);

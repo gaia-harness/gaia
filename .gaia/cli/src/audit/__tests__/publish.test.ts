@@ -433,15 +433,19 @@ const runHeadFallback = (options: {
   headBranch: string;
   headTotal?: number;
   headUsage: ReturnType<typeof ok>;
+  headView?: ReturnType<typeof ok>;
 }) => {
   const effects = fakeEffects({
     onRun: (call) => {
       if (isUsage(call)) {
         if (!argvOf(call).includes('--branch')) return ok();
 
-        return argvOf(call).includes('--json') ?
-            ok(JSON.stringify({sum: {total: options.headTotal ?? 1_000_000}}))
-          : options.headUsage;
+        if (!argvOf(call).includes('--json')) return options.headUsage;
+
+        return (
+          options.headView ??
+          ok(JSON.stringify({sum: {total: options.headTotal ?? 1_000_000}}))
+        );
       }
 
       if (isGh(call, 'pr', 'view')) {
@@ -458,6 +462,7 @@ const runHeadFallback = (options: {
 
   return {
     body: effects.files.get(`${FOLDER}/pr-body.md`) ?? '',
+    events: effects.files.get(`${FOLDER}/events.jsonl`) ?? '',
     headBranchView: effects.runs.find(isHeadBranchView),
     readouts: effects.runs.filter(isUsage),
   };
@@ -485,6 +490,17 @@ describe('replaceBuildCost when no edge or merge row resolves a branch', () => {
 
     expect(body).toContain('the usage ledger holds no record');
     expect(body).not.toContain('0.0M tokens');
+  });
+
+  test('a head figure whose spend check fails is kept and the failure logged', () => {
+    const {body, events} = runHeadFallback({
+      headBranch: 'feat/head\n',
+      headUsage: ok('1.0M tokens, $2.00, 1m.\n'),
+      headView: {exitCode: 124, stderr: 'timed out', stdout: ''},
+    });
+
+    expect(body).toContain('1.0M tokens, $2.00, 1m.');
+    expect(events).toContain('build-cost-head-view-failed');
   });
 
   test('never reads the head branch of a fork', () => {

@@ -64,6 +64,11 @@ if gaia_verb_armed "$verb_pattern" 'gh pr create' "$command"; then
 else
   exit 0
 fi
+_gh_create_in_substitution=0
+# shellcheck disable=SC2016  # the literal opener text, never expanded
+case "$GAIA_VERB_ARM_KIND:${GAIA_VERB_ARM_MATCH[1]:-}" in
+  'sep:$(' | $'sep:\140') _gh_create_in_substitution=1 ;;
+esac
 
 # Past the arming gate, so this load parse-checks: `bash -n` answers both
 # "does it open" and "does it parse" in one call and subsumes the existence
@@ -153,10 +158,24 @@ fi
 if type gaia_scan_first_command >/dev/null 2>&1; then
   _gh_read_statements "${GAIA_VERB_ARM_VIEW:-$command}"
 fi
-if [ "$_gh_other_seen" = 1 ] && [ "$_gh_create_seen" = 0 ]; then exit 0; fi
+_gh_write_breadcrumb() {
+  local cache_directory breadcrumb_path
+  cache_directory="$(gaia_gh_artifact_cache_directory)"
+  [ -n "$cache_directory" ] || return 0
+  breadcrumb_path="$(gaia_gh_artifact_path "$cache_directory" "$branch")"
+  [ -n "$breadcrumb_path" ] || return 0
+  gaia_gh_artifact_write "$breadcrumb_path" "$number" "$repo" "$branch" "$session_id" >/dev/null 2>&1 || true
+}
+if [ "$_gh_other_seen" = 1 ] && [ "$_gh_create_seen" = 0 ]; then
+  # A create run in a substitution still opened a pull request from this branch,
+  # so the ownership proof stands; only the edge is dropped, since the URL may
+  # name another pull request.
+  [ "$_gh_create_in_substitution" = 0 ] || _gh_write_breadcrumb
+  exit 0
+fi
 
 # Beside another gh command, the first URL may be that command's. 1 when stdout
-# names a second, different pull request.
+# names a different pull request.
 _gh_one_pull_request_url() {
   local rest="$stdout_text" next="$parsed" stripped
   while [ -n "$next" ]; do
@@ -171,29 +190,26 @@ _gh_url_unsure=0
 if [ "$_gh_other_seen" = 1 ] && ! _gh_one_pull_request_url; then _gh_url_unsure=1; fi
 
 # A repo flag naming a repository other than origin means the PR lives there, so
-# its number names nothing on the local branch and no edge is written. The
-# create's own flag ahead of `pr` comes from the read above; the rest is scanned
-# from the text after the verb, so a multi-line `--body` ahead of the flag cannot
-# hide it. A later command's flag after its subcommand skips the edge too; one
-# ahead of its subcommand is masked and does not, unless the read saw no create
-# (below). The created URL is not
+# its number names nothing on the local branch and no edge is written. Read for
+# it: the create's prefix flag, which the read above saw, and what
+# gaia_gh_first_statement keeps of the text from its `gh`. The created URL is not
 # compared with origin, because a fork workflow creates a PR in the upstream
 # repository from the local branch.
 _gh_fragment='gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)'
 gaia_verb_arm_mask "$command"
-_gh_after_verb="$GAIA_VERB_ARM_MASKED"
+_gh_statement="$command"
 if [[ $GAIA_VERB_ARM_MASKED =~ $_gh_fragment ]]; then
-  _gh_after_verb="${GAIA_VERB_ARM_MASKED#*"${BASH_REMATCH[0]}"}"
+  # The mask keeps the length, so the offset of the match in it is the offset of
+  # `gh` in the command, with its prefix flag intact.
+  _gh_before="${GAIA_VERB_ARM_MASKED%%"${BASH_REMATCH[0]}"*}"
+  _gh_statement="${command:${#_gh_before}}"
 fi
+gaia_gh_first_statement "$_gh_statement"
 _gh_foreign=0
 if [ -n "$_gh_prefix_repository" ] && ! gaia_gh_repository_names_origin "$_gh_prefix_repository" .; then
   _gh_foreign=1
 fi
-_gh_flag_text="$_gh_after_verb"
-# A create the read did not see may carry its flag ahead of the subcommand,
-# which shows up as a mask difference, so the whole command is read for it.
-if [ "$_gh_create_seen" = 0 ] && [ "$GAIA_VERB_ARM_MASKED" != "$command" ]; then _gh_flag_text="$command"; fi
-if gaia_gh_text_names_other_repository "$_gh_flag_text" .; then _gh_foreign=1; fi
+if gaia_gh_text_names_other_repository "$GAIA_GH_STATEMENT" .; then _gh_foreign=1; fi
 if [ "${GAIA_USAGE_HOOKS_DISABLE:-}" != 1 ] && [ -n "$branch" ] && [ "$_gh_foreign" = 0 ] && [ "$_gh_url_unsure" = 0 ]; then
   _usage_sh="${_hook_library_directory:+$_hook_library_directory/../../../.gaia/scripts/usage.sh}"
   if [ -n "$_usage_sh" ] && [ -f "$_usage_sh" ]; then
@@ -201,11 +217,6 @@ if [ "${GAIA_USAGE_HOOKS_DISABLE:-}" != 1 ] && [ -n "$branch" ] && [ "$_gh_forei
   fi
 fi
 
-cache_directory="$(gaia_gh_artifact_cache_directory)"
-[ -n "$cache_directory" ] || exit 0
-breadcrumb_path="$(gaia_gh_artifact_path "$cache_directory" "$branch")"
-[ -n "$breadcrumb_path" ] || exit 0
-
-gaia_gh_artifact_write "$breadcrumb_path" "$number" "$repo" "$branch" "$session_id" >/dev/null 2>&1 || true
+_gh_write_breadcrumb
 
 exit 0
