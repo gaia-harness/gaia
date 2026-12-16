@@ -469,6 +469,39 @@ describe('a fix past one finding’s budget', () => {
     expect(disputed.notes.join(' ')).toContain('dispute: not a defect');
   });
 
+  test('separates a drop that puts back a path no entry lists, though a kept dispute covers it', async () => {
+    const {effects, world} = treeWorld();
+    const disputed = finding({file: 'src/d.ts', id: 'review#3'});
+    const targets = [finding(), second(), disputed];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        declared: ['src/a.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+          {
+            changed_paths: [],
+            disposition: 'disputed',
+            finding_class: 'defect/review#3',
+            reason: 'not a defect',
+          },
+        ],
+      }),
+      () => ({result: 'BRIEF-CONTRADICTS: "Q1: allow it"'}),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(targets[1]?.outcome).toBe('scope-exceeded');
+    expect(disputed.notes.join(' ')).toContain('dispute: not a defect');
+  });
+
   test('abandons the round when a path no entry lists sits only in the budget of a kept dispute', async () => {
     const {effects, world} = treeWorld();
     const disputed = finding({file: 'src/e.ts', id: 'review#3'});
