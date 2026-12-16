@@ -53,9 +53,10 @@ const JUDGE_DEFERRALS = {
 const REDIRECT_LABEL = 'judge-redirect-minors';
 
 // One fix of every redirected Minor and one fix review of it. A redirected one
-// whose fix reached past the pull request is deferred, one otherwise left
-// unfixed parks the run before the final gate; a Minor that review raises on
-// another finding has no fix review left, so it is deferred.
+// whose fix reached past the pull request is deferred; one otherwise left
+// unfixed (an overrun on a path no finding claims leaves it open) parks the
+// run before the final gate; a Minor that review raises on another finding has
+// no fix review left, so it is deferred.
 const followMinorRedirects = async (
   flow: Flow,
   redirected: readonly Finding[]

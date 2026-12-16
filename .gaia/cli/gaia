@@ -29280,7 +29280,7 @@ var recordFindingSchema = external_exports.strictObject({
   file: external_exports.string(),
   id: external_exports.string().optional(),
   line: external_exports.number().int().optional(),
-  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a carried Minor's next fix and judge read. */
+  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which, in a `--loop` run, a carried finding's next fix and the judge read. */
   notes: external_exports.array(external_exports.string()).optional(),
   outcome: external_exports.literal(findingOutcomes).optional(),
   /** The head `line` counts in; older records carry none. */
@@ -30970,6 +30970,7 @@ var carriedDeferral = ({
 };
 var CARRIED_NOTE = "carried from ";
 var carriedNotes = (prior, from) => [...prior.notes ?? [], `${CARRIED_NOTE}${from}`];
+var keptForFix = (context, prior) => context.loop === void 0 ? {} : prior;
 var thisRunNotes = ({ notes }) => notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
 var settleDeferredAgain = (finding) => {
   finding.outcome = "open";
@@ -30982,10 +30983,11 @@ var adoptCarried = (context, entry, tracked2) => {
   );
   if (prior?.id === void 0) return void 0;
   const trackedFile = trackedPath(prior.file, tracked2);
+  const kept = keptForFix(context, prior);
   const finding = {
     category: stringOrEmpty(entry.category) || "defect",
     ...carriedDeferral(prior),
-    failureScenario: stringOrEmpty(entry.failure_scenario) || (prior.failure_scenario ?? ""),
+    failureScenario: stringOrEmpty(entry.failure_scenario) || (kept.failure_scenario ?? ""),
     file: prior.file,
     ...trackedFile === void 0 ? {} : { trackedFile },
     id: prior.id,
@@ -30993,7 +30995,7 @@ var adoptCarried = (context, entry, tracked2) => {
     ...prior.challenged === true ? { isCarriedChallenged: true } : {},
     ...prior.sibling === true ? { isSibling: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
-    notes: carriedNotes(prior, "an earlier run"),
+    notes: carriedNotes(kept, "an earlier run"),
     // Only the full loop reads authorship, so another flow leaves the line
     // unanchored.
     ...prior.raised_at === void 0 || context.loop === void 0 ? {} : { raisedAt: prior.raised_at },
@@ -33832,7 +33834,8 @@ var writeDispositions = (context, file2, {
       entries: findings.map((finding) => ({
         direction: finding.direction ?? "",
         disposition: "fix",
-        ...earlierNotes(finding),
+        // Only the full loop hands the fixer an earlier fixer's notes.
+        ...context.loop === void 0 ? {} : earlierNotes(finding),
         failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),
         line: finding.line ?? 0,

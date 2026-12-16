@@ -44,7 +44,7 @@ const recordFindingSchema = z.strictObject({
   file: z.string(),
   id: z.string().optional(),
   line: z.number().int().optional(),
-  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a carried Minor's next fix and judge read. */
+  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which, in a `--loop` run, a carried finding's next fix and the judge read. */
   notes: z.array(z.string()).optional(),
   outcome: z.literal(findingOutcomes).optional(),
   /** The head `line` counts in; older records carry none. */

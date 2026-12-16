@@ -144,9 +144,9 @@ const writeScopeFiles = (
   );
 
   context.effects.writeFile(contextFile, content);
-  // The raise head is the driver's, for reading authorship, and the scenario,
-  // category and fixer notes are for a carried Minor's next fix: a reviewer is
-  // handed the findings without them.
+  // The raise head (for reading authorship), category, scenario and fixer notes
+  // are the driver's, kept in the record for a later run: a reviewer is handed
+  // the findings without them.
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(

@@ -31,7 +31,8 @@ export const writeDispositions = (
       entries: findings.map((finding) => ({
         direction: finding.direction ?? '',
         disposition: 'fix',
-        ...earlierNotes(finding),
+        // Only the full loop hands the fixer an earlier fixer's notes.
+        ...(context.loop === undefined ? {} : earlierNotes(finding)),
         failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),
         line: finding.line ?? 0,

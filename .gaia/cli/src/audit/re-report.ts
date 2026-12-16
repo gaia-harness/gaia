@@ -132,6 +132,16 @@ export const carriedNotes = (
   from: string
 ): string[] => [...(prior.notes ?? []), `${CARRIED_NOTE}${from}`];
 
+/**
+ * What a carried finding keeps of its record's scenario and fixer notes: all
+ * of it in the full loop, whose next fix reads them, and none in any other flow.
+ */
+export const keptForFix = (
+  context: Pick<FlowContext, 'loop'>,
+  prior: Pick<RecordFinding, 'failure_scenario' | 'notes'>
+): Pick<RecordFinding, 'failure_scenario' | 'notes'> =>
+  context.loop === undefined ? {} : prior;
+
 /** The notes this run added to a finding, after any it carried from an earlier run. */
 export const thisRunNotes = ({notes}: Finding): string[] =>
   notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
@@ -158,11 +168,12 @@ const adoptCarried = (
   if (prior?.id === undefined) return undefined;
 
   const trackedFile = trackedPath(prior.file, tracked);
+  const kept = keptForFix(context, prior);
   const finding: Finding = {
     category: stringOrEmpty(entry.category) || 'defect',
     ...carriedDeferral(prior),
     failureScenario:
-      stringOrEmpty(entry.failure_scenario) || (prior.failure_scenario ?? ''),
+      stringOrEmpty(entry.failure_scenario) || (kept.failure_scenario ?? ''),
     file: prior.file,
     ...(trackedFile === undefined ? {} : {trackedFile}),
     id: prior.id,
@@ -170,7 +181,7 @@ const adoptCarried = (
     ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
     ...(prior.sibling === true ? {isSibling: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
-    notes: carriedNotes(prior, 'an earlier run'),
+    notes: carriedNotes(kept, 'an earlier run'),
     // Only the full loop reads authorship, so another flow leaves the line
     // unanchored.
     ...(prior.raised_at === undefined || context.loop === undefined ?
