@@ -61,8 +61,7 @@
 # execution (an MCP server's own shell tool), a subprocess that opens the file
 # itself (a Node or Python script reading it directly), or a deliberately
 # obfuscated reader. It never resolves a shell variable's value: a read through
-# a variable, whether the command itself sets it or it was set earlier, is
-# judged on the reference's text alone.
+# a variable is judged on the reference's text alone.
 #
 # ONE MORE SPELLING IS OPEN AND IS NONE OF THOSE. The operand walk splits a
 # segment on whitespace before quotes are stripped, so a quoted path CONTAINING

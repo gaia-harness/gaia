@@ -280,6 +280,14 @@ run_settings_row() {
 }
 
 # bats test_tags=protected
+@test "a grep-family redirect is taken as a redirect, not as the pattern or a file" {
+  run_verdict_row 'Bash|allow|grep x <<< .env' || return 1
+  run_verdict_row 'Bash|allow|rg -q x <<< .env' || return 1
+  run_verdict_row 'Bash|deny|grep x notes.txt 2>.env' || return 1
+  run_verdict_row 'Bash|deny|rg x src >.env.local'
+}
+
+# bats test_tags=protected
 @test "a write redirect target holding a variable is allowed while a reader operand beside a redirect is still judged" {
   local command
   # shellcheck disable=SC2016
@@ -366,7 +374,7 @@ run_settings_row() {
   for row in \
     "allow|cat > notes.md <<'EOF'\n(env) plus the transcript\nEOF" \
     "allow|tee notes.md <<-\"END\"\n\tprintenv\n\tEND" \
-    "allow|cat > notes.md <<'EOF'\nf=x; cat \"\$f\"\nEOF" \
+    "allow|cat > notes.md <<'EOF'\ncat .env.local\nEOF" \
     "allow|git commit -m \"\$(cat <<'EOF'\nfix: tidy the output\n\nenv\nEOF\n)\"" \
     "allow|gh pr create --draft --title t --body \"\$(cat <<'EOF'\nprintenv\nEOF\n)\"" \
     "deny|git commit -m \"\$(cat <<'EOF'\nx ) y\nenv\nEOF\n)\"" \
