@@ -597,6 +597,32 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
     ]);
   });
 
+  test('a quote that splits a source word where the input cannot break its line is not in its source', async () => {
+    const effects = world({prompts: ['The fix is nowhere near done.']});
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: 'fix is now here', source: 'prompt', text: 'a'},
+    ]);
+
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q1', reason: 'quote not in its source'},
+    ]);
+  });
+
+  test('a quote crossing a piece break is counted in the words of its source', async () => {
+    // One source word copied with added spaces reads as three words.
+    const before = 'x'.repeat(1000);
+    const effects = world({prompts: [`${before}names as typed.`]});
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: `${before}\nna mes`, source: 'prompt', text: 'a'},
+    ]);
+
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q1', reason: 'quote too short'},
+    ]);
+  });
+
   test('a quote that starts after a space in a script without spaces still starts on a word', async () => {
     // Joined across the space, the source would read as a different first
     // word, cutting the quote's own first word in two.

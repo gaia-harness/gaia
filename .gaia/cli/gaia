@@ -29905,6 +29905,11 @@ var maximumPhantoms = (quote) => (
   // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the spread counts code points, the unit the input's line pieces are cut in
   Math.floor(([...quote].length - 1) / MINIMUM_CUT_PIECE_CODE_POINTS) + 1
 );
+var canBeCut = (source, at) => {
+  const runStart = source.lastIndexOf(" ", at - 1) + 1;
+  return at - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS && // eslint-disable-next-line unicorn/no-useless-spread, @typescript-eslint/no-misused-spread -- a false positive: this slice is a string, and spreading it counts code points, the unit the input's line pieces are cut in
+  [...source.slice(runStart, at)].length >= MINIMUM_CUT_PIECE_CODE_POINTS;
+};
 var alignedEnd = (source, quote, start) => {
   const phantomLimit = maximumPhantoms(quote);
   let phantoms = 0;
@@ -29912,7 +29917,7 @@ var alignedEnd = (source, quote, start) => {
   for (const character of quote) {
     if (source.startsWith(character, at)) {
       at += character.length;
-    } else if (character === " " && phantoms < phantomLimit) {
+    } else if (character === " " && phantoms < phantomLimit && canBeCut(source, at)) {
       phantoms += 1;
     } else {
       return void 0;
@@ -29920,20 +29925,20 @@ var alignedEnd = (source, quote, start) => {
   }
   return at;
 };
-var containsWhole = (source, quote) => {
+var wholeSpan = (source, quote) => {
   const quoteWords = words(quote);
   const startsWithWord = quoteWords[0]?.index === 0;
   const last = quoteWords.at(-1);
   const endsWithWord = last !== void 0 && last.index + last.segment.length === quote.length;
   const first = quote.codePointAt(0);
-  if (first === void 0) return false;
+  if (first === void 0) return void 0;
   const firstCharacter = String.fromCodePoint(first);
   for (let start = source.text.indexOf(firstCharacter); start !== -1; start = source.text.indexOf(firstCharacter, start + 1)) {
     const end = alignedEnd(source.text, quote, start);
     const isWhole = end !== void 0 && (!startsWithWord || source.starts.has(start)) && (!endsWithWord || source.ends.has(end));
-    if (isWhole) return true;
+    if (isWhole) return source.text.slice(start, end);
   }
-  return false;
+  return void 0;
 };
 var ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
 var FILE_LABEL_PATTERN = /^file (.+)$/i;
@@ -30002,9 +30007,13 @@ var withQuotedSources = (requirements, sources) => {
     const quoteWordCount = words(folded).length;
     if (quoteWordCount === 0) return "no quote";
     const texts = source.trim().split(SOURCE_SEPARATOR_PATTERN).flatMap((label) => foldedTextsOf(label.trim()));
-    const isFound = texts.some((text) => containsWhole(text, folded));
-    if (!isFound) return "quote not in its source";
-    const isLongEnough = quoteWordCount >= MINIMUM_QUOTE_WORDS || texts.some(({ text }) => alignedEnd(text, folded, 0) === text.length);
+    let span;
+    for (const text of texts) {
+      span = wholeSpan(text, folded);
+      if (span !== void 0) break;
+    }
+    if (span === void 0) return "quote not in its source";
+    const isLongEnough = words(span).length >= MINIMUM_QUOTE_WORDS || texts.some(({ text }) => alignedEnd(text, folded, 0) === text.length);
     return isLongEnough ? void 0 : "quote too short";
   };
   const kept = [];

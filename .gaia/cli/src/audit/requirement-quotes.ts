@@ -95,12 +95,25 @@ const maximumPhantoms = (quote: string): number =>
   // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the spread counts code points, the unit the input's line pieces are cut in
   Math.floor(([...quote].length - 1) / MINIMUM_CUT_PIECE_CODE_POINTS) + 1;
 
+// A cut falls only after a whole piece with no whitespace, so a phantom can
+// sit only where the source's run without a space before it is that long.
+const canBeCut = (source: string, at: number): boolean => {
+  const runStart = source.lastIndexOf(' ', at - 1) + 1;
+
+  return (
+    at - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS &&
+    // eslint-disable-next-line unicorn/no-useless-spread, @typescript-eslint/no-misused-spread -- a false positive: this slice is a string, and spreading it counts code points, the unit the input's line pieces are cut in
+    [...source.slice(runStart, at)].length >= MINIMUM_CUT_PIECE_CODE_POINTS
+  );
+};
+
 /**
  * Where `quote` aligned from `start` ends in `source`, or undefined when it
  * does not align: equal characters advance both, a quote space facing a
- * source character other than a space is a phantom and advances the quote
- * alone, and every source space needs a quote space. Removing spaces from
- * the source instead would let word segmentation draw a word across the join.
+ * source character other than a space where a cut can fall is a phantom and
+ * advances the quote alone, and every source space needs a quote space.
+ * Removing spaces from the source instead would let word segmentation draw a
+ * word across the join.
  */
 const alignedEnd = (
   source: string,
@@ -114,7 +127,11 @@ const alignedEnd = (
   for (const character of quote) {
     if (source.startsWith(character, at)) {
       at += character.length;
-    } else if (character === ' ' && phantoms < phantomLimit) {
+    } else if (
+      character === ' ' &&
+      phantoms < phantomLimit &&
+      canBeCut(source, at)
+    ) {
       phantoms += 1;
     } else {
       return undefined;
@@ -124,8 +141,8 @@ const alignedEnd = (
   return at;
 };
 
-/** Whether `quote` aligns in `source` without starting or ending inside a word. */
-const containsWhole = (source: FoldedText, quote: string): boolean => {
+/** The span of `source` that `quote` aligns to without starting or ending inside a word. */
+const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
   const quoteWords = words(quote);
   const startsWithWord = quoteWords[0]?.index === 0;
   const last = quoteWords.at(-1);
@@ -133,7 +150,7 @@ const containsWhole = (source: FoldedText, quote: string): boolean => {
     last !== undefined && last.index + last.segment.length === quote.length;
   const first = quote.codePointAt(0);
 
-  if (first === undefined) return false;
+  if (first === undefined) return undefined;
 
   const firstCharacter = String.fromCodePoint(first);
 
@@ -148,10 +165,10 @@ const containsWhole = (source: FoldedText, quote: string): boolean => {
       (!startsWithWord || source.starts.has(start)) &&
       (!endsWithWord || source.ends.has(end));
 
-    if (isWhole) return true;
+    if (isWhole) return source.text.slice(start, end);
   }
 
-  return false;
+  return undefined;
 };
 
 const ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
@@ -282,12 +299,19 @@ export const withQuotedSources = (
       .split(SOURCE_SEPARATOR_PATTERN)
       .flatMap((label) => foldedTextsOf(label.trim()));
 
-    const isFound = texts.some((text) => containsWhole(text, folded));
+    let span: string | undefined;
 
-    if (!isFound) return 'quote not in its source';
+    for (const text of texts) {
+      span = wholeSpan(text, folded);
 
+      if (span !== undefined) break;
+    }
+
+    if (span === undefined) return 'quote not in its source';
+
+    // The source's words, not the quote's: a phantom space splits no word.
     const isLongEnough =
-      quoteWordCount >= MINIMUM_QUOTE_WORDS ||
+      words(span).length >= MINIMUM_QUOTE_WORDS ||
       texts.some(({text}) => alignedEnd(text, folded, 0) === text.length);
 
     return isLongEnough ? undefined : 'quote too short';
