@@ -75,8 +75,8 @@ const strayPaths = (session: FixSession): string[] => {
  * an overrun no finding claims among several; a round-shared path a dropped
  * finding may have changed; a path no entry lists or an untracked file the
  * fixer declared nowhere that a kept finding's budget reaches, or a reverted
- * path a kept `fixed` finding's budget reaches, since either fix may have made
- * it. The CLI bundles are no finding's: they go back to HEAD unless a kept
+ * path the budget of a kept finding reaches whose entry is no dispute or
+ * cannot_fix, since either fix may have made it. The CLI bundles are no finding's: they go back to HEAD unless a kept
  * path is one of their inputs, and then the fix gate rebuilds them.
  */
 const planDrop = (
