@@ -29278,7 +29278,7 @@ var recordFindingSchema = external_exports.strictObject({
   file: external_exports.string(),
   id: external_exports.string().optional(),
   line: external_exports.number().int().optional(),
-  /** The fixer's `cannot_fix:` and `dispute:` notes, which a carried Minor's next fix and judge read. */
+  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a carried Minor's next fix and judge read. */
   notes: external_exports.array(external_exports.string()).optional(),
   outcome: external_exports.literal(findingOutcomes).optional(),
   /** The head `line` counts in; older records carry none. */

@@ -6,8 +6,9 @@ import {isFixerNote} from './state.js';
 
 // The notes of an earlier fixer that declined, disputed or called a finding
 // polish, so a retry knows why the last attempt stopped. They get their own
-// field because the fix verifier licenses removing a test file that any other
-// entry field names, and a fixer's own words must not license that.
+// field because the fix verifier licenses removing a test file that an
+// entry's failure_mode names, as it does for its title and suggested fix, and
+// a fixer's own words must not license that.
 const earlierNotes = ({notes}: Finding): {earlier_notes?: string[]} => {
   const earlier = notes.filter(isFixerNote);
 
