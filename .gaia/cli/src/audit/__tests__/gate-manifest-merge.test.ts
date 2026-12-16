@@ -12,6 +12,7 @@ import {
   gatePass,
   git,
   loggedCommand,
+  PROCESS_TIMEOUT_MILLISECONDS,
   REAL_CLI_TIMEOUT_MILLISECONDS,
   setup,
   write,
@@ -69,6 +70,7 @@ const runMerge = (context: FlowContext, merge: string, paths: string) =>
   spawnSync('bash', ['-c', merge.replace(/<path>\.\.\.$/, paths)], {
     cwd: context.root,
     encoding: 'utf8',
+    timeout: PROCESS_TIMEOUT_MILLISECONDS,
   });
 
 describe(
@@ -87,6 +89,7 @@ describe(
           tool_input: {command: merge.replace(/<path>\.\.\.$/, 'x')},
           tool_name: 'Bash',
         }),
+        timeout: PROCESS_TIMEOUT_MILLISECONDS,
       });
 
       expect(hookOutput).toBe('');

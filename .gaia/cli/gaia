@@ -30541,13 +30541,25 @@ var isRebuiltBy = (bundle, sources) => {
 };
 
 // src/audit/gate-new-files.ts
+var logFailure = (context, failed) => {
+  logEvent(context, { failed, kind: "gate-new-files" });
+};
 var markNewFiles = (context, newFiles) => {
   if (newFiles.length === 0) return [];
   const listed = git(
     context,
-    ...gitZArgs("ls-files", ["--others", "--exclude-standard"])
+    ...gitZArgs("ls-files", [
+      "--others",
+      "--exclude-standard",
+      "--",
+      ...newFiles
+    ])
   );
-  const added = listed.exitCode === 0 ? splitZStream(listed.stdout).filter((file2) => newFiles.includes(file2)) : [];
+  if (listed.exitCode !== 0) {
+    logFailure(context, "list");
+    return [];
+  }
+  const added = splitZStream(listed.stdout);
   if (added.length === 0) return [];
   const marked = git(
     context,
@@ -30557,17 +30569,37 @@ var markNewFiles = (context, newFiles) => {
     "--",
     ...added
   );
-  return marked.exitCode === 0 ? added : [];
+  if (marked.exitCode !== 0) {
+    logFailure(context, "mark");
+    return [];
+  }
+  return added;
+};
+var resetMarks = (context, marked) => {
+  if (marked.length === 0) return void 0;
+  const reset = git(
+    context,
+    "--literal-pathspecs",
+    "reset",
+    "-q",
+    "--",
+    ...marked
+  );
+  if (reset.exitCode !== 0) logFailure(context, "reset");
+  return reset;
 };
 var withNewFilesMarked = async (context, newFiles, checks) => {
   const marked = markNewFiles(context, newFiles);
+  let result;
   try {
-    return await checks();
-  } finally {
-    if (marked.length > 0) {
-      git(context, "--literal-pathspecs", "reset", "-q", "--", ...marked);
-    }
+    result = await checks();
+  } catch (error62) {
+    resetMarks(context, marked);
+    throw error62;
   }
+  const reset = resetMarks(context, marked);
+  if (reset !== void 0) succeeded("git reset of the fix's new files", reset);
+  return result;
 };
 
 // src/audit/gate-path-pattern.ts

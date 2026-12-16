@@ -75,9 +75,51 @@ describe(
       expect(git(context.root, 'diff', '--cached', '--name-only')).toBe('');
     });
 
+    test.each([['split/'], ['split/*.ts']])(
+      'marks the untracked files the declared pathspec %s names',
+      async (declared) => {
+        const context = setup();
+
+        write(context.root, 'split/a.ts', 'export {};\n');
+
+        await runFixGate(context, 'fix-1-1', {
+          manifestStep: noManifestStep,
+          newFiles: [declared],
+        });
+
+        expect(
+          readFileSync(path.join(context.root, 'seen.txt'), 'utf8')
+        ).toContain('split/a.ts');
+        expect(git(context.root, 'diff', '--cached', '--name-only')).toBe('');
+      }
+    );
+
+    test('throws and logs an event when the marks cannot come off', async () => {
+      const context = setup();
+
+      // The check takes git's index lock and keeps it, so the reset after it fails.
+      write(
+        context.root,
+        '.gaia/cli/gaia',
+        '#!/bin/sh\ngit ls-files > seen.txt\ntouch .git/index.lock\n'
+      );
+      write(context.root, 'declared.txt', 'kept\n');
+
+      await expect(
+        runFixGate(context, 'fix-1-1', {
+          manifestStep: noManifestStep,
+          newFiles: ['declared.txt'],
+        })
+      ).rejects.toThrow("git reset of the fix's new files failed");
+      expect(
+        readFileSync(path.join(context.auditFolder, 'events.jsonl'), 'utf8')
+      ).toContain('"failed":"reset","kind":"gate-new-files"');
+    });
+
     test('leaves an untracked file the fix did not declare unmarked', async () => {
       const context = setup();
 
+      write(context.root, 'declared.txt', 'kept\n');
       write(context.root, 'stray.txt', 'scratch\n');
 
       await runFixGate(context, 'fix-1-1', {
@@ -85,9 +127,10 @@ describe(
         newFiles: ['declared.txt'],
       });
 
-      expect(
-        readFileSync(path.join(context.root, 'seen.txt'), 'utf8')
-      ).not.toContain('stray.txt');
+      const seen = readFileSync(path.join(context.root, 'seen.txt'), 'utf8');
+
+      expect(seen).toContain('declared.txt');
+      expect(seen).not.toContain('stray.txt');
     });
   }
 );
