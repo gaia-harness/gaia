@@ -16,7 +16,7 @@
 # Each binding's words are split and stripped of their enclosing quotes once,
 # when bound, so a quoted empty word is stored as an empty element. Every
 # binding's words share one array, and a binding owns the slice from its start
-# index up to its end index.
+# index up to, not including, its end index.
 _gaia_ro_bound_names=()
 _gaia_ro_bound_starts=()
 _gaia_ro_bound_ends=()
