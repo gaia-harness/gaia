@@ -21,7 +21,7 @@ setup() {
   cp -R "$REPO_ROOT/.claude/hooks/lib" "$SCRATCH/.claude/hooks/lib"
   cp "$REPO_ROOT/.claude/hooks/block-pr-create-without-draft.sh" "$SCRATCH/.claude/hooks/"
   mkdir -p "$SCRATCH/.gaia/scripts"
-  cp "$REPO_ROOT/.gaia/scripts/gh-artifact-lib.sh" "$SCRATCH/.gaia/scripts/"
+  cp "$REPO_ROOT/.gaia/scripts/gh-repository-lib.sh" "$SCRATCH/.gaia/scripts/"
   git -C "$SCRATCH" init -q
   git -C "$SCRATCH" remote add origin 'git@github.com:Acme/Widgets.git'
   HOOK="$SCRATCH/.claude/hooks/block-pr-create-without-draft.sh"
@@ -187,8 +187,8 @@ check_decision() {
   done
 }
 
-@test ".gaia/scripts/gh-artifact-lib.sh absent: a create with no --repo is still blocked, and one naming a repository is not" {
-  rm -f "$SCRATCH/.gaia/scripts/gh-artifact-lib.sh"
+@test ".gaia/scripts/gh-repository-lib.sh absent: a create with no --repo is still blocked, and one naming a repository is not" {
+  rm -f "$SCRATCH/.gaia/scripts/gh-repository-lib.sh"
   run_hook 'gh pr create --title "feat: x"'
   assert_blocked
   run_hook 'gh pr create --repo acme/widgets --title "feat: x"'

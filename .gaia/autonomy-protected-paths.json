@@ -53,6 +53,7 @@
     ".gaia/scripts/exclusive-lock-lib.sh",
     ".gaia/scripts/fitness-ownership.sh",
     ".gaia/scripts/gh-artifact-lib.sh",
+    ".gaia/scripts/gh-repository-lib.sh",
     ".gaia/scripts/link-worktree.sh",
     ".gaia/scripts/notebook/legacy-roots.sh",
     ".gaia/scripts/notebook/move.sh",

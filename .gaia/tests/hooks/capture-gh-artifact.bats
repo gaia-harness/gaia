@@ -46,6 +46,7 @@ build_repo() {
   REPO="$("$HELPERS/tmp-git-repo.sh")"
   mkdir -p "$REPO/.gaia/scripts"
   cp "$LIBRARY_SOURCE" "$REPO/.gaia/scripts/gh-artifact-lib.sh"
+  cp "$REPO_ROOT/.gaia/scripts/gh-repository-lib.sh" "$REPO/.gaia/scripts/"
   cp "$AUDIT_KEY_LIBRARY_SOURCE" "$REPO/.gaia/scripts/audit-key-lib.sh"
 }
 

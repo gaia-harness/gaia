@@ -99,6 +99,10 @@ _gh_artifact_library="${_hook_library_directory:+$_hook_library_directory/../../
 # shellcheck source=/dev/null
 [ -n "$_gh_artifact_library" ] && "${BASH:-bash}" -n "$_gh_artifact_library" 2>/dev/null && . "$_gh_artifact_library" 2>/dev/null || true
 type gaia_gh_artifact_parse_url >/dev/null 2>&1 || exit 0
+_gh_repository_library="${_hook_library_directory:+$_hook_library_directory/../../../.gaia/scripts/gh-repository-lib.sh}"
+# shellcheck source=/dev/null
+[ -n "$_gh_repository_library" ] && "${BASH:-bash}" -n "$_gh_repository_library" 2>/dev/null && . "$_gh_repository_library" 2>/dev/null || true
+type gaia_gh_repository_names_origin >/dev/null 2>&1 || exit 0
 
 stdout_text=$(jq -r '.tool_response.stdout // ""' <<<"$payload")
 parsed="$(gaia_gh_artifact_parse_url "$stdout_text")"

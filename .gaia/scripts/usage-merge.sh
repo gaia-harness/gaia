@@ -2,7 +2,7 @@
 # Per-PR cost block for a `gh pr merge` Bash call. pr-merge-cost.sh runs this
 # with the PostToolUse payload on stdin and prints what it prints. It prints
 # nothing when it has nothing to say and exits 0 on every path except a missing
-# library: usage-lib.sh, gh-artifact-lib.sh, usage.sh, the merge-verb reader
+# library: usage-lib.sh, gh-repository-lib.sh, usage.sh, the merge-verb reader
 # (.claude/hooks/lib/verb-arming.sh), or the command scanner
 # (.claude/hooks/lib/repo-scope.sh) makes it exit 1 with one stderr line naming
 # the file, so the caller's unavailable marker fires instead of the block going
@@ -41,7 +41,7 @@
 # or ledger write, and never falls back to the current branch's pull request.
 # Aimed at another repository means a repo flag in a statement starting at any
 # `gh pr merge` in the command (gaia_gh_statements_name_other_repository), or a
-# PR URL, naming a repository other than the local origin's (gh-artifact-lib.sh
+# PR URL, naming a repository other than the local origin's (gh-repository-lib.sh
 # compares them, no network). A mention in quoted prose counts too, which fails
 # toward no output. An absent or unparseable origin counts every flag and URL as
 # foreign.
@@ -81,7 +81,7 @@ _um_missing() { printf 'usage-merge.sh: cannot load %s\n' "$1" >&2; UM_EXIT_CODE
 # shellcheck source=/dev/null
 . "$UM_SCRIPT_DIRECTORY/usage-lib.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/usage-lib.sh"
 # shellcheck source=/dev/null
-. "$UM_SCRIPT_DIRECTORY/gh-artifact-lib.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/gh-artifact-lib.sh"
+. "$UM_SCRIPT_DIRECTORY/gh-repository-lib.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/gh-repository-lib.sh"
 [ -f "$UM_SCRIPT_DIRECTORY/usage.sh" ] || _um_missing "$UM_SCRIPT_DIRECTORY/usage.sh"
 # shellcheck source=/dev/null
 . "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/verb-arming.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/verb-arming.sh"

@@ -94,7 +94,7 @@ case "${GAIA_VERB_ARM_KIND:-}" in
 esac
 
 # shellcheck source=/dev/null
-"${BASH:-bash}" -n "$repository_root/.gaia/scripts/gh-artifact-lib.sh" 2>/dev/null && . "$repository_root/.gaia/scripts/gh-artifact-lib.sh" 2>/dev/null
+"${BASH:-bash}" -n "$repository_root/.gaia/scripts/gh-repository-lib.sh" 2>/dev/null && . "$repository_root/.gaia/scripts/gh-repository-lib.sh" 2>/dev/null
 
 origin_repository=""
 origin_read=0
