@@ -66,8 +66,9 @@ export type FixOutcome = {
 
 // One repair per failing step, two per fix across steps: a third failure is
 // a fix that does not converge, and the judge rules on its findings instead.
-// The release manifest step's one repair is not counted: every fix that adds or
-// deletes a shipped file fails it once, since the fixer answers only after.
+// The release manifest step's repairs are not counted: every fix that adds or
+// deletes a shipped file fails it, since the fixer answers only after. Another
+// step's repair may add or delete one too, so each earns the manifest one more.
 const MAX_GATE_REPAIRS = 2;
 
 const BASELINE_TIMEOUT_SECONDS = 600;
@@ -150,10 +151,24 @@ const isIdle = (session: FixSession): boolean =>
     (entry) => entry.disposition === 'fixed' || entry.disposition === 'disputed'
   );
 
+const isRepairSpent = (
+  repaired: ReadonlySet<string>,
+  failedStep: string,
+  isManifestRepaired: boolean
+): boolean => {
+  if (failedStep === MANIFEST_STEP_NAME) return isManifestRepaired;
+
+  const counted = repaired.size - (repaired.has(MANIFEST_STEP_NAME) ? 1 : 0);
+
+  return repaired.has(failedStep) || counted >= MAX_GATE_REPAIRS;
+};
+
 /**
  * The fix tier after the fix, each failing step repaired once and two in all
- * across the fix's gate passes, not counting the release manifest step's, then
- * the tree checks. `pass` keeps a second gate's logs apart from the first.
+ * across the fix's gate passes, then the tree checks. The release manifest step
+ * is repaired by the fixer, outside that count: once per gate pass, and once
+ * more after each other step's repair. `pass` keeps a second gate's logs apart
+ * from the first.
  */
 const gateWithRepairs = async (
   session: FixSession,
@@ -164,25 +179,27 @@ const gateWithRepairs = async (
   const manifestStep = (): ReturnType<typeof releaseManifestStep> =>
     releaseManifestStep(session);
   let gate = await runFixGate(session.context, `${stem}-1`, manifestStep);
+  let runs = 1;
+  let isManifestRepaired = false;
 
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
+    const isManifest = failedStep === MANIFEST_STEP_NAME;
 
-    const counted = repaired.size - (repaired.has(MANIFEST_STEP_NAME) ? 1 : 0);
-    const isPastLimit =
-      failedStep !== MANIFEST_STEP_NAME && counted >= MAX_GATE_REPAIRS;
-
-    if (repaired.has(failedStep) || isPastLimit) {
+    if (isRepairSpent(repaired, failedStep, isManifestRepaired)) {
       const reason = `gate failed at ${failedStep}`;
 
       throw new FixAbandoned(reason, reason);
     }
 
+    isManifestRepaired = isManifest;
     repaired.add(failedStep);
 
     const log = session.context.effects.readFile(gate.logFile) ?? '';
+    // The manifest's report names a writer's new test, whose answer only the
+    // fixer can give.
     const writerFiles = session.securityPaths.filter(
-      (file) => session.writers.has(file) && log.includes(file)
+      (file) => !isManifest && session.writers.has(file) && log.includes(file)
     );
 
     if (writerFiles.length > 0) {
@@ -215,12 +232,9 @@ const gateWithRepairs = async (
       );
     }
 
+    runs += 1;
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
-    gate = await runFixGate(
-      session.context,
-      `${stem}-${repaired.size + 1}`,
-      manifestStep
-    );
+    gate = await runFixGate(session.context, `${stem}-${runs}`, manifestStep);
   }
 
   for (const check of [...fixTreeChecks, changelogScopeCheck]) {

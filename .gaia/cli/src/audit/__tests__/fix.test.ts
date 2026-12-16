@@ -1474,6 +1474,69 @@ describe('the fix-tier gate', () => {
     expect(outcome.isCommitted).toBe(true);
   });
 
+  test("a release manifest failure naming a writer's test goes to the fixer", async () => {
+    const testFile = 'apps/web/app/routes/x.test.ts';
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {runAsync} = effects;
+    // The round-open check, then the first gate pass; later passes are clean.
+    const report = {
+      exitCode: 1,
+      stderr: '',
+      stdout: `{"drift":[],"extra":[],"missing":[{"file":"${testFile}"}],"regionDrift":[]}`,
+    };
+    const manifestChecks = [ok(), report];
+
+    effects.runAsync = async (command, args, options) =>
+      args.includes('--check') ?
+        (manifestChecks.shift() ?? ok())
+      : runAsync(command, args, options);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      }),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+    const outcome = await runFix(
+      flowContext(effects, call, {isMaintainerRepo: true}),
+      'round-1',
+      [finding()]
+    );
+
+    expect(specs[2]?.prompt).toContain('failed at its release-manifest step');
+    expect(outcome.isCommitted).toBe(true);
+  });
+
+  test.each([
+    ['earns one more after another step is repaired', [0, 1, 0, 1], 3, true],
+    ['is not repaired twice in a row', [0, 1, 1], 1, false],
+  ])(
+    'the release manifest step %s',
+    async (_name, exits, repairs, isCommitted) => {
+      const world = newWorld({gate: {typecheck: [1]}});
+      const effects = worldEffects(world);
+      const {runAsync} = effects;
+      const manifestExits = [...exits];
+
+      effects.runAsync = async (command, args, options) =>
+        args.includes('--check') ?
+          {exitCode: manifestExits.shift() ?? 0, stderr: '', stdout: ''}
+        : runAsync(command, args, options);
+      const {call, specs} = scriptedCalls(
+        Array.from({length: repairs + 1}, () => fixer(world, effects))
+      );
+      const outcome = await runFix(
+        flowContext(effects, call, {isMaintainerRepo: true}),
+        'round-1',
+        [finding()]
+      );
+
+      expect(specs).toHaveLength(repairs + 1);
+      expect(outcome.isCommitted).toBe(isCommitted);
+    }
+  );
+
   test("a failure naming a writer's test goes back to that writer", async () => {
     const testFile = 'apps/web/app/routes/x.test.ts';
     const world = newWorld({

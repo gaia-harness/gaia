@@ -35290,23 +35290,30 @@ var openSession = async (context, round, findings) => {
 var isIdle = (session) => trackedChanges(session.context).length === 0 && !(readResult(session)?.entries ?? []).some(
   (entry) => entry.disposition === "fixed" || entry.disposition === "disputed"
 );
+var isRepairSpent = (repaired, failedStep, isManifestRepaired) => {
+  if (failedStep === MANIFEST_STEP_NAME) return isManifestRepaired;
+  const counted = repaired.size - (repaired.has(MANIFEST_STEP_NAME) ? 1 : 0);
+  return repaired.has(failedStep) || counted >= MAX_GATE_REPAIRS;
+};
 var gateWithRepairs = async (session, pass = "") => {
   const stem = `fix-${session.round}${pass}`;
   const repaired = session.repairedSteps;
   const manifestStep = () => releaseManifestStep(session);
   let gate = await runFixGate(session.context, `${stem}-1`, manifestStep);
+  let runs = 1;
+  let isManifestRepaired = false;
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? "unknown";
-    const counted = repaired.size - (repaired.has(MANIFEST_STEP_NAME) ? 1 : 0);
-    const isPastLimit = failedStep !== MANIFEST_STEP_NAME && counted >= MAX_GATE_REPAIRS;
-    if (repaired.has(failedStep) || isPastLimit) {
+    const isManifest = failedStep === MANIFEST_STEP_NAME;
+    if (isRepairSpent(repaired, failedStep, isManifestRepaired)) {
       const reason = `gate failed at ${failedStep}`;
       throw new FixAbandoned(reason, reason);
     }
+    isManifestRepaired = isManifest;
     repaired.add(failedStep);
     const log = session.context.effects.readFile(gate.logFile) ?? "";
     const writerFiles = session.securityPaths.filter(
-      (file2) => session.writers.has(file2) && log.includes(file2)
+      (file2) => !isManifest && session.writers.has(file2) && log.includes(file2)
     );
     if (writerFiles.length > 0) {
       for (const file2 of writerFiles) {
@@ -35332,11 +35339,8 @@ var gateWithRepairs = async (session, pass = "") => {
         dropped
       );
     }
-    gate = await runFixGate(
-      session.context,
-      `${stem}-${repaired.size + 1}`,
-      manifestStep
-    );
+    runs += 1;
+    gate = await runFixGate(session.context, `${stem}-${runs}`, manifestStep);
   }
   for (const check3 of [...fixTreeChecks, changelogScopeCheck]) {
     const problem = check3(session.context);
