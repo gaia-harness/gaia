@@ -92,10 +92,10 @@ const followMinorRedirects = async (
 // `dispute:` note), in this run: only then may the judge defer it. A note
 // carried from an earlier run is that run's fixer's, not this one's. One no
 // fixer addressed parks the run before the final gate, since a deferral must
-// not stand in for a fix nobody attempted. One the brief requires parks too,
-// however a later fixer declined it.
+// not stand in for a fix nobody attempted. One this run's brief ruling requires
+// parks too, however a later fixer declined it.
 const isBriefRequired = (finding: Finding): boolean =>
-  finding.notes.some(
+  thisRunNotes(finding).some(
     (note) =>
       note.startsWith('dispute:') && note.includes('; brief: BRIEF-REQUIRES')
   );

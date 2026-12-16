@@ -22,6 +22,7 @@ import {finding, scriptedCalls} from './fix-world.js';
 import {
   git,
   makeRepository,
+  PROCESS_TIMEOUT_MILLISECONDS,
   REAL_CLI_TIMEOUT_MILLISECONDS,
   repair,
   write,
@@ -170,7 +171,7 @@ const manifestCheck = (root: string): string =>
   execFileSync(
     'node',
     ['.gaia/cli/gaia-maintainer', 'release', 'manifest', '--check'],
-    {cwd: root, encoding: 'utf8'}
+    {cwd: root, encoding: 'utf8', timeout: PROCESS_TIMEOUT_MILLISECONDS}
   );
 
 describe(

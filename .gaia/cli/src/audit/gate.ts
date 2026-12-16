@@ -8,6 +8,7 @@ import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
+import {withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -292,9 +293,12 @@ const runTier = async (
 
   context.stage?.('Checks');
 
-  return timeStage(context, 'Checks', async () =>
-    runSteps(context, {label, logFile, steps, tier})
-  );
+  const run = async (): Promise<GateResult> =>
+    timeStage(context, 'Checks', async () =>
+      runSteps(context, {label, logFile, steps, tier})
+    );
+
+  return tier === 'fix' ? withNewFilesMarked(context, run) : run();
 };
 
 /**

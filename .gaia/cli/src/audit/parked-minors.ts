@@ -95,10 +95,10 @@ const isLineKept = (
     .exitCode === 0;
 
 // Settles one raise of `prior` and returns the finding the caller drops. A
-// deferred one no fix round takes, such as a prose-check one, gives way to a
-// raise a round takes, so the defect is fixed in this run; a deferred one a
-// round takes is settled again with it; any other stays deferred, the one
-// entry tracking the defect.
+// carried one no fix round takes, such as a prose-check one, open or deferred,
+// gives way to a raise a round takes, so the defect is fixed in this run; a
+// deferred one a round takes is settled again with it; any other keeps the
+// raise, the one entry tracking the defect.
 const foldOne = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
@@ -106,8 +106,10 @@ const foldOne = (
   const isDeferred = prior.outcome === 'deferred';
   const isPriorTaken = isLoopAuthoredMinor(context, prior);
 
-  if (isDeferred && !isPriorTaken && isLoopAuthoredMinor(context, raised)) {
-    raised.notes.push(`raises again ${prior.id}, deferred in an earlier run`);
+  if (!isPriorTaken && isLoopAuthoredMinor(context, raised)) {
+    raised.notes.push(
+      `raises again ${prior.id}, ${isDeferred ? 'deferred' : 'left standing'} in an earlier run`
+    );
 
     return prior;
   }
@@ -131,7 +133,7 @@ const foldOne = (
 /**
  * The findings the caller drops so a defect raised again keeps one entry:
  * each Minor in `found` that raises a `carried` open or deferred one again,
- * folded into it, or a carried deferred one the raise replaces. A raise is the same
+ * folded into it, or a carried one the raise replaces. A raise is the same
  * file, line and summary, the line counted in text unchanged between the two
  * raises, and never a security one: the carried Minor is not security. Any
  * other stays its own entry, the safe side: a second fix entry, never a lost
