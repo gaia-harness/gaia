@@ -17,13 +17,14 @@
 #
 # It also answers, for the usage hooks and the draft pull request guard, whether
 # a `gh` repository flag names this repository (gaia_gh_repository_names_origin and
-# gaia_gh_text_names_other_repository, predicates whose status is the answer).
+# gaia_gh_text_names_other_repository and gaia_gh_statements_name_other_repository,
+# predicates whose status is the answer).
 # "This repository" is the `origin` remote, read from git config alone.
 #
 # No side effects at source time beyond initializing
 # GAIA_GH_HOME_REPOSITORY_FLAG. Every public function below returns 0 and
 # degrades to nothing on failure, never blocking a caller, never fabricating a
-# value, except the two repository predicates, whose status is their answer,
+# value, except the repository predicates, whose status is their answer,
 # and gaia_gh_artifact_write, which PROPAGATES failure (non-zero when nothing
 # reached disk) so a lost breadcrumb is detectable.
 #
@@ -395,7 +396,8 @@ gaia_gh_text_names_other_repository() {
 # gaia_gh_text_names_other_repository over the statement starting at every match
 # of <verb-regex> in <command>, so a mention in a heredoc body or quoted prose
 # ahead of the real command cannot stand in for it. The caller has loaded
-# verb-arming.sh. Sets GAIA_GH_HOME_REPOSITORY_FLAG across those statements.
+# verb-arming.sh. Sets GAIA_GH_HOME_REPOSITORY_FLAG to the last value naming
+# origin across those statements, empty when none.
 gaia_gh_statements_name_other_repository() {
   local text mask match before skip home=""
   _gaia_gh_collapse_heredocs "$1"
