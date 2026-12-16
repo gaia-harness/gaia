@@ -4,7 +4,7 @@
  * It refutes, redirects or parks; it never accepts.
  */
 import {z} from 'zod';
-import {settleAcceptedByDesign} from './accept-settle.js';
+import {settleAcceptedConflicts} from './accept-settle.js';
 import {citedFileLines} from './challenge-verdict.js';
 import {
   findingLocation,
@@ -16,6 +16,7 @@ import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {threatModelFile} from './machinery.js';
 import {AuditStop, readPrompt} from './model.js';
+import {oneLine} from './requirement-quotes.js';
 import type {Finding, FlowContext, Requirement} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, readStructuredReply} from './step-helpers.js';
@@ -40,6 +41,8 @@ const judgeReplySchema = judgeOutputSchema
   .partial();
 
 const RULING_REASONING_LIMIT = 600;
+
+const JUDGE_CALL_FAILED = 'the judge call failed';
 
 /** The judge's ruling: `asked` is what it returned, `decision` what stands. */
 export type JudgeRuling = {
@@ -67,9 +70,10 @@ const MINIMUM_QUOTED_LENGTH = 12;
 type BriefRequirement = Pick<Requirement, 'id' | 'text'>;
 
 // The distilled requirements the brief was rendered from, not the rendered
-// lines: a source or a text can hold any character, a newline included.
+// lines: a source can hold any character, a newline included. Each text is
+// matched as the brief prints it, collapsed to one line.
 const briefRequirements = (context: FlowContext): BriefRequirement[] =>
-  context.state.requirements.map(({id, text}) => ({id, text: text.trim()}));
+  context.state.requirements.map(({id, text}) => ({id, text: oneLine(text)}));
 
 // The requirements `text` quotes, verbatim. A requirement whose text sits
 // inside a longer requirement `text` also quotes is part of that quote, not
@@ -237,17 +241,24 @@ const rule = async (
   });
 
   const reply = readReply(result.structured, result.result);
-  const ruling: JudgeRuling = {
-    approach: reply.approach ?? '',
-    asked: reply.decision ?? 'none',
-    // A failed or killed call's output is no ruling, whatever it holds.
-    decision:
-      result.isOk ?
-        standingDecision(context, {finding, isConflict}, reply)
-      : 'park',
-    evidence: reply.evidence ?? '',
-    reasoning: reply.reasoning ?? '',
-  };
+  // A failed or killed call's output is no ruling, whatever it holds, and
+  // none of it may reach the published ruling line.
+  const ruling: JudgeRuling =
+    result.isOk ?
+      {
+        approach: reply.approach ?? '',
+        asked: reply.decision ?? 'none',
+        decision: standingDecision(context, {finding, isConflict}, reply),
+        evidence: reply.evidence ?? '',
+        reasoning: reply.reasoning ?? '',
+      }
+    : {
+        approach: '',
+        asked: 'none',
+        decision: 'park',
+        evidence: '',
+        reasoning: JUDGE_CALL_FAILED,
+      };
 
   const reasoning = ruling.reasoning.slice(0, RULING_REASONING_LIMIT);
 
@@ -324,6 +335,7 @@ const applyConflictRuling = (
 
   if (ruling.decision === 'redirect') {
     finding.direction = ruling.approach;
+    finding.isJudgeRedirected = true;
 
     return true;
   }
@@ -333,9 +345,9 @@ const applyConflictRuling = (
 
 /**
  * Rules on each open requirement conflict in `conflicts` and returns the ones
- * that still park. A person's accept on this head settles one with no ruling,
- * security included, so a same-head rerun that raises it again honors it. The
- * judge settles the rest from the brief's stated precedence: a refute disputes
+ * that still park. A person's conflict accept on this head settles one with no
+ * ruling, security included, so a same-head rerun that raises it again honors
+ * it; an accept of any other park does not. The judge settles the rest from the brief's stated precedence: a refute disputes
  * the finding, a redirect sets its repair. A security finding is never ruled
  * on, so it parks, and so does one the judge parks, and every one left
  * unruled when `isRulingAllowed` is false or a ruling is interrupted.
@@ -350,7 +362,7 @@ export const settleConflicts = async (
 ): Promise<Finding[]> => {
   const open = conflicts.filter((conflict) => conflict.outcome === 'open');
 
-  settleAcceptedByDesign(context.state.headAccepts ?? [], conflicts);
+  settleAcceptedConflicts(context.state.headAccepts ?? [], conflicts);
 
   // A person's accept answered the conflict, so neither its question nor the
   // conflict verdict may publish it as an unsettled requirement question.

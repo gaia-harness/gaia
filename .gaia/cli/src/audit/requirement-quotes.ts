@@ -14,8 +14,11 @@ import {
   ISSUE_NUMBER_PATTERN,
   SOURCE_SEPARATOR_PATTERN,
 } from './context-only-requirements.js';
+import {MINIMUM_CUT_PIECE_CODE_POINTS} from './distiller-input.js';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
 import type {Effects} from './effects.js';
+import {fold, foldedText, words} from './quote-folding.js';
+import type {FoldedText, Folding} from './quote-folding.js';
 import type {Requirement} from './state.js';
 
 /** A distilled requirement with the span it quotes from its source. */
@@ -47,62 +50,88 @@ const GIT_SHOW_TIMEOUT_SECONDS = 30;
 const MINIMUM_QUOTE_WORDS = 3;
 
 /** Whitespace runs collapsed to one space, trimmed. */
-export const collapseWhitespace = (text: string): string =>
+const collapseWhitespace = (text: string): string =>
   text.replaceAll(/\s+/gu, ' ').trim();
 
-// A distiller copying a span may straighten typographic quotes and dashes or
-// change a letter's case; none of those changes what the words say.
-const foldForMatch = (text: string): string =>
-  collapseWhitespace(
-    text
-      .normalize('NFKC')
-      .replaceAll(/[‘’‚‛′]/gu, "'")
-      .replaceAll(/[“”„‟″]/gu, '"')
-      .replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, '-')
-      .toLowerCase()
-  );
+/** One line, as `brief.md` prints a requirement: U+0085 is a break `\s` misses. */
+export const oneLine = (text: string): string =>
+  collapseWhitespace(text.replaceAll('\u0085', ' '));
 
-// Word segmentation, not spaces, finds words, so a script written without
-// spaces between words (Chinese, Japanese, Thai) is counted and bounded too.
-const WORDS = new Intl.Segmenter(undefined, {granularity: 'word'});
+// A line the distiller input cut where its source has no whitespace reaches
+// the quote as a space the source lacks: a phantom. A cut falls only after a
+// whole piece with no whitespace, so a phantom can sit only where the source's
+// raw run before it, since its last whitespace or the quote's last phantom, is
+// that long.
+const canBeCut = (
+  source: Folding,
+  at: number,
+  lastPhantom: number
+): boolean => {
+  const raw = source.rawOffsets[at] ?? 0;
 
-/** A folded source text with the offsets where its words start and end. */
-type FoldedText = {ends: Set<number>; starts: Set<number>; text: string};
+  // The input cuts between raw code points, never inside what one folds to.
+  if (raw === source.rawOffsets[at - 1]) return false;
 
-const words = (text: string): Intl.SegmentData[] =>
-  [...WORDS.segment(text)].filter(({isWordLike}) => isWordLike === true);
+  const runStart = Math.max(source.runStarts[at] ?? raw, lastPhantom);
 
-const foldedText = (text: string): FoldedText => {
-  const folded = foldForMatch(text);
-  const found = words(folded);
-
-  return {
-    ends: new Set(found.map(({index, segment}) => index + segment.length)),
-    starts: new Set(found.map(({index}) => index)),
-    text: folded,
-  };
+  return raw - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS;
 };
 
-/** Whether `quote` occurs in `source` without starting or ending inside a word. */
-const containsWhole = (source: FoldedText, quote: string): boolean => {
-  const quoteWords = words(quote);
-  const startsWithWord = quoteWords[0]?.index === 0;
-  const last = quoteWords.at(-1);
-  const endsWithWord =
-    last !== undefined && last.index + last.segment.length === quote.length;
+/**
+ * Where `quote` aligned from `start` ends in `source`, or undefined when it
+ * does not align: equal characters advance both, a quote space facing a
+ * source character other than a space where a cut can fall is a phantom and
+ * advances the quote alone, and every source space needs a quote space.
+ * Removing spaces from the source instead would let word segmentation draw a
+ * word across the join.
+ */
+const alignedEnd = (
+  source: Folding,
+  quote: string,
+  start: number
+): number | undefined => {
+  let lastPhantom = 0;
+  let at = start;
 
-  for (
-    let at = source.text.indexOf(quote);
-    at !== -1;
-    at = source.text.indexOf(quote, at + 1)
-  ) {
-    const isStartWhole = !startsWithWord || source.starts.has(at);
-    const isEndWhole = !endsWithWord || source.ends.has(at + quote.length);
-
-    if (isStartWhole && isEndWhole) return true;
+  for (const character of quote) {
+    if (source.text.startsWith(character, at)) {
+      at += character.length;
+    } else if (character === ' ' && canBeCut(source, at, lastPhantom)) {
+      lastPhantom = source.rawOffsets[at] ?? 0;
+    } else {
+      return undefined;
+    }
   }
 
-  return false;
+  return at;
+};
+
+/** The span of `source` that `quote` aligns to without starting or ending inside a word. */
+const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
+  const quoteWords = words(quote);
+  const startsWithWord = quoteWords[0]?.start === 0;
+  const endsWithWord = quoteWords.at(-1)?.end === quote.length;
+  const first = quote.codePointAt(0);
+
+  if (first === undefined) return undefined;
+
+  const firstCharacter = String.fromCodePoint(first);
+
+  for (
+    let start = source.text.indexOf(firstCharacter);
+    start !== -1;
+    start = source.text.indexOf(firstCharacter, start + 1)
+  ) {
+    const end = alignedEnd(source, quote, start);
+    const isWhole =
+      end !== undefined &&
+      (!startsWithWord || source.starts.has(start)) &&
+      (!endsWithWord || source.ends.has(end));
+
+    if (isWhole) return source.text.slice(start, end);
+  }
+
+  return undefined;
 };
 
 const ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
@@ -222,7 +251,7 @@ export const withQuotedSources = (
     quote = '',
     source,
   }: QuotedRequirement): QuoteDrop['reason'] | undefined => {
-    const folded = foldForMatch(quote);
+    const folded = fold(quote).text;
 
     const quoteWordCount = words(folded).length;
 
@@ -233,13 +262,20 @@ export const withQuotedSources = (
       .split(SOURCE_SEPARATOR_PATTERN)
       .flatMap((label) => foldedTextsOf(label.trim()));
 
-    if (!texts.some((text) => containsWhole(text, folded))) {
-      return 'quote not in its source';
+    let span: string | undefined;
+
+    for (const text of texts) {
+      span = wholeSpan(text, folded);
+
+      if (span !== undefined) break;
     }
 
+    if (span === undefined) return 'quote not in its source';
+
+    // The source's words, not the quote's: a phantom space splits no word.
     const isLongEnough =
-      quoteWordCount >= MINIMUM_QUOTE_WORDS ||
-      texts.some(({text}) => text === folded);
+      words(span).length >= MINIMUM_QUOTE_WORDS ||
+      texts.some((text) => alignedEnd(text, folded, 0) === text.text.length);
 
     return isLongEnough ? undefined : 'quote too short';
   };

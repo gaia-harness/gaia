@@ -17,10 +17,10 @@ import {fitDistillerInput, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
-import {REDACTED, redactSecrets} from './redact-secrets.js';
+import {REDACTED, redactSecrets, UNCHECKED_REDACTED} from './redact-secrets.js';
 import type {QuotedRequirement, QuoteDrop} from './requirement-quotes.js';
 import {
-  collapseWhitespace,
+  oneLine,
   trackedFileReader,
   withQuotedSources,
 } from './requirement-quotes.js';
@@ -115,15 +115,19 @@ const captureRow = (row: z.infer<typeof captureRowSchema>): CaptureRow => {
   }
 
   const answer =
-    typeof row.answer === 'string' ? row.answer : JSON.stringify(row.answer);
-  const notes = row.notes === undefined ? '' : `\nNotes: ${row.notes}`;
+    row.answer === undefined || typeof row.answer === 'string' ?
+      row.answer
+    : JSON.stringify(row.answer);
+  const written = [answer, row.notes].filter((text) => text !== undefined);
+  const userTexts = written.length === 0 ? [row.text ?? ''] : written;
+  const lines = [
+    `Question: ${row.question ?? ''}`,
+    ...(answer === undefined ? [] : [`Answer: ${answer}`]),
+    ...(row.notes === undefined ? [] : [`Notes: ${row.notes}`]),
+    ...(written.length === 0 && row.text !== undefined ? [row.text] : []),
+  ];
 
-  return {
-    kind: row.kind,
-    text: `Question: ${row.question ?? ''}\nAnswer: ${answer}${notes}`,
-    ts: row.ts,
-    userTexts: row.notes === undefined ? [answer] : [answer, row.notes],
-  };
+  return {kind: row.kind, text: lines.join('\n'), ts: row.ts, userTexts};
 };
 
 /** Every capture row of the listed sessions, oldest first, repeats dropped. */
@@ -212,10 +216,6 @@ const readPullRequest = (
 
   return {description: stripGaiaSpans(parsed.body ?? ''), issues, leftOut};
 };
-
-// U+0085 is a line break that `\s` does not match.
-const oneLine = (text: string): string =>
-  collapseWhitespace(text.replaceAll('\u0085', ' '));
 
 /**
  * One requirement as the brief lists it, its quote on the indented line below.
@@ -417,7 +417,7 @@ export const buildBrief = async (
 
     const redacted: QuoteDrop[] = [];
 
-    requirements = redactSecrets(
+    requirements = await redactSecrets(
       effects,
       {
         machineryRoot,
@@ -429,7 +429,9 @@ export const buildBrief = async (
 
     // A redacted quote is evidence of nothing, so its requirement goes.
     if (sources.quoteDropped !== undefined) {
-      requirements = requirements.filter(({quote}) => quote !== REDACTED);
+      requirements = requirements.filter(
+        ({quote}) => quote !== REDACTED && quote !== UNCHECKED_REDACTED
+      );
       sources.quoteDropped = [...sources.quoteDropped, ...redacted];
     }
   }

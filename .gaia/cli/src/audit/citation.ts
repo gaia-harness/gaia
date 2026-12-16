@@ -71,8 +71,9 @@ const relativeTo = (context: FlowContext, file: string): string =>
   : file.replace(/^\.\//, '');
 
 // Every path the same reply names that ends in `/<name>`, with or without a
-// `:line`, outside the audited tree included: a reply that names any path for
-// a bare basename has said which file it means, so the name never falls to
+// `:line`, outside the audited tree included, and every `./<name>` or absolute
+// path that spells the top-level `<name>`: a reply that names any path for a
+// bare basename has said which file it means, so the name never falls to
 // another file of that name.
 const pathsNamedElsewhere = (
   context: FlowContext,
@@ -82,7 +83,7 @@ const pathsNamedElsewhere = (
   ...new Set(
     namedPaths(elsewhere)
       .map((file) => relativeTo(context, file))
-      .filter((path) => path.endsWith(`/${name}`))
+      .filter((path) => path === name || path.endsWith(`/${name}`))
   ),
 ];
 
@@ -139,7 +140,9 @@ const isCitationResolvable = (
 ): boolean => {
   const written = relativeTo(context, file);
 
-  if (written === '' || written.includes('/') || written.startsWith('~')) {
+  // Bare-ness is read from the token as the reply wrote it: `./name` or an
+  // absolute path into the tree names one file, not any file of that name.
+  if (written === '' || file.includes('/') || file.startsWith('~')) {
     return isTrackedLine(context, written, line);
   }
 

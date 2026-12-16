@@ -108,6 +108,9 @@ describe('a requirement conflict on a Critical or Major', () => {
       expect(stop instanceof AuditStop ? 'park' : 'fix').toBe(result);
       expect(target.outcome).toBe('open');
       expect(target.direction).toBe(direction);
+      expect(target.isJudgeRedirected).toBe(
+        direction === undefined ? undefined : true
+      );
     }
   );
 
@@ -122,7 +125,7 @@ describe('a requirement conflict on a Critical or Major', () => {
     const accepted = finding('r#1', 'Major');
 
     context.state.headAccepts = [
-      {finding: {...accepted, number: 1}, reason: 'intended'},
+      {finding: {...accepted, isConflict: true, number: 1}, reason: 'intended'},
     ];
 
     const running = challengeFindings(
@@ -147,7 +150,7 @@ describe('a requirement conflict on a Critical or Major', () => {
 
       context.state.findings.push(target);
       context.state.headAccepts = [
-        {finding: {...target, number: 1}, reason: 'intended'},
+        {finding: {...target, isConflict: true, number: 1}, reason: 'intended'},
       ];
 
       expect(matchingAccept(context.state.headAccepts, target)).toBeDefined();
@@ -182,12 +185,51 @@ describe('a requirement conflict on a Critical or Major', () => {
     const context = flowContext(replyingCall({}).call);
 
     context.state.headAccepts = [
-      {finding: {...target, number: 1}, reason: 'intended'},
+      {finding: {...target, isConflict: true, number: 1}, reason: 'intended'},
     ];
 
     expect(await settleConflicts(context, [target])).toEqual([]);
     expect(target.outcome).toBe('recorded');
     expect(unsettledQuestion(target)).toBeUndefined();
+  });
+
+  test('a same-head accept that was no conflict accept leaves the conflict to the judge', async () => {
+    const asked: string[] = [];
+
+    const judge = async (
+      _context: unknown,
+      conflict: Finding
+    ): Promise<JudgeRuling> => {
+      asked.push(conflict.id);
+
+      return {
+        approach: '',
+        asked: 'park',
+        decision: 'park',
+        evidence: '',
+        reasoning: '',
+      };
+    };
+    const target = finding('r#1', 'Major', {
+      challenger: 'requirement-conflict',
+      question: 'Which wins, R1 or R2?',
+    });
+    const context = flowContext(replyingCall({}).call);
+
+    context.state.headAccepts = [
+      {
+        finding: {...target, isScopeExceeded: true, number: 1},
+        reason: 'past the budget',
+      },
+    ];
+
+    expect(await settleConflicts(context, [target], {judge})).toEqual([target]);
+    expect(asked).toEqual(['r#1']);
+    expect(target).toMatchObject({
+      challenger: 'requirement-conflict',
+      outcome: 'open',
+      question: 'Which wins, R1 or R2?',
+    });
   });
 
   test('a conflict park offers only its conflicts to accept', async () => {
