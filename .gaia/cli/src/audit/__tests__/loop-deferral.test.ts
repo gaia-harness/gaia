@@ -521,49 +521,77 @@ describe("an accepted park's rerun in the full loop", () => {
   test.each([
     {
       fixed: 'review#2',
+      isFolded: true,
       line: 3,
-      name: 'folds a PR-review Minor on the same line into the carried one',
+      name: 'folds a PR-review Minor with the same line and summary into the carried one',
     },
     {
       fixed: 'pr-review#1,review#2',
+      isFolded: false,
       line: 9,
       name: 'keeps a PR-review Minor on another line as its own entry',
     },
-  ])('$name', async ({fixed, line}) => {
-    const run = harness({});
-    const raisedAt = 'b'.repeat(40);
+    {
+      fixed: 'pr-review#1,review#2',
+      isFolded: false,
+      line: 3,
+      name: 'keeps another defect on the same line as its own entry',
+      summary: 'an unescaped pattern',
+    },
+    {
+      fixed: 'review#2',
+      isFolded: false,
+      isSecurity: true,
+      line: 3,
+      name: 'keeps a security raise on the same line as its own entry',
+    },
+  ])(
+    '$name',
+    async ({
+      fixed,
+      isFolded,
+      isSecurity = false,
+      line,
+      summary = 'left unfixed',
+    }) => {
+      const run = harness({});
+      const raisedAt = 'b'.repeat(40);
 
-    run.steps.runPrReview = async (context) => {
-      const raised = finding({
-        ...MINOR,
-        failureScenario: 'an empty list throws',
-        id: 'pr-review#1',
-        line,
-        raisedAt,
-        source: 'pr-review',
-      });
+      run.steps.runPrReview = async (context) => {
+        const raised = finding({
+          ...MINOR,
+          failureScenario: 'an empty list throws',
+          id: 'pr-review#1',
+          isSecurity,
+          line,
+          raisedAt,
+          source: 'pr-review',
+          summary,
+        });
 
-      context.state.findings.push(raised);
+        context.state.findings.push(raised);
 
-      return [raised];
-    };
-    run.context.preAuditHead = PARKED_HEAD;
-    writeParkedRecord(run, [
-      {
-        file: 'src/a.ts',
-        id: 'review#2',
-        line: 3,
-        outcome: 'recorded',
-        raised_at: raisedAt,
-        severity: 'Minor',
-        summary: 'left unfixed',
-      },
-    ]);
+        return [raised];
+      };
+      run.context.preAuditHead = PARKED_HEAD;
+      writeParkedRecord(run, [
+        {
+          file: 'src/a.ts',
+          id: 'review#2',
+          line: 3,
+          outcome: 'recorded',
+          raised_at: raisedAt,
+          severity: 'Minor',
+          summary: 'left unfixed',
+        },
+      ]);
 
-    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+      await runLoopStagesAfterAcceptedPark(run.context, run.steps);
 
-    expect(run.log).toContain(`fix pr-review ${fixed}`);
-  });
+      expect(byId(run.context, 'pr-review#1') === undefined).toBe(isFolded);
+      expect(run.log).toContain(`fix pr-review ${fixed}`);
+    }
+  );
 
   test('keeps a deferred Minor deferred under the criterion its record kept', async () => {
     const run = harness({});

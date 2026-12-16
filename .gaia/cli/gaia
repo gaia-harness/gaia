@@ -35798,11 +35798,11 @@ var isLineKept = (context, file2, { since, to }) => since === to || git(context,
 var foldReRaised = (context, found, carried) => {
   const folded = /* @__PURE__ */ new Set();
   const minors = found.filter(
-    (raised) => !isCriticalOrMajor(raised) && raised.line !== void 0 && raised.raisedAt !== void 0 && !carried.includes(raised)
+    (raised) => !isCriticalOrMajor(raised) && !raised.isSecurity && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && !carried.includes(raised)
   );
   for (const raised of minors) {
     const prior = carried.find(
-      (entry) => entry.outcome === "open" && entry.file === raised.file && entry.line === raised.line && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
+      (entry) => entry.outcome === "open" && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
         since: entry.raisedAt,
         to: raised.raisedAt ?? ""
       })

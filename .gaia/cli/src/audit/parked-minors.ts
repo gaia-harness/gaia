@@ -91,9 +91,10 @@ const isLineKept = (
 /**
  * The Minors in `found` that raise a `carried` open one again, each folded
  * into the carried one, so the fix gets one entry for the defect; the caller
- * drops them. A raise is the same file and line, counted in text unchanged
- * between the two raises; one on a file a fix edited since stays its own
- * entry, the safe side: a second fix entry, never a lost finding.
+ * drops them. A raise is the same file, line and summary, the line counted in
+ * text unchanged between the two raises, and never a security one: the
+ * carried Minor is not security. Any other stays its own entry, the safe side:
+ * a second fix entry, never a lost finding.
  */
 export const foldReRaised = (
   context: FlowContext,
@@ -104,6 +105,8 @@ export const foldReRaised = (
   const minors = found.filter(
     (raised) =>
       !isCriticalOrMajor(raised) &&
+      !raised.isSecurity &&
+      raised.isFlaggedSecurity !== true &&
       raised.line !== undefined &&
       raised.raisedAt !== undefined &&
       !carried.includes(raised)
@@ -115,6 +118,7 @@ export const foldReRaised = (
         entry.outcome === 'open' &&
         entry.file === raised.file &&
         entry.line === raised.line &&
+        entry.summary === raised.summary &&
         entry.raisedAt !== undefined &&
         isLineKept(context, entry.file, {
           since: entry.raisedAt,

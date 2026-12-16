@@ -77,8 +77,8 @@ export const fixAndHold = async (
  * One round's fix. In the full loop an authored Minor goes in its own fix after
  * the round's Critical and Major one, so an overrun of a Minor's scope budget
  * that does not separate abandons only the Minors' fix. When the first fix is
- * abandoned the Minors wait for a later round, and the bound stops on that
- * abandon as it would with no Minors in the round.
+ * abandoned the bound stops on that abandon as it would with no Minors in the
+ * round: the PR review's fix retries them, and one left at that fix parks.
  */
 const fixRound = async (
   flow: Flow,
