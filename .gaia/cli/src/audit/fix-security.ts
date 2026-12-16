@@ -23,14 +23,6 @@ import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git, stringOrEmpty} from './step-helpers.js';
 
-// The kinds the fixer prompt asks for (`.gaia/audit/prompts/fixer.md`).
-const securityKinds: readonly string[] = ['access', 'forgery', 'secret'];
-
-// The fixer writes `kind` freely and it can describe the hole; the tests
-// notes reach the public PR comment, so only a known kind is named there.
-const kindNote = (kind: string): string =>
-  securityKinds.includes(kind) ? ` (${kind})` : '';
-
 type WrittenTest = {
   behavior: string;
   file: string;
@@ -43,6 +35,14 @@ type WrittenTest = {
 // wedged and reads as red.
 const SECURITY_TEST_TIMEOUT_SECONDS = 1800;
 const WRITER_CHECK_TIMEOUT_SECONDS = 600;
+
+// The notes reach the public PR comment and name no behavior, so a second
+// behavior with the same outcome would print an identical line.
+const addTestNote = (session: FixSession, note: string): void => {
+  if (!session.context.state.tests.includes(note)) {
+    session.context.state.tests.push(note);
+  }
+};
 
 const readReport = (session: FixSession, file: string): WrittenTest[] => {
   const raw = readJson(session, file);
@@ -293,13 +293,12 @@ const writeOne = async (
 
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
-    // The behavior describes the vulnerability being fixed, so it stays in
+    // The behavior and its kind describe what is being fixed, so they stay in
     // the local event log; the tests notes reach the public PR comment.
-    session.context.state.tests.push(
-      `A security test edit was refused and reverted${kindNote(behavior.kind)}.`
-    );
+    addTestNote(session, 'A security test edit was refused and reverted.');
     logEvent(session.context, {
       behavior: behavior.behavior,
+      behaviorKind: behavior.kind,
       kind: 'writer-refused',
     });
 
@@ -316,11 +315,10 @@ const writeOne = async (
     : [{reason: 'no report'}];
 
   for (const test of notWritten) {
-    session.context.state.tests.push(
-      `A security test could not be written${kindNote(behavior.kind)}.`
-    );
+    addTestNote(session, 'A security test could not be written.');
     logEvent(session.context, {
       behavior: behavior.behavior,
+      behaviorKind: behavior.kind,
       kind: 'writer-cannot-write',
       reason: test.reason || 'no reason given',
     });
@@ -384,7 +382,5 @@ export const repairWriterFile = async (
 
   restoreFromTree(session, written.snapshot, file);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
-  session.context.state.tests.push(
-    'A security test repair was refused and reverted.'
-  );
+  addTestNote(session, 'A security test repair was refused and reverted.');
 };

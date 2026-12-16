@@ -7,9 +7,16 @@ import {
   withBuildCost,
   withoutHeadStamp,
 } from '../build-cost.js';
-import {scrubForGitHub, SUMMARY_MARKER} from '../comment.js';
+import {
+  scrubForGitHub,
+  SUMMARY_MARKER,
+  UNCHECKED_TEXT_PLACEHOLDER,
+} from '../comment.js';
 import {priceCalls} from '../price-calls.js';
-import {upsertSummaryComment} from '../publish-comments.js';
+import {
+  PARK_COMMENT_MARKER,
+  upsertSummaryComment,
+} from '../publish-comments.js';
 import {publishVerdict, statusDescription, writeRecord} from '../publish.js';
 import {recordDirectory} from '../record.js';
 import type {AuditRecord} from '../record.js';
@@ -87,27 +94,50 @@ describe('scrubForGitHub', () => {
     expect(effects.runs[0]?.options?.input).not.toContain('/main/');
   });
 
-  test('a scan that cannot run keeps the path replacements and is logged', () => {
+  const withheld = UNCHECKED_TEXT_PLACEHOLDER;
+
+  test('a scan that cannot run withholds the text and is logged', () => {
     const effects = fakeEffects({
       onRun: () => ({exitCode: 2, stderr: 'boom', stdout: ''}),
     });
 
-    expect(scrubForGitHub(contextFor(effects), 'at /main/x')).toBe(
-      'at [local path]/x'
-    );
+    expect(
+      scrubForGitHub(contextFor(effects), 'at /main/x and .notebook/topic')
+    ).toBe(withheld);
     expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
       'scrub-scan-failed'
     );
   });
 
-  test('a scan cut off at its deadline runs bounded and is logged', () => {
+  test('a scan that exits 1 with no hit it can parse never ran, so the text is withheld', () => {
+    const effects = fakeEffects({
+      onRun: () => ({exitCode: 1, stderr: '', stdout: ''}),
+    });
+
+    expect(scrubForGitHub(contextFor(effects), 'at .notebook/topic')).toBe(
+      withheld
+    );
+  });
+
+  test('a withheld text keeps its leading marker line, so the next publish finds its comment', () => {
+    const effects = fakeEffects({
+      onRun: () => ({exitCode: 2, stderr: 'boom', stdout: ''}),
+    });
+
+    expect(
+      scrubForGitHub(
+        contextFor(effects),
+        `${SUMMARY_MARKER}\n**Audit clean** at .notebook/topic\n`
+      )
+    ).toBe(`${SUMMARY_MARKER}\n${withheld}\n`);
+  });
+
+  test('a scan cut off at its deadline runs bounded, withholds the text and is logged', () => {
     const effects = fakeEffects({
       onRun: () => ({exitCode: 124, stderr: 'timed out after 60s', stdout: ''}),
     });
 
-    expect(scrubForGitHub(contextFor(effects), 'at /main/x')).toBe(
-      'at [local path]/x'
-    );
+    expect(scrubForGitHub(contextFor(effects), 'at /main/x')).toBe(withheld);
     expect(effects.runs[0]?.args[2]).toBe('bounded-run');
     expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
       'timed out after 60s'
@@ -631,6 +661,61 @@ describe('publishVerdict', () => {
         run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
       )
     ).toBe(false);
+  });
+
+  test('clean with a withheld summary: the publish fails, the record stays parked, no status or ready', () => {
+    const answers = githubAt(HEAD);
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.args.some((arg) => arg.endsWith('machine-local-ref-lib.sh')) ?
+          {exitCode: 2, stderr: 'boom', stdout: ''}
+        : answers(call),
+    });
+
+    expect(() => publishVerdict(contextFor(effects), summary())).toThrow(
+      'the clean verdict was not recorded'
+    );
+    expect(
+      effects.files.get(`/main/.gaia/local/protected/audit/record-${HEAD}.json`)
+    ).toContain('"verdict": "parked"');
+    expect(
+      effects.runs.some((run) => run.args.includes('context=GAIA-Audit'))
+    ).toBe(false);
+    expect(effects.runs.some((run) => isGh(run, 'pr', 'ready'))).toBe(false);
+  });
+
+  test('clean with a withheld summary: the earlier park comment is still deleted', () => {
+    const answers = githubAt(HEAD);
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (call.args.some((arg) => arg.endsWith('machine-local-ref-lib.sh'))) {
+          return {exitCode: 2, stderr: 'boom', stdout: ''};
+        }
+
+        if (isGh(call, 'api', 'user')) return ok('someone\n');
+
+        if (
+          argvOf(call).some((argument) =>
+            argument.includes(PARK_COMMENT_MARKER)
+          )
+        ) {
+          return ok('4242\n');
+        }
+
+        return answers(call);
+      },
+    });
+
+    expect(() => publishVerdict(contextFor(effects), summary())).toThrow(
+      'the clean verdict was not recorded'
+    );
+    expect(effects.runs.map(argvOf)).toContainEqual([
+      'gh',
+      'api',
+      '--method',
+      'DELETE',
+      'repos/o/r/issues/comments/4242',
+    ]);
   });
 
   test('the record carries the run cost the comment prices', () => {

@@ -98,11 +98,13 @@ setup() {
   # behaviors SPEC-028 added to it are intact.
   local hook="$REPO_ROOT/.claude/hooks/block-sensitive-read.sh"
   local reader_operands_library="$REPO_ROOT/.claude/hooks/lib/reader-operands.sh"
+  local sensitive_paths_library="$REPO_ROOT/.claude/hooks/lib/sensitive-paths.sh"
   local matcher event
 
   [ -f "$hook" ]
   [ -x "$hook" ]
   [ -f "$reader_operands_library" ]
+  [ -f "$sensitive_paths_library" ]
 
   # Registered on every tool surface it guards. Asserted per matcher rather than
   # as a count of registrations: a count says nothing about WHICH surfaces are
@@ -119,11 +121,12 @@ setup() {
   done
 
   # The variant family (.env.local, .env.production, ...) is the gap the hook
-  # closed; the literal Read(.env) rule never matched it.
-  grep -qF 'is_dotenv_path' "$hook"
+  # closed; the literal Read(.env) rule never matched it. The hook's path
+  # predicates live in its sourced library.
+  grep -qF 'is_dotenv_path' "$sensitive_paths_library"
 
   # The committed placeholder stays readable, or the guard is a footgun.
-  grep -qF '.env.example' "$hook"
+  grep -qF '.env.example' "$sensitive_paths_library"
 
   # The hook denies rather than warns.
   grep -qF 'permissionDecision' "$hook"
