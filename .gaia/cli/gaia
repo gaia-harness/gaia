@@ -33802,9 +33802,9 @@ var planDrop = (session, targets, overrun) => {
   const stray = strayPaths(session);
   const isKeptCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding));
   const isKeptFixCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding) && isFixed(finding));
-  const isSeparable = !own2.some(
-    (file2) => !reverted.includes(file2) && overrun.claimedBy(file2).length === 0 && isKeptCovered(file2)
-  ) && !stray.some(isKeptFixCovered) && shared.every((file2) => {
+  const isSeparable = ![...own2, ...stray].some(
+    (file2) => overrun.claimedBy(file2).length === 0 && isKeptCovered(file2)
+  ) && shared.every((file2) => {
     const claimants = overrun.claimedBy(file2);
     return claimants.length > 0 && !claimants.some(isDropped);
   }) && !reverted.some(isKeptFixCovered);

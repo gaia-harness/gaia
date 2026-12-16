@@ -73,11 +73,11 @@ const strayPaths = (session: FixSession): string[] => {
  * The drop, or undefined when the fix cannot go alone and the whole round
  * must: a security target or security behaviors, whose changes no entry owns;
  * an overrun no finding claims among several; a round-shared path a dropped
- * finding may have changed; a path no entry lists, left in the tree, that a
- * kept finding's budget reaches; or a reverted path or an untracked file the
- * fixer declared nowhere that a kept `fixed` finding's budget reaches, since
- * either fix may have made it. The CLI bundles are no finding's: the fix gate rebuilds them from the
- * kept sources.
+ * finding may have changed; a path no entry lists or an untracked file the
+ * fixer declared nowhere that a kept finding's budget reaches, or a reverted
+ * path a kept `fixed` finding's budget reaches, since either fix may have made
+ * it. The CLI bundles are no finding's: they go back to HEAD unless a kept
+ * path is one of their inputs, and then the fix gate rebuilds them.
  */
 const planDrop = (
   session: FixSession,
@@ -151,17 +151,12 @@ const planDrop = (
       .coveredBy(file)
       .some((finding) => !isDropped(finding) && isFixed(finding));
 
-  // A path no entry lists that stays in the tree commits under a kept
-  // finding whatever its disposition; one going back or deleted costs only a
-  // kept fix.
+  // Budgets pool across the fix's targets, so a path no entry lists may be
+  // any kept fix's work: one a kept finding's budget reaches cannot go alone.
   const isSeparable =
-    !own.some(
-      (file) =>
-        !reverted.includes(file) &&
-        overrun.claimedBy(file).length === 0 &&
-        isKeptCovered(file)
+    ![...own, ...stray].some(
+      (file) => overrun.claimedBy(file).length === 0 && isKeptCovered(file)
     ) &&
-    !stray.some(isKeptFixCovered) &&
     shared.every((file) => {
       const claimants = overrun.claimedBy(file);
 

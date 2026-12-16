@@ -6,7 +6,8 @@
  * shared name the entry renamed, its follow-through (`fix-follow-through.ts`),
  * the release companions (`fix-companions.ts`)
  * and, in the maintainer repository, a `linguist-generated` file when the fix
- * changes an in-budget path in the `src/` folder beside it. A finding that
+ * changes an in-budget input it rebuilds from (`isRebuiltBy` in
+ * `fix-generated.ts`). A finding that
  * names no file (a final-gate repair among them) takes the pull request's
  * changed files and those the run's committed fixes changed in place of one.
  * A path in any budgeted finding's budget is in the fix's budget, whichever
