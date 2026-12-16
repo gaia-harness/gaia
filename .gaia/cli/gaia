@@ -34412,6 +34412,11 @@ var continueWriter = async (context, writer, spec) => {
 // src/audit/fix-security.ts
 var SECURITY_TEST_TIMEOUT_SECONDS = 1800;
 var WRITER_CHECK_TIMEOUT_SECONDS = 600;
+var addTestNote = (session, note) => {
+  if (!session.context.state.tests.includes(note)) {
+    session.context.state.tests.push(note);
+  }
+};
 var readReport = (session, file2) => {
   const raw = readJson(session, file2);
   return (Array.isArray(raw) ? raw : []).filter(
@@ -34592,9 +34597,7 @@ var writeOne = async (session, behavior, index) => {
   }
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
-    session.context.state.tests.push(
-      "A security test edit was refused and reverted."
-    );
+    addTestNote(session, "A security test edit was refused and reverted.");
     logEvent(session.context, {
       behavior: behavior.behavior,
       behaviorKind: behavior.kind,
@@ -34608,7 +34611,7 @@ var writeOne = async (session, behavior, index) => {
   );
   const notWritten = reported.length > 0 ? reported.filter((test) => !written.includes(test)) : [{ reason: "no report" }];
   for (const test of notWritten) {
-    session.context.state.tests.push("A security test could not be written.");
+    addTestNote(session, "A security test could not be written.");
     logEvent(session.context, {
       behavior: behavior.behavior,
       behaviorKind: behavior.kind,
@@ -34652,9 +34655,7 @@ var repairWriterFile = async (session, file2, gate) => {
   if (delta.isPassing) return;
   restoreFromTree(session, written.snapshot, file2);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file2);
-  session.context.state.tests.push(
-    "A security test repair was refused and reverted."
-  );
+  addTestNote(session, "A security test repair was refused and reverted.");
 };
 
 // src/audit/leftover-settle.ts

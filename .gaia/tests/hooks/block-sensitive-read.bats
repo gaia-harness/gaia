@@ -213,12 +213,22 @@ run_settings_row() {
 }
 
 # A bash 3.2 hook that dies is a non-blocking error, so a long run of
-# assignments must still end in a deny.
+# assignments must still end in a deny. Claude Code runs hooks under the first
+# bash on PATH; a stock macOS /bin/bash is 3.2, so the second leg runs there
+# and is skipped where /bin/bash is not bash 3 (CI's Linux runners).
 @test "a read through one of 300 assigned variables is denied with its own reason" {
-  local command='true' index
+  local command='true' index json
   for index in $(seq 1 300); do command="$command; v$index=src/file$index.ts"; done
   # shellcheck disable=SC2016
-  run_hook_bash "$command; cat \"\$v1\""
+  command="$command; cat \"\$v1\""
+  run_hook_bash "$command"
+  assert_denied_by_json
+  grep -qF -- 'reads through a shell variable that the same command sets' <<<"$output" || return 1
+
+  # shellcheck disable=SC2016 # expanded by the bash being probed
+  [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"' 2>/dev/null)" = 3 ] || skip '/bin/bash is not bash 3'
+  json=$(jq -n --arg command "$command" '{tool_name: "Bash", tool_input: {command: $command}}')
+  run /bin/bash -c 'printf %s "$1" | /bin/bash "$2"' _ "$json" "$HOOK_ABSOLUTE_PATH"
   assert_denied_by_json
   grep -qF -- 'reads through a shell variable that the same command sets' <<<"$output"
 }
@@ -305,6 +315,13 @@ run_settings_row() {
     'f=out.txt; head -1 notes.txt > "$f"' \
     'f=out.txt; tail -1 notes.txt >"$f"' \
     'for f in a.txt b.txt; do cat notes.txt > "$f"; done' \
+    'f=$(mktemp); grep -rn TODO src > "$f"' \
+    'f=$(mktemp); grep -rn TODO src >"$f"' \
+    'f=$(mktemp); grep -c TODO notes.txt 2> "$f"' \
+    'f=$(mktemp); grep > "$f" TODO notes.txt' \
+    'f=$(mktemp); rg TODO src >> "$f"' \
+    'f=$(mktemp); rg TODO src >| "$f"' \
+    'f=$(mktemp); rg TODO src &> "$f"' \
     "$(printf 'f=$(mktemp); cat > "$f" <<'\''EOF'\''\nbody\nEOF\ngh pr comment 1 --body-file "$f"')" \
     "$(printf 'f=$(mktemp); cat >"$f" <<'\''EOF'\''\nbody\nEOF\ngh pr comment 1 --body-file "$f"')"; do
     run_verdict_row "Bash|allow|$command" || return 1
@@ -328,6 +345,13 @@ run_settings_row() {
     'f=x; cat a >"$f" "$f"' \
     'f=x; cat > out.txt "$f"' \
     'f=x; cat >out.txt "$f"' \
+    'f=x; cat >| out.txt "$f"' \
+    'f=x; cat &> out.txt "$f"' \
+    'f=x; cat &>> out.txt "$f"' \
+    'f=x; cat >& out.txt "$f"' \
+    'f=x; grep TODO "$f" > out.txt' \
+    'f=x; grep TODO < "$f"' \
+    'f=x; rg TODO "$f" 2>/dev/null' \
     'for f in a.txt b.txt; do cat "$f" > out.txt; done'; do
     run_hook_bash "$command"
     assert_denied_by_json || { echo "case $command: $output"; return 1; }
@@ -337,6 +361,27 @@ run_settings_row() {
   # still judged.
   run_verdict_row 'Bash|deny|cat notes.txt > .env' || return 1
   run_verdict_row 'Bash|deny|cat notes.txt >.env'
+}
+
+@test "a here-string or heredoc word holding a bound variable is stdin text, not a read" {
+  local command
+  # shellcheck disable=SC2016
+  for command in \
+    'out=$(git status); grep -q clean <<< "$out"' \
+    'out=$(git status); grep -q clean <<<"$out"' \
+    'out=$(git status); cat <<< "$out"' \
+    'list=$(ls); while read -r f; do echo "$f"; done <<< "$list"' \
+    'out=$(git status); rg -q clean <<< $out'; do
+    run_verdict_row "Bash|allow|$command" || return 1
+  done
+  # A file named beside the here-string, or read by a redirect the shell ends
+  # its word at, is still read and judged.
+  run_verdict_row 'Bash|deny|cat .env <<< x' || return 1
+  run_verdict_row 'Bash|deny|cat <<<x<.env' || return 1
+  run_verdict_row 'Bash|deny|grep foo <<< x<.env' || return 1
+  run_verdict_row 'Bash|deny|cat <<EOFX<.env' || return 1
+  # shellcheck disable=SC2016
+  run_verdict_row 'Bash|deny|out=x; cat "$out" <<< y'
 }
 
 # --- Bash: heredoc bodies and the dump reason ---

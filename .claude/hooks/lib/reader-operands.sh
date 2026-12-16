@@ -109,18 +109,12 @@ _GAIA_RO_LONG_DISCARD='--regexp --file --exclude-from --ignore-file --max-count 
 # produced it. It is one definition so a correction here (escaped quotes, a backtick pair,
 # nesting) reaches every caller.
 gaia_reader_strip_quotes() {
-  _gaia_ro_strip_quotes_to_reply "$1"
-  printf '%s' "$REPLY"
-}
-
-# The same rule into REPLY, for a loop over many words, where a $( ) around
-# gaia_reader_strip_quotes would cost a fork per word.
-_gaia_ro_strip_quotes_to_reply() {
-  REPLY="$1"
-  case "$REPLY" in
-    \"*\") REPLY=${REPLY#\"}; REPLY=${REPLY%\"} ;;
-    \'*\') REPLY=${REPLY#\'}; REPLY=${REPLY%\'} ;;
+  local token="$1"
+  case "$token" in
+    \"*\") token=${token#\"}; token=${token%\"} ;;
+    \'*\') token=${token#\'}; token=${token%\'} ;;
   esac
+  printf '%s' "$token"
 }
 
 _gaia_ro_in_list() {
@@ -145,6 +139,47 @@ _gaia_ro_emit() {
   case "$operand" in
     *'$'*) _gaia_ro_emit_bound "$operand" ;;
   esac
+}
+
+# A redirect token, alone or glued to its target. A write (`>`, `>>`, `>|`,
+# `&>`, `2>`) names a file the command writes; a here-string (`<<<`) or a
+# heredoc delimiter (`<<`, `<<-`) is text on stdin, no file at all. A read
+# (`<`, `<>`) matches neither, so its target stays an operand.
+_gaia_ro_write_redirect_pattern='^([0-9]+|&)?>(>|\|)?(.*)$'
+_gaia_ro_stdin_text_pattern='^[0-9]*<<(<|-)?(.*)$'
+_gaia_ro_redirect_pending=''
+
+# Take one token of a reader's operand walk if it is a redirect or the target
+# of one; return 1 to leave it to the walk. A write target is still judged by
+# path, but never as a read through a variable; stdin text is not judged. Reset
+# _gaia_ro_redirect_pending before each walk.
+_gaia_ro_take_redirect() {
+  local token="$1" kind target
+  if [ -n "$_gaia_ro_redirect_pending" ]; then
+    kind=$_gaia_ro_redirect_pending target=$token
+    _gaia_ro_redirect_pending=''
+  elif [[ "$token" =~ $_gaia_ro_write_redirect_pattern ]]; then
+    kind='write' target=${BASH_REMATCH[3]}
+  elif [[ "$token" =~ $_gaia_ro_stdin_text_pattern ]]; then
+    kind='text' target=${BASH_REMATCH[2]}
+  else
+    return 1
+  fi
+  if [ -z "$target" ]; then
+    _gaia_ro_redirect_pending=$kind
+  elif [ "$kind" = 'write' ]; then
+    _gaia_ro_emit "$target" write
+  else
+    # The shell ends a stdin word at the next redirect (`<<<x<.env` reads
+    # .env), so the walk reads on from there.
+    case "$target" in
+      *[\<\>]*)
+        target=${target#"${target%%[<>]*}"}
+        _gaia_ro_take_redirect "$target" || _gaia_ro_emit "${target#<}"
+        ;;
+    esac
+  fi
+  return 0
 }
 
 # Emit each element of a select flag's comma-separated glob list, skipping the
@@ -183,9 +218,14 @@ _gaia_ro_grep_operands() {
   local end_of_flags=1
   local token name flag_value rest flag_character j
 
+  _gaia_ro_redirect_pending=''
   while [ "$i" -lt "$token_count" ]; do
     token="${tokens[$i]}"
     i=$((i + 1))
+
+    # The shell takes a redirect before grep sees any argument, so it never
+    # fills a flag's value or the pattern's place.
+    if _gaia_ro_take_redirect "$token"; then continue; fi
 
     if [ -n "$pending" ]; then
       if [ "$pending" = 'select' ]; then _gaia_ro_emit_select "$token"; fi
@@ -253,6 +293,14 @@ _gaia_ro_grep_operands() {
 # recognizable command word at all.
 _gaia_ro_redirect_operand() {
   local segment="$1" rest candidate
+  case "$segment" in
+    *'<'*) : ;;
+    *) return 0 ;;
+  esac
+  # A here-string or heredoc word is stdin text, not a file to open.
+  case "$segment" in
+    *'<<'*) segment=$(printf '%s' "$segment" | sed -E 's/<<[<-]?[[:space:]]*[^[:space:]<>]*//g') ;;
+  esac
   case "$segment" in
     *'<'*) : ;;
     *) return 0 ;;
@@ -330,21 +378,9 @@ _gaia_ro_dispatch() {
   if _gaia_ro_in_list "$command_word" "$_GAIA_RO_GREP_READERS"; then
     _gaia_ro_grep_operands "${tokens[@]:1}"
   elif _gaia_ro_in_list "$command_word" "$_GAIA_RO_PLAIN_READERS"; then
-    # A write redirect, alone or glued to its target.
-    local write_redirect='^([0-9]+|&)?>(>|\|)?(.*)$' pending=''
+    _gaia_ro_redirect_pending=''
     for token in "${tokens[@]:1}"; do
-      if [ -n "$pending" ]; then
-        _gaia_ro_emit "$token" "$pending"
-        pending=''
-      elif [[ "$token" =~ $write_redirect ]]; then
-        if [ -n "${BASH_REMATCH[3]}" ]; then
-          _gaia_ro_emit "${BASH_REMATCH[3]}" write
-        else
-          pending='write'
-        fi
-      else
-        _gaia_ro_emit "$token"
-      fi
+      _gaia_ro_take_redirect "$token" || _gaia_ro_emit "$token"
     done
   fi
   return 0

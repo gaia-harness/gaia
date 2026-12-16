@@ -7,8 +7,10 @@
 # list or a `NAME=value` assignment, is not judged word by word: it fails
 # closed. Judging each bound word would cost a scan that grows with the
 # command, and a PreToolUse hook that runs past its timeout does not block.
-# Only a bare `$NAME` or `${NAME}` reference counts; any other reference form,
-# or a variable set any other way, is judged on its text alone.
+# Only a bare `$NAME` or `${NAME}` reference counts, anywhere in an operand
+# (`config/$f`, a sed script); any other reference form, or a variable set any
+# other way, is judged on its text alone. lib/reader-operands.sh keeps write
+# redirect targets and here-strings out of this check.
 
 _gaia_ro_command_text=''
 GAIA_READER_BOUND_READ='<a read through a variable this command binds>'

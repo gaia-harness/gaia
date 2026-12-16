@@ -36,6 +36,14 @@ type WrittenTest = {
 const SECURITY_TEST_TIMEOUT_SECONDS = 1800;
 const WRITER_CHECK_TIMEOUT_SECONDS = 600;
 
+// The notes reach the public PR comment and name no behavior, so a second
+// behavior with the same outcome would print an identical line.
+const addTestNote = (session: FixSession, note: string): void => {
+  if (!session.context.state.tests.includes(note)) {
+    session.context.state.tests.push(note);
+  }
+};
+
 const readReport = (session: FixSession, file: string): WrittenTest[] => {
   const raw = readJson(session, file);
 
@@ -287,9 +295,7 @@ const writeOne = async (
     revertDelta(session, snapshot);
     // The behavior and its kind describe what is being fixed, so they stay in
     // the local event log; the tests notes reach the public PR comment.
-    session.context.state.tests.push(
-      'A security test edit was refused and reverted.'
-    );
+    addTestNote(session, 'A security test edit was refused and reverted.');
     logEvent(session.context, {
       behavior: behavior.behavior,
       behaviorKind: behavior.kind,
@@ -309,7 +315,7 @@ const writeOne = async (
     : [{reason: 'no report'}];
 
   for (const test of notWritten) {
-    session.context.state.tests.push('A security test could not be written.');
+    addTestNote(session, 'A security test could not be written.');
     logEvent(session.context, {
       behavior: behavior.behavior,
       behaviorKind: behavior.kind,
@@ -376,7 +382,5 @@ export const repairWriterFile = async (
 
   restoreFromTree(session, written.snapshot, file);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
-  session.context.state.tests.push(
-    'A security test repair was refused and reverted.'
-  );
+  addTestNote(session, 'A security test repair was refused and reverted.');
 };

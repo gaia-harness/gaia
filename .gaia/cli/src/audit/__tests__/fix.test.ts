@@ -1354,6 +1354,36 @@ describe('the security writer', () => {
     expect(events).toContain('"reason":"no entry point"');
   });
 
+  test('two behaviors that cannot be written leave one public note and two local events', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [
+          {behavior: 'only owners read', kind: 'access'},
+          {behavior: 'tokens are never logged', kind: 'secrets'},
+        ],
+      }),
+      writer(world, effects, {
+        reason: 'no entry point',
+        status: 'cannot_write',
+      }),
+      writer(world, effects, {reason: 'no logger', status: 'cannot_write'}),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    expect(context.state.tests).toEqual([
+      'A security test could not be written.',
+    ]);
+
+    const events = effects.files.get(`${AUDIT}/events.jsonl`) ?? '';
+
+    expect(events).toContain('"behavior":"only owners read"');
+    expect(events).toContain('"behavior":"tokens are never logged"');
+  });
+
   test.for<{
     note: string;
     path: string;
