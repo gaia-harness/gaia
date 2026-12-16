@@ -321,6 +321,11 @@ transforms:
           # what keeps the rule off there. Anchored to the one bundled
           # declaration.
           - "^var MAINTAINER_MARKER_PATH = \"\\.claude/rules/maintainers/[a-z-]+\\.md\";$"
+          # The audit fix gate reads the release exclude list only in the
+          # maintainer repository; an adopter clone has none, so the bundled
+          # reader and its parse error never run there.
+          - "^var resolveExcludePath = \\(repoRoot\\) => path[0-9]*\\.resolve\\(repoRoot, \"\\.gaia/release-exclude\"\\);$"
+          - "^\\s*`\\.gaia/release-exclude entries must be literal paths \\(no glob/regex metacharacters, no indentation\\); offending line\\(s\\): \\$\\{offenders\\.map\\(\\(line\\) => JSON\\.stringify\\(line\\)\\)\\.join\\(\", \"\\)\\}`$"
           # The audit's fix tier adds GAIA's own harness verification only
           # where the maintainer marker is tracked at the merge base; on an
           # adopter clone that step never runs. Anchored to the one bundled

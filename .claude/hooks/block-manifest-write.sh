@@ -17,8 +17,7 @@
 #     (any value) is allowed unconditionally. The legitimate Bash writers
 #     prepend it: the /update-gaia skill (.claude/skills/update-gaia/SKILL.md),
 #     the remove-i18n instructions, the 2.0.0 migration prompt, and the
-#     release manifest repair the audit's fix gate hands its fixer
-#     (.gaia/cli/src/audit/gate-manifest.ts).
+#     release manifest repair the audit's fix gate hands its fixer.
 #   - Otherwise denied when the command writes the guarded path via an output
 #     redirect (>, >>), tee, sed -i or perl -i (with or without a macOS ''
 #     backup suffix), sponge, or cp/mv with the guarded path as destination. Reading
