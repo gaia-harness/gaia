@@ -103,9 +103,9 @@ export const settleAbandonedFix = (
 
     for (const finding of targets.filter((target) => ids.includes(target.id))) {
       // A path no finding claims says nothing about whose fix overran, so the
-      // full loop leaves its authored Minors open, for a later fix round or
-      // to park on when none follows, rather than defer each as past its own
-      // budget.
+      // full loop leaves an authored Minor charged only with such paths open,
+      // for a later fix round or to park on when none follows, rather than
+      // defer it as past its own budget.
       if (
         unclaimedIds.includes(finding.id) &&
         isLoopAuthoredMinor(context, finding)

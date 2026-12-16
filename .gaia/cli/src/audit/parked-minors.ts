@@ -2,6 +2,7 @@
 import path from 'node:path';
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
+import {isLoopAuthoredMinor} from './minor-rubric.js';
 import {
   carriedDeferral,
   carriedNotes,
@@ -94,9 +95,9 @@ const isLineKept = (
     .exitCode === 0;
 
 /**
- * The Minors in `found` that raise a `carried` open or deferred one again, each folded
- * into the carried one, so the fix gets one entry for the defect; the caller
- * drops them. A raise is the same file, line and summary, the line counted in
+ * The Minors in `found` that raise a `carried` open or deferred one again,
+ * each folded into the carried one, so the fix gets one entry for the defect;
+ * the caller drops them. A raise is the same file, line and summary, the line counted in
  * text unchanged between the two raises, and never a security one: the
  * carried Minor is not security. Any other stays its own entry, the safe side:
  * a second fix entry, never a lost finding.
@@ -120,7 +121,11 @@ export const foldReRaised = (
   for (const raised of minors) {
     const prior = carried.find(
       (entry) =>
-        (entry.outcome === 'open' || entry.outcome === 'deferred') &&
+        // A deferred one reopens only for the loop's fix rounds to take;
+        // any other stays tracked work, and the raise its own entry.
+        (entry.outcome === 'open' ||
+          (entry.outcome === 'deferred' &&
+            isLoopAuthoredMinor(context, entry))) &&
         entry.file === raised.file &&
         entry.line === raised.line &&
         entry.summary === raised.summary &&

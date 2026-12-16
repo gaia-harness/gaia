@@ -77,7 +77,7 @@ Each tally emits one batch, never the whole population. Report `remaining_count`
 
 For each candidate present: its canonical disposition (accept, defer or waive), its failure mode, its cited path and line, its resolved line text, and its resolution class.
 
-A candidate whose resolution is `gone` is labelled a likely-already-fixed dismiss candidate and still requires a human disposition; content vanishing is evidence of a fix, not proof of one, so it is never applied unattended. A candidate carrying a `previously_promoted_issue` is labelled as previously promoted to that issue, which closed as completed, and dismiss is presented as the default disposition for it unless it is a `defer` candidate.
+A candidate whose resolution is `gone` is labelled likely already fixed, and a dismiss candidate unless it is a `defer` one, and still requires a human disposition; content vanishing is evidence of a fix, not proof of one, so it is never applied unattended. A candidate carrying a `previously_promoted_issue` is labelled as previously promoted to that issue, which closed as completed, and dismiss is presented as the default disposition for it unless it is a `defer` candidate.
 
 ## The three arms
 

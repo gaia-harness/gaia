@@ -647,6 +647,49 @@ describe("an accepted park's rerun in the full loop", () => {
     }
   );
 
+  test('keeps a carried deferred Minor no fix round takes deferred when the PR review raises it again', async () => {
+    const run = harness({});
+    const raisedAt = 'b'.repeat(40);
+
+    run.steps.authoredLines = () => isNoFindingAuthored;
+
+    run.steps.runPrReview = async (context) => {
+      const raised = finding({
+        ...MINOR,
+        id: 'pr-review#1',
+        line: 3,
+        raisedAt,
+        source: 'pr-review',
+        summary: 'needs a design call',
+      });
+
+      context.state.findings.push(raised);
+
+      return [raised];
+    };
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        deferral: {by: 'judge', criterion: 2},
+        file: 'src/a.ts',
+        id: 'review#2',
+        line: 3,
+        outcome: 'deferred',
+        raised_at: raisedAt,
+        severity: 'Minor',
+        summary: 'needs a design call',
+      },
+    ]);
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(byId(run.context, 'review#2')).toMatchObject({
+      deferral: {by: 'judge', criterion: 2},
+      outcome: 'deferred',
+    });
+    expect(byId(run.context, 'pr-review#1')).toBeDefined();
+  });
+
   test('keeps a deferred Minor deferred under the criterion its record kept', async () => {
     const run = harness({});
 

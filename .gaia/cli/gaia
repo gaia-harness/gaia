@@ -35807,10 +35807,14 @@ var foldReRaised = (context, found, carried) => {
   );
   for (const raised of minors) {
     const prior = carried.find(
-      (entry) => (entry.outcome === "open" || entry.outcome === "deferred") && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
-        since: entry.raisedAt,
-        to: raised.raisedAt ?? ""
-      })
+      (entry) => (
+        // A deferred one reopens only for the loop's fix rounds to take;
+        // any other stays tracked work, and the raise its own entry.
+        (entry.outcome === "open" || entry.outcome === "deferred" && isLoopAuthoredMinor(context, entry)) && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
+          since: entry.raisedAt,
+          to: raised.raisedAt ?? ""
+        })
+      )
     );
     if (prior !== void 0) {
       if (prior.outcome === "deferred") settleDeferredAgain(prior);
