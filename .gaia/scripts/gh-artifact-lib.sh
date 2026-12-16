@@ -15,6 +15,11 @@
 # those runs check out and delete their working branch before the run ends, so
 # a branch-keyed breadcrumb could never be reclaimed at that point.
 #
+# It also answers, for the usage hooks, whether a `gh` repository flag names
+# this repository (gaia_gh_repository_names_origin and
+# gaia_gh_text_names_other_repository, predicates whose status is the answer).
+# "This repository" is the `origin` remote, read from git config alone.
+#
 # No side effects at source time; this file defines functions only. Every
 # function below returns 0 and degrades to nothing on failure, never
 # blocking a caller, never fabricating a value, except gaia_gh_artifact_write,
@@ -228,4 +233,91 @@ gaia_gh_artifact_read() {
   ' <<<"$content" 2>/dev/null)" || artifact_json=""
   [[ -n "$artifact_json" ]] && printf '%s' "$artifact_json"
   return 0
+}
+
+# _gaia_gh_repository_split <url-or-slug>
+# Sets _gaia_gh_scheme (the URL scheme, `scp`, or empty), _gaia_gh_host (empty
+# when the value carries none) and _gaia_gh_path, all lowercased, with a
+# trailing `/` and `.git` dropped.
+_gaia_gh_repository_split() {
+  local value authority
+  value="$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+  value="${value%/}"
+  value="${value%.git}"
+  _gaia_gh_scheme="" _gaia_gh_host="" _gaia_gh_path="$value"
+  case "$value" in
+    *://*)
+      _gaia_gh_scheme="${value%%://*}"
+      value="${value#*://}"
+      authority="${value%%/*}"
+      _gaia_gh_path="${value#"$authority"}"
+      _gaia_gh_path="${_gaia_gh_path#/}"
+      _gaia_gh_host="${authority##*@}"
+      _gaia_gh_host="${_gaia_gh_host%%:*}"
+      ;;
+    *:*)
+      authority="${value%%:*}"
+      case "$authority" in
+        */*) ;;
+        *)
+          _gaia_gh_scheme=scp
+          _gaia_gh_host="${authority##*@}"
+          _gaia_gh_path="${value#*:}"
+          ;;
+      esac
+      ;;
+    */*/*)
+      _gaia_gh_host="${value%%/*}"
+      _gaia_gh_path="${value#*/}"
+      ;;
+  esac
+  _gaia_gh_host="${_gaia_gh_host#www.}"
+}
+
+# gaia_gh_repository_names_origin <value> <checkout>
+# 0 when <value>, a gh [HOST/]OWNER/REPO or a URL spelling of one, names the
+# repository <checkout>'s `origin` remote points at, compared case-insensitively
+# as GitHub resolves names. 1 otherwise, an unreadable or unparseable origin
+# included. Hosts are compared only when origin is an http(s) URL: an ssh
+# origin's host can be a config alias that never matches what gh is given.
+gaia_gh_repository_names_origin() {
+  local value="$1" remote_url origin_scheme origin_host origin_slug owner
+  remote_url="$(git -C "$2" remote get-url origin 2>/dev/null)" || return 1
+  _gaia_gh_repository_split "$remote_url"
+  origin_scheme="$_gaia_gh_scheme" origin_host="$_gaia_gh_host"
+  # The last two segments: a local-path origin carries directories ahead of them.
+  case "$_gaia_gh_path" in */*) ;; *) return 1 ;; esac
+  owner="${_gaia_gh_path%/*}"
+  origin_slug="${owner##*/}/${_gaia_gh_path##*/}"
+
+  _gaia_gh_repository_split "$value"
+  [ "$_gaia_gh_path" = "$origin_slug" ] || return 1
+  case "$origin_scheme" in
+    http | https) [ -z "$_gaia_gh_host" ] || [ "$_gaia_gh_host" = "$origin_host" ] || return 1 ;;
+  esac
+  return 0
+}
+
+# gaia_gh_text_names_other_repository <command-text> <checkout>
+# 0 when any repository flag in <command-text> (`-R x`, `-Rx`, `-R=x`,
+# `--repo x`, `--repo=x`) has a value that does not name origin. Every
+# occurrence is read, quoted prose and later commands included, so a caller
+# errs toward treating the call as another repository's. A value the shell
+# would rewrite (`$`, a backtick) never matches, for the same reason.
+gaia_gh_text_names_other_repository() {
+  local text="$1" continuation=$'\\\n' value quote
+  local flag_pattern='(^|[[:space:]])(-R|--repo)(=|[[:space:]]*)([^[:space:];&|()<>]*)'
+  text="${text//"$continuation"/ }"
+  while [[ $text =~ $flag_pattern ]]; do
+    value="${BASH_REMATCH[4]}"
+    text="${text#*"${BASH_REMATCH[0]}"}"
+    quote="${value:0:1}"
+    case "$quote" in
+      \" | \')
+        if [ "${#value}" -gt 1 ] && [ "${value: -1}" = "$quote" ]; then value="${value:1:${#value}-2}"; fi
+        ;;
+    esac
+    gaia_gh_repository_names_origin "$value" "$2" || return 0
+  done
+  return 1
 }

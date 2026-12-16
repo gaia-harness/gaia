@@ -313,9 +313,15 @@ reset_cache() {
 
 # ---------- Registration ----------
 
-@test "registered in .claude/settings.json's PostToolUse Bash matcher" {
-  hook_registered "$REPO_ROOT/.claude/settings.json" \
-    '.hooks.PostToolUse[] | select(.matcher == "Bash")' capture-gh-artifact.sh
+# `Bash(gh pr create *)` never spawns a hook for `gh -R <repo> pr create`.
+@test "registered behind Bash(gh *) in both settings files' PostToolUse Bash matcher" {
+  local settings_file
+  for settings_file in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/apps/web/.claude/settings.json"; do
+    hook_registered "$settings_file" \
+      '.hooks.PostToolUse[] | select(.matcher == "Bash")' capture-gh-artifact.sh
+    jq -e '[.hooks.PostToolUse[].hooks[] | select(.command | contains("/capture-gh-artifact.sh")) | .if] == ["Bash(gh *)"]' \
+      "$settings_file" >/dev/null
+  done
 }
 
 @test "the hook file is executable" {
@@ -388,6 +394,50 @@ check_no_pr_edge() {
   [ "$(jq -sc '[.[] | [.kind, .child, .parent, .source]]' "$(edge_file)")" = '[["edge","pr:77","branch:debt/42-fix","gh-pr-create"]]' ] \
     || { echo "case records-edge: ledger is $(cat "$(edge_file)")"; return 1; }
   check_breadcrumb_for records-edge worktree-debt+42-fix
+}
+
+# A repo flag naming origin is this repository, so the edge is still recorded;
+# one naming another repository records nothing, ahead of the subcommand too.
+@test "a repo flag naming origin records the pr:<N> edge in every spelling, and one naming another repository does not" {
+  local create_command number=200
+  build_repo
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git remote add origin https://github.com/gaia-react/gaia.git
+  git checkout -b feat/home-flag --quiet
+
+  while IFS= read -r create_command; do
+    rm -f "$(edge_file)"
+    number=$((number + 1))
+    run_hook "$create_command" "https://github.com/gaia-react/gaia/pull/$number"
+    [ "$status" -eq 0 ]
+    [ "$(jq -sc '[.[] | .child]' "$(edge_file)" 2>/dev/null)" = "[\"pr:$number\"]" ] \
+      || { echo "case no-edge: $create_command"; return 1; }
+  done <<'SPELLINGS'
+gh pr create -R gaia-react/gaia --title t
+gh pr create --title t --repo gaia-react/gaia
+gh pr create --repo=GAIA-React/Gaia --title t
+gh pr create -Rgaia-react/gaia --title t
+gh pr create -R "gaia-react/gaia" --title t
+gh pr create -R github.com/gaia-react/gaia
+gh pr create -R https://github.com/gaia-react/gaia.git
+gh pr create -R git@github.com:gaia-react/gaia.git
+gh -R gaia-react/gaia pr create --title t
+gh --repo=gaia-react/gaia pr create --draft
+SPELLINGS
+
+  rm -f "$(edge_file)"
+  while IFS= read -r create_command; do
+    run_hook "$create_command" "https://github.com/x/y/pull/99"
+    check_no_pr_edge "$create_command"
+  done <<'SPELLINGS'
+gh pr create -R gaia-react/other --title t
+gh pr create -R other/gaia --title t
+gh pr create -R ghe.example.com/gaia-react/gaia
+gh -R x/y pr create --title t
+gh --repo=x/y pr create
+gh -R gaia-react/gaia pr create -R x/y
+SPELLINGS
 }
 
 # The seam (GAIA_USAGE_HOOKS_DISABLE) keeps the real ledger untouched while the

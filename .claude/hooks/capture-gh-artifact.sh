@@ -106,21 +106,21 @@ branch="$(git branch --show-current 2>/dev/null || true)"
 # The PR-to-branch edge is written before the cache and breadcrumb exits below,
 # so a cache that cannot be written never costs the merge hook its way back to
 # the branch. No network call.
-# A repo flag (`-R`, `-Rvalue`, `--repo`, `--repo=`) anywhere in the text after
-# the create verb, later lines included, means the PR lives in another
-# repository, so its number names nothing on the local branch and no edge is
-# written. The scan reads the whole remaining text, so a multi-line `--body`
-# ahead of the flag cannot hide it; a flag inside quoted prose, or in a later
-# command, also skips the edge, which fails toward no edge. The created URL is
-# not compared with origin, because a fork workflow creates a PR in the
-# upstream repository from the local branch.
+# A repo flag naming a repository other than origin means the PR lives there, so
+# its number names nothing on the local branch and no edge is written. The scan
+# reads the whole text after the create verb, so a multi-line `--body` ahead of
+# the flag cannot hide it, and the whole command when gh's flag sits ahead of the
+# subcommand (the arming mask then differs) or the verb is not spelled plainly.
+# The created URL is not compared with origin, because a fork workflow creates a
+# PR in the upstream repository from the local branch.
 _gh_fragment='gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)'
-_gh_foreign=0
-if [[ $command =~ $_gh_fragment ]]; then
-  _gh_rest="${command#*"${BASH_REMATCH[0]}"}"
-  _gh_repo_flag_pattern='(^|[[:space:]])(-R|--repo)'
-  if [[ $_gh_rest =~ $_gh_repo_flag_pattern ]]; then _gh_foreign=1; fi
+_gh_scan_text=$command
+gaia_verb_arm_mask "$command"
+if [ "$GAIA_VERB_ARM_MASKED" = "$command" ] && [[ $command =~ $_gh_fragment ]]; then
+  _gh_scan_text="${command#*"${BASH_REMATCH[0]}"}"
 fi
+_gh_foreign=0
+if gaia_gh_text_names_other_repository "$_gh_scan_text" .; then _gh_foreign=1; fi
 if [ "${GAIA_USAGE_HOOKS_DISABLE:-}" != 1 ] && [ -n "$branch" ] && [ "$_gh_foreign" = 0 ]; then
   _usage_sh="${_hook_library_directory:+$_hook_library_directory/../../../.gaia/scripts/usage.sh}"
   if [ -n "$_usage_sh" ] && [ -f "$_usage_sh" ]; then

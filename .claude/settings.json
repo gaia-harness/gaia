@@ -454,7 +454,7 @@
           },
           {
             "type": "command",
-            "if": "Bash(gh pr create *)",
+            "if": "Bash(gh *)",
             "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/capture-gh-artifact.sh\""
           },
           {

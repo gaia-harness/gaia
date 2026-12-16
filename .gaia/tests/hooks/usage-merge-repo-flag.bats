@@ -110,7 +110,12 @@ foreign_spellings() {
     "gh pr merge --repo x/y" \
     "gh pr merge --squash --repo x/y" \
     "gh pr merge feat/cur --repo x/y" \
-    "gh pr merge --repo o/r 45" \
+    "gh pr merge --repo o/other 45" \
+    "gh pr merge -R other/r 45" \
+    "gh pr merge -R ghe.example.com/o/r 45" \
+    "gh pr merge -R https://gitlab.com/o/r 45" \
+    "gh pr merge -R o/r -R x/y 45" \
+    "gh -R x/y pr merge 45" \
     "gh pr merge --subject 45 --repo x/y" \
     "gh pr merge https://github.com/x/y/pull/45" \
     "gh pr merge https://github.com/x/y/pull/45 --squash"
@@ -142,6 +147,39 @@ run_foreign_spellings() {
   # The same branch with PR 12 MERGED writes no row and no edge.
   gh_view none 12 feat/cur MERGED 2026-09-25T02:00:00Z
   run_foreign_spellings
+}
+
+# A repo flag naming origin is this repository, in every spelling gh accepts.
+@test "a repo flag naming origin records the merge in every spelling" {
+  local home_command expected_rows=0
+  git -C "$REPO" remote add origin https://github.com/o/r.git
+  while IFS= read -r home_command; do
+    run_merge "$home_command"
+    [ "$status" -eq 0 ] || { printf 'failed for: %s\n%s\n' "$home_command" "$output" >&2; return 1; }
+    expected_rows=$((expected_rows + 1))
+    [ "$(merge_rows 45)" -eq "$expected_rows" ] || { printf 'no merge row for: %s\n%s\n' "$home_command" "$output" >&2; return 1; }
+  done <<'SPELLINGS'
+gh pr merge -R o/r 45
+gh pr merge 45 --repo o/r
+gh pr merge --repo=o/r 45
+gh pr merge -Ro/r 45
+gh pr merge -R=o/r 45
+gh pr merge -R O/R 45
+gh pr merge -R "o/r" 45
+gh pr merge -R github.com/o/r 45
+gh pr merge -R https://github.com/o/r 45
+gh pr merge -R https://github.com/o/r.git 45
+gh pr merge -R git@github.com:o/r.git 45
+gh -R o/r pr merge 45
+gh --repo=O/r pr merge 45 --squash
+SPELLINGS
+}
+
+# An ssh origin's host can be a config alias, so only its owner/repo is compared.
+@test "a repo flag naming origin's owner/repo resolves under an ssh host alias" {
+  git -C "$REPO" remote add origin git@github-work:o/r.git
+  run_merge "gh pr merge -R https://github.com/o/r 45"
+  [ "$(merge_rows 45)" -eq 1 ]
 }
 
 @test "control: no operand on a feature branch still resolves that branch's PR" {
