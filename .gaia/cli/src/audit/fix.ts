@@ -166,9 +166,9 @@ const isRepairSpent = (
 /**
  * The fix tier after the fix, each failing step repaired once and two in all
  * across the fix's gate passes, then the tree checks. The release manifest step
- * is repaired by the fixer, outside that count: once per gate pass, and once
- * more after each other step's repair. `pass` keeps a second gate's logs apart
- * from the first.
+ * is repaired by the fixer, outside that count: once, and once more after
+ * each other step's repair, never twice in a row. `pass` keeps a second gate's
+ * logs apart from the first.
  */
 const gateWithRepairs = async (
   session: FixSession,
