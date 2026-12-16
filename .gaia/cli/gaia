@@ -29925,8 +29925,12 @@ var words = (folded) => {
   const foldedOffsets = /* @__PURE__ */ new Map();
   let composed = "";
   for (const { index, segment } of GRAPHEMES2.segment(folded)) {
-    foldedOffsets.set(composed.length, index);
-    composed += segment.normalize("NFC");
+    const composedSegment = segment.normalize("NFC");
+    const mapped = composedSegment === segment ? segment.length : 1;
+    for (let unit = 0; unit < mapped; unit += 1) {
+      foldedOffsets.set(composed.length + unit, index + unit);
+    }
+    composed += composedSegment;
   }
   foldedOffsets.set(composed.length, folded.length);
   return [...WORDS.segment(composed)].flatMap(

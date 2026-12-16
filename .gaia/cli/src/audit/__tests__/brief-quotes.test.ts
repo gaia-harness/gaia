@@ -644,7 +644,7 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
   });
 
   // The input cuts the source's code points, which folding for the match can
-  // lengthen (a halfwidth voiced kana) or split with a space (a spacing
+  // change (a halfwidth voiced kana) or split with a space (a spacing
   // diaeresis) and a distiller may compose (an accent typed as its own code
   // point), and a cut can fall inside a character a reader sees as one.
   test.each([
@@ -683,6 +683,19 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
         source: 'prompt',
         text: 'a',
       },
+    ]);
+
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+  });
+
+  test('a quote ends on a word whose last character joins the space after it into one character', async () => {
+    // An Arabic number sign forms one grapheme cluster with the space after
+    // it, though the word ends before that space.
+    const word = `x${String.fromCodePoint(0x6_00)}`;
+    const effects = world({prompts: [`Go now ship ${word} today.`]});
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: `now ship ${word}`, source: 'prompt', text: 'a'},
     ]);
 
     expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);

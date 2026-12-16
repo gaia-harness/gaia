@@ -121,7 +121,7 @@ const fold = (text: string): Folding => {
   folding.rawOffsets.push(raw);
   folding.runStarts.push(runStart);
   // Decomposing decomposed text only puts stacked marks in canonical order,
-  // so the length and every other character's offset hold.
+  // so the length holds, and the offset of every character but a moved mark.
   folding.text = folding.text.normalize('NFD');
 
   return folding;
@@ -141,14 +141,21 @@ type Word = {end: number; start: number};
 
 // Folded text is decomposed, and word segmentation misreads a voiced kana
 // split from its mark, so it reads a copy composed one grapheme cluster at a
-// time, whose offsets map back because no word boundary falls in a cluster.
+// time. A cluster composing leaves only its edges mapped back, where a word
+// can end; one left as it is maps whole, since a word can end inside one that
+// joins a following space (an Arabic number sign).
 const words = (folded: string): Word[] => {
   const foldedOffsets = new Map<number, number>();
   let composed = '';
 
   for (const {index, segment} of GRAPHEMES.segment(folded)) {
-    foldedOffsets.set(composed.length, index);
-    composed += segment.normalize('NFC');
+    const composedSegment = segment.normalize('NFC');
+    const mapped = composedSegment === segment ? segment.length : 1;
+
+    for (let unit = 0; unit < mapped; unit += 1) {
+      foldedOffsets.set(composed.length + unit, index + unit);
+    }
+    composed += composedSegment;
   }
   foldedOffsets.set(composed.length, folded.length);
 
