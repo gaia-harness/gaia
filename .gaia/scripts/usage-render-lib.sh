@@ -427,12 +427,11 @@ usage_render_pr() {
 }
 
 # usage_render_pr_line <view-json> <hooks_ok> <unflushed>:
-# the PR's figure as one sentence for its body, `At least ` first when it is
-# known to be low (transcripts not yet flushed, an unpriced model, spend before
-# coverage, capture hooks not registered). The markers that say why go
-# to stderr, so the body carries the figure alone. Prints nothing on stdout
-# when the branch is unresolved or holds no spend, since a zero figure in the
-# body would read as a measured one.
+# the PR's figure as one sentence for its body, `At least ` first when it is known to
+# be low (transcripts not yet flushed, an unpriced model, spend before coverage,
+# capture hooks not registered). The markers that say why go to stderr, so the body
+# carries the figure alone. Prints nothing on stdout when the branch is unresolved or
+# holds no spend, since a zero figure in the body would read as a measured one.
 usage_render_pr_line() {
   local view_json="$1" hooks="$2" unflushed="$3" key tokens dollars elapsed active active_lower_bound lower_bound is_low line
   IFS=$'\t' read -r key tokens dollars elapsed active active_lower_bound lower_bound is_low < <(jq -r '[(.key // "-"), (.sum.total // 0),
