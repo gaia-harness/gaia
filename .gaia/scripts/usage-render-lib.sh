@@ -431,7 +431,8 @@ usage_render_pr() {
 # known to be low (transcripts not yet flushed, an unpriced model, spend before
 # coverage, capture hooks not registered). The markers that say why go
 # to stderr, so the body carries the figure alone. Prints nothing on stdout
-# when the branch is unresolved.
+# when the branch is unresolved or holds no spend, since a zero figure in the
+# body would read as a measured one.
 usage_render_pr_line() {
   local view_json="$1" hooks="$2" unflushed="$3" key tokens dollars elapsed active active_lower_bound lower_bound is_low line
   IFS=$'\t' read -r key tokens dollars elapsed active active_lower_bound lower_bound is_low < <(jq -r '[(.key // "-"), (.sum.total // 0),
@@ -443,7 +444,7 @@ usage_render_pr_line() {
   [ "$lower_bound" = true ] && extra[${#extra[@]}]="lower bound: branch spend may predate coverage start"
   [ "$active_lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_active_minimum)"
   _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"} >&2
-  [ "$key" != - ] || return 0
+  [ "$key" != - ] && [ "$tokens" != 0 ] || return 0
   line="$(gaia_usage_cost_line "$tokens" "$dollars" "$elapsed" "$active" "$active_lower_bound")"
   line="${line#Cost: }"
   if [ "$is_low" = true ] || [ "$hooks" != 1 ] || [ -n "$unflushed" ]; then line="At least $line"; fi

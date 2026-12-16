@@ -1,7 +1,7 @@
 /**
  * The build-cost block the audit writes into the PR body: the build's own
- * cost from `usage.sh pr --line` on the head branch, with the audit's child
- * sessions excluded.
+ * cost from `usage.sh pr --line` on the branch the pull request is linked to,
+ * or else its head branch, with the audit's child sessions excluded.
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
@@ -80,6 +80,13 @@ const isReadoutFailed = (usage: ProcessResult): boolean =>
   USAGE_ERROR_LINE.test(usage.stderr) ||
   isUnexpectedFigure(usage.stdout.trim());
 
+const BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
+
+// Empty with nothing wrong: no edge or merge row resolved a branch, or the
+// one they named holds no spend.
+const isNoRecord = (usage: ProcessResult): boolean =>
+  usage.stdout.trim() === '' && !isReadoutFailed(usage);
+
 const buildCostFigure = (usage: ProcessResult): string => {
   // A readout exits 0 whatever it found, so any other exit is a failure, and
   // one cut off at the deadline (exit 124) or failing after its printf may
@@ -139,38 +146,53 @@ export const replaceBuildCost = (
       .join('')
   );
 
-  const headRefName = succeeded(
-    'gh pr view',
-    runBounded(context, GH_TIMEOUT_SECONDS, [
-      'gh',
-      'pr',
-      'view',
-      String(pr),
-      '--json',
-      'headRefName',
-      '--jq',
-      '.headRefName',
-    ])
-  ).stdout.trim();
+  const readUsage = (branchArguments: readonly string[]): ProcessResult =>
+    runBounded(context, USAGE_TIMEOUT_SECONDS, {
+      argv: [
+        'bash',
+        path.join(machineryRoot, '.gaia/scripts/usage.sh'),
+        'pr',
+        String(pr),
+        ...branchArguments,
+        '--exclude-sessions',
+        excluded,
+        '--line',
+      ],
+      // The driver inherits the session id of the session that started it,
+      // which may still be writing its transcript. The readout names no
+      // session, so no copy of usage.sh can flush that one as finished.
+      env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined},
+    });
 
-  const usage = runBounded(context, USAGE_TIMEOUT_SECONDS, {
-    argv: [
-      'bash',
-      path.join(machineryRoot, '.gaia/scripts/usage.sh'),
-      'pr',
-      String(pr),
-      // Resolves the branch even when no `pr:<N>` edge links it.
-      '--branch',
-      headRefName,
-      '--exclude-sessions',
-      excluded,
-      '--line',
-    ],
-    // The driver inherits the session id of the session that started it, which
-    // may still be writing its transcript. The readout names no session, so no
-    // copy of usage.sh can flush that one as finished.
-    env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined},
-  });
+  let usage = readUsage([]);
+
+  // The recorded link is read first: a branch pushed under another name has its
+  // spend under the local one. The head name fills in only when that yields no
+  // figure, and never for a fork, whose branch name can match an unrelated local
+  // one. It is a second readout rather than a usage.sh flag because usage.sh
+  // runs from the merge base, where a new flag is refused.
+  if (isNoRecord(usage)) {
+    const headBranch = succeeded(
+      'gh pr view',
+      runBounded(context, GH_TIMEOUT_SECONDS, [
+        'gh',
+        'pr',
+        'view',
+        String(pr),
+        '--json',
+        'headRefName,isCrossRepository',
+        '--jq',
+        'if .isCrossRepository then "" else .headRefName end',
+      ])
+    ).stdout.trim();
+
+    if (headBranch !== '') {
+      const headUsage = readUsage(['--branch', headBranch]);
+
+      // A head branch named like the default branch is refused, not failed.
+      if (!BRANCH_REFUSED_LINE.test(headUsage.stderr)) usage = headUsage;
+    }
+  }
 
   logUsageMarkers(context, usage);
 

@@ -280,8 +280,11 @@ describe('upsertSummaryComment', () => {
   });
 });
 
+const isHeadBranchView = (call: {args: readonly string[]}): boolean =>
+  call.args.includes('headRefName,isCrossRepository');
+
 const prView = (body: string, call: {args: readonly string[]}) =>
-  ok(call.args.includes('headRefName') ? 'feat/head\n' : body);
+  ok(isHeadBranchView(call) ? 'feat/head\n' : body);
 
 test('replaceBuildCost excludes the audit children and writes the figure into the body block', () => {
   const effects = fakeEffects({
@@ -327,8 +330,6 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
   ).toEqual([
     'pr',
     '12',
-    '--branch',
-    'feat/head',
     '--exclude-sessions',
     `${FOLDER}/child-sessions.txt`,
     '--line',
@@ -396,6 +397,72 @@ const buildCostEventsFor = (usage: {
 
   return effects.files.get(`${FOLDER}/events.jsonl`) ?? '';
 };
+
+// The readout answers nothing until it is handed the head branch.
+const runHeadFallback = (options: {
+  headBranch: string;
+  headUsage: ReturnType<typeof ok>;
+}) => {
+  const effects = fakeEffects({
+    onRun: (call) => {
+      if (isUsage(call)) {
+        return argvOf(call).includes('--branch') ? options.headUsage : ok();
+      }
+
+      if (isGh(call, 'pr', 'view')) {
+        return ok(
+          isHeadBranchView(call) ? options.headBranch : 'Description.\n'
+        );
+      }
+
+      return undefined;
+    },
+  });
+
+  replaceBuildCost(contextFor(effects), []);
+
+  return {
+    body: effects.files.get(`${FOLDER}/pr-body.md`) ?? '',
+    readouts: effects.runs.filter(isUsage),
+  };
+};
+
+describe('replaceBuildCost when no edge or merge row resolves a branch', () => {
+  test('reads the head branch', () => {
+    const {body, readouts} = runHeadFallback({
+      headBranch: 'feat/head\n',
+      headUsage: ok('1.0M tokens, $2.00, 1m.\n'),
+    });
+
+    expect(
+      argvOf(readouts.at(-1) ?? {args: [], command: ''}).slice(2, 6)
+    ).toEqual(['pr', '12', '--branch', 'feat/head']);
+    expect(body).toContain('1.0M tokens, $2.00, 1m.');
+  });
+
+  test('never reads the head branch of a fork', () => {
+    const {body, readouts} = runHeadFallback({
+      headBranch: '',
+      headUsage: ok(),
+    });
+
+    expect(readouts).toHaveLength(1);
+    expect(body).toContain('the usage ledger holds no record');
+  });
+
+  test('a head branch the readout refuses is no record, not a failed readout', () => {
+    const {body} = runHeadFallback({
+      headBranch: 'main\n',
+      headUsage: {
+        exitCode: 0,
+        stderr: 'usage pr: --branch names no feature branch\n',
+        stdout: '',
+      },
+    });
+
+    expect(body).toContain('the usage ledger holds no record');
+  });
+});
 
 describe('replaceBuildCost when usage prints no figure', () => {
   const bodyFor = buildCostBodyFor;
@@ -500,6 +567,7 @@ test('replaceBuildCost runs usage and both gh calls under a deadline', () => {
     .map((run) => argvOf(run).slice(0, 3));
 
   expect(bounded).toEqual([
+    ['bash', '/machinery/.gaia/scripts/usage.sh', 'pr'],
     ['gh', 'pr', 'view'],
     ['bash', '/machinery/.gaia/scripts/usage.sh', 'pr'],
     ['bash', '/machinery/.gaia/scripts/machine-local-ref-lib.sh', 'text'],

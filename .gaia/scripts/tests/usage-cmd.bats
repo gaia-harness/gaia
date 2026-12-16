@@ -153,6 +153,12 @@ reset_ledger() {
   [ "$(jq -c '[.pr, .key, .sum.total, .sum.fresh, .sum.out, .window.from_iso, .window.to_iso]' <<<"$output")" = '[null,"branch:fix/bar",110000,100000,10000,null,null]' ]
 }
 
+@test "pr --line: a branch with no recorded spend prints no figure, never a zero one" {
+  run --separate-stderr run_usage pr 9999 --branch feat/never-seen --line
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 # ---------- UAT-025 markers ----------
 
 @test "UAT-025: without the capture hooks registered, every readout prints the marker in place of figures" {
