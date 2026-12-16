@@ -10,11 +10,12 @@ import {auditFlow} from '../audit-flow.js';
 import type {AuditSummary} from '../comment.js';
 import {SUMMARY_MARKER, UNCHECKED_TEXT_PLACEHOLDER} from '../comment.js';
 import {flowSteps} from '../flow-steps.js';
+import {PARK_COMMENT_MARKER} from '../publish-comments.js';
 import {publishVerdict} from '../publish.js';
 import type {Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
+import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
 
 const RECORDS = '/main/.gaia/local/protected/audit';
@@ -194,6 +195,41 @@ describe('a park that stopped on findings', () => {
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
       'audit-accept 12 1: <why this is by design>'
     );
+  });
+
+  test('unattended: a withheld park comment deletes the earlier park comment', () => {
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (call.options?.input?.startsWith('**The audit stopped') === true) {
+          return {exitCode: 2, stderr: 'cannot scan', stdout: ''};
+        }
+
+        if (isGh(call, 'api', 'user')) return ok('someone\n');
+
+        if (
+          argvOf(call).some((argument) =>
+            argument.includes(PARK_COMMENT_MARKER)
+          )
+        ) {
+          return ok('4242\n');
+        }
+
+        return github(call);
+      },
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true})
+    );
+
+    expect(effects.runs.map(argvOf)).toContainEqual([
+      'gh',
+      'api',
+      '--method',
+      'DELETE',
+      'repos/o/r/issues/comments/4242',
+    ]);
   });
 
   test('unattended: when no scan can run, the summary is withheld to its marker and no park comment is posted', () => {

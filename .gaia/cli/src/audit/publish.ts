@@ -130,9 +130,11 @@ const postStatusAndHandOff = (
     : undefined;
 
   // Without the rendered park comment the person would have no way on: the
-  // summary comment, which left the block to it, takes it back.
+  // summary comment, which left the block to it, takes it back, and an earlier
+  // run's park comment, with its old reason and accept lines, is stale.
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
     postSummary(true);
+    removeParkComment(context, repository);
   }
 
   succeeded(

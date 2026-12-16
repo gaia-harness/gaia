@@ -39383,6 +39383,7 @@ var postStatusAndHandOff = (context, target, summary) => {
   }) : void 0;
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
     postSummary(true);
+    removeParkComment(context, repository);
   }
   succeeded(
     "posting GAIA-Audit",

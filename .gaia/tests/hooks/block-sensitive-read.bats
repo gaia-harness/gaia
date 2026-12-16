@@ -168,8 +168,8 @@ run_settings_row() {
 # A segment opening with a shell reserved word (a loop or conditional keyword,
 # a group's `{`, `!`, `time`) runs the command after it, so that command is
 # judged as if it opened the segment. A read through a variable the same
-# command binds, by a for-loop word list or a plain assignment, is judged once
-# per bound word.
+# command binds, by a for-loop word list or a plain assignment, is denied
+# whatever words it holds.
 # bats test_tags=protected
 @test "a read inside a shell control structure or through a bound variable is denied" {
   local row
@@ -199,7 +199,9 @@ run_settings_row() {
     'Bash|deny|for f in .env; do while true; do cat "$f"; done; done' \
     "Bash|deny|f=''; cat .env\$f" \
     "Bash|deny|for s in ''; do cat .env\$s; done" \
-    'Bash|deny|f=deploy.key; cat "$f"'; do
+    'Bash|deny|f=deploy.key; cat "$f"' \
+    'Bash|deny|for f in a.txt b.txt; do cat "$f"; done' \
+    'Bash|deny|f=README.md; cat "$f"'; do
     run_verdict_row "$row" || return 1
   done
 }
@@ -210,40 +212,29 @@ run_settings_row() {
   assert_denied_by_json
 }
 
-# loop_reading_files <word count> <read count>: a for loop over that many
-# ordinary files whose body reads the loop variable that many times.
-loop_reading_files() {
-  local words='' reads='' index
-  for index in $(seq 1 "$1"); do words="$words src/file$index.ts"; done
+# A bash 3.2 hook that dies is a non-blocking error, so a long run of
+# assignments must still end in a deny.
+@test "a read through one of 300 assigned variables is denied with its own reason" {
+  local command='true' index
+  for index in $(seq 1 300); do command="$command; v$index=src/file$index.ts"; done
   # shellcheck disable=SC2016
-  for index in $(seq 1 "$2"); do reads="$reads cat \"\$f\";"; done
-  printf 'for f in%s; do%s done' "$words" "$reads"
-}
-
-@test "a read through a variable bound to more words than the guard judges is denied with its own reason" {
-  # 301 words read twice is 602 judgements, past the limit of 600.
-  run_hook_bash "$(loop_reading_files 301 2)"
+  run_hook_bash "$command; cat \"\$v1\""
   assert_denied_by_json
-  grep -qF -- 'counted once per reference, than this guard judges' <<<"$output"
-}
-
-@test "a read through a variable bound to as many words as the guard judges is allowed" {
-  run_hook_bash "$(loop_reading_files 300 2)"
-  [ "$status" -eq 0 ]
-  if grep -qF -- '"permissionDecision": "deny"' <<<"$output"; then return 1; fi
+  grep -qF -- 'reads through a shell variable that the same command sets' <<<"$output"
 }
 
 @test "a control structure or bound variable that reads an ordinary file, or nothing, is allowed" {
   local row
   # shellcheck disable=SC2016
   for row in \
-    'Bash|allow|for f in a.txt b.txt; do cat "$f"; done' \
+    'Bash|allow|cat a.txt b.txt' \
     'Bash|allow|for f in .env.local; do echo "$f"; done' \
     'Bash|allow|for file in a.txt; do cat "$files"; done' \
-    'Bash|allow|f=README.md; cat "$f"' \
     'Bash|allow|f=.env.local; grep "$f" .gitignore' \
     "Bash|allow|if grep -q x README.md; then cat notes.txt; else echo no; fi" \
     'Bash|allow|while read -r line; do echo "$line"; done < notes.txt' \
+    "Bash|allow|if false; then :; elif cat README.md; then :; fi" \
+    "Bash|allow|until true; do :; done" \
     "Bash|allow|time ls -la" \
     "Bash|allow|time cat README.md" \
     "Bash|allow|! grep -q x README.md" \
