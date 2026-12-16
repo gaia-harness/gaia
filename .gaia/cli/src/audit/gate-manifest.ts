@@ -8,7 +8,8 @@
  * drift naming a file the commit would stage. A check that reported when the
  * round opened and gives no report at the gate fails the fix too. One that
  * gives no report at either end abandons the fix when the commit adds a file
- * the release would ship or deletes one the manifest lists.
+ * the manifest would list, deletes one it lists, or changes the release's
+ * exclude list.
  */
 import {z} from 'zod';
 import path from 'node:path';
@@ -55,7 +56,7 @@ const MERGE_ENTRIES_SCRIPT = [
   'const file=path.join(root,".gaia/manifest.json")',
   'const manifest=JSON.parse(fs.readFileSync(file,"utf8"))',
   'const unknown=given.filter((_,i)=>!(paths[i] in expected.files)&&(!(paths[i] in manifest.files)||fs.existsSync(path.join(root,paths[i]))))',
-  'if(unknown.length>0){console.error("not a file the fix adds whose neighbours ship, nor a shipped file it deletes: "+unknown.join(" "));process.exit(1)}',
+  'if(unknown.length>0){console.error("not a file the fix adds that the manifest would list, nor a shipped file it deletes: "+unknown.join(" "));process.exit(1)}',
   'for(const p of paths){if(p in expected.files)manifest.files[p]=expected.files[p];else delete manifest.files[p]}',
   'manifest.files=Object.fromEntries(Object.entries(manifest.files).sort(([a],[b])=>a.localeCompare(b)))',
   String.raw`fs.writeFileSync(file,JSON.stringify(manifest,null,2)+"\n")`,
@@ -152,14 +153,14 @@ const repairNote = (
     return [
       'The manifest drifted, or the check gave no report, when the round opened, so do not regenerate it. Print the manifest the check expects with',
       `  ${command} --allow-undecided --stdout`,
-      'A hook blocks an edit of .gaia/manifest.json, so copy your own entries into it with this command, naming in place of <path>... each file the fix adds whose neighbours ship and each shipped file it deletes, and no other path:',
+      'A hook blocks an edit of .gaia/manifest.json, so copy your own entries into it with this command, naming in place of <path>... each file the fix adds that the manifest would list and each shipped file it deletes, and no other path:',
       `  GAIA_MANIFEST_WRITE=1 GIT_INDEX_FILE=${index} node -e '${MERGE_ENTRIES_SCRIPT}' ${cli} <path>...`,
       'Then list .gaia/manifest.json in changed_paths.',
     ].join('\n');
   }
 
   return [
-    'To repair: for a file the fix adds whose neighbours ship, run',
+    'To repair: for a file the fix adds that the manifest would list, run',
     `  ${command} --ship <path>`,
     'For a shipped file the fix deletes, run the same command with no --ship: it drops the entry.',
     'Then list .gaia/manifest.json in changed_paths.',
@@ -176,21 +177,22 @@ const namesAny = (item: string, files: readonly string[]): boolean =>
   );
 
 // The added or deleted files whose answer the manifest would change: a deleted
-// file it lists, or an added file the release would ship, by the release's
-// own rule (not excluded by `.gaia/release-exclude`, and given a class). A
-// manifest at HEAD or an exclude file that cannot be read counts every file.
-const needingAnswers = (
+// file it lists, or an added file the manifest would list by the release's own
+// rule (not excluded by `.gaia/release-exclude`, and given a class). The
+// exclude list is read at HEAD, as the manifest is, so a fix cannot exclude
+// its own new file or drop an exclude line in the same commit. A manifest or
+// exclude list at HEAD that cannot be read counts every file.
+const movesNeedingAnswers = (
   context: FlowContext,
-  moved: readonly string[]
+  moved: readonly string[],
+  excludeFile: string
 ): string[] => {
   const manifest: unknown = parseJson(readHead(context, MANIFEST) ?? '');
   const files =
     typeof manifest === 'object' && manifest !== null && 'files' in manifest ?
       manifest.files
     : undefined;
-  const excludeText = context.effects.readFile(
-    resolveExcludePath(context.root)
-  );
+  const excludeText = readHead(context, excludeFile);
 
   if (
     typeof files !== 'object' ||
@@ -215,6 +217,28 @@ const needingAnswers = (
 
   // A file the manifest lists is one the fix deletes; any other is one it adds.
   return moved.filter((file) => file in files || wouldShip(file));
+};
+
+// The staged files whose answer nothing checks when the check gives no report:
+// each added or deleted one the manifest's answer depends on, and the exclude
+// list itself when the fix changes it, since that changes which files ship.
+const needingAnswers = (
+  context: FlowContext,
+  stagePaths: readonly string[]
+): string[] => {
+  const excludeFile = path.relative(
+    context.root,
+    resolveExcludePath(context.root)
+  );
+  const answers = movesNeedingAnswers(
+    context,
+    stagePaths.filter((file) => isAddedOrDeleted(context, file)),
+    excludeFile
+  );
+
+  return stagePaths.includes(excludeFile) && !answers.includes(excludeFile) ?
+      [...answers, excludeFile]
+    : answers;
 };
 
 /**
@@ -252,13 +276,11 @@ export const releaseManifestStep = (session: FixSession): GateStep => {
 
         // A check that gave no report when the round opened and gives none now
         // cannot read the pull request's own manifest: that gap is not the fix's,
-        // unless the fix adds a file the release would ship or deletes one the
-        // manifest lists, whose answer nothing would then check before release. No repair makes a
-        // failing check report, so that fix is abandoned, not repaired.
-        const unchecked = needingAnswers(
-          context,
-          stagePaths.filter((file) => isAddedOrDeleted(context, file))
-        );
+        // unless the fix adds a file the manifest would list, deletes one it
+        // lists or changes the exclude list, whose answer nothing would then
+        // check before release. No repair makes a failing check report, so
+        // that fix is abandoned, not repaired.
+        const unchecked = needingAnswers(context, stagePaths);
 
         if (unchecked.length > 0) {
           throw new FixAbandoned(

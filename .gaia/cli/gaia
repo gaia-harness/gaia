@@ -34964,7 +34964,7 @@ var MERGE_ENTRIES_SCRIPT = [
   'const file=path.join(root,".gaia/manifest.json")',
   'const manifest=JSON.parse(fs.readFileSync(file,"utf8"))',
   "const unknown=given.filter((_,i)=>!(paths[i] in expected.files)&&(!(paths[i] in manifest.files)||fs.existsSync(path.join(root,paths[i]))))",
-  'if(unknown.length>0){console.error("not a file the fix adds whose neighbours ship, nor a shipped file it deletes: "+unknown.join(" "));process.exit(1)}',
+  'if(unknown.length>0){console.error("not a file the fix adds that the manifest would list, nor a shipped file it deletes: "+unknown.join(" "));process.exit(1)}',
   "for(const p of paths){if(p in expected.files)manifest.files[p]=expected.files[p];else delete manifest.files[p]}",
   "manifest.files=Object.fromEntries(Object.entries(manifest.files).sort(([a],[b])=>a.localeCompare(b)))",
   String.raw`fs.writeFileSync(file,JSON.stringify(manifest,null,2)+"\n")`
@@ -35016,13 +35016,13 @@ var repairNote = (root, indexFile, hasEarlierDrift) => {
     return [
       "The manifest drifted, or the check gave no report, when the round opened, so do not regenerate it. Print the manifest the check expects with",
       `  ${command} --allow-undecided --stdout`,
-      "A hook blocks an edit of .gaia/manifest.json, so copy your own entries into it with this command, naming in place of <path>... each file the fix adds whose neighbours ship and each shipped file it deletes, and no other path:",
+      "A hook blocks an edit of .gaia/manifest.json, so copy your own entries into it with this command, naming in place of <path>... each file the fix adds that the manifest would list and each shipped file it deletes, and no other path:",
       `  GAIA_MANIFEST_WRITE=1 GIT_INDEX_FILE=${index} node -e '${MERGE_ENTRIES_SCRIPT}' ${cli} <path>...`,
       "Then list .gaia/manifest.json in changed_paths."
     ].join("\n");
   }
   return [
-    "To repair: for a file the fix adds whose neighbours ship, run",
+    "To repair: for a file the fix adds that the manifest would list, run",
     `  ${command} --ship <path>`,
     "For a shipped file the fix deletes, run the same command with no --ship: it drops the entry.",
     "Then list .gaia/manifest.json in changed_paths."
@@ -35031,12 +35031,10 @@ var repairNote = (root, indexFile, hasEarlierDrift) => {
 var namesAny = (item, files) => files.some(
   (file2) => item.includes(`"file":${JSON.stringify(file2)}`) || item.endsWith(` ${file2}`)
 );
-var needingAnswers = (context, moved) => {
+var movesNeedingAnswers = (context, moved, excludeFile2) => {
   const manifest = parseJson(readHead(context, MANIFEST) ?? "");
   const files = typeof manifest === "object" && manifest !== null && "files" in manifest ? manifest.files : void 0;
-  const excludeText = context.effects.readFile(
-    resolveExcludePath(context.root)
-  );
+  const excludeText = readHead(context, excludeFile2);
   if (typeof files !== "object" || files === null || excludeText === void 0) {
     return [...moved];
   }
@@ -35049,6 +35047,18 @@ var needingAnswers = (context, moved) => {
   }
   const wouldShip = (file2) => !excludePatterns.some((pattern2) => pattern2.test(file2)) && classifyPath(file2) !== null;
   return moved.filter((file2) => file2 in files || wouldShip(file2));
+};
+var needingAnswers = (context, stagePaths) => {
+  const excludeFile2 = path44.relative(
+    context.root,
+    resolveExcludePath(context.root)
+  );
+  const answers = movesNeedingAnswers(
+    context,
+    stagePaths.filter((file2) => isAddedOrDeleted(context, file2)),
+    excludeFile2
+  );
+  return stagePaths.includes(excludeFile2) && !answers.includes(excludeFile2) ? [...answers, excludeFile2] : answers;
 };
 var releaseManifestStep = (session) => {
   const { context, folder, manifestBaseline } = session;
@@ -35073,10 +35083,7 @@ var releaseManifestStep = (session) => {
         if (manifestBaseline !== void 0) {
           return { isFailing: true, log: "the check printed no drift report\n" };
         }
-        const unchecked2 = needingAnswers(
-          context,
-          stagePaths.filter((file2) => isAddedOrDeleted(context, file2))
-        );
+        const unchecked2 = needingAnswers(context, stagePaths);
         if (unchecked2.length > 0) {
           throw new FixAbandoned(
             `gate: the release manifest check gave no report, so these answers cannot be checked: ${unchecked2.join(", ")}`,

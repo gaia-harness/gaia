@@ -201,9 +201,10 @@ describe(
     test('with no report when the round opened or at the gate, a fix that adds a file the release excludes passes', async () => {
       const {context, session} = setup();
 
+      write(context.root, '.gaia/release-exclude', 'notes/new.md\n');
+      git(context.root, 'commit', '-q', '-am', 'exclude');
       write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
       session.manifestBaseline = await readManifestBaseline(context);
-      write(context.root, '.gaia/release-exclude', 'notes/new.md\n');
       write(context.root, 'notes/new.md', '# note\n');
       declare(session, ['notes/new.md']);
 
@@ -213,7 +214,21 @@ describe(
       expect(gate.log).toContain('as it did when the round opened');
     });
 
-    test('with no report when the round opened or at the gate, a fix that adds a file in a new folder the release ships is abandoned', async () => {
+    test('with no report when the round opened or at the gate, a fix that excludes its own new file is abandoned', async () => {
+      const {context, session} = setup();
+
+      write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
+      session.manifestBaseline = await readManifestBaseline(context);
+      write(context.root, '.gaia/release-exclude', 'notes/new.md\n');
+      write(context.root, 'notes/new.md', '# note\n');
+      declare(session, ['.gaia/release-exclude', 'notes/new.md']);
+
+      await expect(gatePass(session, 'gate-1')).rejects.toThrow(
+        /cannot be checked: notes\/new\.md, \.gaia\/release-exclude/
+      );
+    });
+
+    test('with no report when the round opened or at the gate, a fix that adds a file the manifest would list is abandoned', async () => {
       const {context, session} = setup();
 
       write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
