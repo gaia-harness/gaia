@@ -4,9 +4,9 @@
 # nothing when it has nothing to say and exits 0 on every path except a missing
 # library: usage-lib.sh, gh-repository-lib.sh, usage.sh, the merge-verb reader
 # (.claude/hooks/lib/verb-arming.sh), or the command scanner
-# (.claude/hooks/lib/repo-scope.sh) makes it exit 1 with one stderr line naming
-# the file, so the caller's unavailable marker fires instead of the block going
-# quiet.
+# (.claude/hooks/lib/repo-scope.sh and the repo-scope-scan.sh it loads) makes it
+# exit 1 with one stderr line naming the file, so the caller's unavailable marker
+# fires instead of the block going quiet.
 #
 # One merge does three things: flush the merging session's transcript, read
 # the PR once with `gh pr view` (the only confirmation a merge happened), and
@@ -42,9 +42,9 @@
 # Aimed at another repository means a repo flag in a statement starting at any
 # `gh pr merge` in the command (gaia_gh_statements_name_other_repository), or a
 # PR URL, naming a repository other than the local origin's (gh-repository-lib.sh
-# compares them, no network). A mention in quoted prose counts too, which fails
-# toward no output. An absent or unparseable origin counts every flag and URL as
-# foreign.
+# compares them, no network). A repo flag inside quoted prose counts too, which
+# fails toward no output. An absent or unparseable origin counts every flag and
+# URL as foreign.
 #
 # Operand shapes, for a merge aimed at this repository: no operand resolves
 # the current branch's pull request through an operand-less `gh pr view`; a

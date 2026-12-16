@@ -89,8 +89,8 @@ gaia_gh_repository_names_origin() {
 # _gaia_gh_collapse_heredocs <text>
 # Sets _gaia_gh_collapsed to <text> with each `$(cat <<WORD ... WORD )` replaced
 # by `x`: the body is data, and its quotes and separators would move the
-# scanner's cut. A shape it cannot close is left as it is, as is `<<-`, whose
-# terminator may be indented.
+# scanner's cut. At the first shape it cannot close, or a `<<-` (whose
+# terminator may be indented), it stops and leaves the rest as it is.
 _gaia_gh_collapse_heredocs() {
   local text="$1" newline=$'\n' collapsed="" after delimiter body rest
   # shellcheck disable=SC2016  # the literal opener text, never expanded
@@ -176,7 +176,7 @@ gaia_gh_statements_name_other_repository() {
   local text mask match before skip home=""
   _gaia_gh_collapse_heredocs "$1"
   text="$_gaia_gh_collapsed"
-  # The mask keeps the length, so an offset in it is an offset in the command,
+  # The mask keeps the length, so an offset in it is an offset in the text,
   # where gh's prefix flag is intact.
   gaia_verb_arm_mask "$text"
   mask="$GAIA_VERB_ARM_MASKED"
