@@ -272,6 +272,29 @@ _gaia_gh_repository_split() {
   _gaia_gh_host="${_gaia_gh_host#www.}"
 }
 
+# _gaia_gh_origin <checkout>
+# Sets _gaia_gh_origin_slug to the lowercase `owner/name` of <checkout>'s
+# `origin` remote and _gaia_gh_origin_host to its host. 1 when origin is
+# unreadable or unparseable.
+_gaia_gh_origin() {
+  local remote_url owner
+  _gaia_gh_origin_slug="" _gaia_gh_origin_host=""
+  remote_url="$(git -C "$1" remote get-url origin 2>/dev/null)" || return 1
+  _gaia_gh_repository_split "$remote_url"
+  # The last two segments: a local-path or proxy origin carries more ahead.
+  case "$_gaia_gh_path" in */*) ;; *) return 1 ;; esac
+  owner="${_gaia_gh_path%/*}"
+  _gaia_gh_origin_slug="${owner##*/}/${_gaia_gh_path##*/}"
+  _gaia_gh_origin_host="$_gaia_gh_host"
+}
+
+# gaia_gh_origin_repository <checkout>: print origin's lowercase `owner/name`,
+# or nothing.
+gaia_gh_origin_repository() {
+  _gaia_gh_origin "$1" && printf '%s\n' "$_gaia_gh_origin_slug"
+  return 0
+}
+
 # gaia_gh_repository_names_origin <value> <checkout>
 # 0 when <value>, a gh [HOST/]OWNER/REPO or a URL spelling of one, names the
 # repository <checkout>'s `origin` remote points at, compared case-insensitively
@@ -280,18 +303,10 @@ _gaia_gh_repository_split() {
 # github.com: any other origin host can be an ssh alias or a proxy that never
 # matches what gh is given.
 gaia_gh_repository_names_origin() {
-  local value="$1" remote_url origin_host origin_slug owner
-  remote_url="$(git -C "$2" remote get-url origin 2>/dev/null)" || return 1
-  _gaia_gh_repository_split "$remote_url"
-  origin_host="$_gaia_gh_host"
-  # The last two segments: a local-path or proxy origin carries more ahead.
-  case "$_gaia_gh_path" in */*) ;; *) return 1 ;; esac
-  owner="${_gaia_gh_path%/*}"
-  origin_slug="${owner##*/}/${_gaia_gh_path##*/}"
-
-  _gaia_gh_repository_split "$value"
-  [ "$_gaia_gh_path" = "$origin_slug" ] || return 1
-  if [ "$origin_host" = github.com ] && [ -n "$_gaia_gh_host" ] && [ "$_gaia_gh_host" != github.com ]; then
+  _gaia_gh_origin "$2" || return 1
+  _gaia_gh_repository_split "$1"
+  [ "$_gaia_gh_path" = "$_gaia_gh_origin_slug" ] || return 1
+  if [ "$_gaia_gh_origin_host" = github.com ] && [ -n "$_gaia_gh_host" ] && [ "$_gaia_gh_host" != github.com ]; then
     return 1
   fi
   return 0

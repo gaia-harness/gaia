@@ -20,10 +20,10 @@
 # `--draft=true`, `-d`. Repository spellings: `--repo <v>`, `--repo=<v>`,
 # `-R <v>`, `-R<v>`, after the subcommand or ahead of it (`gh -R <v> pr create`).
 #
-# OWN REPOSITORY. No `--repo`/`-R`, or one whose `owner/name` equals the
-# `origin` remote's (URL forms, a `.git` suffix and case are normalized on both
-# sides). A `--repo` naming any other repository is allowed unchanged, for
-# example the release command's PR into the scaffold repository.
+# OWN REPOSITORY. No `--repo`/`-R`, or one naming the `origin` remote's
+# repository, as `gaia_gh_repository_names_origin` reads it. A `--repo` naming
+# any other repository is allowed unchanged, for example the release command's
+# PR into the scaffold repository.
 #
 # WHAT IT ALLOWS, rather than guessing (the honest limits):
 #   - a `--repo`/`-R` value the shell expands (`$` or a backtick), whose value
@@ -37,7 +37,8 @@
 #     subshell, or a compound-command body (`if`, `while`, `{ }`), which the
 #     top-level read does not enter;
 #   - an unloadable hook library for the scanner (the jq and payload libraries
-#     fail loud instead).
+#     fail loud instead);
+#   - a `--repo`/`-R` when the repository matcher library is unloadable.
 
 payload=$(cat)
 
@@ -71,6 +72,9 @@ repository_root="$(cd "$_hook_library_directory/../../.." 2>/dev/null && pwd)" |
 "${BASH:-bash}" -n "$_hook_library_directory/verb-arming.sh" 2>/dev/null && . "$_hook_library_directory/verb-arming.sh" 2>/dev/null
 type gaia_verb_armed >/dev/null 2>&1 || exit 0
 
+# shellcheck source=/dev/null
+"${BASH:-bash}" -n "$repository_root/.gaia/scripts/gh-artifact-lib.sh" 2>/dev/null && . "$repository_root/.gaia/scripts/gh-artifact-lib.sh" 2>/dev/null
+
 verb_pattern='gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)'
 if gaia_verb_armed "$verb_pattern" 'gh pr create' "$command_text"; then
   :
@@ -92,34 +96,13 @@ case "${GAIA_VERB_ARM_KIND:-}" in
   start | sep) [ -n "${GAIA_VERB_ARM_VIEW:-}" ] && scan_text="$GAIA_VERB_ARM_VIEW" ;;
 esac
 
-# normalize_repository <url-or-slug>: print lowercase `owner/name`, or nothing.
-# Takes the last two path components after dropping a scheme, a trailing slash
-# and a `.git` suffix, so `https://github.com/O/N.git`, `git@github.com:O/N` and
-# `HOST/O/N` all read as `o/n`.
-normalize_repository() {
-  local value="$1" owner name
-  value="${value%/}"
-  value="${value%.git}"
-  value="${value%/}"
-  case "$value" in
-    *[!A-Za-z0-9._:/@~-]*) return 0 ;;
-  esac
-  value="${value//:/\/}"
-  name="${value##*/}"
-  value="${value%/*}"
-  owner="${value##*/}"
-  { [ -n "$name" ] && [ -n "$owner" ] && [ "$value" != "$name" ]; } || return 0
-  printf '%s/%s\n' "$owner" "$name" | tr '[:upper:]' '[:lower:]'
-}
-
 origin_repository=""
 origin_read=0
 read_origin_repository() {
   [ "$origin_read" = 0 ] || return 0
   origin_read=1
-  local origin_url
-  origin_url=$(git -C "$repository_root" remote get-url origin 2>/dev/null) || return 0
-  origin_repository=$(normalize_repository "$origin_url")
+  type gaia_gh_origin_repository >/dev/null 2>&1 || return 0
+  origin_repository=$(gaia_gh_origin_repository "$repository_root")
 }
 
 # Reads GAIA_FIRST_COMMAND_WORDS for one `gh pr create` and sets draft_used,
@@ -199,9 +182,9 @@ while [ "$scan_guard" -lt 64 ] && [ "$offset" -lt "${#scan_text}" ]; do
       case "$repository_value" in
         *'$'* | *'`'*) ;;
         *)
-          read_origin_repository
-          requested_repository=$(normalize_repository "$repository_value")
-          if [ -n "$origin_repository" ] && [ "$requested_repository" = "$origin_repository" ]; then
+          if type gaia_gh_repository_names_origin >/dev/null 2>&1 &&
+            gaia_gh_repository_names_origin "$repository_value" "$repository_root"; then
+            read_origin_repository
             deny_unless_private "$origin_repository"
           fi
           ;;
