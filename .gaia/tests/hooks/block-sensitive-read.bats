@@ -246,6 +246,99 @@ run_settings_row() {
   done
 }
 
+@test "a write redirect to a bound variable is allowed" {
+  local operator
+  # shellcheck disable=SC2016
+  for operator in '> ' '>'; do
+    run_hook_bash "$(printf 'f=$(mktemp); cat %s"$f" <<'\''EOF'\''\nbody\nEOF\ngh pr comment 1 --body-file "$f"' "$operator")"
+    assert_allowed_by_json || { echo "case cat $operator\"\$f\": $output"; return 1; }
+  done
+}
+
+# bats test_tags=protected
+@test "a bound-variable read beside a write redirect is denied, and a write target's path is still judged" {
+  local command
+  # shellcheck disable=SC2016
+  for command in 'f=x; cat "$f"' 'f=x; cat a > "$f" "$f"'; do
+    run_hook_bash "$command"
+    assert_denied_by_json || { echo "case $command: $output"; return 1; }
+    grep -qF -- 'reads through a shell variable that the same command sets' <<<"$output" || return 1
+  done
+  # A literal dotenv or secret write target: every operator, spaced and glued.
+  local operator space target
+  for target in .env certs/server.key; do
+    for operator in '>' '>>' '>|' '&>' '&>>' '>&' '1>' '2>' '2>>'; do
+      for space in ' ' ''; do
+        run_verdict_row "Bash|deny|cat notes.txt ${operator}${space}${target}" || return 1
+      done
+    done
+  done
+  for target in .env.local packages/api/.env.production certs/server.pem secrets/prod.json credentials.json; do
+    for space in ' ' ''; do
+      run_verdict_row "Bash|deny|cat notes.txt >${space}${target}" || return 1
+    done
+  done
+}
+
+# bats test_tags=protected
+@test "a write redirect target holding a bound variable is allowed while a reader operand holding one is denied" {
+  local command
+  # shellcheck disable=SC2016
+  for command in \
+    'f=out.txt; cat notes.txt > "$f"' \
+    'f=out.txt; cat notes.txt >"$f"' \
+    'f=out.txt; cat notes.txt >> "$f"' \
+    'f=out.txt; cat notes.txt >>"$f"' \
+    'f=out.txt; cat notes.txt >| "$f"' \
+    'f=out.txt; cat notes.txt >|"$f"' \
+    'f=out.txt; cat notes.txt &> "$f"' \
+    'f=out.txt; cat notes.txt &>> "$f"' \
+    'f=out.txt; cat notes.txt >& "$f"' \
+    'f=out.txt; cat notes.txt 1> "$f"' \
+    'f=out.txt; cat notes.txt 2> "$f"' \
+    'f=out.txt; cat notes.txt 2>"$f"' \
+    'f=out.txt; cat notes.txt 2>> "$f"' \
+    'f=out.txt; cat notes.txt > $f' \
+    'f=out.txt; cat notes.txt > ${f}' \
+    'f=out.txt; cat notes.txt > "build/$f"' \
+    'f=out.txt; cat > "$f" notes.txt' \
+    'f=out.txt; head -1 notes.txt > "$f"' \
+    'f=out.txt; tail -1 notes.txt >"$f"' \
+    'for f in a.txt b.txt; do cat notes.txt > "$f"; done' \
+    "$(printf 'f=$(mktemp); cat > "$f" <<'\''EOF'\''\nbody\nEOF\ngh pr comment 1 --body-file "$f"')" \
+    "$(printf 'f=$(mktemp); cat >"$f" <<'\''EOF'\''\nbody\nEOF\ngh pr comment 1 --body-file "$f"')"; do
+    run_verdict_row "Bash|allow|$command" || return 1
+  done
+  # shellcheck disable=SC2016
+  for command in \
+    'f=x; cat "$f"' \
+    'f=x; cat $f' \
+    'f=x; cat ${f}' \
+    'f=x; cat "config/$f"' \
+    'f=x; head -1 "$f"' \
+    'f=x; tail -1 "$f"' \
+    'f=x; cat < "$f"' \
+    'f=x; cat "$f" > out.txt' \
+    'f=x; cat "$f" >out.txt' \
+    'f=x; cat "$f" >> out.txt' \
+    'f=x; cat "$f" 2>/dev/null' \
+    'f=x; cat "$f" 2>&1' \
+    'f=x; cat "$f" > "$f"' \
+    'f=x; cat a > "$f" "$f"' \
+    'f=x; cat a >"$f" "$f"' \
+    'f=x; cat > out.txt "$f"' \
+    'f=x; cat >out.txt "$f"' \
+    'for f in a.txt b.txt; do cat "$f" > out.txt; done'; do
+    run_hook_bash "$command"
+    assert_denied_by_json || { echo "case $command: $output"; return 1; }
+    grep -qF -- 'reads through a shell variable that the same command sets' <<<"$output" || { echo "case $command: wrong reason: $output"; return 1; }
+  done
+  # A write target is exempt from the bound-variable deny only: its path is
+  # still judged.
+  run_verdict_row 'Bash|deny|cat notes.txt > .env' || return 1
+  run_verdict_row 'Bash|deny|cat notes.txt >.env'
+}
+
 # --- Bash: heredoc bodies and the dump reason ---
 #
 # Built with printf so each payload carries real newlines and tabs.

@@ -335,7 +335,7 @@ check_dump_tokens() {
 secret_reader_hit=0
 
 process_segment() {
-  local segment="$1"
+  local segment="$1" paths_only="${2:-}"
   local segment_command operand
   local tokens
 
@@ -351,7 +351,10 @@ process_segment() {
   [ "${#tokens[@]}" -eq 0 ] || check_dump_tokens "${tokens[@]}"
 
   while IFS= read -r operand; do
-    [ "$operand" != "$GAIA_READER_BOUND_READ" ] || deny "$DENY_BOUND_READ"
+    if [ "$operand" = "$GAIA_READER_BOUND_READ" ]; then
+      [ -n "$paths_only" ] || deny "$DENY_BOUND_READ"
+      continue
+    fi
     if is_dotenv_path "$operand"; then
       deny "$DENY_DOTENV_READER"
     fi
@@ -402,6 +405,20 @@ case "$tool_name" in
     while IFS= read -r segment; do
       process_segment "$segment"
     done < <(printf '%s\n' "$command_view" | tr '|&;()' '\n')
+
+    # The split above cuts `>|`, `>&`, `&>` and `&>>` apart from the reader, so
+    # their targets are judged again with each rewritten to a plain redirect.
+    # Paths only: the first pass owns the dump and bound-variable rulings.
+    case "$command_view" in
+      *'>|'* | *'>&'* | *'&>'*)
+        rejoined_view=$(printf '%s\n' "$command_view" | LC_ALL=C sed 's/&>/>/g; s/>[|&]/>/g') || deny "$DENY_SECRET_READER"
+        while IFS= read -r segment; do
+          case "$segment" in
+            *'>'*) process_segment "$segment" paths-only ;;
+          esac
+        done < <(printf '%s\n' "$rejoined_view" | tr '|&;()' '\n')
+        ;;
+    esac
 
     [ "$secret_reader_hit" -eq 0 ] || deny "$DENY_SECRET_READER"
     exit 0

@@ -139,6 +139,9 @@ _gaia_ro_emit() {
   operand=$(gaia_reader_strip_quotes "$1")
   [ -n "$operand" ] || return 0
   printf '%s\n' "$operand"
+  # `write` marks a redirect target: its path is still judged, but a bound
+  # variable there is written, not read.
+  [ "${2:-}" != 'write' ] || return 0
   case "$operand" in
     *'$'*) _gaia_ro_emit_bound "$operand" ;;
   esac
@@ -327,8 +330,21 @@ _gaia_ro_dispatch() {
   if _gaia_ro_in_list "$command_word" "$_GAIA_RO_GREP_READERS"; then
     _gaia_ro_grep_operands "${tokens[@]:1}"
   elif _gaia_ro_in_list "$command_word" "$_GAIA_RO_PLAIN_READERS"; then
+    # A write redirect, alone or glued to its target.
+    local write_redirect='^([0-9]+|&)?>(>|\|)?(.*)$' pending=''
     for token in "${tokens[@]:1}"; do
-      _gaia_ro_emit "$token"
+      if [ -n "$pending" ]; then
+        _gaia_ro_emit "$token" "$pending"
+        pending=''
+      elif [[ "$token" =~ $write_redirect ]]; then
+        if [ -n "${BASH_REMATCH[3]}" ]; then
+          _gaia_ro_emit "${BASH_REMATCH[3]}" write
+        else
+          pending='write'
+        fi
+      else
+        _gaia_ro_emit "$token"
+      fi
     done
   fi
   return 0
