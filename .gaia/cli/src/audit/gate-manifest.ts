@@ -265,7 +265,7 @@ const needingAnswers = (
  * The release manifest step for one gate run of a fix: it stages the index
  * copy now, from what the commit would stage, and judges the check against
  * the round's baseline. Abandons the fix when no copy can be staged: on the
- * real index the step would pass a new shipped file with no answer.
+ * real index the step would pass a deleted shipped file with no answer.
  */
 export const releaseManifestStep = (session: FixSession): GateStep => {
   const {context, folder, manifestBaseline} = session;

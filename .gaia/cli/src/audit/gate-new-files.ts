@@ -2,7 +2,6 @@
  * Marks the files a fix added intent-to-add while the fix tier's checks run.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
-import type {ProcessResult} from '../util/run-process.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, succeeded} from './step-helpers.js';
@@ -70,15 +69,16 @@ const markNewFiles = (
 };
 
 // Takes the marks off again, so the fix's session reads its new files as
-// untracked, as it did before the gate. A process killed before this leaves
-// them marked, which changes little: each is a path the fix's commit stages
-// anyway, and a hard reset removes a marked file as a clean removes an
-// untracked one.
-const resetMarks = (
+// untracked, as it did before the gate. A failed reset throws, even after the
+// checks threw, because marks left in the index reach whatever the run does
+// next. A process killed before this leaves them marked, and the next audit's
+// preflight refuses the tree, since an intent-to-add entry is a tracked change.
+const takeMarksOff = (
   context: GitContext,
-  marked: readonly string[]
-): ProcessResult | undefined => {
-  if (marked.length === 0) return undefined;
+  marked: readonly string[],
+  cause?: unknown
+): void => {
+  if (marked.length === 0) return;
 
   const reset = git(
     context,
@@ -89,9 +89,10 @@ const resetMarks = (
     ...marked
   );
 
-  if (reset.exitCode !== 0) logFailure(context, 'reset');
+  if (reset.exitCode === 0) return;
 
-  return reset;
+  logFailure(context, 'reset');
+  succeeded("git reset of the fix's new files", reset, cause);
 };
 
 /** Runs `checks` with the untracked files `newFiles` names marked intent-to-add, and takes the marks off after; throws when they cannot come off. */
@@ -106,16 +107,12 @@ export const withNewFilesMarked = async <Result>(
   try {
     result = await checks();
   } catch (error) {
-    resetMarks(context, marked);
+    takeMarksOff(context, marked, error);
 
     throw error;
   }
 
-  // A failed reset overrides the checks' verdict, because marks left in the
-  // index would reach whatever the run does next.
-  const reset = resetMarks(context, marked);
-
-  if (reset !== undefined) succeeded("git reset of the fix's new files", reset);
+  takeMarksOff(context, marked);
 
   return result;
 };

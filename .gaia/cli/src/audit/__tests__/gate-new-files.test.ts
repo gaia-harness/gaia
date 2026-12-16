@@ -1,8 +1,16 @@
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
-import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
+import {withNewFilesMarked} from '../gate-new-files.js';
 import {runFixGate} from '../gate.js';
 import type {FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
@@ -45,6 +53,11 @@ const setup = (): FlowContext => {
     effects: realEffects,
     root,
   });
+};
+
+// Holds git's index lock, so a command that writes the index fails.
+const lockIndex = (root: string): void => {
+  writeFileSync(path.join(root, '.git/index.lock'), '');
 };
 
 const noManifestStep = (): never => {
@@ -132,5 +145,50 @@ describe(
       expect(seen).toContain('declared.txt');
       expect(seen).not.toContain('stray.txt');
     });
+
+    test("throws the failed reset, not the checks' own error, when both fail", async () => {
+      const context = setup();
+      const checksError = new Error('the checks failed');
+
+      write(context.root, 'declared.txt', 'kept\n');
+
+      const thrown = await withNewFilesMarked(
+        context,
+        ['declared.txt'],
+        async () => {
+          lockIndex(context.root);
+
+          throw checksError;
+        }
+      ).catch((error: unknown) => error);
+
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toContain(
+        "git reset of the fix's new files failed"
+      );
+      expect((thrown as Error).cause).toBe(checksError);
+    });
+
+    test.each([
+      ['list', ['../outside.txt'], (): void => {}],
+      ['mark', ['declared.txt'], lockIndex],
+    ])(
+      'logs an event and runs the checks unmarked when git cannot %s the new files',
+      async (failed, newFiles, before) => {
+        const context = setup();
+
+        write(context.root, 'declared.txt', 'kept\n');
+        before(context.root);
+
+        const result = await withNewFilesMarked(context, newFiles, async () =>
+          git(context.root, 'diff', '--cached', '--name-only')
+        );
+
+        expect(result).toBe('');
+        expect(
+          readFileSync(path.join(context.auditFolder, 'events.jsonl'), 'utf8')
+        ).toContain(`"failed":"${failed}","kind":"gate-new-files"`);
+      }
+    );
   }
 );

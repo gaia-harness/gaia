@@ -28696,11 +28696,11 @@ var gitText = (context, ...args) => {
   }
   return result.stdout.trim();
 };
-var succeeded = (label, result) => {
+var succeeded = (label, result, cause) => {
   if (result.exitCode !== 0) {
     const stderr = result.stderr.trim();
-    const cause = stderr === "" ? `exit ${result.exitCode}` : stderr;
-    throw new Error(`${label} failed: ${cause}`);
+    const reason = stderr === "" ? `exit ${result.exitCode}` : stderr;
+    throw new Error(`${label} failed: ${reason}`, { cause });
   }
   return result;
 };
@@ -30575,8 +30575,8 @@ var markNewFiles = (context, newFiles) => {
   }
   return added;
 };
-var resetMarks = (context, marked) => {
-  if (marked.length === 0) return void 0;
+var takeMarksOff = (context, marked, cause) => {
+  if (marked.length === 0) return;
   const reset = git(
     context,
     "--literal-pathspecs",
@@ -30585,8 +30585,9 @@ var resetMarks = (context, marked) => {
     "--",
     ...marked
   );
-  if (reset.exitCode !== 0) logFailure(context, "reset");
-  return reset;
+  if (reset.exitCode === 0) return;
+  logFailure(context, "reset");
+  succeeded("git reset of the fix's new files", reset, cause);
 };
 var withNewFilesMarked = async (context, newFiles, checks) => {
   const marked = markNewFiles(context, newFiles);
@@ -30594,11 +30595,10 @@ var withNewFilesMarked = async (context, newFiles, checks) => {
   try {
     result = await checks();
   } catch (error62) {
-    resetMarks(context, marked);
+    takeMarksOff(context, marked, error62);
     throw error62;
   }
-  const reset = resetMarks(context, marked);
-  if (reset !== void 0) succeeded("git reset of the fix's new files", reset);
+  takeMarksOff(context, marked);
   return result;
 };
 
