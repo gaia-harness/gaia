@@ -177,7 +177,6 @@ const gateWithRepairs = async (
 ): Promise<void> => {
   const stem = `fix-${session.round}${pass}`;
   const repaired = session.repairedSteps;
-  // The declared paths are the new files the commit stages, so the checks read.
   const fixGate = async (run: number) =>
     runFixGate(session.context, `${stem}-${run}`, {
       manifestStep: () => releaseManifestStep(session),

@@ -10,9 +10,9 @@ type GitContext = Pick<FlowContext, 'effects' | 'root'>;
 // Marks the untracked ones among `newFiles` intent-to-add, so a check that
 // lists what git tracks (the release staging behind the distribution checks)
 // sees them as the commit will hold them. An untracked file outside `newFiles`
-// stays unmarked: the commit leaves it out, so no check reads it either.
-// Returns the marked paths; none when git cannot list or mark them, which
-// leaves the checks as blind to them as before.
+// stays unmarked, since the commit leaves it out. Returns the marked paths;
+// none when git cannot list or mark them, which leaves the checks as blind to
+// them as before.
 const markNewFiles = (
   context: GitContext,
   newFiles: readonly string[]
