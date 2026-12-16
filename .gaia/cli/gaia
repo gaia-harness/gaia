@@ -29883,11 +29883,9 @@ var redactSecrets = async (effects, {
 
 // src/audit/requirement-quotes.ts
 import path18 from "node:path";
-var GIT_SHOW_TIMEOUT_SECONDS = 30;
-var MINIMUM_QUOTE_WORDS = 3;
+
+// src/audit/quote-folding.ts
 var isWhitespace = (character) => /\s/u.test(character);
-var collapseWhitespace = (text) => text.replaceAll(/\s+/gu, " ").trim();
-var oneLine = (text) => collapseWhitespace(text.replaceAll("\x85", " "));
 var foldCodePoint = (codePoint) => codePoint.normalize("NFKD").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase().replaceAll("\u03C2", "\u03C3");
 var fold = (text) => {
   const folding = { rawOffsets: [], runStarts: [], text: "" };
@@ -29950,6 +29948,12 @@ var foldedText = (text) => {
     starts: new Set(found.map(({ start }) => start))
   };
 };
+
+// src/audit/requirement-quotes.ts
+var GIT_SHOW_TIMEOUT_SECONDS = 30;
+var MINIMUM_QUOTE_WORDS = 3;
+var collapseWhitespace = (text) => text.replaceAll(/\s+/gu, " ").trim();
+var oneLine = (text) => collapseWhitespace(text.replaceAll("\x85", " "));
 var canBeCut = (source, at, lastPhantom) => {
   const raw = source.rawOffsets[at] ?? 0;
   if (raw === source.rawOffsets[at - 1]) return false;
