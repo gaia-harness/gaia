@@ -12,8 +12,8 @@
 # any other way (exported earlier, or by a command substitution) binds
 # nothing, and a read through it is judged on its text alone. Parallel arrays,
 # since bash 3.2 has no associative one; a name bound twice keeps both entries.
-# Words are stored as written and have their quotes stripped when judged, so a
-# quoted empty word stays a word.
+# Each binding's words are stored as written and split, with their enclosing
+# quotes stripped, when judged, so a quoted empty word stays a word.
 _gaia_ro_bound_names=()
 _gaia_ro_bound_words=()
 _gaia_ro_bound_candidate_count=0
