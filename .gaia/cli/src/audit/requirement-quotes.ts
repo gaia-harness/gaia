@@ -14,7 +14,7 @@ import {
   ISSUE_NUMBER_PATTERN,
   SOURCE_SEPARATOR_PATTERN,
 } from './context-only-requirements.js';
-import {GRAPHEMES, MINIMUM_CUT_PIECE_CODE_POINTS} from './distiller-input.js';
+import {MINIMUM_CUT_PIECE_CODE_POINTS} from './distiller-input.js';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {Requirement} from './state.js';
@@ -57,12 +57,15 @@ const collapseWhitespace = (text: string): string =>
 export const oneLine = (text: string): string =>
   collapseWhitespace(text.replaceAll('\u0085', ' '));
 
-// A distiller copying a span may straighten typographic quotes and dashes or
-// change a letter's case; none of those changes what the words say. A cluster
-// lowercased alone never gets the final sigma, so both sigmas fold to one.
-const foldCharacters = (text: string): string =>
-  text
-    .normalize('NFKC')
+// A distiller copying a span may straighten typographic quotes and dashes,
+// compose or decompose a character, or change a letter's case; none of those
+// changes what the words say. NFKD, not NFKC: composition joins code points,
+// while decomposition folds each one alone as its text would, but for the
+// order of stacked marks. A code point lowercased alone never gets the final
+// sigma, so both sigmas fold to one.
+const foldCodePoint = (codePoint: string): string =>
+  codePoint
+    .normalize('NFKD')
     .replaceAll(/[‘’‚‛′]/gu, "'")
     .replaceAll(/[“”„‟″]/gu, '"')
     .replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, '-')
@@ -71,16 +74,17 @@ const foldCharacters = (text: string): string =>
 
 /**
  * A text folded for the match, whitespace collapsed and trimmed. For each
- * offset of `text`, and its end, `rawOffsets` holds the code-point offset in
- * the raw text it came from and `runStarts` the code-point offset where the
- * raw run without whitespace holding it starts.
+ * offset of `text` other than a collapsed space, and for its end,
+ * `rawOffsets` holds the offset of the raw code point it came from and
+ * `runStarts` the code-point offset where the raw run without whitespace
+ * holding that code point starts.
  */
 type Folding = {rawOffsets: number[]; runStarts: number[]; text: string};
 
-// One grapheme cluster at a time, so each folded offset maps back to the raw
-// text, the text whose code points the distiller input cuts: folding can
-// compose a run shorter (an accent typed as its own code point) or put a
-// space inside it (U+00A8 folds to a space and a combining diaeresis).
+// One code point at a time, so each folded offset maps back to the raw text,
+// the text whose code points the distiller input cuts: folding can make a run
+// shorter or longer, or put a space inside it (U+00A8 folds to a space and a
+// combining diaeresis), and a cut can fall inside a grapheme cluster.
 const fold = (text: string): Folding => {
   const folding: Folding = {rawOffsets: [], runStarts: [], text: ''};
   let raw = 0;
@@ -109,13 +113,10 @@ const fold = (text: string): Folding => {
     append(character, raw);
   };
 
-  for (const {segment} of GRAPHEMES.segment(text)) {
-    for (const character of foldCharacters(segment)) take(character);
-
-    for (const codePoint of segment) {
-      raw += 1;
-      if (isWhitespace(codePoint)) runStart = raw;
-    }
+  for (const codePoint of text) {
+    for (const character of foldCodePoint(codePoint)) take(character);
+    raw += 1;
+    if (isWhitespace(codePoint)) runStart = raw;
   }
   folding.rawOffsets.push(raw);
   folding.runStarts.push(runStart);
@@ -155,6 +156,10 @@ const canBeCut = (
   lastPhantom: number
 ): boolean => {
   const raw = source.rawOffsets[at] ?? 0;
+
+  // The input cuts between raw code points, never inside what one folds to.
+  if (raw === source.rawOffsets[at - 1]) return false;
+
   const runStart = Math.max(source.runStarts[at] ?? raw, lastPhantom);
 
   return raw - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS;

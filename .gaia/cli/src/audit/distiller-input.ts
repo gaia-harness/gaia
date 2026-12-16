@@ -201,8 +201,7 @@ export const capRows = (
   return {dropped: rows.length - kept.length, kept};
 };
 
-/** Splits a text into grapheme clusters, the units a reader sees as one character. */
-export const GRAPHEMES = new Intl.Segmenter();
+const GRAPHEMES = new Intl.Segmenter();
 
 const truncatedNote = (count: number): string =>
   `(${count} UTF-16 code units of this issue were left out to fit the input cap.)`;

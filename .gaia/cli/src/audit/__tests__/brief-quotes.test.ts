@@ -645,26 +645,46 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
 
   // The input cuts the source's code points, which folding for the match can
   // compose (an accent typed as its own code point, a halfwidth voiced kana)
-  // or split with a space (a spacing diaeresis).
+  // or split with a space (a spacing diaeresis), and a cut can fall inside a
+  // character a reader sees as one.
   test.each([
     ['decomposed accents', 'é'.normalize('NFD').repeat(500)],
+    ['a cut inside an accented letter', `x${'é'.normalize('NFD').repeat(500)}`],
     ['halfwidth voiced kana', 'ｶﾞ'.repeat(500)],
     ['a spacing diaeresis', `${'x'.repeat(10)}¨${'x'.repeat(989)}`],
     ['characters outside the Basic Multilingual Plane', '𠮟'.repeat(1000)],
-  ])(
-    'a quote crossing a piece break after %s is kept',
-    async (_name, before) => {
-      const quote = `${before}\nnames as typed`;
-      const effects = world({prompts: [`${before}names as typed.`]});
+    ['a cut inside a joined emoji', `${'x'.repeat(997)}👨‍👩‍👧`],
+  ])('a quote crossing a piece break in %s is kept', async (_name, run) => {
+    // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the spread splits code points, the unit the input cuts its lines in
+    const codePoints = [...`${run}names as typed`];
+    const quote = `${codePoints.slice(0, 1000).join('')}\n${codePoints.slice(1000).join('')}`;
+    const effects = world({prompts: [`${run}names as typed.`]});
 
-      const brief = await distill(effects, [
-        {id: 'Q1', quote, source: 'prompt', text: 'a'},
-      ]);
+    const brief = await distill(effects, [
+      {id: 'Q1', quote, source: 'prompt', text: 'a'},
+    ]);
 
-      expect(inputOf(effects)).toContain(quote);
-      expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
-    }
-  );
+    expect(inputOf(effects)).toContain(quote);
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+  });
+
+  test('a quote adding a space inside what one source character folds to is not in its source', async () => {
+    // The ligature folds to two letters, but the input never cuts between them.
+    const effects = world({prompts: [`${'x'.repeat(1000)}ﬁnd as typed now`]});
+
+    const brief = await distill(effects, [
+      {
+        id: 'Q1',
+        quote: `${'x'.repeat(1000)}f ind as typed now`,
+        source: 'prompt',
+        text: 'a',
+      },
+    ]);
+
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q1', reason: 'quote not in its source'},
+    ]);
+  });
 
   test('a quote that starts after a space in a script without spaces still starts on a word', async () => {
     // Joined across the space, the source would read as a different first
