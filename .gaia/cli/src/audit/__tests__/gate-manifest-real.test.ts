@@ -184,7 +184,7 @@ describe(
       expect(gate.log).toContain('as it did when the round opened');
     });
 
-    test('with no report when the round opened or at the gate, a fix that adds a file beside a shipped one is abandoned', async () => {
+    test('with no report when the round opened or at the gate, a fix that adds a file beside one the manifest lists is abandoned', async () => {
       const {context, session} = setup();
 
       write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
@@ -228,7 +228,22 @@ describe(
       );
     });
 
-    test('with no report when the round opened or at the gate, a fix that adds a file the manifest would list is abandoned', async () => {
+    test('with no report when the round opened or at the gate, a fix that lists the exclude list unchanged passes', async () => {
+      const {context, session} = setup();
+
+      write(context.root, '.gaia/release-exclude', 'notes/new.md\n');
+      git(context.root, 'commit', '-q', '-am', 'exclude');
+      write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
+      session.manifestBaseline = await readManifestBaseline(context);
+      write(context.root, 'notes/new.md', '# note\n');
+      declare(session, ['.gaia/release-exclude', 'notes/new.md']);
+
+      await expect(gatePass(session, 'gate-1')).resolves.toMatchObject({
+        isPassing: true,
+      });
+    });
+
+    test('with no report when the round opened or at the gate, a fix that adds a file the manifest would list in a folder it lists nothing from is abandoned', async () => {
       const {context, session} = setup();
 
       write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');

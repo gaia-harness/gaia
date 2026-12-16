@@ -24,7 +24,12 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {isAddedOrDeleted, MANIFEST} from './fix-companions.js';
 import {readHead} from './fix-head.js';
 import type {FixSession} from './fix-session.js';
-import {declaredPaths, stageIndexCopy, trackedChanges} from './fix-session.js';
+import {
+  declaredPaths,
+  listTrackedChanges,
+  stageIndexCopy,
+  trackedChanges,
+} from './fix-session.js';
 import type {GateStep} from './gate.js';
 import {runBoundedAsync} from './gate.js';
 import type {FlowContext} from './state.js';
@@ -180,8 +185,8 @@ const namesAny = (item: string, files: readonly string[]): boolean =>
 // file it lists, or an added file the manifest would list by the release's own
 // rule (not excluded by `.gaia/release-exclude`, and given a class). The
 // exclude list is read at HEAD, as the manifest is, so a fix cannot exclude
-// its own new file or drop an exclude line in the same commit. A manifest or
-// exclude list at HEAD that cannot be read counts every file.
+// its own new file. A manifest or exclude list absent from HEAD, or one that
+// does not parse, counts every file.
 const movesNeedingAnswers = (
   context: FlowContext,
   moved: readonly string[],
@@ -222,6 +227,9 @@ const movesNeedingAnswers = (
 // The staged files whose answer nothing checks when the check gives no report:
 // each added or deleted one the manifest's answer depends on, and the exclude
 // list itself when the fix changes it, since that changes which files ship.
+// A declared path can still match HEAD (a reverted edit, a dropped fix's file
+// put back), so the list counts only when its tree differs from HEAD; when git
+// cannot list the tracked changes, it counts.
 const needingAnswers = (
   context: FlowContext,
   stagePaths: readonly string[]
@@ -235,8 +243,12 @@ const needingAnswers = (
     stagePaths.filter((file) => isAddedOrDeleted(context, file)),
     excludeFile
   );
+  const changesExclude =
+    stagePaths.includes(excludeFile) &&
+    ((listTrackedChanges(context)?.includes(excludeFile) ?? true) ||
+      isAddedOrDeleted(context, excludeFile));
 
-  return stagePaths.includes(excludeFile) && !answers.includes(excludeFile) ?
+  return changesExclude && !answers.includes(excludeFile) ?
       [...answers, excludeFile]
     : answers;
 };
@@ -285,7 +297,7 @@ export const releaseManifestStep = (session: FixSession): GateStep => {
         if (unchecked.length > 0) {
           throw new FixAbandoned(
             `gate: the release manifest check gave no report, so these answers cannot be checked: ${unchecked.join(', ')}`,
-            'the release manifest check gave no report, so the answer for a file the fix adds or deletes could not be checked'
+            'the release manifest check gave no report, so the answer for a file the fix adds or deletes, or for its change to the release exclude list, could not be checked'
           );
         }
 

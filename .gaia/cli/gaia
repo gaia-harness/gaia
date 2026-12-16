@@ -35058,7 +35058,8 @@ var needingAnswers = (context, stagePaths) => {
     stagePaths.filter((file2) => isAddedOrDeleted(context, file2)),
     excludeFile2
   );
-  return stagePaths.includes(excludeFile2) && !answers.includes(excludeFile2) ? [...answers, excludeFile2] : answers;
+  const changesExclude = stagePaths.includes(excludeFile2) && ((listTrackedChanges(context)?.includes(excludeFile2) ?? true) || isAddedOrDeleted(context, excludeFile2));
+  return changesExclude && !answers.includes(excludeFile2) ? [...answers, excludeFile2] : answers;
 };
 var releaseManifestStep = (session) => {
   const { context, folder, manifestBaseline } = session;
@@ -35087,7 +35088,7 @@ var releaseManifestStep = (session) => {
         if (unchecked2.length > 0) {
           throw new FixAbandoned(
             `gate: the release manifest check gave no report, so these answers cannot be checked: ${unchecked2.join(", ")}`,
-            "the release manifest check gave no report, so the answer for a file the fix adds or deletes could not be checked"
+            "the release manifest check gave no report, so the answer for a file the fix adds or deletes, or for its change to the release exclude list, could not be checked"
           );
         }
         return {
