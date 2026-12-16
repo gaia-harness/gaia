@@ -2775,8 +2775,8 @@ var require_trim_comparator_whitespace = __commonJS({
     for (const char of WHITESPACE_CHARACTERS) {
       whitespace[char.charCodeAt(0)] = 1;
     }
-    var isWhitespace = (char) => char !== void 0 && whitespace[char.charCodeAt(0)] === 1;
-    var isVersionPrefix = (char) => char === "v" || char === "=" || isWhitespace(char);
+    var isWhitespace2 = (char) => char !== void 0 && whitespace[char.charCodeAt(0)] === 1;
+    var isVersionPrefix = (char) => char === "v" || char === "=" || isWhitespace2(char);
     var isDigit = (char) => char !== void 0 && char >= "0" && char <= "9";
     var isLetter = (char) => char !== void 0 && (char >= "a" && char <= "z" || char >= "A" && char <= "Z");
     var isIdentifierCharacter = (char) => isDigit(char) || isLetter(char) || char === "-";
@@ -2910,7 +2910,7 @@ var require_trim_comparator_whitespace = __commonJS({
     };
     var findRemovableWhitespaceIndex = (range, matchStart) => {
       let position = matchStart;
-      if (isWhitespace(range[position])) {
+      if (isWhitespace2(range[position])) {
         position++;
       }
       if (range[position] === "<" || range[position] === ">") {
@@ -2919,7 +2919,7 @@ var require_trim_comparator_whitespace = __commonJS({
       if (range[position] === "=") {
         position++;
       }
-      return isWhitespace(range[position]) ? position : -1;
+      return isWhitespace2(range[position]) ? position : -1;
     };
     var trimComparatorWhitespace = (range) => {
       let result = "";
@@ -5305,9 +5305,9 @@ function getPlainValue(input2, start, end) {
     const ch = input2.charCodeAt(position);
     if (ch === 10 || ch === 13) {
       result += input2.slice(captureStart, captureEnd);
-      const fold = skipFoldedBreaks(input2, position, end);
-      result += foldedBreaks(fold.breaks);
-      position = captureStart = captureEnd = fold.position;
+      const fold2 = skipFoldedBreaks(input2, position, end);
+      result += foldedBreaks(fold2.breaks);
+      position = captureStart = captureEnd = fold2.position;
     } else {
       position++;
       if (ch !== 32 && ch !== 9) captureEnd = position;
@@ -5328,9 +5328,9 @@ function getSingleQuotedValue(input2, start, end) {
       captureStart = captureEnd = position;
     } else if (ch === 10 || ch === 13) {
       result += input2.slice(captureStart, captureEnd);
-      const fold = skipFoldedBreaks(input2, position, end);
-      result += foldedBreaks(fold.breaks);
-      position = captureStart = captureEnd = fold.position;
+      const fold2 = skipFoldedBreaks(input2, position, end);
+      result += foldedBreaks(fold2.breaks);
+      position = captureStart = captureEnd = fold2.position;
     } else {
       position++;
       if (ch !== 32 && ch !== 9) captureEnd = position;
@@ -5367,9 +5367,9 @@ function getDoubleQuotedValue(input2, start, end) {
       captureStart = captureEnd = position;
     } else if (ch === 10 || ch === 13) {
       result += input2.slice(captureStart, captureEnd);
-      const fold = skipFoldedBreaks(input2, position, end);
-      result += foldedBreaks(fold.breaks);
-      position = captureStart = captureEnd = fold.position;
+      const fold2 = skipFoldedBreaks(input2, position, end);
+      result += foldedBreaks(fold2.breaks);
+      position = captureStart = captureEnd = fold2.position;
     } else {
       position++;
       if (ch !== 32 && ch !== 9) captureEnd = position;
@@ -28985,7 +28985,7 @@ var isOutsideTree = (relative) => relative.startsWith("/") || relative.startsWit
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
 var pathsNamedElsewhere = (context, name, elsewhere) => [
   ...new Set(
-    namedPaths(elsewhere).map((file2) => relativeTo(context, file2)).filter((path167) => path167.endsWith(`/${name}`))
+    namedPaths(elsewhere).map((file2) => relativeTo(context, file2)).filter((path167) => path167 === name || path167.endsWith(`/${name}`))
   )
 ];
 var trackedLineCount = (context, relative) => {
@@ -29009,7 +29009,7 @@ var trackedLineCount = (context, relative) => {
 var isTrackedLine = (context, relative, line) => line >= 1 && line <= (trackedLineCount(context, relative) ?? 0);
 var isCitationResolvable = (context, { file: file2, line }, elsewhere) => {
   const written = relativeTo(context, file2);
-  if (written === "" || written.includes("/") || written.startsWith("~")) {
+  if (written === "" || file2.includes("/") || file2.startsWith("~")) {
     return isTrackedLine(context, written, line);
   }
   const named = pathsNamedElsewhere(context, written, elsewhere);
@@ -29233,6 +29233,8 @@ var settleDispute = async (context, finding, reason) => {
     finding.outcome = "open";
     const colon = line.indexOf(":");
     finding.direction = (colon === -1 ? line : line.slice(colon + 1)).trim() || line;
+  } else if (keyword === "BRIEF-CONTRADICTS" && finding.challenger === "requirement-conflict" && finding.isJudgeRedirected === true) {
+    finding.outcome = "open";
   } else if (keyword === "BRIEF-CONTRADICTS") {
     finding.outcome = "disputed";
     finding.refutation = { by: "Requirements", reason: detail };
@@ -29663,14 +29665,16 @@ var CONTEXT_ONLY_PREFIX = "> ";
 var CONTEXT_ONLY_PIECE = linePiecePattern(
   LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length
 );
+var MINIMUM_CUT_PIECE_CODE_POINTS = LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length;
 var LINE_BREAK_PATTERN = /\r\n?|[\v\f\u0085\u2028\u2029]/g;
 var quotedPieces = (text) => text.replaceAll(LINE_BREAK_PATTERN, "\n").split("\n").flatMap((line) => splitLongLine(line, CONTEXT_ONLY_PIECE)).map((piece) => `${CONTEXT_ONLY_PREFIX}${piece}`);
 var issueSection = ({
   body,
+  isLeftOut = false,
   isRequirementSource,
   number: number4,
   title
-}) => isRequirementSource ? [`# issue #${number4}: ${title}`, "", body, ""] : [
+}) => isRequirementSource ? [`# issue #${number4}: ${title}`, "", body, ""] : isLeftOut ? [] : [
   // `\s` misses U+0085, so the breaks are normalized first.
   `# context-only issue #${number4}: ${title.replaceAll(LINE_BREAK_PATTERN, "\n").replaceAll(/\s+/g, " ")}`,
   "",
@@ -29703,7 +29707,9 @@ var capRows = (rows, fixedCharacters) => {
   return { dropped: rows.length - kept.length, kept };
 };
 var GRAPHEMES = new Intl.Segmenter();
-var truncatedNote = (count) => `(${count} characters of this issue were left out to fit the input cap.)`;
+var truncatedNote = (count) => `(${count} UTF-16 code units of this issue were left out to fit the input cap.)`;
+var leftOutNote = (count) => `(${count} context-only issues were left out to fit the input cap.)`;
+var LEFT_OUT_NOTE_CHARACTERS = leftOutNote(9999999).length + 2 + READ_CHECK_CHARACTERS;
 var sectionCharacters = (issue2) => {
   const lines2 = issueSection(issue2).flatMap((entry) => toLinePieces(entry));
   const characters = lines2.reduce((sum, line) => sum + line.length + 1, 0);
@@ -29711,13 +29717,20 @@ var sectionCharacters = (issue2) => {
   return characters + checks * READ_CHECK_CHARACTERS;
 };
 var fitContextOnly = (context) => {
-  let remaining = CONTEXT_ONLY_RESERVE_CHARACTERS;
+  let remaining = CONTEXT_ONLY_RESERVE_CHARACTERS - LEFT_OUT_NOTE_CHARACTERS;
   const issues = context.issues.map((issue2) => {
     if (issue2.isRequirementSource) return issue2;
     const cost = sectionCharacters(issue2);
     if (cost <= remaining) {
       remaining -= cost;
       return issue2;
+    }
+    if (sectionCharacters({
+      ...issue2,
+      body: `
+${truncatedNote(issue2.body.length)}`
+    }) > remaining) {
+      return { ...issue2, isLeftOut: true };
     }
     const graphemes = Array.from(
       GRAPHEMES.segment(issue2.body),
@@ -29736,7 +29749,7 @@ ${truncatedNote(graphemes.slice(length).join("").length)}`
       else high = middle - 1;
     }
     const cut = cutAt(low);
-    remaining = Math.max(0, remaining - sectionCharacters(cut));
+    remaining -= sectionCharacters(cut);
     return cut;
   });
   return { ...context, issues };
@@ -29753,9 +29766,11 @@ var renderSections = (rows, context, droppedRows) => {
     );
   });
   if (rows.length === 0) captures.push("(no captures)", "");
+  const leftOut = context.issues.filter(({ isLeftOut }) => isLeftOut).length;
   return [
     captures,
     ...context.issues.map(issueSection),
+    ...leftOut > 0 ? [[leftOutNote(leftOut), ""]] : [],
     ["# PR description", "", context.description || "(empty)", ""]
   ];
 };
@@ -29811,75 +29826,167 @@ var fitDistillerInput = (rows, context) => {
 
 // src/audit/redact-secrets.ts
 import path17 from "node:path";
+var SECRET_HOOK_TIMEOUT_SECONDS = 30;
 var REDACTED = "[redacted: held a secret]";
-var redactSecrets = (effects, {
+var UNCHECKED_REDACTED = "[redacted: not checked for a secret]";
+var markerOf = (check3) => check3 === "secret" ? REDACTED : UNCHECKED_REDACTED;
+var redactOne = async (requirement, check3, onQuoteRedacted) => {
+  const { id, quote, text } = requirement;
+  const joined = await check3(quote === void 0 ? text : `${text}
+${quote}`);
+  if (joined === "safe") return requirement;
+  const textCheck = await check3(text);
+  const quoteCheck = quote === void 0 ? "safe" : await check3(quote);
+  const isNeitherFlagged = textCheck === "safe" && quoteCheck === "safe";
+  const textReason = isNeitherFlagged ? joined : textCheck;
+  const quoteReason = isNeitherFlagged ? joined : quoteCheck;
+  if (quote !== void 0 && quoteReason !== "safe") {
+    onQuoteRedacted?.(
+      id,
+      quoteReason === "secret" ? "quote held a secret" : "quote not checked for a secret"
+    );
+  }
+  return {
+    ...requirement,
+    ...textReason !== "safe" && { text: markerOf(textReason) },
+    ...quote !== void 0 && quoteReason !== "safe" && { quote: markerOf(quoteReason) }
+  };
+};
+var redactSecrets = async (effects, {
   machineryRoot,
   onQuoteRedacted,
   root
 }, requirements) => {
   const hook = path17.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
-  const check3 = (content) => {
+  const state = { hasTimedOut: false };
+  const check3 = async (content) => {
+    if (state.hasTimedOut) return "unchecked";
     const payload = JSON.stringify({
       tool_input: { content, file_path: "brief.md" },
       tool_name: "Write"
     });
-    const checked = effects.run("bash", [hook], { cwd: root, input: payload });
+    const checked = await effects.runAsync("bash", [hook], {
+      cwd: root,
+      input: payload,
+      timeoutSeconds: SECRET_HOOK_TIMEOUT_SECONDS
+    });
+    if (checked.exitCode === TIMED_OUT_EXIT2) state.hasTimedOut = true;
     if (checked.exitCode !== 0) return "unchecked";
     return checked.stdout.includes('"deny"') ? "secret" : "safe";
   };
-  return requirements.map((requirement) => {
-    const { id, quote, text } = requirement;
-    const joined = check3(quote === void 0 ? text : `${text}
-${quote}`);
-    if (joined === "safe") return requirement;
-    const isTextSafe = check3(text) === "safe";
-    const quoteCheck = quote === void 0 ? "safe" : check3(quote);
-    const isNeitherFlagged = isTextSafe && quoteCheck === "safe";
-    const quoteReason = isNeitherFlagged ? joined : quoteCheck;
-    if (quote !== void 0 && quoteReason !== "safe") {
-      onQuoteRedacted?.(
-        id,
-        quoteReason === "secret" ? "quote held a secret" : "quote not checked for a secret"
-      );
-    }
-    return {
-      ...requirement,
-      ...(!isTextSafe || isNeitherFlagged) && { text: REDACTED },
-      ...quote !== void 0 && quoteReason !== "safe" && { quote: REDACTED }
-    };
-  });
+  const redacted = [];
+  for (const requirement of requirements) {
+    redacted.push(await redactOne(requirement, check3, onQuoteRedacted));
+  }
+  return redacted;
 };
 
 // src/audit/requirement-quotes.ts
 import path18 from "node:path";
+
+// src/audit/quote-folding.ts
+var isWhitespace = (character) => /\s/u.test(character);
+var foldCodePoint = (codePoint) => codePoint.normalize("NFKD").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase().replaceAll("\u03C2", "\u03C3");
+var fold = (text) => {
+  const folding = { rawOffsets: [], runStarts: [], text: "" };
+  let raw = 0;
+  let runStart = 0;
+  let spaceAt;
+  const append2 = (character, from) => {
+    const units = { length: character.length };
+    folding.text += character;
+    folding.rawOffsets.push(...Array.from(units, () => from));
+    folding.runStarts.push(...Array.from(units, () => runStart));
+  };
+  const take = (character) => {
+    if (isWhitespace(character)) {
+      if (folding.text !== "") spaceAt ??= raw;
+      return;
+    }
+    if (spaceAt !== void 0) append2(" ", spaceAt);
+    spaceAt = void 0;
+    append2(character, raw);
+  };
+  for (const codePoint of text) {
+    for (const character of foldCodePoint(codePoint)) take(character);
+    raw += 1;
+    if (isWhitespace(codePoint)) runStart = raw;
+  }
+  folding.rawOffsets.push(raw);
+  folding.runStarts.push(runStart);
+  folding.text = folding.text.normalize("NFD");
+  return folding;
+};
+var WORDS = new Intl.Segmenter(void 0, { granularity: "word" });
+var GRAPHEMES2 = new Intl.Segmenter(void 0, { granularity: "grapheme" });
+var words = (folded) => {
+  const foldedOffsets = /* @__PURE__ */ new Map();
+  let composed = "";
+  for (const { index, segment } of GRAPHEMES2.segment(folded)) {
+    const composedSegment = segment.normalize("NFC");
+    const mapped = composedSegment === segment ? segment.length : 1;
+    for (let unit = 0; unit < mapped; unit += 1) {
+      foldedOffsets.set(composed.length + unit, index + unit);
+    }
+    composed += composedSegment;
+  }
+  foldedOffsets.set(composed.length, folded.length);
+  return [...WORDS.segment(composed)].flatMap(
+    ({ index, isWordLike, segment }) => {
+      const start = foldedOffsets.get(index);
+      const end = foldedOffsets.get(index + segment.length);
+      return isWordLike === true && start !== void 0 && end !== void 0 ? [{ end, start }] : [];
+    }
+  );
+};
+var foldedText = (text) => {
+  const folding = fold(text);
+  const found = words(folding.text);
+  return {
+    ...folding,
+    ends: new Set(found.map(({ end }) => end)),
+    starts: new Set(found.map(({ start }) => start))
+  };
+};
+
+// src/audit/requirement-quotes.ts
 var GIT_SHOW_TIMEOUT_SECONDS = 30;
 var MINIMUM_QUOTE_WORDS = 3;
 var collapseWhitespace = (text) => text.replaceAll(/\s+/gu, " ").trim();
-var foldForMatch = (text) => collapseWhitespace(
-  text.normalize("NFKC").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase()
-);
-var WORDS = new Intl.Segmenter(void 0, { granularity: "word" });
-var words = (text) => [...WORDS.segment(text)].filter(({ isWordLike }) => isWordLike === true);
-var foldedText = (text) => {
-  const folded = foldForMatch(text);
-  const found = words(folded);
-  return {
-    ends: new Set(found.map(({ index, segment }) => index + segment.length)),
-    starts: new Set(found.map(({ index }) => index)),
-    text: folded
-  };
+var oneLine = (text) => collapseWhitespace(text.replaceAll("\x85", " "));
+var canBeCut = (source, at, lastPhantom) => {
+  const raw = source.rawOffsets[at] ?? 0;
+  if (raw === source.rawOffsets[at - 1]) return false;
+  const runStart = Math.max(source.runStarts[at] ?? raw, lastPhantom);
+  return raw - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS;
 };
-var containsWhole = (source, quote) => {
-  const quoteWords = words(quote);
-  const startsWithWord = quoteWords[0]?.index === 0;
-  const last = quoteWords.at(-1);
-  const endsWithWord = last !== void 0 && last.index + last.segment.length === quote.length;
-  for (let at = source.text.indexOf(quote); at !== -1; at = source.text.indexOf(quote, at + 1)) {
-    const isStartWhole = !startsWithWord || source.starts.has(at);
-    const isEndWhole = !endsWithWord || source.ends.has(at + quote.length);
-    if (isStartWhole && isEndWhole) return true;
+var alignedEnd = (source, quote, start) => {
+  let lastPhantom = 0;
+  let at = start;
+  for (const character of quote) {
+    if (source.text.startsWith(character, at)) {
+      at += character.length;
+    } else if (character === " " && canBeCut(source, at, lastPhantom)) {
+      lastPhantom = source.rawOffsets[at] ?? 0;
+    } else {
+      return void 0;
+    }
   }
-  return false;
+  return at;
+};
+var wholeSpan = (source, quote) => {
+  const quoteWords = words(quote);
+  const startsWithWord = quoteWords[0]?.start === 0;
+  const endsWithWord = quoteWords.at(-1)?.end === quote.length;
+  const first = quote.codePointAt(0);
+  if (first === void 0) return void 0;
+  const firstCharacter = String.fromCodePoint(first);
+  for (let start = source.text.indexOf(firstCharacter); start !== -1; start = source.text.indexOf(firstCharacter, start + 1)) {
+    const end = alignedEnd(source, quote, start);
+    const isWhole = end !== void 0 && (!startsWithWord || source.starts.has(start)) && (!endsWithWord || source.ends.has(end));
+    if (isWhole) return source.text.slice(start, end);
+  }
+  return void 0;
 };
 var ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
 var FILE_LABEL_PATTERN = /^file (.+)$/i;
@@ -29944,14 +30051,17 @@ var withQuotedSources = (requirements, sources) => {
     quote = "",
     source
   }) => {
-    const folded = foldForMatch(quote);
+    const folded = fold(quote).text;
     const quoteWordCount = words(folded).length;
     if (quoteWordCount === 0) return "no quote";
     const texts = source.trim().split(SOURCE_SEPARATOR_PATTERN).flatMap((label) => foldedTextsOf(label.trim()));
-    if (!texts.some((text) => containsWhole(text, folded))) {
-      return "quote not in its source";
+    let span;
+    for (const text of texts) {
+      span = wholeSpan(text, folded);
+      if (span !== void 0) break;
     }
-    const isLongEnough = quoteWordCount >= MINIMUM_QUOTE_WORDS || texts.some(({ text }) => text === folded);
+    if (span === void 0) return "quote not in its source";
+    const isLongEnough = words(span).length >= MINIMUM_QUOTE_WORDS || texts.some((text) => alignedEnd(text, folded, 0) === text.text.length);
     return isLongEnough ? void 0 : "quote too short";
   };
   const kept = [];
@@ -29996,16 +30106,16 @@ var captureRow = (row) => {
   if (row.kind !== "answer") {
     return { kind: row.kind, text: row.text ?? "", ts: row.ts };
   }
-  const answer = typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
-  const notes = row.notes === void 0 ? "" : `
-Notes: ${row.notes}`;
-  return {
-    kind: row.kind,
-    text: `Question: ${row.question ?? ""}
-Answer: ${answer}${notes}`,
-    ts: row.ts,
-    userTexts: row.notes === void 0 ? [answer] : [answer, row.notes]
-  };
+  const answer = row.answer === void 0 || typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
+  const written = [answer, row.notes].filter((text) => text !== void 0);
+  const userTexts = written.length === 0 ? [row.text ?? ""] : written;
+  const lines2 = [
+    `Question: ${row.question ?? ""}`,
+    ...answer === void 0 ? [] : [`Answer: ${answer}`],
+    ...row.notes === void 0 ? [] : [`Notes: ${row.notes}`],
+    ...written.length === 0 && row.text !== void 0 ? [row.text] : []
+  ];
+  return { kind: row.kind, text: lines2.join("\n"), ts: row.ts, userTexts };
 };
 var readCaptureRows = (effects, mainRoot, runFolder) => {
   const sessionIds = (effects.readFile(path19.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
@@ -30055,7 +30165,6 @@ var readPullRequest = (effects, root, pr) => {
   );
   return { description: stripGaiaSpans(parsed.body ?? ""), issues, leftOut };
 };
-var oneLine = (text) => collapseWhitespace(text.replaceAll("\x85", " "));
 var requirementLine = ({
   id,
   quote,
@@ -30177,7 +30286,7 @@ var buildBrief = async (input2, call) => {
       sources.quoteDropped = checked.dropped;
     }
     const redacted = [];
-    requirements = redactSecrets(
+    requirements = await redactSecrets(
       effects,
       {
         machineryRoot,
@@ -30187,7 +30296,9 @@ var buildBrief = async (input2, call) => {
       quoted2
     );
     if (sources.quoteDropped !== void 0) {
-      requirements = requirements.filter(({ quote }) => quote !== REDACTED);
+      requirements = requirements.filter(
+        ({ quote }) => quote !== REDACTED && quote !== UNCHECKED_REDACTED
+      );
       sources.quoteDropped = [...sources.quoteDropped, ...redacted];
     }
   }
@@ -34975,10 +35086,11 @@ var judgeOutputSchema = external_exports.object({
 var JUDGE_OUTPUT_SCHEMA = external_exports.toJSONSchema(judgeOutputSchema);
 var judgeReplySchema = judgeOutputSchema.extend({ decision: external_exports.string() }).partial();
 var RULING_REASONING_LIMIT = 600;
+var JUDGE_CALL_FAILED = "the judge call failed";
 var isFixReviewFinding = (finding) => finding.source.includes("fix-review");
 var readReply = (structured, text) => readStructuredReply(judgeReplySchema, structured, text) ?? {};
 var MINIMUM_QUOTED_LENGTH = 12;
-var briefRequirements = (context) => context.state.requirements.map(({ id, text }) => ({ id, text: text.trim() }));
+var briefRequirements = (context) => context.state.requirements.map(({ id, text }) => ({ id, text: oneLine(text) }));
 var quotedIn = (text, requirements) => {
   const quoted2 = requirements.filter(
     (requirement) => requirement.text.length >= MINIMUM_QUOTED_LENGTH && text.includes(requirement.text)
@@ -35071,13 +35183,18 @@ var rule = async (context, { finding, isConflict, why }) => {
     step
   });
   const reply = readReply(result.structured, result.result);
-  const ruling = {
+  const ruling = result.isOk ? {
     approach: reply.approach ?? "",
     asked: reply.decision ?? "none",
-    // A failed or killed call's output is no ruling, whatever it holds.
-    decision: result.isOk ? standingDecision(context, { finding, isConflict }, reply) : "park",
+    decision: standingDecision(context, { finding, isConflict }, reply),
     evidence: reply.evidence ?? "",
     reasoning: reply.reasoning ?? ""
+  } : {
+    approach: "",
+    asked: "none",
+    decision: "park",
+    evidence: "",
+    reasoning: JUDGE_CALL_FAILED
   };
   const reasoning = ruling.reasoning.slice(0, RULING_REASONING_LIMIT);
   context.state.rulings.push({
@@ -35119,6 +35236,7 @@ var applyConflictRuling = (finding, ruling) => {
   }
   if (ruling.decision === "redirect") {
     finding.direction = ruling.approach;
+    finding.isJudgeRedirected = true;
     return true;
   }
   return false;
@@ -35128,7 +35246,7 @@ var settleConflicts = async (context, conflicts, {
   judge: judge2 = judgeConflict
 } = {}) => {
   const open2 = conflicts.filter((conflict) => conflict.outcome === "open");
-  settleAcceptedByDesign(context.state.headAccepts ?? [], conflicts);
+  settleAcceptedConflicts(context.state.headAccepts ?? [], conflicts);
   for (const finding of open2) {
     if (finding.outcome === "recorded") {
       delete finding.question;
@@ -36708,10 +36826,10 @@ var contextOnlyNote = ({
 }) => {
   const references = listAnd(contextOnlyIssues.map((number4) => `#${number4}`));
   const issuesNote = contextOnlyIssues.length === 0 ? "" : ` ${contextOnlyIssues.length === 1 ? "Issue" : "Issues"} ${references} ${contextOnlyIssues.length === 1 ? "was" : "were"} treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`;
-  const leftOutNote = leftOutIssues.length === 0 ? "" : ` ${leftOutIssues.length === 1 ? "Closing reference" : "Closing references"} ${listAnd(leftOutIssues)} ${leftOutIssues.length === 1 ? "was" : "were"} left out: one outside this repository, or one the audit could not read, sets no requirement and gives no context.`;
+  const leftOutNote2 = leftOutIssues.length === 0 ? "" : ` ${leftOutIssues.length === 1 ? "Closing reference" : "Closing references"} ${listAnd(leftOutIssues)} ${leftOutIssues.length === 1 ? "was" : "were"} left out: one outside this repository, or one the audit could not read, sets no requirement and gives no context.`;
   const droppedNote3 = contextOnlyDropped === 0 ? "" : ` ${plural2(contextOnlyDropped, "requirement")} with a source or text the audit cannot trust ${contextOnlyDropped === 1 ? "was" : "were"} dropped.`;
   const quoteNote2 = quoteDropped.length === 0 ? "" : ` Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word and the quote passes the secret check: ${listAnd(quoteDropped.map(quoteDropLabel))}.`;
-  return `${issuesNote}${leftOutNote}${droppedNote3}${quoteNote2}`;
+  return `${issuesNote}${leftOutNote2}${droppedNote3}${quoteNote2}`;
 };
 var emptySourcesText = (sources) => {
   const items = [

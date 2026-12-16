@@ -216,6 +216,44 @@ describe('requireCitation', () => {
         isStands(requireCitation(context, 'REFUTED: the guard at b.ts:40.'))
       ).toBe(true);
     });
+
+    test.each(['./b.ts:40', '/tree/b.ts:40'])(
+      'an explicit top-level path %s is looked up as written',
+      (cited) => {
+        const {context} = contextWith(shared, Object.keys(shared));
+        const reply = `REFUTED: the guard at ${cited} rejects it.`;
+
+        expect(requireCitation(context, reply)).toBe(reply);
+      }
+    );
+  });
+
+  test.each(['./b.ts:40', '/tree/b.ts:40'])(
+    'a shared basename resolves through the explicit top-level path %s the reply names',
+    (hint) => {
+      const shared = {
+        'b.ts': regular(50),
+        'lib/b.ts': regular(10),
+        'src/b.ts': regular(60),
+      };
+      const {context} = contextWith(shared, Object.keys(shared));
+      const reply = `REFUTED: the guard at b.ts:40 rejects it. See ${hint}.`;
+
+      expect(requireCitation(context, reply)).toBe(reply);
+    }
+  );
+
+  test('a basename the reply names as an untracked top-level path stands rather than resolve to the one tracked file of that name', () => {
+    const {context} = contextWith({'src/b.ts': regular(20)}, ['src/b.ts']);
+
+    expect(
+      isStands(
+        requireCitation(
+          context,
+          'REFUTED: the guard at b.ts:12 rejects it. See ./b.ts:12.'
+        )
+      )
+    ).toBe(true);
   });
 
   test('a basename only a root file has resolves to it', () => {
