@@ -21,7 +21,9 @@ export const MANIFEST = '.gaia/manifest.json';
 
 const parseManifest = (
   text: string
-): undefined | {files: Record<string, unknown>; rest: object} => {
+):
+  | undefined
+  | {files: Record<string, unknown>; rest: Record<string, unknown>} => {
   try {
     const parsed: unknown = JSON.parse(text);
 
@@ -41,23 +43,74 @@ const parseManifest = (
   }
 };
 
+const readTree = (context: FlowContext, file: string): string | undefined =>
+  context.effects.readFile(path.join(context.root, file)) ?? undefined;
+
+/** Whether the fix creates `file` or deletes it from HEAD. */
+export const isAddedOrDeleted = (context: FlowContext, file: string): boolean =>
+  (readHead(context, file) === undefined) !==
+  (readTree(context, file) === undefined);
+
+// A region lists every shipped file that carries it, so a file the fix adds
+// or deletes moves in or out of its `paths` when the manifest is regenerated.
+// Those paths are left out of the comparison; any other region change stays in.
+const withoutMovedRegionPaths = (
+  rest: Record<string, unknown>,
+  isMoved: (file: string) => boolean
+): Record<string, unknown> =>
+  Array.isArray(rest.regions) ?
+    {
+      ...rest,
+      regions: rest.regions.map((region: unknown) =>
+        isRecord(region) && Array.isArray(region.paths) ?
+          {
+            ...region,
+            paths: region.paths.filter(
+              (file: unknown) => typeof file !== 'string' || !isMoved(file)
+            ),
+          }
+        : region
+      ),
+    }
+  : rest;
+
 // Whether the manifest only gained answers for files the fix creates and lost
 // the entries of shipped files it deletes, every other entry unchanged.
 const isFileSetAnswer = (context: FlowContext): boolean => {
-  const read = (file: string): string | undefined =>
-    context.effects.readFile(path.join(context.root, file)) ?? undefined;
   const before = parseManifest(readHead(context, MANIFEST) ?? '');
-  const after = parseManifest(read(MANIFEST) ?? '');
+  const after = parseManifest(readTree(context, MANIFEST) ?? '');
 
   if (before === undefined || after === undefined) return false;
 
+  // Each file is read once, however many of the checks below ask about it.
+  const presence = new Map<string, {inHead: boolean; inTree: boolean}>();
+
+  const presenceOf = (file: string): {inHead: boolean; inTree: boolean} => {
+    const known = presence.get(file);
+
+    if (known) return known;
+
+    const found = {
+      inHead: readHead(context, file) !== undefined,
+      inTree: readTree(context, file) !== undefined,
+    };
+
+    presence.set(file, found);
+
+    return found;
+  };
   const isAdded = (file: string): boolean =>
-    readHead(context, file) === undefined && read(file) !== undefined;
+    !presenceOf(file).inHead && presenceOf(file).inTree;
   const isDeleted = (file: string): boolean =>
-    readHead(context, file) !== undefined && read(file) === undefined;
+    presenceOf(file).inHead && !presenceOf(file).inTree;
+  const isMoved = (file: string): boolean =>
+    presenceOf(file).inHead !== presenceOf(file).inTree;
 
   return (
-    isDeepStrictEqual(before.rest, after.rest) &&
+    isDeepStrictEqual(
+      withoutMovedRegionPaths(before.rest, isMoved),
+      withoutMovedRegionPaths(after.rest, isMoved)
+    ) &&
     Object.entries(before.files).every(([file, answer]) =>
       file in after.files ?
         isDeepStrictEqual(after.files[file], answer)

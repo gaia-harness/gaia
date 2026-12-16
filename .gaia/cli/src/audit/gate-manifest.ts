@@ -5,12 +5,14 @@
  * CI would fail it instead. The step reads an index copy staged with what the
  * commit would stage, and fails the fix only on drift the check did not
  * already report when the round opened, or, when it gave no report then, on
- * drift naming a file the commit would stage.
+ * drift naming a file the commit would stage, or, when it gives none at the
+ * gate either, on any file the commit adds or deletes.
  */
 import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {FixAbandoned} from './fix-abandoned.js';
+import {isAddedOrDeleted} from './fix-companions.js';
 import type {FixSession} from './fix-session.js';
 import {declaredPaths, stageIndexCopy, trackedChanges} from './fix-session.js';
 import type {GateStep} from './gate.js';
@@ -29,13 +31,22 @@ export const MANIFEST_STEP_NAME = 'release-manifest';
 
 // Writes only the named entries from the manifest the check expects into
 // .gaia/manifest.json; a path that manifest lacks (a deleted file) loses its
-// entry. It runs inside single quotes, so it holds none.
+// entry. A path is read against the root the CLI sits in, so `./app/x.ts` and
+// an absolute path name the same entry as `app/x.ts`. A path that is neither
+// in the expected manifest nor a deleted shipped file would otherwise be a
+// silent no-op the fixer reads as a repair, so it fails the command before
+// anything is written. It runs inside single quotes, so it holds none.
 const MERGE_ENTRIES_SCRIPT = [
   'const fs=require("fs")',
-  'const [cli,...paths]=process.argv.slice(1)',
-  'const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{maxBuffer:1e9}))',
-  'const file=".gaia/manifest.json"',
+  'const path=require("path")',
+  'const [cli,...given]=process.argv.slice(1)',
+  'const root=path.resolve(cli,"../../..")',
+  'const paths=given.map((p)=>path.relative(root,path.resolve(root,p)))',
+  'const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{cwd:root,maxBuffer:1e9}))',
+  'const file=path.join(root,".gaia/manifest.json")',
   'const manifest=JSON.parse(fs.readFileSync(file,"utf8"))',
+  'const unknown=given.filter((_,i)=>!(paths[i] in expected.files)&&(!(paths[i] in manifest.files)||fs.existsSync(path.join(root,paths[i]))))',
+  'if(unknown.length>0){console.error("not a file the fix adds whose neighbours ship, nor a shipped file it deletes: "+unknown.join(" "));process.exit(1)}',
   'for(const p of paths){if(p in expected.files)manifest.files[p]=expected.files[p];else delete manifest.files[p]}',
   'manifest.files=Object.fromEntries(Object.entries(manifest.files).sort(([a],[b])=>a.localeCompare(b)))',
   String.raw`fs.writeFileSync(file,JSON.stringify(manifest,null,2)+"\n")`,
@@ -111,21 +122,29 @@ export const readManifestBaseline = async (
 // its own entries from the manifest the check expects. The manifest write hook
 // denies an edit of that file, so the copy is a command carrying the hook's
 // writer marker. A round that opened with no report may have drifted, so it
-// takes that repair too.
+// takes that repair too. Both paths are quoted: a root or run folder holding a
+// space would split the command the fixer copies.
+const shellQuote = (value: string): string => {
+  const escaped = value.replaceAll("'", String.raw`'\''`);
+
+  return `'${escaped}'`;
+};
+
 const repairNote = (
   root: string,
   indexFile: string,
   hasEarlierDrift: boolean
 ): string => {
-  const cli = path.join(root, MANIFEST_CLI);
-  const command = `GIT_INDEX_FILE=${indexFile} node ${cli} release manifest`;
+  const cli = shellQuote(path.join(root, MANIFEST_CLI));
+  const index = shellQuote(indexFile);
+  const command = `GIT_INDEX_FILE=${index} node ${cli} release manifest`;
 
   if (hasEarlierDrift) {
     return [
       'The manifest drifted, or the check gave no report, when the round opened, so do not regenerate it. Print the manifest the check expects with',
       `  ${command} --allow-undecided --stdout`,
       'A hook blocks an edit of .gaia/manifest.json, so copy your own entries into it with this command, naming in place of <path>... each file the fix adds whose neighbours ship and each shipped file it deletes, and no other path:',
-      `  GAIA_MANIFEST_WRITE=1 GIT_INDEX_FILE=${indexFile} node -e '${MERGE_ENTRIES_SCRIPT}' ${cli} <path>...`,
+      `  GAIA_MANIFEST_WRITE=1 GIT_INDEX_FILE=${index} node -e '${MERGE_ENTRIES_SCRIPT}' ${cli} <path>...`,
       'Then list .gaia/manifest.json in changed_paths.',
     ].join('\n');
   }
@@ -176,14 +195,27 @@ export const releaseManifestStep = (session: FixSession): GateStep => {
       const staged = driftItems(result);
 
       if (staged === undefined) {
+        if (manifestBaseline !== undefined) {
+          return {isFailing: true, log: 'the check printed no drift report\n'};
+        }
+
         // A check that gave no report when the round opened either cannot
-        // read the pull request's own manifest: that gap is not the fix's.
-        return manifestBaseline === undefined ?
+        // read the pull request's own manifest: that gap is not the fix's,
+        // unless the fix adds or deletes a file, whose answer nothing would
+        // then check before CI.
+        const moved = stagePaths.filter((file) =>
+          isAddedOrDeleted(context, file)
+        );
+
+        return moved.length === 0 ?
             {
               isFailing: false,
               log: 'the check printed no drift report, as it did when the round opened\n',
             }
-          : {isFailing: true, log: 'the check printed no drift report\n'};
+          : {
+              isFailing: true,
+              log: `the check printed no drift report, as it did when the round opened, so the manifest answer for a file the fix adds or deletes cannot be checked: ${moved.join(', ')}\n`,
+            };
       }
 
       // With no round-open report to compare, only drift naming a file the

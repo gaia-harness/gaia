@@ -30340,6 +30340,59 @@ var stateOf = (rows, name) => {
 // src/audit/gate.ts
 import path21 from "node:path";
 
+// src/audit/bounded-run.ts
+var BOUNDED_RUN_SCRIPT = [
+  "set -m",
+  "exec 3>&2 2>/dev/null",
+  // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
+  '"${@:2}" 2>&3 3>&- &',
+  "child=$!",
+  "(",
+  "  fired=0",
+  '  sleep "$1"',
+  `  case $(ps -o state= -p "$child") in Z*) ;; *) kill -0 "$child" && { trap 'exit 9' TERM; fired=9; } ;; esac`,
+  '  kill -TERM -- "-$child"',
+  // `wait` returns on a trapped signal at once; a foreground sleep forked as
+  // the signal lands would hold the trap until it ends.
+  '  sleep 5 & wait "$!"',
+  '  kill -KILL -- "-$child"',
+  '  exit "$fired"',
+  ") >/dev/null 2>&1 3>&- &",
+  "watcher=$!",
+  'wait "$child"',
+  "status=$?",
+  'kill -- "-$watcher"',
+  'wait "$watcher"',
+  "watched=$?",
+  'if kill -TERM -- "-$child"; then',
+  '  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$child" || break; sleep 0.5; done',
+  '  kill -KILL -- "-$child"',
+  "fi",
+  "exec 2>&3 3>&-",
+  // A caller that reports only stderr would otherwise print no cause at all.
+  String.raw`[ "$watched" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
+  'exit "$status"'
+].join("\n");
+var asBounded = (command) => Array.isArray(command) ? { argv: command } : command;
+var runBounded = (context, timeoutSeconds, command) => {
+  const { argv, env, input: input2 } = asBounded(command);
+  return context.effects.run(
+    "bash",
+    ["-c", BOUNDED_RUN_SCRIPT, "bounded-run", String(timeoutSeconds), ...argv],
+    { cwd: context.root, env, input: input2 }
+  );
+};
+var runBoundedAsync = async (context, timeoutSeconds, command) => {
+  const { argv, env, input: input2 } = asBounded(command);
+  const [program = "", ...args] = argv;
+  return context.effects.runAsync(program, args, {
+    cwd: context.root,
+    env,
+    input: input2,
+    timeoutSeconds
+  });
+};
+
 // src/audit/fix-generated.ts
 import path20 from "node:path";
 var generatedPaths = (context, paths) => {
@@ -30421,57 +30474,6 @@ var finalTierSteps = [
 ];
 var ORACLES_TIMEOUT_SECONDS = 1200;
 var LOG_TAIL_CHARACTERS = 2e4;
-var BOUNDED_RUN_SCRIPT = [
-  "set -m",
-  "exec 3>&2 2>/dev/null",
-  // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
-  '"${@:2}" 2>&3 3>&- &',
-  "child=$!",
-  "(",
-  "  fired=0",
-  '  sleep "$1"',
-  `  case $(ps -o state= -p "$child") in Z*) ;; *) kill -0 "$child" && { trap 'exit 9' TERM; fired=9; } ;; esac`,
-  '  kill -TERM -- "-$child"',
-  // `wait` returns on a trapped signal at once; a foreground sleep forked as
-  // the signal lands would hold the trap until it ends.
-  '  sleep 5 & wait "$!"',
-  '  kill -KILL -- "-$child"',
-  '  exit "$fired"',
-  ") >/dev/null 2>&1 3>&- &",
-  "watcher=$!",
-  "exec 2>&3 3>&-",
-  'wait "$child"',
-  "status=$?",
-  'kill -- "-$watcher" 2>/dev/null',
-  'wait "$watcher" 2>/dev/null',
-  "watched=$?",
-  'if kill -TERM -- "-$child" 2>/dev/null; then',
-  '  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$child" 2>/dev/null || break; sleep 0.5; done',
-  '  kill -KILL -- "-$child" 2>/dev/null',
-  "fi",
-  // A caller that reports only stderr would otherwise print no cause at all.
-  String.raw`[ "$watched" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
-  'exit "$status"'
-].join("\n");
-var asBounded = (command) => Array.isArray(command) ? { argv: command } : command;
-var runBounded = (context, timeoutSeconds, command) => {
-  const { argv, env, input: input2 } = asBounded(command);
-  return context.effects.run(
-    "bash",
-    ["-c", BOUNDED_RUN_SCRIPT, "bounded-run", String(timeoutSeconds), ...argv],
-    { cwd: context.root, env, input: input2 }
-  );
-};
-var runBoundedAsync = async (context, timeoutSeconds, command) => {
-  const { argv, env, input: input2 } = asBounded(command);
-  const [program = "", ...args] = argv;
-  return context.effects.runAsync(program, args, {
-    cwd: context.root,
-    env,
-    input: input2,
-    timeoutSeconds
-  });
-};
 var changedPaths = (context, tier) => {
   if (tier === "final") {
     const diff = git(
@@ -30510,14 +30512,14 @@ var tierSteps = (context, {
     env: { GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead }
   }));
   const hasDelta = paths === void 0 || paths.length > 0;
-  const maintainerSteps = () => context.isMaintainerRepo && hasDelta ? [...manifestStep ? [manifestStep()] : [], ...harnessSteps] : [];
+  const maintainerSteps = context.isMaintainerRepo && hasDelta ? [...manifestStep ? [manifestStep] : [], ...harnessSteps] : [];
   const isRebuildingBundles = context.isMaintainerRepo && (paths === void 0 || paths.some(isCliBundleInput));
   const leadSteps = [
     ...isRebuildingBundles ? [cliBundleStep] : [],
     valueSetsStep
   ];
-  if (!isAffecting) return [...leadSteps, ...maintainerSteps()];
-  return [...leadSteps, ...maintainerSteps(), ...fixTierSteps];
+  if (!isAffecting) return [...leadSteps, ...maintainerSteps];
+  return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
 };
 var runSteps = async (context, {
   label,
@@ -30525,7 +30527,9 @@ var runSteps = async (context, {
   steps,
   tier
 }) => {
-  for (const step of steps) {
+  const passed = [];
+  for (const planned of steps) {
+    const step = typeof planned === "function" ? planned() : planned;
     context.effects.appendFile(
       logFile,
       `===== ${step.name}: ${[step.command, ...step.args].join(" ")}
@@ -30550,11 +30554,12 @@ ${verdict.log}`
       logEvent(context, { failed: step.name, kind: "gate", label, tier });
       return { failedStep: step.name, isPassing: false, logFile };
     }
+    passed.push(step.name);
   }
   logEvent(context, {
     kind: "gate",
     label,
-    passed: steps.map((step) => step.name).join(","),
+    passed: passed.join(","),
     tier
   });
   return { isPassing: true, logFile };
@@ -33034,14 +33039,41 @@ var parseManifest = (text) => {
     return void 0;
   }
 };
+var readTree = (context, file2) => context.effects.readFile(path35.join(context.root, file2)) ?? void 0;
+var isAddedOrDeleted = (context, file2) => readHead(context, file2) === void 0 !== (readTree(context, file2) === void 0);
+var withoutMovedRegionPaths = (rest, isMoved) => Array.isArray(rest.regions) ? {
+  ...rest,
+  regions: rest.regions.map(
+    (region) => isRecord(region) && Array.isArray(region.paths) ? {
+      ...region,
+      paths: region.paths.filter(
+        (file2) => typeof file2 !== "string" || !isMoved(file2)
+      )
+    } : region
+  )
+} : rest;
 var isFileSetAnswer = (context) => {
-  const read = (file2) => context.effects.readFile(path35.join(context.root, file2)) ?? void 0;
   const before = parseManifest(readHead(context, MANIFEST) ?? "");
-  const after = parseManifest(read(MANIFEST) ?? "");
+  const after = parseManifest(readTree(context, MANIFEST) ?? "");
   if (before === void 0 || after === void 0) return false;
-  const isAdded = (file2) => readHead(context, file2) === void 0 && read(file2) !== void 0;
-  const isDeleted = (file2) => readHead(context, file2) !== void 0 && read(file2) === void 0;
-  return isDeepStrictEqual(before.rest, after.rest) && Object.entries(before.files).every(
+  const presence = /* @__PURE__ */ new Map();
+  const presenceOf = (file2) => {
+    const known = presence.get(file2);
+    if (known) return known;
+    const found = {
+      inHead: readHead(context, file2) !== void 0,
+      inTree: readTree(context, file2) !== void 0
+    };
+    presence.set(file2, found);
+    return found;
+  };
+  const isAdded = (file2) => !presenceOf(file2).inHead && presenceOf(file2).inTree;
+  const isDeleted = (file2) => presenceOf(file2).inHead && !presenceOf(file2).inTree;
+  const isMoved = (file2) => presenceOf(file2).inHead !== presenceOf(file2).inTree;
+  return isDeepStrictEqual(
+    withoutMovedRegionPaths(before.rest, isMoved),
+    withoutMovedRegionPaths(after.rest, isMoved)
+  ) && Object.entries(before.files).every(
     ([file2, answer]) => file2 in after.files ? isDeepStrictEqual(after.files[file2], answer) : isDeleted(file2)
   ) && Object.keys(after.files).filter((file2) => !(file2 in before.files)).every(isAdded);
 };
@@ -34643,10 +34675,15 @@ var CHECK_TIMEOUT_SECONDS = 300;
 var MANIFEST_STEP_NAME = "release-manifest";
 var MERGE_ENTRIES_SCRIPT = [
   'const fs=require("fs")',
-  "const [cli,...paths]=process.argv.slice(1)",
-  'const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{maxBuffer:1e9}))',
-  'const file=".gaia/manifest.json"',
+  'const path=require("path")',
+  "const [cli,...given]=process.argv.slice(1)",
+  'const root=path.resolve(cli,"../../..")',
+  "const paths=given.map((p)=>path.relative(root,path.resolve(root,p)))",
+  'const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{cwd:root,maxBuffer:1e9}))',
+  'const file=path.join(root,".gaia/manifest.json")',
   'const manifest=JSON.parse(fs.readFileSync(file,"utf8"))',
+  "const unknown=given.filter((_,i)=>!(paths[i] in expected.files)&&(!(paths[i] in manifest.files)||fs.existsSync(path.join(root,paths[i]))))",
+  'if(unknown.length>0){console.error("not a file the fix adds whose neighbours ship, nor a shipped file it deletes: "+unknown.join(" "));process.exit(1)}',
   "for(const p of paths){if(p in expected.files)manifest.files[p]=expected.files[p];else delete manifest.files[p]}",
   "manifest.files=Object.fromEntries(Object.entries(manifest.files).sort(([a],[b])=>a.localeCompare(b)))",
   String.raw`fs.writeFileSync(file,JSON.stringify(manifest,null,2)+"\n")`
@@ -34686,15 +34723,20 @@ var readManifestBaseline = async (context) => driftItems(
     ...CHECK_ARGS
   ])
 );
+var shellQuote = (value) => {
+  const escaped2 = value.replaceAll("'", String.raw`'\''`);
+  return `'${escaped2}'`;
+};
 var repairNote = (root, indexFile, hasEarlierDrift) => {
-  const cli = path43.join(root, MANIFEST_CLI);
-  const command = `GIT_INDEX_FILE=${indexFile} node ${cli} release manifest`;
+  const cli = shellQuote(path43.join(root, MANIFEST_CLI));
+  const index = shellQuote(indexFile);
+  const command = `GIT_INDEX_FILE=${index} node ${cli} release manifest`;
   if (hasEarlierDrift) {
     return [
       "The manifest drifted, or the check gave no report, when the round opened, so do not regenerate it. Print the manifest the check expects with",
       `  ${command} --allow-undecided --stdout`,
       "A hook blocks an edit of .gaia/manifest.json, so copy your own entries into it with this command, naming in place of <path>... each file the fix adds whose neighbours ship and each shipped file it deletes, and no other path:",
-      `  GAIA_MANIFEST_WRITE=1 GIT_INDEX_FILE=${indexFile} node -e '${MERGE_ENTRIES_SCRIPT}' ${cli} <path>...`,
+      `  GAIA_MANIFEST_WRITE=1 GIT_INDEX_FILE=${index} node -e '${MERGE_ENTRIES_SCRIPT}' ${cli} <path>...`,
       "Then list .gaia/manifest.json in changed_paths."
     ].join("\n");
   }
@@ -34728,10 +34770,20 @@ var releaseManifestStep = (session) => {
     judge: (result) => {
       const staged = driftItems(result);
       if (staged === void 0) {
-        return manifestBaseline === void 0 ? {
+        if (manifestBaseline !== void 0) {
+          return { isFailing: true, log: "the check printed no drift report\n" };
+        }
+        const moved = stagePaths.filter(
+          (file2) => isAddedOrDeleted(context, file2)
+        );
+        return moved.length === 0 ? {
           isFailing: false,
           log: "the check printed no drift report, as it did when the round opened\n"
-        } : { isFailing: true, log: "the check printed no drift report\n" };
+        } : {
+          isFailing: true,
+          log: `the check printed no drift report, as it did when the round opened, so the manifest answer for a file the fix adds or deletes cannot be checked: ${moved.join(", ")}
+`
+        };
       }
       const made = [...staged].filter(
         (item) => manifestBaseline === void 0 ? namesAny(item, stagePaths) : !manifestBaseline.has(item)
@@ -48748,8 +48800,8 @@ var classifyGhResult = (result) => {
 };
 var SAFE_ARGUMENT = /^[\w./:=@-]+$/u;
 var QUOTE_ESCAPE = String.raw`'\''`;
-var shellQuote = (value) => SAFE_ARGUMENT.test(value) ? value : `'${value.replaceAll("'", QUOTE_ESCAPE)}'`;
-var commandLine = (argv) => ["gh", ...argv].map(shellQuote).join(" ");
+var shellQuote2 = (value) => SAFE_ARGUMENT.test(value) ? value : `'${value.replaceAll("'", QUOTE_ESCAPE)}'`;
+var commandLine = (argv) => ["gh", ...argv].map(shellQuote2).join(" ");
 var describeBlockedPresent = (action) => {
   const carried = action.countUnavailable ? " (carrier count unavailable, so it was not removed)" : action.carrierCount === null ? "" : ` (carried by ${action.carrierCount} or more issues and pull requests, so it was not removed)`;
   return `blocked but present: ${action.name}${carried}. ${action.reason}`;
@@ -50871,12 +50923,12 @@ var dirtyWriteSetPaths = (repoRoot, writeSet) => {
 
 // src/migrate-csf4/report.ts
 var SAFE_SHELL_WORD = /^[\w./@%+=:,-]+$/u;
-var shellQuote2 = (word) => {
+var shellQuote3 = (word) => {
   if (SAFE_SHELL_WORD.test(word)) return word;
   const escaped2 = word.replaceAll("'", String.raw`'\''`);
   return `'${escaped2}'`;
 };
-var buildRestoreCommand = (changedFiles) => changedFiles.length === 0 ? null : `git restore --source=HEAD --staged --worktree -- ${changedFiles.map((file2) => shellQuote2(file2)).join(" ")}`;
+var buildRestoreCommand = (changedFiles) => changedFiles.length === 0 ? null : `git restore --source=HEAD --staged --worktree -- ${changedFiles.map((file2) => shellQuote3(file2)).join(" ")}`;
 var emptyReport = (packagePath) => ({
   converted: [],
   files: [],
