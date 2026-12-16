@@ -355,9 +355,9 @@ export const publishVerdict = (
     }
   };
 
-  // Only an unattended park writes the park comment anew; after any other
-  // verdict an earlier one is stale. It goes before the summary, whose publish
-  // fails on a withheld clean summary.
+  // Only an unattended park writes the park comment anew; after a clean
+  // verdict or an attended park an earlier one is stale. It goes before the
+  // summary, whose publish fails on a withheld clean summary.
   if (
     published.verdict !== 'interrupted' &&
     (isClean || !published.isUnattended)
