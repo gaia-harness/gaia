@@ -31,7 +31,8 @@ command=$GAIA_HOOK_COMMAND
 # Uses the shared arming decision, the same one pr-merge-cost.sh uses
 # (.claude/hooks/lib/verb-arming.sh). Deliberately does NOT match `gh issue
 # create`: see gh-artifact-lib.sh for why. A quoted verb inside prose still
-# arms here, fail-closed, with no safe narrowing.
+# arms here; the top-level read past the gate drops it when another gh command
+# holds it.
 #
 # This load runs before the arming gate, on every Bash tool call, so whatever
 # guards it is paid on every call. Measured on this machine rather than assumed:

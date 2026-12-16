@@ -2,7 +2,7 @@
 # Per-PR cost block for a `gh pr merge` Bash call. pr-merge-cost.sh runs this
 # with the PostToolUse payload on stdin and prints what it prints. It prints
 # nothing when it has nothing to say and exits 0 on every path except a missing
-# library: usage-lib.sh, usage.sh, or the merge-verb reader
+# library: usage-lib.sh, gh-artifact-lib.sh, usage.sh, or the merge-verb reader
 # (.claude/hooks/lib/verb-arming.sh) makes it exit 1 with one stderr line naming
 # the file, so the caller's unavailable marker fires instead of the block going
 # quiet.

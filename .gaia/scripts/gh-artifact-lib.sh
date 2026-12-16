@@ -22,9 +22,10 @@
 #
 # No side effects at source time; this file defines functions only. Every
 # function below returns 0 and degrades to nothing on failure, never
-# blocking a caller, never fabricating a value, except gaia_gh_artifact_write,
-# which PROPAGATES failure (non-zero when nothing reached disk) so a lost
-# breadcrumb is detectable, and the two repository predicates.
+# blocking a caller, never fabricating a value, except the two repository
+# predicates, whose status is their answer, and gaia_gh_artifact_write, which
+# PROPAGATES failure (non-zero when nothing reached disk) so a lost breadcrumb
+# is detectable.
 #
 # There is no consume function: the reader never deletes the file, because
 # every cumulative commit-triggered row on an execution branch must re-read
@@ -301,9 +302,9 @@ gaia_gh_repository_names_origin() {
 # `--repo x`, `--repo=x`) has a value that does not name origin. Every
 # occurrence is read, quoted prose and later commands included, so a caller
 # errs toward treating the call as another repository's. A value the shell
-# would rewrite (`$`, a backtick) never matches, for the same reason. Sets
-# GAIA_GH_HOME_REPOSITORY_FLAG to the last value naming origin, empty when none,
-# for a caller that must hand gh the same repository.
+# would rewrite (`$`, a backtick) never names origin, so it counts as another
+# repository. Sets GAIA_GH_HOME_REPOSITORY_FLAG to the last value naming
+# origin, empty when none, for a caller that must hand gh the same repository.
 GAIA_GH_HOME_REPOSITORY_FLAG=""
 
 gaia_gh_text_names_other_repository() {
