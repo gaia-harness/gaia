@@ -60,11 +60,9 @@
 # evaded by determined obfuscation. It does not reach MCP-mediated shell
 # execution (an MCP server's own shell tool), a subprocess that opens the file
 # itself (a Node or Python script reading it directly), or a deliberately
-# obfuscated reader. A read through a bare `$NAME` or `${NAME}` reference to a
-# variable the same command sets, by a `for NAME in` word list or a
-# `NAME=value` assignment, is denied without judging the words it holds; any
-# other reference form, or a variable set any other way (one exported earlier,
-# or bound by `read`), is judged on its text alone.
+# obfuscated reader. It never resolves a shell variable's value: a read through
+# a variable, whether the command itself sets it or it was set earlier, is
+# judged on the reference's text alone.
 #
 # ONE MORE SPELLING IS OPEN AND IS NONE OF THOSE. The operand walk splits a
 # segment on whitespace before quotes are stripped, so a quoted path CONTAINING
@@ -138,14 +136,15 @@ _library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null && pwd
 set +e
 # shellcheck source=lib/reader-operands.sh
 [ -n "$_library_directory" ] && [ -f "$_library_directory/reader-operands.sh" ] && . "$_library_directory/reader-operands.sh" 2>/dev/null
-# shellcheck source=lib/reader-bindings.sh
-[ -n "$_library_directory" ] && [ -f "$_library_directory/reader-bindings.sh" ] && . "$_library_directory/reader-bindings.sh" 2>/dev/null
+# shellcheck source=lib/sensitive-paths.sh
+[ -n "$_library_directory" ] && [ -f "$_library_directory/sensitive-paths.sh" ] && . "$_library_directory/sensitive-paths.sh" 2>/dev/null
 set -e
 if ! type gaia_reader_operands >/dev/null 2>&1 \
   || ! type gaia_reader_strip_command_prefix >/dev/null 2>&1 \
-  || ! type gaia_reader_bind_variables >/dev/null 2>&1 \
   || ! type gaia_reader_strip_quotes >/dev/null 2>&1 \
-  || ! type gaia_reader_drop_data_heredoc_bodies >/dev/null 2>&1; then
+  || ! type gaia_reader_drop_data_heredoc_bodies >/dev/null 2>&1 \
+  || ! type is_dotenv_path >/dev/null 2>&1 \
+  || ! type is_secret_path >/dev/null 2>&1; then
   # A guard that cannot load its own grammar must not report clean, and only a
   # structured deny achieves that. A non-zero exit other than 2 is a NON-BLOCKING
   # error in the PreToolUse contract (`wiki/concepts/Claude Hooks.md`): the tool
@@ -157,7 +156,7 @@ if ! type gaia_reader_operands >/dev/null 2>&1 \
   # intended cost: a missing or unparseable library means this hook is not
   # guarding anything, and a loud stop is preferable to a silent one on a broken
   # install.
-  printf 'block-sensitive-read.sh: cannot load lib/reader-operands.sh or lib/reader-bindings.sh\n' >&2
+  printf 'block-sensitive-read.sh: cannot load lib/reader-operands.sh or lib/sensitive-paths.sh\n' >&2
   # Spelled in jq's own output shape, spaces included, because that is the
   # form every other deny in this tree emits and the form the suites' shared
   # assertion matches on. A compact spelling is equally valid JSON and would
@@ -167,7 +166,7 @@ if ! type gaia_reader_operands >/dev/null 2>&1 \
   "hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "deny",
-    "permissionDecisionReason": "BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh or lib/reader-bindings.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore both files in .claude/hooks/lib/ to clear it."
+    "permissionDecisionReason": "BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore both files in .claude/hooks/lib/ to clear it."
   }
 }
 DENY_JSON
@@ -189,9 +188,9 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
 fi
 gaia_require_jq 'the dotenv and secret-path read guard' "$payload" tool_input 'env' '.key' '.pem' 'credential' 'secrets'
 # `env` subsumes both `.env` and `printenv`. Matching is case-insensitive where
-# is_secret_path below is case-sensitive for the extensions, so this arm is the
-# wider of the two and refuses a superset of what the parsed path predicates
-# deny.
+# is_secret_path (lib/sensitive-paths.sh) is case-sensitive for the extensions,
+# so this arm is the wider of the two and refuses a superset of what the parsed
+# path predicates deny.
 
 set +e
 # shellcheck source=lib/hook-payload.sh
@@ -213,7 +212,6 @@ DENY_HEREDOC_FALLBACK="A message heredoc that still trips this always works from
 DENY_DUMP="BLOCKED: a segment of this command begins with env or printenv and names no command to run, which reads as an environment dump that would print exported secrets into the transcript. Segments are split on | & ; ( ) and newlines without regard for quotes, so the word inside a quoted pattern, or inside a heredoc body, trips this too; a heredoc in one of the spellings below does not, though ${DENY_HEREDOC_CLAUSE} Next step: to write text containing the word, use the Write tool or cat with a quoted heredoc delimiter (cat > notes.md <<'EOF'); for a commit, PR or issue message, pass it on stdin with git commit -F - <<'EOF' or gh pr create --body-file - <<'EOF' (the same flag works on gh pr or issue create, edit and comment); to search for it, give each word as its own -e operand instead of an (a|b) alternation; to set a variable for a command, use 'env NAME=value <cmd>'. ${DENY_HEREDOC_FALLBACK} Heuristic defense-in-depth, not a sandbox."
 DENY_DOTENV_READER="BLOCKED: a segment of this command begins with a reader (cat, head, grep and the like), source or ., or redirects from a path, and names a .env / .env.* file, which reads as reading it. Denied to protect local secrets; '.env.example' is exempt. Segments are split on | & ; ( ) and newlines without regard for quotes, so a line of a quoted string, or of a heredoc body, trips this too; a heredoc in one of the spellings below does not, though ${DENY_HEREDOC_CLAUSE} Next step: refer to the variable by its name, never its value; read '.env.example' for the list of keys; ask the user for any value that is not secret; and never copy, grep or re-encode the file to get around this guard. If the text only mentions the file, write it with the Write tool or cat > <file> <<'EOF'; for a commit, PR or issue message, pass it on stdin with git commit -F - <<'EOF' or gh pr or issue create, edit or comment --body-file - <<'EOF'. ${DENY_HEREDOC_FALLBACK} Heuristic defense-in-depth, not a sandbox."
 DENY_SECRET_TOOL="BLOCKED: reading key, certificate, and credential files is denied to protect local secrets. This covers '*.key', '*.pem', any name containing 'credential' except a .ts, .tsx, .mts or .cts file, and anything under a 'secrets/' directory. Next step: if this file holds no secret, ask the user to read it or rename it; never copy, move or re-encode it to get around this guard. Heuristic defense-in-depth, not a sandbox."
-DENY_BOUND_READ="BLOCKED: a reader in this command reads through a shell variable that the same command sets, by a for loop's word list or an assignment, and this guard does not judge the words such a variable holds, so it cannot tell whether one of them is a .env, key, certificate or credential file. Denied to protect local secrets. Next step: run the reader on the files directly (cat a.txt b.txt, or head src/*.ts). Heuristic defense-in-depth, not a sandbox."
 DENY_SECRET_READER="BLOCKED: a command here reads a key, certificate, or credential path ('*.key', '*.pem', a name containing 'credential' other than a .ts, .tsx, .mts or .cts file, or anything under a 'secrets/' directory). Denied to protect local secrets. Next step: if this file holds no secret, ask the user to read it or rename it; never copy, move or re-encode it to get around this guard. Heuristic defense-in-depth, not a sandbox."
 
 deny() {
@@ -225,61 +223,6 @@ deny() {
     }
   }'
   exit 0
-}
-
-# Dotenv path definition: the basename (after stripping surrounding quotes)
-# matches .env or .env.<token>(.<token>)*, and is not exactly .env.example.
-#
-# A GLOB SPELLING OF THE SAME READ COUNTS TOO. `cat .env*` and `cat .env.*` each
-# dump every dotenv file in the directory, the exempt one included, so a glob
-# metacharacter after the .env stem is denied on the same terms as the literal
-# path. The secret predicate gets this for free because it matches with `case`
-# globs; this one matches a regex, which no metacharacter satisfies, so it has
-# to say so in a second arm.
-is_dotenv_path() {
-  local candidate_path="$1" base
-  candidate_path=$(gaia_reader_strip_quotes "$candidate_path")
-  [[ -n "$candidate_path" ]] || return 1
-  base=$(basename -- "$candidate_path")
-  if [[ "$base" =~ ^\.env(\.[A-Za-z0-9_-]+)*$ ]]; then
-    [[ "$base" == ".env.example" ]] && return 1
-    return 0
-  fi
-  case "$base" in
-    .env*[*?[]*) return 0 ;;
-  esac
-  return 1
-}
-
-is_secret_path() {
-  local candidate_path="$1" base lower
-  candidate_path=$(gaia_reader_strip_quotes "$candidate_path")
-  [[ -n "$candidate_path" ]] || return 1
-
-  base=$(basename -- "$candidate_path")
-  case "$base" in
-    *.key | *.pem) return 0 ;;
-  esac
-
-  # A TypeScript file whose name mentions credentials is source or tests about
-  # them (a login test named for invalid credentials), not a credential store;
-  # no tool writes a secret store under those extensions. Markdown is not
-  # excepted: a hand-written credentials note would be one.
-  # A secrets/ directory below still denies one.
-  lower=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')
-  case "$lower" in
-    *.ts | *.tsx | *.mts | *.cts) ;;
-    *credential*) return 0 ;;
-  esac
-
-  # A `secrets` directory anywhere on the path. The leading and trailing slashes
-  # make the comparison segment-bounded, so `mysecrets/` and `secrets-old/` do
-  # not match while `a/secrets/b/c` does.
-  case "/$candidate_path/" in
-    */secrets/*) return 0 ;;
-  esac
-
-  return 1
 }
 
 # `env` is a dump with no command operand (bare `env`, option flags only,
@@ -351,7 +294,6 @@ process_segment() {
   [ "${#tokens[@]}" -eq 0 ] || check_dump_tokens "${tokens[@]}"
 
   while IFS= read -r operand; do
-    [ "$operand" != "$GAIA_READER_BOUND_READ" ] || deny "$DENY_BOUND_READ"
     if is_dotenv_path "$operand"; then
       deny "$DENY_DOTENV_READER"
     fi
@@ -398,7 +340,6 @@ case "$tool_name" in
     # Captured rather than piped from a process substitution, whose exit status
     # nothing reads: a failed drop would leave the loop no input and allow.
     command_view=$(gaia_reader_drop_data_heredoc_bodies "$command_line") || deny "$DENY_SECRET_READER"
-    gaia_reader_bind_variables "$command_view"
     while IFS= read -r segment; do
       process_segment "$segment"
     done < <(printf '%s\n' "$command_view" | tr '|&;()' '\n')

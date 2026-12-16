@@ -9,7 +9,11 @@ import {numberStopping, writeStopping} from './accept.js';
 import {replaceBuildCost} from './build-cost.js';
 import {totalCost} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
-import {renderComment, scrubForGitHub} from './comment.js';
+import {
+  renderComment,
+  scrubForGitHub,
+  scrubForGitHubChecked,
+} from './comment.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {movedHead, movedHeadFields} from './moved-head.js';
@@ -323,25 +327,32 @@ export const publishVerdict = (
     // there, so an account `gh` cannot name never adds a second one.
     const write = isQuoted ? editSummaryComment : upsertSummaryComment;
 
-    write(
+    const {isWithheld, text} = scrubForGitHubChecked(
       context,
-      repository,
-      scrubForGitHub(
-        context,
-        renderComment(
-          published,
-          isWithParkBlock ?
-            parkBlock(pr, stopping, {
-              isAcceptUnavailable: published.isAcceptUnavailable,
-              isDefused: true,
-              reason: published.reason,
-              rerunFlag: rerunFlag(published),
-            })
-          : [],
-          isWithParkBlock || isQuoted ? stopping : []
-        )
+      renderComment(
+        published,
+        isWithParkBlock ?
+          parkBlock(pr, stopping, {
+            isAcceptUnavailable: published.isAcceptUnavailable,
+            isDefused: true,
+            reason: published.reason,
+            rerunFlag: rerunFlag(published),
+          })
+        : [],
+        isWithParkBlock || isQuoted ? stopping : []
       )
     );
+
+    write(context, repository, text);
+
+    // A withheld summary has lost its recorded findings, so a clean verdict
+    // stops here as a failed publish: the head's record stays parked, and no
+    // status or ready step runs.
+    if (isWithheld && isClean) {
+      throw new Error(
+        'the summary comment could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again'
+      );
+    }
   };
 
   postSummary(published.verdict === 'parked' && !published.isUnattended);

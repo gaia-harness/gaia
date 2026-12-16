@@ -582,6 +582,27 @@ describe('publishVerdict', () => {
     ).toBe(false);
   });
 
+  test('clean with a withheld summary: the publish fails, the record stays parked, no status or ready', () => {
+    const answers = githubAt(HEAD);
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.args.some((arg) => arg.endsWith('machine-local-ref-lib.sh')) ?
+          {exitCode: 2, stderr: 'boom', stdout: ''}
+        : answers(call),
+    });
+
+    expect(() => publishVerdict(contextFor(effects), summary())).toThrow(
+      'the clean verdict was not recorded'
+    );
+    expect(
+      effects.files.get(`/main/.gaia/local/protected/audit/record-${HEAD}.json`)
+    ).toContain('"verdict": "parked"');
+    expect(
+      effects.runs.some((run) => run.args.includes('context=GAIA-Audit'))
+    ).toBe(false);
+    expect(effects.runs.some((run) => isGh(run, 'pr', 'ready'))).toBe(false);
+  });
+
   test('the record carries the run cost the comment prices', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 

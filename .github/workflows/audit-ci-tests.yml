@@ -442,7 +442,7 @@ jobs:
               - '.claude/settings.json'
               - '.claude/hooks/block-sensitive-read.sh'
               - '.claude/hooks/lib/reader-operands.sh'
-              - '.claude/hooks/lib/reader-bindings.sh'
+              - '.claude/hooks/lib/sensitive-paths.sh'
               - '.claude/hooks/lib/hook-payload.sh'
               - '.gaia/tests/helpers/hook-registration.sh'
               - '.gaia/scripts/hook-registration-lib.sh'

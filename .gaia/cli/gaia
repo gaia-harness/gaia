@@ -39513,23 +39513,25 @@ var publishVerdict = (context, summary) => {
   }
   const postSummary = (isWithParkBlock, isQuoted = false) => {
     const write = isQuoted ? editSummaryComment : upsertSummaryComment;
-    write(
+    const { isWithheld, text } = scrubForGitHubChecked(
       context,
-      repository,
-      scrubForGitHub(
-        context,
-        renderComment(
-          published,
-          isWithParkBlock ? parkBlock(pr, stopping, {
-            isAcceptUnavailable: published.isAcceptUnavailable,
-            isDefused: true,
-            reason: published.reason,
-            rerunFlag: rerunFlag(published)
-          }) : [],
-          isWithParkBlock || isQuoted ? stopping : []
-        )
+      renderComment(
+        published,
+        isWithParkBlock ? parkBlock(pr, stopping, {
+          isAcceptUnavailable: published.isAcceptUnavailable,
+          isDefused: true,
+          reason: published.reason,
+          rerunFlag: rerunFlag(published)
+        }) : [],
+        isWithParkBlock || isQuoted ? stopping : []
       )
     );
+    write(context, repository, text);
+    if (isWithheld && isClean) {
+      throw new Error(
+        "the summary comment could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again"
+      );
+    }
   };
   postSummary(published.verdict === "parked" && !published.isUnattended);
   appendEvent(effects, auditFolder, {

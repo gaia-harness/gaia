@@ -4,21 +4,19 @@
 # Sourced by .claude/hooks/block-sensitive-read.sh. Does no work at source time.
 #
 # The guard asks one question of a Bash command segment, "which tokens in it
-# name or select a file that a reader will open?", and applies its path
-# predicates to the answer. This library owns the question; the hook owns its
-# answers. Splitting it this way keeps the grep arm below, the only part that
-# needs real argument grammar, separate from the predicates.
+# name or select a file that a reader will open?", and applies the path
+# predicates in lib/sensitive-paths.sh to the answer. This library owns the
+# question; the predicates own its answers. Splitting it this way keeps the
+# grep arm below, the only part that needs real argument grammar, separate from
+# the predicates.
 #
 #   gaia_reader_operands <segment-text>
 #
 # Prints, one per line, every token in one already-split command segment that a
 # recognized reader would open. Prints nothing when the segment's command word
-# is not a reader and the segment carries no read redirect. Call
-# gaia_reader_bind_variables <command-text> (lib/reader-bindings.sh) first: an
-# operand holding a bare `$NAME` or `${NAME}` reference to a variable the
-# command binds is followed by GAIA_READER_BOUND_READ. Callers split the full
-# command into segments themselves, because the bare-env dump judgement belongs
-# to block-sensitive-read.sh, not this library.
+# is not a reader and the segment carries no read redirect. Callers split the
+# full command into segments themselves, because the bare-env dump judgement
+# belongs to block-sensitive-read.sh, not this library.
 #
 # WHY grep NEEDS ITS OWN ARM. In `grep PATTERN FILE` the first operand is a
 # pattern, not a path. The blanket "every token is a candidate" treatment the
@@ -104,10 +102,11 @@ _GAIA_RO_LONG_SELECT='--include --glob --iglob'
 _GAIA_RO_LONG_DISCARD='--regexp --file --exclude-from --ignore-file --max-count --after-context --before-context --context --binary-files --devices --directories --label --exclude --exclude-dir --group-separator --colors --type --type-not --type-add --replace --pre --sort --sortr --context-separator --path-separator --field-match-separator --encoding --engine --dfa-size-limit --regex-size-limit --max-columns --max-depth --max-filesize --threads'
 
 # Strip one matching pair of surrounding quotes from a token. PUBLIC, under the
-# gaia_reader_ prefix: the hook calls it for the tokens it reads straight off
-# the payload, so a token reaches the predicate in the same shape whichever arm
-# produced it. It is one definition so a correction here (escaped quotes, a backtick pair,
-# nesting) reaches every caller.
+# gaia_reader_ prefix: the path predicates in lib/sensitive-paths.sh call it for
+# the tokens the hook reads straight off the payload, so a token reaches the
+# predicate in the same shape whichever arm produced it. It is one definition
+# so a correction here (escaped quotes, a backtick pair, nesting) reaches every
+# caller.
 gaia_reader_strip_quotes() {
   local token="$1"
   case "$token" in
@@ -131,14 +130,7 @@ _gaia_ro_in_list() {
 _gaia_ro_emit() {
   local operand
   operand=$(gaia_reader_strip_quotes "$1")
-  [ -n "$operand" ] || return 0
-  printf '%s\n' "$operand"
-  # `write` marks a redirect target: its path is still judged, but a bound
-  # variable there is written, not read.
-  [ "${2:-}" != 'write' ] || return 0
-  case "$operand" in
-    *'$'*) _gaia_ro_emit_bound "$operand" ;;
-  esac
+  if [ -n "$operand" ]; then printf '%s\n' "$operand"; fi
 }
 
 # A redirect token, alone or glued to its target. A write (`>`, `>>`, `>|`,
@@ -151,8 +143,8 @@ _gaia_ro_redirect_pending=''
 
 # Take one token of a reader's operand walk if it is a redirect or the target
 # of one; return 1 to leave it to the walk. A write target is still judged by
-# path, but never as a read through a variable; stdin text is not judged. Reset
-# _gaia_ro_redirect_pending before each walk.
+# path; stdin text is not judged. Reset _gaia_ro_redirect_pending before each
+# walk.
 _gaia_ro_take_redirect() {
   local token="$1" kind target
   if [ -n "$_gaia_ro_redirect_pending" ]; then
@@ -168,7 +160,7 @@ _gaia_ro_take_redirect() {
   if [ -z "$target" ]; then
     _gaia_ro_redirect_pending=$kind
   elif [ "$kind" = 'write' ]; then
-    _gaia_ro_emit "$target" write
+    _gaia_ro_emit "$target"
   else
     # The shell ends a stdin word at the next redirect (`<<<x<.env` reads
     # .env), so the walk reads on from there.

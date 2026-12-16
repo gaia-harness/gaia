@@ -163,15 +163,14 @@ run_settings_row() {
   assert_denied_by_json
 }
 
-# --- Bash: shell control structures and bound variables ---
+# --- Bash: shell control structures and variables ---
 #
 # A segment opening with a shell reserved word (a loop or conditional keyword,
 # a group's `{`, `!`, `time`) runs the command after it, so that command is
-# judged as if it opened the segment. A read through a variable the same
-# command binds, by a for-loop word list or a plain assignment, is denied
-# whatever words it holds.
+# judged as if it opened the segment. A variable's value is never resolved: a
+# read through one is judged on the reference's text alone.
 # bats test_tags=protected
-@test "a read inside a shell control structure or through a bound variable is denied" {
+@test "a read inside a shell control structure is denied" {
   local row
   # shellcheck disable=SC2016
   for row in \
@@ -187,59 +186,44 @@ run_settings_row() {
     "Bash|deny|time cat .env" \
     "Bash|deny|time -p cat .env" \
     "Bash|deny|while true; do printenv; done" \
-    'Bash|deny|for f in .env.local; do cat "$f"; done' \
-    'Bash|deny|for f in a.txt .env.production; do cat ${f}; done' \
-    'Bash|deny|for f in .env; do cat "config/$f"; done' \
-    'Bash|deny|for f in a.key; do cat $f; done' \
-    'Bash|deny|for f in *.pem; do head -1 "$f"; done' \
-    'Bash|deny|f=.env.local; cat "$f"' \
-    'Bash|deny|export f=.env.local; cat "$f"' \
-    'Bash|deny|f=README.md; f=.env; cat $f' \
-    'Bash|deny|for f in a.txt .env.local; do :; done; cat "$f"' \
-    'Bash|deny|for f in .env; do while true; do cat "$f"; done; done' \
-    "Bash|deny|f=''; cat .env\$f" \
-    "Bash|deny|for s in ''; do cat .env\$s; done" \
-    'Bash|deny|f=deploy.key; cat "$f"' \
-    'Bash|deny|for f in a.txt b.txt; do cat "$f"; done' \
-    'Bash|deny|f=README.md; cat "$f"'; do
+    "Bash|deny|for f in a.txt; do head -1 certs/dev.key; done" \
+    "Bash|deny|for f in a.txt; do while true; do cat .env; done; done"; do
     run_verdict_row "$row" || return 1
   done
 }
 
 @test "a loop whose word list and body sit on their own lines is judged the same" {
-  # shellcheck disable=SC2016
-  run_hook_bash "$(printf 'for f in .env.local\ndo\n  cat "$f"\ndone')"
+  run_hook_bash "$(printf 'for f in a.txt\ndo\n  cat .env.local\ndone')"
   assert_denied_by_json
 }
 
 # A bash 3.2 hook that dies is a non-blocking error, so a long run of
-# assignments must still end in a deny. Claude Code runs hooks under the first
-# bash on PATH; a stock macOS /bin/bash is 3.2, so the second leg runs there
-# and is skipped where /bin/bash is not bash 3 (CI's Linux runners).
-@test "a read through one of 300 assigned variables is denied with its own reason" {
+# assignments ahead of a read must still end in a deny. Claude Code runs hooks
+# under the first bash on PATH; a stock macOS /bin/bash is 3.2, so the second
+# leg runs there and is skipped where /bin/bash is not bash 3 (CI's Linux
+# runners).
+@test "a read after 300 assignments is denied" {
   local command='true' index json
   for index in $(seq 1 300); do command="$command; v$index=src/file$index.ts"; done
-  # shellcheck disable=SC2016
-  command="$command; cat \"\$v1\""
+  command="$command; cat .env.local"
   run_hook_bash "$command"
   assert_denied_by_json
-  grep -qF -- 'reads through a shell variable that the same command sets' <<<"$output" || return 1
 
   # shellcheck disable=SC2016 # expanded by the bash being probed
   [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"' 2>/dev/null)" = 3 ] || skip '/bin/bash is not bash 3'
   json=$(jq -n --arg command "$command" '{tool_name: "Bash", tool_input: {command: $command}}')
   run /bin/bash -c 'printf %s "$1" | /bin/bash "$2"' _ "$json" "$HOOK_ABSOLUTE_PATH"
   assert_denied_by_json
-  grep -qF -- 'reads through a shell variable that the same command sets' <<<"$output"
 }
 
-@test "a control structure or bound variable that reads an ordinary file, or nothing, is allowed" {
+@test "a control structure or variable that reads an ordinary file, or nothing, is allowed" {
   local row
   # shellcheck disable=SC2016
   for row in \
     'Bash|allow|cat a.txt b.txt' \
+    'Bash|allow|for f in a.txt b.txt; do cat "$f"; done' \
+    'Bash|allow|f=README.md; cat "$f"' \
     'Bash|allow|for f in .env.local; do echo "$f"; done' \
-    'Bash|allow|for file in a.txt; do cat "$files"; done' \
     'Bash|allow|f=.env.local; grep "$f" .gitignore' \
     "Bash|allow|if grep -q x README.md; then cat notes.txt; else echo no; fi" \
     'Bash|allow|while read -r line; do echo "$line"; done < notes.txt' \
@@ -256,7 +240,20 @@ run_settings_row() {
   done
 }
 
-@test "a write redirect to a bound variable is allowed" {
+# Commands a shipped skill runs through a variable: a quoted grep pattern with a
+# space, awk's own -v assignment, and a mktemp path read back.
+@test "shipped skill commands that read through a variable are allowed" {
+  local command
+  # shellcheck disable=SC2016
+  for command in \
+    "for context in 'Vitest and Playwright' 'Value sets'; do grep -qxF \"    name: \$context\" .github/workflows/tests.yml && printf '%s\\n' \"\$context\"; done" \
+    'default_branch=main; git worktree list --porcelain | awk -v held_line="branch refs/heads/$default_branch" '\''/^worktree / { n++ } n > 1 && $0 == held_line { held = 1 } END { exit !held }'\''' \
+    "labels_sync_err=\"\$(mktemp)\"; labels_sync_json=\"\$(.gaia/cli/gaia labels sync --json 2>\"\$labels_sync_err\")\" || labels_sync_json=''; if [ -z \"\$labels_sync_json\" ]; then LABELS_STATE=nonzero; elif grep -q '^labels-sync: degraded' \"\$labels_sync_err\"; then LABELS_STATE=degraded; fi"; do
+    run_verdict_row "Bash|allow|$command" || return 1
+  done
+}
+
+@test "a write redirect to a variable is allowed" {
   local operator
   # shellcheck disable=SC2016
   for operator in '> ' '>'; do
@@ -266,15 +263,7 @@ run_settings_row() {
 }
 
 # bats test_tags=protected
-@test "a bound-variable read beside a write redirect is denied, and a write target's path is still judged" {
-  local command
-  # shellcheck disable=SC2016
-  for command in 'f=x; cat "$f"' 'f=x; cat a > "$f" "$f"'; do
-    run_hook_bash "$command"
-    assert_denied_by_json || { echo "case $command: $output"; return 1; }
-    grep -qF -- 'reads through a shell variable that the same command sets' <<<"$output" || return 1
-  done
-  # A literal dotenv or secret write target: every operator, spaced and glued.
+@test "a write redirect's target path is still judged" {
   local operator space target
   for target in .env certs/server.key; do
     for operator in '>' '>>' '>|' '&>' '&>>' '>&' '1>' '2>' '2>>'; do
@@ -291,7 +280,7 @@ run_settings_row() {
 }
 
 # bats test_tags=protected
-@test "a write redirect target holding a bound variable is allowed while a reader operand holding one is denied" {
+@test "a write redirect target holding a variable is allowed while a reader operand beside a redirect is still judged" {
   local command
   # shellcheck disable=SC2016
   for command in \
@@ -326,44 +315,30 @@ run_settings_row() {
     "$(printf 'f=$(mktemp); cat >"$f" <<'\''EOF'\''\nbody\nEOF\ngh pr comment 1 --body-file "$f"')"; do
     run_verdict_row "Bash|allow|$command" || return 1
   done
-  # shellcheck disable=SC2016
   for command in \
-    'f=x; cat "$f"' \
-    'f=x; cat $f' \
-    'f=x; cat ${f}' \
-    'f=x; cat "config/$f"' \
-    'f=x; head -1 "$f"' \
-    'f=x; tail -1 "$f"' \
-    'f=x; cat < "$f"' \
-    'f=x; cat "$f" > out.txt' \
-    'f=x; cat "$f" >out.txt' \
-    'f=x; cat "$f" >> out.txt' \
-    'f=x; cat "$f" 2>/dev/null' \
-    'f=x; cat "$f" 2>&1' \
-    'f=x; cat "$f" > "$f"' \
-    'f=x; cat a > "$f" "$f"' \
-    'f=x; cat a >"$f" "$f"' \
-    'f=x; cat > out.txt "$f"' \
-    'f=x; cat >out.txt "$f"' \
-    'f=x; cat >| out.txt "$f"' \
-    'f=x; cat &> out.txt "$f"' \
-    'f=x; cat &>> out.txt "$f"' \
-    'f=x; cat >& out.txt "$f"' \
-    'f=x; grep TODO "$f" > out.txt' \
-    'f=x; grep TODO < "$f"' \
-    'f=x; rg TODO "$f" 2>/dev/null' \
-    'for f in a.txt b.txt; do cat "$f" > out.txt; done'; do
-    run_hook_bash "$command"
-    assert_denied_by_json || { echo "case $command: $output"; return 1; }
-    grep -qF -- 'reads through a shell variable that the same command sets' <<<"$output" || { echo "case $command: wrong reason: $output"; return 1; }
+    'cat < .env' \
+    'cat .env > out.txt' \
+    'cat .env >out.txt' \
+    'cat .env >> out.txt' \
+    'cat .env 2>/dev/null' \
+    'cat .env 2>&1' \
+    'cat a > out.txt .env' \
+    'cat a >out.txt .env' \
+    'cat > out.txt .env' \
+    'cat >out.txt .env' \
+    'cat >| out.txt .env' \
+    'cat &> out.txt .env' \
+    'cat &>> out.txt .env' \
+    'cat >& out.txt .env' \
+    'grep TODO .env > out.txt' \
+    'grep TODO < .env' \
+    'rg TODO .env 2>/dev/null' \
+    'for f in a.txt b.txt; do cat .env > out.txt; done'; do
+    run_verdict_row "Bash|deny|$command" || return 1
   done
-  # A write target is exempt from the bound-variable deny only: its path is
-  # still judged.
-  run_verdict_row 'Bash|deny|cat notes.txt > .env' || return 1
-  run_verdict_row 'Bash|deny|cat notes.txt >.env'
 }
 
-@test "a here-string or heredoc word holding a bound variable is stdin text, not a read" {
+@test "a here-string or heredoc word is stdin text, not a read" {
   local command
   # shellcheck disable=SC2016
   for command in \
@@ -371,7 +346,8 @@ run_settings_row() {
     'out=$(git status); grep -q clean <<<"$out"' \
     'out=$(git status); cat <<< "$out"' \
     'list=$(ls); while read -r f; do echo "$f"; done <<< "$list"' \
-    'out=$(git status); rg -q clean <<< $out'; do
+    'out=$(git status); rg -q clean <<< $out' \
+    'cat <<< .env'; do
     run_verdict_row "Bash|allow|$command" || return 1
   done
   # A file named beside the here-string, or read by a redirect the shell ends
@@ -379,9 +355,7 @@ run_settings_row() {
   run_verdict_row 'Bash|deny|cat .env <<< x' || return 1
   run_verdict_row 'Bash|deny|cat <<<x<.env' || return 1
   run_verdict_row 'Bash|deny|grep foo <<< x<.env' || return 1
-  run_verdict_row 'Bash|deny|cat <<EOFX<.env' || return 1
-  # shellcheck disable=SC2016
-  run_verdict_row 'Bash|deny|out=x; cat "$out" <<< y'
+  run_verdict_row 'Bash|deny|cat <<EOFX<.env'
 }
 
 # --- Bash: heredoc bodies and the dump reason ---
@@ -674,7 +648,7 @@ run_settings_row() {
 # session's own calls; it refuses with exit 2.
 @test "a missing reader-operands or hook-payload library denies rather than allows" {
   local label command_line scratch_directory json
-  local reader_operands_message='BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh or lib/reader-bindings.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore both files in .claude/hooks/lib/ to clear it.'
+  local reader_operands_message='BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh or lib/sensitive-paths.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore both files in .claude/hooks/lib/ to clear it.'
   for label in reader-operands-dotenv reader-operands-secret-path; do
     case "$label" in
       reader-operands-dotenv) command_line='cat .env.local' ;;
@@ -697,19 +671,19 @@ run_settings_row() {
   grep -qF -- 'cannot load lib/hook-payload.sh' <<<"$output" || { echo "case hook-payload-dotenv: no load reason"; return 1; }
 }
 
-# A scratch copy of the hooks directory with lib/reader-bindings.sh removed, for
+# A scratch copy of the hooks directory with lib/sensitive-paths.sh removed, for
 # the same reason as above: the real library is never hidden from live calls.
-@test "a missing reader-bindings library denies rather than allows" {
+@test "a missing sensitive-paths library denies rather than allows" {
   local scratch_directory json
-  scratch_directory="$BATS_TEST_TMPDIR/no-bindings-lib"
+  scratch_directory="$BATS_TEST_TMPDIR/no-sensitive-paths-lib"
   mkdir -p "$scratch_directory"
   cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
-  rm -f "$scratch_directory/lib/reader-bindings.sh"
+  rm -f "$scratch_directory/lib/sensitive-paths.sh"
   cp "$HOOK_ABSOLUTE_PATH" "$scratch_directory/"
   json=$(jq -n --arg command 'cat README.md' '{tool_name: "Bash", tool_input: {command: $command}}')
   invoke_hook "$json" "$scratch_directory/block-sensitive-read.sh"
   [ "$status" -eq 0 ]
-  grep -qF -- 'could not load lib/reader-operands.sh or lib/reader-bindings.sh' <<<"$output"
+  grep -qF -- 'could not load lib/reader-operands.sh or lib/sensitive-paths.sh' <<<"$output"
 }
 
 # --- The sandbox tier the removed Read() rules used to carry ---
