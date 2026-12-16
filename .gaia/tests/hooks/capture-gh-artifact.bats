@@ -485,8 +485,8 @@ SPELLINGS
     || { echo "case earlier-flag: ledger is $(cat "$(edge_file)")"; return 1; }
 }
 
-# The top-level read does not enter a substitution, so a create there is placed
-# neither by another gh command beside it nor by its own prefix flag.
+# The top-level read does not enter a substitution, so a create there must not
+# be dropped for the gh command beside it, and its prefix flag must still be read.
 @test "a create inside a substitution records beside another gh command, and not when its prefix flag names another repository" {
   local create_command
   build_repo
