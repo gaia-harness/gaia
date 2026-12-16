@@ -320,8 +320,9 @@ export const runGate = async (
 
 /**
  * The fix tier, with `manifestStep` building its release manifest step in the
- * maintainer repository, and `newFiles`, the paths the fix's commit stages,
- * marked intent-to-add while it runs when they are untracked.
+ * maintainer repository, and `newFiles`, the pathspecs the fix's commit stages,
+ * with the untracked files they name marked intent-to-add while it runs; throws
+ * when the marks cannot come off.
  */
 export const runFixGate = async (
   context: FlowContext,

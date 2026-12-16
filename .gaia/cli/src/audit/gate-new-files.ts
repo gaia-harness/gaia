@@ -23,7 +23,7 @@ const logFailure = (
 // same pathspec rules rather than matching them as strings: a declared
 // directory, `./` path or glob marks what the commit stages. An untracked file
 // outside them stays unmarked, since the commit leaves it out. When git cannot
-// list or mark them, the checks run as blind to them as before.
+// list or mark them, the checks run without the marks.
 const markNewFiles = (
   context: GitContext,
   newFiles: readonly string[]
