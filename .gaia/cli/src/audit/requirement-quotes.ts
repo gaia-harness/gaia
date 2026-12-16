@@ -141,9 +141,9 @@ type Word = {end: number; start: number};
 
 // Folded text is decomposed, and word segmentation misreads a voiced kana
 // split from its mark, so it reads a copy composed one grapheme cluster at a
-// time. A cluster composing leaves only its edges mapped back, where a word
-// can end; one left as it is maps whole, since a word can end inside one that
-// joins a following space (an Arabic number sign).
+// time. A cluster left as it is maps every offset back, since a word can end
+// inside one that joins a following space (an Arabic number sign); one that
+// composes maps back only its edges, so a word ending inside it is lost.
 const words = (folded: string): Word[] => {
   const foldedOffsets = new Map<number, number>();
   let composed = '';
