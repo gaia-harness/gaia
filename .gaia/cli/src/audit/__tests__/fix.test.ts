@@ -578,7 +578,7 @@ const runWith = async (
 };
 
 describe('the fixer dispositions', () => {
-  test("hands the fixer a finding's earlier decline and dispute notes with its failure mode", async () => {
+  test("hands the fixer a finding's earlier decline and dispute notes apart from its failure mode", async () => {
     const world = newWorld();
     const effects = worldEffects(world);
     const {call} = scriptedCalls([fixer(world, effects)]);
@@ -596,10 +596,14 @@ describe('the fixer dispositions', () => {
 
     expect(
       JSON.parse(effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? '')
-        .entries[0].failure_mode
-    ).toBe(
-      'an empty list throws\nEarlier fixer notes: cannot_fix: needs a schema change; dispute: polish; brief: none'
-    );
+        .entries[0]
+    ).toMatchObject({
+      earlier_notes: [
+        'cannot_fix: needs a schema change',
+        'dispute: polish; brief: none',
+      ],
+      failure_mode: 'an empty list throws',
+    });
   });
 
   // Only prose findings reach the fixer as Minors; the rest are recorded.

@@ -33707,10 +33707,9 @@ ${readPrompt(context, name.slice(0, -".md".length), { ROOT: context.root })}`
 };
 
 // src/audit/fix-dispositions.ts
-var failureMode = ({ failureScenario, notes }) => {
+var earlierNotes = ({ notes }) => {
   const earlier = notes.filter(isFixerNote);
-  const suffix = earlier.length === 0 ? "" : `Earlier fixer notes: ${earlier.join("; ")}`;
-  return [failureScenario, suffix].filter(Boolean).join("\n");
+  return earlier.length === 0 ? {} : { earlier_notes: earlier };
 };
 var writeDispositions = (context, file2, {
   findings,
@@ -33723,7 +33722,8 @@ var writeDispositions = (context, file2, {
       entries: findings.map((finding) => ({
         direction: finding.direction ?? "",
         disposition: "fix",
-        failure_mode: failureMode(finding),
+        ...earlierNotes(finding),
+        failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),
         line: finding.line ?? 0,
         member: "code-review",

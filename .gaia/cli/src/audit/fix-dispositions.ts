@@ -4,14 +4,14 @@ import {sha256} from './fix-session.js';
 import type {Finding, FlowContext} from './state.js';
 import {isFixerNote} from './state.js';
 
-// A finding's failure mode, with the notes of any earlier fixer that declined
-// or disputed it, so a retry knows why the last attempt stopped.
-const failureMode = ({failureScenario, notes}: Finding): string => {
+// The notes of an earlier fixer that declined, disputed or called a finding
+// polish, so a retry knows why the last attempt stopped. They get their own
+// field because the fix verifier licenses removing a test file that any other
+// entry field names, and a fixer's own words must not license that.
+const earlierNotes = ({notes}: Finding): {earlier_notes?: string[]} => {
   const earlier = notes.filter(isFixerNote);
-  const suffix =
-    earlier.length === 0 ? '' : `Earlier fixer notes: ${earlier.join('; ')}`;
 
-  return [failureScenario, suffix].filter(Boolean).join('\n');
+  return earlier.length === 0 ? {} : {earlier_notes: earlier};
 };
 
 /** Writes one `fix` entry per finding and returns the file's digest. */
@@ -30,7 +30,8 @@ export const writeDispositions = (
       entries: findings.map((finding) => ({
         direction: finding.direction ?? '',
         disposition: 'fix',
-        failure_mode: failureMode(finding),
+        ...earlierNotes(finding),
+        failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),
         line: finding.line ?? 0,
         member: 'code-review',

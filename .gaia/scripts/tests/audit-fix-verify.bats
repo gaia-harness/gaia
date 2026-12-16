@@ -1079,6 +1079,21 @@ assert_passes() {
   done
 }
 
+# bats test_tags=protected
+@test "lost tests: an earlier fixer's notes naming the test file do not license removing or skipping it" {
+  local entries
+  entries=$(default_entries | jq -c '.[0].earlier_notes = ["cannot_fix: would need to drop the stale case in thing.test.ts"]')
+  seed_test_file "$entries"
+  rm "$REPO/$TEST_FILE"
+  check_with_test_file
+  assert_fail_kind test-deleted "$TEST_FILE" || return 1
+  reset_case
+  seed_test_file "$entries"
+  printf '%s\n' "it.only('x', () => {});" >>"$REPO/$TEST_FILE"
+  check_with_test_file
+  assert_fail_kind test-disabled "$TEST_FILE: "
+}
+
 @test "lost tests: an entry that is not marked fix does not license the removal" {
   seed_test_file "$(default_entries | jq -c '.[2].title = "delete thing.test.ts"')"
   rm "$REPO/$TEST_FILE"
