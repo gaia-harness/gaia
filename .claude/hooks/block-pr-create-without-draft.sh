@@ -72,9 +72,6 @@ repository_root="$(cd "$_hook_library_directory/../../.." 2>/dev/null && pwd)" |
 "${BASH:-bash}" -n "$_hook_library_directory/verb-arming.sh" 2>/dev/null && . "$_hook_library_directory/verb-arming.sh" 2>/dev/null
 type gaia_verb_armed >/dev/null 2>&1 || exit 0
 
-# shellcheck source=/dev/null
-"${BASH:-bash}" -n "$repository_root/.gaia/scripts/gh-artifact-lib.sh" 2>/dev/null && . "$repository_root/.gaia/scripts/gh-artifact-lib.sh" 2>/dev/null
-
 verb_pattern='gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)'
 if gaia_verb_armed "$verb_pattern" 'gh pr create' "$command_text"; then
   :
@@ -95,6 +92,9 @@ scan_text="$command_text"
 case "${GAIA_VERB_ARM_KIND:-}" in
   start | sep) [ -n "${GAIA_VERB_ARM_VIEW:-}" ] && scan_text="$GAIA_VERB_ARM_VIEW" ;;
 esac
+
+# shellcheck source=/dev/null
+"${BASH:-bash}" -n "$repository_root/.gaia/scripts/gh-artifact-lib.sh" 2>/dev/null && . "$repository_root/.gaia/scripts/gh-artifact-lib.sh" 2>/dev/null
 
 origin_repository=""
 origin_read=0

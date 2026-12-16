@@ -423,6 +423,7 @@ const runHeadFallback = (options: {
 
   return {
     body: effects.files.get(`${FOLDER}/pr-body.md`) ?? '',
+    headBranchView: effects.runs.find(isHeadBranchView),
     readouts: effects.runs.filter(isUsage),
   };
 };
@@ -441,11 +442,14 @@ describe('replaceBuildCost when no edge or merge row resolves a branch', () => {
   });
 
   test('never reads the head branch of a fork', () => {
-    const {body, readouts} = runHeadFallback({
+    const {body, headBranchView, readouts} = runHeadFallback({
       headBranch: '',
       headUsage: ok(),
     });
 
+    expect(headBranchView?.args).toContain(
+      'if .isCrossRepository then "" else .headRefName end'
+    );
     expect(readouts).toHaveLength(1);
     expect(body).toContain('the usage ledger holds no record');
   });

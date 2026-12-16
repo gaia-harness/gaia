@@ -157,6 +157,11 @@ reset_ledger() {
   run --separate-stderr run_usage pr 9999 --branch feat/never-seen --line
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+  # The audit reads this exact line as "no record" rather than a failed readout.
+  run --separate-stderr run_usage pr 9999 --branch main --line
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$stderr" = "usage pr: --branch names no feature branch" ]
 }
 
 # ---------- UAT-025 markers ----------
