@@ -242,6 +242,88 @@ describe('the fix gate release manifest step, on the real CLI', () => {
     expect(gate.log).toContain('printed no drift report');
   });
 
+  test('on a manifest that already drifted, the repair copies only the entry the fix needs', async () => {
+    const {context, session} = setup();
+
+    write(context.root, 'app/old.ts', 'export {};\n');
+    git(context.root, 'add', '-A');
+    git(context.root, 'commit', '-q', '-m', 'unanswered');
+    session.manifestBaseline = await readManifestBaseline(context);
+    write(context.root, 'app/new.ts', 'export {};\n');
+    declare(session, ['app/new.ts']);
+
+    const first = await gatePass(session, 'gate-1');
+
+    expect(first.isPassing).toBe(false);
+
+    // The fixer's repair: copy the new file's entry from the printed manifest.
+    const command = first.log
+      .split('\n')
+      .find((line) => line.trim().startsWith('GIT_INDEX_FILE='))
+      ?.trim();
+
+    expect(command).toMatch(/--stdout$/);
+
+    const expected = JSON.parse(
+      execFileSync('bash', ['-c', command ?? ''], {
+        cwd: context.root,
+        encoding: 'utf8',
+      })
+    ) as {files: Record<string, unknown>};
+    const manifestFile = path.join(context.root, MANIFEST);
+    const manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) as {
+      files: Record<string, unknown>;
+    };
+
+    manifest.files['app/new.ts'] = expected.files['app/new.ts'];
+    writeFileSync(manifestFile, `${JSON.stringify(manifest, undefined, 2)}\n`);
+    declare(session, ['app/new.ts', MANIFEST]);
+
+    await expect(gatePass(session, 'gate-2')).resolves.toMatchObject({
+      isPassing: true,
+    });
+    expect(isCompanion(context, MANIFEST)).toBe(true);
+  });
+
+  test('with no round-open report, only drift naming a file the fix stages fails it', async () => {
+    const {context, session} = setup();
+
+    write(context.root, 'app/old.ts', 'export {};\n');
+    git(context.root, 'add', '-A');
+    git(context.root, 'commit', '-q', '-m', 'unanswered');
+    session.manifestBaseline = undefined;
+    write(context.root, 'app/a.ts', 'export const a = 1;\n');
+    declare(session, ['app/a.ts']);
+
+    await expect(gatePass(session, 'gate-1')).resolves.toMatchObject({
+      isPassing: true,
+    });
+
+    write(context.root, 'app/new.ts', 'export {};\n');
+    declare(session, ['app/a.ts', 'app/new.ts']);
+
+    const second = await gatePass(session, 'gate-2');
+
+    expect(second.isPassing).toBe(false);
+    expect(second.log).toContain('app/new.ts');
+    expect(second.log).not.toMatch(/drift the fix made:[^=]*app\/old\.ts/);
+  });
+
+  test('a check that printed no report when the round opened either passes the fix', async () => {
+    const {context, session} = setup();
+
+    write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
+    session.manifestBaseline = await readManifestBaseline(context);
+    write(context.root, 'app/a.ts', 'export const a = 1;\n');
+    declare(session, ['app/a.ts']);
+
+    const gate = await gatePass(session, 'gate-1');
+
+    expect(session.manifestBaseline).toBeUndefined();
+    expect(gate.isPassing).toBe(true);
+    expect(gate.log).toContain('as it did when the round opened');
+  });
+
   test('an index copy that cannot be staged abandons the fix', () => {
     const {session} = setup();
 

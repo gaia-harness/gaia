@@ -34670,8 +34670,16 @@ var readManifestBaseline = async (context) => driftItems(
     ...CHECK_ARGS
   ])
 );
-var repairNote = (root, indexFile) => {
+var repairNote = (root, indexFile, hasEarlierDrift) => {
   const command = `GIT_INDEX_FILE=${indexFile} node ${path43.join(root, MANIFEST_CLI)} release manifest`;
+  if (hasEarlierDrift) {
+    return [
+      "The manifest already drifted when the round opened, so do not regenerate it. Print the manifest the check expects with",
+      `  ${command} --allow-undecided --stdout`,
+      "and copy into .gaia/manifest.json only the entry of each file the fix adds whose neighbours ship; for a shipped file the fix deletes, remove its entry. Leave every other entry as it is.",
+      "Then list .gaia/manifest.json in changed_paths."
+    ].join("\n");
+  }
   return [
     "To repair: for a file the fix adds whose neighbours ship, run",
     `  ${command} --ship <path>`,
@@ -34679,6 +34687,9 @@ var repairNote = (root, indexFile) => {
     "Then list .gaia/manifest.json in changed_paths."
   ].join("\n");
 };
+var namesAny = (item, files) => files.some(
+  (file2) => item.includes(`"file":${JSON.stringify(file2)}`) || item.endsWith(` ${file2}`)
+);
 var releaseManifestStep = (session) => {
   const { context, folder, manifestBaseline } = session;
   const indexFile = path43.join(folder, "index-gate");
@@ -34699,23 +34710,25 @@ var releaseManifestStep = (session) => {
     judge: (result) => {
       const staged = driftItems(result);
       if (staged === void 0) {
-        return { isFailing: true, log: "the check printed no drift report\n" };
+        return manifestBaseline === void 0 ? {
+          isFailing: false,
+          log: "the check printed no drift report, as it did when the round opened\n"
+        } : { isFailing: true, log: "the check printed no drift report\n" };
       }
       const made = [...staged].filter(
-        (item) => manifestBaseline?.has(item) !== true
+        (item) => manifestBaseline === void 0 ? namesAny(item, stagePaths) : !manifestBaseline.has(item)
       );
       if (made.length === 0) {
         return {
           isFailing: false,
-          log: staged.size === 0 ? "" : "every drift reported was there when the round opened\n"
+          log: staged.size === 0 ? "" : "every drift reported was there when the round opened or names no file the fix stages\n"
         };
       }
-      const known = manifestBaseline === void 0 ? "the round-open check gave no report, so all of it counts; " : "";
       return {
         isFailing: true,
-        log: `${known}drift the fix made:
+        log: `drift the fix made:
 ${made.join("\n")}
-${repairNote(context.root, indexFile)}
+${repairNote(context.root, indexFile, manifestBaseline?.size !== 0)}
 `
       };
     },

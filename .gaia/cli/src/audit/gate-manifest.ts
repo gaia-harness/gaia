@@ -4,7 +4,8 @@
  * the real index the check would pass a new shipped file with no answer and
  * CI would fail it instead. The step reads an index copy staged with what the
  * commit would stage, and fails the fix only on drift the check did not
- * already report when the round opened.
+ * already report when the round opened, or, when it gave no report then, on
+ * drift naming a file the commit would stage.
  */
 import {z} from 'zod';
 import path from 'node:path';
@@ -87,8 +88,25 @@ export const readManifestBaseline = async (
 // The repair the fixer runs: the answer command against the same index copy,
 // where its new file is listed. On the real index `--ship` refuses a file git
 // does not track, and the fix verifier refuses a change to the real index.
-const repairNote = (root: string, indexFile: string): string => {
+// Regenerating rewrites every entry, so on a manifest that already drifted it
+// would rewrite the author's drift too, which no fix may change, and `--ship`
+// refuses while another new file has no answer: there the fixer copies only
+// its own entries from the manifest the check expects.
+const repairNote = (
+  root: string,
+  indexFile: string,
+  hasEarlierDrift: boolean
+): string => {
   const command = `GIT_INDEX_FILE=${indexFile} node ${path.join(root, MANIFEST_CLI)} release manifest`;
+
+  if (hasEarlierDrift) {
+    return [
+      'The manifest already drifted when the round opened, so do not regenerate it. Print the manifest the check expects with',
+      `  ${command} --allow-undecided --stdout`,
+      'and copy into .gaia/manifest.json only the entry of each file the fix adds whose neighbours ship; for a shipped file the fix deletes, remove its entry. Leave every other entry as it is.',
+      'Then list .gaia/manifest.json in changed_paths.',
+    ].join('\n');
+  }
 
   return [
     'To repair: for a file the fix adds whose neighbours ship, run',
@@ -97,6 +115,15 @@ const repairNote = (root: string, indexFile: string): string => {
     'Then list .gaia/manifest.json in changed_paths.',
   ].join('\n');
 };
+
+// Whether a drift item names one of `files`: an entry's `file`, or a region's
+// path.
+const namesAny = (item: string, files: readonly string[]): boolean =>
+  files.some(
+    (file) =>
+      item.includes(`"file":${JSON.stringify(file)}`) ||
+      item.endsWith(` ${file}`)
+  );
 
 /**
  * The release manifest step for one gate pass of a fix: it stages the index
@@ -127,11 +154,22 @@ export const releaseManifestStep = (session: FixSession): GateStep => {
       const staged = driftItems(result);
 
       if (staged === undefined) {
-        return {isFailing: true, log: 'the check printed no drift report\n'};
+        // A check that gave no report when the round opened either cannot
+        // read the pull request's own manifest: that gap is not the fix's.
+        return manifestBaseline === undefined ?
+            {
+              isFailing: false,
+              log: 'the check printed no drift report, as it did when the round opened\n',
+            }
+          : {isFailing: true, log: 'the check printed no drift report\n'};
       }
 
-      const made = [...staged].filter(
-        (item) => manifestBaseline?.has(item) !== true
+      // With no round-open report to compare, only drift naming a file the
+      // commit would stage is the fix's.
+      const made = [...staged].filter((item) =>
+        manifestBaseline === undefined ?
+          namesAny(item, stagePaths)
+        : !manifestBaseline.has(item)
       );
 
       if (made.length === 0) {
@@ -140,18 +178,13 @@ export const releaseManifestStep = (session: FixSession): GateStep => {
           log:
             staged.size === 0 ?
               ''
-            : 'every drift reported was there when the round opened\n',
+            : 'every drift reported was there when the round opened or names no file the fix stages\n',
         };
       }
 
-      const known =
-        manifestBaseline === undefined ?
-          'the round-open check gave no report, so all of it counts; '
-        : '';
-
       return {
         isFailing: true,
-        log: `${known}drift the fix made:\n${made.join('\n')}\n${repairNote(context.root, indexFile)}\n`,
+        log: `drift the fix made:\n${made.join('\n')}\n${repairNote(context.root, indexFile, manifestBaseline?.size !== 0)}\n`,
       };
     },
     name: 'release-manifest',
