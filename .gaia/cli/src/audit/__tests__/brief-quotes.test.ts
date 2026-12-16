@@ -644,27 +644,79 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
   });
 
   // The input cuts the source's code points, which folding for the match can
-  // compose (an accent typed as its own code point, a halfwidth voiced kana)
-  // or split with a space (a spacing diaeresis), and a cut can fall inside a
-  // character a reader sees as one.
+  // lengthen (a halfwidth voiced kana) or split with a space (a spacing
+  // diaeresis) and a distiller may compose (an accent typed as its own code
+  // point), and a cut can fall inside a character a reader sees as one.
   test.each([
     ['decomposed accents', 'é'.normalize('NFD').repeat(500)],
-    ['a cut inside an accented letter', `x${'é'.normalize('NFD').repeat(500)}`],
+    ['an accented letter cut in two', `x${'é'.normalize('NFD').repeat(500)}`],
     ['halfwidth voiced kana', 'ｶﾞ'.repeat(500)],
     ['a spacing diaeresis', `${'x'.repeat(10)}¨${'x'.repeat(989)}`],
     ['characters outside the Basic Multilingual Plane', '𠮟'.repeat(1000)],
-    ['a cut inside a joined emoji', `${'x'.repeat(997)}👨‍👩‍👧`],
-  ])('a quote crossing a piece break in %s is kept', async (_name, run) => {
-    // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the spread splits code points, the unit the input cuts its lines in
-    const codePoints = [...`${run}names as typed`];
-    const quote = `${codePoints.slice(0, 1000).join('')}\n${codePoints.slice(1000).join('')}`;
-    const effects = world({prompts: [`${run}names as typed.`]});
+    ['a joined emoji cut in two', `${'x'.repeat(997)}👨‍👩‍👧`],
+  ])(
+    'a quote crossing a piece break in a line with %s is kept',
+    async (_name, run) => {
+      // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the spread splits code points, the unit the input cuts its lines in
+      const codePoints = [...`${run}names as typed`];
+      const quote = `${codePoints.slice(0, 1000).join('')}\n${codePoints.slice(1000).join('')}`;
+      const effects = world({prompts: [`${run}names as typed.`]});
+
+      const brief = await distill(effects, [
+        {id: 'Q1', quote, source: 'prompt', text: 'a'},
+      ]);
+
+      expect(inputOf(effects)).toContain(quote);
+      expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+    }
+  );
+
+  test('a quote ends on a word where its source composes a voiced kana', async () => {
+    const effects = world({
+      prompts: ['データベースのバックアップを毎日実行してください'],
+    });
 
     const brief = await distill(effects, [
-      {id: 'Q1', quote, source: 'prompt', text: 'a'},
+      {
+        id: 'Q1',
+        quote: 'データベースのバックアップを毎日実行して',
+        source: 'prompt',
+        text: 'a',
+      },
     ]);
 
-    expect(inputOf(effects)).toContain(quote);
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+  });
+
+  test('a quote is counted in the words of its composed source', async () => {
+    // Two words; a voiced kana split from its mark would read as a third.
+    const effects = world({prompts: ['本当に必要です。']});
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: '必要です', source: 'prompt', text: 'a'},
+    ]);
+
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q1', reason: 'quote too short'},
+    ]);
+  });
+
+  test('a quote matches a source that types its stacked accents in another order', async () => {
+    // A circumflex letter then a dot below, where the quote copies the one
+    // precomposed letter, whose marks fold in the other order.
+    const typed = String.fromCodePoint(0xea, 0x3_23);
+    const precomposed = String.fromCodePoint(0x1e_c7);
+    const effects = world({prompts: [`Ship vi${typed}t nam support today.`]});
+
+    const brief = await distill(effects, [
+      {
+        id: 'Q1',
+        quote: `vi${precomposed}t nam support`,
+        source: 'prompt',
+        text: 'a',
+      },
+    ]);
+
     expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
   });
 

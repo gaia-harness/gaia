@@ -61,8 +61,8 @@ export const oneLine = (text: string): string =>
 // compose or decompose a character, or change a letter's case; none of those
 // changes what the words say. NFKD, not NFKC: composition joins code points,
 // while decomposition folds each one alone as its text would, but for the
-// order of stacked marks. A code point lowercased alone never gets the final
-// sigma, so both sigmas fold to one.
+// order of stacked marks, which `fold` restores. A code point lowercased
+// alone never gets the final sigma, so both sigmas fold to one.
 const foldCodePoint = (codePoint: string): string =>
   codePoint
     .normalize('NFKD')
@@ -83,8 +83,8 @@ type Folding = {rawOffsets: number[]; runStarts: number[]; text: string};
 
 // One code point at a time, so each folded offset maps back to the raw text,
 // the text whose code points the distiller input cuts: folding can make a run
-// shorter or longer, or put a space inside it (U+00A8 folds to a space and a
-// combining diaeresis), and a cut can fall inside a grapheme cluster.
+// longer or put a space inside it (U+00A8 folds to a space and a combining
+// diaeresis), and a cut can fall inside a grapheme cluster.
 const fold = (text: string): Folding => {
   const folding: Folding = {rawOffsets: [], runStarts: [], text: ''};
   let raw = 0;
@@ -120,6 +120,9 @@ const fold = (text: string): Folding => {
   }
   folding.rawOffsets.push(raw);
   folding.runStarts.push(runStart);
+  // Decomposing decomposed text only puts stacked marks in canonical order,
+  // so the length and every other character's offset hold.
+  folding.text = folding.text.normalize('NFD');
 
   return folding;
 };
@@ -128,11 +131,38 @@ const fold = (text: string): Folding => {
 // spaces between words (Chinese, Japanese, Thai) is counted and bounded too.
 const WORDS = new Intl.Segmenter(undefined, {granularity: 'word'});
 
+const GRAPHEMES = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
+
 /** A folded source text with the offsets where its words start and end. */
 type FoldedText = Folding & {ends: Set<number>; starts: Set<number>};
 
-const words = (text: string): Intl.SegmentData[] =>
-  [...WORDS.segment(text)].filter(({isWordLike}) => isWordLike === true);
+/** A word of a folded text, by its offsets in that text. */
+type Word = {end: number; start: number};
+
+// Folded text is decomposed, and word segmentation misreads a voiced kana
+// split from its mark, so it reads a copy composed one grapheme cluster at a
+// time, whose offsets map back because no word boundary falls in a cluster.
+const words = (folded: string): Word[] => {
+  const foldedOffsets = new Map<number, number>();
+  let composed = '';
+
+  for (const {index, segment} of GRAPHEMES.segment(folded)) {
+    foldedOffsets.set(composed.length, index);
+    composed += segment.normalize('NFC');
+  }
+  foldedOffsets.set(composed.length, folded.length);
+
+  return [...WORDS.segment(composed)].flatMap(
+    ({index, isWordLike, segment}) => {
+      const start = foldedOffsets.get(index);
+      const end = foldedOffsets.get(index + segment.length);
+
+      return isWordLike === true && start !== undefined && end !== undefined ?
+          [{end, start}]
+        : [];
+    }
+  );
+};
 
 const foldedText = (text: string): FoldedText => {
   const folding = fold(text);
@@ -140,8 +170,8 @@ const foldedText = (text: string): FoldedText => {
 
   return {
     ...folding,
-    ends: new Set(found.map(({index, segment}) => index + segment.length)),
-    starts: new Set(found.map(({index}) => index)),
+    ends: new Set(found.map(({end}) => end)),
+    starts: new Set(found.map(({start}) => start)),
   };
 };
 
@@ -197,10 +227,8 @@ const alignedEnd = (
 /** The span of `source` that `quote` aligns to without starting or ending inside a word. */
 const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
   const quoteWords = words(quote);
-  const startsWithWord = quoteWords[0]?.index === 0;
-  const last = quoteWords.at(-1);
-  const endsWithWord =
-    last !== undefined && last.index + last.segment.length === quote.length;
+  const startsWithWord = quoteWords[0]?.start === 0;
+  const endsWithWord = quoteWords.at(-1)?.end === quote.length;
   const first = quote.codePointAt(0);
 
   if (first === undefined) return undefined;

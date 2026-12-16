@@ -29916,17 +29916,34 @@ var fold = (text) => {
   }
   folding.rawOffsets.push(raw);
   folding.runStarts.push(runStart);
+  folding.text = folding.text.normalize("NFD");
   return folding;
 };
 var WORDS = new Intl.Segmenter(void 0, { granularity: "word" });
-var words = (text) => [...WORDS.segment(text)].filter(({ isWordLike }) => isWordLike === true);
+var GRAPHEMES2 = new Intl.Segmenter(void 0, { granularity: "grapheme" });
+var words = (folded) => {
+  const foldedOffsets = /* @__PURE__ */ new Map();
+  let composed = "";
+  for (const { index, segment } of GRAPHEMES2.segment(folded)) {
+    foldedOffsets.set(composed.length, index);
+    composed += segment.normalize("NFC");
+  }
+  foldedOffsets.set(composed.length, folded.length);
+  return [...WORDS.segment(composed)].flatMap(
+    ({ index, isWordLike, segment }) => {
+      const start = foldedOffsets.get(index);
+      const end = foldedOffsets.get(index + segment.length);
+      return isWordLike === true && start !== void 0 && end !== void 0 ? [{ end, start }] : [];
+    }
+  );
+};
 var foldedText = (text) => {
   const folding = fold(text);
   const found = words(folding.text);
   return {
     ...folding,
-    ends: new Set(found.map(({ index, segment }) => index + segment.length)),
-    starts: new Set(found.map(({ index }) => index))
+    ends: new Set(found.map(({ end }) => end)),
+    starts: new Set(found.map(({ start }) => start))
   };
 };
 var canBeCut = (source, at, lastPhantom) => {
@@ -29951,9 +29968,8 @@ var alignedEnd = (source, quote, start) => {
 };
 var wholeSpan = (source, quote) => {
   const quoteWords = words(quote);
-  const startsWithWord = quoteWords[0]?.index === 0;
-  const last = quoteWords.at(-1);
-  const endsWithWord = last !== void 0 && last.index + last.segment.length === quote.length;
+  const startsWithWord = quoteWords[0]?.start === 0;
+  const endsWithWord = quoteWords.at(-1)?.end === quote.length;
   const first = quote.codePointAt(0);
   if (first === void 0) return void 0;
   const firstCharacter = String.fromCodePoint(first);
