@@ -110,7 +110,13 @@ foreign_spellings() {
     "gh pr merge --repo x/y" \
     "gh pr merge --squash --repo x/y" \
     "gh pr merge feat/cur --repo x/y" \
-    "gh pr merge --repo o/r 45" \
+    "gh pr merge --repo o/other 45" \
+    "gh pr merge -R other/r 45" \
+    "gh pr merge -sR x/y 45" \
+    "gh pr merge -R ghe.example.com/o/r 45" \
+    "gh pr merge -R https://gitlab.com/o/r 45" \
+    "gh pr merge -R o/r -R x/y 45" \
+    "gh -R x/y pr merge 45" \
     "gh pr merge --subject 45 --repo x/y" \
     "gh pr merge https://github.com/x/y/pull/45" \
     "gh pr merge https://github.com/x/y/pull/45 --squash"
@@ -128,6 +134,10 @@ run_foreign_spellings() {
   rm -f "$GH_STUB_DIRECTORY/argv.log"
   run_merge $'gh pr merge 45 --body "line one\nline two" --repo x/y'
   assert_nothing_touched
+  # Nor can a merge quoted in an earlier command stand in for the real one.
+  rm -f "$GH_STUB_DIRECTORY/argv.log"
+  run_merge $'gh pr comment 45 --body "plan:\ngh pr merge 45\n" && gh pr merge 77 --repo x/y'
+  assert_nothing_touched
 }
 
 @test "foreign merge spellings are terminal: no read, no block, no row (no origin URL, OPEN PR 12, MERGED PR 12)" {
@@ -142,6 +152,62 @@ run_foreign_spellings() {
   # The same branch with PR 12 MERGED writes no row and no edge.
   gh_view none 12 feat/cur MERGED 2026-09-25T02:00:00Z
   run_foreign_spellings
+}
+
+# A repo flag naming origin is this repository, in every spelling gh accepts.
+@test "a repo flag naming origin records the merge in every spelling" {
+  local home_command expected_rows=0
+  git -C "$REPO" remote add origin https://github.com/o/r.git
+  while IFS= read -r home_command; do
+    run_merge "$home_command"
+    [ "$status" -eq 0 ] || { printf 'failed for: %s\n%s\n' "$home_command" "$output" >&2; return 1; }
+    expected_rows=$((expected_rows + 1))
+    [ "$(merge_rows 45)" -eq "$expected_rows" ] || { printf 'no merge row for: %s\n%s\n' "$home_command" "$output" >&2; return 1; }
+  done <<'SPELLINGS'
+gh pr merge -R o/r 45
+gh pr merge 45 --repo o/r
+gh pr merge --repo=o/r 45
+gh pr merge -Ro/r 45
+gh pr merge -R=o/r 45
+gh pr merge -R O/R 45
+gh pr merge -R "o/r" 45
+gh pr merge -R github.com/o/r 45
+gh pr merge -R https://github.com/o/r 45
+gh pr merge -R https://github.com/o/r.git 45
+gh pr merge -R git@github.com:o/r.git 45
+gh -R o/r pr merge 45
+gh --repo=O/r pr merge 45 --squash
+SPELLINGS
+}
+
+@test "a later command's repo flag after a heredoc body does not stop the merge row" {
+  git -C "$REPO" remote add origin https://github.com/o/r.git
+  run_merge $'gh pr merge 45 --squash --body "$(cat <<\'EOF\'\nsay "hi; then\nEOF\n)" && grep -R TODO app'
+  [ "$status" -eq 0 ]
+  [ "$(merge_rows 45)" -eq 1 ]
+}
+
+@test "a repo flag naming origin is passed on to gh pr view" {
+  git -C "$REPO" remote add origin https://github.com/o/r.git
+  run_merge "gh pr merge -R o/r 45"
+  argv_has '^pr view 45 --repo o/r --json'
+}
+
+# gh resolves a GitHub URL whatever host a proxy origin carries.
+@test "a proxy origin matches on owner/repo, for a flag and for a PR URL" {
+  cp "$GH_STUB_DIRECTORY/view-45.json" "$GH_STUB_DIRECTORY/view.json"
+  git -C "$REPO" remote add origin http://local_proxy@127.0.0.1:8080/git/o/r
+  run_merge "gh pr merge https://github.com/o/r/pull/45"
+  [ "$(merge_rows 45)" -eq 1 ]
+  run_merge "gh pr merge -R github.com/o/r 45"
+  [ "$(merge_rows 45)" -eq 2 ]
+}
+
+# An ssh origin's host can be a config alias, so only its owner/repo is compared.
+@test "a repo flag naming origin's owner/repo resolves under an ssh host alias" {
+  git -C "$REPO" remote add origin git@github-work:o/r.git
+  run_merge "gh pr merge -R https://github.com/o/r 45"
+  [ "$(merge_rows 45)" -eq 1 ]
 }
 
 @test "control: no operand on a feature branch still resolves that branch's PR" {

@@ -49,7 +49,7 @@ build_repo() {
   done
   for copied_file in "$SOURCE_ROOT"/.gaia/scripts/usage*.sh "$SOURCE_ROOT"/.gaia/scripts/token-pricing-lib.sh \
     "$SOURCE_ROOT"/.gaia/scripts/main-root-lib.sh "$SOURCE_ROOT"/.gaia/scripts/context-checkpoint-lib.sh \
-    "$SOURCE_ROOT"/.gaia/scripts/branch-name-lib.sh; do
+    "$SOURCE_ROOT"/.gaia/scripts/branch-name-lib.sh "$SOURCE_ROOT"/.gaia/scripts/gh-repository-lib.sh; do
     cp "$copied_file" "$REPO/.gaia/scripts/"
   done
   cp "$SOURCE_ROOT/.gaia/scripts/with-ledger-lock.sh" "$REPO/.gaia/scripts/"

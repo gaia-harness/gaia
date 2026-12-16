@@ -39049,6 +39049,17 @@ var NOT_ONE_SENTENCE = "usage readout printed something other than one sentence"
 var isOneSentence = (stdout) => !stdout.includes("\n") && stdout.endsWith(".");
 var isUnexpectedFigure = (stdout) => stdout !== "" && !stdout.startsWith(USAGE_INACTIVE_PREFIX) && !isOneSentence(stdout);
 var isReadoutFailed = (usage) => usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr) || isUnexpectedFigure(usage.stdout.trim());
+var BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
+var isNoRecord = (usage) => usage.stdout.trim() === "" && !isReadoutFailed(usage);
+var spendTotal = (view) => {
+  if (view.exitCode !== 0) return void 0;
+  try {
+    const parsed = JSON.parse(view.stdout);
+    return parsed.sum?.total;
+  } catch {
+    return void 0;
+  }
+};
 var buildCostFigure = (usage) => {
   if (usage.exitCode !== 0) return READOUT_FAILED;
   const stdout = usage.stdout.trim();
@@ -39070,6 +39081,45 @@ var logUsageMarkers = (context, usage) => {
     markers: markers.slice(-MARKER_TAIL_CHARACTERS)
   });
 };
+var headBranchUsage = (context, readUsage) => {
+  const { auditFolder, effects, pr } = context;
+  const lookup2 = runBounded(context, GH_TIMEOUT_SECONDS, [
+    "gh",
+    "pr",
+    "view",
+    String(pr),
+    "--json",
+    "headRefName,isCrossRepository",
+    "--jq",
+    'if .isCrossRepository then "" else .headRefName end'
+  ]);
+  if (lookup2.exitCode !== 0) {
+    appendEvent(effects, auditFolder, {
+      error: lookup2.stderr.trim(),
+      exit_code: lookup2.exitCode,
+      kind: "build-cost-head-lookup-failed"
+    });
+    return void 0;
+  }
+  const headBranch = lookup2.stdout.trim();
+  if (headBranch === "") return void 0;
+  const headArguments = ["--branch", headBranch];
+  const headUsage = readUsage(headArguments);
+  if (BRANCH_REFUSED_LINE.test(headUsage.stderr)) return void 0;
+  if (headUsage.exitCode === 0 && isOneSentence(headUsage.stdout.trim())) {
+    const view = readUsage(headArguments, "--json");
+    const total = spendTotal(view);
+    if (total === 0) return void 0;
+    if (total === void 0) {
+      appendEvent(effects, auditFolder, {
+        error: view.stderr.trim(),
+        exit_code: view.exitCode,
+        kind: "build-cost-head-view-failed"
+      });
+    }
+  }
+  return headUsage;
+};
 var replaceBuildCost = (context, calls) => {
   const { auditFolder, effects, machineryRoot, pr } = context;
   const excluded = path59.join(auditFolder, "child-sessions.txt");
@@ -39078,21 +39128,26 @@ var replaceBuildCost = (context, calls) => {
     calls.map((call) => call.sessionId).filter((id) => id !== "").map((id) => `${id}
 `).join("")
   );
-  const usage = runBounded(context, USAGE_TIMEOUT_SECONDS, {
+  const readUsage = (branchArguments, format = "--line") => runBounded(context, USAGE_TIMEOUT_SECONDS, {
     argv: [
       "bash",
       path59.join(machineryRoot, ".gaia/scripts/usage.sh"),
       "pr",
       String(pr),
+      ...branchArguments,
       "--exclude-sessions",
       excluded,
-      "--line"
+      format
     ],
-    // The driver inherits the session id of the session that started it, which
-    // may still be writing its transcript. The readout names no session, so no
-    // copy of usage.sh can flush that one as finished.
+    // The driver inherits the session id of the session that started it,
+    // which may still be writing its transcript. The readout names no
+    // session, so no copy of usage.sh can flush that one as finished.
     env: { ...process.env, CLAUDE_CODE_SESSION_ID: void 0 }
   });
+  let usage = readUsage([]);
+  if (isNoRecord(usage)) {
+    usage = headBranchUsage(context, readUsage) ?? usage;
+  }
   logUsageMarkers(context, usage);
   const figure = buildCostFigure(usage);
   const block3 = `${BUILD_COST_START}

@@ -310,6 +310,12 @@ describe('upsertSummaryComment', () => {
   });
 });
 
+const isHeadBranchView = (call: {args: readonly string[]}): boolean =>
+  call.args.includes('headRefName,isCrossRepository');
+
+const prView = (body: string, call: {args: readonly string[]}) =>
+  ok(isHeadBranchView(call) ? 'feat/head\n' : body);
+
 test('replaceBuildCost excludes the audit children and writes the figure into the body block', () => {
   const effects = fakeEffects({
     onRun: (call) => {
@@ -322,7 +328,7 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
       }
 
       if (isGh(call, 'pr', 'view')) {
-        return ok('Description.\n<!-- gaia-pr-body-head: abc -->\n');
+        return prView('Description.\n<!-- gaia-pr-body-head: abc -->\n', call);
       }
 
       return undefined;
@@ -369,7 +375,7 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
 test('replaceBuildCost reads usage without the starting session id, so it never flushes a live session as finished', () => {
   const effects = fakeEffects({
     onRun: (call) =>
-      isGh(call, 'pr', 'view') ? ok('Description.\n') : undefined,
+      isGh(call, 'pr', 'view') ? prView('Description.\n', call) : undefined,
   });
   const previous = process.env.CLAUDE_CODE_SESSION_ID;
 
@@ -397,7 +403,7 @@ const buildCostBodyFor = (usage: {
     onRun: (call) => {
       if (isUsage(call)) return usage;
 
-      if (isGh(call, 'pr', 'view')) return ok('Description.\n');
+      if (isGh(call, 'pr', 'view')) return prView('Description.\n', call);
 
       return undefined;
     },
@@ -421,6 +427,133 @@ const buildCostEventsFor = (usage: {
 
   return effects.files.get(`${FOLDER}/events.jsonl`) ?? '';
 };
+
+// The readout answers nothing until it is handed the head branch.
+const runHeadFallback = (options: {
+  headBranch: string;
+  headTotal?: number;
+  headUsage: ReturnType<typeof ok>;
+  headView?: ReturnType<typeof ok>;
+}) => {
+  const effects = fakeEffects({
+    onRun: (call) => {
+      if (isUsage(call)) {
+        if (!argvOf(call).includes('--branch')) return ok();
+
+        if (!argvOf(call).includes('--json')) return options.headUsage;
+
+        return (
+          options.headView ??
+          ok(JSON.stringify({sum: {total: options.headTotal ?? 1_000_000}}))
+        );
+      }
+
+      if (isGh(call, 'pr', 'view')) {
+        return ok(
+          isHeadBranchView(call) ? options.headBranch : 'Description.\n'
+        );
+      }
+
+      return undefined;
+    },
+  });
+
+  replaceBuildCost(contextFor(effects), []);
+
+  return {
+    body: effects.files.get(`${FOLDER}/pr-body.md`) ?? '',
+    events: effects.files.get(`${FOLDER}/events.jsonl`) ?? '',
+    headBranchView: effects.runs.find(isHeadBranchView),
+    readouts: effects.runs.filter(isUsage),
+  };
+};
+
+describe('replaceBuildCost when no edge or merge row resolves a branch', () => {
+  test('reads the head branch', () => {
+    const {body, readouts} = runHeadFallback({
+      headBranch: 'feat/head\n',
+      headUsage: ok('1.0M tokens, $2.00, 1m.\n'),
+    });
+
+    expect(
+      argvOf(readouts.at(-1) ?? {args: [], command: ''}).slice(2, 6)
+    ).toEqual(['pr', '12', '--branch', 'feat/head']);
+    expect(body).toContain('1.0M tokens, $2.00, 1m.');
+  });
+
+  test('a head figure with no spend behind it is no record', () => {
+    const {body} = runHeadFallback({
+      headBranch: 'feat/head\n',
+      headTotal: 0,
+      headUsage: ok('0.0M tokens, $0.00, 0s.\n'),
+    });
+
+    expect(body).toContain('the usage ledger holds no record');
+    expect(body).not.toContain('0.0M tokens');
+  });
+
+  test('a head figure whose spend check fails is kept and the failure logged', () => {
+    const {body, events} = runHeadFallback({
+      headBranch: 'feat/head\n',
+      headUsage: ok('1.0M tokens, $2.00, 1m.\n'),
+      headView: {exitCode: 124, stderr: 'timed out', stdout: ''},
+    });
+
+    expect(body).toContain('1.0M tokens, $2.00, 1m.');
+    expect(events).toContain('build-cost-head-view-failed');
+  });
+
+  test('never reads the head branch of a fork', () => {
+    const {body, headBranchView, readouts} = runHeadFallback({
+      headBranch: '',
+      headUsage: ok(),
+    });
+
+    expect(headBranchView?.args).toContain(
+      'if .isCrossRepository then "" else .headRefName end'
+    );
+    expect(readouts).toHaveLength(1);
+    expect(body).toContain('the usage ledger holds no record');
+  });
+
+  test('a failed head-branch lookup logs why and publishes no record instead of throwing', () => {
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (isUsage(call)) return ok();
+
+        if (isGh(call, 'pr', 'view')) {
+          return isHeadBranchView(call) ?
+              fail('rate limited')
+            : ok('Description.\n');
+        }
+
+        return undefined;
+      },
+    });
+
+    replaceBuildCost(contextFor(effects), []);
+
+    expect(effects.files.get(`${FOLDER}/pr-body.md`)).toContain(
+      'the usage ledger holds no record'
+    );
+    expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+      'rate limited'
+    );
+  });
+
+  test('a head branch the readout refuses is no record, not a failed readout', () => {
+    const {body} = runHeadFallback({
+      headBranch: 'main\n',
+      headUsage: {
+        exitCode: 0,
+        stderr: 'usage pr: --branch names no feature branch\n',
+        stdout: '',
+      },
+    });
+
+    expect(body).toContain('the usage ledger holds no record');
+  });
+});
 
 describe('replaceBuildCost when usage prints no figure', () => {
   const bodyFor = buildCostBodyFor;
@@ -515,7 +648,7 @@ describe('replaceBuildCost logs a failed readout the body points at', () => {
 test('replaceBuildCost runs usage and both gh calls under a deadline', () => {
   const effects = fakeEffects({
     onRun: (call) =>
-      isGh(call, 'pr', 'view') ? ok('Description.\n') : undefined,
+      isGh(call, 'pr', 'view') ? prView('Description.\n', call) : undefined,
   });
 
   replaceBuildCost(contextFor(effects), []);
@@ -525,6 +658,8 @@ test('replaceBuildCost runs usage and both gh calls under a deadline', () => {
     .map((run) => argvOf(run).slice(0, 3));
 
   expect(bounded).toEqual([
+    ['bash', '/machinery/.gaia/scripts/usage.sh', 'pr'],
+    ['gh', 'pr', 'view'],
     ['bash', '/machinery/.gaia/scripts/usage.sh', 'pr'],
     ['bash', '/machinery/.gaia/scripts/machine-local-ref-lib.sh', 'text'],
     ['gh', 'pr', 'view'],

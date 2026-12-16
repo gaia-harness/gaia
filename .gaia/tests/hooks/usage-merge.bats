@@ -380,6 +380,15 @@ slow_render() {
   [ "$args" = 'pr view 110|pr view https://github.com/o/r/pull/108|pr view 109|pr view|' ]
 }
 
+@test "a repo flag on a later non-gh command does not make the merge another repository's" {
+  git -C "$REPO" remote add origin https://github.com/o/r.git
+  gh_view 101 101 feat/topic-a-work MERGED 2026-09-25T00:00:00Z
+
+  run_merge "gh pr merge 101 --squash && grep -R TODO app"
+  [ "$status" -eq 0 ]
+  [ "$(merge_rows 101)" -eq 1 ]
+}
+
 @test "the test seam: GAIA_USAGE_HOOKS_DISABLE=1 prints nothing and runs nothing" {
   seed_uat007
   gh_view 101 101 feat/topic-a-work MERGED 2026-09-25T00:00:00Z

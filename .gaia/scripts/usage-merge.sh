@@ -2,10 +2,11 @@
 # Per-PR cost block for a `gh pr merge` Bash call. pr-merge-cost.sh runs this
 # with the PostToolUse payload on stdin and prints what it prints. It prints
 # nothing when it has nothing to say and exits 0 on every path except a missing
-# library: usage-lib.sh, usage.sh, or the merge-verb reader
-# (.claude/hooks/lib/verb-arming.sh) makes it exit 1 with one stderr line naming
-# the file, so the caller's unavailable marker fires instead of the block going
-# quiet.
+# library: usage-lib.sh, gh-repository-lib.sh, usage.sh, the merge-verb reader
+# (.claude/hooks/lib/verb-arming.sh), or the command scanner
+# (.claude/hooks/lib/repo-scope.sh and the repo-scope-scan.sh it loads) makes it
+# exit 1 with one stderr line naming the file, so the caller's unavailable marker
+# fires instead of the block going quiet.
 #
 # One merge does three things: flush the merging session's transcript, read
 # the PR once with `gh pr view` (the only confirmation a merge happened), and
@@ -38,13 +39,12 @@
 # A merge aimed at another repository prints no per-PR block, reads nothing,
 # and records nothing: the hook exits 0 before any `gh` call, flush, render,
 # or ledger write, and never falls back to the current branch's pull request.
-# Aimed at another repository means a repo flag (`-R`, `-Rvalue`, `--repo`,
-# `--repo=`) anywhere in the text after the verb, including later lines, or a
-# PR URL naming a repository other than the local origin's. A `--repo` value
-# naming the local repository itself counts as foreign too, which fails toward
-# no output. A flag inside quoted prose also counts, for the same reason.
-# A URL is compared with the origin remote's owner/repo (https and ssh forms,
-# no network); an absent or unparseable origin counts every URL as foreign.
+# Aimed at another repository means a repo flag in a statement starting at any
+# `gh pr merge` in the command (gaia_gh_statements_name_other_repository), or a
+# PR URL, naming a repository other than the local origin's (gh-repository-lib.sh
+# compares them, no network). A repo flag inside quoted prose counts too, which
+# fails toward no output. An absent or unparseable origin counts every flag and
+# URL as foreign.
 #
 # Operand shapes, for a merge aimed at this repository: no operand resolves
 # the current branch's pull request through an operand-less `gh pr view`; a
@@ -80,9 +80,15 @@ command -v jq >/dev/null 2>&1 || exit 0
 _um_missing() { printf 'usage-merge.sh: cannot load %s\n' "$1" >&2; UM_EXIT_CODE=1; exit 1; }
 # shellcheck source=/dev/null
 . "$UM_SCRIPT_DIRECTORY/usage-lib.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/usage-lib.sh"
+# shellcheck source=/dev/null
+. "$UM_SCRIPT_DIRECTORY/gh-repository-lib.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/gh-repository-lib.sh"
 [ -f "$UM_SCRIPT_DIRECTORY/usage.sh" ] || _um_missing "$UM_SCRIPT_DIRECTORY/usage.sh"
 # shellcheck source=/dev/null
 . "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/verb-arming.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/verb-arming.sh"
+# shellcheck source=/dev/null
+. "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/repo-scope.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/repo-scope.sh"
+# repo-scope.sh loads the scanner with errors suppressed.
+type gaia_scan_first_command >/dev/null 2>&1 || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/repo-scope-scan.sh"
 UM_MAIN="$(gaia_usage_main_root)" || exit 0
 [ -n "$UM_MAIN" ] || exit 0
 
@@ -96,38 +102,20 @@ case "$cap" in '' | *[!0-9]* | 0) cap=5 ;; esac
 render_cap="${GAIA_USAGE_RENDER_CAP_SECONDS:-10}"
 case "$render_cap" in '' | *[!0-9]* | 0) render_cap=10 ;; esac
 
-# Prints the lowercased owner/repo of the origin remote, nothing when it is
-# absent or unparseable. Reads git config only.
-_um_origin_slug() {
-  local remote_url owner repository_name
-  remote_url="$(git -C "$UM_MAIN" remote get-url origin 2>/dev/null)" || return 0
-  remote_url="${remote_url%/}"
-  remote_url="${remote_url%.git}"
-  case "$remote_url" in *[:/]*/* | *:*/*) ;; *) return 0 ;; esac
-  repository_name="${remote_url##*[:/]}"
-  owner="${remote_url%[:/]*}"
-  owner="${owner##*[:/]}"
-  [ -n "$owner" ] && [ -n "$repository_name" ] || return 0
-  printf '%s/%s' "$owner" "$repository_name" | LC_ALL=C tr '[:upper:]' '[:lower:]'
-}
-
 # Sets UM_PR (a PR number), UM_GH_ARGUMENT (what to hand `gh pr view`), UM_NAMED
 # (1 when the statement carried a positional argument, readable or not, or the
 # scan was cut inside a quoted value), and UM_FOREIGN (1 when the merge is aimed
-# at another repository: a repo flag ahead of any gh subcommand in the command
-# or anywhere after the verb, or a URL for a repository other than origin). A
-# foreign merge is terminal for the caller, which exits before reading anything.
+# at another repository: a repo flag in a merge statement, or a URL, naming a
+# repository other than origin).
+# A foreign merge is terminal for the caller, which exits before reading anything.
 _um_parse_command() {
-  local merge_command_regex='gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)' rest token skip=0 open_quote="" last slug origin full masked_command
+  local merge_command_regex='gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)' rest token skip=0 open_quote="" last full masked_command
   UM_PR="" UM_GH_ARGUMENT="" UM_NAMED=0 UM_FOREIGN=0
   # gh's repository flag ahead of a subcommand is blanked first, so the prefix
-  # spelling reads as a merge. Marking it foreign errs safe: over-marking skips
-  # the cost block and its merge row, never attributes them to the wrong pull
-  # request.
+  # spelling reads as a merge.
   gaia_verb_arm_mask "$tool_command"
   masked_command="$GAIA_VERB_ARM_MASKED"
   [[ $masked_command =~ $merge_command_regex ]] || return 0
-  [ "$masked_command" = "$tool_command" ] || UM_FOREIGN=1
   full="${masked_command#*"${BASH_REMATCH[0]}"}"
   rest="${full%%[;&|]*}"
   rest="${rest%%$'\n'*}"
@@ -158,13 +146,7 @@ _um_parse_command() {
           UM_PR="$token" UM_GH_ARGUMENT="$token"
         elif [[ $token =~ ^https?://[^[:space:]]+/pull/([1-9][0-9]{0,9})([/?#].*)?$ ]]; then
           UM_PR="${BASH_REMATCH[1]}" UM_GH_ARGUMENT="$token"
-          if [[ $token =~ ^https?://[^/]+/([^/]+)/([^/]+)/pull/ ]]; then
-            slug="$(printf '%s/%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
-            origin="$(_um_origin_slug)"
-            [ -n "$origin" ] && [ "$slug" = "$origin" ] || UM_FOREIGN=1
-          else
-            UM_FOREIGN=1
-          fi
+          gaia_gh_repository_names_origin "${token%/pull/*}" "$UM_MAIN" || UM_FOREIGN=1
         elif [[ $token =~ ^[A-Za-z0-9._/:+@-]+$ ]]; then
           UM_GH_ARGUMENT="$token"
         fi
@@ -174,8 +156,7 @@ _um_parse_command() {
   set +f
   # A quote the statement cut off hides the rest of the operands.
   [ -z "$open_quote" ] || UM_NAMED=1
-  local repo_flag_regex='(^|[[:space:]])(-R|--repo)'
-  if [[ $full =~ $repo_flag_regex ]]; then UM_FOREIGN=1; fi
+  if gaia_gh_statements_name_other_repository "$tool_command" "$merge_command_regex" "$UM_MAIN"; then UM_FOREIGN=1; fi
   if [ "$UM_FOREIGN" = 1 ]; then UM_PR="" UM_GH_ARGUMENT=""; fi
 }
 _um_parse_command
@@ -218,7 +199,11 @@ fi
 gh_view_file="$UM_WORK/gh.json"
 if command -v gh >/dev/null 2>&1; then
   if [ -n "$UM_GH_ARGUMENT" ]; then
-    GH_PROMPT_DISABLED=1 gh pr view "$UM_GH_ARGUMENT" --json number,headRefName,state,mergedAt </dev/null >"$gh_view_file" 2>/dev/null 3>&- &
+    # The read names the repository the merge named: gh's own default repository
+    # in a fork clone is the upstream, not origin.
+    repository_flags=()
+    [ -z "$GAIA_GH_HOME_REPOSITORY_FLAG" ] || repository_flags=(--repo "$GAIA_GH_HOME_REPOSITORY_FLAG")
+    GH_PROMPT_DISABLED=1 gh pr view "$UM_GH_ARGUMENT" ${repository_flags[@]+"${repository_flags[@]}"} --json number,headRefName,state,mergedAt </dev/null >"$gh_view_file" 2>/dev/null 3>&- &
     gh_pid=$!
   elif [ "$UM_NAMED" = 0 ]; then
     GH_PROMPT_DISABLED=1 gh pr view --json number,headRefName,state,mergedAt </dev/null >"$gh_view_file" 2>/dev/null 3>&- &

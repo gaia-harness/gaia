@@ -398,7 +398,7 @@ CEILING_USAGE_MERGE_LAUNCHES=90
   done
   for copied_file in "$HOOKS_DIRECTORY"/../../.gaia/scripts/usage*.sh "$HOOKS_DIRECTORY"/../../.gaia/scripts/token-pricing-lib.sh \
     "$HOOKS_DIRECTORY"/../../.gaia/scripts/main-root-lib.sh "$HOOKS_DIRECTORY"/../../.gaia/scripts/context-checkpoint-lib.sh \
-    "$HOOKS_DIRECTORY"/../../.gaia/scripts/branch-name-lib.sh; do
+    "$HOOKS_DIRECTORY"/../../.gaia/scripts/branch-name-lib.sh "$HOOKS_DIRECTORY"/../../.gaia/scripts/gh-repository-lib.sh; do
     cp "$copied_file" "$REPO/.gaia/scripts/"
   done
   cp "$HOOKS_DIRECTORY/../../.gaia/scripts/with-ledger-lock.sh" "$REPO/.gaia/scripts/"

@@ -342,6 +342,7 @@
     ".gaia/scripts/gaia-next.sh": "owned",
     ".gaia/scripts/gate-member-warnings.sh": "owned",
     ".gaia/scripts/gh-artifact-lib.sh": "owned",
+    ".gaia/scripts/gh-repository-lib.sh": "owned",
     ".gaia/scripts/install-react-doctor.sh": "owned",
     ".gaia/scripts/kept-worktrees.sh": "owned",
     ".gaia/scripts/knowledge-inventory.sh": "owned",

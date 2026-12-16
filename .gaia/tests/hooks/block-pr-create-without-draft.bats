@@ -20,6 +20,8 @@ setup() {
   mkdir -p "$SCRATCH/.claude/hooks"
   cp -R "$REPO_ROOT/.claude/hooks/lib" "$SCRATCH/.claude/hooks/lib"
   cp "$REPO_ROOT/.claude/hooks/block-pr-create-without-draft.sh" "$SCRATCH/.claude/hooks/"
+  mkdir -p "$SCRATCH/.gaia/scripts"
+  cp "$REPO_ROOT/.gaia/scripts/gh-repository-lib.sh" "$SCRATCH/.gaia/scripts/"
   git -C "$SCRATCH" init -q
   git -C "$SCRATCH" remote add origin 'git@github.com:Acme/Widgets.git'
   HOOK="$SCRATCH/.claude/hooks/block-pr-create-without-draft.sh"
@@ -108,6 +110,8 @@ check_decision() {
     'two-flags-one-origin~~blocked~~gh -R other/repo pr --repo acme/widgets create --title "feat: x"' \
     'between-R-other~~allowed~~gh pr -R other/repo create --title "feat: x"' \
     'url~~blocked~~gh pr create --repo https://github.com/acme/widgets.git --title "feat: x"' \
+    'host-slug~~blocked~~gh pr create --repo github.com/acme/widgets --title "feat: x"' \
+    'other-host~~allowed~~gh pr create --repo gitlab.com/acme/widgets --title "feat: x"' \
     'shares-owner~~allowed~~gh pr create --repo acme/gadgets --title "feat: x"' \
     'shares-name~~allowed~~gh pr create --repo other/widgets --title "feat: x"'; do
     label=${row%%~~*}; rest=${row#*~~}
@@ -181,6 +185,14 @@ check_decision() {
     run_hook "$cmd"
     check_decision "$label" "$decision"
   done
+}
+
+@test ".gaia/scripts/gh-repository-lib.sh absent: a create with no --repo is still blocked, and one naming a repository is not" {
+  rm -f "$SCRATCH/.gaia/scripts/gh-repository-lib.sh"
+  run_hook 'gh pr create --title "feat: x"'
+  assert_blocked
+  run_hook 'gh pr create --repo acme/widgets --title "feat: x"'
+  assert_allowed
 }
 
 # A create is read in command position: after `&&`, on the line after a
