@@ -91,7 +91,8 @@ export const readManifestBaseline = async (
 // Regenerating rewrites every entry, so on a manifest that already drifted it
 // would rewrite the author's drift too, which no fix may change, and `--ship`
 // refuses while another new file has no answer: there the fixer copies only
-// its own entries from the manifest the check expects.
+// its own entries from the manifest the check expects. A round that opened
+// with no report may have drifted, so it takes that repair too.
 const repairNote = (
   root: string,
   indexFile: string,
@@ -101,7 +102,7 @@ const repairNote = (
 
   if (hasEarlierDrift) {
     return [
-      'The manifest already drifted when the round opened, so do not regenerate it. Print the manifest the check expects with',
+      'The manifest drifted, or the check gave no report, when the round opened, so do not regenerate it. Print the manifest the check expects with',
       `  ${command} --allow-undecided --stdout`,
       'and copy into .gaia/manifest.json only the entry of each file the fix adds whose neighbours ship; for a shipped file the fix deletes, remove its entry. Leave every other entry as it is.',
       'Then list .gaia/manifest.json in changed_paths.',

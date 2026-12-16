@@ -30360,11 +30360,15 @@ var generatedPaths = (context, paths) => {
     )
   );
 };
-var isRebuiltBy = (bundle, sources) => sources.some(
-  (source) => source.startsWith(`${path20.posix.dirname(bundle)}/src/`)
-);
 var CLI_BUNDLE_INPUT_PATTERN = /^(?:\.gaia\/cli\/(?:src\/|package\.json$|tsconfig[^/]*\.json$)|pnpm-lock\.yaml$)/;
+var CLI_FOLDER = ".gaia/cli";
 var isCliBundleInput = (file2) => CLI_BUNDLE_INPUT_PATTERN.test(file2);
+var isRebuiltBy = (bundle, sources) => {
+  const folder = path20.posix.dirname(bundle);
+  return sources.some(
+    (source) => source.startsWith(`${folder}/src/`) || folder === CLI_FOLDER && isCliBundleInput(source)
+  );
+};
 
 // src/audit/gate-path-pattern.ts
 var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
@@ -33796,13 +33800,14 @@ var planDrop = (session, targets, overrun) => {
   };
   const reverted = grow();
   const stray = strayPaths(session);
-  const isKeptCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding) && isFixed(finding));
+  const isKeptCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding));
+  const isKeptFixCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding) && isFixed(finding));
   const isSeparable = ![...own2, ...stray].some(
     (file2) => overrun.claimedBy(file2).length === 0 && isKeptCovered(file2)
   ) && shared.every((file2) => {
     const claimants = overrun.claimedBy(file2);
     return claimants.length > 0 && !claimants.some(isDropped);
-  }) && !reverted.some(isKeptCovered);
+  }) && !reverted.some(isKeptFixCovered);
   if (!isSeparable) return void 0;
   const keptPaths = attributed.filter((file2) => !reverted.includes(file2));
   return {
@@ -33813,7 +33818,7 @@ var planDrop = (session, targets, overrun) => {
     // The fix gate rebuilds the bundles when a kept path is one of their
     // inputs, which takes the dropped fix's compiled code out of them;
     // otherwise nothing rebuilds them, so they go back to HEAD.
-    generated: keptPaths.some(isCliBundleInput) ? [] : generated,
+    generated: generated.filter((bundle) => !isRebuiltBy(bundle, keptPaths)),
     reverted,
     stray
   };
@@ -34674,7 +34679,7 @@ var repairNote = (root, indexFile, hasEarlierDrift) => {
   const command = `GIT_INDEX_FILE=${indexFile} node ${path43.join(root, MANIFEST_CLI)} release manifest`;
   if (hasEarlierDrift) {
     return [
-      "The manifest already drifted when the round opened, so do not regenerate it. Print the manifest the check expects with",
+      "The manifest drifted, or the check gave no report, when the round opened, so do not regenerate it. Print the manifest the check expects with",
       `  ${command} --allow-undecided --stdout`,
       "and copy into .gaia/manifest.json only the entry of each file the fix adds whose neighbours ship; for a shipped file the fix deletes, remove its entry. Leave every other entry as it is.",
       "Then list .gaia/manifest.json in changed_paths."

@@ -129,4 +129,26 @@ describe('a dropped fix and the CLI bundles', () => {
     // No kept source rebuilds it, so it goes back with the dropped source.
     expect(restored).toContain(BUNDLE);
   });
+
+  test('keeps a bundle the gate rebuilt from an in-budget change to the CLI config', async () => {
+    const {effects, world} = treeWorld({generated: {[BUNDLE]: 'set'}});
+    const targets = [finding({file: '.gaia/cli/tsconfig.json'})];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['.gaia/cli/tsconfig.json', BUNDLE],
+        entries: [
+          {changed_paths: ['.gaia/cli/tsconfig.json'], disposition: 'fixed'},
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(
+        flowContext(effects, call, {isMaintainerRepo: true}),
+        'round-1',
+        targets
+      )
+    ).resolves.toMatchObject({isCommitted: true});
+    expect(targets[0]?.outcome).toBe('fixed');
+  });
 });

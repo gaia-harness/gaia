@@ -12,7 +12,7 @@ import {isRoundShared} from './fix-attribution.js';
 import type {BudgetOverrun} from './fix-budget.js';
 import {assessFixBudget, noteTooWide} from './fix-budget.js';
 import {findingClass} from './fix-commit.js';
-import {isCliBundleInput} from './fix-generated.js';
+import {isRebuiltBy} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
@@ -73,11 +73,11 @@ const strayPaths = (session: FixSession): string[] => {
  * The drop, or undefined when the fix cannot go alone and the whole round
  * must: a security target or security behaviors, whose changes no entry owns;
  * an overrun no finding claims among several; a round-shared path a dropped
- * finding may have changed; or a reverted path, a path no entry lists or an
- * untracked file the fixer declared nowhere, that a kept finding's budget
- * reaches when its entry is `fixed`, since either fix may have made it. The
- * CLI bundles are no finding's: the fix gate rebuilds them from the kept
- * sources.
+ * finding may have changed; a path no entry lists or an untracked file the
+ * fixer declared nowhere that a kept finding's budget reaches, or a reverted
+ * path a kept `fixed` finding's budget reaches, since either fix may have made
+ * it. The CLI bundles are no finding's: the fix gate rebuilds them from the
+ * kept sources.
  */
 const planDrop = (
   session: FixSession,
@@ -142,9 +142,11 @@ const planDrop = (
   const reverted = grow();
 
   const stray = strayPaths(session);
+  const isKeptCovered = (file: string): boolean =>
+    overrun.coveredBy(file).some((finding) => !isDropped(finding));
   // Only a kept fix can lose work to a path going back: a dispute or a
   // cannot_fix is settled on its entry, whatever the tree holds.
-  const isKeptCovered = (file: string): boolean =>
+  const isKeptFixCovered = (file: string): boolean =>
     overrun
       .coveredBy(file)
       .some((finding) => !isDropped(finding) && isFixed(finding));
@@ -158,7 +160,7 @@ const planDrop = (
 
       return claimants.length > 0 && !claimants.some(isDropped);
     }) &&
-    !reverted.some(isKeptCovered);
+    !reverted.some(isKeptFixCovered);
 
   if (!isSeparable) return undefined;
 
@@ -172,7 +174,7 @@ const planDrop = (
     // The fix gate rebuilds the bundles when a kept path is one of their
     // inputs, which takes the dropped fix's compiled code out of them;
     // otherwise nothing rebuilds them, so they go back to HEAD.
-    generated: keptPaths.some(isCliBundleInput) ? [] : generated,
+    generated: generated.filter((bundle) => !isRebuiltBy(bundle, keptPaths)),
     reverted,
     stray,
   };

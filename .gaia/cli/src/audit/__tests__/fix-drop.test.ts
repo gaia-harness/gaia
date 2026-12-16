@@ -469,6 +469,37 @@ describe('a fix past one finding’s budget', () => {
     expect(disputed.notes.join(' ')).toContain('dispute: not a defect');
   });
 
+  test('abandons the round when a path no entry lists sits only in the budget of a kept dispute', async () => {
+    const {effects, world} = treeWorld();
+    const disputed = finding({file: 'src/e.ts', id: 'review#3'});
+    const targets = [finding(), second(), disputed];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts', 'src/e.ts'],
+        declared: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts', 'src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+          {
+            changed_paths: [],
+            disposition: 'disputed',
+            finding_class: 'defect/review#3',
+            reason: 'not a defect',
+          },
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).rejects.toBeInstanceOf(AuditStop);
+    expect(commits(world)).toHaveLength(0);
+  });
+
   test('abandons the round when a gate repair remakes a stray file the drop took out', async () => {
     const {effects, world} = treeWorld({gate: {unit: [1]}});
     const targets = [finding(), second()];
