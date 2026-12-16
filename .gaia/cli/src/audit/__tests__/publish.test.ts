@@ -280,6 +280,9 @@ describe('upsertSummaryComment', () => {
   });
 });
 
+const prView = (body: string, call: {args: readonly string[]}) =>
+  ok(call.args.includes('headRefName') ? 'feat/head\n' : body);
+
 test('replaceBuildCost excludes the audit children and writes the figure into the body block', () => {
   const effects = fakeEffects({
     onRun: (call) => {
@@ -292,7 +295,7 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
       }
 
       if (isGh(call, 'pr', 'view')) {
-        return ok('Description.\n<!-- gaia-pr-body-head: abc -->\n');
+        return prView('Description.\n<!-- gaia-pr-body-head: abc -->\n', call);
       }
 
       return undefined;
@@ -324,6 +327,8 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
   ).toEqual([
     'pr',
     '12',
+    '--branch',
+    'feat/head',
     '--exclude-sessions',
     `${FOLDER}/child-sessions.txt`,
     '--line',
@@ -339,7 +344,7 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
 test('replaceBuildCost reads usage without the starting session id, so it never flushes a live session as finished', () => {
   const effects = fakeEffects({
     onRun: (call) =>
-      isGh(call, 'pr', 'view') ? ok('Description.\n') : undefined,
+      isGh(call, 'pr', 'view') ? prView('Description.\n', call) : undefined,
   });
   const previous = process.env.CLAUDE_CODE_SESSION_ID;
 
@@ -367,7 +372,7 @@ const buildCostBodyFor = (usage: {
     onRun: (call) => {
       if (isUsage(call)) return usage;
 
-      if (isGh(call, 'pr', 'view')) return ok('Description.\n');
+      if (isGh(call, 'pr', 'view')) return prView('Description.\n', call);
 
       return undefined;
     },
@@ -485,7 +490,7 @@ describe('replaceBuildCost logs a failed readout the body points at', () => {
 test('replaceBuildCost runs usage and both gh calls under a deadline', () => {
   const effects = fakeEffects({
     onRun: (call) =>
-      isGh(call, 'pr', 'view') ? ok('Description.\n') : undefined,
+      isGh(call, 'pr', 'view') ? prView('Description.\n', call) : undefined,
   });
 
   replaceBuildCost(contextFor(effects), []);
@@ -495,6 +500,7 @@ test('replaceBuildCost runs usage and both gh calls under a deadline', () => {
     .map((run) => argvOf(run).slice(0, 3));
 
   expect(bounded).toEqual([
+    ['gh', 'pr', 'view'],
     ['bash', '/machinery/.gaia/scripts/usage.sh', 'pr'],
     ['bash', '/machinery/.gaia/scripts/machine-local-ref-lib.sh', 'text'],
     ['gh', 'pr', 'view'],

@@ -116,6 +116,8 @@ branch="$(git branch --show-current 2>/dev/null || true)"
 _gh_create_seen=0 _gh_other_seen=0 _gh_prefix_repository=""
 _gh_read_statements() {
   local text="$1" offset=0 guard=0 next_offset rest after_newline newline=$'\n'
+  # The scanner reports byte offsets, so the slices below must count bytes.
+  local LC_ALL=C
   while [ "$guard" -lt 64 ] && [ "$offset" -lt "${#text}" ]; do
     guard=$((guard + 1))
     GAIA_FIRST_COMMAND_WORDS=()

@@ -1,6 +1,7 @@
 /**
  * The build-cost block the audit writes into the PR body: the build's own
- * cost from `usage.sh pr --line`, with the audit's child sessions excluded.
+ * cost from `usage.sh pr --line` on the head branch, with the audit's child
+ * sessions excluded.
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
@@ -138,12 +139,29 @@ export const replaceBuildCost = (
       .join('')
   );
 
+  const headRefName = succeeded(
+    'gh pr view',
+    runBounded(context, GH_TIMEOUT_SECONDS, [
+      'gh',
+      'pr',
+      'view',
+      String(pr),
+      '--json',
+      'headRefName',
+      '--jq',
+      '.headRefName',
+    ])
+  ).stdout.trim();
+
   const usage = runBounded(context, USAGE_TIMEOUT_SECONDS, {
     argv: [
       'bash',
       path.join(machineryRoot, '.gaia/scripts/usage.sh'),
       'pr',
       String(pr),
+      // Resolves the branch even when no `pr:<N>` edge links it.
+      '--branch',
+      headRefName,
       '--exclude-sessions',
       excluded,
       '--line',
@@ -158,6 +176,7 @@ export const replaceBuildCost = (
 
   const figure = buildCostFigure(usage);
   const block = `${BUILD_COST_START}\n## Build cost\n\n${scrubForGitHub(context, figure)} The audit's own cost is in its comment.\n${BUILD_COST_END}`;
+  // Read after the usage readout, so a body edit made during it survives.
   const view = succeeded(
     'gh pr view',
     runBounded(context, GH_TIMEOUT_SECONDS, [

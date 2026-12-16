@@ -301,9 +301,7 @@ gaia_gh_repository_names_origin() {
 # 0 when any repository flag in <command-text> (`-R x`, `-Rx`, `-R=x`,
 # `--repo x`, `--repo=x`) has a value that does not name origin. Every
 # occurrence is read, quoted prose and later commands included, so a caller
-# errs toward treating the call as another repository's. A value the shell
-# would rewrite (`$`, a backtick) never names origin, so it counts as another
-# repository. Sets GAIA_GH_HOME_REPOSITORY_FLAG to the last value naming
+# errs toward treating the call as another repository's. Sets GAIA_GH_HOME_REPOSITORY_FLAG to the last value naming
 # origin, empty when none, for a caller that must hand gh the same repository.
 GAIA_GH_HOME_REPOSITORY_FLAG=""
 
