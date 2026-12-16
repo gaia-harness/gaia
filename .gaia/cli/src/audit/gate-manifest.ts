@@ -47,7 +47,7 @@ export const MANIFEST_STEP_NAME = 'release-manifest';
 // Writes only the named entries from the manifest the check expects into
 // .gaia/manifest.json; a path that manifest lacks (a deleted file) loses its
 // entry. That manifest also lists each region's paths, so a named path joins or
-// leaves each region, a region the manifest lacks included, as the expected
+// leaves each region, one .gaia/manifest.json lacks included, as the expected
 // manifest has it. A path is read against the root the CLI sits in, so
 // `./app/x.ts` and an absolute path name the same entry as `app/x.ts`. A path
 // that is neither in the expected manifest nor a deleted shipped file would
