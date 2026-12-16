@@ -18,12 +18,13 @@ const logFailure = (
 
 // Marks the untracked files `newFiles` names intent-to-add, so a check that
 // lists what git tracks (the release staging behind the distribution checks)
-// sees them as the commit will hold them. `newFiles` are the pathspecs the
-// fix's commit stages with `git add -A --`, so the listing takes them with the
-// same pathspec rules rather than matching them as strings: a declared
-// directory, `./` path or glob marks what the commit stages. An untracked file
-// outside them stays unmarked, since the commit leaves it out. When git cannot
-// list or mark them, the checks run without the marks.
+// sees them as the commit will hold them. `newFiles` are the fix's declared
+// pathspecs, which its commit stages with `git add -A --`, so the listing
+// takes them with the same pathspec rules rather than matching them as
+// strings: a declared directory, `./` path or glob marks what the commit
+// stages. An untracked file outside them stays unmarked, since the commit
+// leaves it out. When git cannot list or mark them, the checks run without
+// the marks.
 const markNewFiles = (
   context: GitContext,
   newFiles: readonly string[]
