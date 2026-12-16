@@ -134,6 +134,10 @@ run_foreign_spellings() {
   rm -f "$GH_STUB_DIRECTORY/argv.log"
   run_merge $'gh pr merge 45 --body "line one\nline two" --repo x/y'
   assert_nothing_touched
+  # Nor can a merge quoted in an earlier command stand in for the real one.
+  rm -f "$GH_STUB_DIRECTORY/argv.log"
+  run_merge $'gh pr comment 45 --body "plan:\ngh pr merge 45\n" && gh pr merge 77 --repo x/y'
+  assert_nothing_touched
 }
 
 @test "foreign merge spellings are terminal: no read, no block, no row (no origin URL, OPEN PR 12, MERGED PR 12)" {
@@ -174,6 +178,13 @@ gh pr merge -R git@github.com:o/r.git 45
 gh -R o/r pr merge 45
 gh --repo=O/r pr merge 45 --squash
 SPELLINGS
+}
+
+@test "a later command's repo flag after a heredoc body does not stop the merge row" {
+  git -C "$REPO" remote add origin https://github.com/o/r.git
+  run_merge $'gh pr merge 45 --squash --body "$(cat <<\'EOF\'\nsay "hi; then\nEOF\n)" && grep -R TODO app'
+  [ "$status" -eq 0 ]
+  [ "$(merge_rows 45)" -eq 1 ]
 }
 
 @test "a repo flag naming origin is passed on to gh pr view" {

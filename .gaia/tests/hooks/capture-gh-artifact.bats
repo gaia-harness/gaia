@@ -564,6 +564,41 @@ SPELLINGS
   check_no_pr_edge flag-after-redirect
 }
 
+# A `gh pr create` line in a heredoc body or a quoted message ahead of the real
+# create must not be the statement whose repo flag is read.
+@test "a create mentioned in data ahead of the real one does not hide its repo flag" {
+  local create_command
+  build_repo
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git remote add origin https://github.com/gaia-react/gaia.git
+  git checkout -b feat/mentioned --quiet
+
+  for create_command in \
+    $'cat > body.md <<\'EOF\'\nThen gh pr create\nEOF\ngh pr create --repo upstream/repo --draft --body-file body.md' \
+    $'git commit -m "steps:\ngh pr create --draft\n" && gh pr create --repo upstream/repo'; do
+    run_hook "$create_command" "https://github.com/upstream/repo/pull/812"
+    check_status_zero "$create_command"
+    check_no_pr_edge "$create_command"
+  done
+}
+
+# Claude's usual create shape: the body arrives through a `$(cat <<` heredoc,
+# whose quotes and separators must not decide where the statement ends.
+@test "a later command's repo flag after a heredoc body does not stop the edge" {
+  local create_command
+  build_repo
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git remote add origin https://github.com/gaia-react/gaia.git
+  git checkout -b feat/heredoc-later-flag --quiet
+
+  create_command=$'gh pr create --draft --title t --body "$(cat <<\'EOF\'\nsay "hi; then gh pr create -R x/y\nEOF\n)" && cp -R dist out'
+  run_hook "$create_command" "https://github.com/gaia-react/gaia/pull/16"
+  check_status_zero heredoc-body
+  [ "$(jq -sc '[.[] | .child]' "$(edge_file)" 2>/dev/null)" = '["pr:16"]' ]
+}
+
 # The seam (GAIA_USAGE_HOOKS_DISABLE) keeps the real ledger untouched while the
 # breadcrumb still lands; an unwritable breadcrumb cache must not take the edge
 # down with it.

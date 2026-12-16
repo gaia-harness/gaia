@@ -312,17 +312,43 @@ gaia_gh_repository_names_origin() {
   return 0
 }
 
+# _gaia_gh_collapse_heredocs <text>
+# Sets _gaia_gh_collapsed to <text> with each `$(cat <<WORD ... WORD )` replaced
+# by `x`: the body is data, and its quotes and separators would move the
+# scanner's cut. A shape it cannot close is left as it is.
+_gaia_gh_collapse_heredocs() {
+  local text="$1" newline=$'\n' collapsed="" after delimiter body rest
+  # shellcheck disable=SC2016  # the literal opener text, never expanded
+  local opener='$(cat <<'
+  local delimiter_pattern=$'^-?[ \t]*[\'"\\]?([A-Za-z_][A-Za-z0-9_]*)[\'"]?[ \t]*\n'
+  while [[ $text == *"$opener"* ]]; do
+    after="${text#*"$opener"}"
+    [[ $after =~ $delimiter_pattern ]] || break
+    delimiter="${BASH_REMATCH[1]}"
+    body="$newline${after#"${BASH_REMATCH[0]}"}"
+    rest="${body#*"$newline$delimiter$newline"}"
+    [ "$rest" != "$body" ] || break
+    rest="${rest#"${rest%%[![:space:]]*}"}"
+    [ "${rest:0:1}" = ')' ] || break
+    collapsed="$collapsed${text%%"$opener"*}x"
+    text="${rest:1}"
+  done
+  _gaia_gh_collapsed="$collapsed$text"
+}
+
 # gaia_gh_first_statement <text>
 # Sets GAIA_GH_STATEMENT to the first command of <text>, so a flag a later
-# command takes (`grep -R`) is not read as gh's. <text> whole when the command
-# scanner (.claude/hooks/lib/repo-scope.sh) is not loaded, or when the command
-# holds a substitution, a heredoc, `$'` or `>&`, which the scanner can cut
-# short. Whole errs toward reading a later flag as gh's.
+# command takes (`grep -R`) is not read as gh's. A `$(cat <<WORD` body is
+# collapsed first. <text> whole when the command scanner
+# (.claude/hooks/lib/repo-scope.sh) is not loaded, or when the command holds any
+# other substitution or heredoc, `$'` or `>&`, which the scanner can cut short.
+# Whole errs toward reading a later flag as gh's.
 GAIA_GH_STATEMENT=""
 
 gaia_gh_first_statement() {
   local continuation=$'\\\n'
-  GAIA_GH_STATEMENT="${1//"$continuation"/ }"
+  _gaia_gh_collapse_heredocs "${1//"$continuation"/ }"
+  GAIA_GH_STATEMENT="$_gaia_gh_collapsed"
   type gaia_scan_first_command >/dev/null 2>&1 || return 0
   # The scanner reports byte offsets, so the slice below must count bytes.
   local LC_ALL=C
@@ -362,5 +388,32 @@ gaia_gh_text_names_other_repository() {
     # shellcheck disable=SC2034  # read by usage-merge.sh
     GAIA_GH_HOME_REPOSITORY_FLAG="$value"
   done
+  return 1
+}
+
+# gaia_gh_statements_name_other_repository <command> <verb-regex> <checkout>
+# gaia_gh_text_names_other_repository over the statement starting at every match
+# of <verb-regex> in <command>, so a mention in a heredoc body or quoted prose
+# ahead of the real command cannot stand in for it. The caller has loaded
+# verb-arming.sh. Sets GAIA_GH_HOME_REPOSITORY_FLAG across those statements.
+gaia_gh_statements_name_other_repository() {
+  local text mask match before skip home=""
+  _gaia_gh_collapse_heredocs "$1"
+  text="$_gaia_gh_collapsed"
+  # The mask keeps the length, so an offset in it is an offset in the command,
+  # where gh's prefix flag is intact.
+  gaia_verb_arm_mask "$text"
+  mask="$GAIA_VERB_ARM_MASKED"
+  while [[ $mask =~ $2 ]]; do
+    match="${BASH_REMATCH[0]}"
+    before="${mask%%"$match"*}"
+    gaia_gh_first_statement "${text:${#before}}"
+    gaia_gh_text_names_other_repository "$GAIA_GH_STATEMENT" "$3" && return 0
+    home="${GAIA_GH_HOME_REPOSITORY_FLAG:-$home}"
+    skip=$((${#before} + ${#match}))
+    text="${text:$skip}"
+    mask="${mask:$skip}"
+  done
+  GAIA_GH_HOME_REPOSITORY_FLAG="$home"
   return 1
 }

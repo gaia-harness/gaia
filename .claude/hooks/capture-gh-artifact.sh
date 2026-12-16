@@ -191,25 +191,23 @@ if [ "$_gh_other_seen" = 1 ] && ! _gh_one_pull_request_url; then _gh_url_unsure=
 
 # A repo flag naming a repository other than origin means the PR lives there, so
 # its number names nothing on the local branch and no edge is written. Read for
-# it: the create's prefix flag, which the read above saw, and what
-# gaia_gh_first_statement keeps of the text from its `gh`. The created URL is not
+# it: the create's prefix flag, which the read above saw, and the statement
+# starting at every `gh pr create` in the command. The created URL is not
 # compared with origin, because a fork workflow creates a PR in the upstream
 # repository from the local branch.
 _gh_fragment='gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)'
 gaia_verb_arm_mask "$command"
-_gh_statement="$command"
-if [[ $GAIA_VERB_ARM_MASKED =~ $_gh_fragment ]]; then
-  # The mask keeps the length, so the offset of the match in it is the offset of
-  # `gh` in the command, with its prefix flag intact.
-  _gh_before="${GAIA_VERB_ARM_MASKED%%"${BASH_REMATCH[0]}"*}"
-  _gh_statement="${command:${#_gh_before}}"
-fi
-gaia_gh_first_statement "$_gh_statement"
 _gh_foreign=0
 if [ -n "$_gh_prefix_repository" ] && ! gaia_gh_repository_names_origin "$_gh_prefix_repository" .; then
   _gh_foreign=1
 fi
-if gaia_gh_text_names_other_repository "$GAIA_GH_STATEMENT" .; then _gh_foreign=1; fi
+if [[ $GAIA_VERB_ARM_MASKED =~ $_gh_fragment ]]; then
+  if gaia_gh_statements_name_other_repository "$command" "$_gh_fragment" .; then _gh_foreign=1; fi
+else
+  # A verb spelled so the fragment misses it (`gh pr "create"`).
+  gaia_gh_first_statement "$command"
+  if gaia_gh_text_names_other_repository "$GAIA_GH_STATEMENT" .; then _gh_foreign=1; fi
+fi
 if [ "${GAIA_USAGE_HOOKS_DISABLE:-}" != 1 ] && [ -n "$branch" ] && [ "$_gh_foreign" = 0 ] && [ "$_gh_url_unsure" = 0 ]; then
   _usage_sh="${_hook_library_directory:+$_hook_library_directory/../../../.gaia/scripts/usage.sh}"
   if [ -n "$_usage_sh" ] && [ -f "$_usage_sh" ]; then

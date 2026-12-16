@@ -2,8 +2,9 @@
 # Per-PR cost block for a `gh pr merge` Bash call. pr-merge-cost.sh runs this
 # with the PostToolUse payload on stdin and prints what it prints. It prints
 # nothing when it has nothing to say and exits 0 on every path except a missing
-# library: usage-lib.sh, gh-artifact-lib.sh, usage.sh, or the merge-verb reader
-# (.claude/hooks/lib/verb-arming.sh) makes it exit 1 with one stderr line naming
+# library: usage-lib.sh, gh-artifact-lib.sh, usage.sh, the merge-verb reader
+# (.claude/hooks/lib/verb-arming.sh), or the command scanner
+# (.claude/hooks/lib/repo-scope.sh) makes it exit 1 with one stderr line naming
 # the file, so the caller's unavailable marker fires instead of the block going
 # quiet.
 #
@@ -38,11 +39,12 @@
 # A merge aimed at another repository prints no per-PR block, reads nothing,
 # and records nothing: the hook exits 0 before any `gh` call, flush, render,
 # or ledger write, and never falls back to the current branch's pull request.
-# Aimed at another repository means a repo flag in the merge statement
-# (gaia_gh_first_statement), or a PR URL, naming a repository other
-# than the local origin's (gh-artifact-lib.sh compares them, no network). A flag
-# inside quoted prose also counts, which fails toward no output. An absent or
-# unparseable origin counts every flag and URL as foreign.
+# Aimed at another repository means a repo flag in a statement starting at any
+# `gh pr merge` in the command (gaia_gh_statements_name_other_repository), or a
+# PR URL, naming a repository other than the local origin's (gh-artifact-lib.sh
+# compares them, no network). A mention in quoted prose counts too, which fails
+# toward no output. An absent or unparseable origin counts every flag and URL as
+# foreign.
 #
 # Operand shapes, for a merge aimed at this repository: no operand resolves
 # the current branch's pull request through an operand-less `gh pr view`; a
@@ -84,7 +86,7 @@ _um_missing() { printf 'usage-merge.sh: cannot load %s\n' "$1" >&2; UM_EXIT_CODE
 # shellcheck source=/dev/null
 . "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/verb-arming.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/verb-arming.sh"
 # shellcheck source=/dev/null
-. "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/repo-scope.sh" 2>/dev/null || true
+. "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/repo-scope.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/repo-scope.sh"
 UM_MAIN="$(gaia_usage_main_root)" || exit 0
 [ -n "$UM_MAIN" ] || exit 0
 
@@ -101,11 +103,11 @@ case "$render_cap" in '' | *[!0-9]* | 0) render_cap=10 ;; esac
 # Sets UM_PR (a PR number), UM_GH_ARGUMENT (what to hand `gh pr view`), UM_NAMED
 # (1 when the statement carried a positional argument, readable or not, or the
 # scan was cut inside a quoted value), and UM_FOREIGN (1 when the merge is aimed
-# at another repository: a repo flag in the merge statement, or a URL, naming a
+# at another repository: a repo flag in a merge statement, or a URL, naming a
 # repository other than origin).
 # A foreign merge is terminal for the caller, which exits before reading anything.
 _um_parse_command() {
-  local merge_command_regex='gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)' rest token skip=0 open_quote="" last full masked_command before
+  local merge_command_regex='gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)' rest token skip=0 open_quote="" last full masked_command
   UM_PR="" UM_GH_ARGUMENT="" UM_NAMED=0 UM_FOREIGN=0
   # gh's repository flag ahead of a subcommand is blanked first, so the prefix
   # spelling reads as a merge.
@@ -113,7 +115,6 @@ _um_parse_command() {
   masked_command="$GAIA_VERB_ARM_MASKED"
   [[ $masked_command =~ $merge_command_regex ]] || return 0
   full="${masked_command#*"${BASH_REMATCH[0]}"}"
-  before="${masked_command%%"${BASH_REMATCH[0]}"*}"
   rest="${full%%[;&|]*}"
   rest="${rest%%$'\n'*}"
   set -f
@@ -153,10 +154,7 @@ _um_parse_command() {
   set +f
   # A quote the statement cut off hides the rest of the operands.
   [ -z "$open_quote" ] || UM_NAMED=1
-  # The mask keeps the length, so this is the merge statement from its `gh`,
-  # with any prefix flag intact.
-  gaia_gh_first_statement "${tool_command:${#before}}"
-  if gaia_gh_text_names_other_repository "$GAIA_GH_STATEMENT" "$UM_MAIN"; then UM_FOREIGN=1; fi
+  if gaia_gh_statements_name_other_repository "$tool_command" "$merge_command_regex" "$UM_MAIN"; then UM_FOREIGN=1; fi
   if [ "$UM_FOREIGN" = 1 ]; then UM_PR="" UM_GH_ARGUMENT=""; fi
 }
 _um_parse_command
