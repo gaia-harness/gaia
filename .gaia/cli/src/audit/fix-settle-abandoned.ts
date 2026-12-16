@@ -103,11 +103,12 @@ export const settleAbandonedFix = (
 
     for (const finding of targets.filter((target) => ids.includes(target.id))) {
       // A path no finding claims says nothing about whose fix overran, so the
-      // full loop retries its authored Minors in a later round, or parks on
-      // them after the last, rather than defer each as past its own budget.
+      // full loop leaves its authored Minors open, for a later fix round or
+      // to park on when none follows, rather than defer each as past its own
+      // budget.
       if (isUnclaimed && isLoopAuthoredMinor(context, finding)) {
         finding.notes.push(
-          `fix ${record.round} changed a path no finding claims: retried in a later round`
+          `fix ${record.round} changed a path no finding claims: left open to retry`
         );
       } else {
         finding.outcome = 'scope-exceeded';

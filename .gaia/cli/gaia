@@ -28293,7 +28293,8 @@ var timeStage = async (context, name, run84) => {
     });
   }
 };
-var isFixerNote = (note) => note.startsWith("cannot_fix:") || note.startsWith("dispute:");
+var isPolishReason = (reason) => /^polish\b/i.test(reason);
+var isFixerNote = (note) => note.startsWith("cannot_fix:") || note.startsWith("dispute:") || isPolishReason(note);
 
 // src/audit/supervise.ts
 var DEADLINE_EXIT_CODE = 124;
@@ -32056,7 +32057,7 @@ var applyEntry = async (session, finding, {
         `fix ${session.round}: the fixer claimed a repair the committed tree does not show`
       );
     }
-  } else if (entry.disposition === "disputed" && !isCriticalOrMajor(finding) && /^polish\b/i.test(entry.reason)) {
+  } else if (entry.disposition === "disputed" && !isCriticalOrMajor(finding) && isPolishReason(entry.reason)) {
     finding.outcome = entry.changedPaths.includes(finding.file) && committedPaths.includes(finding.file) && isCitedLineCommitted(session, finding) ? "fixed" : "polish";
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === "disputed") {
@@ -33706,6 +33707,11 @@ ${readPrompt(context, name.slice(0, -".md".length), { ROOT: context.root })}`
 };
 
 // src/audit/fix-dispositions.ts
+var failureMode = ({ failureScenario, notes }) => {
+  const earlier = notes.filter(isFixerNote);
+  const suffix = earlier.length === 0 ? "" : `Earlier fixer notes: ${earlier.join("; ")}`;
+  return [failureScenario, suffix].filter(Boolean).join("\n");
+};
 var writeDispositions = (context, file2, {
   findings,
   round,
@@ -33717,7 +33723,7 @@ var writeDispositions = (context, file2, {
       entries: findings.map((finding) => ({
         direction: finding.direction ?? "",
         disposition: "fix",
-        failure_mode: finding.failureScenario,
+        failure_mode: failureMode(finding),
         finding_class: findingClass(finding),
         line: finding.line ?? 0,
         member: "code-review",
@@ -34608,7 +34614,7 @@ var settleAbandonedFix = (session, {
     for (const finding of targets.filter((target) => ids.includes(target.id))) {
       if (isUnclaimed && isLoopAuthoredMinor(context, finding)) {
         finding.notes.push(
-          `fix ${record2.round} changed a path no finding claims: retried in a later round`
+          `fix ${record2.round} changed a path no finding claims: left open to retry`
         );
       } else {
         finding.outcome = "scope-exceeded";
@@ -35811,6 +35817,9 @@ var foldReRaised = (context, found, carried) => {
       prior.notes.push(`raised again by the PR review as ${raised.id}`);
       if (prior.failureScenario === "") {
         prior.failureScenario = raised.failureScenario;
+      }
+      if (prior.category === "defect" && raised.category !== "") {
+        prior.category = raised.category;
       }
       folded.add(raised);
     }

@@ -24,6 +24,7 @@ test("the record keeps a finding's scenario, category and fixer notes, and a rev
       notes: [
         'cannot_fix: needs a schema change',
         'dispute: polish; brief: none',
+        'polish: rename only',
         'carried from an earlier run',
       ],
       outcome: 'recorded',
@@ -37,6 +38,7 @@ test("the record keeps a finding's scenario, category and fixer notes, and a rev
     notes: [
       'cannot_fix: needs a schema change',
       'dispute: polish; brief: none',
+      'polish: rename only',
     ],
   });
 

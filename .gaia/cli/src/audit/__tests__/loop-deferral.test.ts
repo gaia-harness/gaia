@@ -130,6 +130,7 @@ const harness = (script: Script): Harness => {
 };
 
 const MINOR = {severity: 'Minor'} as const;
+const RAISED_CATEGORY = 'robustness';
 const MAJOR = {severity: 'Major'} as const;
 
 const ENFORCED = '.gaia/scripts/enforced.sh';
@@ -560,6 +561,7 @@ describe("an accepted park's rerun in the full loop", () => {
       run.steps.runPrReview = async (context) => {
         const raised = finding({
           ...MINOR,
+          category: RAISED_CATEGORY,
           failureScenario: 'an empty list throws',
           id: 'pr-review#1',
           isSecurity,
@@ -589,6 +591,9 @@ describe("an accepted park's rerun in the full loop", () => {
       await runLoopStagesAfterAcceptedPark(run.context, run.steps);
 
       expect(byId(run.context, 'pr-review#1') === undefined).toBe(isFolded);
+      expect(byId(run.context, 'review#2')?.category).toBe(
+        isFolded ? RAISED_CATEGORY : 'defect'
+      );
       expect(run.log).toContain(`fix pr-review ${fixed}`);
     }
   );

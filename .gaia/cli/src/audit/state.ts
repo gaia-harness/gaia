@@ -419,6 +419,12 @@ export const timeStage = async <T>(
   }
 };
 
-/** A fixer's note on why it declined or disputed a finding, which the judge reads. */
+/** Whether a fixer's dispute reason calls the finding polish. */
+export const isPolishReason = (reason: string): boolean =>
+  /^polish\b/i.test(reason);
+
+/** A fixer's note on why it declined, disputed or called a finding polish, which the judge reads. */
 export const isFixerNote = (note: string): boolean =>
-  note.startsWith('cannot_fix:') || note.startsWith('dispute:');
+  note.startsWith('cannot_fix:') ||
+  note.startsWith('dispute:') ||
+  isPolishReason(note);

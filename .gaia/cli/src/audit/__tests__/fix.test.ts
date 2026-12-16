@@ -578,6 +578,30 @@ const runWith = async (
 };
 
 describe('the fixer dispositions', () => {
+  test("hands the fixer a finding's earlier decline and dispute notes with its failure mode", async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+
+    await runFix(flowContext(effects, call), 'round-1', [
+      finding({
+        failureScenario: 'an empty list throws',
+        notes: [
+          'cannot_fix: needs a schema change',
+          'carried from the parked run at this head',
+          'dispute: polish; brief: none',
+        ],
+      }),
+    ]);
+
+    expect(
+      JSON.parse(effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? '')
+        .entries[0].failure_mode
+    ).toBe(
+      'an empty list throws\nEarlier fixer notes: cannot_fix: needs a schema change; dispute: polish; brief: none'
+    );
+  });
+
   // Only prose findings reach the fixer as Minors; the rest are recorded.
   test('a polish dispute is recorded as polish on a Minor', async () => {
     const {target} = await runWith(

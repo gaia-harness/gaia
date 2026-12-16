@@ -133,6 +133,11 @@ export const foldReRaised = (
         prior.failureScenario = raised.failureScenario;
       }
 
+      // A record that kept no category leaves the carried one the default.
+      if (prior.category === 'defect' && raised.category !== '') {
+        prior.category = raised.category;
+      }
+
       folded.add(raised);
     }
   }
