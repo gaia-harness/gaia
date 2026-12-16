@@ -355,6 +355,16 @@ export const publishVerdict = (
     }
   };
 
+  // Only an unattended park writes the park comment anew; after any other
+  // verdict an earlier one is stale. It goes before the summary, whose publish
+  // fails on a withheld clean summary.
+  if (
+    published.verdict !== 'interrupted' &&
+    (isClean || !published.isUnattended)
+  ) {
+    removeParkComment(context, repository);
+  }
+
   postSummary(published.verdict === 'parked' && !published.isUnattended);
   appendEvent(effects, auditFolder, {
     kind: 'published',
@@ -363,12 +373,6 @@ export const publishVerdict = (
   });
 
   if (published.verdict === 'interrupted') return published;
-
-  // Only an unattended park writes the park comment anew; after any other
-  // verdict an earlier one is stale.
-  if (isClean || !published.isUnattended) {
-    removeParkComment(context, repository);
-  }
 
   replaceBuildCost(context, published.calls);
   postStatusAndHandOff(

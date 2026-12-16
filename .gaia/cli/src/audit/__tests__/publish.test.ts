@@ -13,7 +13,10 @@ import {
   UNCHECKED_TEXT_PLACEHOLDER,
 } from '../comment.js';
 import {priceCalls} from '../price-calls.js';
-import {upsertSummaryComment} from '../publish-comments.js';
+import {
+  PARK_COMMENT_MARKER,
+  upsertSummaryComment,
+} from '../publish-comments.js';
 import {publishVerdict, statusDescription, writeRecord} from '../publish.js';
 import {recordDirectory} from '../record.js';
 import type {AuditRecord} from '../record.js';
@@ -601,6 +604,40 @@ describe('publishVerdict', () => {
       effects.runs.some((run) => run.args.includes('context=GAIA-Audit'))
     ).toBe(false);
     expect(effects.runs.some((run) => isGh(run, 'pr', 'ready'))).toBe(false);
+  });
+
+  test('clean with a withheld summary: the earlier park comment is still deleted', () => {
+    const answers = githubAt(HEAD);
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (call.args.some((arg) => arg.endsWith('machine-local-ref-lib.sh'))) {
+          return {exitCode: 2, stderr: 'boom', stdout: ''};
+        }
+
+        if (isGh(call, 'api', 'user')) return ok('someone\n');
+
+        if (
+          argvOf(call).some((argument) =>
+            argument.includes(PARK_COMMENT_MARKER)
+          )
+        ) {
+          return ok('4242\n');
+        }
+
+        return answers(call);
+      },
+    });
+
+    expect(() => publishVerdict(contextFor(effects), summary())).toThrow(
+      'the clean verdict was not recorded'
+    );
+    expect(effects.runs.map(argvOf)).toContainEqual([
+      'gh',
+      'api',
+      '--method',
+      'DELETE',
+      'repos/o/r/issues/comments/4242',
+    ]);
   });
 
   test('the record carries the run cost the comment prices', () => {

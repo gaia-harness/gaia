@@ -39533,6 +39533,9 @@ var publishVerdict = (context, summary) => {
       );
     }
   };
+  if (published.verdict !== "interrupted" && (isClean || !published.isUnattended)) {
+    removeParkComment(context, repository);
+  }
   postSummary(published.verdict === "parked" && !published.isUnattended);
   appendEvent(effects, auditFolder, {
     kind: "published",
@@ -39540,9 +39543,6 @@ var publishVerdict = (context, summary) => {
     verdict: published.verdict
   });
   if (published.verdict === "interrupted") return published;
-  if (isClean || !published.isUnattended) {
-    removeParkComment(context, repository);
-  }
   replaceBuildCost(context, published.calls);
   postStatusAndHandOff(
     context,
