@@ -87,6 +87,8 @@ _um_missing() { printf 'usage-merge.sh: cannot load %s\n' "$1" >&2; UM_EXIT_CODE
 . "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/verb-arming.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/verb-arming.sh"
 # shellcheck source=/dev/null
 . "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/repo-scope.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/repo-scope.sh"
+# repo-scope.sh loads the scanner with errors suppressed.
+type gaia_scan_first_command >/dev/null 2>&1 || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/repo-scope-scan.sh"
 UM_MAIN="$(gaia_usage_main_root)" || exit 0
 [ -n "$UM_MAIN" ] || exit 0
 

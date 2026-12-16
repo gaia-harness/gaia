@@ -316,12 +316,13 @@ gaia_gh_repository_names_origin() {
 # _gaia_gh_collapse_heredocs <text>
 # Sets _gaia_gh_collapsed to <text> with each `$(cat <<WORD ... WORD )` replaced
 # by `x`: the body is data, and its quotes and separators would move the
-# scanner's cut. A shape it cannot close is left as it is.
+# scanner's cut. A shape it cannot close is left as it is, as is `<<-`, whose
+# terminator may be indented.
 _gaia_gh_collapse_heredocs() {
   local text="$1" newline=$'\n' collapsed="" after delimiter body rest
   # shellcheck disable=SC2016  # the literal opener text, never expanded
   local opener='$(cat <<'
-  local delimiter_pattern=$'^-?[ \t]*[\'"\\]?([A-Za-z_][A-Za-z0-9_]*)[\'"]?[ \t]*\n'
+  local delimiter_pattern=$'^[ \t]*[\'"\\]?([A-Za-z_][A-Za-z0-9_]*)[\'"]?[ \t]*\n'
   while [[ $text == *"$opener"* ]]; do
     after="${text#*"$opener"}"
     [[ $after =~ $delimiter_pattern ]] || break

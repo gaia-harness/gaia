@@ -172,6 +172,14 @@ check_entry_hard_errors() {
   done
 }
 
+# repo-scope.sh loads the scanner with errors suppressed, so no source line of
+# usage-merge.sh names it and the derivation above cannot reach it.
+@test "usage-merge.sh fails loud when the command scanner is missing" {
+  copy_trees
+  rm "$TREE/.claude/hooks/lib/repo-scope-scan.sh"
+  drive_entry .gaia/scripts/usage-merge.sh missing "$TREE/.claude/hooks/lib/repo-scope-scan.sh"
+}
+
 @test "usage-record-lib.sh loads nothing itself: it is sourced by usage.sh" {
   [ -z "$(source_lines "$REPO_ROOT/.gaia/scripts/usage-record-lib.sh")" ]
   # usage.sh must source it, which the usage.sh case above covers by deriving it.

@@ -599,6 +599,22 @@ SPELLINGS
   [ "$(jq -sc '[.[] | .child]' "$(edge_file)" 2>/dev/null)" = '["pr:16"]' ]
 }
 
+# A `<<-` terminator may be tab-indented, so collapsing that form could run on to
+# a later heredoc's terminator and erase the commands between.
+@test "a tab-indented <<- heredoc does not hide a later create's repo flag" {
+  local create_command
+  build_repo
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git remote add origin https://github.com/gaia-react/gaia.git
+  git checkout -b feat/dash-heredoc --quiet
+
+  create_command=$'gh pr edit 1 --body "$(cat <<-EOF\n\tx\n\tEOF\n)" && gh pr create --repo upstream/repo --body "$(cat <<EOF\ny\nEOF\n)"'
+  run_hook "$create_command" "https://github.com/upstream/repo/pull/812"
+  check_status_zero dash-heredoc
+  check_no_pr_edge dash-heredoc
+}
+
 # The seam (GAIA_USAGE_HOOKS_DISABLE) keeps the real ledger untouched while the
 # breadcrumb still lands; an unwritable breadcrumb cache must not take the edge
 # down with it.
