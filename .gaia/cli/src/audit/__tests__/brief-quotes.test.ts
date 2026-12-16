@@ -609,19 +609,62 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
     ]);
   });
 
-  test('a quote crossing a piece break is counted in the words of its source', async () => {
-    // One source word copied with added spaces reads as three words.
-    const before = 'x'.repeat(1000);
-    const effects = world({prompts: [`${before}names as typed.`]});
+  test('a quote crossing piece breaks is counted in the words of its source', async () => {
+    // One source word, cut twice in the input, reads as three words.
+    const piece = 'x'.repeat(1000);
+    const quote = `${piece}\n${piece}\nnames`;
+    const effects = world({prompts: [`${piece}${piece}names as typed.`]});
 
     const brief = await distill(effects, [
-      {id: 'Q1', quote: `${before}\nna mes`, source: 'prompt', text: 'a'},
+      {id: 'Q1', quote, source: 'prompt', text: 'a'},
     ]);
 
+    expect(inputOf(effects)).toContain(quote);
     expect(brief.sources.quoteDropped).toEqual([
       {id: 'Q1', reason: 'quote too short'},
     ]);
   });
+
+  test('a quote adding a space less than a piece after a piece break is not in its source', async () => {
+    const piece = 'x'.repeat(1000);
+    const effects = world({prompts: [`${piece}names as typed.`]});
+
+    const brief = await distill(effects, [
+      {
+        id: 'Q1',
+        quote: `${piece}\nna mes as typed`,
+        source: 'prompt',
+        text: 'a',
+      },
+    ]);
+
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q1', reason: 'quote not in its source'},
+    ]);
+  });
+
+  // The input cuts the source's code points, which folding for the match can
+  // compose (an accent typed as its own code point, a halfwidth voiced kana)
+  // or split with a space (a spacing diaeresis).
+  test.each([
+    ['decomposed accents', 'é'.normalize('NFD').repeat(500)],
+    ['halfwidth voiced kana', 'ｶﾞ'.repeat(500)],
+    ['a spacing diaeresis', `${'x'.repeat(10)}¨${'x'.repeat(989)}`],
+    ['characters outside the Basic Multilingual Plane', '𠮟'.repeat(1000)],
+  ])(
+    'a quote crossing a piece break after %s is kept',
+    async (_name, before) => {
+      const quote = `${before}\nnames as typed`;
+      const effects = world({prompts: [`${before}names as typed.`]});
+
+      const brief = await distill(effects, [
+        {id: 'Q1', quote, source: 'prompt', text: 'a'},
+      ]);
+
+      expect(inputOf(effects)).toContain(quote);
+      expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+    }
+  );
 
   test('a quote that starts after a space in a script without spaces still starts on a word', async () => {
     // Joined across the space, the source would read as a different first

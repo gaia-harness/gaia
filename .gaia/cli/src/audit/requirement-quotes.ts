@@ -14,7 +14,7 @@ import {
   ISSUE_NUMBER_PATTERN,
   SOURCE_SEPARATOR_PATTERN,
 } from './context-only-requirements.js';
-import {MINIMUM_CUT_PIECE_CODE_POINTS} from './distiller-input.js';
+import {GRAPHEMES, MINIMUM_CUT_PIECE_CODE_POINTS} from './distiller-input.js';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {Requirement} from './state.js';
@@ -47,6 +47,8 @@ const GIT_SHOW_TIMEOUT_SECONDS = 30;
 // source by chance, unless it is that source's whole text (a terse prompt).
 const MINIMUM_QUOTE_WORDS = 3;
 
+const isWhitespace = (character: string): boolean => /\s/u.test(character);
+
 /** Whitespace runs collapsed to one space, trimmed. */
 const collapseWhitespace = (text: string): string =>
   text.replaceAll(/\s+/gu, ' ').trim();
@@ -56,55 +58,106 @@ export const oneLine = (text: string): string =>
   collapseWhitespace(text.replaceAll('\u0085', ' '));
 
 // A distiller copying a span may straighten typographic quotes and dashes or
-// change a letter's case; none of those changes what the words say.
-const foldForMatch = (text: string): string =>
-  collapseWhitespace(
-    text
-      .normalize('NFKC')
-      .replaceAll(/[‘’‚‛′]/gu, "'")
-      .replaceAll(/[“”„‟″]/gu, '"')
-      .replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, '-')
-      .toLowerCase()
-  );
+// change a letter's case; none of those changes what the words say. A cluster
+// lowercased alone never gets the final sigma, so both sigmas fold to one.
+const foldCharacters = (text: string): string =>
+  text
+    .normalize('NFKC')
+    .replaceAll(/[‘’‚‛′]/gu, "'")
+    .replaceAll(/[“”„‟″]/gu, '"')
+    .replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, '-')
+    .toLowerCase()
+    .replaceAll('ς', 'σ');
+
+/**
+ * A text folded for the match, whitespace collapsed and trimmed. For each
+ * offset of `text`, and its end, `rawOffsets` holds the code-point offset in
+ * the raw text it came from and `runStarts` the code-point offset where the
+ * raw run without whitespace holding it starts.
+ */
+type Folding = {rawOffsets: number[]; runStarts: number[]; text: string};
+
+// One grapheme cluster at a time, so each folded offset maps back to the raw
+// text, the text whose code points the distiller input cuts: folding can
+// compose a run shorter (an accent typed as its own code point) or put a
+// space inside it (U+00A8 folds to a space and a combining diaeresis).
+const fold = (text: string): Folding => {
+  const folding: Folding = {rawOffsets: [], runStarts: [], text: ''};
+  let raw = 0;
+  let runStart = 0;
+  let spaceAt: number | undefined;
+
+  // Each UTF-16 unit of `character` maps to the raw offset `from`.
+  const append = (character: string, from: number): void => {
+    const units = {length: character.length};
+
+    folding.text += character;
+    folding.rawOffsets.push(...Array.from(units, () => from));
+    folding.runStarts.push(...Array.from(units, () => runStart));
+  };
+
+  // A whitespace run becomes one space, written only before the next
+  // character, so the text is trimmed too.
+  const take = (character: string): void => {
+    if (isWhitespace(character)) {
+      if (folding.text !== '') spaceAt ??= raw;
+
+      return;
+    }
+    if (spaceAt !== undefined) append(' ', spaceAt);
+    spaceAt = undefined;
+    append(character, raw);
+  };
+
+  for (const {segment} of GRAPHEMES.segment(text)) {
+    for (const character of foldCharacters(segment)) take(character);
+
+    for (const codePoint of segment) {
+      raw += 1;
+      if (isWhitespace(codePoint)) runStart = raw;
+    }
+  }
+  folding.rawOffsets.push(raw);
+  folding.runStarts.push(runStart);
+
+  return folding;
+};
 
 // Word segmentation, not spaces, finds words, so a script written without
 // spaces between words (Chinese, Japanese, Thai) is counted and bounded too.
 const WORDS = new Intl.Segmenter(undefined, {granularity: 'word'});
 
 /** A folded source text with the offsets where its words start and end. */
-type FoldedText = {ends: Set<number>; starts: Set<number>; text: string};
+type FoldedText = Folding & {ends: Set<number>; starts: Set<number>};
 
 const words = (text: string): Intl.SegmentData[] =>
   [...WORDS.segment(text)].filter(({isWordLike}) => isWordLike === true);
 
 const foldedText = (text: string): FoldedText => {
-  const folded = foldForMatch(text);
-  const found = words(folded);
+  const folding = fold(text);
+  const found = words(folding.text);
 
   return {
+    ...folding,
     ends: new Set(found.map(({index, segment}) => index + segment.length)),
     starts: new Set(found.map(({index}) => index)),
-    text: folded,
   };
 };
 
 // A line the distiller input cut where its source has no whitespace reaches
-// the quote as a space the source lacks: a phantom. Such cuts sit at least a
-// whole piece apart, which bounds how many phantoms a quote this long can hold.
-const maximumPhantoms = (quote: string): number =>
-  // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the spread counts code points, the unit the input's line pieces are cut in
-  Math.floor(([...quote].length - 1) / MINIMUM_CUT_PIECE_CODE_POINTS) + 1;
+// the quote as a space the source lacks: a phantom. A cut falls only after a
+// whole piece with no whitespace, so a phantom can sit only where the source's
+// raw run before it, since its last whitespace or the quote's last phantom, is
+// that long.
+const canBeCut = (
+  source: Folding,
+  at: number,
+  lastPhantom: number
+): boolean => {
+  const raw = source.rawOffsets[at] ?? 0;
+  const runStart = Math.max(source.runStarts[at] ?? raw, lastPhantom);
 
-// A cut falls only after a whole piece with no whitespace, so a phantom can
-// sit only where the source's run without a space before it is that long.
-const canBeCut = (source: string, at: number): boolean => {
-  const runStart = source.lastIndexOf(' ', at - 1) + 1;
-
-  return (
-    at - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS &&
-    // eslint-disable-next-line unicorn/no-useless-spread, @typescript-eslint/no-misused-spread -- a false positive: this slice is a string, and spreading it counts code points, the unit the input's line pieces are cut in
-    [...source.slice(runStart, at)].length >= MINIMUM_CUT_PIECE_CODE_POINTS
-  );
+  return raw - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS;
 };
 
 /**
@@ -116,23 +169,18 @@ const canBeCut = (source: string, at: number): boolean => {
  * word across the join.
  */
 const alignedEnd = (
-  source: string,
+  source: Folding,
   quote: string,
   start: number
 ): number | undefined => {
-  const phantomLimit = maximumPhantoms(quote);
-  let phantoms = 0;
+  let lastPhantom = 0;
   let at = start;
 
   for (const character of quote) {
-    if (source.startsWith(character, at)) {
+    if (source.text.startsWith(character, at)) {
       at += character.length;
-    } else if (
-      character === ' ' &&
-      phantoms < phantomLimit &&
-      canBeCut(source, at)
-    ) {
-      phantoms += 1;
+    } else if (character === ' ' && canBeCut(source, at, lastPhantom)) {
+      lastPhantom = source.rawOffsets[at] ?? 0;
     } else {
       return undefined;
     }
@@ -159,7 +207,7 @@ const wholeSpan = (source: FoldedText, quote: string): string | undefined => {
     start !== -1;
     start = source.text.indexOf(firstCharacter, start + 1)
   ) {
-    const end = alignedEnd(source.text, quote, start);
+    const end = alignedEnd(source, quote, start);
     const isWhole =
       end !== undefined &&
       (!startsWithWord || source.starts.has(start)) &&
@@ -288,7 +336,7 @@ export const withQuotedSources = (
     quote = '',
     source,
   }: QuotedRequirement): QuoteDrop['reason'] | undefined => {
-    const folded = foldForMatch(quote);
+    const folded = fold(quote).text;
 
     const quoteWordCount = words(folded).length;
 
@@ -312,7 +360,7 @@ export const withQuotedSources = (
     // The source's words, not the quote's: a phantom space splits no word.
     const isLongEnough =
       words(span).length >= MINIMUM_QUOTE_WORDS ||
-      texts.some(({text}) => alignedEnd(text, folded, 0) === text.length);
+      texts.some((text) => alignedEnd(text, folded, 0) === text.text.length);
 
     return isLongEnough ? undefined : 'quote too short';
   };

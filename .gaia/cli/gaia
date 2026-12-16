@@ -2775,8 +2775,8 @@ var require_trim_comparator_whitespace = __commonJS({
     for (const char of WHITESPACE_CHARACTERS) {
       whitespace[char.charCodeAt(0)] = 1;
     }
-    var isWhitespace = (char) => char !== void 0 && whitespace[char.charCodeAt(0)] === 1;
-    var isVersionPrefix = (char) => char === "v" || char === "=" || isWhitespace(char);
+    var isWhitespace2 = (char) => char !== void 0 && whitespace[char.charCodeAt(0)] === 1;
+    var isVersionPrefix = (char) => char === "v" || char === "=" || isWhitespace2(char);
     var isDigit = (char) => char !== void 0 && char >= "0" && char <= "9";
     var isLetter = (char) => char !== void 0 && (char >= "a" && char <= "z" || char >= "A" && char <= "Z");
     var isIdentifierCharacter = (char) => isDigit(char) || isLetter(char) || char === "-";
@@ -2910,7 +2910,7 @@ var require_trim_comparator_whitespace = __commonJS({
     };
     var findRemovableWhitespaceIndex = (range, matchStart) => {
       let position = matchStart;
-      if (isWhitespace(range[position])) {
+      if (isWhitespace2(range[position])) {
         position++;
       }
       if (range[position] === "<" || range[position] === ">") {
@@ -2919,7 +2919,7 @@ var require_trim_comparator_whitespace = __commonJS({
       if (range[position] === "=") {
         position++;
       }
-      return isWhitespace(range[position]) ? position : -1;
+      return isWhitespace2(range[position]) ? position : -1;
     };
     var trimComparatorWhitespace = (range) => {
       let result = "";
@@ -5305,9 +5305,9 @@ function getPlainValue(input2, start, end) {
     const ch = input2.charCodeAt(position);
     if (ch === 10 || ch === 13) {
       result += input2.slice(captureStart, captureEnd);
-      const fold = skipFoldedBreaks(input2, position, end);
-      result += foldedBreaks(fold.breaks);
-      position = captureStart = captureEnd = fold.position;
+      const fold2 = skipFoldedBreaks(input2, position, end);
+      result += foldedBreaks(fold2.breaks);
+      position = captureStart = captureEnd = fold2.position;
     } else {
       position++;
       if (ch !== 32 && ch !== 9) captureEnd = position;
@@ -5328,9 +5328,9 @@ function getSingleQuotedValue(input2, start, end) {
       captureStart = captureEnd = position;
     } else if (ch === 10 || ch === 13) {
       result += input2.slice(captureStart, captureEnd);
-      const fold = skipFoldedBreaks(input2, position, end);
-      result += foldedBreaks(fold.breaks);
-      position = captureStart = captureEnd = fold.position;
+      const fold2 = skipFoldedBreaks(input2, position, end);
+      result += foldedBreaks(fold2.breaks);
+      position = captureStart = captureEnd = fold2.position;
     } else {
       position++;
       if (ch !== 32 && ch !== 9) captureEnd = position;
@@ -5367,9 +5367,9 @@ function getDoubleQuotedValue(input2, start, end) {
       captureStart = captureEnd = position;
     } else if (ch === 10 || ch === 13) {
       result += input2.slice(captureStart, captureEnd);
-      const fold = skipFoldedBreaks(input2, position, end);
-      result += foldedBreaks(fold.breaks);
-      position = captureStart = captureEnd = fold.position;
+      const fold2 = skipFoldedBreaks(input2, position, end);
+      result += foldedBreaks(fold2.breaks);
+      position = captureStart = captureEnd = fold2.position;
     } else {
       position++;
       if (ch !== 32 && ch !== 9) captureEnd = position;
@@ -29885,40 +29885,65 @@ var redactSecrets = async (effects, {
 import path18 from "node:path";
 var GIT_SHOW_TIMEOUT_SECONDS = 30;
 var MINIMUM_QUOTE_WORDS = 3;
+var isWhitespace = (character) => /\s/u.test(character);
 var collapseWhitespace = (text) => text.replaceAll(/\s+/gu, " ").trim();
 var oneLine = (text) => collapseWhitespace(text.replaceAll("\x85", " "));
-var foldForMatch = (text) => collapseWhitespace(
-  text.normalize("NFKC").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase()
-);
+var foldCharacters = (text) => text.normalize("NFKC").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase().replaceAll("\u03C2", "\u03C3");
+var fold = (text) => {
+  const folding = { rawOffsets: [], runStarts: [], text: "" };
+  let raw = 0;
+  let runStart = 0;
+  let spaceAt;
+  const append2 = (character, from) => {
+    const units = { length: character.length };
+    folding.text += character;
+    folding.rawOffsets.push(...Array.from(units, () => from));
+    folding.runStarts.push(...Array.from(units, () => runStart));
+  };
+  const take = (character) => {
+    if (isWhitespace(character)) {
+      if (folding.text !== "") spaceAt ??= raw;
+      return;
+    }
+    if (spaceAt !== void 0) append2(" ", spaceAt);
+    spaceAt = void 0;
+    append2(character, raw);
+  };
+  for (const { segment } of GRAPHEMES.segment(text)) {
+    for (const character of foldCharacters(segment)) take(character);
+    for (const codePoint of segment) {
+      raw += 1;
+      if (isWhitespace(codePoint)) runStart = raw;
+    }
+  }
+  folding.rawOffsets.push(raw);
+  folding.runStarts.push(runStart);
+  return folding;
+};
 var WORDS = new Intl.Segmenter(void 0, { granularity: "word" });
 var words = (text) => [...WORDS.segment(text)].filter(({ isWordLike }) => isWordLike === true);
 var foldedText = (text) => {
-  const folded = foldForMatch(text);
-  const found = words(folded);
+  const folding = fold(text);
+  const found = words(folding.text);
   return {
+    ...folding,
     ends: new Set(found.map(({ index, segment }) => index + segment.length)),
-    starts: new Set(found.map(({ index }) => index)),
-    text: folded
+    starts: new Set(found.map(({ index }) => index))
   };
 };
-var maximumPhantoms = (quote) => (
-  // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the spread counts code points, the unit the input's line pieces are cut in
-  Math.floor(([...quote].length - 1) / MINIMUM_CUT_PIECE_CODE_POINTS) + 1
-);
-var canBeCut = (source, at) => {
-  const runStart = source.lastIndexOf(" ", at - 1) + 1;
-  return at - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS && // eslint-disable-next-line unicorn/no-useless-spread, @typescript-eslint/no-misused-spread -- a false positive: this slice is a string, and spreading it counts code points, the unit the input's line pieces are cut in
-  [...source.slice(runStart, at)].length >= MINIMUM_CUT_PIECE_CODE_POINTS;
+var canBeCut = (source, at, lastPhantom) => {
+  const raw = source.rawOffsets[at] ?? 0;
+  const runStart = Math.max(source.runStarts[at] ?? raw, lastPhantom);
+  return raw - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS;
 };
 var alignedEnd = (source, quote, start) => {
-  const phantomLimit = maximumPhantoms(quote);
-  let phantoms = 0;
+  let lastPhantom = 0;
   let at = start;
   for (const character of quote) {
-    if (source.startsWith(character, at)) {
+    if (source.text.startsWith(character, at)) {
       at += character.length;
-    } else if (character === " " && phantoms < phantomLimit && canBeCut(source, at)) {
-      phantoms += 1;
+    } else if (character === " " && canBeCut(source, at, lastPhantom)) {
+      lastPhantom = source.rawOffsets[at] ?? 0;
     } else {
       return void 0;
     }
@@ -29934,7 +29959,7 @@ var wholeSpan = (source, quote) => {
   if (first === void 0) return void 0;
   const firstCharacter = String.fromCodePoint(first);
   for (let start = source.text.indexOf(firstCharacter); start !== -1; start = source.text.indexOf(firstCharacter, start + 1)) {
-    const end = alignedEnd(source.text, quote, start);
+    const end = alignedEnd(source, quote, start);
     const isWhole = end !== void 0 && (!startsWithWord || source.starts.has(start)) && (!endsWithWord || source.ends.has(end));
     if (isWhole) return source.text.slice(start, end);
   }
@@ -30003,7 +30028,7 @@ var withQuotedSources = (requirements, sources) => {
     quote = "",
     source
   }) => {
-    const folded = foldForMatch(quote);
+    const folded = fold(quote).text;
     const quoteWordCount = words(folded).length;
     if (quoteWordCount === 0) return "no quote";
     const texts = source.trim().split(SOURCE_SEPARATOR_PATTERN).flatMap((label) => foldedTextsOf(label.trim()));
@@ -30013,7 +30038,7 @@ var withQuotedSources = (requirements, sources) => {
       if (span !== void 0) break;
     }
     if (span === void 0) return "quote not in its source";
-    const isLongEnough = words(span).length >= MINIMUM_QUOTE_WORDS || texts.some(({ text }) => alignedEnd(text, folded, 0) === text.length);
+    const isLongEnough = words(span).length >= MINIMUM_QUOTE_WORDS || texts.some((text) => alignedEnd(text, folded, 0) === text.text.length);
     return isLongEnough ? void 0 : "quote too short";
   };
   const kept = [];
