@@ -46,7 +46,8 @@ export const MANIFEST_STEP_NAME = 'release-manifest';
 
 // Writes only the named entries from the manifest the check expects into
 // .gaia/manifest.json; a path that manifest lacks (a deleted file) loses its
-// entry. A path is read against the root the CLI sits in, so `./app/x.ts` and
+// entry. The check also reports each region's paths, so a named path joins or
+// leaves those as the expected manifest has it. A path is read against the root the CLI sits in, so `./app/x.ts` and
 // an absolute path name the same entry as `app/x.ts`. A path that is neither
 // in the expected manifest nor a deleted shipped file would otherwise be a
 // silent no-op the fixer reads as a repair, so it fails the command before
@@ -64,6 +65,11 @@ const MERGE_ENTRIES_SCRIPT = [
   'const unknown=given.filter((_,i)=>!(paths[i] in expected.files)&&(!(paths[i] in manifest.files)||fs.existsSync(path.join(root,paths[i]))))',
   'if(unknown.length>0){console.error("not a file the fix adds that the manifest would list, nor a shipped file it deletes: "+unknown.join(" "));process.exit(1)}',
   'for(const p of paths){if(p in expected.files)manifest.files[p]=expected.files[p];else delete manifest.files[p]}',
+  'const wanted=expected.regions??[]',
+  'const regions=manifest.regions??[]',
+  'for(const e of wanted){if(!regions.some((r)=>r.id===e.id)&&e.paths.some((p)=>paths.includes(p)))regions.push({...e,paths:[]})}',
+  'for(const r of regions){const listed=wanted.find((e)=>e.id===r.id)?.paths??[];r.paths=[...new Set([...r.paths.filter((p)=>!paths.includes(p)),...paths.filter((p)=>listed.includes(p))])].sort((a,b)=>a.localeCompare(b))}',
+  'if(regions.length>0)manifest.regions=regions',
   'manifest.files=Object.fromEntries(Object.entries(manifest.files).sort(([a],[b])=>a.localeCompare(b)))',
   String.raw`fs.writeFileSync(file,JSON.stringify(manifest,null,2)+"\n")`,
 ].join(';');

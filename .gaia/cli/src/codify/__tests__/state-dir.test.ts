@@ -231,6 +231,8 @@ describe('relocateCodifyState', () => {
 
         const result = spawnCli(root, argv);
 
+        // A timed-out spawn has a null status, which `not.toBe(0)` accepts.
+        expect(result.status).toStrictEqual(expect.any(Number));
         expectStatus(result.status);
 
         expect(existsSync(earlierDirectory())).toBe(true);

@@ -119,6 +119,42 @@ describe(
       });
     });
 
+    test('moves a named path into and out of each region as the expected manifest has it', async () => {
+      const {context, merge} = await openDrifted(['app/new.ts', 'app/b.ts']);
+      const file = path.join(context.root, MANIFEST);
+      const committed = JSON.parse(readFileSync(file, 'utf8'));
+
+      write(
+        context.root,
+        MANIFEST,
+        JSON.stringify({
+          ...committed,
+          regions: [{id: 'kept', paths: ['app/a.ts', 'app/b.ts']}],
+        })
+      );
+      // The shipped region registry is empty, so a stand-in CLI prints an
+      // expected manifest that has regions.
+      write(
+        context.root,
+        '.gaia/cli/gaia-maintainer',
+        `process.stdout.write(${JSON.stringify(
+          JSON.stringify({
+            files: {'app/a.ts': 'owned', 'app/new.ts': 'owned'},
+            regions: [
+              {id: 'kept', paths: ['app/a.ts', 'app/new.ts']},
+              {id: 'fresh', paths: ['app/new.ts']},
+            ],
+          })
+        )});\n`
+      );
+
+      expect(runMerge(context, merge, 'app/new.ts app/b.ts').status).toBe(0);
+      expect(JSON.parse(readFileSync(file, 'utf8')).regions).toStrictEqual([
+        {id: 'kept', paths: ['app/a.ts', 'app/new.ts']},
+        {id: 'fresh', paths: ['app/new.ts']},
+      ]);
+    });
+
     test('fails, writing nothing, on a path it cannot answer', async () => {
       const {context, merge} = await openDrifted(['app/new.ts']);
       const before = readFileSync(path.join(context.root, MANIFEST), 'utf8');
