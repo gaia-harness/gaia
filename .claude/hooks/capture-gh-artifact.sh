@@ -112,8 +112,8 @@ branch="$(git branch --show-current 2>/dev/null || true)"
 # pull request URL that command prints names no create. The top-level commands
 # are read to tell the two apart: the call is dropped only when the create text
 # sits inside another top-level gh command's own words. A create in a shape this
-# read does not enter (a substitution) still records unless it sits inside
-# another gh command's words. A heredoc the arming walk proves is data is masked.
+# read does not enter (a substitution) falls under the same rule. A heredoc the
+# arming walk proves is data is masked.
 _gh_create_seen=0 _gh_other_seen=0 _gh_prefix_repository=""
 # The text left once every other top-level gh command is cut out.
 _gh_outside=""
