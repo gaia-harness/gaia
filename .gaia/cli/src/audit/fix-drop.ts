@@ -151,9 +151,9 @@ const planDrop = (
       .coveredBy(file)
       .some((finding) => !isDropped(finding) && isFixed(finding));
 
-  // Budgets pool across the fix's targets, so a path no entry lists may be
-  // any kept finding's work: when a kept finding's budget reaches one, the
-  // drop does not separate.
+  // Budgets pool across the fix's targets: a path no entry lists that a kept
+  // finding's budget reaches may be that finding's work, so the drop does not
+  // separate.
   const isSeparable =
     ![...own, ...stray].some(
       (file) => overrun.claimedBy(file).length === 0 && isKeptCovered(file)
