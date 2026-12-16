@@ -24,6 +24,10 @@ import {flowContext, scriptedCalls} from './fix-world.js';
 // The committed CLI bundle, so the step and the repair run the real
 // `release manifest` against a real index.
 const BUNDLE = path.resolve(import.meta.dirname, '../../../gaia-maintainer');
+const MANIFEST_HOOK = path.resolve(
+  import.meta.dirname,
+  '../../../../../.claude/hooks/block-manifest-write.sh'
+);
 
 let scratch = '';
 
@@ -250,34 +254,36 @@ describe('the fix gate release manifest step, on the real CLI', () => {
     git(context.root, 'commit', '-q', '-m', 'unanswered');
     session.manifestBaseline = await readManifestBaseline(context);
     write(context.root, 'app/new.ts', 'export {};\n');
-    declare(session, ['app/new.ts']);
+    rmSync(path.join(context.root, 'app/b.ts'));
+    declare(session, ['app/new.ts', 'app/b.ts']);
 
     const first = await gatePass(session, 'gate-1');
 
     expect(first.isPassing).toBe(false);
 
-    // The fixer's repair: copy the new file's entry from the printed manifest.
-    const command = first.log
-      .split('\n')
-      .find((line) => line.trim().startsWith('GIT_INDEX_FILE='))
-      ?.trim();
+    const commandStarting = (start: string): string | undefined =>
+      first.log
+        .split('\n')
+        .find((line) => line.trim().startsWith(start))
+        ?.trim();
+    const command = commandStarting('GIT_INDEX_FILE=');
 
     expect(command).toMatch(/--stdout$/);
 
-    const expected = JSON.parse(
-      execFileSync('bash', ['-c', command ?? ''], {
-        cwd: context.root,
-        encoding: 'utf8',
-      })
-    ) as {files: Record<string, unknown>};
-    const manifestFile = path.join(context.root, MANIFEST);
-    const manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) as {
-      files: Record<string, unknown>;
-    };
+    // The fixer's repair, run as logged, past the hook that guards the file.
+    const merge = (commandStarting('GAIA_MANIFEST_WRITE=') ?? '').replace(
+      /<path>\.\.\.$/,
+      'app/new.ts app/b.ts'
+    );
+    const hookOutput = execFileSync('bash', [MANIFEST_HOOK], {
+      encoding: 'utf8',
+      input: JSON.stringify({tool_input: {command: merge}, tool_name: 'Bash'}),
+    });
 
-    manifest.files['app/new.ts'] = expected.files['app/new.ts'];
-    writeFileSync(manifestFile, `${JSON.stringify(manifest, undefined, 2)}\n`);
-    declare(session, ['app/new.ts', MANIFEST]);
+    expect(hookOutput).toBe('');
+
+    execFileSync('bash', ['-c', merge], {cwd: context.root});
+    declare(session, ['app/new.ts', 'app/b.ts', MANIFEST]);
 
     await expect(gatePass(session, 'gate-2')).resolves.toMatchObject({
       isPassing: true,

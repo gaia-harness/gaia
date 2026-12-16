@@ -1449,6 +1449,31 @@ describe('the fix-tier gate', () => {
     );
   });
 
+  test('the release manifest repair does not count against the two', async () => {
+    const world = newWorld({gate: {lint: [1], unit: [1]}});
+    const effects = worldEffects(world);
+    const {runAsync} = effects;
+    // The round-open check, then the first gate pass; later passes are clean.
+    const manifestExits = [0, 1];
+
+    effects.runAsync = async (command, args, options) =>
+      args.includes('--check') ?
+        {exitCode: manifestExits.shift() ?? 0, stderr: '', stdout: ''}
+      : runAsync(command, args, options);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects),
+      fixer(world, effects),
+      fixer(world, effects),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call, {isMaintainerRepo: true});
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(specs[1]?.prompt).toContain('failed at its release-manifest step');
+    expect(specs).toHaveLength(4);
+    expect(outcome.isCommitted).toBe(true);
+  });
+
   test("a failure naming a writer's test goes back to that writer", async () => {
     const testFile = 'apps/web/app/routes/x.test.ts';
     const world = newWorld({

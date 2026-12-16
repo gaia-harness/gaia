@@ -40,7 +40,11 @@ import {
   recordReportedSiblings,
   recordUnchangedSiblings,
 } from './fix-siblings.js';
-import {readManifestBaseline, releaseManifestStep} from './gate-manifest.js';
+import {
+  MANIFEST_STEP_NAME,
+  readManifestBaseline,
+  releaseManifestStep,
+} from './gate-manifest.js';
 import {runBoundedAsync, runFixGate, runGate} from './gate.js';
 import {isLoopAuthoredMinor} from './minor-rubric.js';
 import {AuditStop, readPrompt} from './model.js';
@@ -62,6 +66,8 @@ export type FixOutcome = {
 
 // One repair per failing step, two per fix across steps: a third failure is
 // a fix that does not converge, and the judge rules on its findings instead.
+// The release manifest step's one repair is not counted: every fix that adds or
+// deletes a shipped file fails it once, since the fixer answers only after.
 const MAX_GATE_REPAIRS = 2;
 
 const BASELINE_TIMEOUT_SECONDS = 600;
@@ -162,7 +168,11 @@ const gateWithRepairs = async (
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
 
-    if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
+    const counted = repaired.size - (repaired.has(MANIFEST_STEP_NAME) ? 1 : 0);
+    const isPastLimit =
+      failedStep !== MANIFEST_STEP_NAME && counted >= MAX_GATE_REPAIRS;
+
+    if (repaired.has(failedStep) || isPastLimit) {
       const reason = `gate failed at ${failedStep}`;
 
       throw new FixAbandoned(reason, reason);

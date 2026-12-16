@@ -34640,6 +34640,17 @@ import path43 from "node:path";
 var MANIFEST_CLI = ".gaia/cli/gaia-maintainer";
 var CHECK_ARGS = [MANIFEST_CLI, "release", "manifest", "--check", "--json"];
 var CHECK_TIMEOUT_SECONDS = 300;
+var MANIFEST_STEP_NAME = "release-manifest";
+var MERGE_ENTRIES_SCRIPT = [
+  'const fs=require("fs")',
+  "const [cli,...paths]=process.argv.slice(1)",
+  'const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{maxBuffer:1e9}))',
+  'const file=".gaia/manifest.json"',
+  'const manifest=JSON.parse(fs.readFileSync(file,"utf8"))',
+  "for(const p of paths){if(p in expected.files)manifest.files[p]=expected.files[p];else delete manifest.files[p]}",
+  "manifest.files=Object.fromEntries(Object.entries(manifest.files).sort(([a],[b])=>a.localeCompare(b)))",
+  String.raw`fs.writeFileSync(file,JSON.stringify(manifest,null,2)+"\n")`
+].join(";");
 var driftReportSchema = external_exports.looseObject({
   drift: external_exports.array(external_exports.unknown()),
   extra: external_exports.array(external_exports.unknown()),
@@ -34676,12 +34687,14 @@ var readManifestBaseline = async (context) => driftItems(
   ])
 );
 var repairNote = (root, indexFile, hasEarlierDrift) => {
-  const command = `GIT_INDEX_FILE=${indexFile} node ${path43.join(root, MANIFEST_CLI)} release manifest`;
+  const cli = path43.join(root, MANIFEST_CLI);
+  const command = `GIT_INDEX_FILE=${indexFile} node ${cli} release manifest`;
   if (hasEarlierDrift) {
     return [
       "The manifest drifted, or the check gave no report, when the round opened, so do not regenerate it. Print the manifest the check expects with",
       `  ${command} --allow-undecided --stdout`,
-      "and copy into .gaia/manifest.json only the entry of each file the fix adds whose neighbours ship; for a shipped file the fix deletes, remove its entry. Leave every other entry as it is.",
+      "A hook blocks an edit of .gaia/manifest.json, so copy your own entries into it with this command, naming in place of <path>... each file the fix adds whose neighbours ship and each shipped file it deletes, and no other path:",
+      `  GAIA_MANIFEST_WRITE=1 GIT_INDEX_FILE=${indexFile} node -e '${MERGE_ENTRIES_SCRIPT}' ${cli} <path>...`,
       "Then list .gaia/manifest.json in changed_paths."
     ].join("\n");
   }
@@ -34737,7 +34750,7 @@ ${repairNote(context.root, indexFile, manifestBaseline?.size !== 0)}
 `
       };
     },
-    name: "release-manifest",
+    name: MANIFEST_STEP_NAME,
     timeoutSeconds: CHECK_TIMEOUT_SECONDS
   };
 };
@@ -34920,7 +34933,9 @@ var gateWithRepairs = async (session, pass = "") => {
   let gate = await runFixGate(session.context, `${stem}-1`, manifestStep);
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? "unknown";
-    if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
+    const counted = repaired.size - (repaired.has(MANIFEST_STEP_NAME) ? 1 : 0);
+    const isPastLimit = failedStep !== MANIFEST_STEP_NAME && counted >= MAX_GATE_REPAIRS;
+    if (repaired.has(failedStep) || isPastLimit) {
       const reason = `gate failed at ${failedStep}`;
       throw new FixAbandoned(reason, reason);
     }

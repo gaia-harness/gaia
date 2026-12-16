@@ -24,6 +24,23 @@ const CHECK_ARGS = [MANIFEST_CLI, 'release', 'manifest', '--check', '--json'];
 
 const CHECK_TIMEOUT_SECONDS = 300;
 
+/** The gate step's name, which the gate's repair limit leaves out of its count. */
+export const MANIFEST_STEP_NAME = 'release-manifest';
+
+// Writes only the named entries from the manifest the check expects into the
+// committed one; a path that manifest lacks (a deleted file) loses its entry.
+// It runs inside single quotes, so it holds none.
+const MERGE_ENTRIES_SCRIPT = [
+  'const fs=require("fs")',
+  'const [cli,...paths]=process.argv.slice(1)',
+  'const expected=JSON.parse(require("child_process").execFileSync("node",[cli,"release","manifest","--allow-undecided","--stdout"],{maxBuffer:1e9}))',
+  'const file=".gaia/manifest.json"',
+  'const manifest=JSON.parse(fs.readFileSync(file,"utf8"))',
+  'for(const p of paths){if(p in expected.files)manifest.files[p]=expected.files[p];else delete manifest.files[p]}',
+  'manifest.files=Object.fromEntries(Object.entries(manifest.files).sort(([a],[b])=>a.localeCompare(b)))',
+  String.raw`fs.writeFileSync(file,JSON.stringify(manifest,null,2)+"\n")`,
+].join(';');
+
 // The check's `--json` report holds one array per kind of drift, and the
 // version drift when there is one.
 const driftReportSchema = z.looseObject({
@@ -91,20 +108,24 @@ export const readManifestBaseline = async (
 // Regenerating rewrites every entry, so on a manifest that already drifted it
 // would rewrite the author's drift too, which no fix may change, and `--ship`
 // refuses while another new file has no answer: there the fixer copies only
-// its own entries from the manifest the check expects. A round that opened
-// with no report may have drifted, so it takes that repair too.
+// its own entries from the manifest the check expects. The manifest write hook
+// denies an edit of that file, so the copy is a command carrying the hook's
+// writer marker. A round that opened with no report may have drifted, so it
+// takes that repair too.
 const repairNote = (
   root: string,
   indexFile: string,
   hasEarlierDrift: boolean
 ): string => {
-  const command = `GIT_INDEX_FILE=${indexFile} node ${path.join(root, MANIFEST_CLI)} release manifest`;
+  const cli = path.join(root, MANIFEST_CLI);
+  const command = `GIT_INDEX_FILE=${indexFile} node ${cli} release manifest`;
 
   if (hasEarlierDrift) {
     return [
       'The manifest drifted, or the check gave no report, when the round opened, so do not regenerate it. Print the manifest the check expects with',
       `  ${command} --allow-undecided --stdout`,
-      'and copy into .gaia/manifest.json only the entry of each file the fix adds whose neighbours ship; for a shipped file the fix deletes, remove its entry. Leave every other entry as it is.',
+      'A hook blocks an edit of .gaia/manifest.json, so copy your own entries into it with this command, naming in place of <path>... each file the fix adds whose neighbours ship and each shipped file it deletes, and no other path:',
+      `  GAIA_MANIFEST_WRITE=1 GIT_INDEX_FILE=${indexFile} node -e '${MERGE_ENTRIES_SCRIPT}' ${cli} <path>...`,
       'Then list .gaia/manifest.json in changed_paths.',
     ].join('\n');
   }
@@ -188,7 +209,7 @@ export const releaseManifestStep = (session: FixSession): GateStep => {
         log: `drift the fix made:\n${made.join('\n')}\n${repairNote(context.root, indexFile, manifestBaseline?.size !== 0)}\n`,
       };
     },
-    name: 'release-manifest',
+    name: MANIFEST_STEP_NAME,
     timeoutSeconds: CHECK_TIMEOUT_SECONDS,
   };
 };
