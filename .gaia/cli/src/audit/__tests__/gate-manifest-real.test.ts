@@ -228,7 +228,7 @@ describe(
       );
     });
 
-    test('with no report when the round opened or at the gate, a fix that lists the exclude list unchanged passes', async () => {
+    test('with no report when the round opened or at the gate, a fix that declares the exclude list without changing it passes', async () => {
       const {context, session} = setup();
 
       write(context.root, '.gaia/release-exclude', 'notes/new.md\n');

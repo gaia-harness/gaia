@@ -35058,7 +35058,7 @@ var needingAnswers = (context, stagePaths) => {
     stagePaths.filter((file2) => isAddedOrDeleted(context, file2)),
     excludeFile2
   );
-  const changesExclude = stagePaths.includes(excludeFile2) && ((listTrackedChanges(context)?.includes(excludeFile2) ?? true) || isAddedOrDeleted(context, excludeFile2));
+  const changesExclude = (listTrackedChanges(context)?.includes(excludeFile2) ?? true) || isAddedOrDeleted(context, excludeFile2);
   return changesExclude && !answers.includes(excludeFile2) ? [...answers, excludeFile2] : answers;
 };
 var releaseManifestStep = (session) => {

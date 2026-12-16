@@ -226,10 +226,10 @@ const movesNeedingAnswers = (
 
 // The staged files whose answer nothing checks when the check gives no report:
 // each added or deleted one the manifest's answer depends on, and the exclude
-// list itself when the fix changes it, since that changes which files ship.
-// A declared path can still match HEAD (a reverted edit, a dropped fix's file
-// put back), so the list counts only when its tree differs from HEAD; when git
-// cannot list the tracked changes, it counts.
+// list itself, declared or not, when its tree differs from HEAD, since that
+// changes which files ship. A declared path can still match HEAD (a reverted
+// edit, a dropped fix's file put back). When git cannot list the tracked
+// changes, the list counts.
 const needingAnswers = (
   context: FlowContext,
   stagePaths: readonly string[]
@@ -244,9 +244,8 @@ const needingAnswers = (
     excludeFile
   );
   const changesExclude =
-    stagePaths.includes(excludeFile) &&
-    ((listTrackedChanges(context)?.includes(excludeFile) ?? true) ||
-      isAddedOrDeleted(context, excludeFile));
+    (listTrackedChanges(context)?.includes(excludeFile) ?? true) ||
+    isAddedOrDeleted(context, excludeFile);
 
   return changesExclude && !answers.includes(excludeFile) ?
       [...answers, excludeFile]
