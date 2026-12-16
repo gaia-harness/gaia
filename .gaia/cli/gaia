@@ -34410,8 +34410,6 @@ var continueWriter = async (context, writer, spec) => {
 };
 
 // src/audit/fix-security.ts
-var securityKinds = ["access", "forgery", "secret"];
-var kindNote = (kind) => securityKinds.includes(kind) ? ` (${kind})` : "";
 var SECURITY_TEST_TIMEOUT_SECONDS = 1800;
 var WRITER_CHECK_TIMEOUT_SECONDS = 600;
 var readReport = (session, file2) => {
@@ -34595,10 +34593,11 @@ var writeOne = async (session, behavior, index) => {
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
     session.context.state.tests.push(
-      `A security test edit was refused and reverted${kindNote(behavior.kind)}.`
+      "A security test edit was refused and reverted."
     );
     logEvent(session.context, {
       behavior: behavior.behavior,
+      behaviorKind: behavior.kind,
       kind: "writer-refused"
     });
     return;
@@ -34609,11 +34608,10 @@ var writeOne = async (session, behavior, index) => {
   );
   const notWritten = reported.length > 0 ? reported.filter((test) => !written.includes(test)) : [{ reason: "no report" }];
   for (const test of notWritten) {
-    session.context.state.tests.push(
-      `A security test could not be written${kindNote(behavior.kind)}.`
-    );
+    session.context.state.tests.push("A security test could not be written.");
     logEvent(session.context, {
       behavior: behavior.behavior,
+      behaviorKind: behavior.kind,
       kind: "writer-cannot-write",
       reason: test.reason || "no reason given"
     });
@@ -38983,8 +38981,9 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
 `;
 };
 var LOCAL_REFERENCE_PLACEHOLDER = "[local path]";
+var UNCHECKED_TEXT_PLACEHOLDER = "[withheld: the machine-local reference scan could not run. Run the audit again; the full text is in its local run folder.]";
 var SCRUB_SCAN_TIMEOUT_SECONDS = 60;
-var SCAN_FAILED_EXITS = /* @__PURE__ */ new Set([2, 124]);
+var SCAN_ANSWERED_EXITS = /* @__PURE__ */ new Set([0, 1]);
 var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
   argv: [
     "bash",
@@ -39004,11 +39003,15 @@ var scrubForGitHub = (context, text) => {
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
   const scan = scanMachineLocal({ effects, machineryRoot, root }, scrubbed);
-  if (SCAN_FAILED_EXITS.has(scan.exitCode)) {
+  if (!SCAN_ANSWERED_EXITS.has(scan.exitCode)) {
     appendEvent(effects, auditFolder, {
       kind: "scrub-scan-failed",
       stderr: scan.stderr.slice(-500)
     });
+    return text.startsWith(`${SUMMARY_MARKER}
+`) ? `${SUMMARY_MARKER}
+${UNCHECKED_TEXT_PLACEHOLDER}
+` : UNCHECKED_TEXT_PLACEHOLDER;
   }
   const matches = scan.stdout.split("\n").map((line) => /^line \d+: (.+)$/.exec(line)?.[1]).filter((match) => match !== void 0 && match !== "");
   for (const match of new Set(matches)) {

@@ -308,12 +308,17 @@ export const renderComment = (
 
 const LOCAL_REFERENCE_PLACEHOLDER = '[local path]';
 
+// What GitHub gets in place of a text the scan could not check.
+const UNCHECKED_TEXT_PLACEHOLDER =
+  '[withheld: the machine-local reference scan could not run. Run the audit again; the full text is in its local run folder.]';
+
 // One grep pass over a comment-sized text; a stall would hang publish.
 const SCRUB_SCAN_TIMEOUT_SECONDS = 60;
 
-// `machine-local-ref-lib.sh text` exits 2 when it cannot scan; `runBounded`
-// exits 124 at its deadline. Either leaves the scan's hits unknown.
-const SCAN_FAILED_EXITS = new Set([2, 124]);
+// `machine-local-ref-lib.sh text` exits 0 clean and 1 with hits. Any other
+// exit (2 when it cannot scan, 124 at `runBounded`'s deadline) leaves the
+// scan's hits unknown.
+const SCAN_ANSWERED_EXITS = new Set([0, 1]);
 
 /** `machine-local-ref-lib.sh text` over `text`: exit 0 clean, 1 with hits. */
 export const scanMachineLocal = (
@@ -336,7 +341,9 @@ export const scanMachineLocal = (
 /**
  * Text bound for GitHub, with every machine-local reference replaced: the
  * checkout paths, and each hit `machine-local-ref-lib.sh text` reports. A
- * scan that cannot run leaves the path replacements in force and is logged.
+ * scan that cannot run is logged and fails closed: the text is withheld,
+ * keeping only a leading summary marker, which the next publish finds its
+ * comment by.
  */
 export const scrubForGitHub = (
   context: {
@@ -358,11 +365,15 @@ export const scrubForGitHub = (
 
   const scan = scanMachineLocal({effects, machineryRoot, root}, scrubbed);
 
-  if (SCAN_FAILED_EXITS.has(scan.exitCode)) {
+  if (!SCAN_ANSWERED_EXITS.has(scan.exitCode)) {
     appendEvent(effects, auditFolder, {
       kind: 'scrub-scan-failed',
       stderr: scan.stderr.slice(-500),
     });
+
+    return text.startsWith(`${SUMMARY_MARKER}\n`) ?
+        `${SUMMARY_MARKER}\n${UNCHECKED_TEXT_PLACEHOLDER}\n`
+      : UNCHECKED_TEXT_PLACEHOLDER;
   }
 
   const matches = scan.stdout

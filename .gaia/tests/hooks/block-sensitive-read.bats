@@ -163,6 +163,61 @@ run_settings_row() {
   assert_denied_by_json
 }
 
+# --- Bash: shell control structures and bound variables ---
+#
+# A segment opening with a shell reserved word (a loop or conditional keyword,
+# a group's `{`, `!`, `time`) runs the command after it, so that command is
+# judged as if it opened the segment. A read through a variable the same
+# command binds, by a for-loop word list or a plain assignment, is judged once
+# per bound word.
+# bats test_tags=protected
+@test "a read inside a shell control structure or through a bound variable is denied" {
+  local row
+  # shellcheck disable=SC2016
+  for row in \
+    "Bash|deny|for f in a.txt; do cat .env.local; done" \
+    "Bash|deny|if true; then cat .env; fi" \
+    "Bash|deny|{ cat .env; }" \
+    "Bash|deny|! cat .env" \
+    "Bash|deny|time cat .env" \
+    "Bash|deny|time -p cat .env" \
+    "Bash|deny|while true; do printenv; done" \
+    'Bash|deny|for f in .env.local; do cat "$f"; done' \
+    'Bash|deny|for f in a.txt .env.production; do cat ${f}; done' \
+    'Bash|deny|for f in .env; do cat "config/$f"; done' \
+    'Bash|deny|for f in a.key; do cat $f; done' \
+    'Bash|deny|for f in *.pem; do head -1 "$f"; done' \
+    'Bash|deny|f=.env.local; cat "$f"' \
+    'Bash|deny|f=deploy.key; cat "$f"'; do
+    run_verdict_row "$row" || return 1
+  done
+}
+
+@test "a loop whose word list and body sit on their own lines is judged the same" {
+  # shellcheck disable=SC2016
+  run_hook_bash "$(printf 'for f in .env.local\ndo\n  cat "$f"\ndone')"
+  assert_denied_by_json
+}
+
+@test "a control structure or bound variable that reads an ordinary file, or nothing, is allowed" {
+  local row
+  # shellcheck disable=SC2016
+  for row in \
+    'Bash|allow|for f in a.txt b.txt; do cat "$f"; done' \
+    'Bash|allow|for f in .env.local; do echo "$f"; done' \
+    'Bash|allow|for file in a.txt; do cat "$files"; done' \
+    'Bash|allow|f=README.md; cat "$f"' \
+    'Bash|allow|f=.env.local; grep "$f" .gitignore' \
+    "Bash|allow|if grep -q x README.md; then cat notes.txt; else echo no; fi" \
+    'Bash|allow|while read -r line; do echo "$line"; done < notes.txt' \
+    "Bash|allow|time ls -la" \
+    "Bash|allow|time -p ls -la" \
+    "Bash|allow|! true" \
+    "Bash|allow|{ echo hi; }"; do
+    run_verdict_row "$row" || return 1
+  done
+}
+
 # --- Bash: heredoc bodies and the dump reason ---
 #
 # Built with printf so each payload carries real newlines and tabs.

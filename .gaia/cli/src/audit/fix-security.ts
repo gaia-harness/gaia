@@ -23,14 +23,6 @@ import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git, stringOrEmpty} from './step-helpers.js';
 
-// The kinds the fixer prompt asks for (`.gaia/audit/prompts/fixer.md`).
-const securityKinds: readonly string[] = ['access', 'forgery', 'secret'];
-
-// The fixer writes `kind` freely and it can describe the hole; the tests
-// notes reach the public PR comment, so only a known kind is named there.
-const kindNote = (kind: string): string =>
-  securityKinds.includes(kind) ? ` (${kind})` : '';
-
 type WrittenTest = {
   behavior: string;
   file: string;
@@ -293,13 +285,14 @@ const writeOne = async (
 
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
-    // The behavior describes the vulnerability being fixed, so it stays in
+    // The behavior and its kind describe what is being fixed, so they stay in
     // the local event log; the tests notes reach the public PR comment.
     session.context.state.tests.push(
-      `A security test edit was refused and reverted${kindNote(behavior.kind)}.`
+      'A security test edit was refused and reverted.'
     );
     logEvent(session.context, {
       behavior: behavior.behavior,
+      behaviorKind: behavior.kind,
       kind: 'writer-refused',
     });
 
@@ -316,11 +309,10 @@ const writeOne = async (
     : [{reason: 'no report'}];
 
   for (const test of notWritten) {
-    session.context.state.tests.push(
-      `A security test could not be written${kindNote(behavior.kind)}.`
-    );
+    session.context.state.tests.push('A security test could not be written.');
     logEvent(session.context, {
       behavior: behavior.behavior,
+      behaviorKind: behavior.kind,
       kind: 'writer-cannot-write',
       reason: test.reason || 'no reason given',
     });

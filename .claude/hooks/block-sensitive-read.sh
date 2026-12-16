@@ -136,7 +136,8 @@ set +e
 [ -n "$_library_directory" ] && [ -f "$_library_directory/reader-operands.sh" ] && . "$_library_directory/reader-operands.sh" 2>/dev/null
 set -e
 if ! type gaia_reader_operands >/dev/null 2>&1 \
-  || ! type gaia_reader_strip_env_prefix >/dev/null 2>&1 \
+  || ! type gaia_reader_strip_command_prefix >/dev/null 2>&1 \
+  || ! type gaia_reader_bind_variables >/dev/null 2>&1 \
   || ! type gaia_reader_strip_quotes >/dev/null 2>&1 \
   || ! type gaia_reader_drop_data_heredoc_bodies >/dev/null 2>&1; then
   # A guard that cannot load its own grammar must not report clean, and only a
@@ -331,7 +332,7 @@ process_segment() {
   local segment_command operand
   local tokens
 
-  segment_command=$(gaia_reader_strip_env_prefix "$segment")
+  segment_command=$(gaia_reader_strip_command_prefix "$segment")
   # Not a here-string, which bash 3.2 fails to read when it cannot write its
   # temp file, leaving the segment unjudged.
   read -r -a tokens < <(printf '%s\n' "$segment_command")
@@ -389,6 +390,7 @@ case "$tool_name" in
     # Captured rather than piped from a process substitution, whose exit status
     # nothing reads: a failed drop would leave the loop no input and allow.
     command_view=$(gaia_reader_drop_data_heredoc_bodies "$command_line") || deny "$DENY_SECRET_READER"
+    gaia_reader_bind_variables "$command_view"
     while IFS= read -r segment; do
       process_segment "$segment"
     done < <(printf '%s\n' "$command_view" | tr '|&;()' '\n')

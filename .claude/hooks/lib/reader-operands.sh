@@ -122,13 +122,77 @@ _gaia_ro_in_list() {
   return 1
 }
 
+# Shell variables the command binds to known words, so a read through one is
+# judged the same as a read of each word. Two spellings bind: a
+# `for NAME in WORD...` word list, and a `NAME=WORD` assignment. A variable set
+# any other way (exported earlier, by a command substitution, by `read`) binds
+# nothing, and a read through it is judged on its text alone. Parallel arrays,
+# since bash 3.2 has no associative one; a name bound twice keeps both entries.
+_gaia_ro_bound_names=()
+_gaia_ro_bound_words=()
+
+# gaia_reader_bind_variables <command-text>: record the bindings above. It reads
+# the whole command before the caller splits it, because a loop's word list and
+# the body that reads its variable land in different segments.
+gaia_reader_bind_variables() {
+  local rest newline=$'\n'
+  local separator='(^|[[:space:];&|(])'
+  local name_pattern='([A-Za-z_][A-Za-z0-9_]*)'
+  local loop_pattern="${separator}for[[:space:]]+${name_pattern}[[:space:]]+in([^;&|()${newline}]*)"
+  local assignment_pattern="${separator}${name_pattern}=([^[:space:];&|()]+)"
+  local pattern
+
+  _gaia_ro_bound_names=()
+  _gaia_ro_bound_words=()
+  # A command with no `$` reads through no variable.
+  case "$1" in
+    *'$'*) ;;
+    *) return 0 ;;
+  esac
+  for pattern in "$loop_pattern" "$assignment_pattern"; do
+    rest="$1"
+    while [[ "$rest" =~ $pattern ]]; do
+      _gaia_ro_bound_names+=("${BASH_REMATCH[2]}")
+      _gaia_ro_bound_words+=("${BASH_REMATCH[3]}")
+      rest=${rest#*"${BASH_REMATCH[0]}"}
+    done
+  done
+}
+
+# Print the operand once per word of each bound variable it references, the
+# reference replaced by the word.
+_gaia_ro_emit_bound() {
+  local operand="$1" index=0 name word candidate
+  local words=()
+
+  while [ "$index" -lt "${#_gaia_ro_bound_names[@]}" ]; do
+    name=${_gaia_ro_bound_names[$index]}
+    if [[ "$operand" =~ \$(\{${name}\}|${name}([^A-Za-z0-9_]|$)) ]]; then
+      # read -a rather than an unquoted split, which would pathname-expand a
+      # glob word against the working directory.
+      read -r -a words < <(printf '%s\n' "${_gaia_ro_bound_words[$index]}")
+      for word in ${words[@]+"${words[@]}"}; do
+        word=$(gaia_reader_strip_quotes "$word")
+        candidate=${operand//"\${${name}}"/$word}
+        candidate=${candidate//"\$${name}"/$word}
+        [ -z "$candidate" ] || printf '%s\n' "$candidate"
+      done
+    fi
+    index=$((index + 1))
+  done
+}
+
 # Emit one operand. An empty token is dropped rather than printed as a blank
 # line, so a caller can read the output with a plain line loop and never have to
 # re-check for emptiness that this function already ruled out.
 _gaia_ro_emit() {
   local operand
   operand=$(gaia_reader_strip_quotes "$1")
-  if [ -n "$operand" ]; then printf '%s\n' "$operand"; fi
+  [ -n "$operand" ] || return 0
+  printf '%s\n' "$operand"
+  case "$operand" in
+    *'$'*) _gaia_ro_emit_bound "$operand" ;;
+  esac
 }
 
 # Emit each element of a select flag's comma-separated glob list, skipping the
@@ -247,9 +311,12 @@ _gaia_ro_redirect_operand() {
   return 0
 }
 
-# Strip leading NAME=value assignments so the real command word is exposed.
-gaia_reader_strip_env_prefix() {
-  printf '%s' "$1" | sed -E 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*//'
+# Strip leading NAME=value assignments and shell reserved words (a loop or
+# conditional keyword, a group's `{`, a `!`, `time` with or without its `-p`)
+# so the real command word is exposed: `do cat FILE` runs cat as surely as
+# `cat FILE` does.
+gaia_reader_strip_command_prefix() {
+  printf '%s' "$1" | sed -E 's/^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|if|elif|while|until|do|then|else|time([[:space:]]+-p)?|\{|!)[[:space:]]+)*//'
 }
 
 # Prints the full command text with the body of each data-only heredoc masked,
@@ -323,7 +390,7 @@ gaia_reader_operands() {
   local segment_command
   local tokens
 
-  segment_command=$(gaia_reader_strip_env_prefix "$segment")
+  segment_command=$(gaia_reader_strip_command_prefix "$segment")
   # Not a here-string, which bash 3.2 fails to read when it cannot write its
   # temp file, yielding no operands.
   read -r -a tokens < <(printf '%s\n' "$segment_command")

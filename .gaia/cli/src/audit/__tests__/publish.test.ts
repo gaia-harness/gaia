@@ -87,27 +87,41 @@ describe('scrubForGitHub', () => {
     expect(effects.runs[0]?.options?.input).not.toContain('/main/');
   });
 
-  test('a scan that cannot run keeps the path replacements and is logged', () => {
+  const withheld =
+    '[withheld: the machine-local reference scan could not run. Run the audit again; the full text is in its local run folder.]';
+
+  test('a scan that cannot run withholds the text and is logged', () => {
     const effects = fakeEffects({
       onRun: () => ({exitCode: 2, stderr: 'boom', stdout: ''}),
     });
 
-    expect(scrubForGitHub(contextFor(effects), 'at /main/x')).toBe(
-      'at [local path]/x'
-    );
+    expect(
+      scrubForGitHub(contextFor(effects), 'at /main/x and .notebook/topic')
+    ).toBe(withheld);
     expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
       'scrub-scan-failed'
     );
   });
 
-  test('a scan cut off at its deadline runs bounded and is logged', () => {
+  test('a withheld text keeps its leading marker line, so the next publish finds its comment', () => {
+    const effects = fakeEffects({
+      onRun: () => ({exitCode: 2, stderr: 'boom', stdout: ''}),
+    });
+
+    expect(
+      scrubForGitHub(
+        contextFor(effects),
+        `${SUMMARY_MARKER}\n**Audit clean** at .notebook/topic\n`
+      )
+    ).toBe(`${SUMMARY_MARKER}\n${withheld}\n`);
+  });
+
+  test('a scan cut off at its deadline runs bounded, withholds the text and is logged', () => {
     const effects = fakeEffects({
       onRun: () => ({exitCode: 124, stderr: 'timed out after 60s', stdout: ''}),
     });
 
-    expect(scrubForGitHub(contextFor(effects), 'at /main/x')).toBe(
-      'at [local path]/x'
-    );
+    expect(scrubForGitHub(contextFor(effects), 'at /main/x')).toBe(withheld);
     expect(effects.runs[0]?.args[2]).toBe('bounded-run');
     expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
       'timed out after 60s'
