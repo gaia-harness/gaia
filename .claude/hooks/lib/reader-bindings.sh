@@ -13,9 +13,13 @@
 # any other way (exported earlier, or by a command substitution) binds
 # nothing, and a read through it is judged on its text alone. Parallel arrays,
 # since bash 3.2 has no associative one; a name bound twice keeps both entries.
-# Each binding's words are stored as written and split, with their enclosing
-# quotes stripped, when judged, so a quoted empty word stays a word.
+# Each binding's words are split and stripped of their enclosing quotes once,
+# when bound, so a quoted empty word is stored as an empty element. Every
+# binding's words share one array, and a binding owns the slice from its start
+# index up to its end index.
 _gaia_ro_bound_names=()
+_gaia_ro_bound_starts=()
+_gaia_ro_bound_ends=()
 _gaia_ro_bound_words=()
 _gaia_ro_bound_candidate_count=0
 
@@ -37,10 +41,12 @@ gaia_reader_bind_variables() {
   local name_pattern='([A-Za-z_][A-Za-z0-9_]*)'
   local loop_pattern="${separator}for[[:space:]]+${name_pattern}[[:space:]]+in([^;&|()${newline}]*)"
   local assignment_pattern="${separator}${name_pattern}=([^[:space:];&|()]+)"
-  local pattern references reference_rest name
+  local pattern references reference_rest name word
   local words=()
 
   _gaia_ro_bound_names=()
+  _gaia_ro_bound_starts=()
+  _gaia_ro_bound_ends=()
   _gaia_ro_bound_words=()
   _gaia_ro_bound_candidate_count=0
   # A command with no `$` reads through no variable.
@@ -52,15 +58,20 @@ gaia_reader_bind_variables() {
     rest="$1"
     while [[ "$rest" =~ $pattern ]]; do
       name=${BASH_REMATCH[2]}
-      _gaia_ro_bound_names+=("$name")
       rest=${rest#*"${BASH_REMATCH[0]}"}
-      _gaia_ro_bound_words+=("${BASH_REMATCH[3]}")
       # read -a rather than an unquoted split, which would pathname-expand a
       # glob word against the working directory. A process substitution, not a
       # here-string: bash 3.2 fails a here-string it cannot write a temp file
       # for, and under errexit that exits the hook non-zero, which lets the
       # call through.
       read -r -a words < <(printf '%s\n' "${BASH_REMATCH[3]}")
+      _gaia_ro_bound_names+=("$name")
+      _gaia_ro_bound_starts+=("${#_gaia_ro_bound_words[@]}")
+      for word in ${words[@]+"${words[@]}"}; do
+        _gaia_ro_strip_quotes_to_reply "$word"
+        _gaia_ro_bound_words+=("$REPLY")
+      done
+      _gaia_ro_bound_ends+=("${#_gaia_ro_bound_words[@]}")
       # Every reference to the name counts once per word of this binding,
       # read or not, so the count bounds the judgements from above.
       references=0
@@ -77,8 +88,7 @@ gaia_reader_bind_variables() {
 # Print the operand once per word of each bound variable it references, the
 # reference replaced by the word.
 _gaia_ro_emit_bound() {
-  local operand="$1" index=0 name word candidate
-  local words=()
+  local operand="$1" index=0 word_index name word candidate
 
   while [ "$index" -lt "${#_gaia_ro_bound_names[@]}" ]; do
     name=${_gaia_ro_bound_names[$index]}
@@ -87,13 +97,13 @@ _gaia_ro_emit_bound() {
         printf '%s\n' "$GAIA_READER_UNJUDGED"
         return 0
       fi
-      read -r -a words < <(printf '%s\n' "${_gaia_ro_bound_words[$index]}")
-      for word in ${words[@]+"${words[@]}"}; do
-        _gaia_ro_strip_quotes_to_reply "$word"
-        word=$REPLY
+      word_index=${_gaia_ro_bound_starts[$index]}
+      while [ "$word_index" -lt "${_gaia_ro_bound_ends[$index]}" ]; do
+        word=${_gaia_ro_bound_words[$word_index]}
         candidate=${operand//"\${${name}}"/$word}
         candidate=${candidate//"\$${name}"/$word}
         [ -z "$candidate" ] || printf '%s\n' "$candidate"
+        word_index=$((word_index + 1))
       done
     fi
     index=$((index + 1))
