@@ -169,7 +169,7 @@ describe(
       expect(second.log).not.toMatch(/drift the fix made:[^=]*app\/old\.ts/);
     });
 
-    test('a check that printed no report when the round opened either passes the fix', async () => {
+    test('a check that printed no report when the round opened either passes a fix that adds or deletes no file', async () => {
       const {context, session} = setup();
 
       write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
@@ -184,7 +184,7 @@ describe(
       expect(gate.log).toContain('as it did when the round opened');
     });
 
-    test('with no report when the round opened or at the gate, a fix that adds a file fails', async () => {
+    test('with no report when the round opened or at the gate, a fix that adds a file beside a shipped one is abandoned', async () => {
       const {context, session} = setup();
 
       write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
@@ -192,11 +192,24 @@ describe(
       write(context.root, 'app/new.ts', 'export {};\n');
       declare(session, ['app/new.ts']);
 
+      expect(session.manifestBaseline).toBeUndefined();
+      await expect(gatePass(session, 'gate-1')).rejects.toThrow(
+        /cannot be checked: app\/new\.ts/
+      );
+    });
+
+    test('with no report when the round opened or at the gate, a fix that adds a file in a tree that ships nothing passes', async () => {
+      const {context, session} = setup();
+
+      write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
+      session.manifestBaseline = await readManifestBaseline(context);
+      write(context.root, 'notes/new.md', '# note\n');
+      declare(session, ['notes/new.md']);
+
       const gate = await gatePass(session, 'gate-1');
 
-      expect(session.manifestBaseline).toBeUndefined();
-      expect(gate.isPassing).toBe(false);
-      expect(gate.log).toMatch(/cannot be checked: app\/new\.ts/);
+      expect(gate.isPassing).toBe(true);
+      expect(gate.log).toContain('as it did when the round opened');
     });
 
     test('the logged repair runs in a root and run folder whose paths hold a space and a quote', async () => {

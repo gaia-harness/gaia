@@ -34750,6 +34750,16 @@ var repairNote = (root, indexFile, hasEarlierDrift) => {
 var namesAny = (item, files) => files.some(
   (file2) => item.includes(`"file":${JSON.stringify(file2)}`) || item.endsWith(` ${file2}`)
 );
+var needingAnswers = (context, moved) => {
+  const manifest = parseJson(readHead(context, MANIFEST) ?? "");
+  const files = typeof manifest === "object" && manifest !== null && "files" in manifest ? manifest.files : void 0;
+  if (typeof files !== "object" || files === null) return [...moved];
+  const shipped = Object.keys(files);
+  const shippedFolders = new Set(shipped.map((file2) => path43.dirname(file2)));
+  return moved.filter(
+    (file2) => shipped.includes(file2) || shippedFolders.has(path43.dirname(file2))
+  );
+};
 var releaseManifestStep = (session) => {
   const { context, folder, manifestBaseline } = session;
   const indexFile = path43.join(folder, "index-gate");
@@ -34773,16 +34783,19 @@ var releaseManifestStep = (session) => {
         if (manifestBaseline !== void 0) {
           return { isFailing: true, log: "the check printed no drift report\n" };
         }
-        const moved = stagePaths.filter(
-          (file2) => isAddedOrDeleted(context, file2)
+        const unchecked2 = needingAnswers(
+          context,
+          stagePaths.filter((file2) => isAddedOrDeleted(context, file2))
         );
-        return moved.length === 0 ? {
+        if (unchecked2.length > 0) {
+          throw new FixAbandoned(
+            `gate: the release manifest check gave no report, so these answers cannot be checked: ${unchecked2.join(", ")}`,
+            "the release manifest check could not run to check the answer for a file the fix adds or deletes"
+          );
+        }
+        return {
           isFailing: false,
           log: "the check printed no drift report, as it did when the round opened\n"
-        } : {
-          isFailing: true,
-          log: `the check printed no drift report, as it did when the round opened, so the manifest answer for a file the fix adds or deletes cannot be checked: ${moved.join(", ")}
-`
         };
       }
       const made = [...staged].filter(

@@ -3,16 +3,19 @@
  * file the fixer created, since nothing stages one before the commit, so on
  * the real index the check would pass a new shipped file with no answer and
  * CI would fail it instead. The step reads an index copy staged with what the
- * commit would stage, and fails the fix only on drift the check did not
+ * commit would stage, and fails the fix on drift the check did not
  * already report when the round opened, or, when it gave no report then, on
- * drift naming a file the commit would stage, or, when it gives none at the
- * gate either, on any file the commit adds or deletes.
+ * drift naming a file the commit would stage. A check that reported when the
+ * round opened and gives no report at the gate fails the fix too. One that
+ * gives no report at either end abandons the fix when the commit adds or
+ * deletes a file the manifest answers for.
  */
 import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {isAddedOrDeleted} from './fix-companions.js';
+import {isAddedOrDeleted, MANIFEST} from './fix-companions.js';
+import {readHead} from './fix-head.js';
 import type {FixSession} from './fix-session.js';
 import {declaredPaths, stageIndexCopy, trackedChanges} from './fix-session.js';
 import type {GateStep} from './gate.js';
@@ -166,6 +169,30 @@ const namesAny = (item: string, files: readonly string[]): boolean =>
       item.endsWith(` ${file}`)
   );
 
+// The added or deleted files whose answer the manifest would change: a deleted
+// file it lists, or an added file beside one it lists. The manifest lists
+// shipped files only, so a file in a tree that ships nothing needs no answer.
+// An unreadable manifest at HEAD counts every one.
+const needingAnswers = (
+  context: FlowContext,
+  moved: readonly string[]
+): string[] => {
+  const manifest: unknown = parseJson(readHead(context, MANIFEST) ?? '');
+  const files =
+    typeof manifest === 'object' && manifest !== null && 'files' in manifest ?
+      manifest.files
+    : undefined;
+
+  if (typeof files !== 'object' || files === null) return [...moved];
+
+  const shipped = Object.keys(files);
+  const shippedFolders = new Set(shipped.map((file) => path.dirname(file)));
+
+  return moved.filter(
+    (file) => shipped.includes(file) || shippedFolders.has(path.dirname(file))
+  );
+};
+
 /**
  * The release manifest step for one gate pass of a fix: it stages the index
  * copy now, from what the commit would stage, and judges the check against
@@ -201,21 +228,25 @@ export const releaseManifestStep = (session: FixSession): GateStep => {
 
         // A check that gave no report when the round opened either cannot
         // read the pull request's own manifest: that gap is not the fix's,
-        // unless the fix adds or deletes a file, whose answer nothing would
-        // then check before CI.
-        const moved = stagePaths.filter((file) =>
-          isAddedOrDeleted(context, file)
+        // unless the fix adds or deletes a file the manifest answers for,
+        // which nothing would then check before release. No repair makes a
+        // failing check report, so that fix is abandoned, not repaired.
+        const unchecked = needingAnswers(
+          context,
+          stagePaths.filter((file) => isAddedOrDeleted(context, file))
         );
 
-        return moved.length === 0 ?
-            {
-              isFailing: false,
-              log: 'the check printed no drift report, as it did when the round opened\n',
-            }
-          : {
-              isFailing: true,
-              log: `the check printed no drift report, as it did when the round opened, so the manifest answer for a file the fix adds or deletes cannot be checked: ${moved.join(', ')}\n`,
-            };
+        if (unchecked.length > 0) {
+          throw new FixAbandoned(
+            `gate: the release manifest check gave no report, so these answers cannot be checked: ${unchecked.join(', ')}`,
+            'the release manifest check could not run to check the answer for a file the fix adds or deletes'
+          );
+        }
+
+        return {
+          isFailing: false,
+          log: 'the check printed no drift report, as it did when the round opened\n',
+        };
       }
 
       // With no round-open report to compare, only drift naming a file the
