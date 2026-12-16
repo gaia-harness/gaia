@@ -86,6 +86,47 @@ const parked = {
   verdict: 'parked',
 } as const;
 
+// A park comment 4242 from an earlier run, and a failing summary post: the
+// failingPost-th (1-based).
+const failingSummaryPost = (
+  isParkCommentUnchecked: boolean,
+  failingPost: number
+): FakeEffects => {
+  let posts = 0;
+
+  return fakeEffects({
+    onRun: (call) => {
+      if (
+        isParkCommentUnchecked &&
+        call.options?.input?.startsWith('**The audit stopped') === true
+      ) {
+        return {exitCode: 2, stderr: 'cannot scan', stdout: ''};
+      }
+
+      if (isGh(call, 'api', 'user')) return ok('someone\n');
+
+      if (
+        argvOf(call).some((argument) => argument.includes(PARK_COMMENT_MARKER))
+      ) {
+        return ok('4242\n');
+      }
+
+      if (argvOf(call).some((argument) => argument.startsWith('body=@'))) {
+        posts += 1;
+
+        if (posts === failingPost) return fail('offline');
+      }
+
+      return github(call);
+    },
+  });
+};
+
+const isParkCommentDeleted = (effects: FakeEffects): boolean =>
+  effects.runs
+    .map(argvOf)
+    .some((argv) => argv.includes('repos/o/r/issues/comments/4242'));
+
 describe('a park that stopped on findings', () => {
   test('numbers them most severe first in the stopping file, and the park script never comments', () => {
     const effects = published(parked);
@@ -230,6 +271,28 @@ describe('a park that stopped on findings', () => {
       'DELETE',
       'repos/o/r/issues/comments/4242',
     ]);
+  });
+
+  test('unattended: a withheld park comment is deleted even when the summary post then fails', () => {
+    // The second post is the one that takes the park block back.
+    const effects = failingSummaryPost(true, 2);
+
+    expect(() =>
+      publishVerdict(
+        contextFor(effects),
+        summary({...parked, isUnattended: true})
+      )
+    ).toThrow('offline');
+    expect(isParkCommentDeleted(effects)).toBe(true);
+  });
+
+  test('attended: the earlier park comment stays when the summary post fails', () => {
+    const effects = failingSummaryPost(false, 1);
+
+    expect(() => publishVerdict(contextFor(effects), summary(parked))).toThrow(
+      'offline'
+    );
+    expect(isParkCommentDeleted(effects)).toBe(false);
   });
 
   test('unattended: when no scan can run, the summary is withheld to its marker and no park comment is posted', () => {

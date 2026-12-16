@@ -135,10 +135,11 @@ const postStatusAndHandOff = (
 
   // Without the rendered park comment the person would have no way on: the
   // summary comment, which left the block to it, takes it back, and an earlier
-  // run's park comment, with its old reason and accept lines, is stale.
+  // run's park comment, with its old reason and accept lines, is stale, so it
+  // goes first, before a summary post that can fail.
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
-    postSummary(true);
     removeParkComment(context, repository);
+    postSummary(true);
   }
 
   succeeded(
@@ -356,14 +357,9 @@ export const publishVerdict = (
   };
 
   // Only an unattended park writes the park comment anew; after a clean
-  // verdict or an attended park an earlier one is stale. It goes before the
-  // summary, whose publish fails on a withheld clean summary.
-  if (
-    published.verdict !== 'interrupted' &&
-    (isClean || !published.isUnattended)
-  ) {
-    removeParkComment(context, repository);
-  }
+  // verdict or an attended park an earlier one is stale. A clean run removes
+  // it before the summary, whose publish fails on a withheld clean summary.
+  if (isClean) removeParkComment(context, repository);
 
   postSummary(published.verdict === 'parked' && !published.isUnattended);
   appendEvent(effects, auditFolder, {
@@ -373,6 +369,12 @@ export const publishVerdict = (
   });
 
   if (published.verdict === 'interrupted') return published;
+
+  // An attended park removes it only once its own summary, which carries the
+  // park block, has posted.
+  if (!isClean && !published.isUnattended) {
+    removeParkComment(context, repository);
+  }
 
   replaceBuildCost(context, published.calls);
   postStatusAndHandOff(

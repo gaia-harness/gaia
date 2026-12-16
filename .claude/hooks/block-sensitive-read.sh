@@ -36,7 +36,7 @@
 #   - Bash and Monitor readers against the same sets: cat, head, tail, sed, xxd, od,
 #     hexdump, strings, nl, less, more, diff, cut, tac, paste, awk, perl, and
 #     the grep family (grep, egrep, fgrep, rgrep, rg);
-#   - sourcing (source / .), and redirection from a dotenv path (< / $(<...));
+#   - sourcing (source / .), and redirection from a dotenv path (< / <> / $(<...));
 #   - bare process-environment dumps (env, printenv) that read the shell
 #     environment rather than a file, so no file-permission rule ever governed
 #     them.

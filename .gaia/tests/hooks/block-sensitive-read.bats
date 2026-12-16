@@ -367,7 +367,9 @@ run_settings_row() {
     'grep x <> certs/server.key' \
     'grep x 0<>certs/server.key' \
     'exec 3<> .env' \
-    'exec 3<>certs/server.key'; do
+    'exec 3<>certs/server.key' \
+    'cat <>.env 2</dev/null' \
+    'grep <>.env x 2</dev/null'; do
     run_verdict_row "Bash|deny|$command" || return 1
   done
   run_verdict_row 'Bash|allow|cat <> notes.txt'

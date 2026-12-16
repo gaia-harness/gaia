@@ -284,9 +284,9 @@ _gaia_ro_grep_operands() {
   done
 }
 
-# Redirection FROM a path: `< <path>`, `<> <path>` or `$(< <path>)`. Applies regardless of
-# command word, since the target may be a bare assignment (`x=$(<f)`) with no
-# recognizable command word at all.
+# Redirection FROM a path: `< <path>`, `<> <path>` or `$(< <path>)`. Applies
+# regardless of command word, since the target may be a bare assignment
+# (`x=$(<f)`) with no recognizable command word at all.
 _gaia_ro_redirect_operand() {
   local segment="$1" rest candidate
   case "$segment" in
