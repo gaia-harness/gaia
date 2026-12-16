@@ -203,7 +203,14 @@ describe("a drop's strays and the kept findings beside it", () => {
     const staged: string[] = [];
 
     effects.run = (command, args, options) => {
-      if (command === 'git' && args.includes('add')) staged.push(...args);
+      // The fix gate's intent-to-add marks stage nothing the commit holds.
+      if (
+        command === 'git' &&
+        args.includes('add') &&
+        !args.includes('--intent-to-add')
+      ) {
+        staged.push(...args);
+      }
 
       return run(command, args, options);
     };

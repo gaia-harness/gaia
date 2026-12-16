@@ -557,6 +557,31 @@ describe("an accepted park's rerun in the full loop", () => {
     expect(byId(run.context, 'review#2')?.outcome).toBe('recorded');
   });
 
+  test("judges a carried Minor this run's fixer declined, never parking on an earlier run's brief ruling", async () => {
+    const run = harness({
+      fixLeaves: {'review#2': 'recorded'},
+      judgeMinors: {'review#2': 'defer-design'},
+    });
+
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        file: 'src/a.ts',
+        id: 'review#2',
+        line: 3,
+        notes: ['dispute: out of scope; brief: BRIEF-REQUIRES'],
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'left unfixed',
+      },
+    ]);
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(run.log).toContain('judge minors review#2');
+    expect(byId(run.context, 'review#2')?.outcome).toBe('deferred');
+  });
+
   test.each([
     {
       fixed: 'review#2',
@@ -716,6 +741,44 @@ describe("an accepted park's rerun in the full loop", () => {
         id: 'prose-check#1',
         line: 3,
         outcome: 'deferred',
+        raised_at: raisedAt,
+        severity: 'Minor',
+        summary: 'a stale sentence',
+      },
+    ]);
+
+    await runLoopStagesAfterAcceptedPark(run.context, run.steps);
+
+    expect(run.log).toContain('fix pr-review pr-review#1');
+    expect(byId(run.context, 'pr-review#1')?.outcome).toBe('fixed');
+    expect(byId(run.context, 'prose-check#1')).toBeUndefined();
+  });
+
+  test('fixes a PR-review raise of a carried open prose-check Minor in place of it', async () => {
+    const run = harness({});
+    const raisedAt = 'b'.repeat(40);
+
+    run.steps.runPrReview = async (context) => {
+      const raised = finding({
+        ...MINOR,
+        id: 'pr-review#1',
+        line: 3,
+        raisedAt,
+        source: 'pr-review',
+        summary: 'a stale sentence',
+      });
+
+      context.state.findings.push(raised);
+
+      return [raised];
+    };
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        file: 'src/a.ts',
+        id: 'prose-check#1',
+        line: 3,
+        outcome: 'recorded',
         raised_at: raisedAt,
         severity: 'Minor',
         summary: 'a stale sentence',

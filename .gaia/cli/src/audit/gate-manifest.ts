@@ -1,15 +1,14 @@
 /**
- * The maintainer fix tier's release manifest check. `git ls-files` lists no
- * file the fixer created, since nothing stages one before the commit, so on
- * the real index the check would pass a new shipped file with no answer and
- * CI would fail it instead. The step reads an index copy staged with what the
- * commit would stage, and fails the fix on drift the check did not
- * already report when the round opened, or, when it gave no report then, on
- * drift naming a file the commit would stage. A check that reported when the
- * round opened and gives no report at the gate fails the fix too. One that
- * gives no report at either end abandons the fix when the commit adds a file
- * the manifest would list, deletes one it lists, or changes the release's
- * exclude list.
+ * The maintainer fix tier's release manifest check. Nothing stages the fix
+ * before its commit, so the real index still lists a file the fix deleted, and
+ * the check run on it would pass a deletion with no answer that CI would fail.
+ * The step reads an index copy staged with what the commit would stage, and
+ * fails the fix on drift the check did not already report when the round
+ * opened, or, when it gave no report then, on drift naming a file the commit
+ * would stage. A check that reported when the round opened and gives no report
+ * at the gate fails the fix too. One that gives no report at either end
+ * abandons the fix when the commit adds a file the manifest would list, deletes
+ * one it lists, or changes the release's exclude list.
  */
 import {z} from 'zod';
 import path from 'node:path';
@@ -266,7 +265,7 @@ const needingAnswers = (
  * The release manifest step for one gate run of a fix: it stages the index
  * copy now, from what the commit would stage, and judges the check against
  * the round's baseline. Abandons the fix when no copy can be staged: on the
- * real index the step would pass a new shipped file with no answer.
+ * real index the step would pass a deleted shipped file with no answer.
  */
 export const releaseManifestStep = (session: FixSession): GateStep => {
   const {context, folder, manifestBaseline} = session;

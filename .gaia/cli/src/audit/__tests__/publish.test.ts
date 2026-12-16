@@ -17,7 +17,8 @@ import {
   PARK_COMMENT_MARKER,
   upsertSummaryComment,
 } from '../publish-comments.js';
-import {publishVerdict, statusDescription, writeRecord} from '../publish.js';
+import {statusDescription} from '../publish-status.js';
+import {publishVerdict, writeRecord} from '../publish.js';
 import {recordDirectory} from '../record.js';
 import type {AuditRecord} from '../record.js';
 import type {Finding} from '../state.js';

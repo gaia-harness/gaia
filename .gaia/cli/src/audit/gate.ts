@@ -8,6 +8,7 @@ import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
+import {withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -280,8 +281,14 @@ const runTier = async (
   {
     label,
     manifestStep,
+    newFiles = [],
     tier,
-  }: {label: string; manifestStep?: () => GateStep; tier: GateTier}
+  }: {
+    label: string;
+    manifestStep?: () => GateStep;
+    newFiles?: readonly string[];
+    tier: GateTier;
+  }
 ): Promise<GateResult> => {
   const logFile = path.join(context.auditFolder, `gate-${label}.log`);
   const steps = tierSteps(context, {
@@ -292,9 +299,12 @@ const runTier = async (
 
   context.stage?.('Checks');
 
-  return timeStage(context, 'Checks', async () =>
-    runSteps(context, {label, logFile, steps, tier})
-  );
+  const run = async (): Promise<GateResult> =>
+    timeStage(context, 'Checks', async () =>
+      runSteps(context, {label, logFile, steps, tier})
+    );
+
+  return withNewFilesMarked(context, newFiles, run);
 };
 
 /**
@@ -308,12 +318,21 @@ export const runGate = async (
   label: string
 ): Promise<GateResult> => runTier(context, {label, tier});
 
-/** The fix tier, with `manifestStep` building its release manifest step in the maintainer repository. */
+/**
+ * The fix tier, with `manifestStep` building its release manifest step in the
+ * maintainer repository, and `newFiles`, the fix's declared pathspecs, with the
+ * untracked files they name marked intent-to-add while it runs; throws when the
+ * marks cannot come off.
+ */
 export const runFixGate = async (
   context: FlowContext,
   label: string,
-  manifestStep: () => GateStep
-): Promise<GateResult> => runTier(context, {label, manifestStep, tier: 'fix'});
+  {
+    manifestStep,
+    newFiles,
+  }: {manifestStep: () => GateStep; newFiles: readonly string[]}
+): Promise<GateResult> =>
+  runTier(context, {label, manifestStep, newFiles, tier: 'fix'});
 
 /**
  * Runs react-doctor, knip and the advisories over the audited change. The

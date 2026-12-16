@@ -26,8 +26,19 @@ const BUNDLE = path.resolve(import.meta.dirname, '../../../gaia-maintainer');
  */
 export const REAL_CLI_TIMEOUT_MILLISECONDS = 60_000;
 
+/**
+ * The bound on each process these tests spawn. A synchronous spawn blocks the
+ * event loop, so the test's own timeout cannot fire while a child hangs; the
+ * bound makes a wedged git or CLI call throw instead. One call takes a few
+ * seconds at most on a loaded machine.
+ */
+export const PROCESS_TIMEOUT_MILLISECONDS = 30_000;
+
 export const git = (root: string, ...args: string[]): string =>
-  execFileSync('git', ['-C', root, ...args], {encoding: 'utf8'});
+  execFileSync('git', ['-C', root, ...args], {
+    encoding: 'utf8',
+    timeout: PROCESS_TIMEOUT_MILLISECONDS,
+  });
 
 export const write = (root: string, file: string, text: string): void => {
   mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
@@ -54,7 +65,7 @@ export const makeRepository = (scratch: string, name = 'repo'): string => {
   execFileSync(
     'node',
     ['.gaia/cli/gaia-maintainer', 'release', 'manifest', '--allow-undecided'],
-    {cwd: root, stdio: 'ignore'}
+    {cwd: root, stdio: 'ignore', timeout: PROCESS_TIMEOUT_MILLISECONDS}
   );
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'init');
@@ -138,5 +149,9 @@ export const repair = (
 
   if (command === undefined) throw new Error(`no repair command in:\n${log}`);
 
-  execFileSync('bash', ['-c', command], {cwd: root, stdio: 'ignore'});
+  execFileSync('bash', ['-c', command], {
+    cwd: root,
+    stdio: 'ignore',
+    timeout: PROCESS_TIMEOUT_MILLISECONDS,
+  });
 };

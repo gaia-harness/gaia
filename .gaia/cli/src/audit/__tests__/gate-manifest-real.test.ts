@@ -11,6 +11,7 @@ import {
   declare,
   gatePass,
   git,
+  PROCESS_TIMEOUT_MILLISECONDS,
   REAL_CLI_TIMEOUT_MILLISECONDS,
   repair,
   setup as setupIn,
@@ -37,7 +38,7 @@ const commitAndCheck = (context: FlowContext, paths: string[]): string => {
   return execFileSync(
     'node',
     ['.gaia/cli/gaia-maintainer', 'release', 'manifest', '--check'],
-    {cwd: context.root, encoding: 'utf8'}
+    {cwd: context.root, encoding: 'utf8', timeout: PROCESS_TIMEOUT_MILLISECONDS}
   );
 };
 
