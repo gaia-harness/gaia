@@ -16,8 +16,9 @@
 # is not a reader and the segment carries no read redirect. Call
 # gaia_reader_bind_variables <command-text> (lib/reader-bindings.sh) first: an
 # operand naming a variable it bound is also printed once per bound word, the
-# reference replaced by that word. Callers split the full command into segments themselves, because the
-# bare-env dump judgement belongs to block-sensitive-read.sh, not this library.
+# reference replaced by that word. Callers split the full command into
+# segments themselves, because the bare-env dump judgement belongs to
+# block-sensitive-read.sh, not this library.
 #
 # WHY grep NEEDS ITS OWN ARM. In `grep PATTERN FILE` the first operand is a
 # pattern, not a path. The blanket "every token is a candidate" treatment the

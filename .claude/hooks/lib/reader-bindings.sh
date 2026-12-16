@@ -12,8 +12,8 @@
 # any other way (exported earlier, or by a command substitution) binds
 # nothing, and a read through it is judged on its text alone. Parallel arrays,
 # since bash 3.2 has no associative one; a name bound twice keeps both entries.
-# Words are stored as written and stripped when judged, so a quoted empty word
-# stays a word.
+# Words are stored as written and have their quotes stripped when judged, so a
+# quoted empty word stays a word.
 _gaia_ro_bound_names=()
 _gaia_ro_bound_words=()
 _gaia_ro_bound_candidate_count=0
@@ -57,7 +57,8 @@ gaia_reader_bind_variables() {
       # read -a rather than an unquoted split, which would pathname-expand a
       # glob word against the working directory. A process substitution, not a
       # here-string: bash 3.2 fails a here-string it cannot write a temp file
-      # for, and under errexit that ends the hook without a decision.
+      # for, and under errexit that exits the hook non-zero, which lets the
+      # call through.
       read -r -a words < <(printf '%s\n' "${BASH_REMATCH[3]}")
       # Every reference to the name counts once per word of this binding,
       # read or not, so the count bounds the judgements from above.
