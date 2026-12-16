@@ -370,7 +370,7 @@ export const settleDispute = async (
   } else if (
     keyword === 'BRIEF-CONTRADICTS' &&
     finding.challenger === 'requirement-conflict' &&
-    finding.direction !== undefined
+    finding.isJudgeRedirected === true
   ) {
     // The judge redirected this conflict by the brief's stated precedence;
     // a dispute reading the losing side cannot overturn that ruling.

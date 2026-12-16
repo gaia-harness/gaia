@@ -557,6 +557,46 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
     expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
   });
 
+  // A line with no whitespace in its first 1,000 code points is cut right after
+  // `before`, so the distiller copies the quote with a line break the source
+  // lacks.
+  test.each([
+    [
+      'fullwidth punctuation',
+      'ログイン画面に，',
+      'パスワード再設定リンクを追加して',
+    ],
+    ['a digit', 'パスワードは8', '文字以上にして'],
+    ['a Latin word in Japanese text', 'ログイン画面にGit', 'Hub連携を追加して'],
+    ['Thai text with a real space after it', 'กลับบ้าน', 'ก่อนเที่ยง มาเลย'],
+  ])(
+    'a quote crossing a piece break beside %s is kept',
+    async (_name, before, after) => {
+      const filler = '。'.repeat(1000 - before.length);
+      const quote = `${before}\n${after}`;
+      const effects = world({prompts: [`${filler}${before}${after}。`]});
+
+      const brief = await distill(effects, [
+        {id: 'Q1', quote, source: 'prompt', text: 'a'},
+      ]);
+
+      expect(inputOf(effects)).toContain(quote);
+      expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+    }
+  );
+
+  test('a quote needing more added spaces than its length allows is not in its source', async () => {
+    const effects = world({prompts: ['Keep the merge gate strict and fast.']});
+
+    const brief = await distill(effects, [
+      {id: 'Q1', quote: 'kee p the mer ge gate', source: 'prompt', text: 'a'},
+    ]);
+
+    expect(brief.sources.quoteDropped).toEqual([
+      {id: 'Q1', reason: 'quote not in its source'},
+    ]);
+  });
+
   test('a quote that starts after a space in a script without spaces still starts on a word', async () => {
     // Joined across the space, the source would read as a different first
     // word, cutting the quote's own first word in two.
@@ -590,6 +630,29 @@ describe('buildBrief: what a quote must be and where it may come from', () => {
       ]);
 
       expect(brief.requirements.map(({id}) => id)).toEqual(['Q1']);
+    }
+  );
+
+  test.each([
+    ['only notes', {notes: 'Keep it strict.'}, ['Notes: Keep it strict.']],
+    [
+      'no answer or notes',
+      {text: 'Keep the merge gate strict.'},
+      ['Keep the merge gate strict.'],
+    ],
+  ])(
+    'the distiller reads an answer row with %s without an empty answer line',
+    async (_name, fields, shown) => {
+      const effects = world({
+        answers: [{question: 'Anything else to add?', ...fields}],
+      });
+
+      await distill(effects, []);
+
+      const distillerInput = inputOf(effects);
+
+      expect(distillerInput).not.toContain('Answer:');
+      for (const line of shown) expect(distillerInput).toContain(line);
     }
   );
 

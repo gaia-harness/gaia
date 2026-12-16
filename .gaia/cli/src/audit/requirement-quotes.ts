@@ -14,6 +14,7 @@ import {
   ISSUE_NUMBER_PATTERN,
   SOURCE_SEPARATOR_PATTERN,
 } from './context-only-requirements.js';
+import {MINIMUM_CUT_PIECE_CODE_POINTS} from './distiller-input.js';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {Requirement} from './state.js';
@@ -54,11 +55,6 @@ const collapseWhitespace = (text: string): string =>
 export const oneLine = (text: string): string =>
   collapseWhitespace(text.replaceAll('\u0085', ' '));
 
-// Scripts written without spaces between words. The distiller input breaks a
-// long line where it must, so a copied span can hold a break its source lacks.
-const SPACELESS = String.raw`[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]`;
-const SPACELESS_GAP = new RegExp(`(?<=${SPACELESS}) (?=${SPACELESS})`, 'gu');
-
 // A distiller copying a span may straighten typographic quotes and dashes or
 // change a letter's case; none of those changes what the words say.
 const foldForMatch = (text: string): string =>
@@ -92,40 +88,70 @@ const foldedText = (text: string): FoldedText => {
   };
 };
 
-/** Whether `quote` occurs in `source` without starting or ending inside a word. */
+// A line the distiller input cut where its source has no whitespace reaches
+// the quote as a space the source lacks: a phantom. Such cuts sit at least a
+// whole piece apart, which bounds how many phantoms a quote this long can hold.
+const maximumPhantoms = (quote: string): number =>
+  // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the spread counts code points, the unit the input's line pieces are cut in
+  Math.floor(([...quote].length - 1) / MINIMUM_CUT_PIECE_CODE_POINTS) + 1;
+
+/**
+ * Where `quote` aligned from `start` ends in `source`, or undefined when it
+ * does not align: equal characters advance both, a quote space facing a
+ * source character other than a space is a phantom and advances the quote
+ * alone, and every source space needs a quote space. Removing spaces from
+ * the source instead would let word segmentation draw a word across the join.
+ */
+const alignedEnd = (
+  source: string,
+  quote: string,
+  start: number
+): number | undefined => {
+  const phantomLimit = maximumPhantoms(quote);
+  let phantoms = 0;
+  let at = start;
+
+  for (const character of quote) {
+    if (source.startsWith(character, at)) {
+      at += character.length;
+    } else if (character === ' ' && phantoms < phantomLimit) {
+      phantoms += 1;
+    } else {
+      return undefined;
+    }
+  }
+
+  return at;
+};
+
+/** Whether `quote` aligns in `source` without starting or ending inside a word. */
 const containsWhole = (source: FoldedText, quote: string): boolean => {
   const quoteWords = words(quote);
   const startsWithWord = quoteWords[0]?.index === 0;
   const last = quoteWords.at(-1);
   const endsWithWord =
     last !== undefined && last.index + last.segment.length === quote.length;
+  const first = quote.codePointAt(0);
+
+  if (first === undefined) return false;
+
+  const firstCharacter = String.fromCodePoint(first);
 
   for (
-    let at = source.text.indexOf(quote);
-    at !== -1;
-    at = source.text.indexOf(quote, at + 1)
+    let start = source.text.indexOf(firstCharacter);
+    start !== -1;
+    start = source.text.indexOf(firstCharacter, start + 1)
   ) {
-    const isStartWhole = !startsWithWord || source.starts.has(at);
-    const isEndWhole = !endsWithWord || source.ends.has(at + quote.length);
+    const end = alignedEnd(source.text, quote, start);
+    const isWhole =
+      end !== undefined &&
+      (!startsWithWord || source.starts.has(start)) &&
+      (!endsWithWord || source.ends.has(end));
 
-    if (isStartWhole && isEndWhole) return true;
+    if (isWhole) return true;
   }
 
   return false;
-};
-
-// A break the input added inside a spaceless-script line survives in the
-// quote as a space, so a quote not found as copied is tried again without
-// such spaces. Only the quote loses them: joining the source across its own
-// spaces lets word segmentation draw a word across the join.
-const foundForm = (
-  texts: readonly FoldedText[],
-  quote: string
-): string | undefined => {
-  const joined = quote.replaceAll(SPACELESS_GAP, '');
-  const forms = joined === quote ? [quote] : [quote, joined];
-
-  return forms.find((form) => texts.some((text) => containsWhole(text, form)));
 };
 
 const ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
@@ -256,13 +282,13 @@ export const withQuotedSources = (
       .split(SOURCE_SEPARATOR_PATTERN)
       .flatMap((label) => foldedTextsOf(label.trim()));
 
-    const found = foundForm(texts, folded);
+    const isFound = texts.some((text) => containsWhole(text, folded));
 
-    if (found === undefined) return 'quote not in its source';
+    if (!isFound) return 'quote not in its source';
 
     const isLongEnough =
       quoteWordCount >= MINIMUM_QUOTE_WORDS ||
-      texts.some(({text}) => text === found);
+      texts.some(({text}) => alignedEnd(text, folded, 0) === text.length);
 
     return isLongEnough ? undefined : 'quote too short';
   };

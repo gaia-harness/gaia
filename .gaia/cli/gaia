@@ -28985,7 +28985,7 @@ var isOutsideTree = (relative) => relative.startsWith("/") || relative.startsWit
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
 var pathsNamedElsewhere = (context, name, elsewhere) => [
   ...new Set(
-    namedPaths(elsewhere).map((file2) => relativeTo(context, file2)).filter((path167) => path167.endsWith(`/${name}`))
+    namedPaths(elsewhere).map((file2) => relativeTo(context, file2)).filter((path167) => path167 === name || path167.endsWith(`/${name}`))
   )
 ];
 var trackedLineCount = (context, relative) => {
@@ -29233,7 +29233,7 @@ var settleDispute = async (context, finding, reason) => {
     finding.outcome = "open";
     const colon = line.indexOf(":");
     finding.direction = (colon === -1 ? line : line.slice(colon + 1)).trim() || line;
-  } else if (keyword === "BRIEF-CONTRADICTS" && finding.challenger === "requirement-conflict" && finding.direction !== void 0) {
+  } else if (keyword === "BRIEF-CONTRADICTS" && finding.challenger === "requirement-conflict" && finding.isJudgeRedirected === true) {
     finding.outcome = "open";
   } else if (keyword === "BRIEF-CONTRADICTS") {
     finding.outcome = "disputed";
@@ -29665,6 +29665,7 @@ var CONTEXT_ONLY_PREFIX = "> ";
 var CONTEXT_ONLY_PIECE = linePiecePattern(
   LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length
 );
+var MINIMUM_CUT_PIECE_CODE_POINTS = LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length;
 var LINE_BREAK_PATTERN = /\r\n?|[\v\f\u0085\u2028\u2029]/g;
 var quotedPieces = (text) => text.replaceAll(LINE_BREAK_PATTERN, "\n").split("\n").flatMap((line) => splitLongLine(line, CONTEXT_ONLY_PIECE)).map((piece) => `${CONTEXT_ONLY_PREFIX}${piece}`);
 var issueSection = ({
@@ -29827,14 +29828,17 @@ var fitDistillerInput = (rows, context) => {
 import path17 from "node:path";
 var SECRET_HOOK_TIMEOUT_SECONDS = 30;
 var REDACTED = "[redacted: held a secret]";
+var UNCHECKED_REDACTED = "[redacted: not checked for a secret]";
+var markerOf = (check3) => check3 === "secret" ? REDACTED : UNCHECKED_REDACTED;
 var redactOne = async (requirement, check3, onQuoteRedacted) => {
   const { id, quote, text } = requirement;
   const joined = await check3(quote === void 0 ? text : `${text}
 ${quote}`);
   if (joined === "safe") return requirement;
-  const isTextSafe = await check3(text) === "safe";
+  const textCheck = await check3(text);
   const quoteCheck = quote === void 0 ? "safe" : await check3(quote);
-  const isNeitherFlagged = isTextSafe && quoteCheck === "safe";
+  const isNeitherFlagged = textCheck === "safe" && quoteCheck === "safe";
+  const textReason = isNeitherFlagged ? joined : textCheck;
   const quoteReason = isNeitherFlagged ? joined : quoteCheck;
   if (quote !== void 0 && quoteReason !== "safe") {
     onQuoteRedacted?.(
@@ -29844,8 +29848,8 @@ ${quote}`);
   }
   return {
     ...requirement,
-    ...(!isTextSafe || isNeitherFlagged) && { text: REDACTED },
-    ...quote !== void 0 && quoteReason !== "safe" && { quote: REDACTED }
+    ...textReason !== "safe" && { text: markerOf(textReason) },
+    ...quote !== void 0 && quoteReason !== "safe" && { quote: markerOf(quoteReason) }
   };
 };
 var redactSecrets = async (effects, {
@@ -29883,8 +29887,6 @@ var GIT_SHOW_TIMEOUT_SECONDS = 30;
 var MINIMUM_QUOTE_WORDS = 3;
 var collapseWhitespace = (text) => text.replaceAll(/\s+/gu, " ").trim();
 var oneLine = (text) => collapseWhitespace(text.replaceAll("\x85", " "));
-var SPACELESS = String.raw`[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]`;
-var SPACELESS_GAP = new RegExp(`(?<=${SPACELESS}) (?=${SPACELESS})`, "gu");
 var foldForMatch = (text) => collapseWhitespace(
   text.normalize("NFKC").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase()
 );
@@ -29899,22 +29901,39 @@ var foldedText = (text) => {
     text: folded
   };
 };
+var maximumPhantoms = (quote) => (
+  // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the spread counts code points, the unit the input's line pieces are cut in
+  Math.floor(([...quote].length - 1) / MINIMUM_CUT_PIECE_CODE_POINTS) + 1
+);
+var alignedEnd = (source, quote, start) => {
+  const phantomLimit = maximumPhantoms(quote);
+  let phantoms = 0;
+  let at = start;
+  for (const character of quote) {
+    if (source.startsWith(character, at)) {
+      at += character.length;
+    } else if (character === " " && phantoms < phantomLimit) {
+      phantoms += 1;
+    } else {
+      return void 0;
+    }
+  }
+  return at;
+};
 var containsWhole = (source, quote) => {
   const quoteWords = words(quote);
   const startsWithWord = quoteWords[0]?.index === 0;
   const last = quoteWords.at(-1);
   const endsWithWord = last !== void 0 && last.index + last.segment.length === quote.length;
-  for (let at = source.text.indexOf(quote); at !== -1; at = source.text.indexOf(quote, at + 1)) {
-    const isStartWhole = !startsWithWord || source.starts.has(at);
-    const isEndWhole = !endsWithWord || source.ends.has(at + quote.length);
-    if (isStartWhole && isEndWhole) return true;
+  const first = quote.codePointAt(0);
+  if (first === void 0) return false;
+  const firstCharacter = String.fromCodePoint(first);
+  for (let start = source.text.indexOf(firstCharacter); start !== -1; start = source.text.indexOf(firstCharacter, start + 1)) {
+    const end = alignedEnd(source.text, quote, start);
+    const isWhole = end !== void 0 && (!startsWithWord || source.starts.has(start)) && (!endsWithWord || source.ends.has(end));
+    if (isWhole) return true;
   }
   return false;
-};
-var foundForm = (texts, quote) => {
-  const joined = quote.replaceAll(SPACELESS_GAP, "");
-  const forms = joined === quote ? [quote] : [quote, joined];
-  return forms.find((form) => texts.some((text) => containsWhole(text, form)));
 };
 var ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
 var FILE_LABEL_PATTERN = /^file (.+)$/i;
@@ -29983,9 +30002,9 @@ var withQuotedSources = (requirements, sources) => {
     const quoteWordCount = words(folded).length;
     if (quoteWordCount === 0) return "no quote";
     const texts = source.trim().split(SOURCE_SEPARATOR_PATTERN).flatMap((label) => foldedTextsOf(label.trim()));
-    const found = foundForm(texts, folded);
-    if (found === void 0) return "quote not in its source";
-    const isLongEnough = quoteWordCount >= MINIMUM_QUOTE_WORDS || texts.some(({ text }) => text === found);
+    const isFound = texts.some((text) => containsWhole(text, folded));
+    if (!isFound) return "quote not in its source";
+    const isLongEnough = quoteWordCount >= MINIMUM_QUOTE_WORDS || texts.some(({ text }) => alignedEnd(text, folded, 0) === text.length);
     return isLongEnough ? void 0 : "quote too short";
   };
   const kept = [];
@@ -30030,17 +30049,16 @@ var captureRow = (row) => {
   if (row.kind !== "answer") {
     return { kind: row.kind, text: row.text ?? "", ts: row.ts };
   }
-  const answer = typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
-  const notes = row.notes === void 0 ? "" : `
-Notes: ${row.notes}`;
+  const answer = row.answer === void 0 || typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
   const written = [answer, row.notes].filter((text) => text !== void 0);
-  return {
-    kind: row.kind,
-    text: `Question: ${row.question ?? ""}
-Answer: ${answer}${notes}`,
-    ts: row.ts,
-    userTexts: written.length === 0 ? [row.text ?? ""] : written
-  };
+  const userTexts = written.length === 0 ? [row.text ?? ""] : written;
+  const lines2 = [
+    `Question: ${row.question ?? ""}`,
+    ...answer === void 0 ? [] : [`Answer: ${answer}`],
+    ...row.notes === void 0 ? [] : [`Notes: ${row.notes}`],
+    ...written.length === 0 && row.text !== void 0 ? [row.text] : []
+  ];
+  return { kind: row.kind, text: lines2.join("\n"), ts: row.ts, userTexts };
 };
 var readCaptureRows = (effects, mainRoot, runFolder) => {
   const sessionIds = (effects.readFile(path19.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
@@ -30221,7 +30239,9 @@ var buildBrief = async (input2, call) => {
       quoted2
     );
     if (sources.quoteDropped !== void 0) {
-      requirements = requirements.filter(({ quote }) => quote !== REDACTED);
+      requirements = requirements.filter(
+        ({ quote }) => quote !== REDACTED && quote !== UNCHECKED_REDACTED
+      );
       sources.quoteDropped = [...sources.quoteDropped, ...redacted];
     }
   }
@@ -35159,6 +35179,7 @@ var applyConflictRuling = (finding, ruling) => {
   }
   if (ruling.decision === "redirect") {
     finding.direction = ruling.approach;
+    finding.isJudgeRedirected = true;
     return true;
   }
   return false;

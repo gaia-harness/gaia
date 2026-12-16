@@ -104,18 +104,25 @@ describe('redactSecrets', () => {
     expect(redacted?.text).toBe('[redacted: held a secret]');
   });
 
-  test('a hook that cannot run redacts too', async () => {
+  test('a hook that cannot run redacts text and quote as not checked, not as holding a secret', async () => {
     const effects = fakeEffects({
       onRun: () => ({exitCode: 127, stderr: 'no bash', stdout: ''}),
     });
 
-    const [redacted] = await redactSecrets(
-      effects,
-      {machineryRoot: '/tree', root: '/tree'},
-      requirements
-    );
-
-    expect(redacted?.text).toBe('[redacted: held a secret]');
+    expect(
+      await redactSecrets(effects, {machineryRoot: '/tree', root: '/tree'}, [
+        ...requirements,
+        {id: 'Q2', quote: 'keep it', source: 'prompt', text: 'keep it'},
+      ])
+    ).toEqual([
+      {...requirements[0], text: '[redacted: not checked for a secret]'},
+      {
+        id: 'Q2',
+        quote: '[redacted: not checked for a secret]',
+        source: 'prompt',
+        text: '[redacted: not checked for a secret]',
+      },
+    ]);
   });
 
   test('a quote the secret hook denies is redacted apart from its requirement text', async () => {

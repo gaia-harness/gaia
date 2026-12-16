@@ -6,10 +6,16 @@ import type {QuotedRequirement, QuoteRedaction} from './requirement-quotes.js';
 // One local hook run on a short text; past this it counts as unchecked.
 const SECRET_HOOK_TIMEOUT_SECONDS = 30;
 
-/** What a redacted text or quote reads as. */
+/** What a text or quote the hook flagged as a secret reads as. */
 export const REDACTED = '[redacted: held a secret]';
 
+/** What a text or quote the hook could not check reads as. */
+export const UNCHECKED_REDACTED = '[redacted: not checked for a secret]';
+
 type SecretCheck = 'safe' | 'secret' | 'unchecked';
+
+const markerOf = (check: Exclude<SecretCheck, 'safe'>): string =>
+  check === 'secret' ? REDACTED : UNCHECKED_REDACTED;
 
 const redactOne = async (
   requirement: QuotedRequirement,
@@ -22,11 +28,12 @@ const redactOne = async (
 
   if (joined === 'safe') return requirement;
 
-  const isTextSafe = (await check(text)) === 'safe';
+  const textCheck = await check(text);
   const quoteCheck = quote === undefined ? 'safe' : await check(quote);
   // A secret that spans the join, or a hook that fails only on the longer
   // input, flags neither part alone: redact both.
-  const isNeitherFlagged = isTextSafe && quoteCheck === 'safe';
+  const isNeitherFlagged = textCheck === 'safe' && quoteCheck === 'safe';
+  const textReason = isNeitherFlagged ? joined : textCheck;
   const quoteReason = isNeitherFlagged ? joined : quoteCheck;
 
   if (quote !== undefined && quoteReason !== 'safe') {
@@ -40,8 +47,9 @@ const redactOne = async (
 
   return {
     ...requirement,
-    ...((!isTextSafe || isNeitherFlagged) && {text: REDACTED}),
-    ...(quote !== undefined && quoteReason !== 'safe' && {quote: REDACTED}),
+    ...(textReason !== 'safe' && {text: markerOf(textReason)}),
+    ...(quote !== undefined &&
+      quoteReason !== 'safe' && {quote: markerOf(quoteReason)}),
   };
 };
 

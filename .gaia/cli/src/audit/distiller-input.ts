@@ -98,6 +98,13 @@ const CONTEXT_ONLY_PIECE = linePiecePattern(
   LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length
 );
 
+/**
+ * The fewest code points between two places one line is cut where its source
+ * has no whitespace: such a cut follows only a whole piece with none.
+ */
+export const MINIMUM_CUT_PIECE_CODE_POINTS =
+  LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length;
+
 // Every line break a reader may honour, not only `\n`.
 const LINE_BREAK_PATTERN = /\r\n?|[\v\f\u0085\u2028\u2029]/g;
 

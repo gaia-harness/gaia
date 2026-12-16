@@ -80,6 +80,7 @@ describe('settleDispute', () => {
     const target = finding('r#1', 'Major', {
       challenger: 'requirement-conflict',
       direction: 'trim the name before saving it',
+      isJudgeRedirected: true,
     });
 
     await dispute('BRIEF-CONTRADICTS: "R1: names are kept as typed"', target);
@@ -87,6 +88,18 @@ describe('settleDispute', () => {
     expect(target.outcome).toBe('open');
     expect(target.refutation).toBeUndefined();
     expect(target.direction).toBe('trim the name before saving it');
+  });
+
+  test('BRIEF-CONTRADICTS disputes a conflict whose direction an earlier dispute set, not the judge', async () => {
+    const target = finding('r#1', 'Major', {
+      challenger: 'requirement-conflict',
+    });
+
+    await dispute('BRIEF-REQUIRES: "R2: trim names"', target);
+    await dispute('BRIEF-CONTRADICTS: "R1: names are kept as typed"', target);
+
+    expect(target.outcome).toBe('disputed');
+    expect(target.refutation?.by).toBe('Requirements');
   });
 
   test('BRIEF-SILENT on a challenger-confirmed Major leaves it open for the judge', async () => {

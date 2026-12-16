@@ -108,6 +108,9 @@ describe('a requirement conflict on a Critical or Major', () => {
       expect(stop instanceof AuditStop ? 'park' : 'fix').toBe(result);
       expect(target.outcome).toBe('open');
       expect(target.direction).toBe(direction);
+      expect(target.isJudgeRedirected).toBe(
+        direction === undefined ? undefined : true
+      );
     }
   );
 
