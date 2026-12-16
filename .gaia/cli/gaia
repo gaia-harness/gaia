@@ -39051,6 +39051,15 @@ var isUnexpectedFigure = (stdout) => stdout !== "" && !stdout.startsWith(USAGE_I
 var isReadoutFailed = (usage) => usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr) || isUnexpectedFigure(usage.stdout.trim());
 var BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 var isNoRecord = (usage) => usage.stdout.trim() === "" && !isReadoutFailed(usage);
+var hasSpend = (view) => {
+  if (view.exitCode !== 0) return false;
+  try {
+    const parsed = JSON.parse(view.stdout);
+    return (parsed.sum?.total ?? 0) > 0;
+  } catch {
+    return false;
+  }
+};
 var buildCostFigure = (usage) => {
   if (usage.exitCode !== 0) return READOUT_FAILED;
   const stdout = usage.stdout.trim();
@@ -39080,7 +39089,7 @@ var replaceBuildCost = (context, calls) => {
     calls.map((call) => call.sessionId).filter((id) => id !== "").map((id) => `${id}
 `).join("")
   );
-  const readUsage = (branchArguments) => runBounded(context, USAGE_TIMEOUT_SECONDS, {
+  const readUsage = (branchArguments, format = "--line") => runBounded(context, USAGE_TIMEOUT_SECONDS, {
     argv: [
       "bash",
       path59.join(machineryRoot, ".gaia/scripts/usage.sh"),
@@ -39089,7 +39098,7 @@ var replaceBuildCost = (context, calls) => {
       ...branchArguments,
       "--exclude-sessions",
       excluded,
-      "--line"
+      format
     ],
     // The driver inherits the session id of the session that started it,
     // which may still be writing its transcript. The readout names no
@@ -39117,8 +39126,12 @@ var replaceBuildCost = (context, calls) => {
     }
     const headBranch = lookup2.exitCode === 0 ? lookup2.stdout.trim() : "";
     if (headBranch !== "") {
-      const headUsage = readUsage(["--branch", headBranch]);
-      if (!BRANCH_REFUSED_LINE.test(headUsage.stderr)) usage = headUsage;
+      const headArguments = ["--branch", headBranch];
+      const headUsage = readUsage(headArguments);
+      const isZeroFigure = headUsage.exitCode === 0 && isOneSentence(headUsage.stdout.trim()) && !hasSpend(readUsage(headArguments, "--json"));
+      if (!BRANCH_REFUSED_LINE.test(headUsage.stderr) && !isZeroFigure) {
+        usage = headUsage;
+      }
     }
   }
   logUsageMarkers(context, usage);

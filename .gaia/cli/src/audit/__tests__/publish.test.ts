@@ -431,12 +431,17 @@ const buildCostEventsFor = (usage: {
 // The readout answers nothing until it is handed the head branch.
 const runHeadFallback = (options: {
   headBranch: string;
+  headTotal?: number;
   headUsage: ReturnType<typeof ok>;
 }) => {
   const effects = fakeEffects({
     onRun: (call) => {
       if (isUsage(call)) {
-        return argvOf(call).includes('--branch') ? options.headUsage : ok();
+        if (!argvOf(call).includes('--branch')) return ok();
+
+        return argvOf(call).includes('--json') ?
+            ok(JSON.stringify({sum: {total: options.headTotal ?? 1_000_000}}))
+          : options.headUsage;
       }
 
       if (isGh(call, 'pr', 'view')) {
@@ -469,6 +474,17 @@ describe('replaceBuildCost when no edge or merge row resolves a branch', () => {
       argvOf(readouts.at(-1) ?? {args: [], command: ''}).slice(2, 6)
     ).toEqual(['pr', '12', '--branch', 'feat/head']);
     expect(body).toContain('1.0M tokens, $2.00, 1m.');
+  });
+
+  test('a head figure with no spend behind it is no record', () => {
+    const {body} = runHeadFallback({
+      headBranch: 'feat/head\n',
+      headTotal: 0,
+      headUsage: ok('0.0M tokens, $0.00, 0s.\n'),
+    });
+
+    expect(body).toContain('the usage ledger holds no record');
+    expect(body).not.toContain('0.0M tokens');
   });
 
   test('never reads the head branch of a fork', () => {

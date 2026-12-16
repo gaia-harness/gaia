@@ -479,6 +479,11 @@ SPELLINGS
     check_no_breadcrumb "$quoted_command"
   done
 
+  run_hook "gh pr comment 5 --body 'rebased' && gh pr create --draft --title t" \
+    $'https://github.com/gaia-react/gaia/pull/5#issuecomment-1\nhttps://github.com/gaia-react/gaia/pull/14'
+  check_status_zero two-pull-requests
+  check_no_pr_edge two-pull-requests
+
   run_hook "gh -R x/y issue view 5 && gh pr create --draft" "https://github.com/gaia-react/gaia/pull/13"
   check_status_zero earlier-flag
   [ "$(jq -sc '[.[] | .child]' "$(edge_file)")" = '["pr:13"]' ] \

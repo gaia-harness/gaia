@@ -87,6 +87,18 @@ const BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 const isNoRecord = (usage: ProcessResult): boolean =>
   usage.stdout.trim() === '' && !isReadoutFailed(usage);
 
+const hasSpend = (view: ProcessResult): boolean => {
+  if (view.exitCode !== 0) return false;
+
+  try {
+    const parsed = JSON.parse(view.stdout) as {sum?: {total?: number}};
+
+    return (parsed.sum?.total ?? 0) > 0;
+  } catch {
+    return false;
+  }
+};
+
 const buildCostFigure = (usage: ProcessResult): string => {
   // A readout exits 0 whatever it found, so any other exit is a failure, and
   // one cut off at the deadline (exit 124) or failing after its printf may
@@ -146,7 +158,10 @@ export const replaceBuildCost = (
       .join('')
   );
 
-  const readUsage = (branchArguments: readonly string[]): ProcessResult =>
+  const readUsage = (
+    branchArguments: readonly string[],
+    format: '--json' | '--line' = '--line'
+  ): ProcessResult =>
     runBounded(context, USAGE_TIMEOUT_SECONDS, {
       argv: [
         'bash',
@@ -156,7 +171,7 @@ export const replaceBuildCost = (
         ...branchArguments,
         '--exclude-sessions',
         excluded,
-        '--line',
+        format,
       ],
       // The driver inherits the session id of the session that started it,
       // which may still be writing its transcript. The readout names no
@@ -194,10 +209,19 @@ export const replaceBuildCost = (
     const headBranch = lookup.exitCode === 0 ? lookup.stdout.trim() : '';
 
     if (headBranch !== '') {
-      const headUsage = readUsage(['--branch', headBranch]);
+      const headArguments = ['--branch', headBranch];
+      const headUsage = readUsage(headArguments);
+      // A merge-base usage.sh can print a figure for a branch with no spend,
+      // so a head figure counts only when its view holds some.
+      const isZeroFigure =
+        headUsage.exitCode === 0 &&
+        isOneSentence(headUsage.stdout.trim()) &&
+        !hasSpend(readUsage(headArguments, '--json'));
 
       // A head branch named like the default branch is refused, not failed.
-      if (!BRANCH_REFUSED_LINE.test(headUsage.stderr)) usage = headUsage;
+      if (!BRANCH_REFUSED_LINE.test(headUsage.stderr) && !isZeroFigure) {
+        usage = headUsage;
+      }
     }
   }
 

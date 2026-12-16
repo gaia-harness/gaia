@@ -155,6 +155,21 @@ if type gaia_scan_first_command >/dev/null 2>&1; then
 fi
 if [ "$_gh_other_seen" = 1 ] && [ "$_gh_create_seen" = 0 ]; then exit 0; fi
 
+# Beside another gh command, the first URL may be that command's. 1 when stdout
+# names a second, different pull request.
+_gh_one_pull_request_url() {
+  local rest="$stdout_text" next="$parsed" stripped
+  while [ -n "$next" ]; do
+    [ "$next" = "$parsed" ] || return 1
+    stripped="${rest#*"https://github.com/$repo/pull/$number"}"
+    [ "$stripped" != "$rest" ] || return 1
+    rest="$stripped"
+    next="$(gaia_gh_artifact_parse_url "$rest")"
+  done
+}
+_gh_url_unsure=0
+if [ "$_gh_other_seen" = 1 ] && ! _gh_one_pull_request_url; then _gh_url_unsure=1; fi
+
 # A repo flag naming a repository other than origin means the PR lives there, so
 # its number names nothing on the local branch and no edge is written. The
 # create's own flag ahead of `pr` comes from the read above; the rest is scanned
@@ -179,7 +194,7 @@ _gh_flag_text="$_gh_after_verb"
 # which shows up as a mask difference, so the whole command is read for it.
 if [ "$_gh_create_seen" = 0 ] && [ "$GAIA_VERB_ARM_MASKED" != "$command" ]; then _gh_flag_text="$command"; fi
 if gaia_gh_text_names_other_repository "$_gh_flag_text" .; then _gh_foreign=1; fi
-if [ "${GAIA_USAGE_HOOKS_DISABLE:-}" != 1 ] && [ -n "$branch" ] && [ "$_gh_foreign" = 0 ]; then
+if [ "${GAIA_USAGE_HOOKS_DISABLE:-}" != 1 ] && [ -n "$branch" ] && [ "$_gh_foreign" = 0 ] && [ "$_gh_url_unsure" = 0 ]; then
   _usage_sh="${_hook_library_directory:+$_hook_library_directory/../../../.gaia/scripts/usage.sh}"
   if [ -n "$_usage_sh" ] && [ -f "$_usage_sh" ]; then
     bash "$_usage_sh" link --pr "$number" --branch "$branch" --source gh-pr-create --session "$session_id" >/dev/null 2>&1 || true
