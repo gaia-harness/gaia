@@ -88,7 +88,7 @@ describe('scrubForGitHub', () => {
   });
 
   const withheld =
-    '[withheld: the machine-local reference scan could not run. Run the audit again; the full text is in its local run folder.]';
+    '[withheld: the machine-local reference scan could not run. Run the audit again.]';
 
   test('a scan that cannot run withholds the text and is logged', () => {
     const effects = fakeEffects({

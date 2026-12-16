@@ -13,9 +13,11 @@
 #
 # Prints, one per line, every token in one already-split command segment that a
 # recognized reader would open. Prints nothing when the segment's command word
-# is not a reader and the segment carries no read redirect. Callers split the
-# full command into segments themselves, because the bare-env dump judgement
-# belongs to block-sensitive-read.sh, not this library.
+# is not a reader and the segment carries no read redirect. Call
+# gaia_reader_bind_variables <command-text> first: an operand naming a variable
+# it bound is printed again once per bound word. Callers split the full command
+# into segments themselves, because the bare-env dump judgement belongs to
+# block-sensitive-read.sh, not this library.
 #
 # WHY grep NEEDS ITS OWN ARM. In `grep PATTERN FILE` the first operand is a
 # pattern, not a path. The blanket "every token is a candidate" treatment the

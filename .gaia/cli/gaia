@@ -38981,7 +38981,7 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
 `;
 };
 var LOCAL_REFERENCE_PLACEHOLDER = "[local path]";
-var UNCHECKED_TEXT_PLACEHOLDER = "[withheld: the machine-local reference scan could not run. Run the audit again; the full text is in its local run folder.]";
+var UNCHECKED_TEXT_PLACEHOLDER = "[withheld: the machine-local reference scan could not run. Run the audit again.]";
 var SCRUB_SCAN_TIMEOUT_SECONDS = 60;
 var SCAN_ANSWERED_EXITS = /* @__PURE__ */ new Set([0, 1]);
 var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
