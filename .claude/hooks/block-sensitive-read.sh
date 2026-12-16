@@ -63,8 +63,8 @@
 # obfuscated reader. A read through a bare `$NAME` or `${NAME}` reference to a
 # variable the same command sets, by a `for NAME in` word list or a
 # `NAME=value` assignment, is denied without judging the words it holds; any
-# other reference form, or a variable exported earlier or set by a command
-# substitution, is judged on its text alone.
+# other reference form, or a variable set any other way (one exported earlier,
+# or bound by `read`), is judged on its text alone.
 #
 # ONE MORE SPELLING IS OPEN AND IS NONE OF THOSE. The operand walk splits a
 # segment on whitespace before quotes are stripped, so a quoted path CONTAINING
