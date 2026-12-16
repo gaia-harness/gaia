@@ -539,6 +539,38 @@ describe('specialistAuditSignal: review findings', () => {
     expect(specialistAuditSignal(context, [finding()]).isFired).toBe(true);
   });
 
+  test.each([
+    ['an earlier head fires', false, true],
+    ['this head does not fire', true, false],
+  ])(
+    'on the default route, a recorded Major whose conflict accept is on %s',
+    (_name, isOnThisHead, isFired) => {
+      const effects = fakeEffects({
+        onRun: ({args, command}) =>
+          command === 'git' && args.includes('--name-only') ?
+            ok('')
+          : undefined,
+      });
+
+      effects.files.set(`/machinery/${PATH_CLASSES_FILE}`, SHIPPED_CLASSES);
+      const context = flowContext(effects, async () => {
+        throw new Error('the signal never calls a model');
+      });
+      const accept = {
+        finding: {...finding(), isConflict: true, number: 1},
+        reason: 'R1 is the intended behavior',
+      };
+
+      context.state.route = 'default';
+      context.state.everyAccept = [accept];
+      context.state.headAccepts = isOnThisHead ? [accept] : [];
+
+      expect(
+        specialistAuditSignal(context, [finding({outcome: 'recorded'})]).isFired
+      ).toBe(isFired);
+    }
+  );
+
   test('Minor findings alone do not fire', () => {
     expect(
       signalFor([], {findings: [finding({severity: 'Minor'})]}).isFired

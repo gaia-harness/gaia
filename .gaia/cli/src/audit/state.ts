@@ -102,6 +102,8 @@ export type Finding = {
    * leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
+  /** Set when the judge redirected a requirement conflict's repair by the brief's quoted precedence. */
+  isJudgeRedirected?: boolean;
   /** Set when the judge refuted a requirement conflict by the brief's quoted precedence. */
   isPrecedenceSettled?: boolean;
   /** A diverted security finding: its detail stays in the local record. */

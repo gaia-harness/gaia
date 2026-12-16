@@ -367,6 +367,14 @@ export const settleDispute = async (
 
     finding.direction =
       (colon === -1 ? line : line.slice(colon + 1)).trim() || line;
+  } else if (
+    keyword === 'BRIEF-CONTRADICTS' &&
+    finding.challenger === 'requirement-conflict' &&
+    finding.isJudgeRedirected === true
+  ) {
+    // The judge redirected this conflict by the brief's stated precedence;
+    // a dispute reading the losing side cannot overturn that ruling.
+    finding.outcome = 'open';
   } else if (keyword === 'BRIEF-CONTRADICTS') {
     finding.outcome = 'disputed';
     finding.refutation = {by: 'Requirements', reason: detail};

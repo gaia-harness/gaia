@@ -35,6 +35,8 @@ export type PullRequestContext = {
   description: string;
   issues: {
     body: string;
+    /** A context-only issue past the reserve: no section, only counted in the left-out note. */
+    isLeftOut?: boolean;
     /** False when the author cannot write to the repository: context only. */
     isRequirementSource: boolean;
     number: number;
@@ -96,6 +98,13 @@ const CONTEXT_ONLY_PIECE = linePiecePattern(
   LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length
 );
 
+/**
+ * The fewest code points between two places one line is cut where its source
+ * has no whitespace: such a cut follows only a whole piece with none.
+ */
+export const MINIMUM_CUT_PIECE_CODE_POINTS =
+  LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length;
+
 // Every line break a reader may honour, not only `\n`.
 const LINE_BREAK_PATTERN = /\r\n?|[\v\f\u0085\u2028\u2029]/g;
 
@@ -108,12 +117,13 @@ const quotedPieces = (text: string): string[] =>
 
 const issueSection = ({
   body,
+  isLeftOut = false,
   isRequirementSource,
   number,
   title,
 }: PullRequestContext['issues'][number]): string[] =>
-  isRequirementSource ?
-    [`# issue #${number}: ${title}`, '', body, '']
+  isRequirementSource ? [`# issue #${number}: ${title}`, '', body, '']
+  : isLeftOut ? []
   : [
       // `\s` misses U+0085, so the breaks are normalized first.
       `# context-only issue #${number}: ${title.replaceAll(LINE_BREAK_PATTERN, '\n').replaceAll(/\s+/g, ' ')}`,
@@ -194,7 +204,14 @@ export const capRows = (
 const GRAPHEMES = new Intl.Segmenter();
 
 const truncatedNote = (count: number): string =>
-  `(${count} characters of this issue were left out to fit the input cap.)`;
+  `(${count} UTF-16 code units of this issue were left out to fit the input cap.)`;
+
+const leftOutNote = (count: number): string =>
+  `(${count} context-only issues were left out to fit the input cap.)`;
+
+// The left-out note at its longest, its blank line and its read check.
+const LEFT_OUT_NOTE_CHARACTERS =
+  leftOutNote(9_999_999).length + 2 + READ_CHECK_CHARACTERS;
 
 // An upper bound on what a section adds to the input: its line pieces, and a
 // check for each run of a limit plus the one that closes it.
@@ -214,12 +231,15 @@ const sectionCharacters = (
 /**
  * The context with its context-only issue bodies cut, in order, to share the
  * context-only reserve; a cut body ends with a note of how much was left out.
- * Writer issues are untouched.
+ * An issue whose section does not fit even with only the cut note for a body
+ * is left out, and one note, held back from the reserve, counts every such
+ * issue, so the reserve bounds the context-only text however many issues there
+ * are. Writer issues are untouched.
  */
 const fitContextOnly = <Context extends PullRequestContext>(
   context: Context
 ): Context => {
-  let remaining = CONTEXT_ONLY_RESERVE_CHARACTERS;
+  let remaining = CONTEXT_ONLY_RESERVE_CHARACTERS - LEFT_OUT_NOTE_CHARACTERS;
 
   const issues = context.issues.map((issue) => {
     if (issue.isRequirementSource) return issue;
@@ -232,6 +252,16 @@ const fitContextOnly = <Context extends PullRequestContext>(
       return issue;
     }
 
+    // Not even the heading and the cut note fit, so the body is never segmented.
+    if (
+      sectionCharacters({
+        ...issue,
+        body: `\n${truncatedNote(issue.body.length)}`,
+      }) > remaining
+    ) {
+      return {...issue, isLeftOut: true};
+    }
+
     // Cut between graphemes, so no character is split in two.
     const graphemes = Array.from(
       GRAPHEMES.segment(issue.body),
@@ -241,6 +271,7 @@ const fitContextOnly = <Context extends PullRequestContext>(
       ...issue,
       body: `${graphemes.slice(0, length).join('')}\n${truncatedNote(graphemes.slice(length).join('').length)}`,
     });
+
     // The longest prefix that fits, by binary search: a longer prefix never
     // costs less.
     let low = 0;
@@ -255,10 +286,7 @@ const fitContextOnly = <Context extends PullRequestContext>(
 
     const cut = cutAt(low);
 
-    // A title alone past what is left still keeps its section, so the issue is
-    // named; each issue past the reserve overruns it by at most its section with
-    // no body kept but the left-out note.
-    remaining = Math.max(0, remaining - sectionCharacters(cut));
+    remaining -= sectionCharacters(cut);
 
     return cut;
   });
@@ -287,9 +315,12 @@ const renderSections = (
 
   if (rows.length === 0) captures.push('(no captures)', '');
 
+  const leftOut = context.issues.filter(({isLeftOut}) => isLeftOut).length;
+
   return [
     captures,
     ...context.issues.map(issueSection),
+    ...(leftOut > 0 ? [[leftOutNote(leftOut), '']] : []),
     ['# PR description', '', context.description || '(empty)', ''],
   ];
 };
