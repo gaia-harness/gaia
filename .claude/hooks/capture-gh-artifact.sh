@@ -34,7 +34,7 @@ command=$GAIA_HOOK_COMMAND
 # arms here; the top-level read past the gate drops it when another gh command
 # holds it.
 #
-# This load runs before the arming gate, on every Bash tool call, so whatever
+# This load runs before the arming gate, on every `gh` Bash call, so whatever
 # guards it is paid on every call. Measured on this machine rather than assumed:
 # `bash -n` on the real verb-arming.sh costs ~3.1ms on bash 3.2.57 and ~5.7ms
 # on 5.3.15, over 200 forks, against a ~16-21ms hook process. A surcharge, not

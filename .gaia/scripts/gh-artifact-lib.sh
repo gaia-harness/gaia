@@ -15,17 +15,17 @@
 # those runs check out and delete their working branch before the run ends, so
 # a branch-keyed breadcrumb could never be reclaimed at that point.
 #
-# It also answers, for the usage hooks, whether a `gh` repository flag names
-# this repository (gaia_gh_repository_names_origin and
+# It also answers, for the usage hooks and the draft pull request guard, whether
+# a `gh` repository flag names this repository (gaia_gh_repository_names_origin and
 # gaia_gh_text_names_other_repository, predicates whose status is the answer).
 # "This repository" is the `origin` remote, read from git config alone.
 #
-# No side effects at source time; this file defines functions only. Every
-# function below returns 0 and degrades to nothing on failure, never
-# blocking a caller, never fabricating a value, except the two repository
-# predicates, whose status is their answer, and gaia_gh_artifact_write, which
-# PROPAGATES failure (non-zero when nothing reached disk) so a lost breadcrumb
-# is detectable.
+# No side effects at source time beyond initializing
+# GAIA_GH_HOME_REPOSITORY_FLAG. Every public function below returns 0 and
+# degrades to nothing on failure, never blocking a caller, never fabricating a
+# value, except the two repository predicates, whose status is their answer,
+# and gaia_gh_artifact_write, which PROPAGATES failure (non-zero when nothing
+# reached disk) so a lost breadcrumb is detectable.
 #
 # There is no consume function: the reader never deletes the file, because
 # every cumulative commit-triggered row on an execution branch must re-read
