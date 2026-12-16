@@ -60,7 +60,9 @@
 # evaded by determined obfuscation. It does not reach MCP-mediated shell
 # execution (an MCP server's own shell tool), a subprocess that opens the file
 # itself (a Node or Python script reading it directly), or a deliberately
-# obfuscated reader.
+# obfuscated reader. A shell variable whose value is set outside the command
+# being judged (exported earlier) or produced by a command substitution is not
+# resolved, so a read through it is judged on the variable's text.
 #
 # ONE MORE SPELLING IS OPEN AND IS NONE OF THOSE. The operand walk splits a
 # segment on whitespace before quotes are stripped, so a quoted path CONTAINING
