@@ -13,7 +13,7 @@ import {runBoundedAsync} from './gate.js';
 import {AuditStop} from './model.js';
 import {holdsSecurity} from './run-security.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent} from './state.js';
+import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
 
 const auditCommitSubject = (label: string): string =>
@@ -228,7 +228,7 @@ const applyEntry = async (
   } else if (
     entry.disposition === 'disputed' &&
     !isCriticalOrMajor(finding) &&
-    /^polish\b/i.test(entry.reason)
+    isPolishReason(entry.reason)
   ) {
     // A Critical or Major never takes the polish label: it goes to the
     // dispute call, so the fixer's self-label cannot wave it past the judge.

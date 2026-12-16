@@ -53,7 +53,11 @@
 #     {"schema":1,"round":r,"tree":"<hex>","root":"<abs resolved root>",
 #      "enforcement_paths_allowed":["<path>"],
 #      "entries":[{"member","finding_class","path","line","severity","title",
-#        "failure_mode","suggested_fix","direction","disposition","reason"}]}
+#        "failure_mode","suggested_fix","direction","disposition","reason",
+#        "earlier_notes"}]}
+#     earlier_notes (optional, a string array) holds an earlier fixer's
+#     reasons on a retried finding. It is the fixer's own text, so it never
+#     licenses removing or disabling a test.
 #     enforcement_paths_allowed may name a path only when an entry whose
 #     disposition is fix names it.
 #

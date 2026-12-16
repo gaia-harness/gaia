@@ -154,6 +154,11 @@ const overrunError = (
   }: {first: Overrun; found: readonly Overrun[]; targets: readonly Finding[]}
 ): FixAbandoned => {
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
+  const claimed = new Set(
+    found
+      .filter((overrun) => !overrun.isUnclaimed)
+      .flatMap((overrun) => overrun.findings)
+  );
   const named = first.isUnclaimed ? undefined : first.findings[0];
   // Any security target hides the path: the fixer may list a file it touched
   // for that repair under another finding's entry. So does a security finding
@@ -170,7 +175,13 @@ const overrunError = (
     named === undefined ?
       `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? 'a path recorded locally' : first.file}`
     : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
-    {findingIds: findings.map((finding) => finding.id), kind: 'fix-budget'}
+    {
+      findingIds: findings.map((finding) => finding.id),
+      kind: 'fix-budget',
+      unclaimedIds: findings
+        .filter((finding) => !claimed.has(finding))
+        .map((finding) => finding.id),
+    }
   );
 };
 

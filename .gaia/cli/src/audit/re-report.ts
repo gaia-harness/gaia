@@ -124,9 +124,38 @@ export const carriedDeferral = ({
       },
     };
 
+const CARRIED_NOTE = 'carried from ';
+
+/** A carried finding's notes: the fixer notes its record kept, then where it was carried from, which closes them off from this run's. */
+export const carriedNotes = (
+  prior: Pick<RecordFinding, 'notes'>,
+  from: string
+): string[] => [...(prior.notes ?? []), `${CARRIED_NOTE}${from}`];
+
+/**
+ * What a carried finding keeps of its record's scenario and fixer notes: all
+ * of it in the full loop, whose next fix reads them, and none in any other flow.
+ */
+const keptForFix = (
+  context: Pick<FlowContext, 'loop'>,
+  prior: Pick<RecordFinding, 'failure_scenario' | 'notes'>
+): Pick<RecordFinding, 'failure_scenario' | 'notes'> =>
+  context.loop === undefined ? {} : prior;
+
+/** The notes this run added to a finding, after any it carried from an earlier run. */
+export const thisRunNotes = ({notes}: Finding): string[] =>
+  notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
+
+/** Reopens a carried deferred finding in the full loop, to be settled again in this run. */
+export const settleDeferredAgain = (finding: Finding): void => {
+  finding.outcome = 'open';
+  delete finding.deferral;
+  finding.notes.push('deferred in an earlier run: settled again');
+};
+
 // The finding an earlier run left under the id `entry` echoes, which the narrow
 // plan carries, rebuilt as this run's; the caller adds it once it accepts the
-// re-report. The record holds no scenario or category, so `entry` gives them.
+// re-report. `entry` gives the scenario and category, as the re-report states them.
 const adoptCarried = (
   context: FlowContext,
   entry: Record<string, unknown>,
@@ -139,10 +168,12 @@ const adoptCarried = (
   if (prior?.id === undefined) return undefined;
 
   const trackedFile = trackedPath(prior.file, tracked);
+  const kept = keptForFix(context, prior);
   const finding: Finding = {
     category: stringOrEmpty(entry.category) || 'defect',
     ...carriedDeferral(prior),
-    failureScenario: stringOrEmpty(entry.failure_scenario),
+    failureScenario:
+      stringOrEmpty(entry.failure_scenario) || (kept.failure_scenario ?? ''),
     file: prior.file,
     ...(trackedFile === undefined ? {} : {trackedFile}),
     id: prior.id,
@@ -150,7 +181,7 @@ const adoptCarried = (
     ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
     ...(prior.sibling === true ? {isSibling: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
-    notes: ['carried from an earlier run'],
+    notes: carriedNotes(kept, 'an earlier run'),
     // Only the full loop reads authorship, so another flow leaves the line
     // unanchored.
     ...(prior.raised_at === undefined || context.loop === undefined ?
@@ -168,15 +199,13 @@ const adoptCarried = (
   // flow keeps it deferred, since reopened there it would only be recorded as
   // an accepted residual.
   if (finding.outcome === 'deferred' && context.loop !== undefined) {
-    finding.outcome = 'open';
-    delete finding.deferral;
-    finding.notes.push('deferred in an earlier run: settled again');
+    settleDeferredAgain(finding);
   }
 
   // A loop park before the Minor judge ruled, or a failed judge call, can leave
-  // an authored Minor `recorded` or `polish`. The record keeps no decline note,
-  // so a recorded one would never reach the judge again: reopen it for the loop
-  // to fix, unless a person accepted it.
+  // an authored Minor `recorded` or `polish`. The judge reads only a decline
+  // made in this run, so a recorded one would never reach it again: reopen it
+  // for the loop to fix, unless a person accepted it.
   if (
     context.loop !== undefined &&
     (finding.outcome === 'recorded' || finding.outcome === 'polish') &&

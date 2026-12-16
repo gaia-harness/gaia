@@ -512,6 +512,8 @@ describe('the record fields', () => {
       ancestor: READ,
       findings: [
         {
+          category: 'defect',
+          failure_scenario: 'f',
           file: 'src/a.ts',
           id: 'review#1',
           outcome: 'open',

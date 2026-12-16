@@ -22,6 +22,7 @@ import {
 import type {DeferralCriterion} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import {isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {thisRunNotes} from './re-report.js';
 import {
   finishFlow,
   fixAndHold,
@@ -32,7 +33,7 @@ import {
 import type {Flow} from './run.js';
 import {firstReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext, LoopContext} from './state.js';
-import {logEvent, PROSE_SOURCE} from './state.js';
+import {isFixerNote, logEvent, PROSE_SOURCE} from './state.js';
 
 /** The steps the loop orders; vitest swaps in fakes. */
 export type LoopSteps = FlowSteps & {
@@ -52,9 +53,10 @@ const JUDGE_DEFERRALS = {
 const REDIRECT_LABEL = 'judge-redirect-minors';
 
 // One fix of every redirected Minor and one fix review of it. A redirected one
-// whose fix reached past the pull request is deferred, one otherwise left
-// unfixed parks the run before the final gate; a Minor that review raises on
-// another finding has no fix review left, so it is deferred.
+// whose fix reached past the pull request is deferred; one otherwise left
+// unfixed (an overrun on a path no finding claims leaves it open) parks the
+// run before the final gate; a Minor that review raises on another finding has
+// no fix review left, so it is deferred.
 const followMinorRedirects = async (
   flow: Flow,
   redirected: readonly Finding[]
@@ -87,10 +89,11 @@ const followMinorRedirects = async (
 
 // The fixer declined it (its `cannot_fix` note), disputed it as polish, or
 // disputed it in a way the brief did not settle (left `recorded` with its
-// `dispute:` note): only then may the judge defer it. One no fixer addressed
-// parks the run before the final gate, since a deferral must not stand in for a fix
-// nobody attempted. One the brief requires parks too, however a later fixer
-// declined it.
+// `dispute:` note), in this run: only then may the judge defer it. A note
+// carried from an earlier run is that run's fixer's, not this one's. One no
+// fixer addressed parks the run before the final gate, since a deferral must
+// not stand in for a fix nobody attempted. One the brief requires parks too,
+// however a later fixer declined it.
 const isBriefRequired = (finding: Finding): boolean =>
   finding.notes.some(
     (note) =>
@@ -101,9 +104,7 @@ const isFixerDeclined = (finding: Finding): boolean =>
   !isBriefRequired(finding) &&
   (finding.outcome === 'polish' ||
     (finding.outcome === 'recorded' &&
-      finding.notes.some(
-        (note) => note.startsWith('cannot_fix:') || note.startsWith('dispute:')
-      )));
+      thisRunNotes(finding).some(isFixerNote)));
 
 // The authored findings the loop's fix rounds own. A prose-check one, carried
 // from a parked run, is settled after the last round instead, as one the
@@ -249,7 +250,7 @@ export const runLoopStagesAfterAcceptedPark = async (
     async (flow, loop) => {
       // One a person accepted stays settled, never fixed again. A deferred one
       // is tracked work whatever its authorship reads at this head.
-      const isKept = isKeptDeferred(flow.context);
+      const isKept = isKeptDeferred(flow.context.state.everyAccept ?? []);
       const carried = parkedMinors(flow.context).filter((finding) =>
         finding.outcome === 'deferred' ?
           isKept(finding)

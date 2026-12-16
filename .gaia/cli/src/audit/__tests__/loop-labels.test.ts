@@ -17,6 +17,9 @@ const row = (route: string[]): unknown => ({
   verdict: 'clean',
 });
 
+const routeOf = (route: string[]): string =>
+  measuredRunSchema.parse(row(route)).route;
+
 describe('how a loop run is labelled', () => {
   test('a loop run says it was asked for with --loop, not --specialist', () => {
     const lines = offerLines(summary({route: 'loop'}));
@@ -34,9 +37,11 @@ describe('how a loop run is labelled', () => {
 });
 
 describe('how a loop run is recorded', () => {
-  test('a measured run on the loop route replays as a specialist run', () => {
-    expect(measuredRunSchema.parse(row(['loop'])).isSpecialist).toBe(true);
-    expect(measuredRunSchema.parse(row(['default'])).isSpecialist).toBe(false);
+  test('a measured run on the loop route replays as a loop run, never a specialist one', () => {
+    expect(routeOf(['loop'])).toBe('loop');
+    expect(routeOf(['loop', 'specialist'])).toBe('loop');
+    expect(routeOf(['specialist'])).toBe('specialist');
+    expect(routeOf(['default'])).toBe('default');
   });
 
   test('a run whose clock stepped back records zero seconds', () => {

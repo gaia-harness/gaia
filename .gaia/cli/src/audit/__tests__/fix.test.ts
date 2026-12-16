@@ -577,7 +577,51 @@ const runWith = async (
   return {context, specs, target};
 };
 
+const disposedWithNotes = async (
+  isLoop: boolean
+): Promise<Record<string, unknown>> => {
+  const world = newWorld();
+  const effects = worldEffects(world);
+  const {call} = scriptedCalls([fixer(world, effects)]);
+  const context = flowContext(effects, call);
+
+  if (isLoop) {
+    context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+  }
+
+  await runFix(context, 'round-1', [
+    finding({
+      failureScenario: 'an empty list throws',
+      notes: [
+        'cannot_fix: needs a schema change',
+        'carried from the parked run at this head',
+        'dispute: polish; brief: none',
+      ],
+    }),
+  ]);
+
+  const {entries} = JSON.parse(
+    effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? ''
+  ) as {entries: Record<string, unknown>[]};
+
+  return entries[0] ?? {};
+};
+
 describe('the fixer dispositions', () => {
+  test("hands the fixer a finding's earlier decline and dispute notes apart from its failure mode in the full loop", async () => {
+    expect(await disposedWithNotes(true)).toMatchObject({
+      earlier_notes: [
+        'cannot_fix: needs a schema change',
+        'dispute: polish; brief: none',
+      ],
+      failure_mode: 'an empty list throws',
+    });
+  });
+
+  test('hands the fixer no earlier notes outside the full loop', async () => {
+    expect(await disposedWithNotes(false)).not.toHaveProperty('earlier_notes');
+  });
+
   // Only prose findings reach the fixer as Minors; the rest are recorded.
   test('a polish dispute is recorded as polish on a Minor', async () => {
     const {target} = await runWith(

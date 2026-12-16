@@ -94,6 +94,52 @@ const heldOutRepair = async (budgetedPaths: string[]) => {
   ]);
 };
 
+describe("the full loop's authored Minors past the budget", () => {
+  const loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+
+  const several = (): ReturnType<typeof finding>[] => [
+    finding({severity: 'Minor'}),
+    finding({file: 'src/b.ts', id: 'review#2', severity: 'Minor'}),
+  ];
+
+  test.each([
+    {
+      expected: ['open', 'open'],
+      name: 'a path no finding claims among several reopens each for a later round',
+      targets: several(),
+    },
+    {
+      expected: ['scope-exceeded'],
+      name: 'a lone Minor charged with the path is past its own budget',
+      targets: [finding({severity: 'Minor'})],
+    },
+    {
+      changes: ['src/a.ts', 'src/c.ts', 'src/d.ts'],
+      entries: [
+        {changed_paths: ['src/a.ts', 'src/d.ts'], disposition: 'fixed'},
+      ],
+      expected: ['scope-exceeded', 'open'],
+      name: 'beside a claimed overrun, only its claimant is past its budget',
+      targets: several(),
+    },
+  ])('$name', async ({changes, entries, expected, targets}) => {
+    const world = newWorld({headFiles: HEAD_FILES});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: changes ?? ['src/a.ts', 'src/c.ts'],
+        entries: entries ?? [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+        ],
+      }),
+    ]);
+
+    await runFix(flowContext(effects, call, {loop}), 'round-1', targets);
+
+    expect(targets.map((target) => target.outcome)).toEqual(expected);
+  });
+});
+
 describe('the Minor rule', () => {
   test('a review Minor is recorded with no fixer call; a prose Minor still reaches the fixer', async () => {
     const minor = finding({severity: 'Minor'});
