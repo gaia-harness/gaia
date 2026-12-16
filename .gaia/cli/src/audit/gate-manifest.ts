@@ -7,11 +7,17 @@
  * already report when the round opened, or, when it gave no report then, on
  * drift naming a file the commit would stage. A check that reported when the
  * round opened and gives no report at the gate fails the fix too. One that
- * gives no report at either end abandons the fix when the commit adds or
- * deletes a file the manifest answers for.
+ * gives no report at either end abandons the fix when the commit adds a file
+ * the release would ship or deletes one the manifest lists.
  */
 import {z} from 'zod';
 import path from 'node:path';
+import {
+  classifyPath,
+  parseExcludePatterns,
+  resolveExcludePath,
+  validateExcludeText,
+} from '../release/manifest.js';
 import type {ProcessResult} from '../util/run-process.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {isAddedOrDeleted, MANIFEST} from './fix-companions.js';
@@ -170,9 +176,9 @@ const namesAny = (item: string, files: readonly string[]): boolean =>
   );
 
 // The added or deleted files whose answer the manifest would change: a deleted
-// file it lists, or an added file beside one it lists. The manifest lists
-// shipped files only, so a file in a tree that ships nothing needs no answer.
-// An unreadable manifest at HEAD counts every one.
+// file it lists, or an added file the release would ship, by the release's
+// own rule (not excluded by `.gaia/release-exclude`, and given a class). A
+// manifest at HEAD or an exclude file that cannot be read counts every file.
 const needingAnswers = (
   context: FlowContext,
   moved: readonly string[]
@@ -182,15 +188,33 @@ const needingAnswers = (
     typeof manifest === 'object' && manifest !== null && 'files' in manifest ?
       manifest.files
     : undefined;
-
-  if (typeof files !== 'object' || files === null) return [...moved];
-
-  const shipped = Object.keys(files);
-  const shippedFolders = new Set(shipped.map((file) => path.dirname(file)));
-
-  return moved.filter(
-    (file) => shipped.includes(file) || shippedFolders.has(path.dirname(file))
+  const excludeText = context.effects.readFile(
+    resolveExcludePath(context.root)
   );
+
+  if (
+    typeof files !== 'object' ||
+    files === null ||
+    excludeText === undefined
+  ) {
+    return [...moved];
+  }
+
+  let excludePatterns: RegExp[];
+
+  try {
+    validateExcludeText(excludeText);
+    excludePatterns = parseExcludePatterns(excludeText);
+  } catch {
+    return [...moved];
+  }
+
+  const wouldShip = (file: string): boolean =>
+    !excludePatterns.some((pattern) => pattern.test(file)) &&
+    classifyPath(file) !== null;
+
+  // A file the manifest lists is one the fix deletes; any other is one it adds.
+  return moved.filter((file) => file in files || wouldShip(file));
 };
 
 /**
@@ -226,10 +250,10 @@ export const releaseManifestStep = (session: FixSession): GateStep => {
           return {isFailing: true, log: 'the check printed no drift report\n'};
         }
 
-        // A check that gave no report when the round opened either cannot
-        // read the pull request's own manifest: that gap is not the fix's,
-        // unless the fix adds or deletes a file the manifest answers for,
-        // which nothing would then check before release. No repair makes a
+        // A check that gave no report when the round opened and gives none now
+        // cannot read the pull request's own manifest: that gap is not the fix's,
+        // unless the fix adds a file the release would ship or deletes one the
+        // manifest lists, whose answer nothing would then check before release. No repair makes a
         // failing check report, so that fix is abandoned, not repaired.
         const unchecked = needingAnswers(
           context,
@@ -239,7 +263,7 @@ export const releaseManifestStep = (session: FixSession): GateStep => {
         if (unchecked.length > 0) {
           throw new FixAbandoned(
             `gate: the release manifest check gave no report, so these answers cannot be checked: ${unchecked.join(', ')}`,
-            'the release manifest check could not run to check the answer for a file the fix adds or deletes'
+            'the release manifest check gave no report, so the answer for a file the fix adds or deletes could not be checked'
           );
         }
 

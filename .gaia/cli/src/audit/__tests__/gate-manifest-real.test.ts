@@ -169,7 +169,7 @@ describe(
       expect(second.log).not.toMatch(/drift the fix made:[^=]*app\/old\.ts/);
     });
 
-    test('a check that printed no report when the round opened either passes a fix that adds or deletes no file', async () => {
+    test('with no report when the round opened or at the gate, a fix that adds or deletes no file passes', async () => {
       const {context, session} = setup();
 
       write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
@@ -198,11 +198,12 @@ describe(
       );
     });
 
-    test('with no report when the round opened or at the gate, a fix that adds a file in a tree that ships nothing passes', async () => {
+    test('with no report when the round opened or at the gate, a fix that adds a file the release excludes passes', async () => {
       const {context, session} = setup();
 
       write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
       session.manifestBaseline = await readManifestBaseline(context);
+      write(context.root, '.gaia/release-exclude', 'notes/new.md\n');
       write(context.root, 'notes/new.md', '# note\n');
       declare(session, ['notes/new.md']);
 
@@ -210,6 +211,19 @@ describe(
 
       expect(gate.isPassing).toBe(true);
       expect(gate.log).toContain('as it did when the round opened');
+    });
+
+    test('with no report when the round opened or at the gate, a fix that adds a file in a new folder the release ships is abandoned', async () => {
+      const {context, session} = setup();
+
+      write(context.root, '.gaia/cli/gaia-maintainer', 'process.exit(3);\n');
+      session.manifestBaseline = await readManifestBaseline(context);
+      write(context.root, 'notes/new.md', '# note\n');
+      declare(session, ['notes/new.md']);
+
+      await expect(gatePass(session, 'gate-1')).rejects.toThrow(
+        /cannot be checked: notes\/new\.md/
+      );
     });
 
     test('the logged repair runs in a root and run folder whose paths hold a space and a quote', async () => {
