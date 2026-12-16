@@ -62,8 +62,8 @@
 # itself (a Node or Python script reading it directly), or a deliberately
 # obfuscated reader. A shell variable is resolved only when the command sets
 # it to literal words, by a `for NAME in` word list or a `NAME=value`
-# assignment; one exported earlier, or set by a command substitution or
-# `read`, is not, so a read through it is judged on its text alone.
+# assignment; one exported earlier, or set by a command substitution, is
+# not, so a read through it is judged on its text alone.
 #
 # ONE MORE SPELLING IS OPEN AND IS NONE OF THOSE. The operand walk splits a
 # segment on whitespace before quotes are stripped, so a quoted path CONTAINING
@@ -137,6 +137,8 @@ _library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null && pwd
 set +e
 # shellcheck source=lib/reader-operands.sh
 [ -n "$_library_directory" ] && [ -f "$_library_directory/reader-operands.sh" ] && . "$_library_directory/reader-operands.sh" 2>/dev/null
+# shellcheck source=lib/reader-bindings.sh
+[ -n "$_library_directory" ] && [ -f "$_library_directory/reader-bindings.sh" ] && . "$_library_directory/reader-bindings.sh" 2>/dev/null
 set -e
 if ! type gaia_reader_operands >/dev/null 2>&1 \
   || ! type gaia_reader_strip_command_prefix >/dev/null 2>&1 \
@@ -154,7 +156,7 @@ if ! type gaia_reader_operands >/dev/null 2>&1 \
   # intended cost: a missing or unparseable library means this hook is not
   # guarding anything, and a loud stop is preferable to a silent one on a broken
   # install.
-  printf 'block-sensitive-read.sh: cannot load lib/reader-operands.sh\n' >&2
+  printf 'block-sensitive-read.sh: cannot load lib/reader-operands.sh or lib/reader-bindings.sh\n' >&2
   # Spelled in jq's own output shape, spaces included, because that is the
   # form every other deny in this tree emits and the form the suites' shared
   # assertion matches on. A compact spelling is equally valid JSON and would
@@ -164,7 +166,7 @@ if ! type gaia_reader_operands >/dev/null 2>&1 \
   "hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "deny",
-    "permissionDecisionReason": "BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore .claude/hooks/lib/reader-operands.sh to clear it."
+    "permissionDecisionReason": "BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh or lib/reader-bindings.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore both files in .claude/hooks/lib/ to clear it."
   }
 }
 DENY_JSON
@@ -210,6 +212,7 @@ DENY_HEREDOC_FALLBACK="A message heredoc that still trips this always works from
 DENY_DUMP="BLOCKED: a segment of this command begins with env or printenv and names no command to run, which reads as an environment dump that would print exported secrets into the transcript. Segments are split on | & ; ( ) and newlines without regard for quotes, so the word inside a quoted pattern, or inside a heredoc body, trips this too; a heredoc in one of the spellings below does not, though ${DENY_HEREDOC_CLAUSE} Next step: to write text containing the word, use the Write tool or cat with a quoted heredoc delimiter (cat > notes.md <<'EOF'); for a commit, PR or issue message, pass it on stdin with git commit -F - <<'EOF' or gh pr create --body-file - <<'EOF' (the same flag works on gh pr or issue create, edit and comment); to search for it, give each word as its own -e operand instead of an (a|b) alternation; to set a variable for a command, use 'env NAME=value <cmd>'. ${DENY_HEREDOC_FALLBACK} Heuristic defense-in-depth, not a sandbox."
 DENY_DOTENV_READER="BLOCKED: a segment of this command begins with a reader (cat, head, grep and the like), source or ., or redirects from a path, and names a .env / .env.* file, which reads as reading it. Denied to protect local secrets; '.env.example' is exempt. Segments are split on | & ; ( ) and newlines without regard for quotes, so a line of a quoted string, or of a heredoc body, trips this too; a heredoc in one of the spellings below does not, though ${DENY_HEREDOC_CLAUSE} Next step: refer to the variable by its name, never its value; read '.env.example' for the list of keys; ask the user for any value that is not secret; and never copy, grep or re-encode the file to get around this guard. If the text only mentions the file, write it with the Write tool or cat > <file> <<'EOF'; for a commit, PR or issue message, pass it on stdin with git commit -F - <<'EOF' or gh pr or issue create, edit or comment --body-file - <<'EOF'. ${DENY_HEREDOC_FALLBACK} Heuristic defense-in-depth, not a sandbox."
 DENY_SECRET_TOOL="BLOCKED: reading key, certificate, and credential files is denied to protect local secrets. This covers '*.key', '*.pem', any name containing 'credential' except a .ts, .tsx, .mts or .cts file, and anything under a 'secrets/' directory. Next step: if this file holds no secret, ask the user to read it or rename it; never copy, move or re-encode it to get around this guard. Heuristic defense-in-depth, not a sandbox."
+DENY_BOUND_PAST_LIMIT="BLOCKED: a command here reads through a shell variable bound to more words than this guard judges, so it cannot tell whether one of them is a .env, key, certificate or credential file. Denied to protect local secrets. Next step: read the files with a glob in the loop's word list (for f in src/*.ts), or run the reader on the files directly, never through a variable bound to a long literal list. Heuristic defense-in-depth, not a sandbox."
 DENY_SECRET_READER="BLOCKED: a command here reads a key, certificate, or credential path ('*.key', '*.pem', a name containing 'credential' other than a .ts, .tsx, .mts or .cts file, or anything under a 'secrets/' directory). Denied to protect local secrets. Next step: if this file holds no secret, ask the user to read it or rename it; never copy, move or re-encode it to get around this guard. Heuristic defense-in-depth, not a sandbox."
 
 deny() {
@@ -347,6 +350,7 @@ process_segment() {
   [ "${#tokens[@]}" -eq 0 ] || check_dump_tokens "${tokens[@]}"
 
   while IFS= read -r operand; do
+    [ "$operand" != "$GAIA_READER_UNJUDGED" ] || deny "$DENY_BOUND_PAST_LIMIT"
     if is_dotenv_path "$operand"; then
       deny "$DENY_DOTENV_READER"
     fi

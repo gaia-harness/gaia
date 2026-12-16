@@ -8,6 +8,7 @@ import {
 } from '../accept.js';
 import {auditFlow} from '../audit-flow.js';
 import type {AuditSummary} from '../comment.js';
+import {SUMMARY_MARKER, UNCHECKED_TEXT_PLACEHOLDER} from '../comment.js';
 import {flowSteps} from '../flow-steps.js';
 import {publishVerdict} from '../publish.js';
 import type {Finding} from '../state.js';
@@ -51,6 +52,9 @@ const published = (overrides: Partial<AuditSummary>): FakeEffects => {
 
   return effects;
 };
+
+const isReferenceScan = (call: RunCall): boolean =>
+  call.args.some((argument) => argument.endsWith('machine-local-ref-lib.sh'));
 
 const parkArguments = (effects: FakeEffects): readonly string[] =>
   effects.runs.find((run) =>
@@ -149,7 +153,7 @@ describe('a park that stopped on findings', () => {
     const effects = fakeEffects({
       onRun: (call) =>
         call.options?.input?.startsWith('**The audit stopped') === true ?
-          fail('line 3: a machine-local reference')
+          {exitCode: 1, stderr: '', stdout: 'line 3: [local path]\n'}
         : github(call),
     });
 
@@ -190,6 +194,41 @@ describe('a park that stopped on findings', () => {
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
       'audit-accept 12 1: <why this is by design>'
     );
+  });
+
+  test('unattended: when no scan can run, the summary is withheld to its marker and no park comment is posted', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isReferenceScan(call) ?
+          {exitCode: 2, stderr: 'cannot scan', stdout: ''}
+        : github(call),
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true})
+    );
+
+    expect(parkArguments(effects)).toContain('--no-comment');
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toBe(
+      `${SUMMARY_MARKER}\n${UNCHECKED_TEXT_PLACEHOLDER}\n`
+    );
+  });
+
+  test('unattended: a park comment its own scrub passed is posted, even when its stop reason was withheld', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isReferenceScan(call) && call.options?.input === parked.reason ?
+          {exitCode: 2, stderr: 'cannot scan', stdout: ''}
+        : github(call),
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true, stoppingFindings: []})
+    );
+
+    expect(parkArguments(effects)).toContain('--body-file');
   });
 
   test('a merge-base park script without the comment flags is handed the detail alone', () => {

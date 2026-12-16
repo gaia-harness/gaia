@@ -14,7 +14,8 @@
 # Prints, one per line, every token in one already-split command segment that a
 # recognized reader would open. Prints nothing when the segment's command word
 # is not a reader and the segment carries no read redirect. Call
-# gaia_reader_bind_variables <command-text> first: an operand naming a variable
+# gaia_reader_bind_variables <command-text> (lib/reader-bindings.sh) first: an
+# operand naming a variable
 # it bound is also printed once per bound word, the reference replaced by that
 # word. Callers split the full command into segments themselves, because the
 # bare-env dump judgement belongs to block-sensitive-read.sh, not this library.
@@ -108,12 +109,18 @@ _GAIA_RO_LONG_DISCARD='--regexp --file --exclude-from --ignore-file --max-count 
 # produced it. It is one definition so a correction here (escaped quotes, a backtick pair,
 # nesting) reaches every caller.
 gaia_reader_strip_quotes() {
-  local token="$1"
-  case "$token" in
-    \"*\") token=${token#\"}; token=${token%\"} ;;
-    \'*\') token=${token#\'}; token=${token%\'} ;;
+  _gaia_ro_strip_quotes_to_reply "$1"
+  printf '%s' "$REPLY"
+}
+
+# The same rule into REPLY, for a loop over many words, where a $( ) around
+# gaia_reader_strip_quotes would cost a fork per word.
+_gaia_ro_strip_quotes_to_reply() {
+  REPLY="$1"
+  case "$REPLY" in
+    \"*\") REPLY=${REPLY#\"}; REPLY=${REPLY%\"} ;;
+    \'*\') REPLY=${REPLY#\'}; REPLY=${REPLY%\'} ;;
   esac
-  printf '%s' "$token"
 }
 
 _gaia_ro_in_list() {
@@ -122,66 +129,6 @@ _gaia_ro_in_list() {
     if [ "$item" = "$needle" ]; then return 0; fi
   done
   return 1
-}
-
-# Shell variables the command binds to known words, so a read through one is
-# judged the same as a read of each word. Two spellings bind: a
-# `for NAME in WORD...` word list, and a `NAME=WORD` assignment. A variable set
-# any other way (exported earlier, by a command substitution, by `read`) binds
-# nothing, and a read through it is judged on its text alone. Parallel arrays,
-# since bash 3.2 has no associative one; a name bound twice keeps both entries.
-_gaia_ro_bound_names=()
-_gaia_ro_bound_words=()
-
-# gaia_reader_bind_variables <command-text>: record the bindings above. It reads
-# the whole command before the caller splits it, because a loop's word list and
-# the body that reads its variable land in different segments.
-gaia_reader_bind_variables() {
-  local rest newline=$'\n'
-  local separator='(^|[[:space:];&|(])'
-  local name_pattern='([A-Za-z_][A-Za-z0-9_]*)'
-  local loop_pattern="${separator}for[[:space:]]+${name_pattern}[[:space:]]+in([^;&|()${newline}]*)"
-  local assignment_pattern="${separator}${name_pattern}=([^[:space:];&|()]+)"
-  local pattern
-
-  _gaia_ro_bound_names=()
-  _gaia_ro_bound_words=()
-  # A command with no `$` reads through no variable.
-  case "$1" in
-    *'$'*) ;;
-    *) return 0 ;;
-  esac
-  for pattern in "$loop_pattern" "$assignment_pattern"; do
-    rest="$1"
-    while [[ "$rest" =~ $pattern ]]; do
-      _gaia_ro_bound_names+=("${BASH_REMATCH[2]}")
-      _gaia_ro_bound_words+=("${BASH_REMATCH[3]}")
-      rest=${rest#*"${BASH_REMATCH[0]}"}
-    done
-  done
-}
-
-# Print the operand once per word of each bound variable it references, the
-# reference replaced by the word.
-_gaia_ro_emit_bound() {
-  local operand="$1" index=0 name word candidate
-  local words=()
-
-  while [ "$index" -lt "${#_gaia_ro_bound_names[@]}" ]; do
-    name=${_gaia_ro_bound_names[$index]}
-    if [[ "$operand" =~ \$(\{${name}\}|${name}([^A-Za-z0-9_]|$)) ]]; then
-      # read -a rather than an unquoted split, which would pathname-expand a
-      # glob word against the working directory.
-      read -r -a words < <(printf '%s\n' "${_gaia_ro_bound_words[$index]}")
-      for word in ${words[@]+"${words[@]}"}; do
-        word=$(gaia_reader_strip_quotes "$word")
-        candidate=${operand//"\${${name}}"/$word}
-        candidate=${candidate//"\$${name}"/$word}
-        [ -z "$candidate" ] || printf '%s\n' "$candidate"
-      done
-    fi
-    index=$((index + 1))
-  done
 }
 
 # Emit one operand. An empty token is dropped rather than printed as a blank

@@ -177,6 +177,8 @@ run_settings_row() {
   for row in \
     "Bash|deny|for f in a.txt; do cat .env.local; done" \
     "Bash|deny|if true; then cat .env; fi" \
+    "Bash|deny|if cat .env; then :; fi" \
+    "Bash|deny|while cat .env; do :; done" \
     "Bash|deny|if false; then :; elif cat .env; then :; fi" \
     "Bash|deny|until cat .env; do :; done" \
     "Bash|deny|if false; then :; else cat .env; fi" \
@@ -206,6 +208,29 @@ run_settings_row() {
   assert_denied_by_json
 }
 
+# loop_reading_files <word count> <read count>: a for loop over that many
+# ordinary files whose body reads the loop variable that many times.
+loop_reading_files() {
+  local words='' reads='' index
+  for index in $(seq 1 "$1"); do words="$words src/file$index.ts"; done
+  # shellcheck disable=SC2016
+  for index in $(seq 1 "$2"); do reads="$reads cat \"\$f\";"; done
+  printf 'for f in%s; do%s done' "$words" "$reads"
+}
+
+@test "a read through a variable bound to more words than the guard judges is denied with its own reason" {
+  # 301 words read twice is 602 judgements, past the limit of 600.
+  run_hook_bash "$(loop_reading_files 301 2)"
+  assert_denied_by_json
+  grep -qF -- 'bound to more words than this guard judges' <<<"$output"
+}
+
+@test "a read through a variable bound to as many words as the guard judges is allowed" {
+  run_hook_bash "$(loop_reading_files 300 2)"
+  [ "$status" -eq 0 ]
+  if grep -qF -- '"permissionDecision": "deny"' <<<"$output"; then return 1; fi
+}
+
 @test "a control structure or bound variable that reads an ordinary file, or nothing, is allowed" {
   local row
   # shellcheck disable=SC2016
@@ -218,6 +243,9 @@ run_settings_row() {
     "Bash|allow|if grep -q x README.md; then cat notes.txt; else echo no; fi" \
     'Bash|allow|while read -r line; do echo "$line"; done < notes.txt' \
     "Bash|allow|time ls -la" \
+    "Bash|allow|time cat README.md" \
+    "Bash|allow|! grep -q x README.md" \
+    "Bash|allow|{ cat README.md; }" \
     "Bash|allow|time -p ls -la" \
     "Bash|allow|! true" \
     "Bash|allow|{ echo hi; }"; do
@@ -514,7 +542,7 @@ run_settings_row() {
 # session's own calls; it refuses with exit 2.
 @test "a missing reader-operands or hook-payload library denies rather than allows" {
   local label command_line scratch_directory json
-  local reader_operands_message='BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore .claude/hooks/lib/reader-operands.sh to clear it.'
+  local reader_operands_message='BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh or lib/reader-bindings.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore both files in .claude/hooks/lib/ to clear it.'
   for label in reader-operands-dotenv reader-operands-secret-path; do
     case "$label" in
       reader-operands-dotenv) command_line='cat .env.local' ;;
@@ -535,6 +563,21 @@ run_settings_row() {
   invoke_hook "$json" "$scratch_directory/block-sensitive-read.sh"
   [ "$status" -eq 2 ] || { echo "case hook-payload-dotenv: status=$status, expected 2"; return 1; }
   grep -qF -- 'cannot load lib/hook-payload.sh' <<<"$output" || { echo "case hook-payload-dotenv: no load reason"; return 1; }
+}
+
+# A scratch copy of the hooks directory with lib/reader-bindings.sh removed, for
+# the same reason as above: the real library is never hidden from live calls.
+@test "a missing reader-bindings library denies rather than allows" {
+  local scratch_directory json
+  scratch_directory="$BATS_TEST_TMPDIR/no-bindings-lib"
+  mkdir -p "$scratch_directory"
+  cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
+  rm -f "$scratch_directory/lib/reader-bindings.sh"
+  cp "$HOOK_ABSOLUTE_PATH" "$scratch_directory/"
+  json=$(jq -n --arg command 'cat README.md' '{tool_name: "Bash", tool_input: {command: $command}}')
+  invoke_hook "$json" "$scratch_directory/block-sensitive-read.sh"
+  [ "$status" -eq 0 ]
+  grep -qF -- 'could not load lib/reader-operands.sh or lib/reader-bindings.sh' <<<"$output"
 }
 
 # --- The sandbox tier the removed Read() rules used to carry ---

@@ -38983,7 +38983,6 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
 var LOCAL_REFERENCE_PLACEHOLDER = "[local path]";
 var UNCHECKED_TEXT_PLACEHOLDER = "[withheld: the machine-local reference scan could not run. Run the audit again.]";
 var SCRUB_SCAN_TIMEOUT_SECONDS = 60;
-var SCAN_ANSWERED_EXITS = /* @__PURE__ */ new Set([0, 1]);
 var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
   argv: [
     "bash",
@@ -38996,29 +38995,35 @@ var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT
   ],
   input: text
 });
-var scrubForGitHub = (context, text) => {
+var scrubForGitHubChecked = (context, text) => {
   const { auditFolder, effects, machineryRoot, mainRoot, root } = context;
   let scrubbed = text;
   for (const prefix of [root, mainRoot]) {
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
   const scan = scanMachineLocal({ effects, machineryRoot, root }, scrubbed);
-  if (!SCAN_ANSWERED_EXITS.has(scan.exitCode)) {
+  const matches = scan.stdout.split("\n").map((line) => /^line \d+: (.+)$/.exec(line)?.[1]).filter((match) => match !== void 0 && match !== "");
+  const isAnswered = scan.exitCode === 0 || scan.exitCode === 1 && matches.length > 0;
+  if (!isAnswered) {
     appendEvent(effects, auditFolder, {
+      exitCode: scan.exitCode,
       kind: "scrub-scan-failed",
       stderr: scan.stderr.slice(-500)
     });
-    return text.startsWith(`${SUMMARY_MARKER}
+    return {
+      isWithheld: true,
+      text: text.startsWith(`${SUMMARY_MARKER}
 `) ? `${SUMMARY_MARKER}
 ${UNCHECKED_TEXT_PLACEHOLDER}
-` : UNCHECKED_TEXT_PLACEHOLDER;
+` : UNCHECKED_TEXT_PLACEHOLDER
+    };
   }
-  const matches = scan.stdout.split("\n").map((line) => /^line \d+: (.+)$/.exec(line)?.[1]).filter((match) => match !== void 0 && match !== "");
   for (const match of new Set(matches)) {
     scrubbed = scrubbed.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER);
   }
-  return scrubbed;
+  return { isWithheld: false, text: scrubbed };
 };
+var scrubForGitHub = (context, text) => scrubForGitHubChecked(context, text).text;
 
 // src/audit/build-cost.ts
 var BUILD_COST_START = "<!-- gaia-build-cost:start -->";
@@ -39200,7 +39205,7 @@ var parkCommentArguments = (context, parkScript, park3) => {
   }
   if (!park3.isUnattended) return unrendered;
   const bodyFile = path60.join(auditFolder, "park-comment.md");
-  const body = scrubForGitHub(
+  const { isWithheld, text: body } = scrubForGitHubChecked(
     context,
     renderParkComment(
       { pr, time: effects.now() },
@@ -39213,7 +39218,7 @@ var parkCommentArguments = (context, parkScript, park3) => {
       }
     )
   );
-  if (body.includes(UNCHECKED_TEXT_PLACEHOLDER)) {
+  if (isWithheld) {
     appendEvent(effects, auditFolder, {
       kind: "park-comment-dropped",
       reason: "withheld by the scrub"

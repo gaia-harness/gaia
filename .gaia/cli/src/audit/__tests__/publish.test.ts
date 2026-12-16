@@ -7,7 +7,11 @@ import {
   withBuildCost,
   withoutHeadStamp,
 } from '../build-cost.js';
-import {scrubForGitHub, SUMMARY_MARKER} from '../comment.js';
+import {
+  scrubForGitHub,
+  SUMMARY_MARKER,
+  UNCHECKED_TEXT_PLACEHOLDER,
+} from '../comment.js';
 import {priceCalls} from '../price-calls.js';
 import {upsertSummaryComment} from '../publish-comments.js';
 import {publishVerdict, statusDescription, writeRecord} from '../publish.js';
@@ -87,8 +91,7 @@ describe('scrubForGitHub', () => {
     expect(effects.runs[0]?.options?.input).not.toContain('/main/');
   });
 
-  const withheld =
-    '[withheld: the machine-local reference scan could not run. Run the audit again.]';
+  const withheld = UNCHECKED_TEXT_PLACEHOLDER;
 
   test('a scan that cannot run withholds the text and is logged', () => {
     const effects = fakeEffects({
@@ -100,6 +103,16 @@ describe('scrubForGitHub', () => {
     ).toBe(withheld);
     expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
       'scrub-scan-failed'
+    );
+  });
+
+  test('a scan that exits 1 with no hit it can parse never ran, so the text is withheld', () => {
+    const effects = fakeEffects({
+      onRun: () => ({exitCode: 1, stderr: '', stdout: ''}),
+    });
+
+    expect(scrubForGitHub(contextFor(effects), 'at .notebook/topic')).toBe(
+      withheld
     );
   });
 

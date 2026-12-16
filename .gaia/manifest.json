@@ -92,6 +92,7 @@
     ".claude/hooks/lib/pr-review-verdict.sh": "owned",
     ".claude/hooks/lib/pr-review-waiver.sh": "owned",
     ".claude/hooks/lib/rate-limits-guard.sh": "owned",
+    ".claude/hooks/lib/reader-bindings.sh": "owned",
     ".claude/hooks/lib/reader-operands.sh": "owned",
     ".claude/hooks/lib/repo-scope-home.sh": "owned",
     ".claude/hooks/lib/repo-scope-scan.sh": "owned",

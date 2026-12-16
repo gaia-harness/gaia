@@ -1,10 +1,6 @@
 import path from 'node:path';
 import type {StoppingFinding} from './accept.js';
-import {
-  scanMachineLocal,
-  scrubForGitHub,
-  UNCHECKED_TEXT_PLACEHOLDER,
-} from './comment.js';
+import {scanMachineLocal, scrubForGitHubChecked} from './comment.js';
 import {renderParkComment} from './park-comment.js';
 import type {PublishContext} from './publish.js';
 import {appendEvent} from './state.js';
@@ -42,7 +38,7 @@ export const parkCommentArguments = (
   if (!park.isUnattended) return unrendered;
 
   const bodyFile = path.join(auditFolder, 'park-comment.md');
-  const body = scrubForGitHub(
+  const {isWithheld, text: body} = scrubForGitHubChecked(
     context,
     renderParkComment(
       {pr, time: effects.now()},
@@ -56,7 +52,7 @@ export const parkCommentArguments = (
     )
   );
 
-  if (body.includes(UNCHECKED_TEXT_PLACEHOLDER)) {
+  if (isWithheld) {
     appendEvent(effects, auditFolder, {
       kind: 'park-comment-dropped',
       reason: 'withheld by the scrub',
