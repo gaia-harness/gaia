@@ -17,10 +17,7 @@ import {flowContext, scriptedCalls} from './fix-world.js';
 
 // The committed CLI bundle, so the step and the repair run the real
 // `release manifest` against a real index.
-export const BUNDLE = path.resolve(
-  import.meta.dirname,
-  '../../../gaia-maintainer'
-);
+const BUNDLE = path.resolve(import.meta.dirname, '../../../gaia-maintainer');
 
 /**
  * Each real-CLI test spawns the bundle several times and git a few dozen
