@@ -34410,10 +34410,13 @@ var continueWriter = async (context, writer, spec) => {
 };
 
 // src/audit/fix-security.ts
-var securityKinds = ["access", "forgery", "secret"];
-var kindNote = (kind) => securityKinds.includes(kind) ? ` (${kind})` : "";
 var SECURITY_TEST_TIMEOUT_SECONDS = 1800;
 var WRITER_CHECK_TIMEOUT_SECONDS = 600;
+var addTestNote = (session, note) => {
+  if (!session.context.state.tests.includes(note)) {
+    session.context.state.tests.push(note);
+  }
+};
 var readReport = (session, file2) => {
   const raw = readJson(session, file2);
   return (Array.isArray(raw) ? raw : []).filter(
@@ -34594,11 +34597,10 @@ var writeOne = async (session, behavior, index) => {
   }
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
-    session.context.state.tests.push(
-      `A security test edit was refused and reverted${kindNote(behavior.kind)}.`
-    );
+    addTestNote(session, "A security test edit was refused and reverted.");
     logEvent(session.context, {
       behavior: behavior.behavior,
+      behaviorKind: behavior.kind,
       kind: "writer-refused"
     });
     return;
@@ -34609,11 +34611,10 @@ var writeOne = async (session, behavior, index) => {
   );
   const notWritten = reported.length > 0 ? reported.filter((test) => !written.includes(test)) : [{ reason: "no report" }];
   for (const test of notWritten) {
-    session.context.state.tests.push(
-      `A security test could not be written${kindNote(behavior.kind)}.`
-    );
+    addTestNote(session, "A security test could not be written.");
     logEvent(session.context, {
       behavior: behavior.behavior,
+      behaviorKind: behavior.kind,
       kind: "writer-cannot-write",
       reason: test.reason || "no reason given"
     });
@@ -34654,9 +34655,7 @@ var repairWriterFile = async (session, file2, gate) => {
   if (delta.isPassing) return;
   restoreFromTree(session, written.snapshot, file2);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file2);
-  session.context.state.tests.push(
-    "A security test repair was refused and reverted."
-  );
+  addTestNote(session, "A security test repair was refused and reverted.");
 };
 
 // src/audit/leftover-settle.ts
@@ -38983,8 +38982,8 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
 `;
 };
 var LOCAL_REFERENCE_PLACEHOLDER = "[local path]";
+var UNCHECKED_TEXT_PLACEHOLDER = "[withheld: the machine-local reference scan could not run. Run the audit again.]";
 var SCRUB_SCAN_TIMEOUT_SECONDS = 60;
-var SCAN_FAILED_EXITS = /* @__PURE__ */ new Set([2, 124]);
 var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
   argv: [
     "bash",
@@ -38997,25 +38996,35 @@ var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT
   ],
   input: text
 });
-var scrubForGitHub = (context, text) => {
+var scrubForGitHubChecked = (context, text) => {
   const { auditFolder, effects, machineryRoot, mainRoot, root } = context;
   let scrubbed = text;
   for (const prefix of [root, mainRoot]) {
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
   const scan = scanMachineLocal({ effects, machineryRoot, root }, scrubbed);
-  if (SCAN_FAILED_EXITS.has(scan.exitCode)) {
+  const matches = scan.stdout.split("\n").map((line) => /^line \d+: (.+)$/.exec(line)?.[1]).filter((match) => match !== void 0 && match !== "");
+  const isAnswered = scan.exitCode === 0 || scan.exitCode === 1 && matches.length > 0;
+  if (!isAnswered) {
     appendEvent(effects, auditFolder, {
+      exitCode: scan.exitCode,
       kind: "scrub-scan-failed",
       stderr: scan.stderr.slice(-500)
     });
+    return {
+      isWithheld: true,
+      text: text.startsWith(`${SUMMARY_MARKER}
+`) ? `${SUMMARY_MARKER}
+${UNCHECKED_TEXT_PLACEHOLDER}
+` : UNCHECKED_TEXT_PLACEHOLDER
+    };
   }
-  const matches = scan.stdout.split("\n").map((line) => /^line \d+: (.+)$/.exec(line)?.[1]).filter((match) => match !== void 0 && match !== "");
   for (const match of new Set(matches)) {
     scrubbed = scrubbed.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER);
   }
-  return scrubbed;
+  return { isWithheld: false, text: scrubbed };
 };
+var scrubForGitHub = (context, text) => scrubForGitHubChecked(context, text).text;
 
 // src/audit/build-cost.ts
 var BUILD_COST_START = "<!-- gaia-build-cost:start -->";
@@ -39197,7 +39206,7 @@ var parkCommentArguments = (context, parkScript, park3) => {
   }
   if (!park3.isUnattended) return unrendered;
   const bodyFile = path60.join(auditFolder, "park-comment.md");
-  const body = scrubForGitHub(
+  const { isWithheld, text: body } = scrubForGitHubChecked(
     context,
     renderParkComment(
       { pr, time: effects.now() },
@@ -39210,6 +39219,13 @@ var parkCommentArguments = (context, parkScript, park3) => {
       }
     )
   );
+  if (isWithheld) {
+    appendEvent(effects, auditFolder, {
+      kind: "park-comment-dropped",
+      reason: "withheld by the scrub"
+    });
+    return unrendered;
+  }
   const scan = scanMachineLocal(context, body);
   if (scan.exitCode !== 0) {
     appendEvent(effects, auditFolder, {
@@ -39367,6 +39383,7 @@ var postStatusAndHandOff = (context, target, summary) => {
     stopping
   }) : void 0;
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
+    removeParkComment(context, repository);
     postSummary(true);
   }
   succeeded(
@@ -39496,24 +39513,27 @@ var publishVerdict = (context, summary) => {
   }
   const postSummary = (isWithParkBlock, isQuoted = false) => {
     const write = isQuoted ? editSummaryComment : upsertSummaryComment;
-    write(
+    const { isWithheld, text } = scrubForGitHubChecked(
       context,
-      repository,
-      scrubForGitHub(
-        context,
-        renderComment(
-          published,
-          isWithParkBlock ? parkBlock(pr, stopping, {
-            isAcceptUnavailable: published.isAcceptUnavailable,
-            isDefused: true,
-            reason: published.reason,
-            rerunFlag: rerunFlag(published)
-          }) : [],
-          isWithParkBlock || isQuoted ? stopping : []
-        )
+      renderComment(
+        published,
+        isWithParkBlock ? parkBlock(pr, stopping, {
+          isAcceptUnavailable: published.isAcceptUnavailable,
+          isDefused: true,
+          reason: published.reason,
+          rerunFlag: rerunFlag(published)
+        }) : [],
+        isWithParkBlock || isQuoted ? stopping : []
       )
     );
+    write(context, repository, text);
+    if (isWithheld && isClean) {
+      throw new Error(
+        "the summary comment could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again"
+      );
+    }
   };
+  if (isClean) removeParkComment(context, repository);
   postSummary(published.verdict === "parked" && !published.isUnattended);
   appendEvent(effects, auditFolder, {
     kind: "published",
@@ -39521,7 +39541,7 @@ var publishVerdict = (context, summary) => {
     verdict: published.verdict
   });
   if (published.verdict === "interrupted") return published;
-  if (isClean || !published.isUnattended) {
+  if (!isClean && !published.isUnattended) {
     removeParkComment(context, repository);
   }
   replaceBuildCost(context, published.calls);

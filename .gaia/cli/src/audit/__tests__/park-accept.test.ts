@@ -8,12 +8,14 @@ import {
 } from '../accept.js';
 import {auditFlow} from '../audit-flow.js';
 import type {AuditSummary} from '../comment.js';
+import {SUMMARY_MARKER, UNCHECKED_TEXT_PLACEHOLDER} from '../comment.js';
 import {flowSteps} from '../flow-steps.js';
+import {PARK_COMMENT_MARKER} from '../publish-comments.js';
 import {publishVerdict} from '../publish.js';
 import type {Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
+import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
 
 const RECORDS = '/main/.gaia/local/protected/audit';
@@ -52,6 +54,9 @@ const published = (overrides: Partial<AuditSummary>): FakeEffects => {
   return effects;
 };
 
+const isReferenceScan = (call: RunCall): boolean =>
+  call.args.some((argument) => argument.endsWith('machine-local-ref-lib.sh'));
+
 const parkArguments = (effects: FakeEffects): readonly string[] =>
   effects.runs.find((run) =>
     run.args.some((argument) => argument.endsWith('autonomy-park.sh'))
@@ -80,6 +85,47 @@ const parked = {
   ],
   verdict: 'parked',
 } as const;
+
+// A park comment 4242 from an earlier run, and a failing summary post: the
+// failingPost-th (1-based).
+const failingSummaryPost = (
+  isParkCommentUnchecked: boolean,
+  failingPost: number
+): FakeEffects => {
+  let posts = 0;
+
+  return fakeEffects({
+    onRun: (call) => {
+      if (
+        isParkCommentUnchecked &&
+        call.options?.input?.startsWith('**The audit stopped') === true
+      ) {
+        return {exitCode: 2, stderr: 'cannot scan', stdout: ''};
+      }
+
+      if (isGh(call, 'api', 'user')) return ok('someone\n');
+
+      if (
+        argvOf(call).some((argument) => argument.includes(PARK_COMMENT_MARKER))
+      ) {
+        return ok('4242\n');
+      }
+
+      if (argvOf(call).some((argument) => argument.startsWith('body=@'))) {
+        posts += 1;
+
+        if (posts === failingPost) return fail('offline');
+      }
+
+      return github(call);
+    },
+  });
+};
+
+const isParkCommentDeleted = (effects: FakeEffects): boolean =>
+  effects.runs
+    .map(argvOf)
+    .some((argv) => argv.includes('repos/o/r/issues/comments/4242'));
 
 describe('a park that stopped on findings', () => {
   test('numbers them most severe first in the stopping file, and the park script never comments', () => {
@@ -149,7 +195,7 @@ describe('a park that stopped on findings', () => {
     const effects = fakeEffects({
       onRun: (call) =>
         call.options?.input?.startsWith('**The audit stopped') === true ?
-          fail('line 3: a machine-local reference')
+          {exitCode: 1, stderr: '', stdout: 'line 3: [local path]\n'}
         : github(call),
     });
 
@@ -165,6 +211,123 @@ describe('a park that stopped on findings', () => {
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
       'audit-accept 12 1: <why this is by design>'
     );
+  });
+
+  test('unattended: a park comment the scrub withheld is not handed to the park script, and the summary carries the block', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.options?.input?.startsWith('**The audit stopped') === true ?
+          {exitCode: 2, stderr: 'cannot scan', stdout: ''}
+        : github(call),
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true})
+    );
+
+    const parkCall = parkArguments(effects);
+
+    expect(parkCall).toContain('--no-comment');
+    expect(parkCall).not.toContain('--body-file');
+    expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+      'park-comment-dropped'
+    );
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      'audit-accept 12 1: <why this is by design>'
+    );
+  });
+
+  test('unattended: a withheld park comment deletes the earlier park comment', () => {
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (call.options?.input?.startsWith('**The audit stopped') === true) {
+          return {exitCode: 2, stderr: 'cannot scan', stdout: ''};
+        }
+
+        if (isGh(call, 'api', 'user')) return ok('someone\n');
+
+        if (
+          argvOf(call).some((argument) =>
+            argument.includes(PARK_COMMENT_MARKER)
+          )
+        ) {
+          return ok('4242\n');
+        }
+
+        return github(call);
+      },
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true})
+    );
+
+    expect(effects.runs.map(argvOf)).toContainEqual([
+      'gh',
+      'api',
+      '--method',
+      'DELETE',
+      'repos/o/r/issues/comments/4242',
+    ]);
+  });
+
+  test('unattended: a withheld park comment is deleted even when the summary post then fails', () => {
+    // The second post is the one that takes the park block back.
+    const effects = failingSummaryPost(true, 2);
+
+    expect(() =>
+      publishVerdict(
+        contextFor(effects),
+        summary({...parked, isUnattended: true})
+      )
+    ).toThrow('offline');
+    expect(isParkCommentDeleted(effects)).toBe(true);
+  });
+
+  test('attended: the earlier park comment stays when the summary post fails', () => {
+    const effects = failingSummaryPost(false, 1);
+
+    expect(() => publishVerdict(contextFor(effects), summary(parked))).toThrow(
+      'offline'
+    );
+    expect(isParkCommentDeleted(effects)).toBe(false);
+  });
+
+  test('unattended: when no scan can run, the summary is withheld to its marker and no park comment is posted', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isReferenceScan(call) ?
+          {exitCode: 2, stderr: 'cannot scan', stdout: ''}
+        : github(call),
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true})
+    );
+
+    expect(parkArguments(effects)).toContain('--no-comment');
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toBe(
+      `${SUMMARY_MARKER}\n${UNCHECKED_TEXT_PLACEHOLDER}\n`
+    );
+  });
+
+  test('unattended: a park comment its own scrub passed is posted, even when its stop reason was withheld', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isReferenceScan(call) && call.options?.input === parked.reason ?
+          {exitCode: 2, stderr: 'cannot scan', stdout: ''}
+        : github(call),
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true, stoppingFindings: []})
+    );
+
+    expect(parkArguments(effects)).toContain('--body-file');
   });
 
   test('a merge-base park script without the comment flags is handed the detail alone', () => {

@@ -308,12 +308,12 @@ export const renderComment = (
 
 const LOCAL_REFERENCE_PLACEHOLDER = '[local path]';
 
+/** What GitHub gets in place of a text the scan could not check. */
+export const UNCHECKED_TEXT_PLACEHOLDER =
+  '[withheld: the machine-local reference scan could not run. Run the audit again.]';
+
 // One grep pass over a comment-sized text; a stall would hang publish.
 const SCRUB_SCAN_TIMEOUT_SECONDS = 60;
-
-// `machine-local-ref-lib.sh text` exits 2 when it cannot scan; `runBounded`
-// exits 124 at its deadline. Either leaves the scan's hits unknown.
-const SCAN_FAILED_EXITS = new Set([2, 124]);
 
 /** `machine-local-ref-lib.sh text` over `text`: exit 0 clean, 1 with hits. */
 export const scanMachineLocal = (
@@ -333,21 +333,28 @@ export const scanMachineLocal = (
     input: text,
   });
 
+type ScrubContext = {
+  auditFolder: string;
+  effects: Effects;
+  machineryRoot: string;
+  mainRoot: string;
+  root: string;
+};
+
 /**
  * Text bound for GitHub, with every machine-local reference replaced: the
  * checkout paths, and each hit `machine-local-ref-lib.sh text` reports. A
- * scan that cannot run leaves the path replacements in force and is logged.
+ * scan that does not answer is logged and fails closed: the text is withheld,
+ * keeping only a leading summary marker, which the next publish finds its
+ * comment by. Only exit 0, or exit 1 with a hit it can parse, is an answer:
+ * `effects.run` also reports a child that never ran, or was killed, as exit 1.
+ * That child is the bounded-run wrapper, and the runner returns the scan's
+ * output so far, so a wrapper killed after a hit line reads as an answer.
  */
-export const scrubForGitHub = (
-  context: {
-    auditFolder: string;
-    effects: Effects;
-    machineryRoot: string;
-    mainRoot: string;
-    root: string;
-  },
+export const scrubForGitHubChecked = (
+  context: ScrubContext,
   text: string
-): string => {
+): {isWithheld: boolean; text: string} => {
   const {auditFolder, effects, machineryRoot, mainRoot, root} = context;
   let scrubbed = text;
 
@@ -357,22 +364,36 @@ export const scrubForGitHub = (
   }
 
   const scan = scanMachineLocal({effects, machineryRoot, root}, scrubbed);
-
-  if (SCAN_FAILED_EXITS.has(scan.exitCode)) {
-    appendEvent(effects, auditFolder, {
-      kind: 'scrub-scan-failed',
-      stderr: scan.stderr.slice(-500),
-    });
-  }
-
   const matches = scan.stdout
     .split('\n')
     .map((line) => /^line \d+: (.+)$/.exec(line)?.[1])
     .filter((match): match is string => match !== undefined && match !== '');
+  const isAnswered =
+    scan.exitCode === 0 || (scan.exitCode === 1 && matches.length > 0);
+
+  if (!isAnswered) {
+    appendEvent(effects, auditFolder, {
+      exitCode: scan.exitCode,
+      kind: 'scrub-scan-failed',
+      stderr: scan.stderr.slice(-500),
+    });
+
+    return {
+      isWithheld: true,
+      text:
+        text.startsWith(`${SUMMARY_MARKER}\n`) ?
+          `${SUMMARY_MARKER}\n${UNCHECKED_TEXT_PLACEHOLDER}\n`
+        : UNCHECKED_TEXT_PLACEHOLDER,
+    };
+  }
 
   for (const match of new Set(matches)) {
     scrubbed = scrubbed.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER);
   }
 
-  return scrubbed;
+  return {isWithheld: false, text: scrubbed};
 };
+
+/** `scrubForGitHubChecked`'s text alone. */
+export const scrubForGitHub = (context: ScrubContext, text: string): string =>
+  scrubForGitHubChecked(context, text).text;

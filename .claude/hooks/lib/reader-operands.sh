@@ -4,10 +4,11 @@
 # Sourced by .claude/hooks/block-sensitive-read.sh. Does no work at source time.
 #
 # The guard asks one question of a Bash command segment, "which tokens in it
-# name or select a file that a reader will open?", and applies its path
-# predicates to the answer. This library owns the question; the hook owns its
-# answers. Splitting it this way keeps the grep arm below, the only part that
-# needs real argument grammar, separate from the predicates.
+# name or select a file that a reader will open?", and applies the path
+# predicates in lib/sensitive-paths.sh to the answer. This library owns the
+# question; the predicates own its answers. Splitting it this way keeps the
+# grep arm below, the only part that needs real argument grammar, separate from
+# the predicates.
 #
 #   gaia_reader_operands <segment-text>
 #
@@ -101,10 +102,11 @@ _GAIA_RO_LONG_SELECT='--include --glob --iglob'
 _GAIA_RO_LONG_DISCARD='--regexp --file --exclude-from --ignore-file --max-count --after-context --before-context --context --binary-files --devices --directories --label --exclude --exclude-dir --group-separator --colors --type --type-not --type-add --replace --pre --sort --sortr --context-separator --path-separator --field-match-separator --encoding --engine --dfa-size-limit --regex-size-limit --max-columns --max-depth --max-filesize --threads'
 
 # Strip one matching pair of surrounding quotes from a token. PUBLIC, under the
-# gaia_reader_ prefix: the hook calls it for the tokens it reads straight off
-# the payload, so a token reaches the predicate in the same shape whichever arm
-# produced it. It is one definition so a correction here (escaped quotes, a backtick pair,
-# nesting) reaches every caller.
+# gaia_reader_ prefix: the path predicates in lib/sensitive-paths.sh call it for
+# the tokens the hook reads straight off the payload, so a token reaches the
+# predicate in the same shape whichever arm produced it. It is one definition
+# so a correction here (escaped quotes, a backtick pair, nesting) reaches every
+# caller.
 gaia_reader_strip_quotes() {
   local token="$1"
   case "$token" in
@@ -129,6 +131,51 @@ _gaia_ro_emit() {
   local operand
   operand=$(gaia_reader_strip_quotes "$1")
   if [ -n "$operand" ]; then printf '%s\n' "$operand"; fi
+}
+
+# A redirect token, alone or glued to its target. A write (`>`, `>>`, `>|`,
+# `&>`, `2>`) names a file the command writes; a here-string (`<<<`) or a
+# heredoc delimiter (`<<`, `<<-`) is text on stdin, no file at all. A
+# read-write (`<>`) opens its target for reading, so the target is judged. A
+# plain read (`<`) matches none of these, so its target stays an operand.
+_gaia_ro_write_redirect_pattern='^([0-9]+|&)?>(>|\|)?(.*)$'
+_gaia_ro_read_write_redirect_pattern='^[0-9]*<>(.*)$'
+_gaia_ro_stdin_text_pattern='^[0-9]*<<(<|-)?(.*)$'
+_gaia_ro_redirect_pending=''
+
+# Take one token of a reader's operand walk if it is a redirect or the target
+# of one; return 1 to leave it to the walk. A write or read-write target is
+# judged by path; stdin text is not judged. Reset _gaia_ro_redirect_pending
+# before each walk.
+_gaia_ro_take_redirect() {
+  local token="$1" kind target
+  if [ -n "$_gaia_ro_redirect_pending" ]; then
+    kind=$_gaia_ro_redirect_pending target=$token
+    _gaia_ro_redirect_pending=''
+  elif [[ "$token" =~ $_gaia_ro_write_redirect_pattern ]]; then
+    kind='write' target=${BASH_REMATCH[3]}
+  elif [[ "$token" =~ $_gaia_ro_read_write_redirect_pattern ]]; then
+    kind='read-write' target=${BASH_REMATCH[1]}
+  elif [[ "$token" =~ $_gaia_ro_stdin_text_pattern ]]; then
+    kind='text' target=${BASH_REMATCH[2]}
+  else
+    return 1
+  fi
+  if [ -z "$target" ]; then
+    _gaia_ro_redirect_pending=$kind
+  elif [ "$kind" != 'text' ]; then
+    _gaia_ro_emit "$target"
+  else
+    # The shell ends a stdin word at the next redirect (`<<<x<.env` reads
+    # .env), so the walk reads on from there.
+    case "$target" in
+      *[\<\>]*)
+        target=${target#"${target%%[<>]*}"}
+        _gaia_ro_take_redirect "$target" || _gaia_ro_emit "${target#<}"
+        ;;
+    esac
+  fi
+  return 0
 }
 
 # Emit each element of a select flag's comma-separated glob list, skipping the
@@ -167,9 +214,14 @@ _gaia_ro_grep_operands() {
   local end_of_flags=1
   local token name flag_value rest flag_character j
 
+  _gaia_ro_redirect_pending=''
   while [ "$i" -lt "$token_count" ]; do
     token="${tokens[$i]}"
     i=$((i + 1))
+
+    # The shell takes a redirect before grep sees any argument, so it never
+    # fills a flag's value or the pattern's place.
+    if _gaia_ro_take_redirect "$token"; then continue; fi
 
     if [ -n "$pending" ]; then
       if [ "$pending" = 'select' ]; then _gaia_ro_emit_select "$token"; fi
@@ -232,24 +284,35 @@ _gaia_ro_grep_operands() {
   done
 }
 
-# Redirection FROM a path: `< <path>` or `$(< <path>)`. Applies regardless of
-# command word, since the target may be a bare assignment (`x=$(<f)`) with no
-# recognizable command word at all.
+# Redirection FROM a path: `< <path>`, `<> <path>` or `$(< <path>)`. Applies
+# regardless of command word, since the target may be a bare assignment
+# (`x=$(<f)`) with no recognizable command word at all.
 _gaia_ro_redirect_operand() {
   local segment="$1" rest candidate
   case "$segment" in
     *'<'*) : ;;
     *) return 0 ;;
   esac
-  rest=$(printf '%s' "$segment" | sed -E 's/^.*<[[:space:]]*//')
+  # A here-string or heredoc word is stdin text, not a file to open.
+  case "$segment" in
+    *'<<'*) segment=$(printf '%s' "$segment" | sed -E 's/<<[<-]?[[:space:]]*[^[:space:]<>]*//g') ;;
+  esac
+  case "$segment" in
+    *'<'*) : ;;
+    *) return 0 ;;
+  esac
+  rest=$(printf '%s' "$segment" | sed -E 's/^.*<>?[[:space:]]*//')
   candidate=$(printf '%s' "$rest" | sed -E 's/[[:space:])].*$//')
   if [ -n "$candidate" ]; then _gaia_ro_emit "$candidate"; fi
   return 0
 }
 
-# Strip leading NAME=value assignments so the real command word is exposed.
-gaia_reader_strip_env_prefix() {
-  printf '%s' "$1" | sed -E 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*//'
+# Strip leading NAME=value assignments and shell reserved words (a loop or
+# conditional keyword, a group's `{`, a `!`, `time` with or without its `-p`)
+# so the real command word is exposed: `do cat FILE` runs cat as surely as
+# `cat FILE` does.
+gaia_reader_strip_command_prefix() {
+  printf '%s' "$1" | sed -E 's/^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|if|elif|while|until|do|then|else|time([[:space:]]+-p)?|\{|!)[[:space:]]+)*//'
 }
 
 # Prints the full command text with the body of each data-only heredoc masked,
@@ -311,8 +374,9 @@ _gaia_ro_dispatch() {
   if _gaia_ro_in_list "$command_word" "$_GAIA_RO_GREP_READERS"; then
     _gaia_ro_grep_operands "${tokens[@]:1}"
   elif _gaia_ro_in_list "$command_word" "$_GAIA_RO_PLAIN_READERS"; then
+    _gaia_ro_redirect_pending=''
     for token in "${tokens[@]:1}"; do
-      _gaia_ro_emit "$token"
+      _gaia_ro_take_redirect "$token" || _gaia_ro_emit "$token"
     done
   fi
   return 0
@@ -323,7 +387,7 @@ gaia_reader_operands() {
   local segment_command
   local tokens
 
-  segment_command=$(gaia_reader_strip_env_prefix "$segment")
+  segment_command=$(gaia_reader_strip_command_prefix "$segment")
   # Not a here-string, which bash 3.2 fails to read when it cannot write its
   # temp file, yielding no operands.
   read -r -a tokens < <(printf '%s\n' "$segment_command")

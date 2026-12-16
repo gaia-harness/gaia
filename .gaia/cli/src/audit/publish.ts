@@ -9,7 +9,11 @@ import {numberStopping, writeStopping} from './accept.js';
 import {replaceBuildCost} from './build-cost.js';
 import {totalCost} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
-import {renderComment, scrubForGitHub} from './comment.js';
+import {
+  renderComment,
+  scrubForGitHub,
+  scrubForGitHubChecked,
+} from './comment.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {movedHead, movedHeadFields} from './moved-head.js';
@@ -130,8 +134,11 @@ const postStatusAndHandOff = (
     : undefined;
 
   // Without the rendered park comment the person would have no way on: the
-  // summary comment, which left the block to it, takes it back.
+  // summary comment, which left the block to it, takes it back, and an earlier
+  // run's park comment, with its old reason and accept lines, is stale, so it
+  // goes first, before a summary post that can fail.
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
+    removeParkComment(context, repository);
     postSummary(true);
   }
 
@@ -321,26 +328,38 @@ export const publishVerdict = (
     // there, so an account `gh` cannot name never adds a second one.
     const write = isQuoted ? editSummaryComment : upsertSummaryComment;
 
-    write(
+    const {isWithheld, text} = scrubForGitHubChecked(
       context,
-      repository,
-      scrubForGitHub(
-        context,
-        renderComment(
-          published,
-          isWithParkBlock ?
-            parkBlock(pr, stopping, {
-              isAcceptUnavailable: published.isAcceptUnavailable,
-              isDefused: true,
-              reason: published.reason,
-              rerunFlag: rerunFlag(published),
-            })
-          : [],
-          isWithParkBlock || isQuoted ? stopping : []
-        )
+      renderComment(
+        published,
+        isWithParkBlock ?
+          parkBlock(pr, stopping, {
+            isAcceptUnavailable: published.isAcceptUnavailable,
+            isDefused: true,
+            reason: published.reason,
+            rerunFlag: rerunFlag(published),
+          })
+        : [],
+        isWithParkBlock || isQuoted ? stopping : []
       )
     );
+
+    write(context, repository, text);
+
+    // A withheld summary has lost its recorded findings, so a clean verdict
+    // stops here as a failed publish: the head's record stays parked, and no
+    // status or ready step runs.
+    if (isWithheld && isClean) {
+      throw new Error(
+        'the summary comment could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again'
+      );
+    }
   };
+
+  // Only an unattended park writes the park comment anew; after a clean
+  // verdict or an attended park an earlier one is stale. A clean run removes
+  // it before the summary, whose publish fails on a withheld clean summary.
+  if (isClean) removeParkComment(context, repository);
 
   postSummary(published.verdict === 'parked' && !published.isUnattended);
   appendEvent(effects, auditFolder, {
@@ -351,9 +370,9 @@ export const publishVerdict = (
 
   if (published.verdict === 'interrupted') return published;
 
-  // Only an unattended park writes the park comment anew; after any other
-  // verdict an earlier one is stale.
-  if (isClean || !published.isUnattended) {
+  // An attended park removes it only once its own summary, which carries the
+  // park block, has posted.
+  if (!isClean && !published.isUnattended) {
     removeParkComment(context, repository);
   }
 
