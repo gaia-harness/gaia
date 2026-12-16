@@ -12,7 +12,8 @@
 # any other way (exported earlier, or by a command substitution) binds
 # nothing, and a read through it is judged on its text alone. Parallel arrays,
 # since bash 3.2 has no associative one; a name bound twice keeps both entries.
-# Words are stored with their quotes already stripped.
+# Words are stored as written and stripped when judged, so a quoted empty word
+# stays a word.
 _gaia_ro_bound_names=()
 _gaia_ro_bound_words=()
 _gaia_ro_bound_candidate_count=0
@@ -35,7 +36,7 @@ gaia_reader_bind_variables() {
   local name_pattern='([A-Za-z_][A-Za-z0-9_]*)'
   local loop_pattern="${separator}for[[:space:]]+${name_pattern}[[:space:]]+in([^;&|()${newline}]*)"
   local assignment_pattern="${separator}${name_pattern}=([^[:space:];&|()]+)"
-  local pattern word stripped references reference_rest name
+  local pattern references reference_rest name
   local words=()
 
   _gaia_ro_bound_names=()
@@ -52,16 +53,14 @@ gaia_reader_bind_variables() {
       name=${BASH_REMATCH[2]}
       _gaia_ro_bound_names+=("$name")
       rest=${rest#*"${BASH_REMATCH[0]}"}
+      _gaia_ro_bound_words+=("${BASH_REMATCH[3]}")
       # read -a rather than an unquoted split, which would pathname-expand a
-      # glob word against the working directory.
-      read -r -a words <<<"${BASH_REMATCH[3]}"
-      stripped=''
-      for word in ${words[@]+"${words[@]}"}; do
-        _gaia_ro_strip_quotes_to_reply "$word"
-        stripped="$stripped $REPLY"
-      done
-      _gaia_ro_bound_words+=("$stripped")
-      # Every reference to the name is judged once per word of this binding.
+      # glob word against the working directory. A process substitution, not a
+      # here-string: bash 3.2 fails a here-string it cannot write a temp file
+      # for, and under errexit that ends the hook without a decision.
+      read -r -a words < <(printf '%s\n' "${BASH_REMATCH[3]}")
+      # Every reference to the name counts once per word of this binding,
+      # read or not, so the count bounds the judgements from above.
       references=0
       reference_rest="$1"
       while [[ "$reference_rest" =~ \$(\{${name}\}|${name}([^A-Za-z0-9_]|$)) ]]; do
@@ -86,8 +85,10 @@ _gaia_ro_emit_bound() {
         printf '%s\n' "$GAIA_READER_UNJUDGED"
         return 0
       fi
-      read -r -a words <<<"${_gaia_ro_bound_words[$index]}"
+      read -r -a words < <(printf '%s\n' "${_gaia_ro_bound_words[$index]}")
       for word in ${words[@]+"${words[@]}"}; do
+        _gaia_ro_strip_quotes_to_reply "$word"
+        word=$REPLY
         candidate=${operand//"\${${name}}"/$word}
         candidate=${candidate//"\$${name}"/$word}
         [ -z "$candidate" ] || printf '%s\n' "$candidate"

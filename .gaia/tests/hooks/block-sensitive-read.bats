@@ -197,6 +197,8 @@ run_settings_row() {
     'Bash|deny|f=README.md; f=.env; cat $f' \
     'Bash|deny|for f in a.txt .env.local; do :; done; cat "$f"' \
     'Bash|deny|for f in .env; do while true; do cat "$f"; done; done' \
+    "Bash|deny|f=''; cat .env\$f" \
+    "Bash|deny|for s in ''; do cat .env\$s; done" \
     'Bash|deny|f=deploy.key; cat "$f"'; do
     run_verdict_row "$row" || return 1
   done
@@ -222,7 +224,7 @@ loop_reading_files() {
   # 301 words read twice is 602 judgements, past the limit of 600.
   run_hook_bash "$(loop_reading_files 301 2)"
   assert_denied_by_json
-  grep -qF -- 'bound to more words than this guard judges' <<<"$output"
+  grep -qF -- 'counted once per reference, than this guard judges' <<<"$output"
 }
 
 @test "a read through a variable bound to as many words as the guard judges is allowed" {

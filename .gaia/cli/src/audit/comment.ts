@@ -347,7 +347,7 @@ type ScrubContext = {
  * scan that does not answer is logged and fails closed: the text is withheld,
  * keeping only a leading summary marker, which the next publish finds its
  * comment by. Only exit 0, or exit 1 with a hit it can parse, is an answer:
- * `runProcess` also reports a child that never ran, or was killed, as exit 1
+ * `effects.run` also reports a child that never ran, or was killed, as exit 1
  * with no output.
  */
 export const scrubForGitHubChecked = (
