@@ -441,6 +441,26 @@ gh -R gaia-react/gaia pr create -R x/y
 SPELLINGS
 }
 
+# The scanner reports byte offsets. A walk that sliced by characters would stop
+# before a create after multibyte text, and the earlier gh command would then
+# make it read as quoted text, so no edge would be recorded.
+@test "a create after multibyte text is still read in a UTF-8 locale" {
+  local multibyte_text
+  build_repo
+  cd "$REPO"
+  unset GAIA_USAGE_HOOKS_DISABLE
+  git checkout -b feat/multibyte --quiet
+  printf -v multibyte_text 'é%.0s' {1..300}
+  export LC_ALL=en_US.UTF-8
+  # Without a UTF-8 locale characters are bytes and the case proves nothing.
+  [ "$(bash -c 'text=é; printf %s "${#text}"')" = 1 ]
+
+  run_hook "gh auth status && echo $multibyte_text && gh pr create --title t" "https://github.com/x/y/pull/90"
+
+  check_status_zero multibyte
+  [ "$(jq -sc '[.[] | .child]' "$(edge_file)" 2>/dev/null)" = '["pr:90"]' ]
+}
+
 # The registration runs the hook on every gh call, so quoted text in another gh
 # command can arm it; an earlier command's repo flag says nothing about the create.
 @test "a create quoted in another gh command records nothing, and another command's repo flag does not block a create" {
