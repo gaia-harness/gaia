@@ -152,8 +152,8 @@ const isIdle = (session: FixSession): boolean =>
 
 /**
  * The fix tier after the fix, each failing step repaired once and two in all
- * across the fix's gate passes, then the tree checks. `pass` keeps a second
- * gate's logs apart from the first.
+ * across the fix's gate passes, not counting the release manifest step's, then
+ * the tree checks. `pass` keeps a second gate's logs apart from the first.
  */
 const gateWithRepairs = async (
   session: FixSession,

@@ -27,9 +27,9 @@ const CHECK_TIMEOUT_SECONDS = 300;
 /** The gate step's name, which the gate's repair limit leaves out of its count. */
 export const MANIFEST_STEP_NAME = 'release-manifest';
 
-// Writes only the named entries from the manifest the check expects into the
-// committed one; a path that manifest lacks (a deleted file) loses its entry.
-// It runs inside single quotes, so it holds none.
+// Writes only the named entries from the manifest the check expects into
+// .gaia/manifest.json; a path that manifest lacks (a deleted file) loses its
+// entry. It runs inside single quotes, so it holds none.
 const MERGE_ENTRIES_SCRIPT = [
   'const fs=require("fs")',
   'const [cli,...paths]=process.argv.slice(1)',
