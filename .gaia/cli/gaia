@@ -39213,6 +39213,13 @@ var parkCommentArguments = (context, parkScript, park3) => {
       }
     )
   );
+  if (body.includes(UNCHECKED_TEXT_PLACEHOLDER)) {
+    appendEvent(effects, auditFolder, {
+      kind: "park-comment-dropped",
+      reason: "withheld by the scrub"
+    });
+    return unrendered;
+  }
   const scan = scanMachineLocal(context, body);
   if (scan.exitCode !== 0) {
     appendEvent(effects, auditFolder, {

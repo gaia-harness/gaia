@@ -14,9 +14,9 @@
 # Prints, one per line, every token in one already-split command segment that a
 # recognized reader would open. Prints nothing when the segment's command word
 # is not a reader and the segment carries no read redirect. Call
-# gaia_reader_bind_variables <command-text> first: an operand naming a variable
-# it bound is also printed once per bound word, the reference replaced by that
-# word. Callers split the full command into segments themselves, because the
+# gaia_reader_bind_segment on each segment first, in command order: an operand
+# naming a variable bound there is also printed once per bound word, the
+# reference replaced by that word. Callers split the full command into segments themselves, because the
 # bare-env dump judgement belongs to block-sensitive-read.sh, not this library.
 #
 # WHY grep NEEDS ITS OWN ARM. In `grep PATTERN FILE` the first operand is a
@@ -124,40 +124,72 @@ _gaia_ro_in_list() {
   return 1
 }
 
-# Shell variables the command binds to known words, so a read through one is
-# judged the same as a read of each word. Two spellings bind: a
-# `for NAME in WORD...` word list, and a `NAME=WORD` assignment. A variable set
+# Shell variables bound to known words at the segment the walk has reached, so
+# a read through one is judged the same as a read of each word. Two spellings
+# bind: a `for NAME in WORD...` word list, from its segment to the loop's
+# `done`, after which NAME holds the last word as the shell leaves it; and a
+# `NAME=WORD` assignment, until a later segment rebinds NAME. A variable set
 # any other way (exported earlier, by a command substitution, by `read`) binds
 # nothing, and a read through it is judged on its text alone. Parallel arrays,
-# since bash 3.2 has no associative one; a name bound twice keeps both entries.
+# since bash 3.2 has no associative one.
 _gaia_ro_bound_names=()
 _gaia_ro_bound_words=()
+# The variable of each loop open at that segment, innermost last; an empty
+# entry is a while or until loop, which binds nothing.
+_gaia_ro_open_loops=()
 
-# gaia_reader_bind_variables <command-text>: record the bindings above. It reads
-# the whole command before the caller splits it, because a loop's word list and
-# the body that reads its variable land in different segments.
-gaia_reader_bind_variables() {
-  local rest newline=$'\n'
-  local separator='(^|[[:space:];&|(])'
+_gaia_ro_bind() {
+  local name="$1" words="$2" index=0
+  while [ "$index" -lt "${#_gaia_ro_bound_names[@]}" ]; do
+    if [ "${_gaia_ro_bound_names[$index]}" = "$name" ]; then
+      _gaia_ro_bound_words[$index]="$words"
+      return 0
+    fi
+    index=$((index + 1))
+  done
+  _gaia_ro_bound_names+=("$name")
+  _gaia_ro_bound_words+=("$words")
+}
+
+# gaia_reader_bind_segment <segment-text>: update the bindings above for one
+# segment. The caller runs it on every segment in command order, before that
+# segment's operands are judged, because a loop's word list and the body that
+# reads its variable land in different segments.
+gaia_reader_bind_segment() {
+  local segment="$1" name words last_index index=0
+  local keywords='^[[:space:]]*((do|then|else|\{|!)[[:space:]]+)*'
   local name_pattern='([A-Za-z_][A-Za-z0-9_]*)'
-  local loop_pattern="${separator}for[[:space:]]+${name_pattern}[[:space:]]+in([^;&|()${newline}]*)"
-  local assignment_pattern="${separator}${name_pattern}=([^[:space:];&|()]+)"
-  local pattern
+  local rest
 
-  _gaia_ro_bound_names=()
-  _gaia_ro_bound_words=()
-  # A command with no `$` reads through no variable.
-  case "$1" in
-    *'$'*) ;;
-    *) return 0 ;;
-  esac
-  for pattern in "$loop_pattern" "$assignment_pattern"; do
-    rest="$1"
-    while [[ "$rest" =~ $pattern ]]; do
-      _gaia_ro_bound_names+=("${BASH_REMATCH[2]}")
-      _gaia_ro_bound_words+=("${BASH_REMATCH[3]}")
-      rest=${rest#*"${BASH_REMATCH[0]}"}
+  if [[ "$segment" =~ ${keywords}done([[:space:]]|$) ]]; then
+    last_index=$((${#_gaia_ro_open_loops[@]} - 1))
+    [ "$last_index" -ge 0 ] || return 0
+    name=${_gaia_ro_open_loops[$last_index]}
+    unset "_gaia_ro_open_loops[$last_index]"
+    [ -n "$name" ] || return 0
+    while [ "$index" -lt "${#_gaia_ro_bound_names[@]}" ]; do
+      if [ "${_gaia_ro_bound_names[$index]}" = "$name" ]; then
+        words=${_gaia_ro_bound_words[$index]}
+        words=${words%"${words##*[![:space:]]}"}
+        _gaia_ro_bound_words[$index]=${words##*[[:space:]]}
+      fi
+      index=$((index + 1))
     done
+    return 0
+  fi
+  if [[ "$segment" =~ ${keywords}(while|until)([[:space:]]|$) ]]; then
+    _gaia_ro_open_loops+=('')
+    return 0
+  fi
+  if [[ "$segment" =~ ${keywords}for[[:space:]]+${name_pattern}[[:space:]]+in([[:space:]].*)?$ ]]; then
+    _gaia_ro_bind "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
+    _gaia_ro_open_loops+=("${BASH_REMATCH[3]}")
+    return 0
+  fi
+  rest=$segment
+  while [[ "$rest" =~ (^|[[:space:]])${name_pattern}=([^[:space:]]+) ]]; do
+    _gaia_ro_bind "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+    rest=${rest#*"${BASH_REMATCH[0]}"}
   done
 }
 

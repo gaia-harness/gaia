@@ -1,6 +1,10 @@
 import path from 'node:path';
 import type {StoppingFinding} from './accept.js';
-import {scanMachineLocal, scrubForGitHub} from './comment.js';
+import {
+  scanMachineLocal,
+  scrubForGitHub,
+  UNCHECKED_TEXT_PLACEHOLDER,
+} from './comment.js';
 import {renderParkComment} from './park-comment.js';
 import type {PublishContext} from './publish.js';
 import {appendEvent} from './state.js';
@@ -9,7 +13,8 @@ import {appendEvent} from './state.js';
  * The park script's comment flags, and whether it will post the park comment
  * the driver renders: unattended it does, interactive none is posted. It
  * refuses a body its machine-local reference scan flags, so a body that scan
- * flags, or could not check, is not handed over.
+ * flags, or could not check, is not handed over: the summary comment then
+ * carries the park block.
  */
 export const parkCommentArguments = (
   context: PublishContext,
@@ -50,6 +55,16 @@ export const parkCommentArguments = (
       }
     )
   );
+
+  if (body.includes(UNCHECKED_TEXT_PLACEHOLDER)) {
+    appendEvent(effects, auditFolder, {
+      kind: 'park-comment-dropped',
+      reason: 'withheld by the scrub',
+    });
+
+    return unrendered;
+  }
+
   const scan = scanMachineLocal(context, body);
 
   if (scan.exitCode !== 0) {

@@ -177,6 +177,9 @@ run_settings_row() {
   for row in \
     "Bash|deny|for f in a.txt; do cat .env.local; done" \
     "Bash|deny|if true; then cat .env; fi" \
+    "Bash|deny|if false; then :; elif cat .env; then :; fi" \
+    "Bash|deny|until cat .env; do :; done" \
+    "Bash|deny|if false; then :; else cat .env; fi" \
     "Bash|deny|{ cat .env; }" \
     "Bash|deny|! cat .env" \
     "Bash|deny|time cat .env" \
@@ -188,6 +191,10 @@ run_settings_row() {
     'Bash|deny|for f in a.key; do cat $f; done' \
     'Bash|deny|for f in *.pem; do head -1 "$f"; done' \
     'Bash|deny|f=.env.local; cat "$f"' \
+    'Bash|deny|export f=.env.local; cat "$f"' \
+    'Bash|deny|f=README.md; f=.env; cat $f' \
+    'Bash|deny|for f in a.txt .env.local; do :; done; cat "$f"' \
+    'Bash|deny|for f in .env; do while true; do cat "$f"; done; done' \
     'Bash|deny|f=deploy.key; cat "$f"'; do
     run_verdict_row "$row" || return 1
   done
@@ -208,6 +215,10 @@ run_settings_row() {
     'Bash|allow|for file in a.txt; do cat "$files"; done' \
     'Bash|allow|f=README.md; cat "$f"' \
     'Bash|allow|f=.env.local; grep "$f" .gitignore' \
+    'Bash|allow|for f in .env; do echo "$f"; done; f=README.md; cat "$f"' \
+    'Bash|allow|f=.env; f=README.md; cat $f' \
+    'Bash|allow|for f in .env.local a.txt; do echo "$f"; done; cat "$f"' \
+    'Bash|allow|cat "$f"; f=.env' \
     "Bash|allow|if grep -q x README.md; then cat notes.txt; else echo no; fi" \
     'Bash|allow|while read -r line; do echo "$line"; done < notes.txt' \
     "Bash|allow|time ls -la" \

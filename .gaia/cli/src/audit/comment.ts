@@ -308,8 +308,8 @@ export const renderComment = (
 
 const LOCAL_REFERENCE_PLACEHOLDER = '[local path]';
 
-// What GitHub gets in place of a text the scan could not check.
-const UNCHECKED_TEXT_PLACEHOLDER =
+/** What GitHub gets in place of a text the scan could not check. */
+export const UNCHECKED_TEXT_PLACEHOLDER =
   '[withheld: the machine-local reference scan could not run. Run the audit again.]';
 
 // One grep pass over a comment-sized text; a stall would hang publish.

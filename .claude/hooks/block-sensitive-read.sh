@@ -140,7 +140,7 @@ set +e
 set -e
 if ! type gaia_reader_operands >/dev/null 2>&1 \
   || ! type gaia_reader_strip_command_prefix >/dev/null 2>&1 \
-  || ! type gaia_reader_bind_variables >/dev/null 2>&1 \
+  || ! type gaia_reader_bind_segment >/dev/null 2>&1 \
   || ! type gaia_reader_strip_quotes >/dev/null 2>&1 \
   || ! type gaia_reader_drop_data_heredoc_bodies >/dev/null 2>&1; then
   # A guard that cannot load its own grammar must not report clean, and only a
@@ -345,6 +345,7 @@ process_segment() {
   # On bash 3.2 under `set -u`, a bare "${tokens[@]}" on an empty array aborts
   # with "unbound variable" before later segments are evaluated, so guard it.
   [ "${#tokens[@]}" -eq 0 ] || check_dump_tokens "${tokens[@]}"
+  gaia_reader_bind_segment "$segment"
 
   while IFS= read -r operand; do
     if is_dotenv_path "$operand"; then
@@ -393,7 +394,6 @@ case "$tool_name" in
     # Captured rather than piped from a process substitution, whose exit status
     # nothing reads: a failed drop would leave the loop no input and allow.
     command_view=$(gaia_reader_drop_data_heredoc_bodies "$command_line") || deny "$DENY_SECRET_READER"
-    gaia_reader_bind_variables "$command_view"
     while IFS= read -r segment; do
       process_segment "$segment"
     done < <(printf '%s\n' "$command_view" | tr '|&;()' '\n')

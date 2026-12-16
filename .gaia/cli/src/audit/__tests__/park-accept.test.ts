@@ -167,6 +167,31 @@ describe('a park that stopped on findings', () => {
     );
   });
 
+  test('unattended: a park comment the scrub withheld is not handed to the park script, and the summary carries the block', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.options?.input?.startsWith('**The audit stopped') === true ?
+          {exitCode: 2, stderr: 'cannot scan', stdout: ''}
+        : github(call),
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true})
+    );
+
+    const parkCall = parkArguments(effects);
+
+    expect(parkCall).toContain('--no-comment');
+    expect(parkCall).not.toContain('--body-file');
+    expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+      'park-comment-dropped'
+    );
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      'audit-accept 12 1: <why this is by design>'
+    );
+  });
+
   test('a merge-base park script without the comment flags is handed the detail alone', () => {
     const effects = fakeEffects({onRun: github});
 
