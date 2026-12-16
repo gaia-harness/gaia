@@ -247,9 +247,22 @@ describe('audit floor replay', () => {
 
           return {status: 0, stderr: ''};
         } catch (error) {
-          const {status, stderr} = error as {status: number; stderr: string};
+          const {message, signal, status, stderr} = error as {
+            message: string;
+            signal?: null | string;
+            status?: null | number;
+            stderr?: string;
+          };
 
-          return {status, stderr};
+          // A replay killed at REPLAY_TIMEOUT, or one that never spawned, has
+          // no exit status: fail naming the cause rather than as `null`.
+          if (typeof status !== 'number') {
+            throw new TypeError(
+              `the replay gave no exit status (signal ${signal ?? 'none'}, REPLAY_TIMEOUT ${REPLAY_TIMEOUT}ms): ${message}`
+            );
+          }
+
+          return {status, stderr: stderr ?? ''};
         }
       };
 

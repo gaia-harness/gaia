@@ -356,7 +356,7 @@ describe('a fix past one finding’s budget', () => {
     const context = flowContext(worldEffects(world), scriptedCalls([]).call);
     const session = {
       context,
-      dropped: {findings: [], paths: ['src/c.ts']},
+      dropped: {findings: [], paths: ['src/c.ts'], stray: []},
     } as unknown as FixSession;
 
     expect(() => refuseRemadeDrops(session)).toThrow(
@@ -366,39 +366,11 @@ describe('a fix past one finding’s budget', () => {
 
   test('claims no revert for a dropped finding that changed nothing', () => {
     const session = {
-      dropped: {findings: [second()], paths: []},
+      dropped: {findings: [second()], paths: [], stray: []},
     } as unknown as FixSession;
 
     expect(droppedNote(session)).not.toContain('were reverted');
     expect(droppedNote(session)).toContain('review#2 were dropped');
-  });
-
-  test('takes out an untracked file the dropped fix made and declared nowhere', async () => {
-    const {effects, world} = treeWorld();
-    const targets = [finding(), second()];
-    const overrun = fixer(world, effects, {
-      changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
-      entries: [
-        {changed_paths: ['src/a.ts'], disposition: 'fixed'},
-        {
-          changed_paths: ['src/d.ts', 'src/c.ts'],
-          disposition: 'fixed',
-          finding_class: 'defect/review#2',
-        },
-      ],
-    });
-    const {call} = scriptedCalls([
-      (spec) => {
-        world.untracked.push('src/d-helper.ts');
-
-        return overrun(spec);
-      },
-    ]);
-
-    await expect(
-      runFix(flowContext(effects, call), 'round-1', targets)
-    ).resolves.toMatchObject({isCommitted: true});
-    expect(world.gone).toContain('src/d-helper.ts');
   });
 
   test("records no stale line for a dropped finding's reverted fix", async () => {

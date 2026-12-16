@@ -12,7 +12,7 @@ import type {Writer} from './fix-writer.js';
 import {runBoundedAsync} from './gate.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {git, gitText, isRecord, stringOrEmpty} from './step-helpers.js';
+import {git, isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
 const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
@@ -50,7 +50,12 @@ export type FixSession = {
   dispositionsFile: string;
   dispositionsSha: string;
   /** The findings whose fixes a drop took out, and the paths it put back to HEAD. */
-  dropped?: {findings: Finding[]; paths: string[]};
+  dropped?: {
+    findings: Finding[];
+    paths: string[];
+    /** The undeclared untracked files a drop deleted. */
+    stray: string[];
+  };
   /** The round's opening prompt, sent again while no session exists. */
   fixerPrompt: string;
   /** The fixer's session id, for its continuations. */
@@ -63,9 +68,11 @@ export type FixSession = {
   heldOut: Finding[];
   /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */
   listedFiles?: ReadonlyMap<string, readonly string[]>;
+  /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
+  manifestBaseline?: ReadonlySet<string>;
   /** Files a restore removed because its tree never held them: no longer the fix's to stage. */
   removedPaths?: Set<string>;
-  /** The gate steps repaired so far, across every gate pass of this fix. */
+  /** The gate steps repaired so far, across this fix's gate and its rerun after a drop. */
   repairedSteps: Set<string>;
   /** In a scratch folder: the fixer may not write under `.gaia/local`. */
   resultFile: string;
@@ -121,36 +128,62 @@ export const resetTree = (context: FlowContext): void => {
 };
 
 /**
+ * Copies the real index to `indexFile` and stages the working tree in the
+ * copy, only `paths` when given; no ref and no real index changes. Returns
+ * git's error output on failure.
+ */
+export const stageIndexCopy = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  indexFile: string,
+  paths?: readonly string[]
+): {isStaged: boolean; stderr: string} => {
+  const realIndex = context.effects.run('git', [
+    '-C',
+    context.root,
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-path',
+    'index',
+  ]);
+
+  if (realIndex.exitCode !== 0) {
+    return {isStaged: false, stderr: realIndex.stderr};
+  }
+
+  const copied = context.effects.run('cp', [
+    realIndex.stdout.trim(),
+    indexFile,
+  ]);
+
+  if (copied.exitCode !== 0) return {isStaged: false, stderr: copied.stderr};
+
+  if (paths?.length === 0) return {isStaged: true, stderr: ''};
+
+  const added = context.effects.run(
+    'git',
+    ['-C', context.root, 'add', '-A', ...(paths ? ['--', ...paths] : [])],
+    {env: {...process.env, GIT_INDEX_FILE: indexFile}}
+  );
+
+  return {isStaged: added.exitCode === 0, stderr: added.stderr};
+};
+
+/**
  * The tree id of the working content now, written through a copy of the
  * index so no ref and no real index changes.
  */
 export const workingTreeId = (session: FixSession, name: string): string => {
   const indexFile = path.join(session.folder, `index-${name}`);
-  const realIndex = gitText(
-    session.context,
-    'rev-parse',
-    '--path-format=absolute',
-    '--git-path',
-    'index'
-  );
-  const options = {env: {...process.env, GIT_INDEX_FILE: indexFile}};
-
-  session.context.effects.run('cp', [realIndex, indexFile]);
-
-  const added = session.context.effects.run(
-    'git',
-    ['-C', session.context.root, 'add', '-A'],
-    options
-  );
+  const staged = stageIndexCopy(session.context, indexFile);
   const written = session.context.effects.run(
     'git',
     ['-C', session.context.root, 'write-tree'],
-    options
+    {env: {...process.env, GIT_INDEX_FILE: indexFile}}
   );
 
-  if (added.exitCode !== 0 || written.exitCode !== 0) {
+  if (!staged.isStaged || written.exitCode !== 0) {
     throw new Error(
-      `could not snapshot the working tree: ${added.stderr}${written.stderr}`.trim()
+      `could not snapshot the working tree: ${staged.stderr}${written.stderr}`.trim()
     );
   }
 

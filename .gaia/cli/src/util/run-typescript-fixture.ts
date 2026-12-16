@@ -17,6 +17,13 @@ export const typeScriptArguments = (
   args: readonly string[]
 ): string[] => ['--import', TSX_LOADER, script, ...args];
 
+/**
+ * A synchronous spawn blocks the vitest worker's event loop, so the test's
+ * own timeout cannot fire while a hung child runs: every spawn carries this
+ * bound, inside the timeout of the tests that run one.
+ */
+export const TYPESCRIPT_SPAWN_TIMEOUT = 20_000;
+
 /** Runs a TypeScript `script` with `args` and returns its standard output. */
 export const runTypeScript = (
   script: string,
@@ -24,6 +31,7 @@ export const runTypeScript = (
   options: Omit<ExecFileSyncOptions, 'encoding'> = {}
 ): string =>
   execFileSync(process.execPath, typeScriptArguments(script, args), {
+    timeout: TYPESCRIPT_SPAWN_TIMEOUT,
     ...options,
     encoding: 'utf8',
   });

@@ -40,7 +40,12 @@ import {
   recordReportedSiblings,
   recordUnchangedSiblings,
 } from './fix-siblings.js';
-import {runBoundedAsync, runGate} from './gate.js';
+import {
+  MANIFEST_STEP_NAME,
+  readManifestBaseline,
+  releaseManifestStep,
+} from './gate-manifest.js';
+import {runBoundedAsync, runFixGate, runGate} from './gate.js';
 import {isLoopAuthoredMinor} from './minor-rubric.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
@@ -61,6 +66,9 @@ export type FixOutcome = {
 
 // One repair per failing step, two per fix across steps: a third failure is
 // a fix that does not converge, and the judge rules on its findings instead.
+// The release manifest step's repairs are not counted: every fix that adds or
+// deletes a shipped file fails it, since the fixer answers only after. Another
+// step's repair may add or delete one too, so each earns the manifest one more.
 const MAX_GATE_REPAIRS = 2;
 
 const BASELINE_TIMEOUT_SECONDS = 600;
@@ -119,6 +127,10 @@ const openSession = async (
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
+    manifestBaseline:
+      context.isMaintainerRepo ?
+        await readManifestBaseline(context)
+      : undefined,
     repairedSteps: new Set(),
     resultFile: path.join(scratch, 'fixer-result.json'),
     round,
@@ -139,10 +151,25 @@ const isIdle = (session: FixSession): boolean =>
     (entry) => entry.disposition === 'fixed' || entry.disposition === 'disputed'
   );
 
+const isRepairSpent = (
+  repaired: ReadonlySet<string>,
+  failedStep: string,
+  isManifestRepaired: boolean
+): boolean => {
+  if (failedStep === MANIFEST_STEP_NAME) return isManifestRepaired;
+
+  const counted = repaired.size - (repaired.has(MANIFEST_STEP_NAME) ? 1 : 0);
+
+  return repaired.has(failedStep) || counted >= MAX_GATE_REPAIRS;
+};
+
 /**
  * The fix tier after the fix, each failing step repaired once and two in all
- * across the fix's gate passes, then the tree checks. `pass` keeps a second
- * gate's logs apart from the first.
+ * across the fix's gate and its rerun after a drop, then the tree checks. The
+ * release manifest step is repaired by the fixer, outside that count: once in
+ * each of those gates, once more after each other step's repair, and never
+ * twice in a row within one. `pass` keeps the rerun's logs apart from the
+ * first gate's.
  */
 const gateWithRepairs = async (
   session: FixSession,
@@ -150,22 +177,30 @@ const gateWithRepairs = async (
 ): Promise<void> => {
   const stem = `fix-${session.round}${pass}`;
   const repaired = session.repairedSteps;
-  let gate = await runGate(session.context, 'fix', `${stem}-1`);
+  const manifestStep = (): ReturnType<typeof releaseManifestStep> =>
+    releaseManifestStep(session);
+  let gate = await runFixGate(session.context, `${stem}-1`, manifestStep);
+  let runs = 1;
+  let isManifestRepaired = false;
 
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
+    const isManifest = failedStep === MANIFEST_STEP_NAME;
 
-    if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
+    if (isRepairSpent(repaired, failedStep, isManifestRepaired)) {
       const reason = `gate failed at ${failedStep}`;
 
       throw new FixAbandoned(reason, reason);
     }
 
+    isManifestRepaired = isManifest;
     repaired.add(failedStep);
 
     const log = session.context.effects.readFile(gate.logFile) ?? '';
+    // The manifest's report names a writer's new test, whose answer only the
+    // fixer can give.
     const writerFiles = session.securityPaths.filter(
-      (file) => session.writers.has(file) && log.includes(file)
+      (file) => !isManifest && session.writers.has(file) && log.includes(file)
     );
 
     if (writerFiles.length > 0) {
@@ -198,12 +233,9 @@ const gateWithRepairs = async (
       );
     }
 
+    runs += 1;
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
-    gate = await runGate(
-      session.context,
-      'fix',
-      `${stem}-${repaired.size + 1}`
-    );
+    gate = await runFixGate(session.context, `${stem}-${runs}`, manifestStep);
   }
 
   for (const check of [...fixTreeChecks, changelogScopeCheck]) {

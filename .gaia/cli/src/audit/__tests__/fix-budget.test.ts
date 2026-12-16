@@ -1394,9 +1394,9 @@ const fixerPrompt = async (isMaintainerRepo: boolean): Promise<string> => {
 };
 
 describe('the release-manifest line', () => {
-  test('the maintainer repo hands the fixer its manifest command', async () => {
+  test('the maintainer repo tells the fixer where its manifest answer comes from', async () => {
     await expect(fixerPrompt(true)).resolves.toContain(
-      '/tree/.gaia/cli/gaia-maintainer release manifest --ship <path>'
+      "the gate's `release-manifest` step checks for it"
     );
   });
 

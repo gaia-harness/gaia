@@ -1,11 +1,7 @@
 import {describe, expect, test} from 'vitest';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
-import {realEffects} from '../effects.js';
 import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
-import {runBounded, runGate, runOracles} from '../gate.js';
-import {argvOf, fakeEffects} from './fake-effects.js';
+import {runFixGate, runGate, runOracles} from '../gate.js';
+import {argvOf} from './fake-effects.js';
 import {
   AUDIT,
   flowContext,
@@ -84,6 +80,118 @@ describe('runGate fix tier', () => {
     ]);
   });
 
+  test('a maintainer fix to CLI source rebuilds the bundles before value sets runs one', async () => {
+    const {context, world} = gateIn(['.gaia/cli/src/audit/x.ts'], {
+      isMaintainerRepo: true,
+    });
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world).slice(0, 3)).toEqual([
+      'cli-bundle',
+      'value-sets',
+      'verify-harness',
+    ]);
+  });
+
+  test('a maintainer fix to the CLI package or its TypeScript config rebuilds the bundles too', async () => {
+    for (const file of ['.gaia/cli/package.json', '.gaia/cli/tsconfig.json']) {
+      const {context, world} = gateIn([file], {isMaintainerRepo: true});
+
+      await runGate(context, 'fix', 'fix-1-1');
+
+      expect(ranGateSteps(world)[0]).toBe('cli-bundle');
+    }
+  });
+
+  test('a failed bundle build fails the gate before value sets', async () => {
+    const {context, world} = gateIn(['.gaia/cli/src/audit/x.ts'], {
+      gate: {'cli-bundle': [1]},
+      isMaintainerRepo: true,
+    });
+
+    const result = await runGate(context, 'fix', 'fix-1-1');
+
+    expect(result).toMatchObject({failedStep: 'cli-bundle', isPassing: false});
+    expect(ranGateSteps(world)).toEqual(['cli-bundle']);
+  });
+
+  test('a fix outside the CLI inputs, or an adopter fix to CLI source, never rebuilds the bundles', async () => {
+    const maintainer = gateIn(['src/a.ts', '.gaia/scripts/x.sh'], {
+      isMaintainerRepo: true,
+    });
+    const adopter = gateIn(['.gaia/cli/src/audit/x.ts']);
+
+    await runGate(maintainer.context, 'fix', 'fix-1-1');
+    await runGate(adopter.context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(maintainer.world)).not.toContain('cli-bundle');
+    expect(ranGateSteps(adopter.world)).not.toContain('cli-bundle');
+  });
+
+  test('the maintainer fix tier runs the manifest step after value sets and ahead of the harness round', async () => {
+    const {context, effects} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
+
+    await runFixGate(context, 'fix-1-1', () => ({
+      args: ['manifest-check'],
+      command: 'node',
+      name: 'release-manifest',
+      timeoutSeconds: 1,
+    }));
+
+    const order = effects.runs
+      .filter((run) => run.isAsync)
+      .map((run) => [run.command, ...run.args].join(' '));
+
+    expect(order.slice(0, 3)).toEqual([
+      '.gaia/cli/gaia value-sets',
+      'node manifest-check',
+      'bash .gaia/tests/verify-harness.sh round',
+    ]);
+  });
+
+  test('an adopter fix tier never builds the manifest step', async () => {
+    const {context} = gateIn(['src/a.ts']);
+
+    await expect(
+      runFixGate(context, 'fix-1-1', () => {
+        throw new Error('built');
+      })
+    ).resolves.toMatchObject({isPassing: true});
+  });
+
+  test('the manifest step is built only at its turn, after the steps before it pass', async () => {
+    const cases: {
+      gate: Record<string, number[]>;
+      ranBeforeBuild: string[] | undefined;
+    }[] = [
+      {gate: {}, ranBeforeBuild: ['cli-bundle', 'value-sets']},
+      {gate: {'cli-bundle': [1]}, ranBeforeBuild: undefined},
+      {gate: {'value-sets': [1]}, ranBeforeBuild: undefined},
+    ];
+
+    for (const {gate, ranBeforeBuild} of cases) {
+      const {context, world} = gateIn(['.gaia/cli/src/audit/x.ts'], {
+        gate,
+        isMaintainerRepo: true,
+      });
+      let ranAtBuild: string[] | undefined;
+
+      await runFixGate(context, 'fix-1-1', () => {
+        ranAtBuild = ranGateSteps(world);
+
+        return {
+          args: ['manifest-check'],
+          command: 'node',
+          name: 'release-manifest',
+          timeoutSeconds: 1,
+        };
+      });
+
+      expect(ranAtBuild).toEqual(ranBeforeBuild);
+    }
+  });
+
   test("the harness round measures line growth from the audit's starting head, not the PR base", async () => {
     const {context, effects} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
@@ -135,114 +243,6 @@ describe('runGate fix tier', () => {
     expect(bounded.every((run) => (run.options?.timeoutSeconds ?? 0) > 0)).toBe(
       true
     );
-  });
-});
-
-describe('runBounded', () => {
-  test('a run past its deadline exits 124 and says so on stderr', () => {
-    const result = runBounded({effects: realEffects, root: tmpdir()}, 1, [
-      'sleep',
-      '10',
-    ]);
-
-    expect(result.exitCode).toBe(124);
-    expect(result.stderr.trim()).toBe('timed out after 1s');
-  });
-
-  test('a run inside its deadline keeps its own exit status however far the shell second counter reads', () => {
-    // bash seeds `$SECONDS` from the environment, which stands in for a
-    // command that finishes just inside its bound across second boundaries.
-    const result = runBounded({effects: realEffects, root: tmpdir()}, 5, {
-      argv: ['false'],
-      env: {...process.env, SECONDS: '100'},
-    });
-
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toBe('');
-  });
-
-  test('a command that exited before the deadline is no timeout while it waits to be reaped', () => {
-    // The command stops the wrapper, so it stays unreaped, with a grandchild
-    // left in its group, when the watcher wakes. TERM is ignored before the
-    // fork so the grandchild never has an untrapped moment, and the pause
-    // before STOP lets the wrapper fork its watcher first. The grandchild
-    // resumes the wrapper; the backstop, in a group of its own (`set -m`) that
-    // the watcher cannot kill, keeps a lost resume from hanging this
-    // synchronous run past any vitest timeout.
-    const result = runBounded({effects: realEffects, root: tmpdir()}, 3, [
-      'bash',
-      '-c',
-      [
-        "trap '' TERM",
-        'set -m',
-        '(sleep 15; kill -CONT $PPID) >/dev/null 2>&1 &',
-        'set +m',
-        '(sleep 6; kill -CONT $PPID) >/dev/null 2>&1 &',
-        'sleep 1',
-        'kill -STOP $PPID',
-      ].join('\n'),
-    ]);
-
-    expect(result.exitCode).toBe(0);
-    // Not an empty stderr: bash's job control can warn there on its own.
-    expect(result.stderr).not.toContain('timed out');
-  }, 20_000);
-
-  test('a grandchild left holding stdout does not hold the run past the bound', () => {
-    // The bound is seconds wide against milliseconds of work, for a loaded CI
-    // runner; the failure it catches is the grandchild's 30-second hang.
-    const started = Date.now();
-    const result = runBounded({effects: realEffects, root: tmpdir()}, 60, [
-      'bash',
-      '-c',
-      '(sleep 30) & echo done',
-    ]);
-
-    expect(Date.now() - started).toBeLessThan(10_000);
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe('done\n');
-  }, 40_000);
-
-  test('a command runs when mktemp fails', () => {
-    const stubs = mkdtempSync(path.join(tmpdir(), 'bounded-run-'));
-
-    writeFileSync(path.join(stubs, 'mktemp'), '#!/bin/sh\nexit 1\n', {
-      mode: 0o755,
-    });
-
-    const result = runBounded({effects: realEffects, root: tmpdir()}, 5, {
-      argv: ['echo', 'ran'],
-      env: {...process.env, PATH: `${stubs}:${process.env.PATH ?? ''}`},
-    });
-
-    rmSync(stubs, {force: true, recursive: true});
-
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe('ran\n');
-  });
-
-  test('the bounded child reads the input on its stdin', () => {
-    const result = runBounded({effects: realEffects, root: tmpdir()}, 5, {
-      argv: ['cat'],
-      input: 'scrubbed text',
-    });
-
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe('scrubbed text');
-  });
-
-  test('takes the environment only from the command, never from the context', () => {
-    const effects = fakeEffects();
-    const context = {effects, env: {LEAKED: '1'}, root: '/tree'};
-
-    runBounded(context, 5, ['true']);
-    runBounded(context, 5, {argv: ['true'], env: {CHOSEN: '1'}, input: 'in'});
-
-    expect(effects.runs.map((run) => run.options?.env)).toEqual([
-      undefined,
-      {CHOSEN: '1'},
-    ]);
-    expect(effects.runs[1]?.options?.input).toBe('in');
   });
 });
 

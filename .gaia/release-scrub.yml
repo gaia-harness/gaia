@@ -321,11 +321,22 @@ transforms:
           # what keeps the rule off there. Anchored to the one bundled
           # declaration.
           - "^var MAINTAINER_MARKER_PATH = \"\\.claude/rules/maintainers/[a-z-]+\\.md\";$"
+          # The audit fix tier's release manifest step, which reads the release
+          # exclude list, runs only in the maintainer repository; on an adopter
+          # clone, which has no exclude list, the bundled reader and its parse
+          # error never run. Anchored to the one bundled declaration and the
+          # one error template.
+          - "^var resolveExcludePath = \\(repoRoot\\) => path[0-9]*\\.resolve\\(repoRoot, \"\\.gaia/release-exclude\"\\);$"
+          - "^\\s*`\\.gaia/release-exclude entries must be literal paths \\(no glob/regex metacharacters, no indentation\\); offending line\\(s\\): \\$\\{offenders\\.map\\(\\(line\\) => JSON\\.stringify\\(line\\)\\)\\.join\\(\", \"\\)\\}`$"
           # The audit's fix tier adds GAIA's own harness verification only
           # where the maintainer marker is tracked at the merge base; on an
           # adopter clone that step never runs. Anchored to the one bundled
           # step declaration.
           - "^\\s*args: \\[\"\\.gaia/tests/verify-harness\\.sh\", \"round\"\\],$"
+          # Beside it, the same tier's release manifest step runs the
+          # maintainer bundle, which only the maintainer repository holds.
+          # Anchored to the one bundled declaration.
+          - "^var MANIFEST_CLI = \"\\.gaia/cli/gaia-maintainer\";$"
           # The cross-file candidate script gates its GAIA-shipped edit arm on
           # the maintainer marker file existing; on an adopter clone the file
           # is absent, which keeps the arm off. Anchored to the one declaration.

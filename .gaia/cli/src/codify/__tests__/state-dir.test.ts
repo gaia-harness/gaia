@@ -12,7 +12,10 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import * as runProcess from '../../util/run-process.js';
-import {typeScriptArguments} from '../../util/run-typescript-fixture.js';
+import {
+  TYPESCRIPT_SPAWN_TIMEOUT,
+  typeScriptArguments,
+} from '../../util/run-typescript-fixture.js';
 import {relocateCodifyState} from '../state-dir.js';
 import {run as runTally} from '../tally.js';
 
@@ -39,6 +42,7 @@ const spawnCli = (cwd: string, args: string[]): ReturnType<typeof spawnSync> =>
   spawnSync(process.execPath, typeScriptArguments(CLI_ENTRY, args), {
     cwd,
     encoding: 'utf8',
+    timeout: TYPESCRIPT_SPAWN_TIMEOUT,
   });
 
 const VERSION_ONE_LEDGER = JSON.stringify({declines: [], version: 1});
@@ -184,52 +188,58 @@ describe('relocateCodifyState', () => {
     );
   });
 
-  describe('at the command level', () => {
-    test('codify-ledger list moves the earlier state before reading it', () => {
-      seedEarlier({'declines.json': VERSION_TWO_LEDGER});
+  describe(
+    'at the command level',
+    {timeout: TYPESCRIPT_SPAWN_TIMEOUT + 10_000},
+    () => {
+      test('codify-ledger list moves the earlier state before reading it', () => {
+        seedEarlier({'declines.json': VERSION_TWO_LEDGER});
 
-      const result = spawnCli(root, ['codify-ledger', 'list']);
+        const result = spawnCli(root, ['codify-ledger', 'list']);
 
-      expect(result.status).toBe(0);
-      expect(existsSync(earlierDirectory())).toBe(false);
-      expect(existsSync(path.join(currentDirectory(), 'declines.json'))).toBe(
-        true
-      );
-    });
+        expect(result.status).toBe(0);
+        expect(existsSync(earlierDirectory())).toBe(false);
+        expect(existsSync(path.join(currentDirectory(), 'declines.json'))).toBe(
+          true
+        );
+      });
 
-    test.each([
-      {
-        argv: ['codify-tally', '--help'],
-        expectStatus: (status: null | number) => {
-          expect(status).toBe(0);
+      test.each([
+        {
+          argv: ['codify-tally', '--help'],
+          expectStatus: (status: null | number) => {
+            expect(status).toBe(0);
+          },
+          name: 'codify-tally --help leaves the earlier state in place',
         },
-        name: 'codify-tally --help leaves the earlier state in place',
-      },
-      {
-        argv: ['codify-ledger', 'not-a-verb'],
-        expectStatus: (status: null | number) => {
-          expect(status).not.toBe(0);
+        {
+          argv: ['codify-ledger', 'not-a-verb'],
+          expectStatus: (status: null | number) => {
+            expect(status).not.toBe(0);
+          },
+          name: 'an unknown codify-ledger verb leaves the earlier state in place',
         },
-        name: 'an unknown codify-ledger verb leaves the earlier state in place',
-      },
-      {
-        argv: ['codify-ledger', 'record'],
-        expectStatus: (status: null | number) => {
-          expect(status).not.toBe(0);
+        {
+          argv: ['codify-ledger', 'record'],
+          expectStatus: (status: null | number) => {
+            expect(status).not.toBe(0);
+          },
+          name: 'a usage error inside a known verb leaves the earlier state in place',
         },
-        name: 'a usage error inside a known verb leaves the earlier state in place',
-      },
-    ])('$name', ({argv, expectStatus}) => {
-      seedEarlier({'declines.json': VERSION_TWO_LEDGER});
+      ])('$name', ({argv, expectStatus}) => {
+        seedEarlier({'declines.json': VERSION_TWO_LEDGER});
 
-      const result = spawnCli(root, argv);
+        const result = spawnCli(root, argv);
 
-      expectStatus(result.status);
+        // A timed-out spawn has a null status, which `not.toBe(0)` accepts.
+        expect(result.status).toStrictEqual(expect.any(Number));
+        expectStatus(result.status);
 
-      expect(existsSync(earlierDirectory())).toBe(true);
-      expect(existsSync(currentDirectory())).toBe(false);
-    });
-  });
+        expect(existsSync(earlierDirectory())).toBe(true);
+        expect(existsSync(currentDirectory())).toBe(false);
+      });
+    }
+  );
 
   describe('in the tally run', () => {
     beforeEach(() => {

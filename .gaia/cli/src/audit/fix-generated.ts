@@ -42,11 +42,31 @@ export const generatedPaths = (
   );
 };
 
-/** Whether a change to one of `sources` rebuilds `bundle`, from the `src/` folder beside it. */
+// The inputs the pre-commit hook (`.gaia/scripts/cli-autobundle.sh`) rebuilds
+// the bundles for, so a delta that leaves them alone commits the bundles HEAD
+// holds.
+const CLI_BUNDLE_INPUT_PATTERN =
+  /^(?:\.gaia\/cli\/(?:src\/|package\.json$|tsconfig[^/]*\.json$)|pnpm-lock\.yaml$)/;
+
+const CLI_FOLDER = '.gaia/cli';
+
+/** Whether a change to `file` makes the CLI bundles rebuild. */
+export const isCliBundleInput = (file: string): boolean =>
+  CLI_BUNDLE_INPUT_PATTERN.test(file);
+
+/**
+ * Whether a change to one of `sources` rebuilds `bundle`: from the `src/`
+ * folder beside it, or, for a CLI bundle, from any of the CLI's build inputs.
+ */
 export const isRebuiltBy = (
   bundle: string,
   sources: readonly string[]
-): boolean =>
-  sources.some((source) =>
-    source.startsWith(`${path.posix.dirname(bundle)}/src/`)
+): boolean => {
+  const folder = path.posix.dirname(bundle);
+
+  return sources.some(
+    (source) =>
+      source.startsWith(`${folder}/src/`) ||
+      (folder === CLI_FOLDER && isCliBundleInput(source))
   );
+};
