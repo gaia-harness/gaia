@@ -172,19 +172,26 @@ export const replaceBuildCost = (
   // one. It is a second readout rather than a usage.sh flag because usage.sh
   // runs from the merge base, where a new flag is refused.
   if (isNoRecord(usage)) {
-    const headBranch = succeeded(
-      'gh pr view',
-      runBounded(context, GH_TIMEOUT_SECONDS, [
-        'gh',
-        'pr',
-        'view',
-        String(pr),
-        '--json',
-        'headRefName,isCrossRepository',
-        '--jq',
-        'if .isCrossRepository then "" else .headRefName end',
-      ])
-    ).stdout.trim();
+    const lookup = runBounded(context, GH_TIMEOUT_SECONDS, [
+      'gh',
+      'pr',
+      'view',
+      String(pr),
+      '--json',
+      'headRefName,isCrossRepository',
+      '--jq',
+      'if .isCrossRepository then "" else .headRefName end',
+    ]);
+
+    // A failed lookup only loses the fallback, so publish goes on.
+    if (lookup.exitCode !== 0) {
+      appendEvent(effects, auditFolder, {
+        error: lookup.stderr.trim(),
+        exit_code: lookup.exitCode,
+        kind: 'build-cost-head-lookup-failed',
+      });
+    }
+    const headBranch = lookup.exitCode === 0 ? lookup.stdout.trim() : '';
 
     if (headBranch !== '') {
       const headUsage = readUsage(['--branch', headBranch]);

@@ -110,15 +110,13 @@ branch="$(git branch --show-current 2>/dev/null || true)"
 # The registration runs this on every `gh` call, so quoted text in another gh
 # command (`gh pr edit --body` holding a `gh pr create` line) can arm it, and the
 # pull request URL that command prints names no create. The top-level commands
-# are read to tell the two apart: the call is dropped only when the create text
-# sits inside another top-level gh command's own words. A create in a shape this
-# read does not enter (a substitution) falls under the same rule. A heredoc the
-# arming walk proves is data is masked.
+# are read to tell the two apart. A create in a shape this read does not enter
+# (a substitution, a prefix assignment) records only when no top-level gh
+# command could have printed the URL instead. A heredoc the arming walk proves
+# is data is masked.
 _gh_create_seen=0 _gh_other_seen=0 _gh_prefix_repository=""
-# The text left once every other top-level gh command is cut out.
-_gh_outside=""
 _gh_read_statements() {
-  local text="$1" offset=0 guard=0 next_offset rest after_newline newline=$'\n' is_other
+  local text="$1" offset=0 guard=0 next_offset rest after_newline newline=$'\n'
   # The scanner reports byte offsets, so the slices below must count bytes.
   local LC_ALL=C
   while [ "$guard" -lt 64 ] && [ "$offset" -lt "${#text}" ]; do
@@ -126,7 +124,6 @@ _gh_read_statements() {
     GAIA_FIRST_COMMAND_WORDS=()
     gaia_scan_first_command "$text" "$offset" || true
     next_offset="$GAIA_FIRST_COMMAND_END"
-    is_other=0
     if [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -ge 1 ] && [ "${GAIA_FIRST_COMMAND_WORDS[0]}" = gh ]; then
       if gaia_gh_subcommand_index &&
         [ "${GAIA_FIRST_COMMAND_WORDS[$GAIA_GH_SUBCOMMAND_INDEX]:-}" = pr ] &&
@@ -134,28 +131,19 @@ _gh_read_statements() {
         _gh_create_seen=1
         [ "$GAIA_GH_PREFIX_REPOSITORY_GIVEN" = 0 ] || _gh_prefix_repository="$GAIA_GH_PREFIX_REPOSITORY"
       else
-        _gh_other_seen=1 is_other=1
+        _gh_other_seen=1
       fi
-    fi
-    if [ "$is_other" = 1 ]; then
-      _gh_outside="$_gh_outside$newline"
-    else
-      _gh_outside="$_gh_outside${text:$offset:$((next_offset - offset))}"
     fi
     # A comment closed the command: skip to the end of its line.
     if [ "$next_offset" -gt 0 ] && [ "${text:$((next_offset - 1)):1}" = '#' ]; then
       rest="${text:$next_offset}"
       after_newline="${rest#*"$newline"}"
-      # The comment runs to the end of the text: nothing is left unread.
-      [ "$after_newline" != "$rest" ] || { offset="${#text}"; break; }
+      [ "$after_newline" != "$rest" ] || break
       next_offset=$((next_offset + ${#rest} - ${#after_newline}))
-      _gh_outside="$_gh_outside$newline"
     fi
     [ "$next_offset" -gt "$offset" ] || break
     offset="$next_offset"
   done
-  # Whatever the walk stopped short of counts as outside, so it still records.
-  _gh_outside="$_gh_outside${text:$offset}"
 }
 # verb-arming.sh loads the scanner only when its own decision needed it.
 if ! type gaia_scan_first_command >/dev/null 2>&1; then
@@ -165,16 +153,15 @@ fi
 if type gaia_scan_first_command >/dev/null 2>&1; then
   _gh_read_statements "${GAIA_VERB_ARM_VIEW:-$command}"
 fi
-if [ "$_gh_other_seen" = 1 ] && [ "$_gh_create_seen" = 0 ] &&
-  ! gaia_verb_armed "$verb_pattern" 'gh pr create' "$_gh_outside"; then
-  exit 0
-fi
+if [ "$_gh_other_seen" = 1 ] && [ "$_gh_create_seen" = 0 ]; then exit 0; fi
 
 # A repo flag naming a repository other than origin means the PR lives there, so
 # its number names nothing on the local branch and no edge is written. The
 # create's own flag ahead of `pr` comes from the read above; the rest is scanned
 # from the text after the verb, so a multi-line `--body` ahead of the flag cannot
-# hide it, and a later command's flag skips the edge too. The created URL is not
+# hide it. A later command's flag after its subcommand skips the edge too; one
+# ahead of its subcommand is masked and does not, unless the read saw no create
+# (below). The created URL is not
 # compared with origin, because a fork workflow creates a PR in the upstream
 # repository from the local branch.
 _gh_fragment='gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)'

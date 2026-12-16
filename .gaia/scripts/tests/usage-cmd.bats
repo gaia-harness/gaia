@@ -164,6 +164,13 @@ reset_ledger() {
   [ "$stderr" = "usage pr: --branch names no feature branch" ]
 }
 
+@test "pr <N> --branch --line: a PR number with no edge or merge row still reads the branch's spend" {
+  printf '%s\n' '{"schema_version":1,"kind":"segment","key":"branch:feat/x","session_id":"s","inherit":false,"first_ts":"2026-10-01T00:00:00Z","last_ts":"2026-10-01T00:00:00Z","messages":1,"by_model":{"claude-opus-5-5":{"fresh_input":100000,"output":10000}}}' >"$TELEMETRY_DIRECTORY/usage.jsonl"
+  run --separate-stderr run_usage pr 12 --branch feat/x --line
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ ^(At\ least\ )?0\.1M\ tokens,\ \$[0-9]+\.[0-9]{2},.*\.$ ]] || { printf '%s\n' "$output" >&2; return 1; }
+}
+
 # ---------- UAT-025 markers ----------
 
 @test "UAT-025: without the capture hooks registered, every readout prints the marker in place of figures" {

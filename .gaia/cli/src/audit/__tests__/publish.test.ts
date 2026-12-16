@@ -484,6 +484,31 @@ describe('replaceBuildCost when no edge or merge row resolves a branch', () => {
     expect(body).toContain('the usage ledger holds no record');
   });
 
+  test('a failed head-branch lookup logs why and publishes no record instead of throwing', () => {
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (isUsage(call)) return ok();
+
+        if (isGh(call, 'pr', 'view')) {
+          return isHeadBranchView(call) ?
+              fail('rate limited')
+            : ok('Description.\n');
+        }
+
+        return undefined;
+      },
+    });
+
+    replaceBuildCost(contextFor(effects), []);
+
+    expect(effects.files.get(`${FOLDER}/pr-body.md`)).toContain(
+      'the usage ledger holds no record'
+    );
+    expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+      'rate limited'
+    );
+  });
+
   test('a head branch the readout refuses is no record, not a failed readout', () => {
     const {body} = runHeadFallback({
       headBranch: 'main\n',

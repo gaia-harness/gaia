@@ -485,9 +485,9 @@ SPELLINGS
     || { echo "case earlier-flag: ledger is $(cat "$(edge_file)")"; return 1; }
 }
 
-# The top-level read does not enter a substitution, so a create there must not
-# be dropped for the gh command beside it, and its prefix flag must still be read.
-@test "a create inside a substitution records beside another gh command, and not when its prefix flag names another repository" {
+# The top-level read does not enter a substitution, so a create there records
+# only when no top-level gh command could have printed the URL.
+@test "a create the top-level read does not see records alone, not beside another gh command, and not when its prefix flag names another repository" {
   local create_command
   build_repo
   cd "$REPO"
@@ -495,17 +495,19 @@ SPELLINGS
   git remote add origin https://github.com/gaia-react/gaia.git
   git checkout -b feat/substitution --quiet
 
-  run_hook 'PR_URL=$(gh pr create --draft --title t) && gh pr view "$PR_URL" --json url' \
+  run_hook 'PR_URL=$(gh pr create --draft --title t) && echo "$PR_URL"' \
     "https://github.com/gaia-react/gaia/pull/14"
-  check_status_zero beside-gh-command
+  check_status_zero alone
   [ "$(jq -sc '[.[] | .child]' "$(edge_file)" 2>/dev/null)" = '["pr:14"]' ] \
-    || { echo "case beside-gh-command: no edge"; return 1; }
-  check_breadcrumb_for beside-gh-command feat/substitution
+    || { echo "case alone: no edge"; return 1; }
+  check_breadcrumb_for alone feat/substitution
 
   rm -f "$(edge_file)"
   for create_command in 'url=$(gh -R upstream/repo pr create --title t --body b) && echo "$url"' \
-    'url=$(gh --repo=upstream/repo pr create --fill) && gh pr view "$url"'; do
-    run_hook "$create_command" "https://github.com/upstream/repo/pull/812"
+    'git commit -m "hook; gh pr create was dropped" && gh pr view --json url' \
+    $'gh pr comment 5 --body-file - <<\'E\'\nPush, then gh pr create --draft\nE' \
+    'url=$(gh pr create --fill) && gh pr list --json url'; do
+    run_hook "$create_command" "https://github.com/gaia-react/gaia/pull/5"
     check_status_zero "$create_command"
     check_no_pr_edge "$create_command"
   done

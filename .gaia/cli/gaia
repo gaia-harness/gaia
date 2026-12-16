@@ -39098,19 +39098,24 @@ var replaceBuildCost = (context, calls) => {
   });
   let usage = readUsage([]);
   if (isNoRecord(usage)) {
-    const headBranch = succeeded(
-      "gh pr view",
-      runBounded(context, GH_TIMEOUT_SECONDS, [
-        "gh",
-        "pr",
-        "view",
-        String(pr),
-        "--json",
-        "headRefName,isCrossRepository",
-        "--jq",
-        'if .isCrossRepository then "" else .headRefName end'
-      ])
-    ).stdout.trim();
+    const lookup2 = runBounded(context, GH_TIMEOUT_SECONDS, [
+      "gh",
+      "pr",
+      "view",
+      String(pr),
+      "--json",
+      "headRefName,isCrossRepository",
+      "--jq",
+      'if .isCrossRepository then "" else .headRefName end'
+    ]);
+    if (lookup2.exitCode !== 0) {
+      appendEvent(effects, auditFolder, {
+        error: lookup2.stderr.trim(),
+        exit_code: lookup2.exitCode,
+        kind: "build-cost-head-lookup-failed"
+      });
+    }
+    const headBranch = lookup2.exitCode === 0 ? lookup2.stdout.trim() : "";
     if (headBranch !== "") {
       const headUsage = readUsage(["--branch", headBranch]);
       if (!BRANCH_REFUSED_LINE.test(headUsage.stderr)) usage = headUsage;
