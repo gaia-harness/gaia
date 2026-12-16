@@ -136,7 +136,7 @@ export const carriedNotes = (
  * What a carried finding keeps of its record's scenario and fixer notes: all
  * of it in the full loop, whose next fix reads them, and none in any other flow.
  */
-export const keptForFix = (
+const keptForFix = (
   context: Pick<FlowContext, 'loop'>,
   prior: Pick<RecordFinding, 'failure_scenario' | 'notes'>
 ): Pick<RecordFinding, 'failure_scenario' | 'notes'> =>
