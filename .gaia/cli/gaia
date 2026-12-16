@@ -30857,6 +30857,14 @@ var carriedDeferral = ({
     reason: deferralCriterionText[deferral.criterion]
   }
 };
+var CARRIED_NOTE = "carried from ";
+var carriedNotes = (prior, from) => [...prior.notes ?? [], `${CARRIED_NOTE}${from}`];
+var thisRunNotes = ({ notes }) => notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
+var settleDeferredAgain = (finding) => {
+  finding.outcome = "open";
+  delete finding.deferral;
+  finding.notes.push("deferred in an earlier run: settled again");
+};
 var adoptCarried = (context, entry, tracked2) => {
   const prior = carriedFindings(context).find(
     (finding2) => finding2.id === entry.id
@@ -30866,7 +30874,7 @@ var adoptCarried = (context, entry, tracked2) => {
   const finding = {
     category: stringOrEmpty(entry.category) || "defect",
     ...carriedDeferral(prior),
-    failureScenario: stringOrEmpty(entry.failure_scenario),
+    failureScenario: stringOrEmpty(entry.failure_scenario) || (prior.failure_scenario ?? ""),
     file: prior.file,
     ...trackedFile === void 0 ? {} : { trackedFile },
     id: prior.id,
@@ -30874,7 +30882,7 @@ var adoptCarried = (context, entry, tracked2) => {
     ...prior.challenged === true ? { isCarriedChallenged: true } : {},
     ...prior.sibling === true ? { isSibling: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
-    notes: ["carried from an earlier run"],
+    notes: carriedNotes(prior, "an earlier run"),
     // Only the full loop reads authorship, so another flow leaves the line
     // unanchored.
     ...prior.raised_at === void 0 || context.loop === void 0 ? {} : { raisedAt: prior.raised_at },
@@ -30886,9 +30894,7 @@ var adoptCarried = (context, entry, tracked2) => {
     summary: prior.summary
   };
   if (finding.outcome === "deferred" && context.loop !== void 0) {
-    finding.outcome = "open";
-    delete finding.deferral;
-    finding.notes.push("deferred in an earlier run: settled again");
+    settleDeferredAgain(finding);
   }
   if (context.loop !== void 0 && (finding.outcome === "recorded" || finding.outcome === "polish") && !isCriticalOrMajor(finding) && context.loop.isUnacceptedAuthored(finding)) {
     finding.outcome = "open";
@@ -32390,16 +32396,6 @@ var findSeed = (context, { driver, records }) => {
 };
 var findingKey = ({ file: file2, line, severity, summary }) => JSON.stringify([file2, line, severity, summary]);
 var isSpecialistSeedRoute = (route) => route === "specialist" || route === "loop";
-var runRoutes = recordRoutes.filter(
-  (route) => route !== "light" && route !== "none"
-);
-var runRoute = ({
-  isLoop,
-  isSpecialist
-}) => {
-  if (isLoop) return "loop";
-  return isSpecialist ? "specialist" : "default";
-};
 var SEEDS_BY_RUN_ROUTE = {
   default: { isUsable: () => true, kind: "default" },
   loop: { isUsable: (seed) => seed === "loop", kind: "full-loop" },
@@ -33609,6 +33605,9 @@ var overrunError = (session, {
   targets
 }) => {
   const findings = [...new Set(found.flatMap((overrun) => overrun.findings))];
+  const claimed = new Set(
+    found.filter((overrun) => !overrun.isUnclaimed).flatMap((overrun) => overrun.findings)
+  );
   const named = first.isUnclaimed ? void 0 : first.findings[0];
   const security = runSecuritySet(session.context.state.findings);
   const isPathHidden = targets.some((finding) => finding.isSecurity) || security.isEveryFile || security.files.has(findingFile({ file: first.file }));
@@ -33618,8 +33617,8 @@ var overrunError = (session, {
     named === void 0 ? `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? "a path recorded locally" : first.file}` : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
     {
       findingIds: findings.map((finding) => finding.id),
-      isUnclaimed: found.every((overrun) => overrun.isUnclaimed),
-      kind: "fix-budget"
+      kind: "fix-budget",
+      unclaimedIds: findings.filter((finding) => !claimed.has(finding)).map((finding) => finding.id)
     }
   );
 };
@@ -34610,9 +34609,9 @@ var settleAbandonedFix = (session, {
     );
   }
   if (error62.guard?.kind === "fix-budget") {
-    const { findingIds: ids, isUnclaimed } = error62.guard;
+    const { findingIds: ids, unclaimedIds = [] } = error62.guard;
     for (const finding of targets.filter((target) => ids.includes(target.id))) {
-      if (isUnclaimed && isLoopAuthoredMinor(context, finding)) {
+      if (unclaimedIds.includes(finding.id) && isLoopAuthoredMinor(context, finding)) {
         finding.notes.push(
           `fix ${record2.round} changed a path no finding claims: left open to retry`
         );
@@ -35791,7 +35790,7 @@ var parkedMinors = (context) => {
     isSecurity: false,
     ...prior.sibling === true ? { isSibling: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
-    notes: [...prior.notes ?? [], "carried from the parked run at this head"],
+    notes: carriedNotes(prior, "the parked run at this head"),
     outcome: prior.outcome === void 0 || REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
     ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
     severity: prior.severity,
@@ -35800,7 +35799,7 @@ var parkedMinors = (context) => {
   }));
 };
 var isKeptDeferred = (accepts) => (finding) => finding.outcome === "deferred" && !isAcceptedFinding(accepts, finding);
-var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", file2).exitCode === 0;
+var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
 var foldReRaised = (context, found, carried) => {
   const folded = /* @__PURE__ */ new Set();
   const minors = found.filter(
@@ -35808,12 +35807,13 @@ var foldReRaised = (context, found, carried) => {
   );
   for (const raised of minors) {
     const prior = carried.find(
-      (entry) => entry.outcome === "open" && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
+      (entry) => (entry.outcome === "open" || entry.outcome === "deferred") && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
         since: entry.raisedAt,
         to: raised.raisedAt ?? ""
       })
     );
     if (prior !== void 0) {
+      if (prior.outcome === "deferred") settleDeferredAgain(prior);
       prior.notes.push(`raised again by the PR review as ${raised.id}`);
       if (prior.failureScenario === "") {
         prior.failureScenario = raised.failureScenario;
@@ -36516,7 +36516,7 @@ var followMinorRedirects = async (flow, redirected) => {
 var isBriefRequired = (finding) => finding.notes.some(
   (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-REQUIRES")
 );
-var isFixerDeclined = (finding) => !isBriefRequired(finding) && (finding.outcome === "polish" || finding.outcome === "recorded" && finding.notes.some(isFixerNote));
+var isFixerDeclined = (finding) => !isBriefRequired(finding) && (finding.outcome === "polish" || finding.outcome === "recorded" && thisRunNotes(finding).some(isFixerNote));
 var isRoundAuthored = (loop) => (finding) => finding.source !== PROSE_SOURCE && loop.isUnacceptedAuthored(finding);
 var settleUnfixedMinors = async (flow, loop) => {
   const { context, steps } = flow;
@@ -36629,6 +36629,18 @@ var runProseTier = async (context, steps = flowSteps) => {
   context.state.reviewedHead = context.preAuditHead;
   await ciPath(flow);
   settleLeftovers(context);
+};
+
+// src/audit/run-route.ts
+var runRoutes = recordRoutes.filter(
+  (route) => route !== "light" && route !== "none"
+);
+var runRoute = ({
+  isLoop,
+  isSpecialist
+}) => {
+  if (isLoop) return "loop";
+  return isSpecialist ? "specialist" : "default";
 };
 
 // src/audit/audit-flow.ts

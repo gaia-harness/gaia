@@ -99,14 +99,17 @@ export const settleAbandonedFix = (
   }
 
   if (error.guard?.kind === 'fix-budget') {
-    const {findingIds: ids, isUnclaimed} = error.guard;
+    const {findingIds: ids, unclaimedIds = []} = error.guard;
 
     for (const finding of targets.filter((target) => ids.includes(target.id))) {
       // A path no finding claims says nothing about whose fix overran, so the
       // full loop leaves its authored Minors open, for a later fix round or
       // to park on when none follows, rather than defer each as past its own
       // budget.
-      if (isUnclaimed && isLoopAuthoredMinor(context, finding)) {
+      if (
+        unclaimedIds.includes(finding.id) &&
+        isLoopAuthoredMinor(context, finding)
+      ) {
         finding.notes.push(
           `fix ${record.round} changed a path no finding claims: left open to retry`
         );

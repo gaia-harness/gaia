@@ -6,9 +6,9 @@
 export type FixGuardFailure =
   | {
       findingIds: readonly string[];
-      /** Every path past the budget is one no finding claims, so it is charged to every budgeted target. */
-      isUnclaimed?: boolean;
       kind: 'fix-budget';
+      /** The targets charged only with paths no finding claims, which say nothing about whose fix overran. */
+      unclaimedIds?: readonly string[];
     }
   | {kind: 'approved-wording'; lines: readonly string[]}
   | {kind: 'unoffered-machinery'; publicDetail: string};

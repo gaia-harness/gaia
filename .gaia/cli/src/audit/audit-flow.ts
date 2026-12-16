@@ -20,11 +20,12 @@ import {releaseExcluded} from './fix-exclude.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from './loop-flow.js';
 import {isKeptDeferred, parkedMinors} from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
+import {runRoute} from './run-route.js';
 import {runFlow, runStagesAfterAcceptedPark} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
-import {planTier, runRoute} from './tier.js';
+import {planTier} from './tier.js';
 import type {TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
 

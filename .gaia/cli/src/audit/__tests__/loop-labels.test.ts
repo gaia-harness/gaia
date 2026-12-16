@@ -1,9 +1,24 @@
 import {describe, expect, test} from 'vitest';
+import {measuredRunSchema} from '../../audit-floor/record-tapes.js';
 import {auditLabel} from '../comment-format.js';
 import {offerLines} from '../comment-offer.js';
 import {elapsedSeconds} from '../index.js';
-import {runRoute} from '../tier.js';
 import {summary} from './comment-fixtures.js';
+
+const row = (route: string[]): unknown => ({
+  base: 'b',
+  end: '2026-12-01T00:00:00.000Z',
+  fixes: [],
+  head: 'h',
+  n: 1,
+  pr: 7,
+  route,
+  run: 'run-1',
+  verdict: 'clean',
+});
+
+const routeOf = (route: string[]): string =>
+  measuredRunSchema.parse(row(route)).route;
 
 describe('how a loop run is labelled', () => {
   test('a loop run says it was asked for with --loop, not --specialist', () => {
@@ -22,10 +37,11 @@ describe('how a loop run is labelled', () => {
 });
 
 describe('how a loop run is recorded', () => {
-  test('a run asked with --loop takes the loop route, never the specialist one', () => {
-    expect(runRoute({isLoop: true, isSpecialist: true})).toBe('loop');
-    expect(runRoute({isLoop: false, isSpecialist: true})).toBe('specialist');
-    expect(runRoute({isLoop: false, isSpecialist: false})).toBe('default');
+  test('a measured run on the loop route replays as a loop run, never a specialist one', () => {
+    expect(routeOf(['loop'])).toBe('loop');
+    expect(routeOf(['loop', 'specialist'])).toBe('loop');
+    expect(routeOf(['specialist'])).toBe('specialist');
+    expect(routeOf(['default'])).toBe('default');
   });
 
   test('a run whose clock stepped back records zero seconds', () => {

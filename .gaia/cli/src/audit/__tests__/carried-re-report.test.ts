@@ -218,6 +218,30 @@ test.each(['recorded', 'polish'] as const)(
   }
 );
 
+test("a carried Minor a review re-reports keeps its record's fixer notes and failure scenario", () => {
+  const context = carrying('recorded', {
+    prior: {
+      failure_scenario: 'an empty list throws',
+      notes: ['cannot_fix: needs a schema change'],
+      severity: 'Minor',
+    },
+  });
+
+  context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+  reReportDeferredMinor(context);
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({
+      failureScenario: 'an empty list throws',
+      notes: [
+        'cannot_fix: needs a schema change',
+        'carried from an earlier run',
+        'declined in an earlier run: settled again',
+        're-reported as: again',
+      ],
+    }),
+  ]);
+});
+
 test('a carried fixed Minor the record raised at a later head reads as authored at that head in the full loop', () => {
   const raisedAt = 'c'.repeat(40);
   const context = carrying('fixed', {

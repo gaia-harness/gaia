@@ -11,11 +11,12 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {auditRecordSchema} from '../audit/record.js';
+import {runRoutes} from '../audit/run-route.js';
 import {securityRecordName} from '../audit/security-record.js';
 import {securitySeenName} from '../audit/security-seen.js';
 import type {FlowContext} from '../audit/state.js';
 import {parseJson} from '../audit/step-helpers.js';
-import {planTier, runRoutes} from '../audit/tier.js';
+import {planTier} from '../audit/tier.js';
 import type {RunRoute, TierPlan} from '../audit/tier.js';
 import type {ProcessResult} from '../util/run-process.js';
 

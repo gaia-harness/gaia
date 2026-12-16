@@ -15,7 +15,6 @@ import type {AuditRecord, RecordFinding} from './record.js';
 import {securityRecordName} from './security-record.js';
 import {securitySeenName} from './security-seen.js';
 import type {FlowContext, RecordRoute} from './state.js';
-import {recordRoutes} from './state.js';
 import {git, parseJson, showAt} from './step-helpers.js';
 import {
   branchChangesSince,
@@ -219,23 +218,6 @@ const isSpecialistSeedRoute = (route: AuditRecord['route']): boolean =>
  * the light route is chosen later, never asked for.
  */
 export type RunRoute = Exclude<RecordRoute, 'light' | 'none'>;
-
-export const runRoutes = recordRoutes.filter(
-  (route): route is RunRoute => route !== 'light' && route !== 'none'
-);
-
-/** The route a run asked with `isLoop` and `isSpecialist` takes. */
-export const runRoute = ({
-  isLoop,
-  isSpecialist,
-}: {
-  isLoop: boolean;
-  isSpecialist: boolean;
-}): RunRoute => {
-  if (isLoop) return 'loop';
-
-  return isSpecialist ? 'specialist' : 'default';
-};
 
 // A specialist reads what a default run did not, and the full loop leaves no
 // authored finding as a residual, which only its own record holds to.

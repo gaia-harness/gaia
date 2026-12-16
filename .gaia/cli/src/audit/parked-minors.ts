@@ -2,7 +2,11 @@
 import path from 'node:path';
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
-import {carriedDeferral} from './re-report.js';
+import {
+  carriedDeferral,
+  carriedNotes,
+  settleDeferredAgain,
+} from './re-report.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {RecordFinding} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
@@ -60,7 +64,7 @@ export const parkedMinors = (context: FlowContext): Finding[] => {
     isSecurity: false,
     ...(prior.sibling === true ? {isSibling: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
-    notes: [...(prior.notes ?? []), 'carried from the parked run at this head'],
+    notes: carriedNotes(prior, 'the parked run at this head'),
     outcome:
       prior.outcome === undefined || REFIXED.includes(prior.outcome) ?
         'open'
@@ -86,10 +90,11 @@ const isLineKept = (
   {since, to}: {since: string; to: string}
 ): boolean =>
   since === to ||
-  git(context, 'diff', '--quiet', since, to, '--', file).exitCode === 0;
+  git(context, 'diff', '--quiet', since, to, '--', `:(literal)${file}`)
+    .exitCode === 0;
 
 /**
- * The Minors in `found` that raise a `carried` open one again, each folded
+ * The Minors in `found` that raise a `carried` open or deferred one again, each folded
  * into the carried one, so the fix gets one entry for the defect; the caller
  * drops them. A raise is the same file, line and summary, the line counted in
  * text unchanged between the two raises, and never a security one: the
@@ -115,7 +120,7 @@ export const foldReRaised = (
   for (const raised of minors) {
     const prior = carried.find(
       (entry) =>
-        entry.outcome === 'open' &&
+        (entry.outcome === 'open' || entry.outcome === 'deferred') &&
         entry.file === raised.file &&
         entry.line === raised.line &&
         entry.summary === raised.summary &&
@@ -127,6 +132,10 @@ export const foldReRaised = (
     );
 
     if (prior !== undefined) {
+      // Raised again, a deferred one is settled again with the fix of the
+      // raise, never left listed as tracked work beside it.
+      if (prior.outcome === 'deferred') settleDeferredAgain(prior);
+
       prior.notes.push(`raised again by the PR review as ${raised.id}`);
 
       if (prior.failureScenario === '') {

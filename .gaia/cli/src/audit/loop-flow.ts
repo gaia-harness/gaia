@@ -22,6 +22,7 @@ import {
 import type {DeferralCriterion} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import {isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {thisRunNotes} from './re-report.js';
 import {
   finishFlow,
   fixAndHold,
@@ -87,7 +88,8 @@ const followMinorRedirects = async (
 
 // The fixer declined it (its `cannot_fix` note), disputed it as polish, or
 // disputed it in a way the brief did not settle (left `recorded` with its
-// `dispute:` note): only then may the judge defer it. One no fixer addressed
+// `dispute:` note), in this run: only then may the judge defer it. A note
+// carried from an earlier run is that run's fixer, not this one's. One no fixer addressed
 // parks the run before the final gate, since a deferral must not stand in for a fix
 // nobody attempted. One the brief requires parks too, however a later fixer
 // declined it.
@@ -100,7 +102,8 @@ const isBriefRequired = (finding: Finding): boolean =>
 const isFixerDeclined = (finding: Finding): boolean =>
   !isBriefRequired(finding) &&
   (finding.outcome === 'polish' ||
-    (finding.outcome === 'recorded' && finding.notes.some(isFixerNote)));
+    (finding.outcome === 'recorded' &&
+      thisRunNotes(finding).some(isFixerNote)));
 
 // The authored findings the loop's fix rounds own. A prose-check one, carried
 // from a parked run, is settled after the last round instead, as one the

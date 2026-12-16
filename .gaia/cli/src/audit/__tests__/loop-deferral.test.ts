@@ -519,12 +519,57 @@ describe("an accepted park's rerun in the full loop", () => {
     ]);
   });
 
+  test('parks on a carried Minor this run left standing with no fixer note of its own, never judging it on an earlier one', async () => {
+    const run = harness({judgeMinors: {'review#2': 'defer-design'}});
+
+    run.steps.runFix = async (_context, label, findings) => {
+      run.log.push(
+        `fix ${label} ${findings.map((entry) => entry.id).join(',')}`
+      );
+
+      for (const entry of findings) entry.outcome = 'recorded';
+
+      return {after: 'c0', before: 'c0', heldOut: [], isCommitted: false};
+    };
+    run.context.preAuditHead = PARKED_HEAD;
+    writeParkedRecord(run, [
+      {
+        file: 'src/a.ts',
+        id: 'review#2',
+        line: 3,
+        notes: ['cannot_fix: needs a schema change'],
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'left unfixed',
+      },
+    ]);
+
+    const stopped = await runLoopStagesAfterAcceptedPark(
+      run.context,
+      run.steps
+    ).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+
+    expect(stopped).toBeInstanceOf(AuditStop);
+    expect(run.log).not.toContain('judge minors review#2');
+    expect(byId(run.context, 'review#2')?.outcome).toBe('recorded');
+  });
+
   test.each([
     {
       fixed: 'review#2',
       isFolded: true,
       line: 3,
       name: 'folds a PR-review Minor with the same line and summary into the carried one',
+    },
+    {
+      fixed: 'review#2',
+      isDeferred: true,
+      isFolded: true,
+      line: 3,
+      name: 'folds a PR-review Minor into a carried deferred one and fixes it',
     },
     {
       fixed: 'pr-review#1,review#2',
@@ -550,6 +595,7 @@ describe("an accepted park's rerun in the full loop", () => {
     '$name',
     async ({
       fixed,
+      isDeferred = false,
       isFolded,
       isSecurity = false,
       line,
@@ -581,7 +627,9 @@ describe("an accepted park's rerun in the full loop", () => {
           file: 'src/a.ts',
           id: 'review#2',
           line: 3,
-          outcome: 'recorded',
+          ...(isDeferred ?
+            {deferral: {by: 'judge', criterion: 2}, outcome: 'deferred'}
+          : {outcome: 'recorded'}),
           raised_at: raisedAt,
           severity: 'Minor',
           summary: 'left unfixed',
@@ -595,6 +643,7 @@ describe("an accepted park's rerun in the full loop", () => {
         isFolded ? RAISED_CATEGORY : 'defect'
       );
       expect(run.log).toContain(`fix pr-review ${fixed}`);
+      expect(byId(run.context, 'review#2')).not.toHaveProperty('deferral');
     }
   );
 

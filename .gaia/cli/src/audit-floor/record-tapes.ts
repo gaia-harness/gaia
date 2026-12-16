@@ -27,9 +27,9 @@ import {
   scopeDiffArguments,
   showsBinary,
 } from '../audit/review-scope.js';
+import {runRoute} from '../audit/run-route.js';
 import {markSecuritySeen} from '../audit/security-seen.js';
 import {recordRoutes} from '../audit/state.js';
-import {runRoute} from '../audit/tier.js';
 import type {NarrowPlan} from '../audit/tier.js';
 import {execGaiaGit, execGaiaGitRaw} from '../util/git-env.js';
 import {scopeRules, scopeRuleSeeds} from './replay.js';
@@ -46,7 +46,7 @@ import {
 import type {LineRange, RunTape, Tape} from './tape.js';
 
 /** One archived audit run, as the measurement table holds it. */
-const measuredRunSchema = z
+export const measuredRunSchema = z
   .object({
     base: z.string(),
     end: z.string(),
