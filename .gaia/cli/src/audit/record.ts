@@ -74,8 +74,6 @@ const recordLeftoverSchema = z.strictObject({
   summary: z.string(),
 });
 
-export type RecordLeftover = z.infer<typeof recordLeftoverSchema>;
-
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
 
 /**

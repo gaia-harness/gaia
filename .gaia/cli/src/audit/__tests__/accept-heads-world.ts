@@ -46,7 +46,7 @@ export const clean = (
     summary({everyAccept, findings, headAccepts: [], verdict: 'clean'})
   );
 
-export const github = (call: RunCall): ReturnType<typeof ok> | undefined => {
+const github = (call: RunCall): ReturnType<typeof ok> | undefined => {
   if (isGh(call, 'repo', 'view')) return ok('o/r\n');
 
   if (isGh(call, 'pr', 'view')) return ok(`${HEAD}\n`);
