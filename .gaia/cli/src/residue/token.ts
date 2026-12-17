@@ -12,6 +12,7 @@
  * validators the attribution grammar uses, so a hand-forged token is caught
  * here rather than trusted downstream.
  */
+import {createHash} from 'node:crypto';
 import {normalizeRepoRelativePath, parseKeyLine} from './key.js';
 
 export const TOKEN_PATTERN = /^[\w-]{1,512}$/;
@@ -93,3 +94,23 @@ export const decodeToken = (token: string): DecodedToken => {
     value: {line: line.value, path: path.value, pr_number: prNumber},
   };
 };
+
+/** A hold token: lowercase hex, so it cannot carry a shell metacharacter or a leading dash either. */
+export const HOLD_TOKEN_PATTERN = /^[\da-f]{64}$/;
+
+/**
+ * Names one keyed row for `residue-tally --exclude-token`. The coordinate
+ * token cannot: rows that share a pull request, path and line (file-level
+ * findings at line 0, or a deferred and a recorded row on one line) share it,
+ * so holding one by its coordinate would hide the others. A digest, because
+ * the key holds the row's path and a base64 form of a long one would pass the
+ * token length bound.
+ */
+export const encodeHoldToken = (row: {
+  disposition: string;
+  pr_number: number;
+  raw_key: string;
+}): string =>
+  createHash('sha256')
+    .update(`${row.pr_number}\n${row.disposition}\n${row.raw_key}`)
+    .digest('hex');

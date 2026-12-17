@@ -22,18 +22,21 @@ import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 
-/** One finding's row in the comment's lists, ending in `tail`. */
+/** One finding's row in the comment's lists, ending in `tail`; a Minor shows no severity. */
 const findingRow = (
   finding: Pick<Finding, 'file' | 'line' | 'severity' | 'summary'>,
   tail: string,
   isFolded: boolean
-): string[] =>
-  leadRowLines({
-    head: `- **${finding.severity}** ${codeSpan(rowLocation(finding).replaceAll(/\s+/g, ' ').trim())}`,
+): string[] => {
+  const severity = isCriticalOrMajor(finding) ? `**${finding.severity}** ` : '';
+
+  return leadRowLines({
+    head: `- ${severity}${codeSpan(rowLocation(finding).replaceAll(/\s+/g, ' ').trim())}`,
     isFolded,
     summary: listText(finding.summary),
     tail,
   });
+};
 
 // The outcomes a clean run settles into accepted residuals
 // (`leftover-settle.ts`); on any other verdict they are listed as unfixed.

@@ -90,6 +90,12 @@ const asFinding = (
   summary: prior.summary,
 });
 
+/** The leftovers no finding raised that the parked run at this head recorded. */
+export const parkedLeftovers = (
+  context: ParkedContext
+): NonNullable<AuditRecord['leftovers']> =>
+  parkedRecord(context)?.leftovers ?? [];
+
 /** The route the parked run at this head took, when its record says. */
 export const parkedRoute = (
   context: ParkedContext
@@ -131,8 +137,8 @@ export const parkedMinors = (
 
 /**
  * The earlier run's code findings a prose-tier run carries unchecked and still
- * left in the code, as this run's under their recorded outcome, less one this
- * run already holds. Its deferred and description findings stay carried: the
+ * left in the code, under their recorded outcome, less one this run already
+ * holds. Its deferred and description findings stay carried: the
  * comment lists those from the record.
  */
 export const standingPriorFindings = (

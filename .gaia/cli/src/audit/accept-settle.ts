@@ -15,17 +15,13 @@ export type RecordedAccepts = {
 
 /**
  * The accepts that may settle a finding: any head's, except a requirement
- * conflict's, which counts only on the head it was recorded on, and one whose
- * cited file changed since its head, which the run judges again.
+ * conflict's, which counts only on the head it was recorded on.
  */
 export const settlingAccepts = ({
   everyAccept = [],
   headAccepts = [],
 }: RecordedAccepts): Acceptance[] => [
-  ...everyAccept.filter(
-    ({finding, isLocationChanged}) =>
-      finding.isConflict !== true && isLocationChanged !== true
-  ),
+  ...everyAccept.filter(({finding}) => finding.isConflict !== true),
   ...headAccepts.filter(({finding}) => finding.isConflict === true),
 ];
 

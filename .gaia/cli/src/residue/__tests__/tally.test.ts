@@ -591,14 +591,14 @@ describe('gaia residue-tally', () => {
     ).toEqual(['app/file1.ts']);
   });
 
-  test('--exclude-token refuses a value that is not a cursor_token', () => {
+  test('--exclude-token refuses a value that is neither a hold_token nor a cursor_token', () => {
     const {code, stderr} = runRefused(makeRoot(REFUSAL_CORPUS), [
       '--exclude-token',
       'not a token',
     ]);
 
     expect(code).not.toBe(0);
-    expect(stderr).toMatch(/--exclude-token needs a cursor_token/);
+    expect(stderr).toMatch(/--exclude-token needs a hold_token or a cursor_token/);
   });
 
   test('a full run against a fixture corpus modifies no file outside the attribution cache', () => {

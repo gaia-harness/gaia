@@ -22,7 +22,11 @@ import {
 } from './publish-comments.js';
 import {postStatusAndHandOff} from './publish-status.js';
 import {tierFields} from './record-tier-fields.js';
-import {auditRecordSchema, recordDirectory} from './record.js';
+import {
+  auditRecordSchema,
+  recordDirectory,
+  recordedLeftovers,
+} from './record.js';
 import type {AuditRecord} from './record.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {writeSecurityRecord} from './security-record.js';
@@ -133,6 +137,7 @@ export const publishVerdict = (
       cost_usd: Number(totalCost(published).toFixed(2)),
       driver,
       head: published.head,
+      ...recordedLeftovers(published.leftovers),
       pr,
       reason,
       route: published.route,

@@ -99,7 +99,7 @@ test('an unfixed row with no file reads as an accepted residual row does', () =>
     stoppingFindings: [],
   });
 
-  expect(text).toContain('- **Minor** `-:0` Lead.\n');
+  expect(text).toContain('- `-:0` Lead.\n');
 });
 
 test('a clean run republished as parked lists each accepted residual once', () => {

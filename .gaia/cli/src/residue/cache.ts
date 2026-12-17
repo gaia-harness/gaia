@@ -169,13 +169,20 @@ export const resolutionCacheKey = (
 
 // --- cursor ------------------------------------------------------------
 
-export type ResidueCursor = {line: number; path: string; pr_number: number};
+/** `written_at` is absent from a cursor written before it was recorded. */
+export type ResidueCursor = {
+  line: number;
+  path: string;
+  pr_number: number;
+  written_at?: string;
+};
 
 const isValidCursor = (value: unknown): value is ResidueCursor =>
   isRecord(value) &&
   typeof value.pr_number === 'number' &&
   typeof value.path === 'string' &&
-  typeof value.line === 'number';
+  typeof value.line === 'number' &&
+  (value.written_at === undefined || typeof value.written_at === 'string');
 
 const cursorPath = (repoRoot: string): string =>
   path.join(repoRoot, ...CACHE_DIR_SEGMENTS, CURSOR_FILE);

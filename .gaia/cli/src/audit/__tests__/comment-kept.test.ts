@@ -31,18 +31,11 @@ const cleanRerun = (everyAccept: Acceptance[]) =>
   renderComment(summary({everyAccept, headAccepts: [], verdict: 'clean'}));
 
 describe('a kept row from an earlier head’s accept', () => {
-  test('is listed while its cited file is unchanged, with the recorded impact', () => {
+  test('is listed with the recorded impact', () => {
     const comment = cleanRerun([MAJOR]);
 
     expect(comment).toContain('`src/a.ts:4` X races Y. Kept by decision');
     expect(comment).toContain('Impact: Two writers corrupt the ledger.');
-  });
-
-  test('is dropped once its cited file changed, since the finding may be gone', () => {
-    const comment = cleanRerun([{...MAJOR, isLocationChanged: true}]);
-
-    expect(comment).not.toContain('Kept by decision');
-    expect(comment).toContain('Nothing is left in the code after merge.');
   });
 });
 

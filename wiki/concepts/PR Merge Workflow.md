@@ -153,7 +153,7 @@ Once `gaia audit run` has ended `audit clean` on the current head, or the PR is 
 - `Hold` reports the PR URL and stops with the PR open.
 - `Fix these first` fixes the offered rows, commits and runs the audit again. A clean rerun asks this question again; a park stops.
 
-With no offered row, a session asked to merge runs `gh pr merge`, and a session not asked stops and reports the PR as ready. An unattended run never asks. `/gaia-codify` and `/gaia-residue` carry the option in their own `Merge` / `Leave open` questions.
+With no offered row, a session asked to merge runs `gh pr merge`, and a session not asked stops and reports the PR as ready. An unattended run never asks, and takes that no-row path whatever the comment offers. `/gaia-codify` and `/gaia-residue` carry the option in their own `Merge` / `Leave open` questions.
 
 **An unattended run merges only when the human allowed it.** While the autonomy switch is live, `pr-merge-audit-check.sh` reads its `may_merge` before the record check. With `may_merge` not `true` it denies every `gh pr merge`, `--auto` included, and the run parks with `autonomy-park.sh --reason merge-ready --pr <n>`, leaving the audited PR for the human. With `may_merge` `true` the record check decides as above, and each merge it allows goes to the decision log first. The switch is checkout-wide, so a human who wants to merge while it is live merges outside Claude or turns it off.
 

@@ -9,6 +9,7 @@ import {
   severities,
   tiers,
 } from './state.js';
+import type {Leftover} from './state.js';
 
 // Typed against the rubric, which cannot be imported here (it imports this
 // module), so a criterion added or dropped there fails the type check.
@@ -60,6 +61,21 @@ const recordFindingSchema = z.strictObject({
 
 export type RecordFinding = z.infer<typeof recordFindingSchema>;
 
+/**
+ * A leftover no finding raised, such as a check that could not run. A rerun
+ * that a person's accepts end runs no stage that would raise it again, so it
+ * reads it back from here; a leftover a finding raised it rebuilds from
+ * `findings` instead.
+ */
+const recordLeftoverSchema = z.strictObject({
+  class: z.string(),
+  line: z.number().int(),
+  path: z.string(),
+  summary: z.string(),
+});
+
+export type RecordLeftover = z.infer<typeof recordLeftoverSchema>;
+
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
 
 /**
@@ -92,6 +108,8 @@ export const auditRecordSchema = z.strictObject({
   /** The non-security findings left standing; a security finding is never carried. */
   findings: z.array(recordFindingSchema).optional(),
   head: sha,
+  /** The run's leftovers no finding raised; older records carry none. */
+  leftovers: z.array(recordLeftoverSchema).optional(),
   pr: z.number().int().positive(),
   /** A PR review covered the pull request up to `pr_reviewed_head`. */
   pr_reviewed: z.boolean().optional(),
@@ -119,3 +137,23 @@ export type AuditRecord = z.infer<typeof auditRecordSchema>;
 /** The directory of records, which Claude's tools cannot write. */
 export const recordDirectory = (mainRoot: string): string =>
   path.join(mainRoot, '.gaia/local/protected/audit');
+
+/**
+ * The record's `leftovers` field: the leftovers no finding raised. Every
+ * leftover a finding raises carries its severity, so one without a severity
+ * is the run's own; none is ever a security finding's, which is never listed.
+ */
+export const recordedLeftovers = (
+  leftovers: readonly Leftover[]
+): Pick<AuditRecord, 'leftovers'> => {
+  const own = leftovers
+    .filter((leftover) => leftover.severity === undefined)
+    .map(({class: leftoverClass, line, path: file, summary}) => ({
+      class: leftoverClass,
+      line,
+      path: file,
+      summary,
+    }));
+
+  return own.length === 0 ? {} : {leftovers: own};
+};

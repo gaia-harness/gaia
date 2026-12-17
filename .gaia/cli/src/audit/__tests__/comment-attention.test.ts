@@ -276,7 +276,7 @@ describe('the refuted and unfixed lists', () => {
       [
         '### Unfixed',
         '',
-        '- **Minor** `src/a.ts:7` Old records fail to parse. Unsettled: say whether old records must stay readable.',
+        '- `src/a.ts:7` Old records fail to parse. Unsettled: say whether old records must stay readable.',
         '  <details><summary>Full finding</summary>',
         '',
         '  Old records fail to parse. Fix: make it optional.',

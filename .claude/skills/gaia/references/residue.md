@@ -37,11 +37,12 @@ Read the live list from the tally primitive. Re-run it; never trust a stale coun
 .gaia/cli/gaia residue-tally
 ```
 
-Bind to the top-level fields it prints: `gh_ok`, `count_approximate`, `candidate_count`, `remaining_count`, `aged_candidate_count`, `total_keyed_count`, `candidates`, `malformed`, `store_skipped`, and `window`. The four counts are four different populations and are not interchangeable:
+Bind to the top-level fields it prints: `gh_ok`, `count_approximate`, `candidate_count`, `remaining_count`, `aged_candidate_count`, `unheld_aged_count`, `total_keyed_count`, `candidates`, `malformed`, `store_skipped`, and `window`. The counts are different populations and are not interchangeable:
 
 - `total_keyed_count` is every keyed unit attributed, before any suppression. The corpus size. It never shrinks as the drain proceeds.
 - `remaining_count` is the suppression survivors less the candidates this run holds (`--exclude-token`, `## Sweep batch by batch`), before the cursor skip and before the cap. What this run can still offer.
 - `aged_candidate_count` is the suppression survivors that are due, held ones included: every `defer` candidate from its merge, and every other one once its age crosses the nudge's threshold. The nudge's numerator. A `Kept by decision` row in a summary comment carries no key, so it is never a candidate.
+- `unheld_aged_count` is `aged_candidate_count` less the candidates this run holds: the due ones this run can still offer. The sweep's arms read it.
 - `candidate_count` is this tally's emitted batch, after the cursor skip and the cap. Each candidate's `is_due` says whether it is one `aged_candidate_count` counts; the due ones lead the batch.
 
 `count_approximate: true` means the counts came from a mode that performed no line resolution, so a dismissal whose recorded line content no longer matches the current one may still be suppressed. The interactive run never sets it.
@@ -63,7 +64,7 @@ These populations never reach the triage loop, so nothing else will mention them
 
 ## Bounding the run
 
-`GAIA_RESIDUE_CAP` (default 25) sets the size of one batch, which is also the most one batch-dismiss confirmation lists. It does not bound the run: `## Sweep batch by batch` below triages batch after batch. Candidates that are due (counted in `aged_candidate_count`) come first, then the rest; each group is ordered oldest merge date first. The cursor at `.gaia/local/cache/residual-cursor.json` advances after each confirmed disposition, so an interrupted run resumes where it stopped rather than re-asking; `.gaia/cli/gaia residue-cursor clear` starts the list over.
+`GAIA_RESIDUE_CAP` (default 25) sets the size of one batch, which is also the most one batch-dismiss confirmation lists. It does not bound the run: `## Sweep batch by batch` below triages batch after batch. Candidates that are due (counted in `aged_candidate_count`) come first, then the rest; each group is ordered oldest merge date first. The cursor at `.gaia/local/cache/residual-cursor.json` advances after each confirmed disposition, so an interrupted run resumes where it stopped rather than re-asking, while a candidate that comes due after the cursor passed its place in the order is still offered; `.gaia/cli/gaia residue-cursor clear` starts the list over.
 
 ```bash
 .gaia/cli/gaia residue-cursor advance --token <the candidate's cursor_token>
@@ -145,13 +146,13 @@ A fresh emit whose `gh_ok` is `false` ends the sweep: report it in the words `##
 
 ### Required: every aged residual
 
-While `aged_candidate_count` is above `0` and the batch holds a candidate with `is_due: true`, triage the batch's due candidates without asking; the rest of the batch waits for a later tally. The aged residuals are what the statusline nudge counts, so a run that stops with any left keeps telling the user to run the command they just ran. A sweep that clears them leaves the end-of-run refresh writing `0`, and the nudge stays gone until aged residue builds up again.
+While `unheld_aged_count` is above `0` and the batch holds a candidate with `is_due: true`, triage the batch's due candidates without asking; the rest of the batch waits for a later tally. The aged residuals are what the statusline nudge counts, so a run that stops with any left keeps telling the user to run the command they just ran. A sweep that clears them leaves the end-of-run refresh writing `0`, and the nudge stays gone until aged residue builds up again.
 
-A promotion whose filing ends diverted, refused-authored, absent, transient, or failed files no issue the tally reads, so its residual stays open and, once aged, stays in `aged_candidate_count`. Hold the `cursor_token` of every candidate this run disposed of, pass each held one to every later tally this run as `--exclude-token <token>`, and never present a held one again in this run. When `aged_candidate_count` is above `0` but the batch holds no candidate with `is_due: true`, every aged residual left is one this run cannot clear (held, or sitting behind the cursor), and the end-of-run refresh still counts it. End the sweep, and never silently: report the count, that it keeps the statusline nudge up while it meets the nudge's threshold, and the next step for each kind. A held promotion that ended refused-authored stays a candidate for a later run from the default branch, where the site is no longer branch-authored; one that ended absent, transient, or failed is promoted again on a later run once its filing can complete; one that ended diverted waits on its local record, then takes dismiss or keep on a later run. Anything behind the cursor is offered again on the next run, since the sweep clears the cursor when it ends. Without this arm the loop re-tallies forever.
+A promotion whose filing ends diverted, refused-authored, absent, transient, or failed files no issue the tally reads, so its residual stays open and, once aged, stays in `aged_candidate_count`. Hold the `hold_token` of every candidate this run disposed of, pass each held one to every later tally this run as `--exclude-token <token>`, and never present a held one again in this run. When `unheld_aged_count` is `0` while `aged_candidate_count` is above `0`, or `unheld_aged_count` is above `0` but the batch holds no candidate with `is_due: true`, every aged residual left is one this run cannot clear (held, or sitting behind the cursor), and the end-of-run refresh still counts it. Report it, never silently: the count, that it keeps the statusline nudge up while it meets the nudge's threshold, and the next step for each kind. A held promotion that ended refused-authored stays a candidate for a later run from the default branch, where the site is no longer branch-authored; one that ended absent, transient, or failed is promoted again on a later run once its filing can complete; one that ended diverted waits on its local record, then takes dismiss or keep on a later run. Anything behind the cursor is offered again on the next run, since the sweep clears the cursor when it ends. Then, when `unheld_aged_count` is `0`, go on to `### Extended`; otherwise end the sweep. Without this arm the loop re-tallies forever.
 
 ### Extended: newer residuals, one batch per yes
 
-Once `aged_candidate_count` is `0`, a `candidate_count` above `0` means newer residuals remain, ones the nudge does not count yet. Sweeping them is optional work, so never start one of their batches without asking. Before each batch ask one `AskUserQuestion`, its numbers taken from the fresh emit:
+Once `unheld_aged_count` is `0`, a `candidate_count` above `0` means newer residuals remain, ones the nudge does not count yet. Sweeping them is optional work, so never start one of their batches without asking. Before each batch ask one `AskUserQuestion`, its numbers taken from the fresh emit:
 
 - **header:** `"Residue"`
 - **question:** `"Sweep the next <candidate_count> newer residuals? More: https://docs.gaiaharness.com/maintenance/residue/"`
@@ -178,7 +179,7 @@ At that point, save before asking, as the checkpoint says, to this run's own sta
 - `Branch: <RESIDUE_BRANCH>` and `Tree: <RESOLVED_ROOT>` and `Mode: <RESOLVED_MODE>`, or `Branch: none` before isolating
 - `Publish: owed` once this run has isolated, `Publish: none` before
 - `Disposed: <count of dispositions this run confirmed>`, which the refresh's run condition reads
-- `Held: <the held cursor tokens, space-separated>`, or `Held: none`
+- `Held: <the held hold tokens, space-separated>`, or `Held: none`
 - `NEXT: re-run residue-tally and start the next batch`
 
 Then ask the checkpoint's question. On `Continue here`, start the next batch. On `Clear and resume`, run `bash .gaia/scripts/usage.sh handoff` as the checkpoint says, and print the continuation prompt in a bare fenced block, filling in the state file's absolute path and, when the handoff printed lines, its first line (the join line) as the first step; the prompt omits the second line, since this sweep's own record step closes the run:
@@ -266,7 +267,7 @@ Before any `gh pr merge`, decide per `wiki/concepts/PR Merge Workflow.md` `## Ru
   1. `{ label: "Merge", description: "Squash-merge PR #<N> now." }`
   2. `{ label: "Leave open", description: "Keep the PR open; you merge it after review." }`
 - **Recommended:** mark `Merge` ` (Recommended)`, unless **Fix these first** below moves the recommendation.
-- **Fix these first:** when the audit ran and its clean verdict's summary comment holds a row the rule in `wiki/concepts/PR Merge Workflow.md` (**Fix these first**) offers, add `Fix these first`, between `Merge` and `Leave open`, or first when it is Recommended, taking that section's description, recommendation and handling (`Merge` stands for its `Merge it`). After its fix commit and audit run, a clean run asks this question again; a parked run stops with the PR open.
+- **Fix these first:** in an interactive session only (an unattended run never sees it), when the audit ran and its clean verdict's summary comment holds a row the rule in `wiki/concepts/PR Merge Workflow.md` (**Fix these first**) offers, add `Fix these first`, between `Merge` and `Leave open`, or first when it is Recommended. That page's **Fix these first** and its interactive merge question own the option's description, recommendation, handling and what follows its rerun (`Merge` stands for its `Merge it`).
 
 **Merge** → drive it to merge through `wiki/concepts/PR Merge Workflow.md` (read it, don't merge from memory): `gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>` (`<HEAD>`: the pull request's full head sha, per that page's `## Post-merge verification before cleanup`), then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<RESIDUE_BRANCH>`. Every arm but `CONFLICTING` ends the run and writes its cost record (`## Cost record (run end)`).
 

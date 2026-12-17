@@ -2,11 +2,12 @@ import {describe, expect, test} from 'vitest';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {runProseTier} from '../prose-tier.js';
-import {REASON_TAGS} from '../reason-tags.js';
+import {carriedFindings} from '../record-tier-fields.js';
 import {runFlow} from '../run.js';
 import type {FlowContext} from '../state.js';
 import {PR_BODY_FILE} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
+import {summary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
 
@@ -137,10 +138,10 @@ describe('the prose tier', () => {
     expect(context.state.leftovers).toMatchObject([
       {line: 7, path: 'src/b.ts', summary: 'a recorded nit'},
     ]);
-    expect(context.state.findings.map(({id}) => id)).toEqual(['review#4']);
+    expect(context.state.findings).toEqual([]);
   });
 
-  test('keeps a carried finding’s challenge, and a moved accept settles nothing', async () => {
+  test('keeps a carried finding’s challenge, and an earlier accept still settles it', async () => {
     const {context, steps} = harness();
     const prior = {
       challenged: true,
@@ -156,14 +157,20 @@ describe('the prose tier', () => {
     context.state.everyAccept = [
       {
         finding: {...prior, isSecurity: false, number: 1},
-        isLocationChanged: true,
         reason: 'by design',
       },
     ];
     await runProseTier(context, steps);
 
-    expect(context.state.findings[0]?.isCarriedChallenged).toBe(true);
-    expect(context.state.leftovers[0]?.tag).not.toBe(REASON_TAGS.kept);
+    expect(
+      carriedFindings(
+        summary({
+          findings: context.state.findings,
+          tier: context.state.tier,
+        })
+      )[0]?.challenged
+    ).toBe(true);
+    expect(context.state.leftovers).toEqual([]);
   });
 
   test('refuses a plan that is not the prose tier', async () => {

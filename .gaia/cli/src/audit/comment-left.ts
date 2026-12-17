@@ -22,7 +22,6 @@ import {isTriagedTag, REASON_TAGS} from './reason-tags.js';
 import {carriedFindings} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import {isStandingSecurity} from './security-record.js';
-import type {Finding} from './state.js';
 import {severities} from './state.js';
 
 const LEFT_HEADING = 'Left in the code after merge:';
@@ -68,49 +67,35 @@ const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
         ))
   );
 
-// Whether this run raised the accepted defect again, at any severity, with the
-// given outcome: same file and summary (and id, for a fileless finding). A
-// refuted one may also carry the accept's echoed key under a new summary; a
-// fixed one may not, since a review can echo a key on another defect.
-const isRaised = (
-  summary: AuditSummary,
-  accept: Acceptance,
-  outcome: Finding['outcome']
-): boolean =>
+// Whether this run fixed the accepted defect, at any severity: same file and
+// summary (and id, for a fileless finding). The echoed key alone does not
+// count, since a review can echo a key on another defect.
+const isFixed = (summary: AuditSummary, accept: Acceptance): boolean =>
   summary.findings.some(
     (finding) =>
-      finding.outcome === outcome &&
+      finding.outcome === 'fixed' &&
       finding.file === accept.finding.file &&
-      ((finding.summary === accept.finding.summary &&
-        (finding.file !== '' || finding.id === accept.finding.id)) ||
-        (outcome === 'refuted' && finding.id === acceptKey(accept)))
+      finding.summary === accept.finding.summary &&
+      (finding.file !== '' || finding.id === accept.finding.id)
   );
 
 const severityRank = (accept: Acceptance): number =>
   severities.indexOf(accept.finding.severity);
 
 // The accepts that may still stand in the code: every head's that settles
-// (`settlingAccepts`), plus one whose cited file changed since its head when
-// this run refuted the same defect, since the refutation may rest on the
-// accept, less one whose defect this run fixed. A defect accepted on more than
-// one head keeps its most severe accept, so it shows once. A summary that
-// carries neither set has only this head's `accepted`.
+// (`settlingAccepts`), less one whose defect this run fixed. A defect accepted
+// on more than one head keeps its most severe accept, so it shows once; the
+// line keeps two defects on one file that share a summary apart. A summary
+// that carries neither set has only this head's `accepted`.
 const standingAccepts = (summary: AuditSummary): Acceptance[] => {
-  const standing = [
-    ...(summary.everyAccept === undefined && summary.headAccepts === undefined ?
+  const standing = (
+    summary.everyAccept === undefined && summary.headAccepts === undefined ?
       summary.accepted
-    : settlingAccepts(summary)),
-    ...(summary.everyAccept ?? []).filter(
-      (accept) =>
-        accept.isLocationChanged === true &&
-        accept.finding.isConflict !== true &&
-        isRaised(summary, accept, 'refuted')
-    ),
-  ].filter((accept) => !isRaised(summary, accept, 'fixed'));
+    : settlingAccepts(summary)).filter((accept) => !isFixed(summary, accept));
   const byDefect = new Map<string, Acceptance>();
 
   for (const accept of standing) {
-    const defect = `${accept.finding.file}\n${accept.finding.summary}`;
+    const defect = `${accept.finding.file}\n${accept.finding.line ?? 0}\n${accept.finding.summary}`;
     const kept = byDefect.get(defect);
 
     if (kept === undefined || severityRank(accept) < severityRank(kept)) {

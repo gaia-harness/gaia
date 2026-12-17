@@ -18,15 +18,21 @@ import type {
   MalformedKey,
   ResidueDisposition,
 } from './attribution.js';
+import {
+  ageDays,
+  holdTokenOf,
+  isDue,
+  isHeld,
+  orderCandidates,
+  pastCursor,
+  tokenOf,
+} from './candidate-order.js';
+import type {CandidateCursor, OpenCandidate} from './candidate-order.js';
 import type {IssueRecord} from './corpus.js';
 import type {ResolveCandidate, ResolvedCandidate} from './resolve.js';
 import {hasCoordinateRecord, storeSuppression} from './store.js';
 import type {StoreRecord, SuppressionMode} from './store.js';
 import {evaluateIssueArms} from './suppression.js';
-import {encodeToken} from './token.js';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const AGE_THRESHOLD_DAYS = 30;
 
 export type CandidateInputPr = {
   attribution: AttributionResult;
@@ -37,8 +43,8 @@ export type CandidateInputPr = {
 
 export type ComputeCandidatesArgs = {
   cap: number;
-  cursor: null | {line: number; path: string; pr_number: number};
-  /** Cursor tokens this sweep already held: left out of the batch and `remaining_count`, still counted as due. */
+  cursor: CandidateCursor;
+  /** Hold tokens (or, from a run saved before them, cursor tokens) this sweep already held: left out of the batch and `remaining_count`, still counted as due. */
   excludeTokens?: ReadonlySet<string>;
   issues: readonly IssueRecord[];
   keepWindowDays: number;
@@ -56,6 +62,7 @@ export type ComputeCandidatesResult = {
   malformed: EmittedMalformed[];
   remaining_count: number;
   total_keyed_count: number;
+  unheld_aged_count: number;
 };
 
 export type EmittedCandidate = {
@@ -65,6 +72,8 @@ export type EmittedCandidate = {
   disposition: ResidueDisposition;
   failure_mode: string;
   head_sha: string;
+  /** What `--exclude-token` takes to hold this row alone. */
+  hold_token: string;
   /** Counted in `aged_candidate_count`: the sweep triages it without asking. */
   is_due: boolean;
   line: number;
@@ -89,29 +98,7 @@ type AttributedCandidate = {
   raw_key: string;
 };
 
-type OpenCandidate = {
-  class: string;
-  disposition: ResidueDisposition;
-  failure_mode: string;
-  headRefOid: string;
-  line: number;
-  mergedAt: string;
-  path: string;
-  previously_promoted_issue: null | number;
-  prNumber: number;
-  raw_key: string;
-};
-
 type ResolveCached = (candidate: ResolveCandidate) => ResolvedCandidate;
-
-const ageDays = (mergedAt: string, now: Date): number =>
-  Math.floor((now.getTime() - Date.parse(mergedAt)) / DAY_MS);
-
-// A deferred finding is tracked work, due once its pull request merges; an
-// accepted residual waits AGE_THRESHOLD_DAYS first.
-const isDue = (candidate: OpenCandidate, now: Date): boolean =>
-  candidate.disposition === 'defer' ||
-  ageDays(candidate.mergedAt, now) >= AGE_THRESHOLD_DAYS;
 
 // Steps 1-2: attribution and key validation already happened upstream
 // (`attribution.ts` splits a body into `entries` and `malformed`); this just
@@ -237,74 +224,6 @@ const applyStoreSuppression = (
     return !verdict.suppressed;
   });
 
-// Oldest merge first, then pull request, line and path: a total order over
-// the cursor's own identity.
-const byMergeOrder = (a: OpenCandidate, b: OpenCandidate): number => {
-  const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
-
-  if (byMergedAt !== 0) return byMergedAt;
-
-  if (a.prNumber !== b.prNumber) return a.prNumber - b.prNumber;
-
-  if (a.line !== b.line) return a.line - b.line;
-
-  if (a.path === b.path) return 0;
-
-  return a.path < b.path ? -1 : 1;
-};
-
-// Step 6: total, stable order; skip past the cursor; slice to the cap.
-// Due candidates come first, so a batch holds every due one it can before any
-// newer one; within each group, merge order.
-const orderCandidates = (
-  open: readonly OpenCandidate[],
-  now: Date
-): OpenCandidate[] =>
-  open.toSorted(
-    (a, b) =>
-      Number(isDue(b, now)) - Number(isDue(a, now)) || byMergeOrder(a, b)
-  );
-
-// The cursor skips only within its own due group. A candidate that came due,
-// or a deferred one merged since, sorts ahead of a cursor left on one not yet
-// due without having been offered there, so it stays. A held candidate is kept
-// out of the rest of its run by `excludeTokens`, not by the cursor, and the
-// sweep clears the cursor when it ends, so a later run offers it again.
-// Limit: a candidate that comes due by age while the cursor sits on one merged
-// after it sorts before the cursor in the due group and is skipped unoffered,
-// until the cursor is cleared.
-const pastCursor = (
-  ordered: readonly OpenCandidate[],
-  cursor: ComputeCandidatesArgs['cursor'],
-  now: Date
-): readonly OpenCandidate[] => {
-  if (cursor === null) return ordered;
-
-  const cursorIndex = ordered.findIndex(
-    (candidate) =>
-      candidate.prNumber === cursor.pr_number &&
-      candidate.path === cursor.path &&
-      candidate.line === cursor.line
-  );
-  const atCursor = ordered[cursorIndex];
-
-  if (atCursor === undefined) return ordered;
-
-  const isCursorDue = isDue(atCursor, now);
-
-  return ordered.filter(
-    (candidate, index) =>
-      index > cursorIndex || isDue(candidate, now) !== isCursorDue
-  );
-};
-
-const tokenOf = (candidate: OpenCandidate): string =>
-  encodeToken({
-    line: candidate.line,
-    path: candidate.path,
-    pr_number: candidate.prNumber,
-  });
-
 // Step 7: resolve the emitted batch only.
 const buildEmittedCandidates = (
   batch: readonly OpenCandidate[],
@@ -326,6 +245,7 @@ const buildEmittedCandidates = (
       disposition: candidate.disposition,
       failure_mode: candidate.failure_mode,
       head_sha: candidate.headRefOid,
+      hold_token: holdTokenOf(candidate),
       is_due: isDue(candidate, now),
       line: candidate.line,
       merged_at: candidate.mergedAt,
@@ -348,19 +268,21 @@ export const computeCandidates = (
 
   // Step 5: counts before the cursor skip and the cap. `agedCandidateCount`
   // counts every due post-suppression survivor, held ones included, so the nudge
-  // keeps counting a held due one; `remainingCount` leaves held ones out,
-  // since this run will not offer them again.
+  // keeps counting a held due one; `remainingCount` and `unheldAgedCount` leave
+  // held ones out, since this run will not offer them again.
   const excluded = args.excludeTokens ?? new Set<string>();
-  const remainingCount = open.filter(
-    (candidate) => !excluded.has(tokenOf(candidate))
-  ).length;
+  const unheld = open.filter((candidate) => !isHeld(excluded, candidate));
+  const remainingCount = unheld.length;
   const agedCandidateCount = open.filter((candidate) =>
+    isDue(candidate, args.now)
+  ).length;
+  const unheldAgedCount = unheld.filter((candidate) =>
     isDue(candidate, args.now)
   ).length;
 
   const ordered = orderCandidates(open, args.now);
   const batch = pastCursor(ordered, args.cursor, args.now)
-    .filter((candidate) => !excluded.has(tokenOf(candidate)))
+    .filter((candidate) => !isHeld(excluded, candidate))
     .slice(0, args.cap);
   const candidates = buildEmittedCandidates(batch, args.now, resolveCached);
 
@@ -371,5 +293,6 @@ export const computeCandidates = (
     malformed,
     remaining_count: remainingCount,
     total_keyed_count: totalKeyedCount,
+    unheld_aged_count: unheldAgedCount,
   };
 };

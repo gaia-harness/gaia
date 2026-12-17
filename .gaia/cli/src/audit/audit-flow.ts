@@ -24,6 +24,7 @@ import {runLoopFlow, runLoopStagesAfterAcceptedPark} from './loop-flow.js';
 import {
   isKeptDeferred,
   parkedDescriptionFindings,
+  parkedLeftovers,
   parkedMinors,
   parkedRoute,
 } from './parked-minors.js';
@@ -194,6 +195,9 @@ export const auditFlow: AuditFlow = async (session) => {
           isLoop: state.route === 'loop',
         }
       );
+      // No stage runs to raise the parked run's other leftovers again, and
+      // the comment is edited in place, so they come from its record.
+      state.leftovers.push(...parkedLeftovers(parked));
 
       return;
     }

@@ -11,7 +11,7 @@ import {z} from 'zod';
  */
 import {createHash} from 'node:crypto';
 import path from 'node:path';
-import {isFileChanged, recordedImpacts} from './accept-history.js';
+import {recordedImpacts} from './accept-history.js';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
@@ -69,13 +69,6 @@ export type Acceptance = {
   finding: StoppingFinding;
   /** The failure scenario the review gave, from the record of the head it was accepted on. */
   impact?: string;
-  /**
-   * Recorded on an earlier head, and the file it cites changed since: the
-   * finding may be gone, so `settlingAccepts` drops the accept (an over-budget
-   * one still keeps its finding from the fixer) and the summary comment lists
-   * it again only when a run refutes the same defect.
-   */
-  isLocationChanged?: true;
   reason: string;
 };
 
@@ -233,10 +226,10 @@ export const readAccepts = (
     return [];
   }
 
-  const impacts = recordedImpacts(context, head);
+  const impactOf = recordedImpacts(context, head);
 
   return parsed.data.accepted.map(({finding, reason}) => {
-    const impact = impacts.get(finding.id);
+    const impact = impactOf(finding);
 
     return impact === undefined ? {finding, reason} : {finding, impact, reason};
   });
@@ -357,7 +350,7 @@ export const acceptedPark = (
  * Every accept recorded on another head of this PR, as rulings for the
  * brief: on a new head a person's accept binds the judging steps but clears
  * nothing by itself. A security accept binds nothing there: `acceptRulings`
- * drops it. One whose cited file changed since its head is marked.
+ * drops it.
  */
 export const earlierAccepts = (
   context: AcceptContext,
@@ -378,13 +371,7 @@ export const earlierAccepts = (
     .map((file) => /accept-([0-9a-f]{40})\.json$/.exec(file)?.[1])
     .filter((other): other is string => other !== undefined && other !== head)
     .toSorted((a, b) => a.localeCompare(b))
-    .flatMap((other) =>
-      readAccepts(context, other).map((accept) =>
-        isFileChanged(context, accept.finding.file, {since: other, to: head}) ?
-          {...accept, isLocationChanged: true as const}
-        : accept
-      )
-    );
+    .flatMap((other) => readAccepts(context, other));
 };
 
 /**

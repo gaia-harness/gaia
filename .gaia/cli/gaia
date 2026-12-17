@@ -27698,6 +27698,12 @@ var recordFindingSchema = external_exports.strictObject({
   sibling: external_exports.boolean().optional(),
   summary: external_exports.string()
 });
+var recordLeftoverSchema = external_exports.strictObject({
+  class: external_exports.string(),
+  line: external_exports.number().int(),
+  path: external_exports.string(),
+  summary: external_exports.string()
+});
 var sha = external_exports.string().regex(/^[0-9a-f]{40}$/);
 var auditRecordSchema = external_exports.strictObject({
   /**
@@ -27723,6 +27729,8 @@ var auditRecordSchema = external_exports.strictObject({
   /** The non-security findings left standing; a security finding is never carried. */
   findings: external_exports.array(recordFindingSchema).optional(),
   head: sha,
+  /** The run's leftovers no finding raised; older records carry none. */
+  leftovers: external_exports.array(recordLeftoverSchema).optional(),
   pr: external_exports.number().int().positive(),
   /** A PR review covered the pull request up to `pr_reviewed_head`. */
   pr_reviewed: external_exports.boolean().optional(),
@@ -27745,6 +27753,15 @@ var auditRecordSchema = external_exports.strictObject({
   written_at: external_exports.iso.datetime()
 });
 var recordDirectory = (mainRoot) => path9.join(mainRoot, ".gaia/local/protected/audit");
+var recordedLeftovers = (leftovers) => {
+  const own2 = leftovers.filter((leftover) => leftover.severity === void 0).map(({ class: leftoverClass, line, path: file2, summary }) => ({
+    class: leftoverClass,
+    line,
+    path: file2,
+    summary
+  }));
+  return own2.length === 0 ? {} : { leftovers: own2 };
+};
 
 // src/audit/step-helpers.ts
 import path13 from "node:path";
@@ -28789,25 +28806,14 @@ var recordedImpacts = (context, head) => {
       ) ?? ""
     )
   );
-  return new Map(
-    parsed.success && parsed.data.pr === context.pr ? [
-      ...parsed.data.findings ?? [],
-      ...parsed.data.accepted ?? []
-    ].flatMap(
-      ({ failure_scenario, id }) => id === void 0 || !failure_scenario ? [] : [[id, failure_scenario]]
-    ) : []
-  );
+  const record2 = parsed.success && parsed.data.pr === context.pr ? parsed.data : void 0;
+  return ({ file: file2, id, summary }) => {
+    const scenario = (record2?.findings?.find(
+      (entry) => entry.id === id && entry.file === file2 && entry.summary === summary
+    ) ?? record2?.accepted?.find((entry) => entry.id === id))?.failure_scenario;
+    return scenario === "" ? void 0 : scenario;
+  };
 };
-var isFileChanged = (context, file2, { since, to }) => file2 !== "" && context.effects.run("git", [
-  "-C",
-  context.mainRoot,
-  "diff",
-  "--quiet",
-  since,
-  to,
-  "--",
-  `:(literal)${file2}`
-]).exitCode === 1;
 
 // src/audit/challenge.ts
 import path16 from "node:path";
@@ -29546,9 +29552,9 @@ var readAccepts = (context, head) => {
   if (!parsed.success || parsed.data.pr !== context.pr || parsed.data.head !== head) {
     return [];
   }
-  const impacts = recordedImpacts(context, head);
+  const impactOf = recordedImpacts(context, head);
   return parsed.data.accepted.map(({ finding, reason }) => {
-    const impact = impacts.get(finding.id);
+    const impact = impactOf(finding);
     return impact === void 0 ? { finding, reason } : { finding, impact, reason };
   });
 };
@@ -29591,11 +29597,7 @@ var earlierAccepts = (context, head) => {
     "accept-*.json"
   ]);
   if (listed.exitCode !== 0) return [];
-  return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap(
-    (other) => readAccepts(context, other).map(
-      (accept2) => isFileChanged(context, accept2.finding.file, { since: other, to: head }) ? { ...accept2, isLocationChanged: true } : accept2
-    )
-  );
+  return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap((other) => readAccepts(context, other));
 };
 var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecurity).map((accept2) => {
   const { finding, reason } = accept2;
@@ -29609,9 +29611,7 @@ var settlingAccepts = ({
   everyAccept = [],
   headAccepts = []
 }) => [
-  ...everyAccept.filter(
-    ({ finding, isLocationChanged }) => finding.isConflict !== true && isLocationChanged !== true
-  ),
+  ...everyAccept.filter(({ finding }) => finding.isConflict !== true),
   ...headAccepts.filter(({ finding }) => finding.isConflict === true)
 ];
 var settleAccepted = (accepts, findings, { note, outcome }) => {
@@ -32152,8 +32152,8 @@ var workingTreeId = (session, name) => {
   return written.stdout.trim();
 };
 var restoreFromTree = (session, tree, file2) => {
-  const isHeld = git(session.context, "cat-file", "-e", `${tree}:${file2}`).exitCode === 0;
-  const restored = isHeld ? git(
+  const isHeld2 = git(session.context, "cat-file", "-e", `${tree}:${file2}`).exitCode === 0;
+  const restored = isHeld2 ? git(
     session.context,
     "restore",
     `--source=${tree}`,
@@ -32171,7 +32171,7 @@ var restoreFromTree = (session, tree, file2) => {
       "an edit to revert could not be restored"
     );
   }
-  if (!isHeld) {
+  if (!isHeld2) {
     session.removedPaths ??= /* @__PURE__ */ new Set();
     session.removedPaths.add(file2);
   }
@@ -36657,6 +36657,7 @@ var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => 
   source: prior.id.slice(0, prior.id.lastIndexOf("#")),
   summary: prior.summary
 });
+var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
 var parkedRoute = (context) => parkedRecord(context)?.route;
 var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ?? []).filter(
   (prior) => prior.id !== void 0 && prior.file === PR_BODY_FILE
@@ -37440,6 +37441,21 @@ var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withL
 );
 
 // src/audit/prose-tier.ts
+var settleStandingPriors = (context, priors) => {
+  const accepts = settlingAccepts(context.state);
+  const standing = markRunSecurity(
+    standingPriorFindings(priors, context.state.findings),
+    runSecuritySet(context.state.findings)
+  ).filter(
+    (finding) => !finding.isSecurity && !isAcceptedFinding(accepts, finding)
+  );
+  const uncounted = [];
+  settleCarriedLeftovers(
+    { findings: uncounted, leftovers: context.state.leftovers },
+    standing,
+    { accepts, isAuthored: authoredLines(context) }
+  );
+};
 var runProseTier = async (context, steps = flowSteps) => {
   const plan = context.state.tier;
   if (plan?.tier !== "prose") throw new Error("the plan is not the prose tier");
@@ -37452,14 +37468,7 @@ var runProseTier = async (context, steps = flowSteps) => {
   context.state.reviewedHead = context.preAuditHead;
   await ciPath(flow);
   settleLeftovers(context);
-  settleCarriedLeftovers(
-    context.state,
-    standingPriorFindings(plan.priorFindings, context.state.findings),
-    {
-      accepts: settlingAccepts(context.state),
-      isAuthored: authoredLines(context)
-    }
-  );
+  settleStandingPriors(context, plan.priorFindings);
 };
 
 // src/audit/run-route.ts
@@ -37559,6 +37568,7 @@ var auditFlow = async (session) => {
           isLoop: state.route === "loop"
         }
       );
+      state.leftovers.push(...parkedLeftovers(parked));
       return;
     }
   }
@@ -38690,12 +38700,15 @@ var renderLeftovers = (entries) => {
 };
 
 // src/audit/comment-attention.ts
-var findingRow = (finding, tail, isFolded) => leadRowLines({
-  head: `- **${finding.severity}** ${codeSpan(rowLocation(finding).replaceAll(/\s+/g, " ").trim())}`,
-  isFolded,
-  summary: listText(finding.summary),
-  tail
-});
+var findingRow = (finding, tail, isFolded) => {
+  const severity = isCriticalOrMajor(finding) ? `**${finding.severity}** ` : "";
+  return leadRowLines({
+    head: `- ${severity}${codeSpan(rowLocation(finding).replaceAll(/\s+/g, " ").trim())}`,
+    isFolded,
+    summary: listText(finding.summary),
+    tail
+  });
+};
 var unfixedOutcomes = /* @__PURE__ */ new Set([
   "open",
   "polish",
@@ -38875,20 +38888,16 @@ var isShownOrGone = (summary, accept2) => summary.findings.some(
     (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
   ))
 );
-var isRaised = (summary, accept2, outcome) => summary.findings.some(
-  (finding) => finding.outcome === outcome && finding.file === accept2.finding.file && (finding.summary === accept2.finding.summary && (finding.file !== "" || finding.id === accept2.finding.id) || outcome === "refuted" && finding.id === acceptKey(accept2))
+var isFixed = (summary, accept2) => summary.findings.some(
+  (finding) => finding.outcome === "fixed" && finding.file === accept2.finding.file && finding.summary === accept2.finding.summary && (finding.file !== "" || finding.id === accept2.finding.id)
 );
 var severityRank2 = (accept2) => severities.indexOf(accept2.finding.severity);
 var standingAccepts = (summary) => {
-  const standing = [
-    ...summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary),
-    ...(summary.everyAccept ?? []).filter(
-      (accept2) => accept2.isLocationChanged === true && accept2.finding.isConflict !== true && isRaised(summary, accept2, "refuted")
-    )
-  ].filter((accept2) => !isRaised(summary, accept2, "fixed"));
+  const standing = (summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary)).filter((accept2) => !isFixed(summary, accept2));
   const byDefect = /* @__PURE__ */ new Map();
   for (const accept2 of standing) {
     const defect = `${accept2.finding.file}
+${accept2.finding.line ?? 0}
 ${accept2.finding.summary}`;
     const kept = byDefect.get(defect);
     if (kept === void 0 || severityRank2(accept2) < severityRank2(kept)) {
@@ -39845,6 +39854,7 @@ var publishVerdict = (context, summary) => {
       cost_usd: Number(totalCost(published).toFixed(2)),
       driver,
       head: published.head,
+      ...recordedLeftovers(published.leftovers),
       pr,
       reason,
       route: published.route,
@@ -53105,7 +53115,7 @@ var writeAttributionCache = (repoRoot, cache) => {
 };
 var prCacheKey = String;
 var resolutionCacheKey = (sha2, filePath, line) => `${sha2}:${filePath}:${line}`;
-var isValidCursor = (value) => isRecord3(value) && typeof value.pr_number === "number" && typeof value.path === "string" && typeof value.line === "number";
+var isValidCursor = (value) => isRecord3(value) && typeof value.pr_number === "number" && typeof value.path === "string" && typeof value.line === "number" && (value.written_at === void 0 || typeof value.written_at === "string");
 var cursorPath = (repoRoot) => path119.join(repoRoot, ...CACHE_DIR_SEGMENTS, CURSOR_FILE);
 var readCursor = (repoRoot) => {
   try {
@@ -53133,6 +53143,7 @@ var clearCursor = (repoRoot) => {
 };
 
 // src/residue/token.ts
+import { createHash as createHash7 } from "node:crypto";
 var TOKEN_PATTERN = /^[\w-]{1,512}$/;
 var base64UrlEncode = (raw) => Buffer.from(raw, "utf8").toString("base64").replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 var base64UrlDecode = (token) => {
@@ -53182,6 +53193,10 @@ var decodeToken = (token) => {
     value: { line: line.value, path: path171.value, pr_number: prNumber }
   };
 };
+var HOLD_TOKEN_PATTERN = /^[\da-f]{64}$/;
+var encodeHoldToken = (row) => createHash7("sha256").update(`${row.pr_number}
+${row.disposition}
+${row.raw_key}`).digest("hex");
 
 // src/residue/cursor-cmd.ts
 var HELP_TEXT27 = `Usage: gaia residue-cursor <advance|clear> [args]
@@ -53197,7 +53212,7 @@ var resolveRoot3 = (cwd) => {
     return cwd;
   }
 };
-var handleAdvance = (argv, repoRoot) => {
+var handleAdvance = (argv, repoRoot, now) => {
   let token;
   for (let index = 0; index < argv.length; index += 1) {
     if (argv[index] === "--token") {
@@ -53222,7 +53237,7 @@ var handleAdvance = (argv, repoRoot) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  writeCursor(repoRoot, decoded.value);
+  writeCursor(repoRoot, { ...decoded.value, written_at: now.toISOString() });
   return EXIT_CODES.OK;
 };
 var run33 = (argv, options = {}) => {
@@ -53232,7 +53247,9 @@ var run33 = (argv, options = {}) => {
     process.stdout.write(HELP_TEXT27);
     return sub === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
   }
-  if (sub === "advance") return handleAdvance(rest, repoRoot);
+  if (sub === "advance") {
+    return handleAdvance(rest, repoRoot, (options.now ?? (() => /* @__PURE__ */ new Date()))());
+  }
   if (sub === "clear") {
     clearCursor(repoRoot);
     return EXIT_CODES.OK;
@@ -53744,6 +53761,48 @@ var run34 = (argv, options = {}) => {
   return EXIT_CODES.OK;
 };
 
+// src/residue/candidate-order.ts
+var DAY_MS3 = 24 * 60 * 60 * 1e3;
+var AGE_THRESHOLD_DAYS = 30;
+var ageDays = (mergedAt, now) => Math.floor((now.getTime() - Date.parse(mergedAt)) / DAY_MS3);
+var isDue = (candidate2, now) => candidate2.disposition === "defer" || ageDays(candidate2.mergedAt, now) >= AGE_THRESHOLD_DAYS;
+var byMergeOrder = (a, b) => {
+  const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
+  if (byMergedAt !== 0) return byMergedAt;
+  if (a.prNumber !== b.prNumber) return a.prNumber - b.prNumber;
+  if (a.line !== b.line) return a.line - b.line;
+  if (a.path === b.path) return 0;
+  return a.path < b.path ? -1 : 1;
+};
+var orderCandidates = (open2, now) => open2.toSorted(
+  (a, b) => Number(isDue(b, now)) - Number(isDue(a, now)) || byMergeOrder(a, b)
+);
+var pastCursor = (ordered, cursor, now) => {
+  if (cursor === null) return ordered;
+  const cursorIndex = ordered.findIndex(
+    (candidate2) => candidate2.prNumber === cursor.pr_number && candidate2.path === cursor.path && candidate2.line === cursor.line
+  );
+  const atCursor = ordered[cursorIndex];
+  if (atCursor === void 0) return ordered;
+  const isCursorDue = isDue(atCursor, now);
+  const writtenAt = cursor.written_at === void 0 ? void 0 : new Date(cursor.written_at);
+  const cameDueSinceWritten = (candidate2) => writtenAt !== void 0 && !Number.isNaN(writtenAt.getTime()) && !isDue(candidate2, writtenAt);
+  return ordered.filter(
+    (candidate2, index) => index > cursorIndex || isDue(candidate2, now) !== isCursorDue || isCursorDue && cameDueSinceWritten(candidate2)
+  );
+};
+var tokenOf = (candidate2) => encodeToken({
+  line: candidate2.line,
+  path: candidate2.path,
+  pr_number: candidate2.prNumber
+});
+var holdTokenOf = (candidate2) => encodeHoldToken({
+  disposition: candidate2.disposition,
+  pr_number: candidate2.prNumber,
+  raw_key: candidate2.raw_key
+});
+var isHeld = (excluded, candidate2) => excluded.has(holdTokenOf(candidate2)) || excluded.has(tokenOf(candidate2));
+
 // src/residue/suppression.ts
 var bareMentionMatches = (body, candidate2) => new RegExp(
   String.raw`${escapeRegExp(candidate2.path)}:${candidate2.line}(?!\d)`
@@ -53769,10 +53828,6 @@ var evaluateIssueArms = (issues, candidate2) => {
 };
 
 // src/residue/compute-candidates.ts
-var DAY_MS3 = 24 * 60 * 60 * 1e3;
-var AGE_THRESHOLD_DAYS = 30;
-var ageDays = (mergedAt, now) => Math.floor((now.getTime() - Date.parse(mergedAt)) / DAY_MS3);
-var isDue = (candidate2, now) => candidate2.disposition === "defer" || ageDays(candidate2.mergedAt, now) >= AGE_THRESHOLD_DAYS;
 var collectAttributed = (prs) => {
   const malformed = [];
   const attributed = [];
@@ -53850,34 +53905,6 @@ var applyStoreSuppression = (survivors, args, resolveCached) => survivors.filter
   );
   return !verdict.suppressed;
 });
-var byMergeOrder = (a, b) => {
-  const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
-  if (byMergedAt !== 0) return byMergedAt;
-  if (a.prNumber !== b.prNumber) return a.prNumber - b.prNumber;
-  if (a.line !== b.line) return a.line - b.line;
-  if (a.path === b.path) return 0;
-  return a.path < b.path ? -1 : 1;
-};
-var orderCandidates = (open2, now) => open2.toSorted(
-  (a, b) => Number(isDue(b, now)) - Number(isDue(a, now)) || byMergeOrder(a, b)
-);
-var pastCursor = (ordered, cursor, now) => {
-  if (cursor === null) return ordered;
-  const cursorIndex = ordered.findIndex(
-    (candidate2) => candidate2.prNumber === cursor.pr_number && candidate2.path === cursor.path && candidate2.line === cursor.line
-  );
-  const atCursor = ordered[cursorIndex];
-  if (atCursor === void 0) return ordered;
-  const isCursorDue = isDue(atCursor, now);
-  return ordered.filter(
-    (candidate2, index) => index > cursorIndex || isDue(candidate2, now) !== isCursorDue
-  );
-};
-var tokenOf = (candidate2) => encodeToken({
-  line: candidate2.line,
-  path: candidate2.path,
-  pr_number: candidate2.prNumber
-});
 var buildEmittedCandidates = (batch, now, resolveCached) => batch.map((candidate2) => {
   const resolved = resolveCached({
     headSha: candidate2.headRefOid,
@@ -53892,6 +53919,7 @@ var buildEmittedCandidates = (batch, now, resolveCached) => batch.map((candidate
     disposition: candidate2.disposition,
     failure_mode: candidate2.failure_mode,
     head_sha: candidate2.headRefOid,
+    hold_token: holdTokenOf(candidate2),
     is_due: isDue(candidate2, now),
     line: candidate2.line,
     merged_at: candidate2.mergedAt,
@@ -53909,14 +53937,16 @@ var computeCandidates = (args) => {
   const resolveCached = makeResolveCached(args.resolve);
   const open2 = applyStoreSuppression(survivors, args, resolveCached);
   const excluded = args.excludeTokens ?? /* @__PURE__ */ new Set();
-  const remainingCount = open2.filter(
-    (candidate2) => !excluded.has(tokenOf(candidate2))
-  ).length;
+  const unheld = open2.filter((candidate2) => !isHeld(excluded, candidate2));
+  const remainingCount = unheld.length;
   const agedCandidateCount = open2.filter(
     (candidate2) => isDue(candidate2, args.now)
   ).length;
+  const unheldAgedCount = unheld.filter(
+    (candidate2) => isDue(candidate2, args.now)
+  ).length;
   const ordered = orderCandidates(open2, args.now);
-  const batch = pastCursor(ordered, args.cursor, args.now).filter((candidate2) => !excluded.has(tokenOf(candidate2))).slice(0, args.cap);
+  const batch = pastCursor(ordered, args.cursor, args.now).filter((candidate2) => !isHeld(excluded, candidate2)).slice(0, args.cap);
   const candidates = buildEmittedCandidates(batch, args.now, resolveCached);
   return {
     aged_candidate_count: agedCandidateCount,
@@ -53924,7 +53954,8 @@ var computeCandidates = (args) => {
     candidates,
     malformed,
     remaining_count: remainingCount,
-    total_keyed_count: totalKeyedCount
+    total_keyed_count: totalKeyedCount,
+    unheld_aged_count: unheldAgedCount
   };
 };
 
@@ -53943,9 +53974,10 @@ var HELP_TEXT29 = `Usage: gaia residue-tally [options]
                      (count_approximate: true).
 
   --exclude-token <token>
-                    Leave the candidate with this cursor_token out of the
-                     batch and remaining_count; aged_candidate_count still
-                     counts it. Repeatable: a sweep
+                    Leave the candidate with this hold_token out of the
+                     batch, remaining_count and unheld_aged_count;
+                     aged_candidate_count still counts it. A cursor_token
+                     holds every candidate on its coordinate. Repeatable: a sweep
                      passes every candidate it held this run, so none
                      refills a batch.
 
@@ -53974,8 +54006,8 @@ var parseArgs5 = (argv) => {
     } else if (token === "--exclude-token") {
       index += 1;
       const value = argv[index];
-      if (value === void 0 || !decodeToken(value).ok) {
-        return { error: "--exclude-token needs a cursor_token" };
+      if (value === void 0 || !(HOLD_TOKEN_PATTERN.test(value) || decodeToken(value).ok)) {
+        return { error: "--exclude-token needs a hold_token or a cursor_token" };
       }
       excludeTokens.add(value);
     } else {
@@ -54029,6 +54061,7 @@ var buildFailureEmit = (params) => ({
   schema: "v1",
   store_skipped: params.storeSkipped,
   total_keyed_count: params.totalKeyedCount,
+  unheld_aged_count: 0,
   window: params.window
 });
 var makeCachingResolve = (cache, provider) => (candidate2) => {
@@ -54179,6 +54212,7 @@ var run35 = (argv, options = {}) => {
     schema: "v1",
     store_skipped: storeSkipped,
     total_keyed_count: result.total_keyed_count,
+    unheld_aged_count: result.unheld_aged_count,
     window: windowEmit
   });
   return EXIT_CODES.OK;
@@ -61311,7 +61345,7 @@ var runPreflight2 = (workingDirectory) => {
 };
 
 // src/update/crossing-rekey.ts
-import { createHash as createHash7, randomBytes as randomBytes3 } from "node:crypto";
+import { createHash as createHash8, randomBytes as randomBytes3 } from "node:crypto";
 import {
   copyFileSync as copyFileSync2,
   lstatSync as lstatSync5,
@@ -61415,7 +61449,7 @@ var inspect = (root, tag) => {
     );
   }
   return {
-    digest: createHash7("sha256").update(manifest).digest("hex"),
+    digest: createHash8("sha256").update(manifest).digest("hex"),
     files,
     manifest,
     tag
@@ -62720,7 +62754,7 @@ import { realpathSync as realpathSync12 } from "node:fs";
 import path157 from "node:path";
 
 // src/update/regen-regions-scope.ts
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 import {
   chmodSync,
   copyFileSync as copyFileSync3,
@@ -62806,7 +62840,7 @@ var collectScopeDigests = (root, scopeDirs) => {
       }
       digests.set(repoRelative2, {
         content,
-        digest: createHash8("sha256").update(content).digest("hex"),
+        digest: createHash9("sha256").update(content).digest("hex"),
         kind: "file",
         mode: stat.mode
       });

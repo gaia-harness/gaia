@@ -39,7 +39,7 @@ import {resolveCitedLine, unresolvedResolver} from './resolve.js';
 import type {ResolveCandidate, ResolvedCandidate} from './resolve.js';
 import {readKeepWindowDays, readStore} from './store.js';
 import type {StoreSkip, SuppressionMode} from './store.js';
-import {decodeToken, encodeToken} from './token.js';
+import {decodeToken, encodeToken, HOLD_TOKEN_PATTERN} from './token.js';
 
 const HELP_TEXT = `Usage: gaia residue-tally [options]
 
@@ -55,9 +55,10 @@ const HELP_TEXT = `Usage: gaia residue-tally [options]
                      (count_approximate: true).
 
   --exclude-token <token>
-                    Leave the candidate with this cursor_token out of the
-                     batch and remaining_count; aged_candidate_count still
-                     counts it. Repeatable: a sweep
+                    Leave the candidate with this hold_token out of the
+                     batch, remaining_count and unheld_aged_count;
+                     aged_candidate_count still counts it. A cursor_token
+                     holds every candidate on its coordinate. Repeatable: a sweep
                      passes every candidate it held this run, so none
                      refills a batch.
 
@@ -105,8 +106,11 @@ const parseArgs = (
       index += 1;
       const value = argv[index];
 
-      if (value === undefined || !decodeToken(value).ok) {
-        return {error: '--exclude-token needs a cursor_token'};
+      if (
+        value === undefined ||
+        !(HOLD_TOKEN_PATTERN.test(value) || decodeToken(value).ok)
+      ) {
+        return {error: '--exclude-token needs a hold_token or a cursor_token'};
       }
 
       excludeTokens.add(value);
@@ -196,6 +200,7 @@ type EmitCursor = null | {
   path: string;
   pr_number: number;
   token: string;
+  written_at?: string;
 };
 
 const cursorForEmit = (cursor: null | ResidueCursor): EmitCursor =>
@@ -214,6 +219,7 @@ type TallyEmit = {
   schema: 'v1';
   store_skipped: StoreSkip[];
   total_keyed_count: number;
+  unheld_aged_count: number;
   window: WindowEmit;
 };
 
@@ -250,6 +256,7 @@ const buildFailureEmit = (params: {
   schema: 'v1',
   store_skipped: params.storeSkipped,
   total_keyed_count: params.totalKeyedCount,
+  unheld_aged_count: 0,
   window: params.window,
 });
 
@@ -465,6 +472,7 @@ export const run = (
     schema: 'v1',
     store_skipped: storeSkipped,
     total_keyed_count: result.total_keyed_count,
+    unheld_aged_count: result.unheld_aged_count,
     window: windowEmit,
   });
 

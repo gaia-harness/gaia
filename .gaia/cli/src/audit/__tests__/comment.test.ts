@@ -442,7 +442,7 @@ describe('renderComment', () => {
       })
     );
 
-    expect(text).toContain('- **Minor** `` docs/c`d.md:4 `` wording.\n');
+    expect(text).toContain('- `` docs/c`d.md:4 `` wording.\n');
   });
 
   test('with no sources read it says so', () => {

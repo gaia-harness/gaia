@@ -5,15 +5,47 @@
  * does), then the CI wait.
  */
 import {settlingAccepts} from './accept-settle.js';
+import {isAcceptedFinding} from './accept.js';
 import {authoredLines} from './authored-lines.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleCarriedLeftovers, settleLeftovers} from './leftover-settle.js';
 import {standingPriorFindings} from './parked-minors.js';
+import type {RecordFinding} from './record.js';
+import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {ciPath, proseCheck, reviewOnce} from './run.js';
 import type {Flow} from './run.js';
-import type {FlowContext} from './state.js';
+import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
+
+// No code review ran, so what the earlier run left in the code still stands
+// and keeps its row. It is not this run's finding: the record carries it
+// forward and the comment counts it as carried, so it never enters
+// `state.findings`. That is also why it skips `settleLeftovers`, which settles
+// and parks on `state.findings`: parking on a carried Critical or Major would
+// change the verdict a prose run reaches. What `settleLeftovers` does that
+// still applies is done here: a carried finding in a file this run's security
+// finding covers gets no public row, and one a person's accept settles gets no
+// row, since the comment lists that accept as kept on its own.
+const settleStandingPriors = (
+  context: FlowContext,
+  priors: readonly RecordFinding[]
+): void => {
+  const accepts = settlingAccepts(context.state);
+  const standing = markRunSecurity(
+    standingPriorFindings(priors, context.state.findings),
+    runSecuritySet(context.state.findings)
+  ).filter(
+    (finding) => !finding.isSecurity && !isAcceptedFinding(accepts, finding)
+  );
+  const uncounted: Finding[] = [];
+
+  settleCarriedLeftovers(
+    {findings: uncounted, leftovers: context.state.leftovers},
+    standing,
+    {accepts, isAuthored: authoredLines(context)}
+  );
+};
 
 /** Runs the prose tier the plan chose; returns on clean and throws to stop. */
 export const runProseTier = async (
@@ -35,17 +67,5 @@ export const runProseTier = async (
   context.state.reviewedHead = context.preAuditHead;
   await ciPath(flow);
   settleLeftovers(context);
-  // No code review ran, so what the earlier run left in the code still stands
-  // and keeps its row. An accept whose cited file changed settles it no more
-  // here than in a full run: the record cannot say whether the earlier run
-  // already judged it past that accept, so its row stays for triage, which
-  // errs toward a person seeing it again.
-  settleCarriedLeftovers(
-    context.state,
-    standingPriorFindings(plan.priorFindings, context.state.findings),
-    {
-      accepts: settlingAccepts(context.state),
-      isAuthored: authoredLines(context),
-    }
-  );
+  settleStandingPriors(context, plan.priorFindings);
 };
