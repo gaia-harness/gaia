@@ -338,8 +338,9 @@ export const runStagesAfterAcceptedPark = async (
     await finishFlow(flow);
   } finally {
     // No stage reliably raises the parked run's other leftovers or its
-    // description findings again, so they come from its record, less one this
-    // run raised itself. A stopped run's record feeds the next run too.
+    // description findings again, so they come from its record, less a leftover
+    // this run raised itself and a description finding whose id this run already
+    // holds. A stopped run's record feeds the next run too.
     const {state} = context;
 
     restoreLeftovers(state, parkedLeftovers(context));

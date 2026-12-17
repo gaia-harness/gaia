@@ -100,7 +100,7 @@ export const parkedLeftovers = (
 
 /**
  * Puts the leftovers an earlier run recorded back into `state`, less one this
- * run raised itself: no stage of the rerun reliably raises them again.
+ * run raised itself.
  */
 export const restoreLeftovers = (
   {leftovers}: Pick<FlowContext['state'], 'leftovers'>,
@@ -128,8 +128,8 @@ export const parkedRoute = (
 /**
  * The parked run's findings on the pull request's description, which
  * `parkedMinors` skips since no fix edits the description, but a person still
- * has to read: a rerun with no stage run keeps them under their recorded
- * outcome, an open one as `recorded`.
+ * has to read: the rerun after an accepted park, outside the full loop's stages,
+ * keeps them under their recorded outcome, an open one as `recorded`.
  */
 export const parkedDescriptionFindings = (context: ParkedContext): Finding[] =>
   (parkedRecord(context)?.findings ?? [])
