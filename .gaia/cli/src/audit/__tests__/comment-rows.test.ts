@@ -75,6 +75,24 @@ test('one defect accepted again on a later head at a moved line keeps one row, a
   expect(comment).not.toContain('`src/a.ts:40`');
 });
 
+test('a later head that accepts again only one of two such defects drops neither', () => {
+  const earlier = 'a'.repeat(40);
+  const comment = renderComment(
+    summary({
+      everyAccept: [
+        {...accepted(10, 'Major'), head: earlier},
+        {...accepted(50, 'Major'), head: earlier},
+        accepted(55, 'Critical'),
+      ],
+      headAccepts: [],
+      verdict: 'clean',
+    })
+  );
+
+  expect(comment).toContain('`src/a.ts:10` X races Y. Kept by decision');
+  expect(comment).toContain('`src/a.ts:55` X races Y. Kept by decision');
+});
+
 test('a new comment’s deferred span is read back as deferred', () => {
   const comment = renderComment(
     summary({

@@ -38895,24 +38895,23 @@ var isFixed = (summary, accept2) => summary.findings.some(
 );
 var severityRank2 = (accept2) => severities.indexOf(accept2.finding.severity);
 var defectKeys = (accepts) => {
-  const ranks = /* @__PURE__ */ new Map();
-  const counts = /* @__PURE__ */ new Map();
-  const byLine = accepts.toSorted(
-    (a, b) => (a.finding.line ?? 0) - (b.finding.line ?? 0)
-  );
-  for (const accept2 of byLine) {
-    const group = `${accept2.head ?? ""}
-${accept2.finding.file}
-${accept2.finding.summary}`;
-    const rank = counts.get(group) ?? 0;
-    counts.set(group, rank + 1);
-    ranks.set(accept2, rank);
+  const linesByHead = /* @__PURE__ */ new Map();
+  for (const { finding, head } of accepts) {
+    const group = `${finding.file}
+${finding.summary}`;
+    const heads = linesByHead.get(group) ?? /* @__PURE__ */ new Map();
+    const lines2 = heads.get(head ?? "") ?? /* @__PURE__ */ new Set();
+    lines2.add(finding.line ?? 0);
+    heads.set(head ?? "", lines2);
+    linesByHead.set(group, heads);
   }
-  return accepts.map(
-    (accept2) => `${accept2.finding.file}
-${accept2.finding.summary}
-${ranks.get(accept2) ?? 0}`
-  );
+  return accepts.map(({ finding }) => {
+    const group = `${finding.file}
+${finding.summary}`;
+    const heads = [...linesByHead.get(group)?.values() ?? []];
+    return heads.every((lines2) => lines2.size === 1) ? group : `${group}
+${finding.line ?? 0}`;
+  });
 };
 var standingAccepts = (summary) => {
   const standing = (summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary)).filter((accept2) => !isFixed(summary, accept2));

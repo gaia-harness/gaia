@@ -82,28 +82,32 @@ const isFixed = (summary: AuditSummary, accept: Acceptance): boolean =>
 const severityRank = (accept: Acceptance): number =>
   severities.indexOf(accept.finding.severity);
 
-// Which of a head's accepts on one file with one summary this is, counted
-// in line order, so the same defects accepted again on another head pair up
-// even after their lines moved, while two on one head stay apart.
+// The defect each accept stands for. Accepts on one file with one summary
+// merge across heads when every head holding one holds them at a single line,
+// so a defect accepted again after its line moved shows once; otherwise the
+// line keeps them apart, since pairing them would guess, and a guess can drop
+// a kept defect while a moved one listed twice drops nothing.
 const defectKeys = (accepts: readonly Acceptance[]): string[] => {
-  const ranks = new Map<Acceptance, number>();
-  const counts = new Map<string, number>();
-  const byLine = accepts.toSorted(
-    (a, b) => (a.finding.line ?? 0) - (b.finding.line ?? 0)
-  );
+  const linesByHead = new Map<string, Map<string, Set<number>>>();
 
-  for (const accept of byLine) {
-    const group = `${accept.head ?? ''}\n${accept.finding.file}\n${accept.finding.summary}`;
-    const rank = counts.get(group) ?? 0;
+  for (const {finding, head} of accepts) {
+    const group = `${finding.file}\n${finding.summary}`;
+    const heads = linesByHead.get(group) ?? new Map<string, Set<number>>();
+    const lines = heads.get(head ?? '') ?? new Set<number>();
 
-    counts.set(group, rank + 1);
-    ranks.set(accept, rank);
+    lines.add(finding.line ?? 0);
+    heads.set(head ?? '', lines);
+    linesByHead.set(group, heads);
   }
 
-  return accepts.map(
-    (accept) =>
-      `${accept.finding.file}\n${accept.finding.summary}\n${ranks.get(accept) ?? 0}`
-  );
+  return accepts.map(({finding}) => {
+    const group = `${finding.file}\n${finding.summary}`;
+    const heads = [...(linesByHead.get(group)?.values() ?? [])];
+
+    return heads.every((lines) => lines.size === 1) ? group : (
+        `${group}\n${finding.line ?? 0}`
+      );
+  });
 };
 
 // The accepts that may still stand in the code: every head's that settles
