@@ -51,9 +51,8 @@ const isAuthoredMinor = (
   !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
 
 /**
- * `isAuthored`, less the findings a person's accept settles
- * (`settlingAccepts`): an accepted one stays settled, never fixed, judged or
- * deferred again.
+ * `isAuthored`, less the findings a person's accept settles at this head
+ * (`settlingAccepts`), which are never fixed, judged or deferred again.
  */
 export const unacceptedAuthored =
   (

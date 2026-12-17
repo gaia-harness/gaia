@@ -152,9 +152,9 @@ export const auditFlow: AuditFlow = async (session) => {
       state.routeReason =
         'a person accepted every finding the last park stopped on';
       // The parked run's Minors are still in the code, so the clean record
-      // and comment keep them, less a deferred one a person accepted. No
-      // flow context exists without a brief; the record read takes only these
-      // fields.
+      // and comment keep them, less a deferred one a person's accept settles
+      // at this head. No flow context exists without a brief; the record read
+      // takes only these fields.
       const parked = {
         effects,
         mainRoot: options.mainRoot,

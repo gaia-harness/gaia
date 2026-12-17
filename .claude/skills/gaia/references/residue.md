@@ -160,7 +160,7 @@ Once `aged_candidate_count` is `0`, a `candidate_count` above `0` means newer re
   2. `{ label: "Stop here", description: "End the sweep and publish what this run recorded." }`
 - **Recommended:** mark the sweep option ` (Recommended)`.
 
-`<candidate_count>` is the batch size, smaller than the cap on the last batch. The question leads with the action and the count and never explains what the newer residue is; the link carries that. `Stop here`, anything typed into the built-in Other, or a declined or dismissed prompt ends the sweep. A `candidate_count` of `0`, or a batch holding nothing new to present, ends it with no question.
+`<candidate_count>` is the batch size, smaller than the cap on the last batch. The question leads with the action and the count and never explains what the newer residue is; the link carries that. `Stop here`, anything typed into the built-in Other, or a declined or dismissed prompt ends the sweep. A `candidate_count` of `0` ends it with no question.
 
 ### Between batches
 

@@ -7,7 +7,7 @@ import {emptyAuditState} from '../state.js';
 import {finding} from './comment-fixtures.js';
 
 // A requirement-conflict accept settles a finding only on the head it was
-// recorded on; on any later head the finding is judged again.
+// recorded on; on any later head the finding stands as if unaccepted.
 const CONFLICT: Acceptance = {
   finding: {
     file: 'src/a.ts',
