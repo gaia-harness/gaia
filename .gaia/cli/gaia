@@ -29597,9 +29597,7 @@ var earlierAccepts = (context, head) => {
     "accept-*.json"
   ]);
   if (listed.exitCode !== 0) return [];
-  return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap(
-    (other) => readAccepts(context, other).map((accept2) => ({ ...accept2, head: other }))
-  );
+  return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap((other) => readAccepts(context, other));
 };
 var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecurity).map((accept2) => {
   const { finding, reason } = accept2;
@@ -38894,31 +38892,14 @@ var isFixed = (summary, accept2) => summary.findings.some(
   (finding) => finding.outcome === "fixed" && finding.file === accept2.finding.file && finding.summary === accept2.finding.summary && (finding.file !== "" || finding.id === accept2.finding.id)
 );
 var severityRank2 = (accept2) => severities.indexOf(accept2.finding.severity);
-var defectKeys = (accepts) => {
-  const linesByHead = /* @__PURE__ */ new Map();
-  for (const { finding, head } of accepts) {
-    const group = `${finding.file}
-${finding.summary}`;
-    const heads = linesByHead.get(group) ?? /* @__PURE__ */ new Map();
-    const lines2 = heads.get(head ?? "") ?? /* @__PURE__ */ new Set();
-    lines2.add(finding.line ?? 0);
-    heads.set(head ?? "", lines2);
-    linesByHead.set(group, heads);
-  }
-  return accepts.map(({ finding }) => {
-    const group = `${finding.file}
-${finding.summary}`;
-    const heads = [...linesByHead.get(group)?.values() ?? []];
-    return heads.every((lines2) => lines2.size === 1) ? group : `${group}
+var defectKey = ({ finding }) => `${finding.file}
+${finding.summary}
 ${finding.line ?? 0}`;
-  });
-};
 var standingAccepts = (summary) => {
   const standing = (summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary)).filter((accept2) => !isFixed(summary, accept2));
-  const keys = defectKeys(standing);
   const byDefect = /* @__PURE__ */ new Map();
-  for (const [index, accept2] of standing.entries()) {
-    const defect = keys[index] ?? "";
+  for (const accept2 of standing) {
+    const defect = defectKey(accept2);
     const kept = byDefect.get(defect);
     if (kept === void 0 || severityRank2(accept2) < severityRank2(kept)) {
       byDefect.set(defect, accept2);

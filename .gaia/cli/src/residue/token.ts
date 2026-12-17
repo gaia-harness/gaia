@@ -7,7 +7,8 @@
  * matter how it is quoted. A token closed over `[A-Za-z0-9_-]` cannot carry a
  * metacharacter, a space, or a quote, and a minted one starts with a letter
  * (the base64url encoding of a leading pull request number digit is always M,
- * N, or O), never a dash, so it is the only argv-safe way to name a candidate.
+ * N, or O), never a dash, so it is an argv-safe way to name a candidate, as is
+ * the hex hold token below, which `residue-tally --exclude-token` takes.
  * `decodeToken` re-validates the decoded path and line through the same
  * validators the attribution grammar uses, so a hand-forged token is caught
  * here rather than trusted downstream.

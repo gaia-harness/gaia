@@ -82,48 +82,27 @@ const isFixed = (summary: AuditSummary, accept: Acceptance): boolean =>
 const severityRank = (accept: Acceptance): number =>
   severities.indexOf(accept.finding.severity);
 
-// The defect each accept stands for. Accepts on one file with one summary
-// merge across heads when every head holding one holds them at a single line,
-// so a defect accepted again after its line moved shows once; otherwise the
-// line keeps them apart, since pairing them would guess, and a guess can drop
-// a kept defect while a moved one listed twice drops nothing.
-const defectKeys = (accepts: readonly Acceptance[]): string[] => {
-  const linesByHead = new Map<string, Map<string, Set<number>>>();
-
-  for (const {finding, head} of accepts) {
-    const group = `${finding.file}\n${finding.summary}`;
-    const heads = linesByHead.get(group) ?? new Map<string, Set<number>>();
-    const lines = heads.get(head ?? '') ?? new Set<number>();
-
-    lines.add(finding.line ?? 0);
-    heads.set(head ?? '', lines);
-    linesByHead.set(group, heads);
-  }
-
-  return accepts.map(({finding}) => {
-    const group = `${finding.file}\n${finding.summary}`;
-    const heads = [...(linesByHead.get(group)?.values() ?? [])];
-
-    return heads.every((lines) => lines.size === 1) ? group : (
-        `${group}\n${finding.line ?? 0}`
-      );
-  });
-};
+// The defect each accept stands for: its file, summary and line. Nothing ties
+// an accept on one head to one on another, so accepts at different lines stay
+// apart: a defect whose line moved may list twice, which hides nothing, while
+// merging them could hide a second kept defect.
+const defectKey = ({finding}: Acceptance): string =>
+  `${finding.file}\n${finding.summary}\n${finding.line ?? 0}`;
 
 // The accepts that may still stand in the code: every head's that settles
 // (`settlingAccepts`), less one whose defect this run fixed. A defect accepted
-// on more than one head keeps its most severe accept, so it shows once.
+// at one line on more than one head keeps its most severe accept, so it shows
+// once.
 // A summary that carries neither set has only this head's `accepted`.
 const standingAccepts = (summary: AuditSummary): Acceptance[] => {
   const standing = (
     summary.everyAccept === undefined && summary.headAccepts === undefined ?
       summary.accepted
     : settlingAccepts(summary)).filter((accept) => !isFixed(summary, accept));
-  const keys = defectKeys(standing);
   const byDefect = new Map<string, Acceptance>();
 
-  for (const [index, accept] of standing.entries()) {
-    const defect = keys[index] ?? '';
+  for (const accept of standing) {
+    const defect = defectKey(accept);
     const kept = byDefect.get(defect);
 
     if (kept === undefined || severityRank(accept) < severityRank(kept)) {

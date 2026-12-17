@@ -19,14 +19,15 @@ import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 
 // No code review ran, so what the earlier run left in the code still stands
-// and keeps its row. It is not this run's finding: the record carries it
-// forward and the comment counts it as carried, so it never enters
-// `state.findings`. That is also why it skips `settleLeftovers`, which settles
-// and parks on `state.findings`: parking on a carried Critical or Major would
-// change the verdict a prose run reaches. What `settleLeftovers` does that
-// still applies is done here: a carried finding in a file this run's security
-// finding covers gets no public row, and one a person's accept settles gets no
-// row, since the comment lists that accept as kept on its own.
+// and keeps its row. The record carries it forward and the comment counts it
+// as carried, unless this run holds a security finding, when neither does. It
+// is not this run's finding, so it never enters `state.findings`; that is also
+// why it skips `settleLeftovers`, which settles and parks on `state.findings`:
+// parking on a carried Critical or Major would change the verdict a prose run
+// reaches. What `settleLeftovers` does that still applies is done here: a
+// carried finding in a file this run's security finding covers gets no public
+// row, and one a person's accept settles gets no row, since the comment lists
+// that accept as kept on its own.
 const settleStandingPriors = (
   context: FlowContext,
   priors: readonly RecordFinding[]
