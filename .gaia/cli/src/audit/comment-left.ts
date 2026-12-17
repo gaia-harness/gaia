@@ -67,40 +67,43 @@ const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
         ))
   );
 
-// Whether a finding of this run matches the accept at any severity: a raise
-// past the accepted severity no longer settles it, but it is the same defect.
+// Whether this run raised the accepted defect again, at any severity, with the
+// given outcome. Same file and summary only: a review can echo an accept's key
+// on another defect.
 const isRaised = (
   summary: AuditSummary,
-  accept: Acceptance,
-  outcome?: Finding['outcome']
+  {finding: accepted}: Acceptance,
+  outcome: Finding['outcome']
 ): boolean =>
   summary.findings.some(
     (finding) =>
-      (outcome === undefined || finding.outcome === outcome) &&
-      isAcceptedFinding([accept], {
-        ...finding,
-        severity: accept.finding.severity,
-      })
+      finding.outcome === outcome &&
+      finding.file === accepted.file &&
+      finding.summary === accepted.summary &&
+      (finding.file !== '' || finding.id === accepted.id)
   );
 
 const severityRank = (accept: Acceptance): number =>
   severities.indexOf(accept.finding.severity);
 
-// The accepts that may still stand in the code: every head's, as a rerun
-// carries them (a conflict accept from an earlier head settles nothing here),
-// less one whose cited file changed since its head unless this run raised it
-// again, and less one whose defect this run fixed. A defect accepted on more
-// than one head keeps its most severe accept, so it shows once. A summary that
-// carries neither set has only this head's `accepted`.
+// The accepts that may still stand in the code: every head's that settles
+// (`settlingAccepts`), plus one whose cited file changed since its head when
+// this run refuted the same defect on it as a ruling, less one whose defect
+// this run fixed. A defect accepted on more than one head keeps its most
+// severe accept, so it shows once. A summary that carries neither set has only
+// this head's `accepted`.
 const standingAccepts = (summary: AuditSummary): Acceptance[] => {
-  const standing = (
-    summary.everyAccept === undefined && summary.headAccepts === undefined ?
+  const standing = [
+    ...(summary.everyAccept === undefined && summary.headAccepts === undefined ?
       summary.accepted
-    : settlingAccepts(summary)).filter(
-    (accept) =>
-      (accept.isLocationChanged !== true || isRaised(summary, accept)) &&
-      !isRaised(summary, accept, 'fixed')
-  );
+    : settlingAccepts(summary)),
+    ...(summary.everyAccept ?? []).filter(
+      (accept) =>
+        accept.isLocationChanged === true &&
+        accept.finding.isConflict !== true &&
+        isRaised(summary, accept, 'refuted')
+    ),
+  ].filter((accept) => !isRaised(summary, accept, 'fixed'));
   const byDefect = new Map<string, Acceptance>();
 
   for (const accept of standing) {

@@ -1,8 +1,15 @@
 import {describe, expect, test} from 'vitest';
 import {recordedImpacts} from '../accept-history.js';
+import {settlingAccepts} from '../accept-settle.js';
 import type {Acceptance} from '../accept.js';
+import {acceptKey} from '../accept.js';
+import {descriptionSection} from '../comment-attention.js';
 import {renderComment} from '../comment.js';
-import {isKeptDeferred, isParkedLoop} from '../parked-minors.js';
+import {
+  isKeptDeferred,
+  parkedDescriptionFindings,
+  parkedRoute,
+} from '../parked-minors.js';
 import {publishVerdict} from '../publish.js';
 import {finding, summary} from './comment-fixtures.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -122,6 +129,16 @@ describe('an accept whose cited file changed since its head', () => {
       )
     ).toBe(true);
   });
+
+  test('leaves that deferred finding a keyed row and no kept row', () => {
+    const comment = clean(
+      [moved],
+      [raised({outcome: 'deferred', severity: 'Minor'})]
+    );
+
+    expect(comment).toContain('class=audit-deferred');
+    expect(comment).not.toContain('Kept by decision');
+  });
 });
 
 describe('a clean run’s finding on the pull request description', () => {
@@ -159,9 +176,9 @@ describe('the clean record a person’s accepts ended', () => {
 
 describe('the parked run’s flow', () => {
   test.each([
-    ['loop', true],
-    ['default', false],
-  ] as const)('a record routed %s reads as loop: %s', (route, isLoop) => {
+    ['loop', 'loop'],
+    ['default', 'default'],
+  ] as const)('a record routed %s reads back as %s', (route, expected) => {
     const effects = publishedRecord({verdict: 'parked'});
 
     effects.files.set(
@@ -173,7 +190,92 @@ describe('the parked run’s flow', () => {
     );
 
     expect(
-      isParkedLoop({effects, mainRoot: '/main', pr: 12, preAuditHead: HEAD})
-    ).toBe(isLoop);
+      parkedRoute({effects, mainRoot: '/main', pr: 12, preAuditHead: HEAD})
+    ).toBe(expected);
+  });
+});
+
+describe('a review that echoes an accept’s key on another defect', () => {
+  test('fixing that defect leaves the accepted one’s kept row', () => {
+    const scoped = {
+      ...MAJOR,
+      finding: {...MAJOR.finding, isScopeExceeded: true},
+    };
+
+    expect(
+      clean(
+        [scoped],
+        [
+          raised({
+            id: acceptKey(scoped) ?? '',
+            outcome: 'fixed',
+            severity: 'Critical',
+            summary: 'Z leaks.',
+          }),
+        ]
+      )
+    ).toContain('X races Y. Kept by decision');
+  });
+});
+
+describe('an accept whose cited file changed, as a settling accept', () => {
+  test('settles nothing, so the run judges the finding again', () => {
+    expect(
+      settlingAccepts({
+        everyAccept: [{...MAJOR, isLocationChanged: true}],
+        headAccepts: [],
+      })
+    ).toEqual([]);
+  });
+});
+
+describe('a description finding a narrow run carried', () => {
+  test('is listed with this run’s own', () => {
+    expect(
+      descriptionSection(summary({verdict: 'clean'}), [
+        {
+          file: 'PR body',
+          id: 'review#4',
+          outcome: 'recorded',
+          severity: 'Major',
+          summary: 'The body claims a compatible migration.',
+        },
+      ]).join('\n')
+    ).toContain('The body claims a compatible migration.');
+  });
+});
+
+describe('the parked run’s description findings', () => {
+  test('come back under their recorded outcome', () => {
+    const effects = publishedRecord({verdict: 'parked'});
+    const record = JSON.parse(effects.files.get(RECORD) ?? '{}') as {
+      findings?: unknown[];
+    };
+
+    effects.files.set(
+      RECORD,
+      JSON.stringify({
+        ...record,
+        findings: [
+          ...(record.findings ?? []),
+          {
+            file: 'PR body',
+            id: 'review#4',
+            outcome: 'recorded',
+            severity: 'Major',
+            summary: 'The body claims a compatible migration.',
+          },
+        ],
+      })
+    );
+
+    expect(
+      parkedDescriptionFindings({
+        effects,
+        mainRoot: '/main',
+        pr: 12,
+        preAuditHead: HEAD,
+      })
+    ).toMatchObject([{file: 'PR body', id: 'review#4', outcome: 'recorded'}]);
   });
 });

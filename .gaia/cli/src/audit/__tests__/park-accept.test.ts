@@ -1181,6 +1181,52 @@ describe('accepts', () => {
     ]);
   });
 
+  test.each([
+    ['loop', 'loop'],
+    ['default', 'none'],
+  ] as const)(
+    'a rerun on the accepted head of a %s park records route %s',
+    async (parkedRoute, route) => {
+      const effects = published(parked);
+      const recordFile = `${RECORDS}/record-${HEAD}.json`;
+
+      effects.files.set(
+        recordFile,
+        JSON.stringify({
+          ...(JSON.parse(effects.files.get(recordFile) ?? '{}') as object),
+          route: parkedRoute,
+        })
+      );
+      seedAccepts(effects, HEAD, [1, 2]);
+
+      const state = emptyAuditState();
+
+      await auditFlow({
+        call: () => {
+          throw new Error('no model call may run');
+        },
+        effects,
+        options: {
+          isSpecialist: false,
+          mainRoot: '/main',
+          pr: 12,
+          root: '/main/.claude/worktrees/x',
+        },
+        preflight: {
+          auditFolder: FOLDER,
+          base: BASE,
+          isEndedByAccept: true,
+          machineryRoot: '/machinery',
+          preAuditHead: HEAD,
+          runFolder: '/main/.gaia/local/runs/feat/x',
+        },
+        state,
+      } as unknown as Parameters<typeof auditFlow>[0]);
+
+      expect(state.route).toBe(route);
+    }
+  );
+
   test('a rerun on the accepted head keeps a recorded Minor a person accepted', async () => {
     const effects = published(parked);
     const recordFile = `${RECORDS}/record-${HEAD}.json`;

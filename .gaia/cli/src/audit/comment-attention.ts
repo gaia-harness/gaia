@@ -14,12 +14,13 @@ import {
 } from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './leftover-settle.js';
+import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 
 /** One finding's row in the comment's lists, ending in `tail`. */
 const findingRow = (
-  finding: Finding,
+  finding: Pick<Finding, 'file' | 'line' | 'severity' | 'summary'>,
   tail: string,
   isFolded: boolean
 ): string[] =>
@@ -108,14 +109,20 @@ export const unfixedSection = (
  * A clean run's findings on the pull request's description. No fix stage edits
  * it and the merge leaves them in no code, so the left list skips them, but a
  * person still has to read them before the description becomes the squash
- * message.
+ * message. `carried` holds the ones a narrow run carried from an earlier run.
  */
-export const descriptionSection = (summary: AuditSummary): string[] => {
-  const rows = summary.findings
+export const descriptionSection = (
+  summary: AuditSummary,
+  carried: readonly RecordFinding[]
+): string[] => {
+  const rows = [
+    ...summary.findings.filter((finding) => !finding.isSecurity),
+    ...carried,
+  ]
     .filter(
       (finding) =>
-        !finding.isSecurity &&
         finding.file === PR_BODY_FILE &&
+        finding.outcome !== undefined &&
         unfixedOutcomes.has(finding.outcome)
     )
     .flatMap((finding) => findingRow(finding, '', true));

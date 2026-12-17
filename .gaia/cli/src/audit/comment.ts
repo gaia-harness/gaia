@@ -239,7 +239,7 @@ export const renderComment = (
     '',
     ...block(underHeading),
     ...(isClean ?
-      descriptionSection(summary)
+      descriptionSection(summary, carriedFindings(summary))
     : [
         ...blockingQuestionsSection(summary),
         ...unfixedSection(summary, quoted),

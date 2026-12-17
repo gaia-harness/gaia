@@ -71,8 +71,8 @@ export type Acceptance = {
   impact?: string;
   /**
    * Recorded on an earlier head, and the file it cites changed since: the
-   * finding may be gone, so the summary comment no longer lists it unless a
-   * run raises it again.
+   * finding may be gone, so the accept settles nothing and stays only a
+   * ruling, listed again only when a run refutes the same defect on it.
    */
   isLocationChanged?: true;
   reason: string;

@@ -21,7 +21,12 @@ import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
 import {settleCarriedLeftovers} from './leftover-settle.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from './loop-flow.js';
-import {isKeptDeferred, isParkedLoop, parkedMinors} from './parked-minors.js';
+import {
+  isKeptDeferred,
+  parkedDescriptionFindings,
+  parkedMinors,
+  parkedRoute,
+} from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
 import {runRoute} from './run-route.js';
 import {runFlow, runStagesAfterAcceptedPark} from './run.js';
@@ -168,16 +173,22 @@ export const auditFlow: AuditFlow = async (session) => {
 
       const carried = parkedMinors(parked, {isOutcomeKept: true});
 
-      state.findings.push(...carried.filter(isKeptDeferred(state)));
+      // A parked full loop's Minors settle by the loop rubric; the route goes
+      // into the record this run writes, so a retry after a failed publish
+      // reads it back.
+      if (parkedRoute(parked) === 'loop') state.route = 'loop';
+
+      state.findings.push(
+        ...carried.filter(isKeptDeferred(state)),
+        ...parkedDescriptionFindings(parked)
+      );
       settleCarriedLeftovers(
         state,
         carried.filter((finding) => finding.outcome !== 'deferred'),
         {
           accepts: settlingAccepts(state),
           isAuthored: authoredLines({...roots, state}),
-          // The parked run's flow, not this rerun's flag, decides how its
-          // Minors settle.
-          isLoop: isParkedLoop(parked),
+          isLoop: state.route === 'loop',
         }
       );
 
