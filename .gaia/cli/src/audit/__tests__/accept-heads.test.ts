@@ -243,6 +243,77 @@ describe('a clean run’s finding on the pull request description', () => {
     expect(comment).not.toContain('Kept by decision');
   });
 
+  test('one this run raised above the accepted severity is listed once', () => {
+    const comment = clean(
+      [
+        {
+          finding: {
+            file: 'PR body',
+            id: 'pr-review#2',
+            isSecurity: false,
+            number: 1,
+            severity: 'Major',
+            summary: 'The body claims X.',
+          },
+          reason: 'by design',
+        },
+      ],
+      [
+        finding({
+          file: 'PR body',
+          id: 'pr-review#7',
+          outcome: 'recorded',
+          severity: 'Critical',
+          summary: 'The body claims X.',
+        }),
+      ]
+    );
+
+    expect(comment).not.toContain('Kept by decision');
+  });
+
+  test('one a narrow run carried under the accept’s echoed key is listed once', () => {
+    const accepted: Acceptance = {
+      finding: {
+        file: 'PR body',
+        id: 'pr-review#2',
+        isScopeExceeded: true,
+        isSecurity: false,
+        number: 1,
+        severity: 'Major',
+        summary: 'The body claims X.',
+      },
+      reason: 'by design',
+    };
+    const comment = renderComment(
+      summary({
+        everyAccept: [accepted],
+        findings: [],
+        headAccepts: [],
+        tier: {
+          ancestor: 'c'.repeat(40),
+          isSpecialistSeed: false,
+          paths: ['wiki/A.md'],
+          priorFindings: [
+            {
+              file: 'PR body',
+              id: acceptKey(accepted) ?? '',
+              outcome: 'scope-exceeded',
+              severity: 'Major',
+              summary: 'The body still claims X.',
+            },
+          ],
+          reason: 'prose only',
+          tier: 'prose',
+        },
+        verdict: 'clean',
+      })
+    );
+
+    expect(comment).toContain('The body still claims X.');
+    expect(comment).not.toContain('Kept by decision');
+  });
+
   test('one a person accepted that this run did not raise keeps its kept row', () => {
     expect(
       clean([

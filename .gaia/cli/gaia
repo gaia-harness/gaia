@@ -38898,10 +38898,9 @@ ${accept2.finding.summary}`;
   return [...byDefect.values()];
 };
 var isListedDescription = (summary, accept2) => summary.verdict === "clean" && descriptionFindings(summary, carriedFindings2(summary)).some(
-  (finding) => (
-    // This run's own may carry the accept's echoed key under a new summary.
-    "failureScenario" in finding ? isAcceptedFinding([accept2], finding) : finding.file === accept2.finding.file && finding.summary === accept2.finding.summary
-  )
+  // The same defect at any severity, or one a review raised under the
+  // accept's echoed key with a new summary.
+  (finding) => finding.file === accept2.finding.file && (finding.summary === accept2.finding.summary || finding.id === acceptKey(accept2))
 );
 var keptRows = (summary) => [
   ...summary.leftovers.filter((entry) => !isTriagedTag(entry.tag)).map(leftoverRow),

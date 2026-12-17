@@ -128,12 +128,13 @@ const isListedDescription = (
   accept: Acceptance
 ): boolean =>
   summary.verdict === 'clean' &&
-  descriptionFindings(summary, carriedFindings(summary)).some((finding) =>
-    // This run's own may carry the accept's echoed key under a new summary.
-    'failureScenario' in finding ?
-      isAcceptedFinding([accept], finding)
-    : finding.file === accept.finding.file &&
-      finding.summary === accept.finding.summary
+  descriptionFindings(summary, carriedFindings(summary)).some(
+    // The same defect at any severity, or one a review raised under the
+    // accept's echoed key with a new summary.
+    (finding) =>
+      finding.file === accept.finding.file &&
+      (finding.summary === accept.finding.summary ||
+        finding.id === acceptKey(accept))
   );
 
 const keptRows = (summary: AuditSummary): LeftRow[] => [
