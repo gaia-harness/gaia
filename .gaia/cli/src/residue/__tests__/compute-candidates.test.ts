@@ -376,6 +376,30 @@ describe('computeCandidates, counts, ordering, and cursor', () => {
     }
   );
 
+  test('a deferred candidate due today is emitted before an older accepted one not yet due', () => {
+    const result = computeCandidates({
+      ...baseArgs,
+      cap: 1,
+      now: new Date('2026-03-01T00:00:00Z'),
+      prs: [
+        pr({
+          entries: [entry({key: {path: 'app/older.ts'}})],
+          mergedAt: '2026-02-20T00:00:00Z',
+          number: 1,
+        }),
+        pr({
+          entries: [entry({disposition: 'defer', key: {path: 'app/new.ts'}})],
+          mergedAt: '2026-03-01T00:00:00Z',
+          number: 2,
+        }),
+      ],
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/new.ts',
+    ]);
+  });
+
   test('every emitted candidate carries a cursor_token that round-trips to its own coordinate', () => {
     const prs = [
       pr({

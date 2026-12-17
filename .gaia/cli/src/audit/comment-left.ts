@@ -17,6 +17,7 @@ import {rowLocation} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import {isTriagedTag, REASON_TAGS} from './reason-tags.js';
 import type {RecordFinding} from './record.js';
+import {isStandingSecurity} from './security-record.js';
 
 const LEFT_HEADING = 'Left in the code after merge:';
 
@@ -81,14 +82,17 @@ export const leftSection = (
   const hasTriageRow =
     deferred.length > 0 ||
     summary.leftovers.some((entry) => isTriagedTag(entry.tag));
-  const isEmpty = kept.length === 0 && !hasTriageRow;
+  const hasRows = kept.length > 0 || hasTriageRow;
+  // A security finding still in the code is listed only as a count, outside
+  // this list, but the list may not then say nothing is left.
+  const hasSecurityLeft =
+    summary.accepted.some(({finding}) => finding.isSecurity) ||
+    summary.findings.some(isStandingSecurity);
 
   return [
-    ...(isEmpty ?
-      summary.verdict === 'clean' ?
-        [NOTHING_LEFT, '']
-      : []
-    : [LEFT_HEADING, '']),
+    ...(hasRows ? [LEFT_HEADING, '']
+    : summary.verdict === 'clean' && !hasSecurityLeft ? [NOTHING_LEFT, '']
+    : []),
     ...kept,
     ...deferred,
     renderLeftovers(summary.leftovers),

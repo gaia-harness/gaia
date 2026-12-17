@@ -28466,7 +28466,6 @@ var callModel = async (context, spec) => {
     label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : "default"),
     sessionId: output2.session_id ?? "",
-    startedAtMs: started,
     step: spec.step,
     usageByModel: usageBuckets(output2.modelUsage),
     wallSeconds: Math.round((effects.now().getTime() - started) / 1e3)
@@ -38661,9 +38660,10 @@ var leftSection = (summary, carried) => {
   const kept = keptRows(summary).flatMap(leftRowLines);
   const deferred = deferredSection(summary.findings, carried);
   const hasTriageRow = deferred.length > 0 || summary.leftovers.some((entry) => isTriagedTag(entry.tag));
-  const isEmpty = kept.length === 0 && !hasTriageRow;
+  const hasRows = kept.length > 0 || hasTriageRow;
+  const hasSecurityLeft = summary.accepted.some(({ finding }) => finding.isSecurity) || summary.findings.some(isStandingSecurity);
   return [
-    ...isEmpty ? summary.verdict === "clean" ? [NOTHING_LEFT, ""] : [] : [LEFT_HEADING, ""],
+    ...hasRows ? [LEFT_HEADING, ""] : summary.verdict === "clean" && !hasSecurityLeft ? [NOTHING_LEFT, ""] : [],
     ...kept,
     ...deferred,
     renderLeftovers(summary.leftovers),
@@ -53612,7 +53612,9 @@ var applyStoreSuppression = (survivors, args, resolveCached) => survivors.filter
   );
   return !verdict.suppressed;
 });
-var orderCandidates = (open2) => open2.toSorted((a, b) => {
+var orderCandidates = (open2, now) => open2.toSorted((a, b) => {
+  const byDue = Number(isDue(b, now)) - Number(isDue(a, now));
+  if (byDue !== 0) return byDue;
   const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
   if (byMergedAt !== 0) return byMergedAt;
   const byPr = a.prNumber - b.prNumber;
@@ -53662,7 +53664,7 @@ var computeCandidates = (args) => {
   const agedCandidateCount = open2.filter(
     (candidate2) => isDue(candidate2, args.now)
   ).length;
-  const ordered = orderCandidates(open2);
+  const ordered = orderCandidates(open2, args.now);
   const startIndex = skipPastCursor(ordered, args.cursor);
   const batch = ordered.slice(startIndex, startIndex + args.cap);
   const candidates = buildEmittedCandidates(batch, args.now, resolveCached);

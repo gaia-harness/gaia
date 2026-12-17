@@ -171,6 +171,35 @@ describe('the closing residue step', () => {
     expect(comment).not.toContain(RESIDUE_NEXT_STEP);
   });
 
+  test.each([
+    [
+      'a kept security finding',
+      {
+        accepted: [
+          {
+            finding: {
+              file: 'src/a.ts',
+              id: 'review#9',
+              isSecurity: true,
+              number: 1,
+              severity: 'Major' as const,
+              summary: 'secret',
+            },
+            reason: 'by design',
+          },
+        ],
+      },
+    ],
+    [
+      'an unfixed diverted security finding',
+      {findings: [finding({isSecurity: true, outcome: 'recorded'})]},
+    ],
+  ])('a clean run with %s never says nothing is left', (_kind, overrides) => {
+    expect(renderComment(summary(overrides))).not.toContain(
+      'Nothing is left in the code after merge.'
+    );
+  });
+
   test('is absent when nothing is left', () => {
     expect(renderComment(summary({}))).not.toContain(RESIDUE_NEXT_STEP);
   });

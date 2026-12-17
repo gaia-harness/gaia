@@ -105,7 +105,7 @@ export type AuditSummary = {
   wallSeconds: number;
 };
 
-/** The step a finding came from, named as the cost table names it. */
+/** The step a finding came from, as a finding line's `source` field names it. */
 const sourceLabel = (source: string): string => {
   if (source.includes('fix-review')) return 'Fix review';
   if (source === 'pr-review') return 'PR review';

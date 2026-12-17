@@ -234,8 +234,17 @@ const applyStoreSuppression = (
   });
 
 // Step 6: total, stable order; skip past the cursor; slice to the cap.
-const orderCandidates = (open: readonly OpenCandidate[]): OpenCandidate[] =>
+// Due candidates come first, so the sweep's required batches hold only them
+// until none is left; within each group, oldest merge first.
+const orderCandidates = (
+  open: readonly OpenCandidate[],
+  now: Date
+): OpenCandidate[] =>
   open.toSorted((a, b) => {
+    const byDue = Number(isDue(b, now)) - Number(isDue(a, now));
+
+    if (byDue !== 0) return byDue;
+
     const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
 
     if (byMergedAt !== 0) return byMergedAt;
@@ -312,7 +321,7 @@ export const computeCandidates = (
     isDue(candidate, args.now)
   ).length;
 
-  const ordered = orderCandidates(open);
+  const ordered = orderCandidates(open, args.now);
   const startIndex = skipPastCursor(ordered, args.cursor);
   const batch = ordered.slice(startIndex, startIndex + args.cap);
   const candidates = buildEmittedCandidates(batch, args.now, resolveCached);

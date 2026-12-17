@@ -29,7 +29,7 @@ export type CallSpec = {
   jsonSchema?: object;
   /** The log label: review, distiller, fixer, ... */
   kind: string;
-  /** The step's display name in the comment's cost table. */
+  /** The step's display name, as the progress status shows it. */
   label: string;
   model?: string;
   prompt: string;
@@ -307,7 +307,6 @@ export const callModel = async (
     label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : 'default'),
     sessionId: output.session_id ?? '',
-    startedAtMs: started,
     step: spec.step,
     usageByModel: usageBuckets(output.modelUsage),
     wallSeconds: Math.round((effects.now().getTime() - started) / 1000),

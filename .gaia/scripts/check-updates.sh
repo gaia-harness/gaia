@@ -491,8 +491,8 @@ esac
 # do head-object resolution, which costs 8.6-15.5s per
 # fetch and grows the object store from 7.4MB to 66MB over fourteen fetches;
 # a refresher that resolves is the failure this flag exists to prevent. It
-# emits `aged_candidate_count` (survivors whose age_days >= 30, computed over
-# the full post-suppression population before the cap) and a `gh_ok` flag.
+# emits `aged_candidate_count` (survivors that are due: a `defer` one at once,
+# any other once age_days >= 30, computed over the full post-suppression population before the cap) and a `gh_ok` flag.
 # On a gh/network failure it exits 0 emitting aged_candidate_count 0 and
 # gh_ok false, so this consumer honors gh_ok and keeps the previous cached
 # count rather than resetting the nudge to 0. `count_approximate` is always

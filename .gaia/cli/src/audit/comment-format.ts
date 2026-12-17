@@ -39,7 +39,6 @@ export const cell = (text: string): string =>
     .replaceAll(/\s+/g, ' ')
     .trim();
 
-/** Text safe inside one list item: no pipe escape, which a code span would show. */
 /**
  * A finding's `path:line` as the comment's rows show it; a finding with no
  * file or line reads `-:0`, as its leftover row does.
@@ -49,6 +48,7 @@ export const rowLocation = ({
   line,
 }: Pick<Finding, 'file' | 'line'>): string => `${file || '-'}:${line ?? 0}`;
 
+/** Text safe inside one list item: no pipe escape, which a code span would show. */
 export const listText = (text: string): string =>
   defuseMarkup(text).replaceAll(/\s+/g, ' ').trim();
 
