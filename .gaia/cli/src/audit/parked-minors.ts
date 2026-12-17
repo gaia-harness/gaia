@@ -135,9 +135,9 @@ export const parkedDescriptionFindings = (context: ParkedContext): Finding[] =>
 
 /**
  * The Minors the parked run left at this head, from its record, as this run's:
- * the rerun starts at the PR review, so nothing else raises them again. One a
- * fix round takes again reads as open, unless `isOutcomeKept`: a rerun with
- * no fix round lists each under the outcome its record gave it.
+ * the rerun starts at the PR review, so nothing else raises them again. In the
+ * full loop one a fix round takes again reads as open; every other rerun
+ * passes `isOutcomeKept` and keeps the outcome the record gave.
  */
 export const parkedMinors = (
   context: ParkedContext,
@@ -232,19 +232,44 @@ const isLineKept = (
   git(context, 'diff', '--quiet', since, to, '--', `:(literal)${file}`)
     .exitCode === 0;
 
+// Whether a fix of this run already took it and left it: abandoned, declined or
+// disputed by its fixer, or past its scope budget.
+const isTriedMinor = (finding: Finding): boolean =>
+  !isCriticalOrMajor(finding) &&
+  (finding.outcome === 'scope-exceeded' ||
+    thisRunNotes(finding).some(
+      (note) => isAbandonedFixNote(note) || isFixerNote(note)
+    ));
+
+// Whether a fix round takes `raised` and will not take `prior`. Outside the full
+// loop a deferred one stays deferred, and one this run tried keeps its entry.
+const isRaiseTaken = (
+  context: FlowContext,
+  {prior, raised}: {prior: Finding; raised: Finding}
+): boolean => {
+  if (!isFixableMinor(context, raised)) return false;
+
+  if (context.loop !== undefined) return !isFixableMinor(context, prior);
+
+  return (
+    prior.outcome !== 'deferred' &&
+    !isTriedMinor(prior) &&
+    (prior.outcome !== 'open' || !isFixableMinor(context, prior))
+  );
+};
+
 // Settles one raise of `prior` and returns the finding the caller drops. A
-// carried one no fix round takes, such as a prose-check one, open or deferred,
-// gives way to a raise a round takes, so the defect is fixed in this run; a
-// deferred one a round takes is settled again with it; any other absorbs the
-// raise and stays the one entry tracking the defect.
+// carried one no fix round takes gives way to a raise a round takes, so the
+// defect is fixed in this run; a deferred one a round takes is settled again
+// with it; any other absorbs the raise and stays the one entry tracking the
+// defect.
 const foldOne = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
 ): Finding => {
   const isDeferred = prior.outcome === 'deferred';
-  const isPriorTaken = isLoopAuthoredMinor(context, prior);
 
-  if (!isPriorTaken && isLoopAuthoredMinor(context, raised)) {
+  if (isRaiseTaken(context, {prior, raised})) {
     raised.notes.push(
       `raises again ${prior.id}, ${isDeferred ? 'deferred' : 'left standing'} in an earlier run`
     );
@@ -252,7 +277,9 @@ const foldOne = (
     return prior;
   }
 
-  if (isDeferred && isPriorTaken) settleDeferredAgain(prior);
+  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
+    settleDeferredAgain(prior);
+  }
 
   prior.notes.push(`raised again as ${raised.id}`);
 
@@ -339,15 +366,6 @@ export const dropReRaised = (
 
   return isKept;
 };
-
-// Whether a fix of this run already took it and left it: abandoned, declined by
-// its fixer, or past its scope budget.
-const isTriedMinor = (finding: Finding): boolean =>
-  !isCriticalOrMajor(finding) &&
-  (finding.outcome === 'scope-exceeded' ||
-    thisRunNotes(finding).some(
-      (note) => isAbandonedFixNote(note) || isFixerNote(note)
-    ));
 
 /**
  * A review's `found` outside the full loop, less each Minor that raises again

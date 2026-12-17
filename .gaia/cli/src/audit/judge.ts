@@ -1,3 +1,8 @@
+/**
+ * The judge: one fresh read-only call on a Critical or Major still standing
+ * at the audit's bound, or on a requirement conflict the challenge step met.
+ * It refutes, redirects or parks; it never accepts.
+ */
 import {z} from 'zod';
 import {settleAcceptedConflicts} from './accept-settle.js';
 import {citedFileLines} from './challenge-verdict.js';
@@ -9,11 +14,6 @@ import {
 } from './challenge.js';
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
-/**
- * The judge: one fresh read-only call on a Critical or Major still standing
- * at the audit's bound, or on a requirement conflict the challenge step met.
- * It refutes, redirects or parks; it never accepts.
- */
 import {redirectFinding} from './direction-check.js';
 import {threatModelFile} from './machinery.js';
 import {AuditStop, readPrompt} from './model.js';

@@ -716,8 +716,8 @@ describe('the judge', () => {
     ).toBe('guard the caller');
   });
 
-  // The judge's direction drops a limit the brief states (#4298's shape), or
-  // needs a CHANGELOG edit the fixer may not make (#4150's). With no check, the
+  // The judge's direction drops a limit the brief states, or
+  // needs a CHANGELOG edit the fixer may not make. With no check, the
   // first parks on the Major its fix review raises, the second on no commit.
   test.each([
     [

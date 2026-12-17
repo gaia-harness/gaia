@@ -28891,6 +28891,7 @@ var recordedImpacts = (context, head) => {
 import path16 from "node:path";
 
 // src/audit/challenge-verdict.ts
+var CONFLICT_NOTE = "challenger: requirement conflict: ";
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
 var PATH_LIKE = String.raw`(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*`;
@@ -29351,7 +29352,7 @@ var applyChallengerReply = (context, finding, reply) => {
     const colon = line.indexOf(":");
     const noteDetail = (colon === -1 ? line : line.slice(colon + 1)).trim().slice(0, VERDICT_TEXT_LIMIT);
     const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
-    finding.notes.push(`challenger: requirement conflict: ${question}`);
+    finding.notes.push(`${CONFLICT_NOTE}${question}`);
     if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
   } else {
     finding.challenger = "stands";
@@ -33412,6 +33413,7 @@ var redirectFinding = (finding, approach) => {
   finding.direction = approach;
   finding.isDirectionUnchecked = true;
 };
+var settledConflict = (finding) => finding.isJudgeRedirected === true ? finding.notes.findLast((note) => note.startsWith(CONFLICT_NOTE))?.slice(CONFLICT_NOTE.length) : void 0;
 var checkDirection = async (context, finding) => {
   if (finding.isSecurity) return void 0;
   const prompts = path37.join(context.machineryRoot, ".gaia/audit/prompts");
@@ -33442,6 +33444,7 @@ var checkDirection = async (context, finding) => {
           failure_scenario: finding.failureScenario,
           file: finding.file,
           line: finding.line,
+          settled_conflict: settledConflict(finding),
           severity: finding.severity,
           summary: finding.summary
         },
@@ -37014,16 +37017,25 @@ var parkedStanding = (context) => {
   ];
 };
 var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
+var isTriedMinor = (finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || thisRunNotes(finding).some(
+  (note) => isAbandonedFixNote(note) || isFixerNote(note)
+));
+var isRaiseTaken = (context, { prior, raised }) => {
+  if (!isFixableMinor(context, raised)) return false;
+  if (context.loop !== void 0) return !isFixableMinor(context, prior);
+  return prior.outcome !== "deferred" && !isTriedMinor(prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
+};
 var foldOne = (context, { prior, raised }) => {
   const isDeferred = prior.outcome === "deferred";
-  const isPriorTaken = isLoopAuthoredMinor(context, prior);
-  if (!isPriorTaken && isLoopAuthoredMinor(context, raised)) {
+  if (isRaiseTaken(context, { prior, raised })) {
     raised.notes.push(
       `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
     );
     return prior;
   }
-  if (isDeferred && isPriorTaken) settleDeferredAgain(prior);
+  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
+    settleDeferredAgain(prior);
+  }
   prior.notes.push(`raised again as ${raised.id}`);
   if (prior.failureScenario === "") {
     prior.failureScenario = raised.failureScenario;
@@ -37056,9 +37068,6 @@ var dropReRaised = (context, found, carried) => {
   context.state.findings = context.state.findings.filter(isKept);
   return isKept;
 };
-var isTriedMinor = (finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || thisRunNotes(finding).some(
-  (note) => isAbandonedFixNote(note) || isFixerNote(note)
-));
 var foldTriedMinors = (context, found) => {
   if (context.loop !== void 0) return found;
   const { state } = context;

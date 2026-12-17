@@ -5,6 +5,7 @@
  */
 import {z} from 'zod';
 import path from 'node:path';
+import {CONFLICT_NOTE} from './challenge-verdict.js';
 import {freshStep, publicName, publicStem} from './challenge.js';
 import {enforcementPromptList, readEnforcementPaths} from './fix-routing.js';
 import {readPrompt} from './model.js';
@@ -63,10 +64,19 @@ export const redirectFinding = (finding: Finding, approach: string): void => {
   finding.isDirectionUnchecked = true;
 };
 
+// The two requirements of a conflict the judge redirected by the brief's stated
+// precedence; its direction always breaks the losing one.
+const settledConflict = (finding: Finding): string | undefined =>
+  finding.isJudgeRedirected === true ?
+    finding.notes
+      .findLast((note) => note.startsWith(CONFLICT_NOTE))
+      ?.slice(CONFLICT_NOTE.length)
+  : undefined;
+
 /**
  * Why the run parks before a fixer follows the judge's direction for `finding`,
  * or undefined when the fix goes ahead. A security finding's direction is not
- * checked: its redirect is handled as it always was, with no reasoning shown.
+ * checked.
  * A check that cannot run or answer is logged, and the fix goes ahead.
  */
 export const checkDirection = async (
@@ -110,6 +120,7 @@ export const checkDirection = async (
           failure_scenario: finding.failureScenario,
           file: finding.file,
           line: finding.line,
+          settled_conflict: settledConflict(finding),
           severity: finding.severity,
           summary: finding.summary,
         },

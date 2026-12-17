@@ -1,12 +1,12 @@
-import {authoredLines} from './authored-lines.js';
-import {confirmedFindings, publicName} from './challenge.js';
-import {firstSentence} from './comment-format.js';
 /**
  * The full review-and-fix loop, selected by `--loop` and off by default: the
  * specialist route's stages with no light route, where a Minor on the pull
  * request's own lines is fixed in the round that raised it or deferred under a
  * named criterion, never left as an accepted residual.
  */
+import {authoredLines} from './authored-lines.js';
+import {confirmedFindings, publicName} from './challenge.js';
+import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';

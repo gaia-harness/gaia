@@ -160,6 +160,33 @@ describe('the rerun after a cut-short park’s accepts', () => {
     expect(context.state.leftovers).toHaveLength(1);
   });
 
+  test.each([
+    ['an open prose-check one', {id: 'prose-check#1', outcome: 'open'}],
+    ['a recorded one', {outcome: 'recorded'}],
+  ] as const)(
+    'fixes %s on the own lines that the PR review raises again',
+    async (_name, prior) => {
+      const {context, fixed} = await rerun(
+        [{...STANDING, file: 'src/own.ts', ...prior}],
+        {
+          prReview: [
+            finding({
+              file: 'src/own.ts',
+              id: 'pr-review#1',
+              line: 5,
+              raisedAt: HEAD,
+              severity: 'Minor',
+              summary: STANDING.summary,
+            }),
+          ],
+        }
+      );
+
+      expect(fixed).toEqual(['pr-review#1']);
+      expect(context.state.leftovers).toEqual([]);
+    }
+  );
+
   test('keeps them for the next record when the rerun parks too', async () => {
     const {context} = await rerun([STANDING], {
       repairFinalGate: async () => {

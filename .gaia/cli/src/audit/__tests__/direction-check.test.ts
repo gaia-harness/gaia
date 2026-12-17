@@ -104,6 +104,19 @@ describe('the direction check', () => {
     expect(specs[0]?.prompt).not.toContain('{{');
   });
 
+  test('a redirected conflict tells the check which requirements the judge ruled between', async () => {
+    const {context, specs} = checking({answer: 'consistent'});
+
+    await checkDirection(
+      context,
+      directed({
+        isJudgeRedirected: true,
+        notes: ['challenger: requirement conflict: Q1 or Q2?'],
+      })
+    );
+    expect(specs[0]?.prompt).toContain('"settled_conflict": "Q1 or Q2?"');
+  });
+
   test('a failed call goes ahead, whatever it returned, and is logged', async () => {
     const {context, events} = checking(CONFLICT, {isOk: false});
 
