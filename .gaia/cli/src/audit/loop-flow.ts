@@ -8,6 +8,7 @@ import {authoredLines} from './authored-lines.js';
 import {confirmedFindings, publicName} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
+import {thisRunNotes} from './finding-notes.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {judgeMinors, minorRefutation} from './judge-minors.js';
@@ -23,7 +24,6 @@ import {
 import type {DeferralCriterion} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import {isKeptDeferred, parkedMinors} from './parked-minors.js';
-import {thisRunNotes} from './re-report.js';
 import {fixAndHold, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {finishFlow, prReviewPath, specialistRounds} from './run.js';

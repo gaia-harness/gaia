@@ -156,16 +156,34 @@ describe('the direction check', () => {
     expect(specs[0]?.prompt).not.toContain('.claude/hooks/**');
   });
 
-  test('tells the check the approved wording and the design choices the fixer is held to', async () => {
-    const {context, specs} = checking({answer: 'consistent'});
+  // A limit whose own handling ends better than the check's park, which offers
+  // nothing to accept, is left to that handling.
+  test.each([
+    ['Minor', {approved: false, globs: false}],
+    ['Major', {approved: true, globs: true}],
+    ['Critical', {approved: true, globs: false}],
+  ] as const)(
+    'tells the check of an unattended %s only the limits nothing handles better',
+    async (severity, expected) => {
+      const {context, specs} = checking(
+        {answer: 'consistent'},
+        {globs: ok('.claude/hooks/**\n')}
+      );
 
-    context.approvedFile = `${AUDIT}/approved.md`;
-    context.designChoicesFile = `${AUDIT}/design-choices.md`;
-    await checkDirection(context, directed());
+      context.isUnattendedAutonomy = true;
+      context.approvedFile = `${AUDIT}/approved.md`;
+      context.designChoicesFile = `${AUDIT}/design-choices.md`;
+      await checkDirection(context, directed({severity}));
 
-    expect(specs[0]?.prompt).toContain(`${AUDIT}/approved.md`);
-    expect(specs[0]?.prompt).toContain(`${AUDIT}/design-choices.md`);
-  });
+      const prompt = specs[0]?.prompt ?? '';
+
+      expect({
+        approved: prompt.includes(`${AUDIT}/approved.md`),
+        globs: prompt.includes('.claude/hooks/**'),
+      }).toEqual(expected);
+      expect(prompt).not.toContain(`${AUDIT}/design-choices.md`);
+    }
+  );
 
   test('a failed call goes ahead, whatever it returned, and is logged', async () => {
     const {context, events} = checking(CONFLICT, {isOk: false});

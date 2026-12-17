@@ -73,6 +73,17 @@ export const redirectFinding = (finding: Finding, approach: string): void => {
 const settledConflict = (finding: Finding): string | undefined =>
   finding.isJudgeRedirected === true ? finding.challengerText : undefined;
 
+// The check's park offers nothing to accept, so it is given no limit whose own
+// handling ends better: a Minor refused over one is deferred or offered for an
+// accept, and a Critical refused over a protected path can be named for one.
+const limits = (
+  context: FlowContext,
+  {severity}: Finding
+): {approvedFile: string; protectedPaths: string} => ({
+  approvedFile: severity === 'Minor' ? '' : (context.approvedFile ?? ''),
+  protectedPaths: severity === 'Major' ? protectedPromptList(context) : '',
+});
+
 /**
  * Why the run parks before a fixer follows the judge's direction for `finding`,
  * or undefined when the fix goes ahead. A security finding's direction is not
@@ -101,6 +112,7 @@ export const checkDirection = async (
     return undefined;
   }
 
+  const {approvedFile, protectedPaths} = limits(context, finding);
   const result = await callStep(context, {
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
@@ -109,9 +121,8 @@ export const checkDirection = async (
     // check exists for, on every replay of one.
     model: 'opus',
     prompt: readPrompt(context, PROMPT, {
-      APPROVED_FILE: context.approvedFile ?? '',
+      APPROVED_FILE: approvedFile,
       BRIEF_FILE: context.briefFile,
-      DESIGN_CHOICES_FILE: context.designChoicesFile ?? '',
       DIRECTION: finding.direction ?? '',
       ENFORCEMENT_PATHS: enforcementPromptList(
         readEnforcementPaths(context),
@@ -130,7 +141,7 @@ export const checkDirection = async (
         2
       ),
       FIXER_PROMPT_FILE: path.join(prompts, 'fixer.md'),
-      PROTECTED_PATHS: protectedPromptList(context),
+      PROTECTED_PATHS: protectedPaths,
     }),
     shape: 'readOnly',
     step: freshStep(context, `${PROMPT}-${publicStem(context, finding)}`),

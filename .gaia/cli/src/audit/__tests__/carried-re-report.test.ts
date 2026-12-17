@@ -2,8 +2,9 @@ import {expect, test} from 'vitest';
 import {authoredLines} from '../authored-lines.js';
 import {applyChallengerReply} from '../challenge.js';
 import {deferredSection} from '../comment-deferred.js';
+import {unsettledQuestion} from '../finding-notes.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {settleLeftovers, unsettledQuestion} from '../leftover-settle.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
 import {leftStandingTag} from '../reason-tags.js';
@@ -199,17 +200,20 @@ test('a carried recorded finding a review re-reports keeps its requirement quest
   expect(raised.state.findings[0]?.question).toBeUndefined();
 });
 
-test('a carried recorded finding whose record kept a dispute and no question says none was recorded, until a raise reopens it', () => {
-  const prior = {
-    notes: ['dispute: too costly; brief: BRIEF-SILENT'],
-    severity: 'Minor',
-  } as const;
-  const kept = carrying('recorded', {
-    prior: {...prior, notes: [...prior.notes]},
-  });
-  const raised = carrying('recorded', {
-    prior: {...prior, notes: [...prior.notes]},
-  });
+const DISPUTE = 'dispute: too costly; brief: BRIEF-SILENT';
+
+test('a finding recorded on an unsettled dispute keeps its missing question when carried, until a raise reopens it', () => {
+  const [prior] = heldRunFindings([
+    newFinding({
+      file: RE_REPORT.file,
+      id: 'review#4',
+      notes: [DISPUTE],
+      outcome: 'recorded',
+      severity: 'Minor',
+    }),
+  ]);
+  const kept = carrying('recorded', {prior});
+  const raised = carrying('recorded', {prior});
 
   reReportDeferredMinor(kept);
   addFindings(raised, 'review', [{...RE_REPORT, severity: 'Critical'}]);
@@ -482,10 +486,46 @@ test('a deferred finding a narrow run carries without re-reporting keeps its row
   ).toEqual([]);
 });
 
-test("the record keeps a finding's requirement question", () => {
-  const question = 'may old records be dropped?';
+test.each<[string, Partial<Finding>, string | undefined]>([
+  [
+    "keeps a recorded finding's question",
+    {question: 'may old records be dropped?'},
+    'may old records be dropped?',
+  ],
+  [
+    "says a dispute in this run's notes had no question recorded",
+    {notes: [DISPUTE]},
+    'the fixer disputed it and no requirement question was recorded',
+  ],
+  [
+    'says a requirement conflict had no question stated',
+    {challenger: 'requirement-conflict'},
+    'the challenger found a requirement conflict and stated no question',
+  ],
+  [
+    "holds none for an earlier run's dispute",
+    {notes: [DISPUTE, 'carried from an earlier run']},
+    undefined,
+  ],
+  [
+    'holds none for a dispute on a finding still open',
+    {notes: [DISPUTE], outcome: 'open'},
+    undefined,
+  ],
+])('the record %s', (_name, fields, question) => {
+  const [record] = heldRunFindings([
+    newFinding({outcome: 'recorded', ...fields}),
+  ]);
 
-  expect(
-    heldRunFindings([newFinding({outcome: 'recorded', question})])
-  ).toEqual([expect.objectContaining({question})]);
+  expect(record?.question).toBe(question);
+});
+
+test('a carried finding whose record holds a superseded dispute shows none as unsettled', () => {
+  const context = carrying('recorded', {
+    prior: {notes: [DISPUTE], severity: 'Minor'},
+  });
+
+  reReportDeferredMinor(context);
+
+  expect(context.state.findings.map(unsettledQuestion)).toEqual([undefined]);
 });

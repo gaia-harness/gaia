@@ -4,6 +4,7 @@
  */
 import {settlingAccepts} from './accept-settle.js';
 import {matchingAccept} from './accept.js';
+import {carriedNotes} from './finding-notes.js';
 import {
   deferralCriterionText,
   isFixableMinor,
@@ -129,14 +130,6 @@ export const carriedDeferral = ({
       },
     };
 
-const CARRIED_NOTE = 'carried from ';
-
-/** A carried finding's notes: the fixer notes its record kept, then where it was carried from, which closes them off from this run's. */
-export const carriedNotes = (
-  prior: Pick<RecordFinding, 'notes'>,
-  from: string
-): string[] => [...(prior.notes ?? []), `${CARRIED_NOTE}${from}`];
-
 /** What a carried finding keeps of its record's scenario and fixer notes. */
 const keptForFix = (
   context: FlowContext,
@@ -145,38 +138,15 @@ const keptForFix = (
 ): Pick<RecordFinding, 'failure_scenario' | 'notes'> =>
   readsEarlierNotes(context, finding) ? prior : {};
 
-/** The driver's line for a dispute in `notes` the requirements were silent on; undefined with none. */
-export const unrecordedQuestion = (
-  notes: readonly string[]
-): string | undefined =>
-  (
-    notes.some(
-      (note) =>
-        note.startsWith('dispute:') && note.includes('; brief: BRIEF-SILENT')
-    )
-  ) ?
-    'the fixer disputed it and no requirement question was recorded'
-  : undefined;
-
 /**
  * The question a carried finding keeps: one reopened for another fix is settled
- * afresh, so only one that keeps its outcome keeps it. A `recorded` one whose
- * record holds none keeps the driver's line for its dispute instead; an open
- * Critical or Major never does, since a question lists it under the open
- * requirement questions.
+ * afresh, so only one that keeps its outcome keeps it.
  */
 export const keptQuestion = (
-  {notes = [], outcome, question}: RecordFinding,
+  {outcome, question}: RecordFinding,
   finding: Pick<Finding, 'outcome'>
-): Pick<Finding, 'question'> => {
-  if (finding.outcome !== outcome) return {};
-
-  const kept =
-    question ??
-    (outcome === 'recorded' ? unrecordedQuestion(notes) : undefined);
-
-  return kept === undefined ? {} : {question: kept};
-};
+): Pick<Finding, 'question'> =>
+  question === undefined || finding.outcome !== outcome ? {} : {question};
 
 /** What every flow that carries a record's finding into this run keeps of it. */
 export const carriedFields = (
@@ -199,10 +169,6 @@ export const carriedFields = (
   source: prior.id.slice(0, prior.id.lastIndexOf('#')),
   summary: prior.summary,
 });
-
-/** The notes this run added to a finding, after any it carried from an earlier run. */
-export const thisRunNotes = ({notes}: Finding): string[] =>
-  notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
 
 /** Reopens a carried deferred finding in the full loop, to be settled again in this run. */
 export const settleDeferredAgain = (finding: Finding): void => {

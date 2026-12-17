@@ -1,11 +1,11 @@
 /** What the rerun after a cut-short park's accepts does with the findings that park left standing. */
 import {describe, expect, test} from 'vitest';
 import {renderComment} from '../comment.js';
+import {thisRunNotes} from '../finding-notes.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
 import {parkedStanding} from '../parked-minors.js';
-import {thisRunNotes} from '../re-report.js';
 import type {RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
 import {runStagesAfterAcceptedPark} from '../run.js';
@@ -203,14 +203,15 @@ describe('the rerun after a cut-short park’s accepts', () => {
     }
   );
 
-  test('says a kept one whose record holds a dispute and no question had none recorded', async () => {
+  test("shows a kept one's recorded question, and none for a dispute its record only notes", async () => {
+    const notes = ['dispute: too costly; brief: BRIEF-SILENT'];
     const {context} = await rerun([
-      {...STANDING, notes: ['dispute: too costly; brief: BRIEF-SILENT']},
+      {...STANDING, notes, question: 'no question was recorded'},
     ]);
+    const {context: superseded} = await rerun([{...STANDING, notes}]);
 
-    expect(comment(context)).toContain(
-      'Unsettled: the fixer disputed it and no requirement question was recorded.'
-    );
+    expect(comment(context)).toContain('Unsettled: no question was recorded.');
+    expect(comment(superseded)).not.toContain('Unsettled:');
   });
 
   test("retries one its own fix's discarded test marks as security", async () => {

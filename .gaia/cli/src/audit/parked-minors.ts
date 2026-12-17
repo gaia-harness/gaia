@@ -3,14 +3,9 @@ import path from 'node:path';
 import {settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
+import {carriedNotes, thisRunNotes} from './finding-notes.js';
 import {isFixableMinor, isLoopAuthoredMinor} from './minor-rubric.js';
-import {
-  carriedFields,
-  carriedNotes,
-  keptQuestion,
-  settleDeferredAgain,
-  thisRunNotes,
-} from './re-report.js';
+import {carriedFields, keptQuestion, settleDeferredAgain} from './re-report.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';

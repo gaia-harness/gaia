@@ -1,5 +1,6 @@
 /** What a scoped review reads, and the findings a run leaves for the next. */
 import path from 'node:path';
+import {unsettledQuestion} from './finding-notes.js';
 import type {RecordFinding} from './record.js';
 import type {Finding, FlowContext} from './state.js';
 import {isFixerNote, logEvent} from './state.js';
@@ -257,25 +258,32 @@ export const writeWholeRangeScope = (
   isWholeRange: true,
 });
 
-const toRecordFinding = ({
-  category,
-  deferral,
-  failureScenario,
-  file,
-  id,
-  isCarriedChallenged,
-  isChallenged,
-  isSibling,
-  line,
-  notes,
-  outcome,
-  question,
-  raisedAt,
-  severity,
-  source,
-  summary,
-}: Finding): RecordFinding => {
+const toRecordFinding = (finding: Finding): RecordFinding => {
+  const {
+    category,
+    deferral,
+    failureScenario,
+    file,
+    id,
+    isCarriedChallenged,
+    isChallenged,
+    isSibling,
+    line,
+    notes,
+    outcome,
+    question,
+    raisedAt,
+    severity,
+    source,
+    summary,
+  } = finding;
   const fixerNotes = notes.filter(isFixerNote);
+  // Once carried, a dispute a later reopening replaced reads the same as one
+  // still unsettled, so the record says which it is. Any other outcome takes no
+  // driver's line: on an open Critical or Major it would list the finding under
+  // the open requirement questions.
+  const recordedQuestion =
+    outcome === 'recorded' ? unsettledQuestion(finding) : question;
 
   return {
     category,
@@ -291,7 +299,7 @@ const toRecordFinding = ({
     ...(line === undefined ? {} : {line}),
     ...(fixerNotes.length === 0 ? {} : {notes: fixerNotes}),
     outcome,
-    ...(question === undefined ? {} : {question}),
+    ...(recordedQuestion === undefined ? {} : {question: recordedQuestion}),
     ...(raisedAt === undefined ? {} : {raised_at: raisedAt}),
     severity,
     ...(isSibling === true || source === 'sibling' ? {sibling: true} : {}),

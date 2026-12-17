@@ -6,6 +6,7 @@ import type {Acceptance} from './accept.js';
 import {authoredLines} from './authored-lines.js';
 import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
+import {unsettledQuestion} from './finding-notes.js';
 import {
   authoredStandingMinors,
   deferByDriver,
@@ -14,7 +15,6 @@ import {
   parkOnAuthoredLeftStanding,
 } from './minor-rubric.js';
 import {AuditStop} from './model.js';
-import {thisRunNotes, unrecordedQuestion} from './re-report.js';
 import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import {LEFT_STANDING} from './review-scope.js';
@@ -116,23 +116,6 @@ export const acceptableStopping = (
   );
 
   return [...new Set([...stopping, ...standing])];
-};
-
-// A leftover finding says why it was left when anything recorded why: the
-// question itself, or the driver's line when a requirement conflict or a
-// dispute the requirements were silent on gave none. A dispute the brief
-// answered (`BRIEF-REQUIRES` or `BRIEF-CONTRADICTS`) is not unsettled: the
-// requirements settled it. An earlier run's dispute is not read: `keptQuestion`
-// already read it for a finding that keeps its outcome, and one reopened is
-// settled afresh.
-export const unsettledQuestion = (finding: Finding): string | undefined => {
-  if (finding.question !== undefined) return finding.question;
-
-  if (finding.challenger === 'requirement-conflict') {
-    return 'the challenger found a requirement conflict and stated no question';
-  }
-
-  return unrecordedQuestion(thisRunNotes(finding));
 };
 
 const parkOnStanding = (context: FlowContext): void => {

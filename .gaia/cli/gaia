@@ -29733,6 +29733,20 @@ var settleAcceptedByDesign = (accepts, findings) => {
   });
 };
 
+// src/audit/finding-notes.ts
+var CARRIED_NOTE = "carried from ";
+var carriedNotes = (prior, from) => [...prior.notes ?? [], `${CARRIED_NOTE}${from}`];
+var thisRunNotes = ({ notes }) => notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
+var unsettledQuestion = (finding) => {
+  if (finding.question !== void 0) return finding.question;
+  if (finding.challenger === "requirement-conflict") {
+    return "the challenger found a requirement conflict and stated no question";
+  }
+  return thisRunNotes(finding).some(
+    (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-SILENT")
+  ) ? "the fixer disputed it and no requirement question was recorded" : void 0;
+};
+
 // src/audit/review-scope.ts
 import path18 from "node:path";
 var SCOPE_ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
@@ -29866,25 +29880,27 @@ var writeWholeRangeScope = (context, {
   }),
   isWholeRange: true
 });
-var toRecordFinding = ({
-  category,
-  deferral,
-  failureScenario,
-  file: file2,
-  id,
-  isCarriedChallenged,
-  isChallenged,
-  isSibling,
-  line,
-  notes,
-  outcome,
-  question,
-  raisedAt,
-  severity,
-  source,
-  summary
-}) => {
+var toRecordFinding = (finding) => {
+  const {
+    category,
+    deferral,
+    failureScenario,
+    file: file2,
+    id,
+    isCarriedChallenged,
+    isChallenged,
+    isSibling,
+    line,
+    notes,
+    outcome,
+    question,
+    raisedAt,
+    severity,
+    source,
+    summary
+  } = finding;
   const fixerNotes = notes.filter(isFixerNote);
+  const recordedQuestion = outcome === "recorded" ? unsettledQuestion(finding) : question;
   return {
     category,
     ...isChallenged !== true && isCarriedChallenged !== true ? {} : { challenged: true },
@@ -29895,7 +29911,7 @@ var toRecordFinding = ({
     ...line === void 0 ? {} : { line },
     ...fixerNotes.length === 0 ? {} : { notes: fixerNotes },
     outcome,
-    ...question === void 0 ? {} : { question },
+    ...recordedQuestion === void 0 ? {} : { question: recordedQuestion },
     ...raisedAt === void 0 ? {} : { raised_at: raisedAt },
     severity,
     ...isSibling === true || source === "sibling" ? { sibling: true } : {},
@@ -30049,17 +30065,8 @@ var carriedDeferral = ({
     reason: deferralCriterionText[deferral.criterion]
   }
 };
-var CARRIED_NOTE = "carried from ";
-var carriedNotes = (prior, from) => [...prior.notes ?? [], `${CARRIED_NOTE}${from}`];
 var keptForFix = (context, finding, prior) => readsEarlierNotes(context, finding) ? prior : {};
-var unrecordedQuestion = (notes) => notes.some(
-  (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-SILENT")
-) ? "the fixer disputed it and no requirement question was recorded" : void 0;
-var keptQuestion = ({ notes = [], outcome, question }, finding) => {
-  if (finding.outcome !== outcome) return {};
-  const kept = question ?? (outcome === "recorded" ? unrecordedQuestion(notes) : void 0);
-  return kept === void 0 ? {} : { question: kept };
-};
+var keptQuestion = ({ outcome, question }, finding) => question === void 0 || finding.outcome !== outcome ? {} : { question };
 var carriedFields = (prior) => ({
   ...carriedDeferral(prior),
   file: prior.file,
@@ -30078,7 +30085,6 @@ var carriedFields = (prior) => ({
   source: prior.id.slice(0, prior.id.lastIndexOf("#")),
   summary: prior.summary
 });
-var thisRunNotes = ({ notes }) => notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
 var settleDeferredAgain = (finding) => {
   finding.outcome = "open";
   delete finding.deferral;
@@ -33445,6 +33451,10 @@ var redirectFinding = (finding, approach) => {
   finding.isDirectionUnchecked = true;
 };
 var settledConflict = (finding) => finding.isJudgeRedirected === true ? finding.challengerText : void 0;
+var limits = (context, { severity }) => ({
+  approvedFile: severity === "Minor" ? "" : context.approvedFile ?? "",
+  protectedPaths: severity === "Major" ? protectedPromptList(context) : ""
+});
 var checkDirection = async (context, finding) => {
   if (finding.isSecurity) return void 0;
   const prompts = path37.join(context.machineryRoot, ".gaia/audit/prompts");
@@ -33456,6 +33466,7 @@ var checkDirection = async (context, finding) => {
     });
     return void 0;
   }
+  const { approvedFile, protectedPaths } = limits(context, finding);
   const result = await callStep(context, {
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
@@ -33464,9 +33475,8 @@ var checkDirection = async (context, finding) => {
     // check exists for, on every replay of one.
     model: "opus",
     prompt: readPrompt(context, PROMPT, {
-      APPROVED_FILE: context.approvedFile ?? "",
+      APPROVED_FILE: approvedFile,
       BRIEF_FILE: context.briefFile,
-      DESIGN_CHOICES_FILE: context.designChoicesFile ?? "",
       DIRECTION: finding.direction ?? "",
       ENFORCEMENT_PATHS: enforcementPromptList(
         readEnforcementPaths(context),
@@ -33485,7 +33495,7 @@ var checkDirection = async (context, finding) => {
         2
       ),
       FIXER_PROMPT_FILE: path37.join(prompts, "fixer.md"),
-      PROTECTED_PATHS: protectedPromptList(context)
+      PROTECTED_PATHS: protectedPaths
     }),
     shape: "readOnly",
     step: freshStep(context, `${PROMPT}-${publicStem(context, finding)}`)
@@ -35743,13 +35753,6 @@ var acceptableStopping = (stopping, findings, {
     (finding) => isStanding(finding, set2) && !(finding.outcome === "scope-exceeded" && isAcceptedFinding(accepts, finding))
   );
   return [.../* @__PURE__ */ new Set([...stopping, ...standing])];
-};
-var unsettledQuestion = (finding) => {
-  if (finding.question !== void 0) return finding.question;
-  if (finding.challenger === "requirement-conflict") {
-    return "the challenger found a requirement conflict and stated no question";
-  }
-  return unrecordedQuestion(thisRunNotes(finding));
 };
 var parkOnStanding2 = (context) => {
   const protectedCriticals = context.state.findings.filter(isProtectedCritical);
