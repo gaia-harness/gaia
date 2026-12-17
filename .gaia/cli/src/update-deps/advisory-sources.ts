@@ -3,7 +3,7 @@
  * `pnpm audit --json`, whose records are unioned with them. Each returns raw parsed records or a
  * reason token; neither ever returns gh or pnpm stderr, which can carry a
  * token or attacker-controlled text. Field selection and validation happen in
- * `advisory-model.ts`.
+ * `advisory-normalize.ts`.
  */
 import {execFileSync, spawnSync} from 'node:child_process';
 import {parseRemoteUrl} from '../util/parse-remote-url.js';

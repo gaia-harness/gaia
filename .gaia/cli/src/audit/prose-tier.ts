@@ -12,9 +12,9 @@ import type {FlowSteps} from './flow-steps.js';
 import {settleCarriedLeftovers, settleLeftovers} from './leftover-settle.js';
 import {standingPriorFindings} from './parked-minors.js';
 import type {RecordFinding} from './record.js';
+import type {Flow} from './run-repair.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {ciPath, proseCheck, reviewOnce} from './run.js';
-import type {Flow} from './run.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 

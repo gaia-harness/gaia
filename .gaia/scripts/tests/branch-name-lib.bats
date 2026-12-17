@@ -454,7 +454,7 @@ prefix_conforms() {
 
 @test "lockstep: the CLI wiki chain pattern reads the wiki name bash mints" {
   local pattern name
-  pattern="$(chain_pattern "$REPO_ROOT/.gaia/cli/src/wiki/chain.ts")"
+  pattern="$(chain_pattern "$REPO_ROOT/.gaia/cli/src/wiki/chain-shared.ts")"
   [ -n "$pattern" ]
   name="$(gaia_branch_name wiki)"
   grep -qE -- "$pattern" <<<"$name"

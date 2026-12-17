@@ -10,11 +10,11 @@ import {
   NON_ASCII_STEM,
   QUOTEPATH_PIN_ARGS,
 } from '../util/non-ascii-path-fixture.js';
+import {computeDrift} from './manifest-drift.js';
 import {
   ADOPTER_OWNED_SENTINELS,
   buildManifest,
   classifyPath,
-  computeDrift,
   ManifestSchema,
   parseExcludePatterns,
   serialize,

@@ -3,8 +3,8 @@
  *
  * Pure: `extractRegistryHost` parses a package-registry URL down to its
  * host only (never credentials); `seedSandboxConfig` builds the minimal
- * `sandbox` settings fragment `gaia sandbox apply` (./apply.ts, ./index.ts)
- * deep-merges into `.claude/settings.local.json`.
+ * `sandbox` settings fragment `gaia sandbox apply` (./apply.ts,
+ * ./run-apply.ts) deep-merges into `.claude/settings.local.json`.
  */
 const DEFAULT_REGISTRY_HOST = 'registry.npmjs.org';
 

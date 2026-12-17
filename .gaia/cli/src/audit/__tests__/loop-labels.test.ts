@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
 import {measuredRunSchema} from '../../audit-floor/record-tapes.js';
+import {elapsedSeconds} from '../audit-in-root.js';
 import {auditLabel} from '../comment-format.js';
 import {offerLines} from '../comment-offer.js';
-import {elapsedSeconds} from '../index.js';
 import {summary} from './comment-fixtures.js';
 
 const row = (route: string[]): unknown => ({

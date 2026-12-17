@@ -7,19 +7,15 @@ import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
+import {runSecurityTest} from './fix-security-run.js';
 import type {FixSession, SecurityBehavior} from './fix-session.js';
-import {
-  readJson,
-  restoreFromTree,
-  verifyWithRetry,
-  workingTreeId,
-} from './fix-session.js';
+import {readJson, restoreFromTree, workingTreeId} from './fix-session.js';
+import {verifyWithRetry} from './fix-verify.js';
 import type {Writer} from './fix-writer.js';
 import {callWriter, continueWriter, restartWriter} from './fix-writer.js';
 import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
-import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git, stringOrEmpty} from './step-helpers.js';
 
@@ -31,9 +27,6 @@ type WrittenTest = {
   title: string;
 };
 
-// A browser suite or a bats file can take many minutes; a test past these is
-// wedged and reads as red.
-const SECURITY_TEST_TIMEOUT_SECONDS = 1800;
 const WRITER_CHECK_TIMEOUT_SECONDS = 600;
 
 // The notes reach the public PR comment and name no behavior, so a second
@@ -114,52 +107,6 @@ const revertDelta = (session: FixSession, snapshot: string): void => {
   for (const file of splitZStream(listed.stdout)) {
     restoreFromTree(session, snapshot, file);
   }
-};
-
-/** The nearest folder at or above `file` that holds a package.json, with `file` relative to it. */
-const owningPackage = (
-  context: FlowContext,
-  file: string
-): {directory: string; relative: string} => {
-  let directory = path.dirname(file);
-
-  while (directory !== '.' && directory !== '/') {
-    if (
-      context.effects.readFile(
-        path.join(context.root, directory, 'package.json')
-      ) !== undefined
-    ) {
-      return {directory, relative: path.relative(directory, file)};
-    }
-
-    directory = path.dirname(directory);
-  }
-
-  return {directory: '.', relative: file};
-};
-
-/** Runs one written test by its path: bats, Playwright or vitest. */
-const runSecurityTest = async (
-  session: FixSession,
-  file: string
-): Promise<boolean> => {
-  const {directory, relative} = owningPackage(session.context, file);
-  const [command, args]: [string, string[]] =
-    file.endsWith('.bats') ? ['pnpm', ['test:shell', file]]
-    : /(?:^|\/)(?:e2e|playwright)\//.test(file) || file.includes('.e2e.') ?
-      ['pnpm', ['-C', directory, 'exec', 'playwright', 'test', relative]]
-    : ['pnpm', ['-C', directory, 'exec', 'vitest', 'run', relative]];
-  const result = await timeStage(session.context, 'Security tests', async () =>
-    runBoundedAsync(session.context, SECURITY_TEST_TIMEOUT_SECONDS, [
-      command,
-      ...args,
-    ])
-  );
-  const isPassing = result.exitCode === 0;
-
-  logEvent(session.context, {file, isPassing, kind: 'security-test'});
-
-  return isPassing;
 };
 
 const holdOutRedTest = (

@@ -1,4 +1,4 @@
-import type {BumpKind} from '../release/bump.js';
+import type {BumpKind} from '../release/bump-classify.js';
 import type {SnoozedGroup} from './declines.js';
 
 /**

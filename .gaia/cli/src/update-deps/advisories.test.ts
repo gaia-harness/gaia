@@ -17,8 +17,8 @@ import {
   writeFrontendRegistry,
 } from '../util/package-fixture.js';
 import type {GhOptions, GhResult} from '../util/run-process.js';
+import type {AdvisoriesOptions} from './advisories-types.js';
 import {run} from './advisories.js';
-import type {AdvisoriesOptions} from './advisories.js';
 import {twoDocumentLockfile} from './advisory-fixture.js';
 import type {AdvisoriesPayload} from './advisory-model.js';
 import type {PnpmResult} from './run.js';

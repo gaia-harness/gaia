@@ -11,14 +11,8 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {COMMIT_TYPES} from '../util/conventional-commit.js';
-import {
-  aggregateBump,
-  applyBump,
-  classifyCommit,
-  collectCommits,
-  defaultRunner,
-  run,
-} from './bump.js';
+import {aggregateBump, applyBump, classifyCommit} from './bump-classify.js';
+import {collectCommits, defaultRunner, run} from './bump.js';
 import type {CommandRunner} from './bump.js';
 
 const expectedBump = (type: string): null | string => {
@@ -319,7 +313,8 @@ describe('collectCommits', () => {
   // Pins the fail-closed contract: a spawn failure must block the release
   // rather than degrade to "no commits", which aggregates to no bump and
   // would propose the current version as if nothing had landed. The message
-  // shape is expectSuccess's, not changelog.ts's inline result.error check.
+  // shape is expectSuccess's, not the inline result.error check in
+  // changelog-commits.ts.
   test('throws with the spawn error rather than returning no commits', () => {
     expect(() =>
       collectCommits('/nonexistent', enobufsRunner, 'v1.0.0..HEAD')

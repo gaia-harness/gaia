@@ -7,8 +7,8 @@
  * seed, not a config manager, so it merges rather than clobbers; a value the
  * fragment does set wins). Array
  * values (e.g. `allowedDomains`) are replaced wholesale, not merged
- * element-wise. The CLI handler in `./index.ts` does the file IO around
- * this.
+ * element-wise. The CLI handler in `./run-apply.ts` does the file IO
+ * around this.
  */
 import type {SandboxSettingsFragment} from './seed.js';
 

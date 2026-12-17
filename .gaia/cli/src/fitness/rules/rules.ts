@@ -1,7 +1,8 @@
 import picomatch from 'picomatch';
 import type {RuleContext} from '../context.js';
 import {lineOf, splitFrontmatter} from '../markdown.js';
-import {deadPathFindings, extractImports, resolveReference} from '../paths.js';
+import {extractImports} from '../paths-extract.js';
+import {deadPathFindings, resolveReference} from '../paths.js';
 import type {RawFinding, RuleDefinition} from '../types.js';
 
 const SKILLS_DIRECTORY = /(?:^|\/)skills\//;

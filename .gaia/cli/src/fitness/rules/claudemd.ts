@@ -5,12 +5,8 @@ import {
 } from '../budgets.js';
 import type {RuleContext} from '../context.js';
 import {filesOfKinds} from '../context.js';
-import {
-  deadPathFindings,
-  extractImports,
-  extractPathReferences,
-  resolveReference,
-} from '../paths.js';
+import {extractImports, extractPathReferences} from '../paths-extract.js';
+import {deadPathFindings, resolveReference} from '../paths.js';
 import type {RawFinding, RuleDefinition} from '../types.js';
 
 export type ClaudeMdBudgets = {

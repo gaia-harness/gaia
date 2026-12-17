@@ -46,7 +46,7 @@ const END_SENTINEL = '<!-- gaia-codify:findings:end -->';
  * A parsed block: the findings plus the producer that posted them. `auditor`
  * is read verbatim from the payload's `auditor` field when it is a non-empty
  * string; a missing, empty, or non-string `auditor` normalizes to `''`, the
- * shared "anonymous producer" bucket (see `recordFromGhPr` in `tally.ts`,
+ * shared "anonymous producer" bucket (see `recordFromGhPr` in `tally-window-prs.ts`,
  * which keys a legacy PR's per-auditor merge on this field).
  */
 export type ParsedFindingsBlock = {

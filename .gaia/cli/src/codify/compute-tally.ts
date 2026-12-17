@@ -30,10 +30,18 @@
 import {
   EMPTY_FINDING_CLASS_VOCABULARY,
   isOracleFindingClass,
-  isValidFindingClass,
   OUT_OF_SCOPE_FALLBACK_FINDING_CLASS,
 } from '../schemas/finding-class.js';
 import type {FindingClassVocabulary} from '../schemas/finding-class.js';
+import {aggregateByClass} from './compute-tally-aggregate.js';
+import type {ClassAggregate} from './compute-tally-aggregate.js';
+import type {
+  ClassInventoryEntry,
+  TallyCandidate,
+  TallyPrRecord,
+  TallyResult,
+  UnclassifiedSignal,
+} from './compute-tally-types.js';
 
 const RECURRENCE_THRESHOLD = 3;
 
@@ -56,189 +64,7 @@ export type ComputeTallyArgs = {
   windowDays: number;
 };
 
-export type TallyPrRecord = {
-  findings: readonly TallyFinding[];
-  pr_number: number;
-};
-
-export type TallyResult = {
-  audited_pr_count: number;
-  candidate_count: number;
-  candidates: TallyCandidate[];
-  class_inventory: ClassInventoryEntry[];
-  /** At-threshold, uncovered seeded classes a decline suppresses. */
-  team_declined: TallyCandidate[];
-  unclassified: null | UnclassifiedSignal;
-  unclassified_window_count: null | number;
-  window_days: number;
-};
-
-type ClassInventoryEntry = {
-  distinct_pr_count: number;
-  finding_class: string;
-};
-
-// Severity ordering for the running max: critical > major > minor.
-type Severity = 'critical' | 'major' | 'minor';
-
-type TallyCandidate = {
-  area_tags: string[];
-  distinct_pr_count: number;
-  finding_class: string;
-  is_oracle: boolean;
-  pr_numbers: number[];
-  severity_max: Severity;
-};
-
-type TallyFinding = {
-  area_tags: readonly string[];
-  finding_class: string;
-  severity: Severity;
-};
-
-// The single classless recurrence signal (one stable key, cardinality one):
-// every `holistic/unclassified` finding in a PR collapses under this one
-// bucket regardless of how many there are.
-type UnclassifiedSignal = {
-  area_tags: string[];
-  distinct_pr_count: number;
-  pr_numbers: number[];
-  severity_max: Severity;
-};
-
-const SEVERITY_RANK: Record<Severity, number> = {
-  critical: 3,
-  major: 2,
-  minor: 1,
-};
-
-const maxSeverity = (a: Severity, b: Severity): Severity =>
-  SEVERITY_RANK[a] >= SEVERITY_RANK[b] ? a : b;
-
-type ClassAggregate = {
-  areaTags: string[];
-  prNumbers: number[];
-  severityMax: Severity;
-};
-
-type PerPrCollapse = {
-  areaTags: Map<string, Set<string>>;
-  severity: Map<string, Severity>;
-};
-
 // tally-semantics:start
-// Collapses one PR's findings into per-key aggregates so a key counts once
-// per PR regardless of how many findings carry it, tracking the PR-local
-// severity max (running max across critical > major > minor) and the
-// union of area tags seen for it. A key is either a valid finding_class or
-// the `OUT_OF_SCOPE_FALLBACK_FINDING_CLASS` constant, standing in for the
-// classless "unclassified" bucket. A free-text or unseeded finding_class
-// counts under that bucket too: the finding happened, only its class is
-// unknown, so it must not vanish from the tally.
-const collapsePr = (
-  pr: TallyPrRecord,
-  vocabulary: FindingClassVocabulary
-): PerPrCollapse => {
-  const severity = new Map<string, Severity>();
-  const areaTags = new Map<string, Set<string>>();
-
-  for (const finding of pr.findings) {
-    const key =
-      isValidFindingClass(finding.finding_class, vocabulary) ?
-        finding.finding_class
-      : OUT_OF_SCOPE_FALLBACK_FINDING_CLASS;
-    const existing = severity.get(key);
-
-    severity.set(
-      key,
-      existing === undefined ?
-        finding.severity
-      : maxSeverity(existing, finding.severity)
-    );
-
-    const tags = areaTags.get(key) ?? new Set<string>();
-
-    for (const tag of finding.area_tags) tags.add(tag);
-    areaTags.set(key, tags);
-  }
-
-  return {areaTags, severity};
-};
-
-type MergeAggregateArgs = {
-  byClass: Map<string, ClassAggregate>;
-  findingClass: string;
-  prNumber: number;
-  severity: Severity;
-  tags: ReadonlySet<string>;
-};
-
-// Merges one PR's collapsed severity/tags for a class into its running
-// aggregate, creating the aggregate on first sight and otherwise taking the
-// running max of the aggregate's severity against this PR's local severity.
-const mergeAggregate = ({
-  byClass,
-  findingClass,
-  prNumber,
-  severity,
-  tags,
-}: MergeAggregateArgs): void => {
-  const existing = byClass.get(findingClass);
-  const aggregate: ClassAggregate = existing ?? {
-    areaTags: [],
-    prNumbers: [],
-    severityMax: severity,
-  };
-
-  if (existing !== undefined) {
-    aggregate.severityMax = maxSeverity(aggregate.severityMax, severity);
-  }
-
-  aggregate.prNumbers.push(prNumber);
-
-  const seenTags = new Set(aggregate.areaTags);
-
-  for (const tag of tags) {
-    if (!seenTags.has(tag)) {
-      aggregate.areaTags.push(tag);
-      seenTags.add(tag);
-    }
-  }
-
-  byClass.set(findingClass, aggregate);
-};
-
-/**
- * Folds the window's PRs into a per-key aggregate, where the key is either a
- * valid finding_class or the `OUT_OF_SCOPE_FALLBACK_FINDING_CLASS` constant
- * standing in for the classless "unclassified" bucket. A key is counted at
- * most once per PR (same-key collapse): repeated findings under one key
- * inside a single PR contribute a single distinct-PR increment. Free-text /
- * unseeded finding_class values fold into the classless bucket.
- */
-const aggregateByClass = (
-  prs: readonly TallyPrRecord[],
-  vocabulary: FindingClassVocabulary
-): Map<string, ClassAggregate> => {
-  const byClass = new Map<string, ClassAggregate>();
-
-  for (const pr of prs) {
-    const {areaTags, severity} = collapsePr(pr, vocabulary);
-
-    for (const [findingClass, findingSeverity] of severity) {
-      mergeAggregate({
-        byClass,
-        findingClass,
-        prNumber: pr.pr_number,
-        severity: findingSeverity,
-        tags: areaTags.get(findingClass) ?? new Set<string>(),
-      });
-    }
-  }
-
-  return byClass;
-};
-
 type FallbackOutcome = {
   unclassified: null | UnclassifiedSignal;
   unclassifiedWindowCount: null | number;

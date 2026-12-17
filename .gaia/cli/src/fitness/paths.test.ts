@@ -3,7 +3,7 @@ import {
   asRepositoryPath,
   extractImports,
   extractPathReferences,
-} from './paths.js';
+} from './paths-extract.js';
 
 describe('asRepositoryPath', () => {
   test.each([

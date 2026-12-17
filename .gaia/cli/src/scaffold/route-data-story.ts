@@ -19,7 +19,7 @@ import {
   toLiteral,
 } from './route-data.js';
 import type {FieldKind, ServiceField} from './route-service.js';
-import {camelToSnake} from './service.js';
+import {camelToSnake} from './service-names.js';
 import type {TemplateVars} from './template.js';
 
 type Sample = {

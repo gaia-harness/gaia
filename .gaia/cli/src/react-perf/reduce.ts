@@ -31,8 +31,8 @@ import type {
 } from '../schemas/react-perf-summary.js';
 import {structuredError} from '../stderr.js';
 import {isFrameworkComponent} from './framework-denylist.js';
+import {DEFAULT_FRAME_BUDGET_MS, parseArgs} from './reduce-args.js';
 
-const DEFAULT_FRAME_BUDGET_MS = 16;
 const UNKNOWN_NAME = 'Unknown';
 // An alien dump (e.g. the react-scan shape) fails one issue per record, so an
 // uncapped summary balloons stderr to hundreds of KB. The first few issues
@@ -48,8 +48,6 @@ const HELP_TEXT = `Usage: gaia react-perf reduce <raw.json> [--frame-budget-ms <
     DEFAULT_FRAME_BUDGET_MS
   )}ms).
 `;
-
-const HELP_TOKENS = new Set(['--help', '-h', 'help']);
 
 // Concise, single-line Zod summary prefixed with the offending file. Mirrors
 // `schemas/zod-error.ts` but caps the issue list so a wholesale shape mismatch
@@ -310,121 +308,6 @@ export const reduceDump = (
       updates,
     },
     unknownNameCount,
-  };
-};
-
-type AppliedFrameBudget = {frameBudgetMs: number; kind: 'budget'};
-
-type ParsedArgs =
-  | {code: string; kind: 'error'; message: string}
-  | {filePath: string; frameBudgetMs: number; kind: 'ok'}
-  | {kind: 'help'};
-
-const applyFrameBudgetToken = (
-  argv: readonly string[],
-  index: number
-): AppliedFrameBudget | ParsedArgs => {
-  if (index + 1 >= argv.length) {
-    return {
-      code: 'invalid_arguments',
-      kind: 'error',
-      message: '--frame-budget-ms requires a positive number, got: undefined',
-    };
-  }
-
-  const value = argv[index + 1];
-  const parsed = Number(value);
-
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return {
-      code: 'invalid_arguments',
-      kind: 'error',
-      message: `--frame-budget-ms requires a positive number, got: ${value}`,
-    };
-  }
-
-  return {frameBudgetMs: parsed, kind: 'budget'};
-};
-
-type ApplyTokenArgs = {
-  argv: readonly string[];
-  index: number;
-  state: ArgumentParseState;
-  token: string;
-};
-
-type ArgumentParseState = {
-  filePath: string | undefined;
-  frameBudgetMs: number;
-};
-
-const applyToken = (args: ApplyTokenArgs): ParsedArgs | {nextIndex: number} => {
-  const {argv, index, state, token} = args;
-
-  if (HELP_TOKENS.has(token)) return {kind: 'help'};
-
-  if (token === '--frame-budget-ms') {
-    const applied = applyFrameBudgetToken(argv, index);
-
-    if (applied.kind !== 'budget') return applied;
-    state.frameBudgetMs = applied.frameBudgetMs;
-
-    return {nextIndex: index + 2};
-  }
-
-  if (token.startsWith('--')) {
-    return {
-      code: 'invalid_arguments',
-      kind: 'error',
-      message: `unknown flag: ${token}`,
-    };
-  }
-
-  if (state.filePath === undefined) {
-    state.filePath = token;
-
-    return {nextIndex: index + 1};
-  }
-
-  return {
-    code: 'invalid_arguments',
-    kind: 'error',
-    message: `unexpected argument: ${token}`,
-  };
-};
-
-const parseArgs = (argv: readonly string[]): ParsedArgs => {
-  const state: ArgumentParseState = {
-    filePath: undefined,
-    frameBudgetMs: DEFAULT_FRAME_BUDGET_MS,
-  };
-  let index = 0;
-
-  while (index < argv.length) {
-    const token = argv[index];
-
-    if (token === undefined) {
-      index += 1;
-    } else {
-      const outcome = applyToken({argv, index, state, token});
-
-      if (!('nextIndex' in outcome)) return outcome;
-      index = outcome.nextIndex;
-    }
-  }
-
-  if (state.filePath === undefined) {
-    return {
-      code: 'invalid_arguments',
-      kind: 'error',
-      message: 'missing required <raw.json> path',
-    };
-  }
-
-  return {
-    filePath: state.filePath,
-    frameBudgetMs: state.frameBudgetMs,
-    kind: 'ok',
   };
 };
 

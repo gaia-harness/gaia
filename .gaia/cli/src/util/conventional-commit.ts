@@ -3,8 +3,8 @@
  * vocabulary, declared once for every consumer.
  *
  * Three modules read commit subjects and disagree about nothing else:
- * `release/bump.ts` picks a semver bump, `release/changelog.ts` picks a
- * CHANGELOG section, and `wiki/commit-classify.ts` picks WORTHY or SKIP. Each
+ * `release/bump-classify.ts` picks a semver bump, `release/changelog.ts` picks a
+ * CHANGELOG section, and `wiki/commit-classify-rules.ts` picks WORTHY or SKIP. Each
  * used to carry a private copy of the same regex, and the copies had already
  * drifted apart on what they captured, which is how the breaking-marker
  * reading came to differ between the release bump and the wiki classifier.
@@ -18,8 +18,8 @@
 
 /**
  * Every commit type the repo permits. Adding one here forces a decision in
- * `release/bump.ts` (bump kind), `release/changelog.ts` (section), and the
- * `wiki/commit-classify.ts` rule table (which a test asserts reaches a rule
+ * `release/bump-classify.ts` (bump kind), `release/changelog.ts` (section), and the
+ * `wiki/commit-classify-rules.ts` rule table (which a test asserts reaches a rule
  * rather than the fail-open default).
  *
  * `debt` is a legacy type kept so history still classifies; commitlint rejects

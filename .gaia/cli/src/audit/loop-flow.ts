@@ -23,14 +23,9 @@ import type {DeferralCriterion} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import {isKeptDeferred, parkedMinors} from './parked-minors.js';
 import {thisRunNotes} from './re-report.js';
-import {
-  finishFlow,
-  fixAndHold,
-  prReviewPath,
-  reviewFix,
-  specialistRounds,
-} from './run.js';
-import type {Flow} from './run.js';
+import {fixAndHold, reviewFix} from './run-repair.js';
+import type {Flow} from './run-repair.js';
+import {finishFlow, prReviewPath, specialistRounds} from './run.js';
 import {firstReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext, LoopContext} from './state.js';
 import {isFixerNote, logEvent, PROSE_SOURCE} from './state.js';
