@@ -129,8 +129,8 @@ const isListedDescription = (
 ): boolean =>
   summary.verdict === 'clean' &&
   descriptionFindings(summary, carriedFindings(summary)).some(
-    // The same defect at any severity, or one this run's accept settled under
-    // its echoed key, which `Settled by an earlier accept` pairs with the
+    // The same defect at any severity, or one this run settled under the
+    // accept's echoed key, which `Settled by an earlier accept` pairs with the
     // accepted summary. Any other key match keeps the kept row, so a key
     // echoed on the wrong defect is still seen.
     (finding) =>

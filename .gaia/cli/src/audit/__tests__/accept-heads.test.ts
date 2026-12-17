@@ -213,7 +213,7 @@ describe('a clean run’s finding on the pull request description', () => {
     expect(comment).not.toContain('Kept by decision');
   });
 
-  test('one this run raised under the accept’s echoed key is listed once', () => {
+  test('one this run settled under the accept’s echoed key is listed once', () => {
     const accepted: Acceptance = {
       finding: {
         file: 'PR body',
