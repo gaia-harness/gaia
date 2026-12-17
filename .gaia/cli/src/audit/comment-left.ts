@@ -14,15 +14,16 @@ import {
 import {settlingAccepts} from './accept-settle.js';
 import {acceptKey, isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
-import {unfixedOutcomes} from './comment-attention.js';
+import {descriptionFindings, unfixedOutcomes} from './comment-attention.js';
 import {deferredSection} from './comment-deferred.js';
 import {rowLocation} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import {isTriagedTag, REASON_TAGS} from './reason-tags.js';
+import {carriedFindings} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import {isStandingSecurity} from './security-record.js';
 import type {Finding} from './state.js';
-import {PR_BODY_FILE, severities} from './state.js';
+import {severities} from './state.js';
 
 const LEFT_HEADING = 'Left in the code after merge:';
 
@@ -105,12 +106,7 @@ const standingAccepts = (summary: AuditSummary): Acceptance[] => {
         accept.finding.isConflict !== true &&
         isRaised(summary, accept, 'refuted')
     ),
-  ].filter(
-    (accept) =>
-      // A description finding is not left in the code; its own section lists it.
-      accept.finding.file !== PR_BODY_FILE &&
-      !isRaised(summary, accept, 'fixed')
-  );
+  ].filter((accept) => !isRaised(summary, accept, 'fixed'));
   const byDefect = new Map<string, Acceptance>();
 
   for (const accept of standing) {
@@ -125,13 +121,28 @@ const standingAccepts = (summary: AuditSummary): Acceptance[] => {
   return [...byDefect.values()];
 };
 
+// A clean run lists its description findings in their own section, so an
+// accept on one listed there adds no kept row.
+const isListedDescription = (
+  summary: AuditSummary,
+  {finding: accepted}: Acceptance
+): boolean =>
+  summary.verdict === 'clean' &&
+  descriptionFindings(summary, carriedFindings(summary)).some(
+    (finding) =>
+      finding.file === accepted.file && finding.summary === accepted.summary
+  );
+
 const keptRows = (summary: AuditSummary): LeftRow[] => [
   ...summary.leftovers
     .filter((entry) => !isTriagedTag(entry.tag))
     .map(leftoverRow),
   ...standingAccepts(summary)
     .filter(
-      (accept) => !accept.finding.isSecurity && !isShownOrGone(summary, accept)
+      (accept) =>
+        !accept.finding.isSecurity &&
+        !isShownOrGone(summary, accept) &&
+        !isListedDescription(summary, accept)
     )
     .map(acceptedRow),
 ];

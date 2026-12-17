@@ -212,6 +212,24 @@ describe('a clean run’s finding on the pull request description', () => {
     ).toHaveLength(2);
     expect(comment).not.toContain('Kept by decision');
   });
+
+  test('one a person accepted that this run did not raise keeps its kept row', () => {
+    expect(
+      clean([
+        {
+          finding: {
+            file: 'PR body',
+            id: 'pr-review#2',
+            isSecurity: false,
+            number: 1,
+            severity: 'Major',
+            summary: 'The body claims a compatible migration.',
+          },
+          reason: 'by design',
+        },
+      ])
+    ).toContain('The body claims a compatible migration. Kept by decision');
+  });
 });
 
 describe('the clean record a person’s accepts ended', () => {

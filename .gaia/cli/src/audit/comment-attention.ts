@@ -110,37 +110,45 @@ export const unfixedSection = (
 };
 
 /**
- * A clean run's findings on the pull request's description. No fix stage edits
- * it and the merge leaves them in no code, so the left list skips them, but a
- * person still has to read them before the description becomes the squash
- * message. `carried` is every finding a narrow run carried from an earlier
- * run; only its description ones are listed.
+ * A clean run's findings on the pull request's description, this run's and
+ * the ones in `carried`, every finding a narrow run carried from an earlier
+ * run.
+ */
+export const descriptionFindings = (
+  summary: AuditSummary,
+  carried: readonly RecordFinding[]
+): (Finding | RecordFinding)[] =>
+  [
+    ...summary.findings.filter((finding) => !finding.isSecurity),
+    ...carried,
+  ].filter(
+    (finding) =>
+      finding.file === PR_BODY_FILE &&
+      finding.outcome !== undefined &&
+      unfixedOutcomes.has(finding.outcome)
+  );
+
+/**
+ * The section listing `descriptionFindings`. No fix stage edits the
+ * description and the merge leaves them in no code, so the left list skips
+ * them, but a person still has to read them before the description becomes
+ * the squash message.
  */
 export const descriptionSection = (
   summary: AuditSummary,
   carried: readonly RecordFinding[]
 ): string[] => {
-  const rows = [
-    ...summary.findings.filter((finding) => !finding.isSecurity),
-    ...carried,
-  ]
-    .filter(
-      (finding) =>
-        finding.file === PR_BODY_FILE &&
-        finding.outcome !== undefined &&
-        unfixedOutcomes.has(finding.outcome)
-    )
-    .flatMap((finding) =>
-      leftRowLines({
-        impact:
-          'failureScenario' in finding ?
-            finding.failureScenario
-          : finding.failure_scenario,
-        location: rowLocation(finding),
-        severity: finding.severity,
-        summary: finding.summary,
-      })
-    );
+  const rows = descriptionFindings(summary, carried).flatMap((finding) =>
+    leftRowLines({
+      impact:
+        'failureScenario' in finding ?
+          finding.failureScenario
+        : finding.failure_scenario,
+      location: rowLocation(finding),
+      severity: finding.severity,
+      summary: finding.summary,
+    })
+  );
 
   return rows.length === 0 ?
       []

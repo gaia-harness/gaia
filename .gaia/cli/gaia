@@ -36647,6 +36647,7 @@ var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => 
   file: prior.file,
   id: prior.id,
   isSecurity: false,
+  ...prior.challenged === true ? { isCarriedChallenged: true } : {},
   ...prior.sibling === true ? { isSibling: true } : {},
   ...prior.line === void 0 ? {} : { line: prior.line },
   notes: carriedNotes(prior, from),
@@ -37455,7 +37456,12 @@ var runProseTier = async (context, steps = flowSteps) => {
     context.state,
     standingPriorFindings(plan.priorFindings, context.state.findings),
     {
-      accepts: settlingAccepts(context.state),
+      accepts: [
+        ...settlingAccepts(context.state),
+        ...(context.state.everyAccept ?? []).filter(
+          ({ finding, isLocationChanged }) => isLocationChanged === true && finding.isConflict !== true
+        )
+      ],
       isAuthored: authoredLines(context)
     }
   );
@@ -38723,13 +38729,14 @@ var unfixedSection = (summary, quoted2) => {
   );
   return rows.length === 0 ? [] : ["### Unfixed", "", ...rows, ""];
 };
+var descriptionFindings = (summary, carried) => [
+  ...summary.findings.filter((finding) => !finding.isSecurity),
+  ...carried
+].filter(
+  (finding) => finding.file === PR_BODY_FILE && finding.outcome !== void 0 && unfixedOutcomes.has(finding.outcome)
+);
 var descriptionSection = (summary, carried) => {
-  const rows = [
-    ...summary.findings.filter((finding) => !finding.isSecurity),
-    ...carried
-  ].filter(
-    (finding) => finding.file === PR_BODY_FILE && finding.outcome !== void 0 && unfixedOutcomes.has(finding.outcome)
-  ).flatMap(
+  const rows = descriptionFindings(summary, carried).flatMap(
     (finding) => leftRowLines({
       impact: "failureScenario" in finding ? finding.failureScenario : finding.failure_scenario,
       location: rowLocation(finding),
@@ -38826,82 +38833,6 @@ var deferredSection = (findings, carried = [], isKept = () => false) => {
 var deferralField = ({ deferral, outcome }) => outcome === "deferred" && deferral !== void 0 ? ` deferred=${deferral.criterion}` : "";
 var loopFindingFields = (finding) => ` authored=${finding.isAuthored === true ? "yes" : "no"}`;
 
-// src/audit/comment-left.ts
-var LEFT_HEADING = "Left in the code after merge:";
-var NOTHING_LEFT = "Nothing is left in the code after merge.";
-var RESIDUE_NEXT_STEP = "Run /gaia-residue after merging to decide on these.";
-var acceptedRow = ({ finding, impact }) => ({
-  ...impact === void 0 ? {} : { impact },
-  location: rowLocation(finding),
-  severity: finding.severity,
-  summary: finding.summary,
-  tag: REASON_TAGS.kept
-});
-var isShownOrGone = (summary, accept2) => summary.findings.some(
-  (finding) => isAcceptedFinding([accept2], finding) && (finding.isSecurity || finding.outcome === "fixed" || finding.outcome === "disputed" || summary.verdict !== "clean" && (finding.outcome === "refuted" || unfixedOutcomes.has(finding.outcome)) || summary.leftovers.some(
-    (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
-  ))
-);
-var isRaised = (summary, accept2, outcome) => summary.findings.some(
-  (finding) => finding.outcome === outcome && finding.file === accept2.finding.file && (finding.summary === accept2.finding.summary && (finding.file !== "" || finding.id === accept2.finding.id) || outcome === "refuted" && finding.id === acceptKey(accept2))
-);
-var severityRank2 = (accept2) => severities.indexOf(accept2.finding.severity);
-var standingAccepts = (summary) => {
-  const standing = [
-    ...summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary),
-    ...(summary.everyAccept ?? []).filter(
-      (accept2) => accept2.isLocationChanged === true && accept2.finding.isConflict !== true && isRaised(summary, accept2, "refuted")
-    )
-  ].filter(
-    (accept2) => (
-      // A description finding is not left in the code; its own section lists it.
-      accept2.finding.file !== PR_BODY_FILE && !isRaised(summary, accept2, "fixed")
-    )
-  );
-  const byDefect = /* @__PURE__ */ new Map();
-  for (const accept2 of standing) {
-    const defect = `${accept2.finding.file}
-${accept2.finding.summary}`;
-    const kept = byDefect.get(defect);
-    if (kept === void 0 || severityRank2(accept2) < severityRank2(kept)) {
-      byDefect.set(defect, accept2);
-    }
-  }
-  return [...byDefect.values()];
-};
-var keptRows = (summary) => [
-  ...summary.leftovers.filter((entry) => !isTriagedTag(entry.tag)).map(leftoverRow),
-  ...standingAccepts(summary).filter(
-    (accept2) => !accept2.finding.isSecurity && !isShownOrGone(summary, accept2)
-  ).map(acceptedRow)
-];
-var keptSecurityLines = (summary) => {
-  const count = standingAccepts(summary).filter(
-    ({ finding }) => finding.isSecurity
-  ).length;
-  if (count === 0) return [];
-  const noun = count === 1 ? "a security finding" : `${count} security findings`;
-  return [`Kept by decision: ${noun} (recorded locally, not shown).`];
-};
-var leftSection = (summary, carried) => {
-  const kept = keptRows(summary).flatMap(leftRowLines);
-  const deferred = deferredSection(
-    summary.findings,
-    carried,
-    (finding) => isAcceptedFinding(standingAccepts(summary), finding)
-  );
-  const hasTriageRow = deferred.length > 0 || summary.leftovers.some((entry) => isTriagedTag(entry.tag));
-  const hasRows = kept.length > 0 || hasTriageRow;
-  const hasSecurityLeft = keptSecurityLines(summary).length > 0 || summary.findings.some(isStandingSecurity);
-  return [
-    ...hasRows ? [LEFT_HEADING, ""] : summary.verdict === "clean" && !hasSecurityLeft ? [NOTHING_LEFT, ""] : [],
-    ...kept,
-    ...deferred,
-    renderLeftovers(summary.leftovers),
-    ...hasTriageRow ? ["", RESIDUE_NEXT_STEP] : []
-  ];
-};
-
 // src/audit/record-tier-fields.ts
 var carriedFindings2 = (published) => {
   const plan = published.tier;
@@ -38931,6 +38862,80 @@ var tierFields = (published) => {
     ...reviewedHead === void 0 ? {} : { reviewed_head: reviewedHead },
     tier: plan.tier
   };
+};
+
+// src/audit/comment-left.ts
+var LEFT_HEADING = "Left in the code after merge:";
+var NOTHING_LEFT = "Nothing is left in the code after merge.";
+var RESIDUE_NEXT_STEP = "Run /gaia-residue after merging to decide on these.";
+var acceptedRow = ({ finding, impact }) => ({
+  ...impact === void 0 ? {} : { impact },
+  location: rowLocation(finding),
+  severity: finding.severity,
+  summary: finding.summary,
+  tag: REASON_TAGS.kept
+});
+var isShownOrGone = (summary, accept2) => summary.findings.some(
+  (finding) => isAcceptedFinding([accept2], finding) && (finding.isSecurity || finding.outcome === "fixed" || finding.outcome === "disputed" || summary.verdict !== "clean" && (finding.outcome === "refuted" || unfixedOutcomes.has(finding.outcome)) || summary.leftovers.some(
+    (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
+  ))
+);
+var isRaised = (summary, accept2, outcome) => summary.findings.some(
+  (finding) => finding.outcome === outcome && finding.file === accept2.finding.file && (finding.summary === accept2.finding.summary && (finding.file !== "" || finding.id === accept2.finding.id) || outcome === "refuted" && finding.id === acceptKey(accept2))
+);
+var severityRank2 = (accept2) => severities.indexOf(accept2.finding.severity);
+var standingAccepts = (summary) => {
+  const standing = [
+    ...summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary),
+    ...(summary.everyAccept ?? []).filter(
+      (accept2) => accept2.isLocationChanged === true && accept2.finding.isConflict !== true && isRaised(summary, accept2, "refuted")
+    )
+  ].filter((accept2) => !isRaised(summary, accept2, "fixed"));
+  const byDefect = /* @__PURE__ */ new Map();
+  for (const accept2 of standing) {
+    const defect = `${accept2.finding.file}
+${accept2.finding.summary}`;
+    const kept = byDefect.get(defect);
+    if (kept === void 0 || severityRank2(accept2) < severityRank2(kept)) {
+      byDefect.set(defect, accept2);
+    }
+  }
+  return [...byDefect.values()];
+};
+var isListedDescription = (summary, { finding: accepted }) => summary.verdict === "clean" && descriptionFindings(summary, carriedFindings2(summary)).some(
+  (finding) => finding.file === accepted.file && finding.summary === accepted.summary
+);
+var keptRows = (summary) => [
+  ...summary.leftovers.filter((entry) => !isTriagedTag(entry.tag)).map(leftoverRow),
+  ...standingAccepts(summary).filter(
+    (accept2) => !accept2.finding.isSecurity && !isShownOrGone(summary, accept2) && !isListedDescription(summary, accept2)
+  ).map(acceptedRow)
+];
+var keptSecurityLines = (summary) => {
+  const count = standingAccepts(summary).filter(
+    ({ finding }) => finding.isSecurity
+  ).length;
+  if (count === 0) return [];
+  const noun = count === 1 ? "a security finding" : `${count} security findings`;
+  return [`Kept by decision: ${noun} (recorded locally, not shown).`];
+};
+var leftSection = (summary, carried) => {
+  const kept = keptRows(summary).flatMap(leftRowLines);
+  const deferred = deferredSection(
+    summary.findings,
+    carried,
+    (finding) => isAcceptedFinding(standingAccepts(summary), finding)
+  );
+  const hasTriageRow = deferred.length > 0 || summary.leftovers.some((entry) => isTriagedTag(entry.tag));
+  const hasRows = kept.length > 0 || hasTriageRow;
+  const hasSecurityLeft = keptSecurityLines(summary).length > 0 || summary.findings.some(isStandingSecurity);
+  return [
+    ...hasRows ? [LEFT_HEADING, ""] : summary.verdict === "clean" && !hasSecurityLeft ? [NOTHING_LEFT, ""] : [],
+    ...kept,
+    ...deferred,
+    renderLeftovers(summary.leftovers),
+    ...hasTriageRow ? ["", RESIDUE_NEXT_STEP] : []
+  ];
 };
 
 // src/audit/comment-offer.ts

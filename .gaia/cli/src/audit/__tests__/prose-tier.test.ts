@@ -2,6 +2,7 @@ import {describe, expect, test} from 'vitest';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {runProseTier} from '../prose-tier.js';
+import {REASON_TAGS} from '../reason-tags.js';
 import {runFlow} from '../run.js';
 import type {FlowContext} from '../state.js';
 import {PR_BODY_FILE} from '../state.js';
@@ -137,6 +138,32 @@ describe('the prose tier', () => {
       {line: 7, path: 'src/b.ts', summary: 'a recorded nit'},
     ]);
     expect(context.state.findings.map(({id}) => id)).toEqual(['review#4']);
+  });
+
+  test('keeps a carried finding’s challenge and a moved accept’s decision', async () => {
+    const {context, steps} = harness();
+    const prior = {
+      challenged: true,
+      file: 'docs/guide.md',
+      id: 'review#6',
+      line: 3,
+      outcome: 'scope-exceeded',
+      severity: 'Major',
+      summary: 'the guide names the old flag',
+    } as const;
+
+    context.state.tier = plan({priorFindings: [prior]});
+    context.state.everyAccept = [
+      {
+        finding: {...prior, isSecurity: false, number: 1},
+        isLocationChanged: true,
+        reason: 'by design',
+      },
+    ];
+    await runProseTier(context, steps);
+
+    expect(context.state.findings[0]?.isCarriedChallenged).toBe(true);
+    expect(context.state.leftovers[0]?.tag).toBe(REASON_TAGS.kept);
   });
 
   test('refuses a plan that is not the prose tier', async () => {

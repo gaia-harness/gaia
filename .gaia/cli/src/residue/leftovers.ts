@@ -202,7 +202,7 @@ const splitFix = (
   };
 };
 
-/** One row of the left-in-the-code list, as given to `leftRowLines`. */
+/** One row in the left-in-the-code list's shape, as given to `leftRowLines`. */
 export type LeftRow = {
   impact?: string;
   /** The row's `gaia-debt-key` fields; a row with none is not triaged. */
@@ -216,10 +216,10 @@ export type LeftRow = {
 };
 
 /**
- * A row of the left-in-the-code list: severity unless Minor, location, what
- * is wrong in one sentence, any unsettled question, the tag and the key, then
- * a fold holding the impact and the suggested fix. With no impact given, the
- * summary between its first sentence and its fix stands in.
+ * A row in the left-in-the-code list's shape: severity unless Minor, location,
+ * what is wrong in one sentence, any unsettled question, the tag and the key
+ * when given, then a fold holding the impact and the suggested fix. With no
+ * impact given, the summary between its first sentence and its fix stands in.
  */
 export const leftRowLines = (row: LeftRow): string[] => {
   const {fix, problem} = splitFix(row.summary);

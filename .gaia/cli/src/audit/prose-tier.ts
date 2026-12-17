@@ -36,12 +36,19 @@ export const runProseTier = async (
   await ciPath(flow);
   settleLeftovers(context);
   // No code review ran, so what the earlier run left in the code still stands
-  // and keeps its row.
+  // and keeps its row. Nothing judges it again either, so an accept whose cited
+  // file changed still settles it.
   settleCarriedLeftovers(
     context.state,
     standingPriorFindings(plan.priorFindings, context.state.findings),
     {
-      accepts: settlingAccepts(context.state),
+      accepts: [
+        ...settlingAccepts(context.state),
+        ...(context.state.everyAccept ?? []).filter(
+          ({finding, isLocationChanged}) =>
+            isLocationChanged === true && finding.isConflict !== true
+        ),
+      ],
       isAuthored: authoredLines(context),
     }
   );

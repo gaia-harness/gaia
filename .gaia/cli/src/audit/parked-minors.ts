@@ -73,6 +73,7 @@ const asFinding = (
   file: prior.file,
   id: prior.id,
   isSecurity: false,
+  ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
   ...(prior.sibling === true ? {isSibling: true} : {}),
   ...(prior.line === undefined ? {} : {line: prior.line}),
   notes: carriedNotes(prior, from),
