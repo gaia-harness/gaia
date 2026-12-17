@@ -46,7 +46,7 @@ const accepted = (line: number, severity: 'Critical' | 'Major') =>
     reason: 'by design',
   }) satisfies Acceptance;
 
-test('two accepted findings on one file with one summary at different lines each keep a row', () => {
+test('two accepted findings on one file with one summary share a row naming both lines', () => {
   const comment = renderComment(
     summary({
       everyAccept: [accepted(4, 'Critical'), accepted(40, 'Major')],
@@ -55,8 +55,7 @@ test('two accepted findings on one file with one summary at different lines each
     })
   );
 
-  expect(comment).toContain('`src/a.ts:4` X races Y. Kept by decision');
-  expect(comment).toContain('`src/a.ts:40` X races Y. Kept by decision');
+  expect(comment).toContain('`src/a.ts:4, 40` X races Y. Kept by decision');
 });
 
 test('a new comment’s deferred span is read back as deferred', () => {

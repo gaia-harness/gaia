@@ -2,7 +2,6 @@ import {describe, expect, test} from 'vitest';
 import {acceptKey} from '../accept.js';
 import type {Acceptance} from '../accept.js';
 import {renderComment} from '../comment.js';
-import {REASON_TAGS} from '../reason-tags.js';
 import {clean, MAJOR, raised} from './accept-heads-world.js';
 import {finding, summary} from './comment-fixtures.js';
 
@@ -243,41 +242,6 @@ describe('an accepted defect this run raised as security', () => {
 
     expect(comment).not.toContain(MAJOR.finding.summary);
     expect(comment).not.toContain(MAJOR.impact);
-  });
-});
-
-describe('two accepted defects on one file with one summary', () => {
-  const second = {...MAJOR, finding: {...MAJOR.finding, line: 40}};
-
-  test('fixing one keeps the other’s row', () => {
-    const comment = clean([MAJOR, second], [raised({outcome: 'fixed'})]);
-
-    expect(comment).not.toContain('`src/a.ts:4` X races Y.');
-    expect(comment).toContain('`src/a.ts:40` X races Y. Kept by decision');
-  });
-
-  test('raising one again keeps the other’s row', () => {
-    const comment = renderComment(
-      summary({
-        everyAccept: [MAJOR, second],
-        findings: [raised({outcome: 'recorded'})],
-        headAccepts: [],
-        leftovers: [
-          {
-            class: 'audit-recorded',
-            line: 4,
-            path: 'src/a.ts',
-            severity: 'Major',
-            summary: 'X races Y.',
-            tag: REASON_TAGS.kept,
-          },
-        ],
-        verdict: 'clean',
-      })
-    );
-
-    expect(comment.split('`src/a.ts:4` X races Y.')).toHaveLength(2);
-    expect(comment).toContain('`src/a.ts:40` X races Y. Kept by decision');
   });
 });
 

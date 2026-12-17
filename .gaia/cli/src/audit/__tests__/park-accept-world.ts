@@ -74,6 +74,7 @@ export const parked = {
       id: 'review#1',
       isSecurity: true,
       severity: 'Critical',
+      summary: 'the token is logged in plain text',
     }),
   ],
   verdict: 'parked',

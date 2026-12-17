@@ -46,93 +46,84 @@ const raisedAgain = (accepts: Acceptance[], line: number): string =>
     })
   );
 
-describe('two defects accepted on one head under one summary', () => {
-  const accepts = [accepted(EARLIER, 4), accepted(EARLIER, 40)];
+const fixedAt = (line: number | undefined) => raised({line, outcome: 'fixed'});
 
-  test('each keep a row', () => {
-    expect(keptLocations(clean(accepts))).toEqual([
-      'src/a.ts:4',
-      'src/a.ts:40',
-    ]);
-  });
-
-  test.each([
-    [4, 'src/a.ts:40'],
-    [9, 'src/a.ts:40'],
-    [38, 'src/a.ts:4'],
-  ])('a fix at line %i clears only the nearest', (line, left) => {
-    expect(
-      keptLocations(clean(accepts, [raised({line, outcome: 'fixed'})]))
-    ).toEqual([left]);
-  });
-
-  test('raising one again keeps the other’s row', () => {
-    expect(keptLocations(raisedAgain(accepts, 9))).toEqual([
-      'src/a.ts:9',
-      'src/a.ts:40',
-    ]);
-  });
-
-  test('a fix that names no line clears neither', () => {
-    expect(
-      keptLocations(
-        clean(accepts, [raised({line: undefined, outcome: 'fixed'})])
-      )
-    ).toEqual(['src/a.ts:4', 'src/a.ts:40']);
-  });
-
-  test('one accepted again on a later head joins the nearest row', () => {
-    expect(keptLocations(clean([...accepts, accepted(LATER, 38)]))).toEqual([
-      'src/a.ts:4',
-      'src/a.ts:38, 40',
-    ]);
-  });
-});
-
-test('a fix of the one accept on a defect clears it at any line', () => {
-  expect(
-    keptLocations(
-      clean([accepted(EARLIER, 4)], [raised({line: 9, outcome: 'fixed'})])
-    )
-  ).toEqual([]);
-});
-
-describe('a defect accepted on two heads after its line moved', () => {
+describe('accepts on one file under one summary, at one line on each head', () => {
   const accepts = [
     accepted(EARLIER, 4),
     accepted(LATER, 6, {severity: 'Critical'}),
   ];
 
-  test.each([6, 9])('is cleared by a fix at line %i', (line) => {
-    expect(
-      keptLocations(clean(accepts, [raised({line, outcome: 'fixed'})]))
-    ).toEqual([]);
-  });
-
-  test('raised again and kept, it shows one row', () => {
-    expect(keptLocations(raisedAgain(accepts, 6))).toEqual(['src/a.ts:6']);
-  });
-
-  test('not raised again, it shows one row at its most severe accept', () => {
+  test('show one row naming every line, at the highest severity', () => {
     const comment = clean(accepts);
 
     expect(keptLocations(comment)).toEqual(['src/a.ts:4, 6']);
     expect(comment).toContain('- **Critical** `src/a.ts:4, 6`');
   });
-});
 
-// The same record as a moved defect, so it is read as one.
-describe('two defects accepted on two heads under one summary', () => {
-  const accepts = [accepted(EARLIER, 4), accepted(LATER, 40)];
-
-  test('show one row naming every accepted line', () => {
-    expect(keptLocations(clean(accepts))).toEqual(['src/a.ts:4, 40']);
+  // Two defects accepted on two heads leave this same record, so a fix of
+  // either drops the row of both.
+  test.each([4, 6, 9, undefined])('lose it to a fix at line %s', (line) => {
+    expect(keptLocations(clean(accepts, [fixedAt(line)]))).toEqual([]);
   });
 
-  test('a fix of either clears both', () => {
+  test('raised again and kept, show that finding’s row alone', () => {
+    expect(keptLocations(raisedAgain(accepts, 6))).toEqual(['src/a.ts:6']);
+  });
+});
+
+test('a single accept loses its row to a fix at any line', () => {
+  expect(keptLocations(clean([accepted(EARLIER, 4)], [fixedAt(9)]))).toEqual(
+    []
+  );
+});
+
+describe('accepts on one file under one summary, at several lines on one head', () => {
+  const accepts = [accepted(EARLIER, 4), accepted(EARLIER, 40)];
+
+  test.each([
+    ['no finding', []],
+    ['a fix of one', [fixedAt(4)]],
+    ['a fix between them', [fixedAt(9)]],
+  ])('keep one row naming every line after %s', (_name, findings) => {
+    expect(keptLocations(clean(accepts, findings))).toEqual(['src/a.ts:4, 40']);
+  });
+
+  test('raised again and kept, keep the row beside that finding’s own', () => {
+    expect(keptLocations(raisedAgain(accepts, 4))).toEqual([
+      'src/a.ts:4',
+      'src/a.ts:4, 40',
+    ]);
+  });
+
+  test.each([
+    ['one again on a later head', [38], 4, 'src/a.ts:4, 38, 40'],
+    ['two on a later head', [41, 90], undefined, 'src/a.ts:4, 40, 41, 90'],
+    ['two on a later head', [41, 90], 90, 'src/a.ts:4, 40, 41, 90'],
+  ])(
+    'with %s at %j and a fix at line %s, keep one row naming every line',
+    (_name, lines, fixed, location) => {
+      const comment = clean(
+        [
+          ...accepts,
+          ...lines.map((line) => accepted(LATER, line, {severity: 'Critical'})),
+        ],
+        fixed === undefined ? [] : [fixedAt(fixed)]
+      );
+
+      expect(keptLocations(comment)).toEqual([location]);
+      expect(comment).toContain(`- **Critical** \`${location}\``);
+    }
+  );
+
+  test('as security, count one for each line', () => {
     expect(
-      keptLocations(clean(accepts, [raised({line: 40, outcome: 'fixed'})]))
-    ).toEqual([]);
+      clean(
+        accepts.map(({finding: {line}}) =>
+          accepted(EARLIER, line, {isSecurity: true})
+        )
+      )
+    ).toContain('Kept by decision: 2 security findings');
   });
 });
 
@@ -208,19 +199,41 @@ describe('an accept whose text the comment withholds', () => {
     expect(comment).toContain('Kept by decision: a security finding');
   });
 
-  test.each(['wiki/decisions/Stories as Tests.md', 'a/run.ts', './a/run.ts'])(
-    'is matched by its tracked file %j',
-    (file) => {
-      const trackedFile = file.replace('./', '');
+  test.each([
+    ['under the same words in another file', {file: 'src/b.ts'}],
+    ['as a conflict on an earlier head', {isConflict: true}],
+  ])('covers one accepted %s', (_name, overrides) => {
+    const comment = clean([
+      accepted(EARLIER, 4, {isSecurity: true, ...overrides}),
+      accepted(LATER, 4),
+    ]);
+
+    expect(comment).not.toContain(MAJOR.finding.summary);
+    expect(comment).not.toContain(MAJOR.impact);
+  });
+
+  test('raised again with no security flag, its kept row is withheld', () => {
+    const comment = raisedAgain([accepted(EARLIER, 4, {isSecurity: true})], 4);
+
+    expect(comment).not.toContain(MAJOR.finding.summary);
+    expect(comment).toContain('Kept by decision: a security finding');
+  });
+
+  test.each([
+    ['wiki/decisions/Stories as Tests.md', ''],
+    ['wiki/decisions/Stories as Tests.md', ':12'],
+    ['a/run.ts', ''],
+  ])('is matched by its tracked file %j, cited with %j', (file, suffix) => {
+    for (const prefix of ['', './', 'b/']) {
       const comment = clean(
-        [accepted(EARLIER, 4, {file})],
+        [accepted(EARLIER, 4, {file: `${prefix}${file}${suffix}`})],
         [
           raised({
             file,
             isSecurity: true,
             outcome: 'recorded',
             summary: 'Z.',
-            trackedFile,
+            trackedFile: file,
           }),
         ]
       );
@@ -228,5 +241,5 @@ describe('an accept whose text the comment withholds', () => {
       expect(comment).not.toContain(MAJOR.finding.summary);
       expect(comment).not.toContain(MAJOR.impact);
     }
-  );
+  });
 });
