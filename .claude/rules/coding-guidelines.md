@@ -18,13 +18,15 @@ Before writing new code, walk this order and use the first step that fully solve
 4. Add a new dependency only when the earlier steps fall short and it earns its weight, never to save writing a few lines.
 5. Only then write the minimum new code.
 
+Prefer pure functions.
+
 On a bug fix whose defect lives in shared code, fix it there once rather than at each call site, then check that every caller still holds. Change only callers your fix breaks; a problem found in any other caller is out of scope, so file it as tech debt.
 
 Smaller code never justifies cutting trust-boundary validation, error handling that prevents data loss, security, or accessibility.
 
 ## 2. Surgical Changes
 
-Keep to the change: no unrelated refactors, and match existing style. What your change makes wrong is part of the change: a caller of a contract you changed, a doc or test that describes it, and the twin of an idiom you changed in the code your change serves (a fast path beside its full sweep). Find them by meaning, searching for the idiom and not only the literal you edited. The same defect in unrelated code is tech debt, as for callers above. Remove only the imports/variables YOUR changes made unused; mention (don't delete) pre-existing dead code.
+Keep to the change: no unrelated refactors, and match existing style. What your change makes wrong is part of the change: a caller of a contract you changed, a doc or test that describes it, and the twin of an idiom you changed in the code your change serves (a fast path beside its full sweep). Find them by meaning, searching for the idiom and not only the literal you edited. The same defect in unrelated code is tech debt, as for callers above.
 
 ## 3. Test What Matters
 
