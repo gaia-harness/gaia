@@ -1,5 +1,6 @@
 /** What the rerun after a cut-short park's accepts does with the findings that park left standing. */
 import {describe, expect, test} from 'vitest';
+import {acceptKey} from '../accept.js';
 import type {Acceptance} from '../accept.js';
 import {renderComment} from '../comment.js';
 import {thisRunNotes} from '../finding-notes.js';
@@ -191,6 +192,30 @@ describe('the rerun after a cut-short park’s accepts', () => {
     expect(context.state.routeReason).toContain(
       'the judge parked pr-review#2: a real defect'
     );
+  });
+
+  test('an accept that names no file settles a raise that echoes its key', async () => {
+    const accept = acceptOf({
+      file: '',
+      isScopeExceeded: true,
+      isSecurity: false,
+      summary: 'a hole',
+    });
+    const id = acceptKey(accept);
+    const {context} = await rerun([], {
+      headAccepts: [accept],
+      runPrReview: async (flow) => {
+        flow.state.everyAccept = [accept];
+
+        return addFindings(flow, 'pr-review', [
+          {file: '', id, severity: 'Major', summary: 'in other words'},
+        ]);
+      },
+    });
+
+    expect(context.state.findings).toMatchObject([
+      {echoedAccept: 'a hole', id, outcome: 'scope-exceeded'},
+    ]);
   });
 
   test('lists one the PR review raises again once', async () => {
