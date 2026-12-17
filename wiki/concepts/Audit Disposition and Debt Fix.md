@@ -2,13 +2,13 @@
 type: concept
 status: active
 created: 2026-06-30
-updated: 2026-12-10
+updated: 2026-12-17
 tags: [concept, claude, review]
 ---
 
 # Audit Disposition and Debt Fix
 
-A finding outside the change at hand, debt in code the work did not set out to change, is filed as a `tech-debt` issue rather than fixed in place, since repairing it would breach surgical changes; `/gaia-debt` fixes the filed backlog. Every filing passes through one door, `.gaia/scripts/file-tech-debt.sh`, which the `file-tech-debt` skill (`.claude/skills/file-tech-debt/SKILL.md`) tells every caller to run: `/gaia-debt`, `/gaia-residue`, the worthiness step, the PR review of a bypassed pull request, `/gaia-cleanse` and wiki lint among them. The pre-merge audit files nothing itself: `gaia audit run` records what it leaves open as leftovers for `/gaia-residue` and its diverted security findings in a local record ([[Audit Driver#The verdict]]).
+A finding outside the change at hand is filed as a `tech-debt` issue rather than fixed in place, since repairing it would breach surgical changes; `/gaia-debt` fixes the filed backlog. Every filing passes through one door, `.gaia/scripts/file-tech-debt.sh`, which the `file-tech-debt` skill (`.claude/skills/file-tech-debt/SKILL.md`) tells every caller to run: `/gaia-debt`, `/gaia-residue`, the worthiness step, the PR review of a bypassed pull request, `/gaia-cleanse` and wiki lint among them. The pre-merge audit files nothing itself: `gaia audit run` records what it leaves open as leftovers for `/gaia-residue` and its diverted security findings in a local record ([[Audit Driver#The verdict]]).
 
 The system **fails open**. A definitively-absent issue backend makes filing inert. A transient backend failure never silently drops a finding and never blocks a workflow.
 
