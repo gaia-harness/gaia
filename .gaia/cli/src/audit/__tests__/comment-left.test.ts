@@ -356,6 +356,25 @@ describe('the closing residue step', () => {
     expect(comment).not.toContain('X races Y. Kept by decision');
   });
 
+  test('an accepted finding the challenger refuted on the ruling keeps its row', () => {
+    const comment = renderComment(
+      summary({
+        accepted: [accept],
+        findings: [
+          finding({
+            file: 'src/a.ts',
+            line: 4,
+            outcome: 'refuted',
+            severity: 'Major',
+            summary: 'X races Y.',
+          }),
+        ],
+      })
+    );
+
+    expect(comment).toContain('X races Y. Kept by decision');
+  });
+
   test('is absent when nothing is left', () => {
     expect(renderComment(summary({}))).not.toContain(RESIDUE_NEXT_STEP);
   });

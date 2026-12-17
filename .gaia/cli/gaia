@@ -38731,7 +38731,7 @@ var acceptedRow = ({ finding }) => ({
   tag: REASON_TAGS.kept
 });
 var isShownOrGone = (summary, accept2) => summary.findings.some(
-  (finding) => isAcceptedFinding([accept2], finding) && (finding.isSecurity || finding.outcome === "fixed" || finding.outcome === "refuted" || finding.outcome === "disputed" || summary.leftovers.some(
+  (finding) => isAcceptedFinding([accept2], finding) && (finding.isSecurity || finding.outcome === "fixed" || finding.outcome === "disputed" || summary.leftovers.some(
     (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
   ))
 );

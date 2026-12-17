@@ -38,16 +38,17 @@ const acceptedRow = ({finding}: Acceptance): LeftRow => ({
 // A rerun that ends on a person's accepts reruns no stage, so its kept
 // findings arrive only as accepts. A run that settles its leftovers lists an
 // accepted finding it raised again as a kept leftover, maybe under a new
-// summary, one it fixed, refuted or disputed is gone, and one it now holds as
-// security shows only as a count; either way the accept adds no row. A run
-// that parks before settling keeps the accept's own row.
+// summary, one it fixed or disputed is gone, and one it now holds as security
+// shows only as a count; either way the accept adds no row. A refuted one
+// still gets its row: the challenger reads the accept as a ruling, so a
+// refutation may rest on the person's decision and the finding is still in
+// the code. A run that parks before settling keeps the accept's own row.
 const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
   summary.findings.some(
     (finding) =>
       isAcceptedFinding([accept], finding) &&
       (finding.isSecurity ||
         finding.outcome === 'fixed' ||
-        finding.outcome === 'refuted' ||
         finding.outcome === 'disputed' ||
         summary.leftovers.some(
           (entry) =>
