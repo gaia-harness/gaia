@@ -11,9 +11,10 @@ import {z} from 'zod';
  */
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import {isFileChanged, recordedImpacts} from './accept-history.js';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
-import {auditRecordSchema, recordDirectory} from './record.js';
+import {recordDirectory} from './record.js';
 import type {Finding} from './state.js';
 import {severities} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -77,7 +78,7 @@ export type Acceptance = {
   reason: string;
 };
 
-type AcceptContext = {
+export type AcceptContext = {
   effects: Pick<Effects, 'readFile' | 'run' | 'writeFile'>;
   mainRoot: string;
   pr: number;
@@ -210,29 +211,6 @@ const readStopping = (
   return parsed.success && parsed.data.pr === context.pr ?
       parsed.data
     : undefined;
-};
-
-// The failure scenario of each finding in `head`'s record, by finding id: an
-// accept copies the stopping finding, which carries none.
-const recordedImpacts = (
-  context: AcceptContext,
-  head: string
-): Map<string, string> => {
-  const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      context.effects.readFile(
-        path.join(recordDirectory(context.mainRoot), `record-${head}.json`)
-      ) ?? ''
-    )
-  );
-
-  return new Map(
-    parsed.success && parsed.data.pr === context.pr ?
-      (parsed.data.findings ?? []).flatMap(({failure_scenario, id}) =>
-        id === undefined || !failure_scenario ? [] : [[id, failure_scenario]]
-      )
-    : []
-  );
 };
 
 /** The accepts a person recorded on `head`. */
@@ -373,26 +351,6 @@ export const acceptedPark = (
 
   return cleared.every((accept) => accept !== undefined) ? cleared : undefined;
 };
-
-// Only a diff that reports a change marks one: a diff git cannot read (a head
-// since rewritten away) leaves the finding listed, since dropping a kept
-// finding still in the code is the worse error.
-const isFileChanged = (
-  context: AcceptContext,
-  file: string,
-  {since, to}: {since: string; to: string}
-): boolean =>
-  file !== '' &&
-  context.effects.run('git', [
-    '-C',
-    context.mainRoot,
-    'diff',
-    '--quiet',
-    since,
-    to,
-    '--',
-    `:(literal)${file}`,
-  ]).exitCode === 1;
 
 /**
  * Every accept recorded on another head of this PR, as rulings for the
