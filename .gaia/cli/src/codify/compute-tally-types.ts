@@ -1,3 +1,7 @@
+/**
+ * Shapes of the pure tally core (`compute-tally.ts`): the per-PR input record
+ * and the computed result.
+ */
 export type ClassInventoryEntry = {
   distinct_pr_count: number;
   finding_class: string;
@@ -15,10 +19,6 @@ export type TallyCandidate = {
   severity_max: Severity;
 };
 
-/**
- * Shapes of the pure tally core (`compute-tally.ts`): the per-PR input record
- * and the computed result.
- */
 export type TallyPrRecord = {
   findings: readonly TallyFinding[];
   pr_number: number;

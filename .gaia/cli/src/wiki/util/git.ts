@@ -241,8 +241,8 @@ const fileListForCommit = (sha: string, cwd: string): string[] => {
   //
   // `gitZArgs` supplies the flags that keep a page whose name carries a
   // non-ASCII byte readable here; its docblock states why they are
-  // load-bearing. The caller in `commit-classify.ts` prefix-tests these paths
-  // with `startsWith('wiki/')`, which a C-quoted spelling fails outright.
+  // load-bearing. The rules in `commit-classify-rules.ts` prefix-test these
+  // paths, which a C-quoted spelling fails outright.
   const result = tryRunGit(
     gitZArgs('diff-tree', ['--no-commit-id', '--name-only', '-r', sha]),
     {cwd}

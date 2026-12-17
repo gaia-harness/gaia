@@ -1,6 +1,6 @@
 /**
- * Classifier, exclude-pattern parsing, manifest build, and drift engine for
- * `gaia-maintainer release manifest`.
+ * Classifier, exclude-pattern parsing, and manifest build for
+ * `gaia-maintainer release manifest`. The drift engine is `manifest-drift.ts`.
  *
  * Walks `git ls-files`, subtracts paths matched by `.gaia/release-exclude`
  * and adopter-owned sentinels, classifies each remaining path, and returns

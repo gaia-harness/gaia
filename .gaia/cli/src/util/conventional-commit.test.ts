@@ -23,7 +23,7 @@ const NOT_A_HEADER = [
 ];
 
 describe('parseConventionalCommitHeader', () => {
-  // Read by `bump.ts`, `changelog.ts` and `commit-classify.ts`.
+  // Read by `bump-classify.ts`, `changelog.ts` and `commit-classify-rules.ts`.
   test.each(
     [
       {

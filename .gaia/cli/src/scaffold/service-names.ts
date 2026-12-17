@@ -74,8 +74,6 @@ export const deriveNames = (name: string): DerivedNames => {
   };
 };
 
-// Field rendering
-
 /** A camelCase field name as the snake_case key the server sees on the wire. */
 export const camelToSnake = (camel: string): string =>
   camel.replaceAll(/[A-Z]/gu, (match) => `_${match.toLowerCase()}`);

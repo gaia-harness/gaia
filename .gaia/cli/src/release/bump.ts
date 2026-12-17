@@ -14,8 +14,8 @@
  *   - `wiki:` and any undeclared type                      → no contribution
  *
  * The grammar and the type vocabulary come from
- * `util/conventional-commit.ts`; `TYPE_TO_BUMP` below is this module's own
- * disposition over that vocabulary.
+ * `util/conventional-commit.ts`; `TYPE_TO_BUMP` in `bump-classify.ts` is the
+ * bump disposition over that vocabulary.
  *
  * Without `--auto` the command prints `vCURRENT -> vNEXT (bump)` and
  * exits 0 without writing. With `--auto` it writes the new version to

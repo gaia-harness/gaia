@@ -1,7 +1,6 @@
 /**
- * One fix's working state and the tree and verifier operations the fix steps
- * share: git over the audited root, the fixer's result file, and the verifier
- * run from its pinned copy.
+ * One fix's working state and the tree operations the fix steps share: git over
+ * the audited root and the fixer's result file.
  */
 import {createHash} from 'node:crypto';
 import path from 'node:path';

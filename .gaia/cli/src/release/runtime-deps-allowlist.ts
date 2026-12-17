@@ -41,8 +41,8 @@
  *   - `.claude/skills/react-doctor`: the per-machine, gitignored skill
  *     directory `install-react-doctor.sh` renders into. The script writes it,
  *     never sources or executes it, and it can have no manifest entry.
- *     This module has no inline-ignore channel, so the allowlist is the
- *     documented one.
+ *     The runtime-deps scan has no inline-ignore channel, so the allowlist is
+ *     the documented one.
  *   - `.github/pull_request_template.md` and `.github/PULL_REQUEST_TEMPLATE.md`:
  *     the adopter's own pull request template candidates. The PR review bundle
  *     script probes them only with `git ls-files --error-unmatch` and treats a

@@ -1,4 +1,10 @@
-import type {Category, Finding, Ownership, RuleDefinition} from './types.js';
+import type {
+  Category,
+  CheckReport,
+  Finding,
+  Ownership,
+  RuleDefinition,
+} from './types.js';
 
 const UPSTREAM_REMEDIATION =
   'GAIA ships this file; run /update-gaia to take the upstream fix.';
@@ -40,7 +46,7 @@ export const buildFinding = (
 /** Drops third-party and ignored findings; gaia-shipped ones outside `all` scope become upstream notes. */
 export const partitionFindings = (
   rawFindings: readonly Finding[],
-  scope: 'adopter' | 'all'
+  scope: CheckReport['scope']
 ): {graded: Finding[]; upstream: Finding[]} => {
   const graded: Finding[] = [];
   const upstream: Finding[] = [];
