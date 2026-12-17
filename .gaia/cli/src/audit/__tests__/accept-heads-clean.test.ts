@@ -27,7 +27,7 @@ describe('an accepted defect this run fixed', () => {
 describe('a defect accepted on two heads', () => {
   test('gets one kept row, at its most severe accept', () => {
     const comment = clean([
-      MAJOR,
+      {...MAJOR, head: 'b'.repeat(40)},
       {...MAJOR, finding: {...MAJOR.finding, severity: 'Critical'}},
     ]);
 

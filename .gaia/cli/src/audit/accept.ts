@@ -67,6 +67,8 @@ const acceptFileSchema = z.object({
 /** One recorded accept: the finding and the person's reason. */
 export type Acceptance = {
   finding: StoppingFinding;
+  /** The earlier head it was recorded on; absent for this head's own accepts. */
+  head?: string;
   /** The failure scenario the review gave, from the record of the head it was accepted on. */
   impact?: string;
   reason: string;
@@ -371,7 +373,9 @@ export const earlierAccepts = (
     .map((file) => /accept-([0-9a-f]{40})\.json$/.exec(file)?.[1])
     .filter((other): other is string => other !== undefined && other !== head)
     .toSorted((a, b) => a.localeCompare(b))
-    .flatMap((other) => readAccepts(context, other));
+    .flatMap((other) =>
+      readAccepts(context, other).map((accept) => ({...accept, head: other}))
+    );
 };
 
 /**

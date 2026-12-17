@@ -44,7 +44,7 @@ export type CandidateInputPr = {
 export type ComputeCandidatesArgs = {
   cap: number;
   cursor: CandidateCursor;
-  /** Hold tokens (or, from a run saved before them, cursor tokens) this sweep already held: left out of the batch and `remaining_count`, still counted as due. */
+  /** Hold tokens (or, from a run saved before them, cursor tokens) this sweep already held: left out of the batch, `remaining_count` and `unheld_aged_count`; still counted in `aged_candidate_count`. */
   excludeTokens?: ReadonlySet<string>;
   issues: readonly IssueRecord[];
   keepWindowDays: number;
@@ -280,6 +280,7 @@ export const computeCandidates = (
     isDue(candidate, args.now)
   ).length;
 
+  // Step 6: total, stable order; skip past the cursor; slice to the cap.
   const ordered = orderCandidates(open, args.now);
   const batch = pastCursor(ordered, args.cursor, args.now)
     .filter((candidate) => !isHeld(excluded, candidate))

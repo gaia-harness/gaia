@@ -79,7 +79,7 @@ describe('the due-group cursor', () => {
     expect(pathsOf(result)).toEqual(['app/aged.ts']);
   });
 
-  test('a cursor written before it recorded its time still skips its whole group', () => {
+  test('a cursor written before it recorded its time still skips the due candidates ahead of it', () => {
     const result = computeCandidates({...baseArgs, cursor, prs: corpus});
 
     expect(pathsOf(result)).toEqual([]);

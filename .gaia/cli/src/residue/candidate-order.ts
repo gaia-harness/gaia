@@ -54,8 +54,7 @@ const byMergeOrder = (a: OpenCandidate, b: OpenCandidate): number => {
   return a.path < b.path ? -1 : 1;
 };
 
-// Step 6: total, stable order; skip past the cursor; slice to the cap.
-// Due candidates come first, so a batch holds every due one it can before any
+// Total, stable order. Due candidates come first, so a batch holds every due one it can before any
 // newer one; within each group, merge order.
 export const orderCandidates = (
   open: readonly OpenCandidate[],

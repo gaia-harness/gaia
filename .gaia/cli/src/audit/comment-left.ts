@@ -82,20 +82,44 @@ const isFixed = (summary: AuditSummary, accept: Acceptance): boolean =>
 const severityRank = (accept: Acceptance): number =>
   severities.indexOf(accept.finding.severity);
 
+// Which of a head's accepts on one file with one summary this is, counted
+// in line order, so the same defects accepted again on another head pair up
+// even after their lines moved, while two on one head stay apart.
+const defectKeys = (accepts: readonly Acceptance[]): string[] => {
+  const ranks = new Map<Acceptance, number>();
+  const counts = new Map<string, number>();
+  const byLine = accepts.toSorted(
+    (a, b) => (a.finding.line ?? 0) - (b.finding.line ?? 0)
+  );
+
+  for (const accept of byLine) {
+    const group = `${accept.head ?? ''}\n${accept.finding.file}\n${accept.finding.summary}`;
+    const rank = counts.get(group) ?? 0;
+
+    counts.set(group, rank + 1);
+    ranks.set(accept, rank);
+  }
+
+  return accepts.map(
+    (accept) =>
+      `${accept.finding.file}\n${accept.finding.summary}\n${ranks.get(accept) ?? 0}`
+  );
+};
+
 // The accepts that may still stand in the code: every head's that settles
 // (`settlingAccepts`), less one whose defect this run fixed. A defect accepted
-// on more than one head keeps its most severe accept, so it shows once; the
-// line keeps two defects on one file that share a summary apart. A summary
-// that carries neither set has only this head's `accepted`.
+// on more than one head keeps its most severe accept, so it shows once.
+// A summary that carries neither set has only this head's `accepted`.
 const standingAccepts = (summary: AuditSummary): Acceptance[] => {
   const standing = (
     summary.everyAccept === undefined && summary.headAccepts === undefined ?
       summary.accepted
     : settlingAccepts(summary)).filter((accept) => !isFixed(summary, accept));
+  const keys = defectKeys(standing);
   const byDefect = new Map<string, Acceptance>();
 
-  for (const accept of standing) {
-    const defect = `${accept.finding.file}\n${accept.finding.line ?? 0}\n${accept.finding.summary}`;
+  for (const [index, accept] of standing.entries()) {
+    const defect = keys[index] ?? '';
     const kept = byDefect.get(defect);
 
     if (kept === undefined || severityRank(accept) < severityRank(kept)) {

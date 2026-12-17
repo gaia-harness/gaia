@@ -283,7 +283,9 @@ export const settleLeftovers = (context: FlowContext): void => {
 /**
  * Carried findings still standing that no stage of this run re-checks: the
  * parked run's Minors on a rerun that a person's accepts ended, or the earlier
- * run's on the prose tier. Each is recorded and listed as a full run lists its
+ * run's on the prose tier, whose caller discards what is recorded and drops
+ * accepted and security-covered findings first (`settleStandingPriors`). Each
+ * is recorded and listed as a full run lists its
  * leftovers, one a person's accept settles (`settlingAccepts`) as
  * kept, so the comment still shows every problem left. Under the full loop,
  * which leaves no authored Minor as a residual, an unaccepted authored one is
