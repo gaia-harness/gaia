@@ -1,16 +1,20 @@
 /**
  * A defect a cut-short park left standing that the rerun's PR review raises
- * again as a Critical or Major: which entry the run ends with, by how the raise
- * ended.
+ * again as a Critical or Major: which entries the run ends with, by how the
+ * raise ended.
  */
 import {describe, expect, test} from 'vitest';
-import {runFix} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
-import type {RecordFinding} from '../record.js';
+import {heldRunFindings} from '../review-scope.js';
+import {addFindings} from '../review.js';
 import type {Finding} from '../state.js';
-import {NO_FIX, raiseOver} from './accepted-park-world.js';
-import {treeWorld} from './fix-drop-world.js';
-import {finding, fixer, flowContext, scriptedCalls} from './fix-world.js';
+import {
+  NO_FIX,
+  raisedAgain,
+  raiseOver,
+  rerun,
+  STANDING,
+} from './accepted-park-world.js';
 
 const challengedAs = (fields: Partial<Finding>): Partial<FlowSteps> => ({
   challengeFindings: async (_context, findings) => {
@@ -43,8 +47,21 @@ const endings = {
   'refuted by the challenger': challengedAs({
     challenger: 'refuted',
     outcome: 'refuted',
+    refutation: {by: 'Challenger', reason: 'it cannot happen'},
   }),
   'refuted by the judge': leftToJudge,
+  'refuted by the requirements': {
+    runFix: async (_context, _label, findings) => {
+      for (const raised of findings) {
+        Object.assign(raised, {
+          outcome: 'disputed',
+          refutation: {by: 'Requirements', reason: 'allowed'},
+        });
+      }
+
+      return NO_FIX;
+    },
+  },
   'still open': {
     judgeFinding: async () => {
       throw new Error('stopped');
@@ -67,50 +84,62 @@ describe('a carried finding the PR review raises again as a Critical or Major', 
   test.each<
     [Entry, Finding['severity'], keyof typeof endings, Record<string, Entry>]
   >([
-    // A raise that is fixed replaces the carried entry, as the more severe.
-    [['Minor', 'open'], 'Major', 'fixed', {[RAISE]: ['Major', 'fixed']}],
-    [['Minor', 'recorded'], 'Major', 'fixed', {[RAISE]: ['Major', 'fixed']}],
-    [['Minor', 'protected'], 'Major', 'fixed', {[RAISE]: ['Major', 'fixed']}],
-    [
-      ['Minor', 'scope-exceeded'],
-      'Major',
-      'fixed',
-      {[RAISE]: ['Major', 'fixed']},
-    ],
-    [['Minor', 'deferred'], 'Major', 'fixed', {[RAISE]: ['Major', 'fixed']}],
-    [['Major', 'recorded'], 'Major', 'fixed', {[RAISE]: ['Major', 'fixed']}],
-    [
-      ['Major', 'recorded'],
-      'Critical',
-      'fixed',
-      {[RAISE]: ['Critical', 'fixed']},
-    ],
+    // A fixed raise leaves the one entry.
+    ...(
+      [
+        ['Minor', 'open'],
+        ['Minor', 'recorded'],
+        ['Minor', 'protected'],
+        ['Minor', 'scope-exceeded'],
+        ['Minor', 'deferred'],
+        ['Major', 'recorded'],
+        ['Critical', 'recorded'],
+      ] as const
+    ).map(
+      ([severity, outcome]): [
+        Entry,
+        Finding['severity'],
+        'fixed',
+        Record<string, Entry>,
+      ] => [
+        [severity, outcome],
+        'Major',
+        'fixed',
+        {[RAISE]: ['Major', 'fixed']},
+      ]
+    ),
     [
       ['Critical', 'recorded'],
-      'Major',
-      'fixed',
-      {[RAISE]: ['Critical', 'fixed']},
+      'Critical',
+      'downgraded to Major',
+      {[RAISE]: ['Major', 'fixed']},
     ],
-    // One still standing parks as the more severe, with no second entry.
-    [['Minor', 'open'], 'Major', 'still open', {[RAISE]: ['Major', 'open']}],
+    [
+      ['Minor', 'open'],
+      'Major',
+      'downgraded to Minor',
+      {[RAISE]: ['Minor', 'fixed']},
+    ],
+    // One still standing lists both, and no fix takes the carried one.
+    [
+      ['Minor', 'open'],
+      'Major',
+      'still open',
+      {[KEPT]: ['Minor', 'open'], [RAISE]: ['Major', 'open']},
+    ],
     [
       ['Critical', 'recorded'],
       'Major',
       'still open',
-      {[RAISE]: ['Critical', 'open']},
+      {[KEPT]: ['Critical', 'recorded'], [RAISE]: ['Major', 'open']},
     ],
-    // A refuted raise leaves the carried entry as it was.
+    // A refuted one leaves the carried entry to settle on its own: an open
+    // Minor is fixed, or recorded when the raise is refuted after the fix.
     [
       ['Minor', 'open'],
       'Major',
       'refuted by the challenger',
       {[KEPT]: ['Minor', 'fixed'], [RAISE]: ['Major', 'refuted']},
-    ],
-    [
-      ['Minor', 'recorded'],
-      'Major',
-      'refuted by the challenger',
-      {[KEPT]: ['Minor', 'recorded'], [RAISE]: ['Major', 'refuted']},
     ],
     [
       ['Minor', 'deferred'],
@@ -137,102 +166,96 @@ describe('a carried finding the PR review raises again as a Critical or Major', 
       {[KEPT]: ['Minor', 'scope-exceeded'], [RAISE]: ['Major', 'refuted']},
     ],
     [
-      ['Critical', 'recorded'],
-      'Critical',
-      'refuted by the judge',
-      {[KEPT]: ['Critical', 'recorded'], [RAISE]: ['Critical', 'refuted']},
-    ],
-    // A downgrade to Major keeps the challenger's severity; one to Minor folds
-    // as a Minor raise does.
-    [
-      ['Critical', 'recorded'],
-      'Critical',
-      'downgraded to Major',
-      {[RAISE]: ['Major', 'fixed']},
-    ],
-    [
       ['Minor', 'open'],
       'Major',
-      'downgraded to Minor',
-      {[KEPT]: ['Minor', 'fixed']},
-    ],
-    [
-      ['Minor', 'recorded'],
-      'Major',
-      'downgraded to Minor',
-      {[RAISE]: ['Minor', 'fixed']},
-    ],
-    [
-      ['Minor', 'deferred'],
-      'Major',
-      'downgraded to Minor',
-      {[KEPT]: ['Minor', 'deferred']},
-    ],
-    [
-      ['Major', 'recorded'],
-      'Major',
-      'downgraded to Minor',
-      {[KEPT]: ['Major', 'recorded']},
+      'refuted by the requirements',
+      {[KEPT]: ['Minor', 'recorded'], [RAISE]: ['Major', 'disputed']},
     ],
   ])(
     '%j, raised again as a %s that is %s',
     async ([severity, outcome], raised, ending, expected) => {
-      const {context} = await raiseOver(
+      const {context, fixed} = await raiseOver(
         {outcome, severity},
         {severity: raised},
         endings[ending]
       );
 
       expect(entries(context.state.findings)).toEqual(expected);
+      expect(fixed).toEqual(
+        Object.keys(expected).filter((id) => expected[id]?.[1] === 'fixed')
+      );
+      // A park's record holds what the run ends with, so a later run that
+      // refutes the raise still has the carried finding.
+      expect(heldRunFindings(context.state.findings).map(({id}) => id)).toEqual(
+        expect.arrayContaining(
+          Object.keys(expected).filter((id) => id === KEPT)
+        )
+      );
     }
   );
 
-  test.each<[Entry, Finding['severity'], Finding['severity']]>([
-    [['Minor', 'open'], 'Major', 'Major'],
-    [['Minor', 'recorded'], 'Major', 'Major'],
-    [['Minor', 'protected'], 'Critical', 'Critical'],
-    [['Minor', 'scope-exceeded'], 'Major', 'Major'],
-    [['Minor', 'deferred'], 'Major', 'Major'],
-    [['Major', 'recorded'], 'Major', 'Major'],
-    [['Critical', 'recorded'], 'Major', 'Critical'],
-  ])(
-    '%j, raised again as a %s sibling in an unchanged file, stays the one recorded entry, as a %s',
-    async ([severity, outcome], raised, kept) => {
-      const prior: Partial<RecordFinding> = {outcome, severity};
-      const {context, fixed} = await raiseOver(prior, {
-        isSibling: true,
-        severity: raised,
-      });
+  test('stays recorded beside a raise that is a sibling in an unchanged file', async () => {
+    const {context, fixed} = await raiseOver(
+      {outcome: 'open'},
+      {isSibling: true, severity: 'Major'}
+    );
 
-      expect(fixed).toEqual([]);
-      expect(context.state.findings).toMatchObject([
-        {id: KEPT, isSibling: true, outcome: 'recorded', severity: kept},
-      ]);
-      expect(context.state.leftovers).toHaveLength(1);
-    }
-  );
+    expect(fixed).toEqual([]);
+    expect(entries(context.state.findings)).toEqual({
+      [KEPT]: ['Minor', 'recorded'],
+      [RAISE]: ['Major', 'recorded'],
+    });
+  });
 
-  test('comes back when the requirements contradict the raise', async () => {
-    const {effects, world} = treeWorld();
-    const carried = finding({id: KEPT, outcome: 'recorded', severity: 'Minor'});
-    const raise = finding({replaced: carried});
-    const {call} = scriptedCalls([
-      fixer(world, effects, {
-        changes: [],
-        entries: [
-          {changed_paths: [], disposition: 'disputed', reason: 'not a defect'},
-        ],
-      }),
-      () => ({result: 'BRIEF-CONTRADICTS: "Q1: allow it"'}),
-    ]);
-    const context = flowContext(effects, call);
+  test('goes with every twin an earlier park recorded once the raise is fixed', async () => {
+    const carried = {...STANDING, file: 'src/own.ts'};
+    const {context} = await rerun(
+      [carried, {...carried, id: 'pr-review#4', severity: 'Major'}],
+      {prReview: [{...raisedAgain(), severity: 'Major'}]}
+    );
 
-    context.state.findings.push(raise);
-    await runFix(context, 'round-1', [raise]);
+    expect(entries(context.state.findings)).toEqual({
+      [RAISE]: ['Major', 'fixed'],
+    });
+    expect(context.state.leftovers).toEqual([]);
+  });
 
-    expect(context.state.findings.map(({outcome}) => outcome)).toEqual([
-      'disputed',
-      'recorded',
-    ]);
+  test('is gone from a run that parks after its raise is fixed', async () => {
+    const {context} = await raiseOver(
+      {},
+      {severity: 'Major'},
+      {
+        waitForCi: async () => {
+          throw new Error('stopped');
+        },
+      }
+    );
+
+    expect(entries(context.state.findings)).toEqual({
+      [RAISE]: ['Major', 'fixed'],
+    });
+  });
+
+  test('keeps its id from a finding the fix review adds before the judge refutes the raise', async () => {
+    const id = 'pr-review-fix-review#1';
+    const {context} = await raiseOver(
+      {id},
+      {severity: 'Major'},
+      {
+        ...leftToJudge,
+        runFix: async () => ({...NO_FIX, isCommitted: true}),
+        runReview: async (flow) =>
+          addFindings(flow, 'pr-review-fix-review', [
+            {file: 'src/z.ts', severity: 'Minor', summary: 'another defect'},
+          ]),
+      }
+    );
+
+    expect(
+      context.state.findings
+        .filter((entry) => entry.id === id)
+        .map(({summary}) => summary)
+    ).toEqual([STANDING.summary]);
+    expect(context.state.findings).toHaveLength(3);
   });
 });

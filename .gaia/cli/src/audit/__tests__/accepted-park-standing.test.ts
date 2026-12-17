@@ -4,8 +4,8 @@ import {renderComment} from '../comment.js';
 import {thisRunNotes} from '../finding-notes.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {authoredOpenMinors} from '../minor-rubric.js';
-import {parkedStanding} from '../parked-minors.js';
-import {dropChallenged, foldTriedMinors} from '../re-raised-minors.js';
+import {parkedStanding, reportedLeftovers} from '../parked-minors.js';
+import {foldTriedMinors, tieToRaises} from '../re-raised-minors.js';
 import type {RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
@@ -30,8 +30,14 @@ const raising = (file: string, text: string): Partial<FlowSteps> => ({
     ]),
 });
 
-const comment = ({state: {findings, leftovers}}: FlowContext): string =>
-  renderComment(summary({findings, leftovers, verdict: 'clean'}));
+const comment = ({state}: FlowContext): string =>
+  renderComment(
+    summary({
+      findings: state.findings,
+      leftovers: reportedLeftovers(state),
+      verdict: 'clean',
+    })
+  );
 
 describe('the rerun after a cut-short park’s accepts', () => {
   test.each([
@@ -71,41 +77,7 @@ describe('the rerun after a cut-short park’s accepts', () => {
     expect(comment(context)).not.toContain('a recorded nit');
   });
 
-  test('keeps the parked record’s other leftovers and its PR body finding, less one this run raises itself', async () => {
-    const worthiness = {
-      class: 'worthiness/fix',
-      line: 0,
-      path: '-',
-      summary: 'a worthiness leftover',
-    };
-    const {context} = await rerun(
-      [
-        {
-          ...STANDING,
-          file: 'PR body',
-          id: 'pr-body#1',
-          line: undefined,
-          summary: 'a description nit',
-        },
-      ],
-      {leftovers: [worthiness]}
-    );
-
-    expect(context.state.leftovers).toEqual([worthiness]);
-    expect(context.state.findings.map(({id}) => id)).toEqual(['pr-body#1']);
-    expect(comment(context)).toContain('a description nit');
-
-    const {context: reRaised} = await rerun([], {
-      leftovers: [worthiness],
-      runWorthiness: async ({state}) => {
-        state.leftovers.push(worthiness);
-      },
-    });
-
-    expect(reRaised.state.leftovers).toEqual([worthiness]);
-  });
-
-  test('holds the parked record’s other leftovers while CI runs, so an interrupt there keeps them', async () => {
+  test('keeps the parked record’s other leftovers, less one this run raises itself, from before its first stage', async () => {
     const worthiness = {
       class: 'worthiness/fix',
       line: 0,
@@ -113,20 +85,28 @@ describe('the rerun after a cut-short park’s accepts', () => {
       summary: 'a worthiness leftover',
     };
     const held: unknown[] = [];
-
-    await rerun([], {
+    const {context} = await rerun([], {
       leftovers: [worthiness],
+      // An interrupt publishes what the state holds then.
       waitForCi: async ({state}) => {
-        held.push(...state.leftovers);
+        held.push(...reportedLeftovers(state));
 
         return {kind: 'green'};
       },
     });
+    const {context: reRaised} = await rerun([], {
+      leftovers: [worthiness],
+      runWorthiness: async ({state}) => {
+        state.leftovers.push({...worthiness});
+      },
+    });
 
     expect(held).toEqual([worthiness]);
+    expect(reportedLeftovers(context.state)).toEqual([worthiness]);
+    expect(reportedLeftovers(reRaised.state)).toEqual([worthiness]);
   });
 
-  test('keeps a PR body finding whose number the PR review would give again, and one entry when it raises the same', async () => {
+  test('keeps a PR body finding, its id held, only until the PR review has read the description', async () => {
     const onBody: RecordFinding = {
       ...STANDING,
       file: 'PR body',
@@ -134,19 +114,20 @@ describe('the rerun after a cut-short park’s accepts', () => {
       line: undefined,
       summary: 'a description nit',
     };
-    const {context} = await rerun([onBody], raising('src/b.ts', 'another nit'));
-    const {context: same} = await rerun(
+    const {context: read} = await rerun([onBody]);
+    const {context: unread} = await rerun(
       [onBody],
-      raising('PR body', onBody.summary)
+      raising('src/b.ts', 'another nit')
     );
 
+    expect(read.state.findings).toEqual([]);
     expect(
-      context.state.findings.map(({id, summary: text}) => [id, text])
+      unread.state.findings.map(({id, summary: text}) => [id, text])
     ).toEqual([
       ['pr-review#1', 'a description nit'],
       ['pr-review#2', 'another nit'],
     ]);
-    expect(same.state.findings.map(({id}) => id)).toEqual(['pr-review#2']);
+    expect(comment(unread)).toContain('a description nit');
   });
 
   test('lists one the PR review raises again once', async () => {
@@ -327,9 +308,9 @@ describe('a Major raised over a Minor already tracked keeps both entries', () =>
       loop: {isAuthored: () => true, isUnacceptedAuthored: () => true},
     });
 
-    dropChallenged(context, [raise], [minor]);
+    tieToRaises(context, [raise], [minor]);
 
-    expect(context.state.findings).toEqual([minor, raise]);
+    expect(minor.raisedAgain).toBeUndefined();
   });
 
   test('when a fix of this run already tried the Minor', () => {

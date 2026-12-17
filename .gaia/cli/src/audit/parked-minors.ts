@@ -9,7 +9,7 @@ import {carriedFields, keptQuestion} from './re-report.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
-import type {Finding, FlowContext, Leftover} from './state.js';
+import type {AuditState, Finding, FlowContext, Leftover} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {parseJson} from './step-helpers.js';
 
@@ -93,44 +93,23 @@ export const parkedLeftovers = (
 ): NonNullable<AuditRecord['leftovers']> =>
   parkedRecord(context)?.leftovers ?? [];
 
-const isSameLeftover =
-  (entry: Leftover) =>
-  (other: Leftover): boolean =>
-    other.class === entry.class &&
-    other.path === entry.path &&
-    other.line === entry.line &&
-    other.summary === entry.summary;
-
-/**
- * Runs `stages` with the leftovers an earlier run recorded held in `state`, less
- * one this run raises itself. They are held from the start because an interrupt
- * does not cancel the flow: the record it publishes, which feeds the next run,
- * can be written before any `finally` here runs.
- */
-export const withRestoredLeftovers = async (
-  state: Pick<FlowContext['state'], 'leftovers'>,
-  recorded: NonNullable<AuditRecord['leftovers']>,
-  stages: () => Promise<void>
-): Promise<void> => {
-  const restored = new Set<Leftover>();
-
-  for (const entry of recorded) {
-    if (!state.leftovers.some(isSameLeftover(entry))) {
-      restored.add(entry);
-      state.leftovers.push(entry);
-    }
-  }
-
-  try {
-    await stages();
-  } finally {
-    const own = state.leftovers.filter((entry) => !restored.has(entry));
-
-    state.leftovers = state.leftovers.filter(
-      (entry) => !restored.has(entry) || !own.some(isSameLeftover(entry))
-    );
-  }
-};
+/** The leftovers a run publishes: its own, then the earlier run's it did not raise itself. */
+export const reportedLeftovers = ({
+  earlierLeftovers = [],
+  leftovers,
+}: Pick<AuditState, 'earlierLeftovers' | 'leftovers'>): Leftover[] => [
+  ...leftovers,
+  ...earlierLeftovers.filter(
+    (entry) =>
+      !leftovers.some(
+        (own) =>
+          own.class === entry.class &&
+          own.path === entry.path &&
+          own.line === entry.line &&
+          own.summary === entry.summary
+      )
+  ),
+];
 
 /** The route the parked run at this head took, when its record says. */
 export const parkedRoute = (

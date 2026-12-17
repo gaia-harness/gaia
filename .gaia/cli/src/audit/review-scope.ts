@@ -324,7 +324,7 @@ const isRecheckable = (finding: Finding): boolean =>
   !finding.isSecurity &&
   (finding.outcome === 'open' || finding.outcome === 'fixed');
 
-// What a run leaves standing once it has settled its open findings. A later
+// What a run leaves standing once it has settled its open findings. A narrow
 // run holds one in its own state only once a review re-reports it, so the
 // record must carry them.
 // subset of .gaia/cli/src/audit/state.ts#findingOutcomes

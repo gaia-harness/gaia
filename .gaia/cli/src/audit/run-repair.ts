@@ -18,7 +18,7 @@ import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
 import {AuditStop} from './model.js';
-import {foldTriedMinors, restoreReplaced} from './re-raised-minors.js';
+import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
 import {fixReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
@@ -285,7 +285,6 @@ export const judgeStanding = async (
         const reason = firstSentence(ruling.reasoning);
 
         finding.refutation = {by: 'Judge', reason};
-        restoreReplaced(context, finding);
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
         await followRedirect(

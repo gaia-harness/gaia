@@ -123,12 +123,12 @@ export type Finding = {
   outcome: FindingOutcome;
   /** What a requirement would have to say to settle it, when none does. */
   question?: string;
+  /** On a carried finding: the Critical or Major this run's PR review raised for the same defect. */
+  raisedAgain?: Finding;
   /** HEAD when it was raised: the commit `line` counts in. */
   raisedAt?: string;
   /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */
   refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
-  /** The carried finding this Critical or Major raise took the place of, until the raise is refuted. */
-  replaced?: Finding;
   severity: Severity;
   /** The step that raised it: a review, the PR review, CI. */
   source: string;
@@ -205,6 +205,12 @@ export type AuditState = {
   /** A person's accepts that cleared this head's park, when they did. */
   accepted: Acceptance[];
   ciPreexisting: string[];
+  /**
+   * The leftovers no finding raised that an earlier run's record holds, kept
+   * apart from this run's own and joined to them when the run publishes
+   * (`reportedLeftovers`).
+   */
+  earlierLeftovers?: readonly Leftover[];
   /** Every accept recorded on this pull request, on any head; absent when none can count. */
   everyAccept?: Acceptance[];
   findings: Finding[];

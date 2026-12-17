@@ -1,5 +1,5 @@
-import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 /** The rerun after a cut-short park's accepts, over a scripted record and scripted steps. */
+import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {unacceptedAuthored} from '../minor-rubric.js';
@@ -101,6 +101,7 @@ export const rerun = async (
     runProseCheck: async () => undefined,
     runPrReview: async ({state}) => {
       state.findings.push(...prReview);
+      state.hasPrReviewRun = true;
 
       return prReview;
     },

@@ -31,9 +31,10 @@ import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import {proseBudget} from './prose-check.js';
 import {
-  dropChallenged,
+  dropFixedTwins,
   dropReRaised,
   foldTriedMinors,
+  tieToRaises,
 } from './re-raised-minors.js';
 import {
   challenge,
@@ -172,32 +173,18 @@ export const prReviewPath = async (
     steps.runPrReview(context)
   );
 
-  const severe = reviewed.found.filter(isCriticalOrMajor);
-  const isMinorKept = dropReRaised(
-    context,
-    reviewed.found.filter((finding) => !severe.includes(finding)),
-    carried
-  );
+  tieToRaises(context, reviewed.found, carried);
 
-  for (const finding of reviewed.found.filter(
-    (entry) => entry.file === PR_BODY_FILE
-  )) {
+  const isKept = dropReRaised(context, reviewed.found, carried);
+  const found = reviewed.found.filter(isKept);
+  const unchallenged = reviewed.unchallenged.filter(isKept);
+
+  for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = 'recorded';
   }
 
-  await challenge(
-    flow,
-    openFindings(reviewed.unchallenged.filter(isMinorKept))
-  );
+  await challenge(flow, openFindings(unchallenged));
 
-  const isSevereKept = dropChallenged(
-    context,
-    severe,
-    carried.filter(isMinorKept)
-  );
-  const isKept = (finding: Finding): boolean =>
-    isMinorKept(finding) && isSevereKept(finding);
-  const found = reviewed.found.filter(isKept);
   const minors = authoredOpenMinors(context, [
     ...new Set([
       ...found,
@@ -329,6 +316,7 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
   await steps.runOracles(context);
   await steps.runWorthiness(context);
   await ciPath(flow);
+  dropFixedTwins(context);
   settleLeftovers(context);
 };
 

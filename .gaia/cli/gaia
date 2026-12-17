@@ -30442,7 +30442,7 @@ var authoredOpenMinors = (context, findings) => {
     )
   );
   return findings.filter(
-    (finding) => finding.outcome === "open" && isFixableMinor(context, finding) && (context.loop !== void 0 || unproven.has(finding.id) || !finding.notes.some(isAbandonedFixNote))
+    (finding) => finding.outcome === "open" && isFixableMinor(context, finding) && (finding.raisedAgain === void 0 || finding.raisedAgain.refutation !== void 0) && (context.loop !== void 0 || unproven.has(finding.id) || !finding.notes.some(isAbandonedFixNote))
   );
 };
 var deferralNote = (deferral) => `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`;
@@ -30597,14 +30597,6 @@ var adoptCarried = (context, entry, tracked2) => {
   }
   return { ...finding, ...keptQuestion(prior, finding) };
 };
-var reopenFixed = (finding) => {
-  finding.outcome = "open";
-  finding.notes.push("re-reported after its fix");
-  if (finding.challenger !== "requirement-conflict") {
-    delete finding.question;
-    delete finding.unsettled;
-  }
-};
 var absorbReReport = (context, entry, tracked2) => {
   const original = context.state.findings.find((finding) => finding.id === entry.id) ?? adoptCarried(context, entry, tracked2);
   if (original === void 0) return void 0;
@@ -30620,7 +30612,10 @@ var absorbReReport = (context, entry, tracked2) => {
   if (!isElsewhere && summary !== "" && summary !== original.summary) {
     noteOnce(original, `re-reported as: ${summary}`);
   }
-  if (original.outcome === "fixed") reopenFixed(original);
+  if (original.outcome === "fixed") {
+    original.outcome = "open";
+    original.notes.push("re-reported after its fix");
+  }
   if (originalNamed === "" && named !== "" && !isFlagged(original)) {
     takeFile(original, file2, trackedFile);
   }
@@ -31575,110 +31570,6 @@ var pushFix = async (session, findings, record2) => {
   );
 };
 
-// src/audit/re-raised-minors.ts
-var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
-var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
-  (note) => isAbandonedFixNote(note) || isFixerNote(note)
-));
-var isRaiseTaken = (context, { prior, raised }) => {
-  if (isCriticalOrMajor(raised)) return raised.outcome === "open";
-  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
-    return false;
-  }
-  if (context.loop !== void 0) return !isFixableMinor(context, prior);
-  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
-};
-var moreSevere = (one, other) => severities.indexOf(one) < severities.indexOf(other) ? one : other;
-var takeRaise = ({ loop }, { prior, raised }) => {
-  const fixerNotes = prior.notes.filter(isFixerNote);
-  if (loop === void 0 && fixerNotes.length > 0) {
-    raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
-  }
-  raised.notes.push(
-    `raises again ${prior.id}, ${prior.outcome === "deferred" ? "deferred" : "left standing"} in an earlier run`
-  );
-  if (!isCriticalOrMajor(raised)) return;
-  raised.replaced = prior;
-  if (raised.challenger !== "downgrade") {
-    raised.severity = moreSevere(raised.severity, prior.severity);
-  }
-};
-var absorbRaise = (context, { prior, raised }) => {
-  if (prior.outcome === "deferred" && isLoopAuthoredMinor(context, prior)) {
-    settleDeferredAgain(prior);
-  }
-  prior.notes.push(`raised again as ${raised.id}`);
-  if (isCriticalOrMajor(raised)) {
-    prior.isSibling = true;
-    prior.outcome = "recorded";
-    delete prior.deferral;
-    prior.severity = moreSevere(raised.severity, prior.severity);
-  }
-  if (prior.failureScenario === "") {
-    prior.failureScenario = raised.failureScenario;
-  }
-  if (prior.category === "defect" && raised.category !== "") {
-    prior.category = raised.category;
-  }
-};
-var foldOne = (context, pair) => {
-  if (isRaiseTaken(context, pair)) {
-    takeRaise(context, pair);
-    return pair.prior;
-  }
-  absorbRaise(context, pair);
-  return pair.raised;
-};
-var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
-var foldReRaised = (context, found, carried) => {
-  const folded = /* @__PURE__ */ new Set();
-  const raises = found.filter(
-    (raised) => !raised.isSecurity && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && !carried.includes(raised)
-  );
-  for (const raised of raises) {
-    const prior = carried.find(
-      (entry) => isFoldable(context, entry) && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
-        since: entry.raisedAt,
-        to: raised.raisedAt ?? ""
-      })
-    );
-    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
-  }
-  return folded;
-};
-var dropReRaised = (context, found, carried) => {
-  const folded = foldReRaised(context, found, carried);
-  const isKept = (finding) => !folded.has(finding);
-  context.state.findings = context.state.findings.filter(isKept);
-  return isKept;
-};
-var dropChallenged = (context, found, carried) => dropReRaised(
-  context,
-  context.loop === void 0 ? found.filter(
-    ({ isSibling, outcome }) => outcome === "open" || outcome === "recorded" && isSibling === true
-  ) : [],
-  carried
-);
-var restoreReplaced = ({ state }, raised) => {
-  if (raised.replaced === void 0) return;
-  state.findings.push(raised.replaced);
-  delete raised.replaced;
-};
-var foldTriedMinors = (context, found) => {
-  if (context.loop !== void 0) return found;
-  const { state } = context;
-  const tried = state.findings.filter(
-    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
-  );
-  return found.filter(
-    dropReRaised(
-      context,
-      found.filter((finding) => !isCriticalOrMajor(finding)),
-      tried
-    )
-  );
-};
-
 // src/audit/fix-commit.ts
 var auditCommitSubject = (label) => `fix(audit): address ${label} findings`;
 var AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ findings$`;
@@ -31792,9 +31683,6 @@ var applyEntry = async (session, finding, {
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === "disputed") {
     await settleDispute(session.context, finding, entry.reason);
-    if (finding.outcome === "disputed") {
-      restoreReplaced(session.context, finding);
-    }
   } else {
     applyCannotFix(session.context, finding, entry);
   }
@@ -36764,24 +36652,17 @@ var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => 
   };
 };
 var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
-var isSameLeftover = (entry) => (other) => other.class === entry.class && other.path === entry.path && other.line === entry.line && other.summary === entry.summary;
-var withRestoredLeftovers = async (state, recorded, stages) => {
-  const restored = /* @__PURE__ */ new Set();
-  for (const entry of recorded) {
-    if (!state.leftovers.some(isSameLeftover(entry))) {
-      restored.add(entry);
-      state.leftovers.push(entry);
-    }
-  }
-  try {
-    await stages();
-  } finally {
-    const own2 = state.leftovers.filter((entry) => !restored.has(entry));
-    state.leftovers = state.leftovers.filter(
-      (entry) => !restored.has(entry) || !own2.some(isSameLeftover(entry))
-    );
-  }
-};
+var reportedLeftovers = ({
+  earlierLeftovers = [],
+  leftovers
+}) => [
+  ...leftovers,
+  ...earlierLeftovers.filter(
+    (entry) => !leftovers.some(
+      (own2) => own2.class === entry.class && own2.path === entry.path && own2.line === entry.line && own2.summary === entry.summary
+    )
+  )
+];
 var parkedRoute = (context) => parkedRecord(context)?.route;
 var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ?? []).filter(
   (prior) => prior.id !== void 0 && prior.file === PR_BODY_FILE
@@ -36811,6 +36692,89 @@ var parkedStanding = (context) => {
     ),
     ...parkedRecordedMajors(context, context.state)
   ];
+};
+
+// src/audit/re-raised-minors.ts
+var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
+var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
+  (note) => isAbandonedFixNote(note) || isFixerNote(note)
+));
+var isRaiseTaken = (context, { prior, raised }) => {
+  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
+    return false;
+  }
+  if (context.loop !== void 0) return !isFixableMinor(context, prior);
+  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
+};
+var foldOne = (context, { prior, raised }) => {
+  const isDeferred = prior.outcome === "deferred";
+  if (isRaiseTaken(context, { prior, raised })) {
+    const fixerNotes = prior.notes.filter(isFixerNote);
+    if (context.loop === void 0 && fixerNotes.length > 0) {
+      raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
+    }
+    raised.notes.push(
+      `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
+    );
+    return prior;
+  }
+  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
+    settleDeferredAgain(prior);
+  }
+  prior.notes.push(`raised again as ${raised.id}`);
+  if (prior.failureScenario === "") {
+    prior.failureScenario = raised.failureScenario;
+  }
+  if (prior.category === "defect" && raised.category !== "") {
+    prior.category = raised.category;
+  }
+  return raised;
+};
+var isSameDefect = (context, entry, raised) => !raised.isSecurity && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && entry.raisedAt !== void 0 && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && isLineKept(context, entry.file, {
+  since: entry.raisedAt,
+  to: raised.raisedAt
+});
+var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
+var foldReRaised = (context, found, carried) => {
+  const folded = /* @__PURE__ */ new Set();
+  const minors = found.filter(
+    (raised) => !isCriticalOrMajor(raised) && !carried.includes(raised)
+  );
+  for (const raised of minors) {
+    const prior = carried.find(
+      (entry) => isFoldable(context, entry) && isSameDefect(context, entry, raised)
+    );
+    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
+  }
+  return folded;
+};
+var dropReRaised = (context, found, carried) => {
+  const folded = foldReRaised(context, found, carried);
+  const isKept = (finding) => !folded.has(finding);
+  context.state.findings = context.state.findings.filter(isKept);
+  return isKept;
+};
+var tieToRaises = (context, found, carried) => {
+  if (context.loop !== void 0) return;
+  for (const entry of carried) {
+    const raise = found.find(
+      (raised) => isCriticalOrMajor(raised) && !carried.includes(raised) && isSameDefect(context, entry, raised)
+    );
+    if (raise !== void 0) entry.raisedAgain = raise;
+  }
+};
+var dropFixedTwins = ({ state }) => {
+  state.findings = state.findings.filter(
+    ({ raisedAgain }) => raisedAgain?.outcome !== "fixed"
+  );
+};
+var foldTriedMinors = (context, found) => {
+  if (context.loop !== void 0) return found;
+  const { state } = context;
+  const tried = state.findings.filter(
+    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
+  );
+  return found.filter(dropReRaised(context, found, tried));
 };
 
 // src/audit/scoped-review.ts
@@ -37014,7 +36978,6 @@ var judgeStanding = async (flow, why, raisedIn) => {
         finding.outcome = "refuted";
         const reason = firstSentence(ruling.reasoning);
         finding.refutation = { by: "Judge", reason };
-        restoreReplaced(context, finding);
       } else {
         await followRedirect(
           flow,
@@ -37091,28 +37054,14 @@ var prReviewPath = async (flow, carried = []) => {
     context,
     async () => steps.runPrReview(context)
   );
-  const severe = reviewed.found.filter(isCriticalOrMajor);
-  const isMinorKept = dropReRaised(
-    context,
-    reviewed.found.filter((finding) => !severe.includes(finding)),
-    carried
-  );
-  for (const finding of reviewed.found.filter(
-    (entry) => entry.file === PR_BODY_FILE
-  )) {
+  tieToRaises(context, reviewed.found, carried);
+  const isKept = dropReRaised(context, reviewed.found, carried);
+  const found = reviewed.found.filter(isKept);
+  const unchallenged = reviewed.unchallenged.filter(isKept);
+  for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = "recorded";
   }
-  await challenge(
-    flow,
-    openFindings(reviewed.unchallenged.filter(isMinorKept))
-  );
-  const isSevereKept = dropChallenged(
-    context,
-    severe,
-    carried.filter(isMinorKept)
-  );
-  const isKept = (finding) => isMinorKept(finding) && isSevereKept(finding);
-  const found = reviewed.found.filter(isKept);
+  await challenge(flow, openFindings(unchallenged));
   const minors = authoredOpenMinors(context, [
     .../* @__PURE__ */ new Set([
       ...found,
@@ -37193,6 +37142,7 @@ var finishFlow = async (flow) => {
   await steps.runOracles(context);
   await steps.runWorthiness(context);
   await ciPath(flow);
+  dropFixedTwins(context);
   settleLeftovers(context);
 };
 var specialistRounds = async (flow, findings) => {
@@ -37240,17 +37190,17 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
   const carried = parkedStanding(context);
   const described = parkedDescriptionFindings(context);
   state.findings.push(...carried, ...described);
+  state.earlierLeftovers = parkedLeftovers(context);
   try {
-    await withRestoredLeftovers(state, parkedLeftovers(context), async () => {
-      await prReviewPath(flow, carried);
-      await finishFlow(flow);
-    });
+    await prReviewPath(flow, carried);
+    await finishFlow(flow);
   } finally {
-    state.findings = state.findings.filter(
-      (finding) => !described.includes(finding) || !state.findings.some(
-        (raised) => !described.includes(raised) && raised.file === PR_BODY_FILE && raised.summary === finding.summary
-      )
-    );
+    dropFixedTwins(context);
+    if (state.hasPrReviewRun === true) {
+      state.findings = state.findings.filter(
+        (finding) => !described.includes(finding)
+      );
+    }
   }
 };
 
@@ -38005,14 +37955,13 @@ var runProseTier = async (context, steps = flowSteps) => {
   context.state.route = "default";
   context.state.routeReason = plan.reason;
   logEvent(context, { kind: "route", route: "default" });
-  await withRestoredLeftovers(context.state, plan.leftovers ?? [], async () => {
-    await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
-    await proseCheck(flow, "prose", plan.ancestor);
-    context.state.reviewedHead = context.preAuditHead;
-    await ciPath(flow);
-    settleLeftovers(context);
-    settleStandingPriors(context, plan.priorFindings);
-  });
+  context.state.earlierLeftovers = plan.leftovers;
+  await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
+  await proseCheck(flow, "prose", plan.ancestor);
+  context.state.reviewedHead = context.preAuditHead;
+  await ciPath(flow);
+  settleLeftovers(context);
+  settleStandingPriors(context, plan.priorFindings);
 };
 
 // src/audit/run-route.ts
@@ -40568,6 +40517,7 @@ var auditInRoot = async (effects, {
     head,
     isLoopRequested: options.isLoop,
     isSpecialistRequested: options.isSpecialist,
+    leftovers: reportedLeftovers(session.state),
     pricedCalls: priceCalls(
       {
         effects,

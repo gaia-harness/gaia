@@ -2,6 +2,7 @@ import {describe, expect, test} from 'vitest';
 import {renderComment} from '../comment.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
+import {reportedLeftovers} from '../parked-minors.js';
 import {runProseTier} from '../prose-tier.js';
 import type {RecordFinding} from '../record.js';
 import type {FlowContext} from '../state.js';
@@ -65,7 +66,7 @@ const proseRun = async (
   prepare(context);
   await runProseTier(context, steps);
 
-  const {everyAccept, findings, headAccepts, leftovers, tier} = context.state;
+  const {everyAccept, findings, headAccepts, tier} = context.state;
 
   return {
     comment: renderComment(
@@ -73,7 +74,7 @@ const proseRun = async (
         ...(everyAccept === undefined ? {} : {everyAccept}),
         findings,
         headAccepts,
-        leftovers,
+        leftovers: reportedLeftovers(context.state),
         tier,
         verdict: 'clean',
       })
@@ -148,7 +149,7 @@ describe('the prose tier’s carried findings', () => {
       flow.state.leftovers.push({...unchecked});
     });
 
-    expect(context.state.leftovers).toEqual([unchecked, worthiness]);
+    expect(reportedLeftovers(context.state)).toEqual([unchecked, worthiness]);
     expect(comment).toContain('class=worthiness/fix path=src/b.test.ts line=4');
   });
 
@@ -168,14 +169,13 @@ describe('the prose tier’s carried findings', () => {
     await runProseTier(context, {
       ...steps,
       waitForCi: async ({state}) => {
-        held.push(...state.leftovers);
+        held.push(...reportedLeftovers(state));
 
         return {kind: 'green'};
       },
     });
 
     expect(held).toEqual([leftover]);
-    expect(context.state.leftovers).toEqual([leftover]);
   });
 
   test.each<[string, Partial<FlowSteps>]>([
@@ -213,7 +213,7 @@ describe('the prose tier’s carried findings', () => {
       await expect(
         runProseTier(context, {...steps, ...stopping})
       ).rejects.toThrow('stopped');
-      expect(context.state.leftovers).toEqual([leftover]);
+      expect(reportedLeftovers(context.state)).toEqual([leftover]);
     }
   );
 });

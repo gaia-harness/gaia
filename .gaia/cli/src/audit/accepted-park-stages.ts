@@ -5,12 +5,12 @@ import {
   parkedDescriptionFindings,
   parkedLeftovers,
   parkedStanding,
-  withRestoredLeftovers,
 } from './parked-minors.js';
+import {dropFixedTwins} from './re-raised-minors.js';
 import type {Flow} from './run-repair.js';
 import {finishFlow, prReviewPath} from './run.js';
 import type {FlowContext} from './state.js';
-import {logEvent, PR_BODY_FILE} from './state.js';
+import {logEvent} from './state.js';
 
 /**
  * The rerun after a person accepted every finding of a park that cut the flow
@@ -34,24 +34,22 @@ export const runStagesAfterAcceptedPark = async (
   // Held from the start, so no finding this run raises takes the id of one.
   state.findings.push(...carried, ...described);
 
+  // No stage reliably raises the parked run's other leftovers again.
+  state.earlierLeftovers = parkedLeftovers(context);
+
   try {
-    // No stage reliably raises the parked run's other leftovers again, so they
-    // come from its record.
-    await withRestoredLeftovers(state, parkedLeftovers(context), async () => {
-      await prReviewPath(flow, carried);
-      await finishFlow(flow);
-    });
+    await prReviewPath(flow, carried);
+    await finishFlow(flow);
   } finally {
-    // One entry for a description finding this run raised again.
-    state.findings = state.findings.filter(
-      (finding) =>
-        !described.includes(finding) ||
-        !state.findings.some(
-          (raised) =>
-            !described.includes(raised) &&
-            raised.file === PR_BODY_FILE &&
-            raised.summary === finding.summary
-        )
-    );
+    // A park stops before `finishFlow` settles the pairs.
+    dropFixedTwins(context);
+
+    // The PR review read the description as it stands now, so what it raised
+    // replaces what the parked run did.
+    if (state.hasPrReviewRun === true) {
+      state.findings = state.findings.filter(
+        (finding) => !described.includes(finding)
+      );
+    }
   }
 };

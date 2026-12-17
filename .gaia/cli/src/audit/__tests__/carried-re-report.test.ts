@@ -224,24 +224,31 @@ test.each(['open', 'fixed'] as const)(
   }
 );
 
-test("a requirement conflict this run's fix did not settle keeps its question when a review re-reports it", () => {
-  const context = carrying('fixed');
-  const conflict = newFinding({
-    challenger: 'requirement-conflict',
-    file: 'src/b.ts',
-    id: 'review#5',
-    outcome: 'fixed',
-    question: 'may old records be dropped?',
-  });
-
-  context.state.findings.push(conflict);
-  addFindings(context, 'fix-review-1', [{...RE_REPORT, id: 'review#5'}]);
-
-  expect(conflict.outcome).toBe('open');
-  expect(unsettledQuestion(conflict)).toBe('may old records be dropped?');
-});
-
 const DISPUTE = 'dispute: too costly; brief: BRIEF-SILENT';
+
+test.each<[string, Partial<Finding>]>([
+  ['a requirement conflict', {challenger: 'requirement-conflict'}],
+  ['a dispute the requirements were silent on', {notes: [DISPUTE]}],
+])(
+  "%s keeps its question when a review re-reports this run's fix",
+  (_name, fields) => {
+    const context = carrying('fixed');
+    const question = 'may old records be dropped?';
+    const asked = newFinding({
+      file: 'src/b.ts',
+      id: 'review#5',
+      outcome: 'fixed',
+      question,
+      ...fields,
+    });
+
+    context.state.findings.push(asked);
+    addFindings(context, 'fix-review-1', [{...RE_REPORT, id: 'review#5'}]);
+
+    expect(asked.outcome).toBe('open');
+    expect(unsettledQuestion(asked)).toBe(question);
+  }
+);
 
 test('a finding recorded on an unsettled dispute keeps its missing question when carried, until a raise reopens it', () => {
   const [prior] = heldRunFindings([
