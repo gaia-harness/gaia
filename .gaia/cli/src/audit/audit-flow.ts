@@ -27,6 +27,7 @@ import {
   parkedDescriptionFindings,
   parkedLeftovers,
   parkedMinors,
+  parkedRecordedMajors,
   parkedRoute,
 } from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
@@ -158,8 +159,8 @@ export const auditFlow: AuditFlow = async (session) => {
     if (didParkRunEveryStage(acceptContext)) {
       state.routeReason =
         'a person accepted every finding the last park stopped on';
-      // The parked run's Minors are still in the code, so the clean record
-      // and comment keep them, less a deferred one a person's accept settles
+      // The parked run's Minors, and the Critical and Major ones it recorded,
+      // are still in the code, so the clean record and comment keep them, less a deferred one a person's accept settles
       // at this head. No flow context exists without a brief; the record read
       // takes only these fields.
       const parked = {
@@ -189,7 +190,10 @@ export const auditFlow: AuditFlow = async (session) => {
       );
       settleCarriedLeftovers(
         state,
-        carried.filter((finding) => finding.outcome !== 'deferred'),
+        [
+          ...carried.filter((finding) => finding.outcome !== 'deferred'),
+          ...parkedRecordedMajors(parked, state),
+        ],
         {
           accepts: settlingAccepts(state),
           isAuthored,

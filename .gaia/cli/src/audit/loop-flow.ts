@@ -142,6 +142,7 @@ const settleUnfixedMinors = async (
       };
     } else if (decision === 'redirect') {
       finding.direction = approach;
+      finding.isDirectionUnchecked = true;
       finding.outcome = 'open';
       redirected.push(finding);
     } else {

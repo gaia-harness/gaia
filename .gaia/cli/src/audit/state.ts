@@ -96,6 +96,8 @@ export type Finding = {
   isCarriedChallenged?: boolean;
   /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
   isChallenged?: boolean;
+  /** Set with a judge's `direction`, until `checkDirection` has read it. */
+  isDirectionUnchecked?: boolean;
   /**
    * The reviewer's own security flag. `isSecurity` is this flag or this run's
    * shared-file rule (`run-security.ts`), recomputed as findings are added, when the

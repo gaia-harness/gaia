@@ -1,6 +1,7 @@
 import {
   settleAcceptedConflicts,
   settleAcceptedOverBudget,
+  settlingAccepts,
 } from './accept-settle.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
@@ -40,7 +41,25 @@ export type Flow = {
 
 /** The part of a flow one fix needs, which the default flow has too. */
 type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
-  steps: Pick<FlowSteps, 'runFix'>;
+  steps: Pick<FlowSteps, 'checkDirection' | 'runFix'>;
+};
+
+// Every fix of a reviewed finding starts here, so each judge's direction is
+// checked once, before any fixer is paid to follow it.
+const parkOnBadDirection = async (
+  {context, steps}: FixFlow,
+  findings: readonly Finding[]
+): Promise<void> => {
+  for (const finding of findings) {
+    if (finding.isDirectionUnchecked === true) {
+      delete finding.isDirectionUnchecked;
+
+      // eslint-disable-next-line no-await-in-loop -- the first direction that cannot land parks the run, so no later check is paid for
+      const reason = await steps.checkDirection(context, finding);
+
+      if (reason !== undefined) throw park(reason);
+    }
+  }
 };
 
 /** Runs one fix of `findings` and holds out the security tests it could not pass. */
@@ -49,6 +68,8 @@ export const fixAndHold = async (
   label: string,
   findings: readonly Finding[]
 ): Promise<FixOutcome> => {
+  await parkOnBadDirection(flow, findings);
+
   const fix = await flow.steps.runFix(flow.context, label, findings);
 
   flow.heldOut.push(...fix.heldOut);
@@ -113,7 +134,7 @@ export const challenge = async (
   findings: readonly Finding[]
 ): Promise<void> => {
   recordUnchangedSiblings(context, findings);
-  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  settleAcceptedOverBudget(settlingAccepts(context.state), findings);
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   await steps.challengeFindings(context, findings, {settleConflicts});
 };
@@ -184,6 +205,7 @@ const followRedirect = async (
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
 
   finding.direction = approach;
+  finding.isDirectionUnchecked = true;
 
   const fix = await fixAndHold(flow, label, [finding]);
 

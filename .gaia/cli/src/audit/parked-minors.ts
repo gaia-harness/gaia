@@ -1,9 +1,9 @@
-/** The Minors a parked run's record left at the head an accepted park reruns. */
+/** What a parked run's record left standing at the head an accepted park reruns. */
 import path from 'node:path';
 import {settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
-import {isLoopAuthoredMinor} from './minor-rubric.js';
+import {isFixableMinor, isLoopAuthoredMinor} from './minor-rubric.js';
 import {
   carriedDeferral,
   carriedNotes,
@@ -84,6 +84,7 @@ const asFinding = (
     ) ?
       'open'
     : prior.outcome,
+  ...(prior.question === undefined ? {} : {question: prior.question}),
   ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
   severity: prior.severity,
   source: prior.id.slice(0, prior.id.lastIndexOf('#')),
@@ -136,6 +137,30 @@ export const parkedMinors = (
     .map((prior) => asFinding(prior, isOutcomeKept));
 
 /**
+ * The Critical and Major findings the parked run recorded or called polish,
+ * such as a sibling in a file the pull request did not change. Its park offered
+ * none for accept, so one no accept settles is carried under its recorded
+ * outcome.
+ */
+export const parkedRecordedMajors = (
+  context: ParkedContext,
+  accepts: RecordedAccepts
+): Finding[] => {
+  const settling = settlingAccepts(accepts);
+
+  return (parkedRecord(context)?.findings ?? [])
+    .filter(
+      (prior): prior is RecordFinding & {id: string} =>
+        prior.id !== undefined &&
+        isCriticalOrMajor(prior) &&
+        prior.file !== PR_BODY_FILE &&
+        (prior.outcome === 'recorded' || prior.outcome === 'polish')
+    )
+    .map((prior) => asFinding(prior, true))
+    .filter((finding) => !isAcceptedFinding(settling, finding));
+};
+
+/**
  * The earlier run's code findings a prose-tier run carries unchecked and still
  * left in the code, under their recorded outcome, less one this run already
  * holds. Its deferred and description findings stay carried: the
@@ -165,6 +190,26 @@ export const isKeptDeferred = (
   return (finding) =>
     finding.outcome === 'deferred' && !isAcceptedFinding(settling, finding);
 };
+
+/**
+ * What a cut-short park left standing, for the specialist rerun that a person's
+ * accepts start: held in its state from the start, so its comment lists each
+ * and a second park's record keeps it. Only an authored Minor the park left
+ * open, which no fix settled, stays open for the rerun's fix.
+ */
+export const parkedStanding = (context: FlowContext): Finding[] => [
+  ...parkedMinors(context, {isOutcomeKept: true})
+    .filter(
+      (finding) =>
+        finding.outcome !== 'deferred' || isKeptDeferred(context.state)(finding)
+    )
+    .map((finding): Finding =>
+      finding.outcome === 'open' && !isFixableMinor(context, finding) ?
+        {...finding, outcome: 'recorded'}
+      : finding
+    ),
+  ...parkedRecordedMajors(context, context.state),
+];
 
 // Whether a line counted at `since` still counts at `to`: the file is unchanged
 // between them.
@@ -213,9 +258,19 @@ const foldOne = (
   return raised;
 };
 
+// The full loop holds no carried finding that stays left standing as recorded:
+// it retries or defers each.
+const isFoldable = (
+  {loop}: Pick<FlowContext, 'loop'>,
+  {outcome}: Finding
+): boolean =>
+  outcome === 'open' ||
+  outcome === 'deferred' ||
+  (loop === undefined && LEFT_STANDING.includes(outcome));
+
 /**
  * The findings the caller drops so a defect raised again keeps one entry:
- * each Minor in `found` that raises a `carried` open or deferred one again,
+ * each Minor in `found` that raises a `carried` one again (`isFoldable`),
  * folded into it, or a carried one the raise replaces. A raise is the same
  * file, line and summary, the line counted in text unchanged between the two
  * raises, and never a security one: the carried Minor is not security. Any
@@ -241,7 +296,7 @@ export const foldReRaised = (
   for (const raised of minors) {
     const prior = carried.find(
       (entry) =>
-        (entry.outcome === 'open' || entry.outcome === 'deferred') &&
+        isFoldable(context, entry) &&
         entry.file === raised.file &&
         entry.line === raised.line &&
         entry.summary === raised.summary &&

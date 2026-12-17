@@ -1,5 +1,6 @@
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
 import {settlingAccepts} from './accept-settle.js';
+import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
 import {authoredLines} from './authored-lines.js';
@@ -85,8 +86,8 @@ const isStanding = (finding: Finding, set: RunSecuritySet): boolean =>
  * What a person may accept after a park that stopped on `stopping`: accepting
  * all of it stops the park, so it also holds every other Critical or Major
  * still standing, which the throw that parked never named. A park that named
- * none offers nothing. A scope-exceeded one `accepts` already settles is not
- * standing: an earlier head's accept would otherwise be asked for again. A
+ * none offers nothing. A scope-exceeded one an accept already settles
+ * (`settlingAccepts`) is not standing: it would be asked for again. A
  * requirement-conflict park offers only its conflicts: accepting them reruns
  * the whole flow (`acceptedPark`), which fixes or parks on the rest.
  */
@@ -94,14 +95,15 @@ export const acceptableStopping = (
   stopping: readonly Finding[],
   findings: readonly Finding[],
   {
-    accepts = [],
     isConflictPark = false,
-  }: {accepts?: readonly Acceptance[]; isConflictPark?: boolean} = {}
+    ...recorded
+  }: RecordedAccepts & {isConflictPark?: boolean} = {}
 ): readonly Finding[] => {
   if (stopping.length === 0) return [];
 
   if (isConflictPark) return stopping;
 
+  const accepts = settlingAccepts(recorded);
   const set = runSecuritySet(findings);
   const standing = findings.filter(
     (finding) =>
@@ -142,10 +144,12 @@ const parkOnStanding = (context: FlowContext): void => {
 
   parkProtectedCritical(protectedCriticals);
 
+  const accepts = settlingAccepts(context.state);
+
   // One a person accepted stays settled, or every later head parks on it again.
   parkOnScopeExceeded(
     context.state.findings.filter(
-      (finding) => !isAcceptedFinding(context.state.everyAccept ?? [], finding)
+      (finding) => !isAcceptedFinding(accepts, finding)
     )
   );
 
@@ -282,13 +286,13 @@ export const settleLeftovers = (context: FlowContext): void => {
 
 /**
  * Carried findings still standing that no stage of this run re-checks: the
- * parked run's Minors on a rerun that a person's accepts ended, or the earlier
+ * parked run's on a rerun that a person's accepts ended, or the earlier
  * run's on the prose tier, whose caller discards what is recorded and drops
  * accepted and security-covered findings first (`settleStandingPriors`). Each
  * is recorded and listed as a full run lists its
  * leftovers, one a person's accept settles (`settlingAccepts`) as
  * kept, so the comment still shows every problem left. Under the full loop,
- * which leaves no authored Minor as a residual, an unaccepted authored one is
+ * which leaves no authored Minor as a residual, an unaccepted one is
  * deferred instead, under the driver's criteria (`driverDeferral`) for a Minor
  * raised after the last fix round.
  */
@@ -308,7 +312,12 @@ export const settleCarriedLeftovers = (
   for (const carried of standing) {
     const isCarriedAuthored = isAuthored(carried);
     const deferral =
-      isLoop && isCarriedAuthored && !isAcceptedFinding(accepts, carried) ?
+      (
+        isLoop &&
+        isCarriedAuthored &&
+        !isCriticalOrMajor(carried) &&
+        !isAcceptedFinding(accepts, carried)
+      ) ?
         driverDeferral(carried, 'after-last-round')
       : undefined;
 

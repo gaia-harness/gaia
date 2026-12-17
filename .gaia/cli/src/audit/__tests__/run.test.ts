@@ -14,6 +14,8 @@ type Harness = {context: FlowContext; log: string[]; steps: FlowSteps};
 
 type Script = {
   ci?: ScriptedCi[];
+  /** Why each redirected finding's direction cannot land, by finding id. */
+  directionCheck?: Record<string, string>;
   /** A fix of the round-1 findings that commits nothing. */
   fixCommitsNothing?: boolean;
   /** Findings each fix holds out for the judge, by fix label. */
@@ -68,6 +70,7 @@ const harness = (script: Script): Harness => {
     challengeFindings: async (_context, findings) => {
       log.push(`challenge ${findings.map((entry) => entry.id).join(',')}`);
     },
+    checkDirection: async (_context, {id}) => script.directionCheck?.[id],
     judgeFinding: async (_context, judged) => {
       log.push(`judge ${judged.id}`);
 
@@ -640,6 +643,39 @@ describe('the judge', () => {
         ?.direction
     ).toBe('guard the caller');
   });
+
+  // The judge's direction drops a limit the brief states (#4298's shape), or
+  // needs a CHANGELOG edit the fixer may not make (#4150's). With no check, the
+  // first parks on the Major its fix review raises, the second on no commit.
+  test.each([
+    [
+      'conflicts with a requirement',
+      'route section 6 through that question',
+      "the judge's direction for fix-review-2#1 conflicts with Q27: route section 6",
+    ],
+    [
+      'needs an edit the fixer may not make',
+      'correct the 2.3.0 entry of CHANGELOG.md',
+      "the judge's direction for fix-review-2#1 needs an edit the fixer may not make (CHANGELOG.md)",
+    ],
+  ])(
+    'a redirect whose direction %s parks before any fix of it',
+    async (_name, approach, reason) => {
+      const run = harness({
+        directionCheck: {'fix-review-2#1': reason},
+        judge: {'fix-review-2#1': {approach, decision: 'redirect'}},
+        reviews: {
+          ...atCap,
+          'judge-redirect-fix-review-2-1-fix-review': [MAJOR],
+        },
+      });
+
+      await parksWith(run, reason);
+      expect(
+        run.log.some((line) => line.startsWith('fix judge-redirect'))
+      ).toBe(false);
+    }
+  );
 
   test('a redirect whose fix review confirms a Major parks with no second judging', async () => {
     const run = harness({

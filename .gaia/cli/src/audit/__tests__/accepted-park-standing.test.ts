@@ -1,0 +1,174 @@
+/** What the rerun after a cut-short park's accepts does with the findings that park left standing. */
+import {describe, expect, test} from 'vitest';
+import {renderComment} from '../comment.js';
+import type {FixOutcome} from '../fix.js';
+import type {FlowSteps} from '../flow-steps.js';
+import {unacceptedAuthored} from '../minor-rubric.js';
+import type {RecordFinding} from '../record.js';
+import {recheckFindings} from '../review-scope.js';
+import {runStagesAfterAcceptedPark} from '../run.js';
+import type {Finding, FlowContext} from '../state.js';
+import {RECORD} from './accept-heads-world.js';
+import {summary} from './comment-fixtures.js';
+import {fakeEffects, ok} from './fake-effects.js';
+import {finding, flowContext} from './fix-world.js';
+import {BASE} from './park-accept-world.js';
+import {HEAD} from './publish-world.js';
+
+const NO_FIX: FixOutcome = {
+  after: 'h',
+  before: 'h',
+  heldOut: [],
+  isCommitted: false,
+};
+
+const STANDING: RecordFinding = {
+  file: 'src/a.ts',
+  id: 'review#2',
+  line: 5,
+  outcome: 'recorded',
+  raised_at: HEAD,
+  severity: 'Minor',
+  summary: 'a recorded nit',
+};
+
+// The rerun over a park whose record holds `findings`. Lines in src/own.ts are
+// the pull request's own.
+const rerun = async (
+  findings: readonly RecordFinding[],
+  {
+    prReview = [],
+    ...overrides
+  }: Partial<FlowSteps> & {prReview?: Finding[]} = {}
+): Promise<{context: FlowContext; fixed: string[]}> => {
+  const effects = fakeEffects({onRun: () => ok('')});
+  const context = flowContext(
+    effects,
+    async () => {
+      throw new Error('no model call');
+    },
+    {pr: 12, preAuditHead: HEAD}
+  );
+  const fixed: string[] = [];
+
+  context.isUnacceptedAuthored = unacceptedAuthored(
+    context,
+    ({file}) => file === 'src/own.ts'
+  );
+  effects.files.set(
+    RECORD,
+    JSON.stringify({
+      audit_folder: '/audit',
+      base: BASE,
+      driver: '/main/.gaia/cli/gaia',
+      findings,
+      head: HEAD,
+      pr: 12,
+      reason: 'the judge parked review#1',
+      route: 'specialist',
+      route_reason: 'asked for',
+      schema: 1,
+      verdict: 'parked',
+      written_at: '2026-12-09T00:00:00.000Z',
+    })
+  );
+
+  const steps = {
+    challengeFindings: async () => {},
+    repairFinalGate: async () => NO_FIX,
+    runFix: async (_context, _label, targets) => {
+      for (const target of targets) {
+        fixed.push(target.id);
+        target.outcome = 'fixed';
+      }
+
+      return NO_FIX;
+    },
+    runOracles: async () => '',
+    runProseCheck: async () => undefined,
+    runPrReview: async ({state}) => {
+      state.findings.push(...prReview);
+
+      return prReview;
+    },
+    runWorthiness: async () => {},
+    waitForCi: async () => ({kind: 'green'}),
+    ...overrides,
+  } as Partial<FlowSteps> as FlowSteps;
+
+  await runStagesAfterAcceptedPark(context, steps).catch((error: unknown) => {
+    context.state.routeReason = String(error);
+  });
+
+  return {context, fixed};
+};
+
+const comment = ({state: {findings, leftovers}}: FlowContext): string =>
+  renderComment(summary({findings, leftovers, verdict: 'clean'}));
+
+describe('the rerun after a cut-short park’s accepts', () => {
+  test.each([
+    ['recorded', 'Minor'],
+    ['polish', 'Minor'],
+    ['open', 'Minor'],
+    ['protected', 'Minor'],
+    ['scope-exceeded', 'Minor'],
+    ['recorded', 'Major'],
+  ] as const)(
+    'lists a %s %s the park left standing with its key row',
+    async (outcome, severity) => {
+      const {context, fixed} = await rerun([{...STANDING, outcome, severity}]);
+
+      expect(fixed).toEqual([]);
+      expect(comment(context)).toContain('a recorded nit');
+      expect(comment(context)).toContain(
+        `gaia-debt-key: v1 class=audit-${outcome === 'open' ? 'recorded' : outcome} path=src/a.ts line=5`
+      );
+    }
+  );
+
+  test('fixes a Minor on the own lines that no fix tried, and leaves one a fixer declined', async () => {
+    const {context, fixed} = await rerun([
+      {...STANDING, file: 'src/own.ts', id: 'review#3', outcome: 'open'},
+      {
+        ...STANDING,
+        file: 'src/own.ts',
+        id: 'review#4',
+        notes: ['cannot_fix: needs a schema change'],
+        summary: 'a declined nit',
+      },
+    ]);
+
+    expect(fixed).toEqual(['review#3']);
+    expect(comment(context)).toContain('a declined nit');
+    expect(comment(context)).not.toContain('a recorded nit');
+  });
+
+  test('lists one the PR review raises again once', async () => {
+    const {context} = await rerun([STANDING], {
+      prReview: [
+        finding({
+          id: 'pr-review#1',
+          line: 5,
+          raisedAt: HEAD,
+          severity: 'Minor',
+          summary: STANDING.summary,
+        }),
+      ],
+    });
+
+    expect(context.state.leftovers).toHaveLength(1);
+  });
+
+  test('keeps them for the next record when the rerun parks too', async () => {
+    const {context} = await rerun([STANDING], {
+      repairFinalGate: async () => {
+        throw new Error('stopped');
+      },
+    });
+
+    expect(recheckFindings(context.state.findings)).toMatchObject([
+      {id: 'review#2', outcome: 'recorded'},
+    ]);
+  });
+});

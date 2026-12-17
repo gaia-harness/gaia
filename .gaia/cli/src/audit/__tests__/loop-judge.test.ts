@@ -26,6 +26,7 @@ const refutedMinor = async (ruling: {
   const steps: LoopSteps = {
     authoredLines: () => isAlwaysAuthored,
     challengeFindings: async () => {},
+    checkDirection: async () => {},
     judgeFinding: async () => {
       throw new Error('no Critical or Major to judge');
     },

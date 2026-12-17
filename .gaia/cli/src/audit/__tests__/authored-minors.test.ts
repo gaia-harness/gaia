@@ -215,10 +215,11 @@ describe.each(humanOnlyChecks)(
     test('is reset and recorded with the reason, and the Major fix before it stays committed', async () => {
       const {context, major, minor, resets, world} = round();
 
-      await fixRound({context, heldOut: [], steps: {runFix}}, 'review', [
-        major,
-        minor,
-      ]);
+      await fixRound(
+        {context, heldOut: [], steps: {checkDirection: async () => {}, runFix}},
+        'review',
+        [major, minor]
+      );
 
       expect(major.outcome).toBe('fixed');
       expect(commits(world)).toHaveLength(1);
@@ -242,10 +243,15 @@ describe.each(humanOnlyChecks)(
       context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
 
       await expect(
-        fixRound({context, heldOut: [], steps: {runFix}}, 'review', [
-          major,
-          minor,
-        ])
+        fixRound(
+          {
+            context,
+            heldOut: [],
+            steps: {checkDirection: async () => {}, runFix},
+          },
+          'review',
+          [major, minor]
+        )
       ).rejects.toThrow(reason);
     });
   }

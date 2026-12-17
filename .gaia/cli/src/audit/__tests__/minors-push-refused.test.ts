@@ -112,6 +112,7 @@ describe("a refused push of a Minors' fix", () => {
         context,
         heldOut: [],
         steps: {
+          checkDirection: async () => {},
           runFix: async (theContext, label, findings) => {
             const fix = await runFix(theContext, label, findings);
 

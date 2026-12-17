@@ -178,6 +178,22 @@ test('a carried deferred Minor a review re-reports stays deferred outside the fu
   );
 });
 
+test('a carried recorded finding a review re-reports keeps its requirement question, until a raise reopens it', () => {
+  const prior = {
+    question: 'may old records be dropped?',
+    severity: 'Minor',
+  } as const;
+  const kept = carrying('recorded', {prior});
+  const raised = carrying('recorded', {prior});
+
+  reReportDeferredMinor(kept);
+  addFindings(raised, 'review', [{...RE_REPORT, severity: 'Critical'}]);
+
+  expect(kept.state.findings[0]?.question).toBe(prior.question);
+  expect(raised.state.findings[0]).toMatchObject({outcome: 'open'});
+  expect(raised.state.findings[0]?.question).toBeUndefined();
+});
+
 test('a carried deferred Minor a review re-reports is settled again in the full loop', () => {
   const context = carrying('deferred', {prior: {severity: 'Minor'}});
 

@@ -29,7 +29,7 @@ import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
-import {foldReRaised, isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {foldReRaised, parkedStanding} from './parked-minors.js';
 import {proseBudget} from './prose-check.js';
 import {
   challenge,
@@ -177,8 +177,8 @@ export const reviewOnce = async (
  * PR-review Critical and Major take the fix path with one fix review; its
  * polish, PR-body findings and Minors off the pull request's own lines are
  * recorded, never fixed. Its authored Minors are fixed too, with any an earlier
- * fix left open (`authoredOpenMinors`) and the `carried` ones an earlier full loop at this head left
- * unfixed.
+ * fix left open (`authoredOpenMinors`) and the `carried` ones a parked run at
+ * this head left unfixed.
  */
 export const prReviewPath = async (
   flow: Flow,
@@ -233,7 +233,7 @@ const lightRoute = async (
   // Settled here, so none forces the switch and the unchallenged fix leaves
   // alone what a person accepted.
   recordUnchangedSiblings(context, findings);
-  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  settleAcceptedOverBudget(settlingAccepts(context.state), findings);
   settleAcceptedByDesign(settlingAccepts(context.state), findings);
 
   if (
@@ -345,12 +345,10 @@ export const runStagesAfterAcceptedPark = async (
   context.state.routeReason =
     'a person accepted every finding the last park stopped on; the stages it cut short run now';
   logEvent(context, {kind: 'route', route: 'specialist'});
-  // A full loop's park leaves deferred findings, tracked work this run keeps.
-  context.state.findings.push(
-    ...parkedMinors(context).filter(isKeptDeferred(context.state))
-  );
+  const carried = parkedStanding(context);
 
-  await prReviewPath(flow);
+  context.state.findings.push(...carried);
+  await prReviewPath(flow, carried);
   await finishFlow(flow);
 };
 

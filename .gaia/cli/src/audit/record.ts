@@ -48,6 +48,8 @@ const recordFindingSchema = z.strictObject({
   /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, and in a `--loop` run any carried finding's next fix and the judge. */
   notes: z.array(z.string()).optional(),
   outcome: z.literal(findingOutcomes).optional(),
+  /** What a requirement would have to say to settle it, when none does. */
+  question: z.string().optional(),
   /** The head `line` counts in; older records carry none. */
   raised_at: z
     .string()

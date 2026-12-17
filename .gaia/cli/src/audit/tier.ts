@@ -29,6 +29,8 @@ export type NarrowPlan = {
   ancestor: string;
   /** The seed's run ran the specialist route's stages: that route, or the full loop. */
   isSpecialistSeed: boolean;
+  /** The seed's leftovers no finding raised; absent when it recorded none. */
+  leftovers?: NonNullable<AuditRecord['leftovers']>;
   /** The paths changed since `ancestor` that the branch's own diff holds. */
   paths: string[];
   priorFindings: RecordFinding[];
@@ -400,6 +402,7 @@ export const planTier = (
   const scope = {
     ancestor,
     isSpecialistSeed: isSpecialistSeedRoute(seed.route),
+    ...(seed.leftovers === undefined ? {} : {leftovers: seed.leftovers}),
     paths,
     priorFindings: seed.findings,
     ...(seed.pr_reviewed_head === undefined ?

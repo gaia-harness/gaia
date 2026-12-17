@@ -658,6 +658,24 @@ describe('a narrow tier is planned', () => {
     });
   });
 
+  test('with the leftovers the seed recorded that no finding raised', () => {
+    const leftovers = [
+      {
+        class: 'worthiness/fix',
+        line: 4,
+        path: 'src/b.test.ts',
+        summary: 'asserts nothing',
+      },
+    ];
+
+    expect(
+      plan({
+        files: {'wiki/concepts/A.md': PROSE_PAGE},
+        records: [record({leftovers})],
+      })
+    ).toMatchObject({leftovers, tier: 'prose'});
+  });
+
   test('a delta from the head the seed review read, carrying its findings', () => {
     expect(plan({changed: ['src/a.ts']})).toMatchObject({
       ancestor: READ,

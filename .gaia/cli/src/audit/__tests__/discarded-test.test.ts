@@ -231,6 +231,7 @@ describe('a discarded security test', () => {
     const ran: string[] = [];
     const stopped = runDefaultFlow(context, {
       challengeFindings: async () => {},
+      checkDirection: async () => {},
       isProtectedPath: () => false,
       repairFinalGate: async () => {
         ran.push('final gate');

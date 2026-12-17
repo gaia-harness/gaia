@@ -53,6 +53,7 @@ const harness = (script: Script): Harness => {
   const steps: LoopSteps = {
     authoredLines: () => isEveryFindingAuthored,
     challengeFindings: async () => {},
+    checkDirection: async () => {},
     judgeFinding: async () => ({
       approach: '',
       asked: 'refute',
@@ -841,7 +842,7 @@ describe("an accepted park's rerun in the full loop", () => {
     });
   });
 
-  test('a rerun without --loop still tracks the deferred Minors of a loop park', async () => {
+  test('a rerun without --loop still tracks the Minors a loop park left', async () => {
     const run = harness({});
 
     run.context.preAuditHead = PARKED_HEAD;
@@ -871,7 +872,9 @@ describe("an accepted park's rerun in the full loop", () => {
       deferral: {by: 'judge', criterion: 1},
       outcome: 'deferred',
     });
-    expect(byId(run.context, 'review#3')).toBeUndefined();
+    expect(byId(run.context, 'review#3')).toMatchObject({
+      outcome: 'recorded',
+    });
   });
 
   test('defers a carried prose-check Minor as raised after the last round, never parking on it', async () => {

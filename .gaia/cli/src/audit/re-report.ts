@@ -2,6 +2,7 @@
  * What a review's re-report, under the id a scoped review echoes, does to the
  * finding this run already holds.
  */
+import {settlingAccepts} from './accept-settle.js';
 import {matchingAccept} from './accept.js';
 import {
   deferralCriterionText,
@@ -144,6 +145,14 @@ const keptForFix = (
 ): Pick<RecordFinding, 'failure_scenario' | 'notes'> =>
   readsEarlierNotes(context, finding) ? prior : {};
 
+// One reopened for another fix is settled afresh, so only one that keeps its
+// outcome keeps its question.
+const keptQuestion = (
+  {outcome, question}: RecordFinding,
+  finding: Finding
+): Pick<Finding, 'question'> =>
+  question === undefined || finding.outcome !== outcome ? {} : {question};
+
 /** The notes this run added to a finding, after any it carried from an earlier run. */
 export const thisRunNotes = ({notes}: Finding): string[] =>
   notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
@@ -226,7 +235,7 @@ const adoptCarried = (
   // is not a fix that did not hold, which the judge counts. One a person
   // accepted stays settled: retried, it would park every later head again.
   if (finding.outcome === 'scope-exceeded') {
-    const accept = matchingAccept(context.state.everyAccept ?? [], finding);
+    const accept = matchingAccept(settlingAccepts(context.state), finding);
 
     if (accept === undefined) {
       finding.outcome = 'open';
@@ -237,7 +246,7 @@ const adoptCarried = (
     }
   }
 
-  return finding;
+  return {...finding, ...keptQuestion(prior, finding)};
 };
 
 /** What a re-report did to the finding this run already holds under its id. */

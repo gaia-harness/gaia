@@ -83,6 +83,7 @@ const harness = (script: Script): Harness => {
   const steps: LoopSteps = {
     authoredLines: () => isAuthoredFile,
     challengeFindings: async () => {},
+    checkDirection: async () => {},
     judgeFinding: async () => ({
       approach: '',
       asked: 'refute',
@@ -357,6 +358,21 @@ describe('an authored Minor in the full loop', () => {
       outcome: 'refuted',
       refutation: {by: 'Judge'},
     });
+  });
+
+  test("the judge's redirect parks before its fix when its direction cannot land", async () => {
+    const run = harness({
+      fixLeaves: {'review#1': 'recorded'},
+      judgeMinors: {'review#1': 'redirect'},
+      reviews: {review: [MINOR]},
+    });
+
+    run.steps.checkDirection = async (_context, {id}) => `${id} cannot land`;
+
+    await expect(runLoopFlow(run.context, run.steps)).rejects.toThrow(
+      'review#1 cannot land'
+    );
+    expect(run.log.join('\n')).not.toContain('fix judge-redirect-minors');
   });
 
   test("the judge's redirect buys one more fix of it", async () => {

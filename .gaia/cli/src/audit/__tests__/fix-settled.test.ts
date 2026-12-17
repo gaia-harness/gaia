@@ -238,7 +238,7 @@ describe('an accept of a finding past its budget', () => {
 
     expect(
       acceptableStopping([unrelated], [accepted, unrelated], {
-        accepts: acceptedOverBudget(accepted.summary),
+        everyAccept: acceptedOverBudget(accepted.summary),
       })
     ).toEqual([unrelated]);
   });

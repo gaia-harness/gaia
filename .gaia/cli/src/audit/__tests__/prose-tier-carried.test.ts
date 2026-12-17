@@ -21,6 +21,7 @@ const uncommitted: FixOutcome = {
 
 const steps: FlowSteps = {
   challengeFindings: async () => {},
+  checkDirection: async () => {},
   judgeFinding: async () => {
     throw new Error('nothing to judge');
   },
@@ -127,5 +128,27 @@ describe('the prose tier’s carried findings', () => {
     });
 
     expect(context.state.leftovers).toEqual([]);
+  });
+
+  test('the leftovers no finding raised come back, one this run raised itself only once', async () => {
+    const worthiness = {
+      class: 'worthiness/fix',
+      line: 4,
+      path: 'src/b.test.ts',
+      summary: 'reads the label: asserts nothing',
+    };
+    const unchecked = {
+      class: 'audit-prose-unchecked',
+      line: 0,
+      path: '-',
+      summary: 'the prose check failed',
+    };
+    const {comment, context} = await proseRun((flow) => {
+      flow.state.tier = {...plan([]), leftovers: [worthiness, unchecked]};
+      flow.state.leftovers.push({...unchecked});
+    });
+
+    expect(context.state.leftovers).toEqual([unchecked, worthiness]);
+    expect(comment).toContain('class=worthiness/fix path=src/b.test.ts line=4');
   });
 });
