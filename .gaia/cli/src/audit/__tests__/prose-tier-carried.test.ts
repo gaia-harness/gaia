@@ -152,6 +152,32 @@ describe('the prose tier’s carried findings', () => {
     expect(comment).toContain('class=worthiness/fix path=src/b.test.ts line=4');
   });
 
+  test('the leftovers no finding raised are held while CI runs, so an interrupt there keeps them', async () => {
+    const leftover = {
+      class: 'worthiness/fix',
+      line: 4,
+      path: 'src/b.test.ts',
+      summary: 'reads the label: asserts nothing',
+    };
+    const held: unknown[] = [];
+    const context = flowContext(fakeEffects(), async () => {
+      throw new Error('no model call');
+    });
+
+    context.state.tier = {...plan([]), leftovers: [leftover]};
+    await runProseTier(context, {
+      ...steps,
+      waitForCi: async ({state}) => {
+        held.push(...state.leftovers);
+
+        return {kind: 'green'};
+      },
+    });
+
+    expect(held).toEqual([leftover]);
+    expect(context.state.leftovers).toEqual([leftover]);
+  });
+
   test.each<[string, Partial<FlowSteps>]>([
     [
       'the final gate',

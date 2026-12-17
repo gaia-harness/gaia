@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {numberStopping} from '../accept.js';
+import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import {parseAuditArguments} from '../arguments.js';
 import {selectFlow} from '../audit-flow.js';
 import {renderComment} from '../comment.js';
@@ -13,7 +14,7 @@ import {unacceptedAuthored} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
 import {runProseTier} from '../prose-tier.js';
 import {addFindings} from '../review.js';
-import {runFlow, runStagesAfterAcceptedPark} from '../run.js';
+import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {

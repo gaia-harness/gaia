@@ -10,7 +10,7 @@ import {authoredLines} from './authored-lines.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleCarriedLeftovers, settleLeftovers} from './leftover-settle.js';
-import {restoreLeftovers, standingPriorFindings} from './parked-minors.js';
+import {standingPriorFindings, withRestoredLeftovers} from './parked-minors.js';
 import type {RecordFinding} from './record.js';
 import type {Flow} from './run-repair.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
@@ -63,17 +63,14 @@ export const runProseTier = async (
   context.state.routeReason = plan.reason;
   logEvent(context, {kind: 'route', route: 'default'});
 
-  try {
+  // No worthiness pass runs to raise the earlier run's own leftovers again, so
+  // they come from its record.
+  await withRestoredLeftovers(context.state, plan.leftovers ?? [], async () => {
     await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
     await proseCheck(flow, 'prose', plan.ancestor);
     context.state.reviewedHead = context.preAuditHead;
     await ciPath(flow);
     settleLeftovers(context);
     settleStandingPriors(context, plan.priorFindings);
-  } finally {
-    // No worthiness pass runs to raise the earlier run's own leftovers again,
-    // so they come from its record. A stopped run's record feeds the next run,
-    // so it keeps them too.
-    restoreLeftovers(context.state, plan.leftovers ?? []);
-  }
+  });
 };

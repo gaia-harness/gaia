@@ -257,6 +257,19 @@ const adoptCarried = (
   return {...finding, ...keptQuestion(prior, finding)};
 };
 
+// One note per reopening: the judge counts the fixes that did not hold.
+const reopenFixed = (finding: Finding): void => {
+  finding.outcome = 'open';
+  finding.notes.push('re-reported after its fix');
+
+  // A conflict this run's challenger found still asks its question when the
+  // judge's redirect did not hold; no carried finding keeps that verdict.
+  if (finding.challenger !== 'requirement-conflict') {
+    delete finding.question;
+    delete finding.unsettled;
+  }
+};
+
 /** What a re-report did to the finding this run already holds under its id. */
 type ReReport = {
   /** This re-report brought the carried finding into the run. */
@@ -272,7 +285,7 @@ type ReReport = {
  * undefined when there is none, or when
  * the entry names another file without flagging security, since that is a new
  * finding under a reused id. It reopens a re-reported fixed finding, since its
- * fix did not hold, dropping its earlier question, and a settled one `isReopenable` allows that it raises to
+ * fix did not hold, dropping its earlier question unless this run's challenger asked it, and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
  * it, dropping its earlier question and challenge; a carried recorded Minor
  * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one outside the full loop), and any other keeps its outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
@@ -310,13 +323,7 @@ export const absorbReReport = (
     noteOnce(original, `re-reported as: ${summary}`);
   }
 
-  // One note per reopening: the judge counts the fixes that did not hold.
-  if (original.outcome === 'fixed') {
-    original.outcome = 'open';
-    original.notes.push('re-reported after its fix');
-    delete original.question;
-    delete original.unsettled;
-  }
+  if (original.outcome === 'fixed') reopenFixed(original);
 
   // A fileless security finding covers every file; naming one would narrow it.
   if (originalNamed === '' && named !== '' && !isFlagged(original)) {

@@ -29735,6 +29735,466 @@ var settleAcceptedByDesign = (accepts, findings) => {
   });
 };
 
+// src/audit/ci.ts
+import path32 from "node:path";
+
+// src/audit/ci-checks.ts
+var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
+var STOPPED_CONCLUSIONS = /* @__PURE__ */ new Set(["action_required", "cancelled", "stale"]);
+var FAILING_CONCLUSIONS = /* @__PURE__ */ new Set([
+  "failure",
+  "startup_failure",
+  "timed_out"
+]);
+var parseLines = (text) => text.split("\n").filter((line) => line.trim() !== "").flatMap((line) => {
+  try {
+    const parsed = JSON.parse(line);
+    return parsed !== null && typeof parsed === "object" ? [Object.fromEntries(Object.entries(parsed))] : [];
+  } catch {
+    return [];
+  }
+});
+var checkRunState = (conclusion) => {
+  if (typeof conclusion !== "string") return "pending";
+  if (PASSING_CONCLUSIONS.has(conclusion)) return "pass";
+  if (STOPPED_CONCLUSIONS.has(conclusion)) return "stopped";
+  return FAILING_CONCLUSIONS.has(conclusion) ? "fail" : "pending";
+};
+var commitStatusState = (state) => {
+  if (state === "success") return "pass";
+  return state === "failure" || state === "error" ? "fail" : "pending";
+};
+var newestPerName = (rows) => {
+  const newest = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const held = newest.get(row.name);
+    if (held === void 0 || row.id > held.id) newest.set(row.name, row);
+  }
+  return [...newest.values()];
+};
+var readRows = (context, sha2) => {
+  const read = (suffix, filter) => {
+    const result = context.effects.run(
+      "gh",
+      [
+        "api",
+        "--paginate",
+        `repos/{owner}/{repo}/commits/${sha2}/${suffix}`,
+        "--jq",
+        filter
+      ],
+      // One gh call with no grandchild, so the spawn's own deadline bounds it.
+      { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+    );
+    return result.exitCode === 0 ? result.stdout : void 0;
+  };
+  const runs = read(
+    "check-runs",
+    ".check_runs[] | {id, name, state: .conclusion, url: .details_url}"
+  );
+  const statuses = read(
+    "statuses",
+    ".[] | {id, name: .context, state, url: .target_url}"
+  );
+  if (runs === void 0 || statuses === void 0) return void 0;
+  const toRow = (toState) => (row) => ({
+    id: typeof row.id === "number" ? row.id : 0,
+    name: String(row.name),
+    state: toState(row.state),
+    url: typeof row.url === "string" ? row.url : ""
+  });
+  return [
+    ...parseLines(runs).map(toRow(checkRunState)),
+    ...newestPerName(parseLines(statuses).map(toRow(commitStatusState)))
+  ];
+};
+var wasRed = (rows, name) => {
+  const finished = rows.filter(
+    (row) => row.name === name && (row.state === "fail" || row.state === "pass")
+  );
+  const newest = finished.reduce(
+    (best, row) => best === void 0 || row.id >= best.id ? row : best,
+    void 0
+  );
+  return newest?.state === "fail";
+};
+var stateOf = (rows, name) => {
+  const own2 = rows.filter((row) => row.name === name);
+  if (own2.some((row) => row.state === "fail" || row.state === "stopped")) {
+    return "fail";
+  }
+  return own2.some((row) => row.state === "pass") ? "pass" : "pending";
+};
+
+// src/audit/gate.ts
+import path19 from "node:path";
+
+// src/audit/bounded-run.ts
+var BOUNDED_RUN_SCRIPT = [
+  "set -m",
+  "exec 3>&2 2>/dev/null",
+  // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
+  '"${@:2}" 2>&3 3>&- &',
+  "child=$!",
+  "(",
+  "  fired=0",
+  '  sleep "$1"',
+  `  case $(ps -o state= -p "$child") in Z*) ;; *) kill -0 "$child" && { trap 'exit 9' TERM; fired=9; } ;; esac`,
+  '  kill -TERM -- "-$child"',
+  // `wait` returns on a trapped signal at once; a foreground sleep forked as
+  // the signal lands would hold the trap until it ends.
+  '  sleep 5 & wait "$!"',
+  '  kill -KILL -- "-$child"',
+  '  exit "$fired"',
+  ") >/dev/null 2>&1 3>&- &",
+  "watcher=$!",
+  'wait "$child"',
+  "status=$?",
+  'kill -- "-$watcher"',
+  'wait "$watcher"',
+  "watched=$?",
+  'if kill -TERM -- "-$child"; then',
+  '  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$child" || break; sleep 0.5; done',
+  '  kill -KILL -- "-$child"',
+  "fi",
+  "exec 2>&3 3>&-",
+  // A caller that reports only stderr would otherwise print no cause at all.
+  String.raw`[ "$watched" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
+  'exit "$status"'
+].join("\n");
+var asBounded = (command) => Array.isArray(command) ? { argv: command } : command;
+var runBounded = (context, timeoutSeconds, command) => {
+  const { argv, env, input: input2 } = asBounded(command);
+  return context.effects.run(
+    "bash",
+    ["-c", BOUNDED_RUN_SCRIPT, "bounded-run", String(timeoutSeconds), ...argv],
+    { cwd: context.root, env, input: input2 }
+  );
+};
+var runBoundedAsync = async (context, timeoutSeconds, command) => {
+  const { argv, env, input: input2 } = asBounded(command);
+  const [program = "", ...args] = argv;
+  return context.effects.runAsync(program, args, {
+    cwd: context.root,
+    env,
+    input: input2,
+    timeoutSeconds
+  });
+};
+
+// src/audit/fix-generated.ts
+import path18 from "node:path";
+var generatedPaths = (context, paths) => {
+  if (paths.length === 0) return [];
+  const looked = git(
+    context,
+    "check-attr",
+    "-z",
+    "linguist-generated",
+    "--",
+    ...paths
+  );
+  if (looked.exitCode !== 0) return [];
+  const fields = looked.stdout.split("\0");
+  return paths.filter(
+    (file2) => fields.some(
+      (field2, index) => index % 3 === 0 && field2 === file2 && ["set", "true"].includes(fields[index + 2] ?? "")
+    )
+  );
+};
+var CLI_BUNDLE_INPUT_PATTERN = /^(?:\.gaia\/cli\/(?:src\/|package\.json$|tsconfig[^/]*\.json$)|pnpm-lock\.yaml$)/;
+var CLI_FOLDER = ".gaia/cli";
+var isCliBundleInput = (file2) => CLI_BUNDLE_INPUT_PATTERN.test(file2);
+var isRebuiltBy = (bundle, sources) => {
+  const folder = path18.posix.dirname(bundle);
+  return sources.some(
+    (source) => source.startsWith(`${folder}/src/`) || folder === CLI_FOLDER && isCliBundleInput(source)
+  );
+};
+
+// src/audit/gate-new-files.ts
+var logFailure = (context, failed) => {
+  logEvent(context, { failed, kind: "gate-new-files" });
+};
+var markNewFiles = (context, newFiles) => {
+  if (newFiles.length === 0) return [];
+  const listed = git(
+    context,
+    ...gitZArgs("ls-files", [
+      "--others",
+      "--exclude-standard",
+      "--",
+      ...newFiles
+    ])
+  );
+  if (listed.exitCode !== 0) {
+    logFailure(context, "list");
+    return [];
+  }
+  const added = splitZStream(listed.stdout);
+  if (added.length === 0) return [];
+  const marked = git(
+    context,
+    "--literal-pathspecs",
+    "add",
+    "--intent-to-add",
+    "--",
+    ...added
+  );
+  if (marked.exitCode !== 0) {
+    logFailure(context, "mark");
+    return [];
+  }
+  return added;
+};
+var takeMarksOff = (context, marked, cause) => {
+  if (marked.length === 0) return;
+  const reset = git(
+    context,
+    "--literal-pathspecs",
+    "reset",
+    "-q",
+    "--",
+    ...marked
+  );
+  if (reset.exitCode === 0) return;
+  logFailure(context, "reset");
+  succeeded("git reset of the fix's new files", reset, cause);
+};
+var withNewFilesMarked = async (context, newFiles, checks) => {
+  const marked = markNewFiles(context, newFiles);
+  let result;
+  try {
+    result = await checks();
+  } catch (error62) {
+    takeMarksOff(context, marked, error62);
+    throw error62;
+  }
+  takeMarksOff(context, marked);
+  return result;
+};
+
+// src/audit/gate-path-pattern.ts
+var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
+var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(file2));
+
+// src/audit/gate.ts
+var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
+var valueSetsStep = {
+  args: ["value-sets"],
+  command: ".gaia/cli/gaia",
+  name: "value-sets",
+  timeoutSeconds: 300
+};
+var cliBundleStep = {
+  args: ["-C", ".gaia/cli", "bundle"],
+  command: "pnpm",
+  name: "cli-bundle",
+  timeoutSeconds: 300
+};
+var fixTierSteps = [
+  {
+    args: ["typecheck"],
+    command: "pnpm",
+    name: "typecheck",
+    timeoutSeconds: 900
+  },
+  { args: ["lint"], command: "pnpm", name: "lint", timeoutSeconds: 900 },
+  { args: ["test:ci"], command: "pnpm", name: "unit", timeoutSeconds: 1800 }
+];
+var maintainerFixTierSteps = [
+  {
+    args: [".gaia/tests/verify-harness.sh", "round"],
+    command: "bash",
+    name: "verify-harness",
+    // Shell-lint over the round's delta (whole tree when the delta touches a
+    // shell-lint input), line-limit, the distribution checks, and a merge-base
+    // re-run of each that fails.
+    timeoutSeconds: 1800
+  }
+];
+var finalTierSteps = [
+  { args: ["pw"], command: "pnpm", name: "e2e", timeoutSeconds: 1800 },
+  {
+    args: [".gaia/scripts/dev-smoke.sh"],
+    command: "bash",
+    name: "dev-smoke",
+    timeoutSeconds: 600
+  },
+  { args: ["build"], command: "pnpm", name: "build", timeoutSeconds: 900 }
+];
+var ORACLES_TIMEOUT_SECONDS = 1200;
+var LOG_TAIL_CHARACTERS = 2e4;
+var changedPaths = (context, tier) => {
+  if (tier === "final") {
+    const diff = git(
+      context,
+      "diff",
+      "--name-only",
+      "--no-renames",
+      `${context.base}...HEAD`
+    );
+    return diff.exitCode === 0 ? lines(diff.stdout) : void 0;
+  }
+  const tracked2 = git(context, "diff", "--name-only", "--no-renames", "HEAD");
+  const untracked = git(context, "ls-files", "--others", "--exclude-standard");
+  if (tracked2.exitCode !== 0 || untracked.exitCode !== 0) return void 0;
+  return [...lines(tracked2.stdout), ...lines(untracked.stdout)];
+};
+var isGateAffecting = (context, tier, paths) => {
+  if (paths === void 0) return true;
+  const affecting = selectGatePaths(paths);
+  if (tier === "final" && context.isMaintainerRepo) {
+    return affecting.some(
+      (file2) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file2)
+    );
+  }
+  return affecting.length > 0;
+};
+var tierSteps = (context, {
+  manifestStep,
+  paths,
+  tier
+}) => {
+  const isAffecting = isGateAffecting(context, tier, paths);
+  if (tier === "final") return isAffecting ? finalTierSteps : [];
+  const harnessSteps = maintainerFixTierSteps.map((step) => ({
+    ...step,
+    env: { GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead }
+  }));
+  const hasDelta = paths === void 0 || paths.length > 0;
+  const maintainerSteps = context.isMaintainerRepo && hasDelta ? [...manifestStep ? [manifestStep] : [], ...harnessSteps] : [];
+  const isRebuildingBundles = context.isMaintainerRepo && (paths === void 0 || paths.some(isCliBundleInput));
+  const leadSteps = [
+    ...isRebuildingBundles ? [cliBundleStep] : [],
+    valueSetsStep
+  ];
+  if (!isAffecting) return [...leadSteps, ...maintainerSteps];
+  return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
+};
+var runSteps = async (context, {
+  label,
+  logFile,
+  steps,
+  tier
+}) => {
+  const passed = [];
+  for (const planned of steps) {
+    const step = typeof planned === "function" ? planned() : planned;
+    context.effects.appendFile(
+      logFile,
+      `===== ${step.name}: ${[step.command, ...step.args].join(" ")}
+`
+    );
+    const result = await runBoundedAsync(context, step.timeoutSeconds, {
+      argv: [step.command, ...step.args],
+      env: step.env && { ...process.env, ...step.env }
+    });
+    context.effects.appendFile(
+      logFile,
+      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
+${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
+===== ${step.name} exit ${result.exitCode}
+`
+    );
+    let verdict;
+    try {
+      verdict = step.judge?.(result) ?? {
+        isFailing: result.exitCode !== 0,
+        log: ""
+      };
+    } catch (error62) {
+      logEvent(context, { failed: step.name, kind: "gate", label, tier });
+      throw error62;
+    }
+    if (verdict.log !== "") context.effects.appendFile(logFile, verdict.log);
+    if (verdict.isFailing) {
+      logEvent(context, { failed: step.name, kind: "gate", label, tier });
+      return { failedStep: step.name, isPassing: false, logFile };
+    }
+    passed.push(step.name);
+  }
+  logEvent(context, {
+    kind: "gate",
+    label,
+    passed: passed.join(","),
+    tier
+  });
+  return { isPassing: true, logFile };
+};
+var runTier = async (context, {
+  label,
+  manifestStep,
+  newFiles = [],
+  tier
+}) => {
+  const logFile = path19.join(context.auditFolder, `gate-${label}.log`);
+  const steps = tierSteps(context, {
+    manifestStep,
+    paths: changedPaths(context, tier),
+    tier
+  });
+  context.stage?.("Checks");
+  const run84 = async () => timeStage(
+    context,
+    "Checks",
+    async () => runSteps(context, { label, logFile, steps, tier })
+  );
+  return withNewFilesMarked(context, newFiles, run84);
+};
+var runGate = async (context, tier, label) => runTier(context, { label, tier });
+var runFixGate = async (context, label, {
+  manifestStep,
+  newFiles
+}) => runTier(context, { label, manifestStep, newFiles, tier: "fix" });
+var runOracles = async (context) => {
+  const script2 = path19.join(
+    context.machineryRoot,
+    ".gaia/scripts/audit-frontend-oracles.sh"
+  );
+  const result = await timeStage(
+    context,
+    "Oracles",
+    async () => runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
+      "bash",
+      script2,
+      "--root",
+      context.root,
+      "--base",
+      context.base,
+      "--out",
+      path19.join(context.auditFolder, "oracles")
+    ])
+  );
+  const failure2 = result.exitCode === 0 ? [] : [
+    `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`
+  ];
+  const table = [result.stdout.trim(), ...failure2].filter((part2) => part2 !== "").join("\n\n");
+  context.state.oracles = table;
+  logEvent(context, { exitCode: result.exitCode, kind: "oracles" });
+  return table;
+};
+
+// src/audit/review.ts
+var import_picomatch2 = __toESM(require_picomatch2(), 1);
+import path31 from "node:path";
+
+// src/audit/minor-limits.ts
+import path20 from "node:path";
+var MINOR_LIMITS_PROMPT = "minor-limits";
+var minorLimits = (context, designChoicesFile = context.designChoicesFile ?? "") => {
+  const file2 = path20.join(
+    context.machineryRoot,
+    ".gaia/audit/prompts",
+    `${MINOR_LIMITS_PROMPT}.md`
+  );
+  return context.effects.readFile(file2) === void 0 ? [] : [
+    readPrompt(context, MINOR_LIMITS_PROMPT, {
+      DESIGN_CHOICES_FILE: designChoicesFile
+    }).trim()
+  ];
+};
+
 // src/audit/finding-notes.ts
 var CARRIED_NOTE = "carried from ";
 var carriedNotes = (prior, from) => [...prior.notes ?? [], `${CARRIED_NOTE}${from}`];
@@ -29750,7 +30210,7 @@ var unsettledQuestion = (finding) => {
 };
 
 // src/audit/review-scope.ts
-import path18 from "node:path";
+import path21 from "node:path";
 var SCOPE_ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
 var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var scopeDiffArguments = ({
@@ -29801,7 +30261,7 @@ var parseGeneratedPaths = (stdout) => {
     )
   );
 };
-var generatedPaths = (context, revision, paths) => {
+var generatedPaths2 = (context, revision, paths) => {
   if (paths.length === 0) return /* @__PURE__ */ new Set();
   const checked = git(context, ...generatedAttributeArguments(revision, paths));
   if (checked.exitCode !== 0) {
@@ -29815,8 +30275,8 @@ var writeScopeFiles = (context, {
   label,
   priorFindings
 }) => {
-  const contextFile = path18.join(context.auditFolder, `${label}-context.diff`);
-  const priorFindingsFile = path18.join(
+  const contextFile = path21.join(context.auditFolder, `${label}-context.diff`);
+  const priorFindingsFile = path21.join(
     context.auditFolder,
     `${label}-prior-findings.json`
   );
@@ -29849,9 +30309,9 @@ var writeReviewScope = (context, {
   priorFindings,
   to
 }) => {
-  const attributesFile = path18.join(context.auditFolder, "scope-attributes");
+  const attributesFile = path21.join(context.auditFolder, "scope-attributes");
   context.effects.writeFile(attributesFile, SCOPE_ATTRIBUTES);
-  const generated = generatedPaths(context, context.base, paths);
+  const generated = generatedPaths2(context, context.base, paths);
   if (generated === void 0) return void 0;
   const shown = paths.filter((file2) => !generated.has(file2));
   const diff = shown.length === 0 ? void 0 : git(
@@ -30137,6 +30597,14 @@ var adoptCarried = (context, entry, tracked2) => {
   }
   return { ...finding, ...keptQuestion(prior, finding) };
 };
+var reopenFixed = (finding) => {
+  finding.outcome = "open";
+  finding.notes.push("re-reported after its fix");
+  if (finding.challenger !== "requirement-conflict") {
+    delete finding.question;
+    delete finding.unsettled;
+  }
+};
 var absorbReReport = (context, entry, tracked2) => {
   const original = context.state.findings.find((finding) => finding.id === entry.id) ?? adoptCarried(context, entry, tracked2);
   if (original === void 0) return void 0;
@@ -30152,12 +30620,7 @@ var absorbReReport = (context, entry, tracked2) => {
   if (!isElsewhere && summary !== "" && summary !== original.summary) {
     noteOnce(original, `re-reported as: ${summary}`);
   }
-  if (original.outcome === "fixed") {
-    original.outcome = "open";
-    original.notes.push("re-reported after its fix");
-    delete original.question;
-    delete original.unsettled;
-  }
+  if (original.outcome === "fixed") reopenFixed(original);
   if (originalNamed === "" && named !== "" && !isFlagged(original)) {
     takeFile(original, file2, trackedFile);
   }
@@ -30181,1363 +30644,12 @@ var absorbReReport = (context, entry, tracked2) => {
   return { isAdopted, isElsewhere, original };
 };
 
-// src/audit/authored-lines.ts
-var ADDED_HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm;
-var addedLineRanges = (diff) => [...diff.matchAll(ADDED_HUNK)].map((hunk) => {
-  const first = Number(hunk[1]);
-  const count = hunk[2] === void 0 ? 1 : Number(hunk[2]);
-  return { first, last: first + count - 1 };
-}).filter((range) => range.last >= range.first);
-var authoredLines = (context) => {
-  const diffs = /* @__PURE__ */ new Map();
-  const fileDiff = (revision, file2) => {
-    const key = `${revision}\0${file2}`;
-    if (!diffs.has(key)) {
-      const result = git(
-        context,
-        "diff",
-        "--no-color",
-        "--no-ext-diff",
-        "--unified=0",
-        `${context.base}...${revision}`,
-        "--",
-        // Literal, so a glob character in the name matches no other file.
-        `:(literal)${file2}`
-      );
-      diffs.set(
-        key,
-        result.exitCode === 0 ? {
-          isChanged: result.stdout.trim() !== "",
-          ranges: addedLineRanges(result.stdout)
-        } : void 0
-      );
-    }
-    return diffs.get(key);
-  };
-  const headSha2 = () => {
-    const result = git(context, "rev-parse", "HEAD");
-    const sha2 = result.stdout.trim();
-    return result.exitCode === 0 && sha2 !== "" ? sha2 : void 0;
-  };
-  return (finding) => {
-    if (finding.isSibling === true || finding.source === "sibling") {
-      return false;
-    }
-    if (finding.file === PR_BODY_FILE) return false;
-    if (finding.file === "") return finding.source !== "final-gate";
-    if (isCarriedDeferred(context, finding)) return true;
-    const plan = context.state.tier;
-    const carriedAt = plan !== void 0 && plan.tier !== "full" && isCarried(context, finding) ? plan.ancestor : void 0;
-    const revision = finding.raisedAt ?? carriedAt ?? headSha2();
-    if (revision === void 0) return true;
-    const diff = fileDiff(revision, finding.trackedFile ?? finding.file);
-    if (diff === void 0) return true;
-    const { line } = finding;
-    if (line === void 0 || line <= 0) return diff.isChanged;
-    return diff.ranges.some(({ first, last }) => line >= first && line <= last);
-  };
-};
-
-// src/audit/brief.ts
-import path22 from "node:path";
-
-// src/audit/approved-wording.ts
-var APPROVED_WORDING_HEADING = "## Approved wording";
-var DESIGN_CHOICES_HEADING = "## Design choices";
-var fenceMark = (line) => /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1];
-var firstUnfenced = (lines2, matches) => {
-  let fence2;
-  let openedAt = 0;
-  const index = lines2.findIndex((line, at) => {
-    const mark = fenceMark(line);
-    if (fence2 === void 0) {
-      fence2 = mark;
-      openedAt = at;
-      return matches(line);
-    }
-    if (mark?.startsWith(fence2) === true && line.trim() === mark) {
-      fence2 = void 0;
-    }
-    return false;
-  });
-  if (index !== -1 || fence2 === void 0) return index;
-  const after = firstUnfenced(lines2.slice(openedAt + 1), matches);
-  return after === -1 ? -1 : openedAt + 1 + after;
-};
-var bodySection = (description, heading) => {
-  const lines2 = description.split("\n");
-  const start = firstUnfenced(
-    lines2,
-    (line) => line.trimEnd().toLowerCase() === heading.toLowerCase()
-  );
-  if (start === -1) return "";
-  const rest = lines2.slice(start + 1);
-  const end = firstUnfenced(rest, (line) => line.startsWith("## "));
-  return (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
-};
-
-// src/audit/brief-sources.ts
-import path19 from "node:path";
-
-// src/audit/closing-issues.ts
-var WRITE_PERMISSIONS = /* @__PURE__ */ new Set(["admin", "write"]);
-var LOGIN_PATTERN = /^[\w-]+$/;
-var closingReferenceSchema = external_exports.object({
-  number: external_exports.number(),
-  repository: external_exports.object({ name: external_exports.string(), owner: external_exports.object({ login: external_exports.string() }) }).optional()
-});
-var issueSchema = external_exports.object({
-  body: external_exports.string().nullable(),
-  title: external_exports.string(),
-  user: external_exports.object({ login: external_exports.string() }).nullable()
-});
-var canWrite = (effects, root, login) => {
-  if (login === void 0 || !LOGIN_PATTERN.test(login)) return false;
-  const permission = effects.run(
-    "gh",
-    [
-      "api",
-      `repos/{owner}/{repo}/collaborators/${login}/permission`,
-      "--jq",
-      ".permission"
-    ],
-    { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
-  );
-  return permission.exitCode === 0 && WRITE_PERMISSIONS.has(permission.stdout.trim());
-};
-var thisRepository = (effects, root) => {
-  const read = effects.run(
-    "gh",
-    ["api", "repos/{owner}/{repo}", "--jq", ".full_name"],
-    { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
-  );
-  return read.exitCode === 0 ? read.stdout.trim().toLowerCase() : "";
-};
-var readClosingIssues = (effects, root, references) => {
-  if (references.length === 0) return { issues: [], leftOut: [] };
-  const repository = thisRepository(effects, root);
-  const leftOut = [];
-  const issues = references.flatMap(({ number: number4, repository: owning }) => {
-    const owningName = owning === void 0 ? "" : `${owning.owner.login}/${owning.name}`.toLowerCase();
-    if (repository === "" || owningName !== repository) {
-      leftOut.push(
-        owningName === "" ? `#${number4}` : `${owningName}#${number4}`
-      );
-      return [];
-    }
-    const issue2 = effects.run(
-      "gh",
-      ["api", `repos/{owner}/{repo}/issues/${number4}`],
-      { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
-    );
-    if (issue2.exitCode !== 0) {
-      leftOut.push(`#${number4}`);
-      return [];
-    }
-    const { body, title, user } = issueSchema.parse(JSON.parse(issue2.stdout));
-    return [
-      {
-        body: body ?? "",
-        isRequirementSource: canWrite(effects, root, user?.login),
-        number: number4,
-        title
-      }
-    ];
-  });
-  return { issues, leftOut };
-};
-
-// src/audit/brief-sources.ts
-var captureRowSchema = external_exports.looseObject({
-  answer: external_exports.unknown().optional(),
-  kind: external_exports.literal(captureKinds),
-  notes: external_exports.string().optional(),
-  question: external_exports.string().optional(),
-  text: external_exports.string().optional(),
-  ts: external_exports.string()
-});
-var captureRow = (row) => {
-  if (row.kind !== "answer") {
-    return { kind: row.kind, text: row.text ?? "", ts: row.ts };
-  }
-  const answer = row.answer === void 0 || typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
-  const written = [answer, row.notes].filter((text) => text !== void 0);
-  const userTexts = written.length === 0 ? [row.text ?? ""] : written;
-  const lines2 = [
-    `Question: ${row.question ?? ""}`,
-    ...answer === void 0 ? [] : [`Answer: ${answer}`],
-    ...row.notes === void 0 ? [] : [`Notes: ${row.notes}`],
-    ...written.length === 0 && row.text !== void 0 ? [row.text] : []
-  ];
-  return { kind: row.kind, text: lines2.join("\n"), ts: row.ts, userTexts };
-};
-var readCaptureRows = (effects, mainRoot, runFolder) => {
-  const sessionIds = (effects.readFile(path19.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
-  const sessions = new Set(sessionIds);
-  const rows = [];
-  for (const sessionId of sessions) {
-    const file2 = path19.join(
-      mainRoot,
-      ".gaia/local/captures",
-      `${sessionId}.jsonl`
-    );
-    for (const line of (effects.readFile(file2) ?? "").split("\n")) {
-      const row = captureRowSchema.safeParse(parseJson(line));
-      if (row.success) rows.push(captureRow(row.data));
-    }
-  }
-  const ordered = rows.toSorted((a, b) => a.ts.localeCompare(b.ts));
-  const seenPrompts = /* @__PURE__ */ new Set();
-  const deduplicated = ordered.filter((row) => {
-    if (row.kind !== "prompt") return true;
-    if (seenPrompts.has(row.text)) return false;
-    seenPrompts.add(row.text);
-    return true;
-  });
-  return { rows: deduplicated, sessions: sessions.size };
-};
-var GAIA_SPAN_PATTERN = /<!-- ?(gaia[:-][\w:-]*?):start ?-->[\s\S]*?<!-- ?\1:end ?-->/g;
-var GAIA_COMMENT_PATTERN = /<!-- ?gaia[:-][^>]*-->/g;
-var stripGaiaSpans = (body) => body.replaceAll(GAIA_SPAN_PATTERN, "").replaceAll(GAIA_COMMENT_PATTERN, "").trim();
-var readPullRequest = (effects, root, pr) => {
-  const view = effects.run(
-    "gh",
-    ["pr", "view", String(pr), "--json", "body,closingIssuesReferences"],
-    { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
-  );
-  if (view.exitCode !== 0) {
-    throw new Error(`gh pr view ${pr} failed: ${view.stderr.trim()}`);
-  }
-  const parsed = external_exports.object({
-    body: external_exports.string().nullable(),
-    closingIssuesReferences: external_exports.array(closingReferenceSchema)
-  }).parse(JSON.parse(view.stdout));
-  const { issues, leftOut } = readClosingIssues(
-    effects,
-    root,
-    parsed.closingIssuesReferences
-  );
-  return { description: stripGaiaSpans(parsed.body ?? ""), issues, leftOut };
-};
-
-// src/audit/context-only-requirements.ts
-var ISSUE_NUMBER_PATTERN = /#(\d+)/g;
-var SOURCE_SEPARATOR_PATTERN = /(?:[,;]|\band\b)(?=\s*(?:prompt|answer|message|pr description|file|issue)\b)/i;
-var PLAIN_SOURCE_PATTERN = /^(?:prompt|answer|message|pr description|file (?!.*(?:#|\bissues?\s*)\d).+)$/i;
-var ISSUE_SOURCE_PATTERN = /^issue #(\d+)$/i;
-var ISSUE_LABEL_PATTERN = /^issues?\b/i;
-var toWords = (text) => ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
-var withoutContextOnlySources = (requirements, context, rows) => {
-  const writerIssues = context.issues.filter(
-    (issue2) => issue2.isRequirementSource
-  );
-  const sourceIssues = new Set(writerIssues.map((issue2) => issue2.number));
-  const namesOnlyWriterIssues = (source) => source.trim().split(SOURCE_SEPARATOR_PATTERN).filter((label) => ISSUE_LABEL_PATTERN.test(label.trim())).every(
-    (label) => [...label.matchAll(ISSUE_NUMBER_PATTERN)].every(
-      ([, issueNumber]) => sourceIssues.has(Number(issueNumber))
-    )
-  );
-  const issueWords = (issue2) => toWords(`${issue2.title}
-${issue2.body}`);
-  const contextOnly = context.issues.filter((issue2) => !issue2.isRequirementSource).map(issueWords);
-  if (contextOnly.length === 0) {
-    return requirements.filter(({ source }) => namesOnlyWriterIssues(source));
-  }
-  const trusted = [
-    // In an answer row only the user's answer and notes are theirs: Claude's
-    // question can restate a context-only demand.
-    ...rows.flatMap((row) => (row.userTexts ?? [row.text]).map(toWords)),
-    toWords(context.description),
-    ...writerIssues.map(issueWords)
-  ];
-  const isTrustedLabel = (label) => {
-    const issue2 = ISSUE_SOURCE_PATTERN.exec(label);
-    return issue2 === null ? PLAIN_SOURCE_PATTERN.test(label) : sourceIssues.has(Number(issue2[1]));
-  };
-  const isCopiedFromContext = (text) => {
-    const words2 = toWords(text);
-    return words2.trim() !== "" && contextOnly.some((issue2) => issue2.includes(words2)) && !trusted.some((source) => source.includes(words2));
-  };
-  return requirements.filter(
-    ({ source, text }) => source.trim().split(SOURCE_SEPARATOR_PATTERN).every((label) => isTrustedLabel(label.trim())) && !isCopiedFromContext(text)
-  );
-};
-
-// src/audit/distiller-input.ts
-import { createHash as createHash2 } from "node:crypto";
-var INPUT_TOKEN_CAP = 15e4;
-var CHARACTERS_PER_TOKEN = 4;
-var CONTEXT_ONLY_RESERVE_CHARACTERS = 1e4 * CHARACTERS_PER_TOKEN;
-var READ_CHECK_INTERVAL = 4e3;
-var READ_CHECK_LINES = 1e3;
-var LINE_PIECE_CODE_POINTS = 1e3;
-var linePiecePattern = (codePoints2) => new RegExp(
-  [
-    String.raw`[\s\S]{1,${codePoints2}}$`,
-    String.raw`[\s\S]{0,${codePoints2 - 1}}\s`,
-    String.raw`[\s\S]{1,${codePoints2}}`
-  ].join("|"),
-  "gu"
-);
-var LINE_PIECE = linePiecePattern(LINE_PIECE_CODE_POINTS);
-var splitLongLine = (line, pattern2 = LINE_PIECE) => line === "" ? [line] : Array.from(line.matchAll(pattern2), (match) => match[0]);
-var toLinePieces = (entry) => entry.split("\n").flatMap((line) => splitLongLine(line));
-var CONTEXT_ONLY_PREFIX = "> ";
-var CONTEXT_ONLY_PIECE = linePiecePattern(
-  LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length
-);
-var MINIMUM_CUT_PIECE_CODE_POINTS = LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length;
-var LINE_BREAK_PATTERN = /\r\n?|[\v\f\u0085\u2028\u2029]/g;
-var quotedPieces = (text) => text.replaceAll(LINE_BREAK_PATTERN, "\n").split("\n").flatMap((line) => splitLongLine(line, CONTEXT_ONLY_PIECE)).map((piece) => `${CONTEXT_ONLY_PREFIX}${piece}`);
-var issueSection = ({
-  body,
-  isLeftOut = false,
-  isRequirementSource,
-  number: number4,
-  title
-}) => isRequirementSource ? [`# issue #${number4}: ${title}`, "", body, ""] : isLeftOut ? [] : [
-  // `\s` misses U+0085, so the breaks are normalized first.
-  `# context-only issue #${number4}: ${title.replaceAll(LINE_BREAK_PATTERN, "\n").replaceAll(/\s+/g, " ")}`,
-  "",
-  ...quotedPieces(body),
-  ""
-];
-var READ_CHECK_CHARACTERS = 30;
-var ROW_FRAMING_CHARACTERS = 19;
-var CAPTURES_HEADING = "# Captures, oldest first";
-var droppedNote = (count) => `(${count} oldest capture rows were left out to fit the input cap.)`;
-var DROPPED_NOTE_CHARACTERS = droppedNote(9999999).length + 2;
-var SECTION_RENUMBERING_CHARACTERS = 100;
-var capRows = (rows, fixedCharacters) => {
-  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - CONTEXT_ONLY_RESERVE_CHARACTERS - fixedCharacters - DROPPED_NOTE_CHARACTERS - SECTION_RENUMBERING_CHARACTERS - 2 * Math.ceil(fixedCharacters / READ_CHECK_INTERVAL);
-  const kept = [];
-  let used = 0;
-  let sectionCharacters2 = CAPTURES_HEADING.length + 2 + DROPPED_NOTE_CHARACTERS;
-  let sectionLines = 4;
-  for (const row of rows.toReversed()) {
-    const pieces = toLinePieces(row.text);
-    let characters = row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
-    for (const piece of pieces) characters += piece.length + 1;
-    used += characters;
-    sectionCharacters2 += characters;
-    sectionLines += pieces.length + 3;
-    const checks = Math.floor(sectionCharacters2 / READ_CHECK_INTERVAL) + Math.floor(sectionLines / READ_CHECK_LINES);
-    if (used + checks * READ_CHECK_CHARACTERS > budget) break;
-    kept.unshift(row);
-  }
-  return { dropped: rows.length - kept.length, kept };
-};
-var GRAPHEMES = new Intl.Segmenter();
-var truncatedNote = (count) => `(${count} UTF-16 code units of this issue were left out to fit the input cap.)`;
-var leftOutNote = (count) => `(${count} context-only issues were left out to fit the input cap.)`;
-var LEFT_OUT_NOTE_CHARACTERS = leftOutNote(9999999).length + 2 + READ_CHECK_CHARACTERS;
-var sectionCharacters = (issue2) => {
-  const lines2 = issueSection(issue2).flatMap((entry) => toLinePieces(entry));
-  const characters = lines2.reduce((sum, line) => sum + line.length + 1, 0);
-  const checks = Math.floor(characters / READ_CHECK_INTERVAL) + Math.floor(lines2.length / READ_CHECK_LINES) + 1;
-  return characters + checks * READ_CHECK_CHARACTERS;
-};
-var fitContextOnly = (context) => {
-  let remaining = CONTEXT_ONLY_RESERVE_CHARACTERS - LEFT_OUT_NOTE_CHARACTERS;
-  const issues = context.issues.map((issue2) => {
-    if (issue2.isRequirementSource) return issue2;
-    const cost = sectionCharacters(issue2);
-    if (cost <= remaining) {
-      remaining -= cost;
-      return issue2;
-    }
-    if (sectionCharacters({
-      ...issue2,
-      body: `
-${truncatedNote(issue2.body.length)}`
-    }) > remaining) {
-      return { ...issue2, isLeftOut: true };
-    }
-    const graphemes = Array.from(
-      GRAPHEMES.segment(issue2.body),
-      ({ segment }) => segment
-    );
-    const cutAt = (length) => ({
-      ...issue2,
-      body: `${graphemes.slice(0, length).join("")}
-${truncatedNote(graphemes.slice(length).join("").length)}`
-    });
-    let low = 0;
-    let high = graphemes.length - 1;
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      if (sectionCharacters(cutAt(middle)) <= remaining) low = middle;
-      else high = middle - 1;
-    }
-    const cut = cutAt(low);
-    remaining -= sectionCharacters(cut);
-    return cut;
-  });
-  return { ...context, issues };
-};
-var renderSections = (rows, context, droppedRows) => {
-  const captures = [CAPTURES_HEADING, ""];
-  if (droppedRows > 0) captures.push(droppedNote(droppedRows), "");
-  rows.forEach((row, index) => {
-    captures.push(
-      `## ${index + 1}. ${row.kind} at ${row.ts}`,
-      "",
-      row.text,
-      ""
-    );
-  });
-  if (rows.length === 0) captures.push("(no captures)", "");
-  const leftOut = context.issues.filter(({ isLeftOut }) => isLeftOut).length;
-  return [
-    captures,
-    ...context.issues.map(issueSection),
-    ...leftOut > 0 ? [[leftOutNote(leftOut), ""]] : [],
-    ["# PR description", "", context.description || "(empty)", ""]
-  ];
-};
-var digest = (text) => createHash2("sha256").update(text).digest("hex");
-var renderDistillerInput = (rows, context, droppedRows) => {
-  const sections = renderSections(rows, context, droppedRows);
-  const seed = digest(sections.flat().join("\n"));
-  const readChecks = [];
-  const lines2 = [];
-  const addCheck = () => {
-    const index = readChecks.length + 1;
-    const check3 = digest(`${seed}:${index}`).slice(0, 12);
-    const value = `READ-CHECK-${index}-${check3}`;
-    readChecks.push(value);
-    lines2.push(value, "");
-  };
-  for (const section of sections) {
-    let charactersSinceCheck = 0;
-    let linesSinceCheck = 0;
-    const sectionLines = section.flatMap((entry) => toLinePieces(entry));
-    for (const line of sectionLines) {
-      lines2.push(line);
-      charactersSinceCheck += line.length + 1;
-      linesSinceCheck += 1;
-      if (charactersSinceCheck >= READ_CHECK_INTERVAL || linesSinceCheck >= READ_CHECK_LINES) {
-        addCheck();
-        charactersSinceCheck = 0;
-        linesSinceCheck = 0;
-      }
-    }
-    if (linesSinceCheck > 0) addCheck();
-  }
-  const body = lines2.join("\n");
-  const marker = `END-${digest(body).slice(0, 16)}`;
-  return {
-    marker,
-    readChecks,
-    text: `${body}
-# End of input
-
-${marker}
-`
-  };
-};
-var fitDistillerInput = (rows, context) => {
-  const trusted = {
-    ...context,
-    issues: context.issues.filter((issue2) => issue2.isRequirementSource)
-  };
-  const fixed = renderDistillerInput([], trusted, 0).text.length;
-  return { context: fitContextOnly(context), ...capRows(rows, fixed) };
-};
-
-// src/audit/redact-secrets.ts
-import path20 from "node:path";
-var SECRET_HOOK_TIMEOUT_SECONDS = 30;
-var REDACTED = "[redacted: held a secret]";
-var UNCHECKED_REDACTED = "[redacted: not checked for a secret]";
-var markerOf = (check3) => check3 === "secret" ? REDACTED : UNCHECKED_REDACTED;
-var redactOne = async (requirement, check3, onQuoteRedacted) => {
-  const { id, quote, text } = requirement;
-  const joined = await check3(quote === void 0 ? text : `${text}
-${quote}`);
-  if (joined === "safe") return requirement;
-  const textCheck = await check3(text);
-  const quoteCheck = quote === void 0 ? "safe" : await check3(quote);
-  const isNeitherFlagged = textCheck === "safe" && quoteCheck === "safe";
-  const textReason = isNeitherFlagged ? joined : textCheck;
-  const quoteReason = isNeitherFlagged ? joined : quoteCheck;
-  if (quote !== void 0 && quoteReason !== "safe") {
-    onQuoteRedacted?.(
-      id,
-      quoteReason === "secret" ? "quote held a secret" : "quote not checked for a secret"
-    );
-  }
-  return {
-    ...requirement,
-    ...textReason !== "safe" && { text: markerOf(textReason) },
-    ...quote !== void 0 && quoteReason !== "safe" && { quote: markerOf(quoteReason) }
-  };
-};
-var redactSecrets = async (effects, {
-  machineryRoot,
-  onQuoteRedacted,
-  root
-}, requirements) => {
-  const hook = path20.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
-  const state = { hasTimedOut: false };
-  const check3 = async (content) => {
-    if (state.hasTimedOut) return "unchecked";
-    const payload = JSON.stringify({
-      tool_input: { content, file_path: "brief.md" },
-      tool_name: "Write"
-    });
-    const checked = await effects.runAsync("bash", [hook], {
-      cwd: root,
-      input: payload,
-      timeoutSeconds: SECRET_HOOK_TIMEOUT_SECONDS
-    });
-    if (checked.exitCode === TIMED_OUT_EXIT2) state.hasTimedOut = true;
-    if (checked.exitCode !== 0) return "unchecked";
-    return checked.stdout.includes('"deny"') ? "secret" : "safe";
-  };
-  const redacted = [];
-  for (const requirement of requirements) {
-    redacted.push(await redactOne(requirement, check3, onQuoteRedacted));
-  }
-  return redacted;
-};
-
-// src/audit/requirement-quotes.ts
-import path21 from "node:path";
-
-// src/audit/quote-folding.ts
-var isWhitespace = (character) => /\s/u.test(character);
-var foldCodePoint = (codePoint) => codePoint.normalize("NFKD").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase().replaceAll("\u03C2", "\u03C3");
-var fold = (text) => {
-  const folding = { rawOffsets: [], runStarts: [], text: "" };
-  let raw = 0;
-  let runStart = 0;
-  let spaceAt;
-  const append2 = (character, from) => {
-    const units = { length: character.length };
-    folding.text += character;
-    folding.rawOffsets.push(...Array.from(units, () => from));
-    folding.runStarts.push(...Array.from(units, () => runStart));
-  };
-  const take2 = (character) => {
-    if (isWhitespace(character)) {
-      if (folding.text !== "") spaceAt ??= raw;
-      return;
-    }
-    if (spaceAt !== void 0) append2(" ", spaceAt);
-    spaceAt = void 0;
-    append2(character, raw);
-  };
-  for (const codePoint of text) {
-    for (const character of foldCodePoint(codePoint)) take2(character);
-    raw += 1;
-    if (isWhitespace(codePoint)) runStart = raw;
-  }
-  folding.rawOffsets.push(raw);
-  folding.runStarts.push(runStart);
-  folding.text = folding.text.normalize("NFD");
-  return folding;
-};
-var WORDS = new Intl.Segmenter(void 0, { granularity: "word" });
-var GRAPHEMES2 = new Intl.Segmenter(void 0, { granularity: "grapheme" });
-var words = (folded) => {
-  const foldedOffsets = /* @__PURE__ */ new Map();
-  let composed = "";
-  for (const { index, segment } of GRAPHEMES2.segment(folded)) {
-    const composedSegment = segment.normalize("NFC");
-    const mapped = composedSegment === segment ? segment.length : 1;
-    for (let unit = 0; unit < mapped; unit += 1) {
-      foldedOffsets.set(composed.length + unit, index + unit);
-    }
-    composed += composedSegment;
-  }
-  foldedOffsets.set(composed.length, folded.length);
-  return [...WORDS.segment(composed)].flatMap(
-    ({ index, isWordLike, segment }) => {
-      const start = foldedOffsets.get(index);
-      const end = foldedOffsets.get(index + segment.length);
-      return isWordLike === true && start !== void 0 && end !== void 0 ? [{ end, start }] : [];
-    }
-  );
-};
-var foldedText = (text) => {
-  const folding = fold(text);
-  const found = words(folding.text);
-  return {
-    ...folding,
-    ends: new Set(found.map(({ end }) => end)),
-    starts: new Set(found.map(({ start }) => start))
-  };
-};
-
-// src/audit/requirement-quotes.ts
-var GIT_SHOW_TIMEOUT_SECONDS = 30;
-var MINIMUM_QUOTE_WORDS = 3;
-var collapseWhitespace = (text) => text.replaceAll(/\s+/gu, " ").trim();
-var oneLine = (text) => collapseWhitespace(text.replaceAll("\x85", " "));
-var canBeCut = (source, at, lastPhantom) => {
-  const raw = source.rawOffsets[at] ?? 0;
-  if (raw === source.rawOffsets[at - 1]) return false;
-  const runStart = Math.max(source.runStarts[at] ?? raw, lastPhantom);
-  return raw - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS;
-};
-var alignedEnd = (source, quote, start) => {
-  let lastPhantom = 0;
-  let at = start;
-  for (const character of quote) {
-    if (source.text.startsWith(character, at)) {
-      at += character.length;
-    } else if (character === " " && canBeCut(source, at, lastPhantom)) {
-      lastPhantom = source.rawOffsets[at] ?? 0;
-    } else {
-      return void 0;
-    }
-  }
-  return at;
-};
-var wholeSpan = (source, quote) => {
-  const quoteWords = words(quote);
-  const startsWithWord = quoteWords[0]?.start === 0;
-  const endsWithWord = quoteWords.at(-1)?.end === quote.length;
-  const first = quote.codePointAt(0);
-  if (first === void 0) return void 0;
-  const firstCharacter = String.fromCodePoint(first);
-  for (let start = source.text.indexOf(firstCharacter); start !== -1; start = source.text.indexOf(firstCharacter, start + 1)) {
-    const end = alignedEnd(source, quote, start);
-    const isWhole = end !== void 0 && (!startsWithWord || source.starts.has(start)) && (!endsWithWord || source.ends.has(end));
-    if (isWhole) return source.text.slice(start, end);
-  }
-  return void 0;
-};
-var ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
-var FILE_LABEL_PATTERN = /^file (.+)$/i;
-var pathOf = (labelled) => {
-  const unwrapped2 = labelled.trim().replace(/^[`'"]/u, "").replace(/[`'"]$/u, "").replace(/:\d+(?:-\d+)?$/u, "");
-  const anchor2 = unwrapped2.indexOf("#", unwrapped2.lastIndexOf("/") + 2);
-  return anchor2 === -1 ? unwrapped2 : unwrapped2.slice(0, anchor2);
-};
-var issueText = (issue2) => `${issue2.title}
-${issue2.body}`;
-var rowTexts = (row) => row.userTexts ?? [row.text];
-var textsOf = (label, sources) => {
-  const { context, readRepositoryFile, rows } = sources;
-  const writerIssues = context.issues.filter(
-    (issue2) => issue2.isRequirementSource
-  );
-  const rowKind = ROW_LABEL_PATTERN.exec(label)?.[1]?.toLowerCase();
-  if (rowKind !== void 0) {
-    return rows.filter((row) => row.kind === rowKind).flatMap(rowTexts);
-  }
-  if (/^pr description$/i.test(label)) return [context.description];
-  const file2 = FILE_LABEL_PATTERN.exec(label)?.[1];
-  if (file2 !== void 0) {
-    const text = readRepositoryFile(pathOf(file2));
-    return text === void 0 ? [] : [text];
-  }
-  if (ISSUE_LABEL_PATTERN.test(label)) {
-    const named = new Set(
-      [...label.matchAll(ISSUE_NUMBER_PATTERN)].map(
-        ([, number4]) => Number(number4)
-      )
-    );
-    return writerIssues.filter((issue2) => named.has(issue2.number)).map(issueText);
-  }
-  return [
-    ...rows.flatMap(rowTexts),
-    context.description,
-    ...writerIssues.map(issueText)
-  ];
-};
-var trackedFileReader = (effects, root) => (relativePath) => {
-  const relative = path21.relative(root, path21.resolve(root, relativePath));
-  const isOutside = relative === "" || relative.startsWith("..") || path21.isAbsolute(relative);
-  if (isOutside) return void 0;
-  const shown = effects.run(
-    "git",
-    ["-C", root, "show", `HEAD:${relative.split(path21.sep).join("/")}`],
-    { cwd: root, timeoutSeconds: GIT_SHOW_TIMEOUT_SECONDS }
-  );
-  return shown.exitCode === 0 ? shown.stdout : void 0;
-};
-var withQuotedSources = (requirements, sources) => {
-  const foldedByLabel = /* @__PURE__ */ new Map();
-  const foldedTextsOf = (label) => {
-    const cached2 = foldedByLabel.get(label);
-    if (cached2 !== void 0) return cached2;
-    const texts = textsOf(label, sources).map(foldedText);
-    foldedByLabel.set(label, texts);
-    return texts;
-  };
-  const dropReason = ({
-    quote = "",
-    source
-  }) => {
-    const folded = fold(quote).text;
-    const quoteWordCount = words(folded).length;
-    if (quoteWordCount === 0) return "no quote";
-    const texts = source.trim().split(SOURCE_SEPARATOR_PATTERN).flatMap((label) => foldedTextsOf(label.trim()));
-    let span;
-    for (const text of texts) {
-      span = wholeSpan(text, folded);
-      if (span !== void 0) break;
-    }
-    if (span === void 0) return "quote not in its source";
-    const isLongEnough = words(span).length >= MINIMUM_QUOTE_WORDS || texts.some((text) => alignedEnd(text, folded, 0) === text.text.length);
-    return isLongEnough ? void 0 : "quote too short";
-  };
-  const kept = [];
-  const dropped = [];
-  for (const requirement of requirements) {
-    const reason = dropReason(requirement);
-    if (reason === void 0) kept.push(requirement);
-    else dropped.push({ id: requirement.id, reason });
-  }
-  return { dropped, kept };
-};
-
-// src/audit/brief.ts
-var DistillationStop = class extends AuditStop {
-  constructor(message) {
-    super("parked", message);
-  }
-};
-var NO_REQUIREMENTS_LINE = "No requirements were recorded for this change.";
-var quotedRequirementSchema = requirementSchema.extend({ quote: external_exports.string() });
-var distilledSchema = external_exports.object({
-  /** The input's last line, echoed back: catches a distiller that stopped early. */
-  endMarker: external_exports.string(),
-  /** Every read check in the input, echoed back: catches a skipped Read page. */
-  readChecks: external_exports.array(external_exports.string()).optional(),
-  requirements: external_exports.array(quotedRequirementSchema.partial({ quote: true }))
-});
-var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(
-  distilledSchema.required({ readChecks: true }).extend({
-    requirements: external_exports.array(quotedRequirementSchema)
-  })
-);
-var requirementLine = ({
-  id,
-  quote,
-  source,
-  text
-}) => {
-  const head = `- ${oneLine(id)} (${oneLine(source)}): ${oneLine(text)}`;
-  return quote === void 0 ? head : `${head}
-  Quote: "${oneLine(quote)}"`;
-};
-var quoteNote = (requirements) => requirements.some(({ quote }) => quote !== void 0) ? "Each `Quote:` line holds the words of the requirement's source it rests on; a requirement binds only as far as its quote supports it.\n\n" : "";
-var renderBrief = (requirements, rulings) => {
-  const listed = requirements.length === 0 ? `# Requirements
-
-${NO_REQUIREMENTS_LINE}
-` : `# Requirements
-
-${quoteNote(requirements)}${requirements.map(requirementLine).join("\n")}
-`;
-  return rulings.length === 0 ? listed : `${listed}
-# Rulings by a person
-
-${rulings.join("\n")}
-`;
-};
-var provesRead = (proof, reply) => {
-  if (proof.marker !== void 0 && reply.endMarker.trim() !== proof.marker) {
-    return false;
-  }
-  if (proof.readChecks === void 0) return true;
-  const echoed = new Set((reply.readChecks ?? []).map((check3) => check3.trim()));
-  return proof.readChecks.every((check3) => echoed.has(check3));
-};
-var distill = async (call, prompt, proof) => {
-  const attempt = async (step, label) => {
-    const result = await call({
-      jsonSchema: DISTILLER_OUTPUT_SCHEMA,
-      kind: "distiller",
-      label,
-      model: "sonnet",
-      prompt,
-      shape: "readOnly",
-      step
-    });
-    if (result.isRateLimited) {
-      throw new AuditStop("interrupted", "the distiller hit a rate limit");
-    }
-    const parsed = distilledSchema.safeParse(result.structured);
-    if (!result.isOk || !parsed.success) return { kind: "invalid" };
-    return provesRead(proof, parsed.data) ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
-  };
-  const first = await attempt("distiller-1", "Brief");
-  const final = first.kind === "ok" ? first : await attempt("distiller-2", "Brief (retry)");
-  if (final.kind === "ok") return final.requirements;
-  throw new DistillationStop(
-    final.kind === "unread" ? "the requirement distiller did not read its whole input" : "the distiller returned no requirement list twice"
-  );
-};
-var buildBrief = async (input2, call) => {
-  const {
-    auditFolder,
-    effects,
-    machineryRoot,
-    mainRoot,
-    pr,
-    root,
-    rulings = [],
-    runFolder
-  } = input2;
-  const { rows, sessions } = readCaptureRows(effects, mainRoot, runFolder);
-  const { context, dropped, kept } = fitDistillerInput(
-    rows,
-    readPullRequest(effects, root, pr)
-  );
-  const sources = {
-    captureRows: kept.length,
-    contextOnlyIssues: context.issues.filter((issue2) => !issue2.isRequirementSource).map((issue2) => issue2.number),
-    droppedRows: dropped,
-    issues: context.issues.filter((issue2) => issue2.isRequirementSource).map((issue2) => issue2.number),
-    leftOutIssues: context.leftOut,
-    sessions,
-    usedPrDescription: context.description !== ""
-  };
-  const briefFile = path22.join(auditFolder, "brief.md");
-  const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
-  let requirements = [];
-  if (hasSource) {
-    const inputFile = path22.join(auditFolder, "distiller-input.md");
-    const template = effects.readFile(
-      path22.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
-    );
-    if (template === void 0) {
-      throw new Error("cannot read .gaia/audit/prompts/distiller.md");
-    }
-    const distillerInput = renderDistillerInput(kept, context, dropped);
-    effects.writeFile(inputFile, distillerInput.text);
-    const distilled = await distill(
-      call,
-      template.replaceAll("{{INPUT_FILE}}", inputFile),
-      // The prompt comes from the merge base, and one that never asks for
-      // the marker or the read checks would have the distiller guess them.
-      {
-        marker: template.includes("endMarker") ? distillerInput.marker : void 0,
-        readChecks: template.includes("readChecks") ? distillerInput.readChecks : void 0
-      }
-    );
-    const trusted = withoutContextOnlySources(distilled, context, kept);
-    sources.contextOnlyDropped = distilled.length - trusted.length;
-    let quoted2 = trusted.map(
-      ({ quote: _unchecked, ...rest }) => rest
-    );
-    if (template.includes("`quote`")) {
-      const checked = withQuotedSources(trusted, {
-        context,
-        readRepositoryFile: trackedFileReader(effects, root),
-        rows: kept
-      });
-      quoted2 = checked.kept;
-      sources.quoteDropped = checked.dropped;
-    }
-    const redacted = [];
-    requirements = await redactSecrets(
-      effects,
-      {
-        machineryRoot,
-        onQuoteRedacted: (id, reason) => redacted.push({ id, reason }),
-        root
-      },
-      quoted2
-    );
-    if (sources.quoteDropped !== void 0) {
-      requirements = requirements.filter(
-        ({ quote }) => quote !== REDACTED && quote !== UNCHECKED_REDACTED
-      );
-      sources.quoteDropped = [...sources.quoteDropped, ...redacted];
-    }
-  }
-  effects.writeFile(briefFile, renderBrief(requirements, rulings));
-  const writeSection = (name, heading) => {
-    const file2 = path22.join(auditFolder, name);
-    const section = bodySection(context.description, heading);
-    effects.writeFile(file2, section === "" ? "" : `${section}
-`);
-    return file2;
-  };
-  return {
-    approvedFile: writeSection("approved.md", APPROVED_WORDING_HEADING),
-    briefFile,
-    designChoicesFile: writeSection(
-      "design-choices.md",
-      DESIGN_CHOICES_HEADING
-    ),
-    requirements,
-    sources
-  };
-};
-
-// src/audit/ci.ts
-import path36 from "node:path";
-
-// src/audit/ci-checks.ts
-var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
-var STOPPED_CONCLUSIONS = /* @__PURE__ */ new Set(["action_required", "cancelled", "stale"]);
-var FAILING_CONCLUSIONS = /* @__PURE__ */ new Set([
-  "failure",
-  "startup_failure",
-  "timed_out"
-]);
-var parseLines = (text) => text.split("\n").filter((line) => line.trim() !== "").flatMap((line) => {
-  try {
-    const parsed = JSON.parse(line);
-    return parsed !== null && typeof parsed === "object" ? [Object.fromEntries(Object.entries(parsed))] : [];
-  } catch {
-    return [];
-  }
-});
-var checkRunState = (conclusion) => {
-  if (typeof conclusion !== "string") return "pending";
-  if (PASSING_CONCLUSIONS.has(conclusion)) return "pass";
-  if (STOPPED_CONCLUSIONS.has(conclusion)) return "stopped";
-  return FAILING_CONCLUSIONS.has(conclusion) ? "fail" : "pending";
-};
-var commitStatusState = (state) => {
-  if (state === "success") return "pass";
-  return state === "failure" || state === "error" ? "fail" : "pending";
-};
-var newestPerName = (rows) => {
-  const newest = /* @__PURE__ */ new Map();
-  for (const row of rows) {
-    const held = newest.get(row.name);
-    if (held === void 0 || row.id > held.id) newest.set(row.name, row);
-  }
-  return [...newest.values()];
-};
-var readRows = (context, sha2) => {
-  const read = (suffix, filter) => {
-    const result = context.effects.run(
-      "gh",
-      [
-        "api",
-        "--paginate",
-        `repos/{owner}/{repo}/commits/${sha2}/${suffix}`,
-        "--jq",
-        filter
-      ],
-      // One gh call with no grandchild, so the spawn's own deadline bounds it.
-      { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
-    );
-    return result.exitCode === 0 ? result.stdout : void 0;
-  };
-  const runs = read(
-    "check-runs",
-    ".check_runs[] | {id, name, state: .conclusion, url: .details_url}"
-  );
-  const statuses = read(
-    "statuses",
-    ".[] | {id, name: .context, state, url: .target_url}"
-  );
-  if (runs === void 0 || statuses === void 0) return void 0;
-  const toRow = (toState) => (row) => ({
-    id: typeof row.id === "number" ? row.id : 0,
-    name: String(row.name),
-    state: toState(row.state),
-    url: typeof row.url === "string" ? row.url : ""
-  });
-  return [
-    ...parseLines(runs).map(toRow(checkRunState)),
-    ...newestPerName(parseLines(statuses).map(toRow(commitStatusState)))
-  ];
-};
-var wasRed = (rows, name) => {
-  const finished = rows.filter(
-    (row) => row.name === name && (row.state === "fail" || row.state === "pass")
-  );
-  const newest = finished.reduce(
-    (best, row) => best === void 0 || row.id >= best.id ? row : best,
-    void 0
-  );
-  return newest?.state === "fail";
-};
-var stateOf = (rows, name) => {
-  const own2 = rows.filter((row) => row.name === name);
-  if (own2.some((row) => row.state === "fail" || row.state === "stopped")) {
-    return "fail";
-  }
-  return own2.some((row) => row.state === "pass") ? "pass" : "pending";
-};
-
-// src/audit/gate.ts
-import path24 from "node:path";
-
-// src/audit/bounded-run.ts
-var BOUNDED_RUN_SCRIPT = [
-  "set -m",
-  "exec 3>&2 2>/dev/null",
-  // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
-  '"${@:2}" 2>&3 3>&- &',
-  "child=$!",
-  "(",
-  "  fired=0",
-  '  sleep "$1"',
-  `  case $(ps -o state= -p "$child") in Z*) ;; *) kill -0 "$child" && { trap 'exit 9' TERM; fired=9; } ;; esac`,
-  '  kill -TERM -- "-$child"',
-  // `wait` returns on a trapped signal at once; a foreground sleep forked as
-  // the signal lands would hold the trap until it ends.
-  '  sleep 5 & wait "$!"',
-  '  kill -KILL -- "-$child"',
-  '  exit "$fired"',
-  ") >/dev/null 2>&1 3>&- &",
-  "watcher=$!",
-  'wait "$child"',
-  "status=$?",
-  'kill -- "-$watcher"',
-  'wait "$watcher"',
-  "watched=$?",
-  'if kill -TERM -- "-$child"; then',
-  '  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$child" || break; sleep 0.5; done',
-  '  kill -KILL -- "-$child"',
-  "fi",
-  "exec 2>&3 3>&-",
-  // A caller that reports only stderr would otherwise print no cause at all.
-  String.raw`[ "$watched" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
-  'exit "$status"'
-].join("\n");
-var asBounded = (command) => Array.isArray(command) ? { argv: command } : command;
-var runBounded = (context, timeoutSeconds, command) => {
-  const { argv, env, input: input2 } = asBounded(command);
-  return context.effects.run(
-    "bash",
-    ["-c", BOUNDED_RUN_SCRIPT, "bounded-run", String(timeoutSeconds), ...argv],
-    { cwd: context.root, env, input: input2 }
-  );
-};
-var runBoundedAsync = async (context, timeoutSeconds, command) => {
-  const { argv, env, input: input2 } = asBounded(command);
-  const [program = "", ...args] = argv;
-  return context.effects.runAsync(program, args, {
-    cwd: context.root,
-    env,
-    input: input2,
-    timeoutSeconds
-  });
-};
-
-// src/audit/fix-generated.ts
-import path23 from "node:path";
-var generatedPaths2 = (context, paths) => {
-  if (paths.length === 0) return [];
-  const looked = git(
-    context,
-    "check-attr",
-    "-z",
-    "linguist-generated",
-    "--",
-    ...paths
-  );
-  if (looked.exitCode !== 0) return [];
-  const fields = looked.stdout.split("\0");
-  return paths.filter(
-    (file2) => fields.some(
-      (field2, index) => index % 3 === 0 && field2 === file2 && ["set", "true"].includes(fields[index + 2] ?? "")
-    )
-  );
-};
-var CLI_BUNDLE_INPUT_PATTERN = /^(?:\.gaia\/cli\/(?:src\/|package\.json$|tsconfig[^/]*\.json$)|pnpm-lock\.yaml$)/;
-var CLI_FOLDER = ".gaia/cli";
-var isCliBundleInput = (file2) => CLI_BUNDLE_INPUT_PATTERN.test(file2);
-var isRebuiltBy = (bundle, sources) => {
-  const folder = path23.posix.dirname(bundle);
-  return sources.some(
-    (source) => source.startsWith(`${folder}/src/`) || folder === CLI_FOLDER && isCliBundleInput(source)
-  );
-};
-
-// src/audit/gate-new-files.ts
-var logFailure = (context, failed) => {
-  logEvent(context, { failed, kind: "gate-new-files" });
-};
-var markNewFiles = (context, newFiles) => {
-  if (newFiles.length === 0) return [];
-  const listed = git(
-    context,
-    ...gitZArgs("ls-files", [
-      "--others",
-      "--exclude-standard",
-      "--",
-      ...newFiles
-    ])
-  );
-  if (listed.exitCode !== 0) {
-    logFailure(context, "list");
-    return [];
-  }
-  const added = splitZStream(listed.stdout);
-  if (added.length === 0) return [];
-  const marked = git(
-    context,
-    "--literal-pathspecs",
-    "add",
-    "--intent-to-add",
-    "--",
-    ...added
-  );
-  if (marked.exitCode !== 0) {
-    logFailure(context, "mark");
-    return [];
-  }
-  return added;
-};
-var takeMarksOff = (context, marked, cause) => {
-  if (marked.length === 0) return;
-  const reset = git(
-    context,
-    "--literal-pathspecs",
-    "reset",
-    "-q",
-    "--",
-    ...marked
-  );
-  if (reset.exitCode === 0) return;
-  logFailure(context, "reset");
-  succeeded("git reset of the fix's new files", reset, cause);
-};
-var withNewFilesMarked = async (context, newFiles, checks) => {
-  const marked = markNewFiles(context, newFiles);
-  let result;
-  try {
-    result = await checks();
-  } catch (error62) {
-    takeMarksOff(context, marked, error62);
-    throw error62;
-  }
-  takeMarksOff(context, marked);
-  return result;
-};
-
-// src/audit/gate-path-pattern.ts
-var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
-var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(file2));
-
-// src/audit/gate.ts
-var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
-var valueSetsStep = {
-  args: ["value-sets"],
-  command: ".gaia/cli/gaia",
-  name: "value-sets",
-  timeoutSeconds: 300
-};
-var cliBundleStep = {
-  args: ["-C", ".gaia/cli", "bundle"],
-  command: "pnpm",
-  name: "cli-bundle",
-  timeoutSeconds: 300
-};
-var fixTierSteps = [
-  {
-    args: ["typecheck"],
-    command: "pnpm",
-    name: "typecheck",
-    timeoutSeconds: 900
-  },
-  { args: ["lint"], command: "pnpm", name: "lint", timeoutSeconds: 900 },
-  { args: ["test:ci"], command: "pnpm", name: "unit", timeoutSeconds: 1800 }
-];
-var maintainerFixTierSteps = [
-  {
-    args: [".gaia/tests/verify-harness.sh", "round"],
-    command: "bash",
-    name: "verify-harness",
-    // Shell-lint over the round's delta (whole tree when the delta touches a
-    // shell-lint input), line-limit, the distribution checks, and a merge-base
-    // re-run of each that fails.
-    timeoutSeconds: 1800
-  }
-];
-var finalTierSteps = [
-  { args: ["pw"], command: "pnpm", name: "e2e", timeoutSeconds: 1800 },
-  {
-    args: [".gaia/scripts/dev-smoke.sh"],
-    command: "bash",
-    name: "dev-smoke",
-    timeoutSeconds: 600
-  },
-  { args: ["build"], command: "pnpm", name: "build", timeoutSeconds: 900 }
-];
-var ORACLES_TIMEOUT_SECONDS = 1200;
-var LOG_TAIL_CHARACTERS = 2e4;
-var changedPaths = (context, tier) => {
-  if (tier === "final") {
-    const diff = git(
-      context,
-      "diff",
-      "--name-only",
-      "--no-renames",
-      `${context.base}...HEAD`
-    );
-    return diff.exitCode === 0 ? lines(diff.stdout) : void 0;
-  }
-  const tracked2 = git(context, "diff", "--name-only", "--no-renames", "HEAD");
-  const untracked = git(context, "ls-files", "--others", "--exclude-standard");
-  if (tracked2.exitCode !== 0 || untracked.exitCode !== 0) return void 0;
-  return [...lines(tracked2.stdout), ...lines(untracked.stdout)];
-};
-var isGateAffecting = (context, tier, paths) => {
-  if (paths === void 0) return true;
-  const affecting = selectGatePaths(paths);
-  if (tier === "final" && context.isMaintainerRepo) {
-    return affecting.some(
-      (file2) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file2)
-    );
-  }
-  return affecting.length > 0;
-};
-var tierSteps = (context, {
-  manifestStep,
-  paths,
-  tier
-}) => {
-  const isAffecting = isGateAffecting(context, tier, paths);
-  if (tier === "final") return isAffecting ? finalTierSteps : [];
-  const harnessSteps = maintainerFixTierSteps.map((step) => ({
-    ...step,
-    env: { GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead }
-  }));
-  const hasDelta = paths === void 0 || paths.length > 0;
-  const maintainerSteps = context.isMaintainerRepo && hasDelta ? [...manifestStep ? [manifestStep] : [], ...harnessSteps] : [];
-  const isRebuildingBundles = context.isMaintainerRepo && (paths === void 0 || paths.some(isCliBundleInput));
-  const leadSteps = [
-    ...isRebuildingBundles ? [cliBundleStep] : [],
-    valueSetsStep
-  ];
-  if (!isAffecting) return [...leadSteps, ...maintainerSteps];
-  return [...leadSteps, ...maintainerSteps, ...fixTierSteps];
-};
-var runSteps = async (context, {
-  label,
-  logFile,
-  steps,
-  tier
-}) => {
-  const passed = [];
-  for (const planned of steps) {
-    const step = typeof planned === "function" ? planned() : planned;
-    context.effects.appendFile(
-      logFile,
-      `===== ${step.name}: ${[step.command, ...step.args].join(" ")}
-`
-    );
-    const result = await runBoundedAsync(context, step.timeoutSeconds, {
-      argv: [step.command, ...step.args],
-      env: step.env && { ...process.env, ...step.env }
-    });
-    context.effects.appendFile(
-      logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
-${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
-===== ${step.name} exit ${result.exitCode}
-`
-    );
-    let verdict;
-    try {
-      verdict = step.judge?.(result) ?? {
-        isFailing: result.exitCode !== 0,
-        log: ""
-      };
-    } catch (error62) {
-      logEvent(context, { failed: step.name, kind: "gate", label, tier });
-      throw error62;
-    }
-    if (verdict.log !== "") context.effects.appendFile(logFile, verdict.log);
-    if (verdict.isFailing) {
-      logEvent(context, { failed: step.name, kind: "gate", label, tier });
-      return { failedStep: step.name, isPassing: false, logFile };
-    }
-    passed.push(step.name);
-  }
-  logEvent(context, {
-    kind: "gate",
-    label,
-    passed: passed.join(","),
-    tier
-  });
-  return { isPassing: true, logFile };
-};
-var runTier = async (context, {
-  label,
-  manifestStep,
-  newFiles = [],
-  tier
-}) => {
-  const logFile = path24.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, {
-    manifestStep,
-    paths: changedPaths(context, tier),
-    tier
-  });
-  context.stage?.("Checks");
-  const run84 = async () => timeStage(
-    context,
-    "Checks",
-    async () => runSteps(context, { label, logFile, steps, tier })
-  );
-  return withNewFilesMarked(context, newFiles, run84);
-};
-var runGate = async (context, tier, label) => runTier(context, { label, tier });
-var runFixGate = async (context, label, {
-  manifestStep,
-  newFiles
-}) => runTier(context, { label, manifestStep, newFiles, tier: "fix" });
-var runOracles = async (context) => {
-  const script2 = path24.join(
-    context.machineryRoot,
-    ".gaia/scripts/audit-frontend-oracles.sh"
-  );
-  const result = await timeStage(
-    context,
-    "Oracles",
-    async () => runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
-      "bash",
-      script2,
-      "--root",
-      context.root,
-      "--base",
-      context.base,
-      "--out",
-      path24.join(context.auditFolder, "oracles")
-    ])
-  );
-  const failure2 = result.exitCode === 0 ? [] : [
-    `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`
-  ];
-  const table = [result.stdout.trim(), ...failure2].filter((part2) => part2 !== "").join("\n\n");
-  context.state.oracles = table;
-  logEvent(context, { exitCode: result.exitCode, kind: "oracles" });
-  return table;
-};
-
-// src/audit/review.ts
-var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import path35 from "node:path";
-
-// src/audit/minor-limits.ts
-import path25 from "node:path";
-var MINOR_LIMITS_PROMPT = "minor-limits";
-var minorLimits = (context, designChoicesFile = context.designChoicesFile ?? "") => {
-  const file2 = path25.join(
-    context.machineryRoot,
-    ".gaia/audit/prompts",
-    `${MINOR_LIMITS_PROMPT}.md`
-  );
-  return context.effects.readFile(file2) === void 0 ? [] : [
-    readPrompt(context, MINOR_LIMITS_PROMPT, {
-      DESIGN_CHOICES_FILE: designChoicesFile
-    }).trim()
-  ];
-};
-
 // src/audit/tier.ts
-import path34 from "node:path";
+import path30 from "node:path";
 
 // src/audit/path-classes.ts
 var import_picomatch = __toESM(require_picomatch2(), 1);
-import path26 from "node:path";
+import path22 from "node:path";
 var PATH_CLASSES_FILE = ".gaia/audit/path-classes.json";
 var LEGACY_SIGNAL_FILES = [
   ".gaia/audit/specialist-audit-signal.json",
@@ -31609,7 +30721,7 @@ var parseJson2 = (file2, text) => {
 var readLegacy = (effects, machineryRoot) => {
   const legacy = LEGACY_SIGNAL_FILES.map((file2) => ({
     file: file2,
-    text: effects.readFile(path26.join(machineryRoot, file2))
+    text: effects.readFile(path22.join(machineryRoot, file2))
   })).find((candidate2) => candidate2.text !== void 0);
   if (legacy?.text !== void 0) {
     const { file: file2, text } = legacy;
@@ -31637,7 +30749,7 @@ var readLegacy = (effects, machineryRoot) => {
   };
 };
 var readPathClasses = (effects, machineryRoot) => {
-  const text = effects.readFile(path26.join(machineryRoot, PATH_CLASSES_FILE));
+  const text = effects.readFile(path22.join(machineryRoot, PATH_CLASSES_FILE));
   if (text === void 0) return readLegacy(effects, machineryRoot);
   const parsedJson = parseJson2(PATH_CLASSES_FILE, text);
   if (!parsedJson.ok) return parsedJson.result;
@@ -31679,7 +30791,7 @@ var EXIT_CODES = {
 
 // src/labels/registry.ts
 import { existsSync as existsSync3, readFileSync as readFileSync5 } from "node:fs";
-import path27 from "node:path";
+import path23 from "node:path";
 
 // src/schemas/labels.ts
 var LABEL_AXES = [
@@ -31816,10 +30928,10 @@ var summarizeZodError = (filePath, error62) => {
 };
 
 // src/labels/registry.ts
-var labelsRegistryPath = (repoRoot) => path27.join(repoRoot, ".gaia", "labels.json");
-var forensicsWorkflowPath = (repoRoot) => path27.join(repoRoot, ".github", "workflows", "forensics-triage.yml");
+var labelsRegistryPath = (repoRoot) => path23.join(repoRoot, ".gaia", "labels.json");
+var forensicsWorkflowPath = (repoRoot) => path23.join(repoRoot, ".github", "workflows", "forensics-triage.yml");
 var hasDependabot = (repoRoot) => ["dependabot.yml", "dependabot.yaml"].some(
-  (fileName) => existsSync3(path27.join(repoRoot, ".github", fileName))
+  (fileName) => existsSync3(path23.join(repoRoot, ".github", fileName))
 );
 var readRegistry = (repoRoot) => {
   const filePath = labelsRegistryPath(repoRoot);
@@ -31858,7 +30970,7 @@ var suggestedColorFor = (registry2, name) => {
   const family = registry2.labels.filter((entry) => entry.color !== null && entry.name.startsWith(prefix)).toSorted((a, b) => a.name.localeCompare(b.name));
   return family[0]?.color ?? null;
 };
-var resolveAudience = (repoRoot) => existsSync3(path27.join(repoRoot, ".gaia", "cli", "src")) ? "maintainer" : "adopter";
+var resolveAudience = (repoRoot) => existsSync3(path23.join(repoRoot, ".gaia", "cli", "src")) ? "maintainer" : "adopter";
 var resolveFeatures = (repoRoot) => {
   const features = ["tech-debt"];
   if (hasDependabot(repoRoot)) features.push("dependabot");
@@ -32104,7 +31216,7 @@ var whyNotProse = ({
 };
 
 // src/audit/security-record.ts
-import path28 from "node:path";
+import path24 from "node:path";
 var isUnfixedSecurity = (finding) => finding.isSecurity && finding.outcome !== "fixed" && (finding.outcome !== "refuted" || isFlagged(finding));
 var isStandingSecurity = (finding) => isUnfixedSecurity(finding) && finding.outcome !== "refuted";
 var securityRecordName = (pr) => `security-${pr}.json`;
@@ -32124,7 +31236,7 @@ var writeSecurityRecord = ({
   mainRoot,
   pr
 }, head, findings) => {
-  const file2 = path28.join(recordDirectory(mainRoot), securityRecordName(pr));
+  const file2 = path24.join(recordDirectory(mainRoot), securityRecordName(pr));
   const text = isAdded ? effects.readFile(file2) : void 0;
   const earlier = writtenRecordSchema.safeParse(
     text === void 0 ? { findings: [] } : parseJson(text)
@@ -32160,7 +31272,7 @@ var writeSecurityRecord = ({
 };
 
 // src/audit/security-seen.ts
-import path29 from "node:path";
+import path25 from "node:path";
 var securitySeenName = (pr) => `security-seen-${pr}`;
 var markSecuritySeen = ({
   effects,
@@ -32170,14 +31282,14 @@ var markSecuritySeen = ({
   const directory = recordDirectory(mainRoot);
   effects.mkdir(directory);
   effects.writeFile(
-    path29.join(directory, securitySeenName(pr)),
+    path25.join(directory, securitySeenName(pr)),
     `${effects.now().toISOString()}
 `
   );
 };
 
 // src/audit/fix-commit.ts
-import path32 from "node:path";
+import path28 from "node:path";
 
 // src/audit/fix-abandoned.ts
 var FixAbandoned = class extends Error {
@@ -32196,11 +31308,11 @@ var FixAbandoned = class extends Error {
 import { homedir } from "node:os";
 
 // src/audit/fix-exclude.ts
-import path31 from "node:path";
+import path27 from "node:path";
 
 // src/audit/fix-session.ts
-import { createHash as createHash3 } from "node:crypto";
-import path30 from "node:path";
+import { createHash as createHash2 } from "node:crypto";
+import path26 from "node:path";
 var listTrackedChanges = (context) => {
   const diff = git(
     context,
@@ -32247,7 +31359,7 @@ var stageIndexCopy = (context, indexFile, paths) => {
   return { isStaged: added.exitCode === 0, stderr: added.stderr };
 };
 var workingTreeId = (session, name) => {
-  const indexFile = path30.join(session.folder, `index-${name}`);
+  const indexFile = path26.join(session.folder, `index-${name}`);
   const staged = stageIndexCopy(session.context, indexFile);
   const written = session.context.effects.run(
     "git",
@@ -32273,7 +31385,7 @@ var restoreFromTree = (session, tree, file2) => {
   ) : session.context.effects.run("rm", [
     "-f",
     "--",
-    path30.join(session.context.root, file2)
+    path26.join(session.context.root, file2)
   ]);
   if (restored.exitCode !== 0) {
     throw new FixAbandoned(
@@ -32286,7 +31398,7 @@ var restoreFromTree = (session, tree, file2) => {
     session.removedPaths.add(file2);
   }
 };
-var sha256 = (text) => createHash3("sha256").update(text).digest("hex");
+var sha256 = (text) => createHash2("sha256").update(text).digest("hex");
 var readJson = (session, file2) => {
   try {
     return JSON.parse(session.context.effects.readFile(file2) ?? "");
@@ -32328,7 +31440,7 @@ var declaredPaths = (session) => {
   ].filter(
     (file2) => session.removedPaths?.has(file2) !== true || // A later repair or writer can create a removed file again.
     session.context.effects.readFile(
-      path30.join(session.context.root, file2)
+      path26.join(session.context.root, file2)
     ) !== void 0
   );
 };
@@ -32346,13 +31458,13 @@ var excludeFile = (context) => (
   )
 );
 var editExclude = ({ effects }, exclude, edit) => {
-  effects.mkdir(path31.dirname(exclude));
+  effects.mkdir(path27.dirname(exclude));
   effects.exclusively(`${exclude}.gaia-lock`, () => {
     edit(effects.readFile(exclude) ?? "");
   });
 };
-var excludeStart = (context) => `# gaia audit exclusions start ${path31.basename(context.auditFolder)}`;
-var excludeEnd = (context) => `# gaia audit exclusions end ${path31.basename(context.auditFolder)}`;
+var excludeStart = (context) => `# gaia audit exclusions start ${path27.basename(context.auditFolder)}`;
+var excludeEnd = (context) => `# gaia audit exclusions end ${path27.basename(context.auditFolder)}`;
 var excludePattern = (file2) => {
   const escaped2 = file2.replaceAll(/[*?[\\\]]/g, String.raw`\$&`);
   return `/${escaped2}`;
@@ -32463,6 +31575,110 @@ var pushFix = async (session, findings, record2) => {
   );
 };
 
+// src/audit/re-raised-minors.ts
+var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
+var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
+  (note) => isAbandonedFixNote(note) || isFixerNote(note)
+));
+var isRaiseTaken = (context, { prior, raised }) => {
+  if (isCriticalOrMajor(raised)) return raised.outcome === "open";
+  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
+    return false;
+  }
+  if (context.loop !== void 0) return !isFixableMinor(context, prior);
+  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
+};
+var moreSevere = (one, other) => severities.indexOf(one) < severities.indexOf(other) ? one : other;
+var takeRaise = ({ loop }, { prior, raised }) => {
+  const fixerNotes = prior.notes.filter(isFixerNote);
+  if (loop === void 0 && fixerNotes.length > 0) {
+    raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
+  }
+  raised.notes.push(
+    `raises again ${prior.id}, ${prior.outcome === "deferred" ? "deferred" : "left standing"} in an earlier run`
+  );
+  if (!isCriticalOrMajor(raised)) return;
+  raised.replaced = prior;
+  if (raised.challenger !== "downgrade") {
+    raised.severity = moreSevere(raised.severity, prior.severity);
+  }
+};
+var absorbRaise = (context, { prior, raised }) => {
+  if (prior.outcome === "deferred" && isLoopAuthoredMinor(context, prior)) {
+    settleDeferredAgain(prior);
+  }
+  prior.notes.push(`raised again as ${raised.id}`);
+  if (isCriticalOrMajor(raised)) {
+    prior.isSibling = true;
+    prior.outcome = "recorded";
+    delete prior.deferral;
+    prior.severity = moreSevere(raised.severity, prior.severity);
+  }
+  if (prior.failureScenario === "") {
+    prior.failureScenario = raised.failureScenario;
+  }
+  if (prior.category === "defect" && raised.category !== "") {
+    prior.category = raised.category;
+  }
+};
+var foldOne = (context, pair) => {
+  if (isRaiseTaken(context, pair)) {
+    takeRaise(context, pair);
+    return pair.prior;
+  }
+  absorbRaise(context, pair);
+  return pair.raised;
+};
+var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
+var foldReRaised = (context, found, carried) => {
+  const folded = /* @__PURE__ */ new Set();
+  const raises = found.filter(
+    (raised) => !raised.isSecurity && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && !carried.includes(raised)
+  );
+  for (const raised of raises) {
+    const prior = carried.find(
+      (entry) => isFoldable(context, entry) && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
+        since: entry.raisedAt,
+        to: raised.raisedAt ?? ""
+      })
+    );
+    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
+  }
+  return folded;
+};
+var dropReRaised = (context, found, carried) => {
+  const folded = foldReRaised(context, found, carried);
+  const isKept = (finding) => !folded.has(finding);
+  context.state.findings = context.state.findings.filter(isKept);
+  return isKept;
+};
+var dropChallenged = (context, found, carried) => dropReRaised(
+  context,
+  context.loop === void 0 ? found.filter(
+    ({ isSibling, outcome }) => outcome === "open" || outcome === "recorded" && isSibling === true
+  ) : [],
+  carried
+);
+var restoreReplaced = ({ state }, raised) => {
+  if (raised.replaced === void 0) return;
+  state.findings.push(raised.replaced);
+  delete raised.replaced;
+};
+var foldTriedMinors = (context, found) => {
+  if (context.loop !== void 0) return found;
+  const { state } = context;
+  const tried = state.findings.filter(
+    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
+  );
+  return found.filter(
+    dropReRaised(
+      context,
+      found.filter((finding) => !isCriticalOrMajor(finding)),
+      tried
+    )
+  );
+};
+
 // src/audit/fix-commit.ts
 var auditCommitSubject = (label) => `fix(audit): address ${label} findings`;
 var AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ findings$`;
@@ -32490,7 +31706,7 @@ var protectedPathStatus = (context, file2, { alsoRoot = "" } = {}) => {
       "-c",
       PROTECTED_PATH_SCRIPT,
       "confirm-protected-path",
-      path32.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      path28.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       // The merge base's copy, so the audited branch cannot shorten the set
       // through its own `.gaia/packages.json`; `alsoRoot` only adds to it.
       context.machineryRoot,
@@ -32576,6 +31792,9 @@ var applyEntry = async (session, finding, {
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === "disputed") {
     await settleDispute(session.context, finding, entry.reason);
+    if (finding.outcome === "disputed") {
+      restoreReplaced(session.context, finding);
+    }
   } else {
     applyCannotFix(session.context, finding, entry);
   }
@@ -32640,7 +31859,7 @@ var commitAndPush = async (session, findings, { label, record: record2 }) => {
 };
 
 // src/audit/fix-routing.ts
-import path33 from "node:path";
+import path29 from "node:path";
 
 // src/audit/reason-tags.ts
 var REASON_TAGS = {
@@ -32672,7 +31891,7 @@ var tryReadEnforcementPaths = (context) => {
       // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
       '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
       "enforcement-paths",
-      path33.join(context.machineryRoot, ENFORCEMENT_LIST_PATH)
+      path29.join(context.machineryRoot, ENFORCEMENT_LIST_PATH)
     ],
     { timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS }
   );
@@ -32683,7 +31902,7 @@ var tryReadEnforcementPaths = (context) => {
   return stdout.split("\n").filter((line) => line !== "");
 };
 var readEnforcementPaths = (context) => tryReadEnforcementPaths(context) ?? [];
-var enforcementPromptList = (enforcementPaths, machineryRoot) => enforcementPaths.join(", ") || `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path33.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
+var enforcementPromptList = (enforcementPaths, machineryRoot) => enforcementPaths.join(", ") || `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path29.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
 var PROTECTED_LIST_PATH = ".gaia/autonomy-protected-paths.json";
 var protectedPromptList = (context) => {
   if (!context.isUnattendedAutonomy) return "";
@@ -32693,7 +31912,7 @@ var protectedPromptList = (context) => {
       "-c",
       '. "$1" && autonomy_protected_globs "$2"',
       "protected-globs",
-      path33.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      path29.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       context.machineryRoot
     ],
     { timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS }
@@ -32701,7 +31920,7 @@ var protectedPromptList = (context) => {
   const globs2 = stdout.split("\n").filter((line) => line !== "");
   if (exitCode === 0 && globs2.length > 0) return globs2.join(", ");
   logEvent(context, { exitCode, kind: "protected-globs-unread" });
-  return `every glob in ${path33.join(context.machineryRoot, PROTECTED_LIST_PATH)} (read it; a \`package\` glob applies under each package's folder)`;
+  return `every glob in ${path29.join(context.machineryRoot, PROTECTED_LIST_PATH)} (read it; a \`package\` glob applies under each package's folder)`;
 };
 var declinePastReach = (context, finding, reason) => {
   applyCannotFix(context, finding, { protectedPath: "", reason });
@@ -32710,7 +31929,7 @@ var declinePastReach = (context, finding, reason) => {
   }
 };
 var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((finding) => {
-  if (path33.isAbsolute(finding.file)) {
+  if (path29.isAbsolute(finding.file)) {
     declinePastReach(
       context,
       finding,
@@ -32826,7 +32045,7 @@ var unprovableModePaths = (context, range) => {
 // src/audit/tier.ts
 var DELTA_PROMPT = "review-delta";
 var hasDeltaPrompt = (context) => context.effects.readFile(
-  path34.join(
+  path30.join(
     context.machineryRoot,
     ".gaia/audit/prompts",
     `${DELTA_PROMPT}.md`
@@ -32853,7 +32072,7 @@ var whyPrReviewHistory = (context) => {
   const parsed = prReviewRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
-        path34.join(context.runFolder, PR_REVIEW_RECORD)
+        path30.join(context.runFolder, PR_REVIEW_RECORD)
       ) ?? ""
     )
   );
@@ -32869,7 +32088,7 @@ var whySecurityHistory = (context, names) => {
   const parsed = securityRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
-        path34.join(recordDirectory(context.mainRoot), recordName)
+        path30.join(recordDirectory(context.mainRoot), recordName)
       ) ?? ""
     )
   );
@@ -32886,7 +32105,7 @@ var readRecords = (context, names) => {
     (entry) => /^record-[0-9a-f]{40}\.json$/.test(entry)
   )) {
     const json2 = parseJson(
-      context.effects.readFile(path34.join(directory, name)) ?? ""
+      context.effects.readFile(path30.join(directory, name)) ?? ""
     );
     const parsed = auditRecordSchema.safeParse(json2);
     if (parsed.success) {
@@ -32930,12 +32149,12 @@ var whySeedUnusable = (seed, { records, route }) => {
   return isUsable(seed.route) ? void 0 : `the earlier record was not a ${kind} audit`;
 };
 var TEST_FILE2 = /(?:(?:^|[._-])(?:(?:test|spec|e2e)\.[cm]?[jt]sx?|test\.(?:py|go|rb|sh))|\.bats|^test_.*\.(?:py|rb|sh)|^(?:tests|conftest)\.py|_spec\.rb)$/;
-var isTestFile = (file2) => TEST_FILE2.test(path34.posix.basename(file2));
+var isTestFile = (file2) => TEST_FILE2.test(path30.posix.basename(file2));
 var isBesideTest = (context, file2) => {
-  const folder = path34.posix.dirname(file2);
+  const folder = path30.posix.dirname(file2);
   const listed = git(context, "ls-files", "-z", "--", `:(literal)${folder}`);
   if (listed.exitCode !== 0) return void 0;
-  return listed.stdout.split("\0").some((entry) => path34.posix.dirname(entry) === folder && isTestFile(entry));
+  return listed.stdout.split("\0").some((entry) => path30.posix.dirname(entry) === folder && isTestFile(entry));
 };
 var whyNotProseTier = (context, {
   ancestor,
@@ -33034,7 +32253,7 @@ var scopePrompt = (context, scope) => {
 // src/audit/review.ts
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
 var readChecklist = (context, fileName) => {
-  const file2 = path35.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
+  const file2 = path31.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
   const text = context.effects.readFile(file2);
   if (text === void 0) {
     throw new Error(`cannot read the ${fileName} checklist`);
@@ -33052,7 +32271,7 @@ var readChecklist = (context, fileName) => {
   };
 };
 var matchedChecklists = (context, changedPaths3) => {
-  const directory = path35.join(context.machineryRoot, CHECKLIST_DIRECTORY);
+  const directory = path31.join(context.machineryRoot, CHECKLIST_DIRECTORY);
   const listed = context.effects.run("ls", ["-1", directory]);
   if (listed.exitCode !== 0) {
     throw new Error("cannot list the review checklists");
@@ -33263,7 +32482,7 @@ var readRequiredNames = (context) => {
     "-c",
     'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
     "read-required",
-    path36.join(
+    path32.join(
       context.machineryRoot,
       ".gaia/scripts/pr-wait-merge-green-lib.sh"
     ),
@@ -33393,7 +32612,7 @@ var waitForCi = async (context) => {
     async () => context.effects.runAsync(
       "bash",
       [
-        path36.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
+        path32.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
         "--pr",
         String(context.pr),
         "--until-green",
@@ -33437,7 +32656,427 @@ var waitForCi = async (context) => {
 };
 
 // src/audit/direction-check.ts
-import path37 from "node:path";
+import path34 from "node:path";
+
+// src/audit/requirement-quotes.ts
+import path33 from "node:path";
+
+// src/audit/context-only-requirements.ts
+var ISSUE_NUMBER_PATTERN = /#(\d+)/g;
+var SOURCE_SEPARATOR_PATTERN = /(?:[,;]|\band\b)(?=\s*(?:prompt|answer|message|pr description|file|issue)\b)/i;
+var PLAIN_SOURCE_PATTERN = /^(?:prompt|answer|message|pr description|file (?!.*(?:#|\bissues?\s*)\d).+)$/i;
+var ISSUE_SOURCE_PATTERN = /^issue #(\d+)$/i;
+var ISSUE_LABEL_PATTERN = /^issues?\b/i;
+var toWords = (text) => ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+var withoutContextOnlySources = (requirements, context, rows) => {
+  const writerIssues = context.issues.filter(
+    (issue2) => issue2.isRequirementSource
+  );
+  const sourceIssues = new Set(writerIssues.map((issue2) => issue2.number));
+  const namesOnlyWriterIssues = (source) => source.trim().split(SOURCE_SEPARATOR_PATTERN).filter((label) => ISSUE_LABEL_PATTERN.test(label.trim())).every(
+    (label) => [...label.matchAll(ISSUE_NUMBER_PATTERN)].every(
+      ([, issueNumber]) => sourceIssues.has(Number(issueNumber))
+    )
+  );
+  const issueWords = (issue2) => toWords(`${issue2.title}
+${issue2.body}`);
+  const contextOnly = context.issues.filter((issue2) => !issue2.isRequirementSource).map(issueWords);
+  if (contextOnly.length === 0) {
+    return requirements.filter(({ source }) => namesOnlyWriterIssues(source));
+  }
+  const trusted = [
+    // In an answer row only the user's answer and notes are theirs: Claude's
+    // question can restate a context-only demand.
+    ...rows.flatMap((row) => (row.userTexts ?? [row.text]).map(toWords)),
+    toWords(context.description),
+    ...writerIssues.map(issueWords)
+  ];
+  const isTrustedLabel = (label) => {
+    const issue2 = ISSUE_SOURCE_PATTERN.exec(label);
+    return issue2 === null ? PLAIN_SOURCE_PATTERN.test(label) : sourceIssues.has(Number(issue2[1]));
+  };
+  const isCopiedFromContext = (text) => {
+    const words2 = toWords(text);
+    return words2.trim() !== "" && contextOnly.some((issue2) => issue2.includes(words2)) && !trusted.some((source) => source.includes(words2));
+  };
+  return requirements.filter(
+    ({ source, text }) => source.trim().split(SOURCE_SEPARATOR_PATTERN).every((label) => isTrustedLabel(label.trim())) && !isCopiedFromContext(text)
+  );
+};
+
+// src/audit/distiller-input.ts
+import { createHash as createHash3 } from "node:crypto";
+var INPUT_TOKEN_CAP = 15e4;
+var CHARACTERS_PER_TOKEN = 4;
+var CONTEXT_ONLY_RESERVE_CHARACTERS = 1e4 * CHARACTERS_PER_TOKEN;
+var READ_CHECK_INTERVAL = 4e3;
+var READ_CHECK_LINES = 1e3;
+var LINE_PIECE_CODE_POINTS = 1e3;
+var linePiecePattern = (codePoints2) => new RegExp(
+  [
+    String.raw`[\s\S]{1,${codePoints2}}$`,
+    String.raw`[\s\S]{0,${codePoints2 - 1}}\s`,
+    String.raw`[\s\S]{1,${codePoints2}}`
+  ].join("|"),
+  "gu"
+);
+var LINE_PIECE = linePiecePattern(LINE_PIECE_CODE_POINTS);
+var splitLongLine = (line, pattern2 = LINE_PIECE) => line === "" ? [line] : Array.from(line.matchAll(pattern2), (match) => match[0]);
+var toLinePieces = (entry) => entry.split("\n").flatMap((line) => splitLongLine(line));
+var CONTEXT_ONLY_PREFIX = "> ";
+var CONTEXT_ONLY_PIECE = linePiecePattern(
+  LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length
+);
+var MINIMUM_CUT_PIECE_CODE_POINTS = LINE_PIECE_CODE_POINTS - CONTEXT_ONLY_PREFIX.length;
+var LINE_BREAK_PATTERN = /\r\n?|[\v\f\u0085\u2028\u2029]/g;
+var quotedPieces = (text) => text.replaceAll(LINE_BREAK_PATTERN, "\n").split("\n").flatMap((line) => splitLongLine(line, CONTEXT_ONLY_PIECE)).map((piece) => `${CONTEXT_ONLY_PREFIX}${piece}`);
+var issueSection = ({
+  body,
+  isLeftOut = false,
+  isRequirementSource,
+  number: number4,
+  title
+}) => isRequirementSource ? [`# issue #${number4}: ${title}`, "", body, ""] : isLeftOut ? [] : [
+  // `\s` misses U+0085, so the breaks are normalized first.
+  `# context-only issue #${number4}: ${title.replaceAll(LINE_BREAK_PATTERN, "\n").replaceAll(/\s+/g, " ")}`,
+  "",
+  ...quotedPieces(body),
+  ""
+];
+var READ_CHECK_CHARACTERS = 30;
+var ROW_FRAMING_CHARACTERS = 19;
+var CAPTURES_HEADING = "# Captures, oldest first";
+var droppedNote = (count) => `(${count} oldest capture rows were left out to fit the input cap.)`;
+var DROPPED_NOTE_CHARACTERS = droppedNote(9999999).length + 2;
+var SECTION_RENUMBERING_CHARACTERS = 100;
+var capRows = (rows, fixedCharacters) => {
+  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - CONTEXT_ONLY_RESERVE_CHARACTERS - fixedCharacters - DROPPED_NOTE_CHARACTERS - SECTION_RENUMBERING_CHARACTERS - 2 * Math.ceil(fixedCharacters / READ_CHECK_INTERVAL);
+  const kept = [];
+  let used = 0;
+  let sectionCharacters2 = CAPTURES_HEADING.length + 2 + DROPPED_NOTE_CHARACTERS;
+  let sectionLines = 4;
+  for (const row of rows.toReversed()) {
+    const pieces = toLinePieces(row.text);
+    let characters = row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
+    for (const piece of pieces) characters += piece.length + 1;
+    used += characters;
+    sectionCharacters2 += characters;
+    sectionLines += pieces.length + 3;
+    const checks = Math.floor(sectionCharacters2 / READ_CHECK_INTERVAL) + Math.floor(sectionLines / READ_CHECK_LINES);
+    if (used + checks * READ_CHECK_CHARACTERS > budget) break;
+    kept.unshift(row);
+  }
+  return { dropped: rows.length - kept.length, kept };
+};
+var GRAPHEMES = new Intl.Segmenter();
+var truncatedNote = (count) => `(${count} UTF-16 code units of this issue were left out to fit the input cap.)`;
+var leftOutNote = (count) => `(${count} context-only issues were left out to fit the input cap.)`;
+var LEFT_OUT_NOTE_CHARACTERS = leftOutNote(9999999).length + 2 + READ_CHECK_CHARACTERS;
+var sectionCharacters = (issue2) => {
+  const lines2 = issueSection(issue2).flatMap((entry) => toLinePieces(entry));
+  const characters = lines2.reduce((sum, line) => sum + line.length + 1, 0);
+  const checks = Math.floor(characters / READ_CHECK_INTERVAL) + Math.floor(lines2.length / READ_CHECK_LINES) + 1;
+  return characters + checks * READ_CHECK_CHARACTERS;
+};
+var fitContextOnly = (context) => {
+  let remaining = CONTEXT_ONLY_RESERVE_CHARACTERS - LEFT_OUT_NOTE_CHARACTERS;
+  const issues = context.issues.map((issue2) => {
+    if (issue2.isRequirementSource) return issue2;
+    const cost = sectionCharacters(issue2);
+    if (cost <= remaining) {
+      remaining -= cost;
+      return issue2;
+    }
+    if (sectionCharacters({
+      ...issue2,
+      body: `
+${truncatedNote(issue2.body.length)}`
+    }) > remaining) {
+      return { ...issue2, isLeftOut: true };
+    }
+    const graphemes = Array.from(
+      GRAPHEMES.segment(issue2.body),
+      ({ segment }) => segment
+    );
+    const cutAt = (length) => ({
+      ...issue2,
+      body: `${graphemes.slice(0, length).join("")}
+${truncatedNote(graphemes.slice(length).join("").length)}`
+    });
+    let low = 0;
+    let high = graphemes.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (sectionCharacters(cutAt(middle)) <= remaining) low = middle;
+      else high = middle - 1;
+    }
+    const cut = cutAt(low);
+    remaining -= sectionCharacters(cut);
+    return cut;
+  });
+  return { ...context, issues };
+};
+var renderSections = (rows, context, droppedRows) => {
+  const captures = [CAPTURES_HEADING, ""];
+  if (droppedRows > 0) captures.push(droppedNote(droppedRows), "");
+  rows.forEach((row, index) => {
+    captures.push(
+      `## ${index + 1}. ${row.kind} at ${row.ts}`,
+      "",
+      row.text,
+      ""
+    );
+  });
+  if (rows.length === 0) captures.push("(no captures)", "");
+  const leftOut = context.issues.filter(({ isLeftOut }) => isLeftOut).length;
+  return [
+    captures,
+    ...context.issues.map(issueSection),
+    ...leftOut > 0 ? [[leftOutNote(leftOut), ""]] : [],
+    ["# PR description", "", context.description || "(empty)", ""]
+  ];
+};
+var digest = (text) => createHash3("sha256").update(text).digest("hex");
+var renderDistillerInput = (rows, context, droppedRows) => {
+  const sections = renderSections(rows, context, droppedRows);
+  const seed = digest(sections.flat().join("\n"));
+  const readChecks = [];
+  const lines2 = [];
+  const addCheck = () => {
+    const index = readChecks.length + 1;
+    const check3 = digest(`${seed}:${index}`).slice(0, 12);
+    const value = `READ-CHECK-${index}-${check3}`;
+    readChecks.push(value);
+    lines2.push(value, "");
+  };
+  for (const section of sections) {
+    let charactersSinceCheck = 0;
+    let linesSinceCheck = 0;
+    const sectionLines = section.flatMap((entry) => toLinePieces(entry));
+    for (const line of sectionLines) {
+      lines2.push(line);
+      charactersSinceCheck += line.length + 1;
+      linesSinceCheck += 1;
+      if (charactersSinceCheck >= READ_CHECK_INTERVAL || linesSinceCheck >= READ_CHECK_LINES) {
+        addCheck();
+        charactersSinceCheck = 0;
+        linesSinceCheck = 0;
+      }
+    }
+    if (linesSinceCheck > 0) addCheck();
+  }
+  const body = lines2.join("\n");
+  const marker = `END-${digest(body).slice(0, 16)}`;
+  return {
+    marker,
+    readChecks,
+    text: `${body}
+# End of input
+
+${marker}
+`
+  };
+};
+var fitDistillerInput = (rows, context) => {
+  const trusted = {
+    ...context,
+    issues: context.issues.filter((issue2) => issue2.isRequirementSource)
+  };
+  const fixed = renderDistillerInput([], trusted, 0).text.length;
+  return { context: fitContextOnly(context), ...capRows(rows, fixed) };
+};
+
+// src/audit/quote-folding.ts
+var isWhitespace = (character) => /\s/u.test(character);
+var foldCodePoint = (codePoint) => codePoint.normalize("NFKD").replaceAll(/[‘’‚‛′]/gu, "'").replaceAll(/[“”„‟″]/gu, '"').replaceAll(/[\u2010\u2011\u2012\u2013\u2014\u2015]/gu, "-").toLowerCase().replaceAll("\u03C2", "\u03C3");
+var fold = (text) => {
+  const folding = { rawOffsets: [], runStarts: [], text: "" };
+  let raw = 0;
+  let runStart = 0;
+  let spaceAt;
+  const append2 = (character, from) => {
+    const units = { length: character.length };
+    folding.text += character;
+    folding.rawOffsets.push(...Array.from(units, () => from));
+    folding.runStarts.push(...Array.from(units, () => runStart));
+  };
+  const take2 = (character) => {
+    if (isWhitespace(character)) {
+      if (folding.text !== "") spaceAt ??= raw;
+      return;
+    }
+    if (spaceAt !== void 0) append2(" ", spaceAt);
+    spaceAt = void 0;
+    append2(character, raw);
+  };
+  for (const codePoint of text) {
+    for (const character of foldCodePoint(codePoint)) take2(character);
+    raw += 1;
+    if (isWhitespace(codePoint)) runStart = raw;
+  }
+  folding.rawOffsets.push(raw);
+  folding.runStarts.push(runStart);
+  folding.text = folding.text.normalize("NFD");
+  return folding;
+};
+var WORDS = new Intl.Segmenter(void 0, { granularity: "word" });
+var GRAPHEMES2 = new Intl.Segmenter(void 0, { granularity: "grapheme" });
+var words = (folded) => {
+  const foldedOffsets = /* @__PURE__ */ new Map();
+  let composed = "";
+  for (const { index, segment } of GRAPHEMES2.segment(folded)) {
+    const composedSegment = segment.normalize("NFC");
+    const mapped = composedSegment === segment ? segment.length : 1;
+    for (let unit = 0; unit < mapped; unit += 1) {
+      foldedOffsets.set(composed.length + unit, index + unit);
+    }
+    composed += composedSegment;
+  }
+  foldedOffsets.set(composed.length, folded.length);
+  return [...WORDS.segment(composed)].flatMap(
+    ({ index, isWordLike, segment }) => {
+      const start = foldedOffsets.get(index);
+      const end = foldedOffsets.get(index + segment.length);
+      return isWordLike === true && start !== void 0 && end !== void 0 ? [{ end, start }] : [];
+    }
+  );
+};
+var foldedText = (text) => {
+  const folding = fold(text);
+  const found = words(folding.text);
+  return {
+    ...folding,
+    ends: new Set(found.map(({ end }) => end)),
+    starts: new Set(found.map(({ start }) => start))
+  };
+};
+
+// src/audit/requirement-quotes.ts
+var GIT_SHOW_TIMEOUT_SECONDS = 30;
+var MINIMUM_QUOTE_WORDS = 3;
+var collapseWhitespace = (text) => text.replaceAll(/\s+/gu, " ").trim();
+var oneLine = (text) => collapseWhitespace(text.replaceAll("\x85", " "));
+var canBeCut = (source, at, lastPhantom) => {
+  const raw = source.rawOffsets[at] ?? 0;
+  if (raw === source.rawOffsets[at - 1]) return false;
+  const runStart = Math.max(source.runStarts[at] ?? raw, lastPhantom);
+  return raw - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS;
+};
+var alignedEnd = (source, quote, start) => {
+  let lastPhantom = 0;
+  let at = start;
+  for (const character of quote) {
+    if (source.text.startsWith(character, at)) {
+      at += character.length;
+    } else if (character === " " && canBeCut(source, at, lastPhantom)) {
+      lastPhantom = source.rawOffsets[at] ?? 0;
+    } else {
+      return void 0;
+    }
+  }
+  return at;
+};
+var wholeSpan = (source, quote) => {
+  const quoteWords = words(quote);
+  const startsWithWord = quoteWords[0]?.start === 0;
+  const endsWithWord = quoteWords.at(-1)?.end === quote.length;
+  const first = quote.codePointAt(0);
+  if (first === void 0) return void 0;
+  const firstCharacter = String.fromCodePoint(first);
+  for (let start = source.text.indexOf(firstCharacter); start !== -1; start = source.text.indexOf(firstCharacter, start + 1)) {
+    const end = alignedEnd(source, quote, start);
+    const isWhole = end !== void 0 && (!startsWithWord || source.starts.has(start)) && (!endsWithWord || source.ends.has(end));
+    if (isWhole) return source.text.slice(start, end);
+  }
+  return void 0;
+};
+var ROW_LABEL_PATTERN = /^(prompt|answer|message)\b/i;
+var FILE_LABEL_PATTERN = /^file (.+)$/i;
+var pathOf = (labelled) => {
+  const unwrapped2 = labelled.trim().replace(/^[`'"]/u, "").replace(/[`'"]$/u, "").replace(/:\d+(?:-\d+)?$/u, "");
+  const anchor2 = unwrapped2.indexOf("#", unwrapped2.lastIndexOf("/") + 2);
+  return anchor2 === -1 ? unwrapped2 : unwrapped2.slice(0, anchor2);
+};
+var issueText = (issue2) => `${issue2.title}
+${issue2.body}`;
+var rowTexts = (row) => row.userTexts ?? [row.text];
+var textsOf = (label, sources) => {
+  const { context, readRepositoryFile, rows } = sources;
+  const writerIssues = context.issues.filter(
+    (issue2) => issue2.isRequirementSource
+  );
+  const rowKind = ROW_LABEL_PATTERN.exec(label)?.[1]?.toLowerCase();
+  if (rowKind !== void 0) {
+    return rows.filter((row) => row.kind === rowKind).flatMap(rowTexts);
+  }
+  if (/^pr description$/i.test(label)) return [context.description];
+  const file2 = FILE_LABEL_PATTERN.exec(label)?.[1];
+  if (file2 !== void 0) {
+    const text = readRepositoryFile(pathOf(file2));
+    return text === void 0 ? [] : [text];
+  }
+  if (ISSUE_LABEL_PATTERN.test(label)) {
+    const named = new Set(
+      [...label.matchAll(ISSUE_NUMBER_PATTERN)].map(
+        ([, number4]) => Number(number4)
+      )
+    );
+    return writerIssues.filter((issue2) => named.has(issue2.number)).map(issueText);
+  }
+  return [
+    ...rows.flatMap(rowTexts),
+    context.description,
+    ...writerIssues.map(issueText)
+  ];
+};
+var trackedFileReader = (effects, root) => (relativePath) => {
+  const relative = path33.relative(root, path33.resolve(root, relativePath));
+  const isOutside = relative === "" || relative.startsWith("..") || path33.isAbsolute(relative);
+  if (isOutside) return void 0;
+  const shown = effects.run(
+    "git",
+    ["-C", root, "show", `HEAD:${relative.split(path33.sep).join("/")}`],
+    { cwd: root, timeoutSeconds: GIT_SHOW_TIMEOUT_SECONDS }
+  );
+  return shown.exitCode === 0 ? shown.stdout : void 0;
+};
+var withQuotedSources = (requirements, sources) => {
+  const foldedByLabel = /* @__PURE__ */ new Map();
+  const foldedTextsOf = (label) => {
+    const cached2 = foldedByLabel.get(label);
+    if (cached2 !== void 0) return cached2;
+    const texts = textsOf(label, sources).map(foldedText);
+    foldedByLabel.set(label, texts);
+    return texts;
+  };
+  const dropReason = ({
+    quote = "",
+    source
+  }) => {
+    const folded = fold(quote).text;
+    const quoteWordCount = words(folded).length;
+    if (quoteWordCount === 0) return "no quote";
+    const texts = source.trim().split(SOURCE_SEPARATOR_PATTERN).flatMap((label) => foldedTextsOf(label.trim()));
+    let span;
+    for (const text of texts) {
+      span = wholeSpan(text, folded);
+      if (span !== void 0) break;
+    }
+    if (span === void 0) return "quote not in its source";
+    const isLongEnough = words(span).length >= MINIMUM_QUOTE_WORDS || texts.some((text) => alignedEnd(text, folded, 0) === text.text.length);
+    return isLongEnough ? void 0 : "quote too short";
+  };
+  const kept = [];
+  const dropped = [];
+  for (const requirement of requirements) {
+    const reason = dropReason(requirement);
+    if (reason === void 0) kept.push(requirement);
+    else dropped.push({ id: requirement.id, reason });
+  }
+  return { dropped, kept };
+};
+
+// src/audit/direction-check.ts
 var PROMPT = "direction-check";
 var answers = ["conflicts", "consistent", "infeasible"];
 var directionCheckSchema = external_exports.object({
@@ -33469,8 +33108,8 @@ var limits = (context, { severity }) => ({
 });
 var checkDirection = async (context, finding) => {
   if (finding.isSecurity) return void 0;
-  const prompts = path37.join(context.machineryRoot, ".gaia/audit/prompts");
-  if (context.effects.readFile(path37.join(prompts, `${PROMPT}.md`)) === void 0) {
+  const prompts = path34.join(context.machineryRoot, ".gaia/audit/prompts");
+  if (context.effects.readFile(path34.join(prompts, `${PROMPT}.md`)) === void 0) {
     logEvent(context, {
       finding: finding.id,
       kind: "direction-check-skipped",
@@ -33506,7 +33145,7 @@ var checkDirection = async (context, finding) => {
         void 0,
         2
       ),
-      FIXER_PROMPT_FILE: path37.join(prompts, "fixer.md"),
+      FIXER_PROMPT_FILE: path34.join(prompts, "fixer.md"),
       PROTECTED_PATHS: protectedPaths
     }),
     shape: "readOnly",
@@ -33570,10 +33209,10 @@ var isRetryPending = (context) => {
 };
 
 // src/audit/fix-budget.ts
-import path42 from "node:path";
+import path39 from "node:path";
 
 // src/audit/fix-companions.ts
-import path38 from "node:path";
+import path35 from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 // src/audit/fix-head.ts
@@ -33615,7 +33254,7 @@ var parseManifest = (text) => {
     return void 0;
   }
 };
-var readTree = (context, file2) => context.effects.readFile(path38.join(context.root, file2)) ?? void 0;
+var readTree = (context, file2) => context.effects.readFile(path35.join(context.root, file2)) ?? void 0;
 var isAddedOrDeleted = (context, file2) => readHead(context, file2) === void 0 !== (readTree(context, file2) === void 0);
 var withoutMovedRegionPaths = (rest, isMoved) => Array.isArray(rest.regions) ? {
   ...rest,
@@ -33736,7 +33375,7 @@ var changelogScopeCheck = (context) => {
 };
 
 // src/audit/names-file.ts
-import path39 from "node:path";
+import path36 from "node:path";
 var MODULE_EXTENSIONS = [
   ".cjs",
   ".js",
@@ -33755,17 +33394,17 @@ var hasPath = (text, file2) => new RegExp(
   String.raw`(?<![\w./-])(?:\./)?${escaped(file2)}(?![\w/-]|\.\w)`
 ).test(text);
 var withoutModuleExtension = (file2) => {
-  const extension = path39.posix.extname(file2);
+  const extension = path36.posix.extname(file2);
   return MODULE_EXTENSIONS.includes(extension) ? file2.slice(0, -extension.length) : file2;
 };
 var resolvesTo = (specifier, importer, target) => {
   const stem = withoutModuleExtension(target);
   const spellings2 = [
     stem,
-    ...path39.posix.basename(stem) === "index" ? [path39.posix.dirname(stem)] : []
+    ...path36.posix.basename(stem) === "index" ? [path36.posix.dirname(stem)] : []
   ];
   if (specifier.startsWith(".")) {
-    const joined = path39.posix.join(path39.posix.dirname(importer), specifier);
+    const joined = path36.posix.join(path36.posix.dirname(importer), specifier);
     return spellings2.includes(
       withoutModuleExtension(joined.replace(/\/$/, ""))
     );
@@ -33781,18 +33420,18 @@ var resolvesTo = (specifier, importer, target) => {
     return root === "" ? !NESTED_PACKAGE.test(importer) : importer.startsWith(root);
   });
 };
-var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path39.posix.extname(file2));
+var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path36.posix.extname(file2));
 var importedModules = (text, importer, files) => {
   const specifiers = [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
   return files.filter(
     (file2) => isModulePath(file2) && specifiers.some((specifier) => resolvesTo(specifier, importer, file2))
   );
 };
-var isSharedName = (file2) => SHARED_STEMS.includes(path39.posix.basename(file2, path39.posix.extname(file2)));
+var isSharedName = (file2) => SHARED_STEMS.includes(path36.posix.basename(file2, path36.posix.extname(file2)));
 var VARIABLE_ROOT = /\$\{?\w+\}?\//g;
 var SHELL_EXTENSIONS = [".bash", ".sh"];
 var namesBase = (text, importer, target) => {
-  const base = path39.posix.basename(target);
+  const base = path36.posix.basename(target);
   const mention = new RegExp(
     String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escaped(base)}(?![\w$-])`,
     "g"
@@ -33805,14 +33444,14 @@ var namesBase = (text, importer, target) => {
       (folder) => !["", ".", ".."].includes(folder) && !folder.includes("$")
     );
     if (folders.length > 0) {
-      return `/${path39.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
+      return `/${path36.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
     }
     const isVariableRooted = text[match.index - 1] === "/" || prefix.includes("$");
-    if (isVariableRooted && SHELL_EXTENSIONS.includes(path39.posix.extname(target))) {
+    if (isVariableRooted && SHELL_EXTENSIONS.includes(path36.posix.extname(target))) {
       return true;
     }
     const steps = segments.filter((segment) => !segment.includes("$"));
-    return path39.posix.join(path39.posix.dirname(importer), ...steps, base) === target;
+    return path36.posix.join(path36.posix.dirname(importer), ...steps, base) === target;
   });
 };
 var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
@@ -33821,12 +33460,12 @@ var runsModule = (text, target) => new RegExp(
 ).test(text.replaceAll(VARIABLE_ROOT, ""));
 var namesFile = (text, importer, target) => {
   if (PATH_LIST.test(importer)) return false;
-  if (isModulePath(target) && path39.posix.extname(importer) === ".md") {
+  if (isModulePath(target) && path36.posix.extname(importer) === ".md") {
     return runsModule(text, target);
   }
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target)) return true;
-  const base = path39.posix.basename(target);
-  const extension = path39.posix.extname(base);
+  const base = path36.posix.basename(target);
+  const extension = path36.posix.extname(base);
   const stem = base.slice(0, base.length - extension.length);
   const isModule = isModulePath(target);
   const isShared = SHARED_STEMS.includes(stem);
@@ -33838,7 +33477,7 @@ var namesFile = (text, importer, target) => {
     return true;
   }
   if (isShared) {
-    const parent = path39.posix.basename(path39.posix.dirname(target));
+    const parent = path36.posix.basename(path36.posix.dirname(target));
     return !isModule && hasWord(text, `${parent}/${base}`);
   }
   return !isModule && namesBase(text, importer, target);
@@ -33876,7 +33515,7 @@ var isCallerTest = (context, test, { anchors, text }) => (isTestFile(test) || te
 var isFollowThrough = (context, file2, facts) => isWikiFollowThrough(context, file2, facts) || isCallerTest(context, file2, facts);
 
 // src/audit/fix-renames.ts
-import path40 from "node:path";
+import path37 from "node:path";
 var EXPORT_DECLARATION = /\bexport\s+(?:(?:default|declare|abstract|async)\s+)*(?:const|let|var|function\*?|class|type|interface|enum)\s+([\w$]+)/g;
 var EXPORT_LIST = /\bexport\s+(?:type\s+)?\{([^}]*)\}/g;
 var SHELL_FUNCTION = /^[\t ]*(?:function[\t ]+)?([\w:-]+)[\t ]?\(\)/gm;
@@ -33889,7 +33528,7 @@ var isSharedName2 = (text, name) => COMPOUND_NAME.test(name) || [...text.matchAl
 var heldRenames = (context, files, renames) => {
   if (renames.length === 0) return [];
   const texts = files.map((file2) => ({
-    after: context.effects.readFile(path40.join(context.root, file2)) ?? "",
+    after: context.effects.readFile(path37.join(context.root, file2)) ?? "",
     before: readHead(context, file2) ?? ""
   }));
   return renames.filter(
@@ -34024,7 +33663,7 @@ var overruns = (session, targets, {
 };
 
 // src/audit/fix-siblings.ts
-import path41 from "node:path";
+import path38 from "node:path";
 var changedByBranch = (context) => {
   const diff = git(
     context,
@@ -34112,7 +33751,7 @@ var sameDefect = (origin, file2) => {
     }
   };
 };
-var spelled = (context, file2) => file2 === "" ? "" : path41.posix.normalize(repoRelative(context, file2));
+var spelled = (context, file2) => file2 === "" ? "" : path38.posix.normalize(repoRelative(context, file2));
 var editedSiblings = (session, targets, changed2) => {
   const { context } = session;
   const own2 = new Set(
@@ -34280,7 +33919,7 @@ var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
     ])
   ];
   const attribution = attribute(session, targets, fileless);
-  const generated = session.context.isMaintainerRepo ? generatedPaths2(
+  const generated = session.context.isMaintainerRepo ? generatedPaths(
     session.context,
     paths.filter((file2) => !isRoundShared(session, file2))
   ) : [];
@@ -34313,7 +33952,7 @@ var maintainerFixerPrompts = (context) => {
   if (!context.isMaintainerRepo) return "";
   const listed = context.effects.run("ls", [
     "-1",
-    path42.join(context.machineryRoot, ".gaia/audit/prompts")
+    path39.join(context.machineryRoot, ".gaia/audit/prompts")
   ]);
   if (listed.exitCode !== 0) {
     throw new FixAbandoned(
@@ -34483,7 +34122,7 @@ var droppedNote2 = (session) => {
 };
 
 // src/audit/fix-fixer.ts
-import path43 from "node:path";
+import path40 from "node:path";
 var fixerLabel = (round, attempt, isRestart = false) => {
   const pass = attempt === 1 ? [] : attempt === 2 ? ["second pass"] : [`pass ${attempt}`];
   const notes = isRestart ? [...pass, "restart"] : pass;
@@ -34510,7 +34149,7 @@ var callFixer = async (session, prompt, { isRestart = false } = {}) => {
 };
 var restartNote = (session) => {
   const securityPaths = session.securityPaths.join(", ") || "none";
-  const file2 = path43.join(
+  const file2 = path40.join(
     session.context.machineryRoot,
     ".gaia/audit/prompts/fixer-restart.md"
   );
@@ -34543,7 +34182,7 @@ var continueFixer = async (session, name, values) => {
 
 // src/audit/fix-guards.ts
 import { createHash as createHash4 } from "node:crypto";
-import path44 from "node:path";
+import path41 from "node:path";
 
 // src/util/git-status.ts
 var porcelainZPaths = (out) => {
@@ -34559,6 +34198,41 @@ var porcelainZPaths = (out) => {
     paths.push(record2.slice(3));
   });
   return paths;
+};
+
+// src/audit/approved-wording.ts
+var APPROVED_WORDING_HEADING = "## Approved wording";
+var DESIGN_CHOICES_HEADING = "## Design choices";
+var fenceMark = (line) => /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1];
+var firstUnfenced = (lines2, matches) => {
+  let fence2;
+  let openedAt = 0;
+  const index = lines2.findIndex((line, at) => {
+    const mark = fenceMark(line);
+    if (fence2 === void 0) {
+      fence2 = mark;
+      openedAt = at;
+      return matches(line);
+    }
+    if (mark?.startsWith(fence2) === true && line.trim() === mark) {
+      fence2 = void 0;
+    }
+    return false;
+  });
+  if (index !== -1 || fence2 === void 0) return index;
+  const after = firstUnfenced(lines2.slice(openedAt + 1), matches);
+  return after === -1 ? -1 : openedAt + 1 + after;
+};
+var bodySection = (description, heading) => {
+  const lines2 = description.split("\n");
+  const start = firstUnfenced(
+    lines2,
+    (line) => line.trimEnd().toLowerCase() === heading.toLowerCase()
+  );
+  if (start === -1) return "";
+  const rest = lines2.slice(start + 1);
+  const end = firstUnfenced(rest, (line) => line.startsWith("## "));
+  return (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
 };
 
 // src/audit/signal.ts
@@ -34697,7 +34371,7 @@ var approvedWordingCheck = (context) => {
     if (holders.length === 0) recordUnchecked(context, line, "no file");
     const lost = holders.filter(
       (file2) => !holds(
-        context.effects.readFile(path44.join(context.root, file2)) ?? "",
+        context.effects.readFile(path41.join(context.root, file2)) ?? "",
         line
       )
     );
@@ -34807,20 +34481,20 @@ var fixTreeChecks = [
 ];
 
 // src/audit/fix-security.ts
-import path48 from "node:path";
+import path45 from "node:path";
 
 // src/audit/fix-security-run.ts
-import path45 from "node:path";
+import path42 from "node:path";
 var SECURITY_TEST_TIMEOUT_SECONDS = 1800;
 var owningPackage = (context, file2) => {
-  let directory = path45.dirname(file2);
+  let directory = path42.dirname(file2);
   while (directory !== "." && directory !== "/") {
     if (context.effects.readFile(
-      path45.join(context.root, directory, "package.json")
+      path42.join(context.root, directory, "package.json")
     ) !== void 0) {
-      return { directory, relative: path45.relative(directory, file2) };
+      return { directory, relative: path42.relative(directory, file2) };
     }
-    directory = path45.dirname(directory);
+    directory = path42.dirname(directory);
   }
   return { directory: ".", relative: file2 };
 };
@@ -34841,7 +34515,7 @@ var runSecurityTest = async (session, file2) => {
 };
 
 // src/audit/fix-verify.ts
-import path46 from "node:path";
+import path43 from "node:path";
 var lostTestKinds = ["assertion-removed", "test-deleted"];
 var lostTestNotes = {
   "assertion-removed": "it removed a test assertion",
@@ -34861,7 +34535,7 @@ var verify = async (session, extraDeclared) => {
     `${JSON.stringify({ ...raw, attempt: session.attempts, round: session.round })}
 `
   );
-  const out = path46.join(session.folder, `verifier-${session.attempts}.json`);
+  const out = path43.join(session.folder, `verifier-${session.attempts}.json`);
   const args = [
     session.verifierScript,
     "check",
@@ -34885,7 +34559,7 @@ var verify = async (session, extraDeclared) => {
     out
   ];
   if (extraDeclared.length > 0) {
-    const extraFile = path46.join(
+    const extraFile = path43.join(
       session.folder,
       `extra-${session.attempts}.paths`
     );
@@ -34947,7 +34621,7 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
 };
 
 // src/audit/fix-writer.ts
-import path47 from "node:path";
+import path44 from "node:path";
 var callWriter = async (context, { label, prompt, step }, resume = "") => callStep(context, {
   agent: "security-test-writer",
   kind: "security-writer",
@@ -34958,7 +34632,7 @@ var callWriter = async (context, { label, prompt, step }, resume = "") => callSt
   step
 });
 var restartNote2 = (context, report2) => {
-  const file2 = path47.join(
+  const file2 = path44.join(
     context.machineryRoot,
     ".gaia/audit/prompts/security-writer-restart.md"
   );
@@ -35115,7 +34789,7 @@ var runWrittenTest = async (session, test, snapshot) => {
 };
 var writeOne = async (session, behavior, index) => {
   const snapshot = workingTreeId(session, `writer-${index}`);
-  const report2 = path48.join(session.scratch, `security-${index}.json`);
+  const report2 = path45.join(session.scratch, `security-${index}.json`);
   const step = `security-${session.round}-${index}`;
   const values = {
     BEHAVIOR: behavior.behavior,
@@ -35206,7 +34880,7 @@ var repairWriterFile = async (session, file2, gate) => {
         LOG: gate.logFile,
         STEP: gate.failedStep
       }),
-      step: `security-${session.round}-gate-${session.attempts}-${path48.basename(file2)}`
+      step: `security-${session.round}-gate-${session.attempts}-${path45.basename(file2)}`
     }
   );
   const delta = await checkWriterDelta(session, before);
@@ -35217,10 +34891,10 @@ var repairWriterFile = async (session, file2, gate) => {
 };
 
 // src/audit/gate-manifest.ts
-import path50 from "node:path";
+import path47 from "node:path";
 
 // src/release/manifest.ts
-import path49 from "node:path";
+import path46 from "node:path";
 
 // src/release/manifest-answers.ts
 var REJECTED_PATH_CHARACTERS = [
@@ -35385,7 +35059,7 @@ var ManifestSchema = external_exports.object({
   regions: external_exports.array(RegionDeclarationSchema).optional(),
   version: external_exports.string()
 });
-var resolveExcludePath = (repoRoot) => path49.resolve(repoRoot, ".gaia/release-exclude");
+var resolveExcludePath = (repoRoot) => path46.resolve(repoRoot, ".gaia/release-exclude");
 
 // src/audit/gate-manifest.ts
 var MANIFEST_CLI = ".gaia/cli/gaia-maintainer";
@@ -35452,7 +35126,7 @@ var shellQuote = (value) => {
   return `'${escaped2}'`;
 };
 var repairNote = (root, indexFile, hasEarlierDrift) => {
-  const cli = shellQuote(path50.join(root, MANIFEST_CLI));
+  const cli = shellQuote(path47.join(root, MANIFEST_CLI));
   const index = shellQuote(indexFile);
   const command = `GIT_INDEX_FILE=${index} node ${cli} release manifest`;
   if (hasEarlierDrift) {
@@ -35492,7 +35166,7 @@ var movesNeedingAnswers = (context, moved, excludeFile2) => {
   return moved.filter((file2) => file2 in files || wouldShip(file2));
 };
 var needingAnswers = (context, stagePaths) => {
-  const excludeFile2 = path50.relative(
+  const excludeFile2 = path47.relative(
     context.root,
     resolveExcludePath(context.root)
   );
@@ -35507,7 +35181,7 @@ var needingAnswers = (context, stagePaths) => {
 };
 var releaseManifestStep = (session) => {
   const { context, folder, manifestBaseline } = session;
-  const indexFile = path50.join(folder, "index-gate");
+  const indexFile = path47.join(folder, "index-gate");
   const stagePaths = [
     .../* @__PURE__ */ new Set([...declaredPaths(session), ...trackedChanges(context)])
   ];
@@ -35626,7 +35300,7 @@ var gateWithRepairs = async (session, pass = "") => {
 };
 
 // src/audit/fix-open.ts
-import path51 from "node:path";
+import path48 from "node:path";
 
 // src/audit/fix-dispositions.ts
 var earlierNotes = ({ notes }) => {
@@ -35671,24 +35345,24 @@ var writeDispositions = (context, file2, {
 // src/audit/fix-open.ts
 var BASELINE_TIMEOUT_SECONDS = 600;
 var openSession = async (context, round, findings) => {
-  const folder = path51.join(context.auditFolder, `fix-${round}`);
+  const folder = path48.join(context.auditFolder, `fix-${round}`);
   context.effects.mkdir(folder);
   excludeUntracked(context);
   const scratch = makeTempDirectory(context, "the fixer's scratch folder");
-  const dispositionsFile = path51.join(folder, "dispositions.json");
+  const dispositionsFile = path48.join(folder, "dispositions.json");
   const tree = gitText(context, "rev-parse", "HEAD^{tree}");
   const dispositionsSha = writeDispositions(context, dispositionsFile, {
     findings,
     round,
     tree
   });
-  const baselineFile = path51.join(folder, "baseline.json");
+  const baselineFile = path48.join(folder, "baseline.json");
   const baseline = await timeStage(
     context,
     "Fix verifier",
     async () => runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
       "bash",
-      path51.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
+      path48.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
       "baseline",
       "--root",
       context.root,
@@ -35722,16 +35396,73 @@ var openSession = async (context, round, findings) => {
     isMinorsOnly: isMinorsOnly(context, findings),
     manifestBaseline: context.isMaintainerRepo ? await readManifestBaseline(context) : void 0,
     repairedSteps: /* @__PURE__ */ new Set(),
-    resultFile: path51.join(scratch, "fixer-result.json"),
+    resultFile: path48.join(scratch, "fixer-result.json"),
     round,
     scratch,
     securityPaths: [],
-    verifierScript: path51.join(
+    verifierScript: path48.join(
       folder,
       `verifier-bin-${round}`,
       "audit-fix-verify.sh"
     ),
     writers: /* @__PURE__ */ new Map()
+  };
+};
+
+// src/audit/authored-lines.ts
+var ADDED_HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm;
+var addedLineRanges = (diff) => [...diff.matchAll(ADDED_HUNK)].map((hunk) => {
+  const first = Number(hunk[1]);
+  const count = hunk[2] === void 0 ? 1 : Number(hunk[2]);
+  return { first, last: first + count - 1 };
+}).filter((range) => range.last >= range.first);
+var authoredLines = (context) => {
+  const diffs = /* @__PURE__ */ new Map();
+  const fileDiff = (revision, file2) => {
+    const key = `${revision}\0${file2}`;
+    if (!diffs.has(key)) {
+      const result = git(
+        context,
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--unified=0",
+        `${context.base}...${revision}`,
+        "--",
+        // Literal, so a glob character in the name matches no other file.
+        `:(literal)${file2}`
+      );
+      diffs.set(
+        key,
+        result.exitCode === 0 ? {
+          isChanged: result.stdout.trim() !== "",
+          ranges: addedLineRanges(result.stdout)
+        } : void 0
+      );
+    }
+    return diffs.get(key);
+  };
+  const headSha2 = () => {
+    const result = git(context, "rev-parse", "HEAD");
+    const sha2 = result.stdout.trim();
+    return result.exitCode === 0 && sha2 !== "" ? sha2 : void 0;
+  };
+  return (finding) => {
+    if (finding.isSibling === true || finding.source === "sibling") {
+      return false;
+    }
+    if (finding.file === PR_BODY_FILE) return false;
+    if (finding.file === "") return finding.source !== "final-gate";
+    if (isCarriedDeferred(context, finding)) return true;
+    const plan = context.state.tier;
+    const carriedAt = plan !== void 0 && plan.tier !== "full" && isCarried(context, finding) ? plan.ancestor : void 0;
+    const revision = finding.raisedAt ?? carriedAt ?? headSha2();
+    if (revision === void 0) return true;
+    const diff = fileDiff(revision, finding.trackedFile ?? finding.file);
+    if (diff === void 0) return true;
+    const { line } = finding;
+    if (line === void 0 || line <= 0) return diff.isChanged;
+    return diff.ranges.some(({ first, last }) => line >= first && line <= last);
   };
 };
 
@@ -35952,7 +35683,7 @@ var settleAbandonedFix = (session, {
 };
 
 // src/audit/neighbours.ts
-import path52 from "node:path";
+import path49 from "node:path";
 var listingSchema = external_exports.looseObject({ neighbours: external_exports.array(external_exports.unknown()) });
 var neighboursListSchema = listingSchema.extend({ truncated: external_exports.boolean() });
 var NEIGHBOURS_TIMEOUT_SECONDS = 120;
@@ -35992,8 +35723,8 @@ var listNeighbours = async (context, range, {
   stage: stage2 = "Prose neighbours",
   step
 }) => {
-  const file2 = path52.join(context.auditFolder, `${step}-neighbours.json`);
-  const lister = path52.join(
+  const file2 = path49.join(context.auditFolder, `${step}-neighbours.json`);
+  const lister = path49.join(
     context.machineryRoot,
     ".gaia/scripts/prose-neighbours.mjs"
   );
@@ -36043,7 +35774,7 @@ var fixerNeighbours = async (context, round) => {
       parseJson(effects.readFile(neighboursFile) ?? "")
     );
     if (!listing.success) return "";
-    const file2 = path52.join(auditFolder, `${step}-neighbours.json`);
+    const file2 = path49.join(auditFolder, `${step}-neighbours.json`);
     effects.writeFile(file2, keptListing(listing.data, keeps));
     return file2;
   }
@@ -36417,9 +36148,9 @@ var settleConflicts = async (context, conflicts, {
 };
 
 // src/audit/pr-review.ts
-import path53 from "node:path";
+import path50 from "node:path";
 var ATTEMPTS = 2;
-var script = (context, name) => path53.join(context.machineryRoot, ".gaia/scripts", name);
+var script = (context, name) => path50.join(context.machineryRoot, ".gaia/scripts", name);
 var narrowToDelta = (context, bundle) => {
   const plan = context.state.tier;
   if (plan === void 0 || plan.tier === "full" || plan.prReviewedHead === void 0 || holdsSecurity(context.state.findings)) {
@@ -36442,26 +36173,26 @@ var narrowToDelta = (context, bundle) => {
   const delta = scope === void 0 ? void 0 : context.effects.readFile(scope.contextFile);
   if (scope === void 0 || delta === void 0) return;
   const head = since.slice(0, 9);
-  const priorFindingsFile = path53.join(bundle, "prior-findings.json");
-  const diffFile = path53.join(bundle, "diff.patch");
+  const priorFindingsFile = path50.join(bundle, "prior-findings.json");
+  const diffFile = path50.join(bundle, "diff.patch");
   context.effects.writeFile(
     priorFindingsFile,
     context.effects.readFile(scope.priorFindingsFile) ?? "[]\n"
   );
   context.effects.writeFile(diffFile, delta);
   context.effects.writeFile(
-    path53.join(bundle, "changed-files.txt"),
+    path50.join(bundle, "changed-files.txt"),
     `${paths.join("\n")}
 `
   );
   context.effects.appendFile(
-    path53.join(bundle, "bundle.md"),
+    path50.join(bundle, "bundle.md"),
     `
 diff.patch and changed-files.txt start at ${head}, not at the merge base above.
 `
   );
   context.effects.appendFile(
-    path53.join(bundle, "spec.md"),
+    path50.join(bundle, "spec.md"),
     `
 
 This review covers only the changes since ${head}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.
@@ -36475,7 +36206,7 @@ This review covers only the changes since ${head}: an earlier run reviewed the p
 };
 var DESIGN_CHOICES_COPY = "design-choices.md";
 var buildBundle = (context, directory) => {
-  const bundle = path53.join(directory, "bundle");
+  const bundle = path50.join(directory, "bundle");
   const built = context.effects.run("bash", [
     script(context, "pr-review-bundle.sh"),
     "--root",
@@ -36497,9 +36228,9 @@ var buildBundle = (context, directory) => {
     );
   }
   const brief = context.effects.readFile(context.briefFile) ?? "";
-  context.effects.writeFile(path53.join(bundle, "spec.md"), brief);
+  context.effects.writeFile(path50.join(bundle, "spec.md"), brief);
   context.effects.writeFile(
-    path53.join(bundle, DESIGN_CHOICES_COPY),
+    path50.join(bundle, DESIGN_CHOICES_COPY),
     context.designChoicesFile === void 0 ? "" : context.effects.readFile(context.designChoicesFile) ?? ""
   );
   const recheck = narrowToDelta(context, bundle);
@@ -36517,14 +36248,14 @@ var guard = (context, args) => {
 };
 var ownCallFiles = (context, step) => [
   ...["prompt.txt", "out.json", "stderr.txt"].map(
-    (suffix) => path53.join(context.auditFolder, "calls", `${step}.${suffix}`)
+    (suffix) => path50.join(context.auditFolder, "calls", `${step}.${suffix}`)
   ),
-  path53.join(context.auditFolder, "events.jsonl")
+  path50.join(context.auditFolder, "events.jsonl")
 ];
 var attemptReview = async (context, paths, attempt) => {
-  const before = path53.join(paths.directory, `guard-before-${attempt}.json`);
-  const after = path53.join(paths.directory, `guard-after-${attempt}.json`);
-  const output2 = path53.join(paths.directory, "pr-review.json");
+  const before = path50.join(paths.directory, `guard-before-${attempt}.json`);
+  const after = path50.join(paths.directory, `guard-after-${attempt}.json`);
+  const output2 = path50.join(paths.directory, "pr-review.json");
   const step = `pr-review-${attempt}`;
   const snapshot = guard(context, [
     "snapshot",
@@ -36558,7 +36289,7 @@ var attemptReview = async (context, paths, attempt) => {
         OUTPUT: output2,
         SCRATCH: paths.scratch
       }),
-      ...minorLimits(context, path53.join(paths.bundle, DESIGN_CHOICES_COPY)),
+      ...minorLimits(context, path50.join(paths.bundle, DESIGN_CHOICES_COPY)),
       ...paths.recheck === void 0 ? [] : [paths.recheck]
     ].join("\n"),
     shape: "agentWrite",
@@ -36619,7 +36350,7 @@ var runPrReview = async (context) => {
 };
 
 // src/audit/prose-check.ts
-import path54 from "node:path";
+import path51 from "node:path";
 var proseOutputSchema = external_exports.object({
   findings: external_exports.array(
     external_exports.object({
@@ -36678,7 +36409,7 @@ var writeNeighbours = async (context, range, step) => {
   return listed.file;
 };
 var check2 = async (context, range, step) => {
-  const prompt = path54.join(
+  const prompt = path51.join(
     context.machineryRoot,
     ".gaia/audit/prompts/prose-check.md"
   );
@@ -36803,7 +36534,7 @@ var runProseCheck = async (context, since, steps = proseCheckSteps) => {
 };
 
 // src/audit/route.ts
-import path55 from "node:path";
+import path52 from "node:path";
 var ROUTER_SCRIPT = ".gaia/scripts/audit-light-route.sh";
 var CLASSIFIER_NOT_LIGHT = "full";
 var WEB_APP_PREFIX = "apps/web/";
@@ -36814,7 +36545,7 @@ var specialist = (reason) => ({
 var routeAudit = (context) => {
   const { base, effects, machineryRoot, root } = context;
   const routed = effects.run("bash", [
-    path55.join(machineryRoot, ROUTER_SCRIPT),
+    path52.join(machineryRoot, ROUTER_SCRIPT),
     "--root",
     root,
     "--first-dispatch",
@@ -36853,7 +36584,7 @@ var routeAudit = (context) => {
 };
 
 // src/audit/worthiness.ts
-import path56 from "node:path";
+import path53 from "node:path";
 var QUIET_ROUTES = /* @__PURE__ */ new Set(["evaluate", "keep", "settled"]);
 var isRouteElement = (value) => {
   if (value === null || typeof value !== "object") return false;
@@ -36868,7 +36599,7 @@ var parseRoutes = (text) => {
     return void 0;
   }
 };
-var stepScript = (context) => path56.join(context.machineryRoot, ".gaia/scripts/worthiness-step.sh");
+var stepScript = (context) => path53.join(context.machineryRoot, ".gaia/scripts/worthiness-step.sh");
 var runStep = (context, verb, args) => context.effects.run("bash", [stepScript(context), verb, ...args]);
 var routeOnce = (context) => {
   const routed = runStep(context, "route", [
@@ -36892,9 +36623,9 @@ var routeOnce = (context) => {
 };
 var evaluate = async (context, elements) => {
   const toEvaluate = elements.filter(({ route }) => route === "evaluate");
-  const folder = path56.join(context.auditFolder, "worthiness");
-  const routeFile = path56.join(folder, "route.json");
-  const verdictFile = path56.join(folder, "verdicts.json");
+  const folder = path53.join(context.auditFolder, "worthiness");
+  const routeFile = path53.join(folder, "route.json");
+  const verdictFile = path53.join(folder, "verdicts.json");
   context.effects.mkdir(folder);
   context.effects.writeFile(routeFile, JSON.stringify(elements));
   const before = snapshotTree(context.effects, context.root, "no");
@@ -37003,85 +36734,83 @@ var flowSteps = {
   waitForCi
 };
 
-// src/audit/re-raised-minors.ts
-var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
-var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
-  (note) => isAbandonedFixNote(note) || isFixerNote(note)
-));
-var isRaiseTaken = (context, { prior, raised }) => {
-  if (isCriticalOrMajor(raised)) return raised.outcome === "open";
-  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
-    return false;
-  }
-  if (context.loop !== void 0) return !isFixableMinor(context, prior);
-  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
-};
-var foldOne = (context, { prior, raised }) => {
-  const isDeferred = prior.outcome === "deferred";
-  if (isRaiseTaken(context, { prior, raised })) {
-    const fixerNotes = prior.notes.filter(isFixerNote);
-    if (context.loop === void 0 && fixerNotes.length > 0) {
-      raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
-    }
-    raised.notes.push(
-      `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
-    );
-    return prior;
-  }
-  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
-    settleDeferredAgain(prior);
-  }
-  prior.notes.push(`raised again as ${raised.id}`);
-  if (isCriticalOrMajor(raised)) {
-    prior.isSibling = true;
-    if (severities.indexOf(raised.severity) < severities.indexOf(prior.severity)) {
-      prior.severity = raised.severity;
-    }
-  }
-  if (prior.failureScenario === "") {
-    prior.failureScenario = raised.failureScenario;
-  }
-  if (prior.category === "defect" && raised.category !== "") {
-    prior.category = raised.category;
-  }
-  return raised;
-};
-var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
-var foldReRaised = (context, found, carried) => {
-  const folded = /* @__PURE__ */ new Set();
-  const raises = found.filter(
-    (raised) => (context.loop === void 0 || !isCriticalOrMajor(raised)) && !raised.isSecurity && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && !carried.includes(raised)
-  );
-  for (const raised of raises) {
-    const prior = carried.find(
-      (entry) => isFoldable(context, entry) && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
-        since: entry.raisedAt,
-        to: raised.raisedAt ?? ""
-      })
-    );
-    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
-  }
-  return folded;
-};
-var dropReRaised = (context, found, carried) => {
-  const folded = foldReRaised(context, found, carried);
-  const isKept = (finding) => !folded.has(finding);
-  context.state.findings = context.state.findings.filter(isKept);
-  return isKept;
-};
-var foldTriedMinors = (context, found) => {
-  if (context.loop !== void 0) return found;
-  const { state } = context;
-  const tried = state.findings.filter(
-    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
-  );
-  return found.filter(
-    dropReRaised(
-      context,
-      found.filter((finding) => !isCriticalOrMajor(finding)),
-      tried
+// src/audit/parked-minors.ts
+import path54 from "node:path";
+var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
+var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
+var REFIXED = ["open", "polish", "recorded"];
+var parkedRecord = (context) => {
+  const parsed = auditRecordSchema.safeParse(
+    parseJson(
+      context.effects.readFile(
+        path54.join(
+          recordDirectory(context.mainRoot),
+          `record-${context.preAuditHead}.json`
+        )
+      ) ?? ""
     )
   );
+  return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
+};
+var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => {
+  const outcome = prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome;
+  return {
+    ...carriedFields(prior),
+    category: prior.category ?? "defect",
+    failureScenario: prior.failure_scenario ?? "",
+    notes: carriedNotes(prior, from),
+    outcome,
+    ...keptQuestion(prior, { outcome })
+  };
+};
+var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
+var isSameLeftover = (entry) => (other) => other.class === entry.class && other.path === entry.path && other.line === entry.line && other.summary === entry.summary;
+var withRestoredLeftovers = async (state, recorded, stages) => {
+  const restored = /* @__PURE__ */ new Set();
+  for (const entry of recorded) {
+    if (!state.leftovers.some(isSameLeftover(entry))) {
+      restored.add(entry);
+      state.leftovers.push(entry);
+    }
+  }
+  try {
+    await stages();
+  } finally {
+    const own2 = state.leftovers.filter((entry) => !restored.has(entry));
+    state.leftovers = state.leftovers.filter(
+      (entry) => !restored.has(entry) || !own2.some(isSameLeftover(entry))
+    );
+  }
+};
+var parkedRoute = (context) => parkedRecord(context)?.route;
+var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ?? []).filter(
+  (prior) => prior.id !== void 0 && prior.file === PR_BODY_FILE
+).map((prior) => {
+  const finding = asFinding(prior, true);
+  return finding.outcome === "open" ? { ...finding, outcome: "recorded" } : finding;
+});
+var parkedMinors = (context, { isOutcomeKept = false } = {}) => (parkedRecord(context)?.findings ?? []).filter(isCarriedMinor).map((prior) => asFinding(prior, isOutcomeKept));
+var parkedRecordedMajors = (context, accepts) => {
+  const settling = settlingAccepts(accepts);
+  return (parkedRecord(context)?.findings ?? []).filter(isOnCode).filter(
+    (prior) => isCriticalOrMajor(prior) && (prior.outcome === "recorded" || prior.outcome === "polish")
+  ).map((prior) => asFinding(prior, true)).filter((finding) => !isAcceptedFinding(settling, finding));
+};
+var standingPriorFindings = (priors, held) => priors.filter(isOnCode).filter(
+  (prior) => prior.outcome !== void 0 && LEFT_STANDING.includes(prior.outcome) && !held.some(({ id }) => id === prior.id)
+).map((prior) => asFinding(prior, true, "the earlier run"));
+var isKeptDeferred = (accepts) => {
+  const settling = settlingAccepts(accepts);
+  return (finding) => finding.outcome === "deferred" && !isAcceptedFinding(settling, finding);
+};
+var parkedStanding = (context) => {
+  const isKept = isKeptDeferred(context.state);
+  return [
+    ...parkedMinors(context, { isOutcomeKept: true }).filter((finding) => finding.outcome !== "deferred" || isKept(finding)).map(
+      (finding) => finding.outcome === "open" && !isFixableMinor(context, finding) ? { ...finding, outcome: "recorded" } : finding
+    ),
+    ...parkedRecordedMajors(context, context.state)
+  ];
 };
 
 // src/audit/scoped-review.ts
@@ -37285,6 +37014,7 @@ var judgeStanding = async (flow, why, raisedIn) => {
         finding.outcome = "refuted";
         const reason = firstSentence(ruling.reasoning);
         finding.refutation = { by: "Judge", reason };
+        restoreReplaced(context, finding);
       } else {
         await followRedirect(
           flow,
@@ -37295,76 +37025,6 @@ var judgeStanding = async (flow, why, raisedIn) => {
     }
   }
   if (isParkHeld !== true) parkOnDiscardedTest(context);
-};
-
-// src/audit/parked-minors.ts
-import path57 from "node:path";
-var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
-var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
-var REFIXED = ["open", "polish", "recorded"];
-var parkedRecord = (context) => {
-  const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      context.effects.readFile(
-        path57.join(
-          recordDirectory(context.mainRoot),
-          `record-${context.preAuditHead}.json`
-        )
-      ) ?? ""
-    )
-  );
-  return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
-};
-var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => {
-  const outcome = prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome;
-  return {
-    ...carriedFields(prior),
-    category: prior.category ?? "defect",
-    failureScenario: prior.failure_scenario ?? "",
-    notes: carriedNotes(prior, from),
-    outcome,
-    ...keptQuestion(prior, { outcome })
-  };
-};
-var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
-var restoreLeftovers = ({ leftovers }, recorded) => {
-  leftovers.push(
-    ...recorded.filter(
-      (entry) => !leftovers.some(
-        (own2) => own2.class === entry.class && own2.path === entry.path && own2.line === entry.line && own2.summary === entry.summary
-      )
-    )
-  );
-};
-var parkedRoute = (context) => parkedRecord(context)?.route;
-var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ?? []).filter(
-  (prior) => prior.id !== void 0 && prior.file === PR_BODY_FILE
-).map((prior) => {
-  const finding = asFinding(prior, true);
-  return finding.outcome === "open" ? { ...finding, outcome: "recorded" } : finding;
-});
-var parkedMinors = (context, { isOutcomeKept = false } = {}) => (parkedRecord(context)?.findings ?? []).filter(isCarriedMinor).map((prior) => asFinding(prior, isOutcomeKept));
-var parkedRecordedMajors = (context, accepts) => {
-  const settling = settlingAccepts(accepts);
-  return (parkedRecord(context)?.findings ?? []).filter(isOnCode).filter(
-    (prior) => isCriticalOrMajor(prior) && (prior.outcome === "recorded" || prior.outcome === "polish")
-  ).map((prior) => asFinding(prior, true)).filter((finding) => !isAcceptedFinding(settling, finding));
-};
-var standingPriorFindings = (priors, held) => priors.filter(isOnCode).filter(
-  (prior) => prior.outcome !== void 0 && LEFT_STANDING.includes(prior.outcome) && !held.some(({ id }) => id === prior.id)
-).map((prior) => asFinding(prior, true, "the earlier run"));
-var isKeptDeferred = (accepts) => {
-  const settling = settlingAccepts(accepts);
-  return (finding) => finding.outcome === "deferred" && !isAcceptedFinding(settling, finding);
-};
-var parkedStanding = (context) => {
-  const isKept = isKeptDeferred(context.state);
-  return [
-    ...parkedMinors(context, { isOutcomeKept: true }).filter((finding) => finding.outcome !== "deferred" || isKept(finding)).map(
-      (finding) => finding.outcome === "open" && !isFixableMinor(context, finding) ? { ...finding, outcome: "recorded" } : finding
-    ),
-    ...parkedRecordedMajors(context, context.state)
-  ];
 };
 
 // src/audit/run.ts
@@ -37431,14 +37091,28 @@ var prReviewPath = async (flow, carried = []) => {
     context,
     async () => steps.runPrReview(context)
   );
-  recordUnchangedSiblings(context, reviewed.unchallenged);
-  const isKept = dropReRaised(context, reviewed.found, carried);
-  const found = reviewed.found.filter(isKept);
-  const unchallenged = reviewed.unchallenged.filter(isKept);
-  for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
+  const severe = reviewed.found.filter(isCriticalOrMajor);
+  const isMinorKept = dropReRaised(
+    context,
+    reviewed.found.filter((finding) => !severe.includes(finding)),
+    carried
+  );
+  for (const finding of reviewed.found.filter(
+    (entry) => entry.file === PR_BODY_FILE
+  )) {
     finding.outcome = "recorded";
   }
-  await challenge(flow, openFindings(unchallenged));
+  await challenge(
+    flow,
+    openFindings(reviewed.unchallenged.filter(isMinorKept))
+  );
+  const isSevereKept = dropChallenged(
+    context,
+    severe,
+    carried.filter(isMinorKept)
+  );
+  const isKept = (finding) => isMinorKept(finding) && isSevereKept(finding);
+  const found = reviewed.found.filter(isKept);
   const minors = authoredOpenMinors(context, [
     .../* @__PURE__ */ new Set([
       ...found,
@@ -37521,27 +37195,6 @@ var finishFlow = async (flow) => {
   await ciPath(flow);
   settleLeftovers(context);
 };
-var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
-  const flow = { context, heldOut: [], steps };
-  context.state.route = "specialist";
-  context.state.routeReason = "a person accepted every finding the last park stopped on; the stages it cut short run now";
-  logEvent(context, { kind: "route", route: "specialist" });
-  const { state } = context;
-  const carried = parkedStanding(context);
-  const described = parkedDescriptionFindings(context);
-  state.findings.push(...carried, ...described);
-  try {
-    await prReviewPath(flow, carried);
-    await finishFlow(flow);
-  } finally {
-    restoreLeftovers(state, parkedLeftovers(context));
-    state.findings = state.findings.filter(
-      (finding) => !described.includes(finding) || !state.findings.some(
-        (raised) => !described.includes(raised) && raised.file === PR_BODY_FILE && raised.summary === finding.summary
-      )
-    );
-  }
-};
 var specialistRounds = async (flow, findings) => {
   const { context } = flow;
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
@@ -37575,6 +37228,411 @@ var runFlow = async (context, steps = flowSteps) => {
     await specialistRounds(flow, [.../* @__PURE__ */ new Set([...findings, ...untried])]);
   }
   await finishFlow(flow);
+};
+
+// src/audit/accepted-park-stages.ts
+var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
+  const flow = { context, heldOut: [], steps };
+  context.state.route = "specialist";
+  context.state.routeReason = "a person accepted every finding the last park stopped on; the stages it cut short run now";
+  logEvent(context, { kind: "route", route: "specialist" });
+  const { state } = context;
+  const carried = parkedStanding(context);
+  const described = parkedDescriptionFindings(context);
+  state.findings.push(...carried, ...described);
+  try {
+    await withRestoredLeftovers(state, parkedLeftovers(context), async () => {
+      await prReviewPath(flow, carried);
+      await finishFlow(flow);
+    });
+  } finally {
+    state.findings = state.findings.filter(
+      (finding) => !described.includes(finding) || !state.findings.some(
+        (raised) => !described.includes(raised) && raised.file === PR_BODY_FILE && raised.summary === finding.summary
+      )
+    );
+  }
+};
+
+// src/audit/brief.ts
+import path57 from "node:path";
+
+// src/audit/brief-sources.ts
+import path55 from "node:path";
+
+// src/audit/closing-issues.ts
+var WRITE_PERMISSIONS = /* @__PURE__ */ new Set(["admin", "write"]);
+var LOGIN_PATTERN = /^[\w-]+$/;
+var closingReferenceSchema = external_exports.object({
+  number: external_exports.number(),
+  repository: external_exports.object({ name: external_exports.string(), owner: external_exports.object({ login: external_exports.string() }) }).optional()
+});
+var issueSchema = external_exports.object({
+  body: external_exports.string().nullable(),
+  title: external_exports.string(),
+  user: external_exports.object({ login: external_exports.string() }).nullable()
+});
+var canWrite = (effects, root, login) => {
+  if (login === void 0 || !LOGIN_PATTERN.test(login)) return false;
+  const permission = effects.run(
+    "gh",
+    [
+      "api",
+      `repos/{owner}/{repo}/collaborators/${login}/permission`,
+      "--jq",
+      ".permission"
+    ],
+    { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+  );
+  return permission.exitCode === 0 && WRITE_PERMISSIONS.has(permission.stdout.trim());
+};
+var thisRepository = (effects, root) => {
+  const read = effects.run(
+    "gh",
+    ["api", "repos/{owner}/{repo}", "--jq", ".full_name"],
+    { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+  );
+  return read.exitCode === 0 ? read.stdout.trim().toLowerCase() : "";
+};
+var readClosingIssues = (effects, root, references) => {
+  if (references.length === 0) return { issues: [], leftOut: [] };
+  const repository = thisRepository(effects, root);
+  const leftOut = [];
+  const issues = references.flatMap(({ number: number4, repository: owning }) => {
+    const owningName = owning === void 0 ? "" : `${owning.owner.login}/${owning.name}`.toLowerCase();
+    if (repository === "" || owningName !== repository) {
+      leftOut.push(
+        owningName === "" ? `#${number4}` : `${owningName}#${number4}`
+      );
+      return [];
+    }
+    const issue2 = effects.run(
+      "gh",
+      ["api", `repos/{owner}/{repo}/issues/${number4}`],
+      { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+    );
+    if (issue2.exitCode !== 0) {
+      leftOut.push(`#${number4}`);
+      return [];
+    }
+    const { body, title, user } = issueSchema.parse(JSON.parse(issue2.stdout));
+    return [
+      {
+        body: body ?? "",
+        isRequirementSource: canWrite(effects, root, user?.login),
+        number: number4,
+        title
+      }
+    ];
+  });
+  return { issues, leftOut };
+};
+
+// src/audit/brief-sources.ts
+var captureRowSchema = external_exports.looseObject({
+  answer: external_exports.unknown().optional(),
+  kind: external_exports.literal(captureKinds),
+  notes: external_exports.string().optional(),
+  question: external_exports.string().optional(),
+  text: external_exports.string().optional(),
+  ts: external_exports.string()
+});
+var captureRow = (row) => {
+  if (row.kind !== "answer") {
+    return { kind: row.kind, text: row.text ?? "", ts: row.ts };
+  }
+  const answer = row.answer === void 0 || typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
+  const written = [answer, row.notes].filter((text) => text !== void 0);
+  const userTexts = written.length === 0 ? [row.text ?? ""] : written;
+  const lines2 = [
+    `Question: ${row.question ?? ""}`,
+    ...answer === void 0 ? [] : [`Answer: ${answer}`],
+    ...row.notes === void 0 ? [] : [`Notes: ${row.notes}`],
+    ...written.length === 0 && row.text !== void 0 ? [row.text] : []
+  ];
+  return { kind: row.kind, text: lines2.join("\n"), ts: row.ts, userTexts };
+};
+var readCaptureRows = (effects, mainRoot, runFolder) => {
+  const sessionIds = (effects.readFile(path55.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
+  const sessions = new Set(sessionIds);
+  const rows = [];
+  for (const sessionId of sessions) {
+    const file2 = path55.join(
+      mainRoot,
+      ".gaia/local/captures",
+      `${sessionId}.jsonl`
+    );
+    for (const line of (effects.readFile(file2) ?? "").split("\n")) {
+      const row = captureRowSchema.safeParse(parseJson(line));
+      if (row.success) rows.push(captureRow(row.data));
+    }
+  }
+  const ordered = rows.toSorted((a, b) => a.ts.localeCompare(b.ts));
+  const seenPrompts = /* @__PURE__ */ new Set();
+  const deduplicated = ordered.filter((row) => {
+    if (row.kind !== "prompt") return true;
+    if (seenPrompts.has(row.text)) return false;
+    seenPrompts.add(row.text);
+    return true;
+  });
+  return { rows: deduplicated, sessions: sessions.size };
+};
+var GAIA_SPAN_PATTERN = /<!-- ?(gaia[:-][\w:-]*?):start ?-->[\s\S]*?<!-- ?\1:end ?-->/g;
+var GAIA_COMMENT_PATTERN = /<!-- ?gaia[:-][^>]*-->/g;
+var stripGaiaSpans = (body) => body.replaceAll(GAIA_SPAN_PATTERN, "").replaceAll(GAIA_COMMENT_PATTERN, "").trim();
+var readPullRequest = (effects, root, pr) => {
+  const view = effects.run(
+    "gh",
+    ["pr", "view", String(pr), "--json", "body,closingIssuesReferences"],
+    { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+  );
+  if (view.exitCode !== 0) {
+    throw new Error(`gh pr view ${pr} failed: ${view.stderr.trim()}`);
+  }
+  const parsed = external_exports.object({
+    body: external_exports.string().nullable(),
+    closingIssuesReferences: external_exports.array(closingReferenceSchema)
+  }).parse(JSON.parse(view.stdout));
+  const { issues, leftOut } = readClosingIssues(
+    effects,
+    root,
+    parsed.closingIssuesReferences
+  );
+  return { description: stripGaiaSpans(parsed.body ?? ""), issues, leftOut };
+};
+
+// src/audit/redact-secrets.ts
+import path56 from "node:path";
+var SECRET_HOOK_TIMEOUT_SECONDS = 30;
+var REDACTED = "[redacted: held a secret]";
+var UNCHECKED_REDACTED = "[redacted: not checked for a secret]";
+var markerOf = (check3) => check3 === "secret" ? REDACTED : UNCHECKED_REDACTED;
+var redactOne = async (requirement, check3, onQuoteRedacted) => {
+  const { id, quote, text } = requirement;
+  const joined = await check3(quote === void 0 ? text : `${text}
+${quote}`);
+  if (joined === "safe") return requirement;
+  const textCheck = await check3(text);
+  const quoteCheck = quote === void 0 ? "safe" : await check3(quote);
+  const isNeitherFlagged = textCheck === "safe" && quoteCheck === "safe";
+  const textReason = isNeitherFlagged ? joined : textCheck;
+  const quoteReason = isNeitherFlagged ? joined : quoteCheck;
+  if (quote !== void 0 && quoteReason !== "safe") {
+    onQuoteRedacted?.(
+      id,
+      quoteReason === "secret" ? "quote held a secret" : "quote not checked for a secret"
+    );
+  }
+  return {
+    ...requirement,
+    ...textReason !== "safe" && { text: markerOf(textReason) },
+    ...quote !== void 0 && quoteReason !== "safe" && { quote: markerOf(quoteReason) }
+  };
+};
+var redactSecrets = async (effects, {
+  machineryRoot,
+  onQuoteRedacted,
+  root
+}, requirements) => {
+  const hook = path56.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
+  const state = { hasTimedOut: false };
+  const check3 = async (content) => {
+    if (state.hasTimedOut) return "unchecked";
+    const payload = JSON.stringify({
+      tool_input: { content, file_path: "brief.md" },
+      tool_name: "Write"
+    });
+    const checked = await effects.runAsync("bash", [hook], {
+      cwd: root,
+      input: payload,
+      timeoutSeconds: SECRET_HOOK_TIMEOUT_SECONDS
+    });
+    if (checked.exitCode === TIMED_OUT_EXIT2) state.hasTimedOut = true;
+    if (checked.exitCode !== 0) return "unchecked";
+    return checked.stdout.includes('"deny"') ? "secret" : "safe";
+  };
+  const redacted = [];
+  for (const requirement of requirements) {
+    redacted.push(await redactOne(requirement, check3, onQuoteRedacted));
+  }
+  return redacted;
+};
+
+// src/audit/brief.ts
+var DistillationStop = class extends AuditStop {
+  constructor(message) {
+    super("parked", message);
+  }
+};
+var NO_REQUIREMENTS_LINE = "No requirements were recorded for this change.";
+var quotedRequirementSchema = requirementSchema.extend({ quote: external_exports.string() });
+var distilledSchema = external_exports.object({
+  /** The input's last line, echoed back: catches a distiller that stopped early. */
+  endMarker: external_exports.string(),
+  /** Every read check in the input, echoed back: catches a skipped Read page. */
+  readChecks: external_exports.array(external_exports.string()).optional(),
+  requirements: external_exports.array(quotedRequirementSchema.partial({ quote: true }))
+});
+var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(
+  distilledSchema.required({ readChecks: true }).extend({
+    requirements: external_exports.array(quotedRequirementSchema)
+  })
+);
+var requirementLine = ({
+  id,
+  quote,
+  source,
+  text
+}) => {
+  const head = `- ${oneLine(id)} (${oneLine(source)}): ${oneLine(text)}`;
+  return quote === void 0 ? head : `${head}
+  Quote: "${oneLine(quote)}"`;
+};
+var quoteNote = (requirements) => requirements.some(({ quote }) => quote !== void 0) ? "Each `Quote:` line holds the words of the requirement's source it rests on; a requirement binds only as far as its quote supports it.\n\n" : "";
+var renderBrief = (requirements, rulings) => {
+  const listed = requirements.length === 0 ? `# Requirements
+
+${NO_REQUIREMENTS_LINE}
+` : `# Requirements
+
+${quoteNote(requirements)}${requirements.map(requirementLine).join("\n")}
+`;
+  return rulings.length === 0 ? listed : `${listed}
+# Rulings by a person
+
+${rulings.join("\n")}
+`;
+};
+var provesRead = (proof, reply) => {
+  if (proof.marker !== void 0 && reply.endMarker.trim() !== proof.marker) {
+    return false;
+  }
+  if (proof.readChecks === void 0) return true;
+  const echoed = new Set((reply.readChecks ?? []).map((check3) => check3.trim()));
+  return proof.readChecks.every((check3) => echoed.has(check3));
+};
+var distill = async (call, prompt, proof) => {
+  const attempt = async (step, label) => {
+    const result = await call({
+      jsonSchema: DISTILLER_OUTPUT_SCHEMA,
+      kind: "distiller",
+      label,
+      model: "sonnet",
+      prompt,
+      shape: "readOnly",
+      step
+    });
+    if (result.isRateLimited) {
+      throw new AuditStop("interrupted", "the distiller hit a rate limit");
+    }
+    const parsed = distilledSchema.safeParse(result.structured);
+    if (!result.isOk || !parsed.success) return { kind: "invalid" };
+    return provesRead(proof, parsed.data) ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
+  };
+  const first = await attempt("distiller-1", "Brief");
+  const final = first.kind === "ok" ? first : await attempt("distiller-2", "Brief (retry)");
+  if (final.kind === "ok") return final.requirements;
+  throw new DistillationStop(
+    final.kind === "unread" ? "the requirement distiller did not read its whole input" : "the distiller returned no requirement list twice"
+  );
+};
+var buildBrief = async (input2, call) => {
+  const {
+    auditFolder,
+    effects,
+    machineryRoot,
+    mainRoot,
+    pr,
+    root,
+    rulings = [],
+    runFolder
+  } = input2;
+  const { rows, sessions } = readCaptureRows(effects, mainRoot, runFolder);
+  const { context, dropped, kept } = fitDistillerInput(
+    rows,
+    readPullRequest(effects, root, pr)
+  );
+  const sources = {
+    captureRows: kept.length,
+    contextOnlyIssues: context.issues.filter((issue2) => !issue2.isRequirementSource).map((issue2) => issue2.number),
+    droppedRows: dropped,
+    issues: context.issues.filter((issue2) => issue2.isRequirementSource).map((issue2) => issue2.number),
+    leftOutIssues: context.leftOut,
+    sessions,
+    usedPrDescription: context.description !== ""
+  };
+  const briefFile = path57.join(auditFolder, "brief.md");
+  const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
+  let requirements = [];
+  if (hasSource) {
+    const inputFile = path57.join(auditFolder, "distiller-input.md");
+    const template = effects.readFile(
+      path57.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
+    );
+    if (template === void 0) {
+      throw new Error("cannot read .gaia/audit/prompts/distiller.md");
+    }
+    const distillerInput = renderDistillerInput(kept, context, dropped);
+    effects.writeFile(inputFile, distillerInput.text);
+    const distilled = await distill(
+      call,
+      template.replaceAll("{{INPUT_FILE}}", inputFile),
+      // The prompt comes from the merge base, and one that never asks for
+      // the marker or the read checks would have the distiller guess them.
+      {
+        marker: template.includes("endMarker") ? distillerInput.marker : void 0,
+        readChecks: template.includes("readChecks") ? distillerInput.readChecks : void 0
+      }
+    );
+    const trusted = withoutContextOnlySources(distilled, context, kept);
+    sources.contextOnlyDropped = distilled.length - trusted.length;
+    let quoted2 = trusted.map(
+      ({ quote: _unchecked, ...rest }) => rest
+    );
+    if (template.includes("`quote`")) {
+      const checked = withQuotedSources(trusted, {
+        context,
+        readRepositoryFile: trackedFileReader(effects, root),
+        rows: kept
+      });
+      quoted2 = checked.kept;
+      sources.quoteDropped = checked.dropped;
+    }
+    const redacted = [];
+    requirements = await redactSecrets(
+      effects,
+      {
+        machineryRoot,
+        onQuoteRedacted: (id, reason) => redacted.push({ id, reason }),
+        root
+      },
+      quoted2
+    );
+    if (sources.quoteDropped !== void 0) {
+      requirements = requirements.filter(
+        ({ quote }) => quote !== REDACTED && quote !== UNCHECKED_REDACTED
+      );
+      sources.quoteDropped = [...sources.quoteDropped, ...redacted];
+    }
+  }
+  effects.writeFile(briefFile, renderBrief(requirements, rulings));
+  const writeSection = (name, heading) => {
+    const file2 = path57.join(auditFolder, name);
+    const section = bodySection(context.description, heading);
+    effects.writeFile(file2, section === "" ? "" : `${section}
+`);
+    return file2;
+  };
+  return {
+    approvedFile: writeSection("approved.md", APPROVED_WORDING_HEADING),
+    briefFile,
+    designChoicesFile: writeSection(
+      "design-choices.md",
+      DESIGN_CHOICES_HEADING
+    ),
+    requirements,
+    sources
+  };
 };
 
 // src/audit/default-flow.ts
@@ -37947,16 +38005,14 @@ var runProseTier = async (context, steps = flowSteps) => {
   context.state.route = "default";
   context.state.routeReason = plan.reason;
   logEvent(context, { kind: "route", route: "default" });
-  try {
+  await withRestoredLeftovers(context.state, plan.leftovers ?? [], async () => {
     await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
     await proseCheck(flow, "prose", plan.ancestor);
     context.state.reviewedHead = context.preAuditHead;
     await ciPath(flow);
     settleLeftovers(context);
     settleStandingPriors(context, plan.priorFindings);
-  } finally {
-    restoreLeftovers(context.state, plan.leftovers ?? []);
-  }
+  });
 };
 
 // src/audit/run-route.ts

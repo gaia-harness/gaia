@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import path from 'node:path';
 import {numberStopping} from '../accept.js';
+import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import {FixAbandoned} from '../fix-abandoned.js';
 import {routeUnfixable} from '../fix-routing.js';
 import type {FixOutcome} from '../fix.js';
@@ -10,7 +11,6 @@ import type {LoopSteps} from '../loop-flow.js';
 import {AuditStop} from '../model.js';
 import {recordDirectory} from '../record.js';
 import type {AuditRecord} from '../record.js';
-import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';

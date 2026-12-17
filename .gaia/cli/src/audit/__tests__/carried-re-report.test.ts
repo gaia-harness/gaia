@@ -1,4 +1,5 @@
 import {expect, test} from 'vitest';
+import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import {authoredLines} from '../authored-lines.js';
 import {applyChallengerReply} from '../challenge.js';
 import {
@@ -15,7 +16,6 @@ import {leftStandingTag} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
 import {heldRunFindings, recheckFindings} from '../review-scope.js';
 import {addFindings, runReview} from '../review.js';
-import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {summary as auditSummary} from './comment-fixtures.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -223,6 +223,23 @@ test.each(['open', 'fixed'] as const)(
     expect(context.state.findings[0]?.unsettled).toBeUndefined();
   }
 );
+
+test("a requirement conflict this run's fix did not settle keeps its question when a review re-reports it", () => {
+  const context = carrying('fixed');
+  const conflict = newFinding({
+    challenger: 'requirement-conflict',
+    file: 'src/b.ts',
+    id: 'review#5',
+    outcome: 'fixed',
+    question: 'may old records be dropped?',
+  });
+
+  context.state.findings.push(conflict);
+  addFindings(context, 'fix-review-1', [{...RE_REPORT, id: 'review#5'}]);
+
+  expect(conflict.outcome).toBe('open');
+  expect(unsettledQuestion(conflict)).toBe('may old records be dropped?');
+});
 
 const DISPUTE = 'dispute: too costly; brief: BRIEF-SILENT';
 

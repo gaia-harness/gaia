@@ -15,6 +15,7 @@ import {
   readAccepts,
 } from './accept.js';
 import type {Acceptance} from './accept.js';
+import {runStagesAfterAcceptedPark} from './accepted-park-stages.js';
 import {authoredLines} from './authored-lines.js';
 import {buildBrief, DistillationStop} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
@@ -32,7 +33,7 @@ import {
 } from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
 import {runRoute} from './run-route.js';
-import {runFlow, runStagesAfterAcceptedPark} from './run.js';
+import {runFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';

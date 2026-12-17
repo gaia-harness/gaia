@@ -9,6 +9,7 @@ import {pushFix} from './fix-push.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
 import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
+import {restoreReplaced} from './re-raised-minors.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
@@ -242,6 +243,10 @@ const applyEntry = async (
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === 'disputed') {
     await settleDispute(session.context, finding, entry.reason);
+
+    if (finding.outcome === 'disputed') {
+      restoreReplaced(session.context, finding);
+    }
   } else {
     applyCannotFix(session.context, finding, entry);
   }

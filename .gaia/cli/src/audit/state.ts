@@ -127,6 +127,8 @@ export type Finding = {
   raisedAt?: string;
   /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */
   refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
+  /** The carried finding this Critical or Major raise took the place of, until the raise is refuted. */
+  replaced?: Finding;
   severity: Severity;
   /** The step that raised it: a review, the PR review, CI. */
   source: string;

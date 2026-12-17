@@ -3,7 +3,7 @@ import {carriedNotes, thisRunNotes} from './finding-notes.js';
 import {isFixableMinor, isLoopAuthoredMinor} from './minor-rubric.js';
 import {settleDeferredAgain} from './re-report.js';
 import {LEFT_STANDING} from './review-scope.js';
-import type {Finding, FlowContext} from './state.js';
+import type {Finding, FlowContext, Severity} from './state.js';
 import {
   isAbandonedFixNote,
   isCriticalOrMajor,
@@ -38,11 +38,10 @@ const isTriedMinor = (
       (note) => isAbandonedFixNote(note) || isFixerNote(note)
     ));
 
-// Whether `prior` gives way to `raised`: to a Critical or Major raise unless it
-// is recorded as a sibling, and to a Minor one when a fix round takes the raise
-// and will not take `prior`. A Critical or Major `prior` never gives way to a
-// Minor raise. Nor, outside the full loop, does a deferred one or a tried one
-// (`isTriedMinor`).
+// Whether `prior` gives way to `raised`: to a Critical or Major raise still open,
+// and to a Minor one when a fix round takes the raise and will not take `prior`.
+// A Critical or Major `prior` never gives way to a Minor raise. Nor, outside the
+// full loop, does a deferred one or a tried one (`isTriedMinor`).
 const isRaiseTaken = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
@@ -62,45 +61,54 @@ const isRaiseTaken = (
   );
 };
 
-// Settles one raise of `prior` and returns the finding the caller drops. When
-// `isRaiseTaken`, `prior` gives way to the raise, which this run settles; a
-// deferred one the full loop takes is settled again with the raise; any
-// other absorbs the raise and stays the one entry tracking the defect.
-const foldOne = (
-  context: FlowContext,
+const moreSevere = (one: Severity, other: Severity): Severity =>
+  severities.indexOf(one) < severities.indexOf(other) ? one : other;
+
+// `prior` gives way to the raise, which this run settles. A Critical or Major
+// raise takes the more severe of the two severities, unless the challenger
+// lowered it.
+const takeRaise = (
+  {loop}: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
-): Finding => {
-  const isDeferred = prior.outcome === 'deferred';
+): void => {
+  const fixerNotes = prior.notes.filter(isFixerNote);
 
-  if (isRaiseTaken(context, {prior, raised})) {
-    const fixerNotes = prior.notes.filter(isFixerNote);
-
-    if (context.loop === undefined && fixerNotes.length > 0) {
-      raised.notes.unshift(...carriedNotes({notes: fixerNotes}, prior.id));
-    }
-
-    raised.notes.push(
-      `raises again ${prior.id}, ${isDeferred ? 'deferred' : 'left standing'} in an earlier run`
-    );
-
-    return prior;
+  if (loop === undefined && fixerNotes.length > 0) {
+    raised.notes.unshift(...carriedNotes({notes: fixerNotes}, prior.id));
   }
 
-  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
+  raised.notes.push(
+    `raises again ${prior.id}, ${prior.outcome === 'deferred' ? 'deferred' : 'left standing'} in an earlier run`
+  );
+
+  if (!isCriticalOrMajor(raised)) return;
+
+  raised.replaced = prior;
+
+  if (raised.challenger !== 'downgrade') {
+    raised.severity = moreSevere(raised.severity, prior.severity);
+  }
+};
+
+// `prior` absorbs the raise and stays the one entry tracking the defect; a
+// deferred one the full loop takes is settled again with the raise.
+const absorbRaise = (
+  context: FlowContext,
+  {prior, raised}: {prior: Finding; raised: Finding}
+): void => {
+  if (prior.outcome === 'deferred' && isLoopAuthoredMinor(context, prior)) {
     settleDeferredAgain(prior);
   }
 
   prior.notes.push(`raised again as ${raised.id}`);
 
-  // Only a sibling this run leaves alone gets here at Critical or Major.
+  // Only a sibling this run leaves alone gets here at Critical or Major, and it
+  // is recorded: any other outcome of `prior` could park the run at its severity.
   if (isCriticalOrMajor(raised)) {
     prior.isSibling = true;
-
-    if (
-      severities.indexOf(raised.severity) < severities.indexOf(prior.severity)
-    ) {
-      prior.severity = raised.severity;
-    }
+    prior.outcome = 'recorded';
+    delete prior.deferral;
+    prior.severity = moreSevere(raised.severity, prior.severity);
   }
 
   if (prior.failureScenario === '') {
@@ -111,8 +119,22 @@ const foldOne = (
   if (prior.category === 'defect' && raised.category !== '') {
     prior.category = raised.category;
   }
+};
 
-  return raised;
+// Settles one raise of `prior` and returns the finding the caller drops.
+const foldOne = (
+  context: FlowContext,
+  pair: {prior: Finding; raised: Finding}
+): Finding => {
+  if (isRaiseTaken(context, pair)) {
+    takeRaise(context, pair);
+
+    return pair.prior;
+  }
+
+  absorbRaise(context, pair);
+
+  return pair.raised;
 };
 
 // The full loop holds no carried finding that stays left standing as recorded:
@@ -130,9 +152,8 @@ const isFoldable = (
  * each one in `found` that raises a `carried` one again (`isFoldable`), folded
  * into it, or a carried one the raise replaces. A raise is the same file, line
  * and summary, the line counted in text unchanged between the two raises; never
- * a security one, since the carried finding is not security, nor in the full
- * loop a Critical or Major. Any other stays its own entry, the safe side: a
- * second fix entry, never a lost finding.
+ * a security one, since the carried finding is not security. Any other stays
+ * its own entry, the safe side: a second fix entry, never a lost finding.
  */
 const foldReRaised = (
   context: FlowContext,
@@ -142,7 +163,6 @@ const foldReRaised = (
   const folded = new Set<Finding>();
   const raises = found.filter(
     (raised) =>
-      (context.loop === undefined || !isCriticalOrMajor(raised)) &&
       !raised.isSecurity &&
       raised.isFlaggedSecurity !== true &&
       raised.line !== undefined &&
@@ -185,6 +205,38 @@ export const dropReRaised = (
   context.state.findings = context.state.findings.filter(isKept);
 
   return isKept;
+};
+
+/**
+ * `dropReRaised` for the Critical and Major raises in `found`, once challenged,
+ * so a refuted one leaves the carried finding as it was. One the challenger
+ * lowered to Minor folds as a Minor raise does. None folds in the full loop.
+ */
+export const dropChallenged = (
+  context: FlowContext,
+  found: readonly Finding[],
+  carried: readonly Finding[]
+): ((finding: Finding) => boolean) =>
+  dropReRaised(
+    context,
+    context.loop === undefined ?
+      found.filter(
+        ({isSibling, outcome}) =>
+          outcome === 'open' || (outcome === 'recorded' && isSibling === true)
+      )
+    : [],
+    carried
+  );
+
+/** Puts back the carried finding a raise replaced, once the raise is refuted. */
+export const restoreReplaced = (
+  {state}: Pick<FlowContext, 'state'>,
+  raised: Finding
+): void => {
+  if (raised.replaced === undefined) return;
+
+  state.findings.push(raised.replaced);
+  delete raised.replaced;
 };
 
 /**

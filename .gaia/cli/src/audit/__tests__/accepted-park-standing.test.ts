@@ -2,138 +2,25 @@
 import {describe, expect, test} from 'vitest';
 import {renderComment} from '../comment.js';
 import {thisRunNotes} from '../finding-notes.js';
-import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
+import {authoredOpenMinors} from '../minor-rubric.js';
 import {parkedStanding} from '../parked-minors.js';
-import {dropReRaised, foldTriedMinors} from '../re-raised-minors.js';
-import type {AuditRecord, RecordFinding} from '../record.js';
+import {dropChallenged, foldTriedMinors} from '../re-raised-minors.js';
+import type {RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
-import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {isFixerNote} from '../state.js';
-import {RECORD} from './accept-heads-world.js';
+import {
+  NO_FIX,
+  raisedAgain,
+  raiseOver,
+  rerun,
+  STANDING,
+} from './accepted-park-world.js';
 import {summary} from './comment-fixtures.js';
 import {fakeEffects, ok} from './fake-effects.js';
-import {finding, flowContext, withOwnDiscardedTest} from './fix-world.js';
-import {BASE} from './park-accept-world.js';
-import {HEAD} from './publish-world.js';
-
-const NO_FIX: FixOutcome = {
-  after: 'h',
-  before: 'h',
-  heldOut: [],
-  isCommitted: false,
-};
-
-const STANDING: RecordFinding = {
-  file: 'src/a.ts',
-  id: 'review#2',
-  line: 5,
-  outcome: 'recorded',
-  raised_at: HEAD,
-  severity: 'Minor',
-  summary: 'a recorded nit',
-};
-
-const raisedAgain = (file = 'src/own.ts'): Finding =>
-  finding({
-    file,
-    id: 'pr-review#1',
-    line: 5,
-    raisedAt: HEAD,
-    severity: 'Minor',
-    summary: STANDING.summary,
-  });
-
-// The rerun over a park whose record holds `findings`. Lines in src/own.ts are
-// the pull request's own.
-const rerun = async (
-  findings: readonly RecordFinding[],
-  {
-    isUnattendedAutonomy = false,
-    leftovers = [],
-    prReview = [],
-    ...overrides
-  }: Partial<FlowSteps> & {
-    isUnattendedAutonomy?: boolean;
-    leftovers?: NonNullable<AuditRecord['leftovers']>;
-    prReview?: Finding[];
-  } = {}
-): Promise<{context: FlowContext; fixed: string[]}> => {
-  const effects = fakeEffects({onRun: () => ok('')});
-  const context = flowContext(
-    effects,
-    async () => {
-      throw new Error('no model call');
-    },
-    {isUnattendedAutonomy, pr: 12, preAuditHead: HEAD}
-  );
-  const fixed: string[] = [];
-
-  context.isUnacceptedAuthored = unacceptedAuthored(
-    context,
-    ({file}) => file === 'src/own.ts'
-  );
-  effects.files.set(
-    RECORD,
-    JSON.stringify({
-      audit_folder: '/audit',
-      base: BASE,
-      driver: '/main/.gaia/cli/gaia',
-      findings,
-      head: HEAD,
-      leftovers,
-      pr: 12,
-      reason: 'the judge parked review#1',
-      route: 'specialist',
-      route_reason: 'asked for',
-      schema: 1,
-      verdict: 'parked',
-      written_at: '2026-12-09T00:00:00.000Z',
-    })
-  );
-
-  const steps = {
-    challengeFindings: async () => {},
-    repairFinalGate: async () => NO_FIX,
-    runFix: async (_context, _label, targets) => {
-      for (const target of targets) {
-        fixed.push(target.id);
-        target.outcome = 'fixed';
-      }
-
-      return NO_FIX;
-    },
-    runOracles: async () => '',
-    runProseCheck: async () => undefined,
-    runPrReview: async ({state}) => {
-      state.findings.push(...prReview);
-
-      return prReview;
-    },
-    runWorthiness: async () => {},
-    waitForCi: async () => ({kind: 'green'}),
-    ...overrides,
-  } as Partial<FlowSteps> as FlowSteps;
-
-  await runStagesAfterAcceptedPark(context, steps).catch((error: unknown) => {
-    context.state.routeReason = String(error);
-  });
-
-  return {context, fixed};
-};
-
-// The rerun of a park that left `prior`, whose PR review raises that defect
-// again as `raise`.
-const raiseOver = async (
-  prior: Partial<RecordFinding>,
-  raise: Partial<Finding>
-): ReturnType<typeof rerun> =>
-  rerun([{...STANDING, file: 'src/own.ts', ...prior}], {
-    prReview: [{...raisedAgain(), ...raise}],
-  });
+import {flowContext, withOwnDiscardedTest} from './fix-world.js';
 
 // A PR review that raises one Minor through the run's own numbering.
 const raising = (file: string, text: string): Partial<FlowSteps> => ({
@@ -216,6 +103,27 @@ describe('the rerun after a cut-short park’s accepts', () => {
     });
 
     expect(reRaised.state.leftovers).toEqual([worthiness]);
+  });
+
+  test('holds the parked record’s other leftovers while CI runs, so an interrupt there keeps them', async () => {
+    const worthiness = {
+      class: 'worthiness/fix',
+      line: 0,
+      path: '-',
+      summary: 'a worthiness leftover',
+    };
+    const held: unknown[] = [];
+
+    await rerun([], {
+      leftovers: [worthiness],
+      waitForCi: async ({state}) => {
+        held.push(...state.leftovers);
+
+        return {kind: 'green'};
+      },
+    });
+
+    expect(held).toEqual([worthiness]);
   });
 
   test('keeps a PR body finding whose number the PR review would give again, and one entry when it raises the same', async () => {
@@ -322,42 +230,6 @@ describe('the rerun after a cut-short park’s accepts', () => {
     ]);
   });
 
-  test.each([
-    ['a recorded Major', {severity: 'Major'}, {severity: 'Major'}],
-    ['a recorded Major', {severity: 'Major'}, {severity: 'Critical'}],
-    ['a recorded Minor', {}, {severity: 'Major'}],
-    ['an open Minor', {outcome: 'open'}, {severity: 'Major'}],
-  ] as const)(
-    'fixes once %s the PR review raises again: %o, then %o',
-    async (_name, prior, raise) => {
-      const {context, fixed} = await raiseOver(prior, raise);
-
-      expect(fixed).toEqual(['pr-review#1']);
-      expect(context.state.findings.map(({id}) => id)).toEqual(['pr-review#1']);
-      expect(context.state.leftovers).toEqual([]);
-    }
-  );
-
-  test.each([
-    ['Major', 'Major', 'Major'],
-    ['Minor', 'Major', 'Major'],
-    ['Critical', 'Major', 'Critical'],
-  ] as const)(
-    'keeps the one entry for a recorded %s raised again as a %s sibling in an unchanged file, as a %s',
-    async (recorded, raised, kept) => {
-      const {context, fixed} = await raiseOver(
-        {severity: recorded},
-        {isSibling: true, severity: raised}
-      );
-
-      expect(fixed).toEqual([]);
-      expect(context.state.findings).toMatchObject([
-        {id: 'review#2', isSibling: true, outcome: 'recorded', severity: kept},
-      ]);
-      expect(context.state.leftovers).toHaveLength(1);
-    }
-  );
-
   test('never folds a security raise of a recorded Major', async () => {
     const {context} = await raiseOver(
       {severity: 'Major'},
@@ -455,7 +327,7 @@ describe('a Major raised over a Minor already tracked keeps both entries', () =>
       loop: {isAuthored: () => true, isUnacceptedAuthored: () => true},
     });
 
-    dropReRaised(context, [raise], [minor]);
+    dropChallenged(context, [raise], [minor]);
 
     expect(context.state.findings).toEqual([minor, raise]);
   });

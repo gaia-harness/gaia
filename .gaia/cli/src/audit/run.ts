@@ -29,14 +29,12 @@ import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
-import {
-  parkedDescriptionFindings,
-  parkedLeftovers,
-  parkedStanding,
-  restoreLeftovers,
-} from './parked-minors.js';
 import {proseBudget} from './prose-check.js';
-import {dropReRaised, foldTriedMinors} from './re-raised-minors.js';
+import {
+  dropChallenged,
+  dropReRaised,
+  foldTriedMinors,
+} from './re-raised-minors.js';
 import {
   challenge,
   confirmedForRepair,
@@ -174,19 +172,32 @@ export const prReviewPath = async (
     steps.runPrReview(context)
   );
 
-  // Before the fold, which keeps the carried entry over a raise left unfixed.
-  recordUnchangedSiblings(context, reviewed.unchallenged);
+  const severe = reviewed.found.filter(isCriticalOrMajor);
+  const isMinorKept = dropReRaised(
+    context,
+    reviewed.found.filter((finding) => !severe.includes(finding)),
+    carried
+  );
 
-  const isKept = dropReRaised(context, reviewed.found, carried);
-  const found = reviewed.found.filter(isKept);
-  const unchallenged = reviewed.unchallenged.filter(isKept);
-
-  for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
+  for (const finding of reviewed.found.filter(
+    (entry) => entry.file === PR_BODY_FILE
+  )) {
     finding.outcome = 'recorded';
   }
 
-  await challenge(flow, openFindings(unchallenged));
+  await challenge(
+    flow,
+    openFindings(reviewed.unchallenged.filter(isMinorKept))
+  );
 
+  const isSevereKept = dropChallenged(
+    context,
+    severe,
+    carried.filter(isMinorKept)
+  );
+  const isKept = (finding: Finding): boolean =>
+    isMinorKept(finding) && isSevereKept(finding);
+  const found = reviewed.found.filter(isKept);
   const minors = authoredOpenMinors(context, [
     ...new Set([
       ...found,
@@ -319,50 +330,6 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
   await steps.runWorthiness(context);
   await ciPath(flow);
   settleLeftovers(context);
-};
-
-/**
- * The rerun after a person accepted every finding of a park that cut the flow
- * short: the PR review over the whole pull request and everything after it,
- * whichever flow parked, since either may have stopped before its final gate.
- */
-export const runStagesAfterAcceptedPark = async (
-  context: FlowContext,
-  steps: FlowSteps = flowSteps
-): Promise<void> => {
-  const flow: Flow = {context, heldOut: [], steps};
-
-  context.state.route = 'specialist';
-  context.state.routeReason =
-    'a person accepted every finding the last park stopped on; the stages it cut short run now';
-  logEvent(context, {kind: 'route', route: 'specialist'});
-  const {state} = context;
-  const carried = parkedStanding(context);
-  const described = parkedDescriptionFindings(context);
-
-  // Held from the start, so no finding this run raises takes the id of one.
-  state.findings.push(...carried, ...described);
-
-  try {
-    await prReviewPath(flow, carried);
-    await finishFlow(flow);
-  } finally {
-    // No stage reliably raises the parked run's other leftovers again, so they
-    // come from its record. A stopped run's record feeds the next run too.
-    restoreLeftovers(state, parkedLeftovers(context));
-
-    // One entry for a description finding this run raised again.
-    state.findings = state.findings.filter(
-      (finding) =>
-        !described.includes(finding) ||
-        !state.findings.some(
-          (raised) =>
-            !described.includes(raised) &&
-            raised.file === PR_BODY_FILE &&
-            raised.summary === finding.summary
-        )
-    );
-  }
 };
 
 /** The specialist route after its first review: the challengers, the bounded fix and the PR review. */
