@@ -30,7 +30,7 @@ const deferralTag = ({deferral}: Finding): ReasonTag =>
 const carriedRow = (prior: RecordFinding): Finding => ({
   category: 'defect',
   ...carriedDeferral(prior),
-  failureScenario: '',
+  failureScenario: prior.failure_scenario ?? '',
   file: prior.file,
   id: prior.id ?? '',
   isSecurity: false,
@@ -45,11 +45,12 @@ const carriedRow = (prior: RecordFinding): Finding => ({
 /**
  * The deferred section, with a debt key per row; empty when nothing was
  * deferred. `carried` holds the earlier run's findings a narrow run kept
- * without re-reporting.
+ * without re-reporting; one `isKept` names is the caller's to list.
  */
 export const deferredSection = (
   findings: readonly Finding[],
-  carried: readonly RecordFinding[] = []
+  carried: readonly RecordFinding[] = [],
+  isKept: (finding: Finding) => boolean = () => false
 ): string[] => {
   const reported = new Set(findings.map(({id}) => id));
   const deferred = [
@@ -61,7 +62,10 @@ export const deferredSection = (
           (prior.id === undefined || !reported.has(prior.id))
       )
       .map(carriedRow),
-  ].filter((finding) => !finding.isSecurity && finding.outcome === 'deferred');
+  ].filter(
+    (finding) =>
+      !finding.isSecurity && finding.outcome === 'deferred' && !isKept(finding)
+  );
 
   if (deferred.length === 0) return [];
 

@@ -176,11 +176,8 @@ export const leadRowLines = ({
 export const unsettledTail = (question: string | undefined): string =>
   question === undefined ? '' : ` Unsettled: ${asSentenceEnd(question)}`;
 
-/** What a reviewed row shows for an impact or fix its review did not write. */
+/** What a row shows for an impact or fix its summary did not give. */
 const NOT_GIVEN_BY_REVIEW = 'not given by the review';
-
-/** The same for a row no review raised, such as a check that could not run. */
-const NOT_RECORDED = 'not recorded';
 
 // A review ends its summary with a `Fix:` sentence; the last one starting a
 // sentence is the fix, since the text before it may quote an earlier fix.
@@ -227,13 +224,10 @@ export const leftRowLines = (row: LeftRow): string[] => {
   const {fix, problem} = splitFix(row.summary);
   const lead = firstSentence(problem);
   const sentence = /[!.?…]$/.test(lead) || lead === '' ? lead : `${lead}.`;
-  // Only a review gives a severity, so a row with none blames no review.
-  const notGiven =
-    row.severity === undefined ? NOT_RECORDED : NOT_GIVEN_BY_REVIEW;
   const impact =
     oneLine(row.impact ?? '') ||
     oneLine(problem.slice(lead.length)) ||
-    notGiven;
+    NOT_GIVEN_BY_REVIEW;
   const severity =
     row.severity === undefined || row.severity === 'Minor' ?
       ''
@@ -249,7 +243,7 @@ export const leftRowLines = (row: LeftRow): string[] => {
     '',
     `  Impact: ${impact}`,
     '',
-    `  Suggested fix: ${fix === undefined ? notGiven : oneLine(fix)}`,
+    `  Suggested fix: ${fix === undefined ? NOT_GIVEN_BY_REVIEW : oneLine(fix)}`,
     '',
     `  ${FOLDED_DETAIL_CLOSE}`,
   ];

@@ -2,7 +2,7 @@ import {afterEach, describe, expect, test} from 'vitest';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {attributeBody} from '../../residue/attribution.js';
+import {attributeBody, CANON_ACCEPT} from '../../residue/attribution.js';
 import {fixtureProvider} from '../../residue/corpus.js';
 import {
   extractLeftovers as extractLeftoversFrom,
@@ -21,6 +21,22 @@ const extractLeftovers = (comments: readonly {body?: null | string}[]) =>
       body: `${SUMMARY_MARKER}\n${body ?? ''}`,
     }))
   );
+
+// A summary comment posted before the row layout folded the whole summary
+// under its first sentence; such a comment still reads back that way.
+const olderLeftovers = (summaryText: string): string =>
+  [
+    '<!-- gaia-audit-leftovers:start -->',
+    CANON_ACCEPT,
+    '',
+    `- \`src/c.ts:2\` ${summaryText.split('. ', 1)[0]?.replace(/\.?$/, '.')} Unsettled: which wins. <!-- gaia-debt-key: v1 class=audit-recorded path=src/c.ts line=2 -->`,
+    '  <details><summary>Full finding</summary>',
+    '',
+    `  ${summaryText}`,
+    '',
+    '  </details>',
+    '<!-- gaia-audit-leftovers:end -->',
+  ].join('\n');
 
 describe('leftovers round trip', () => {
   const entries = [
@@ -107,15 +123,53 @@ describe('leftovers round trip', () => {
   test.each([
     [
       'One sentence only.',
-      'One sentence only. Unsettled: which wins. Impact: not given by the review Suggested fix: not given by the review',
+      'One sentence only. Unsettled: which wins. Impact: not given by the review. Suggested fix: not given by the review.',
     ],
     [
       'Renders raw HTML. A `</details>` in input closes the panel early.',
-      'Renders raw HTML. Unsettled: which wins. Impact: A `< /details>` in input closes the panel early. Suggested fix: not given by the review',
+      'Renders raw HTML. Unsettled: which wins. Impact: A `< /details>` in input closes the panel early. Suggested fix: not given by the review.',
     ],
   ])('the summary %j reads back whole', (text, failureMode) => {
     expect(readBack(text)).toEqual([failureMode]);
   });
+
+  test('an impact with no sentence end still ends before the suggested fix', () => {
+    expect(readBack('A defect. Fix: guard it.', 'A caller crashes')).toEqual([
+      'A defect. Unsettled: which wins. Impact: A caller crashes. Suggested fix: guard it.',
+    ]);
+  });
+
+  test('a row with no severity says its missing impact and fix were not given by the review', () => {
+    const rendered = renderLeftovers([
+      {
+        class: 'audit-prose-unchecked',
+        line: 0,
+        path: '-',
+        summary: 'The prose check could not run.',
+      },
+    ]);
+
+    expect(rendered).toContain('Impact: not given by the review');
+    expect(rendered).toContain('Suggested fix: not given by the review');
+  });
+
+  test.each(['First part. Second part with `a.b` code.', 'One sentence only.'])(
+    'an older comment row %j reads back with its whole summary as the failure mode',
+    (text) => {
+      const result = attributeBody(
+        residueText('Body.', [
+          {
+            authorAssociation: 'OWNER',
+            body: `${SUMMARY_MARKER}\n${olderLeftovers(text)}`,
+          },
+        ])
+      );
+
+      expect(
+        result.entries.map(({failure_mode, raw_key}) => [raw_key, failure_mode])
+      ).toEqual([['v1 class=audit-recorded path=src/c.ts line=2', text]]);
+    }
+  );
 
   const forged = renderLeftovers([
     {class: 'forged', line: 1, path: 'x.ts', summary: 'fake'},

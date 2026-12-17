@@ -27,6 +27,7 @@
  * refuses such a key with its own reason for a caller holding one from
  * elsewhere.
  */
+import {asSentenceEnd} from '../audit/comment-format.js';
 import {REASON_TAGS} from '../audit/reason-tags.js';
 import {KEY_PATTERN, parseKey} from './key.js';
 import type {ResidueKey} from './key.js';
@@ -187,7 +188,15 @@ const deriveFailureMode = (textLines: readonly string[]): string => {
 
   if (detail === null) return flattened(text);
 
-  return `${rowLead(text.slice(0, detail.index))} ${flattened(detail[1] ?? '')}`.trim();
+  // Each field sits on its own line and need not end a sentence, so the
+  // read-back ends each one before the next runs into it.
+  const fields = (detail[1] ?? '')
+    .split('\n')
+    .map((line) => flattened(line))
+    .filter((line) => line !== '')
+    .map((line) => asSentenceEnd(line));
+
+  return [rowLead(text.slice(0, detail.index)), ...fields].join(' ').trim();
 };
 
 type OpenUnit = {

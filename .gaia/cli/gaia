@@ -29493,6 +29493,20 @@ var readStopping = (context) => {
   );
   return parsed.success && parsed.data.pr === context.pr ? parsed.data : void 0;
 };
+var recordedImpacts = (context, head) => {
+  const parsed = auditRecordSchema.safeParse(
+    parseJson(
+      context.effects.readFile(
+        path16.join(recordDirectory(context.mainRoot), `record-${head}.json`)
+      ) ?? ""
+    )
+  );
+  return new Map(
+    parsed.success && parsed.data.pr === context.pr ? (parsed.data.findings ?? []).flatMap(
+      ({ failure_scenario, id }) => id === void 0 || !failure_scenario ? [] : [[id, failure_scenario]]
+    ) : []
+  );
+};
 var readAccepts = (context, head) => {
   const parsed = acceptFileSchema.safeParse(
     parseJson(
@@ -29502,7 +29516,11 @@ var readAccepts = (context, head) => {
   if (!parsed.success || parsed.data.pr !== context.pr || parsed.data.head !== head) {
     return [];
   }
-  return parsed.data.accepted.map(({ finding, reason }) => ({ finding, reason }));
+  const impacts = recordedImpacts(context, head);
+  return parsed.data.accepted.map(({ finding, reason }) => {
+    const impact = impacts.get(finding.id);
+    return impact === void 0 ? { finding, reason } : { finding, impact, reason };
+  });
 };
 var isWithinSeverity = ({ severity }, accepted) => severities.indexOf(severity) >= severities.indexOf(accepted.severity);
 var isSameFinding = (accepted, stopping) => accepted.id === stopping.id && accepted.file === stopping.file && accepted.summary === stopping.summary && isWithinSeverity(stopping, accepted);
@@ -29534,6 +29552,16 @@ var acceptedPark = (context, head) => {
   );
   return cleared.every((accept2) => accept2 !== void 0) ? cleared : void 0;
 };
+var isFileChanged = (context, file2, { since, to }) => file2 !== "" && context.effects.run("git", [
+  "-C",
+  context.mainRoot,
+  "diff",
+  "--quiet",
+  since,
+  to,
+  "--",
+  `:(literal)${file2}`
+]).exitCode === 1;
 var earlierAccepts = (context, head) => {
   const listed = context.effects.run("find", [
     recordDirectory(context.mainRoot),
@@ -29543,7 +29571,11 @@ var earlierAccepts = (context, head) => {
     "accept-*.json"
   ]);
   if (listed.exitCode !== 0) return [];
-  return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap((other) => readAccepts(context, other));
+  return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap(
+    (other) => readAccepts(context, other).map(
+      (accept2) => isFileChanged(context, accept2.finding.file, { since: other, to: head }) ? { ...accept2, isLocationChanged: true } : accept2
+    )
+  );
 };
 var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecurity).map((accept2) => {
   const { finding, reason } = accept2;
@@ -34963,7 +34995,7 @@ var settleLeftovers = (context) => {
   if (context.loop !== void 0) settleAuthored(context, context.loop);
   for (const finding of findings) {
     if (finding.outcome === "open") finding.outcome = "recorded";
-    if (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome)) {
+    if (!finding.isSecurity && finding.file !== PR_BODY_FILE && LEFT_STANDING.includes(finding.outcome)) {
       leftovers.push(
         leftoverOf(
           finding,
@@ -34975,20 +35007,26 @@ var settleLeftovers = (context) => {
 };
 var settleCarriedLeftovers = (state, standing, {
   accepts,
-  isAuthored
+  isAuthored,
+  isLoop = false
 }) => {
   for (const carried of standing) {
-    const finding = {
-      ...carried,
-      outcome: carried.outcome === "open" ? "recorded" : carried.outcome
-    };
-    state.findings.push(finding);
-    state.leftovers.push(
-      leftoverOf(
-        finding,
-        isAcceptedFinding(accepts, finding) ? REASON_TAGS.kept : leftStandingTag(finding, isAuthored)
-      )
-    );
+    const deferral = isLoop && isAuthored(carried) && !isAcceptedFinding(accepts, carried) ? driverDeferral(carried, "after-last-round") : void 0;
+    if (deferral === void 0) {
+      const finding = {
+        ...carried,
+        outcome: carried.outcome === "open" ? "recorded" : carried.outcome
+      };
+      state.findings.push(finding);
+      state.leftovers.push(
+        leftoverOf(
+          finding,
+          isAcceptedFinding(accepts, finding) ? REASON_TAGS.kept : leftStandingTag(finding, isAuthored)
+        )
+      );
+    } else {
+      state.findings.push({ ...carried, deferral, outcome: "deferred" });
+    }
   }
 };
 
@@ -36560,7 +36598,7 @@ var flowSteps = {
 import path51 from "node:path";
 var isCarriedMinor = (finding) => finding.id !== void 0 && !isCriticalOrMajor(finding) && finding.file !== PR_BODY_FILE && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
 var REFIXED = ["open", "polish", "recorded"];
-var parkedMinors = (context) => {
+var parkedMinors = (context, { isOutcomeKept = false } = {}) => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
@@ -36584,7 +36622,7 @@ var parkedMinors = (context) => {
     ...prior.sibling === true ? { isSibling: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
     notes: carriedNotes(prior, "the parked run at this head"),
-    outcome: prior.outcome === void 0 || REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
+    outcome: prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
     ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
     severity: prior.severity,
     source: prior.id.slice(0, prior.id.lastIndexOf("#")),
@@ -37456,18 +37494,17 @@ var auditFlow = async (session) => {
         pr: options.pr,
         preAuditHead: preflight.preAuditHead
       };
-      const accepts = {
-        everyAccept: withEarlierAccepts(state.accepted),
-        headAccepts: state.accepted
-      };
-      const carried = parkedMinors(parked);
-      state.findings.push(...carried.filter(isKeptDeferred(accepts)));
+      state.headAccepts = state.accepted;
+      state.everyAccept = withEarlierAccepts(state.accepted);
+      const carried = parkedMinors(parked, { isOutcomeKept: true });
+      state.findings.push(...carried.filter(isKeptDeferred(state)));
       settleCarriedLeftovers(
         state,
         carried.filter((finding) => finding.outcome !== "deferred"),
         {
-          accepts: settlingAccepts(accepts),
-          isAuthored: authoredLines({ ...roots, state })
+          accepts: settlingAccepts(state),
+          isAuthored: authoredLines({ ...roots, state }),
+          isLoop: options.isLoop
         }
       );
       return;
@@ -38388,7 +38425,8 @@ var deriveFailureMode = (textLines) => {
   if (folded !== void 0) return flattened(folded);
   const detail = ROW_DETAIL_PATTERN.exec(text);
   if (detail === null) return flattened(text);
-  return `${rowLead(text.slice(0, detail.index))} ${flattened(detail[1] ?? "")}`.trim();
+  const fields = (detail[1] ?? "").split("\n").map((line) => flattened(line)).filter((line) => line !== "").map((line) => asSentenceEnd(line));
+  return [rowLead(text.slice(0, detail.index)), ...fields].join(" ").trim();
 };
 var collectTextLine = (unit, line) => {
   if (unit.text_state === "closed") return;
@@ -38548,7 +38586,6 @@ var leadRowLines = ({
 };
 var unsettledTail = (question) => question === void 0 ? "" : ` Unsettled: ${asSentenceEnd(question)}`;
 var NOT_GIVEN_BY_REVIEW = "not given by the review";
-var NOT_RECORDED = "not recorded";
 var FIX_SENTENCE = /(?:^|[!.?…]\s+)Fix:\s+/g;
 var splitFix = (summary) => {
   const flat = summary.replaceAll(/\s+/g, " ").trim();
@@ -38565,8 +38602,7 @@ var leftRowLines = (row) => {
   const { fix, problem } = splitFix(row.summary);
   const lead = firstSentence(problem);
   const sentence = /[!.?…]$/.test(lead) || lead === "" ? lead : `${lead}.`;
-  const notGiven = row.severity === void 0 ? NOT_RECORDED : NOT_GIVEN_BY_REVIEW;
-  const impact = oneLine2(row.impact ?? "") || oneLine2(problem.slice(lead.length)) || notGiven;
+  const impact = oneLine2(row.impact ?? "") || oneLine2(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
   const severity = row.severity === void 0 || row.severity === "Minor" ? "" : `**${oneLine2(row.severity)}** `;
   const question = row.question === void 0 ? void 0 : oneLine2(row.question);
   const key = row.key === void 0 ? "" : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
@@ -38576,7 +38612,7 @@ var leftRowLines = (row) => {
     "",
     `  Impact: ${impact}`,
     "",
-    `  Suggested fix: ${fix === void 0 ? notGiven : oneLine2(fix)}`,
+    `  Suggested fix: ${fix === void 0 ? NOT_GIVEN_BY_REVIEW : oneLine2(fix)}`,
     "",
     `  ${FOLDED_DETAIL_CLOSE}`
   ];
@@ -38682,7 +38718,7 @@ var deferralTag = ({ deferral }) => deferral === void 0 ? REASON_TAGS.anotherRun
 var carriedRow = (prior) => ({
   category: "defect",
   ...carriedDeferral(prior),
-  failureScenario: "",
+  failureScenario: prior.failure_scenario ?? "",
   file: prior.file,
   id: prior.id ?? "",
   isSecurity: false,
@@ -38693,14 +38729,16 @@ var carriedRow = (prior) => ({
   source: "carried",
   summary: prior.summary
 });
-var deferredSection = (findings, carried = []) => {
+var deferredSection = (findings, carried = [], isKept = () => false) => {
   const reported = new Set(findings.map(({ id }) => id));
   const deferred = [
     ...findings,
     ...carried.filter(
       (prior) => prior.outcome === "deferred" && (prior.id === void 0 || !reported.has(prior.id))
     ).map(carriedRow)
-  ].filter((finding) => !finding.isSecurity && finding.outcome === "deferred");
+  ].filter(
+    (finding) => !finding.isSecurity && finding.outcome === "deferred" && !isKept(finding)
+  );
   if (deferred.length === 0) return [];
   return [
     DEFERRED_START,
@@ -38724,36 +38762,43 @@ var loopFindingFields = (finding) => ` authored=${finding.isAuthored === true ? 
 var LEFT_HEADING = "Left in the code after merge:";
 var NOTHING_LEFT = "Nothing is left in the code after merge.";
 var RESIDUE_NEXT_STEP = "Run /gaia-residue after merging to decide on these.";
-var acceptedRow = ({ finding }) => ({
+var acceptedRow = ({ finding, impact }) => ({
+  ...impact === void 0 ? {} : { impact },
   location: rowLocation(finding),
   severity: finding.severity,
   summary: finding.summary,
   tag: REASON_TAGS.kept
 });
 var isShownOrGone = (summary, accept2) => summary.findings.some(
-  (finding) => isAcceptedFinding([accept2], finding) && (finding.isSecurity || finding.outcome === "fixed" || finding.outcome === "disputed" || summary.leftovers.some(
+  (finding) => isAcceptedFinding([accept2], finding) && (finding.isSecurity || finding.outcome === "fixed" || finding.outcome === "disputed" || summary.verdict !== "clean" && (finding.outcome === "refuted" || unfixedOutcomes.has(finding.outcome)) || summary.leftovers.some(
     (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
   ))
 );
-var settlingFor = (summary) => summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary);
+var standingAccepts = (summary) => (summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary)).filter((accept2) => accept2.isLocationChanged !== true);
 var keptRows = (summary) => [
   ...summary.leftovers.filter((entry) => !isTriagedTag(entry.tag)).map(leftoverRow),
-  ...settlingFor(summary).filter(
+  ...standingAccepts(summary).filter(
     (accept2) => !accept2.finding.isSecurity && !isShownOrGone(summary, accept2)
   ).map(acceptedRow)
 ];
-var keptSecurityLines = (accepted) => {
-  const count = accepted.filter(({ finding }) => finding.isSecurity).length;
+var keptSecurityLines = (summary) => {
+  const count = standingAccepts(summary).filter(
+    ({ finding }) => finding.isSecurity
+  ).length;
   if (count === 0) return [];
   const noun = count === 1 ? "a security finding" : `${count} security findings`;
   return [`Kept by decision: ${noun} (recorded locally, not shown).`];
 };
 var leftSection = (summary, carried) => {
   const kept = keptRows(summary).flatMap(leftRowLines);
-  const deferred = deferredSection(summary.findings, carried);
+  const deferred = deferredSection(
+    summary.findings,
+    carried,
+    (finding) => isAcceptedFinding(standingAccepts(summary), finding)
+  );
   const hasTriageRow = deferred.length > 0 || summary.leftovers.some((entry) => isTriagedTag(entry.tag));
   const hasRows = kept.length > 0 || hasTriageRow;
-  const hasSecurityLeft = summary.accepted.some(({ finding }) => finding.isSecurity) || summary.findings.some(isStandingSecurity);
+  const hasSecurityLeft = keptSecurityLines(summary).length > 0 || summary.findings.some(isStandingSecurity);
   return [
     ...hasRows ? [LEFT_HEADING, ""] : summary.verdict === "clean" && !hasSecurityLeft ? [NOTHING_LEFT, ""] : [],
     ...kept,
@@ -39038,7 +39083,7 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
       summary.ciPreexisting.map(listText)
     ),
     ...block(testsLines(summary)),
-    ...block(keptSecurityLines(summary.accepted)),
+    ...block(keptSecurityLines(summary)),
     ...diverted === 0 ? [] : [
       `Diverted security findings: ${diverted}${unfixed} (recorded locally, not shown).`,
       ""
@@ -53712,9 +53757,8 @@ var byMergeOrder = (a, b) => {
   if (a.path === b.path) return 0;
   return a.path < b.path ? -1 : 1;
 };
-var dueAt = (candidate2) => Date.parse(candidate2.mergedAt) + (candidate2.disposition === "defer" ? 0 : AGE_THRESHOLD_DAYS * DAY_MS3);
 var orderCandidates = (open2, now) => open2.toSorted(
-  (a, b) => Number(isDue(b, now)) - Number(isDue(a, now)) || dueAt(a) - dueAt(b) || byMergeOrder(a, b)
+  (a, b) => Number(isDue(b, now)) - Number(isDue(a, now)) || byMergeOrder(a, b)
 );
 var pastCursor = (ordered, cursor, now) => {
   if (cursor === null) return ordered;
@@ -53747,6 +53791,7 @@ var buildEmittedCandidates = (batch, now, resolveCached) => batch.map((candidate
     disposition: candidate2.disposition,
     failure_mode: candidate2.failure_mode,
     head_sha: candidate2.headRefOid,
+    is_due: isDue(candidate2, now),
     line: candidate2.line,
     merged_at: candidate2.mergedAt,
     path: candidate2.path,
@@ -53762,12 +53807,14 @@ var computeCandidates = (args) => {
   const survivors = applyIssueArmSuppression(attributed, args.issues);
   const resolveCached = makeResolveCached(args.resolve);
   const open2 = applyStoreSuppression(survivors, args, resolveCached);
-  const remainingCount = open2.length;
+  const excluded = args.excludeTokens ?? /* @__PURE__ */ new Set();
+  const remainingCount = open2.filter(
+    (candidate2) => !excluded.has(tokenOf(candidate2))
+  ).length;
   const agedCandidateCount = open2.filter(
     (candidate2) => isDue(candidate2, args.now)
   ).length;
   const ordered = orderCandidates(open2, args.now);
-  const excluded = args.excludeTokens ?? /* @__PURE__ */ new Set();
   const batch = pastCursor(ordered, args.cursor, args.now).filter((candidate2) => !excluded.has(tokenOf(candidate2))).slice(0, args.cap);
   const candidates = buildEmittedCandidates(batch, args.now, resolveCached);
   return {

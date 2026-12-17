@@ -13,7 +13,7 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
-import {recordDirectory} from './record.js';
+import {auditRecordSchema, recordDirectory} from './record.js';
 import type {Finding} from './state.js';
 import {severities} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -64,7 +64,18 @@ const acceptFileSchema = z.object({
 });
 
 /** One recorded accept: the finding and the person's reason. */
-export type Acceptance = {finding: StoppingFinding; reason: string};
+export type Acceptance = {
+  finding: StoppingFinding;
+  /** The failure scenario the review gave, from the record of the head it was accepted on. */
+  impact?: string;
+  /**
+   * Recorded on an earlier head, and the file it cites changed since: the
+   * finding may be gone, so the summary comment no longer lists it unless a
+   * run raises it again.
+   */
+  isLocationChanged?: true;
+  reason: string;
+};
 
 type AcceptContext = {
   effects: Pick<Effects, 'readFile' | 'run' | 'writeFile'>;
@@ -201,6 +212,29 @@ const readStopping = (
     : undefined;
 };
 
+// The failure scenario of each finding in `head`'s record, by finding id: an
+// accept copies the stopping finding, which carries none.
+const recordedImpacts = (
+  context: AcceptContext,
+  head: string
+): Map<string, string> => {
+  const parsed = auditRecordSchema.safeParse(
+    parseJson(
+      context.effects.readFile(
+        path.join(recordDirectory(context.mainRoot), `record-${head}.json`)
+      ) ?? ''
+    )
+  );
+
+  return new Map(
+    parsed.success && parsed.data.pr === context.pr ?
+      (parsed.data.findings ?? []).flatMap(({failure_scenario, id}) =>
+        id === undefined || !failure_scenario ? [] : [[id, failure_scenario]]
+      )
+    : []
+  );
+};
+
 /** The accepts a person recorded on `head`. */
 export const readAccepts = (
   context: AcceptContext,
@@ -220,7 +254,13 @@ export const readAccepts = (
     return [];
   }
 
-  return parsed.data.accepted.map(({finding, reason}) => ({finding, reason}));
+  const impacts = recordedImpacts(context, head);
+
+  return parsed.data.accepted.map(({finding, reason}) => {
+    const impact = impacts.get(finding.id);
+
+    return impact === undefined ? {finding, reason} : {finding, impact, reason};
+  });
 };
 
 // A raise past the accepted severity is put to the person again.
@@ -334,11 +374,31 @@ export const acceptedPark = (
   return cleared.every((accept) => accept !== undefined) ? cleared : undefined;
 };
 
+// Only a diff that reports a change marks one: a diff git cannot read (a head
+// since rewritten away) leaves the finding listed, since dropping a kept
+// finding still in the code is the worse error.
+const isFileChanged = (
+  context: AcceptContext,
+  file: string,
+  {since, to}: {since: string; to: string}
+): boolean =>
+  file !== '' &&
+  context.effects.run('git', [
+    '-C',
+    context.mainRoot,
+    'diff',
+    '--quiet',
+    since,
+    to,
+    '--',
+    `:(literal)${file}`,
+  ]).exitCode === 1;
+
 /**
  * Every accept recorded on another head of this PR, as rulings for the
  * brief: on a new head a person's accept binds the judging steps but clears
  * nothing by itself. A security accept binds nothing there: `acceptRulings`
- * drops it.
+ * drops it. One whose cited file changed since its head is marked.
  */
 export const earlierAccepts = (
   context: AcceptContext,
@@ -359,7 +419,13 @@ export const earlierAccepts = (
     .map((file) => /accept-([0-9a-f]{40})\.json$/.exec(file)?.[1])
     .filter((other): other is string => other !== undefined && other !== head)
     .toSorted((a, b) => a.localeCompare(b))
-    .flatMap((other) => readAccepts(context, other));
+    .flatMap((other) =>
+      readAccepts(context, other).map((accept) =>
+        isFileChanged(context, accept.finding.file, {since: other, to: head}) ?
+          {...accept, isLocationChanged: true as const}
+        : accept
+      )
+    );
 };
 
 /**

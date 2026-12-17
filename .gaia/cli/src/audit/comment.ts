@@ -250,7 +250,7 @@ export const renderComment = (
       summary.ciPreexisting.map(listText)
     ),
     ...block(testsLines(summary)),
-    ...block(keptSecurityLines(summary.accepted)),
+    ...block(keptSecurityLines(summary)),
     ...(diverted === 0 ?
       []
     : [

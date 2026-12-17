@@ -1,10 +1,10 @@
-import {settlingAccepts} from './accept-settle.js';
 /**
  * The full loop's rule for a Minor on lines the pull request wrote: fixed in
  * the round that raised it, or deferred under a named criterion, never left
  * as an accepted residual. The driver decides the criteria it can read from
  * the run (3, 4, 5); the judge decides 1 and 2.
  */
+import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {publicName} from './challenge.js';
 import {AuditStop} from './model.js';

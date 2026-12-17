@@ -27,7 +27,7 @@ find .gaia/local/runs/residue -name STATE.md -exec grep -l 'Publish: owed' {} + 
 For each path printed, ask one `AskUserQuestion` (header `"Residue"`), naming the file's `Branch:` line:
 
 1. `{ label: "Resume it (Recommended)", description: "Continue that sweep, then publish it." }` → follow `## Resume after /clear` with that path.
-2. `{ label: "Publish it now", description: "Publish what that sweep recorded, without more batches." }` → follow `## Resume after /clear` steps 1 to 4 with that path, then go straight to the refresh and the publish.
+2. `{ label: "Publish it now", description: "Publish what that sweep recorded, without more batches." }` → follow `## Resume after /clear` steps 1 to 4 with that path, then end the sweep as the last paragraph of `### Between batches` says.
 
 Anything typed into the built-in Other, or a declined or dismissed prompt, stops this run before the tally: report the path and that a fresh run would append to the store on a second branch, which conflicts with the owed one. Nothing printed means no run is owed; go on to the tally.
 
@@ -40,9 +40,9 @@ Read the live list from the tally primitive. Re-run it; never trust a stale coun
 Bind to the top-level fields it prints: `gh_ok`, `count_approximate`, `candidate_count`, `remaining_count`, `aged_candidate_count`, `total_keyed_count`, `candidates`, `malformed`, `store_skipped`, and `window`. The four counts are four different populations and are not interchangeable:
 
 - `total_keyed_count` is every keyed unit attributed, before any suppression. The corpus size. It never shrinks as the drain proceeds.
-- `remaining_count` is the suppression survivors, before the cursor skip and before the cap. What is still open.
+- `remaining_count` is the suppression survivors less the candidates this run holds (`--exclude-token`, `## Sweep batch by batch`), before the cursor skip and before the cap. What this run can still offer.
 - `aged_candidate_count` is the subset of `remaining_count` that is due: every `defer` candidate from its merge, and every other one once its age crosses the nudge's threshold. The nudge's numerator. A `Kept by decision` row in a summary comment carries no key, so it is never a candidate.
-- `candidate_count` is this tally's emitted batch, after the cursor skip and the cap.
+- `candidate_count` is this tally's emitted batch, after the cursor skip and the cap. Each candidate's `is_due` says whether it is one `aged_candidate_count` counts; the due ones lead the batch.
 
 `count_approximate: true` means the counts came from a mode that performed no line resolution, so a dismissal whose recorded line content no longer matches the current one may still be suppressed. The interactive run never sets it.
 
@@ -145,9 +145,9 @@ A fresh emit whose `gh_ok` is `false` ends the sweep: report it in the words `##
 
 ### Required: every aged residual
 
-While `aged_candidate_count` and `candidate_count` are both above `0`, triage the next batch without asking. The aged residuals are what the statusline nudge counts, so a run that stops with any left keeps telling the user to run the command they just ran. A sweep that clears them leaves the end-of-run refresh writing `0`, and the nudge stays gone until aged residue builds up again.
+While `aged_candidate_count` is above `0` and the batch holds a candidate with `is_due: true`, triage the batch's due candidates without asking; the rest of the batch waits for a later tally. The aged residuals are what the statusline nudge counts, so a run that stops with any left keeps telling the user to run the command they just ran. A sweep that clears them leaves the end-of-run refresh writing `0`, and the nudge stays gone until aged residue builds up again.
 
-A promotion whose filing ends diverted, refused-authored, absent, transient, or failed files no issue the tally reads, so its residual stays open and, once aged, stays in `aged_candidate_count`. Hold the `cursor_token` of every candidate this run disposed of, pass each held one to every later tally this run as `--exclude-token <token>`, and never present a held one again in this run. When `candidate_count` is `0` while `aged_candidate_count` is above `0`, every aged residual left is one this run cannot clear (held, or sitting behind the cursor), and the end-of-run refresh still counts it. End the sweep, and never silently: report the count, that it keeps the statusline nudge up while it meets the nudge's threshold, and the next step for each kind. A held promotion that ended refused-authored stays a candidate for a later run from the default branch, where the site is no longer branch-authored; one that ended absent, transient, or failed is promoted again on a later run once its filing can complete; one that ended diverted waits on its local record, then takes dismiss or keep on a later run. Anything behind the cursor is offered again after `.gaia/cli/gaia residue-cursor clear`. Without this arm the loop re-tallies forever.
+A promotion whose filing ends diverted, refused-authored, absent, transient, or failed files no issue the tally reads, so its residual stays open and, once aged, stays in `aged_candidate_count`. Hold the `cursor_token` of every candidate this run disposed of, pass each held one to every later tally this run as `--exclude-token <token>`, and never present a held one again in this run. When `aged_candidate_count` is above `0` but the batch holds no candidate with `is_due: true`, every aged residual left is one this run cannot clear (held, or sitting behind the cursor), and the end-of-run refresh still counts it. End the sweep, and never silently: report the count, that it keeps the statusline nudge up while it meets the nudge's threshold, and the next step for each kind. A held promotion that ended refused-authored stays a candidate for a later run from the default branch, where the site is no longer branch-authored; one that ended absent, transient, or failed is promoted again on a later run once its filing can complete; one that ended diverted waits on its local record, then takes dismiss or keep on a later run. Anything behind the cursor is offered again after `.gaia/cli/gaia residue-cursor clear`. Without this arm the loop re-tallies forever.
 
 ### Extended: newer residuals, one batch per yes
 
@@ -185,12 +185,12 @@ Then ask the checkpoint's question. On `Continue here`, start the next batch. On
 
 ```
 <the usage.sh handoff join line, when it printed one: run it first, verbatim>
-Resume an interrupted /gaia-residue sweep. The sweep triages the keyed audit residue recorded in merged pull-request bodies, batch after batch, until no aged residual is left, then offers newer ones one batch per yes. Every disposition confirmed so far is in the dismissal store and the cursor has moved past it; one end-of-run publish lands the whole sweep in a single pull request. Read .claude/skills/gaia/references/residue.md and follow its `## Resume after /clear`, with the state file <absolute path to STATE.md>. Do not run /gaia-residue: the resume enters residue.md directly.
+Resume an interrupted /gaia-residue sweep. The sweep triages the keyed audit residue of merged pull requests (the keyed rows of each audit summary comment, and the canonical headings of a body written before it), batch after batch, until no aged residual is left, then offers newer ones one batch per yes. Every disposition confirmed so far is in the dismissal store and the cursor has moved past it; one end-of-run publish lands the whole sweep in a single pull request. Read .claude/skills/gaia/references/residue.md and follow its `## Resume after /clear`, with the state file <absolute path to STATE.md>. Do not run /gaia-residue: the resume enters residue.md directly.
 ```
 
 Then end the turn. Clearing ends the session's turn, not the run: no cost record is written here, and the resumed session writes it when the run ends.
 
-When the sweep ends, by any arm above, run the refresh and the publish below once. A user who stops between batches, by `Stop here` or by saying so, ends the sweep the same way: the store changes this run made always reach the publish step.
+When the sweep ends, by any arm above, run `.gaia/cli/gaia residue-cursor clear`, so a later run offers again every candidate this run held (each one it confirmed is suppressed already), then run the refresh and the publish below once. A user who stops between batches, by `Stop here` or by saying so, ends the sweep the same way: the store changes this run made always reach the publish step.
 
 ## Resume after /clear
 
@@ -265,7 +265,8 @@ Before any `gh pr merge`, decide per `wiki/concepts/PR Merge Workflow.md` `## Ru
 - **options (this exact order):**
   1. `{ label: "Merge", description: "Squash-merge PR #<N> now." }`
   2. `{ label: "Leave open", description: "Keep the PR open; you merge it after review." }`
-- **Recommended:** mark `Merge` ` (Recommended)`.
+- **Recommended:** mark `Merge` ` (Recommended)`, unless **Fix these first** below moves the recommendation.
+- **Fix these first:** when the audit ran and its clean verdict's summary comment holds a row the rule in `wiki/concepts/PR Merge Workflow.md` (**Fix these first**) offers, add `Fix these first` between `Merge` and `Leave open`, taking that section's description, recommendation and handling (`Merge` stands for its `Merge it`). After its fix commit and audit run, a clean run asks this question again; a parked run stops with the PR open.
 
 **Merge** → drive it to merge through `wiki/concepts/PR Merge Workflow.md` (read it, don't merge from memory): `gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>` (`<HEAD>`: the pull request's full head sha, per that page's `## Post-merge verification before cleanup`), then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<RESIDUE_BRANCH>`. Every arm but `CONFLICTING` ends the run and writes its cost record (`## Cost record (run end)`).
 

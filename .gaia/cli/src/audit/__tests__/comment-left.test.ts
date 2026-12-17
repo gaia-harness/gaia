@@ -9,6 +9,7 @@ import {renderComment, SUMMARY_MARKER} from '../comment.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import type {Finding} from '../state.js';
+import {PR_BODY_FILE} from '../state.js';
 import {summary} from './comment-fixtures.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
@@ -68,6 +69,21 @@ const settled = (
 
 const minor = (overrides: Partial<Finding>): Finding =>
   finding({file: 'src/a.ts', line: 10, severity: 'Minor', ...overrides});
+
+describe('a finding on the pull request’s description', () => {
+  test('is never listed as left in the code', () => {
+    expect(
+      settled([
+        minor({
+          file: PR_BODY_FILE,
+          id: 'review#11',
+          outcome: 'recorded',
+          summary: 'The body claims X.',
+        }),
+      ]).leftovers
+    ).toEqual([]);
+  });
+});
 
 describe('a requirement-conflict accept', () => {
   const conflict: Acceptance = {
@@ -288,7 +304,7 @@ describe('the closing residue step', () => {
     expect(comment).toContain('X can race Y on logout.');
   });
 
-  test('an accepted finding raised again by a run that parked before settling keeps its row', () => {
+  test('an accepted finding a parked run raised again is listed once, under Unfixed', () => {
     const comment = renderComment(
       summary({
         accepted: [accept],
@@ -305,7 +321,8 @@ describe('the closing residue step', () => {
       })
     );
 
-    expect(comment).toContain('X races Y. Kept by decision');
+    expect(comment.split('`src/a.ts:4` X races Y.')).toHaveLength(2);
+    expect(comment).not.toContain('Kept by decision');
   });
 
   test('a rerun that read the accept as a ruling and did not raise it again still lists it', () => {
@@ -440,7 +457,7 @@ describe('a row', () => {
     ]);
   });
 
-  test('a row no review raised does not blame a review for its missing detail', () => {
+  test('a row with no severity says its detail was not given by the review', () => {
     expect(
       details(
         renderLeftovers([
@@ -452,7 +469,10 @@ describe('a row', () => {
           },
         ])
       )
-    ).toEqual(['Impact: not recorded', 'Suggested fix: not recorded']);
+    ).toEqual([
+      'Impact: not given by the review',
+      'Suggested fix: not given by the review',
+    ]);
   });
 
   test('a summary that is only a fix sentence still gives the row a sentence', () => {

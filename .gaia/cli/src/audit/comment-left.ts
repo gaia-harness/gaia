@@ -14,6 +14,7 @@ import {
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
+import {unfixedOutcomes} from './comment-attention.js';
 import {deferredSection} from './comment-deferred.js';
 import {rowLocation} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
@@ -28,7 +29,8 @@ const NOTHING_LEFT = 'Nothing is left in the code after merge.';
 export const RESIDUE_NEXT_STEP =
   'Run /gaia-residue after merging to decide on these.';
 
-const acceptedRow = ({finding}: Acceptance): LeftRow => ({
+const acceptedRow = ({finding, impact}: Acceptance): LeftRow => ({
+  ...(impact === undefined ? {} : {impact}),
   location: rowLocation(finding),
   severity: finding.severity,
   summary: finding.summary,
@@ -40,9 +42,11 @@ const acceptedRow = ({finding}: Acceptance): LeftRow => ({
 // accepted finding it raised again as a kept leftover, maybe under a new
 // summary, one it fixed or disputed is gone, and one it now holds as security
 // shows only as a count; either way the accept adds no row. A refuted one
-// still gets its row: the challenger reads the accept as a ruling, so a
-// refutation may rest on the person's decision and the finding is still in
-// the code. A run that parks before settling keeps the accept's own row.
+// still gets its row on a clean run: the challenger reads the accept as a
+// ruling, so a refutation may rest on the person's decision, and an accept
+// whose cited file changed since its head gets no row (`keptRows`). A run that
+// parks lists a refuted or unfixed one in its own section, so the accept adds
+// no second row; one that parks before raising it keeps the accept's own row.
 const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
   summary.findings.some(
     (finding) =>
@@ -50,6 +54,9 @@ const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
       (finding.isSecurity ||
         finding.outcome === 'fixed' ||
         finding.outcome === 'disputed' ||
+        (summary.verdict !== 'clean' &&
+          (finding.outcome === 'refuted' ||
+            unfixedOutcomes.has(finding.outcome))) ||
         summary.leftovers.some(
           (entry) =>
             entry.tag === REASON_TAGS.kept &&
@@ -59,19 +66,21 @@ const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
         ))
   );
 
-// A rerun that read accepts as rulings carries them in `everyAccept` and
-// `headAccepts`, and a conflict accept from an earlier head settles nothing
-// here; a run that ended on accepts carries only this head's `accepted`.
-const settlingFor = (summary: AuditSummary): readonly Acceptance[] =>
-  summary.everyAccept === undefined && summary.headAccepts === undefined ?
+// The accepts that may still stand in the code: every head's, as a rerun
+// carries them (a conflict accept from an earlier head settles nothing here),
+// less one whose cited file changed since its head. A summary that carries
+// neither set has only this head's `accepted`.
+const standingAccepts = (summary: AuditSummary): Acceptance[] =>
+  (summary.everyAccept === undefined && summary.headAccepts === undefined ?
     summary.accepted
-  : settlingAccepts(summary);
+  : settlingAccepts(summary)
+  ).filter((accept) => accept.isLocationChanged !== true);
 
 const keptRows = (summary: AuditSummary): LeftRow[] => [
   ...summary.leftovers
     .filter((entry) => !isTriagedTag(entry.tag))
     .map(leftoverRow),
-  ...settlingFor(summary)
+  ...standingAccepts(summary)
     .filter(
       (accept) => !accept.finding.isSecurity && !isShownOrGone(summary, accept)
     )
@@ -79,10 +88,10 @@ const keptRows = (summary: AuditSummary): LeftRow[] => [
 ];
 
 /** The kept line for accepted security findings, whose detail stays local. */
-export const keptSecurityLines = (
-  accepted: readonly Acceptance[]
-): string[] => {
-  const count = accepted.filter(({finding}) => finding.isSecurity).length;
+export const keptSecurityLines = (summary: AuditSummary): string[] => {
+  const count = standingAccepts(summary).filter(
+    ({finding}) => finding.isSecurity
+  ).length;
 
   if (count === 0) return [];
 
@@ -102,7 +111,11 @@ export const leftSection = (
   carried: readonly RecordFinding[]
 ): string[] => {
   const kept = keptRows(summary).flatMap(leftRowLines);
-  const deferred = deferredSection(summary.findings, carried);
+  // A deferred finding a person accepted is kept, so it gets the accept's row
+  // and no debt key.
+  const deferred = deferredSection(summary.findings, carried, (finding) =>
+    isAcceptedFinding(standingAccepts(summary), finding)
+  );
   const hasTriageRow =
     deferred.length > 0 ||
     summary.leftovers.some((entry) => isTriagedTag(entry.tag));
@@ -110,7 +123,7 @@ export const leftSection = (
   // A security finding still in the code is listed only as a count, outside
   // this list, but the list may not then say nothing is left.
   const hasSecurityLeft =
-    summary.accepted.some(({finding}) => finding.isSecurity) ||
+    keptSecurityLines(summary).length > 0 ||
     summary.findings.some(isStandingSecurity);
 
   return [

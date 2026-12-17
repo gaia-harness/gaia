@@ -38,7 +38,7 @@ export type CandidateInputPr = {
 export type ComputeCandidatesArgs = {
   cap: number;
   cursor: null | {line: number; path: string; pr_number: number};
-  /** Cursor tokens this sweep already held: left out of the batch, still counted. */
+  /** Cursor tokens this sweep already held: left out of the batch and `remaining_count`, still counted as due. */
   excludeTokens?: ReadonlySet<string>;
   issues: readonly IssueRecord[];
   keepWindowDays: number;
@@ -65,6 +65,8 @@ export type EmittedCandidate = {
   disposition: ResidueDisposition;
   failure_mode: string;
   head_sha: string;
+  /** Counted in `aged_candidate_count`: the sweep triages it without asking. */
+  is_due: boolean;
   line: number;
   merged_at: string;
   path: string;
@@ -251,33 +253,26 @@ const byMergeOrder = (a: OpenCandidate, b: OpenCandidate): number => {
   return a.path < b.path ? -1 : 1;
 };
 
-// The moment a candidate became due: a deferred one when its pull request
-// merged, an accepted residual AGE_THRESHOLD_DAYS later.
-const dueAt = (candidate: OpenCandidate): number =>
-  Date.parse(candidate.mergedAt) +
-  (candidate.disposition === 'defer' ? 0 : AGE_THRESHOLD_DAYS * DAY_MS);
-
 // Step 6: total, stable order; skip past the cursor; slice to the cap.
-// Due candidates come first, so the sweep's required batches hold only them
-// until none is left; within each group, the order they became due, then merge
-// order. A candidate that comes due after the cursor was set therefore sorts
-// behind the cursor, never before it.
+// Due candidates come first, so a batch holds every due one it can before any
+// newer one; within each group, merge order.
 const orderCandidates = (
   open: readonly OpenCandidate[],
   now: Date
 ): OpenCandidate[] =>
   open.toSorted(
     (a, b) =>
-      Number(isDue(b, now)) - Number(isDue(a, now)) ||
-      dueAt(a) - dueAt(b) ||
-      byMergeOrder(a, b)
+      Number(isDue(b, now)) - Number(isDue(a, now)) || byMergeOrder(a, b)
   );
 
 // The cursor skips only within its own due group. A candidate that came due,
 // or a deferred one merged since, sorts ahead of a cursor left on one not yet
-// due without having been offered there, so it stays. A held due candidate
-// stays too; the sweep passes its token in `excludeTokens`, so it never
-// refills a batch in the run that held it, and a later run offers it again.
+// due without having been offered there, so it stays. A held candidate is kept
+// out of the rest of its run by `excludeTokens`, not by the cursor, and the
+// sweep clears the cursor when it ends, so a later run offers it again.
+// Limit: a candidate that comes due by age while the cursor sits on one merged
+// after it sorts before the cursor in the due group and is skipped unoffered,
+// until the cursor is cleared.
 const pastCursor = (
   ordered: readonly OpenCandidate[],
   cursor: ComputeCandidatesArgs['cursor'],
@@ -331,6 +326,7 @@ const buildEmittedCandidates = (
       disposition: candidate.disposition,
       failure_mode: candidate.failure_mode,
       head_sha: candidate.headRefOid,
+      is_due: isDue(candidate, now),
       line: candidate.line,
       merged_at: candidate.mergedAt,
       path: candidate.path,
@@ -351,14 +347,17 @@ export const computeCandidates = (
   const open = applyStoreSuppression(survivors, args, resolveCached);
 
   // Step 5: counts over the full post-suppression population, before the
-  // cursor skip and before the cap.
-  const remainingCount = open.length;
+  // cursor skip and before the cap. A held candidate is still due, so the
+  // nudge keeps counting it, but this run will not offer it again.
+  const excluded = args.excludeTokens ?? new Set<string>();
+  const remainingCount = open.filter(
+    (candidate) => !excluded.has(tokenOf(candidate))
+  ).length;
   const agedCandidateCount = open.filter((candidate) =>
     isDue(candidate, args.now)
   ).length;
 
   const ordered = orderCandidates(open, args.now);
-  const excluded = args.excludeTokens ?? new Set<string>();
   const batch = pastCursor(ordered, args.cursor, args.now)
     .filter((candidate) => !excluded.has(tokenOf(candidate)))
     .slice(0, args.cap);

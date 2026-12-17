@@ -32,7 +32,7 @@ const findingRow = (
 
 // The outcomes a clean run settles into accepted residuals
 // (`leftover-settle.ts`); on any other verdict they are listed as unfixed.
-const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
+export const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
   'open',
   'polish',
   'protected',

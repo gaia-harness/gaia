@@ -161,19 +161,21 @@ export const auditFlow: AuditFlow = async (session) => {
         pr: options.pr,
         preAuditHead: preflight.preAuditHead,
       } as FlowContext;
-      const accepts = {
-        everyAccept: withEarlierAccepts(state.accepted),
-        headAccepts: state.accepted,
-      };
-      const carried = parkedMinors(parked);
+      // Every head's accepts, as a rerun that reads them as rulings carries
+      // them, so the comment keeps an earlier head's kept findings too.
+      state.headAccepts = state.accepted;
+      state.everyAccept = withEarlierAccepts(state.accepted);
 
-      state.findings.push(...carried.filter(isKeptDeferred(accepts)));
+      const carried = parkedMinors(parked, {isOutcomeKept: true});
+
+      state.findings.push(...carried.filter(isKeptDeferred(state)));
       settleCarriedLeftovers(
         state,
         carried.filter((finding) => finding.outcome !== 'deferred'),
         {
-          accepts: settlingAccepts(accepts),
+          accepts: settlingAccepts(state),
           isAuthored: authoredLines({...roots, state}),
+          isLoop: options.isLoop,
         }
       );
 

@@ -1,5 +1,5 @@
-import {settlingAccepts} from './accept-settle.js';
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
+import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
 import {authoredLines} from './authored-lines.js';
@@ -8,6 +8,7 @@ import {parkOnDiscardedTest} from './discarded-test.js';
 import {
   authoredStandingMinors,
   deferByDriver,
+  driverDeferral,
   parkOnAuthoredLeftStanding,
 } from './minor-rubric.js';
 import {AuditStop} from './model.js';
@@ -27,7 +28,7 @@ import type {
   Leftover,
   LoopContext,
 } from './state.js';
-import {isCriticalOrMajor} from './state.js';
+import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
 export const isProtectedCritical = (finding: Finding): boolean =>
@@ -259,7 +260,13 @@ export const settleLeftovers = (context: FlowContext): void => {
   for (const finding of findings) {
     if (finding.outcome === 'open') finding.outcome = 'recorded';
 
-    if (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome)) {
+    // A finding on the pull request's description is not left in the code,
+    // and the merge leaves nothing to triage.
+    if (
+      !finding.isSecurity &&
+      finding.file !== PR_BODY_FILE &&
+      LEFT_STANDING.includes(finding.outcome)
+    ) {
       leftovers.push(
         leftoverOf(
           finding,
@@ -276,7 +283,9 @@ export const settleLeftovers = (context: FlowContext): void => {
  * The parked run's Minors still standing, settled on a rerun that a person's
  * accepts ended with no stage run: each is recorded and listed as a full run
  * lists its leftovers, one a person's accept settles (`settlingAccepts`) as
- * kept, so the comment still shows every problem left.
+ * kept, so the comment still shows every problem left. Under the full loop,
+ * which leaves no authored Minor as a residual, an unaccepted authored one is
+ * deferred instead: raised after the last fix round, as the parked run left it.
  */
 export const settleCarriedLeftovers = (
   state: Pick<AuditState, 'findings' | 'leftovers'>,
@@ -284,25 +293,36 @@ export const settleCarriedLeftovers = (
   {
     accepts,
     isAuthored,
+    isLoop = false,
   }: {
     accepts: readonly Acceptance[];
     isAuthored: (finding: Finding) => boolean;
+    isLoop?: boolean;
   }
 ): void => {
   for (const carried of standing) {
-    const finding: Finding = {
-      ...carried,
-      outcome: carried.outcome === 'open' ? 'recorded' : carried.outcome,
-    };
+    const deferral =
+      isLoop && isAuthored(carried) && !isAcceptedFinding(accepts, carried) ?
+        driverDeferral(carried, 'after-last-round')
+      : undefined;
 
-    state.findings.push(finding);
-    state.leftovers.push(
-      leftoverOf(
-        finding,
-        isAcceptedFinding(accepts, finding) ?
-          REASON_TAGS.kept
-        : leftStandingTag(finding, isAuthored)
-      )
-    );
+    if (deferral === undefined) {
+      const finding: Finding = {
+        ...carried,
+        outcome: carried.outcome === 'open' ? 'recorded' : carried.outcome,
+      };
+
+      state.findings.push(finding);
+      state.leftovers.push(
+        leftoverOf(
+          finding,
+          isAcceptedFinding(accepts, finding) ?
+            REASON_TAGS.kept
+          : leftStandingTag(finding, isAuthored)
+        )
+      );
+    } else {
+      state.findings.push({...carried, deferral, outcome: 'deferred'});
+    }
   }
 };

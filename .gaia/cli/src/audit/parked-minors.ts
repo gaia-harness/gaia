@@ -35,9 +35,14 @@ const REFIXED: readonly Finding['outcome'][] = ['open', 'polish', 'recorded'];
 
 /**
  * The Minors the parked run left at this head, from its record, as this run's:
- * the rerun starts at the PR review, so nothing else raises them again.
+ * the rerun starts at the PR review, so nothing else raises them again. One a
+ * fix round takes again reads as open, unless `isOutcomeKept`: a rerun with
+ * no fix round lists each under the outcome its record gave it.
  */
-export const parkedMinors = (context: FlowContext): Finding[] => {
+export const parkedMinors = (
+  context: FlowContext,
+  {isOutcomeKept = false}: {isOutcomeKept?: boolean} = {}
+): Finding[] => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
@@ -68,7 +73,10 @@ export const parkedMinors = (context: FlowContext): Finding[] => {
     ...(prior.line === undefined ? {} : {line: prior.line}),
     notes: carriedNotes(prior, 'the parked run at this head'),
     outcome:
-      prior.outcome === undefined || REFIXED.includes(prior.outcome) ?
+      (
+        prior.outcome === undefined ||
+        (!isOutcomeKept && REFIXED.includes(prior.outcome))
+      ) ?
         'open'
       : prior.outcome,
     ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
