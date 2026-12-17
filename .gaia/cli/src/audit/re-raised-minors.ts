@@ -110,6 +110,12 @@ const foldOne = (
 
   prior.notes.push(`raised again as ${raised.id}`);
 
+  // A line counts only in the commit that raised it, so the two move together.
+  if (prior.line !== raised.line) {
+    prior.line = raised.line;
+    prior.raisedAt = raised.raisedAt;
+  }
+
   if (prior.failureScenario === '') {
     prior.failureScenario = raised.failureScenario;
   }

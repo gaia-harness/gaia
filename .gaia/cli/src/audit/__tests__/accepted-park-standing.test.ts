@@ -1,5 +1,6 @@
 /** What the rerun after a cut-short park's accepts does with the findings that park left standing. */
 import {describe, expect, test} from 'vitest';
+import type {Acceptance} from '../accept.js';
 import {renderComment} from '../comment.js';
 import {thisRunNotes} from '../finding-notes.js';
 import type {FlowSteps} from '../flow-steps.js';
@@ -24,12 +25,28 @@ import {fakeEffects, ok} from './fake-effects.js';
 import {flowContext, withOwnDiscardedTest} from './fix-world.js';
 import {HEAD} from './publish-world.js';
 
-// A PR review that raises one Minor through the run's own numbering.
-const raising = (file: string, text: string): Partial<FlowSteps> => ({
+// A PR review that raises one finding through the run's own numbering.
+const raising = (
+  file: string,
+  text: string,
+  severity: Finding['severity'] = 'Minor'
+): Partial<FlowSteps> => ({
   runPrReview: async (context) =>
-    addFindings(context, 'pr-review', [
-      {file, severity: 'Minor', summary: text},
-    ]),
+    addFindings(context, 'pr-review', [{file, severity, summary: text}]),
+});
+
+const acceptOf = (finding: Partial<Acceptance['finding']>): Acceptance => ({
+  finding: {
+    file: 'src/a.ts',
+    id: 'pr-review#1',
+    isSecurity: true,
+    number: 1,
+    severity: 'Major',
+    summary: 'accepted',
+    ...finding,
+  },
+  head: HEAD,
+  reason: 'by design',
 });
 
 const comment = ({state}: FlowContext): string =>
@@ -144,26 +161,36 @@ describe('the rerun after a cut-short park’s accepts', () => {
     );
     const {context: pastAccept} = await rerun([fixedBefore], {
       ...raising('src/b.ts', 'another nit'),
-      headAccepts: [
-        {
-          finding: {
-            file: 'src/a.ts',
-            id: 'pr-review#4',
-            isSecurity: true,
-            number: 1,
-            severity: 'Major',
-            summary: 'accepted',
-          },
-          head: HEAD,
-          reason: 'by design',
-        },
-      ],
+      headAccepts: [acceptOf({id: 'pr-review#4'})],
     });
 
     expect(past.state.findings.map(({id}) => id)).toEqual(['pr-review#2']);
     expect(pastAccept.state.findings.map(({id}) => id)).toEqual([
       'pr-review#5',
     ]);
+  });
+
+  test('parks on a Major raised again in the words of an accept that names no file', async () => {
+    const accept = acceptOf({file: '', summary: 'a hole'});
+    const {context} = await rerun([], {
+      ...raising('', 'a hole', 'Major'),
+      headAccepts: [accept],
+      judgeFinding: async () => ({
+        approach: '',
+        asked: '',
+        decision: 'park',
+        evidence: '',
+        reasoning: 'a real defect',
+      }),
+      runFix: async () => NO_FIX,
+    });
+
+    expect(context.state.findings).toMatchObject([
+      {id: 'pr-review#2', outcome: 'open', severity: 'Major'},
+    ]);
+    expect(context.state.routeReason).toContain(
+      'the judge parked pr-review#2: a real defect'
+    );
   });
 
   test('lists one the PR review raises again once', async () => {

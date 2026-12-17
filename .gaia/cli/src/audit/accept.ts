@@ -22,7 +22,7 @@ import {parseJson} from './step-helpers.js';
 const stoppingFindingSchema = z.object({
   file: z.string(),
   id: z.string(),
-  /** The failure scenario the review gave; the accept copies it. */
+  /** The failure scenario the review gave, never a security finding's; the accept copies it. */
   impact: z.string().optional(),
   /** Set when a challenger found it in conflict with a stated requirement. */
   isConflict: z.boolean().optional(),

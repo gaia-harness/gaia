@@ -313,8 +313,9 @@ const toRecordFinding = ({
 };
 
 /**
- * A finding a scoped review re-checks, with the id the review echoes on a
- * re-report; a later run keeps the id, so a re-report is not a new finding.
+ * A finding a scoped review re-checks. The review echoes its id on a re-report,
+ * and a later run keeps the id, so a re-report is not a new finding; one handed
+ * on without its id comes back as new.
  */
 export type PriorFinding = RecordFinding;
 

@@ -1,8 +1,12 @@
 /** A tried Minor raised again after a commit touched its file: the line is followed through the hunks. */
 import {expect, test} from 'vitest';
+import {renderComment} from '../comment.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {dropReRaised, foldTriedMinors} from '../re-raised-minors.js';
+import {recheckFindings} from '../review-scope.js';
 import type {Finding} from '../state.js';
 import {raisedAgain} from './accepted-park-world.js';
+import {summary} from './comment-fixtures.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
 
@@ -50,10 +54,37 @@ test.each<[string, string | undefined, number, number]>([
   const context = contextOver(hunks);
   const raised = raise(line);
 
-  context.state.findings.push(tried, raised);
+  context.state.findings.push({...tried, notes: []}, raised);
 
   expect(foldTriedMinors(context, [raised])).toHaveLength(kept);
   expect(context.state.findings).toHaveLength(kept + 1);
+});
+
+test('the kept entry’s row, debt key and record use the line the raise cites', () => {
+  const context = contextOver('@@ -2,0 +3,2 @@');
+  const kept: Finding = {...tried, notes: []};
+  const raised = raise(7);
+
+  context.state.findings.push(kept, raised);
+  foldTriedMinors(context, [raised]);
+  settleLeftovers(context);
+
+  const {findings, leftovers} = context.state;
+  const comment = renderComment(
+    summary({findings, leftovers, verdict: 'clean'})
+  );
+
+  expect(comment).toContain('`src/own.ts:7`');
+  expect(comment).toContain('path=src/own.ts line=7');
+  expect(comment).not.toContain('line=5');
+  expect(recheckFindings(findings)).toMatchObject([
+    {
+      id: 'review#2',
+      line: 7,
+      outcome: 'scope-exceeded',
+      raised_at: raised.raisedAt,
+    },
+  ]);
 });
 
 test('the full loop keeps a raise apart once the file changed', () => {

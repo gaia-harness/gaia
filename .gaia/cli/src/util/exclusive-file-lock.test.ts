@@ -1,16 +1,20 @@
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {spawn} from 'node:child_process';
 import {
   existsSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
+  unlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {withExclusiveFileLock} from './exclusive-file-lock.js';
+
+vi.mock('node:fs', {spy: true});
 
 describe('withExclusiveFileLock', () => {
   let folder = '';
@@ -91,6 +95,23 @@ describe('withExclusiveFileLock', () => {
     expect(withExclusiveFileLock(lockFile, () => existsSync(released))).toBe(
       true
     );
+  });
+
+  test('leaves the takeover of a process that took it over', () => {
+    const longAgo = new Date(Date.now() - 60_000);
+    const takeover = `${lockFile}.takeover`;
+
+    writeFileSync(lockFile, '');
+    utimesSync(lockFile, longAgo, longAgo);
+    // Another process takes the takeover over as the stale lock is removed.
+    vi.mocked(rmSync).mockImplementationOnce((file) => {
+      unlinkSync(file);
+      writeFileSync(takeover, 'the next one');
+    });
+
+    withExclusiveFileLock(lockFile, () => 'ran');
+
+    expect(readFileSync(takeover, 'utf8')).toBe('the next one');
   });
 
   test('a takeover a killed process left does not block the next', () => {

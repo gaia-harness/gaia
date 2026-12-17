@@ -1,6 +1,7 @@
 /**
- * A defect a cut-short park left standing that the rerun's PR review raises
- * again as a Critical or Major: both entries stay, each settled on its own.
+ * A defect a cut-short park left standing that the rerun's PR review or a fix
+ * review raises again as a Critical or Major: both entries stay, each settled on
+ * its own.
  */
 import {describe, expect, test} from 'vitest';
 import type {FlowSteps} from '../flow-steps.js';
@@ -45,7 +46,7 @@ const entries = (findings: readonly Finding[]): Record<string, Entry> =>
     findings.map(({id, outcome, severity}) => [id, [severity, outcome]])
   );
 
-describe('a carried finding the PR review raises again as a Critical or Major', () => {
+describe('a carried finding a review raises again as a Critical or Major', () => {
   // The carried entry settles as if nothing raised it: a Minor the park left
   // open is fixed when a fix lands, any other keeps its outcome.
   test.each<[Entry, Finding['outcome']]>([

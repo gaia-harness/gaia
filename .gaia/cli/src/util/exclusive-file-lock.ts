@@ -33,6 +33,19 @@ const isStale = (lockFile: string): boolean => {
   return seen !== undefined && Date.now() - seen.mtimeMs >= STALE_MS;
 };
 
+// A holder paused past `STALE_MS` may find another process's lock in its place.
+const release = (lockFile: string, token: string): void => {
+  try {
+    if (readFileSync(lockFile, 'utf8') !== token) return;
+  } catch (error) {
+    if (isCode(error, 'ENOENT')) return;
+
+    throw error;
+  }
+
+  rmSync(lockFile, {force: true});
+};
+
 // One process at a time removes a stale lock, holding a takeover file: two that
 // both saw it stale could otherwise remove the live lock the first then took.
 const removeStale = (lockFile: string, token: string): void => {
@@ -49,21 +62,8 @@ const removeStale = (lockFile: string, token: string): void => {
   try {
     if (isStale(lockFile)) rmSync(lockFile, {force: true});
   } finally {
-    rmSync(takeover, {force: true});
+    release(takeover, token);
   }
-};
-
-// A holder paused past `STALE_MS` may find another process's lock in its place.
-const release = (lockFile: string, token: string): void => {
-  try {
-    if (readFileSync(lockFile, 'utf8') !== token) return;
-  } catch (error) {
-    if (isCode(error, 'ENOENT')) return;
-
-    throw error;
-  }
-
-  rmSync(lockFile, {force: true});
 };
 
 /** Runs `section` while this process alone holds `lockFile`, whose folder must exist. */

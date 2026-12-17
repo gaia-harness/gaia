@@ -27829,6 +27829,15 @@ var isStale = (lockFile) => {
   const seen = statSync2(lockFile, { throwIfNoEntry: false });
   return seen !== void 0 && Date.now() - seen.mtimeMs >= STALE_MS;
 };
+var release = (lockFile, token) => {
+  try {
+    if (readFileSync4(lockFile, "utf8") !== token) return;
+  } catch (error62) {
+    if (isCode(error62, "ENOENT")) return;
+    throw error62;
+  }
+  rmSync(lockFile, { force: true });
+};
 var removeStale = (lockFile, token) => {
   if (!isStale(lockFile)) return;
   const takeover = `${lockFile}.takeover`;
@@ -27839,17 +27848,8 @@ var removeStale = (lockFile, token) => {
   try {
     if (isStale(lockFile)) rmSync(lockFile, { force: true });
   } finally {
-    rmSync(takeover, { force: true });
+    release(takeover, token);
   }
-};
-var release = (lockFile, token) => {
-  try {
-    if (readFileSync4(lockFile, "utf8") !== token) return;
-  } catch (error62) {
-    if (isCode(error62, "ENOENT")) return;
-    throw error62;
-  }
-  rmSync(lockFile, { force: true });
 };
 var withExclusiveFileLock = (lockFile, section) => {
   const deadline = Date.now() + TIMEOUT_MS;
@@ -29520,7 +29520,7 @@ var settleDispute = async (context, finding, reason) => {
 var stoppingFindingSchema = external_exports.object({
   file: external_exports.string(),
   id: external_exports.string(),
-  /** The failure scenario the review gave; the accept copies it. */
+  /** The failure scenario the review gave, never a security finding's; the accept copies it. */
   impact: external_exports.string().optional(),
   /** Set when a challenger found it in conflict with a stated requirement. */
   isConflict: external_exports.boolean().optional(),
@@ -37191,6 +37191,10 @@ var foldOne = (context, { prior, raised }) => {
     settleDeferredAgain(prior);
   }
   prior.notes.push(`raised again as ${raised.id}`);
+  if (prior.line !== raised.line) {
+    prior.line = raised.line;
+    prior.raisedAt = raised.raisedAt;
+  }
   if (prior.failureScenario === "") {
     prior.failureScenario = raised.failureScenario;
   }
