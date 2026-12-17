@@ -461,7 +461,7 @@ gaia_statusline_right() {
           nudge_set 5 '01;94' '/gaia-fitness' "$fitness_large" "$fitness_mid" '💪'
         fi
         # Residue nudge: renders once at least RESIDUE_NUDGE_THRESHOLD keyed
-        # candidates are due (a deferred one at merge, any other past 30 days;
+        # candidates are due (a deferred one at merge, any other at 30 days;
         # the age dial lives in the tally,
         # computed pre-cap over the full post-suppression population) and
         # clears once the count falls back below it. Both dials are calibrated

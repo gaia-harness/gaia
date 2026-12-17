@@ -29,7 +29,7 @@ export type CallSpec = {
   jsonSchema?: object;
   /** The log label: review, distiller, fixer, ... */
   kind: string;
-  /** The step's display name, as the progress status shows it. */
+  /** The step's display name; the progress status shows its stage part (`stageOf`). */
   label: string;
   model?: string;
   prompt: string;

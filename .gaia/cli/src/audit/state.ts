@@ -133,13 +133,13 @@ export type Finding = {
 /** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
 export type Leftover = LeftoverEntry;
 
-/** One supervised model call, as the run's cost and record read it. */
+/** One supervised model call: priced into the run's cost and logged as a `model-call` event. */
 export type ModelCallRecord = {
   /** The CLI's own figure, kept beside the ledger-priced one. */
   cliCostUsd: number;
   exitCode: number;
   kind: string;
-  /** The step's display name, as the progress status shows it. */
+  /** The call's label, as its `model-call` event logs it. */
   label: string;
   model: string;
   sessionId: string;
