@@ -67,8 +67,20 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/);
  * jq reader.
  */
 export const auditRecordSchema = z.strictObject({
-  /** The findings a person accepted as by design, when that cleared the head. */
-  accepted: z.array(z.object({id: z.string(), reason: z.string()})).optional(),
+  /**
+   * The findings a person accepted as by design, when that cleared the head,
+   * each with the failure scenario the review gave it, since the clean record
+   * replaces the parked one that held it.
+   */
+  accepted: z
+    .array(
+      z.object({
+        failure_scenario: z.string().optional(),
+        id: z.string(),
+        reason: z.string(),
+      })
+    )
+    .optional(),
   /** The earlier head a delta or prose run planned from. */
   ancestor: sha.optional(),
   audit_folder: z.string(),

@@ -21,7 +21,7 @@ import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
 import {settleCarriedLeftovers} from './leftover-settle.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from './loop-flow.js';
-import {isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {isKeptDeferred, isParkedLoop, parkedMinors} from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
 import {runRoute} from './run-route.js';
 import {runFlow, runStagesAfterAcceptedPark} from './run.js';
@@ -160,7 +160,7 @@ export const auditFlow: AuditFlow = async (session) => {
         mainRoot: options.mainRoot,
         pr: options.pr,
         preAuditHead: preflight.preAuditHead,
-      } as FlowContext;
+      };
       // Every head's accepts, as a rerun that reads them as rulings carries
       // them, so the comment keeps an earlier head's kept findings too.
       state.headAccepts = state.accepted;
@@ -175,7 +175,9 @@ export const auditFlow: AuditFlow = async (session) => {
         {
           accepts: settlingAccepts(state),
           isAuthored: authoredLines({...roots, state}),
-          isLoop: options.isLoop,
+          // The parked run's flow, not this rerun's flag, decides how its
+          // Minors settle.
+          isLoop: isParkedLoop(parked),
         }
       );
 

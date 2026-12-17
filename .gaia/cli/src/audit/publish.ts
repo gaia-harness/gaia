@@ -120,10 +120,13 @@ export const publishVerdict = (
       ...(published.accepted.length === 0 ?
         {}
       : {
-          accepted: published.accepted.map(({finding, reason: why}) => ({
-            id: finding.id,
-            reason: why,
-          })),
+          accepted: published.accepted.map(
+            ({finding, impact, reason: why}) => ({
+              ...(impact === undefined ? {} : {failure_scenario: impact}),
+              id: finding.id,
+              reason: why,
+            })
+          ),
         }),
       audit_folder: auditFolder,
       base,

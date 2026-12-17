@@ -346,9 +346,10 @@ export const computeCandidates = (
   const resolveCached = makeResolveCached(args.resolve);
   const open = applyStoreSuppression(survivors, args, resolveCached);
 
-  // Step 5: counts over the full post-suppression population, before the
-  // cursor skip and before the cap. A held candidate is still due, so the
-  // nudge keeps counting it, but this run will not offer it again.
+  // Step 5: counts before the cursor skip and the cap. `agedCandidateCount`
+  // covers every post-suppression survivor, held ones included, so the nudge
+  // keeps counting a held due one; `remainingCount` leaves held ones out,
+  // since this run will not offer them again.
   const excluded = args.excludeTokens ?? new Set<string>();
   const remainingCount = open.filter(
     (candidate) => !excluded.has(tokenOf(candidate))

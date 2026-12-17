@@ -10,6 +10,7 @@ import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import {
   blockingQuestionsSection,
+  descriptionSection,
   echoedAcceptSection,
   hasSecurityQuestion,
   refutedSection,
@@ -238,7 +239,7 @@ export const renderComment = (
     '',
     ...block(underHeading),
     ...(isClean ?
-      []
+      descriptionSection(summary)
     : [
         ...blockingQuestionsSection(summary),
         ...unfixedSection(summary, quoted),

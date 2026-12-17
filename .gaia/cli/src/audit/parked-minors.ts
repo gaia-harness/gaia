@@ -10,7 +10,7 @@ import {
   settleDeferredAgain,
 } from './re-report.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
-import type {RecordFinding} from './record.js';
+import type {AuditRecord, RecordFinding} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
@@ -33,16 +33,13 @@ const isCarriedMinor = (
 // subset of .gaia/cli/src/audit/state.ts#findingOutcomes
 const REFIXED: readonly Finding['outcome'][] = ['open', 'polish', 'recorded'];
 
-/**
- * The Minors the parked run left at this head, from its record, as this run's:
- * the rerun starts at the PR review, so nothing else raises them again. One a
- * fix round takes again reads as open, unless `isOutcomeKept`: a rerun with
- * no fix round lists each under the outcome its record gave it.
- */
-export const parkedMinors = (
-  context: FlowContext,
-  {isOutcomeKept = false}: {isOutcomeKept?: boolean} = {}
-): Finding[] => {
+type ParkedContext = Pick<
+  FlowContext,
+  'effects' | 'mainRoot' | 'pr' | 'preAuditHead'
+>;
+
+// The parked run's record at this head, when it is this pull request's.
+const parkedRecord = (context: ParkedContext): AuditRecord | undefined => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
@@ -54,43 +51,65 @@ export const parkedMinors = (
     )
   );
 
-  if (
-    !parsed.success ||
-    parsed.data.pr !== context.pr ||
-    parsed.data.head !== context.preAuditHead
-  ) {
-    return [];
-  }
-
-  return (parsed.data.findings ?? []).filter(isCarriedMinor).map((prior) => ({
-    category: prior.category ?? 'defect',
-    ...carriedDeferral(prior),
-    failureScenario: prior.failure_scenario ?? '',
-    file: prior.file,
-    id: prior.id,
-    isSecurity: false,
-    ...(prior.sibling === true ? {isSibling: true} : {}),
-    ...(prior.line === undefined ? {} : {line: prior.line}),
-    notes: carriedNotes(prior, 'the parked run at this head'),
-    outcome:
-      (
-        prior.outcome === undefined ||
-        (!isOutcomeKept && REFIXED.includes(prior.outcome))
-      ) ?
-        'open'
-      : prior.outcome,
-    ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
-    severity: prior.severity,
-    source: prior.id.slice(0, prior.id.lastIndexOf('#')),
-    summary: prior.summary,
-  }));
+  return (
+      parsed.success &&
+        parsed.data.pr === context.pr &&
+        parsed.data.head === context.preAuditHead
+    ) ?
+      parsed.data
+    : undefined;
 };
 
-/** A carried deferred finding: tracked work any rerun keeps, unless a person's accept settles it (`settlingAccepts`). */
+/** Whether the parked run at this head ran the full loop. */
+export const isParkedLoop = (context: ParkedContext): boolean =>
+  parkedRecord(context)?.route === 'loop';
+
+/**
+ * The Minors the parked run left at this head, from its record, as this run's:
+ * the rerun starts at the PR review, so nothing else raises them again. One a
+ * fix round takes again reads as open, unless `isOutcomeKept`: a rerun with
+ * no fix round lists each under the outcome its record gave it.
+ */
+export const parkedMinors = (
+  context: ParkedContext,
+  {isOutcomeKept = false}: {isOutcomeKept?: boolean} = {}
+): Finding[] =>
+  (parkedRecord(context)?.findings ?? [])
+    .filter(isCarriedMinor)
+    .map((prior) => ({
+      category: prior.category ?? 'defect',
+      ...carriedDeferral(prior),
+      failureScenario: prior.failure_scenario ?? '',
+      file: prior.file,
+      id: prior.id,
+      isSecurity: false,
+      ...(prior.sibling === true ? {isSibling: true} : {}),
+      ...(prior.line === undefined ? {} : {line: prior.line}),
+      notes: carriedNotes(prior, 'the parked run at this head'),
+      outcome:
+        (
+          prior.outcome === undefined ||
+          (!isOutcomeKept && REFIXED.includes(prior.outcome))
+        ) ?
+          'open'
+        : prior.outcome,
+      ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
+      severity: prior.severity,
+      source: prior.id.slice(0, prior.id.lastIndexOf('#')),
+      summary: prior.summary,
+    }));
+
+/**
+ * A carried deferred finding: tracked work any rerun keeps, unless a person's
+ * accept settles it (`settlingAccepts`). An earlier head's accept whose cited
+ * file changed since does not: the parked run raised the finding at this head.
+ */
 export const isKeptDeferred = (
   accepts: RecordedAccepts
 ): ((finding: Finding) => boolean) => {
-  const settling = settlingAccepts(accepts);
+  const settling = settlingAccepts(accepts).filter(
+    (accept) => accept.isLocationChanged !== true
+  );
 
   return (finding) =>
     finding.outcome === 'deferred' && !isAcceptedFinding(settling, finding);

@@ -9,7 +9,8 @@ import {parseJson} from './step-helpers.js';
 
 /**
  * The failure scenario of each finding in `head`'s record, by finding id: an
- * accept copies the stopping finding, which carries none.
+ * accept copies the stopping finding, which carries none. A clean record that
+ * a person's accepts ended keeps it on its `accepted` entries instead.
  */
 export const recordedImpacts = (
   context: AcceptContext,
@@ -25,7 +26,10 @@ export const recordedImpacts = (
 
   return new Map(
     parsed.success && parsed.data.pr === context.pr ?
-      (parsed.data.findings ?? []).flatMap(({failure_scenario, id}) =>
+      [
+        ...(parsed.data.findings ?? []),
+        ...(parsed.data.accepted ?? []),
+      ].flatMap(({failure_scenario, id}) =>
         id === undefined || !failure_scenario ? [] : [[id, failure_scenario]]
       )
     : []

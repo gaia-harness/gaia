@@ -27700,8 +27700,18 @@ var recordFindingSchema = external_exports.strictObject({
 });
 var sha = external_exports.string().regex(/^[0-9a-f]{40}$/);
 var auditRecordSchema = external_exports.strictObject({
-  /** The findings a person accepted as by design, when that cleared the head. */
-  accepted: external_exports.array(external_exports.object({ id: external_exports.string(), reason: external_exports.string() })).optional(),
+  /**
+   * The findings a person accepted as by design, when that cleared the head,
+   * each with the failure scenario the review gave it, since the clean record
+   * replaces the parked one that held it.
+   */
+  accepted: external_exports.array(
+    external_exports.object({
+      failure_scenario: external_exports.string().optional(),
+      id: external_exports.string(),
+      reason: external_exports.string()
+    })
+  ).optional(),
   /** The earlier head a delta or prose run planned from. */
   ancestor: sha.optional(),
   audit_folder: external_exports.string(),
@@ -28780,7 +28790,10 @@ var recordedImpacts = (context, head) => {
     )
   );
   return new Map(
-    parsed.success && parsed.data.pr === context.pr ? (parsed.data.findings ?? []).flatMap(
+    parsed.success && parsed.data.pr === context.pr ? [
+      ...parsed.data.findings ?? [],
+      ...parsed.data.accepted ?? []
+    ].flatMap(
       ({ failure_scenario, id }) => id === void 0 || !failure_scenario ? [] : [[id, failure_scenario]]
     ) : []
   );
@@ -36605,7 +36618,7 @@ var flowSteps = {
 import path52 from "node:path";
 var isCarriedMinor = (finding) => finding.id !== void 0 && !isCriticalOrMajor(finding) && finding.file !== PR_BODY_FILE && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
 var REFIXED = ["open", "polish", "recorded"];
-var parkedMinors = (context, { isOutcomeKept = false } = {}) => {
+var parkedRecord = (context) => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
@@ -36616,28 +36629,29 @@ var parkedMinors = (context, { isOutcomeKept = false } = {}) => {
       ) ?? ""
     )
   );
-  if (!parsed.success || parsed.data.pr !== context.pr || parsed.data.head !== context.preAuditHead) {
-    return [];
-  }
-  return (parsed.data.findings ?? []).filter(isCarriedMinor).map((prior) => ({
-    category: prior.category ?? "defect",
-    ...carriedDeferral(prior),
-    failureScenario: prior.failure_scenario ?? "",
-    file: prior.file,
-    id: prior.id,
-    isSecurity: false,
-    ...prior.sibling === true ? { isSibling: true } : {},
-    ...prior.line === void 0 ? {} : { line: prior.line },
-    notes: carriedNotes(prior, "the parked run at this head"),
-    outcome: prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
-    ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
-    severity: prior.severity,
-    source: prior.id.slice(0, prior.id.lastIndexOf("#")),
-    summary: prior.summary
-  }));
+  return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
 };
+var isParkedLoop = (context) => parkedRecord(context)?.route === "loop";
+var parkedMinors = (context, { isOutcomeKept = false } = {}) => (parkedRecord(context)?.findings ?? []).filter(isCarriedMinor).map((prior) => ({
+  category: prior.category ?? "defect",
+  ...carriedDeferral(prior),
+  failureScenario: prior.failure_scenario ?? "",
+  file: prior.file,
+  id: prior.id,
+  isSecurity: false,
+  ...prior.sibling === true ? { isSibling: true } : {},
+  ...prior.line === void 0 ? {} : { line: prior.line },
+  notes: carriedNotes(prior, "the parked run at this head"),
+  outcome: prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
+  ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
+  severity: prior.severity,
+  source: prior.id.slice(0, prior.id.lastIndexOf("#")),
+  summary: prior.summary
+}));
 var isKeptDeferred = (accepts) => {
-  const settling = settlingAccepts(accepts);
+  const settling = settlingAccepts(accepts).filter(
+    (accept2) => accept2.isLocationChanged !== true
+  );
   return (finding) => finding.outcome === "deferred" && !isAcceptedFinding(settling, finding);
 };
 var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
@@ -37511,7 +37525,9 @@ var auditFlow = async (session) => {
         {
           accepts: settlingAccepts(state),
           isAuthored: authoredLines({ ...roots, state }),
-          isLoop: options.isLoop
+          // The parked run's flow, not this rerun's flag, decides how its
+          // Minors settle.
+          isLoop: isParkedLoop(parked)
         }
       );
       return;
@@ -38678,6 +38694,12 @@ var unfixedSection = (summary, quoted2) => {
   );
   return rows.length === 0 ? [] : ["### Unfixed", "", ...rows, ""];
 };
+var descriptionSection = (summary) => {
+  const rows = summary.findings.filter(
+    (finding) => !finding.isSecurity && finding.file === PR_BODY_FILE && unfixedOutcomes.has(finding.outcome)
+  ).flatMap((finding) => findingRow(finding, "", true));
+  return rows.length === 0 ? [] : ["### In the pull request description", "", ...rows, ""];
+};
 var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question (recorded locally).";
 var questionText = (finding, stopping) => listText(finding.question ?? "") || (stopping.has(finding.id) ? "no question stated" : `no question stated (${firstSentence(listText(finding.summary))})`);
 var hasSecurityQuestion = (summary) => {
@@ -38781,7 +38803,28 @@ var isShownOrGone = (summary, accept2) => summary.findings.some(
     (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
   ))
 );
-var standingAccepts = (summary) => (summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary)).filter((accept2) => accept2.isLocationChanged !== true);
+var isRaised = (summary, accept2, outcome) => summary.findings.some(
+  (finding) => (outcome === void 0 || finding.outcome === outcome) && isAcceptedFinding([accept2], {
+    ...finding,
+    severity: accept2.finding.severity
+  })
+);
+var severityRank2 = (accept2) => severities.indexOf(accept2.finding.severity);
+var standingAccepts = (summary) => {
+  const standing = (summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary)).filter(
+    (accept2) => (accept2.isLocationChanged !== true || isRaised(summary, accept2)) && !isRaised(summary, accept2, "fixed")
+  );
+  const byDefect = /* @__PURE__ */ new Map();
+  for (const accept2 of standing) {
+    const defect = `${accept2.finding.file}
+${accept2.finding.summary}`;
+    const kept = byDefect.get(defect);
+    if (kept === void 0 || severityRank2(accept2) < severityRank2(kept)) {
+      byDefect.set(defect, accept2);
+    }
+  }
+  return [...byDefect.values()];
+};
 var keptRows = (summary) => [
   ...summary.leftovers.filter((entry) => !isTriagedTag(entry.tag)).map(leftoverRow),
   ...standingAccepts(summary).filter(
@@ -39079,7 +39122,7 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
     ...openingLines(summary),
     "",
     ...block(underHeading),
-    ...isClean ? [] : [
+    ...isClean ? descriptionSection(summary) : [
       ...blockingQuestionsSection(summary),
       ...unfixedSection(summary, quoted2),
       ...refutedSection(summary.findings)
@@ -39741,10 +39784,13 @@ var publishVerdict = (context, summary) => {
   const record2 = (verdict, reason) => {
     writeRecord(effects, mainRoot, {
       ...published.accepted.length === 0 ? {} : {
-        accepted: published.accepted.map(({ finding, reason: why }) => ({
-          id: finding.id,
-          reason: why
-        }))
+        accepted: published.accepted.map(
+          ({ finding, impact, reason: why }) => ({
+            ...impact === void 0 ? {} : { failure_scenario: impact },
+            id: finding.id,
+            reason: why
+          })
+        )
       },
       audit_folder: auditFolder,
       base,
@@ -53850,7 +53896,8 @@ var HELP_TEXT29 = `Usage: gaia residue-tally [options]
 
   --exclude-token <token>
                     Leave the candidate with this cursor_token out of the
-                     batch while still counting it. Repeatable: a sweep
+                     batch and remaining_count; aged_candidate_count still
+                     counts it. Repeatable: a sweep
                      passes every candidate it held this run, so none
                      refills a batch.
 
@@ -58122,9 +58169,9 @@ var normalizePnpmAudit = (report2) => {
   }
   return { records, rejectedCount };
 };
-var severityRank2 = (severity) => SEVERITY_ORDER.indexOf(severity);
+var severityRank3 = (severity) => SEVERITY_ORDER.indexOf(severity);
 var highestSeverity = (severities2) => severities2.reduce(
-  (best, next) => severityRank2(next) < severityRank2(best) ? next : best,
+  (best, next) => severityRank3(next) < severityRank3(best) ? next : best,
   "low"
 );
 var chainsOf = (records) => {
@@ -58311,7 +58358,7 @@ var compareEpss = (a, b) => {
   return b - a;
 };
 var rankAdvisories = (advisories) => advisories.toSorted(
-  (a, b) => severityRank2(a.severity) - severityRank2(b.severity) || compareEpss(a.epssPercentage, b.epssPercentage) || compareStrings2(a.key, b.key) || compareStrings2(a.package, b.package)
+  (a, b) => severityRank3(a.severity) - severityRank3(b.severity) || compareEpss(a.epssPercentage, b.epssPercentage) || compareStrings2(a.key, b.key) || compareStrings2(a.package, b.package)
 );
 var countAdvisories = (alertAdvisories, auditAdvisories) => new Set(
   [

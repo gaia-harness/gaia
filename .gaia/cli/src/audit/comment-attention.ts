@@ -15,7 +15,7 @@ import {
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './leftover-settle.js';
 import type {Finding} from './state.js';
-import {isCriticalOrMajor} from './state.js';
+import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 
 /** One finding's row in the comment's lists, ending in `tail`. */
 const findingRow = (
@@ -102,6 +102,27 @@ export const unfixedSection = (
     );
 
   return rows.length === 0 ? [] : ['### Unfixed', '', ...rows, ''];
+};
+
+/**
+ * A clean run's findings on the pull request's description. No fix stage edits
+ * it and the merge leaves them in no code, so the left list skips them, but a
+ * person still has to read them before the description becomes the squash
+ * message.
+ */
+export const descriptionSection = (summary: AuditSummary): string[] => {
+  const rows = summary.findings
+    .filter(
+      (finding) =>
+        !finding.isSecurity &&
+        finding.file === PR_BODY_FILE &&
+        unfixedOutcomes.has(finding.outcome)
+    )
+    .flatMap((finding) => findingRow(finding, '', true));
+
+  return rows.length === 0 ?
+      []
+    : ['### In the pull request description', '', ...rows, ''];
 };
 
 const SECURITY_QUESTION_LINE =

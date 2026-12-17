@@ -21,6 +21,8 @@ import type {AuditSummary} from './comment.js';
 import {isTriagedTag, REASON_TAGS} from './reason-tags.js';
 import type {RecordFinding} from './record.js';
 import {isStandingSecurity} from './security-record.js';
+import type {Finding} from './state.js';
+import {severities} from './state.js';
 
 const LEFT_HEADING = 'Left in the code after merge:';
 
@@ -43,8 +45,7 @@ const acceptedRow = ({finding, impact}: Acceptance): LeftRow => ({
 // summary, one it fixed or disputed is gone, and one it now holds as security
 // shows only as a count; either way the accept adds no row. A refuted one
 // still gets its row on a clean run: the challenger reads the accept as a
-// ruling, so a refutation may rest on the person's decision, and an accept
-// whose cited file changed since its head gets no row (`keptRows`). A run that
+// ruling, so a refutation may rest on the person's decision. A run that
 // parks lists a refuted or unfixed one in its own section, so the accept adds
 // no second row; one that parks before raising it keeps the accept's own row.
 const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
@@ -66,15 +67,53 @@ const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
         ))
   );
 
+// Whether a finding of this run matches the accept at any severity: a raise
+// past the accepted severity no longer settles it, but it is the same defect.
+const isRaised = (
+  summary: AuditSummary,
+  accept: Acceptance,
+  outcome?: Finding['outcome']
+): boolean =>
+  summary.findings.some(
+    (finding) =>
+      (outcome === undefined || finding.outcome === outcome) &&
+      isAcceptedFinding([accept], {
+        ...finding,
+        severity: accept.finding.severity,
+      })
+  );
+
+const severityRank = (accept: Acceptance): number =>
+  severities.indexOf(accept.finding.severity);
+
 // The accepts that may still stand in the code: every head's, as a rerun
 // carries them (a conflict accept from an earlier head settles nothing here),
-// less one whose cited file changed since its head. A summary that carries
-// neither set has only this head's `accepted`.
-const standingAccepts = (summary: AuditSummary): Acceptance[] =>
-  (summary.everyAccept === undefined && summary.headAccepts === undefined ?
-    summary.accepted
-  : settlingAccepts(summary)
-  ).filter((accept) => accept.isLocationChanged !== true);
+// less one whose cited file changed since its head unless this run raised it
+// again, and less one whose defect this run fixed. A defect accepted on more
+// than one head keeps its most severe accept, so it shows once. A summary that
+// carries neither set has only this head's `accepted`.
+const standingAccepts = (summary: AuditSummary): Acceptance[] => {
+  const standing = (
+    summary.everyAccept === undefined && summary.headAccepts === undefined ?
+      summary.accepted
+    : settlingAccepts(summary)).filter(
+    (accept) =>
+      (accept.isLocationChanged !== true || isRaised(summary, accept)) &&
+      !isRaised(summary, accept, 'fixed')
+  );
+  const byDefect = new Map<string, Acceptance>();
+
+  for (const accept of standing) {
+    const defect = `${accept.finding.file}\n${accept.finding.summary}`;
+    const kept = byDefect.get(defect);
+
+    if (kept === undefined || severityRank(accept) < severityRank(kept)) {
+      byDefect.set(defect, accept);
+    }
+  }
+
+  return [...byDefect.values()];
+};
 
 const keptRows = (summary: AuditSummary): LeftRow[] => [
   ...summary.leftovers

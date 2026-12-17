@@ -285,7 +285,8 @@ export const settleLeftovers = (context: FlowContext): void => {
  * lists its leftovers, one a person's accept settles (`settlingAccepts`) as
  * kept, so the comment still shows every problem left. Under the full loop,
  * which leaves no authored Minor as a residual, an unaccepted authored one is
- * deferred instead: raised after the last fix round, as the parked run left it.
+ * deferred instead, under the driver's criteria (`driverDeferral`) for a Minor
+ * raised after the last fix round.
  */
 export const settleCarriedLeftovers = (
   state: Pick<AuditState, 'findings' | 'leftovers'>,

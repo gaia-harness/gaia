@@ -56,7 +56,8 @@ const HELP_TEXT = `Usage: gaia residue-tally [options]
 
   --exclude-token <token>
                     Leave the candidate with this cursor_token out of the
-                     batch while still counting it. Repeatable: a sweep
+                     batch and remaining_count; aged_candidate_count still
+                     counts it. Repeatable: a sweep
                      passes every candidate it held this run, so none
                      refills a batch.
 
