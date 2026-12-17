@@ -65,7 +65,7 @@ Most setups treat Claude as a tool you hold: bolt a `CLAUDE.md` onto the root an
 
 ## How GAIA Makes Claude Trustworthy
 
-- **Coding principles, enforced.** GAIA keeps four coding principles current models still need, all its own: Simplicity First, Surgical Changes, Test What Matters, and Lint.
+- **Coding principles, enforced.** GAIA keeps four coding principles current models still need, all its own: Simplicity First, Surgical Changes, Test What Matters, and Keep Code Clean.
 - **Best practices baked in, debt blocked at the source.** Rules encode the conventions directly instead of hoping Claude infers them from whatever's already in the repo, and block debt-accumulating patterns from being written at all: untyped exports, untested components, hardcoded strings, a11y gaps.
 - **Consistently clean code.** Over 1,200 lint rules, strict TypeScript, Prettier, and Knip enforce style, correctness, and dead-code detection across every file Claude touches, and every commit message follows Conventional Commits.
 - **Bundled skills wired in for write-time quality.** `react-code`, `tailwind`, `playwright-cli`, `skeleton-loaders`, `eslint-fixes`, and `a11y-fixes` load on demand when Claude edits matching files or a tool reports a fixable violation.

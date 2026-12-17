@@ -20,7 +20,7 @@ Prefer pure functions.
 
 On a bug fix whose defect lives in shared code, fix it there once rather than at each call site, then check that every caller still holds. Change only callers your fix breaks; a problem found in any other caller is out of scope, so file it as tech debt.
 
-For each input the new code reads (an argument, a file, a ref, a payload, git or tool output, a config key), name who supplies it and the shapes that supplier can produce (missing, empty, an older format, a user's own config, a concurrent writer, events in the other order), then handle and bound each of those shapes and each failure mode the code can hit (a command exits non-zero, a loop does not converge, a network call fails). A comment asserting an invariant is a claim to run (`wiki/concepts/PR Merge Workflow.md`, `#### Before the first audit: verify your own work`).
+For each input the new code reads (an argument, a file, a ref, a payload, git or tool output, a config key), work out who supplies it and the shapes that supplier can produce (missing, empty, an older format, a user's own config, a concurrent writer, events in the other order), then handle and bound each of those shapes and each failure mode the code can hit (a command exits non-zero, a loop does not converge, a network call fails). A comment asserting an invariant is a claim to run (`wiki/concepts/PR Merge Workflow.md`, `#### Before the first audit: verify your own work`).
 
 Smaller code never justifies cutting trust-boundary validation, error handling that prevents data loss, security, or accessibility.
 
@@ -32,8 +32,8 @@ Keep to the change: no unrelated refactors. What your change makes wrong is part
 
 Write tests, not too many, mostly integration (the testing trophy). Which test to write and at which layer: `.claude/doctrine/testing.md`.
 
-## 4. Lint
+## 4. Keep Code Clean
 
-Leave formatting and auto-fixable lint to the gate's `pnpm lint` (`eslint --fix`, with Prettier wired in as an `eslint` rule), which normalizes it in one terminal pass; spend tokens only on non-auto-fixable lint.
+Leave formatting and auto-fixable lint to the gate's `pnpm lint` (`eslint --fix`, with Prettier wired in as an `eslint` rule), which normalizes it in one terminal pass; spend tokens only on non-auto-fixable lint. Where no formatter runs (shell, workflow YAML, Dockerfiles), match the file's existing style.
 
 When lint flags something, fix the code first. An `eslint-disable` is a last resort, acceptable only when fixing the code would be worse than disabling the rule (a false positive, a gap in a library's typings, a rule that does not fit the case), and its `--` reason names which.
