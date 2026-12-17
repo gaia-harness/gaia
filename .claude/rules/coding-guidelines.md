@@ -18,7 +18,7 @@ Before writing new code, walk this order and use the first step that fully solve
 
 Prefer pure functions.
 
-On a bug fix whose defect lives in shared code, fix it there once rather than at each call site, then check that every caller still holds and fix the ones your fix breaks.
+On a bug fix whose defect lives in shared code, fix it there once rather than at each call site, then check that every caller still holds.
 
 For each input the new code reads (an argument, a file, a ref, a payload, git or tool output, a config key), work out who supplies it and the shapes that supplier can produce (missing, empty, an older format, a user's own config, a concurrent writer, events in the other order), then handle and bound each of those shapes and each failure mode the code can hit (a command exits non-zero, a loop does not converge, a network call fails). A comment asserting an invariant is a claim to run (`wiki/concepts/PR Merge Workflow.md`, `#### Before the first audit: verify your own work`).
 
@@ -26,7 +26,7 @@ Smaller code never justifies cutting trust-boundary validation, error handling t
 
 ## 2. Surgical Changes
 
-Keep to the change: no unrelated refactors. What your change makes wrong is part of the change: a caller of a contract you changed, a doc or test that describes it, and each copy of an idiom you changed in the code your change serves (a fast path beside the full path it shortcuts, a twin in the same flow). Find them by meaning, searching for the idiom and not only the literal you edited, and fix each one. A copy in unrelated code, and any other defect your change neither created nor exposed in code it does not touch, is out of scope: file it as tech debt.
+Keep to the change: no unrelated refactors. What your change makes wrong is part of the change: a caller of a contract you changed, a doc or test that describes it, a defect only your change makes reachable, and each copy of an idiom you changed in the code your change serves (a fast path beside the full path it shortcuts, a twin in the same flow). Find them by meaning, searching for the idiom and not only the literal you edited, and fix each one. A copy in unrelated code, and any other defect in code your change does not touch, is out of scope: file it as tech debt.
 
 ## 3. Test What Matters
 
@@ -39,6 +39,6 @@ The gate's `pnpm lint` runs each workspace member's `lint` script. Where that sc
 `.gaia/cli`'s `lint` only reports; `pnpm -C .gaia/cli lint:fix` applies the fixable findings.
 <!-- gaia:maintainer-only:end -->
 
-In a file `pnpm lint` does not format (shell, workflow YAML and Dockerfiles, for example), match the file's existing style.
+In a file no formatter touches (shell, workflow YAML, Dockerfiles), match the file's existing style.
 
 When lint flags something, fix the code first. An `eslint-disable` is a last resort, acceptable only when fixing the code would be worse than disabling the rule (a false positive, a gap in a library's typings, a rule that does not fit the case), and its `--` reason names which.
