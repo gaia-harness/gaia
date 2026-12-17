@@ -42,7 +42,8 @@ export const UNOFFERED_NEXT_STEP =
   '/gaia-residue cannot offer a row whose file or line number is missing or unusable; decide on those here.';
 
 const acceptedRow = ({
-  accept: {finding, impact},
+  accept: {finding},
+  impact,
   lines: [line = 0, ...otherLines],
 }: AcceptedDefect): LeftRow => ({
   ...(impact === undefined ? {} : {impact}),

@@ -8,12 +8,18 @@ import {
   carriedDeferral,
   carriedNotes,
   settleDeferredAgain,
+  thisRunNotes,
 } from './re-report.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
+import {
+  isAbandonedFixNote,
+  isCriticalOrMajor,
+  isFixerNote,
+  PR_BODY_FILE,
+} from './state.js';
 import {git, parseJson} from './step-helpers.js';
 
 // A Minor the parked run's record left standing or deferred, never a PR-body one.
@@ -244,7 +250,7 @@ const foldOne = (
 
   if (isDeferred && isPriorTaken) settleDeferredAgain(prior);
 
-  prior.notes.push(`raised again by the PR review as ${raised.id}`);
+  prior.notes.push(`raised again as ${raised.id}`);
 
   if (prior.failureScenario === '') {
     prior.failureScenario = raised.failureScenario;
@@ -311,4 +317,37 @@ export const foldReRaised = (
   }
 
   return folded;
+};
+
+// Whether a fix of this run already took it and left it: abandoned, declined by
+// its fixer, or past its scope budget.
+const isTriedMinor = (finding: Finding): boolean =>
+  !isCriticalOrMajor(finding) &&
+  (finding.outcome === 'scope-exceeded' ||
+    thisRunNotes(finding).some(
+      (note) => isAbandonedFixNote(note) || isFixerNote(note)
+    ));
+
+/**
+ * A review's `found` outside the full loop, less each Minor that raises again
+ * one this run already tried to fix, which is dropped from the run too: the
+ * earlier entry keeps tracking it, and `authoredOpenMinors` says whether a fix
+ * takes that one again.
+ */
+export const foldTriedMinors = (
+  context: FlowContext,
+  found: Finding[]
+): Finding[] => {
+  if (context.loop !== undefined) return found;
+
+  const {state} = context;
+  const tried = state.findings.filter(
+    (finding) => !found.includes(finding) && isTriedMinor(finding)
+  );
+  const folded = foldReRaised(context, found, tried);
+  const isKept = (finding: Finding): boolean => !folded.has(finding);
+
+  state.findings = state.findings.filter(isKept);
+
+  return found.filter(isKept);
 };

@@ -16,6 +16,7 @@ import {
   fixer,
   flowContext,
   scriptedCalls,
+  writer,
 } from './fix-world.js';
 
 const minorAt = (file: string, overrides: Partial<Finding> = {}): Finding =>
@@ -254,6 +255,83 @@ describe.each(humanOnlyChecks)(
         )
       ).rejects.toThrow(reason);
     });
+  }
+);
+
+test("a Minors' fix whose own red security test shares the Minor's file is still reset, not parked, on approved wording", async () => {
+  const testFile = 'apps/web/app/routes/x.test.ts';
+  const {effects, world} = treeWorld({securityRuns: [1, 1]});
+
+  const fix: ScriptedCall = (spec) => {
+    effects.files.set('/tree/src/d.ts', 'export const reworded = 4;\n');
+
+    return fixer(world, effects, {
+      behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      changes: ['src/d.ts'],
+      entries: [{...ENTRY, changed_paths: ['src/d.ts']}],
+    })(spec);
+  };
+  const {call} = scriptedCalls([
+    fix,
+    writer(world, effects, {file: testFile, status: 'written'}),
+    fix,
+  ]);
+  const context = flowContext(effects, call, {
+    isUnacceptedAuthored: () => true,
+  });
+  const minor = minorAt(testFile, {summary: 'src/d.ts lets a stranger read'});
+
+  effects.files.set('/tree/apps/web/package.json', '{}');
+  approveLine(context);
+  context.state.findings.push(minor);
+
+  await runFix(context, 'review', [minor]);
+
+  expect(minor.isSecurity).toBe(true);
+  expect(world.securityRuns).toEqual([]);
+  expect(minor.notes.join('\n')).toMatch(/approved wording/);
+});
+
+test.each([
+  ['takes its own fix', undefined, ['review', 'review-minors']],
+  [
+    'shares one fix in the full loop',
+    {isAuthored: () => true, isUnacceptedAuthored: () => true},
+    ['review'],
+  ],
+])(
+  'an authored Minor beside an open prose-check finding %s',
+  async (_name, loop, expected) => {
+    const labels: string[] = [];
+    const context = flowContext(
+      treeWorld().effects,
+      async () => {
+        throw new Error('no model call expected');
+      },
+      {isUnacceptedAuthored: () => true, loop}
+    );
+
+    await fixRound(
+      {
+        context,
+        heldOut: [],
+        steps: {
+          checkDirection: async () => {},
+          runFix: async (_context, label) => {
+            labels.push(label);
+
+            return {after: 'c', before: 'c', heldOut: [], isCommitted: false};
+          },
+        },
+      },
+      'review',
+      [
+        minorAt('a.md', {id: 'prose-check#1', source: PROSE_SOURCE}),
+        minorAt('src/d.ts'),
+      ]
+    );
+
+    expect(labels).toEqual(expected);
   }
 );
 

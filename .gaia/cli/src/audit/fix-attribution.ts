@@ -84,7 +84,7 @@ const isInBudget = (
 // reverted test, so neither says where its repair belongs: no budget. A Minor
 // has one only when a fix takes it.
 export const hasBudget = (
-  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop' | 'state'>,
   finding: Finding
 ): boolean =>
   (isCriticalOrMajor(finding) || isFixableMinor(context, finding)) &&

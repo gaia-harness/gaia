@@ -1,0 +1,67 @@
+import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {spawn} from 'node:child_process';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {withExclusiveFileLock} from './exclusive-file-lock.js';
+
+describe('withExclusiveFileLock', () => {
+  let folder = '';
+  let lockFile = '';
+
+  beforeEach(() => {
+    folder = mkdtempSync(path.join(tmpdir(), 'exclusive-lock-'));
+    lockFile = path.join(folder, 'exclude.gaia-lock');
+  });
+
+  afterEach(() => {
+    rmSync(folder, {force: true, recursive: true});
+  });
+
+  test('holds the lock for the section and releases it, a throw included', () => {
+    expect(withExclusiveFileLock(lockFile, () => existsSync(lockFile))).toBe(
+      true
+    );
+    expect(() =>
+      withExclusiveFileLock(lockFile, () => {
+        throw new Error('stopped');
+      })
+    ).toThrow('stopped');
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  test('waits for a live holder to release', () => {
+    const released = path.join(folder, 'released');
+
+    writeFileSync(lockFile, '');
+    // Another process, since the wait blocks this one.
+    spawn('bash', [
+      '-c',
+      'sleep 0.3; : >"$1"; rm -f "$2"',
+      'holder',
+      released,
+      lockFile,
+    ]);
+
+    expect(withExclusiveFileLock(lockFile, () => existsSync(released))).toBe(
+      true
+    );
+  });
+
+  test('takes over a lock a killed process left', () => {
+    const longAgo = new Date(Date.now() - 60_000);
+
+    writeFileSync(lockFile, '');
+    utimesSync(lockFile, longAgo, longAgo);
+
+    expect(withExclusiveFileLock(lockFile, () => 'ran')).toBe('ran');
+    expect(readdirSync(folder)).toEqual([]);
+  });
+});

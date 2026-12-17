@@ -6,8 +6,9 @@ import type {FlowSteps} from '../flow-steps.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {unacceptedAuthored} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
+import {leftStandingTag} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
-import {recheckFindings} from '../review-scope.js';
+import {heldRunFindings, recheckFindings} from '../review-scope.js';
 import {addFindings, runReview} from '../review.js';
 import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
@@ -368,6 +369,57 @@ test('a carried fixed Minor the record raised at a later head reads as authored 
   expect(reopened !== undefined && isAuthored(reopened)).toBe(true);
 });
 
+test('a carried Minor a review re-reports outside the full loop keeps its raise head, so its tag reads its line there', () => {
+  const raisedAt = 'c'.repeat(40);
+  const context = carrying('recorded', {
+    prior: {line: 40, raised_at: raisedAt, severity: 'Minor'},
+  });
+
+  reReportDeferredMinor(context);
+
+  const [reported] = context.state.findings;
+  // Line 40 is added only at the head the record names, not at the ancestor.
+  const isAuthored = authoredLines({
+    ...context,
+    effects: fakeEffects({
+      onRun: ({args}) =>
+        ok(
+          args.includes(`${context.base}...${raisedAt}`) ?
+            '@@ -39,0 +40 @@\n+added\n'
+          : ''
+        ),
+    }),
+  });
+
+  expect(reported?.raisedAt).toBe(raisedAt);
+  expect(reported && leftStandingTag(reported, isAuthored)).toBe(
+    'Would need another audit run'
+  );
+});
+
+test.each([
+  [1, 'Edge case'],
+  [2, 'Needs a design decision'],
+  [3, 'Out of scope: needs its own issue'],
+  [4, 'Would need another audit run'],
+  [5, 'Would need another audit run'],
+] as const)(
+  'a finding deferred by criterion %i ends its row with %j',
+  (criterion, tag) => {
+    const rows = deferredSection(
+      [
+        newFinding({
+          deferral: {by: 'judge', criterion, reason: 'later'},
+          outcome: 'deferred',
+        }),
+      ],
+      []
+    );
+
+    expect(rows.join('\n')).toContain(` ${tag} <!-- gaia-debt-key`);
+  }
+);
+
 test('a deferred finding a narrow run carries without re-reporting keeps its row and debt key', () => {
   const carried: RecordFinding = {
     deferral: {by: 'driver', criterion: 1},
@@ -390,4 +442,12 @@ test('a deferred finding a narrow run carries without re-reporting keeps its row
       [carried]
     )
   ).toEqual([]);
+});
+
+test("the record keeps a finding's requirement question", () => {
+  const question = 'may old records be dropped?';
+
+  expect(
+    heldRunFindings([newFinding({outcome: 'recorded', question})])
+  ).toEqual([expect.objectContaining({question})]);
 });

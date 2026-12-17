@@ -152,8 +152,14 @@ const MINOR = {severity: 'Minor'} as const;
 
 // The first fix is abandoned with the hole's test discarded; the PR
 // review's fix round tries the Minor again and either proves it or not.
-const abandoning = (isReproved: boolean): Harness => {
-  const run = harness({reviews: {review: [MINOR]}});
+const abandoning = (
+  isReproved: boolean,
+  {
+    prReview,
+    review = MINOR,
+  }: {prReview?: Partial<Finding>[]; review?: Partial<Finding>} = {}
+): Harness => {
+  const run = harness({prReview, reviews: {review: [review]}});
   const {runFix} = run.steps;
 
   run.context.isUnacceptedAuthored = () => true;
@@ -561,6 +567,72 @@ describe('the specialist route', () => {
     await runFlow(run.context, run.steps);
 
     expect(fixed[0]).toEqual(['review#1', 'first-review#1']);
+  });
+
+  describe('an authored Minor this run already tried, raised again under a new id', () => {
+    const RAISED = {...MINOR, raisedAt: 'c0'};
+    const notes = ['fix 1 failed: the gate failed'];
+
+    // The default audit's fix settled the Minor this way before it escalated.
+    test.each<[string, Partial<Finding>]>([
+      ['abandoned', {notes}],
+      ['declined', {notes: ['cannot_fix: too wide'], outcome: 'recorded'}],
+      ['past its scope budget', {outcome: 'scope-exceeded'}],
+    ])('%s, is not fixed again and is listed once', async (_name, settled) => {
+      const run = harness({
+        prReview: [RAISED],
+        reviews: {review: [RAISED]},
+      });
+
+      run.context.isUnacceptedAuthored = () => true;
+      raise(run.context, 'first-review', [{...RAISED, ...settled}]);
+      await runFlow(run.context, run.steps);
+
+      expect(
+        run.log.filter((line) => line.startsWith('fix pr-review'))
+      ).toEqual([]);
+      expect(run.context.state.findings.map(({id}) => id)).toEqual([
+        'first-review#1',
+      ]);
+    });
+
+    test('by a fix review, is not fixed again', async () => {
+      const run = harness({
+        reviews: {'fix-review-1': [RAISED], review: [MAJOR, RAISED]},
+      });
+      const {runFix} = run.steps;
+
+      run.context.isUnacceptedAuthored = () => true;
+
+      run.steps.runFix = async (context, label, findings) => {
+        if (label !== 'review-minors') return runFix(context, label, findings);
+
+        for (const entry of findings) entry.notes.push(...notes);
+
+        return {after: 'c1', before: 'c1', heldOut: [], isCommitted: false};
+      };
+      await runFlow(run.context, run.steps);
+
+      expect(run.log.filter((line) => line.startsWith('fix '))).toEqual([
+        'fix review',
+      ]);
+      expect(run.context.state.findings).toHaveLength(2);
+    });
+
+    test('is retried as the one entry while its discarded security test is unproven', async () => {
+      const run = abandoning(true, {prReview: [RAISED], review: RAISED});
+      const fixed: string[][] = [];
+      const {runFix} = run.steps;
+
+      run.steps.runFix = async (context, label, findings) => {
+        fixed.push(findings.map(({id}) => id));
+
+        return runFix(context, label, findings);
+      };
+      await runFlow(run.context, run.steps);
+
+      expect(fixed).toEqual([['review#1'], ['review#1']]);
+    });
   });
 
   describe('a Minor whose abandoned fix discarded a failing security test', () => {

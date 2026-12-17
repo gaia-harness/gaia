@@ -17,10 +17,11 @@ import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
 import {AuditStop} from './model.js';
+import {foldTriedMinors} from './parked-minors.js';
 import {isCarriedJudged} from './re-report.js';
 import {fixReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor} from './state.js';
+import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
 
 export const park = (
   reason: string,
@@ -77,9 +78,18 @@ export const fixAndHold = async (
   return fix;
 };
 
+// Whether `rest` holds a finding that could park a fix it shares with authored
+// Minors: outside the full loop, a prose-check one too.
+const needsOwnFix = ({loop}: FlowContext, rest: readonly Finding[]): boolean =>
+  loop === undefined ?
+    openFindings(rest).some(
+      (finding) => isCriticalOrMajor(finding) || finding.source === PROSE_SOURCE
+    )
+  : confirmedFindings(rest).length > 0;
+
 /**
  * One round's fix. An authored Minor goes in its own fix after the round's
- * Critical and Major one, so an overrun of a Minor's scope budget that does
+ * other one (`needsOwnFix`), so an overrun of a Minor's scope budget that does
  * not separate abandons only the Minors' fix. When the first fix is
  * abandoned the bound stops on that abandon as it would with no Minors in the
  * round: the PR review's fix, in the flows that run one, retries them.
@@ -92,7 +102,7 @@ export const fixRound = async (
   const minors = authoredOpenMinors(flow.context, findings);
   const rest = findings.filter((finding) => !minors.includes(finding));
 
-  if (minors.length === 0 || confirmedFindings(rest).length === 0) {
+  if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
     return fixAndHold(flow, label, findings);
   }
 
@@ -158,7 +168,7 @@ export const withReopened = async (
   const settled = findings.filter(
     (finding) => finding.outcome !== 'open' && finding.outcome !== 'fixed'
   );
-  const added = await review();
+  const added = foldTriedMinors(context, await review());
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
     ...openFindings(settled),

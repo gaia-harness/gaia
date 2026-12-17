@@ -65,7 +65,8 @@ export const runSecuritySet = (
   };
 };
 
-const isCoveredBy = (set: RunSecuritySet, finding: Finding): boolean =>
+/** Whether `set` makes `finding` security, whatever its own flag says. */
+export const isCoveredBy = (set: RunSecuritySet, finding: Finding): boolean =>
   set.isEveryFile || set.files.has(findingFile(finding));
 
 /** Whether this run holds a security finding a later stage must not narrow around. */

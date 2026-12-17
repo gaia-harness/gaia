@@ -27783,11 +27783,69 @@ import path10 from "node:path";
 import { spawn as spawn2 } from "node:child_process";
 import {
   appendFileSync,
-  closeSync as closeSync2,
+  closeSync as closeSync3,
   mkdirSync as mkdirSync2,
-  openSync as openSync2,
+  openSync as openSync3,
   readFileSync as readFileSync4
 } from "node:fs";
+
+// src/util/exclusive-file-lock.ts
+import { randomBytes as randomBytes2 } from "node:crypto";
+import {
+  closeSync as closeSync2,
+  linkSync,
+  openSync as openSync2,
+  renameSync as renameSync2,
+  rmSync,
+  statSync as statSync2
+} from "node:fs";
+var STALE_MS = 1e4;
+var POLL_MS = 25;
+var TIMEOUT_MS = 6e4;
+var isCode = (error62, code) => error62 instanceof Error && "code" in error62 && error62.code === code;
+var take = (lockFile) => {
+  try {
+    closeSync2(openSync2(lockFile, "wx"));
+    return true;
+  } catch (error62) {
+    if (isCode(error62, "EEXIST")) return false;
+    throw error62;
+  }
+};
+var removeStale = (lockFile) => {
+  const seen = statSync2(lockFile, { throwIfNoEntry: false });
+  if (seen === void 0 || Date.now() - seen.mtimeMs < STALE_MS) return;
+  const aside = `${lockFile}.${randomBytes2(8).toString("hex")}`;
+  try {
+    renameSync2(lockFile, aside);
+  } catch (error62) {
+    if (isCode(error62, "ENOENT")) return;
+    throw error62;
+  }
+  if (statSync2(aside).mtimeMs !== seen.mtimeMs) {
+    try {
+      linkSync(aside, lockFile);
+    } catch (error62) {
+      if (!isCode(error62, "EEXIST")) throw error62;
+    }
+  }
+  rmSync(aside, { force: true });
+};
+var withExclusiveFileLock = (lockFile, section) => {
+  const deadline = Date.now() + TIMEOUT_MS;
+  while (!take(lockFile)) {
+    if (Date.now() > deadline) {
+      throw new Error(`could not take the lock ${lockFile}`);
+    }
+    removeStale(lockFile);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, POLL_MS);
+  }
+  try {
+    return section();
+  } finally {
+    rmSync(lockFile, { force: true });
+  }
+};
 
 // src/util/run-process.ts
 import { spawn, spawnSync } from "node:child_process";
@@ -27887,16 +27945,16 @@ var withTemporaryRoot = (effects, directory) => {
   };
 };
 var spawnDetachedReal = (spec) => {
-  const stdoutDescriptor = openSync2(spec.stdoutFile, "w");
-  const stderrDescriptor = openSync2(spec.stderrFile, "w");
+  const stdoutDescriptor = openSync3(spec.stdoutFile, "w");
+  const stderrDescriptor = openSync3(spec.stderrFile, "w");
   const child = spawn2(spec.command, [...spec.args], {
     cwd: spec.cwd,
     detached: true,
     env: spec.env,
     stdio: ["ignore", stdoutDescriptor, stderrDescriptor]
   });
-  closeSync2(stdoutDescriptor);
-  closeSync2(stderrDescriptor);
+  closeSync3(stdoutDescriptor);
+  closeSync3(stderrDescriptor);
   const exited = new Promise((resolve) => {
     child.on("error", () => {
       resolve({ code: 127, signal: null });
@@ -28038,6 +28096,7 @@ var realEffects = {
   appendFile: (filePath, text) => {
     appendFileSync(filePath, text);
   },
+  exclusively: withExclusiveFileLock,
   killGroup: killGroupReal,
   mkdir: (directory) => {
     mkdirSync2(directory, { recursive: true });
@@ -28816,10 +28875,7 @@ var recordedImpacts = (context, head) => {
   const record2 = parsed.success && parsed.data.pr === context.pr ? parsed.data : void 0;
   return ({ file: file2, id, summary }) => {
     const isSame = (entry) => entry.id === id && entry.file === file2 && entry.summary === summary;
-    const accepted = record2?.accepted ?? [];
-    const sharingId = accepted.filter((entry) => entry.id === id);
-    const unnamed = sharingId.length === 1 && sharingId[0]?.summary === void 0 ? sharingId[0] : void 0;
-    const scenario = (record2?.findings?.find(isSame) ?? accepted.find(isSame) ?? unnamed)?.failure_scenario;
+    const scenario = (record2?.findings?.find(isSame) ?? record2?.accepted?.find(isSame))?.failure_scenario;
     return scenario === "" ? void 0 : scenario;
   };
 };
@@ -29441,6 +29497,8 @@ var settleDispute = async (context, finding, reason) => {
 var stoppingFindingSchema = external_exports.object({
   file: external_exports.string(),
   id: external_exports.string(),
+  /** The failure scenario the review gave; the accept copies it. */
+  impact: external_exports.string().optional(),
   /** Set when a challenger found it in conflict with a stated requirement. */
   isConflict: external_exports.boolean().optional(),
   /** Set when its challenger call failed twice, so no challenger ruled on it. */
@@ -29523,6 +29581,7 @@ var numberStopping = (findings) => severities.flatMap(
 ).map((finding, index) => ({
   file: finding.file,
   id: finding.id,
+  ...finding.failureScenario === "" ? {} : { impact: finding.failureScenario },
   ...finding.challenger === "requirement-conflict" ? { isConflict: true } : {},
   ...finding.challenger === "not-challenged" ? { isNotChallenged: true } : {},
   ...finding.outcome === "scope-exceeded" ? { isScopeExceeded: true } : {},
@@ -29563,7 +29622,7 @@ var readAccepts = (context, head) => {
   }
   const impactOf = recordedImpacts(context, head);
   return parsed.data.accepted.map(({ finding, reason }) => {
-    const impact = impactOf(finding);
+    const impact = finding.impact ?? impactOf(finding);
     return {
       finding,
       head,
@@ -29860,13 +29919,22 @@ var deferralCriterionText = {
 var PAST_REACH_NOTE = "past the pull request's reach: no fixer may edit its file";
 var isAuthoredMinor = (finding, isAuthored) => !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
 var unacceptedAuthored = (context, isAuthored) => (finding) => !isAcceptedFinding(settlingAccepts(context.state), finding) && isAuthored(finding);
-var isFixableMinor = (context, finding) => {
-  const isAuthored = context.loop?.isUnacceptedAuthored ?? context.isUnacceptedAuthored;
-  return isAuthored !== void 0 && finding.source !== PROSE_SOURCE && isAuthoredMinor(finding, isAuthored);
-};
+var isTakenMinor = (isAuthored, finding) => isAuthored !== void 0 && finding.source !== PROSE_SOURCE && isAuthoredMinor(finding, isAuthored);
+var isSecurityByOwnTest = ({ state }, finding) => finding.isSecurity && !isFlagged(finding) && !isCoveredBy(
+  runSecuritySet(
+    state.findings.filter(
+      ({ discardedTestTargets }) => discardedTestTargets?.includes(finding.id) !== true
+    )
+  ),
+  finding
+);
+var isFixableMinor = (context, finding) => context.loop === void 0 ? isTakenMinor(
+  context.isUnacceptedAuthored,
+  isSecurityByOwnTest(context, finding) ? { ...finding, isSecurity: false } : finding
+) : isTakenMinor(context.loop.isUnacceptedAuthored, finding);
 var isMinorsOnly = (context, findings) => context.loop === void 0 && findings.every((finding) => isFixableMinor(context, finding));
 var readsEarlierNotes = (context, finding) => context.loop !== void 0 || isFixableMinor(context, finding);
-var isLoopAuthoredMinor = (context, finding) => context.loop !== void 0 && isFixableMinor(context, finding);
+var isLoopAuthoredMinor = ({ loop }, finding) => isTakenMinor(loop?.isUnacceptedAuthored, finding);
 var driverCriterion = (finding, raisedIn) => {
   if (finding.outcome === "protected" || finding.outcome === "scope-exceeded" || finding.notes.includes(PAST_REACH_NOTE)) {
     return 3;
@@ -30614,7 +30682,7 @@ var fold = (text) => {
     folding.rawOffsets.push(...Array.from(units, () => from));
     folding.runStarts.push(...Array.from(units, () => runStart));
   };
-  const take = (character) => {
+  const take2 = (character) => {
     if (isWhitespace(character)) {
       if (folding.text !== "") spaceAt ??= raw;
       return;
@@ -30624,7 +30692,7 @@ var fold = (text) => {
     append2(character, raw);
   };
   for (const codePoint of text) {
-    for (const character of foldCodePoint(codePoint)) take(character);
+    for (const character of foldCodePoint(codePoint)) take2(character);
     raw += 1;
     if (isWhitespace(codePoint)) runStart = raw;
   }
@@ -32240,6 +32308,12 @@ var excludeFile = (context) => (
     "info/exclude"
   )
 );
+var editExclude = ({ effects }, exclude, edit) => {
+  effects.mkdir(path31.dirname(exclude));
+  effects.exclusively(`${exclude}.gaia-lock`, () => {
+    edit(effects.readFile(exclude) ?? "");
+  });
+};
 var excludeStart = (context) => `# gaia audit exclusions start ${path31.basename(context.auditFolder)}`;
 var excludeEnd = (context) => `# gaia audit exclusions end ${path31.basename(context.auditFolder)}`;
 var excludePattern = (file2) => {
@@ -32250,35 +32324,36 @@ var excludeUntracked = (context) => {
   const untracked = untrackedPaths(context);
   if (untracked.length === 0) return () => void 0;
   const exclude = excludeFile(context);
-  const existing = context.effects.readFile(exclude) ?? "";
   const block3 = [
-    // A last line with no newline would swallow the start marker.
-    ...existing === "" || existing.endsWith("\n") ? [] : [""],
     excludeStart(context),
     ...untracked.map((file2) => excludePattern(file2)),
     excludeEnd(context),
     ""
   ].join("\n");
-  context.effects.mkdir(path31.dirname(exclude));
-  context.effects.appendFile(exclude, block3);
+  editExclude(context, exclude, (text) => {
+    const separator = text === "" || text.endsWith("\n") ? "" : "\n";
+    context.effects.appendFile(exclude, `${separator}${block3}`);
+  });
   logEvent(context, { count: untracked.length, kind: "excluded-untracked" });
   return () => {
-    const text = context.effects.readFile(exclude) ?? "";
-    context.effects.writeFile(exclude, text.replace(block3, ""));
+    editExclude(context, exclude, (text) => {
+      context.effects.writeFile(exclude, text.replace(block3, ""));
+    });
   };
 };
 var releaseExcluded = (context) => {
   const exclude = excludeFile(context);
-  const text = context.effects.readFile(exclude);
-  if (text === void 0) return;
-  const kept = [];
-  let isInsideBlock = false;
-  for (const line of text.split("\n")) {
-    if (line === excludeStart(context)) isInsideBlock = true;
-    else if (line === excludeEnd(context)) isInsideBlock = false;
-    else if (!isInsideBlock) kept.push(line);
-  }
-  context.effects.writeFile(exclude, kept.join("\n"));
+  if (context.effects.readFile(exclude) === void 0) return;
+  editExclude(context, exclude, (text) => {
+    const kept = [];
+    let isInsideBlock = false;
+    for (const line of text.split("\n")) {
+      if (line === excludeStart(context)) isInsideBlock = true;
+      else if (line === excludeEnd(context)) isInsideBlock = false;
+      else if (!isInsideBlock) kept.push(line);
+    }
+    context.effects.writeFile(exclude, kept.join("\n"));
+  });
 };
 
 // src/audit/fix-push.ts
@@ -32330,7 +32405,7 @@ var pushFix = async (session, findings, record2) => {
     stderr: push.stderr.trim().slice(-500),
     stdout: push.stdout.trim().slice(-2e3)
   });
-  if (isRefused(push) && isMinorsOnly(session.context, findings) && await undoUnpushedCommit(session.context, record2)) {
+  if (isRefused(push) && session.isMinorsOnly && await undoUnpushedCommit(session.context, record2)) {
     includeUntracked();
     throw new FixAbandoned(
       "push refused, and the fix commit undone: the push-failed event holds the output",
@@ -33407,6 +33482,19 @@ var parkOnDiscardedTest = (context) => {
   throw new AuditStop(
     "parked",
     "an abandoned fix discarded a failing security test (recorded locally)"
+  );
+};
+var isRetryPending = (context) => {
+  if (context.loop !== void 0) return false;
+  const unproven = context.state.findings.filter(
+    (finding) => finding.discardedTestTargets !== void 0
+  );
+  if (unproven.length === 0) return false;
+  const retried = new Set(
+    authoredOpenMinors(context, context.state.findings).map(({ id }) => id)
+  );
+  return unproven.every(
+    ({ discardedTestTargets }) => discardedTestTargets?.every((id) => retried.has(id))
   );
 };
 
@@ -35553,6 +35641,7 @@ var openSession = async (context, round, findings) => {
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
+    isMinorsOnly: isMinorsOnly(context, findings),
     manifestBaseline: context.isMaintainerRepo ? await readManifestBaseline(context) : void 0,
     repairedSteps: /* @__PURE__ */ new Set(),
     resultFile: path51.join(scratch, "fixer-result.json"),
@@ -35747,7 +35836,7 @@ var settleAbandonedFix = (session, {
   record: record2,
   targets
 }) => {
-  const { context } = session;
+  const { context, isMinorsOnly: isMinorsOnly2 } = session;
   record2.outcome = `not committed: ${error62.shownReason}`;
   const asked = error62.guard?.kind === "approved-wording" ? askedFindings(session, targets, {
     files: error62.lostFrom,
@@ -35767,8 +35856,7 @@ var settleAbandonedFix = (session, {
     round: record2.round,
     why: error62.message
   });
-  const isOnlyMinors = isMinorsOnly(context, targets);
-  if (error62.guard?.kind === "approved-wording" && !isOnlyMinors) {
+  if (error62.guard?.kind === "approved-wording" && !isMinorsOnly2) {
     throw new AuditStop(
       "parked",
       "a fix would change maintainer-approved wording",
@@ -35778,7 +35866,7 @@ var settleAbandonedFix = (session, {
   if (error62.guard?.kind === "fix-budget") {
     const { findingIds: ids, unclaimedIds = [] } = error62.guard;
     for (const finding of targets.filter((target) => ids.includes(target.id))) {
-      if (unclaimedIds.includes(finding.id) && isFixableMinor(context, finding)) {
+      if (unclaimedIds.includes(finding.id) && (isMinorsOnly2 || isFixableMinor(context, finding))) {
         finding.notes.push(unclaimedNote(session, record2));
       } else {
         finding.outcome = "scope-exceeded";
@@ -35786,7 +35874,7 @@ var settleAbandonedFix = (session, {
     }
     parkOnScopeExceeded(targets, error62.shownReason);
   }
-  if (error62.guard?.kind === "unoffered-machinery" && !isOnlyMinors) {
+  if (error62.guard?.kind === "unoffered-machinery" && !isMinorsOnly2) {
     throw new AuditStop(
       "parked",
       unofferedReason(error62.guard.publicDetail, targets)
@@ -36847,6 +36935,123 @@ var flowSteps = {
   waitForCi
 };
 
+// src/audit/parked-minors.ts
+import path57 from "node:path";
+var isCarriedMinor = (finding) => finding.id !== void 0 && !isCriticalOrMajor(finding) && finding.file !== PR_BODY_FILE && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
+var REFIXED = ["open", "polish", "recorded"];
+var parkedRecord = (context) => {
+  const parsed = auditRecordSchema.safeParse(
+    parseJson(
+      context.effects.readFile(
+        path57.join(
+          recordDirectory(context.mainRoot),
+          `record-${context.preAuditHead}.json`
+        )
+      ) ?? ""
+    )
+  );
+  return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
+};
+var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => ({
+  category: prior.category ?? "defect",
+  ...carriedDeferral(prior),
+  failureScenario: prior.failure_scenario ?? "",
+  file: prior.file,
+  id: prior.id,
+  isSecurity: false,
+  ...prior.challenged === true ? { isCarriedChallenged: true } : {},
+  ...prior.sibling === true ? { isSibling: true } : {},
+  ...prior.line === void 0 ? {} : { line: prior.line },
+  notes: carriedNotes(prior, from),
+  outcome: prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
+  ...prior.question === void 0 ? {} : { question: prior.question },
+  ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
+  severity: prior.severity,
+  source: prior.id.slice(0, prior.id.lastIndexOf("#")),
+  summary: prior.summary
+});
+var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
+var parkedRoute = (context) => parkedRecord(context)?.route;
+var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ?? []).filter(
+  (prior) => prior.id !== void 0 && prior.file === PR_BODY_FILE
+).map((prior) => {
+  const finding = asFinding(prior, true);
+  return finding.outcome === "open" ? { ...finding, outcome: "recorded" } : finding;
+});
+var parkedMinors = (context, { isOutcomeKept = false } = {}) => (parkedRecord(context)?.findings ?? []).filter(isCarriedMinor).map((prior) => asFinding(prior, isOutcomeKept));
+var parkedRecordedMajors = (context, accepts) => {
+  const settling = settlingAccepts(accepts);
+  return (parkedRecord(context)?.findings ?? []).filter(
+    (prior) => prior.id !== void 0 && isCriticalOrMajor(prior) && prior.file !== PR_BODY_FILE && (prior.outcome === "recorded" || prior.outcome === "polish")
+  ).map((prior) => asFinding(prior, true)).filter((finding) => !isAcceptedFinding(settling, finding));
+};
+var standingPriorFindings = (priors, held) => priors.filter(
+  (prior) => prior.id !== void 0 && prior.file !== PR_BODY_FILE && prior.outcome !== void 0 && LEFT_STANDING.includes(prior.outcome) && !held.some(({ id }) => id === prior.id)
+).map((prior) => asFinding(prior, true, "the earlier run"));
+var isKeptDeferred = (accepts) => {
+  const settling = settlingAccepts(accepts);
+  return (finding) => finding.outcome === "deferred" && !isAcceptedFinding(settling, finding);
+};
+var parkedStanding = (context) => [
+  ...parkedMinors(context, { isOutcomeKept: true }).filter(
+    (finding) => finding.outcome !== "deferred" || isKeptDeferred(context.state)(finding)
+  ).map(
+    (finding) => finding.outcome === "open" && !isFixableMinor(context, finding) ? { ...finding, outcome: "recorded" } : finding
+  ),
+  ...parkedRecordedMajors(context, context.state)
+];
+var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
+var foldOne = (context, { prior, raised }) => {
+  const isDeferred = prior.outcome === "deferred";
+  const isPriorTaken = isLoopAuthoredMinor(context, prior);
+  if (!isPriorTaken && isLoopAuthoredMinor(context, raised)) {
+    raised.notes.push(
+      `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
+    );
+    return prior;
+  }
+  if (isDeferred && isPriorTaken) settleDeferredAgain(prior);
+  prior.notes.push(`raised again as ${raised.id}`);
+  if (prior.failureScenario === "") {
+    prior.failureScenario = raised.failureScenario;
+  }
+  if (prior.category === "defect" && raised.category !== "") {
+    prior.category = raised.category;
+  }
+  return raised;
+};
+var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
+var foldReRaised = (context, found, carried) => {
+  const folded = /* @__PURE__ */ new Set();
+  const minors = found.filter(
+    (raised) => !isCriticalOrMajor(raised) && !raised.isSecurity && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && !carried.includes(raised)
+  );
+  for (const raised of minors) {
+    const prior = carried.find(
+      (entry) => isFoldable(context, entry) && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
+        since: entry.raisedAt,
+        to: raised.raisedAt ?? ""
+      })
+    );
+    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
+  }
+  return folded;
+};
+var isTriedMinor = (finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || thisRunNotes(finding).some(
+  (note) => isAbandonedFixNote(note) || isFixerNote(note)
+));
+var foldTriedMinors = (context, found) => {
+  if (context.loop !== void 0) return found;
+  const { state } = context;
+  const tried = state.findings.filter(
+    (finding) => !found.includes(finding) && isTriedMinor(finding)
+  );
+  const folded = foldReRaised(context, found, tried);
+  const isKept = (finding) => !folded.has(finding);
+  state.findings = state.findings.filter(isKept);
+  return found.filter(isKept);
+};
+
 // src/audit/scoped-review.ts
 var wholeBranch = (context) => ({
   range: `${context.base}...HEAD`
@@ -36943,10 +37148,13 @@ var fixAndHold = async (flow, label, findings) => {
   flow.heldOut.push(...fix.heldOut);
   return fix;
 };
+var needsOwnFix = ({ loop }, rest) => loop === void 0 ? openFindings(rest).some(
+  (finding) => isCriticalOrMajor(finding) || finding.source === PROSE_SOURCE
+) : confirmedFindings(rest).length > 0;
 var fixRound = async (flow, label, findings) => {
   const minors = authoredOpenMinors(flow.context, findings);
   const rest = findings.filter((finding) => !minors.includes(finding));
-  if (minors.length === 0 || confirmedFindings(rest).length === 0) {
+  if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
     return fixAndHold(flow, label, findings);
   }
   const first = await fixAndHold(flow, label, rest);
@@ -36977,7 +37185,7 @@ var withReopened = async (context, review) => {
   const settled = findings.filter(
     (finding) => finding.outcome !== "open" && finding.outcome !== "fixed"
   );
-  const added = await review();
+  const added = foldTriedMinors(context, await review());
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
     ...openFindings(settled),
@@ -37058,125 +37266,9 @@ var judgeStanding = async (flow, why, raisedIn) => {
   if (isParkHeld !== true) parkOnDiscardedTest(context);
 };
 
-// src/audit/parked-minors.ts
-import path57 from "node:path";
-var isCarriedMinor = (finding) => finding.id !== void 0 && !isCriticalOrMajor(finding) && finding.file !== PR_BODY_FILE && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
-var REFIXED = ["open", "polish", "recorded"];
-var parkedRecord = (context) => {
-  const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      context.effects.readFile(
-        path57.join(
-          recordDirectory(context.mainRoot),
-          `record-${context.preAuditHead}.json`
-        )
-      ) ?? ""
-    )
-  );
-  return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
-};
-var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => ({
-  category: prior.category ?? "defect",
-  ...carriedDeferral(prior),
-  failureScenario: prior.failure_scenario ?? "",
-  file: prior.file,
-  id: prior.id,
-  isSecurity: false,
-  ...prior.challenged === true ? { isCarriedChallenged: true } : {},
-  ...prior.sibling === true ? { isSibling: true } : {},
-  ...prior.line === void 0 ? {} : { line: prior.line },
-  notes: carriedNotes(prior, from),
-  outcome: prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
-  ...prior.question === void 0 ? {} : { question: prior.question },
-  ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
-  severity: prior.severity,
-  source: prior.id.slice(0, prior.id.lastIndexOf("#")),
-  summary: prior.summary
-});
-var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
-var parkedRoute = (context) => parkedRecord(context)?.route;
-var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ?? []).filter(
-  (prior) => prior.id !== void 0 && prior.file === PR_BODY_FILE
-).map((prior) => {
-  const finding = asFinding(prior, true);
-  return finding.outcome === "open" ? { ...finding, outcome: "recorded" } : finding;
-});
-var parkedMinors = (context, { isOutcomeKept = false } = {}) => (parkedRecord(context)?.findings ?? []).filter(isCarriedMinor).map((prior) => asFinding(prior, isOutcomeKept));
-var parkedRecordedMajors = (context, accepts) => {
-  const settling = settlingAccepts(accepts);
-  return (parkedRecord(context)?.findings ?? []).filter(
-    (prior) => prior.id !== void 0 && isCriticalOrMajor(prior) && prior.file !== PR_BODY_FILE && (prior.outcome === "recorded" || prior.outcome === "polish")
-  ).map((prior) => asFinding(prior, true)).filter((finding) => !isAcceptedFinding(settling, finding));
-};
-var standingPriorFindings = (priors, held) => priors.filter(
-  (prior) => prior.id !== void 0 && prior.file !== PR_BODY_FILE && prior.outcome !== void 0 && LEFT_STANDING.includes(prior.outcome) && !held.some(({ id }) => id === prior.id)
-).map((prior) => asFinding(prior, true, "the earlier run"));
-var isKeptDeferred = (accepts) => {
-  const settling = settlingAccepts(accepts);
-  return (finding) => finding.outcome === "deferred" && !isAcceptedFinding(settling, finding);
-};
-var parkedStanding = (context) => [
-  ...parkedMinors(context, { isOutcomeKept: true }).filter(
-    (finding) => finding.outcome !== "deferred" || isKeptDeferred(context.state)(finding)
-  ).map(
-    (finding) => finding.outcome === "open" && !isFixableMinor(context, finding) ? { ...finding, outcome: "recorded" } : finding
-  ),
-  ...parkedRecordedMajors(context, context.state)
-];
-var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
-var foldOne = (context, { prior, raised }) => {
-  const isDeferred = prior.outcome === "deferred";
-  const isPriorTaken = isLoopAuthoredMinor(context, prior);
-  if (!isPriorTaken && isLoopAuthoredMinor(context, raised)) {
-    raised.notes.push(
-      `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
-    );
-    return prior;
-  }
-  if (isDeferred && isPriorTaken) settleDeferredAgain(prior);
-  prior.notes.push(`raised again by the PR review as ${raised.id}`);
-  if (prior.failureScenario === "") {
-    prior.failureScenario = raised.failureScenario;
-  }
-  if (prior.category === "defect" && raised.category !== "") {
-    prior.category = raised.category;
-  }
-  return raised;
-};
-var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
-var foldReRaised = (context, found, carried) => {
-  const folded = /* @__PURE__ */ new Set();
-  const minors = found.filter(
-    (raised) => !isCriticalOrMajor(raised) && !raised.isSecurity && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && !carried.includes(raised)
-  );
-  for (const raised of minors) {
-    const prior = carried.find(
-      (entry) => isFoldable(context, entry) && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
-        since: entry.raisedAt,
-        to: raised.raisedAt ?? ""
-      })
-    );
-    if (prior !== void 0) folded.add(foldOne(context, { prior, raised }));
-  }
-  return folded;
-};
-
 // src/audit/run.ts
 var MAXIMUM_FIX_REVIEWS = 2;
 var MAXIMUM_PROSE_PASSES = 2;
-var isRetryPending = (context) => {
-  if (context.loop !== void 0) return false;
-  const unproven = context.state.findings.filter(
-    (finding) => finding.discardedTestTargets !== void 0
-  );
-  if (unproven.length === 0) return false;
-  const retried = new Set(
-    authoredOpenMinors(context, context.state.findings).map(({ id }) => id)
-  );
-  return unproven.every(
-    ({ discardedTestTargets }) => discardedTestTargets?.every((id) => retried.has(id))
-  );
-};
 var fixReview = async (flow, { label, maximumFixReviews }, { fix, review }) => {
   const { context } = flow;
   const step = maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
@@ -37352,10 +37444,13 @@ var runFlow = async (context, steps = flowSteps) => {
   context.state.routeReason = routed.reason;
   logEvent(context, { kind: "route", ...routed });
   const { range, scope } = firstReviewRange(context, { isSpecialist: true });
-  const findings = await steps.runReview(
+  const findings = foldTriedMinors(
     context,
-    { label: "Review", scope, step: "review" },
-    range
+    await steps.runReview(
+      context,
+      { label: "Review", scope, step: "review" },
+      range
+    )
   );
   context.state.reviewedHead = context.preAuditHead;
   const isLightDone = routed.route === "light" && await lightRoute(flow, findings);
@@ -38762,10 +38857,16 @@ var splitFix = (summary) => {
     problem: flat.slice(0, last.index).trim() || flat
   };
 };
+var leadOf = (problem) => problem.slice(
+  0,
+  firstSentence(
+    problem.replaceAll(/"[^"]*"/g, (quoted2) => "_".repeat(quoted2.length))
+  ).length
+);
 var leftRowLines = (row) => {
   const { fix, problem } = splitFix(row.summary);
-  const lead = firstSentence(problem);
-  const sentence = /[!.?…]$/.test(lead) || lead === "" ? lead : `${lead}.`;
+  const lead = leadOf(problem);
+  const sentence = lead === "" ? "" : asSentenceEnd(lead);
   const impact = oneLine2(row.impact ?? "") || oneLine2(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
   const severity = row.severity === void 0 || row.severity === "Minor" ? "" : `**${oneLine2(row.severity)}** `;
   const question = row.question === void 0 ? void 0 : oneLine2(row.question);
@@ -38952,19 +39053,21 @@ var severityRank2 = ({ finding }) => severities.indexOf(finding.severity);
 var distinctLines = (accepts) => [
   ...new Set(accepts.map(({ finding }) => finding.line ?? 0))
 ];
-var defectOf = (accept2, accepts) => {
+var defectOf = (first, accepts) => {
   const lines2 = distinctLines(accepts);
+  const bySeverity = accepts.toSorted(
+    (one, other) => severityRank2(one) - severityRank2(other)
+  );
+  const impact = bySeverity.find((accept2) => accept2.impact)?.impact;
   return {
-    accept: accepts.reduce(
-      (kept, other) => severityRank2(other) < severityRank2(kept) ? other : kept,
-      accept2
-    ),
+    accept: bySeverity[0] ?? first,
     accepts,
     count: Math.max(
       ...accepts.map(
         ({ head }) => distinctLines(accepts.filter((other) => other.head === head)).length
       )
     ),
+    ...impact === void 0 ? {} : { impact },
     lines: lines2.toSorted((one, other) => one - other)
   };
 };
@@ -39016,7 +39119,8 @@ var NOTHING_LEFT = "Nothing is left in the code after merge.";
 var RESIDUE_NEXT_STEP = "Run /gaia-residue after merging to decide on these.";
 var UNOFFERED_NEXT_STEP = "/gaia-residue cannot offer a row whose file or line number is missing or unusable; decide on those here.";
 var acceptedRow = ({
-  accept: { finding, impact },
+  accept: { finding },
+  impact,
   lines: [line = 0, ...otherLines]
 }) => ({
   ...impact === void 0 ? {} : { impact },
@@ -40697,7 +40801,7 @@ var readDeclineLedger = (repoRoot) => {
 };
 
 // src/codify/decline-store.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
+import { randomBytes as randomBytes3 } from "node:crypto";
 import { mkdirSync as mkdirSync3, readdirSync, readFileSync as readFileSync8, writeFileSync as writeFileSync2 } from "node:fs";
 import path73 from "node:path";
 
@@ -40826,7 +40930,7 @@ var writeDeclineFile = ({
   findingClass: findingClass2,
   now,
   prCount,
-  randomSuffix = () => randomBytes2(4).toString("hex"),
+  randomSuffix = () => randomBytes3(4).toString("hex"),
   repoRoot
 }) => {
   const folder = storeFolder(repoRoot);
@@ -40974,7 +41078,7 @@ import {
   mkdirSync as mkdirSync5,
   readdirSync as readdirSync2,
   readFileSync as readFileSync10,
-  renameSync as renameSync2
+  renameSync as renameSync3
 } from "node:fs";
 import path75 from "node:path";
 var EARLIER_DIRECTORY = "harden";
@@ -41006,13 +41110,13 @@ var relocateCodifyState = (repoRoot, cwd = process.cwd()) => {
   if (!isMainCheckout(cwd)) return "skipped-not-main-checkout";
   try {
     if (!isVersionOneLedger(path75.join(earlierPath, LEDGER_FILE))) {
-      renameSync2(earlierPath, currentPath);
+      renameSync3(earlierPath, currentPath);
       return "moved";
     }
     mkdirSync5(currentPath);
     for (const entry of readdirSync2(earlierPath)) {
       if (entry !== LEDGER_FILE) {
-        renameSync2(
+        renameSync3(
           path75.join(earlierPath, entry),
           path75.join(currentPath, entry)
         );
@@ -42445,7 +42549,7 @@ var run4 = (argv, options = {}) => {
 
 // src/fitness/apply.ts
 import { createHash as createHash5 } from "node:crypto";
-import { lstatSync as lstatSync4, mkdirSync as mkdirSync6, readFileSync as readFileSync23, statSync as statSync8 } from "node:fs";
+import { lstatSync as lstatSync4, mkdirSync as mkdirSync6, readFileSync as readFileSync23, statSync as statSync9 } from "node:fs";
 import path95 from "node:path";
 
 // src/fitness/apply-target.ts
@@ -42530,7 +42634,7 @@ var findSymlinkProblem = (root, target) => {
 import path94 from "node:path";
 
 // src/fitness/check-applicability.ts
-import { statSync as statSync2 } from "node:fs";
+import { statSync as statSync3 } from "node:fs";
 import path82 from "node:path";
 var hasHookEntry = (parsed) => {
   if (parsed === null || typeof parsed !== "object") return false;
@@ -42546,7 +42650,7 @@ var hasHookEntry = (parsed) => {
 };
 var isDirectory2 = (target) => {
   try {
-    return statSync2(target).isDirectory();
+    return statSync3(target).isDirectory();
   } catch {
     return false;
   }
@@ -42780,7 +42884,7 @@ var applySuppressions = (findings, entries, canonical2) => {
 };
 
 // src/fitness/discover.ts
-import { readdirSync as readdirSync5, readFileSync as readFileSync17, realpathSync as realpathSync8, statSync as statSync3 } from "node:fs";
+import { readdirSync as readdirSync5, readFileSync as readFileSync17, realpathSync as realpathSync8, statSync as statSync4 } from "node:fs";
 import path84 from "node:path";
 var MAX_CLAUDE_MD_SEGMENTS = 3;
 var SETTINGS_LOCAL_PATH = ".claude/settings.local.json";
@@ -42860,7 +42964,7 @@ var isRegularFileInside = (root, realRoot, relative) => {
   const absolute = path84.join(root, relative);
   try {
     const real = realpathSync8(absolute);
-    if (!statSync3(real).isFile()) return false;
+    if (!statSync4(real).isFile()) return false;
     return isInsideRoot(realRoot, real);
   } catch {
     return false;
@@ -45054,11 +45158,11 @@ var SETTINGS_RULES = [
 ];
 
 // src/fitness/rules/wiki.ts
-import { statSync as statSync7 } from "node:fs";
+import { statSync as statSync8 } from "node:fs";
 import path92 from "node:path";
 
 // src/wiki/dead-paths.ts
-import { readFileSync as readFileSync20, statSync as statSync5 } from "node:fs";
+import { readFileSync as readFileSync20, statSync as statSync6 } from "node:fs";
 import path90 from "node:path";
 
 // src/util/packages.ts
@@ -45286,7 +45390,7 @@ var repoRegExps = (packages, key) => packages.flatMap(
 );
 
 // src/wiki/util/markdown-corpus.ts
-import { statSync as statSync4 } from "node:fs";
+import { statSync as statSync5 } from "node:fs";
 import path89 from "node:path";
 
 // src/util/tree-walk.ts
@@ -45313,7 +45417,7 @@ var isWikiScanExempt = (relativePath) => WIKI_SCAN_EXEMPT_PREFIXES.some((prefix)
 var collectWikiMarkdown = (cwd) => {
   const wikiDir = path89.join(cwd, WIKI_DIR);
   try {
-    statSync4(wikiDir);
+    statSync5(wikiDir);
   } catch {
     return [];
   }
@@ -45382,7 +45486,7 @@ var isTrackedPath = (token, prefixes) => {
 var shouldSkipFile = (relPath) => isWikiScanExempt(relPath) || relPath.startsWith(LOCAL_EXEMPT_PREFIX);
 var pathExists = (root, candidate2) => {
   try {
-    statSync5(path90.join(root, candidate2));
+    statSync6(path90.join(root, candidate2));
     return true;
   } catch {
     return false;
@@ -45456,7 +45560,7 @@ var run5 = (argv, options = {}) => {
 };
 
 // src/wiki/page-index.ts
-import { existsSync as existsSync10, readdirSync as readdirSync7, readFileSync as readFileSync21, statSync as statSync6 } from "node:fs";
+import { existsSync as existsSync10, readdirSync as readdirSync7, readFileSync as readFileSync21, statSync as statSync7 } from "node:fs";
 import path91 from "node:path";
 
 // src/wiki/util/frontmatter.ts
@@ -45607,7 +45711,7 @@ var readPageRecord = (domainDir, domain2, entry) => {
 };
 var collectDomainPages = (wikiRoot, domain2) => {
   const domainDir = path91.join(wikiRoot, domain2);
-  if (!existsSync10(domainDir) || !statSync6(domainDir).isDirectory()) return [];
+  if (!existsSync10(domainDir) || !statSync7(domainDir).isDirectory()) return [];
   const entries = readdirSync7(domainDir, { withFileTypes: true });
   return entries.filter((entry) => isIndexablePage(entry)).map((entry) => readPageRecord(domainDir, domain2, entry));
 };
@@ -45776,7 +45880,7 @@ var run7 = (argv, options = {}) => {
 var WIKI_DIRECTORY = "wiki";
 var hasWikiDirectory = (context) => {
   try {
-    return statSync7(
+    return statSync8(
       path92.join(context.rootDirectory, WIKI_DIRECTORY)
     ).isDirectory();
   } catch {
@@ -46138,7 +46242,7 @@ var readBase = (absolute) => {
     return { exists: false };
   }
   try {
-    const followed = statSync8(absolute);
+    const followed = statSync9(absolute);
     if (!followed.isFile()) return { error: "target is not a regular file" };
     return {
       exists: true,
@@ -46172,7 +46276,7 @@ var validateOptions = (options) => {
   }
   const root = path95.resolve(options.root);
   try {
-    if (statSync8(root).isDirectory()) return { root, target };
+    if (statSync9(root).isDirectory()) return { root, target };
   } catch {
   }
   return { kind: "could-not-run", reason: "the root is not a directory" };
@@ -46317,12 +46421,12 @@ var run9 = (args) => {
 };
 
 // src/fitness/builtins.ts
-import { realpathSync as realpathSync9, statSync as statSync10 } from "node:fs";
+import { realpathSync as realpathSync9, statSync as statSync11 } from "node:fs";
 import path97 from "node:path";
 
 // src/fitness/builtins-spawn.ts
 import { spawn as spawn3 } from "node:child_process";
-import { accessSync, constants, statSync as statSync9 } from "node:fs";
+import { accessSync, constants, statSync as statSync10 } from "node:fs";
 import path96 from "node:path";
 var MAX_CAPTURE_BYTES = 256 * 1024;
 var DEFAULT_TIMEOUT_MS = 6e4;
@@ -46339,7 +46443,7 @@ var findOnPath = (name, searchPath) => {
     if (directory !== "") {
       const candidate2 = path96.join(directory, name);
       try {
-        if (statSync9(candidate2).isFile()) {
+        if (statSync10(candidate2).isFile()) {
           accessSync(candidate2, constants.X_OK);
           return candidate2;
         }
@@ -46440,7 +46544,7 @@ var UNKNOWN_FLAG_PATTERN = /unknown (?:command|option|subcommand)|unrecognized (
 var TARGET_DIRECTORY = /^(.*\/)?\.claude\/(?:agents|commands|skills)\//;
 var isDirectory3 = (candidate2) => {
   try {
-    return statSync10(candidate2).isDirectory();
+    return statSync11(candidate2).isDirectory();
   } catch {
     return false;
   }
@@ -46625,7 +46729,7 @@ var run10 = async (args) => {
 };
 
 // src/fitness/inventory.ts
-import { readFileSync as readFileSync24, statSync as statSync11 } from "node:fs";
+import { readFileSync as readFileSync24, statSync as statSync12 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import path99 from "node:path";
 
@@ -46755,7 +46859,7 @@ var describeFile = (location2, relative) => {
     return {
       file: {
         lines: text.split("\n").length - 1,
-        mtime: Math.floor(statSync11(absolute).mtimeMs / 1e3),
+        mtime: Math.floor(statSync12(absolute).mtimeMs / 1e3),
         path: `${location2.label}${relative}`,
         words: (text.match(/\S+/g) ?? []).length
       },
@@ -46779,7 +46883,7 @@ var toRepoPath = (token) => {
 };
 var pathExists2 = (root, relative) => {
   try {
-    statSync11(path99.join(root, relative));
+    statSync12(path99.join(root, relative));
     return true;
   } catch {
     return false;
@@ -46836,7 +46940,7 @@ var run11 = (args) => {
   }
   const root = path99.resolve(parsed.root ?? defaultRoot());
   try {
-    if (!statSync11(root).isDirectory()) throw new Error("not a directory");
+    if (!statSync12(root).isDirectory()) throw new Error("not a directory");
   } catch {
     structuredError({
       code: "could_not_run",
@@ -47232,7 +47336,7 @@ var writeAndRecord = (absPath, contents, result) => {
 };
 
 // src/scaffold/layer.ts
-import { existsSync as existsSync12, readdirSync as readdirSync9, readFileSync as readFileSync26, statSync as statSync12 } from "node:fs";
+import { existsSync as existsSync12, readdirSync as readdirSync9, readFileSync as readFileSync26, statSync as statSync13 } from "node:fs";
 import path101 from "node:path";
 var listSubdirectories = (dir) => existsSync12(dir) ? readdirSync9(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).toSorted((a, b) => a.localeCompare(b)) : [];
 var SNAKE_CASE_FLAG = /isSnakeCaseEnabled\s*:\s*([^,}\s]+)/u;
@@ -47244,7 +47348,7 @@ var resolveLayer = (packageDir, requested) => {
   const servicesDir2 = path101.join(packageDir, "app", "services");
   if (requested !== void 0) {
     const requestedDir = path101.join(servicesDir2, requested);
-    return existsSync12(requestedDir) && statSync12(requestedDir).isDirectory() ? { layer: requested } : { error: `--layer folder not found: app/services/${requested}/` };
+    return existsSync12(requestedDir) && statSync13(requestedDir).isDirectory() ? { layer: requested } : { error: `--layer folder not found: app/services/${requested}/` };
   }
   const candidates = listSubdirectories(servicesDir2).filter(
     (name) => name !== "api"
@@ -48049,7 +48153,7 @@ var run16 = (argv, options = {}) => {
 };
 
 // src/init/finalize.ts
-import { existsSync as existsSync16, rmSync } from "node:fs";
+import { existsSync as existsSync16, rmSync as rmSync2 } from "node:fs";
 import path108 from "node:path";
 var HELP_TEXT11 = `Usage: gaia init finalize
 
@@ -48071,7 +48175,7 @@ var INIT_COMMAND = ".claude/commands/gaia-init.md";
 var removeIfPresent = (cwd, relative) => {
   const absolute = path108.join(cwd, relative);
   if (existsSync16(absolute)) {
-    rmSync(absolute, { force: true, recursive: true });
+    rmSync2(absolute, { force: true, recursive: true });
   }
 };
 var run17 = async (argv, options = {}) => {
@@ -48210,7 +48314,7 @@ var renameLanguageFiles = (packageDir, title) => {
 };
 
 // src/init/rename-service-layer.ts
-import { existsSync as existsSync18, readFileSync as readFileSync32, renameSync as renameSync3, statSync as statSync13 } from "node:fs";
+import { existsSync as existsSync18, readFileSync as readFileSync32, renameSync as renameSync4, statSync as statSync14 } from "node:fs";
 import path110 from "node:path";
 var API_WRAPPER = "api";
 var SOURCE_ROOTS = ["app", "test", ".storybook", ".playwright"];
@@ -48226,7 +48330,7 @@ var SOURCE_EXTENSIONS2 = /* @__PURE__ */ new Set([
   ".tsx"
 ]);
 var servicesDir = (packageDir) => path110.join(packageDir, "app", "services");
-var isDirectory4 = (target) => existsSync18(target) && statSync13(target).isDirectory();
+var isDirectory4 = (target) => existsSync18(target) && statSync14(target).isDirectory();
 var planServiceLayerMove = (packageDir, kebab, previousKebab) => {
   const discovered = listSubdirectories(servicesDir(packageDir)).filter(
     (name) => name !== API_WRAPPER && name !== kebab
@@ -48269,7 +48373,7 @@ var rewriteImports = (packageDir, from, to) => {
 var applyServiceLayerMove = (packageDir, plan) => {
   if (plan.kind === "none") return;
   rewriteImports(packageDir, plan.from, plan.to);
-  renameSync3(
+  renameSync4(
     path110.join(servicesDir(packageDir), plan.from),
     path110.join(servicesDir(packageDir), plan.to)
   );
@@ -48460,7 +48564,7 @@ var run18 = (argv, options = {}) => {
 };
 
 // src/init/strip-branding.ts
-import { existsSync as existsSync20, readFileSync as readFileSync34, rmSync as rmSync2 } from "node:fs";
+import { existsSync as existsSync20, readFileSync as readFileSync34, rmSync as rmSync3 } from "node:fs";
 import path112 from "node:path";
 var HELP_TEXT13 = `Usage: gaia init strip-branding --title <T>
 
@@ -48511,7 +48615,7 @@ var StorybookBrandMissingError = class extends Error {
 var removeIfPresent2 = (cwd, relative) => {
   const absolute = path112.join(cwd, relative);
   if (existsSync20(absolute)) {
-    rmSync2(absolute, { force: true, recursive: true });
+    rmSync3(absolute, { force: true, recursive: true });
   }
 };
 var writeReadme = (cwd, title) => {
@@ -48622,7 +48726,7 @@ import {
   existsSync as existsSync21,
   mkdirSync as mkdirSync8,
   readFileSync as readFileSync35,
-  renameSync as renameSync4,
+  renameSync as renameSync5,
   writeFileSync as writeFileSync3
 } from "node:fs";
 import path113 from "node:path";
@@ -48677,7 +48781,7 @@ var writeSettings = (target, value) => {
 `;
   const tmp = `${target}.tmp`;
   writeFileSync3(tmp, serialized, "utf8");
-  renameSync4(tmp, target);
+  renameSync5(tmp, target);
 };
 var STATUSLINE_KEY = "statusLine";
 var matchesCanonical = (existing) => {
@@ -51147,7 +51251,7 @@ import {
   mkdirSync as mkdirSync10,
   mkdtempSync,
   readFileSync as readFileSync38,
-  rmSync as rmSync3,
+  rmSync as rmSync4,
   symlinkSync,
   writeFileSync as writeFileSync4
 } from "node:fs";
@@ -51267,8 +51371,8 @@ var createWorkspace = (packageDir) => {
   return { beforeDir, files, root, workDir };
 };
 var removeWorkspace = (workspace) => {
-  rmSync3(path119.join(workspace.workDir, "node_modules"), { force: true });
-  rmSync3(workspace.root, { force: true, recursive: true });
+  rmSync4(path119.join(workspace.workDir, "node_modules"), { force: true });
+  rmSync4(workspace.root, { force: true, recursive: true });
 };
 var restoreUnexpectedChanges = (packageDir, workspace, allowed) => {
   const restored = [];
@@ -51282,7 +51386,7 @@ var restoreUnexpectedChanges = (packageDir, workspace, allowed) => {
   });
   const known = new Set(workspace.files);
   listPackageFiles(packageDir).filter((file2) => !known.has(file2) && !allowed.has(file2)).forEach((file2) => {
-    rmSync3(path119.join(packageDir, file2), { force: true });
+    rmSync4(path119.join(packageDir, file2), { force: true });
     restored.push(file2);
   });
   return restored.toSorted((left, right) => left.localeCompare(right));
@@ -51690,7 +51794,7 @@ import {
   mkdtempSync as mkdtempSync2,
   readFileSync as readFileSync42,
   realpathSync as realpathSync10,
-  rmSync as rmSync4
+  rmSync as rmSync5
 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import path123 from "node:path";
@@ -51815,7 +51919,7 @@ var runStoryTests = (runCommand, context) => {
       )
     );
   } finally {
-    rmSync4(outputDir, { force: true, recursive: true });
+    rmSync5(outputDir, { force: true, recursive: true });
   }
 };
 
@@ -52289,7 +52393,7 @@ import {
   existsSync as existsSync32,
   mkdirSync as mkdirSync12,
   readFileSync as readFileSync45,
-  rmSync as rmSync5,
+  rmSync as rmSync6,
   writeFileSync as writeFileSync6
 } from "node:fs";
 import path127 from "node:path";
@@ -52306,7 +52410,7 @@ var readOrCreateProjectId = (roots) => {
   if (!existsSync32(parent)) {
     mkdirSync12(parent, { mode: 493, recursive: true });
   }
-  rmSync5(roots.legacyProjectIdPath, { force: true });
+  rmSync6(roots.legacyProjectIdPath, { force: true });
   const id = randomUUID();
   writeFileSync6(filePath, `${id}
 `, { mode: 420 });
@@ -52316,7 +52420,7 @@ var readOrCreateProjectId = (roots) => {
 // src/ping/send.ts
 var PING_EVENTS = ["init", "setup", "update"];
 var PING_URL = "https://telemetry.gaiaharness.com/ping";
-var TIMEOUT_MS = 2e3;
+var TIMEOUT_MS2 = 2e3;
 var MANIFEST_RELATIVE2 = ".gaia/manifest.json";
 var PLATFORM_LABELS = {
   darwin: "macos",
@@ -52354,7 +52458,7 @@ var postPing = async (cwd, payload) => {
       body: JSON.stringify(body),
       headers: { "content-type": "application/json" },
       method: "POST",
-      signal: AbortSignal.timeout(TIMEOUT_MS)
+      signal: AbortSignal.timeout(TIMEOUT_MS2)
     });
   } catch {
   }
@@ -53301,13 +53405,13 @@ var unresolvedResolver = () => ({
 // src/residue/store.ts
 import {
   appendFileSync as appendFileSync2,
-  closeSync as closeSync3,
+  closeSync as closeSync4,
   existsSync as existsSync34,
   mkdirSync as mkdirSync14,
-  openSync as openSync3,
+  openSync as openSync4,
   readFileSync as readFileSync50,
   readSync,
-  statSync as statSync14
+  statSync as statSync15
 } from "node:fs";
 import path131 from "node:path";
 var STORE_RELATIVE_PATH = ".gaia/audit-residual-dismissals.jsonl";
@@ -53386,16 +53490,16 @@ var storeNewlinePrefix = (filePath) => {
   if (!existsSync34(filePath)) return "";
   let handle;
   try {
-    const { size } = statSync14(filePath);
+    const { size } = statSync15(filePath);
     if (size === 0) return "";
     const lastByte = Buffer.alloc(1);
-    handle = openSync3(filePath, "r");
+    handle = openSync4(filePath, "r");
     readSync(handle, lastByte, 0, 1, size - 1);
     return lastByte.toString("utf8") === "\n" ? "" : "\n";
   } catch {
     return "";
   } finally {
-    if (handle !== void 0) closeSync3(handle);
+    if (handle !== void 0) closeSync4(handle);
   }
 };
 var appendRecords = (repoRoot, records) => {
@@ -54601,7 +54705,7 @@ var run35 = (argv, options = {}) => {
 };
 
 // src/scaffold/component.ts
-import { existsSync as existsSync37, statSync as statSync15 } from "node:fs";
+import { existsSync as existsSync37, statSync as statSync16 } from "node:fs";
 import path134 from "node:path";
 
 // src/scaffold/component-flags.ts
@@ -54878,7 +54982,7 @@ var checkParent = (rawParent) => {
   }
   return { ok: true, parent };
 };
-var defaultIsDirectory = (absPath) => existsSync37(absPath) && statSync15(absPath).isDirectory();
+var defaultIsDirectory = (absPath) => existsSync37(absPath) && statSync16(absPath).isDirectory();
 var printHumanResult = (result, componentName) => {
   const lines2 = [`Scaffolded component ${componentName}.`];
   if (result.written.length > 0) {
@@ -57064,7 +57168,7 @@ import {
   existsSync as existsSync43,
   mkdirSync as mkdirSync17,
   readFileSync as readFileSync60,
-  renameSync as renameSync5,
+  renameSync as renameSync6,
   writeFileSync as writeFileSync8
 } from "node:fs";
 import path143 from "node:path";
@@ -57122,7 +57226,7 @@ var writeStateFile = (repoRoot, state) => {
 `;
   const tmpPath = `${filePath}.tmp`;
   writeFileSync8(tmpPath, serialized, "utf8");
-  renameSync5(tmpPath, filePath);
+  renameSync6(tmpPath, filePath);
 };
 var pendingSteps = (state) => {
   const completed = new Set(state?.completed_steps);
@@ -61140,7 +61244,7 @@ import {
   existsSync as existsSync46,
   mkdirSync as mkdirSync21,
   readFileSync as readFileSync72,
-  rmSync as rmSync6,
+  rmSync as rmSync7,
   writeFileSync as writeFileSync11
 } from "node:fs";
 import path159 from "node:path";
@@ -61216,7 +61320,7 @@ var releaseLock = (lockDirectory) => {
   try {
     const owner = readFileSync72(path159.join(lockDirectory, "owner"), "utf8");
     if (owner.trim() === String(process.pid)) {
-      rmSync6(lockDirectory, { force: true, recursive: true });
+      rmSync7(lockDirectory, { force: true, recursive: true });
     }
   } catch {
   }
@@ -61804,15 +61908,15 @@ var runPreflight2 = (workingDirectory) => {
 };
 
 // src/update/crossing-rekey.ts
-import { createHash as createHash8, randomBytes as randomBytes3 } from "node:crypto";
+import { createHash as createHash8, randomBytes as randomBytes4 } from "node:crypto";
 import {
   copyFileSync as copyFileSync2,
   lstatSync as lstatSync6,
   mkdirSync as mkdirSync23,
   readdirSync as readdirSync11,
   readFileSync as readFileSync74,
-  renameSync as renameSync6,
-  rmSync as rmSync7,
+  renameSync as renameSync7,
+  rmSync as rmSync8,
   writeFileSync as writeFileSync13
 } from "node:fs";
 import path163 from "node:path";
@@ -61926,12 +62030,12 @@ var build = (root, source) => {
   const reusable = readTextIfPresent(path163.join(destination, DIGEST_FILE)) === source.digest;
   for (const name of readdirSync11(directory)) {
     if (name.startsWith("tree-rekeyed.tmp.")) {
-      rmSync7(path163.join(directory, name), { force: true, recursive: true });
+      rmSync8(path163.join(directory, name), { force: true, recursive: true });
     }
   }
   if (reusable) return destination;
-  rmSync7(destination, { force: true, recursive: true });
-  const scratch = `${destination}.tmp.${randomBytes3(6).toString("hex")}`;
+  rmSync8(destination, { force: true, recursive: true });
+  const scratch = `${destination}.tmp.${randomBytes4(6).toString("hex")}`;
   const tree = path163.join(directory, "tree");
   for (const relative of source.files.filter(
     (file2) => file2 !== MANIFEST_FILE
@@ -61953,7 +62057,7 @@ var build = (root, source) => {
     rekeyedManifest(source.manifest)
   );
   writeFileSync13(path163.join(scratch, DIGEST_FILE), source.digest);
-  renameSync6(scratch, destination);
+  renameSync7(scratch, destination);
   return destination;
 };
 var readDecisions = (root) => {
@@ -63223,7 +63327,7 @@ import {
   readdirSync as readdirSync12,
   readFileSync as readFileSync79,
   readlinkSync,
-  rmSync as rmSync8,
+  rmSync as rmSync9,
   symlinkSync as symlinkSync2,
   writeFileSync as writeFileSync14
 } from "node:fs";
@@ -63318,7 +63422,7 @@ var sweepScope = (inputs) => {
     if (isUntouched(beforeEntry, afterEntry)) return;
     try {
       const abs = path169.resolve(root, relPath);
-      rmSync8(abs, { force: true });
+      rmSync9(abs, { force: true });
       if (beforeEntry.kind === "symlink") {
         symlinkSync2(beforeEntry.target, abs);
       } else {
@@ -63334,7 +63438,7 @@ var sweepScope = (inputs) => {
   [...after.keys()].forEach((relPath) => {
     if (declaredSet.has(relPath) || before.has(relPath)) return;
     try {
-      rmSync8(path169.resolve(root, relPath), { force: true });
+      rmSync9(path169.resolve(root, relPath), { force: true });
       confined.push({ action: "removed", path: relPath, regionId });
     } catch {
       confined.push({ action: "reported", path: relPath, regionId });
@@ -64939,7 +65043,7 @@ var formatCandidates = (candidates) => `${JSON.stringify(candidates, null, 2)}
 
 // src/value-sets/scope.ts
 var import_picomatch6 = __toESM(require_picomatch2(), 1);
-import { closeSync as closeSync4, lstatSync as lstatSync8, openSync as openSync4, readFileSync as readFileSync82, readSync as readSync2 } from "node:fs";
+import { closeSync as closeSync5, lstatSync as lstatSync8, openSync as openSync5, readFileSync as readFileSync82, readSync as readSync2 } from "node:fs";
 import path175 from "node:path";
 var EXCLUDED_DIRECTORIES = /* @__PURE__ */ new Set([
   ".git",
@@ -64969,7 +65073,7 @@ var FIRST_LINE_CHUNK_BYTES = 256;
 var FIRST_LINE_LIMIT_BYTES = 4096;
 var NEWLINE_BYTE = 10;
 var readFirstLine = (file2) => {
-  const descriptor = openSync4(file2, "r");
+  const descriptor = openSync5(file2, "r");
   try {
     const chunks = [];
     let total = 0;
@@ -64990,7 +65094,7 @@ var readFirstLine = (file2) => {
     }
     return Buffer.concat(chunks).toString("latin1").split("\n", 1)[0] ?? "";
   } finally {
-    closeSync4(descriptor);
+    closeSync5(descriptor);
   }
 };
 var isShellShebang = (line) => {
@@ -65936,7 +66040,7 @@ import { existsSync as existsSync57, readFileSync as readFileSync85 } from "node
 import path178 from "node:path";
 
 // src/wiki/state.ts
-import { existsSync as existsSync56, readdirSync as readdirSync13, readFileSync as readFileSync84, statSync as statSync16 } from "node:fs";
+import { existsSync as existsSync56, readdirSync as readdirSync13, readFileSync as readFileSync84, statSync as statSync17 } from "node:fs";
 import path177 from "node:path";
 
 // src/wiki/util/git.ts
@@ -66136,7 +66240,7 @@ var countDomainPages = (wikiRoot) => {
   const counts = {};
   for (const domain2 of DOMAIN_DIRS2) {
     const domainDir = path177.join(wikiRoot, domain2);
-    if (!existsSync56(domainDir) || !statSync16(domainDir).isDirectory()) {
+    if (!existsSync56(domainDir) || !statSync17(domainDir).isDirectory()) {
       counts[domain2] = 0;
     } else {
       const entries = readdirSync13(domainDir, { withFileTypes: true });
@@ -67050,7 +67154,7 @@ var run78 = (argv, options = {}) => {
 };
 
 // src/wiki/near-collisions.ts
-import { existsSync as existsSync59, readdirSync as readdirSync14, statSync as statSync17 } from "node:fs";
+import { existsSync as existsSync59, readdirSync as readdirSync14, statSync as statSync18 } from "node:fs";
 import path182 from "node:path";
 var HELP_TEXT72 = `Usage: gaia wiki near-collisions [--max-distance 3]
 
@@ -67090,7 +67194,7 @@ var levenshtein = (a, b) => {
 var isCollectibleSlugFile = (entry) => entry.isFile() && entry.name.endsWith(".md") && !SKIPPED_FILES2.has(entry.name) && !entry.name.startsWith("_");
 var collectDomainSlugs = (wikiRoot) => DOMAIN_DIRS3.flatMap((domain2) => {
   const domainDir = path182.join(wikiRoot, domain2);
-  if (!existsSync59(domainDir) || !statSync17(domainDir).isDirectory()) {
+  if (!existsSync59(domainDir) || !statSync18(domainDir).isDirectory()) {
     return [];
   }
   const entries = readdirSync14(domainDir, { withFileTypes: true });

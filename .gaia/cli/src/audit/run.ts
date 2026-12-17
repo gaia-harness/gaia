@@ -19,7 +19,7 @@ import {
   settlingAccepts,
 } from './accept-settle.js';
 import {confirmedFindings} from './challenge.js';
-import {parkOnDiscardedTest} from './discarded-test.js';
+import {isRetryPending, parkOnDiscardedTest} from './discarded-test.js';
 import {
   recordUnchangedSiblings,
   withoutReportedSiblings,
@@ -29,7 +29,11 @@ import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
-import {foldReRaised, parkedStanding} from './parked-minors.js';
+import {
+  foldReRaised,
+  foldTriedMinors,
+  parkedStanding,
+} from './parked-minors.js';
 import {proseBudget} from './prose-check.js';
 import {
   challenge,
@@ -60,27 +64,6 @@ type Bound = {
   isFollowedByPrReview?: boolean;
   label: string;
   maximumFixReviews: number;
-};
-
-// True when every discarded security test stands on authored Minors the PR
-// review's fix round will take again, so none of them can be parked on yet.
-// Never in the full loop, which parks on one before its PR review.
-const isRetryPending = (context: FlowContext): boolean => {
-  if (context.loop !== undefined) return false;
-
-  const unproven = context.state.findings.filter(
-    (finding) => finding.discardedTestTargets !== undefined
-  );
-
-  if (unproven.length === 0) return false;
-
-  const retried = new Set(
-    authoredOpenMinors(context, context.state.findings).map(({id}) => id)
-  );
-
-  return unproven.every(({discardedTestTargets}) =>
-    discardedTestTargets?.every((id) => retried.has(id))
-  );
 };
 
 // One fix review of `fix`: the next fix when the bound goes on, undefined
@@ -383,10 +366,13 @@ export const runFlow = async (
   logEvent(context, {kind: 'route', ...routed});
 
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
-  const findings = await steps.runReview(
+  const findings = foldTriedMinors(
     context,
-    {label: 'Review', scope, step: 'review'},
-    range
+    await steps.runReview(
+      context,
+      {label: 'Review', scope, step: 'review'},
+      range
+    )
   );
 
   context.state.reviewedHead = context.preAuditHead;

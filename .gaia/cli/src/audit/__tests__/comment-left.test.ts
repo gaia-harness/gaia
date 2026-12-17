@@ -508,6 +508,40 @@ describe('a row', () => {
     ]);
   });
 
+  test.each([
+    [
+      'two quoted sentences',
+      'prose on a driver hunk (brief): "The gate waits. It then runs." Fix: Cut the second sentence.',
+      'prose on a driver hunk (brief): "The gate waits. It then runs."',
+      'Impact: not given by the review',
+    ],
+    [
+      'one quoted sentence',
+      'prose on a driver hunk (brief): "The gate waits." Fix: Cut it.',
+      'prose on a driver hunk (brief): "The gate waits."',
+      'Impact: not given by the review',
+    ],
+    [
+      'a quote before the first sentence end',
+      'The page says "Stop. Then go." in two places. A reader stops.',
+      'The page says "Stop. Then go." in two places.',
+      'Impact: A reader stops.',
+    ],
+  ])('keeps %s whole in the row', (_name, text, row, impact) => {
+    const rendered = renderLeftovers([
+      {
+        class: 'audit-recorded',
+        line: 4,
+        path: 'a.md',
+        severity: 'Minor',
+        summary: text,
+      },
+    ]);
+
+    expect(rendered).toContain(`- \`a.md:4\` ${row} Would need`);
+    expect(details(rendered)[0]).toBe(impact);
+  });
+
   test('a row with no severity says its detail was not given by the review', () => {
     expect(
       details(

@@ -205,6 +205,15 @@ const splitFix = (
   };
 };
 
+// The first sentence of `problem`, never broken inside a double-quoted span.
+const leadOf = (problem: string): string =>
+  problem.slice(
+    0,
+    firstSentence(
+      problem.replaceAll(/"[^"]*"/g, (quoted) => '_'.repeat(quoted.length))
+    ).length
+  );
+
 /** One row in the left-in-the-code list's shape, as given to `leftRowLines`. */
 export type LeftRow = {
   impact?: string;
@@ -226,8 +235,8 @@ export type LeftRow = {
  */
 export const leftRowLines = (row: LeftRow): string[] => {
   const {fix, problem} = splitFix(row.summary);
-  const lead = firstSentence(problem);
-  const sentence = /[!.?…]$/.test(lead) || lead === '' ? lead : `${lead}.`;
+  const lead = leadOf(problem);
+  const sentence = lead === '' ? '' : asSentenceEnd(lead);
   const impact =
     oneLine(row.impact ?? '') ||
     oneLine(problem.slice(lead.length)) ||

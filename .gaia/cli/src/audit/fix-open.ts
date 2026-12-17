@@ -9,6 +9,7 @@ import type {FixSession} from './fix-session.js';
 import {sha256} from './fix-session.js';
 import {readManifestBaseline} from './gate-manifest.js';
 import {runBoundedAsync} from './gate.js';
+import {isMinorsOnly} from './minor-rubric.js';
 import type {Finding, FlowContext} from './state.js';
 import {timeStage} from './state.js';
 import {gitText, makeTempDirectory} from './step-helpers.js';
@@ -69,6 +70,7 @@ export const openSession = async (
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
+    isMinorsOnly: isMinorsOnly(context, findings),
     manifestBaseline:
       context.isMaintainerRepo ?
         await readManifestBaseline(context)

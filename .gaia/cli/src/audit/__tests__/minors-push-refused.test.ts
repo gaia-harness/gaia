@@ -16,6 +16,7 @@ import {
   PUSH_URL,
   scriptedCalls,
   worldEffects,
+  writer,
 } from './fix-world.js';
 
 const COULD_NOT_PUSH = 'could not push the fix commit: FAIL  knip';
@@ -78,6 +79,43 @@ describe("a refused push of a Minors' fix", () => {
 
     settleLeftovers(context);
     expect(minor.outcome).toBe('recorded');
+  });
+
+  test("is undone when the fix's own red security test shares the Minor's file", async () => {
+    const testFile = 'apps/web/app/routes/x.test.ts';
+    const world = newWorld({
+      headFiles: HEAD_FILES,
+      pushExit: 1,
+      pushOutput: "error: failed to push some refs to 'o'",
+      securityRuns: [1, 1],
+    });
+    const effects = worldEffects(world);
+    const fix = fixer(world, effects, {
+      behaviors: [{behavior: 'only owners read', kind: 'access'}],
+    });
+    const {call} = scriptedCalls([
+      fix,
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fix,
+    ]);
+    const context = flowContext(effects, call, {
+      isUnacceptedAuthored: () => true,
+    });
+    const minor = finding({
+      file: testFile,
+      severity: 'Minor',
+      summary: 'src/a.ts lets a stranger read',
+    });
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    context.state.findings.push(minor);
+
+    const outcome = await runFix(context, 'review', [minor]);
+
+    expect(minor.isSecurity).toBe(true);
+    expect(outcome.isCommitted).toBe(false);
+    expect(context.state.fixes[0]?.outcome).toBe('not committed: push refused');
+    expect(world.head).toBe('head-1');
   });
 
   test('hides from the reset an untracked file from before the fix, and none the fixer created', async () => {

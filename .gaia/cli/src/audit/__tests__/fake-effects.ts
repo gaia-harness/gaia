@@ -88,6 +88,7 @@ export const fakeEffects = (
     appendFile: (filePath, text) => {
       effects.files.set(filePath, (effects.files.get(filePath) ?? '') + text);
     },
+    exclusively: (_lockFile, section) => section(),
     files: new Map(),
     killGroup: (pid, signal) => {
       effects.signals.push({pid, signal});

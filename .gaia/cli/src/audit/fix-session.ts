@@ -54,6 +54,8 @@ export type FixSession = {
   hasSecurityWork?: boolean;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
+  /** Whether the fix opened on authored Minors alone (`isMinorsOnly`). */
+  isMinorsOnly: boolean;
   /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */

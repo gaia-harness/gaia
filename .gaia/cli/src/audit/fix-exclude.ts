@@ -16,6 +16,20 @@ const excludeFile = (context: FlowContext): string =>
     'info/exclude'
   );
 
+// Every worktree of the clone shares the exclude file, so a read and the write
+// that rests on it hold one lock beside it: a block another worktree's audit
+// adds in between would be lost, and its untracked files deleted by its reset.
+const editExclude = (
+  {effects}: FlowContext,
+  exclude: string,
+  edit: (text: string) => void
+): void => {
+  effects.mkdir(path.dirname(exclude));
+  effects.exclusively(`${exclude}.gaia-lock`, () => {
+    edit(effects.readFile(exclude) ?? '');
+  });
+};
+
 const excludeStart = (context: FlowContext): string =>
   `# gaia audit exclusions start ${path.basename(context.auditFolder)}`;
 const excludeEnd = (context: FlowContext): string =>
@@ -44,44 +58,44 @@ export const excludeUntracked = (context: FlowContext): (() => void) => {
   if (untracked.length === 0) return () => undefined;
 
   const exclude = excludeFile(context);
-  const existing = context.effects.readFile(exclude) ?? '';
-
   const block = [
-    // A last line with no newline would swallow the start marker.
-    ...(existing === '' || existing.endsWith('\n') ? [] : ['']),
     excludeStart(context),
     ...untracked.map((file) => excludePattern(file)),
     excludeEnd(context),
     '',
   ].join('\n');
 
-  context.effects.mkdir(path.dirname(exclude));
-  context.effects.appendFile(exclude, block);
+  editExclude(context, exclude, (text) => {
+    // A last line with no newline would swallow the start marker.
+    const separator = text === '' || text.endsWith('\n') ? '' : '\n';
+
+    context.effects.appendFile(exclude, `${separator}${block}`);
+  });
   logEvent(context, {count: untracked.length, kind: 'excluded-untracked'});
 
   return () => {
-    // Read again: another worktree's audit may have appended its own block.
-    const text = context.effects.readFile(exclude) ?? '';
-
-    context.effects.writeFile(exclude, text.replace(block, ''));
+    editExclude(context, exclude, (text) => {
+      context.effects.writeFile(exclude, text.replace(block, ''));
+    });
   };
 };
 
 /** Removes every exclusion block this audit's `excludeUntracked` appended. */
 export const releaseExcluded = (context: FlowContext): void => {
   const exclude = excludeFile(context);
-  const text = context.effects.readFile(exclude);
 
-  if (text === undefined) return;
+  if (context.effects.readFile(exclude) === undefined) return;
 
-  const kept: string[] = [];
-  let isInsideBlock = false;
+  editExclude(context, exclude, (text) => {
+    const kept: string[] = [];
+    let isInsideBlock = false;
 
-  for (const line of text.split('\n')) {
-    if (line === excludeStart(context)) isInsideBlock = true;
-    else if (line === excludeEnd(context)) isInsideBlock = false;
-    else if (!isInsideBlock) kept.push(line);
-  }
+    for (const line of text.split('\n')) {
+      if (line === excludeStart(context)) isInsideBlock = true;
+      else if (line === excludeEnd(context)) isInsideBlock = false;
+      else if (!isInsideBlock) kept.push(line);
+    }
 
-  context.effects.writeFile(exclude, kept.join('\n'));
+    context.effects.writeFile(exclude, kept.join('\n'));
+  });
 };
