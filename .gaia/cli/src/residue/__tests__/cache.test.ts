@@ -102,7 +102,7 @@ describe('attribution cache', () => {
       title: 'a cache stamped v4 reads as empty',
     },
     {
-      // v5 attributions were read under the old section headings, so a new-format comment cached as empty.
+      // v5 attributions relied on a comment span carrying its own heading, so a span holding rows only cached as empty.
       setup: (root) => {
         writeAttributionCache(root, {
           ...emptyAttributionCache(),
