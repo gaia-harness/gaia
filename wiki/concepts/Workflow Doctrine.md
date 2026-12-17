@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-01
-updated: 2026-12-10
+updated: 2026-12-17
 tags: [concept, claude, workflow, doctrine]
 ---
 

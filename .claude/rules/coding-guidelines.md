@@ -18,7 +18,7 @@ Before writing new code, walk this order and use the first step that fully solve
 
 Prefer pure functions.
 
-On a bug fix whose defect lives in shared code, fix it there once rather than at each call site, then check that every caller still holds and fix the ones your fix breaks. What else is part of the change, and what is tech debt: `## 2. Surgical Changes`.
+On a bug fix whose defect lives in shared code, fix it there once rather than at each call site, then check that every caller still holds and fix the ones your fix breaks.
 
 For each input the new code reads (an argument, a file, a ref, a payload, git or tool output, a config key), work out who supplies it and the shapes that supplier can produce (missing, empty, an older format, a user's own config, a concurrent writer, events in the other order), then handle and bound each of those shapes and each failure mode the code can hit (a command exits non-zero, a loop does not converge, a network call fails). A comment asserting an invariant is a claim to run (`wiki/concepts/PR Merge Workflow.md`, `#### Before the first audit: verify your own work`).
 
@@ -26,7 +26,7 @@ Smaller code never justifies cutting trust-boundary validation, error handling t
 
 ## 2. Surgical Changes
 
-Keep to the change: no unrelated refactors. What your change makes wrong is part of the change: a caller of a contract you changed, a doc or test that describes it, and each copy of an idiom you changed in the code your change serves (a fast path beside the full path it shortcuts, a twin in the same flow). Find them by meaning, searching for the idiom and not only the literal you edited, and fix each one. A copy in unrelated code, and any other defect in code your change does not touch, is out of scope: file it as tech debt.
+Keep to the change: no unrelated refactors. What your change makes wrong is part of the change: a caller of a contract you changed, a doc or test that describes it, and each copy of an idiom you changed in the code your change serves (a fast path beside the full path it shortcuts, a twin in the same flow). Find them by meaning, searching for the idiom and not only the literal you edited, and fix each one. A copy in unrelated code, and any other defect your change neither created nor exposed in code it does not touch, is out of scope: file it as tech debt.
 
 ## 3. Test What Matters
 
