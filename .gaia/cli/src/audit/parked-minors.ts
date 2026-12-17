@@ -40,8 +40,10 @@ type ParkedContext = Pick<
   'effects' | 'mainRoot' | 'pr' | 'preAuditHead'
 >;
 
-// The parked run's record at this head, when it is this pull request's.
-const parkedRecord = (context: ParkedContext): AuditRecord | undefined => {
+/** The parked run's record at this head, when it is this pull request's. */
+export const parkedRecord = (
+  context: ParkedContext
+): AuditRecord | undefined => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(

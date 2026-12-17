@@ -79,11 +79,15 @@ const isTakenMinor = (
   !isCriticalOrMajor(finding) &&
   isAuthored(finding);
 
-// Whether `finding` is security only because a test its own abandoned fix
-// discarded shares its file.
-const isSecurityByOwnTest = (
+/**
+ * Whether `finding` is security only because a test its own abandoned fix
+ * discarded shares its file. `target` is the finding that fix was for, when
+ * `finding` raises it again.
+ */
+export const isSecurityByOwnTest = (
   {state}: Pick<FlowContext, 'state'>,
-  finding: Finding
+  finding: Finding,
+  target: Finding = finding
 ): boolean =>
   finding.isSecurity &&
   !isFlagged(finding) &&
@@ -91,7 +95,7 @@ const isSecurityByOwnTest = (
     runSecuritySet(
       state.findings.filter(
         ({discardedTestTargets}) =>
-          discardedTestTargets?.includes(finding.id) !== true
+          discardedTestTargets?.includes(target.id) !== true
       )
     ),
     finding

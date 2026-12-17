@@ -21,6 +21,12 @@ const endings = {
       }
     },
   },
+  'still standing': {
+    judgeFinding: async () => {
+      throw new Error('stopped');
+    },
+    runFix: async () => NO_FIX,
+  },
 } satisfies Record<string, Partial<FlowSteps>>;
 
 const committedFix: FlowSteps['runFix'] = async (_context, _label, targets) => {
@@ -41,7 +47,7 @@ const entries = (findings: readonly Finding[]): Record<string, Entry> =>
 
 describe('a carried finding the PR review raises again as a Critical or Major', () => {
   // The carried entry settles as if nothing raised it: a Minor the park left
-  // open is fixed, any other keeps its outcome.
+  // open is fixed when a fix lands, any other keeps its outcome.
   test.each<[Entry, Finding['outcome']]>([
     [['Minor', 'open'], 'fixed'],
     [['Minor', 'recorded'], 'recorded'],
@@ -51,11 +57,12 @@ describe('a carried finding the PR review raises again as a Critical or Major', 
     [['Major', 'recorded'], 'recorded'],
     [['Critical', 'recorded'], 'recorded'],
   ])(
-    '%j stays in the run, ending %s, whether the raise is fixed or refuted',
+    '%j stays in the run, ending %s, whether the raise is fixed, refuted or still standing',
     async ([severity, outcome], settled) => {
       for (const [ending, raise] of [
         ['fixed', 'fixed'],
         ['refuted by the challenger', 'refuted'],
+        ['still standing', 'open'],
       ] as const) {
         const {context} = await raiseOver(
           {outcome, severity},
@@ -64,7 +71,7 @@ describe('a carried finding the PR review raises again as a Critical or Major', 
         );
 
         expect(entries(context.state.findings)).toEqual({
-          [KEPT]: [severity, settled],
+          [KEPT]: [severity, raise === 'open' ? outcome : settled],
           [RAISE]: ['Major', raise],
         });
       }

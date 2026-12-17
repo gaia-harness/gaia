@@ -5,10 +5,11 @@ import {thisRunNotes} from '../finding-notes.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {authoredOpenMinors} from '../minor-rubric.js';
 import {parkedStanding, reportedLeftovers} from '../parked-minors.js';
-import {foldTriedMinors} from '../re-raised-minors.js';
+import {dropReRaised, foldTriedMinors} from '../re-raised-minors.js';
 import type {RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
+import {markRunSecurity, runSecuritySet} from '../run-security.js';
 import type {Finding, FlowContext} from '../state.js';
 import {isFixerNote} from '../state.js';
 import {
@@ -297,4 +298,73 @@ test('a Major raised over a Minor a fix of this run already tried keeps both ent
 
   expect(foldTriedMinors(context, [raise])).toEqual([raise]);
   expect(context.state.findings).toEqual([minor, raise]);
+});
+
+const OTHER_SECURITY: Finding = {
+  ...raisedAgain(),
+  id: 'review#3',
+  isFlaggedSecurity: true,
+  isSecurity: true,
+  line: 40,
+};
+
+test.each<[string, Partial<Finding>, Finding[], number]>([
+  ['folded when only that test makes it security', {}, [], 0],
+  ['kept when the reviewer flagged it', {isFlaggedSecurity: true}, [], 1],
+  [
+    'kept when another security finding covers its file',
+    {},
+    [OTHER_SECURITY],
+    1,
+  ],
+])(
+  'a tried Minor’s raise in the file of its own discarded test is %s',
+  (_name, flag, others, kept) => {
+    const context = flowContext(
+      fakeEffects({onRun: () => ok('')}),
+      async () => {
+        throw new Error('no model call');
+      }
+    );
+    const {state} = context;
+    const raise = {...raisedAgain(), isFlaggedSecurity: false, ...flag};
+
+    state.findings.push({
+      ...raisedAgain(),
+      id: 'review#2',
+      isFlaggedSecurity: false,
+      outcome: 'scope-exceeded',
+    });
+    withOwnDiscardedTest(state);
+
+    state.findings.push(...others, raise);
+    markRunSecurity(state.findings, runSecuritySet(state.findings));
+
+    expect(raise.isSecurity).toBe(true);
+    expect(foldTriedMinors(context, [raise])).toHaveLength(kept);
+  }
+);
+
+test('the full loop never folds a raise its carried finding’s own discarded test makes security', () => {
+  const context = flowContext(
+    fakeEffects({onRun: () => ok('')}),
+    async () => {
+      throw new Error('no model call');
+    },
+    {loop: {isAuthored: () => true, isUnacceptedAuthored: () => true}}
+  );
+  const {state} = context;
+  const carried = {
+    ...raisedAgain(),
+    id: 'review#2',
+    isFlaggedSecurity: false,
+  };
+  const raise = {...raisedAgain(), isFlaggedSecurity: false};
+
+  state.findings.push(carried);
+  withOwnDiscardedTest(state);
+  state.findings.push(raise);
+  markRunSecurity(state.findings, runSecuritySet(state.findings));
+
+  expect(dropReRaised(context, [raise], [carried])(raise)).toBe(true);
 });

@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {confirmedFindings} from '../challenge.js';
+import {checkDirection} from '../direction-check.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import type {JudgeRuling} from '../judge.js';
@@ -7,6 +8,7 @@ import {AuditStop} from '../model.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {isCriticalOrMajor} from '../state.js';
+import {callResult, withPrompts} from './challenge-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
 
@@ -14,7 +16,7 @@ type Harness = {context: FlowContext; log: string[]; steps: FlowSteps};
 
 type Script = {
   ci?: ScriptedCi[];
-  /** Why each redirected finding's direction cannot land, by finding id. */
+  /** What the direction check's model answers; unanswered, every direction passes. */
   directionCheck?: Record<string, string>;
   /** A fix of the round-1 findings that commits nothing. */
   fixCommitsNothing?: boolean;
@@ -49,8 +51,12 @@ const raise = (
 
 const harness = (script: Script): Harness => {
   const log: string[] = [];
-  const context = flowContext(fakeEffects(), async () => {
-    throw new Error('the bound never calls a model itself');
+  const context = flowContext(withPrompts(fakeEffects()), async () => {
+    if (script.directionCheck === undefined) {
+      throw new Error('the bound never calls a model itself');
+    }
+
+    return callResult({structured: script.directionCheck});
   });
   const ci = [...(script.ci ?? [])];
   let commits = 0;
@@ -70,7 +76,10 @@ const harness = (script: Script): Harness => {
     challengeFindings: async (_context, findings) => {
       log.push(`challenge ${findings.map((entry) => entry.id).join(',')}`);
     },
-    checkDirection: async (_context, {id}) => script.directionCheck?.[id],
+    checkDirection: async (...check) =>
+      script.directionCheck === undefined ?
+        undefined
+      : checkDirection(...check),
     judgeFinding: async (_context, judged) => {
       log.push(`judge ${judged.id}`);
 
@@ -724,25 +733,41 @@ describe('the judge', () => {
   test.each([
     [
       'conflicts with a requirement',
-      'route section 6 through that question',
+      {
+        answer: 'conflicts',
+        barred: '',
+        requirement: 'An unattended run never asks.',
+        requirement_id: 'Q27',
+        step: 'route section 6 through that question',
+      },
       "the judge's direction for fix-review-2#1 conflicts with Q27: route section 6",
     ],
     [
       'needs an edit the fixer may not make',
-      'correct the 2.3.0 entry of CHANGELOG.md',
+      {
+        answer: 'infeasible',
+        barred: 'CHANGELOG.md',
+        requirement: '',
+        requirement_id: '',
+        step: 'correct the 2.3.0 entry',
+      },
       "the judge's direction for fix-review-2#1 needs an edit the fixer may not make (CHANGELOG.md)",
     ],
   ])(
     'a redirect whose direction %s parks before any fix of it',
-    async (_name, approach, reason) => {
+    async (_name, directionCheck, reason) => {
       const run = harness({
-        directionCheck: {'fix-review-2#1': reason},
-        judge: {'fix-review-2#1': {approach, decision: 'redirect'}},
+        directionCheck,
+        judge: {'fix-review-2#1': {decision: 'redirect'}},
         reviews: {
           ...atCap,
           'judge-redirect-fix-review-2-1-fix-review': [MAJOR],
         },
       });
+
+      run.context.state.requirements = [
+        {id: 'Q27', source: 'prompt', text: 'An unattended run never asks.'},
+      ];
 
       await parksWith(run, reason);
       expect(

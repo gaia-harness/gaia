@@ -12,10 +12,12 @@ import type {FlowSteps} from '../flow-steps.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
+import {settleDeferredAgain} from '../re-report.js';
 import {leftStandingTag} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
 import {heldRunFindings, recheckFindings} from '../review-scope.js';
 import {addFindings, runReview} from '../review.js';
+import {reopenDeferredSecurity} from '../run-security.js';
 import type {Finding, FlowContext} from '../state.js';
 import {summary as auditSummary} from './comment-fixtures.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -343,6 +345,22 @@ test('a carried deferred Minor a review re-reports is settled again in the full 
   expect(context.state.findings).toEqual([
     expect.objectContaining({id: 'review#4', outcome: 'open'}),
   ]);
+});
+
+test.each([
+  ['the full loop settles again', settleDeferredAgain],
+  ['a security flag reopens', reopenDeferredSecurity],
+])('a deferred Minor %s drops its earlier question', (_name, reopen) => {
+  const deferred = newFinding({
+    outcome: 'deferred',
+    question: 'may the schema change?',
+    unsettled: 'no question was recorded',
+  });
+
+  reopen(deferred);
+  expect(deferred.outcome).toBe('open');
+  expect(deferred).not.toHaveProperty('question');
+  expect(deferred).not.toHaveProperty('unsettled');
 });
 
 test.each(['recorded', 'polish'] as const)(

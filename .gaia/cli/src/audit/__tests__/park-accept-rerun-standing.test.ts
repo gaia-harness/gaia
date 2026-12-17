@@ -2,6 +2,8 @@
 import {describe, expect, test} from 'vitest';
 import {auditFlow} from '../audit-flow.js';
 import {renderComment} from '../comment.js';
+import type {AuditSummary} from '../comment.js';
+import {publishVerdict} from '../publish.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
 import type {AuditState} from '../state.js';
@@ -9,18 +11,39 @@ import {emptyAuditState, PR_BODY_FILE} from '../state.js';
 import {summary} from './comment-fixtures.js';
 import {
   BASE,
+  finding,
   parked,
   published,
   RECORDS,
   seedAccepts,
 } from './park-accept-world.js';
-import {FOLDER, HEAD} from './publish-world.js';
+import {
+  contextFor,
+  FOLDER,
+  HEAD,
+  summary as runSummary,
+} from './publish-world.js';
+
+const LEFTOVER = {
+  class: 'worthiness/deletion',
+  line: 3,
+  path: 'src/a.test.ts',
+  summary: 'a test that asserts nothing',
+};
 
 // The record of a park that ran every stage, with `findings` added, and the
-// rerun that accepting the whole park ends.
+// rerun that accepting the whole park ends. `interrupted` is what a run between
+// the two held when it was interrupted.
 const rerunOnAccepts = async (
   findings: readonly RecordFinding[],
-  route = 'default'
+  route = 'default',
+  {
+    interrupted,
+    leftovers = [],
+  }: {
+    interrupted?: Partial<AuditSummary>;
+    leftovers?: (typeof LEFTOVER)[];
+  } = {}
 ): Promise<AuditState> => {
   const effects = published(parked);
   const recordFile = `${RECORDS}/record-${HEAD}.json`;
@@ -33,9 +56,18 @@ const rerunOnAccepts = async (
     JSON.stringify({
       ...record,
       findings: [...(record.findings ?? []), ...findings],
+      leftovers,
       route,
     })
   );
+
+  if (interrupted !== undefined) {
+    publishVerdict(
+      contextFor(effects),
+      runSummary({reason: 'rate limit', verdict: 'interrupted', ...interrupted})
+    );
+  }
+
   seedAccepts(effects, HEAD, [1, 2]);
 
   const state = emptyAuditState();
@@ -137,5 +169,70 @@ describe('a rerun on the accepted head', () => {
     expect(
       renderComment(summary({findings, leftovers, verdict: 'clean'}))
     ).toContain('Unsettled: may old records be dropped?');
+  });
+});
+
+describe('a run interrupted between the park and its accepts leaves the rerun what the park left standing', () => {
+  const standing: RecordFinding[] = [
+    {
+      file: 'src/a.ts',
+      id: 'review#5',
+      line: 9,
+      outcome: 'recorded',
+      severity: 'Minor',
+      summary: 'a recorded nit',
+    },
+    SIBLING,
+    {
+      file: PR_BODY_FILE,
+      id: 'pr-review#1',
+      outcome: 'recorded',
+      severity: 'Minor',
+      summary: 'the description names a removed flag',
+    },
+  ];
+
+  // Every interruption, a signal or a rate-limited call, publishes what the run
+  // held then: nothing until its stages start, then what they left so far.
+  test.each<[string, Partial<AuditSummary>]>([
+    ['before its brief is built', {}],
+    ['in its stages', {findings: [finding({id: 'review#5', outcome: 'open'})]}],
+    [
+      'after its PR review replaced the description findings',
+      {
+        findings: [
+          finding({
+            file: PR_BODY_FILE,
+            id: 'pr-review#2',
+            outcome: 'recorded',
+          }),
+        ],
+      },
+    ],
+  ])('%s', async (_name, held) => {
+    for (const route of ['default', 'loop']) {
+      const state = await rerunOnAccepts(standing, route, {
+        interrupted: held,
+        leftovers: [LEFTOVER],
+      });
+
+      const uninterrupted = await rerunOnAccepts(standing, route, {
+        leftovers: [LEFTOVER],
+      });
+
+      expect(state.findings).toEqual(uninterrupted.findings);
+      expect(state.leftovers).toEqual(uninterrupted.leftovers);
+      expect(state.leftovers).toContainEqual(LEFTOVER);
+    }
+  });
+
+  test('a clean record is still replaced', () => {
+    const effects = published({verdict: 'clean'});
+
+    publishVerdict(contextFor(effects), runSummary({verdict: 'interrupted'}));
+
+    expect(
+      JSON.parse(effects.files.get(`${RECORDS}/record-${HEAD}.json`) ?? '{}')
+    ).toMatchObject({verdict: 'interrupted'});
   });
 });

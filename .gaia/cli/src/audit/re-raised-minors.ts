@@ -1,6 +1,10 @@
 /** A Minor a review raises again beside the finding already tracking its defect: one entry is kept. */
 import {carriedNotes, thisRunNotes} from './finding-notes.js';
-import {isFixableMinor, isLoopAuthoredMinor} from './minor-rubric.js';
+import {
+  isFixableMinor,
+  isLoopAuthoredMinor,
+  isSecurityByOwnTest,
+} from './minor-rubric.js';
 import {settleDeferredAgain} from './re-report.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
@@ -96,14 +100,17 @@ const foldOne = (
 };
 
 // Whether `raised` raises `entry` again: the same file, line and summary, the
-// line counted in text unchanged between the two raises. Never a security one:
-// the carried finding is not security.
+// line counted in text unchanged between the two raises. Never a security one,
+// since `entry` is not security, except outside the full loop one that only the
+// test `entry`'s own fix discarded makes so.
 const isSameDefect = (
   context: FlowContext,
   entry: Finding,
   raised: Finding
 ): boolean =>
-  !raised.isSecurity &&
+  (!raised.isSecurity ||
+    (context.loop === undefined &&
+      isSecurityByOwnTest(context, raised, entry))) &&
   raised.isFlaggedSecurity !== true &&
   raised.line !== undefined &&
   raised.raisedAt !== undefined &&

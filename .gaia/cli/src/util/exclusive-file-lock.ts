@@ -5,12 +5,12 @@
  */
 import {randomBytes} from 'node:crypto';
 import {
-  closeSync,
   linkSync,
-  openSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import {sleepSync} from './sleep-sync.js';
 
@@ -22,9 +22,9 @@ const TIMEOUT_MS = 60_000;
 const isCode = (error: unknown, code: string): boolean =>
   error instanceof Error && 'code' in error && error.code === code;
 
-const take = (lockFile: string): boolean => {
+const take = (lockFile: string, token: string): boolean => {
   try {
-    closeSync(openSync(lockFile, 'wx'));
+    writeFileSync(lockFile, token, {flag: 'wx'});
 
     return true;
   } catch (error) {
@@ -62,14 +62,28 @@ const removeStale = (lockFile: string): void => {
   rmSync(aside, {force: true});
 };
 
+// A holder paused past `STALE_MS` may find another process's lock in its place.
+const release = (lockFile: string, token: string): void => {
+  try {
+    if (readFileSync(lockFile, 'utf8') !== token) return;
+  } catch (error) {
+    if (isCode(error, 'ENOENT')) return;
+
+    throw error;
+  }
+
+  rmSync(lockFile, {force: true});
+};
+
 /** Runs `section` while this process alone holds `lockFile`, whose folder must exist. */
 export const withExclusiveFileLock = <Result>(
   lockFile: string,
   section: () => Result
 ): Result => {
   const deadline = Date.now() + TIMEOUT_MS;
+  const token = randomBytes(8).toString('hex');
 
-  while (!take(lockFile)) {
+  while (!take(lockFile, token)) {
     if (Date.now() > deadline) {
       throw new Error(`could not take the lock ${lockFile}`);
     }
@@ -81,6 +95,6 @@ export const withExclusiveFileLock = <Result>(
   try {
     return section();
   } finally {
-    rmSync(lockFile, {force: true});
+    release(lockFile, token);
   }
 };

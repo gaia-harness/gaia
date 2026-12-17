@@ -91,6 +91,8 @@ export const reopenDeferredSecurity = (finding: Finding): void => {
 
   finding.outcome = 'open';
   delete finding.deferral;
+  delete finding.question;
+  delete finding.unsettled;
   finding.notes.push('deferred, then flagged security: reopened');
 };
 

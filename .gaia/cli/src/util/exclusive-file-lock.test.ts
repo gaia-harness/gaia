@@ -55,6 +55,14 @@ describe('withExclusiveFileLock', () => {
     );
   });
 
+  test('leaves the lock of a process that took it over', () => {
+    withExclusiveFileLock(lockFile, () => {
+      writeFileSync(lockFile, 'the next holder');
+    });
+
+    expect(readdirSync(folder)).toEqual(['exclude.gaia-lock']);
+  });
+
   test('takes over a lock a killed process left', () => {
     const longAgo = new Date(Date.now() - 60_000);
 
