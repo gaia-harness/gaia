@@ -54,7 +54,7 @@ Then follow the arm that matches:
 - `gh_ok` is `true` and both `candidate_count` and `remaining_count` are `0`: report the populations below, then that no keyed residual is currently open, and stop.
 - Otherwise: proceed to the triage loop below.
 
-Which populations a stop arm carries live differs by arm. The nothing-open arm (both counts `0`) carries both, and it is the one that bites: announcing that nothing is open over a truncated corpus, or over a dismissal store some of whose lines could not be read, is exactly the false all-clear this section exists to prevent. The `gh_ok` is `false` arms carry `store_skipped` live, but their `malformed` is always emitted empty whether or not malformed keys exist, so an empty `malformed` there means **unknown**, never none; report it as unknown rather than reporting nothing.
+Which populations a stop arm carries live differs by arm. The nothing-open arm (both counts `0`) carries both, and it is the one that bites: announcing that nothing is open over a truncated corpus, or over a dismissal store some of whose lines could not be read, is exactly the false all-clear this section exists to prevent. The `gh_ok` is `false` arm carries `store_skipped` live, but its `malformed` is always emitted empty whether or not malformed keys exist, so an empty `malformed` there means **unknown**, never none; report it as unknown rather than reporting nothing.
 
 These populations never reach the triage loop, so nothing else will mention them. Report each one that is non-empty, carrying the `reason` each entry gives rather than a summary of it; where the arm above says a population is unknown rather than empty, report it as unknown instead of staying silent. On a run that reaches triage that is alongside the candidate list, before the first question; on either terminating stop above, alongside that stop's own report, before the run ends:
 
@@ -280,7 +280,7 @@ If any `git` or `gh` command above exits non-zero, print the error and STOP. Do 
 
 Every path that ends a `/gaia-residue` run appends exactly one cost record, the run-ending paths above:
 
-- The `gh_ok: false` and zero-candidate stops from the live candidate fetch.
+- The `gh_ok: false` and nothing-open stops from the live candidate fetch.
 - Publish's no-change stop (nothing landed in the working tree).
 - Publish's unsafe-repo-state stop.
 - A run that appended nothing, which never isolated and publishes nothing.

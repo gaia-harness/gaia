@@ -3,11 +3,7 @@
  * and the brief; a dispute settles a fixer's refusal from the brief alone.
  */
 import path from 'node:path';
-import {
-  CONFLICT_NOTE,
-  findVerdict,
-  verdictDetail,
-} from './challenge-verdict.js';
+import {findVerdict, verdictDetail} from './challenge-verdict.js';
 import {callChallenger} from './challenger-call.js';
 import {
   challengerKeywords,
@@ -166,7 +162,7 @@ export const applyChallengerReply = (
       .slice(0, VERDICT_TEXT_LIMIT);
     const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
 
-    finding.notes.push(`${CONFLICT_NOTE}${question}`);
+    finding.notes.push(`challenger: requirement conflict: ${question}`);
 
     if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
   } else {

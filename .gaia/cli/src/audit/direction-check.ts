@@ -5,7 +5,6 @@
  */
 import {z} from 'zod';
 import path from 'node:path';
-import {CONFLICT_NOTE} from './challenge-verdict.js';
 import {freshStep, publicName, publicStem} from './challenge.js';
 import {enforcementPromptList, readEnforcementPaths} from './fix-routing.js';
 import {readPrompt} from './model.js';
@@ -65,13 +64,10 @@ export const redirectFinding = (finding: Finding, approach: string): void => {
 };
 
 // The two requirements of a conflict the judge redirected by the brief's stated
-// precedence; its direction always breaks the losing one.
+// precedence; its direction always breaks the losing one. The finding's notes
+// and question are cut, so either could lack a side.
 const settledConflict = (finding: Finding): string | undefined =>
-  finding.isJudgeRedirected === true ?
-    finding.notes
-      .findLast((note) => note.startsWith(CONFLICT_NOTE))
-      ?.slice(CONFLICT_NOTE.length)
-  : undefined;
+  finding.isJudgeRedirected === true ? finding.challengerText : undefined;
 
 /**
  * Why the run parks before a fixer follows the judge's direction for `finding`,

@@ -1,5 +1,7 @@
 /** The check of a judge's direction before a fixer follows it: the call itself, then each redirect path. */
 import {describe, expect, test} from 'vitest';
+import {applyChallengerReply} from '../challenge.js';
+import {VERDICT_TEXT_LIMIT} from '../citation.js';
 import {checkDirection} from '../direction-check.js';
 import {settleConflicts} from '../judge.js';
 import type {judgeConflict, JudgeRuling} from '../judge.js';
@@ -104,17 +106,15 @@ describe('the direction check', () => {
     expect(specs[0]?.prompt).not.toContain('{{');
   });
 
-  test('a redirected conflict tells the check which requirements the judge ruled between', async () => {
+  test('a redirected conflict tells the check both requirements the judge ruled between, however long', async () => {
     const {context, specs} = checking({answer: 'consistent'});
+    const conflict = directed({isJudgeRedirected: true});
+    const verdict = `REQUIREMENT-CONFLICT: Q1 ${'a'.repeat(VERDICT_TEXT_LIMIT)} or Q2?`;
 
-    await checkDirection(
-      context,
-      directed({
-        isJudgeRedirected: true,
-        notes: ['challenger: requirement conflict: Q1 or Q2?'],
-      })
-    );
-    expect(specs[0]?.prompt).toContain('"settled_conflict": "Q1 or Q2?"');
+    applyChallengerReply(context, conflict, verdict);
+    await checkDirection(context, conflict);
+
+    expect(specs[0]?.prompt).toContain(`"settled_conflict": "${verdict}"`);
   });
 
   test('a failed call goes ahead, whatever it returned, and is logged', async () => {

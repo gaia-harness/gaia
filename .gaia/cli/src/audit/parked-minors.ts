@@ -232,8 +232,9 @@ const isLineKept = (
   git(context, 'diff', '--quiet', since, to, '--', `:(literal)${file}`)
     .exitCode === 0;
 
-// Whether a fix of this run already took it and left it: abandoned, declined or
-// disputed by its fixer, or past its scope budget.
+// Whether a fix already took it and left it: abandoned, declined or disputed by
+// its fixer in this run, or past its scope budget in this run or the one it is
+// carried from.
 const isTriedMinor = (finding: Finding): boolean =>
   !isCriticalOrMajor(finding) &&
   (finding.outcome === 'scope-exceeded' ||
@@ -241,13 +242,16 @@ const isTriedMinor = (finding: Finding): boolean =>
       (note) => isAbandonedFixNote(note) || isFixerNote(note)
     ));
 
-// Whether a fix round takes `raised` and will not take `prior`. Outside the full
-// loop a deferred one stays deferred, and one this run tried keeps its entry.
+// Whether a fix round takes `raised` and will not take `prior`. A Critical or
+// Major never gives way to the Minor raise. Outside the full loop a deferred one
+// stays deferred, and a tried one (`isTriedMinor`) keeps its entry.
 const isRaiseTaken = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
 ): boolean => {
-  if (!isFixableMinor(context, raised)) return false;
+  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
+    return false;
+  }
 
   if (context.loop !== undefined) return !isFixableMinor(context, prior);
 
@@ -258,11 +262,10 @@ const isRaiseTaken = (
   );
 };
 
-// Settles one raise of `prior` and returns the finding the caller drops. A
-// carried one no fix round takes gives way to a raise a round takes, so the
-// defect is fixed in this run; a deferred one a round takes is settled again
-// with it; any other absorbs the raise and stays the one entry tracking the
-// defect.
+// Settles one raise of `prior` and returns the finding the caller drops. When
+// `isRaiseTaken`, `prior` gives way to the raise, so the defect is fixed in this
+// run; a deferred one the full loop takes is settled again with the raise; any
+// other absorbs the raise and stays the one entry tracking the defect.
 const foldOne = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
@@ -270,6 +273,12 @@ const foldOne = (
   const isDeferred = prior.outcome === 'deferred';
 
   if (isRaiseTaken(context, {prior, raised})) {
+    const fixerNotes = prior.notes.filter(isFixerNote);
+
+    if (context.loop === undefined && fixerNotes.length > 0) {
+      raised.notes.unshift(...carriedNotes({notes: fixerNotes}, prior.id));
+    }
+
     raised.notes.push(
       `raises again ${prior.id}, ${isDeferred ? 'deferred' : 'left standing'} in an earlier run`
     );
@@ -310,7 +319,7 @@ const isFoldable = (
  * each Minor in `found` that raises a `carried` one again (`isFoldable`),
  * folded into it, or a carried one the raise replaces. A raise is the same
  * file, line and summary, the line counted in text unchanged between the two
- * raises, and never a security one: the carried Minor is not security. Any
+ * raises, and never a security one: the carried finding is not security. Any
  * other stays its own entry, the safe side: a second fix entry, never a lost
  * finding.
  */
@@ -369,7 +378,7 @@ export const dropReRaised = (
 
 /**
  * A review's `found` outside the full loop, less each Minor that raises again
- * one this run already tried to fix, which is dropped from the run too: the
+ * one already tried (`isTriedMinor`), which is dropped from the run too: the
  * earlier entry keeps tracking it, and `authoredOpenMinors` says whether a fix
  * takes that one again.
  */

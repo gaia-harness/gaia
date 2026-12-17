@@ -28891,7 +28891,6 @@ var recordedImpacts = (context, head) => {
 import path16 from "node:path";
 
 // src/audit/challenge-verdict.ts
-var CONFLICT_NOTE = "challenger: requirement conflict: ";
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
 var PATH_LIKE = String.raw`(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*`;
@@ -29352,7 +29351,7 @@ var applyChallengerReply = (context, finding, reply) => {
     const colon = line.indexOf(":");
     const noteDetail = (colon === -1 ? line : line.slice(colon + 1)).trim().slice(0, VERDICT_TEXT_LIMIT);
     const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
-    finding.notes.push(`${CONFLICT_NOTE}${question}`);
+    finding.notes.push(`challenger: requirement conflict: ${question}`);
     if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
   } else {
     finding.challenger = "stands";
@@ -33413,7 +33412,7 @@ var redirectFinding = (finding, approach) => {
   finding.direction = approach;
   finding.isDirectionUnchecked = true;
 };
-var settledConflict = (finding) => finding.isJudgeRedirected === true ? finding.notes.findLast((note) => note.startsWith(CONFLICT_NOTE))?.slice(CONFLICT_NOTE.length) : void 0;
+var settledConflict = (finding) => finding.isJudgeRedirected === true ? finding.challengerText : void 0;
 var checkDirection = async (context, finding) => {
   if (finding.isSecurity) return void 0;
   const prompts = path37.join(context.machineryRoot, ".gaia/audit/prompts");
@@ -37021,13 +37020,19 @@ var isTriedMinor = (finding) => !isCriticalOrMajor(finding) && (finding.outcome 
   (note) => isAbandonedFixNote(note) || isFixerNote(note)
 ));
 var isRaiseTaken = (context, { prior, raised }) => {
-  if (!isFixableMinor(context, raised)) return false;
+  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
+    return false;
+  }
   if (context.loop !== void 0) return !isFixableMinor(context, prior);
   return prior.outcome !== "deferred" && !isTriedMinor(prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
 };
 var foldOne = (context, { prior, raised }) => {
   const isDeferred = prior.outcome === "deferred";
   if (isRaiseTaken(context, { prior, raised })) {
+    const fixerNotes = prior.notes.filter(isFixerNote);
+    if (context.loop === void 0 && fixerNotes.length > 0) {
+      raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
+    }
     raised.notes.push(
       `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
     );

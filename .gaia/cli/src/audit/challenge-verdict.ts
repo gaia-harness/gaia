@@ -1,8 +1,5 @@
 /** Reads the verdict line out of a challenger's or a dispute's reply. */
 
-/** Starts the note that quotes the two requirements of a conflict a challenger reported. */
-export const CONFLICT_NOTE = 'challenger: requirement conflict: ';
-
 // A verdict line may carry list or emphasis markup around its text.
 const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
 const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);

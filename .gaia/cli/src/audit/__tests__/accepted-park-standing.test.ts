@@ -4,10 +4,12 @@ import {renderComment} from '../comment.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {unacceptedAuthored} from '../minor-rubric.js';
+import {thisRunNotes} from '../re-report.js';
 import type {RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
 import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
+import {isFixerNote} from '../state.js';
 import {RECORD} from './accept-heads-world.js';
 import {summary} from './comment-fixtures.js';
 import {fakeEffects, ok} from './fake-effects.js';
@@ -31,6 +33,16 @@ const STANDING: RecordFinding = {
   severity: 'Minor',
   summary: 'a recorded nit',
 };
+
+const raisedAgain = (file = 'src/own.ts'): Finding =>
+  finding({
+    file,
+    id: 'pr-review#1',
+    line: 5,
+    raisedAt: HEAD,
+    severity: 'Minor',
+    summary: STANDING.summary,
+  });
 
 // The rerun over a park whose record holds `findings`. Lines in src/own.ts are
 // the pull request's own.
@@ -146,15 +158,7 @@ describe('the rerun after a cut-short park’s accepts', () => {
 
   test('lists one the PR review raises again once', async () => {
     const {context} = await rerun([STANDING], {
-      prReview: [
-        finding({
-          id: 'pr-review#1',
-          line: 5,
-          raisedAt: HEAD,
-          severity: 'Minor',
-          summary: STANDING.summary,
-        }),
-      ],
+      prReview: [raisedAgain('src/a.ts')],
     });
 
     expect(context.state.leftovers).toHaveLength(1);
@@ -169,16 +173,7 @@ describe('the rerun after a cut-short park’s accepts', () => {
       const {context, fixed} = await rerun(
         [{...STANDING, file: 'src/own.ts', ...prior}],
         {
-          prReview: [
-            finding({
-              file: 'src/own.ts',
-              id: 'pr-review#1',
-              line: 5,
-              raisedAt: HEAD,
-              severity: 'Minor',
-              summary: STANDING.summary,
-            }),
-          ],
+          prReview: [raisedAgain()],
         }
       );
 
@@ -186,6 +181,38 @@ describe('the rerun after a cut-short park’s accepts', () => {
       expect(context.state.leftovers).toEqual([]);
     }
   );
+
+  test('keeps a recorded Major the PR review raises again as a Minor', async () => {
+    const {context, fixed} = await rerun(
+      [{...STANDING, file: 'src/own.ts', severity: 'Major'}],
+      {
+        prReview: [raisedAgain()],
+      }
+    );
+
+    expect(fixed).toEqual([]);
+    expect(context.state.findings).toMatchObject([
+      {id: 'review#2', outcome: 'recorded', severity: 'Major'},
+    ]);
+  });
+
+  test('gives a raise that replaces a declined one its fixer’s notes, as an earlier run’s', async () => {
+    const raise = raisedAgain();
+
+    await rerun(
+      [
+        {
+          ...STANDING,
+          file: 'src/own.ts',
+          notes: ['cannot_fix: needs a schema change'],
+        },
+      ],
+      {prReview: [raise]}
+    );
+
+    expect(raise.notes).toContain('cannot_fix: needs a schema change');
+    expect(thisRunNotes(raise).some(isFixerNote)).toBe(false);
+  });
 
   test('keeps them for the next record when the rerun parks too', async () => {
     const {context} = await rerun([STANDING], {
