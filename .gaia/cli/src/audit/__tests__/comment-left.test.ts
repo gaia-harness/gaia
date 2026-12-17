@@ -308,6 +308,31 @@ describe('the closing residue step', () => {
     expect(comment).toContain('X races Y. Kept by decision');
   });
 
+  test('a rerun that read the accept as a ruling and did not raise it again still lists it', () => {
+    const comment = renderComment(
+      summary({
+        accepted: [],
+        everyAccept: [accept],
+        headAccepts: [],
+      })
+    );
+
+    expect(comment).toContain('X races Y. Kept by decision');
+    expect(comment).not.toContain('Nothing is left in the code after merge.');
+  });
+
+  test("an earlier head's conflict accept is not listed on a later head", () => {
+    const conflict = {
+      ...accept,
+      finding: {...accept.finding, isConflict: true},
+    };
+    const comment = renderComment(
+      summary({accepted: [], everyAccept: [conflict], headAccepts: []})
+    );
+
+    expect(comment).not.toContain('Kept by decision');
+  });
+
   test.each([
     ['this run fixed', {outcome: 'fixed'}],
     ['this run disputed', {outcome: 'disputed'}],

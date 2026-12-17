@@ -457,6 +457,32 @@ describe('computeCandidates, counts, ordering, and cursor', () => {
     ]);
   });
 
+  test('an accepted residual that came due after the cursor was set is offered, though it merged before the cursor candidate', () => {
+    const result = computeCandidates({
+      ...baseArgs,
+      cursor: {line: 1, path: 'app/deferred.ts', pr_number: 2},
+      now: new Date('2026-03-01T00:00:00Z'),
+      prs: [
+        pr({
+          entries: [entry({key: {path: 'app/accepted.ts'}})],
+          mergedAt: '2026-01-30T00:00:00Z',
+          number: 1,
+        }),
+        pr({
+          entries: [
+            entry({disposition: 'defer', key: {path: 'app/deferred.ts'}}),
+          ],
+          mergedAt: '2026-02-24T00:00:00Z',
+          number: 2,
+        }),
+      ],
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/accepted.ts',
+    ]);
+  });
+
   test('a candidate the sweep held never refills its batch, yet still counts as due', () => {
     const held = encodeToken({line: 1, path: 'app/held-due.ts', pr_number: 1});
     const result = computeCandidates({

@@ -251,16 +251,26 @@ const byMergeOrder = (a: OpenCandidate, b: OpenCandidate): number => {
   return a.path < b.path ? -1 : 1;
 };
 
+// The moment a candidate became due: a deferred one when its pull request
+// merged, an accepted residual AGE_THRESHOLD_DAYS later.
+const dueAt = (candidate: OpenCandidate): number =>
+  Date.parse(candidate.mergedAt) +
+  (candidate.disposition === 'defer' ? 0 : AGE_THRESHOLD_DAYS * DAY_MS);
+
 // Step 6: total, stable order; skip past the cursor; slice to the cap.
 // Due candidates come first, so the sweep's required batches hold only them
-// until none is left; within each group, merge order.
+// until none is left; within each group, the order they became due, then merge
+// order. A candidate that comes due after the cursor was set therefore sorts
+// behind the cursor, never before it.
 const orderCandidates = (
   open: readonly OpenCandidate[],
   now: Date
 ): OpenCandidate[] =>
   open.toSorted(
     (a, b) =>
-      Number(isDue(b, now)) - Number(isDue(a, now)) || byMergeOrder(a, b)
+      Number(isDue(b, now)) - Number(isDue(a, now)) ||
+      dueAt(a) - dueAt(b) ||
+      byMergeOrder(a, b)
   );
 
 // The cursor skips only within its own due group. A candidate that came due,
@@ -268,9 +278,6 @@ const orderCandidates = (
 // due without having been offered there, so it stays. A held due candidate
 // stays too; the sweep passes its token in `excludeTokens`, so it never
 // refills a batch in the run that held it, and a later run offers it again.
-// Limit: one that comes due by age while the cursor sits on a deferred one
-// merged after it sorts before the cursor in the due group and is skipped
-// unoffered, until the cursor is cleared.
 const pastCursor = (
   ordered: readonly OpenCandidate[],
   cursor: ComputeCandidatesArgs['cursor'],

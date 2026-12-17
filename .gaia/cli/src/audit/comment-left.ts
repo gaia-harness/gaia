@@ -11,6 +11,7 @@ import {
   leftRowLines,
   renderLeftovers,
 } from '../residue/leftovers.js';
+import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
 import {deferredSection} from './comment-deferred.js';
@@ -57,11 +58,19 @@ const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
         ))
   );
 
+// A rerun that read accepts as rulings carries them in `everyAccept` and
+// `headAccepts`, and a conflict accept from an earlier head settles nothing
+// here; a run that ended on accepts carries only this head's `accepted`.
+const settlingFor = (summary: AuditSummary): readonly Acceptance[] =>
+  summary.everyAccept === undefined && summary.headAccepts === undefined ?
+    summary.accepted
+  : settlingAccepts(summary);
+
 const keptRows = (summary: AuditSummary): LeftRow[] => [
   ...summary.leftovers
     .filter((entry) => !isTriagedTag(entry.tag))
     .map(leftoverRow),
-  ...summary.accepted
+  ...settlingFor(summary)
     .filter(
       (accept) => !accept.finding.isSecurity && !isShownOrGone(summary, accept)
     )

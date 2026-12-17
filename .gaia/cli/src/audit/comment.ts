@@ -62,10 +62,14 @@ export type AuditSummary = {
   accepted: readonly Acceptance[];
   calls: readonly ModelCallRecord[];
   ciPreexisting: readonly string[];
+  /** Every head's accepts a rerun read as rulings; see `AuditState`. */
+  everyAccept?: readonly Acceptance[];
   findings: readonly Finding[];
   /** This run's PR review finished; see `AuditState`. */
   hasPrReviewRun?: boolean;
   head: string;
+  /** The audited head's accepts a rerun read as rulings; see `AuditState`. */
+  headAccepts?: readonly Acceptance[];
   /** No accept counts for this branch; see `AuditState`. */
   isAcceptUnavailable?: boolean;
   /** A requirement conflict parked the run; see `AuditState`. */
