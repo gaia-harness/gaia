@@ -4,6 +4,7 @@ import type {FlowSteps} from '../flow-steps.js';
 import {runProseTier} from '../prose-tier.js';
 import {runFlow} from '../run.js';
 import type {FlowContext} from '../state.js';
+import {PR_BODY_FILE} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
@@ -97,6 +98,45 @@ describe('the prose tier', () => {
     await runProseTier(context, steps);
 
     expect(log).toContain('review prose-fix-review p0...p1');
+  });
+
+  test('lists a code finding the earlier run left standing as left in the code', async () => {
+    const {context, steps} = harness();
+
+    context.state.tier = plan({
+      priorFindings: [
+        {
+          file: 'src/b.ts',
+          id: 'review#4',
+          line: 7,
+          outcome: 'recorded',
+          severity: 'Minor',
+          summary: 'a recorded nit',
+        },
+        {
+          deferral: {by: 'driver', criterion: 5},
+          file: 'src/c.ts',
+          id: 'review#5',
+          line: 2,
+          outcome: 'deferred',
+          severity: 'Minor',
+          summary: 'a deferred nit',
+        },
+        {
+          file: PR_BODY_FILE,
+          id: 'pr-review#1',
+          outcome: 'recorded',
+          severity: 'Minor',
+          summary: 'a description nit',
+        },
+      ],
+    });
+    await runProseTier(context, steps);
+
+    expect(context.state.leftovers).toMatchObject([
+      {line: 7, path: 'src/b.ts', summary: 'a recorded nit'},
+    ]);
+    expect(context.state.findings.map(({id}) => id)).toEqual(['review#4']);
   });
 
   test('refuses a plan that is not the prose tier', async () => {

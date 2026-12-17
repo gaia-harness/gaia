@@ -29860,12 +29860,11 @@ var driverDeferral = (finding, raisedIn) => {
 var authoredOpenMinors = (context, findings) => findings.filter(
   (finding) => finding.outcome === "open" && isLoopAuthoredMinor(context, finding)
 );
+var deferralNote = (deferral) => `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`;
 var deferFinding = (context, finding, deferral) => {
   finding.outcome = "deferred";
   finding.deferral = deferral;
-  finding.notes.push(
-    `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`
-  );
+  finding.notes.push(deferralNote(deferral));
   logEvent(context, {
     by: deferral.by,
     criterion: deferral.criterion,
@@ -35033,21 +35032,29 @@ var settleCarriedLeftovers = (state, standing, {
   isLoop = false
 }) => {
   for (const carried of standing) {
-    const deferral = isLoop && isAuthored(carried) && !isAcceptedFinding(accepts, carried) ? driverDeferral(carried, "after-last-round") : void 0;
+    const isCarriedAuthored = isAuthored(carried);
+    const deferral = isLoop && isCarriedAuthored && !isAcceptedFinding(accepts, carried) ? driverDeferral(carried, "after-last-round") : void 0;
     if (deferral === void 0) {
       const finding = {
         ...carried,
+        isAuthored: isCarriedAuthored,
         outcome: carried.outcome === "open" ? "recorded" : carried.outcome
       };
       state.findings.push(finding);
       state.leftovers.push(
         leftoverOf(
           finding,
-          isAcceptedFinding(accepts, finding) ? REASON_TAGS.kept : leftStandingTag(finding, isAuthored)
+          isAcceptedFinding(accepts, finding) ? REASON_TAGS.kept : leftStandingTag(finding, () => isCarriedAuthored)
         )
       );
     } else {
-      state.findings.push({ ...carried, deferral, outcome: "deferred" });
+      state.findings.push({
+        ...carried,
+        deferral,
+        isAuthored: isCarriedAuthored,
+        notes: [...carried.notes, deferralNote(deferral)],
+        outcome: "deferred"
+      });
     }
   }
 };
@@ -36633,7 +36640,7 @@ var parkedRecord = (context) => {
   );
   return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
 };
-var asFinding = (prior, isOutcomeKept) => ({
+var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => ({
   category: prior.category ?? "defect",
   ...carriedDeferral(prior),
   failureScenario: prior.failure_scenario ?? "",
@@ -36642,7 +36649,7 @@ var asFinding = (prior, isOutcomeKept) => ({
   isSecurity: false,
   ...prior.sibling === true ? { isSibling: true } : {},
   ...prior.line === void 0 ? {} : { line: prior.line },
-  notes: carriedNotes(prior, "the parked run at this head"),
+  notes: carriedNotes(prior, from),
   outcome: prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
   ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
   severity: prior.severity,
@@ -36657,6 +36664,9 @@ var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ??
   return finding.outcome === "open" ? { ...finding, outcome: "recorded" } : finding;
 });
 var parkedMinors = (context, { isOutcomeKept = false } = {}) => (parkedRecord(context)?.findings ?? []).filter(isCarriedMinor).map((prior) => asFinding(prior, isOutcomeKept));
+var standingPriorFindings = (priors, held) => priors.filter(
+  (prior) => prior.id !== void 0 && prior.file !== PR_BODY_FILE && prior.outcome !== void 0 && LEFT_STANDING.includes(prior.outcome) && !held.some(({ id }) => id === prior.id)
+).map((prior) => asFinding(prior, true, "the earlier run"));
 var isKeptDeferred = (accepts) => {
   const settling = settlingAccepts(accepts);
   return (finding) => finding.outcome === "deferred" && !isAcceptedFinding(settling, finding);
@@ -37441,6 +37451,14 @@ var runProseTier = async (context, steps = flowSteps) => {
   context.state.reviewedHead = context.preAuditHead;
   await ciPath(flow);
   settleLeftovers(context);
+  settleCarriedLeftovers(
+    context.state,
+    standingPriorFindings(plan.priorFindings, context.state.findings),
+    {
+      accepts: settlingAccepts(context.state),
+      isAuthored: authoredLines(context)
+    }
+  );
 };
 
 // src/audit/run-route.ts
@@ -37525,9 +37543,10 @@ var auditFlow = async (session) => {
       state.headAccepts = state.accepted;
       state.everyAccept = withEarlierAccepts(state.accepted);
       const carried = parkedMinors(parked, { isOutcomeKept: true });
+      const isAuthored = authoredLines({ ...roots, state });
       if (parkedRoute(parked) === "loop") state.route = "loop";
       state.findings.push(
-        ...carried.filter(isKeptDeferred(state)),
+        ...carried.filter(isKeptDeferred(state)).map((finding) => ({ ...finding, isAuthored: isAuthored(finding) })),
         ...parkedDescriptionFindings(parked)
       );
       settleCarriedLeftovers(
@@ -37535,7 +37554,7 @@ var auditFlow = async (session) => {
         carried.filter((finding) => finding.outcome !== "deferred"),
         {
           accepts: settlingAccepts(state),
-          isAuthored: authoredLines({ ...roots, state }),
+          isAuthored,
           isLoop: state.route === "loop"
         }
       );
@@ -38638,8 +38657,9 @@ var leftRowLines = (row) => {
   const severity = row.severity === void 0 || row.severity === "Minor" ? "" : `**${oneLine2(row.severity)}** `;
   const question = row.question === void 0 ? void 0 : oneLine2(row.question);
   const key = row.key === void 0 ? "" : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
+  const tag = row.tag === void 0 ? "" : ` ${row.tag}`;
   return [
-    `- ${severity}${codeSpan(oneLine2(row.location))} ${oneLine2(sentence)}${unsettledTail(question)} ${row.tag}${key}`,
+    `- ${severity}${codeSpan(oneLine2(row.location))} ${oneLine2(sentence)}${unsettledTail(question)}${tag}${key}`,
     `  ${ROW_DETAIL_OPEN}`,
     "",
     `  Impact: ${impact}`,
@@ -38709,7 +38729,14 @@ var descriptionSection = (summary, carried) => {
     ...carried
   ].filter(
     (finding) => finding.file === PR_BODY_FILE && finding.outcome !== void 0 && unfixedOutcomes.has(finding.outcome)
-  ).flatMap((finding) => findingRow(finding, "", true));
+  ).flatMap(
+    (finding) => leftRowLines({
+      impact: "failureScenario" in finding ? finding.failureScenario : finding.failure_scenario,
+      location: rowLocation(finding),
+      severity: finding.severity,
+      summary: finding.summary
+    })
+  );
   return rows.length === 0 ? [] : ["### In the pull request description", "", ...rows, ""];
 };
 var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question (recorded locally).";
@@ -38825,7 +38852,12 @@ var standingAccepts = (summary) => {
     ...(summary.everyAccept ?? []).filter(
       (accept2) => accept2.isLocationChanged === true && accept2.finding.isConflict !== true && isRaised(summary, accept2, "refuted")
     )
-  ].filter((accept2) => !isRaised(summary, accept2, "fixed"));
+  ].filter(
+    (accept2) => (
+      // A description finding is not left in the code; its own section lists it.
+      accept2.finding.file !== PR_BODY_FILE && !isRaised(summary, accept2, "fixed")
+    )
+  );
   const byDefect = /* @__PURE__ */ new Map();
   for (const accept2 of standing) {
     const defect = `${accept2.finding.file}

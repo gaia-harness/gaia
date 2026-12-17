@@ -3,7 +3,11 @@
  * run's blocking requirement questions and unfixed findings, and the refuted
  * and disputed findings, with who or what refuted each and why.
  */
-import {leadRowLines, unsettledTail} from '../residue/leftovers.js';
+import {
+  leadRowLines,
+  leftRowLines,
+  unsettledTail,
+} from '../residue/leftovers.js';
 import {findingLocation} from './challenge.js';
 import {
   asSentenceEnd,
@@ -126,7 +130,17 @@ export const descriptionSection = (
         finding.outcome !== undefined &&
         unfixedOutcomes.has(finding.outcome)
     )
-    .flatMap((finding) => findingRow(finding, '', true));
+    .flatMap((finding) =>
+      leftRowLines({
+        impact:
+          'failureScenario' in finding ?
+            finding.failureScenario
+          : finding.failure_scenario,
+        location: rowLocation(finding),
+        severity: finding.severity,
+        summary: finding.summary,
+      })
+    );
 
   return rows.length === 0 ?
       []

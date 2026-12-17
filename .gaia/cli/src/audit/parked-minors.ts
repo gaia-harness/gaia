@@ -60,10 +60,12 @@ const parkedRecord = (context: ParkedContext): AuditRecord | undefined => {
     : undefined;
 };
 
-// A record finding as this run's; `parkedMinors` says which outcome it takes.
+// A record finding as this run's, carried from `from`; `parkedMinors` says
+// which outcome it takes.
 const asFinding = (
   prior: RecordFinding & {id: string},
-  isOutcomeKept: boolean
+  isOutcomeKept: boolean,
+  from = 'the parked run at this head'
 ): Finding => ({
   category: prior.category ?? 'defect',
   ...carriedDeferral(prior),
@@ -73,7 +75,7 @@ const asFinding = (
   isSecurity: false,
   ...(prior.sibling === true ? {isSibling: true} : {}),
   ...(prior.line === undefined ? {} : {line: prior.line}),
-  notes: carriedNotes(prior, 'the parked run at this head'),
+  notes: carriedNotes(prior, from),
   outcome:
     (
       prior.outcome === undefined ||
@@ -125,6 +127,27 @@ export const parkedMinors = (
   (parkedRecord(context)?.findings ?? [])
     .filter(isCarriedMinor)
     .map((prior) => asFinding(prior, isOutcomeKept));
+
+/**
+ * The earlier run's code findings a prose-tier run carries unchecked and still
+ * left in the code, as this run's under their recorded outcome, less one this
+ * run already holds. Its deferred and description findings stay carried: the
+ * comment lists those from the record.
+ */
+export const standingPriorFindings = (
+  priors: readonly RecordFinding[],
+  held: readonly Finding[]
+): Finding[] =>
+  priors
+    .filter(
+      (prior): prior is RecordFinding & {id: string} =>
+        prior.id !== undefined &&
+        prior.file !== PR_BODY_FILE &&
+        prior.outcome !== undefined &&
+        LEFT_STANDING.includes(prior.outcome) &&
+        !held.some(({id}) => id === prior.id)
+    )
+    .map((prior) => asFinding(prior, true, 'the earlier run'));
 
 /** A carried deferred finding: tracked work any rerun keeps, unless a person's accept settles it (`settlingAccepts`). */
 export const isKeptDeferred = (

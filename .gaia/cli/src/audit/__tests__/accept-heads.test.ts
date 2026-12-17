@@ -160,6 +160,58 @@ describe('a clean run’s finding on the pull request description', () => {
     expect(comment).toContain('### In the pull request description');
     expect(comment).toContain('The body claims a compatible migration.');
   });
+
+  test('a Minor shows no severity and folds its impact and suggested fix', () => {
+    const comment = renderComment(
+      summary({
+        findings: [
+          finding({
+            file: 'PR body',
+            outcome: 'recorded',
+            severity: 'Minor',
+            summary: 'The body names the old flag. Fix: name the new one.',
+          }),
+        ],
+        verdict: 'clean',
+      })
+    );
+
+    expect(comment).toMatch(/^- `PR body:\d+` The body names the old flag\.$/m);
+    expect(comment).not.toContain('**Minor**');
+    expect(comment).toContain('Suggested fix: name the new one.');
+    expect(comment).not.toContain('Full finding');
+  });
+
+  test('one a person accepted is listed once, not as left in the code', () => {
+    const accepted: Acceptance = {
+      finding: {
+        file: 'PR body',
+        id: 'pr-review#2',
+        isSecurity: false,
+        number: 1,
+        severity: 'Major',
+        summary: 'The body claims a compatible migration.',
+      },
+      reason: 'by design',
+    };
+    const comment = clean(
+      [accepted],
+      [
+        finding({
+          file: 'PR body',
+          id: 'pr-review#2',
+          outcome: 'recorded',
+          severity: 'Major',
+          summary: 'The body claims a compatible migration.',
+        }),
+      ]
+    );
+
+    expect(
+      comment.split('The body claims a compatible migration.')
+    ).toHaveLength(2);
+    expect(comment).not.toContain('Kept by decision');
+  });
 });
 
 describe('the clean record a person’s accepts ended', () => {

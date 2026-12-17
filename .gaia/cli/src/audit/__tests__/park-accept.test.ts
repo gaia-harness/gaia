@@ -1119,7 +1119,12 @@ describe('accepts', () => {
     } as unknown as Parameters<typeof auditFlow>[0]);
 
     expect(state.findings).toMatchObject([
-      {deferral: {criterion: 5}, id: 'review#9', outcome: 'deferred'},
+      {
+        deferral: {criterion: 5},
+        id: 'review#9',
+        isAuthored: true,
+        outcome: 'deferred',
+      },
     ]);
   });
 

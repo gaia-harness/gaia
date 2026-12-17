@@ -116,6 +116,10 @@ export const authoredOpenMinors = (
       finding.outcome === 'open' && isLoopAuthoredMinor(context, finding)
   );
 
+/** The note a deferred finding carries, which the judge reads. */
+export const deferralNote = (deferral: Deferral): string =>
+  `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`;
+
 /** Marks `finding` deferred under `deferral`. */
 export const deferFinding = (
   context: Pick<FlowContext, 'auditFolder' | 'effects'>,
@@ -124,9 +128,7 @@ export const deferFinding = (
 ): void => {
   finding.outcome = 'deferred';
   finding.deferral = deferral;
-  finding.notes.push(
-    `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`
-  );
+  finding.notes.push(deferralNote(deferral));
   logEvent(context, {
     by: deferral.by,
     criterion: deferral.criterion,

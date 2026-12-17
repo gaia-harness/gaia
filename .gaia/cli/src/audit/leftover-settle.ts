@@ -8,6 +8,7 @@ import {parkOnDiscardedTest} from './discarded-test.js';
 import {
   authoredStandingMinors,
   deferByDriver,
+  deferralNote,
   driverDeferral,
   parkOnAuthoredLeftStanding,
 } from './minor-rubric.js';
@@ -280,9 +281,10 @@ export const settleLeftovers = (context: FlowContext): void => {
 };
 
 /**
- * The parked run's Minors still standing, settled on a rerun that a person's
- * accepts ended with no stage run: each is recorded and listed as a full run
- * lists its leftovers, one a person's accept settles (`settlingAccepts`) as
+ * Carried findings still standing that no stage of this run re-checks: the
+ * parked run's Minors on a rerun that a person's accepts ended, or the earlier
+ * run's on the prose tier. Each is recorded and listed as a full run lists its
+ * leftovers, one a person's accept settles (`settlingAccepts`) as
  * kept, so the comment still shows every problem left. Under the full loop,
  * which leaves no authored Minor as a residual, an unaccepted authored one is
  * deferred instead, under the driver's criteria (`driverDeferral`) for a Minor
@@ -302,14 +304,16 @@ export const settleCarriedLeftovers = (
   }
 ): void => {
   for (const carried of standing) {
+    const isCarriedAuthored = isAuthored(carried);
     const deferral =
-      isLoop && isAuthored(carried) && !isAcceptedFinding(accepts, carried) ?
+      isLoop && isCarriedAuthored && !isAcceptedFinding(accepts, carried) ?
         driverDeferral(carried, 'after-last-round')
       : undefined;
 
     if (deferral === undefined) {
       const finding: Finding = {
         ...carried,
+        isAuthored: isCarriedAuthored,
         outcome: carried.outcome === 'open' ? 'recorded' : carried.outcome,
       };
 
@@ -319,11 +323,17 @@ export const settleCarriedLeftovers = (
           finding,
           isAcceptedFinding(accepts, finding) ?
             REASON_TAGS.kept
-          : leftStandingTag(finding, isAuthored)
+          : leftStandingTag(finding, () => isCarriedAuthored)
         )
       );
     } else {
-      state.findings.push({...carried, deferral, outcome: 'deferred'});
+      state.findings.push({
+        ...carried,
+        deferral,
+        isAuthored: isCarriedAuthored,
+        notes: [...carried.notes, deferralNote(deferral)],
+        outcome: 'deferred',
+      });
     }
   }
 };

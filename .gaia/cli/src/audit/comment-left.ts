@@ -22,7 +22,7 @@ import {isTriagedTag, REASON_TAGS} from './reason-tags.js';
 import type {RecordFinding} from './record.js';
 import {isStandingSecurity} from './security-record.js';
 import type {Finding} from './state.js';
-import {severities} from './state.js';
+import {PR_BODY_FILE, severities} from './state.js';
 
 const LEFT_HEADING = 'Left in the code after merge:';
 
@@ -105,7 +105,12 @@ const standingAccepts = (summary: AuditSummary): Acceptance[] => {
         accept.finding.isConflict !== true &&
         isRaised(summary, accept, 'refuted')
     ),
-  ].filter((accept) => !isRaised(summary, accept, 'fixed'));
+  ].filter(
+    (accept) =>
+      // A description finding is not left in the code; its own section lists it.
+      accept.finding.file !== PR_BODY_FILE &&
+      !isRaised(summary, accept, 'fixed')
+  );
   const byDefect = new Map<string, Acceptance>();
 
   for (const accept of standing) {

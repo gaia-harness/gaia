@@ -4,9 +4,12 @@
  * prose check over the changes (its fixes take a fix review, as any fix
  * does), then the CI wait.
  */
+import {settlingAccepts} from './accept-settle.js';
+import {authoredLines} from './authored-lines.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
-import {settleLeftovers} from './leftover-settle.js';
+import {settleCarriedLeftovers, settleLeftovers} from './leftover-settle.js';
+import {standingPriorFindings} from './parked-minors.js';
 import {ciPath, proseCheck, reviewOnce} from './run.js';
 import type {Flow} from './run.js';
 import type {FlowContext} from './state.js';
@@ -32,4 +35,14 @@ export const runProseTier = async (
   context.state.reviewedHead = context.preAuditHead;
   await ciPath(flow);
   settleLeftovers(context);
+  // No code review ran, so what the earlier run left in the code still stands
+  // and keeps its row.
+  settleCarriedLeftovers(
+    context.state,
+    standingPriorFindings(plan.priorFindings, context.state.findings),
+    {
+      accepts: settlingAccepts(context.state),
+      isAuthored: authoredLines(context),
+    }
+  );
 };

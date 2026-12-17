@@ -172,6 +172,7 @@ export const auditFlow: AuditFlow = async (session) => {
       state.everyAccept = withEarlierAccepts(state.accepted);
 
       const carried = parkedMinors(parked, {isOutcomeKept: true});
+      const isAuthored = authoredLines({...roots, state});
 
       // A parked full loop's Minors settle by the loop rubric; the route goes
       // into the record this run writes, so a retry after a failed publish
@@ -179,7 +180,9 @@ export const auditFlow: AuditFlow = async (session) => {
       if (parkedRoute(parked) === 'loop') state.route = 'loop';
 
       state.findings.push(
-        ...carried.filter(isKeptDeferred(state)),
+        ...carried
+          .filter(isKeptDeferred(state))
+          .map((finding) => ({...finding, isAuthored: isAuthored(finding)})),
         ...parkedDescriptionFindings(parked)
       );
       settleCarriedLeftovers(
@@ -187,7 +190,7 @@ export const auditFlow: AuditFlow = async (session) => {
         carried.filter((finding) => finding.outcome !== 'deferred'),
         {
           accepts: settlingAccepts(state),
-          isAuthored: authoredLines({...roots, state}),
+          isAuthored,
           isLoop: state.route === 'loop',
         }
       );

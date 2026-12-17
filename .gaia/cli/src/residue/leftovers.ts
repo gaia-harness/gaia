@@ -211,7 +211,8 @@ export type LeftRow = {
   question?: string;
   severity?: string;
   summary: string;
-  tag: ReasonTag;
+  /** None on a row outside the left list, which has no reason to give. */
+  tag?: ReasonTag;
 };
 
 /**
@@ -236,9 +237,10 @@ export const leftRowLines = (row: LeftRow): string[] => {
     row.question === undefined ? undefined : oneLine(row.question);
   const key =
     row.key === undefined ? '' : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
+  const tag = row.tag === undefined ? '' : ` ${row.tag}`;
 
   return [
-    `- ${severity}${codeSpan(oneLine(row.location))} ${oneLine(sentence)}${unsettledTail(question)} ${row.tag}${key}`,
+    `- ${severity}${codeSpan(oneLine(row.location))} ${oneLine(sentence)}${unsettledTail(question)}${tag}${key}`,
     `  ${ROW_DETAIL_OPEN}`,
     '',
     `  Impact: ${impact}`,

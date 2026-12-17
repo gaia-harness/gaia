@@ -150,6 +150,20 @@ describe('a carried Minor on a rerun a person’s accepts end', () => {
     });
 
     expect(state.findings.map((each) => each.outcome)).toEqual([outcome]);
+    expect(state.findings[0]?.isAuthored).toBe(true);
     expect(state.leftovers).toHaveLength(leftoverCount);
+  });
+
+  test('the full loop marks a deferred one authored and notes its criterion', () => {
+    const state = emptyAuditState();
+
+    settleCarriedLeftovers(state, [minor], {
+      accepts: [],
+      isAuthored: () => true,
+      isLoop: true,
+    });
+
+    expect(state.findings[0]?.isAuthored).toBe(true);
+    expect(state.findings[0]?.notes.at(-1)).toMatch(/^deferred \(criterion /);
   });
 });
