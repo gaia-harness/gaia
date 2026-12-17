@@ -1,4 +1,3 @@
-import {z} from 'zod';
 /**
  * The brief: the requirement list every review, challenger, fixer and judge
  * works against. A Sonnet call, retried once on an unreadable reply, distills
@@ -8,6 +7,7 @@ import {z} from 'zod';
  * Captures and the brief stay under the gitignored
  * `.gaia/local`; only the distilled list ever reaches GitHub.
  */
+import {z} from 'zod';
 import path from 'node:path';
 import {approvedWording} from './approved-wording.js';
 import {readCaptureRows, readPullRequest} from './brief-sources.js';

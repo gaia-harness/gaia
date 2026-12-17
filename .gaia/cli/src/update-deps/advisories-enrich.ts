@@ -1,5 +1,5 @@
-import semver from 'semver';
 /** Enrichment of advisories: installed versions, release-age window, parent range, and candidates. */
+import semver from 'semver';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {RunContext} from './advisories-types.js';

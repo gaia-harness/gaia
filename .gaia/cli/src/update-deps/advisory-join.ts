@@ -1,10 +1,10 @@
-import type {Advisory} from './advisory-model.js';
-import {normalizeChain} from './advisory-normalize.js';
-import type {AlertRecord, AuditRecord} from './advisory-normalize.js';
 /**
  * The join between Dependabot alerts and `pnpm audit` records, and the
  * advisories built from each source.
  */
+import type {Advisory} from './advisory-model.js';
+import {normalizeChain} from './advisory-normalize.js';
+import type {AlertRecord, AuditRecord} from './advisory-normalize.js';
 import {SEVERITY_ORDER} from './advisory-validate.js';
 import type {
   AdvisoryRelationship,

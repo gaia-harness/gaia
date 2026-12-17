@@ -1,11 +1,3 @@
-import {EXIT_CODES} from '../exit.js';
-import type {
-  LabelAudience,
-  LabelFeature,
-  LabelRegistry,
-} from '../schemas/labels.js';
-import {structuredError} from '../stderr.js';
-import {resolveRepoRoot} from '../util/repo-root.js';
 /**
  * `gaia labels sync` reconciles a repository's labels against
  * `.gaia/labels.json`.
@@ -39,6 +31,14 @@ import {resolveRepoRoot} from '../util/repo-root.js';
  * ambiguity in the registry's favour. The cost is real and accepted: an
  * operator's recolor of the old name does not survive the rename.
  */
+import {EXIT_CODES} from '../exit.js';
+import type {
+  LabelAudience,
+  LabelFeature,
+  LabelRegistry,
+} from '../schemas/labels.js';
+import {structuredError} from '../stderr.js';
+import {resolveRepoRoot} from '../util/repo-root.js';
 import {runGh} from '../util/run-process.js';
 import {readRegistry, resolveAudience, resolveFeatures} from './registry.js';
 import {EXIT_USAGE, parseArgs} from './sync-args.js';

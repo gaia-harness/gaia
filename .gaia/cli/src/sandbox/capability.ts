@@ -2,10 +2,10 @@
  * Injectable machine sandbox-capability classifier.
  *
  * Pure: takes a fully-supplied `DetectionInput` and returns a
- * `DetectionResult` with no host I/O. `gaia sandbox detect` (./index.ts)
- * falls back to real host probes (process.platform, `command -v
- * bwrap`/`socat`, WSL detection) for whichever flags are omitted, then
- * calls this function, so the tier, seed and apply tests run deterministically
+ * `DetectionResult` with no host I/O. `gaia sandbox detect`
+ * (./run-detect.ts) falls back to real host probes (process.platform,
+ * `command -v bwrap`/`socat`, WSL detection) for whichever flags are omitted,
+ * then calls this function, so the tier, seed and apply tests run deterministically
  * on `ubuntu-latest` CI regardless of the runner's real OS.
  */
 export const CAPABILITIES = ['ready', 'needs-deps', 'unsupported'] as const;

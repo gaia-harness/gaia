@@ -1,3 +1,9 @@
+/**
+ * `gaia fitness builtins`: runs the Claude Code built-in checks (`claude
+ * doctor`, `claude plugin validate`) bounded, and records each as `ran` or
+ * `skipped` with a reason. Their output varies with the installed Claude Code
+ * version and machine, so this never runs inside `check`.
+ */
 import {realpathSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
@@ -8,12 +14,6 @@ import {
   timeoutMilliseconds,
 } from './builtins-spawn.js';
 import type {Spawned} from './builtins-spawn.js';
-/**
- * `gaia fitness builtins`: runs the Claude Code built-in checks (`claude
- * doctor`, `claude plugin validate`) bounded, and records each as `ran` or
- * `skipped` with a reason. Their output varies with the installed Claude Code
- * version and machine, so this never runs inside `check`.
- */
 import {defaultRoot, parseRootArguments} from './cli-args.js';
 import {discoverFiles} from './discover.js';
 import {compareBytes} from './markdown.js';

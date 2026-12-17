@@ -313,7 +313,8 @@ describe('collectCommits', () => {
   // Pins the fail-closed contract: a spawn failure must block the release
   // rather than degrade to "no commits", which aggregates to no bump and
   // would propose the current version as if nothing had landed. The message
-  // shape is expectSuccess's, not changelog.ts's inline result.error check.
+  // shape is expectSuccess's, not the inline result.error check in
+  // changelog-commits.ts.
   test('throws with the spawn error rather than returning no commits', () => {
     expect(() =>
       collectCommits('/nonexistent', enobufsRunner, 'v1.0.0..HEAD')

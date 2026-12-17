@@ -1,9 +1,9 @@
-import {compareStrings, severityRank} from './advisory-join.js';
 /**
  * The advisories payload model: the payload and advisory types, the baseline,
  * the candidate classifier, ranking, and the count. Record validation lives in
  * `advisory-normalize.ts`, the join in `advisory-join.ts`.
  */
+import {compareStrings, severityRank} from './advisory-join.js';
 import type {AdvisoryReasonToken} from './advisory-reasons.js';
 import type {
   AdvisoryRelationship,
