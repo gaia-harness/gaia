@@ -281,7 +281,8 @@ const toRecordFinding = ({
   const fixerNotes = notes.filter(isFixerNote);
   // Once carried, a dispute a later reopening replaced reads the same as one
   // still unsettled, so the record says which it is. Only a recorded finding
-  // keeps the line: any other is settled afresh.
+  // keeps the line: any other is settled afresh or, when deferred, listed with
+  // its deferral reason.
   const recordedLine =
     question === undefined && outcome === 'recorded' ?
       unsettledQuestion({challenger, notes, unsettled})

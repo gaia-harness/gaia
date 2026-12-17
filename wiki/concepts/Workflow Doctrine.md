@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-01
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [concept, claude, workflow, doctrine]
 ---
 
@@ -51,7 +51,7 @@ Among the doctrine sources (the rule, `.claude/doctrine/execution.md`, and this 
 - Frontmatter `model:` in skills and agents: `.claude/skills/*/SKILL.md`, `apps/web/.claude/skills/*/SKILL.md`, `.claude/agents/*.md`. A skill pins only for the lookup, scaffold, mechanical row; [[Deliberate Configuration Asymmetries]] records which skills pin and why.
 - Dispatch pins in playbooks: `.claude/skills/gaia/references/cleanse.md`, `.claude/skills/gaia/references/fitness.md`, `.claude/skills/gaia/references/worthiness-step.md` (the test fixer), `.claude/skills/gaia/references/wiki.md` and its stage files `.claude/skills/gaia/references/wiki/*.md`, the update-deps wave and override-audit agents in `.claude/skills/update-deps/SKILL.md`, and the bump agents in `.claude/skills/update-gaia/references/conflict-flow.md`.
 <!-- gaia:maintainer-only:start -->
-- The audit driver's child pins: the `model:` of each stage's child spec under `.gaia/cli/src/audit/` (`review.ts`, `judge.ts` and `prose-check.ts` on the review and adversarial check row; `brief.ts` and `fix-fixer.ts` on Sonnet).
+- The audit driver's child pins: the `model:` of each stage's child spec under `.gaia/cli/src/audit/` (`review.ts`, `judge.ts`, `judge-minors.ts`, `direction-check.ts` and `prose-check.ts` on the review and adversarial check row; `brief.ts` and `fix-fixer.ts` on Sonnet).
 <!-- gaia:maintainer-only:end -->
 - Descriptive wiki pages that restate a pin: `wiki/concepts/Wiki Sync.md`, `wiki/concepts/Wiki Consolidate.md`, `wiki/decisions/Deliberate Configuration Asymmetries.md`.
 
