@@ -411,7 +411,7 @@ bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
   1. `{ label: "Merge", description: "Squash-merge PR #<N> now and clean up the branch." }`
   2. `{ label: "Leave open", description: "Keep the PR open; you merge it after review." }`
 - **Recommended:** mark `Merge` ` (Recommended)`.
-- **Fix these first:** when the audit ran and its clean verdict's summary comment offers it, add `Fix these first` between `Merge` and `Leave open`, with the row rule, the description and the recommendation of `wiki/concepts/PR Merge Workflow.md` (**Fix these first**). It never appears on an out-of-scope diff, which has no audit comment.
+- **Fix these first:** when the audit ran and its clean verdict's summary comment holds a row the rule in `wiki/concepts/PR Merge Workflow.md` (**Fix these first**) offers, add `Fix these first` between `Merge` and `Leave open`, taking that section's description, recommendation and handling (`Merge` stands for its `Merge it`).
 
 **Leave open** → report the PR URL and stop.
 
