@@ -32,7 +32,7 @@ Keep to the change: no unrelated refactors, and match existing style. What your 
 
 Write tests, not too many, mostly integration (the testing trophy). Which test to write and at which layer: `.claude/doctrine/testing.md`.
 
-## 4. Always Verify Your Work
+## 4. Lint
 
 Leave formatting and auto-fixable lint to the gate's `pnpm lint` (`eslint --fix`, with Prettier wired in as an `eslint` rule), which normalizes it in one terminal pass; spend tokens only on non-auto-fixable lint.
 
