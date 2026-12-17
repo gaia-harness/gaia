@@ -37,7 +37,7 @@ setup() {
   # it", library key and focus behavior, and the later-request rule.
   PINNED_SENTENCES=(
     'This file owns which test to write and at which layer.'
-    'Never plan, list or write a test for a corner case or an error path no stated requirement names.'
+    'Never write a test for a corner case or an error path no stated requirement names.'
     'A test that only watches a guard pass cannot tell a working guard from an inert one.'
     'A play function drives the UI into the state the snapshot shows and asserts nothing.'
     'Rendered HTML is a real-server check only when the HTML itself is the requirement.'

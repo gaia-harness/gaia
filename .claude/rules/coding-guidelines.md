@@ -8,7 +8,7 @@
 
 ## 1. Simplicity First
 
-Write no error handling for a state that cannot occur, but handle and bound real failure modes (a command exits non-zero, a loop does not converge, a network call fails).
+Write no error handling for a state that cannot occur, and treat "cannot occur" as a claim to check, not a judgment. For each input the new code reads (an argument, a file, a ref, a payload, git or tool output, a config key), name who supplies it and the shapes it can take (missing, empty, an older format, a user's own config, a concurrent writer, events in the other order), then handle and bound every shape that can occur, real failure modes included (a command exits non-zero, a loop does not converge, a network call fails). A comment asserting an invariant is a claim to run (`wiki/concepts/PR Merge Workflow.md`, `#### Before the first audit: verify your own work`).
 
 Before writing new code, walk this order and use the first step that fully solves the need:
 
@@ -26,7 +26,7 @@ Smaller code never justifies cutting trust-boundary validation, error handling t
 
 ## 2. Surgical Changes
 
-Touch only what's needed: don't improve adjacent code, don't refactor unbroken things, match existing style. Remove only the imports/variables YOUR changes made unused; mention (don't delete) pre-existing dead code.
+Touch only what's needed: don't improve adjacent code, don't refactor unbroken things, match existing style. What your change makes wrong is part of the change: the other copy of an idiom you changed, a caller of a contract you changed, a doc or test that describes it. Find them by meaning, searching for the idiom and not only the literal you edited. Remove only the imports/variables YOUR changes made unused; mention (don't delete) pre-existing dead code.
 
 ## 3. Test What Matters
 
