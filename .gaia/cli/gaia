@@ -34972,7 +34972,10 @@ var settleLeftovers = (context) => {
     }
   }
 };
-var settleCarriedLeftovers = (state, standing, isAuthored) => {
+var settleCarriedLeftovers = (state, standing, {
+  accepts,
+  isAuthored
+}) => {
   for (const carried of standing) {
     const finding = {
       ...carried,
@@ -34980,7 +34983,10 @@ var settleCarriedLeftovers = (state, standing, isAuthored) => {
     };
     state.findings.push(finding);
     state.leftovers.push(
-      leftoverOf(finding, leftStandingTag(finding, isAuthored))
+      leftoverOf(
+        finding,
+        isAcceptedFinding(accepts, finding) ? REASON_TAGS.kept : leftStandingTag(finding, isAuthored)
+      )
     );
   }
 };
@@ -37449,14 +37455,12 @@ var auditFlow = async (session) => {
         preAuditHead: preflight.preAuditHead
       };
       const accepts = withEarlierAccepts(state.accepted);
-      const carried = parkedMinors(parked).filter(
-        (finding) => !isAcceptedFinding(accepts, finding)
-      );
+      const carried = parkedMinors(parked);
       state.findings.push(...carried.filter(isKeptDeferred(accepts)));
       settleCarriedLeftovers(
         state,
         carried.filter((finding) => finding.outcome !== "deferred"),
-        authoredLines({ ...roots, state })
+        { accepts, isAuthored: authoredLines({ ...roots, state }) }
       );
       return;
     }
@@ -38718,12 +38722,15 @@ var acceptedRow = ({ finding }) => ({
   summary: finding.summary,
   tag: REASON_TAGS.kept
 });
+var isShownOrGone = (summary, accept2) => summary.findings.some(
+  (finding) => isAcceptedFinding([accept2], finding) && (finding.outcome === "fixed" || finding.outcome === "refuted" || summary.leftovers.some(
+    (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
+  ))
+);
 var keptRows = (summary) => [
   ...summary.leftovers.filter((entry) => !isTriagedTag(entry.tag)).map(leftoverRow),
   ...summary.accepted.filter(
-    (accept2) => !accept2.finding.isSecurity && !summary.findings.some(
-      (finding) => isAcceptedFinding([accept2], finding)
-    )
+    (accept2) => !accept2.finding.isSecurity && !isShownOrGone(summary, accept2)
   ).map(acceptedRow)
 ];
 var keptSecurityLines = (accepted) => {
@@ -53688,24 +53695,24 @@ var applyStoreSuppression = (survivors, args, resolveCached) => survivors.filter
   );
   return !verdict.suppressed;
 });
-var orderCandidates = (open2, now) => open2.toSorted((a, b) => {
-  const byDue = Number(isDue(b, now)) - Number(isDue(a, now));
-  if (byDue !== 0) return byDue;
+var byMergeOrder = (a, b) => {
   const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
   if (byMergedAt !== 0) return byMergedAt;
   const byPr = a.prNumber - b.prNumber;
   return byPr === 0 ? a.line - b.line : byPr;
-});
+};
+var orderCandidates = (open2, now) => open2.toSorted(
+  (a, b) => Number(isDue(b, now)) - Number(isDue(a, now)) || byMergeOrder(a, b)
+);
 var pastCursor = (ordered, cursor, now) => {
   if (cursor === null) return ordered;
-  const cursorIndex = ordered.findIndex(
+  const atCursor = ordered.find(
     (candidate2) => candidate2.prNumber === cursor.pr_number && candidate2.path === cursor.path && candidate2.line === cursor.line
   );
-  const atCursor = ordered[cursorIndex];
   if (atCursor === void 0) return ordered;
   const isCursorDue = isDue(atCursor, now);
   return ordered.filter(
-    (candidate2, index) => index > cursorIndex || isDue(candidate2, now) !== isCursorDue
+    (candidate2) => byMergeOrder(candidate2, atCursor) > 0 || isCursorDue && !isDue(candidate2, now)
   );
 };
 var buildEmittedCandidates = (batch, now, resolveCached) => batch.map((candidate2) => {

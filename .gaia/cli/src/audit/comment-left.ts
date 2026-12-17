@@ -35,20 +35,32 @@ const acceptedRow = ({finding}: Acceptance): LeftRow => ({
 });
 
 // A rerun that ends on a person's accepts reruns no stage, so its kept
-// findings arrive only as accepts. A full rerun settles an accepted finding it
-// raised again into a kept leftover, and one it fixed or refuted is gone: an
-// accept that matches any of this run's findings adds no row of its own.
+// findings arrive only as accepts. A run that settles its leftovers lists an
+// accepted finding it raised again as a kept leftover, maybe under a new
+// summary, and one it fixed or refuted is gone; either way the accept adds no
+// row. A run that parks before settling keeps the accept's own row.
+const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
+  summary.findings.some(
+    (finding) =>
+      isAcceptedFinding([accept], finding) &&
+      (finding.outcome === 'fixed' ||
+        finding.outcome === 'refuted' ||
+        summary.leftovers.some(
+          (entry) =>
+            entry.tag === REASON_TAGS.kept &&
+            entry.path === (finding.file || '-') &&
+            entry.line === (finding.line ?? 0) &&
+            entry.summary === finding.summary
+        ))
+  );
+
 const keptRows = (summary: AuditSummary): LeftRow[] => [
   ...summary.leftovers
     .filter((entry) => !isTriagedTag(entry.tag))
     .map(leftoverRow),
   ...summary.accepted
     .filter(
-      (accept) =>
-        !accept.finding.isSecurity &&
-        !summary.findings.some((finding) =>
-          isAcceptedFinding([accept], finding)
-        )
+      (accept) => !accept.finding.isSecurity && !isShownOrGone(summary, accept)
     )
     .map(acceptedRow),
 ];

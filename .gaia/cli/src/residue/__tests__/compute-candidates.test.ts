@@ -424,6 +424,35 @@ describe('computeCandidates, counts, ordering, and cursor', () => {
     ]);
   });
 
+  test('a cursor past the due group skips a due candidate the sweep already offered', () => {
+    const result = computeCandidates({
+      ...baseArgs,
+      cursor: {line: 1, path: 'app/held.ts', pr_number: 2},
+      now: new Date('2026-03-01T00:00:00Z'),
+      prs: [
+        pr({
+          entries: [entry({key: {path: 'app/offered.ts'}})],
+          mergedAt: '2026-01-10T00:00:00Z',
+          number: 1,
+        }),
+        pr({
+          entries: [entry({key: {path: 'app/held.ts'}})],
+          mergedAt: '2026-02-20T00:00:00Z',
+          number: 2,
+        }),
+        pr({
+          entries: [entry({key: {path: 'app/next.ts'}})],
+          mergedAt: '2026-02-25T00:00:00Z',
+          number: 3,
+        }),
+      ],
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/next.ts',
+    ]);
+  });
+
   test('every emitted candidate carries a cursor_token that round-trips to its own coordinate', () => {
     const prs = [
       pr({

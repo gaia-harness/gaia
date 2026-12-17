@@ -233,30 +233,37 @@ const applyStoreSuppression = (
     return !verdict.suppressed;
   });
 
+// Oldest merge first, then pull request, then line: a total order.
+const byMergeOrder = (a: OpenCandidate, b: OpenCandidate): number => {
+  const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
+
+  if (byMergedAt !== 0) return byMergedAt;
+
+  const byPr = a.prNumber - b.prNumber;
+
+  return byPr === 0 ? a.line - b.line : byPr;
+};
+
 // Step 6: total, stable order; skip past the cursor; slice to the cap.
 // Due candidates come first, so the sweep's required batches hold only them
-// until none is left; within each group, oldest merge first.
+// until none is left; within each group, merge order.
 const orderCandidates = (
   open: readonly OpenCandidate[],
   now: Date
 ): OpenCandidate[] =>
-  open.toSorted((a, b) => {
-    const byDue = Number(isDue(b, now)) - Number(isDue(a, now));
+  open.toSorted(
+    (a, b) =>
+      Number(isDue(b, now)) - Number(isDue(a, now)) || byMergeOrder(a, b)
+  );
 
-    if (byDue !== 0) return byDue;
-
-    const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
-
-    if (byMergedAt !== 0) return byMergedAt;
-
-    const byPr = a.prNumber - b.prNumber;
-
-    return byPr === 0 ? a.line - b.line : byPr;
-  });
-
-// The cursor skips only within its own due group. A candidate that turned due,
-// or a deferred one merged since, sorts ahead of a cursor left on one not yet
-// due without ever having been offered, so it stays.
+// The cursor skips what the sweep has offered: every candidate at or before
+// it in merge order, since the due group is swept whole before the rest, but
+// never one not yet due while the cursor sits among the due ones. A deferred
+// candidate merged since sorts after the cursor in merge order and stays,
+// though the due-first order puts it ahead; a held one the sweep already
+// offered sits before it and is skipped, so held ones never fill a batch.
+// Limit: one that ages past 30 days while the cursor sits among the due ones
+// is skipped unoffered, until the cursor is cleared.
 const pastCursor = (
   ordered: readonly OpenCandidate[],
   cursor: ComputeCandidatesArgs['cursor'],
@@ -264,21 +271,21 @@ const pastCursor = (
 ): readonly OpenCandidate[] => {
   if (cursor === null) return ordered;
 
-  const cursorIndex = ordered.findIndex(
+  const atCursor = ordered.find(
     (candidate) =>
       candidate.prNumber === cursor.pr_number &&
       candidate.path === cursor.path &&
       candidate.line === cursor.line
   );
-  const atCursor = ordered[cursorIndex];
 
   if (atCursor === undefined) return ordered;
 
   const isCursorDue = isDue(atCursor, now);
 
   return ordered.filter(
-    (candidate, index) =>
-      index > cursorIndex || isDue(candidate, now) !== isCursorDue
+    (candidate) =>
+      byMergeOrder(candidate, atCursor) > 0 ||
+      (isCursorDue && !isDue(candidate, now))
   );
 };
 

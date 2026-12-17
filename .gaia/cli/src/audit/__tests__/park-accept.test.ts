@@ -12,6 +12,7 @@ import {SUMMARY_MARKER, UNCHECKED_TEXT_PLACEHOLDER} from '../comment.js';
 import {flowSteps} from '../flow-steps.js';
 import {PARK_COMMENT_MARKER} from '../publish-comments.js';
 import {publishVerdict} from '../publish.js';
+import {REASON_TAGS} from '../reason-tags.js';
 import type {Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -1176,6 +1177,75 @@ describe('accepts', () => {
     ]);
     expect(state.leftovers).toMatchObject([
       {class: 'audit-recorded', line: 7, path: 'src/b.ts'},
+    ]);
+  });
+
+  test('a rerun on the accepted head keeps a recorded Minor a person accepted', async () => {
+    const effects = published(parked);
+    const recordFile = `${RECORDS}/record-${HEAD}.json`;
+    const record = JSON.parse(effects.files.get(recordFile) ?? '{}') as {
+      findings?: unknown[];
+    };
+    const recorded = {
+      file: 'src/b.ts',
+      id: 'review#8',
+      severity: 'Minor',
+      summary: 'a recorded nit',
+    } as const;
+
+    effects.files.set(
+      recordFile,
+      JSON.stringify({
+        ...record,
+        findings: [
+          ...(record.findings ?? []),
+          {...recorded, line: 7, outcome: 'recorded'},
+        ],
+      })
+    );
+    effects.files.set(
+      `${RECORDS}/accept-${HEAD}.json`,
+      JSON.stringify({
+        accepted: [
+          ...numberStopping(parked.stoppingFindings),
+          {...recorded, isSecurity: false, number: 3},
+        ].map((accepted, index) => ({
+          at: '2026-12-08T00:00:00Z',
+          finding: accepted,
+          reason: `reason ${index + 1}`,
+        })),
+        head: HEAD,
+        pr: 12,
+        schema: 1,
+      })
+    );
+
+    const state = emptyAuditState();
+
+    await auditFlow({
+      call: () => {
+        throw new Error('no model call may run');
+      },
+      effects,
+      options: {
+        isSpecialist: false,
+        mainRoot: '/main',
+        pr: 12,
+        root: '/main/.claude/worktrees/x',
+      },
+      preflight: {
+        auditFolder: FOLDER,
+        base: 'b'.repeat(40),
+        isEndedByAccept: true,
+        machineryRoot: '/machinery',
+        preAuditHead: HEAD,
+        runFolder: '/main/.gaia/local/runs/feat/x',
+      },
+      state,
+    } as unknown as Parameters<typeof auditFlow>[0]);
+
+    expect(state.leftovers).toMatchObject([
+      {path: 'src/b.ts', tag: REASON_TAGS.kept},
     ]);
   });
 

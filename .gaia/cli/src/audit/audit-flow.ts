@@ -10,7 +10,6 @@ import {
   acceptRulings,
   didParkRunEveryStage,
   earlierAccepts,
-  isAcceptedFinding,
   isRecorderChanged,
   readAccepts,
 } from './accept.js';
@@ -152,8 +151,9 @@ export const auditFlow: AuditFlow = async (session) => {
       state.routeReason =
         'a person accepted every finding the last park stopped on';
       // The parked run's Minors are still in the code, so the clean record
-      // and comment keep every one a person did not accept. No flow context
-      // exists without a brief; the record read takes only these fields.
+      // and comment keep them, less a deferred one a person accepted. No
+      // flow context exists without a brief; the record read takes only these
+      // fields.
       const parked = {
         effects,
         mainRoot: options.mainRoot,
@@ -161,15 +161,13 @@ export const auditFlow: AuditFlow = async (session) => {
         preAuditHead: preflight.preAuditHead,
       } as FlowContext;
       const accepts = withEarlierAccepts(state.accepted);
-      const carried = parkedMinors(parked).filter(
-        (finding) => !isAcceptedFinding(accepts, finding)
-      );
+      const carried = parkedMinors(parked);
 
       state.findings.push(...carried.filter(isKeptDeferred(accepts)));
       settleCarriedLeftovers(
         state,
         carried.filter((finding) => finding.outcome !== 'deferred'),
-        authoredLines({...roots, state})
+        {accepts, isAuthored: authoredLines({...roots, state})}
       );
 
       return;

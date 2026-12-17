@@ -273,12 +273,19 @@ export const settleLeftovers = (context: FlowContext): void => {
 /**
  * The parked run's Minors still standing, settled on a rerun that a person's
  * accepts ended with no stage run: each is recorded and listed as a full run
- * lists its leftovers, so the comment still shows every problem left.
+ * lists its leftovers, one a person accepted at any head as kept, so the
+ * comment still shows every problem left.
  */
 export const settleCarriedLeftovers = (
   state: Pick<AuditState, 'findings' | 'leftovers'>,
   standing: readonly Finding[],
-  isAuthored: (finding: Finding) => boolean
+  {
+    accepts,
+    isAuthored,
+  }: {
+    accepts: readonly Acceptance[];
+    isAuthored: (finding: Finding) => boolean;
+  }
 ): void => {
   for (const carried of standing) {
     const finding: Finding = {
@@ -288,7 +295,12 @@ export const settleCarriedLeftovers = (
 
     state.findings.push(finding);
     state.leftovers.push(
-      leftoverOf(finding, leftStandingTag(finding, isAuthored))
+      leftoverOf(
+        finding,
+        isAcceptedFinding(accepts, finding) ?
+          REASON_TAGS.kept
+        : leftStandingTag(finding, isAuthored)
+      )
     );
   }
 };

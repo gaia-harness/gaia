@@ -245,6 +245,26 @@ describe('the closing residue step', () => {
     expect(comment).toContain('X can race Y on logout.');
   });
 
+  test('an accepted finding raised again by a run that parked before settling keeps its row', () => {
+    const comment = renderComment(
+      summary({
+        accepted: [accept],
+        findings: [
+          finding({
+            file: 'src/a.ts',
+            line: 4,
+            outcome: 'recorded',
+            severity: 'Major',
+            summary: 'X races Y.',
+          }),
+        ],
+        verdict: 'parked',
+      })
+    );
+
+    expect(comment).toContain('X races Y. Kept by decision');
+  });
+
   test('an accepted finding this run fixed is not listed as left', () => {
     const comment = renderComment(
       summary({
