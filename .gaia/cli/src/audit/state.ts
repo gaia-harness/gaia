@@ -427,6 +427,10 @@ export const timeStage = async <T>(
 export const isPolishReason = (reason: string): boolean =>
   /^polish\b/i.test(reason);
 
+/** Whether `note` says an abandoned fix of this run took the finding (`settleAbandonedFix`). */
+export const isAbandonedFixNote = (note: string): boolean =>
+  /^fix \d+ /.test(note);
+
 /** A fixer's note on why it declined, disputed or called a finding polish, which the judge reads. */
 export const isFixerNote = (note: string): boolean =>
   note.startsWith('cannot_fix:') ||

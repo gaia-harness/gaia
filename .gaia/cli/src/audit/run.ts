@@ -2,7 +2,8 @@
  * The specialist audit's order and its bound. Specialist route: review,
  * challengers, a fix, at most two fix reviews, then an independent judge for
  * any confirmed Critical or Major still standing; the PR review's confirmed
- * Critical and Major take one fix and one fix review. Light route: review,
+ * Critical and Major, and the Minors on the pull request's own lines, take one
+ * fix round and one fix review. Light route: review,
  * one fix, no challengers, unless the review raises a Critical or Major
  * other than an accepted one or a recorded sibling, which switches to the
  * specialist route. Both then run the final gate, one worthiness pass and the
@@ -46,7 +47,12 @@ import type {Flow} from './run-repair.js';
 import {firstReviewRange} from './scoped-review.js';
 import {isSettledOutsideRun} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent, PR_BODY_FILE} from './state.js';
+import {
+  isAbandonedFixNote,
+  isCriticalOrMajor,
+  logEvent,
+  PR_BODY_FILE,
+} from './state.js';
 
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;
@@ -366,7 +372,15 @@ export const runFlow = async (
     routed.route === 'light' && (await lightRoute(flow, findings));
 
   if (!isLightDone) {
-    await specialistRounds(flow, findings);
+    // A default audit that escalated can leave an authored Minor open, which
+    // this review may have raised again: one fix takes both entries. One an
+    // abandoned fix already took would reset the new ones with it again, so it
+    // waits for a later fix.
+    const untried = authoredOpenMinors(context, context.state.findings).filter(
+      ({notes}) => !notes.some(isAbandonedFixNote)
+    );
+
+    await specialistRounds(flow, [...new Set([...findings, ...untried])]);
   }
 
   await finishFlow(flow);

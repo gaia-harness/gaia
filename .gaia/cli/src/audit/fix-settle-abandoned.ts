@@ -48,8 +48,9 @@ const unofferedReason = (
  * wording, went past a finding's scope budget, or changed a path no
  * specialist audit was offered for, parks here: only a person may decide any
  * of them, so no flow goes on past it. Outside the full loop a fix of authored
- * Minors alone never parks: its reset left the tree as it was, and each Minor
- * is recorded.
+ * Minors alone parks on none of these: its reset left the tree as it was, and
+ * each Minor is recorded. A failing security test it discarded still parks
+ * (`parkOnDiscardedTest`).
  */
 export const settleAbandonedFix = (
   session: FixSession,

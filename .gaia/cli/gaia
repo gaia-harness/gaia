@@ -27663,6 +27663,7 @@ var timeStage = async (context, name, run84) => {
   }
 };
 var isPolishReason = (reason) => /^polish\b/i.test(reason);
+var isAbandonedFixNote = (note) => /^fix \d+ /.test(note);
 var isFixerNote = (note) => note.startsWith("cannot_fix:") || note.startsWith("dispute:") || isPolishReason(note);
 
 // src/audit/record.ts
@@ -27690,7 +27691,7 @@ var recordFindingSchema = external_exports.strictObject({
   file: external_exports.string(),
   id: external_exports.string().optional(),
   line: external_exports.number().int().optional(),
-  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which, in a `--loop` run, a carried finding's next fix and the judge read. */
+  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, and in a `--loop` run any carried finding's next fix and the judge. */
   notes: external_exports.array(external_exports.string()).optional(),
   outcome: external_exports.literal(findingOutcomes).optional(),
   /** The head `line` counts in; older records carry none. */
@@ -29859,6 +29860,7 @@ var isFixableMinor = (context, finding) => {
   const isAuthored = context.loop?.isUnacceptedAuthored ?? context.isUnacceptedAuthored;
   return isAuthored !== void 0 && finding.source !== PROSE_SOURCE && isAuthoredMinor(finding, isAuthored);
 };
+var readsEarlierNotes = (context, finding) => context.loop !== void 0 || isFixableMinor(context, finding);
 var isLoopAuthoredMinor = (context, finding) => context.loop !== void 0 && isFixableMinor(context, finding);
 var driverCriterion = (finding, raisedIn) => {
   if (finding.outcome === "protected" || finding.outcome === "scope-exceeded" || finding.notes.includes(PAST_REACH_NOTE)) {
@@ -29963,7 +29965,7 @@ var carriedDeferral = ({
 };
 var CARRIED_NOTE = "carried from ";
 var carriedNotes = (prior, from) => [...prior.notes ?? [], `${CARRIED_NOTE}${from}`];
-var keptForFix = (context, prior) => context.loop === void 0 ? {} : prior;
+var keptForFix = (context, finding, prior) => readsEarlierNotes(context, finding) ? prior : {};
 var thisRunNotes = ({ notes }) => notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
 var settleDeferredAgain = (finding) => {
   finding.outcome = "open";
@@ -29977,11 +29979,10 @@ var adoptCarried = (context, entry, tracked2) => {
   );
   if (prior?.id === void 0) return void 0;
   const trackedFile = trackedPath(prior.file, tracked2);
-  const kept = keptForFix(context, prior);
   const finding = {
     category: stringOrEmpty(entry.category) || "defect",
     ...carriedDeferral(prior),
-    failureScenario: stringOrEmpty(entry.failure_scenario) || (kept.failure_scenario ?? ""),
+    failureScenario: stringOrEmpty(entry.failure_scenario),
     file: prior.file,
     ...trackedFile === void 0 ? {} : { trackedFile },
     id: prior.id,
@@ -29989,7 +29990,7 @@ var adoptCarried = (context, entry, tracked2) => {
     ...prior.challenged === true ? { isCarriedChallenged: true } : {},
     ...prior.sibling === true ? { isSibling: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
-    notes: carriedNotes(kept, "an earlier run"),
+    notes: [],
     // Every flow reads authorship at settleLeftovers, and the recorded line
     // only names the right text at the head that raised it.
     ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
@@ -30000,16 +30001,15 @@ var adoptCarried = (context, entry, tracked2) => {
     source: prior.id.slice(0, prior.id.lastIndexOf("#")),
     summary: prior.summary
   };
+  const kept = keptForFix(context, finding, prior);
+  finding.failureScenario ||= kept.failure_scenario ?? "";
+  finding.notes = carriedNotes(kept, "an earlier run");
   if (finding.outcome === "deferred" && context.loop !== void 0) {
     settleDeferredAgain(finding);
   }
   if ((finding.outcome === "recorded" || finding.outcome === "polish") && isRetriedMinor(context, finding)) {
     finding.outcome = "open";
-    finding.failureScenario ||= prior.failure_scenario ?? "";
-    finding.notes = [
-      ...carriedNotes(prior, "an earlier run"),
-      "declined in an earlier run: settled again"
-    ];
+    finding.notes.push("declined in an earlier run: settled again");
   }
   if (finding.outcome === "scope-exceeded") {
     const accept2 = matchingAccept(context.state.everyAccept ?? [], finding);
@@ -31401,7 +31401,7 @@ import path35 from "node:path";
 // src/audit/minor-limits.ts
 import path25 from "node:path";
 var MINOR_LIMITS_PROMPT = "minor-limits";
-var minorLimits = (context) => {
+var minorLimits = (context, designChoicesFile = context.designChoicesFile ?? "") => {
   const file2 = path25.join(
     context.machineryRoot,
     ".gaia/audit/prompts",
@@ -31409,7 +31409,7 @@ var minorLimits = (context) => {
   );
   return context.effects.readFile(file2) === void 0 ? [] : [
     readPrompt(context, MINOR_LIMITS_PROMPT, {
-      DESIGN_CHOICES_FILE: context.designChoicesFile ?? ""
+      DESIGN_CHOICES_FILE: designChoicesFile
     }).trim()
   ];
 };
@@ -35331,9 +35331,7 @@ var writeDispositions = (context, file2, {
       entries: findings.map((finding) => ({
         direction: finding.direction ?? "",
         disposition: "fix",
-        // Outside the full loop only an authored Minor is retried after an
-        // earlier fixer declined it.
-        ...context.loop !== void 0 || isFixableMinor(context, finding) ? earlierNotes(finding) : {},
+        ...readsEarlierNotes(context, finding) ? earlierNotes(finding) : {},
         failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),
         line: finding.line ?? 0,
@@ -36182,6 +36180,7 @@ This review covers only the changes since ${head}: an earlier run reviewed the p
     PRIOR_FINDINGS_FILE: priorFindingsFile
   }).trim();
 };
+var DESIGN_CHOICES_COPY = "design-choices.md";
 var buildBundle = (context, directory) => {
   const bundle = path52.join(directory, "bundle");
   const built = context.effects.run("bash", [
@@ -36206,6 +36205,10 @@ var buildBundle = (context, directory) => {
   }
   const brief = context.effects.readFile(context.briefFile) ?? "";
   context.effects.writeFile(path52.join(bundle, "spec.md"), brief);
+  context.effects.writeFile(
+    path52.join(bundle, DESIGN_CHOICES_COPY),
+    context.designChoicesFile === void 0 ? "" : context.effects.readFile(context.designChoicesFile) ?? ""
+  );
   const recheck = narrowToDelta(context, bundle);
   return { bundle, recheck };
 };
@@ -36262,7 +36265,7 @@ var attemptReview = async (context, paths, attempt) => {
         OUTPUT: output2,
         SCRATCH: paths.scratch
       }),
-      ...minorLimits(context),
+      ...minorLimits(context, path52.join(paths.bundle, DESIGN_CHOICES_COPY)),
       ...paths.recheck === void 0 ? [] : [paths.recheck]
     ].join("\n"),
     shape: "agentWrite",
@@ -37176,7 +37179,10 @@ var runFlow = async (context, steps = flowSteps) => {
   context.state.reviewedHead = context.preAuditHead;
   const isLightDone = routed.route === "light" && await lightRoute(flow, findings);
   if (!isLightDone) {
-    await specialistRounds(flow, findings);
+    const untried = authoredOpenMinors(context, context.state.findings).filter(
+      ({ notes }) => !notes.some(isAbandonedFixNote)
+    );
+    await specialistRounds(flow, [.../* @__PURE__ */ new Set([...findings, ...untried])]);
   }
   await finishFlow(flow);
 };
@@ -37809,9 +37815,11 @@ import path60 from "node:path";
 // src/audit/child-permissions.ts
 import path59 from "node:path";
 var DRIVER_OWNED_FILES = [
+  "approved.md",
   "brief.md",
   "calls/**",
   "child-sessions.txt",
+  "design-choices.md",
   "distiller-input.md",
   "events.jsonl",
   "fix-*/**",

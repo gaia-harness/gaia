@@ -280,6 +280,30 @@ test.each<[string, Partial<FlowContext>]>([
   }
 );
 
+test('an authored Minor carried past its scope budget keeps the fixer notes its retry reads', () => {
+  const context = carrying('scope-exceeded', {
+    prior: {
+      notes: ['cannot_fix: scope: needs a change in src/c.ts'],
+      severity: 'Minor',
+    },
+  });
+
+  context.isUnacceptedAuthored = () => true;
+  reReportDeferredMinor(context);
+
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({
+      notes: [
+        'cannot_fix: scope: needs a change in src/c.ts',
+        'carried from an earlier run',
+        'parked past its scope budget: tried again',
+        're-reported as: again',
+      ],
+      outcome: 'open',
+    }),
+  ]);
+});
+
 test("a carried Minor off the own lines a review re-reports outside the full loop keeps none of its record's fixer notes or failure scenario", () => {
   const context = carrying('recorded', {
     prior: {

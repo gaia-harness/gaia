@@ -10,7 +10,10 @@ const MINOR_LIMITS_PROMPT = 'minor-limits';
  * about prose that is only unclear. Prompts come from the merge base, and a
  * branch cut before this one shipped has none: its reviews run without it.
  */
-export const minorLimits = (context: FlowContext): string[] => {
+export const minorLimits = (
+  context: FlowContext,
+  designChoicesFile = context.designChoicesFile ?? ''
+): string[] => {
   const file = path.join(
     context.machineryRoot,
     '.gaia/audit/prompts',
@@ -21,7 +24,7 @@ export const minorLimits = (context: FlowContext): string[] => {
       []
     : [
         readPrompt(context, MINOR_LIMITS_PROMPT, {
-          DESIGN_CHOICES_FILE: context.designChoicesFile ?? '',
+          DESIGN_CHOICES_FILE: designChoicesFile,
         }).trim(),
       ];
 };

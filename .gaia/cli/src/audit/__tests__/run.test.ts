@@ -500,6 +500,27 @@ describe('the specialist route', () => {
     ]);
   });
 
+  test('an authored Minor the default audit left untried is fixed with the review that raises it again, and one whose fix was abandoned is not', async () => {
+    const run = harness({reviews: {review: [MINOR]}});
+    const fixed: string[][] = [];
+    const {runFix} = run.steps;
+
+    run.context.isUnacceptedAuthored = () => true;
+    raise(run.context, 'first-review', [
+      MINOR,
+      {...MINOR, notes: ['fix 1 failed: the gate failed']},
+    ]);
+
+    run.steps.runFix = async (context, label, findings) => {
+      fixed.push(findings.map(({id}) => id));
+
+      return runFix(context, label, findings);
+    };
+    await runFlow(run.context, run.steps);
+
+    expect(fixed[0]).toEqual(['review#1', 'first-review#1']);
+  });
+
   test('Minors off the own lines that a fix review raises are not fixed and never reviewed again', async () => {
     const run = harness({reviews: {'fix-review-1': [MINOR], review: [MAJOR]}});
 

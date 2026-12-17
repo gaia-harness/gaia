@@ -164,8 +164,9 @@ const fixAndCommit = async (
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure
  * abandons the fix. A fix past one finding's budget drops that finding's fix
  * alone when it separates cleanly (`dropOverBudget`), which leaves it
- * `scope-exceeded` for the leftover park; one that does not abandons the fix
- * and parks, unless it held only authored Minors.
+ * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
+ * that does not separate abandons the fix and parks, unless it held only
+ * authored Minors.
  */
 export const runFix = async (
   context: FlowContext,

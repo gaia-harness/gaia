@@ -11,9 +11,11 @@ import path from 'node:path';
 // and hooks it runs later (`machinery/**`) included. A write child reads the
 // folder and writes elsewhere in it (the test evaluator's verdicts).
 const DRIVER_OWNED_FILES = [
+  'approved.md',
   'brief.md',
   'calls/**',
   'child-sessions.txt',
+  'design-choices.md',
   'distiller-input.md',
   'events.jsonl',
   'fix-*/**',

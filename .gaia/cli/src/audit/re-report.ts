@@ -3,7 +3,11 @@
  * finding this run already holds.
  */
 import {matchingAccept} from './accept.js';
-import {deferralCriterionText, isFixableMinor} from './minor-rubric.js';
+import {
+  deferralCriterionText,
+  isFixableMinor,
+  readsEarlierNotes,
+} from './minor-rubric.js';
 import type {RecordFinding} from './record.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
@@ -132,16 +136,13 @@ export const carriedNotes = (
   from: string
 ): string[] => [...(prior.notes ?? []), `${CARRIED_NOTE}${from}`];
 
-/**
- * What a carried finding keeps of its record's scenario and fixer notes: all
- * of it in the full loop, whose next fix reads them, and none in any other
- * flow, except a Minor reopened there to be fixed.
- */
+/** What a carried finding keeps of its record's scenario and fixer notes. */
 const keptForFix = (
-  context: Pick<FlowContext, 'loop'>,
+  context: FlowContext,
+  finding: Finding,
   prior: Pick<RecordFinding, 'failure_scenario' | 'notes'>
 ): Pick<RecordFinding, 'failure_scenario' | 'notes'> =>
-  context.loop === undefined ? {} : prior;
+  readsEarlierNotes(context, finding) ? prior : {};
 
 /** The notes this run added to a finding, after any it carried from an earlier run. */
 export const thisRunNotes = ({notes}: Finding): string[] =>
@@ -176,12 +177,10 @@ const adoptCarried = (
   if (prior?.id === undefined) return undefined;
 
   const trackedFile = trackedPath(prior.file, tracked);
-  const kept = keptForFix(context, prior);
   const finding: Finding = {
     category: stringOrEmpty(entry.category) || 'defect',
     ...carriedDeferral(prior),
-    failureScenario:
-      stringOrEmpty(entry.failure_scenario) || (kept.failure_scenario ?? ''),
+    failureScenario: stringOrEmpty(entry.failure_scenario),
     file: prior.file,
     ...(trackedFile === undefined ? {} : {trackedFile}),
     id: prior.id,
@@ -189,7 +188,7 @@ const adoptCarried = (
     ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
     ...(prior.sibling === true ? {isSibling: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
-    notes: carriedNotes(kept, 'an earlier run'),
+    notes: [],
     // Every flow reads authorship at settleLeftovers, and the recorded line
     // only names the right text at the head that raised it.
     ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
@@ -200,6 +199,10 @@ const adoptCarried = (
     source: prior.id.slice(0, prior.id.lastIndexOf('#')),
     summary: prior.summary,
   };
+  const kept = keptForFix(context, finding, prior);
+
+  finding.failureScenario ||= kept.failure_scenario ?? '';
+  finding.notes = carriedNotes(kept, 'an earlier run');
 
   // In the full loop a deferred one re-reported is settled again. Any other
   // flow keeps it deferred: it is already tracked work.
@@ -216,12 +219,7 @@ const adoptCarried = (
     isRetriedMinor(context, finding)
   ) {
     finding.outcome = 'open';
-    finding.failureScenario ||= prior.failure_scenario ?? '';
-    // The next fixer reads why the last one declined.
-    finding.notes = [
-      ...carriedNotes(prior, 'an earlier run'),
-      'declined in an earlier run: settled again',
-    ];
+    finding.notes.push('declined in an earlier run: settled again');
   }
 
   // A person may have narrowed the code since the park: try the fix again. It

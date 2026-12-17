@@ -91,16 +91,15 @@ describe('a fix past one finding’s budget', () => {
   });
 
   test.each([
-    ['outside the full loop has no budget', undefined, false],
-    [
-      'in the full loop has a budget',
-      {isAuthored: () => true, isUnacceptedAuthored: () => true},
-      true,
-    ],
-  ] as const)('an authored Minor %s', (_name, loop, expected) => {
+    ['not authored', false],
+    ['authored', true],
+  ] as const)('a Minor that is %s has a budget: %s', (_name, isAuthored) => {
     expect(
-      hasBudget({loop}, finding({file: 'src/d.ts', severity: 'Minor'}))
-    ).toBe(expected);
+      hasBudget(
+        {isUnacceptedAuthored: () => isAuthored},
+        finding({file: 'src/d.ts', severity: 'Minor'})
+      )
+    ).toBe(isAuthored);
   });
 
   test('drops a finding the fixer returned as wider than its budget, and commits the other', async () => {

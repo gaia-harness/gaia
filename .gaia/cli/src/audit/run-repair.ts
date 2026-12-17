@@ -165,9 +165,11 @@ export const reviewFix = async (
 };
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
-// after it parks, with no second judging. Its Minors are recorded, not fixed,
-// and in the full loop the authored ones are deferred, since no fix review is
-// left to check their fix, and none is left after the last fix round either.
+// after it parks, with no second judging. It fixes none of its Minors: the full
+// loop defers the authored ones, since no fix review is left to check their fix,
+// and none is left after the last fix round either. In the specialist flow an
+// authored one stays open for the PR review's fix, or is recorded when that has
+// run.
 const followRedirect = async (
   flow: Flow,
   {approach, finding}: {approach: string; finding: Finding},

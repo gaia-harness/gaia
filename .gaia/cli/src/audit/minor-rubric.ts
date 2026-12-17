@@ -82,6 +82,15 @@ export const isFixableMinor = (
   );
 };
 
+/**
+ * Whether the next fix reads what an earlier fixer noted on `finding`: any
+ * finding in the full loop, and only a Minor a fix takes in any other flow.
+ */
+export const readsEarlierNotes = (
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  finding: Finding
+): boolean => context.loop !== undefined || isFixableMinor(context, finding);
+
 /** An authored Minor the full loop settles; never one in any other flow. */
 export const isLoopAuthoredMinor = (
   context: Pick<FlowContext, 'loop'>,
