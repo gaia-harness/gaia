@@ -30,14 +30,13 @@ import type {FlowSteps} from './flow-steps.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import {
-  dropReRaised,
-  foldTriedMinors,
   parkedDescriptionFindings,
   parkedLeftovers,
   parkedStanding,
   restoreLeftovers,
 } from './parked-minors.js';
 import {proseBudget} from './prose-check.js';
+import {dropReRaised, foldTriedMinors} from './re-raised-minors.js';
 import {
   challenge,
   confirmedForRepair,

@@ -36994,75 +36994,7 @@ var flowSteps = {
   waitForCi
 };
 
-// src/audit/parked-minors.ts
-import path57 from "node:path";
-var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
-var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
-var REFIXED = ["open", "polish", "recorded"];
-var parkedRecord = (context) => {
-  const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      context.effects.readFile(
-        path57.join(
-          recordDirectory(context.mainRoot),
-          `record-${context.preAuditHead}.json`
-        )
-      ) ?? ""
-    )
-  );
-  return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
-};
-var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => {
-  const outcome = prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome;
-  return {
-    ...carriedFields(prior),
-    category: prior.category ?? "defect",
-    failureScenario: prior.failure_scenario ?? "",
-    notes: carriedNotes(prior, from),
-    outcome,
-    ...keptQuestion(prior, { outcome })
-  };
-};
-var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
-var restoreLeftovers = ({ leftovers }, recorded) => {
-  leftovers.push(
-    ...recorded.filter(
-      (entry) => !leftovers.some(
-        (own2) => own2.class === entry.class && own2.path === entry.path && own2.line === entry.line && own2.summary === entry.summary
-      )
-    )
-  );
-};
-var parkedRoute = (context) => parkedRecord(context)?.route;
-var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ?? []).filter(
-  (prior) => prior.id !== void 0 && prior.file === PR_BODY_FILE
-).map((prior) => {
-  const finding = asFinding(prior, true);
-  return finding.outcome === "open" ? { ...finding, outcome: "recorded" } : finding;
-});
-var parkedMinors = (context, { isOutcomeKept = false } = {}) => (parkedRecord(context)?.findings ?? []).filter(isCarriedMinor).map((prior) => asFinding(prior, isOutcomeKept));
-var parkedRecordedMajors = (context, accepts) => {
-  const settling = settlingAccepts(accepts);
-  return (parkedRecord(context)?.findings ?? []).filter(isOnCode).filter(
-    (prior) => isCriticalOrMajor(prior) && (prior.outcome === "recorded" || prior.outcome === "polish")
-  ).map((prior) => asFinding(prior, true)).filter((finding) => !isAcceptedFinding(settling, finding));
-};
-var standingPriorFindings = (priors, held) => priors.filter(isOnCode).filter(
-  (prior) => prior.outcome !== void 0 && LEFT_STANDING.includes(prior.outcome) && !held.some(({ id }) => id === prior.id)
-).map((prior) => asFinding(prior, true, "the earlier run"));
-var isKeptDeferred = (accepts) => {
-  const settling = settlingAccepts(accepts);
-  return (finding) => finding.outcome === "deferred" && !isAcceptedFinding(settling, finding);
-};
-var parkedStanding = (context) => {
-  const isKept = isKeptDeferred(context.state);
-  return [
-    ...parkedMinors(context, { isOutcomeKept: true }).filter((finding) => finding.outcome !== "deferred" || isKept(finding)).map(
-      (finding) => finding.outcome === "open" && !isFixableMinor(context, finding) ? { ...finding, outcome: "recorded" } : finding
-    ),
-    ...parkedRecordedMajors(context, context.state)
-  ];
-};
+// src/audit/re-raised-minors.ts
 var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
 var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
   (note) => isAbandonedFixNote(note) || isFixerNote(note)
@@ -37341,6 +37273,76 @@ var judgeStanding = async (flow, why, raisedIn) => {
     }
   }
   if (isParkHeld !== true) parkOnDiscardedTest(context);
+};
+
+// src/audit/parked-minors.ts
+import path57 from "node:path";
+var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
+var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
+var REFIXED = ["open", "polish", "recorded"];
+var parkedRecord = (context) => {
+  const parsed = auditRecordSchema.safeParse(
+    parseJson(
+      context.effects.readFile(
+        path57.join(
+          recordDirectory(context.mainRoot),
+          `record-${context.preAuditHead}.json`
+        )
+      ) ?? ""
+    )
+  );
+  return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
+};
+var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => {
+  const outcome = prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome;
+  return {
+    ...carriedFields(prior),
+    category: prior.category ?? "defect",
+    failureScenario: prior.failure_scenario ?? "",
+    notes: carriedNotes(prior, from),
+    outcome,
+    ...keptQuestion(prior, { outcome })
+  };
+};
+var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
+var restoreLeftovers = ({ leftovers }, recorded) => {
+  leftovers.push(
+    ...recorded.filter(
+      (entry) => !leftovers.some(
+        (own2) => own2.class === entry.class && own2.path === entry.path && own2.line === entry.line && own2.summary === entry.summary
+      )
+    )
+  );
+};
+var parkedRoute = (context) => parkedRecord(context)?.route;
+var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ?? []).filter(
+  (prior) => prior.id !== void 0 && prior.file === PR_BODY_FILE
+).map((prior) => {
+  const finding = asFinding(prior, true);
+  return finding.outcome === "open" ? { ...finding, outcome: "recorded" } : finding;
+});
+var parkedMinors = (context, { isOutcomeKept = false } = {}) => (parkedRecord(context)?.findings ?? []).filter(isCarriedMinor).map((prior) => asFinding(prior, isOutcomeKept));
+var parkedRecordedMajors = (context, accepts) => {
+  const settling = settlingAccepts(accepts);
+  return (parkedRecord(context)?.findings ?? []).filter(isOnCode).filter(
+    (prior) => isCriticalOrMajor(prior) && (prior.outcome === "recorded" || prior.outcome === "polish")
+  ).map((prior) => asFinding(prior, true)).filter((finding) => !isAcceptedFinding(settling, finding));
+};
+var standingPriorFindings = (priors, held) => priors.filter(isOnCode).filter(
+  (prior) => prior.outcome !== void 0 && LEFT_STANDING.includes(prior.outcome) && !held.some(({ id }) => id === prior.id)
+).map((prior) => asFinding(prior, true, "the earlier run"));
+var isKeptDeferred = (accepts) => {
+  const settling = settlingAccepts(accepts);
+  return (finding) => finding.outcome === "deferred" && !isAcceptedFinding(settling, finding);
+};
+var parkedStanding = (context) => {
+  const isKept = isKeptDeferred(context.state);
+  return [
+    ...parkedMinors(context, { isOutcomeKept: true }).filter((finding) => finding.outcome !== "deferred" || isKept(finding)).map(
+      (finding) => finding.outcome === "open" && !isFixableMinor(context, finding) ? { ...finding, outcome: "recorded" } : finding
+    ),
+    ...parkedRecordedMajors(context, context.state)
+  ];
 };
 
 // src/audit/run.ts
