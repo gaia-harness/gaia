@@ -37456,12 +37456,7 @@ var runProseTier = async (context, steps = flowSteps) => {
     context.state,
     standingPriorFindings(plan.priorFindings, context.state.findings),
     {
-      accepts: [
-        ...settlingAccepts(context.state),
-        ...(context.state.everyAccept ?? []).filter(
-          ({ finding, isLocationChanged }) => isLocationChanged === true && finding.isConflict !== true
-        )
-      ],
+      accepts: settlingAccepts(context.state),
       isAuthored: authoredLines(context)
     }
   );
@@ -38902,8 +38897,11 @@ ${accept2.finding.summary}`;
   }
   return [...byDefect.values()];
 };
-var isListedDescription = (summary, { finding: accepted }) => summary.verdict === "clean" && descriptionFindings(summary, carriedFindings2(summary)).some(
-  (finding) => finding.file === accepted.file && finding.summary === accepted.summary
+var isListedDescription = (summary, accept2) => summary.verdict === "clean" && descriptionFindings(summary, carriedFindings2(summary)).some(
+  (finding) => (
+    // This run's own may carry the accept's echoed key under a new summary.
+    "failureScenario" in finding ? isAcceptedFinding([accept2], finding) : finding.file === accept2.finding.file && finding.summary === accept2.finding.summary
+  )
 );
 var keptRows = (summary) => [
   ...summary.leftovers.filter((entry) => !isTriagedTag(entry.tag)).map(leftoverRow),

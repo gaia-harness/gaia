@@ -36,19 +36,15 @@ export const runProseTier = async (
   await ciPath(flow);
   settleLeftovers(context);
   // No code review ran, so what the earlier run left in the code still stands
-  // and keeps its row. Nothing judges it again either, so an accept whose cited
-  // file changed still settles it.
+  // and keeps its row. An accept whose cited file changed settles it no more
+  // here than in a full run: the record cannot say whether the earlier run
+  // already judged it past that accept, so its row stays for triage, which
+  // errs toward a person seeing it again.
   settleCarriedLeftovers(
     context.state,
     standingPriorFindings(plan.priorFindings, context.state.findings),
     {
-      accepts: [
-        ...settlingAccepts(context.state),
-        ...(context.state.everyAccept ?? []).filter(
-          ({finding, isLocationChanged}) =>
-            isLocationChanged === true && finding.isConflict !== true
-        ),
-      ],
+      accepts: settlingAccepts(context.state),
       isAuthored: authoredLines(context),
     }
   );

@@ -140,7 +140,7 @@ describe('the prose tier', () => {
     expect(context.state.findings.map(({id}) => id)).toEqual(['review#4']);
   });
 
-  test('keeps a carried finding’s challenge and a moved accept’s decision', async () => {
+  test('keeps a carried finding’s challenge, and a moved accept settles nothing', async () => {
     const {context, steps} = harness();
     const prior = {
       challenged: true,
@@ -163,7 +163,7 @@ describe('the prose tier', () => {
     await runProseTier(context, steps);
 
     expect(context.state.findings[0]?.isCarriedChallenged).toBe(true);
-    expect(context.state.leftovers[0]?.tag).toBe(REASON_TAGS.kept);
+    expect(context.state.leftovers[0]?.tag).not.toBe(REASON_TAGS.kept);
   });
 
   test('refuses a plan that is not the prose tier', async () => {

@@ -213,6 +213,36 @@ describe('a clean run’s finding on the pull request description', () => {
     expect(comment).not.toContain('Kept by decision');
   });
 
+  test('one this run raised under the accept’s echoed key is listed once', () => {
+    const accepted: Acceptance = {
+      finding: {
+        file: 'PR body',
+        id: 'pr-review#2',
+        isScopeExceeded: true,
+        isSecurity: false,
+        number: 1,
+        severity: 'Major',
+        summary: 'The body claims X.',
+      },
+      reason: 'by design',
+    };
+    const comment = clean(
+      [accepted],
+      [
+        finding({
+          file: 'PR body',
+          id: acceptKey(accepted) ?? '',
+          outcome: 'scope-exceeded',
+          severity: 'Major',
+          summary: 'The body still claims X.',
+        }),
+      ]
+    );
+
+    expect(comment).toContain('The body still claims X.');
+    expect(comment).not.toContain('Kept by decision');
+  });
+
   test('one a person accepted that this run did not raise keeps its kept row', () => {
     expect(
       clean([
