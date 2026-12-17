@@ -102,6 +102,41 @@ describe('a carried finding the PR review raises again as a Critical or Major', 
     });
   });
 
+  test.each([
+    ['refuted, leaves the run to finish', 'refuted by the challenger'],
+    ['standing, stops the run', 'still standing'],
+  ] as const)(
+    'stays fixed when a fix review raises its failed fix as a new Major: %s',
+    async (_name, ending) => {
+      const {context} = await raiseOver(
+        {outcome: 'open'},
+        // Off the own lines, so the carried one alone is fixed.
+        {file: 'src/other.ts', summary: 'an unrelated nit'},
+        {
+          ...endings[ending],
+          runFix: committedFix,
+          runReview: async (flow) =>
+            addFindings(flow, 'pr-review-fix-review', [
+              {
+                file: 'src/own.ts',
+                severity: 'Major',
+                summary: STANDING.summary,
+              },
+            ]),
+        }
+      );
+      const isRefuted = ending === 'refuted by the challenger';
+
+      expect(entries(context.state.findings)).toMatchObject({
+        [KEPT]: ['Minor', 'fixed'],
+        'pr-review-fix-review#1': ['Major', isRefuted ? 'refuted' : 'open'],
+      });
+      expect(context.state.routeReason.includes('Error: stopped')).toBe(
+        !isRefuted
+      );
+    }
+  );
+
   test('keeps its id from a finding the fix review adds', async () => {
     const id = 'pr-review-fix-review#1';
     const {context} = await raiseOver(

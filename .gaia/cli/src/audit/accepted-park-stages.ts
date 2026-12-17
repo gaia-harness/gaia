@@ -3,6 +3,7 @@ import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {
   parkedDescriptionFindings,
+  parkedIds,
   parkedLeftovers,
   parkedStanding,
 } from './parked-minors.js';
@@ -30,8 +31,11 @@ export const runStagesAfterAcceptedPark = async (
   const carried = parkedStanding(context);
   const described = parkedDescriptionFindings(context);
 
-  // Held from the start, so no finding this run raises takes the id of one.
   state.findings.push(...carried, ...described);
+  state.parkedIds = [
+    ...parkedIds(context),
+    ...(state.headAccepts ?? []).map(({finding}) => finding.id),
+  ];
 
   // No stage reliably raises the parked run's other leftovers again.
   state.earlierLeftovers = parkedLeftovers(context);

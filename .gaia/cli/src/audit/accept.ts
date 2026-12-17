@@ -157,7 +157,7 @@ export const numberStopping = (
     .map((finding, index) => ({
       file: finding.file,
       id: finding.id,
-      ...(finding.failureScenario === '' ?
+      ...(finding.isSecurity || finding.failureScenario === '' ?
         {}
       : {impact: finding.failureScenario}),
       ...(finding.challenger === 'requirement-conflict' ?

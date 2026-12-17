@@ -310,6 +310,47 @@ describe('a fix review', () => {
     expect(prior.map((entry) => entry.id)).toEqual(['review#1', 'review#2']);
   });
 
+  test.each<[string, World, (string | undefined)[][]]>([
+    [
+      'of the whole branch is handed no finding carried from the park',
+      {protectedPaths: ['src/a.ts']},
+      [['review#4', 'new one']],
+    ],
+    [
+      'of the fix commits is handed a carried finding only when fixed, without its id',
+      {},
+      [
+        ['review#4', 'new one'],
+        [undefined, 'carried fixed'],
+      ],
+    ],
+    [
+      'whose scope cannot be written is handed the same',
+      {diffFails: true},
+      [
+        ['review#4', 'new one'],
+        [undefined, 'carried fixed'],
+      ],
+    ],
+  ])('on an accepted park’s rerun, one %s', (_name, world, handed) => {
+    const context = contextFor(world);
+
+    context.state.parkedIds = ['review#1', 'review#2', 'review#3'];
+    context.state.findings.push(
+      finding({id: 'review#1', outcome: 'fixed', summary: 'carried fixed'}),
+      finding({id: 'review#2', summary: 'carried open'}),
+      finding({id: 'review#3', outcome: 'recorded', summary: 'carried nit'}),
+      finding({id: 'review#4', summary: 'new one'})
+    );
+
+    const scoped = fixReviewRange(context, 'fix-review-1', fix);
+    const prior = JSON.parse(
+      context.effects.files.get(scoped.scope?.priorFindingsFile ?? '') ?? '[]'
+    ) as {id?: string; summary: string}[];
+
+    expect(prior.map(({id, summary: text}) => [id, text])).toEqual(handed);
+  });
+
   test('a whole-branch review for an unreadable fix scope still re-checks the earlier findings', () => {
     const context = contextFor({diffFails: true});
 

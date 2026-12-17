@@ -27804,14 +27804,7 @@ import {
 
 // src/util/exclusive-file-lock.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import {
-  linkSync,
-  readFileSync as readFileSync4,
-  renameSync as renameSync2,
-  rmSync,
-  statSync as statSync2,
-  writeFileSync as writeFileSync2
-} from "node:fs";
+import { readFileSync as readFileSync4, rmSync, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 
 // src/util/sleep-sync.ts
 var sleepSync = (milliseconds) => {
@@ -27832,24 +27825,22 @@ var take = (lockFile, token) => {
     throw error62;
   }
 };
-var removeStale = (lockFile) => {
+var isStale = (lockFile) => {
   const seen = statSync2(lockFile, { throwIfNoEntry: false });
-  if (seen === void 0 || Date.now() - seen.mtimeMs < STALE_MS) return;
-  const aside = `${lockFile}.${randomBytes2(8).toString("hex")}`;
+  return seen !== void 0 && Date.now() - seen.mtimeMs >= STALE_MS;
+};
+var removeStale = (lockFile, token) => {
+  if (!isStale(lockFile)) return;
+  const takeover = `${lockFile}.takeover`;
+  if (!take(takeover, token)) {
+    if (isStale(takeover)) rmSync(takeover, { force: true });
+    return;
+  }
   try {
-    renameSync2(lockFile, aside);
-  } catch (error62) {
-    if (isCode(error62, "ENOENT")) return;
-    throw error62;
+    if (isStale(lockFile)) rmSync(lockFile, { force: true });
+  } finally {
+    rmSync(takeover, { force: true });
   }
-  if (statSync2(aside).mtimeMs !== seen.mtimeMs) {
-    try {
-      linkSync(aside, lockFile);
-    } catch (error62) {
-      if (!isCode(error62, "EEXIST")) throw error62;
-    }
-  }
-  rmSync(aside, { force: true });
 };
 var release = (lockFile, token) => {
   try {
@@ -27867,7 +27858,7 @@ var withExclusiveFileLock = (lockFile, section) => {
     if (Date.now() > deadline) {
       throw new Error(`could not take the lock ${lockFile}`);
     }
-    removeStale(lockFile);
+    removeStale(lockFile, token);
     sleepSync(POLL_MS);
   }
   try {
@@ -29613,7 +29604,7 @@ var numberStopping = (findings) => severities.flatMap(
 ).map((finding, index) => ({
   file: finding.file,
   id: finding.id,
-  ...finding.failureScenario === "" ? {} : { impact: finding.failureScenario },
+  ...finding.isSecurity || finding.failureScenario === "" ? {} : { impact: finding.failureScenario },
   ...finding.challenger === "requirement-conflict" ? { isConflict: true } : {},
   ...finding.challenger === "not-challenged" ? { isNotChallenged: true } : {},
   ...finding.outcome === "scope-exceeded" ? { isScopeExceeded: true } : {},
@@ -30201,6 +30192,20 @@ var runOracles = async (context) => {
 // src/audit/review.ts
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
 import path31 from "node:path";
+
+// src/audit/finding-numbers.ts
+var lastFindingNumber = ({
+  findings,
+  parkedIds: parkedIds2 = [],
+  tier: plan
+}, source) => Math.max(
+  0,
+  ...[
+    ...findings.map((finding) => finding.id),
+    ...parkedIds2,
+    ...plan === void 0 || plan.tier === "full" ? [] : plan.priorFindings.map((finding) => finding.id ?? "")
+  ].filter((id) => id.startsWith(`${source}#`)).map((id) => Number(id.slice(source.length + 1)) || 0)
+);
 
 // src/audit/minor-limits.ts
 import path20 from "node:path";
@@ -31595,6 +31600,34 @@ var pushFix = async (session, findings, record2) => {
   );
 };
 
+// src/audit/line-shift.ts
+var hunksBetween = (context, { file: file2, from, to }) => {
+  const diff = git(
+    context,
+    "diff",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    from,
+    to,
+    "--",
+    `:(literal)${file2}`
+  );
+  if (diff.exitCode !== 0) return void 0;
+  return [
+    ...diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)
+  ].map((hunk) => ({
+    added: hunk[3] === void 0 ? 1 : Number(hunk[3]),
+    removed: hunk[2] === void 0 ? 1 : Number(hunk[2]),
+    start: Number(hunk[1])
+  }));
+};
+var shiftedLine = (line, hunks) => hunks.reduce((shifted, { added, removed, start }) => {
+  const lastTouched = removed === 0 ? start : start + removed - 1;
+  return line > lastTouched ? shifted + added - removed : shifted;
+}, line);
+var isLineRemoved = (line, hunks) => hunks.some(({ removed, start }) => line >= start && line < start + removed);
+
 // src/audit/fix-commit.ts
 var auditCommitSubject = (label) => `fix(audit): address ${label} findings`;
 var AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ findings$`;
@@ -31655,35 +31688,14 @@ var applyCannotFix = (context, finding, entry) => {
   finding.notes.push(`cannot_fix: ${entry.reason.slice(0, 400)}`);
   if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
 };
-var hunksBetween = (session, { file: file2, from, to }) => {
-  const diff = git(
-    session.context,
-    "diff",
-    "-U0",
-    "--no-color",
-    "--no-ext-diff",
-    from,
-    to,
-    "--",
-    `:(literal)${file2}`
-  );
-  if (diff.exitCode !== 0) return void 0;
-  return [
-    ...diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)
-  ].map((hunk) => ({
-    added: hunk[3] === void 0 ? 1 : Number(hunk[3]),
-    removed: hunk[2] === void 0 ? 1 : Number(hunk[2]),
-    start: Number(hunk[1])
-  }));
-};
-var shiftedLine = (line, hunks) => hunks.reduce((shifted, { added, removed, start }) => {
-  const lastTouched = removed === 0 ? start : start + removed - 1;
-  return line > lastTouched ? shifted + added - removed : shifted;
-}, line);
 var isCitedLineCommitted = (session, { file: file2, line, raisedAt }) => {
   if (line === void 0) return false;
-  const earlier = raisedAt === void 0 ? [] : hunksBetween(session, { file: file2, from: raisedAt, to: "HEAD^" });
-  const committed = hunksBetween(session, { file: file2, from: "HEAD^", to: "HEAD" });
+  const earlier = raisedAt === void 0 ? [] : hunksBetween(session.context, { file: file2, from: raisedAt, to: "HEAD^" });
+  const committed = hunksBetween(session.context, {
+    file: file2,
+    from: "HEAD^",
+    to: "HEAD"
+  });
   if (earlier === void 0 || committed === void 0) return false;
   const cited = shiftedLine(line, earlier);
   return committed.some(
@@ -32270,17 +32282,11 @@ var runTrackedFiles = (context, head) => {
   return { isUnlisted: false, tracked: tracked2 };
 };
 var addFindings = (context, source, raw) => {
-  const { everyAccept = [], findings, tier: plan } = context.state;
+  const { everyAccept = [], findings } = context.state;
   const head = git(context, "rev-parse", "HEAD");
   const sha2 = head.stdout.trim();
   const raisedAt = head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha2) ? sha2 : "";
-  let count = Math.max(
-    0,
-    ...[
-      ...findings.map((finding) => finding.id),
-      ...plan === void 0 || plan.tier === "full" ? [] : plan.priorFindings.map((finding) => finding.id ?? "")
-    ].filter((id) => id.startsWith(`${source}#`)).map((id) => Number(id.slice(source.length + 1)) || 0)
-  );
+  let count = lastFindingNumber(context.state, source);
   const { isUnlisted, tracked: tracked2 } = raw.length === 0 ? { isUnlisted: false, tracked: void 0 } : runTrackedFiles(context, raisedAt);
   const reFlagged = [];
   const adopted = [];
@@ -33006,7 +33012,9 @@ var parkReason = (context, finding, { answer, barred, requirement_id: requiremen
   const subject = `the judge's direction for ${publicName(finding)}`;
   if (answer === "consistent" || part(step) === "") return void 0;
   if (answer === "conflicts") {
-    return context.state.requirements.some(({ id }) => id === requirementId2) ? `${subject} conflicts with ${requirementId2}: ${part(step)}` : void 0;
+    const words2 = new Set(requirementId2.split(/[^\w-]+/));
+    const named = context.state.requirements.map(({ id }) => id).filter((id) => words2.has(id));
+    return named.length === 0 ? void 0 : `${subject} conflicts with ${named.join(" and ")}: ${part(step)}`;
   }
   return part(barred) === "" ? void 0 : `${subject} needs an edit the fixer may not make (${part(barred)}): ${part(step)}`;
 };
@@ -33711,13 +33719,13 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
   });
   if (reported.length === 0) return;
   const changed2 = changedByBranch(context);
-  for (const { file: file2, isStale: isStale2, origin, prefix, raw } of reported) {
+  for (const { file: file2, isStale: isStale3, origin, prefix, raw } of reported) {
     const isKnown = file2 === (origin.trackedFile ?? origin.file) || context.state.findings.some(
       (finding) => finding.file === file2 && finding.source === "sibling" && finding.summary.startsWith(prefix)
     );
     const [sibling] = isKnown ? [] : addFindings(context, "sibling", [raw]);
     if (sibling !== void 0) {
-      if (!isStale2 && (changed2 === void 0 || changed2.has(file2))) {
+      if (!isStale3 && (changed2 === void 0 || changed2.has(file2))) {
         sibling.notes.push(
           "the fixer reported it in code the pull request changes, or git could not list those: left open"
         );
@@ -36264,6 +36272,417 @@ var runPrReview = async (context) => {
 
 // src/audit/prose-check.ts
 import path51 from "node:path";
+
+// src/residue/key.ts
+var KEY_PATTERN = /<!-- gaia-debt-key: (v1 class=[^ ]+ path=[^>]+ line=\d+) -->/;
+var LENIENT_KEY_PATTERN = /<!-- gaia-debt-key:[^>]*?path=([^>\n]+) line=/;
+var MAX_LINE = 1e7;
+var CONTROL_CHARACTERS = [
+  ["\0", "NUL"],
+  ["\n", "newline"],
+  ["\r", "carriage return"]
+];
+var normalizeRepoRelativePath = (raw) => {
+  if (raw === "") {
+    return { ok: false, reason: "path is empty" };
+  }
+  const control = CONTROL_CHARACTERS.find(
+    ([character]) => raw.includes(character)
+  );
+  if (control !== void 0) {
+    return {
+      ok: false,
+      reason: `path contains an embedded ${control[1]} character`
+    };
+  }
+  if (raw.startsWith("/") || raw.startsWith("\\\\") || /^[A-Z]:[\\/]/i.test(raw)) {
+    return {
+      ok: false,
+      reason: "path has an absolute prefix; a residual key cites a repo-relative path"
+    };
+  }
+  if (raw.startsWith("-")) {
+    return {
+      ok: false,
+      reason: "path has a leading dash, which reads as an option flag in argv"
+    };
+  }
+  const segments = raw.split("/").filter((segment) => segment !== "" && segment !== ".");
+  if (segments.includes("..")) {
+    return {
+      ok: false,
+      reason: "path contains a .. traversal segment"
+    };
+  }
+  const normalized = segments.join("/");
+  if (normalized === "") {
+    return { ok: false, reason: "path normalizes to empty" };
+  }
+  return { ok: true, value: normalized };
+};
+var parseKeyLine = (raw) => {
+  if (raw === "") {
+    return { ok: false, reason: "line is empty" };
+  }
+  if (raw.startsWith("+") || raw.startsWith("-")) {
+    return {
+      ok: false,
+      reason: "line carries a sign; the grammar takes a bare digit run"
+    };
+  }
+  if (!/^\d+$/.test(raw)) {
+    return {
+      ok: false,
+      reason: "line is not a bare digit run (no exponent, decimal point, separator, or whitespace)"
+    };
+  }
+  if (raw.length > 1 && raw.startsWith("0")) {
+    return { ok: false, reason: "line has a leading zero" };
+  }
+  const value = Number(raw);
+  if (value < 1) {
+    return {
+      ok: false,
+      reason: "line is below 1; the first line of a file is 1"
+    };
+  }
+  if (value > MAX_LINE) {
+    return { ok: false, reason: `line exceeds the maximum of ${MAX_LINE}` };
+  }
+  return { ok: true, value };
+};
+var KEY_FIELD_PATTERNS = {
+  gate: /^v1 class=([^ ]+) path=([^>]+) line=(\d+)$/
+};
+var parseKey = (innerKey, grammar) => {
+  const fields = KEY_FIELD_PATTERNS[grammar].exec(innerKey);
+  if (fields === null) {
+    if (!innerKey.startsWith("v1 ")) {
+      return {
+        ok: false,
+        reason: "key is missing the mandatory v1 version token"
+      };
+    }
+    return {
+      ok: false,
+      reason: "key does not match the gate grammar `v1 class=<class> path=<path> line=<line>`; a missing or malformed field is the usual cause"
+    };
+  }
+  const [, rawClass = "", rawPath = "", rawLine = ""] = fields;
+  const path185 = normalizeRepoRelativePath(rawPath);
+  if (!path185.ok) {
+    return path185;
+  }
+  const line = parseKeyLine(rawLine);
+  if (!line.ok) {
+    return line;
+  }
+  return {
+    ok: true,
+    value: { class: rawClass, line: line.value, path: path185.value, version: "v1" }
+  };
+};
+var parseWrappedKeys = (text) => {
+  const scanner = new RegExp(LENIENT_KEY_PATTERN.source, "g");
+  const found = [];
+  for (const match of text.matchAll(scanner)) {
+    const rawPath = match[1];
+    const digits = /^\d+/.exec(text.slice(match.index + match[0].length));
+    if (rawPath !== void 0 && digits !== null) {
+      const path185 = normalizeRepoRelativePath(rawPath);
+      const line = parseKeyLine(digits[0]);
+      if (path185.ok && line.ok) {
+        found.push({ line: line.value, path: path185.value });
+      }
+    }
+  }
+  return found;
+};
+var sameCoordinate = (a, b) => {
+  const left = normalizeRepoRelativePath(a.path);
+  const right = normalizeRepoRelativePath(b.path);
+  return left.ok && right.ok && left.value === right.value && a.line === b.line;
+};
+
+// src/residue/attribution.ts
+var CANON_ACCEPT = "## Accepted residuals (recorded, not fixed)";
+var CANON_DEFER = "## Deferred (tracked)";
+var FOLDED_DETAIL_OPEN = "<details><summary>Full finding</summary>";
+var FOLDED_DETAIL_CLOSE = "</details>";
+var ROW_DETAIL_OPEN = "<details><summary>Details</summary>";
+var FOLDED_DETAIL_PATTERN = new RegExp(
+  String.raw`${FOLDED_DETAIL_OPEN}([\s\S]*?)${FOLDED_DETAIL_CLOSE}`
+);
+var ROW_DETAIL_PATTERN = new RegExp(
+  String.raw`${ROW_DETAIL_OPEN}([\s\S]*?)${FOLDED_DETAIL_CLOSE}`
+);
+var CANON_WAIVE = "## Out-of-scope machinery findings (recorded, not filed)";
+var DEFAULT_PREDICATES = {
+  canonAccept: CANON_ACCEPT,
+  canonDefer: CANON_DEFER,
+  canonWaive: CANON_WAIVE,
+  keyPattern: KEY_PATTERN
+};
+var HEADING_PATTERN = /^#{1,6}[\t\n\v\f\r ]/;
+var TOP_BULLET_PATTERN = /^(?:[-*+]|\d{1,9}[.)])[\t\n\v\f\r ]/;
+var HTML_COMMENT_PATTERN = /(?<![^\s"'([{])`<!--(?:(?!<!--)[\s\S])*?-->`|<!--(?:(?!<!--)[\s\S])*?-->/g;
+var BLANK_LINE_PATTERN = /^[\t\v\f\r ]*$/;
+var INDENTED_LINE_PATTERN = /^[\t ]/;
+var TRAILING_SPACE_CHARACTERS = /* @__PURE__ */ new Set(["	", "\n", "\v", "\f", "\r", " "]);
+var trimTrailingSpace = (line) => {
+  let end = line.length;
+  while (end > 0 && TRAILING_SPACE_CHARACTERS.has(line[end - 1] ?? "")) {
+    end -= 1;
+  }
+  return line.slice(0, end);
+};
+var flattened = (text) => text.replace(TOP_BULLET_PATTERN, "").replaceAll(HTML_COMMENT_PATTERN, " ").replaceAll(/[\t\n\v\f\r ]+/g, " ").trim();
+var withoutLocation2 = (text) => {
+  const located = text.replace(/^\*\*[^*]+\*\*\s+(?=`)/, "");
+  const fence2 = /^`+/.exec(located)?.[0];
+  const end = fence2 === void 0 ? -1 : located.indexOf(fence2, fence2.length);
+  return fence2 === void 0 || end === -1 ? text : located.slice(end + fence2.length).trim();
+};
+var rowLead = (lead) => {
+  const text = withoutLocation2(flattened(lead));
+  const tag = Object.values(REASON_TAGS).find(
+    (reason) => text.endsWith(reason)
+  );
+  return tag === void 0 ? text : text.slice(0, -tag.length).trim();
+};
+var deriveFailureMode = (textLines) => {
+  const text = textLines.join("\n");
+  const folded = FOLDED_DETAIL_PATTERN.exec(text)?.[1];
+  if (folded !== void 0) return flattened(folded);
+  const detail = ROW_DETAIL_PATTERN.exec(text);
+  if (detail === null) return flattened(text);
+  const fields = (detail[1] ?? "").split("\n").map((line) => flattened(line)).filter((line) => line !== "").map((line) => asSentenceEnd(line));
+  return [rowLead(text.slice(0, detail.index)), ...fields].join(" ").trim();
+};
+var collectTextLine = (unit, line) => {
+  if (unit.text_state === "closed") return;
+  if (BLANK_LINE_PATTERN.test(line)) {
+    unit.text_state = "after_blank";
+    return;
+  }
+  if (unit.text_state === "after_blank" && !INDENTED_LINE_PATTERN.test(line)) {
+    unit.text_state = "closed";
+    return;
+  }
+  unit.text_state = "collecting";
+  unit.text_lines.push(line);
+};
+var closeUnit = (unit, result) => {
+  if (unit.raw_key === null) {
+    result.keyless.push({
+      disposition: unit.disposition,
+      unit_start_line: unit.start_line
+    });
+    return;
+  }
+  const parsed = parseKey(unit.raw_key, "gate");
+  if (!parsed.ok) {
+    result.malformed.push({
+      disposition: unit.disposition,
+      raw_key: unit.raw_key,
+      reason: parsed.reason,
+      unit_start_line: unit.start_line
+    });
+    return;
+  }
+  result.entries.push({
+    disposition: unit.disposition,
+    failure_mode: deriveFailureMode(unit.text_lines),
+    key: parsed.value,
+    raw_key: unit.raw_key,
+    unit_start_line: unit.start_line
+  });
+};
+var matchInnerKey = (line, keyPattern) => {
+  const match = new RegExp(
+    keyPattern.source,
+    keyPattern.flags.replace("g", "")
+  ).exec(line);
+  return match?.[1] ?? null;
+};
+var canonicalDisposition = (trimmedHeading, predicates) => {
+  if (trimmedHeading === predicates.canonAccept) return "accept";
+  if (trimmedHeading === predicates.canonDefer) return "defer";
+  if (trimmedHeading === predicates.canonWaive) return "waive";
+  return null;
+};
+var attributeBodyWith = (body, predicates) => {
+  const result = {
+    entries: [],
+    keyless: [],
+    keyless_count: 0,
+    malformed: []
+  };
+  let inCanonical = null;
+  let open2 = null;
+  const close = () => {
+    if (open2 !== null) closeUnit(open2, result);
+    open2 = null;
+  };
+  const lines2 = body.split("\n");
+  for (const [index, line] of lines2.entries()) {
+    const lineNumber = index + 1;
+    if (HEADING_PATTERN.test(line)) {
+      close();
+      inCanonical = canonicalDisposition(trimTrailingSpace(line), predicates);
+    } else if (inCanonical !== null) {
+      if (TOP_BULLET_PATTERN.test(line)) {
+        close();
+        open2 = {
+          disposition: inCanonical,
+          raw_key: matchInnerKey(line, predicates.keyPattern),
+          start_line: lineNumber,
+          text_lines: [line],
+          text_state: "collecting"
+        };
+      } else if (open2 !== null) {
+        collectTextLine(open2, line);
+        open2.raw_key ??= matchInnerKey(line, predicates.keyPattern);
+      }
+    }
+  }
+  close();
+  result.keyless_count = result.keyless.length;
+  return result;
+};
+var attributeBody = (body) => attributeBodyWith(body, DEFAULT_PREDICATES);
+
+// src/residue/leftovers.ts
+var SUMMARY_MARKER = "<!-- gaia-audit-summary -->";
+var TRUSTED_AUTHOR_ASSOCIATIONS = /* @__PURE__ */ new Set([
+  "COLLABORATOR",
+  "MEMBER",
+  "OWNER"
+]);
+var LEFTOVERS_START = "<!-- gaia-audit-leftovers:start -->";
+var LEFTOVERS_END = "<!-- gaia-audit-leftovers:end -->";
+var DEFERRED_START = "<!-- gaia-audit-deferred:start -->";
+var DEFERRED_END = "<!-- gaia-audit-deferred:end -->";
+var SPAN_HEADING = /^#{1,6}\s/;
+var extractSpan = (comments, { end, heading, start }) => comments.flatMap(({ authorAssociation, body }) => {
+  const text = body ?? "";
+  if (!text.startsWith(SUMMARY_MARKER) || !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation ?? ""))
+    return [];
+  const from = text.lastIndexOf(start);
+  const to = text.indexOf(end, from);
+  const inner = from === -1 || to === -1 ? "" : text.slice(from + start.length, to).trim();
+  if (inner === "") return [];
+  return [SPAN_HEADING.test(inner) ? inner : `${heading}
+
+${inner}`];
+}).join("\n\n");
+var extractLeftovers = (comments) => extractSpan(comments, {
+  end: LEFTOVERS_END,
+  heading: CANON_ACCEPT,
+  start: LEFTOVERS_START
+});
+var residueText = (body, comments) => {
+  const spans = [
+    extractSpan(comments ?? [], {
+      end: DEFERRED_END,
+      heading: CANON_DEFER,
+      start: DEFERRED_START
+    }),
+    extractLeftovers(comments ?? [])
+  ].filter((span) => span !== "");
+  return spans.length === 0 ? body : `${body}
+
+${spans.join("\n\n")}
+`;
+};
+var oneLine2 = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
+var DRIVER_PROSE_PREFIX = "prose on a driver hunk";
+var DRIVER_PROSE_QUOTE = new RegExp(
+  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+);
+var leadOf = (problem) => problem.slice(
+  0,
+  firstSentence(
+    // The quote marks stay: one opens a sentence.
+    problem.replace(DRIVER_PROSE_QUOTE, (quoted2) => "_".repeat(quoted2.length)).replaceAll(
+      /"([^"]*)"/g,
+      (_span, quoted2) => `"${"_".repeat(quoted2.length)}"`
+    )
+  ).length
+);
+var leadRowLines = ({
+  head,
+  isFolded,
+  summary,
+  tail
+}) => {
+  const lead = leadOf(summary);
+  const sentence = lead === "" ? "" : asSentenceEnd(lead);
+  const separator = sentence === "" ? "" : " ";
+  const row = `${head}${separator}${sentence}${tail}`;
+  return isFolded ? [
+    row,
+    `  ${FOLDED_DETAIL_OPEN}`,
+    "",
+    `  ${summary}`,
+    "",
+    `  ${FOLDED_DETAIL_CLOSE}`
+  ] : [row];
+};
+var unsettledTail = (question) => question === void 0 ? "" : ` Unsettled: ${asSentenceEnd(question)}`;
+var NOT_GIVEN_BY_REVIEW = "not given by the review";
+var FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
+var BARE_FIX = /\sFix:\s+/g;
+var splitFix = (summary) => {
+  const flat = summary.replaceAll(/\s+/g, " ").trim();
+  const last = [...flat.matchAll(FIX_SENTENCE)].pop() ?? [...flat.matchAll(BARE_FIX)].pop();
+  if (last === void 0) return { fix: void 0, problem: flat };
+  return {
+    fix: flat.slice(last.index + last[0].length).trim() || void 0,
+    // A summary that is only a `Fix:` sentence still owes the row a sentence.
+    problem: flat.slice(0, last.index).trim() || flat
+  };
+};
+var leftRowLines = (row) => {
+  const { fix, problem } = splitFix(row.summary);
+  const lead = leadOf(problem);
+  const sentence = lead === "" ? "" : asSentenceEnd(lead);
+  const impact = oneLine2(row.impact ?? "") || oneLine2(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
+  const severity = row.severity === void 0 || row.severity === "Minor" ? "" : `**${oneLine2(row.severity)}** `;
+  const question = row.question === void 0 ? void 0 : oneLine2(row.question);
+  const key = row.key === void 0 ? "" : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
+  const tag = row.tag === void 0 ? "" : ` ${row.tag}`;
+  return [
+    `- ${severity}${codeSpan(oneLine2(row.location))} ${oneLine2(sentence)}${unsettledTail(question)}${tag}${key}`,
+    `  ${ROW_DETAIL_OPEN}`,
+    "",
+    `  Impact: ${impact}`,
+    "",
+    `  Suggested fix: ${fix === void 0 ? NOT_GIVEN_BY_REVIEW : oneLine2(fix)}`,
+    "",
+    `  ${FOLDED_DETAIL_CLOSE}`
+  ];
+};
+var leftoverRow = (entry) => {
+  const tag = entry.tag ?? REASON_TAGS.anotherRun;
+  return {
+    ...isTriagedTag(tag) ? {
+      key: `class=${oneLine2(entry.class)} path=${oneLine2(entry.path)} line=${entry.line}`
+    } : {},
+    ...entry.impact === void 0 ? {} : { impact: entry.impact },
+    location: `${entry.path}:${entry.line}`,
+    ...entry.question === void 0 ? {} : { question: entry.question },
+    ...entry.severity === void 0 ? {} : { severity: entry.severity },
+    summary: entry.summary,
+    tag
+  };
+};
+var renderLeftovers = (entries) => {
+  const items = entries.filter((entry) => isTriagedTag(entry.tag)).flatMap((entry) => leftRowLines(leftoverRow(entry)));
+  return [LEFTOVERS_START, ...items, LEFTOVERS_END].join("\n");
+};
+
+// src/audit/prose-check.ts
 var proseOutputSchema = external_exports.object({
   findings: external_exports.array(
     external_exports.object({
@@ -36358,7 +36777,7 @@ var check2 = async (context, range, step) => {
         file: file2,
         line,
         severity: "Minor",
-        summary: `prose on a driver hunk (${criterion}): "${text}" Fix: ${fix}`
+        summary: `${DRIVER_PROSE_PREFIX} (${criterion}): "${text}" Fix: ${fix}`
       },
       fix
     })
@@ -36383,7 +36802,7 @@ var recordLeft = (context, found, why) => {
   const left = found.filter(({ outcome }) => outcome === "open");
   for (const finding of left) {
     finding.outcome = "recorded";
-    finding.notes.push(`prose on a driver hunk: recorded, ${why}`);
+    finding.notes.push(`${DRIVER_PROSE_PREFIX}: recorded, ${why}`);
   }
   if (left.length > 0) {
     logEvent(context, { count: left.length, kind: "prose-recorded", why });
@@ -36688,6 +37107,7 @@ var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => 
     ...keptQuestion(prior, { outcome })
   };
 };
+var parkedIds = (context) => (parkedRecord(context)?.findings ?? []).flatMap(({ id }) => id ?? []);
 var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
 var reportedLeftovers = ({
   earlierLeftovers = [],
@@ -36732,7 +37152,19 @@ var parkedStanding = (context) => {
 };
 
 // src/audit/re-raised-minors.ts
-var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
+var isSameLine = (context, entry, raised) => {
+  const { file: file2, line, raisedAt: from } = entry;
+  const { raisedAt: to } = raised;
+  if (line === void 0 || from === void 0 || to === void 0) {
+    return false;
+  }
+  if (from === to || git(context, "diff", "--quiet", from, to, "--", `:(literal)${file2}`).exitCode === 0) {
+    return line === raised.line;
+  }
+  if (context.loop !== void 0) return false;
+  const hunks = hunksBetween(context, { file: file2, from, to });
+  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
+};
 var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
   (note) => isAbandonedFixNote(note) || isFixerNote(note)
 ));
@@ -36767,10 +37199,7 @@ var foldOne = (context, { prior, raised }) => {
   }
   return raised;
 };
-var isSameDefect = (context, entry, raised) => (!raised.isSecurity || context.loop === void 0 && isSecurityByOwnTest(context, raised, entry)) && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && entry.raisedAt !== void 0 && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && isLineKept(context, entry.file, {
-  since: entry.raisedAt,
-  to: raised.raisedAt
-});
+var isSameDefect = (context, entry, raised) => (!raised.isSecurity || context.loop === void 0 && isSecurityByOwnTest(context, raised, entry)) && raised.isFlaggedSecurity !== true && entry.file === raised.file && entry.summary === raised.summary && isSameLine(context, entry, raised);
 var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
 var foldReRaised = (context, found, carried) => {
   const folded = /* @__PURE__ */ new Set();
@@ -36837,13 +37266,31 @@ var firstReviewRange = (context, { isSpecialist }) => {
   }
   return { range: `${plan.ancestor}..HEAD`, scope };
 };
+var isParked = ({ state: { parkedIds: parkedIds2 = [] } }, { id }) => parkedIds2.includes(id);
+var fixRecheckFindings = (context) => {
+  const { findings } = context.state;
+  return [
+    ...recheckRunFindings(
+      findings.filter((finding) => !isParked(context, finding))
+    ),
+    ...recheckRunFindings(
+      findings.filter(
+        (finding) => isParked(context, finding) && finding.outcome === "fixed"
+      )
+    ).map(({ id: _id, ...prior }) => prior)
+  ];
+};
 var fixReviewRange = (context, step, fix) => {
   const range = `${fix.before}...${fix.after}`;
   const paths = changedPaths2(context, `${fix.before}..${fix.after}`);
   const reasons = paths === void 0 ? ["the fix paths could not be read"] : fullAuditReasons(context, paths);
   if (paths === void 0 || reasons.length > 0) {
     logEvent(context, { kind: "fix-review-full", reasons, step });
-    const held = hasDeltaPrompt(context) ? heldRunFindings(clearOfSecurity(context.state.findings)) : [];
+    const held = hasDeltaPrompt(context) ? heldRunFindings(
+      clearOfSecurity(context.state.findings).filter(
+        (finding) => !isParked(context, finding)
+      )
+    ) : [];
     return withPriorFindings(context, wholeBranch(context), {
       label: step,
       priorFindings: held
@@ -36852,7 +37299,7 @@ var fixReviewRange = (context, step, fix) => {
   if (!hasDeltaPrompt(context) || holdsSecurity(context.state.findings)) {
     return { range };
   }
-  const priorFindings = recheckRunFindings(context.state.findings);
+  const priorFindings = fixRecheckFindings(context);
   const scope = writeReviewScope(context, {
     from: fix.before,
     label: step,
@@ -37211,6 +37658,10 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
   const carried = parkedStanding(context);
   const described = parkedDescriptionFindings(context);
   state.findings.push(...carried, ...described);
+  state.parkedIds = [
+    ...parkedIds(context),
+    ...(state.headAccepts ?? []).map(({ finding }) => finding.id)
+  ];
   state.earlierLeftovers = parkedLeftovers(context);
   try {
     await prReviewPath(flow, carried);
@@ -38633,411 +39084,6 @@ import path65 from "node:path";
 
 // src/audit/comment.ts
 import path64 from "node:path";
-
-// src/residue/key.ts
-var KEY_PATTERN = /<!-- gaia-debt-key: (v1 class=[^ ]+ path=[^>]+ line=\d+) -->/;
-var LENIENT_KEY_PATTERN = /<!-- gaia-debt-key:[^>]*?path=([^>\n]+) line=/;
-var MAX_LINE = 1e7;
-var CONTROL_CHARACTERS = [
-  ["\0", "NUL"],
-  ["\n", "newline"],
-  ["\r", "carriage return"]
-];
-var normalizeRepoRelativePath = (raw) => {
-  if (raw === "") {
-    return { ok: false, reason: "path is empty" };
-  }
-  const control = CONTROL_CHARACTERS.find(
-    ([character]) => raw.includes(character)
-  );
-  if (control !== void 0) {
-    return {
-      ok: false,
-      reason: `path contains an embedded ${control[1]} character`
-    };
-  }
-  if (raw.startsWith("/") || raw.startsWith("\\\\") || /^[A-Z]:[\\/]/i.test(raw)) {
-    return {
-      ok: false,
-      reason: "path has an absolute prefix; a residual key cites a repo-relative path"
-    };
-  }
-  if (raw.startsWith("-")) {
-    return {
-      ok: false,
-      reason: "path has a leading dash, which reads as an option flag in argv"
-    };
-  }
-  const segments = raw.split("/").filter((segment) => segment !== "" && segment !== ".");
-  if (segments.includes("..")) {
-    return {
-      ok: false,
-      reason: "path contains a .. traversal segment"
-    };
-  }
-  const normalized = segments.join("/");
-  if (normalized === "") {
-    return { ok: false, reason: "path normalizes to empty" };
-  }
-  return { ok: true, value: normalized };
-};
-var parseKeyLine = (raw) => {
-  if (raw === "") {
-    return { ok: false, reason: "line is empty" };
-  }
-  if (raw.startsWith("+") || raw.startsWith("-")) {
-    return {
-      ok: false,
-      reason: "line carries a sign; the grammar takes a bare digit run"
-    };
-  }
-  if (!/^\d+$/.test(raw)) {
-    return {
-      ok: false,
-      reason: "line is not a bare digit run (no exponent, decimal point, separator, or whitespace)"
-    };
-  }
-  if (raw.length > 1 && raw.startsWith("0")) {
-    return { ok: false, reason: "line has a leading zero" };
-  }
-  const value = Number(raw);
-  if (value < 1) {
-    return {
-      ok: false,
-      reason: "line is below 1; the first line of a file is 1"
-    };
-  }
-  if (value > MAX_LINE) {
-    return { ok: false, reason: `line exceeds the maximum of ${MAX_LINE}` };
-  }
-  return { ok: true, value };
-};
-var KEY_FIELD_PATTERNS = {
-  gate: /^v1 class=([^ ]+) path=([^>]+) line=(\d+)$/
-};
-var parseKey = (innerKey, grammar) => {
-  const fields = KEY_FIELD_PATTERNS[grammar].exec(innerKey);
-  if (fields === null) {
-    if (!innerKey.startsWith("v1 ")) {
-      return {
-        ok: false,
-        reason: "key is missing the mandatory v1 version token"
-      };
-    }
-    return {
-      ok: false,
-      reason: "key does not match the gate grammar `v1 class=<class> path=<path> line=<line>`; a missing or malformed field is the usual cause"
-    };
-  }
-  const [, rawClass = "", rawPath = "", rawLine = ""] = fields;
-  const path185 = normalizeRepoRelativePath(rawPath);
-  if (!path185.ok) {
-    return path185;
-  }
-  const line = parseKeyLine(rawLine);
-  if (!line.ok) {
-    return line;
-  }
-  return {
-    ok: true,
-    value: { class: rawClass, line: line.value, path: path185.value, version: "v1" }
-  };
-};
-var parseWrappedKeys = (text) => {
-  const scanner = new RegExp(LENIENT_KEY_PATTERN.source, "g");
-  const found = [];
-  for (const match of text.matchAll(scanner)) {
-    const rawPath = match[1];
-    const digits = /^\d+/.exec(text.slice(match.index + match[0].length));
-    if (rawPath !== void 0 && digits !== null) {
-      const path185 = normalizeRepoRelativePath(rawPath);
-      const line = parseKeyLine(digits[0]);
-      if (path185.ok && line.ok) {
-        found.push({ line: line.value, path: path185.value });
-      }
-    }
-  }
-  return found;
-};
-var sameCoordinate = (a, b) => {
-  const left = normalizeRepoRelativePath(a.path);
-  const right = normalizeRepoRelativePath(b.path);
-  return left.ok && right.ok && left.value === right.value && a.line === b.line;
-};
-
-// src/residue/attribution.ts
-var CANON_ACCEPT = "## Accepted residuals (recorded, not fixed)";
-var CANON_DEFER = "## Deferred (tracked)";
-var FOLDED_DETAIL_OPEN = "<details><summary>Full finding</summary>";
-var FOLDED_DETAIL_CLOSE = "</details>";
-var ROW_DETAIL_OPEN = "<details><summary>Details</summary>";
-var FOLDED_DETAIL_PATTERN = new RegExp(
-  String.raw`${FOLDED_DETAIL_OPEN}([\s\S]*?)${FOLDED_DETAIL_CLOSE}`
-);
-var ROW_DETAIL_PATTERN = new RegExp(
-  String.raw`${ROW_DETAIL_OPEN}([\s\S]*?)${FOLDED_DETAIL_CLOSE}`
-);
-var CANON_WAIVE = "## Out-of-scope machinery findings (recorded, not filed)";
-var DEFAULT_PREDICATES = {
-  canonAccept: CANON_ACCEPT,
-  canonDefer: CANON_DEFER,
-  canonWaive: CANON_WAIVE,
-  keyPattern: KEY_PATTERN
-};
-var HEADING_PATTERN = /^#{1,6}[\t\n\v\f\r ]/;
-var TOP_BULLET_PATTERN = /^(?:[-*+]|\d{1,9}[.)])[\t\n\v\f\r ]/;
-var HTML_COMMENT_PATTERN = /(?<![^\s"'([{])`<!--(?:(?!<!--)[\s\S])*?-->`|<!--(?:(?!<!--)[\s\S])*?-->/g;
-var BLANK_LINE_PATTERN = /^[\t\v\f\r ]*$/;
-var INDENTED_LINE_PATTERN = /^[\t ]/;
-var TRAILING_SPACE_CHARACTERS = /* @__PURE__ */ new Set(["	", "\n", "\v", "\f", "\r", " "]);
-var trimTrailingSpace = (line) => {
-  let end = line.length;
-  while (end > 0 && TRAILING_SPACE_CHARACTERS.has(line[end - 1] ?? "")) {
-    end -= 1;
-  }
-  return line.slice(0, end);
-};
-var flattened = (text) => text.replace(TOP_BULLET_PATTERN, "").replaceAll(HTML_COMMENT_PATTERN, " ").replaceAll(/[\t\n\v\f\r ]+/g, " ").trim();
-var withoutLocation2 = (text) => {
-  const located = text.replace(/^\*\*[^*]+\*\*\s+(?=`)/, "");
-  const fence2 = /^`+/.exec(located)?.[0];
-  const end = fence2 === void 0 ? -1 : located.indexOf(fence2, fence2.length);
-  return fence2 === void 0 || end === -1 ? text : located.slice(end + fence2.length).trim();
-};
-var rowLead = (lead) => {
-  const text = withoutLocation2(flattened(lead));
-  const tag = Object.values(REASON_TAGS).find(
-    (reason) => text.endsWith(reason)
-  );
-  return tag === void 0 ? text : text.slice(0, -tag.length).trim();
-};
-var deriveFailureMode = (textLines) => {
-  const text = textLines.join("\n");
-  const folded = FOLDED_DETAIL_PATTERN.exec(text)?.[1];
-  if (folded !== void 0) return flattened(folded);
-  const detail = ROW_DETAIL_PATTERN.exec(text);
-  if (detail === null) return flattened(text);
-  const fields = (detail[1] ?? "").split("\n").map((line) => flattened(line)).filter((line) => line !== "").map((line) => asSentenceEnd(line));
-  return [rowLead(text.slice(0, detail.index)), ...fields].join(" ").trim();
-};
-var collectTextLine = (unit, line) => {
-  if (unit.text_state === "closed") return;
-  if (BLANK_LINE_PATTERN.test(line)) {
-    unit.text_state = "after_blank";
-    return;
-  }
-  if (unit.text_state === "after_blank" && !INDENTED_LINE_PATTERN.test(line)) {
-    unit.text_state = "closed";
-    return;
-  }
-  unit.text_state = "collecting";
-  unit.text_lines.push(line);
-};
-var closeUnit = (unit, result) => {
-  if (unit.raw_key === null) {
-    result.keyless.push({
-      disposition: unit.disposition,
-      unit_start_line: unit.start_line
-    });
-    return;
-  }
-  const parsed = parseKey(unit.raw_key, "gate");
-  if (!parsed.ok) {
-    result.malformed.push({
-      disposition: unit.disposition,
-      raw_key: unit.raw_key,
-      reason: parsed.reason,
-      unit_start_line: unit.start_line
-    });
-    return;
-  }
-  result.entries.push({
-    disposition: unit.disposition,
-    failure_mode: deriveFailureMode(unit.text_lines),
-    key: parsed.value,
-    raw_key: unit.raw_key,
-    unit_start_line: unit.start_line
-  });
-};
-var matchInnerKey = (line, keyPattern) => {
-  const match = new RegExp(
-    keyPattern.source,
-    keyPattern.flags.replace("g", "")
-  ).exec(line);
-  return match?.[1] ?? null;
-};
-var canonicalDisposition = (trimmedHeading, predicates) => {
-  if (trimmedHeading === predicates.canonAccept) return "accept";
-  if (trimmedHeading === predicates.canonDefer) return "defer";
-  if (trimmedHeading === predicates.canonWaive) return "waive";
-  return null;
-};
-var attributeBodyWith = (body, predicates) => {
-  const result = {
-    entries: [],
-    keyless: [],
-    keyless_count: 0,
-    malformed: []
-  };
-  let inCanonical = null;
-  let open2 = null;
-  const close = () => {
-    if (open2 !== null) closeUnit(open2, result);
-    open2 = null;
-  };
-  const lines2 = body.split("\n");
-  for (const [index, line] of lines2.entries()) {
-    const lineNumber = index + 1;
-    if (HEADING_PATTERN.test(line)) {
-      close();
-      inCanonical = canonicalDisposition(trimTrailingSpace(line), predicates);
-    } else if (inCanonical !== null) {
-      if (TOP_BULLET_PATTERN.test(line)) {
-        close();
-        open2 = {
-          disposition: inCanonical,
-          raw_key: matchInnerKey(line, predicates.keyPattern),
-          start_line: lineNumber,
-          text_lines: [line],
-          text_state: "collecting"
-        };
-      } else if (open2 !== null) {
-        collectTextLine(open2, line);
-        open2.raw_key ??= matchInnerKey(line, predicates.keyPattern);
-      }
-    }
-  }
-  close();
-  result.keyless_count = result.keyless.length;
-  return result;
-};
-var attributeBody = (body) => attributeBodyWith(body, DEFAULT_PREDICATES);
-
-// src/residue/leftovers.ts
-var SUMMARY_MARKER = "<!-- gaia-audit-summary -->";
-var TRUSTED_AUTHOR_ASSOCIATIONS = /* @__PURE__ */ new Set([
-  "COLLABORATOR",
-  "MEMBER",
-  "OWNER"
-]);
-var LEFTOVERS_START = "<!-- gaia-audit-leftovers:start -->";
-var LEFTOVERS_END = "<!-- gaia-audit-leftovers:end -->";
-var DEFERRED_START = "<!-- gaia-audit-deferred:start -->";
-var DEFERRED_END = "<!-- gaia-audit-deferred:end -->";
-var SPAN_HEADING = /^#{1,6}\s/;
-var extractSpan = (comments, { end, heading, start }) => comments.flatMap(({ authorAssociation, body }) => {
-  const text = body ?? "";
-  if (!text.startsWith(SUMMARY_MARKER) || !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation ?? ""))
-    return [];
-  const from = text.lastIndexOf(start);
-  const to = text.indexOf(end, from);
-  const inner = from === -1 || to === -1 ? "" : text.slice(from + start.length, to).trim();
-  if (inner === "") return [];
-  return [SPAN_HEADING.test(inner) ? inner : `${heading}
-
-${inner}`];
-}).join("\n\n");
-var extractLeftovers = (comments) => extractSpan(comments, {
-  end: LEFTOVERS_END,
-  heading: CANON_ACCEPT,
-  start: LEFTOVERS_START
-});
-var residueText = (body, comments) => {
-  const spans = [
-    extractSpan(comments ?? [], {
-      end: DEFERRED_END,
-      heading: CANON_DEFER,
-      start: DEFERRED_START
-    }),
-    extractLeftovers(comments ?? [])
-  ].filter((span) => span !== "");
-  return spans.length === 0 ? body : `${body}
-
-${spans.join("\n\n")}
-`;
-};
-var oneLine2 = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
-var leadOf = (problem) => problem.slice(
-  0,
-  firstSentence(
-    // The quote marks stay: one opens a sentence.
-    problem.replaceAll(
-      /"([^"]*)"/g,
-      (_span, quoted2) => `"${"_".repeat(quoted2.length)}"`
-    )
-  ).length
-);
-var leadRowLines = ({
-  head,
-  isFolded,
-  summary,
-  tail
-}) => {
-  const lead = leadOf(summary);
-  const sentence = lead === "" ? "" : asSentenceEnd(lead);
-  const separator = sentence === "" ? "" : " ";
-  const row = `${head}${separator}${sentence}${tail}`;
-  return isFolded ? [
-    row,
-    `  ${FOLDED_DETAIL_OPEN}`,
-    "",
-    `  ${summary}`,
-    "",
-    `  ${FOLDED_DETAIL_CLOSE}`
-  ] : [row];
-};
-var unsettledTail = (question) => question === void 0 ? "" : ` Unsettled: ${asSentenceEnd(question)}`;
-var NOT_GIVEN_BY_REVIEW = "not given by the review";
-var FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
-var BARE_FIX = /\sFix:\s+/g;
-var splitFix = (summary) => {
-  const flat = summary.replaceAll(/\s+/g, " ").trim();
-  const last = [...flat.matchAll(FIX_SENTENCE)].pop() ?? [...flat.matchAll(BARE_FIX)].pop();
-  if (last === void 0) return { fix: void 0, problem: flat };
-  return {
-    fix: flat.slice(last.index + last[0].length).trim() || void 0,
-    // A summary that is only a `Fix:` sentence still owes the row a sentence.
-    problem: flat.slice(0, last.index).trim() || flat
-  };
-};
-var leftRowLines = (row) => {
-  const { fix, problem } = splitFix(row.summary);
-  const lead = leadOf(problem);
-  const sentence = lead === "" ? "" : asSentenceEnd(lead);
-  const impact = oneLine2(row.impact ?? "") || oneLine2(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
-  const severity = row.severity === void 0 || row.severity === "Minor" ? "" : `**${oneLine2(row.severity)}** `;
-  const question = row.question === void 0 ? void 0 : oneLine2(row.question);
-  const key = row.key === void 0 ? "" : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
-  const tag = row.tag === void 0 ? "" : ` ${row.tag}`;
-  return [
-    `- ${severity}${codeSpan(oneLine2(row.location))} ${oneLine2(sentence)}${unsettledTail(question)}${tag}${key}`,
-    `  ${ROW_DETAIL_OPEN}`,
-    "",
-    `  Impact: ${impact}`,
-    "",
-    `  Suggested fix: ${fix === void 0 ? NOT_GIVEN_BY_REVIEW : oneLine2(fix)}`,
-    "",
-    `  ${FOLDED_DETAIL_CLOSE}`
-  ];
-};
-var leftoverRow = (entry) => {
-  const tag = entry.tag ?? REASON_TAGS.anotherRun;
-  return {
-    ...isTriagedTag(tag) ? {
-      key: `class=${oneLine2(entry.class)} path=${oneLine2(entry.path)} line=${entry.line}`
-    } : {},
-    ...entry.impact === void 0 ? {} : { impact: entry.impact },
-    location: `${entry.path}:${entry.line}`,
-    ...entry.question === void 0 ? {} : { question: entry.question },
-    ...entry.severity === void 0 ? {} : { severity: entry.severity },
-    summary: entry.summary,
-    tag
-  };
-};
-var renderLeftovers = (entries) => {
-  const items = entries.filter((entry) => isTriagedTag(entry.tag)).flatMap((entry) => leftRowLines(leftoverRow(entry)));
-  return [LEFTOVERS_START, ...items, LEFTOVERS_END].join("\n");
-};
 
 // src/audit/comment-attention.ts
 var findingRow = (finding, tail, isFolded) => {
@@ -41217,7 +41263,7 @@ import {
   mkdirSync as mkdirSync5,
   readdirSync as readdirSync2,
   readFileSync as readFileSync11,
-  renameSync as renameSync3
+  renameSync as renameSync2
 } from "node:fs";
 import path75 from "node:path";
 var EARLIER_DIRECTORY = "harden";
@@ -41249,13 +41295,13 @@ var relocateCodifyState = (repoRoot, cwd = process.cwd()) => {
   if (!isMainCheckout(cwd)) return "skipped-not-main-checkout";
   try {
     if (!isVersionOneLedger(path75.join(earlierPath, LEDGER_FILE))) {
-      renameSync3(earlierPath, currentPath);
+      renameSync2(earlierPath, currentPath);
       return "moved";
     }
     mkdirSync5(currentPath);
     for (const entry of readdirSync2(earlierPath)) {
       if (entry !== LEDGER_FILE) {
-        renameSync3(
+        renameSync2(
           path75.join(earlierPath, entry),
           path75.join(currentPath, entry)
         );
@@ -48453,7 +48499,7 @@ var renameLanguageFiles = (packageDir, title) => {
 };
 
 // src/init/rename-service-layer.ts
-import { existsSync as existsSync18, readFileSync as readFileSync33, renameSync as renameSync4, statSync as statSync14 } from "node:fs";
+import { existsSync as existsSync18, readFileSync as readFileSync33, renameSync as renameSync3, statSync as statSync14 } from "node:fs";
 import path110 from "node:path";
 var API_WRAPPER = "api";
 var SOURCE_ROOTS = ["app", "test", ".storybook", ".playwright"];
@@ -48512,7 +48558,7 @@ var rewriteImports = (packageDir, from, to) => {
 var applyServiceLayerMove = (packageDir, plan) => {
   if (plan.kind === "none") return;
   rewriteImports(packageDir, plan.from, plan.to);
-  renameSync4(
+  renameSync3(
     path110.join(servicesDir(packageDir), plan.from),
     path110.join(servicesDir(packageDir), plan.to)
   );
@@ -48865,7 +48911,7 @@ import {
   existsSync as existsSync21,
   mkdirSync as mkdirSync8,
   readFileSync as readFileSync36,
-  renameSync as renameSync5,
+  renameSync as renameSync4,
   writeFileSync as writeFileSync4
 } from "node:fs";
 import path113 from "node:path";
@@ -48920,7 +48966,7 @@ var writeSettings = (target, value) => {
 `;
   const tmp = `${target}.tmp`;
   writeFileSync4(tmp, serialized, "utf8");
-  renameSync5(tmp, target);
+  renameSync4(tmp, target);
 };
 var STATUSLINE_KEY = "statusLine";
 var matchesCanonical = (existing) => {
@@ -52390,7 +52436,7 @@ var generateAll = (repoRoot) => {
   }
 };
 var currentContent = (absolute) => existsSync31(absolute) ? readFileSync45(absolute, "utf8") : null;
-var isStale = (repoRoot, generated) => {
+var isStale2 = (repoRoot, generated) => {
   const current = currentContent(path125.join(repoRoot, generated.file));
   if (generated.kind === "full") {
     return current !== generated.content;
@@ -52448,7 +52494,7 @@ var run27 = (args) => {
     return EXIT_CODES.INVALID_ARGUMENTS;
   }
   const stale = generated.files.filter(
-    (candidate2) => isStale(repoRoot, candidate2)
+    (candidate2) => isStale2(repoRoot, candidate2)
   );
   if (options.check) {
     for (const { file: file2, member } of stale.filter(({ kind }) => kind === "stub")) {
@@ -57307,7 +57353,7 @@ import {
   existsSync as existsSync43,
   mkdirSync as mkdirSync17,
   readFileSync as readFileSync61,
-  renameSync as renameSync6,
+  renameSync as renameSync5,
   writeFileSync as writeFileSync9
 } from "node:fs";
 import path143 from "node:path";
@@ -57365,7 +57411,7 @@ var writeStateFile = (repoRoot, state) => {
 `;
   const tmpPath = `${filePath}.tmp`;
   writeFileSync9(tmpPath, serialized, "utf8");
-  renameSync6(tmpPath, filePath);
+  renameSync5(tmpPath, filePath);
 };
 var pendingSteps = (state) => {
   const completed = new Set(state?.completed_steps);
@@ -62051,7 +62097,7 @@ import {
   mkdirSync as mkdirSync23,
   readdirSync as readdirSync11,
   readFileSync as readFileSync75,
-  renameSync as renameSync7,
+  renameSync as renameSync6,
   rmSync as rmSync8,
   writeFileSync as writeFileSync14
 } from "node:fs";
@@ -62193,7 +62239,7 @@ var build = (root, source) => {
     rekeyedManifest(source.manifest)
   );
   writeFileSync14(path163.join(scratch, DIGEST_FILE), source.digest);
-  renameSync7(scratch, destination);
+  renameSync6(scratch, destination);
   return destination;
 };
 var readDecisions = (root) => {

@@ -4,14 +4,7 @@
  * holder's file stays behind and is taken over once it is too old to be live.
  */
 import {randomBytes} from 'node:crypto';
-import {
-  linkSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import {readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {sleepSync} from './sleep-sync.js';
 
 // A section is a few file reads and writes, so one this old has no live holder.
@@ -34,32 +27,30 @@ const take = (lockFile: string, token: string): boolean => {
   }
 };
 
-const removeStale = (lockFile: string): void => {
+const isStale = (lockFile: string): boolean => {
   const seen = statSync(lockFile, {throwIfNoEntry: false});
 
-  if (seen === undefined || Date.now() - seen.mtimeMs < STALE_MS) return;
+  return seen !== undefined && Date.now() - seen.mtimeMs >= STALE_MS;
+};
 
-  const aside = `${lockFile}.${randomBytes(8).toString('hex')}`;
+// One process at a time removes a stale lock, holding a takeover file: two that
+// both saw it stale could otherwise remove the live lock the first then took.
+const removeStale = (lockFile: string, token: string): void => {
+  if (!isStale(lockFile)) return;
+
+  const takeover = `${lockFile}.takeover`;
+
+  if (!take(takeover, token)) {
+    if (isStale(takeover)) rmSync(takeover, {force: true});
+
+    return;
+  }
 
   try {
-    renameSync(lockFile, aside);
-  } catch (error) {
-    if (isCode(error, 'ENOENT')) return;
-
-    throw error;
+    if (isStale(lockFile)) rmSync(lockFile, {force: true});
+  } finally {
+    rmSync(takeover, {force: true});
   }
-
-  // Another process may have taken the stale lock over since the read above:
-  // the file moved aside is then its live lock, and goes back.
-  if (statSync(aside).mtimeMs !== seen.mtimeMs) {
-    try {
-      linkSync(aside, lockFile);
-    } catch (error) {
-      if (!isCode(error, 'EEXIST')) throw error;
-    }
-  }
-
-  rmSync(aside, {force: true});
 };
 
 // A holder paused past `STALE_MS` may find another process's lock in its place.
@@ -88,7 +79,7 @@ export const withExclusiveFileLock = <Result>(
       throw new Error(`could not take the lock ${lockFile}`);
     }
 
-    removeStale(lockFile);
+    removeStale(lockFile, token);
     sleepSync(POLL_MS);
   }
 

@@ -522,6 +522,12 @@ describe('a row', () => {
       'Impact: not given by the review',
     ],
     [
+      'a quoted sentence that quotes another',
+      'prose on a driver hunk (brief): "The page says "Stop. Then go." twice. It repeats." Fix: Cut it to "once".',
+      'prose on a driver hunk (brief): "The page says "Stop. Then go." twice. It repeats."',
+      'Impact: not given by the review',
+    ],
+    [
       'a quote before the first sentence end',
       'The page says "Stop. Then go." in two places. A reader stops.',
       'The page says "Stop. Then go." in two places.',

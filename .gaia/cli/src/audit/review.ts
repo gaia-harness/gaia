@@ -7,6 +7,7 @@ import picomatch from 'picomatch';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {isAcceptKey} from './accept.js';
+import {lastFindingNumber} from './finding-numbers.js';
 import {threatModelFile} from './machinery.js';
 import {minorLimits} from './minor-limits.js';
 import {AuditStop, readPrompt} from './model.js';
@@ -251,7 +252,7 @@ export const addFindings = (
   source: string,
   raw: readonly unknown[]
 ): Finding[] => {
-  const {everyAccept = [], findings, tier: plan} = context.state;
+  const {everyAccept = [], findings} = context.state;
   // The commit the finding's `line` counts in, since a later fix shifts lines.
   const head = git(context, 'rev-parse', 'HEAD');
   const sha = head.stdout.trim();
@@ -260,19 +261,7 @@ export const addFindings = (
     head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha) ?
       sha
     : '';
-  // Numbered past every id this run holds or carries, so a new finding never
-  // takes the id a review echoes for a carried one.
-  let count = Math.max(
-    0,
-    ...[
-      ...findings.map((finding) => finding.id),
-      ...(plan === undefined || plan.tier === 'full' ?
-        []
-      : plan.priorFindings.map((finding) => finding.id ?? '')),
-    ]
-      .filter((id) => id.startsWith(`${source}#`))
-      .map((id) => Number(id.slice(source.length + 1)) || 0)
-  );
+  let count = lastFindingNumber(context.state, source);
   const {isUnlisted, tracked} =
     raw.length === 0 ?
       {isUnlisted: false, tracked: undefined}

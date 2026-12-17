@@ -140,6 +140,22 @@ describe('the accepts a rerun lists as kept', () => {
     );
   });
 
+  test('only a non-security stopping finding holds its impact', () => {
+    const effects = twoHeads(0);
+
+    publishVerdict(contextFor(effects), summary(parked));
+
+    expect(
+      stoppingFile(effects).findings.map(({impact, isSecurity}) => ({
+        hasImpact: impact !== undefined,
+        isSecurity,
+      }))
+    ).toEqual([
+      {hasImpact: false, isSecurity: true},
+      {hasImpact: true, isSecurity: false},
+    ]);
+  });
+
   test('an accept takes no failure scenario from another finding that shares its id', () => {
     const effects = twoHeads(0);
 

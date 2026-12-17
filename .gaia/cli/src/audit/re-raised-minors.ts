@@ -1,5 +1,6 @@
 /** A Minor a review raises again beside the finding already tracking its defect: one entry is kept. */
 import {carriedNotes, thisRunNotes} from './finding-notes.js';
+import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
 import {
   isFixableMinor,
   isLoopAuthoredMinor,
@@ -11,16 +12,38 @@ import type {Finding, FlowContext} from './state.js';
 import {isAbandonedFixNote, isCriticalOrMajor, isFixerNote} from './state.js';
 import {git} from './step-helpers.js';
 
-// Whether a line counted at `since` still counts at `to`: the file is unchanged
-// between them.
-const isLineKept = (
+// Whether `raised` cites the line `entry` does, each counted in the commit that
+// raised it. In the full loop, only while the file is unchanged between them.
+const isSameLine = (
   context: FlowContext,
-  file: string,
-  {since, to}: {since: string; to: string}
-): boolean =>
-  since === to ||
-  git(context, 'diff', '--quiet', since, to, '--', `:(literal)${file}`)
-    .exitCode === 0;
+  entry: Finding,
+  raised: Finding
+): boolean => {
+  const {file, line, raisedAt: from} = entry;
+  const {raisedAt: to} = raised;
+
+  if (line === undefined || from === undefined || to === undefined) {
+    return false;
+  }
+
+  if (
+    from === to ||
+    git(context, 'diff', '--quiet', from, to, '--', `:(literal)${file}`)
+      .exitCode === 0
+  ) {
+    return line === raised.line;
+  }
+
+  if (context.loop !== undefined) return false;
+
+  const hunks = hunksBetween(context, {file, from, to});
+
+  return (
+    hunks !== undefined &&
+    !isLineRemoved(line, hunks) &&
+    shiftedLine(line, hunks) === raised.line
+  );
+};
 
 // Whether a fix already took it and left it: abandoned, declined or disputed by
 // its fixer in this run, or past its scope budget in this run or the one it is
@@ -99,10 +122,9 @@ const foldOne = (
   return raised;
 };
 
-// Whether `raised` raises `entry` again: the same file, line and summary, the
-// line counted in text unchanged between the two raises. Never a security one,
-// except outside the full loop, where a raise still counts when only the test
-// `entry`'s own fix discarded makes it security.
+// Whether `raised` raises `entry` again: the same file, line and summary. Never a
+// security one, except outside the full loop, where a raise still counts when
+// only the test `entry`'s own fix discarded makes it security.
 const isSameDefect = (
   context: FlowContext,
   entry: Finding,
@@ -112,16 +134,9 @@ const isSameDefect = (
     (context.loop === undefined &&
       isSecurityByOwnTest(context, raised, entry))) &&
   raised.isFlaggedSecurity !== true &&
-  raised.line !== undefined &&
-  raised.raisedAt !== undefined &&
-  entry.raisedAt !== undefined &&
   entry.file === raised.file &&
-  entry.line === raised.line &&
   entry.summary === raised.summary &&
-  isLineKept(context, entry.file, {
-    since: entry.raisedAt,
-    to: raised.raisedAt,
-  });
+  isSameLine(context, entry, raised);
 
 // The full loop holds no carried finding that stays left standing as recorded:
 // it retries or defers each.

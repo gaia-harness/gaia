@@ -9,6 +9,7 @@ import {pushFix} from './fix-push.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
 import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
+import {hunksBetween, shiftedLine} from './line-shift.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
@@ -135,44 +136,6 @@ export const applyCannotFix = (
   if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
 };
 
-type Hunk = {added: number; removed: number; start: number};
-
-const hunksBetween = (
-  session: FixSession,
-  {file, from, to}: {file: string; from: string; to: string}
-): Hunk[] | undefined => {
-  const diff = git(
-    session.context,
-    'diff',
-    '-U0',
-    '--no-color',
-    '--no-ext-diff',
-    from,
-    to,
-    '--',
-    `:(literal)${file}`
-  );
-
-  if (diff.exitCode !== 0) return undefined;
-
-  return [
-    ...diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm),
-  ].map((hunk) => ({
-    added: hunk[3] === undefined ? 1 : Number(hunk[3]),
-    removed: hunk[2] === undefined ? 1 : Number(hunk[2]),
-    start: Number(hunk[1]),
-  }));
-};
-
-/** Where a line of the old side sits on the new side of `hunks`. */
-const shiftedLine = (line: number, hunks: readonly Hunk[]): number =>
-  hunks.reduce((shifted, {added, removed, start}) => {
-    // An insertion (nothing removed) follows `start`.
-    const lastTouched = removed === 0 ? start : start + removed - 1;
-
-    return line > lastTouched ? shifted + added - removed : shifted;
-  }, line);
-
 /**
  * Whether the fix commit at HEAD changed the line a finding cites; false when
  * it cites none or a diff cannot be read. The line counts in the commit the
@@ -187,8 +150,12 @@ const isCitedLineCommitted = (
   const earlier =
     raisedAt === undefined ?
       []
-    : hunksBetween(session, {file, from: raisedAt, to: 'HEAD^'});
-  const committed = hunksBetween(session, {file, from: 'HEAD^', to: 'HEAD'});
+    : hunksBetween(session.context, {file, from: raisedAt, to: 'HEAD^'});
+  const committed = hunksBetween(session.context, {
+    file,
+    from: 'HEAD^',
+    to: 'HEAD',
+  });
 
   if (earlier === undefined || committed === undefined) return false;
 

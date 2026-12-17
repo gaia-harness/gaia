@@ -137,16 +137,26 @@ export const residueText = (
 const oneLine = (text: string): string =>
   defuseMarkup(text.replaceAll(/\s+/g, ' ')).trim();
 
+/** Opens a prose-check finding's summary, so a person's own prose pass finds it; the criterion and the quoted text follow. */
+export const DRIVER_PROSE_PREFIX = 'prose on a driver hunk';
+
+// The text a prose-check summary quotes, which may hold quotes of its own.
+const DRIVER_PROSE_QUOTE = new RegExp(
+  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+);
+
 // The first sentence of `problem`, never broken inside a double-quoted span.
 const leadOf = (problem: string): string =>
   problem.slice(
     0,
     firstSentence(
       // The quote marks stay: one opens a sentence.
-      problem.replaceAll(
-        /"([^"]*)"/g,
-        (_span, quoted: string) => `"${'_'.repeat(quoted.length)}"`
-      )
+      problem
+        .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
+        .replaceAll(
+          /"([^"]*)"/g,
+          (_span, quoted: string) => `"${'_'.repeat(quoted.length)}"`
+        )
     ).length
   );
 

@@ -22,6 +22,7 @@ import {
 import {summary} from './comment-fixtures.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {flowContext, withOwnDiscardedTest} from './fix-world.js';
+import {HEAD} from './publish-world.js';
 
 // A PR review that raises one Minor through the run's own numbering.
 const raising = (file: string, text: string): Partial<FlowSteps> => ({
@@ -129,6 +130,40 @@ describe('the rerun after a cut-short park’s accepts', () => {
       ['pr-review#2', 'another nit'],
     ]);
     expect(comment(unread)).toContain('a description nit');
+  });
+
+  test('numbers a new finding past every id the park’s record or an accept holds', async () => {
+    const fixedBefore: RecordFinding = {
+      ...STANDING,
+      id: 'pr-review#1',
+      outcome: 'fixed',
+    };
+    const {context: past} = await rerun(
+      [fixedBefore],
+      raising('src/b.ts', 'another nit')
+    );
+    const {context: pastAccept} = await rerun([fixedBefore], {
+      ...raising('src/b.ts', 'another nit'),
+      headAccepts: [
+        {
+          finding: {
+            file: 'src/a.ts',
+            id: 'pr-review#4',
+            isSecurity: true,
+            number: 1,
+            severity: 'Major',
+            summary: 'accepted',
+          },
+          head: HEAD,
+          reason: 'by design',
+        },
+      ],
+    });
+
+    expect(past.state.findings.map(({id}) => id)).toEqual(['pr-review#2']);
+    expect(pastAccept.state.findings.map(({id}) => id)).toEqual([
+      'pr-review#5',
+    ]);
   });
 
   test('lists one the PR review raises again once', async () => {

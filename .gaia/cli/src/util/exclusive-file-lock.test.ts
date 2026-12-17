@@ -72,4 +72,36 @@ describe('withExclusiveFileLock', () => {
     expect(withExclusiveFileLock(lockFile, () => 'ran')).toBe('ran');
     expect(readdirSync(folder)).toEqual([]);
   });
+
+  test('leaves a stale lock alone while another process takes it over', () => {
+    const longAgo = new Date(Date.now() - 60_000);
+    const released = path.join(folder, 'released');
+
+    writeFileSync(lockFile, '');
+    utimesSync(lockFile, longAgo, longAgo);
+    writeFileSync(`${lockFile}.takeover`, '');
+    spawn('bash', [
+      '-c',
+      'sleep 0.3; : >"$1"; rm -f "$2"',
+      'holder',
+      released,
+      `${lockFile}.takeover`,
+    ]);
+
+    expect(withExclusiveFileLock(lockFile, () => existsSync(released))).toBe(
+      true
+    );
+  });
+
+  test('a takeover a killed process left does not block the next', () => {
+    const longAgo = new Date(Date.now() - 60_000);
+
+    for (const file of [lockFile, `${lockFile}.takeover`]) {
+      writeFileSync(file, '');
+      utimesSync(file, longAgo, longAgo);
+    }
+
+    expect(withExclusiveFileLock(lockFile, () => 'ran')).toBe('ran');
+    expect(readdirSync(folder)).toEqual([]);
+  });
 });

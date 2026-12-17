@@ -55,6 +55,7 @@ const checking = (
   });
 
   context.state.requirements = [
+    {id: 'Q2', source: 'prompt', text: 'A report names its run.'},
     {id: 'Q27', source: 'prompt', text: 'An unattended run never asks.'},
   ];
 
@@ -90,6 +91,16 @@ describe('the direction check', () => {
       "the judge's direction for review#1 needs an edit the fixer may not make (CHANGELOG.md outside its Unreleased section): correct the 2.3.0 entry",
     ],
     ['a consistent direction goes ahead', {answer: 'consistent'}, undefined],
+    [
+      'a conflict naming its requirement with the source is read by its id',
+      {...CONFLICT, requirement_id: 'Q27 (issue #4302)'},
+      "the judge's direction for review#1 conflicts with Q27: route section 6 through that question",
+    ],
+    [
+      'a conflict with two requirements names each the brief holds',
+      {...CONFLICT, requirement_id: 'Q2, Q27, Q99'},
+      "the judge's direction for review#1 conflicts with Q2 and Q27: route section 6 through that question",
+    ],
     [
       'a conflict with a requirement the brief does not hold goes ahead',
       {...CONFLICT, requirement_id: 'Q99'},

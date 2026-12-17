@@ -51,9 +51,15 @@ const parkReason = (
   if (answer === 'consistent' || part(step) === '') return undefined;
 
   if (answer === 'conflicts') {
-    return context.state.requirements.some(({id}) => id === requirementId) ?
-        `${subject} conflicts with ${requirementId}: ${part(step)}`
-      : undefined;
+    // The check may name several, or add an id's source beside it.
+    const words = new Set(requirementId.split(/[^\w-]+/));
+    const named = context.state.requirements
+      .map(({id}) => id)
+      .filter((id) => words.has(id));
+
+    return named.length === 0 ?
+        undefined
+      : `${subject} conflicts with ${named.join(' and ')}: ${part(step)}`;
   }
 
   return part(barred) === '' ? undefined : (

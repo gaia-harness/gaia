@@ -14,7 +14,7 @@ import {
 } from './review-scope.js';
 import type {PriorFinding, ReviewScope} from './review-scope.js';
 import {clearOfSecurity, holdsSecurity} from './run-security.js';
-import type {FlowContext} from './state.js';
+import type {Finding, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {fullAuditReasons} from './tier-paths.js';
 import {hasDeltaPrompt, widenedPlan} from './tier.js';
@@ -85,6 +85,30 @@ export const firstReviewRange = (
   return {range: `${plan.ancestor}..HEAD`, scope};
 };
 
+const isParked = (
+  {state: {parkedIds = []}}: FlowContext,
+  {id}: Finding
+): boolean => parkedIds.includes(id);
+
+// The findings a review of the fix's commits re-checks. A raise under a carried
+// finding's id would change that finding in place, and one later refuted would
+// lose it, so a carried one this run marked fixed goes without its id: a fix
+// that did not hold comes back as a new finding.
+const fixRecheckFindings = (context: FlowContext): PriorFinding[] => {
+  const {findings} = context.state;
+
+  return [
+    ...recheckRunFindings(
+      findings.filter((finding) => !isParked(context, finding))
+    ),
+    ...recheckRunFindings(
+      findings.filter(
+        (finding) => isParked(context, finding) && finding.outcome === 'fixed'
+      )
+    ).map(({id: _id, ...prior}) => prior),
+  ];
+};
+
 /**
  * A fix review's range: the whole branch when the fix touched a path that is
  * audited in full, handed every finding the run holds that is clear of its
@@ -93,7 +117,8 @@ export const firstReviewRange = (
  * merge base has no delta review prompt, the fix's commits are not scoped and
  * are handed no findings; without that prompt the whole branch is handed none
  * either. A scope that cannot be written keeps those findings, and a narrow run
- * also widens to the whole branch.
+ * also widens to the whole branch. On an accepted park's rerun, the findings
+ * carried from the park are handed on only by `fixRecheckFindings`.
  */
 export const fixReviewRange = (
   context: FlowContext,
@@ -113,7 +138,11 @@ export const fixReviewRange = (
 
     const held =
       hasDeltaPrompt(context) ?
-        heldRunFindings(clearOfSecurity(context.state.findings))
+        heldRunFindings(
+          clearOfSecurity(context.state.findings).filter(
+            (finding) => !isParked(context, finding)
+          )
+        )
       : [];
 
     return withPriorFindings(context, wholeBranch(context), {
@@ -126,7 +155,7 @@ export const fixReviewRange = (
     return {range};
   }
 
-  const priorFindings = recheckRunFindings(context.state.findings);
+  const priorFindings = fixRecheckFindings(context);
   const scope = writeReviewScope(context, {
     from: fix.before,
     label: step,

@@ -1,4 +1,5 @@
 /** The rerun after a cut-short park's accepts, over a scripted record and scripted steps. */
+import type {Acceptance} from '../accept.js';
 import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
@@ -43,11 +44,13 @@ export const raisedAgain = (file = 'src/own.ts'): Finding =>
 export const rerun = async (
   findings: readonly RecordFinding[],
   {
+    headAccepts,
     isUnattendedAutonomy = false,
     leftovers = [],
     prReview = [],
     ...overrides
   }: Partial<FlowSteps> & {
+    headAccepts?: Acceptance[];
     isUnattendedAutonomy?: boolean;
     leftovers?: NonNullable<AuditRecord['leftovers']>;
     prReview?: Finding[];
@@ -62,6 +65,8 @@ export const rerun = async (
     {isUnattendedAutonomy, pr: 12, preAuditHead: HEAD}
   );
   const fixed: string[] = [];
+
+  if (headAccepts !== undefined) context.state.headAccepts = headAccepts;
 
   context.isUnacceptedAuthored = unacceptedAuthored(
     context,

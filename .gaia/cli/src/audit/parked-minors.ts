@@ -112,6 +112,10 @@ const asFinding = (
   };
 };
 
+/** Every finding id the parked run at this head recorded, a fixed finding's included. */
+export const parkedIds = (context: ParkedContext): string[] =>
+  (parkedRecord(context)?.findings ?? []).flatMap(({id}) => id ?? []);
+
 /** The leftovers no finding raised that the parked run at this head recorded. */
 export const parkedLeftovers = (
   context: ParkedContext

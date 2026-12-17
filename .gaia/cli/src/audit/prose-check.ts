@@ -6,6 +6,7 @@ import {z} from 'zod';
  * finding a fix left standing is recorded for a person.
  */
 import path from 'node:path';
+import {DRIVER_PROSE_PREFIX} from '../residue/leftovers.js';
 import {runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
@@ -174,7 +175,6 @@ const check = async (
     throw park(`the prose check ${why}`);
   }
 
-  // Named as prose on a driver hunk, so a person's own prose pass finds it.
   const reported = parsed.data.findings.map(
     ({criterion, file, fix, line, text}) => ({
       entry: {
@@ -183,7 +183,7 @@ const check = async (
         file,
         line,
         severity: 'Minor',
-        summary: `prose on a driver hunk (${criterion}): "${text}" Fix: ${fix}`,
+        summary: `${DRIVER_PROSE_PREFIX} (${criterion}): "${text}" Fix: ${fix}`,
       },
       fix,
     })
@@ -221,7 +221,7 @@ const recordLeft = (
 
   for (const finding of left) {
     finding.outcome = 'recorded';
-    finding.notes.push(`prose on a driver hunk: recorded, ${why}`);
+    finding.notes.push(`${DRIVER_PROSE_PREFIX}: recorded, ${why}`);
   }
 
   if (left.length > 0) {

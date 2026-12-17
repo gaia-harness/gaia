@@ -238,14 +238,20 @@ export type AuditState = {
   isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
-
   /**
    * No person is at the session: the autonomy switch is on, or the session
    * is not the terminal CLI. A park then comments on the PR.
    */
   isUnattended: boolean;
+
   leftovers: Leftover[];
   oracles: string;
+  /**
+   * The finding ids an accepted park's record and accepts hold, on its rerun
+   * outside the full loop: a new finding takes none of them, and no fix review
+   * is told one, so none can raise a carried finding in place.
+   */
+  parkedIds?: readonly string[];
   /** The head this run's PR review read, set once it finished. */
   prReviewedHead?: string;
   requirements: Requirement[];
