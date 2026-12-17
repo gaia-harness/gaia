@@ -120,7 +120,8 @@ export const parkedRoute = (
  * The parked run's findings on the pull request's description, which
  * `parkedMinors` skips since no fix edits the description, but a person still
  * has to read: the rerun after an accepted park, outside the full loop's stages,
- * keeps them under their recorded outcome, an open one as `recorded`.
+ * keeps them under their recorded outcome, an open one as `recorded`, until its
+ * PR review has read the description again.
  */
 export const parkedDescriptionFindings = (context: ParkedContext): Finding[] =>
   (parkedRecord(context)?.findings ?? [])

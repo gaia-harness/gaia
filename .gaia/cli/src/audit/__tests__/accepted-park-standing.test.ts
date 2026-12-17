@@ -5,7 +5,7 @@ import {thisRunNotes} from '../finding-notes.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {authoredOpenMinors} from '../minor-rubric.js';
 import {parkedStanding, reportedLeftovers} from '../parked-minors.js';
-import {foldTriedMinors, tieToRaises} from '../re-raised-minors.js';
+import {foldTriedMinors} from '../re-raised-minors.js';
 import type {RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
@@ -211,10 +211,10 @@ describe('the rerun after a cut-short park’s accepts', () => {
     ]);
   });
 
-  test('never folds a security raise of a recorded Major', async () => {
+  test('keeps a recorded Minor and its security raise apart', async () => {
     const {context} = await raiseOver(
-      {severity: 'Major'},
-      {isFlaggedSecurity: true, isSecurity: true, severity: 'Major'}
+      {},
+      {isFlaggedSecurity: true, isSecurity: true}
     );
 
     expect(context.state.findings.map(({id}) => id)).toEqual([
@@ -282,41 +282,19 @@ describe('the rerun after a cut-short park’s accepts', () => {
   });
 });
 
-// A tracked Minor in `outcome`, and a Major raise of the same defect.
-const pair = (
-  outcome: Finding['outcome'],
-  overrides: Partial<FlowContext> = {}
-): {context: FlowContext; minor: Finding; raise: Finding} => {
-  const context = flowContext(
-    fakeEffects({onRun: () => ok('')}),
-    async () => {
-      throw new Error('no model call');
-    },
-    overrides
-  );
-  const minor: Finding = {...raisedAgain(), id: 'review#2', outcome};
+test('a Major raised over a Minor a fix of this run already tried keeps both entries', () => {
+  const context = flowContext(fakeEffects({onRun: () => ok('')}), async () => {
+    throw new Error('no model call');
+  });
+  const minor = {
+    ...raisedAgain(),
+    id: 'review#2',
+    outcome: 'scope-exceeded',
+  } as const;
   const raise: Finding = {...raisedAgain(), severity: 'Major'};
 
   context.state.findings.push(minor, raise);
 
-  return {context, minor, raise};
-};
-
-describe('a Major raised over a Minor already tracked keeps both entries', () => {
-  test('in the full loop, which holds the Minor as deferred', () => {
-    const {context, minor, raise} = pair('deferred', {
-      loop: {isAuthored: () => true, isUnacceptedAuthored: () => true},
-    });
-
-    tieToRaises(context, [raise], [minor]);
-
-    expect(minor.raisedAgain).toBeUndefined();
-  });
-
-  test('when a fix of this run already tried the Minor', () => {
-    const {context, minor, raise} = pair('scope-exceeded');
-
-    expect(foldTriedMinors(context, [raise])).toEqual([raise]);
-    expect(context.state.findings).toEqual([minor, raise]);
-  });
+  expect(foldTriedMinors(context, [raise])).toEqual([raise]);
+  expect(context.state.findings).toEqual([minor, raise]);
 });

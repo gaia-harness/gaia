@@ -30442,7 +30442,7 @@ var authoredOpenMinors = (context, findings) => {
     )
   );
   return findings.filter(
-    (finding) => finding.outcome === "open" && isFixableMinor(context, finding) && (finding.raisedAgain === void 0 || finding.raisedAgain.refutation !== void 0) && (context.loop !== void 0 || unproven.has(finding.id) || !finding.notes.some(isAbandonedFixNote))
+    (finding) => finding.outcome === "open" && isFixableMinor(context, finding) && (context.loop !== void 0 || unproven.has(finding.id) || !finding.notes.some(isAbandonedFixNote))
   );
 };
 var deferralNote = (deferral) => `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`;
@@ -36754,20 +36754,6 @@ var dropReRaised = (context, found, carried) => {
   context.state.findings = context.state.findings.filter(isKept);
   return isKept;
 };
-var tieToRaises = (context, found, carried) => {
-  if (context.loop !== void 0) return;
-  for (const entry of carried) {
-    const raise = found.find(
-      (raised) => isCriticalOrMajor(raised) && !carried.includes(raised) && isSameDefect(context, entry, raised)
-    );
-    if (raise !== void 0) entry.raisedAgain = raise;
-  }
-};
-var dropFixedTwins = ({ state }) => {
-  state.findings = state.findings.filter(
-    ({ raisedAgain }) => raisedAgain?.outcome !== "fixed"
-  );
-};
 var foldTriedMinors = (context, found) => {
   if (context.loop !== void 0) return found;
   const { state } = context;
@@ -37054,7 +37040,6 @@ var prReviewPath = async (flow, carried = []) => {
     context,
     async () => steps.runPrReview(context)
   );
-  tieToRaises(context, reviewed.found, carried);
   const isKept = dropReRaised(context, reviewed.found, carried);
   const found = reviewed.found.filter(isKept);
   const unchallenged = reviewed.unchallenged.filter(isKept);
@@ -37142,7 +37127,6 @@ var finishFlow = async (flow) => {
   await steps.runOracles(context);
   await steps.runWorthiness(context);
   await ciPath(flow);
-  dropFixedTwins(context);
   settleLeftovers(context);
 };
 var specialistRounds = async (flow, findings) => {
@@ -37195,7 +37179,6 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
     await prReviewPath(flow, carried);
     await finishFlow(flow);
   } finally {
-    dropFixedTwins(context);
     if (state.hasPrReviewRun === true) {
       state.findings = state.findings.filter(
         (finding) => !described.includes(finding)

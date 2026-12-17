@@ -123,8 +123,6 @@ export type Finding = {
   outcome: FindingOutcome;
   /** What a requirement would have to say to settle it, when none does. */
   question?: string;
-  /** On a carried finding: the Critical or Major this run's PR review raised for the same defect. */
-  raisedAgain?: Finding;
   /** HEAD when it was raised: the commit `line` counts in. */
   raisedAt?: string;
   /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */

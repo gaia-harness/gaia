@@ -6,7 +6,6 @@ import {
   parkedLeftovers,
   parkedStanding,
 } from './parked-minors.js';
-import {dropFixedTwins} from './re-raised-minors.js';
 import type {Flow} from './run-repair.js';
 import {finishFlow, prReviewPath} from './run.js';
 import type {FlowContext} from './state.js';
@@ -41,9 +40,6 @@ export const runStagesAfterAcceptedPark = async (
     await prReviewPath(flow, carried);
     await finishFlow(flow);
   } finally {
-    // A park stops before `finishFlow` settles the pairs.
-    dropFixedTwins(context);
-
     // The PR review read the description as it stands now, so what it raised
     // replaces what the parked run did.
     if (state.hasPrReviewRun === true) {

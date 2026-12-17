@@ -30,12 +30,7 @@ import type {FlowSteps} from './flow-steps.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import {proseBudget} from './prose-check.js';
-import {
-  dropFixedTwins,
-  dropReRaised,
-  foldTriedMinors,
-  tieToRaises,
-} from './re-raised-minors.js';
+import {dropReRaised, foldTriedMinors} from './re-raised-minors.js';
 import {
   challenge,
   confirmedForRepair,
@@ -172,8 +167,6 @@ export const prReviewPath = async (
   const reviewed = await withReopened(context, async () =>
     steps.runPrReview(context)
   );
-
-  tieToRaises(context, reviewed.found, carried);
 
   const isKept = dropReRaised(context, reviewed.found, carried);
   const found = reviewed.found.filter(isKept);
@@ -316,7 +309,6 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
   await steps.runOracles(context);
   await steps.runWorthiness(context);
   await ciPath(flow);
-  dropFixedTwins(context);
   settleLeftovers(context);
 };
 

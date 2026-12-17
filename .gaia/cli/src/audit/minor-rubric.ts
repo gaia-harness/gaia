@@ -181,8 +181,6 @@ export const driverDeferral = (
  * the full loop, one whose fix this run already abandoned is left out, since it
  * would cost the others their fix again, unless that fix discarded a failing
  * security test: only a later fix of the same Minor can prove the hole closed.
- * One raised again as a Critical or Major (`raisedAgain`) is left to that
- * raise's fix, unless the raise is refuted.
  */
 export const authoredOpenMinors = (
   context: MinorContext,
@@ -198,8 +196,6 @@ export const authoredOpenMinors = (
     (finding) =>
       finding.outcome === 'open' &&
       isFixableMinor(context, finding) &&
-      (finding.raisedAgain === undefined ||
-        finding.raisedAgain.refutation !== undefined) &&
       (context.loop !== undefined ||
         unproven.has(finding.id) ||
         !finding.notes.some(isAbandonedFixNote))

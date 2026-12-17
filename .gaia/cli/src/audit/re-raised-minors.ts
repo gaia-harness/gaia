@@ -1,4 +1,4 @@
-/** A defect a review raises again beside the finding already tracking it: one entry is kept. */
+/** A Minor a review raises again beside the finding already tracking its defect: one entry is kept. */
 import {carriedNotes, thisRunNotes} from './finding-notes.js';
 import {isFixableMinor, isLoopAuthoredMinor} from './minor-rubric.js';
 import {settleDeferredAgain} from './re-report.js';
@@ -169,38 +169,6 @@ export const dropReRaised = (
   context.state.findings = context.state.findings.filter(isKept);
 
   return isKept;
-};
-
-/**
- * Ties each `carried` finding a Critical or Major in `found` raises again to
- * that raise, outside the full loop. Both entries stay in the run, since the
- * raise may yet be refuted: the next fix takes only the raise
- * (`authoredOpenMinors`), and `dropFixedTwins` settles the pair.
- */
-export const tieToRaises = (
-  context: FlowContext,
-  found: readonly Finding[],
-  carried: readonly Finding[]
-): void => {
-  if (context.loop !== undefined) return;
-
-  for (const entry of carried) {
-    const raise = found.find(
-      (raised) =>
-        isCriticalOrMajor(raised) &&
-        !carried.includes(raised) &&
-        isSameDefect(context, entry, raised)
-    );
-
-    if (raise !== undefined) entry.raisedAgain = raise;
-  }
-};
-
-/** Drops each carried finding whose raise (`tieToRaises`) this run fixed. */
-export const dropFixedTwins = ({state}: Pick<FlowContext, 'state'>): void => {
-  state.findings = state.findings.filter(
-    ({raisedAgain}) => raisedAgain?.outcome !== 'fixed'
-  );
 };
 
 /**
