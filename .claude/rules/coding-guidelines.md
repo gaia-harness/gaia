@@ -20,7 +20,7 @@ Prefer pure functions.
 
 On a bug fix whose defect lives in shared code, fix it there once rather than at each call site, then check that every caller still holds.
 
-For each input the new code reads (an argument, a file, a ref, a payload, git or tool output, a config key), work out who supplies it and the shapes that supplier can produce (missing, empty, an older format, a user's own config, a concurrent writer, events in the other order), then handle and bound each of those shapes and each failure mode the code can hit (a command exits non-zero, a loop does not converge, a network call fails). A comment asserting an invariant is a claim to run (`wiki/concepts/PR Merge Workflow.md`, `#### Before the first audit: verify your own work`).
+For each input the new code reads (an argument, a file, a ref, a payload, git or tool output, a config key), work out who supplies it and the shapes that supplier can produce (missing, empty, an older format, a user's own config, a concurrent writer, events in the other order), then handle and bound each of those shapes and each failure mode the code can hit (a command exits non-zero, a loop does not converge, a network call fails).
 
 Smaller code never justifies cutting trust-boundary validation, error handling that prevents data loss, security, or accessibility.
 
