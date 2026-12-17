@@ -6,9 +6,9 @@ import {parseJson} from './step-helpers.js';
 /**
  * The failure scenario `head`'s record gives a finding: an accept copies the
  * stopping finding, which carries none. A clean record that a person's accepts
- * ended keeps it on its `accepted` entries, which are that head's accepts, so
- * the id alone finds one there. Ids repeat across runs at one head, so a
- * `findings` entry must also match the file and summary.
+ * ended keeps it on its `accepted` entries. Ids repeat across runs at one head,
+ * so an entry must also match the file and summary; an `accepted` entry that
+ * records neither matches by id when no other entry shares it.
  */
 export const recordedImpacts = (
   context: AcceptContext,
@@ -27,11 +27,22 @@ export const recordedImpacts = (
     parsed.success && parsed.data.pr === context.pr ? parsed.data : undefined;
 
   return ({file, id, summary}) => {
+    const isSame = (entry: {
+      file?: string;
+      id?: string;
+      summary?: string;
+    }): boolean =>
+      entry.id === id && entry.file === file && entry.summary === summary;
+    const accepted = record?.accepted ?? [];
+    const sharingId = accepted.filter((entry) => entry.id === id);
+    const unnamed =
+      sharingId.length === 1 && sharingId[0]?.summary === undefined ?
+        sharingId[0]
+      : undefined;
     const scenario = (
-      record?.findings?.find(
-        (entry) =>
-          entry.id === id && entry.file === file && entry.summary === summary
-      ) ?? record?.accepted?.find((entry) => entry.id === id)
+      record?.findings?.find(isSame) ??
+      accepted.find(isSame) ??
+      unnamed
     )?.failure_scenario;
 
     return scenario === '' ? undefined : scenario;

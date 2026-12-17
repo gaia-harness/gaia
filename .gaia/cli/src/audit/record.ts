@@ -90,8 +90,10 @@ export const auditRecordSchema = z.strictObject({
     .array(
       z.object({
         failure_scenario: z.string().optional(),
+        file: z.string().optional(),
         id: z.string(),
         reason: z.string(),
+        summary: z.string().optional(),
       })
     )
     .optional(),

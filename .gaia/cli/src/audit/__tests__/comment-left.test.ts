@@ -4,7 +4,7 @@ import {computeCandidates} from '../../residue/compute-candidates.js';
 import {renderLeftovers, residueText} from '../../residue/leftovers.js';
 import {acceptKey} from '../accept.js';
 import type {Acceptance} from '../accept.js';
-import {RESIDUE_NEXT_STEP} from '../comment-left.js';
+import {RESIDUE_NEXT_STEP, UNOFFERED_NEXT_STEP} from '../comment-left.js';
 import {renderComment, SUMMARY_MARKER} from '../comment.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {REASON_TAGS} from '../reason-tags.js';
@@ -211,6 +211,34 @@ describe('the reason tag of each finding a default-flow run leaves', () => {
 });
 
 describe('the closing residue step', () => {
+  test.each([
+    [
+      'a leftover with no line',
+      {
+        leftovers: [
+          {class: 'audit-recorded', line: 0, path: 'src/a.ts', summary: 'x'},
+        ],
+      },
+    ],
+    [
+      'a leftover with no file',
+      {
+        leftovers: [
+          {class: 'audit-prose-unchecked', line: 0, path: '-', summary: 'x'},
+        ],
+      },
+    ],
+    [
+      'a deferred finding with no line',
+      {findings: [finding({line: undefined, outcome: 'deferred'})]},
+    ],
+  ])('%s is not sent to a command that cannot offer it', (_name, left) => {
+    const comment = renderComment(summary(left));
+
+    expect(comment).not.toContain(RESIDUE_NEXT_STEP);
+    expect(comment).toContain(UNOFFERED_NEXT_STEP);
+  });
+
   test('is absent when only a kept row is left', () => {
     const comment = renderComment(
       summary({

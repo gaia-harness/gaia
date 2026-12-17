@@ -53,6 +53,9 @@ describe('renderComment', () => {
       'No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit judged against the code alone.'
     );
     expect(text).not.toContain('Judged against');
+    expect(text.split('About this audit', 1)[0]).toContain(
+      'No requirement found in'
+    );
   });
 
   test('closing issues read as context only are named after the sources', () => {

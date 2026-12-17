@@ -101,17 +101,19 @@ export const HOLD_TOKEN_PATTERN = /^[\da-f]{64}$/;
 
 /**
  * Names one keyed row for `residue-tally --exclude-token`. The coordinate
- * token cannot: rows that share a pull request, path and line (file-level
- * findings at line 0, or a deferred and a recorded row on one line) share it,
- * so holding one by its coordinate would hide the others. A digest, because
- * the key holds the row's path and a base64 form of a long one would pass the
- * token length bound.
+ * token cannot: rows that share a pull request, path and line share it, so
+ * holding one by its coordinate would hide the others. The failure mode tells
+ * apart two rows with one key. A digest, because the key holds the row's path
+ * and a base64 form of a long one would pass the token length bound.
  */
 export const encodeHoldToken = (row: {
   disposition: string;
+  failure_mode: string;
   pr_number: number;
   raw_key: string;
 }): string =>
   createHash('sha256')
-    .update(`${row.pr_number}\n${row.disposition}\n${row.raw_key}`)
+    .update(
+      `${row.pr_number}\n${row.disposition}\n${row.raw_key}\n${row.failure_mode}`
+    )
     .digest('hex');

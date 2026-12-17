@@ -133,6 +133,21 @@ describe('leftovers round trip', () => {
     expect(readBack(text)).toEqual([failureMode]);
   });
 
+  test.each([
+    [
+      'The guard is skipped (see `run.ts`.) Fix: check the id.',
+      '(see `run.ts`.)',
+    ],
+    ['It prints "done." Fix: check the id.', '"done."'],
+    ['The guard is skipped Fix: check the id.', 'is skipped'],
+  ])('%j gives its fix as the suggested fix', (text, problemEnd) => {
+    const [failureMode = ''] = readBack(text);
+
+    expect(failureMode).toContain('Suggested fix: check the id.');
+    expect(failureMode.split(' Unsettled:', 1)[0]).toContain(problemEnd);
+    expect(failureMode).not.toContain('Fix: check the id. Unsettled');
+  });
+
   test('an impact with no sentence end still ends before the suggested fix', () => {
     expect(readBack('A defect. Fix: guard it.', 'A caller crashes')).toEqual([
       'A defect. Unsettled: which wins. Impact: A caller crashes. Suggested fix: guard it.',

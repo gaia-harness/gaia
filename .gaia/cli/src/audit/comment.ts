@@ -31,7 +31,7 @@ import {
 } from './comment-format.js';
 import {keptSecurityLines, leftSection} from './comment-left.js';
 import {offeredFields, offerLines, tierLines} from './comment-offer.js';
-import {judgedAgainstLines} from './comment-sources.js';
+import {emptyBriefLine, judgedAgainstLines} from './comment-sources.js';
 import {oracleSection, testsLines} from './comment-tables.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
@@ -199,6 +199,13 @@ const block = (lines: readonly string[]): string[] =>
 /** The fold that holds how the audit ran, for whoever wants it. */
 const ABOUT_SUMMARY = '<details><summary>About this audit</summary>';
 
+// An audit that judged no requirement says so in plain view.
+const emptyBriefLines = (summary: AuditSummary): string[] => {
+  const line = emptyBriefLine(summary);
+
+  return line === undefined ? [] : [line];
+};
+
 // How the audit ran rather than what is left: the planned tier, why the
 // specialist audit ran or was offered, what it judged against and the
 // specialist rulings. None of it changes what to do next.
@@ -206,7 +213,9 @@ const aboutLines = (summary: AuditSummary): string[] => {
   const body = [
     ...block(tierLines(summary)),
     ...block(offerLines(summary)),
-    ...block(judgedAgainstLines(summary)),
+    ...(emptyBriefLine(summary) === undefined ?
+      block(judgedAgainstLines(summary))
+    : []),
     ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
   ];
 
@@ -238,6 +247,7 @@ export const renderComment = (
     ...openingLines(summary),
     '',
     ...block(underHeading),
+    ...block(emptyBriefLines(summary)),
     ...(isClean ?
       descriptionSection(summary, carriedFindings(summary))
     : [

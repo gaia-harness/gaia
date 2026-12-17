@@ -133,6 +133,24 @@ describe('held candidates', () => {
   });
 });
 
+test('holding one of two rows with the same key keeps the other', () => {
+  const corpus = [
+    pr(1, '2026-01-01T00:00:00Z', [
+      {...entry({}), failure_mode: 'first defect'},
+      {...entry({}), failure_mode: 'second defect', unit_start_line: 9},
+    ]),
+  ];
+  const args = {...baseArgs, cursor: null, prs: corpus};
+  const held = computeCandidates(args).candidates[0]?.hold_token as string;
+
+  expect(
+    computeCandidates({
+      ...args,
+      excludeTokens: new Set([held]),
+    }).candidates.map((candidate) => candidate.failure_mode)
+  ).toEqual(['second defect']);
+});
+
 const keyComment = (className: string): string =>
   `<!-- gaia-debt-key: v1 class=${className} path=app/x.ts line=1 -->`;
 

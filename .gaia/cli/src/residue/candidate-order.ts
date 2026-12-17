@@ -116,6 +116,7 @@ export const tokenOf = (candidate: OpenCandidate): string =>
 export const holdTokenOf = (candidate: OpenCandidate): string =>
   encodeHoldToken({
     disposition: candidate.disposition,
+    failure_mode: candidate.failure_mode,
     pr_number: candidate.prNumber,
     raw_key: candidate.raw_key,
   });

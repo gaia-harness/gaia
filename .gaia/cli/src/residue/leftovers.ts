@@ -179,9 +179,10 @@ export const unsettledTail = (question: string | undefined): string =>
 /** What a row shows for an impact or fix its summary did not give. */
 const NOT_GIVEN_BY_REVIEW = 'not given by the review';
 
-// A review ends its summary with a `Fix:` sentence; the last one starting a
-// sentence is the fix, since the text before it may quote an earlier fix.
-const FIX_SENTENCE = /(?:^|[!.?…]\s+)Fix:\s+/g;
+// A review ends its summary with a `Fix:` sentence; the last one is the fix,
+// since the text before it may quote an earlier fix. The text before it may end
+// in a closing mark or in no sentence end at all.
+const FIX_SENTENCE = /(?:^|\s)Fix:\s+/g;
 
 /** `summary` on one line, split at its trailing `Fix:` sentence. */
 const splitFix = (
@@ -192,13 +193,10 @@ const splitFix = (
 
   if (last === undefined) return {fix: undefined, problem: flat};
 
-  // The sentence end before `Fix:` stays with the problem.
-  const problemEnd = last[0].startsWith('Fix:') ? last.index : last.index + 1;
-
   return {
     fix: flat.slice(last.index + last[0].length).trim() || undefined,
     // A summary that is only a `Fix:` sentence still owes the row a sentence.
-    problem: flat.slice(0, problemEnd).trim() || flat,
+    problem: flat.slice(0, last.index).trim() || flat,
   };
 };
 

@@ -6,6 +6,7 @@ import {runFix} from '../fix.js';
 import type {CallResult} from '../model.js';
 import {runProseCheck} from '../prose-check.js';
 import type {FlowContext} from '../state.js';
+import {summary} from './comment-fixtures.js';
 import type {RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
@@ -94,6 +95,45 @@ describe('runProseCheck', () => {
       })
     ).rejects.toThrow('final gate: e2e');
     expect(tiers).toEqual(['final']);
+  });
+
+  test('a finding left in the code shows its replacement as the suggested fix', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {
+          criterion: 'brief',
+          file: 'a.ts',
+          fix: 'Cut the sentence.',
+          line: 1,
+          text: 'long',
+        },
+      ],
+    });
+
+    await runProseCheck(context, 'head-1', {
+      runFix: async () => ({
+        after: 'c1',
+        before: 'c0',
+        heldOut: [],
+        isCommitted: true,
+      }),
+      runGate: noFix,
+    }).catch(() => undefined);
+
+    const comment = renderComment(
+      summary({
+        leftovers: context.state.findings.map((left) => ({
+          class: 'audit-recorded',
+          impact: left.failureScenario,
+          line: left.line ?? 0,
+          path: left.file,
+          summary: left.summary,
+        })),
+      })
+    );
+
+    expect(comment).toContain('Suggested fix: Cut the sentence.');
+    expect(comment).toContain('Impact: not given by the review');
   });
 
   test('a prose finding a committed fix left is recorded, not parked', async () => {

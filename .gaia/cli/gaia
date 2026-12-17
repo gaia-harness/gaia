@@ -27714,8 +27714,10 @@ var auditRecordSchema = external_exports.strictObject({
   accepted: external_exports.array(
     external_exports.object({
       failure_scenario: external_exports.string().optional(),
+      file: external_exports.string().optional(),
       id: external_exports.string(),
-      reason: external_exports.string()
+      reason: external_exports.string(),
+      summary: external_exports.string().optional()
     })
   ).optional(),
   /** The earlier head a delta or prose run planned from. */
@@ -28808,9 +28810,11 @@ var recordedImpacts = (context, head) => {
   );
   const record2 = parsed.success && parsed.data.pr === context.pr ? parsed.data : void 0;
   return ({ file: file2, id, summary }) => {
-    const scenario = (record2?.findings?.find(
-      (entry) => entry.id === id && entry.file === file2 && entry.summary === summary
-    ) ?? record2?.accepted?.find((entry) => entry.id === id))?.failure_scenario;
+    const isSame = (entry) => entry.id === id && entry.file === file2 && entry.summary === summary;
+    const accepted = record2?.accepted ?? [];
+    const sharingId = accepted.filter((entry) => entry.id === id);
+    const unnamed = sharingId.length === 1 && sharingId[0]?.summary === void 0 ? sharingId[0] : void 0;
+    const scenario = (record2?.findings?.find(isSame) ?? accepted.find(isSame) ?? unnamed)?.failure_scenario;
     return scenario === "" ? void 0 : scenario;
   };
 };
@@ -36345,11 +36349,11 @@ var check2 = async (context, range, step) => {
     PROSE_SOURCE,
     parsed.data.findings.map(({ criterion, file: file2, fix, line, text }) => ({
       category: "prose",
-      failure_scenario: `fix: ${fix}`,
+      failure_scenario: "",
       file: file2,
       line,
       severity: "Minor",
-      summary: `prose on a driver hunk (${criterion}): "${text}"`
+      summary: `prose on a driver hunk (${criterion}): "${text}" Fix: ${fix}`
     }))
   );
   for (const finding of found) finding.direction = PROSE_DIRECTION;
@@ -38648,16 +38652,15 @@ var leadRowLines = ({
 };
 var unsettledTail = (question) => question === void 0 ? "" : ` Unsettled: ${asSentenceEnd(question)}`;
 var NOT_GIVEN_BY_REVIEW = "not given by the review";
-var FIX_SENTENCE = /(?:^|[!.?…]\s+)Fix:\s+/g;
+var FIX_SENTENCE = /(?:^|\s)Fix:\s+/g;
 var splitFix = (summary) => {
   const flat = summary.replaceAll(/\s+/g, " ").trim();
   const last = [...flat.matchAll(FIX_SENTENCE)].pop();
   if (last === void 0) return { fix: void 0, problem: flat };
-  const problemEnd = last[0].startsWith("Fix:") ? last.index : last.index + 1;
   return {
     fix: flat.slice(last.index + last[0].length).trim() || void 0,
     // A summary that is only a `Fix:` sentence still owes the row a sentence.
-    problem: flat.slice(0, problemEnd).trim() || flat
+    problem: flat.slice(0, last.index).trim() || flat
   };
 };
 var leftRowLines = (row) => {
@@ -38876,6 +38879,7 @@ var tierFields = (published) => {
 var LEFT_HEADING = "Left in the code after merge:";
 var NOTHING_LEFT = "Nothing is left in the code after merge.";
 var RESIDUE_NEXT_STEP = "Run /gaia-residue after merging to decide on these.";
+var UNOFFERED_NEXT_STEP = "/gaia-residue cannot offer a row with no file or line number; decide on those here.";
 var acceptedRow = ({ finding, impact }) => ({
   ...impact === void 0 ? {} : { impact },
   location: rowLocation(finding),
@@ -38883,20 +38887,37 @@ var acceptedRow = ({ finding, impact }) => ({
   summary: finding.summary,
   tag: REASON_TAGS.kept
 });
-var isShownOrGone = (summary, accept2) => summary.findings.some(
-  (finding) => isAcceptedFinding([accept2], finding) && (finding.isSecurity || finding.outcome === "fixed" || finding.outcome === "disputed" || summary.verdict !== "clean" && (finding.outcome === "refuted" || unfixedOutcomes.has(finding.outcome)) || summary.leftovers.some(
-    (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
-  ))
+var isSameDefect = ({ finding: accepted }, finding) => finding.file === accepted.file && finding.summary === accepted.summary && (finding.file !== "" || finding.id === accepted.id);
+var isOnItsLine = (accepts, { finding: accepted }, finding) => finding.line === accepted.line || !accepts.some(
+  (other) => other.finding.file === accepted.file && other.finding.summary === accepted.summary && other.finding.line !== accepted.line
 );
-var isFixed = (summary, accept2) => summary.findings.some(
-  (finding) => finding.outcome === "fixed" && finding.file === accept2.finding.file && finding.summary === accept2.finding.summary && (finding.file !== "" || finding.id === accept2.finding.id)
+var isShownOrGone = (summary, accepts, accept2) => summary.findings.some(
+  (finding) => (
+    // The same defect raised past its accepted severity is this run's to list.
+    (isAcceptedFinding([accept2], finding) || isSameDefect(accept2, finding)) && isOnItsLine(accepts, accept2, finding) && (finding.outcome === "fixed" || finding.outcome === "disputed" || summary.verdict !== "clean" && (finding.outcome === "refuted" || unfixedOutcomes.has(finding.outcome)) || summary.leftovers.some(
+      (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
+    ))
+  )
+);
+var isHeldAsSecurity = (summary, accept2) => {
+  const { files, isEveryFile } = runSecuritySet(summary.findings);
+  return isEveryFile || files.has(comparableFile(accept2.finding.file)) || summary.findings.some(
+    (finding) => finding.isSecurity && (finding.summary === accept2.finding.summary || finding.id === acceptKey(accept2))
+  );
+};
+var isFixed = (summary, accepts, accept2) => summary.findings.some(
+  (finding) => finding.outcome === "fixed" && isSameDefect(accept2, finding) && isOnItsLine(accepts, accept2, finding)
 );
 var severityRank2 = (accept2) => severities.indexOf(accept2.finding.severity);
 var defectKey = ({ finding }) => `${finding.file}
 ${finding.summary}
 ${finding.line ?? 0}`;
+var settlingOf = (summary) => summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary);
 var standingAccepts = (summary) => {
-  const standing = (summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary)).filter((accept2) => !isFixed(summary, accept2));
+  const accepts = settlingOf(summary);
+  const standing = accepts.filter(
+    (accept2) => !isFixed(summary, accepts, accept2)
+  );
   const byDefect = /* @__PURE__ */ new Map();
   for (const accept2 of standing) {
     const defect = defectKey(accept2);
@@ -38914,12 +38935,15 @@ var isListedDescription = (summary, accept2) => summary.verdict === "clean" && d
   // echoed on the wrong defect is still seen.
   (finding) => finding.file === accept2.finding.file && (finding.summary === accept2.finding.summary || "echoedAccept" in finding && finding.echoedAccept !== void 0 && finding.id === acceptKey(accept2))
 );
-var keptRows = (summary) => [
-  ...summary.leftovers.filter((entry) => !isTriagedTag(entry.tag)).map(leftoverRow),
-  ...standingAccepts(summary).filter(
-    (accept2) => !accept2.finding.isSecurity && !isShownOrGone(summary, accept2) && !isListedDescription(summary, accept2)
-  ).map(acceptedRow)
-];
+var keptRows = (summary) => {
+  const accepts = settlingOf(summary);
+  return [
+    ...summary.leftovers.filter((entry) => !isTriagedTag(entry.tag)).map(leftoverRow),
+    ...standingAccepts(summary).filter(
+      (accept2) => !accept2.finding.isSecurity && !isHeldAsSecurity(summary, accept2) && !isShownOrGone(summary, accepts, accept2) && !isListedDescription(summary, accept2)
+    ).map(acceptedRow)
+  ];
+};
 var keptSecurityLines = (summary) => {
   const count = standingAccepts(summary).filter(
     ({ finding }) => finding.isSecurity
@@ -38935,15 +38959,24 @@ var leftSection = (summary, carried) => {
     carried,
     (finding) => isAcceptedFinding(standingAccepts(summary), finding)
   );
-  const hasTriageRow = deferred.length > 0 || summary.leftovers.some((entry) => isTriagedTag(entry.tag));
-  const hasRows = kept.length > 0 || hasTriageRow;
+  const leftovers = renderLeftovers(summary.leftovers);
+  const { entries, malformed } = attributeBody(
+    residueText("", [
+      {
+        authorAssociation: "OWNER",
+        body: [SUMMARY_MARKER, ...deferred, leftovers].join("\n")
+      }
+    ])
+  );
+  const hasRows = kept.length > 0 || entries.length > 0 || malformed.length > 0;
   const hasSecurityLeft = keptSecurityLines(summary).length > 0 || summary.findings.some(isStandingSecurity);
   return [
     ...hasRows ? [LEFT_HEADING, ""] : summary.verdict === "clean" && !hasSecurityLeft ? [NOTHING_LEFT, ""] : [],
     ...kept,
     ...deferred,
-    renderLeftovers(summary.leftovers),
-    ...hasTriageRow ? ["", RESIDUE_NEXT_STEP] : []
+    leftovers,
+    ...entries.length > 0 ? ["", RESIDUE_NEXT_STEP] : [],
+    ...malformed.length > 0 ? ["", UNOFFERED_NEXT_STEP] : []
   ];
 };
 
@@ -39159,11 +39192,15 @@ var specialistDetails = (summary) => {
 };
 var block = (lines2) => lines2.length === 0 ? [] : [...lines2, ""];
 var ABOUT_SUMMARY = "<details><summary>About this audit</summary>";
+var emptyBriefLines = (summary) => {
+  const line = emptyBriefLine(summary);
+  return line === void 0 ? [] : [line];
+};
 var aboutLines = (summary) => {
   const body = [
     ...block(tierLines(summary)),
     ...block(offerLines(summary)),
-    ...block(judgedAgainstLines(summary)),
+    ...emptyBriefLine(summary) === void 0 ? block(judgedAgainstLines(summary)) : [],
     ...isSpecialistAudit(summary) ? specialistDetails(summary) : []
   ];
   return body.length === 0 ? [] : [ABOUT_SUMMARY, "", ...body, "</details>", ""];
@@ -39180,6 +39217,7 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
     ...openingLines(summary),
     "",
     ...block(underHeading),
+    ...block(emptyBriefLines(summary)),
     ...isClean ? descriptionSection(summary, carriedFindings2(summary)) : [
       ...blockingQuestionsSection(summary),
       ...unfixedSection(summary, quoted2),
@@ -39845,8 +39883,10 @@ var publishVerdict = (context, summary) => {
         accepted: published.accepted.map(
           ({ finding, impact, reason: why }) => ({
             ...impact === void 0 ? {} : { failure_scenario: impact },
+            file: finding.file,
             id: finding.id,
-            reason: why
+            reason: why,
+            summary: finding.summary
           })
         )
       },
@@ -53195,9 +53235,12 @@ var decodeToken = (token) => {
   };
 };
 var HOLD_TOKEN_PATTERN = /^[\da-f]{64}$/;
-var encodeHoldToken = (row) => createHash7("sha256").update(`${row.pr_number}
+var encodeHoldToken = (row) => createHash7("sha256").update(
+  `${row.pr_number}
 ${row.disposition}
-${row.raw_key}`).digest("hex");
+${row.raw_key}
+${row.failure_mode}`
+).digest("hex");
 
 // src/residue/cursor-cmd.ts
 var HELP_TEXT27 = `Usage: gaia residue-cursor <advance|clear> [args]
@@ -53799,6 +53842,7 @@ var tokenOf = (candidate2) => encodeToken({
 });
 var holdTokenOf = (candidate2) => encodeHoldToken({
   disposition: candidate2.disposition,
+  failure_mode: candidate2.failure_mode,
   pr_number: candidate2.prNumber,
   raw_key: candidate2.raw_key
 });

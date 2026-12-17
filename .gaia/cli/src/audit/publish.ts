@@ -127,8 +127,10 @@ export const publishVerdict = (
           accepted: published.accepted.map(
             ({finding, impact, reason: why}) => ({
               ...(impact === undefined ? {} : {failure_scenario: impact}),
+              file: finding.file,
               id: finding.id,
               reason: why,
+              summary: finding.summary,
             })
           ),
         }),

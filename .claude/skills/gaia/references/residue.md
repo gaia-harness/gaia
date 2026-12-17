@@ -10,7 +10,7 @@ Interactive and human-gated. Promote is one question per entry and never auto-ad
 
 ## Naming disambiguation
 
-This tree spends the word "residue" on a second meaning: orphaned machine-local state, carried by the `residue` array in `.gaia/state-registry.json`. That is a different thing from what this command drains. The audit sense this command triages is always spelled "residual": a residual is one keyed entry recorded under a canonical heading in a merged pull request's body. Prose where both senses could be read together disambiguates explicitly, as this paragraph does.
+This tree spends the word "residue" on a second meaning: orphaned machine-local state, carried by the `residue` array in `.gaia/state-registry.json`. That is a different thing from what this command drains. The audit sense this command triages is always spelled "residual": a residual is one keyed row of the audit's summary comment on a merged pull request, or one keyed entry under a canonical heading of an older body. Prose where both senses could be read together disambiguates explicitly, as this paragraph does.
 
 ## Invocation
 

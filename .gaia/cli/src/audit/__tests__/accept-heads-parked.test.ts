@@ -21,6 +21,22 @@ describe('the clean record a person’s accepts ended', () => {
       recordedImpacts({effects, mainRoot: '/main', pr: 12}, HEAD)(MAJOR.finding)
     ).toBe(MAJOR.impact);
   });
+
+  test('keeps apart the impacts of two accepts that share an id', () => {
+    const other = {
+      ...MAJOR,
+      finding: {...MAJOR.finding, summary: 'Z leaks.'},
+      impact: 'The handle stays open.',
+    };
+    const effects = publishedRecord({
+      accepted: [MAJOR, other],
+      verdict: 'clean',
+    });
+
+    expect(
+      recordedImpacts({effects, mainRoot: '/main', pr: 12}, HEAD)(other.finding)
+    ).toBe(other.impact);
+  });
 });
 
 describe('the parked run’s flow', () => {

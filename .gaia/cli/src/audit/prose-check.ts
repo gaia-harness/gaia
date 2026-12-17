@@ -180,11 +180,11 @@ const check = async (
     PROSE_SOURCE,
     parsed.data.findings.map(({criterion, file, fix, line, text}) => ({
       category: 'prose',
-      failure_scenario: `fix: ${fix}`,
+      failure_scenario: '',
       file,
       line,
       severity: 'Minor',
-      summary: `prose on a driver hunk (${criterion}): "${text}"`,
+      summary: `prose on a driver hunk (${criterion}): "${text}" Fix: ${fix}`,
     }))
   );
 
