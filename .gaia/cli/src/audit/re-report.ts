@@ -145,13 +145,60 @@ const keptForFix = (
 ): Pick<RecordFinding, 'failure_scenario' | 'notes'> =>
   readsEarlierNotes(context, finding) ? prior : {};
 
-// One reopened for another fix is settled afresh, so only one that keeps its
-// outcome keeps its question.
-const keptQuestion = (
-  {outcome, question}: RecordFinding,
-  finding: Finding
-): Pick<Finding, 'question'> =>
-  question === undefined || finding.outcome !== outcome ? {} : {question};
+/** The driver's line for a dispute in `notes` the requirements were silent on; undefined with none. */
+export const unrecordedQuestion = (
+  notes: readonly string[]
+): string | undefined =>
+  (
+    notes.some(
+      (note) =>
+        note.startsWith('dispute:') && note.includes('; brief: BRIEF-SILENT')
+    )
+  ) ?
+    'the fixer disputed it and no requirement question was recorded'
+  : undefined;
+
+/**
+ * The question a carried finding keeps: one reopened for another fix is settled
+ * afresh, so only one that keeps its outcome keeps it. A `recorded` one whose
+ * record holds none keeps the driver's line for its dispute instead; an open
+ * Critical or Major never does, since a question lists it under the open
+ * requirement questions.
+ */
+export const keptQuestion = (
+  {notes = [], outcome, question}: RecordFinding,
+  finding: Pick<Finding, 'outcome'>
+): Pick<Finding, 'question'> => {
+  if (finding.outcome !== outcome) return {};
+
+  const kept =
+    question ??
+    (outcome === 'recorded' ? unrecordedQuestion(notes) : undefined);
+
+  return kept === undefined ? {} : {question: kept};
+};
+
+/** What every flow that carries a record's finding into this run keeps of it. */
+export const carriedFields = (
+  prior: RecordFinding & {id: string}
+): Omit<Finding, 'category' | 'failureScenario' | 'notes' | 'outcome'> => ({
+  ...carriedDeferral(prior),
+  file: prior.file,
+  id: prior.id,
+  ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
+  // A record holds no security finding, so a mark this run's set adds is never
+  // the finding's own flag.
+  isFlaggedSecurity: false,
+  isSecurity: false,
+  ...(prior.sibling === true ? {isSibling: true} : {}),
+  ...(prior.line === undefined ? {} : {line: prior.line}),
+  // Every flow reads authorship at settleLeftovers, and the recorded line
+  // only names the right text at the head that raised it.
+  ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
+  severity: prior.severity,
+  source: prior.id.slice(0, prior.id.lastIndexOf('#')),
+  summary: prior.summary,
+});
 
 /** The notes this run added to a finding, after any it carried from an earlier run. */
 export const thisRunNotes = ({notes}: Finding): string[] =>
@@ -180,33 +227,22 @@ const adoptCarried = (
   tracked: TrackedIndex | undefined
 ): Finding | undefined => {
   const prior = carriedFindings(context).find(
-    (finding) => finding.id === entry.id
+    (finding): finding is RecordFinding & {id: string} =>
+      finding.id !== undefined && finding.id === entry.id
   );
 
-  if (prior?.id === undefined) return undefined;
+  if (prior === undefined) return undefined;
 
   const trackedFile = trackedPath(prior.file, tracked);
   const finding: Finding = {
+    ...carriedFields(prior),
     category: stringOrEmpty(entry.category) || 'defect',
-    ...carriedDeferral(prior),
     failureScenario: stringOrEmpty(entry.failure_scenario),
-    file: prior.file,
     ...(trackedFile === undefined ? {} : {trackedFile}),
-    id: prior.id,
-    isSecurity: false,
-    ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
-    ...(prior.sibling === true ? {isSibling: true} : {}),
-    ...(prior.line === undefined ? {} : {line: prior.line}),
     notes: [],
-    // Every flow reads authorship at settleLeftovers, and the recorded line
-    // only names the right text at the head that raised it.
-    ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
     // A settled outcome stays, and a finding parked unfixed stays open: only a
     // fixed one reopens as a fix that did not hold.
     outcome: prior.outcome ?? 'open',
-    severity: prior.severity,
-    source: prior.id.slice(0, prior.id.lastIndexOf('#')),
-    summary: prior.summary,
   };
   const kept = keptForFix(context, finding, prior);
 

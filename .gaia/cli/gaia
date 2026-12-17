@@ -30052,7 +30052,32 @@ var carriedDeferral = ({
 var CARRIED_NOTE = "carried from ";
 var carriedNotes = (prior, from) => [...prior.notes ?? [], `${CARRIED_NOTE}${from}`];
 var keptForFix = (context, finding, prior) => readsEarlierNotes(context, finding) ? prior : {};
-var keptQuestion = ({ outcome, question }, finding) => question === void 0 || finding.outcome !== outcome ? {} : { question };
+var unrecordedQuestion = (notes) => notes.some(
+  (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-SILENT")
+) ? "the fixer disputed it and no requirement question was recorded" : void 0;
+var keptQuestion = ({ notes = [], outcome, question }, finding) => {
+  if (finding.outcome !== outcome) return {};
+  const kept = question ?? (outcome === "recorded" ? unrecordedQuestion(notes) : void 0);
+  return kept === void 0 ? {} : { question: kept };
+};
+var carriedFields = (prior) => ({
+  ...carriedDeferral(prior),
+  file: prior.file,
+  id: prior.id,
+  ...prior.challenged === true ? { isCarriedChallenged: true } : {},
+  // A record holds no security finding, so a mark this run's set adds is never
+  // the finding's own flag.
+  isFlaggedSecurity: false,
+  isSecurity: false,
+  ...prior.sibling === true ? { isSibling: true } : {},
+  ...prior.line === void 0 ? {} : { line: prior.line },
+  // Every flow reads authorship at settleLeftovers, and the recorded line
+  // only names the right text at the head that raised it.
+  ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
+  severity: prior.severity,
+  source: prior.id.slice(0, prior.id.lastIndexOf("#")),
+  summary: prior.summary
+});
 var thisRunNotes = ({ notes }) => notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
 var settleDeferredAgain = (finding) => {
   finding.outcome = "open";
@@ -30062,31 +30087,19 @@ var settleDeferredAgain = (finding) => {
 var isRetriedMinor = (context, finding) => context.loop === void 0 ? isFixableMinor(context, finding) : !isCriticalOrMajor(finding) && context.loop.isUnacceptedAuthored(finding);
 var adoptCarried = (context, entry, tracked2) => {
   const prior = carriedFindings(context).find(
-    (finding2) => finding2.id === entry.id
+    (finding2) => finding2.id !== void 0 && finding2.id === entry.id
   );
-  if (prior?.id === void 0) return void 0;
+  if (prior === void 0) return void 0;
   const trackedFile = trackedPath(prior.file, tracked2);
   const finding = {
+    ...carriedFields(prior),
     category: stringOrEmpty(entry.category) || "defect",
-    ...carriedDeferral(prior),
     failureScenario: stringOrEmpty(entry.failure_scenario),
-    file: prior.file,
     ...trackedFile === void 0 ? {} : { trackedFile },
-    id: prior.id,
-    isSecurity: false,
-    ...prior.challenged === true ? { isCarriedChallenged: true } : {},
-    ...prior.sibling === true ? { isSibling: true } : {},
-    ...prior.line === void 0 ? {} : { line: prior.line },
     notes: [],
-    // Every flow reads authorship at settleLeftovers, and the recorded line
-    // only names the right text at the head that raised it.
-    ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
     // A settled outcome stays, and a finding parked unfixed stays open: only a
     // fixed one reopens as a fix that did not hold.
-    outcome: prior.outcome ?? "open",
-    severity: prior.severity,
-    source: prior.id.slice(0, prior.id.lastIndexOf("#")),
-    summary: prior.summary
+    outcome: prior.outcome ?? "open"
   };
   const kept = keptForFix(context, finding, prior);
   finding.failureScenario ||= kept.failure_scenario ?? "";
@@ -32653,6 +32666,25 @@ var tryReadEnforcementPaths = (context) => {
 };
 var readEnforcementPaths = (context) => tryReadEnforcementPaths(context) ?? [];
 var enforcementPromptList = (enforcementPaths, machineryRoot) => enforcementPaths.join(", ") || `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path33.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
+var PROTECTED_LIST_PATH = ".gaia/autonomy-protected-paths.json";
+var protectedPromptList = (context) => {
+  if (!context.isUnattendedAutonomy) return "";
+  const { exitCode, stdout } = context.effects.run(
+    "bash",
+    [
+      "-c",
+      '. "$1" && autonomy_protected_globs "$2"',
+      "protected-globs",
+      path33.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      context.machineryRoot
+    ],
+    { timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS }
+  );
+  const globs2 = stdout.split("\n").filter((line) => line !== "");
+  if (exitCode === 0 && globs2.length > 0) return globs2.join(", ");
+  logEvent(context, { exitCode, kind: "protected-globs-unread" });
+  return `every glob in ${path33.join(context.machineryRoot, PROTECTED_LIST_PATH)} (read it; a \`package\` glob applies under each package's folder)`;
+};
 var declinePastReach = (context, finding, reason) => {
   applyCannotFix(context, finding, { protectedPath: "", reason });
   if (isLoopAuthoredMinor(context, finding)) {
@@ -33432,7 +33464,9 @@ var checkDirection = async (context, finding) => {
     // check exists for, on every replay of one.
     model: "opus",
     prompt: readPrompt(context, PROMPT, {
+      APPROVED_FILE: context.approvedFile ?? "",
       BRIEF_FILE: context.briefFile,
+      DESIGN_CHOICES_FILE: context.designChoicesFile ?? "",
       DIRECTION: finding.direction ?? "",
       ENFORCEMENT_PATHS: enforcementPromptList(
         readEnforcementPaths(context),
@@ -33450,7 +33484,8 @@ var checkDirection = async (context, finding) => {
         void 0,
         2
       ),
-      FIXER_PROMPT_FILE: path37.join(prompts, "fixer.md")
+      FIXER_PROMPT_FILE: path37.join(prompts, "fixer.md"),
+      PROTECTED_PATHS: protectedPromptList(context)
     }),
     shape: "readOnly",
     step: freshStep(context, `${PROMPT}-${publicStem(context, finding)}`)
@@ -35714,9 +35749,7 @@ var unsettledQuestion = (finding) => {
   if (finding.challenger === "requirement-conflict") {
     return "the challenger found a requirement conflict and stated no question";
   }
-  return thisRunNotes(finding).some(
-    (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-SILENT")
-  ) ? "the fixer disputed it and no requirement question was recorded" : void 0;
+  return unrecordedQuestion(thisRunNotes(finding));
 };
 var parkOnStanding2 = (context) => {
   const protectedCriticals = context.state.findings.filter(isProtectedCritical);
@@ -36966,24 +36999,17 @@ var parkedRecord = (context) => {
   );
   return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
 };
-var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => ({
-  category: prior.category ?? "defect",
-  ...carriedDeferral(prior),
-  failureScenario: prior.failure_scenario ?? "",
-  file: prior.file,
-  id: prior.id,
-  isSecurity: false,
-  ...prior.challenged === true ? { isCarriedChallenged: true } : {},
-  ...prior.sibling === true ? { isSibling: true } : {},
-  ...prior.line === void 0 ? {} : { line: prior.line },
-  notes: carriedNotes(prior, from),
-  outcome: prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome,
-  ...prior.question === void 0 ? {} : { question: prior.question },
-  ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
-  severity: prior.severity,
-  source: prior.id.slice(0, prior.id.lastIndexOf("#")),
-  summary: prior.summary
-});
+var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => {
+  const outcome = prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome;
+  return {
+    ...carriedFields(prior),
+    category: prior.category ?? "defect",
+    failureScenario: prior.failure_scenario ?? "",
+    notes: carriedNotes(prior, from),
+    outcome,
+    ...keptQuestion(prior, { outcome })
+  };
+};
 var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
 var parkedRoute = (context) => parkedRecord(context)?.route;
 var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ?? []).filter(
@@ -37016,7 +37042,7 @@ var parkedStanding = (context) => {
   ];
 };
 var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
-var isTriedMinor = (finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || thisRunNotes(finding).some(
+var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
   (note) => isAbandonedFixNote(note) || isFixerNote(note)
 ));
 var isRaiseTaken = (context, { prior, raised }) => {
@@ -37024,7 +37050,7 @@ var isRaiseTaken = (context, { prior, raised }) => {
     return false;
   }
   if (context.loop !== void 0) return !isFixableMinor(context, prior);
-  return prior.outcome !== "deferred" && !isTriedMinor(prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
+  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
 };
 var foldOne = (context, { prior, raised }) => {
   const isDeferred = prior.outcome === "deferred";
@@ -37077,7 +37103,7 @@ var foldTriedMinors = (context, found) => {
   if (context.loop !== void 0) return found;
   const { state } = context;
   const tried = state.findings.filter(
-    (finding) => !found.includes(finding) && isTriedMinor(finding)
+    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
   );
   return found.filter(dropReRaised(context, found, tried));
 };
@@ -37868,13 +37894,16 @@ var runProseTier = async (context, steps = flowSteps) => {
   context.state.route = "default";
   context.state.routeReason = plan.reason;
   logEvent(context, { kind: "route", route: "default" });
-  await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
-  await proseCheck(flow, "prose", plan.ancestor);
-  context.state.reviewedHead = context.preAuditHead;
-  await ciPath(flow);
-  settleLeftovers(context);
-  settleStandingPriors(context, plan.priorFindings);
-  restoreLeftovers(context, plan.leftovers ?? []);
+  try {
+    await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
+    await proseCheck(flow, "prose", plan.ancestor);
+    context.state.reviewedHead = context.preAuditHead;
+    await ciPath(flow);
+    settleLeftovers(context);
+    settleStandingPriors(context, plan.priorFindings);
+  } finally {
+    restoreLeftovers(context, plan.leftovers ?? []);
+  }
 };
 
 // src/audit/run-route.ts
@@ -38850,14 +38879,20 @@ ${spans.join("\n\n")}
 `;
 };
 var oneLine2 = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
+var leadOf = (problem) => problem.slice(
+  0,
+  firstSentence(
+    problem.replaceAll(/"[^"]*"/g, (quoted2) => "_".repeat(quoted2.length))
+  ).length
+);
 var leadRowLines = ({
   head,
   isFolded,
   summary,
   tail
 }) => {
-  const lead = firstSentence(summary);
-  const sentence = /[!.?…]$/.test(lead) || lead === "" ? lead : `${lead}.`;
+  const lead = leadOf(summary);
+  const sentence = lead === "" ? "" : asSentenceEnd(lead);
   const separator = sentence === "" ? "" : " ";
   const row = `${head}${separator}${sentence}${tail}`;
   return isFolded ? [
@@ -38883,12 +38918,6 @@ var splitFix = (summary) => {
     problem: flat.slice(0, last.index).trim() || flat
   };
 };
-var leadOf = (problem) => problem.slice(
-  0,
-  firstSentence(
-    problem.replaceAll(/"[^"]*"/g, (quoted2) => "_".repeat(quoted2.length))
-  ).length
-);
 var leftRowLines = (row) => {
   const { fix, problem } = splitFix(row.summary);
   const lead = leadOf(problem);

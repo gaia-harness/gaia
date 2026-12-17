@@ -137,6 +137,15 @@ export const residueText = (
 const oneLine = (text: string): string =>
   defuseMarkup(text.replaceAll(/\s+/g, ' ')).trim();
 
+// The first sentence of `problem`, never broken inside a double-quoted span.
+const leadOf = (problem: string): string =>
+  problem.slice(
+    0,
+    firstSentence(
+      problem.replaceAll(/"[^"]*"/g, (quoted) => '_'.repeat(quoted.length))
+    ).length
+  );
+
 /**
  * A finding as list lines: `head`, the summary's first sentence and `tail`.
  * With `isFolded`, the whole summary folds in below the row, where the residue
@@ -154,9 +163,9 @@ export const leadRowLines = ({
   summary: string;
   tail: string;
 }): string[] => {
-  const lead = firstSentence(summary);
+  const lead = leadOf(summary);
   // A summary with no sentence end would run into the tail.
-  const sentence = /[!.?…]$/.test(lead) || lead === '' ? lead : `${lead}.`;
+  const sentence = lead === '' ? '' : asSentenceEnd(lead);
   const separator = sentence === '' ? '' : ' ';
   const row = `${head}${separator}${sentence}${tail}`;
 
@@ -204,15 +213,6 @@ const splitFix = (
     problem: flat.slice(0, last.index).trim() || flat,
   };
 };
-
-// The first sentence of `problem`, never broken inside a double-quoted span.
-const leadOf = (problem: string): string =>
-  problem.slice(
-    0,
-    firstSentence(
-      problem.replaceAll(/"[^"]*"/g, (quoted) => '_'.repeat(quoted.length))
-    ).length
-  );
 
 /** One row in the left-in-the-code list's shape, as given to `leftRowLines`. */
 export type LeftRow = {

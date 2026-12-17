@@ -500,6 +500,7 @@ describe("an accepted park's rerun in the full loop", () => {
         line: 3,
         notes: ['cannot_fix: needs a schema change'],
         outcome: 'recorded',
+        question: 'may the schema change?',
         severity: 'Minor',
         summary: 'left unfixed',
       },
@@ -507,6 +508,8 @@ describe("an accepted park's rerun in the full loop", () => {
 
     await runLoopStagesAfterAcceptedPark(run.context, run.steps);
 
+    // Reopened for this fix, so the earlier run's question is settled afresh.
+    expect(handed[0]?.question).toBeUndefined();
     expect(handed).toMatchObject([
       {
         category: 'robustness',

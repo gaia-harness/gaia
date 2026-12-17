@@ -5,8 +5,9 @@ import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {isFixableMinor, isLoopAuthoredMinor} from './minor-rubric.js';
 import {
-  carriedDeferral,
+  carriedFields,
   carriedNotes,
+  keptQuestion,
   settleDeferredAgain,
   thisRunNotes,
 } from './re-report.js';
@@ -77,30 +78,24 @@ const asFinding = (
   prior: RecordFinding & {id: string},
   isOutcomeKept: boolean,
   from = 'the parked run at this head'
-): Finding => ({
-  category: prior.category ?? 'defect',
-  ...carriedDeferral(prior),
-  failureScenario: prior.failure_scenario ?? '',
-  file: prior.file,
-  id: prior.id,
-  isSecurity: false,
-  ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
-  ...(prior.sibling === true ? {isSibling: true} : {}),
-  ...(prior.line === undefined ? {} : {line: prior.line}),
-  notes: carriedNotes(prior, from),
-  outcome:
+): Finding => {
+  const outcome =
     (
       prior.outcome === undefined ||
       (!isOutcomeKept && REFIXED.includes(prior.outcome))
     ) ?
       'open'
-    : prior.outcome,
-  ...(prior.question === undefined ? {} : {question: prior.question}),
-  ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
-  severity: prior.severity,
-  source: prior.id.slice(0, prior.id.lastIndexOf('#')),
-  summary: prior.summary,
-});
+    : prior.outcome;
+
+  return {
+    ...carriedFields(prior),
+    category: prior.category ?? 'defect',
+    failureScenario: prior.failure_scenario ?? '',
+    notes: carriedNotes(prior, from),
+    outcome,
+    ...keptQuestion(prior, {outcome}),
+  };
+};
 
 /** The leftovers no finding raised that the parked run at this head recorded. */
 export const parkedLeftovers = (
@@ -234,10 +229,15 @@ const isLineKept = (
 
 // Whether a fix already took it and left it: abandoned, declined or disputed by
 // its fixer in this run, or past its scope budget in this run or the one it is
-// carried from.
-const isTriedMinor = (finding: Finding): boolean =>
+// carried from. In an unattended run, also one whose repair needs a protected
+// path, which an attended fixer may edit.
+const isTriedMinor = (
+  {isUnattendedAutonomy}: FlowContext,
+  finding: Finding
+): boolean =>
   !isCriticalOrMajor(finding) &&
   (finding.outcome === 'scope-exceeded' ||
+    (finding.outcome === 'protected' && isUnattendedAutonomy) ||
     thisRunNotes(finding).some(
       (note) => isAbandonedFixNote(note) || isFixerNote(note)
     ));
@@ -257,7 +257,7 @@ const isRaiseTaken = (
 
   return (
     prior.outcome !== 'deferred' &&
-    !isTriedMinor(prior) &&
+    !isTriedMinor(context, prior) &&
     (prior.outcome !== 'open' || !isFixableMinor(context, prior))
   );
 };
@@ -390,7 +390,7 @@ export const foldTriedMinors = (
 
   const {state} = context;
   const tried = state.findings.filter(
-    (finding) => !found.includes(finding) && isTriedMinor(finding)
+    (finding) => !found.includes(finding) && isTriedMinor(context, finding)
   );
 
   return found.filter(dropReRaised(context, found, tried));

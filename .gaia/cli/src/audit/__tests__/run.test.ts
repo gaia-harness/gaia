@@ -578,6 +578,7 @@ describe('the specialist route', () => {
       ['abandoned', {notes}],
       ['declined', {notes: ['cannot_fix: too wide'], outcome: 'recorded'}],
       ['past its scope budget', {outcome: 'scope-exceeded'}],
+      ['declined on a protected path', {outcome: 'protected'}],
     ])('%s, is not fixed again and is listed once', async (_name, settled) => {
       const run = harness({
         prReview: [RAISED],
@@ -585,6 +586,7 @@ describe('the specialist route', () => {
       });
 
       run.context.isUnacceptedAuthored = () => true;
+      run.context.isUnattendedAutonomy = true;
       raise(run.context, 'first-review', [{...RAISED, ...settled}]);
       await runFlow(run.context, run.steps);
 

@@ -3,7 +3,8 @@ import {describe, expect, test} from 'vitest';
 import {renderComment} from '../comment.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {unacceptedAuthored} from '../minor-rubric.js';
+import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
+import {parkedStanding} from '../parked-minors.js';
 import {thisRunNotes} from '../re-report.js';
 import type {RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
@@ -13,7 +14,7 @@ import {isFixerNote} from '../state.js';
 import {RECORD} from './accept-heads-world.js';
 import {summary} from './comment-fixtures.js';
 import {fakeEffects, ok} from './fake-effects.js';
-import {finding, flowContext} from './fix-world.js';
+import {finding, flowContext, withOwnDiscardedTest} from './fix-world.js';
 import {BASE} from './park-accept-world.js';
 import {HEAD} from './publish-world.js';
 
@@ -49,9 +50,13 @@ const raisedAgain = (file = 'src/own.ts'): Finding =>
 const rerun = async (
   findings: readonly RecordFinding[],
   {
+    isUnattendedAutonomy = false,
     prReview = [],
     ...overrides
-  }: Partial<FlowSteps> & {prReview?: Finding[]} = {}
+  }: Partial<FlowSteps> & {
+    isUnattendedAutonomy?: boolean;
+    prReview?: Finding[];
+  } = {}
 ): Promise<{context: FlowContext; fixed: string[]}> => {
   const effects = fakeEffects({onRun: () => ok('')});
   const context = flowContext(
@@ -59,7 +64,7 @@ const rerun = async (
     async () => {
       throw new Error('no model call');
     },
-    {pr: 12, preAuditHead: HEAD}
+    {isUnattendedAutonomy, pr: 12, preAuditHead: HEAD}
   );
   const fixed: string[] = [];
 
@@ -181,6 +186,46 @@ describe('the rerun after a cut-short park’s accepts', () => {
       expect(context.state.leftovers).toEqual([]);
     }
   );
+
+  test.each([
+    ['unattended, keeps the carried one', true, []],
+    ['attended, fixes the raise', false, ['pr-review#1']],
+  ] as const)(
+    'a protected one on the own lines the PR review raises again: %s',
+    async (_name, isUnattendedAutonomy, expected) => {
+      const {context, fixed} = await rerun(
+        [{...STANDING, file: 'src/own.ts', outcome: 'protected'}],
+        {isUnattendedAutonomy, prReview: [raisedAgain()]}
+      );
+
+      expect(fixed).toEqual(expected);
+      expect(context.state.findings).toHaveLength(1);
+    }
+  );
+
+  test('says a kept one whose record holds a dispute and no question had none recorded', async () => {
+    const {context} = await rerun([
+      {...STANDING, notes: ['dispute: too costly; brief: BRIEF-SILENT']},
+    ]);
+
+    expect(comment(context)).toContain(
+      'Unsettled: the fixer disputed it and no requirement question was recorded.'
+    );
+  });
+
+  test("retries one its own fix's discarded test marks as security", async () => {
+    const {context} = await rerun([
+      {...STANDING, file: 'src/own.ts', outcome: 'open'},
+    ]);
+
+    context.state.findings = parkedStanding(context);
+
+    const findings = withOwnDiscardedTest(context.state);
+
+    expect(authoredOpenMinors(context, findings).map(({id}) => id)).toEqual([
+      'review#2',
+    ]);
+  });
 
   test('keeps a recorded Major the PR review raises again as a Minor', async () => {
     const {context, fixed} = await rerun(

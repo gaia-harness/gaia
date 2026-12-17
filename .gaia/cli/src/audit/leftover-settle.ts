@@ -14,7 +14,7 @@ import {
   parkOnAuthoredLeftStanding,
 } from './minor-rubric.js';
 import {AuditStop} from './model.js';
-import {thisRunNotes} from './re-report.js';
+import {thisRunNotes, unrecordedQuestion} from './re-report.js';
 import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import {LEFT_STANDING} from './review-scope.js';
@@ -122,8 +122,9 @@ export const acceptableStopping = (
 // question itself, or the driver's line when a requirement conflict or a
 // dispute the requirements were silent on gave none. A dispute the brief
 // answered (`BRIEF-REQUIRES` or `BRIEF-CONTRADICTS`) is not unsettled: the
-// requirements settled it. An earlier run's dispute is not read: its question
-// may have been recorded and dropped when the finding was reopened.
+// requirements settled it. An earlier run's dispute is not read: `keptQuestion`
+// already read it for a finding that keeps its outcome, and one reopened is
+// settled afresh.
 export const unsettledQuestion = (finding: Finding): string | undefined => {
   if (finding.question !== undefined) return finding.question;
 
@@ -131,14 +132,7 @@ export const unsettledQuestion = (finding: Finding): string | undefined => {
     return 'the challenger found a requirement conflict and stated no question';
   }
 
-  return (
-      thisRunNotes(finding).some(
-        (note) =>
-          note.startsWith('dispute:') && note.includes('; brief: BRIEF-SILENT')
-      )
-    ) ?
-      'the fixer disputed it and no requirement question was recorded'
-    : undefined;
+  return unrecordedQuestion(thisRunNotes(finding));
 };
 
 const parkOnStanding = (context: FlowContext): void => {

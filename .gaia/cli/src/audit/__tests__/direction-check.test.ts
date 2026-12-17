@@ -1,5 +1,6 @@
 /** The check of a judge's direction before a fixer follows it: the call itself, then each redirect path. */
 import {describe, expect, test} from 'vitest';
+import type {ProcessResult} from '../../util/run-process.js';
 import {applyChallengerReply} from '../challenge.js';
 import {VERDICT_TEXT_LIMIT} from '../citation.js';
 import {checkDirection} from '../direction-check.js';
@@ -9,7 +10,7 @@ import type {CallSpec} from '../model.js';
 import {fixAndHold} from '../run-repair.js';
 import type {Finding, FlowContext} from '../state.js';
 import {withPrompts} from './challenge-fixtures.js';
-import {fakeEffects} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
 import {AUDIT, finding, flowContext} from './fix-world.js';
 
 const directed = (overrides: Partial<Finding> = {}): Finding =>
@@ -21,14 +22,21 @@ const directed = (overrides: Partial<Finding> = {}): Finding =>
 
 const checking = (
   answer: Record<string, string>,
-  {hasPrompt = true, isOk = true} = {}
+  {
+    globs = ok(),
+    hasPrompt = true,
+    isOk = true,
+  }: {globs?: ProcessResult; hasPrompt?: boolean; isOk?: boolean} = {}
 ): {
   context: FlowContext;
   events: () => string;
   specs: Omit<CallSpec, 'deadlineSeconds'>[];
 } => {
   const specs: Omit<CallSpec, 'deadlineSeconds'>[] = [];
-  const effects = hasPrompt ? withPrompts(fakeEffects()) : fakeEffects();
+  const world = fakeEffects({
+    onRun: ({args}) => (args.includes('protected-globs') ? globs : ok()),
+  });
+  const effects = hasPrompt ? withPrompts(world) : world;
   const context = flowContext(effects, async (spec) => {
     specs.push(spec);
 
@@ -115,6 +123,48 @@ describe('the direction check', () => {
     await checkDirection(context, conflict);
 
     expect(specs[0]?.prompt).toContain(`"settled_conflict": "${verdict}"`);
+  });
+
+  test.each([
+    [
+      'holds the paths the fixer may not edit',
+      ok('.claude/hooks/**\n.gaia/audit/**\n'),
+      '.claude/hooks/**, .gaia/audit/**',
+    ],
+    [
+      'names the file of protected paths it could not read',
+      fail('no jq'),
+      '/machinery/.gaia/autonomy-protected-paths.json',
+    ],
+  ])('the check in an unattended run %s', async (_name, globs, barred) => {
+    const {context, specs} = checking({answer: 'consistent'}, {globs});
+
+    context.isUnattendedAutonomy = true;
+    await checkDirection(context, directed());
+
+    expect(specs[0]?.prompt).toContain(barred);
+  });
+
+  test('the check in an attended run, whose fixer may edit a protected path, holds none', async () => {
+    const {context, specs} = checking(
+      {answer: 'consistent'},
+      {globs: ok('.claude/hooks/**\n')}
+    );
+
+    await checkDirection(context, directed());
+
+    expect(specs[0]?.prompt).not.toContain('.claude/hooks/**');
+  });
+
+  test('tells the check the approved wording and the design choices the fixer is held to', async () => {
+    const {context, specs} = checking({answer: 'consistent'});
+
+    context.approvedFile = `${AUDIT}/approved.md`;
+    context.designChoicesFile = `${AUDIT}/design-choices.md`;
+    await checkDirection(context, directed());
+
+    expect(specs[0]?.prompt).toContain(`${AUDIT}/approved.md`);
+    expect(specs[0]?.prompt).toContain(`${AUDIT}/design-choices.md`);
   });
 
   test('a failed call goes ahead, whatever it returned, and is logged', async () => {

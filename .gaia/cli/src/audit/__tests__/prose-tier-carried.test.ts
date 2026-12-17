@@ -151,4 +151,43 @@ describe('the prose tier’s carried findings', () => {
     expect(context.state.leftovers).toEqual([unchecked, worthiness]);
     expect(comment).toContain('class=worthiness/fix path=src/b.test.ts line=4');
   });
+
+  test.each<[string, Partial<FlowSteps>]>([
+    [
+      'the final gate',
+      {
+        repairFinalGate: async () => {
+          throw new Error('stopped');
+        },
+      },
+    ],
+    [
+      'CI',
+      {
+        waitForCi: async () => {
+          throw new Error('stopped');
+        },
+      },
+    ],
+  ])(
+    'the leftovers no finding raised stay for the next record when %s stops the run',
+    async (_name, stopping) => {
+      const leftover = {
+        class: 'worthiness/fix',
+        line: 4,
+        path: 'src/b.test.ts',
+        summary: 'reads the label: asserts nothing',
+      };
+      const context = flowContext(fakeEffects(), async () => {
+        throw new Error('no model call');
+      });
+
+      context.state.tier = {...plan([]), leftovers: [leftover]};
+
+      await expect(
+        runProseTier(context, {...steps, ...stopping})
+      ).rejects.toThrow('stopped');
+      expect(context.state.leftovers).toEqual([leftover]);
+    }
+  );
 });

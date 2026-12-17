@@ -3,8 +3,8 @@ import {authoredLines} from '../authored-lines.js';
 import {applyChallengerReply} from '../challenge.js';
 import {deferredSection} from '../comment-deferred.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {settleLeftovers} from '../leftover-settle.js';
-import {unacceptedAuthored} from '../minor-rubric.js';
+import {settleLeftovers, unsettledQuestion} from '../leftover-settle.js';
+import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
 import {leftStandingTag} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
@@ -14,7 +14,11 @@ import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
-import {flowContext, finding as newFinding} from './fix-world.js';
+import {
+  flowContext,
+  finding as newFinding,
+  withOwnDiscardedTest,
+} from './fix-world.js';
 
 const RE_REPORT = {
   file: 'src/b.ts',
@@ -193,6 +197,40 @@ test('a carried recorded finding a review re-reports keeps its requirement quest
   expect(kept.state.findings[0]?.question).toBe(prior.question);
   expect(raised.state.findings[0]).toMatchObject({outcome: 'open'});
   expect(raised.state.findings[0]?.question).toBeUndefined();
+});
+
+test('a carried recorded finding whose record kept a dispute and no question says none was recorded, until a raise reopens it', () => {
+  const prior = {
+    notes: ['dispute: too costly; brief: BRIEF-SILENT'],
+    severity: 'Minor',
+  } as const;
+  const kept = carrying('recorded', {
+    prior: {...prior, notes: [...prior.notes]},
+  });
+  const raised = carrying('recorded', {
+    prior: {...prior, notes: [...prior.notes]},
+  });
+
+  reReportDeferredMinor(kept);
+  addFindings(raised, 'review', [{...RE_REPORT, severity: 'Critical'}]);
+
+  expect(kept.state.findings.map(unsettledQuestion)).toEqual([
+    'the fixer disputed it and no requirement question was recorded',
+  ]);
+  expect(raised.state.findings.map(unsettledQuestion)).toEqual([undefined]);
+});
+
+test("a carried Minor a review re-reports is retried when its own fix's discarded test marks it as security", () => {
+  const context = carrying('open', {prior: {severity: 'Minor'}});
+
+  context.isUnacceptedAuthored = () => true;
+  reReportDeferredMinor(context);
+
+  const findings = withOwnDiscardedTest(context.state);
+
+  expect(authoredOpenMinors(context, findings).map(({id}) => id)).toEqual([
+    'review#4',
+  ]);
 });
 
 test('a carried deferred Minor a review re-reports is settled again in the full loop', () => {

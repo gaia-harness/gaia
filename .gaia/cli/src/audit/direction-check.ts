@@ -6,7 +6,11 @@
 import {z} from 'zod';
 import path from 'node:path';
 import {freshStep, publicName, publicStem} from './challenge.js';
-import {enforcementPromptList, readEnforcementPaths} from './fix-routing.js';
+import {
+  enforcementPromptList,
+  protectedPromptList,
+  readEnforcementPaths,
+} from './fix-routing.js';
 import {readPrompt} from './model.js';
 import {oneLine} from './requirement-quotes.js';
 import type {Finding, FlowContext} from './state.js';
@@ -105,7 +109,9 @@ export const checkDirection = async (
     // check exists for, on every replay of one.
     model: 'opus',
     prompt: readPrompt(context, PROMPT, {
+      APPROVED_FILE: context.approvedFile ?? '',
       BRIEF_FILE: context.briefFile,
+      DESIGN_CHOICES_FILE: context.designChoicesFile ?? '',
       DIRECTION: finding.direction ?? '',
       ENFORCEMENT_PATHS: enforcementPromptList(
         readEnforcementPaths(context),
@@ -124,6 +130,7 @@ export const checkDirection = async (
         2
       ),
       FIXER_PROMPT_FILE: path.join(prompts, 'fixer.md'),
+      PROTECTED_PATHS: protectedPromptList(context),
     }),
     shape: 'readOnly',
     step: freshStep(context, `${PROMPT}-${publicStem(context, finding)}`),

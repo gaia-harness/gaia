@@ -84,11 +84,15 @@ export const runProseTier = async (
   context.state.routeReason = plan.reason;
   logEvent(context, {kind: 'route', route: 'default'});
 
-  await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
-  await proseCheck(flow, 'prose', plan.ancestor);
-  context.state.reviewedHead = context.preAuditHead;
-  await ciPath(flow);
-  settleLeftovers(context);
-  settleStandingPriors(context, plan.priorFindings);
-  restoreLeftovers(context, plan.leftovers ?? []);
+  try {
+    await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
+    await proseCheck(flow, 'prose', plan.ancestor);
+    context.state.reviewedHead = context.preAuditHead;
+    await ciPath(flow);
+    settleLeftovers(context);
+    settleStandingPriors(context, plan.priorFindings);
+  } finally {
+    // A stopped run's record feeds the next run, so it keeps them too.
+    restoreLeftovers(context, plan.leftovers ?? []);
+  }
 };
