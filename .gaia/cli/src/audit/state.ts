@@ -133,6 +133,8 @@ export type Finding = {
   summary: string;
   /** The tracked file `file` names, when one matches (`trackedPath`). */
   trackedFile?: string;
+  /** The `unsettled` line a carried finding's record kept. */
+  unsettled?: string;
 };
 
 /** One leftover the audit recorded and did not fix, for `/gaia-residue`. */

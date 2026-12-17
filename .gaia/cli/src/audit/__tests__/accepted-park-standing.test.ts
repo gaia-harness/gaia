@@ -203,10 +203,10 @@ describe('the rerun after a cut-short park’s accepts', () => {
     }
   );
 
-  test("shows a kept one's recorded question, and none for a dispute its record only notes", async () => {
+  test("shows a kept one's unsettled line, and none for a dispute its record only notes", async () => {
     const notes = ['dispute: too costly; brief: BRIEF-SILENT'];
     const {context} = await rerun([
-      {...STANDING, notes, question: 'no question was recorded'},
+      {...STANDING, notes, unsettled: 'no question was recorded'},
     ]);
     const {context: superseded} = await rerun([{...STANDING, notes}]);
 

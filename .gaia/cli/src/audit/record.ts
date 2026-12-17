@@ -59,6 +59,8 @@ const recordFindingSchema = z.strictObject({
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: z.boolean().optional(),
   summary: z.string(),
+  /** The driver's line on a `recorded` finding left unsettled with no `question`; kept apart because the comment lists a `question` as one somebody must answer. */
+  unsettled: z.string().optional(),
 });
 
 export type RecordFinding = z.infer<typeof recordFindingSchema>;

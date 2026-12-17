@@ -73,9 +73,10 @@ export const redirectFinding = (finding: Finding, approach: string): void => {
 const settledConflict = (finding: Finding): string | undefined =>
   finding.isJudgeRedirected === true ? finding.challengerText : undefined;
 
-// The check's park offers nothing to accept, so it is given no limit whose own
-// handling ends better: a Minor refused over one is deferred or offered for an
-// accept, and a Critical refused over a protected path can be named for one.
+// The check's park offers nothing to accept, so two limits are left out where
+// the fixer's own refusal ends better: a Minor refused over either is deferred
+// or offered for an accept, and a Critical refused over a protected path can be
+// named for one.
 const limits = (
   context: FlowContext,
   {severity}: Finding

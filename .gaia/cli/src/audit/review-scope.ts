@@ -258,32 +258,34 @@ export const writeWholeRangeScope = (
   isWholeRange: true,
 });
 
-const toRecordFinding = (finding: Finding): RecordFinding => {
-  const {
-    category,
-    deferral,
-    failureScenario,
-    file,
-    id,
-    isCarriedChallenged,
-    isChallenged,
-    isSibling,
-    line,
-    notes,
-    outcome,
-    question,
-    raisedAt,
-    severity,
-    source,
-    summary,
-  } = finding;
+const toRecordFinding = ({
+  category,
+  challenger,
+  deferral,
+  failureScenario,
+  file,
+  id,
+  isCarriedChallenged,
+  isChallenged,
+  isSibling,
+  line,
+  notes,
+  outcome,
+  question,
+  raisedAt,
+  severity,
+  source,
+  summary,
+  unsettled,
+}: Finding): RecordFinding => {
   const fixerNotes = notes.filter(isFixerNote);
   // Once carried, a dispute a later reopening replaced reads the same as one
-  // still unsettled, so the record says which it is. Any other outcome takes no
-  // driver's line: on an open Critical or Major it would list the finding under
-  // the open requirement questions.
-  const recordedQuestion =
-    outcome === 'recorded' ? unsettledQuestion(finding) : question;
+  // still unsettled, so the record says which it is. Only a recorded finding
+  // keeps the line: any other is settled afresh.
+  const recordedLine =
+    question === undefined && outcome === 'recorded' ?
+      unsettledQuestion({challenger, notes, unsettled})
+    : undefined;
 
   return {
     category,
@@ -299,11 +301,12 @@ const toRecordFinding = (finding: Finding): RecordFinding => {
     ...(line === undefined ? {} : {line}),
     ...(fixerNotes.length === 0 ? {} : {notes: fixerNotes}),
     outcome,
-    ...(recordedQuestion === undefined ? {} : {question: recordedQuestion}),
+    ...(question === undefined ? {} : {question}),
     ...(raisedAt === undefined ? {} : {raised_at: raisedAt}),
     severity,
     ...(isSibling === true || source === 'sibling' ? {sibling: true} : {}),
     summary,
+    ...(recordedLine === undefined ? {} : {unsettled: recordedLine}),
   };
 };
 

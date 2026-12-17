@@ -19,9 +19,9 @@ export const thisRunNotes = ({notes}: Pick<Finding, 'notes'>): string[] =>
 // dispute the requirements were silent on gave none. A dispute the brief
 // answered (`BRIEF-REQUIRES` or `BRIEF-CONTRADICTS`) is not unsettled: the
 // requirements settled it. An earlier run's dispute is not read: its record
-// kept the question if it was still unsettled then.
+// kept the line if it was still unsettled then.
 export const unsettledQuestion = (
-  finding: Pick<Finding, 'challenger' | 'notes' | 'question'>
+  finding: Pick<Finding, 'challenger' | 'notes' | 'question' | 'unsettled'>
 ): string | undefined => {
   if (finding.question !== undefined) return finding.question;
 
@@ -36,5 +36,5 @@ export const unsettledQuestion = (
       )
     ) ?
       'the fixer disputed it and no requirement question was recorded'
-    : undefined;
+    : finding.unsettled;
 };

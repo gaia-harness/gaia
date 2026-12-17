@@ -139,14 +139,20 @@ const keptForFix = (
   readsEarlierNotes(context, finding) ? prior : {};
 
 /**
- * The question a carried finding keeps: one reopened for another fix is settled
- * afresh, so only one that keeps its outcome keeps it.
+ * The question a carried finding keeps, or the driver's line for a missing one:
+ * one reopened for another fix is settled afresh, so only one that keeps its
+ * outcome keeps it.
  */
 export const keptQuestion = (
-  {outcome, question}: RecordFinding,
+  {outcome, question, unsettled}: RecordFinding,
   finding: Pick<Finding, 'outcome'>
-): Pick<Finding, 'question'> =>
-  question === undefined || finding.outcome !== outcome ? {} : {question};
+): Pick<Finding, 'question' | 'unsettled'> =>
+  finding.outcome === outcome ?
+    {
+      ...(question === undefined ? {} : {question}),
+      ...(unsettled === undefined ? {} : {unsettled}),
+    }
+  : {};
 
 /** What every flow that carries a record's finding into this run keeps of it. */
 export const carriedFields = (
@@ -342,6 +348,7 @@ export const absorbReReport = (
       delete original.isChallenged;
       delete original.question;
       delete original.refutation;
+      delete original.unsettled;
     }
   }
 

@@ -1,6 +1,10 @@
 import {expect, test} from 'vitest';
 import {authoredLines} from '../authored-lines.js';
 import {applyChallengerReply} from '../challenge.js';
+import {
+  blockingQuestionsSection,
+  hasSecurityQuestion,
+} from '../comment-attention.js';
 import {deferredSection} from '../comment-deferred.js';
 import {unsettledQuestion} from '../finding-notes.js';
 import type {FlowSteps} from '../flow-steps.js';
@@ -13,6 +17,7 @@ import {heldRunFindings, recheckFindings} from '../review-scope.js';
 import {addFindings, runReview} from '../review.js';
 import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
+import {summary as auditSummary} from './comment-fixtures.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
@@ -222,6 +227,56 @@ test('a finding recorded on an unsettled dispute keeps its missing question when
     'the fixer disputed it and no requirement question was recorded',
   ]);
   expect(raised.state.findings.map(unsettledQuestion)).toEqual([undefined]);
+});
+
+// A finding recorded on a dispute with no question, carried into this run by a
+// review's re-report.
+const carriedDispute = (severity: Finding['severity']): Finding => {
+  const [prior] = heldRunFindings([
+    newFinding({
+      file: RE_REPORT.file,
+      id: 'review#4',
+      notes: [DISPUTE],
+      outcome: 'recorded',
+      severity,
+    }),
+  ]);
+  const context = carrying('recorded', {prior});
+
+  reReportDeferredMinor(context);
+
+  const [carried] = context.state.findings;
+
+  if (carried === undefined) throw new Error('nothing was carried');
+
+  return carried;
+};
+
+test('a carried dispute no question was recorded for is no security question once its file is marked', () => {
+  const marked = {...carriedDispute('Minor'), isSecurity: true};
+
+  expect(hasSecurityQuestion(auditSummary({findings: [marked]}))).toBe(false);
+});
+
+test('a carried dispute no question was recorded for is no open requirement question when the run parks on it', () => {
+  const stopping = carriedDispute('Major');
+
+  expect(
+    blockingQuestionsSection(
+      auditSummary({findings: [stopping], stoppingFindings: [stopping]})
+    )
+  ).toEqual([]);
+});
+
+test('a dispute no question was recorded for still says so after a second carry', () => {
+  const [again] = heldRunFindings([carriedDispute('Minor')]);
+  const context = carrying('recorded', {prior: again});
+
+  reReportDeferredMinor(context);
+
+  expect(context.state.findings.map(unsettledQuestion)).toEqual([
+    'the fixer disputed it and no requirement question was recorded',
+  ]);
 });
 
 test("a carried Minor a review re-reports is retried when its own fix's discarded test marks it as security", () => {
@@ -489,8 +544,8 @@ test('a deferred finding a narrow run carries without re-reporting keeps its row
 test.each<[string, Partial<Finding>, string | undefined]>([
   [
     "keeps a recorded finding's question",
-    {question: 'may old records be dropped?'},
-    'may old records be dropped?',
+    {notes: [DISPUTE], question: 'may old records be dropped?'},
+    undefined,
   ],
   [
     "says a dispute in this run's notes had no question recorded",
@@ -512,12 +567,14 @@ test.each<[string, Partial<Finding>, string | undefined]>([
     {notes: [DISPUTE], outcome: 'open'},
     undefined,
   ],
-])('the record %s', (_name, fields, question) => {
+])('the record %s', (_name, fields, line) => {
   const [record] = heldRunFindings([
     newFinding({outcome: 'recorded', ...fields}),
   ]);
 
-  expect(record?.question).toBe(question);
+  // Only a question somebody asked is kept as one.
+  expect(record?.question).toBe(fields.question);
+  expect(record?.unsettled).toBe(line);
 });
 
 test('a carried finding whose record holds a superseded dispute shows none as unsettled', () => {

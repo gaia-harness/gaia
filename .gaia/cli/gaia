@@ -27701,7 +27701,9 @@ var recordFindingSchema = external_exports.strictObject({
   severity: external_exports.literal(severities),
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: external_exports.boolean().optional(),
-  summary: external_exports.string()
+  summary: external_exports.string(),
+  /** The driver's line on a `recorded` finding left unsettled with no `question`; kept apart because the comment lists a `question` as one somebody must answer. */
+  unsettled: external_exports.string().optional()
 });
 var recordLeftoverSchema = external_exports.strictObject({
   class: external_exports.string(),
@@ -29744,7 +29746,7 @@ var unsettledQuestion = (finding) => {
   }
   return thisRunNotes(finding).some(
     (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-SILENT")
-  ) ? "the fixer disputed it and no requirement question was recorded" : void 0;
+  ) ? "the fixer disputed it and no requirement question was recorded" : finding.unsettled;
 };
 
 // src/audit/review-scope.ts
@@ -29880,27 +29882,28 @@ var writeWholeRangeScope = (context, {
   }),
   isWholeRange: true
 });
-var toRecordFinding = (finding) => {
-  const {
-    category,
-    deferral,
-    failureScenario,
-    file: file2,
-    id,
-    isCarriedChallenged,
-    isChallenged,
-    isSibling,
-    line,
-    notes,
-    outcome,
-    question,
-    raisedAt,
-    severity,
-    source,
-    summary
-  } = finding;
+var toRecordFinding = ({
+  category,
+  challenger,
+  deferral,
+  failureScenario,
+  file: file2,
+  id,
+  isCarriedChallenged,
+  isChallenged,
+  isSibling,
+  line,
+  notes,
+  outcome,
+  question,
+  raisedAt,
+  severity,
+  source,
+  summary,
+  unsettled
+}) => {
   const fixerNotes = notes.filter(isFixerNote);
-  const recordedQuestion = outcome === "recorded" ? unsettledQuestion(finding) : question;
+  const recordedLine = question === void 0 && outcome === "recorded" ? unsettledQuestion({ challenger, notes, unsettled }) : void 0;
   return {
     category,
     ...isChallenged !== true && isCarriedChallenged !== true ? {} : { challenged: true },
@@ -29911,11 +29914,12 @@ var toRecordFinding = (finding) => {
     ...line === void 0 ? {} : { line },
     ...fixerNotes.length === 0 ? {} : { notes: fixerNotes },
     outcome,
-    ...recordedQuestion === void 0 ? {} : { question: recordedQuestion },
+    ...question === void 0 ? {} : { question },
     ...raisedAt === void 0 ? {} : { raised_at: raisedAt },
     severity,
     ...isSibling === true || source === "sibling" ? { sibling: true } : {},
-    summary
+    summary,
+    ...recordedLine === void 0 ? {} : { unsettled: recordedLine }
   };
 };
 var isRecheckable = (finding) => !finding.isSecurity && (finding.outcome === "open" || finding.outcome === "fixed");
@@ -30066,7 +30070,10 @@ var carriedDeferral = ({
   }
 };
 var keptForFix = (context, finding, prior) => readsEarlierNotes(context, finding) ? prior : {};
-var keptQuestion = ({ outcome, question }, finding) => question === void 0 || finding.outcome !== outcome ? {} : { question };
+var keptQuestion = ({ outcome, question, unsettled }, finding) => finding.outcome === outcome ? {
+  ...question === void 0 ? {} : { question },
+  ...unsettled === void 0 ? {} : { unsettled }
+} : {};
 var carriedFields = (prior) => ({
   ...carriedDeferral(prior),
   file: prior.file,
@@ -30163,6 +30170,7 @@ var absorbReReport = (context, entry, tracked2) => {
       delete original.isChallenged;
       delete original.question;
       delete original.refutation;
+      delete original.unsettled;
     }
   }
   takeFlags(original, entry);
