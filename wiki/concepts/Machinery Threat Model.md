@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-17
 tags: [concept, security, audit, claude]
 ---
 
@@ -49,7 +49,7 @@ The adopter's application code, anything the adopter's users reach, keeps the fu
 
 ## The test
 
-A security or fail-open finding on machinery names a plausible path to the failure through Claude's mistakes, its common workaround forms or the environment. A finding that cannot name one is out of model and is dropped. The audit's review, its challenger, its judges and the security test writer apply this test.
+A security or fail-open finding on machinery names a plausible path to the failure through Claude's mistakes, its common workaround forms or the environment. A finding that cannot name one is out of model and is dropped. The pre-audit self-review, the audit's review, its challenger, its judges and the security test writer apply this test.
 
 <!-- gaia:maintainer-only:start -->
 In GAIA's repository the harness triage threshold applies it too.
