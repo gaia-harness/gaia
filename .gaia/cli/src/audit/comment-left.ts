@@ -90,10 +90,10 @@ const severityRank = (accept: Acceptance): number =>
 
 // The accepts that may still stand in the code: every head's that settles
 // (`settlingAccepts`), plus one whose cited file changed since its head when
-// this run refuted the same defect, since the refutation may rest on the accept, less one whose defect
-// this run fixed. A defect accepted on more than one head keeps its most
-// severe accept, so it shows once. A summary that carries neither set has only
-// this head's `accepted`.
+// this run refuted the same defect, since the refutation may rest on the
+// accept, less one whose defect this run fixed. A defect accepted on more than
+// one head keeps its most severe accept, so it shows once. A summary that
+// carries neither set has only this head's `accepted`.
 const standingAccepts = (summary: AuditSummary): Acceptance[] => {
   const standing = [
     ...(summary.everyAccept === undefined && summary.headAccepts === undefined ?
