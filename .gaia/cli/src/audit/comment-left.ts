@@ -129,12 +129,16 @@ const isListedDescription = (
 ): boolean =>
   summary.verdict === 'clean' &&
   descriptionFindings(summary, carriedFindings(summary)).some(
-    // The same defect at any severity, or one a review raised under the
-    // accept's echoed key with a new summary.
+    // The same defect at any severity, or one this run's accept settled under
+    // its echoed key, which `Settled by an earlier accept` pairs with the
+    // accepted summary. Any other key match keeps the kept row, so a key
+    // echoed on the wrong defect is still seen.
     (finding) =>
       finding.file === accept.finding.file &&
       (finding.summary === accept.finding.summary ||
-        finding.id === acceptKey(accept))
+        ('echoedAccept' in finding &&
+          finding.echoedAccept !== undefined &&
+          finding.id === acceptKey(accept)))
   );
 
 const keptRows = (summary: AuditSummary): LeftRow[] => [

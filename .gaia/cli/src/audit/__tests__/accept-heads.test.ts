@@ -230,6 +230,7 @@ describe('a clean run’s finding on the pull request description', () => {
       [accepted],
       [
         finding({
+          echoedAccept: 'The body claims X.',
           file: 'PR body',
           id: acceptKey(accepted) ?? '',
           outcome: 'scope-exceeded',
@@ -272,7 +273,7 @@ describe('a clean run’s finding on the pull request description', () => {
     expect(comment).not.toContain('Kept by decision');
   });
 
-  test('one a narrow run carried under the accept’s echoed key is listed once', () => {
+  test('one a narrow run carried under the accept’s echoed key keeps the kept row', () => {
     const accepted: Acceptance = {
       finding: {
         file: 'PR body',
@@ -311,7 +312,7 @@ describe('a clean run’s finding on the pull request description', () => {
     );
 
     expect(comment).toContain('The body still claims X.');
-    expect(comment).not.toContain('Kept by decision');
+    expect(comment).toContain('The body claims X. Kept by decision');
   });
 
   test('one a person accepted that this run did not raise keeps its kept row', () => {

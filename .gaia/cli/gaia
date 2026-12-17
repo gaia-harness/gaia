@@ -38898,9 +38898,11 @@ ${accept2.finding.summary}`;
   return [...byDefect.values()];
 };
 var isListedDescription = (summary, accept2) => summary.verdict === "clean" && descriptionFindings(summary, carriedFindings2(summary)).some(
-  // The same defect at any severity, or one a review raised under the
-  // accept's echoed key with a new summary.
-  (finding) => finding.file === accept2.finding.file && (finding.summary === accept2.finding.summary || finding.id === acceptKey(accept2))
+  // The same defect at any severity, or one this run's accept settled under
+  // its echoed key, which `Settled by an earlier accept` pairs with the
+  // accepted summary. Any other key match keeps the kept row, so a key
+  // echoed on the wrong defect is still seen.
+  (finding) => finding.file === accept2.finding.file && (finding.summary === accept2.finding.summary || "echoedAccept" in finding && finding.echoedAccept !== void 0 && finding.id === acceptKey(accept2))
 );
 var keptRows = (summary) => [
   ...summary.leftovers.filter((entry) => !isTriagedTag(entry.tag)).map(leftoverRow),
