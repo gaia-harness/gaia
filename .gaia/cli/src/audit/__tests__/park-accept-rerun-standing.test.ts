@@ -31,17 +31,17 @@ const LEFTOVER = {
   summary: 'a test that asserts nothing',
 };
 
-// The record of a park that ran every stage, with `findings` added, and the
-// rerun that accepting the whole park ends. `interrupted` is what a run between
-// the two held when it was interrupted.
+// The record of a park that ran every stage, with `findings` added and
+// `leftovers` set, and the rerun that accepting the whole park ends.
+// `interrupted` is what each run between the two held when it was interrupted.
 const rerunOnAccepts = async (
   findings: readonly RecordFinding[],
   route = 'default',
   {
-    interrupted,
+    interrupted = [],
     leftovers = [],
   }: {
-    interrupted?: Partial<AuditSummary>;
+    interrupted?: readonly Partial<AuditSummary>[];
     leftovers?: (typeof LEFTOVER)[];
   } = {}
 ): Promise<AuditState> => {
@@ -61,10 +61,10 @@ const rerunOnAccepts = async (
     })
   );
 
-  if (interrupted !== undefined) {
+  for (const held of interrupted) {
     publishVerdict(
       contextFor(effects),
-      runSummary({reason: 'rate limit', verdict: 'interrupted', ...interrupted})
+      runSummary({reason: 'rate limit', verdict: 'interrupted', ...held})
     );
   }
 
@@ -194,9 +194,10 @@ describe('a run interrupted between the park and its accepts leaves the rerun wh
 
   // Every interruption, a signal or a rate-limited call, publishes what the run
   // held then: nothing until its stages start, then what they left so far.
-  test.each<[string, Partial<AuditSummary>]>([
+  test.each<[string, ...Partial<AuditSummary>[]]>([
     ['before its brief is built', {}],
     ['in its stages', {findings: [finding({id: 'review#5', outcome: 'open'})]}],
+    ['twice', {}, {findings: [finding({id: 'review#5', outcome: 'open'})]}],
     [
       'after its PR review replaced the description findings',
       {
@@ -209,10 +210,10 @@ describe('a run interrupted between the park and its accepts leaves the rerun wh
         ],
       },
     ],
-  ])('%s', async (_name, held) => {
+  ])('%s', async (_name, ...interrupted) => {
     for (const route of ['default', 'loop']) {
       const state = await rerunOnAccepts(standing, route, {
-        interrupted: held,
+        interrupted,
         leftovers: [LEFTOVER],
       });
 
@@ -226,13 +227,33 @@ describe('a run interrupted between the park and its accepts leaves the rerun wh
     }
   });
 
-  test('a clean record is still replaced', () => {
-    const effects = published({verdict: 'clean'});
+  // Its own verdict refuses an accept of the older park, and its own findings
+  // keep a later run from narrowing past them.
+  test.each([
+    ['a parked', parked, true],
+    ['a clean', {verdict: 'clean'}, false],
+  ] as const)(
+    'its own verdict and findings replace %s record',
+    (_name, earlier, isParkKept) => {
+      const effects = published(earlier);
 
-    publishVerdict(contextFor(effects), runSummary({verdict: 'interrupted'}));
+      publishVerdict(
+        contextFor(effects),
+        runSummary({
+          findings: [finding({id: 'review#7', severity: 'Critical'})],
+          verdict: 'interrupted',
+        })
+      );
 
-    expect(
-      JSON.parse(effects.files.get(`${RECORDS}/record-${HEAD}.json`) ?? '{}')
-    ).toMatchObject({verdict: 'interrupted'});
-  });
+      const record = JSON.parse(
+        effects.files.get(`${RECORDS}/record-${HEAD}.json`) ?? '{}'
+      ) as Record<string, unknown>;
+
+      expect(record).toMatchObject({
+        findings: [{id: 'review#7', severity: 'Critical'}],
+        verdict: 'interrupted',
+      });
+      expect('park' in record).toBe(isParkKept);
+    }
+  );
 });

@@ -114,6 +114,19 @@ export const auditRecordSchema = z.strictObject({
   head: sha,
   /** The run's leftovers no finding raised; older records carry none. */
   leftovers: z.array(recordLeftoverSchema).optional(),
+  /**
+   * On an interrupted run's record, what the park it replaced left standing.
+   * That park's accepts may still end it, and their rerun reads this in place
+   * of the interrupted run's own fields. A later run never narrows past these
+   * findings either.
+   */
+  park: z
+    .strictObject({
+      findings: z.array(recordFindingSchema).optional(),
+      leftovers: z.array(recordLeftoverSchema).optional(),
+      route: z.literal(recordRoutes),
+    })
+    .optional(),
   pr: z.number().int().positive(),
   /** A PR review covered the pull request up to `pr_reviewed_head`. */
   pr_reviewed: z.boolean().optional(),

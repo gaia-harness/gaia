@@ -101,8 +101,8 @@ const foldOne = (
 
 // Whether `raised` raises `entry` again: the same file, line and summary, the
 // line counted in text unchanged between the two raises. Never a security one,
-// since `entry` is not security, except outside the full loop one that only the
-// test `entry`'s own fix discarded makes so.
+// except outside the full loop, where a raise still counts when only the test
+// `entry`'s own fix discarded makes it security.
 const isSameDefect = (
   context: FlowContext,
   entry: Finding,

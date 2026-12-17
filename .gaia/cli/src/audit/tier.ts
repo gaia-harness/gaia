@@ -246,7 +246,7 @@ const whySeedUnusable = (
     records.some(
       (record) =>
         record.written_at.localeCompare(seed.written_at) > 0 &&
-        (record.findings ?? []).some(
+        [...(record.findings ?? []), ...(record.park?.findings ?? [])].some(
           (finding) => !seen.has(findingKey(finding))
         )
     )

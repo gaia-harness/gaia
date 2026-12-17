@@ -27740,6 +27740,17 @@ var auditRecordSchema = external_exports.strictObject({
   head: sha,
   /** The run's leftovers no finding raised; older records carry none. */
   leftovers: external_exports.array(recordLeftoverSchema).optional(),
+  /**
+   * On an interrupted run's record, what the park it replaced left standing.
+   * That park's accepts may still end it, and their rerun reads this in place
+   * of the interrupted run's own fields. A later run never narrows past these
+   * findings either.
+   */
+  park: external_exports.strictObject({
+    findings: external_exports.array(recordFindingSchema).optional(),
+    leftovers: external_exports.array(recordLeftoverSchema).optional(),
+    route: external_exports.literal(recordRoutes)
+  }).optional(),
   pr: external_exports.number().int().positive(),
   /** A PR review covered the pull request up to `pr_reviewed_head`. */
   pr_reviewed: external_exports.boolean().optional(),
@@ -28894,7 +28905,7 @@ var recordedImpacts = (context, head) => {
   const record2 = parsed.success && parsed.data.pr === context.pr ? parsed.data : void 0;
   return ({ file: file2, id, summary }) => {
     const isSame = (entry) => entry.id === id && entry.file === file2 && entry.summary === summary;
-    const scenario = (record2?.findings?.find(isSame) ?? record2?.accepted?.find(isSame))?.failure_scenario;
+    const scenario = (record2?.findings?.find(isSame) ?? record2?.park?.findings?.find(isSame) ?? record2?.accepted?.find(isSame))?.failure_scenario;
     return scenario === "" ? void 0 : scenario;
   };
 };
@@ -32041,7 +32052,7 @@ var SEEDS_BY_RUN_ROUTE = {
 var whySeedUnusable = (seed, { records, route }) => {
   const seen = new Set((seed.findings ?? []).map(findingKey));
   if (records.some(
-    (record2) => record2.written_at.localeCompare(seed.written_at) > 0 && (record2.findings ?? []).some(
+    (record2) => record2.written_at.localeCompare(seed.written_at) > 0 && [...record2.findings ?? [], ...record2.park?.findings ?? []].some(
       (finding) => !seen.has(findingKey(finding))
     )
   )) {
@@ -36641,7 +36652,7 @@ import path54 from "node:path";
 var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
 var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
 var REFIXED = ["open", "polish", "recorded"];
-var parkedRecord = (context) => {
+var recordAtHead = (context) => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
@@ -36653,6 +36664,18 @@ var parkedRecord = (context) => {
     )
   );
   return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
+};
+var parkedRecord = (context) => {
+  const record2 = recordAtHead(context);
+  return record2?.park ?? record2;
+};
+var replacedPark = (context) => {
+  const record2 = recordAtHead(context);
+  if (record2?.verdict !== "parked") {
+    return record2?.park === void 0 ? {} : { park: record2.park };
+  }
+  const { findings, leftovers, route } = record2;
+  return { park: { findings, leftovers, route } };
 };
 var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => {
   const outcome = prior.outcome === void 0 || !isOutcomeKept && REFIXED.includes(prior.outcome) ? "open" : prior.outcome;
@@ -40197,14 +40220,6 @@ var writeRecord = (effects, mainRoot, record2) => {
 `);
   return file2;
 };
-var isParkStanding = ({ effects, mainRoot, pr }, { head, verdict }) => verdict === "interrupted" && parkedRecord({ effects, mainRoot, pr, preAuditHead: head })?.verdict === "parked";
-var firstRecord = ({
-  reason,
-  verdict
-}) => verdict === "clean" ? [
-  "parked",
-  "publish did not finish: the comment, status or ready step failed"
-] : [verdict, reason];
 var publishVerdict = (context, summary) => {
   const { auditFolder, base, driver, effects, mainRoot, pr } = context;
   const repository = repositoryName(context);
@@ -40251,6 +40266,7 @@ var publishVerdict = (context, summary) => {
       driver,
       head: published.head,
       ...recordedLeftovers(published.leftovers),
+      ...verdict === "interrupted" ? replacedPark({ effects, mainRoot, pr, preAuditHead: published.head }) : {},
       pr,
       reason,
       route: published.route,
@@ -40263,7 +40279,10 @@ var publishVerdict = (context, summary) => {
     });
   };
   const isClean = published.verdict === "clean";
-  if (!isParkStanding(context, published)) record2(...firstRecord(published));
+  record2(
+    isClean ? "parked" : published.verdict,
+    isClean ? "publish did not finish: the comment, status or ready step failed" : published.reason
+  );
   const stoppingTarget = {
     base,
     head: published.head,

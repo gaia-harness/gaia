@@ -33,7 +33,9 @@ export const recordedImpacts = (
     }): boolean =>
       entry.id === id && entry.file === file && entry.summary === summary;
     const scenario = (
-      record?.findings?.find(isSame) ?? record?.accepted?.find(isSame)
+      record?.findings?.find(isSame) ??
+      record?.park?.findings?.find(isSame) ??
+      record?.accepted?.find(isSame)
     )?.failure_scenario;
 
     return scenario === '' ? undefined : scenario;

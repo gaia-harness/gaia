@@ -895,6 +895,27 @@ describe('the full audit is planned', () => {
       'a newer record on this pull request than the one to start from leaves findings standing',
     ],
     [
+      'a newer interrupted record replaced a park with findings standing',
+      {
+        records: [
+          {},
+          {
+            findings: [],
+            head: 'e'.repeat(40),
+            park: {
+              findings: [
+                {file: 'src/y.ts', severity: 'Major', summary: 'parked on'},
+              ],
+              route: 'default',
+            },
+            verdict: 'interrupted',
+            written_at: '2026-12-12T00:00:00.000Z',
+          },
+        ],
+      },
+      'a newer record on this pull request than the one to start from leaves findings standing',
+    ],
+    [
       'the seed carries no findings',
       {records: [{findings: undefined}]},
       'no earlier reviewed record on this branch',

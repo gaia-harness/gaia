@@ -40,10 +40,8 @@ type ParkedContext = Pick<
   'effects' | 'mainRoot' | 'pr' | 'preAuditHead'
 >;
 
-/** The parked run's record at this head, when it is this pull request's. */
-export const parkedRecord = (
-  context: ParkedContext
-): AuditRecord | undefined => {
+// The record at this head, when it is this pull request's.
+const recordAtHead = (context: ParkedContext): AuditRecord | undefined => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
@@ -62,6 +60,31 @@ export const parkedRecord = (
     ) ?
       parsed.data
     : undefined;
+};
+
+// What the park at this head left standing, from its own record or from that
+// of an interrupted run that replaced it.
+const parkedRecord = (
+  context: ParkedContext
+): AuditRecord['park'] | undefined => {
+  const record = recordAtHead(context);
+
+  return record?.park ?? record;
+};
+
+/** The `park` field of an interrupted run's record, from the record it replaces. */
+export const replacedPark = (
+  context: ParkedContext
+): Pick<AuditRecord, 'park'> => {
+  const record = recordAtHead(context);
+
+  if (record?.verdict !== 'parked') {
+    return record?.park === undefined ? {} : {park: record.park};
+  }
+
+  const {findings, leftovers, route} = record;
+
+  return {park: {findings, leftovers, route}};
 };
 
 // A record finding as this run's, carried from `from`; `parkedMinors` says

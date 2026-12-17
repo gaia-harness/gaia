@@ -14,7 +14,7 @@ import {runBounded} from './gate.js';
 import {movedHead} from './moved-head.js';
 import type {MovedHead} from './moved-head.js';
 import {parkBlock, rerunFlag} from './park-comment.js';
-import {parkedRecord} from './parked-minors.js';
+import {replacedPark} from './parked-minors.js';
 import {
   editSummaryComment,
   removeParkComment,
@@ -66,37 +66,12 @@ export const writeRecord = (
   return file;
 };
 
-// The stopping file of a park at this head outlives an interrupted run, so a
-// person's accepts still end that park, and their rerun reads what it left
-// standing from its record. An interrupted run may hold none of it yet.
-const isParkStanding = (
-  {effects, mainRoot, pr}: PublishContext,
-  {head, verdict}: AuditSummary
-): boolean =>
-  verdict === 'interrupted' &&
-  parkedRecord({effects, mainRoot, pr, preAuditHead: head})?.verdict ===
-    'parked';
-
-// The merge gate reads only the record, so a clean one is written last, once
-// every GitHub step has landed. Until then the head's record says parked, which
-// also replaces a clean record an earlier run left for it.
-const firstRecord = ({
-  reason,
-  verdict,
-}: AuditSummary): [verdict: RecordVerdict, reason: string] =>
-  verdict === 'clean' ?
-    [
-      'parked',
-      'publish did not finish: the comment, status or ready step failed',
-    ]
-  : [verdict, reason];
-
 /**
  * Publishes a verdict. Parked: the record, the comment, the build cost, the
  * status, then the park. Clean: the same steps then ready, with the clean
  * record written last over a parked one. When the PR's head is no longer the
- * audited head, the verdict is published as a park. Interrupted: the comment,
- * and the record unless a park's stands at this head.
+ * audited head, the verdict is published as a park. Interrupted: the record
+ * and the comment only.
  */
 export const publishVerdict = (
   context: PublishContext,
@@ -166,6 +141,9 @@ export const publishVerdict = (
       driver,
       head: published.head,
       ...recordedLeftovers(published.leftovers),
+      ...(verdict === 'interrupted' ?
+        replacedPark({effects, mainRoot, pr, preAuditHead: published.head})
+      : {}),
       pr,
       reason,
       route: published.route,
@@ -178,9 +156,17 @@ export const publishVerdict = (
     });
   };
 
+  // The merge gate reads only the record, so a clean one is written last,
+  // once every GitHub step has landed. Until then the head's record says
+  // parked, which also replaces a clean record an earlier run left for it.
   const isClean = published.verdict === 'clean';
 
-  if (!isParkStanding(context, published)) record(...firstRecord(published));
+  record(
+    isClean ? 'parked' : published.verdict,
+    isClean ?
+      'publish did not finish: the comment, status or ready step failed'
+    : published.reason
+  );
 
   const stoppingTarget = {
     base,

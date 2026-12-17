@@ -57,7 +57,7 @@ describe('a carried finding the PR review raises again as a Critical or Major', 
     [['Major', 'recorded'], 'recorded'],
     [['Critical', 'recorded'], 'recorded'],
   ])(
-    '%j stays in the run, ending %s, whether the raise is fixed, refuted or still standing',
+    '%j stays in the run beside a raise that is fixed, refuted or still standing, and ends %s once a fix lands',
     async ([severity, outcome], settled) => {
       for (const [ending, raise] of [
         ['fixed', 'fixed'],
