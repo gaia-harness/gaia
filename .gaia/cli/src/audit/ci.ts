@@ -30,7 +30,7 @@ const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 
 const LOG_TAIL_LINES = 60;
 
-// Both waits take this stage name, so the cost table adds them into one row.
+// Both waits take this stage name, so progress and the stage-time events show them as one stage.
 const CI_WAIT_STAGE = 'Waiting for CI';
 
 // The audit's own status is not a CI check: the driver's publish step posts

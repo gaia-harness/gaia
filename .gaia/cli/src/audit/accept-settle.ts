@@ -7,6 +7,12 @@ import type {Acceptance} from './accept.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
+/** A pull request's accepts on every head, and on the audited head alone. */
+export type RecordedAccepts = {
+  everyAccept?: readonly Acceptance[];
+  headAccepts?: readonly Acceptance[];
+};
+
 /**
  * The accepts that may settle a finding: any head's, except a requirement
  * conflict's, which counts only on the head it was recorded on.
@@ -14,10 +20,7 @@ import {isCriticalOrMajor} from './state.js';
 export const settlingAccepts = ({
   everyAccept = [],
   headAccepts = [],
-}: {
-  everyAccept?: readonly Acceptance[];
-  headAccepts?: readonly Acceptance[];
-}): Acceptance[] => [
+}: RecordedAccepts): Acceptance[] => [
   ...everyAccept.filter(({finding}) => finding.isConflict !== true),
   ...headAccepts.filter(({finding}) => finding.isConflict === true),
 ];

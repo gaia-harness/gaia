@@ -1,10 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {
-  asSentenceEnd,
-  defuseMarkup,
-  firstSentence,
-  modelDisplayName,
-} from '../comment-format.js';
+import {asSentenceEnd, defuseMarkup, firstSentence} from '../comment-format.js';
 
 describe('firstSentence', () => {
   test.each([
@@ -35,19 +30,6 @@ describe('asSentenceEnd', () => {
     ['the brief says "absent"', 'the brief says "absent".'],
   ])('%j ends as %j', (reason, ended) => {
     expect(asSentenceEnd(reason)).toBe(ended);
-  });
-});
-
-describe('modelDisplayName', () => {
-  test.each([
-    ['claude-sonnet-5-5', 'Sonnet 5.5'],
-    ['claude-opus-5-5', 'Opus 5.5'],
-    ['claude-haiku-4-5-20251001', 'Haiku 4.5'],
-    ['claude-opus-4', 'Opus 4'],
-    ['agent:code-audit-shell', 'agent:code-audit-shell'],
-    ['default', 'default'],
-  ])('%s reads as %s', (id, name) => {
-    expect(modelDisplayName(id)).toBe(name);
   });
 });
 

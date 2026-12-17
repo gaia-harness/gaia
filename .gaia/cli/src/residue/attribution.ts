@@ -27,6 +27,8 @@
  * refuses such a key with its own reason for a caller holding one from
  * elsewhere.
  */
+import {asSentenceEnd} from '../audit/comment-format.js';
+import {REASON_TAGS} from '../audit/reason-tags.js';
 import {KEY_PATTERN, parseKey} from './key.js';
 import type {ResidueKey} from './key.js';
 
@@ -42,9 +44,15 @@ export const FOLDED_DETAIL_OPEN = '<details><summary>Full finding</summary>';
 
 export const FOLDED_DETAIL_CLOSE = '</details>';
 
+/** The fold a left-in-the-code row puts its impact and suggested fix in. */
+export const ROW_DETAIL_OPEN = '<details><summary>Details</summary>';
+
 // Neither fold tag holds a regular-expression metacharacter.
 const FOLDED_DETAIL_PATTERN = new RegExp(
   String.raw`${FOLDED_DETAIL_OPEN}([\s\S]*?)${FOLDED_DETAIL_CLOSE}`
+);
+const ROW_DETAIL_PATTERN = new RegExp(
+  String.raw`${ROW_DETAIL_OPEN}([\s\S]*?)${FOLDED_DETAIL_CLOSE}`
 );
 
 export const CANON_WAIVE =
@@ -130,21 +138,65 @@ const trimTrailingSpace = (line: string): string => {
   return line.slice(0, end);
 };
 
-/**
- * The unit's human-readable one-liner, derived from its list item's lines.
- *
- * Carries no newline or carriage return by construction. An audit leftover
- * row folds its whole summary under a first-sentence lead; the fold, when
- * present, is the failure mode.
- */
-const deriveFailureMode = (textLines: readonly string[]): string => {
-  const text = textLines.join('\n');
-
-  return (FOLDED_DETAIL_PATTERN.exec(text)?.[1] ?? text)
+const flattened = (text: string): string =>
+  text
     .replace(TOP_BULLET_PATTERN, '')
     .replaceAll(HTML_COMMENT_PATTERN, ' ')
     .replaceAll(/[\t\n\v\f\r ]+/g, ' ')
     .trim();
+
+// A left-in-the-code row opens with its location as a code span, however many
+// backticks the path needed: the span ends at the next run of as many. A
+// Critical or Major row puts its bold severity first, which goes with it.
+const withoutLocation = (text: string): string => {
+  const located = text.replace(/^\*\*[^*]+\*\*\s+(?=`)/, '');
+  const fence = /^`+/.exec(located)?.[0];
+  const end = fence === undefined ? -1 : located.indexOf(fence, fence.length);
+
+  return fence === undefined || end === -1 ?
+      text
+    : located.slice(end + fence.length).trim();
+};
+
+// The row's lead less its location and its closing reason tag: what is wrong,
+// with any unsettled question.
+const rowLead = (lead: string): string => {
+  const text = withoutLocation(flattened(lead));
+  const tag = Object.values(REASON_TAGS).find((reason) =>
+    text.endsWith(reason)
+  );
+
+  return tag === undefined ? text : text.slice(0, -tag.length).trim();
+};
+
+/**
+ * The unit's human-readable one-liner, derived from its list item's lines.
+ *
+ * Carries no newline or carriage return by construction. An older audit
+ * leftover row folds its whole summary under a first-sentence lead; that
+ * fold, when present, is the failure mode. A left-in-the-code row's fold
+ * holds only its impact and fix, so its failure mode is what is wrong, then
+ * the fold.
+ */
+const deriveFailureMode = (textLines: readonly string[]): string => {
+  const text = textLines.join('\n');
+  const folded = FOLDED_DETAIL_PATTERN.exec(text)?.[1];
+
+  if (folded !== undefined) return flattened(folded);
+
+  const detail = ROW_DETAIL_PATTERN.exec(text);
+
+  if (detail === null) return flattened(text);
+
+  // Each field sits on its own line and need not end a sentence, so the
+  // read-back ends each one before the next runs into it.
+  const fields = (detail[1] ?? '')
+    .split('\n')
+    .map((line) => flattened(line))
+    .filter((line) => line !== '')
+    .map((line) => asSentenceEnd(line));
+
+  return [rowLead(text.slice(0, detail.index)), ...fields].join(' ').trim();
 };
 
 type OpenUnit = {

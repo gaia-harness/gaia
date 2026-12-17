@@ -64,7 +64,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v5"',
+            '"schema":"v6"',
             '"schema":"v2"'
           )
         );
@@ -77,7 +77,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v5"',
+            '"schema":"v6"',
             '"schema":"v3"'
           )
         );
@@ -94,12 +94,29 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v5"',
+            '"schema":"v6"',
             '"schema":"v4"'
           )
         );
       },
       title: 'a cache stamped v4 reads as empty',
+    },
+    {
+      // v5 attributions relied on a comment span carrying its own heading, so a span holding rows only cached as empty.
+      setup: (root) => {
+        writeAttributionCache(root, {
+          ...emptyAttributionCache(),
+          high_water_merged_at: '2026-01-01T00:00:00Z',
+        });
+        writeFileSync(
+          cacheFilePath(root),
+          readFileSync(cacheFilePath(root), 'utf8').replace(
+            '"schema":"v6"',
+            '"schema":"v5"'
+          )
+        );
+      },
+      title: 'a cache stamped v5 reads as empty',
     },
   ])('$title', ({setup}) => {
     const root = makeRoot();

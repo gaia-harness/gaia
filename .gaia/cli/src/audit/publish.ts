@@ -22,7 +22,11 @@ import {
 } from './publish-comments.js';
 import {postStatusAndHandOff} from './publish-status.js';
 import {tierFields} from './record-tier-fields.js';
-import {auditRecordSchema, recordDirectory} from './record.js';
+import {
+  auditRecordSchema,
+  recordDirectory,
+  recordedLeftovers,
+} from './record.js';
 import type {AuditRecord} from './record.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {writeSecurityRecord} from './security-record.js';
@@ -120,16 +124,22 @@ export const publishVerdict = (
       ...(published.accepted.length === 0 ?
         {}
       : {
-          accepted: published.accepted.map(({finding, reason: why}) => ({
-            id: finding.id,
-            reason: why,
-          })),
+          accepted: published.accepted.map(
+            ({finding, impact, reason: why}) => ({
+              ...(impact === undefined ? {} : {failure_scenario: impact}),
+              file: finding.file,
+              id: finding.id,
+              reason: why,
+              summary: finding.summary,
+            })
+          ),
         }),
       audit_folder: auditFolder,
       base,
       cost_usd: Number(totalCost(published).toFixed(2)),
       driver,
       head: published.head,
+      ...recordedLeftovers(published.leftovers),
       pr,
       reason,
       route: published.route,

@@ -18,15 +18,21 @@ import type {
   MalformedKey,
   ResidueDisposition,
 } from './attribution.js';
+import {
+  ageDays,
+  holdTokenOf,
+  isDue,
+  isHeld,
+  orderCandidates,
+  pastCursor,
+  tokenOf,
+} from './candidate-order.js';
+import type {CandidateCursor, OpenCandidate} from './candidate-order.js';
 import type {IssueRecord} from './corpus.js';
 import type {ResolveCandidate, ResolvedCandidate} from './resolve.js';
 import {hasCoordinateRecord, storeSuppression} from './store.js';
 import type {StoreRecord, SuppressionMode} from './store.js';
 import {evaluateIssueArms} from './suppression.js';
-import {encodeToken} from './token.js';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const AGE_THRESHOLD_DAYS = 30;
 
 export type CandidateInputPr = {
   attribution: AttributionResult;
@@ -37,7 +43,9 @@ export type CandidateInputPr = {
 
 export type ComputeCandidatesArgs = {
   cap: number;
-  cursor: null | {line: number; path: string; pr_number: number};
+  cursor: CandidateCursor;
+  /** Hold tokens (or, from a run saved before them, cursor tokens) this sweep already held: left out of the batch, `remaining_count` and `unheld_aged_count`; still counted in `aged_candidate_count`. */
+  excludeTokens?: ReadonlySet<string>;
   issues: readonly IssueRecord[];
   keepWindowDays: number;
   now: Date;
@@ -54,6 +62,7 @@ export type ComputeCandidatesResult = {
   malformed: EmittedMalformed[];
   remaining_count: number;
   total_keyed_count: number;
+  unheld_aged_count: number;
 };
 
 export type EmittedCandidate = {
@@ -63,6 +72,10 @@ export type EmittedCandidate = {
   disposition: ResidueDisposition;
   failure_mode: string;
   head_sha: string;
+  /** What `--exclude-token` takes to hold this row alone. */
+  hold_token: string;
+  /** Counted in `aged_candidate_count`: the sweep triages it without asking. */
+  is_due: boolean;
   line: number;
   merged_at: string;
   path: string;
@@ -85,23 +98,7 @@ type AttributedCandidate = {
   raw_key: string;
 };
 
-type OpenCandidate = {
-  class: string;
-  disposition: ResidueDisposition;
-  failure_mode: string;
-  headRefOid: string;
-  line: number;
-  mergedAt: string;
-  path: string;
-  previously_promoted_issue: null | number;
-  prNumber: number;
-  raw_key: string;
-};
-
 type ResolveCached = (candidate: ResolveCandidate) => ResolvedCandidate;
-
-const ageDays = (mergedAt: string, now: Date): number =>
-  Math.floor((now.getTime() - Date.parse(mergedAt)) / DAY_MS);
 
 // Steps 1-2: attribution and key validation already happened upstream
 // (`attribution.ts` splits a body into `entries` and `malformed`); this just
@@ -227,34 +224,6 @@ const applyStoreSuppression = (
     return !verdict.suppressed;
   });
 
-// Step 6: total, stable order; skip past the cursor; slice to the cap.
-const orderCandidates = (open: readonly OpenCandidate[]): OpenCandidate[] =>
-  open.toSorted((a, b) => {
-    const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
-
-    if (byMergedAt !== 0) return byMergedAt;
-
-    const byPr = a.prNumber - b.prNumber;
-
-    return byPr === 0 ? a.line - b.line : byPr;
-  });
-
-const skipPastCursor = (
-  ordered: readonly OpenCandidate[],
-  cursor: ComputeCandidatesArgs['cursor']
-): number => {
-  if (cursor === null) return 0;
-
-  const cursorIndex = ordered.findIndex(
-    (candidate) =>
-      candidate.prNumber === cursor.pr_number &&
-      candidate.path === cursor.path &&
-      candidate.line === cursor.line
-  );
-
-  return cursorIndex === -1 ? 0 : cursorIndex + 1;
-};
-
 // Step 7: resolve the emitted batch only.
 const buildEmittedCandidates = (
   batch: readonly OpenCandidate[],
@@ -272,14 +241,12 @@ const buildEmittedCandidates = (
     return {
       age_days: ageDays(candidate.mergedAt, now),
       class: candidate.class,
-      cursor_token: encodeToken({
-        line: candidate.line,
-        path: candidate.path,
-        pr_number: candidate.prNumber,
-      }),
+      cursor_token: tokenOf(candidate),
       disposition: candidate.disposition,
       failure_mode: candidate.failure_mode,
       head_sha: candidate.headRefOid,
+      hold_token: holdTokenOf(candidate),
+      is_due: isDue(candidate, now),
       line: candidate.line,
       merged_at: candidate.mergedAt,
       path: candidate.path,
@@ -299,16 +266,25 @@ export const computeCandidates = (
   const resolveCached = makeResolveCached(args.resolve);
   const open = applyStoreSuppression(survivors, args, resolveCached);
 
-  // Step 5: counts over the full post-suppression population, before the
-  // cursor skip and before the cap.
-  const remainingCount = open.length;
-  const agedCandidateCount = open.filter(
-    (candidate) => ageDays(candidate.mergedAt, args.now) >= AGE_THRESHOLD_DAYS
+  // Step 5: counts before the cursor skip and the cap. `agedCandidateCount`
+  // counts every due post-suppression survivor, held ones included, so the nudge
+  // keeps counting a held due one; `remainingCount` and `unheldAgedCount` leave
+  // held ones out, since this run will not offer them again.
+  const excluded = args.excludeTokens ?? new Set<string>();
+  const unheld = open.filter((candidate) => !isHeld(excluded, candidate));
+  const remainingCount = unheld.length;
+  const agedCandidateCount = open.filter((candidate) =>
+    isDue(candidate, args.now)
+  ).length;
+  const unheldAgedCount = unheld.filter((candidate) =>
+    isDue(candidate, args.now)
   ).length;
 
-  const ordered = orderCandidates(open);
-  const startIndex = skipPastCursor(ordered, args.cursor);
-  const batch = ordered.slice(startIndex, startIndex + args.cap);
+  // Step 6: total, stable order; skip past the cursor; slice to the cap.
+  const ordered = orderCandidates(open, args.now);
+  const batch = pastCursor(ordered, args.cursor, args.now)
+    .filter((candidate) => !isHeld(excluded, candidate))
+    .slice(0, args.cap);
   const candidates = buildEmittedCandidates(batch, args.now, resolveCached);
 
   return {
@@ -318,5 +294,6 @@ export const computeCandidates = (
     malformed,
     remaining_count: remainingCount,
     total_keyed_count: totalKeyedCount,
+    unheld_aged_count: unheldAgedCount,
   };
 };

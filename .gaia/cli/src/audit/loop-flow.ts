@@ -248,9 +248,9 @@ export const runLoopStagesAfterAcceptedPark = async (
       steps,
     },
     async (flow, loop) => {
-      // One a person accepted stays settled, never fixed again. A deferred one
+      // One a person's accept settles at this head is never fixed again. A deferred one
       // is tracked work whatever its authorship reads at this head.
-      const isKept = isKeptDeferred(flow.context.state.everyAccept ?? []);
+      const isKept = isKeptDeferred(flow.context.state);
       const carried = parkedMinors(flow.context).filter((finding) =>
         finding.outcome === 'deferred' ?
           isKept(finding)

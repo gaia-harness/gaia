@@ -2,10 +2,12 @@ import {describe, expect, test} from 'vitest';
 import type {ProcessResult} from '../../util/run-process.js';
 import {renderComment} from '../comment.js';
 import {FixAbandoned} from '../fix-abandoned.js';
+import {writeDispositions} from '../fix-dispositions.js';
 import {runFix} from '../fix.js';
 import type {CallResult} from '../model.js';
 import {runProseCheck} from '../prose-check.js';
 import type {FlowContext} from '../state.js';
+import {summary} from './comment-fixtures.js';
 import type {RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
@@ -94,6 +96,83 @@ describe('runProseCheck', () => {
       })
     ).rejects.toThrow('final gate: e2e');
     expect(tiers).toEqual(['final']);
+  });
+
+  test('a finding left in the code shows its replacement as the suggested fix', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {
+          criterion: 'brief',
+          file: 'a.ts',
+          fix: 'Cut the sentence.',
+          line: 1,
+          text: 'long',
+        },
+      ],
+    });
+
+    await runProseCheck(context, 'head-1', {
+      runFix: async () => ({
+        after: 'c1',
+        before: 'c0',
+        heldOut: [],
+        isCommitted: true,
+      }),
+      runGate: noFix,
+    }).catch(() => undefined);
+
+    const comment = renderComment(
+      summary({
+        leftovers: context.state.findings.map((left) => ({
+          class: 'audit-recorded',
+          impact: left.failureScenario,
+          line: left.line ?? 0,
+          path: left.file,
+          summary: left.summary,
+        })),
+      })
+    );
+
+    expect(comment).toContain('Suggested fix: Cut the sentence.');
+    expect(comment).toContain('Impact: not given by the review');
+  });
+
+  test('the fixer is handed the replacement itself', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {
+          criterion: 'brief',
+          file: 'a.ts',
+          fix: 'Start the line with Fix: every time.',
+          line: 1,
+          text: 'long',
+        },
+      ],
+    });
+    const briefed: string[] = [];
+
+    await runProseCheck(context, 'head-1', {
+      runFix: async (fixContext, _label, findings) => {
+        writeDispositions(fixContext, '/dispositions.json', {
+          findings,
+          round: 1,
+          tree: 'tree',
+        });
+        briefed.push(fixContext.effects.readFile('/dispositions.json') ?? '');
+
+        return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
+      },
+      runGate: async () => ({isPassing: true, logFile: '/gate.log'}),
+    });
+
+    const {entries} = JSON.parse(briefed[0] ?? '') as {
+      entries: {direction: string}[];
+    };
+
+    expect(entries[0]?.direction).toContain(
+      'Start the line with Fix: every time.'
+    );
+    expect(entries[0]?.direction).not.toContain('failure_mode');
   });
 
   test('a prose finding a committed fix left is recorded, not parked', async () => {

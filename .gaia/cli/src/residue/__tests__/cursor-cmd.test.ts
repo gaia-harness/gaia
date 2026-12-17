@@ -37,6 +37,7 @@ describe('residue-cursor', () => {
       line: 42,
       path: 'app/x.ts',
       pr_number: 1234,
+      written_at: expect.any(String),
     });
 
     expect(run(['clear'], {cwd: root})).toBe(0);

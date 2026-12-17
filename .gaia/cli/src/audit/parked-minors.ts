@@ -1,7 +1,8 @@
 /** The Minors a parked run's record left at the head an accepted park reruns. */
 import path from 'node:path';
+import {settlingAccepts} from './accept-settle.js';
+import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
-import type {Acceptance} from './accept.js';
 import {isLoopAuthoredMinor} from './minor-rubric.js';
 import {
   carriedDeferral,
@@ -9,7 +10,7 @@ import {
   settleDeferredAgain,
 } from './re-report.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
-import type {RecordFinding} from './record.js';
+import type {AuditRecord, RecordFinding} from './record.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
@@ -32,11 +33,13 @@ const isCarriedMinor = (
 // subset of .gaia/cli/src/audit/state.ts#findingOutcomes
 const REFIXED: readonly Finding['outcome'][] = ['open', 'polish', 'recorded'];
 
-/**
- * The Minors the parked run left at this head, from its record, as this run's:
- * the rerun starts at the PR review, so nothing else raises them again.
- */
-export const parkedMinors = (context: FlowContext): Finding[] => {
+type ParkedContext = Pick<
+  FlowContext,
+  'effects' | 'mainRoot' | 'pr' | 'preAuditHead'
+>;
+
+// The parked run's record at this head, when it is this pull request's.
+const parkedRecord = (context: ParkedContext): AuditRecord | undefined => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
@@ -48,40 +51,120 @@ export const parkedMinors = (context: FlowContext): Finding[] => {
     )
   );
 
-  if (
-    !parsed.success ||
-    parsed.data.pr !== context.pr ||
-    parsed.data.head !== context.preAuditHead
-  ) {
-    return [];
-  }
-
-  return (parsed.data.findings ?? []).filter(isCarriedMinor).map((prior) => ({
-    category: prior.category ?? 'defect',
-    ...carriedDeferral(prior),
-    failureScenario: prior.failure_scenario ?? '',
-    file: prior.file,
-    id: prior.id,
-    isSecurity: false,
-    ...(prior.sibling === true ? {isSibling: true} : {}),
-    ...(prior.line === undefined ? {} : {line: prior.line}),
-    notes: carriedNotes(prior, 'the parked run at this head'),
-    outcome:
-      prior.outcome === undefined || REFIXED.includes(prior.outcome) ?
-        'open'
-      : prior.outcome,
-    ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
-    severity: prior.severity,
-    source: prior.id.slice(0, prior.id.lastIndexOf('#')),
-    summary: prior.summary,
-  }));
+  return (
+      parsed.success &&
+        parsed.data.pr === context.pr &&
+        parsed.data.head === context.preAuditHead
+    ) ?
+      parsed.data
+    : undefined;
 };
 
-/** A carried deferred finding: tracked work any rerun keeps, unless a person accepted it. */
-export const isKeptDeferred =
-  (accepts: readonly Acceptance[]) =>
-  (finding: Finding): boolean =>
-    finding.outcome === 'deferred' && !isAcceptedFinding(accepts, finding);
+// A record finding as this run's, carried from `from`; `parkedMinors` says
+// which outcome it takes.
+const asFinding = (
+  prior: RecordFinding & {id: string},
+  isOutcomeKept: boolean,
+  from = 'the parked run at this head'
+): Finding => ({
+  category: prior.category ?? 'defect',
+  ...carriedDeferral(prior),
+  failureScenario: prior.failure_scenario ?? '',
+  file: prior.file,
+  id: prior.id,
+  isSecurity: false,
+  ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
+  ...(prior.sibling === true ? {isSibling: true} : {}),
+  ...(prior.line === undefined ? {} : {line: prior.line}),
+  notes: carriedNotes(prior, from),
+  outcome:
+    (
+      prior.outcome === undefined ||
+      (!isOutcomeKept && REFIXED.includes(prior.outcome))
+    ) ?
+      'open'
+    : prior.outcome,
+  ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
+  severity: prior.severity,
+  source: prior.id.slice(0, prior.id.lastIndexOf('#')),
+  summary: prior.summary,
+});
+
+/** The leftovers no finding raised that the parked run at this head recorded. */
+export const parkedLeftovers = (
+  context: ParkedContext
+): NonNullable<AuditRecord['leftovers']> =>
+  parkedRecord(context)?.leftovers ?? [];
+
+/** The route the parked run at this head took, when its record says. */
+export const parkedRoute = (
+  context: ParkedContext
+): AuditRecord['route'] | undefined => parkedRecord(context)?.route;
+
+/**
+ * The parked run's findings on the pull request's description, which
+ * `parkedMinors` skips since no fix edits the description, but a person still
+ * has to read: a rerun with no stage run keeps them under their recorded
+ * outcome, an open one as `recorded`.
+ */
+export const parkedDescriptionFindings = (context: ParkedContext): Finding[] =>
+  (parkedRecord(context)?.findings ?? [])
+    .filter(
+      (prior): prior is RecordFinding & {id: string} =>
+        prior.id !== undefined && prior.file === PR_BODY_FILE
+    )
+    .map((prior) => {
+      const finding = asFinding(prior, true);
+
+      return finding.outcome === 'open' ?
+          {...finding, outcome: 'recorded'}
+        : finding;
+    });
+
+/**
+ * The Minors the parked run left at this head, from its record, as this run's:
+ * the rerun starts at the PR review, so nothing else raises them again. One a
+ * fix round takes again reads as open, unless `isOutcomeKept`: a rerun with
+ * no fix round lists each under the outcome its record gave it.
+ */
+export const parkedMinors = (
+  context: ParkedContext,
+  {isOutcomeKept = false}: {isOutcomeKept?: boolean} = {}
+): Finding[] =>
+  (parkedRecord(context)?.findings ?? [])
+    .filter(isCarriedMinor)
+    .map((prior) => asFinding(prior, isOutcomeKept));
+
+/**
+ * The earlier run's code findings a prose-tier run carries unchecked and still
+ * left in the code, under their recorded outcome, less one this run already
+ * holds. Its deferred and description findings stay carried: the
+ * comment lists those from the record.
+ */
+export const standingPriorFindings = (
+  priors: readonly RecordFinding[],
+  held: readonly Finding[]
+): Finding[] =>
+  priors
+    .filter(
+      (prior): prior is RecordFinding & {id: string} =>
+        prior.id !== undefined &&
+        prior.file !== PR_BODY_FILE &&
+        prior.outcome !== undefined &&
+        LEFT_STANDING.includes(prior.outcome) &&
+        !held.some(({id}) => id === prior.id)
+    )
+    .map((prior) => asFinding(prior, true, 'the earlier run'));
+
+/** A carried deferred finding: tracked work any rerun keeps, unless a person's accept settles it (`settlingAccepts`). */
+export const isKeptDeferred = (
+  accepts: RecordedAccepts
+): ((finding: Finding) => boolean) => {
+  const settling = settlingAccepts(accepts);
+
+  return (finding) =>
+    finding.outcome === 'deferred' && !isAcceptedFinding(settling, finding);
+};
 
 // Whether a line counted at `since` still counts at `to`: the file is unchanged
 // between them.

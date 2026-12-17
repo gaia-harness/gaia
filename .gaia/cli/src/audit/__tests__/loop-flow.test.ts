@@ -546,7 +546,7 @@ describe('an authored Critical or Major the loop leaves standing', () => {
 });
 
 describe('the full loop in the summary comment', () => {
-  test('lists a deferred finding under its own heading, never as an accepted residual', async () => {
+  test('lists a deferred finding in its own span with its criterion tag, never as an accepted residual', async () => {
     const run = harness({
       reviews: {
         'fix-review-1': [MAJOR],
@@ -570,9 +570,13 @@ describe('the full loop in the summary comment', () => {
       wallSeconds: 60,
     });
 
-    expect(comment).toContain('## Deferred (tracked)');
-    expect(comment).toContain(
-      '<!-- gaia-debt-key: v1 class=audit-deferred path=src/a.ts line=3 -->'
+    const deferred = comment.slice(
+      comment.indexOf('<!-- gaia-audit-deferred:start -->'),
+      comment.indexOf('<!-- gaia-audit-deferred:end -->')
+    );
+
+    expect(deferred).toContain(
+      '- `src/a.ts:3` a defect. Would need another audit run <!-- gaia-debt-key: v1 class=audit-deferred path=src/a.ts line=3 -->'
     );
     expect(comment).toContain('audit=loop');
     expect(comment).toMatch(
