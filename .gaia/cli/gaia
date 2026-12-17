@@ -29789,7 +29789,7 @@ var deferralCriterionText = {
 };
 var PAST_REACH_NOTE = "past the pull request's reach: no fixer may edit its file";
 var isAuthoredMinor = (finding, isAuthored) => !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
-var unacceptedAuthored = (context, isAuthored) => (finding) => !isAcceptedFinding(context.state.everyAccept ?? [], finding) && isAuthored(finding);
+var unacceptedAuthored = (context, isAuthored) => (finding) => !isAcceptedFinding(settlingAccepts(context.state), finding) && isAuthored(finding);
 var isLoopAuthoredMinor = (context, finding) => context.loop !== void 0 && finding.source !== PROSE_SOURCE && isAuthoredMinor(finding, context.loop.isUnacceptedAuthored);
 var driverCriterion = (finding, raisedIn) => {
   if (finding.outcome === "protected" || finding.outcome === "scope-exceeded" || finding.notes.includes(PAST_REACH_NOTE)) {
@@ -36591,7 +36591,10 @@ var parkedMinors = (context) => {
     summary: prior.summary
   }));
 };
-var isKeptDeferred = (accepts) => (finding) => finding.outcome === "deferred" && !isAcceptedFinding(accepts, finding);
+var isKeptDeferred = (accepts) => {
+  const settling = settlingAccepts(accepts);
+  return (finding) => finding.outcome === "deferred" && !isAcceptedFinding(settling, finding);
+};
 var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
 var foldOne = (context, { prior, raised }) => {
   const isDeferred = prior.outcome === "deferred";
@@ -36980,9 +36983,7 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
   context.state.routeReason = "a person accepted every finding the last park stopped on; the stages it cut short run now";
   logEvent(context, { kind: "route", route: "specialist" });
   context.state.findings.push(
-    ...parkedMinors(context).filter(
-      isKeptDeferred(context.state.everyAccept ?? [])
-    )
+    ...parkedMinors(context).filter(isKeptDeferred(context.state))
   );
   await prReviewPath(flow);
   await finishFlow(flow);
@@ -37351,7 +37352,7 @@ var runLoopStagesAfterAcceptedPark = async (context, steps = loopSteps) => withL
     steps
   },
   async (flow, loop) => {
-    const isKept = isKeptDeferred(flow.context.state.everyAccept ?? []);
+    const isKept = isKeptDeferred(flow.context.state);
     const carried = parkedMinors(flow.context).filter(
       (finding) => finding.outcome === "deferred" ? isKept(finding) : loop.isUnacceptedAuthored(finding)
     );
@@ -37455,17 +37456,17 @@ var auditFlow = async (session) => {
         pr: options.pr,
         preAuditHead: preflight.preAuditHead
       };
-      const accepts = withEarlierAccepts(state.accepted);
+      const accepts = {
+        everyAccept: withEarlierAccepts(state.accepted),
+        headAccepts: state.accepted
+      };
       const carried = parkedMinors(parked);
       state.findings.push(...carried.filter(isKeptDeferred(accepts)));
       settleCarriedLeftovers(
         state,
         carried.filter((finding) => finding.outcome !== "deferred"),
         {
-          accepts: settlingAccepts({
-            everyAccept: accepts,
-            headAccepts: state.accepted
-          }),
+          accepts: settlingAccepts(accepts),
           isAuthored: authoredLines({ ...roots, state })
         }
       );
@@ -66824,7 +66825,7 @@ var HELP_TEXT76 = `Usage: gaia <subcommand> [args]
   setup status|mark-step|finalize|bootstrap-env|detect-remote|warn-existing-tools|check-admin|enable-delete-branch|write-isolation-policy|configure-dependabot-alerts|write-sandbox-recommendation|record|drift
   sandbox detect|apply|record|status
   ping --event <init|setup|update> [--field value ...]
-  residue-tally [--count-only]
+  residue-tally [--count-only] [--exclude-token T ...]
   residue-cursor advance --token T|clear
   residue-record --disposition dismissed|kept|suppressed --token T [--token T ...] --reason-file F
   value-sets [--candidates] [--config <path> | --policy-from <dir>]

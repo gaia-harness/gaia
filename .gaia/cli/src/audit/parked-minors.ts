@@ -1,7 +1,8 @@
 /** The Minors a parked run's record left at the head an accepted park reruns. */
 import path from 'node:path';
+import {settlingAccepts} from './accept-settle.js';
+import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
-import type {Acceptance} from './accept.js';
 import {isLoopAuthoredMinor} from './minor-rubric.js';
 import {
   carriedDeferral,
@@ -77,11 +78,15 @@ export const parkedMinors = (context: FlowContext): Finding[] => {
   }));
 };
 
-/** A carried deferred finding: tracked work any rerun keeps, unless a person accepted it. */
-export const isKeptDeferred =
-  (accepts: readonly Acceptance[]) =>
-  (finding: Finding): boolean =>
-    finding.outcome === 'deferred' && !isAcceptedFinding(accepts, finding);
+/** A carried deferred finding: tracked work any rerun keeps, unless a person's accept settles it (`settlingAccepts`). */
+export const isKeptDeferred = (
+  accepts: RecordedAccepts
+): ((finding: Finding) => boolean) => {
+  const settling = settlingAccepts(accepts);
+
+  return (finding) =>
+    finding.outcome === 'deferred' && !isAcceptedFinding(settling, finding);
+};
 
 // Whether a line counted at `since` still counts at `to`: the file is unchanged
 // between them.

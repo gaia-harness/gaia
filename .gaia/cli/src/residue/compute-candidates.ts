@@ -268,6 +268,9 @@ const orderCandidates = (
 // due without having been offered there, so it stays. A held due candidate
 // stays too; the sweep passes its token in `excludeTokens`, so it never
 // refills a batch in the run that held it, and a later run offers it again.
+// Limit: one that ages past 30 days while the cursor sits among the due ones
+// sorts before the cursor in that group and is skipped unoffered, until the
+// cursor is cleared.
 const pastCursor = (
   ordered: readonly OpenCandidate[],
   cursor: ComputeCandidatesArgs['cursor'],

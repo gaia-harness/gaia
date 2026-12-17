@@ -1,3 +1,4 @@
+import {settlingAccepts} from './accept-settle.js';
 /**
  * The full loop's rule for a Minor on lines the pull request wrote: fixed in
  * the round that raised it, or deferred under a named criterion, never left
@@ -50,8 +51,9 @@ const isAuthoredMinor = (
   !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
 
 /**
- * `isAuthored`, less the findings a person accepted: an accepted one stays
- * settled, never fixed, judged or deferred again.
+ * `isAuthored`, less the findings a person's accept settles
+ * (`settlingAccepts`): an accepted one stays settled, never fixed, judged or
+ * deferred again.
  */
 export const unacceptedAuthored =
   (
@@ -59,7 +61,7 @@ export const unacceptedAuthored =
     isAuthored: (finding: Finding) => boolean
   ): ((finding: Finding) => boolean) =>
   (finding) =>
-    !isAcceptedFinding(context.state.everyAccept ?? [], finding) &&
+    !isAcceptedFinding(settlingAccepts(context.state), finding) &&
     isAuthored(finding);
 
 /**
