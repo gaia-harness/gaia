@@ -3,6 +3,7 @@ import {attributeBody} from '../../residue/attribution.js';
 import {computeCandidates} from '../../residue/compute-candidates.js';
 import {renderLeftovers, residueText} from '../../residue/leftovers.js';
 import {acceptKey} from '../accept.js';
+import type {Acceptance} from '../accept.js';
 import {RESIDUE_NEXT_STEP} from '../comment-left.js';
 import {renderComment, SUMMARY_MARKER} from '../comment.js';
 import {settleLeftovers} from '../leftover-settle.js';
@@ -24,7 +25,26 @@ const KEPT = finding({
   summary: 'A token refresh can race a logout.',
 });
 
-const settled = (findings: Finding[]) => {
+const KEPT_ACCEPT: Acceptance = {
+  finding: {
+    file: KEPT.file,
+    id: KEPT.id,
+    isSecurity: false,
+    line: KEPT.line,
+    number: 1,
+    severity: KEPT.severity,
+    summary: KEPT.summary,
+  },
+  reason: 'by design',
+};
+
+const settled = (
+  findings: Finding[],
+  {
+    everyAccept = [KEPT_ACCEPT],
+    headAccepts,
+  }: {everyAccept?: Acceptance[]; headAccepts?: Acceptance[]} = {}
+) => {
   const context = flowContext(
     fakeEffects({
       onRun: ({args}) => {
@@ -39,20 +59,8 @@ const settled = (findings: Finding[]) => {
   );
 
   context.state.findings = findings;
-  context.state.everyAccept = [
-    {
-      finding: {
-        file: KEPT.file,
-        id: KEPT.id,
-        isSecurity: false,
-        line: KEPT.line,
-        number: 1,
-        severity: KEPT.severity,
-        summary: KEPT.summary,
-      },
-      reason: 'by design',
-    },
-  ];
+  context.state.everyAccept = everyAccept;
+  context.state.headAccepts = headAccepts;
   settleLeftovers(context);
 
   return context.state;
@@ -60,6 +68,41 @@ const settled = (findings: Finding[]) => {
 
 const minor = (overrides: Partial<Finding>): Finding =>
   finding({file: 'src/a.ts', line: 10, severity: 'Minor', ...overrides});
+
+describe('a requirement-conflict accept', () => {
+  const conflict: Acceptance = {
+    finding: {
+      file: 'src/a.ts',
+      id: 'review#9',
+      isConflict: true,
+      isSecurity: false,
+      line: 10,
+      number: 2,
+      severity: 'Major',
+      summary: 'The brief asks for X; the code does Y.',
+    },
+    reason: 'by design',
+  };
+  const tagOf = (headAccepts: Acceptance[]) =>
+    settled(
+      [
+        minor({
+          id: 'review#10',
+          outcome: 'recorded',
+          summary: conflict.finding.summary,
+        }),
+      ],
+      {everyAccept: [conflict], headAccepts}
+    ).leftovers.map(({tag}) => tag);
+
+  test('recorded on an earlier head does not keep a later Minor it matches', () => {
+    expect(tagOf([])).toEqual([REASON_TAGS.anotherRun]);
+  });
+
+  test('recorded on this head keeps the Minor it matches', () => {
+    expect(tagOf([conflict])).toEqual([REASON_TAGS.kept]);
+  });
+});
 
 describe('the reason tag of each finding a default-flow run leaves', () => {
   const state = settled([

@@ -1,3 +1,4 @@
+import {settlingAccepts} from './accept-settle.js';
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
@@ -237,12 +238,13 @@ const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
 /**
  * Whatever is still open after the bound is recorded for a person, never
  * waved through: a Critical or Major left open parks. Every flow calls this
- * last. Each leftover carries the comment's reason tag: one a person accepted
- * is kept by decision, any other is tagged by its outcome and whether it sits
+ * last. Each leftover carries the comment's reason tag: one a person's accept
+ * settles (`settlingAccepts`) is kept by decision, any other is tagged by its outcome and whether it sits
  * on the pull request's own lines.
  */
 export const settleLeftovers = (context: FlowContext): void => {
-  const {everyAccept = [], findings, leftovers} = context.state;
+  const {findings, leftovers} = context.state;
+  const accepts = settlingAccepts(context.state);
   const isAuthored = context.loop?.isAuthored ?? authoredLines(context);
 
   // A refutation since the last add can end a file's cover; a mark left stale
@@ -261,7 +263,7 @@ export const settleLeftovers = (context: FlowContext): void => {
       leftovers.push(
         leftoverOf(
           finding,
-          isAcceptedFinding(everyAccept, finding) ?
+          isAcceptedFinding(accepts, finding) ?
             REASON_TAGS.kept
           : leftStandingTag(finding, isAuthored)
         )
@@ -273,8 +275,8 @@ export const settleLeftovers = (context: FlowContext): void => {
 /**
  * The parked run's Minors still standing, settled on a rerun that a person's
  * accepts ended with no stage run: each is recorded and listed as a full run
- * lists its leftovers, one a person accepted at any head as kept, so the
- * comment still shows every problem left.
+ * lists its leftovers, one a person's accept settles (`settlingAccepts`) as
+ * kept, so the comment still shows every problem left.
  */
 export const settleCarriedLeftovers = (
   state: Pick<AuditState, 'findings' | 'leftovers'>,

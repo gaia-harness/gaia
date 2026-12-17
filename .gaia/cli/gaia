@@ -29552,6 +29552,53 @@ var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecu
   return `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}${suffix}`;
 });
 
+// src/audit/accept-settle.ts
+var settlingAccepts = ({
+  everyAccept = [],
+  headAccepts = []
+}) => [
+  ...everyAccept.filter(({ finding }) => finding.isConflict !== true),
+  ...headAccepts.filter(({ finding }) => finding.isConflict === true)
+];
+var settleAccepted = (accepts, findings, { note, outcome }) => {
+  for (const finding of findings) {
+    const accept2 = finding.outcome === "open" && isCriticalOrMajor(finding) ? matchingAccept(accepts, finding) : void 0;
+    if (accept2 !== void 0) {
+      finding.outcome = outcome;
+      finding.notes.push(note);
+      if (accept2.finding.summary !== finding.summary) {
+        finding.echoedAccept = accept2.finding.summary;
+      }
+    }
+  }
+};
+var settleAcceptedOverBudget = (accepts, findings) => {
+  settleAccepted(
+    accepts.filter(({ finding }) => finding.isScopeExceeded === true),
+    findings,
+    {
+      note: "a person accepted this as by design: not retried",
+      outcome: "scope-exceeded"
+    }
+  );
+};
+var settleAcceptedConflicts = (accepts, findings) => {
+  settleAccepted(
+    accepts.filter(({ finding }) => finding.isConflict === true),
+    findings,
+    {
+      note: "a person accepted this requirement conflict as by design: not fixed",
+      outcome: "recorded"
+    }
+  );
+};
+var settleAcceptedByDesign = (accepts, findings) => {
+  settleAccepted(accepts, findings, {
+    note: "a person accepted this as by design: not fixed",
+    outcome: "recorded"
+  });
+};
+
 // src/audit/review-scope.ts
 import path17 from "node:path";
 var SCOPE_ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
@@ -30811,53 +30858,6 @@ var buildBrief = async (input2, call) => {
   effects.writeFile(approvedFile, approved === "" ? "" : `${approved}
 `);
   return { approvedFile, briefFile, requirements, sources };
-};
-
-// src/audit/accept-settle.ts
-var settlingAccepts = ({
-  everyAccept = [],
-  headAccepts = []
-}) => [
-  ...everyAccept.filter(({ finding }) => finding.isConflict !== true),
-  ...headAccepts.filter(({ finding }) => finding.isConflict === true)
-];
-var settleAccepted = (accepts, findings, { note, outcome }) => {
-  for (const finding of findings) {
-    const accept2 = finding.outcome === "open" && isCriticalOrMajor(finding) ? matchingAccept(accepts, finding) : void 0;
-    if (accept2 !== void 0) {
-      finding.outcome = outcome;
-      finding.notes.push(note);
-      if (accept2.finding.summary !== finding.summary) {
-        finding.echoedAccept = accept2.finding.summary;
-      }
-    }
-  }
-};
-var settleAcceptedOverBudget = (accepts, findings) => {
-  settleAccepted(
-    accepts.filter(({ finding }) => finding.isScopeExceeded === true),
-    findings,
-    {
-      note: "a person accepted this as by design: not retried",
-      outcome: "scope-exceeded"
-    }
-  );
-};
-var settleAcceptedConflicts = (accepts, findings) => {
-  settleAccepted(
-    accepts.filter(({ finding }) => finding.isConflict === true),
-    findings,
-    {
-      note: "a person accepted this requirement conflict as by design: not fixed",
-      outcome: "recorded"
-    }
-  );
-};
-var settleAcceptedByDesign = (accepts, findings) => {
-  settleAccepted(accepts, findings, {
-    note: "a person accepted this as by design: not fixed",
-    outcome: "recorded"
-  });
 };
 
 // src/audit/ci.ts
@@ -34954,7 +34954,8 @@ var leftoverOf = (finding, tag) => {
   };
 };
 var settleLeftovers = (context) => {
-  const { everyAccept = [], findings, leftovers } = context.state;
+  const { findings, leftovers } = context.state;
+  const accepts = settlingAccepts(context.state);
   const isAuthored = context.loop?.isAuthored ?? authoredLines(context);
   markRunSecurity(findings, runSecuritySet(findings));
   context.state.isEveryStageRun = true;
@@ -34966,7 +34967,7 @@ var settleLeftovers = (context) => {
       leftovers.push(
         leftoverOf(
           finding,
-          isAcceptedFinding(everyAccept, finding) ? REASON_TAGS.kept : leftStandingTag(finding, isAuthored)
+          isAcceptedFinding(accepts, finding) ? REASON_TAGS.kept : leftStandingTag(finding, isAuthored)
         )
       );
     }
@@ -37460,7 +37461,13 @@ var auditFlow = async (session) => {
       settleCarriedLeftovers(
         state,
         carried.filter((finding) => finding.outcome !== "deferred"),
-        { accepts, isAuthored: authoredLines({ ...roots, state }) }
+        {
+          accepts: settlingAccepts({
+            everyAccept: accepts,
+            headAccepts: state.accepted
+          }),
+          isAuthored: authoredLines({ ...roots, state })
+        }
       );
       return;
     }

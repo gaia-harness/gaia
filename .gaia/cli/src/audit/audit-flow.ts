@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
+import {settlingAccepts} from './accept-settle.js';
 import {
   acceptedPark,
   acceptRulings,
@@ -167,7 +168,13 @@ export const auditFlow: AuditFlow = async (session) => {
       settleCarriedLeftovers(
         state,
         carried.filter((finding) => finding.outcome !== 'deferred'),
-        {accepts, isAuthored: authoredLines({...roots, state})}
+        {
+          accepts: settlingAccepts({
+            everyAccept: accepts,
+            headAccepts: state.accepted,
+          }),
+          isAuthored: authoredLines({...roots, state}),
+        }
       );
 
       return;
