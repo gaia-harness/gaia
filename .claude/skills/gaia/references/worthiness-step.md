@@ -12,7 +12,7 @@ The caller's main thread runs the step once the draft PR is open, before the pre
 
 <!-- gaia:maintainer-only:start -->
 In this repo a fix commit lands first.
-The verification (`bash .gaia/tests/verify-harness.sh branch`) runs next, then the first audit by `wiki/concepts/PR Merge Workflow.md` (`#### Run it`); a later commit follows `#### Before the first audit: verify your own work` in the same page.
+The self-review (`**Review the branch the way the audit will.**`) and the verification (`bash .gaia/tests/verify-harness.sh branch`) run next, in the order `wiki/concepts/PR Merge Workflow.md` (`#### Before the first audit: verify your own work`) sets, then the first audit (`#### Run it`).
 <!-- gaia:maintainer-only:end -->
 
 A residual this step records defers a Minor on the branch's own test (`finding` builds every verdict as a Minor) by `wiki/concepts/Audit Disposition and Debt Fix.md` (`## Findings on lines the branch wrote`). `settle --as residual` takes no criterion and is the audit driver's leftover record, never this step's. When no criterion holds, the test takes the Fix step, or, when the fix is too large, the step parks it. Every park on this page ("park it", "parked", "parks") means: in an unattended run (the autonomy switch is live, or the session is not an interactive terminal `claude` session), run `bash .gaia/scripts/autonomy-park.sh --reason question --pr <pr> --detail "<each test and why no criterion holds for it>"` and then stop, so the PR shows the park; an interactive run stops and says why. Otherwise each one goes through `defer`, passing `--criterion <n>`, the rubric criterion that holds for that test; the script refuses a missing one or a value outside 1 to 5, and records it in the residual's reason:
