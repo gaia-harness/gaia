@@ -93,9 +93,10 @@ export const parkedRoute = (
 ): AuditRecord['route'] | undefined => parkedRecord(context)?.route;
 
 /**
- * The parked run's findings on the pull request's description: never Minors a
- * fix round takes again, but still unread by a person, so a rerun with no
- * stage run keeps them under their recorded outcome.
+ * The parked run's findings on the pull request's description, which
+ * `parkedMinors` skips since no fix edits the description, but a person still
+ * has to read: a rerun with no stage run keeps them under their recorded
+ * outcome, an open one as recorded.
  */
 export const parkedDescriptionFindings = (context: ParkedContext): Finding[] =>
   (parkedRecord(context)?.findings ?? [])

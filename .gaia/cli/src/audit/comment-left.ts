@@ -12,7 +12,7 @@ import {
   renderLeftovers,
 } from '../residue/leftovers.js';
 import {settlingAccepts} from './accept-settle.js';
-import {isAcceptedFinding} from './accept.js';
+import {acceptKey, isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
 import {unfixedOutcomes} from './comment-attention.js';
 import {deferredSection} from './comment-deferred.js';
@@ -68,19 +68,21 @@ const isShownOrGone = (summary: AuditSummary, accept: Acceptance): boolean =>
   );
 
 // Whether this run raised the accepted defect again, at any severity, with the
-// given outcome. Same file and summary only: a review can echo an accept's key
-// on another defect.
+// given outcome: same file and summary (and id, for a fileless finding). A
+// refuted one may also carry the accept's echoed key under a new summary; a
+// fixed one may not, since a review can echo a key on another defect.
 const isRaised = (
   summary: AuditSummary,
-  {finding: accepted}: Acceptance,
+  accept: Acceptance,
   outcome: Finding['outcome']
 ): boolean =>
   summary.findings.some(
     (finding) =>
       finding.outcome === outcome &&
-      finding.file === accepted.file &&
-      finding.summary === accepted.summary &&
-      (finding.file !== '' || finding.id === accepted.id)
+      finding.file === accept.finding.file &&
+      ((finding.summary === accept.finding.summary &&
+        (finding.file !== '' || finding.id === accept.finding.id)) ||
+        (outcome === 'refuted' && finding.id === acceptKey(accept)))
   );
 
 const severityRank = (accept: Acceptance): number =>
@@ -88,7 +90,7 @@ const severityRank = (accept: Acceptance): number =>
 
 // The accepts that may still stand in the code: every head's that settles
 // (`settlingAccepts`), plus one whose cited file changed since its head when
-// this run refuted the same defect on it as a ruling, less one whose defect
+// this run refuted the same defect, since the refutation may rest on the accept, less one whose defect
 // this run fixed. A defect accepted on more than one head keeps its most
 // severe accept, so it shows once. A summary that carries neither set has only
 // this head's `accepted`.

@@ -218,6 +218,30 @@ describe('a review that echoes an accept’s key on another defect', () => {
   });
 });
 
+describe('a moved over-budget accept the run refuted under its echoed key', () => {
+  test('keeps its row though the review reworded the summary', () => {
+    const scoped = {
+      ...MAJOR,
+      finding: {...MAJOR.finding, isScopeExceeded: true},
+      isLocationChanged: true as const,
+    };
+
+    expect(
+      clean(
+        [scoped],
+        [
+          raised({
+            id: acceptKey(scoped) ?? '',
+            outcome: 'refuted',
+            refutation: {by: 'Challenger', reason: 'The accept rules it.'},
+            summary: 'X can race Y under load.',
+          }),
+        ]
+      )
+    ).toContain('X races Y. Kept by decision');
+  });
+});
+
 describe('an accept whose cited file changed, as a settling accept', () => {
   test('settles nothing, so the run judges the finding again', () => {
     expect(

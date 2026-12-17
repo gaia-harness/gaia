@@ -71,8 +71,9 @@ export type Acceptance = {
   impact?: string;
   /**
    * Recorded on an earlier head, and the file it cites changed since: the
-   * finding may be gone, so the accept settles nothing and stays only a
-   * ruling, listed again only when a run refutes the same defect on it.
+   * finding may be gone, so `settlingAccepts` drops the accept (an over-budget
+   * one still keeps its finding from the fixer) and the summary comment lists
+   * it again only when a run refutes the same defect.
    */
   isLocationChanged?: true;
   reason: string;

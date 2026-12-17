@@ -109,7 +109,8 @@ export const unfixedSection = (
  * A clean run's findings on the pull request's description. No fix stage edits
  * it and the merge leaves them in no code, so the left list skips them, but a
  * person still has to read them before the description becomes the squash
- * message. `carried` holds the ones a narrow run carried from an earlier run.
+ * message. `carried` is every finding a narrow run carried from an earlier
+ * run; only its description ones are listed.
  */
 export const descriptionSection = (
   summary: AuditSummary,

@@ -38815,8 +38815,8 @@ var isShownOrGone = (summary, accept2) => summary.findings.some(
     (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
   ))
 );
-var isRaised = (summary, { finding: accepted }, outcome) => summary.findings.some(
-  (finding) => finding.outcome === outcome && finding.file === accepted.file && finding.summary === accepted.summary && (finding.file !== "" || finding.id === accepted.id)
+var isRaised = (summary, accept2, outcome) => summary.findings.some(
+  (finding) => finding.outcome === outcome && finding.file === accept2.finding.file && (finding.summary === accept2.finding.summary && (finding.file !== "" || finding.id === accept2.finding.id) || outcome === "refuted" && finding.id === acceptKey(accept2))
 );
 var severityRank2 = (accept2) => severities.indexOf(accept2.finding.severity);
 var standingAccepts = (summary) => {
