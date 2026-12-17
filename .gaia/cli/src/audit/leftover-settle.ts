@@ -19,7 +19,13 @@ import {
   runSecuritySet,
 } from './run-security.js';
 import type {RunSecuritySet} from './run-security.js';
-import type {Finding, FlowContext, Leftover, LoopContext} from './state.js';
+import type {
+  AuditState,
+  Finding,
+  FlowContext,
+  Leftover,
+  LoopContext,
+} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
@@ -261,5 +267,28 @@ export const settleLeftovers = (context: FlowContext): void => {
         )
       );
     }
+  }
+};
+
+/**
+ * The parked run's Minors still standing, settled on a rerun that a person's
+ * accepts ended with no stage run: each is recorded and listed as a full run
+ * lists its leftovers, so the comment still shows every problem left.
+ */
+export const settleCarriedLeftovers = (
+  state: Pick<AuditState, 'findings' | 'leftovers'>,
+  standing: readonly Finding[],
+  isAuthored: (finding: Finding) => boolean
+): void => {
+  for (const carried of standing) {
+    const finding: Finding = {
+      ...carried,
+      outcome: carried.outcome === 'open' ? 'recorded' : carried.outcome,
+    };
+
+    state.findings.push(finding);
+    state.leftovers.push(
+      leftoverOf(finding, leftStandingTag(finding, isAuthored))
+    );
   }
 };

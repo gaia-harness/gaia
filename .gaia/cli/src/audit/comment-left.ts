@@ -11,6 +11,7 @@ import {
   leftRowLines,
   renderLeftovers,
 } from '../residue/leftovers.js';
+import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
 import {deferredSection} from './comment-deferred.js';
 import {rowLocation} from './comment-format.js';
@@ -26,9 +27,6 @@ const NOTHING_LEFT = 'Nothing is left in the code after merge.';
 export const RESIDUE_NEXT_STEP =
   'Run /gaia-residue after merging to decide on these.';
 
-const rowIdentity = ({location, summary}: LeftRow): string =>
-  `${location}\0${summary}`;
-
 const acceptedRow = ({finding}: Acceptance): LeftRow => ({
   location: rowLocation(finding),
   severity: finding.severity,
@@ -37,22 +35,23 @@ const acceptedRow = ({finding}: Acceptance): LeftRow => ({
 });
 
 // A rerun that ends on a person's accepts reruns no stage, so its kept
-// findings arrive only as accepts; a full rerun settles them into leftovers
-// too, and each shows once.
-const keptRows = (summary: AuditSummary): LeftRow[] => {
-  const settled = summary.leftovers
+// findings arrive only as accepts. A full rerun settles an accepted finding it
+// raised again into a kept leftover, and one it fixed or refuted is gone: an
+// accept that matches any of this run's findings adds no row of its own.
+const keptRows = (summary: AuditSummary): LeftRow[] => [
+  ...summary.leftovers
     .filter((entry) => !isTriagedTag(entry.tag))
-    .map(leftoverRow);
-  const shown = new Set(settled.map(rowIdentity));
-
-  return [
-    ...settled,
-    ...summary.accepted
-      .filter(({finding}) => !finding.isSecurity)
-      .map(acceptedRow)
-      .filter((row) => !shown.has(rowIdentity(row))),
-  ];
-};
+    .map(leftoverRow),
+  ...summary.accepted
+    .filter(
+      (accept) =>
+        !accept.finding.isSecurity &&
+        !summary.findings.some((finding) =>
+          isAcceptedFinding([accept], finding)
+        )
+    )
+    .map(acceptedRow),
+];
 
 /** The kept line for accepted security findings, whose detail stays local. */
 export const keptSecurityLines = (

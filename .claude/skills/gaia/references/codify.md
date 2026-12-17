@@ -403,15 +403,15 @@ bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 
 **Watch the checks.** Read the whole `gh pr checks <N>` output once per look, as a bounded series of single calls, until no required check is pending. Single reads rather than a shell loop: `.claude/hooks/block-handrolled-pr-poll.sh` denies a loop naming `gh pr checks` that reads no `mergeable`, and the merge wait it offers instead is the wrong instrument here: it has no arm that fires on the required checks merely going green, so on that path it can only spend its bound. A failing check is a named-failure stop: read its log, report which check failed and why, and stop with the PR open. A window that closes with checks still pending is not a failure: go on to the merge question, and `--auto` queues the merge behind them.
 
-**Ask the merge question**, once, via `AskUserQuestion`, after the audit has cleared (or the diff was out of audit scope) and the check watch ended without a failing check. A candidate the human deferred is no reason to withhold the merge: the PR carries what they approved and declined.
+**Ask the merge question**, once (again only after **Fix these first**, below), via `AskUserQuestion`, after the audit has cleared (or the diff was out of audit scope) and the check watch ended without a failing check. A candidate the human deferred is no reason to withhold the merge: the PR carries what they approved and declined.
 
 - **header:** `"Merge codify PR?"`
 - **question:** `"PR #<N> is ready to merge. Merge it now, or leave it open for review?"`
 - **options (this exact order):**
   1. `{ label: "Merge", description: "Squash-merge PR #<N> now and clean up the branch." }`
   2. `{ label: "Leave open", description: "Keep the PR open; you merge it after review." }`
-- **Recommended:** mark `Merge` ` (Recommended)`.
-- **Fix these first:** when the audit ran and its clean verdict's summary comment holds a row the rule in `wiki/concepts/PR Merge Workflow.md` (**Fix these first**) offers, add `Fix these first` between `Merge` and `Leave open`, taking that section's description, recommendation and handling (`Merge` stands for its `Merge it`).
+- **Recommended:** mark `Merge` ` (Recommended)`, unless **Fix these first** below moves the recommendation.
+- **Fix these first:** when the audit ran and its clean verdict's summary comment holds a row the rule in `wiki/concepts/PR Merge Workflow.md` (**Fix these first**) offers, add `Fix these first` between `Merge` and `Leave open`, taking that section's description, recommendation and handling (`Merge` stands for its `Merge it`). After its fix commit and audit run, a clean run returns to **Watch the checks** on the new head and then asks this question again; a parked run stops with the PR open.
 
 **Leave open** → report the PR URL and stop.
 

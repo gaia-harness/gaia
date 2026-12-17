@@ -2,6 +2,7 @@ import {describe, expect, test} from 'vitest';
 import {attributeBody} from '../../residue/attribution.js';
 import {computeCandidates} from '../../residue/compute-candidates.js';
 import {renderLeftovers, residueText} from '../../residue/leftovers.js';
+import {acceptKey} from '../accept.js';
 import {RESIDUE_NEXT_STEP} from '../comment-left.js';
 import {renderComment, SUMMARY_MARKER} from '../comment.js';
 import {settleLeftovers} from '../leftover-settle.js';
@@ -200,6 +201,69 @@ describe('the closing residue step', () => {
     );
   });
 
+  const accept = {
+    finding: {
+      file: 'src/a.ts',
+      id: 'review#3',
+      isScopeExceeded: true,
+      isSecurity: false,
+      line: 4,
+      number: 1,
+      severity: 'Major' as const,
+      summary: 'X races Y.',
+    },
+    reason: 'by design',
+  };
+
+  test('an accepted finding raised again under a new summary shows once', () => {
+    const reRaised = finding({
+      file: 'src/a.ts',
+      id: acceptKey(accept),
+      line: 4,
+      outcome: 'scope-exceeded',
+      severity: 'Major',
+      summary: 'X can race Y on logout.',
+    });
+    const comment = renderComment(
+      summary({
+        accepted: [accept],
+        findings: [reRaised],
+        leftovers: [
+          {
+            class: 'audit-scope-exceeded',
+            line: 4,
+            path: 'src/a.ts',
+            severity: 'Major',
+            summary: reRaised.summary,
+            tag: REASON_TAGS.kept,
+          },
+        ],
+      })
+    );
+
+    expect(comment.split('Kept by decision')).toHaveLength(2);
+    expect(comment).toContain('X can race Y on logout.');
+  });
+
+  test('an accepted finding this run fixed is not listed as left', () => {
+    const comment = renderComment(
+      summary({
+        accepted: [accept],
+        findings: [
+          finding({
+            file: 'src/a.ts',
+            line: 4,
+            outcome: 'fixed',
+            severity: 'Major',
+            summary: 'X races Y.',
+          }),
+        ],
+      })
+    );
+
+    expect(comment).not.toContain('Kept by decision');
+  });
+
   test('is absent when nothing is left', () => {
     expect(renderComment(summary({}))).not.toContain(RESIDUE_NEXT_STEP);
   });
@@ -263,6 +327,37 @@ describe('a row', () => {
       'Impact: The run then stops.',
       'Suggested fix: not given by the review',
     ]);
+  });
+
+  test('a row no review raised does not blame a review for its missing detail', () => {
+    expect(
+      details(
+        renderLeftovers([
+          {
+            class: 'audit-prose-unchecked',
+            line: 0,
+            path: '-',
+            summary: 'The prose check could not run.',
+          },
+        ])
+      )
+    ).toEqual(['Impact: not recorded', 'Suggested fix: not recorded']);
+  });
+
+  test('a summary that is only a fix sentence still gives the row a sentence', () => {
+    expect(
+      renderLeftovers([
+        {
+          class: 'audit-recorded',
+          line: 3,
+          path: 'src/a.ts',
+          severity: 'Minor',
+          summary: 'Fix: guard the null id.',
+        },
+      ])
+    ).toContain(
+      '- `src/a.ts:3` Fix: guard the null id. Would need another audit run'
+    );
   });
 });
 

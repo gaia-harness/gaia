@@ -19,7 +19,8 @@
 #                     a cache written before codifyNudgeReason existed still
 #                     has a value to seed the reason from on the first
 #                     post-upgrade refresh)
-#   - residueCandidateCount (keyed audit residue aged 30+ days, ready to
+#   - residueCandidateCount (keyed audit residue that is due, a deferred
+#                     one at merge and any other at 30 days, ready to
 #                     triage via /gaia-residue)
 #   - wikiDriftCount (non-bookkeeping commits the wiki trails HEAD by, from
 #                     `gaia wiki state --json` drift_count; feeds the

@@ -145,14 +145,16 @@ const flattened = (text: string): string =>
     .trim();
 
 // A left-in-the-code row opens with its location as a code span, however many
-// backticks the path needed: the span ends at the next run of as many.
+// backticks the path needed: the span ends at the next run of as many. A
+// Critical or Major row puts its bold severity first, which goes with it.
 const withoutLocation = (text: string): string => {
-  const fence = /^`+/.exec(text)?.[0];
-  const end = fence === undefined ? -1 : text.indexOf(fence, fence.length);
+  const located = text.replace(/^\*\*[^*]+\*\*\s+(?=`)/, '');
+  const fence = /^`+/.exec(located)?.[0];
+  const end = fence === undefined ? -1 : located.indexOf(fence, fence.length);
 
   return fence === undefined || end === -1 ?
       text
-    : text.slice(end + fence.length).trim();
+    : located.slice(end + fence.length).trim();
 };
 
 // The row's lead less its location and its closing reason tag: what is wrong,

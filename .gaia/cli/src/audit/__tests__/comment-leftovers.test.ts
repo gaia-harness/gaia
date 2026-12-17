@@ -61,7 +61,11 @@ describe('leftovers round trip', () => {
     expect(extractLeftovers([{body: renderLeftovers([])}])).toBe('');
   });
 
-  const readBack = (summaryText: string, impact?: string): string[] =>
+  const readBack = (
+    summaryText: string,
+    impact?: string,
+    severity = 'Minor'
+  ): string[] =>
     attributeBody(
       residueText('Body.', [
         {
@@ -73,7 +77,7 @@ describe('leftovers round trip', () => {
               line: 2,
               path: 'src/c.ts',
               question: 'which wins',
-              severity: 'Minor',
+              severity,
               summary: summaryText,
             },
           ])}`,
@@ -89,6 +93,14 @@ describe('leftovers round trip', () => {
       )
     ).toEqual([
       'First part. Unsettled: which wins. Impact: A caller crashes. Suggested fix: guard `a.b`.',
+    ]);
+  });
+
+  test('a Major row reads back without its severity, as a Minor row does', () => {
+    expect(
+      readBack('A defect. Fix: guard it.', 'A caller crashes.', 'Major')
+    ).toEqual([
+      'A defect. Unsettled: which wins. Impact: A caller crashes. Suggested fix: guard it.',
     ]);
   });
 

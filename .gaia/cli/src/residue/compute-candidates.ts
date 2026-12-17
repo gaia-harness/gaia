@@ -254,11 +254,15 @@ const orderCandidates = (
     return byPr === 0 ? a.line - b.line : byPr;
   });
 
-const skipPastCursor = (
+// The cursor skips only within its own due group. A candidate that turned due,
+// or a deferred one merged since, sorts ahead of a cursor left on one not yet
+// due without ever having been offered, so it stays.
+const pastCursor = (
   ordered: readonly OpenCandidate[],
-  cursor: ComputeCandidatesArgs['cursor']
-): number => {
-  if (cursor === null) return 0;
+  cursor: ComputeCandidatesArgs['cursor'],
+  now: Date
+): readonly OpenCandidate[] => {
+  if (cursor === null) return ordered;
 
   const cursorIndex = ordered.findIndex(
     (candidate) =>
@@ -266,8 +270,16 @@ const skipPastCursor = (
       candidate.path === cursor.path &&
       candidate.line === cursor.line
   );
+  const atCursor = ordered[cursorIndex];
 
-  return cursorIndex === -1 ? 0 : cursorIndex + 1;
+  if (atCursor === undefined) return ordered;
+
+  const isCursorDue = isDue(atCursor, now);
+
+  return ordered.filter(
+    (candidate, index) =>
+      index > cursorIndex || isDue(candidate, now) !== isCursorDue
+  );
 };
 
 // Step 7: resolve the emitted batch only.
@@ -322,8 +334,7 @@ export const computeCandidates = (
   ).length;
 
   const ordered = orderCandidates(open, args.now);
-  const startIndex = skipPastCursor(ordered, args.cursor);
-  const batch = ordered.slice(startIndex, startIndex + args.cap);
+  const batch = pastCursor(ordered, args.cursor, args.now).slice(0, args.cap);
   const candidates = buildEmittedCandidates(batch, args.now, resolveCached);
 
   return {

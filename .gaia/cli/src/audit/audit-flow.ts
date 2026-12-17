@@ -10,13 +10,16 @@ import {
   acceptRulings,
   didParkRunEveryStage,
   earlierAccepts,
+  isAcceptedFinding,
   isRecorderChanged,
   readAccepts,
 } from './accept.js';
 import type {Acceptance} from './accept.js';
+import {authoredLines} from './authored-lines.js';
 import {buildBrief, DistillationStop} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
+import {settleCarriedLeftovers} from './leftover-settle.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from './loop-flow.js';
 import {isKeptDeferred, parkedMinors} from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
@@ -148,19 +151,25 @@ export const auditFlow: AuditFlow = async (session) => {
     if (didParkRunEveryStage(acceptContext)) {
       state.routeReason =
         'a person accepted every finding the last park stopped on';
-      // The parked run's deferred findings are tracked work, so the clean
-      // record and comment keep them. No flow context exists without a brief;
-      // the record read takes only these fields.
+      // The parked run's Minors are still in the code, so the clean record
+      // and comment keep every one a person did not accept. No flow context
+      // exists without a brief; the record read takes only these fields.
       const parked = {
         effects,
         mainRoot: options.mainRoot,
         pr: options.pr,
         preAuditHead: preflight.preAuditHead,
       } as FlowContext;
-      state.findings.push(
-        ...parkedMinors(parked).filter(
-          isKeptDeferred(withEarlierAccepts(state.accepted))
-        )
+      const accepts = withEarlierAccepts(state.accepted);
+      const carried = parkedMinors(parked).filter(
+        (finding) => !isAcceptedFinding(accepts, finding)
+      );
+
+      state.findings.push(...carried.filter(isKeptDeferred(accepts)));
+      settleCarriedLeftovers(
+        state,
+        carried.filter((finding) => finding.outcome !== 'deferred'),
+        authoredLines({...roots, state})
       );
 
       return;

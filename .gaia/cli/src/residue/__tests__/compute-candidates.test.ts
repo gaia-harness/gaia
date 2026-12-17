@@ -400,6 +400,30 @@ describe('computeCandidates, counts, ordering, and cursor', () => {
     ]);
   });
 
+  test('a cursor left on a candidate not yet due never skips a due one sorted ahead of it', () => {
+    const result = computeCandidates({
+      ...baseArgs,
+      cursor: {line: 1, path: 'app/held.ts', pr_number: 1},
+      now: new Date('2026-03-01T00:00:00Z'),
+      prs: [
+        pr({
+          entries: [entry({key: {path: 'app/held.ts'}})],
+          mergedAt: '2026-02-20T00:00:00Z',
+          number: 1,
+        }),
+        pr({
+          entries: [entry({disposition: 'defer', key: {path: 'app/new.ts'}})],
+          mergedAt: '2026-03-01T00:00:00Z',
+          number: 2,
+        }),
+      ],
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/new.ts',
+    ]);
+  });
+
   test('every emitted candidate carries a cursor_token that round-trips to its own coordinate', () => {
     const prs = [
       pr({
