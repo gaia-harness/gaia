@@ -132,7 +132,7 @@ const challengeProtectedMajors = async (
 };
 
 // A judge redirect on a conflict sets a repair only a fix applies, and the
-// default flow's one fix ran before the challenger: the run parks on it with
+// default flow's fix round ran before the challenger: the run parks on it with
 // the repair named for a person. An escalated specialist flow fixes it instead.
 const parkOnRedirect = (context: FlowContext): void => {
   const redirected = confirmedFindings(context.state.findings).filter(
@@ -157,7 +157,7 @@ export const runDefaultFlow = async (
   steps: DefaultFlowSteps = defaultFlowSteps
 ): Promise<void> => {
   context.state.route = 'default';
-  context.state.routeReason = 'one review, one fix, one gate';
+  context.state.routeReason = 'one review, one fix round, one gate';
   logEvent(context, {kind: 'route', route: 'default'});
 
   // Its own step name: an escalated specialist flow runs its own `review`

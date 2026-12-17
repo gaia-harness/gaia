@@ -1,7 +1,7 @@
 /**
- * The follow-through a Critical or Major fix may make past its finding's file,
- * tests and direct callers: a wiki page whose text the fix may make false, and
- * a test that imports a direct caller.
+ * The follow-through a fix may make past its finding's file, tests and direct
+ * callers: a wiki page whose text the fix may make false, and a test that
+ * imports a direct caller.
  */
 import {listHead, readHead} from './fix-head.js';
 import {

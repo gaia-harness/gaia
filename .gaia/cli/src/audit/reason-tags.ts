@@ -34,19 +34,25 @@ export const criterionTag = {
   5: REASON_TAGS.anotherRun,
 } as const satisfies Record<DeferralCriterion, ReasonTag>;
 
+/** How the driver's own `cannot_fix` note ends on a file no fixer may edit. */
+export const NO_FIXER_MAY_EDIT = 'which no fixer may edit';
+
 /**
  * The tag of a finding the run left standing and nobody accepted. One whose
- * fix the run may not make (a protected path, past its scope budget), or that
- * sits outside the lines the pull request wrote, needs its own issue; any
+ * fix the run may not make (a protected path, past its scope budget, a file no
+ * fixer may edit), or that sits outside the lines the pull request wrote, needs its own issue; any
  * other one only a further fix and audit run would settle.
  */
-export const leftStandingTag = <Standing extends Pick<Finding, 'outcome'>>(
+export const leftStandingTag = <
+  Standing extends Pick<Finding, 'notes' | 'outcome'>,
+>(
   finding: Standing,
   isAuthored: (finding: Standing) => boolean
 ): ReasonTag =>
   (
     finding.outcome === 'protected' ||
     finding.outcome === 'scope-exceeded' ||
+    finding.notes.some((note) => note.endsWith(NO_FIXER_MAY_EDIT)) ||
     !isAuthored(finding)
   ) ?
     REASON_TAGS.outOfScope

@@ -47,12 +47,7 @@ import type {Flow} from './run-repair.js';
 import {firstReviewRange} from './scoped-review.js';
 import {isSettledOutsideRun} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
-import {
-  isAbandonedFixNote,
-  isCriticalOrMajor,
-  logEvent,
-  PR_BODY_FILE,
-} from './state.js';
+import {isCriticalOrMajor, logEvent, PR_BODY_FILE} from './state.js';
 
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;
@@ -153,7 +148,7 @@ export const reviewOnce = async (
  * PR-review Critical and Major take the fix path with one fix review; its
  * polish, PR-body findings and Minors off the pull request's own lines are
  * recorded, never fixed. Its authored Minors are fixed too, with any an earlier
- * fix left open and the `carried` ones an earlier full loop at this head left
+ * fix left open (`authoredOpenMinors`) and the `carried` ones an earlier full loop at this head left
  * unfixed.
  */
 export const prReviewPath = async (
@@ -373,12 +368,8 @@ export const runFlow = async (
 
   if (!isLightDone) {
     // A default audit that escalated can leave an authored Minor open, which
-    // this review may have raised again: one fix takes both entries. One an
-    // abandoned fix already took would reset the new ones with it again, so it
-    // waits for a later fix.
-    const untried = authoredOpenMinors(context, context.state.findings).filter(
-      ({notes}) => !notes.some(isAbandonedFixNote)
-    );
+    // this review may have raised again: one fix takes both entries.
+    const untried = authoredOpenMinors(context, context.state.findings);
 
     await specialistRounds(flow, [...new Set([...findings, ...untried])]);
   }

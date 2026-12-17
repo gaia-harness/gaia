@@ -258,7 +258,7 @@ type ReReport = {
  * fix did not hold, and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
  * it, dropping its earlier question and challenge; a carried recorded Minor
- * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption), and any other keeps its outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
+ * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one outside the full loop), and any other keeps its outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
  * re-report carries over, and neither is ever taken back; an unknown severity, or any
  * on a finding the challenger downgraded, is ignored.
  */

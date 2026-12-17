@@ -29860,6 +29860,7 @@ var isFixableMinor = (context, finding) => {
   const isAuthored = context.loop?.isUnacceptedAuthored ?? context.isUnacceptedAuthored;
   return isAuthored !== void 0 && finding.source !== PROSE_SOURCE && isAuthoredMinor(finding, isAuthored);
 };
+var isMinorsOnly = (context, findings) => context.loop === void 0 && findings.every((finding) => isFixableMinor(context, finding));
 var readsEarlierNotes = (context, finding) => context.loop !== void 0 || isFixableMinor(context, finding);
 var isLoopAuthoredMinor = (context, finding) => context.loop !== void 0 && isFixableMinor(context, finding);
 var driverCriterion = (finding, raisedIn) => {
@@ -29874,9 +29875,16 @@ var driverDeferral = (finding, raisedIn) => {
   const criterion = driverCriterion(finding, raisedIn);
   return criterion === void 0 ? void 0 : { by: "driver", criterion, reason: deferralCriterionText[criterion] };
 };
-var authoredOpenMinors = (context, findings) => findings.filter(
-  (finding) => finding.outcome === "open" && isFixableMinor(context, finding)
-);
+var authoredOpenMinors = (context, findings) => {
+  const unproven = new Set(
+    context.state.findings.flatMap(
+      ({ discardedTestTargets }) => discardedTestTargets ?? []
+    )
+  );
+  return findings.filter(
+    (finding) => finding.outcome === "open" && isFixableMinor(context, finding) && (context.loop !== void 0 || unproven.has(finding.id) || !finding.notes.some(isAbandonedFixNote))
+  );
+};
 var deferralNote = (deferral) => `deferred (criterion ${deferral.criterion}, by the ${deferral.by}): ${deferral.reason}`;
 var deferFinding = (context, finding, deferral) => {
   finding.outcome = "deferred";
@@ -32059,7 +32067,6 @@ var markSecuritySeen = ({
 };
 
 // src/audit/fix-commit.ts
-import { homedir } from "node:os";
 import path32 from "node:path";
 
 // src/audit/fix-abandoned.ts
@@ -32074,6 +32081,9 @@ var FixAbandoned = class extends Error {
   /** The files an approved line is gone from; set by the check that found it. */
   lostFrom = [];
 };
+
+// src/audit/fix-push.ts
+import { homedir } from "node:os";
 
 // src/audit/fix-exclude.ts
 import path31 from "node:path";
@@ -32233,22 +32243,24 @@ var excludePattern = (file2) => {
 };
 var excludeUntracked = (context) => {
   const untracked = untrackedPaths(context);
-  if (untracked.length === 0) return;
+  if (untracked.length === 0) return () => void 0;
   const exclude = excludeFile(context);
   const existing = context.effects.readFile(exclude) ?? "";
+  const block3 = [
+    // A last line with no newline would swallow the start marker.
+    ...existing === "" || existing.endsWith("\n") ? [] : [""],
+    excludeStart(context),
+    ...untracked.map((file2) => excludePattern(file2)),
+    excludeEnd(context),
+    ""
+  ].join("\n");
   context.effects.mkdir(path31.dirname(exclude));
-  context.effects.appendFile(
-    exclude,
-    [
-      // A last line with no newline would swallow the start marker.
-      ...existing === "" || existing.endsWith("\n") ? [] : [""],
-      excludeStart(context),
-      ...untracked.map((file2) => excludePattern(file2)),
-      excludeEnd(context),
-      ""
-    ].join("\n")
-  );
+  context.effects.appendFile(exclude, block3);
   logEvent(context, { count: untracked.length, kind: "excluded-untracked" });
+  return () => {
+    const text = context.effects.readFile(exclude) ?? "";
+    context.effects.writeFile(exclude, text.replace(block3, ""));
+  };
 };
 var releaseExcluded = (context) => {
   const exclude = excludeFile(context);
@@ -32264,11 +32276,80 @@ var releaseExcluded = (context) => {
   context.effects.writeFile(exclude, kept.join("\n"));
 };
 
+// src/audit/fix-push.ts
+var PUSH_TIMEOUT_SECONDS = 600;
+var withLocalPathsHidden = (text, root) => {
+  const home = homedir();
+  const relative = text.replaceAll(root, ".");
+  return home.length > 1 ? relative.replaceAll(home, "~") : relative;
+};
+var isRefused = ({ exitCode, stderr }) => exitCode !== TIMED_OUT_EXIT2 && /^error: failed to push some refs/m.test(stderr) && !/^fatal: /m.test(stderr);
+var isRemoteAt = async (context, commit2) => {
+  const url2 = git(context, "remote", "get-url", "--push", "--all", "origin");
+  const branch = git(context, "branch", "--show-current");
+  const ref = `refs/heads/${branch.stdout.trim()}`;
+  const listed = await runBoundedAsync(context, GH_TIMEOUT_SECONDS, [
+    "git",
+    "-C",
+    context.root,
+    "ls-remote",
+    url2.stdout.trim(),
+    ref
+  ]);
+  return listed.exitCode === 0 && lines(listed.stdout).includes(`${commit2}	${ref}`);
+};
+var undoUnpushedCommit = async (context, record2) => {
+  const commitAt = (revision) => git(context, "rev-parse", revision).stdout.trim();
+  if (!await isRemoteAt(context, record2.before) || commitAt("HEAD") !== record2.after || commitAt("HEAD^") !== record2.before) {
+    return false;
+  }
+  git(context, "reset", "-q", "--hard", record2.before);
+  if (commitAt("HEAD") !== record2.before) return false;
+  record2.after = record2.before;
+  record2.isCommitted = false;
+  return true;
+};
+var pushFix = async (session, findings, record2) => {
+  const includeUntracked = excludeUntracked(session.context);
+  const push = await runBoundedAsync(session.context, PUSH_TIMEOUT_SECONDS, [
+    "git",
+    "-C",
+    session.context.root,
+    "push",
+    "origin",
+    "HEAD"
+  ]);
+  if (push.exitCode === 0) return;
+  logEvent(session.context, {
+    kind: "push-failed",
+    stderr: push.stderr.trim().slice(-500),
+    stdout: push.stdout.trim().slice(-2e3)
+  });
+  if (isRefused(push) && isMinorsOnly(session.context, findings) && await undoUnpushedCommit(session.context, record2)) {
+    includeUntracked();
+    throw new FixAbandoned(
+      "push refused, and the fix commit undone: the push-failed event holds the output",
+      "push refused"
+    );
+  }
+  const isSecurityRun = holdsSecurity(session.context.state.findings) || (session.hasSecurityWork ?? (readResult(session)?.securityBehaviors ?? []).length > 0);
+  const refusal = withLocalPathsHidden(
+    (isSecurityRun ? [] : [push.stdout, push.stderr]).join("\n").split("\n").filter(
+      (line) => !/^(?:error: failed to push|To \S+$|hint: |remote:)/.test(line)
+    ).join("\n"),
+    session.context.root
+  ).trim();
+  const output2 = refusal.length > 600 ? refusal.slice(-600).replace(/^[^\n]*\n/, "") : refusal;
+  throw new AuditStop(
+    "parked",
+    output2 === "" ? "could not push the fix commit" : `could not push the fix commit: ${output2}`
+  );
+};
+
 // src/audit/fix-commit.ts
 var auditCommitSubject = (label) => `fix(audit): address ${label} findings`;
 var AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ findings$`;
 var COMMIT_TIMEOUT_SECONDS = 1800;
-var PUSH_TIMEOUT_SECONDS = 600;
 var findingClass = (finding) => `defect/${finding.id}`;
 var PROTECTED_PATH_TIMEOUT_SECONDS = 60;
 var PROTECTED_PATH_SCRIPT = `. "$1" || exit 2
@@ -32392,12 +32473,7 @@ var applyDispositions = async (session, findings, committedPaths) => {
     }
   }
 };
-var withLocalPathsHidden = (text, root) => {
-  const home = homedir();
-  const relative = text.replaceAll(root, ".");
-  return home.length > 1 ? relative.replaceAll(home, "~") : relative;
-};
-var commitAndPush = async (session, label, record2) => {
+var commitAndPush = async (session, findings, { label, record: record2 }) => {
   const paths = /* @__PURE__ */ new Set([
     ...declaredPaths(session),
     ...trackedChanges(session.context)
@@ -32442,39 +32518,33 @@ var commitAndPush = async (session, label, record2) => {
   record2.after = gitText(session.context, "rev-parse", "HEAD");
   record2.isCommitted = true;
   record2.outcome = "committed";
-  excludeUntracked(session.context);
-  const push = await runBoundedAsync(session.context, PUSH_TIMEOUT_SECONDS, [
-    "git",
-    "-C",
-    session.context.root,
-    "push",
-    "origin",
-    "HEAD"
-  ]);
-  if (push.exitCode !== 0) {
-    logEvent(session.context, {
-      kind: "push-failed",
-      stderr: push.stderr.trim().slice(-500),
-      stdout: push.stdout.trim().slice(-2e3)
-    });
-    const isSecurityRun = holdsSecurity(session.context.state.findings) || (session.hasSecurityWork ?? (readResult(session)?.securityBehaviors ?? []).length > 0);
-    const refusal = withLocalPathsHidden(
-      (isSecurityRun ? [] : [push.stdout, push.stderr]).join("\n").split("\n").filter(
-        (line) => !/^(?:error: failed to push|To \S+$|hint: |remote:)/.test(line)
-      ).join("\n"),
-      session.context.root
-    ).trim();
-    const output2 = refusal.length > 600 ? refusal.slice(-600).replace(/^[^\n]*\n/, "") : refusal;
-    throw new AuditStop(
-      "parked",
-      output2 === "" ? "could not push the fix commit" : `could not push the fix commit: ${output2}`
-    );
-  }
+  await pushFix(session, findings, record2);
   return staged;
 };
 
 // src/audit/fix-routing.ts
 import path33 from "node:path";
+
+// src/audit/reason-tags.ts
+var REASON_TAGS = {
+  anotherRun: "Would need another audit run",
+  designDecision: "Needs a design decision",
+  edgeCase: "Edge case",
+  kept: "Kept by decision",
+  outOfScope: "Out of scope: needs its own issue"
+};
+var isTriagedTag = (tag) => tag !== REASON_TAGS.kept;
+var criterionTag = {
+  1: REASON_TAGS.edgeCase,
+  2: REASON_TAGS.designDecision,
+  3: REASON_TAGS.outOfScope,
+  4: REASON_TAGS.anotherRun,
+  5: REASON_TAGS.anotherRun
+};
+var NO_FIXER_MAY_EDIT = "which no fixer may edit";
+var leftStandingTag = (finding, isAuthored) => finding.outcome === "protected" || finding.outcome === "scope-exceeded" || finding.notes.some((note) => note.endsWith(NO_FIXER_MAY_EDIT)) || !isAuthored(finding) ? REASON_TAGS.outOfScope : REASON_TAGS.anotherRun;
+
+// src/audit/fix-routing.ts
 var ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
 var ENFORCEMENT_LIST_PATH = ".gaia/scripts/audit-fix-verify-state-lib.sh";
 var tryReadEnforcementPaths = (context) => {
@@ -32508,7 +32578,7 @@ var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((fin
     declinePastReach(
       context,
       finding,
-      "its file is outside the repository, which no fixer may edit"
+      `its file is outside the repository, ${NO_FIXER_MAY_EDIT}`
     );
     return false;
   }
@@ -32523,7 +32593,7 @@ var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((fin
     declinePastReach(
       context,
       finding,
-      `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`
+      `${finding.file} is on the fix verifier's enforcement list, ${NO_FIXER_MAY_EDIT}`
     );
     return false;
   }
@@ -35418,24 +35488,6 @@ var openSession = async (context, round, findings) => {
   };
 };
 
-// src/audit/reason-tags.ts
-var REASON_TAGS = {
-  anotherRun: "Would need another audit run",
-  designDecision: "Needs a design decision",
-  edgeCase: "Edge case",
-  kept: "Kept by decision",
-  outOfScope: "Out of scope: needs its own issue"
-};
-var isTriagedTag = (tag) => tag !== REASON_TAGS.kept;
-var criterionTag = {
-  1: REASON_TAGS.edgeCase,
-  2: REASON_TAGS.designDecision,
-  3: REASON_TAGS.outOfScope,
-  4: REASON_TAGS.anotherRun,
-  5: REASON_TAGS.anotherRun
-};
-var leftStandingTag = (finding, isAuthored) => finding.outcome === "protected" || finding.outcome === "scope-exceeded" || !isAuthored(finding) ? REASON_TAGS.outOfScope : REASON_TAGS.anotherRun;
-
 // src/audit/leftover-settle.ts
 var isProtectedCritical = (finding) => finding.outcome === "protected" && finding.severity === "Critical";
 var parkProtectedCritical = (findings) => {
@@ -35607,6 +35659,7 @@ var askedFindings = (session, targets, { files, lines: lines2 }) => {
   );
 };
 var unofferedReason = (publicDetail, targets) => `a fix would change a path no specialist audit was offered for${targets.some((finding) => finding.isSecurity) ? " (recorded locally)" : `: ${publicDetail}`}`.slice(0, 300);
+var unclaimedNote = ({ context }, { round }) => `fix ${round} changed a path no finding claims${context.loop === void 0 ? "" : ": left open to retry"}`;
 var settleAbandonedFix = (session, {
   error: error62,
   record: record2,
@@ -35632,8 +35685,8 @@ var settleAbandonedFix = (session, {
     round: record2.round,
     why: error62.message
   });
-  const isMinorsOnly = context.loop === void 0 && targets.every((finding) => isFixableMinor(context, finding));
-  if (error62.guard?.kind === "approved-wording" && !isMinorsOnly) {
+  const isOnlyMinors = isMinorsOnly(context, targets);
+  if (error62.guard?.kind === "approved-wording" && !isOnlyMinors) {
     throw new AuditStop(
       "parked",
       "a fix would change maintainer-approved wording",
@@ -35644,16 +35697,14 @@ var settleAbandonedFix = (session, {
     const { findingIds: ids, unclaimedIds = [] } = error62.guard;
     for (const finding of targets.filter((target) => ids.includes(target.id))) {
       if (unclaimedIds.includes(finding.id) && isFixableMinor(context, finding)) {
-        finding.notes.push(
-          `fix ${record2.round} changed a path no finding claims: left open to retry`
-        );
+        finding.notes.push(unclaimedNote(session, record2));
       } else {
         finding.outcome = "scope-exceeded";
       }
     }
     parkOnScopeExceeded(targets, error62.shownReason);
   }
-  if (error62.guard?.kind === "unoffered-machinery" && !isMinorsOnly) {
+  if (error62.guard?.kind === "unoffered-machinery" && !isOnlyMinors) {
     throw new AuditStop(
       "parked",
       unofferedReason(error62.guard.publicDetail, targets)
@@ -35821,7 +35872,10 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     checkFixBudget(session, committing, { isAboutToCommit: true });
   }
   await settlePreAuditCi(session.context);
-  const committedPaths = await commitAndPush(session, label, record2);
+  const committedPaths = await commitAndPush(session, findings, {
+    label,
+    record: record2
+  });
   await applyDispositions(session, committing, committedPaths);
   recordReportedSiblings(session, findings, record2);
   logEvent(session.context, {
@@ -37179,9 +37233,7 @@ var runFlow = async (context, steps = flowSteps) => {
   context.state.reviewedHead = context.preAuditHead;
   const isLightDone = routed.route === "light" && await lightRoute(flow, findings);
   if (!isLightDone) {
-    const untried = authoredOpenMinors(context, context.state.findings).filter(
-      ({ notes }) => !notes.some(isAbandonedFixNote)
-    );
+    const untried = authoredOpenMinors(context, context.state.findings);
     await specialistRounds(flow, [.../* @__PURE__ */ new Set([...findings, ...untried])]);
   }
   await finishFlow(flow);
@@ -37253,7 +37305,7 @@ var parkOnRedirect = (context) => {
 };
 var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   context.state.route = "default";
-  context.state.routeReason = "one review, one fix, one gate";
+  context.state.routeReason = "one review, one fix round, one gate";
   logEvent(context, { kind: "route", route: "default" });
   const { range, scope } = firstReviewRange(context, { isSpecialist: false });
   const findings = await steps.runReview(

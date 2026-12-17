@@ -11,7 +11,12 @@ import {publicName} from './challenge.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent, PROSE_SOURCE} from './state.js';
+import {
+  isAbandonedFixNote,
+  isCriticalOrMajor,
+  logEvent,
+  PROSE_SOURCE,
+} from './state.js';
 
 /** Why a deferred Minor was not fixed in the run, and who decided. */
 export type Deferral = {
@@ -83,6 +88,18 @@ export const isFixableMinor = (
 };
 
 /**
+ * Whether a fix of `findings` holds only authored Minors outside the full
+ * loop: one that cannot land is taken back and recorded where another would
+ * park, except a failed push that cannot be undone (`pushFix`).
+ */
+export const isMinorsOnly = (
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  findings: readonly Finding[]
+): boolean =>
+  context.loop === undefined &&
+  findings.every((finding) => isFixableMinor(context, finding));
+
+/**
  * Whether the next fix reads what an earlier fixer noted on `finding`: any
  * finding in the full loop, and only a Minor a fix takes in any other flow.
  */
@@ -128,14 +145,31 @@ export const driverDeferral = (
     );
 };
 
-/** The open authored Minors among `findings`, which the next fix takes. */
+/**
+ * The open authored Minors among `findings`, which the next fix takes. Outside
+ * the full loop, one whose fix this run already abandoned is left out, since it
+ * would cost the others their fix again, unless that fix discarded a failing
+ * security test: only a later fix of the same Minor can prove the hole closed.
+ */
 export const authoredOpenMinors = (
-  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop' | 'state'>,
   findings: readonly Finding[]
-): Finding[] =>
-  findings.filter(
-    (finding) => finding.outcome === 'open' && isFixableMinor(context, finding)
+): Finding[] => {
+  const unproven = new Set(
+    context.state.findings.flatMap(
+      ({discardedTestTargets}) => discardedTestTargets ?? []
+    )
   );
+
+  return findings.filter(
+    (finding) =>
+      finding.outcome === 'open' &&
+      isFixableMinor(context, finding) &&
+      (context.loop !== undefined ||
+        unproven.has(finding.id) ||
+        !finding.notes.some(isAbandonedFixNote))
+  );
+};
 
 /** The note a deferred finding carries, which the judge reads. */
 export const deferralNote = (deferral: Deferral): string =>

@@ -139,7 +139,10 @@ const fixAndCommit = async (
 
   await settlePreAuditCi(session.context);
 
-  const committedPaths = await commitAndPush(session, label, record);
+  const committedPaths = await commitAndPush(session, findings, {
+    label,
+    record,
+  });
 
   await applyDispositions(session, committing, committedPaths);
   recordReportedSiblings(session, findings, record);

@@ -2,6 +2,7 @@
 import path from 'node:path';
 import {applyCannotFix, protectedPathStatus} from './fix-commit.js';
 import {isLoopAuthoredMinor, PAST_REACH_NOTE} from './minor-rubric.js';
+import {NO_FIXER_MAY_EDIT} from './reason-tags.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 
@@ -93,7 +94,7 @@ export const routeUnfixable = (
       declinePastReach(
         context,
         finding,
-        'its file is outside the repository, which no fixer may edit'
+        `its file is outside the repository, ${NO_FIXER_MAY_EDIT}`
       );
 
       return false;
@@ -119,7 +120,7 @@ export const routeUnfixable = (
       declinePastReach(
         context,
         finding,
-        `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`
+        `${finding.file} is on the fix verifier's enforcement list, ${NO_FIXER_MAY_EDIT}`
       );
 
       return false;
