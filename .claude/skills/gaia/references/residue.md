@@ -259,7 +259,7 @@ bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 
 Before any `gh pr merge`, decide per `wiki/concepts/PR Merge Workflow.md` `## Run the audit` whether the PR needs the audit, and run it when it does. Where the out-of-scope bypass applies, the merge hook posts the status itself only for a `gh pr merge <N>` run as its own command: a merge sharing its tool call with anything else (a `cd` before it, a pipe into `tail`) denies until it is respelled.
 
-**Merge decision.** Ask once via `AskUserQuestion` whether to merge:
+**Merge decision.** Ask via `AskUserQuestion` whether to merge:
 
 - **header:** `"Merge residue PR?"`
 - **question:** `"Merge PR #<N> now, or leave it open for review?"`
