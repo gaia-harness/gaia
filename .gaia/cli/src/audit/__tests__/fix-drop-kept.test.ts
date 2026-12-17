@@ -67,7 +67,7 @@ describe("a drop's strays and the kept findings beside it", () => {
     const notes = targets[0]?.notes.join(' ') ?? '';
 
     expect(notes).toContain('dispute: not a defect');
-    expect(notes).not.toContain('left open to be retried');
+    expect(notes).not.toContain('its fix was dropped');
     expect(targets[1]?.outcome).toBe('scope-exceeded');
   });
 

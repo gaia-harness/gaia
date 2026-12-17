@@ -198,10 +198,10 @@ const noteDropped = (session: FixSession, drop: Drop): void => {
     // Published with the finding, so a note names no path: a path can be a
     // diverted security finding's.
     if (drop.chained.has(finding)) {
-      // Its own fix was within budget, so it is retried rather than an accept
+      // Its own fix was within budget, so it stays open rather than an accept
       // settling it as over budget.
       finding.notes.push(
-        `fix ${session.round}: its fix was dropped with a fix past its scope budget, since its entry lists a file that fix changed; left open to be retried`
+        `fix ${session.round}: its fix was dropped with a fix past its scope budget, since its entry lists a file that fix changed`
       );
     } else {
       finding.outcome = 'scope-exceeded';

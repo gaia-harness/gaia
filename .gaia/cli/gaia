@@ -34171,7 +34171,7 @@ var noteDropped = (session, drop) => {
   for (const finding of drop.dropped) {
     if (drop.chained.has(finding)) {
       finding.notes.push(
-        `fix ${session.round}: its fix was dropped with a fix past its scope budget, since its entry lists a file that fix changed; left open to be retried`
+        `fix ${session.round}: its fix was dropped with a fix past its scope budget, since its entry lists a file that fix changed`
       );
     } else {
       finding.outcome = "scope-exceeded";
@@ -37054,6 +37054,7 @@ var foldReRaised = (context, found, carried) => {
 var MAXIMUM_FIX_REVIEWS = 2;
 var MAXIMUM_PROSE_PASSES = 2;
 var isRetryPending = (context) => {
+  if (context.loop !== void 0) return false;
   const unproven = context.state.findings.filter(
     (finding) => finding.discardedTestTargets !== void 0
   );

@@ -184,14 +184,14 @@ describe('a fix past one finding’s budget', () => {
     await expect(runFix(context, 'round-1', targets)).resolves.toMatchObject({
       isCommitted: true,
     });
-    // Its own fix was within budget: left open for a later run to retry.
+    // Its own fix was within budget: left open, and its note promises no retry.
     expect(targets.map((target) => target.outcome)).toEqual([
       'open',
       'scope-exceeded',
       'fixed',
     ]);
-    expect(targets[0]?.notes.join(' ')).toContain(
-      'dropped with a fix past its scope budget'
+    expect(targets[0]?.notes.join(' ')).toMatch(
+      /dropped with a fix past its scope budget.* that fix changed$/
     );
     expect(
       context.state.findings.some((entry) => entry.file === 'docs/a.md')

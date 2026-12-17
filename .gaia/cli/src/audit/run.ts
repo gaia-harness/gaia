@@ -64,7 +64,10 @@ type Bound = {
 
 // True when every discarded security test stands on authored Minors the PR
 // review's fix round will take again, so none of them can be parked on yet.
+// Never in the full loop, which parks on one before its PR review.
 const isRetryPending = (context: FlowContext): boolean => {
+  if (context.loop !== undefined) return false;
+
   const unproven = context.state.findings.filter(
     (finding) => finding.discardedTestTargets !== undefined
   );

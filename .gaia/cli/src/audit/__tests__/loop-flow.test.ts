@@ -524,6 +524,34 @@ describe('an authored Minor in the full loop', () => {
   });
 });
 
+test("a Minor's abandoned fix that discarded a failing security test parks before the PR review", async () => {
+  const run = harness({reviews: {review: [MINOR]}});
+  const {runFix: firstFix} = run.steps;
+
+  run.steps.runFix = async (context, label, findings) => {
+    if (label !== 'review') return firstFix(context, label, findings);
+
+    run.log.push(`fix ${label} abandoned`);
+    context.state.findings.push(
+      finding({
+        discardedTestTargets: findings.map(({id}) => id),
+        id: 'held#1',
+        outcome: 'recorded',
+      })
+    );
+
+    return {after: 'c0', before: 'c0', heldOut: [], isCommitted: false};
+  };
+
+  const stopped = await stopOf(run);
+
+  expect(stopped).toBeInstanceOf(AuditStop);
+  expect((stopped as AuditStop).message).toMatch(
+    /discarded a failing security test/
+  );
+  expect(run.log).toEqual(['review review', 'fix review abandoned']);
+});
+
 describe('an authored Critical or Major the loop leaves standing', () => {
   test('parks before the CI wait', async () => {
     const run = harness({
