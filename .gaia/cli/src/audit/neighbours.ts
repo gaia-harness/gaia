@@ -35,7 +35,7 @@ type Listing = {
   failedEvent?: string;
   /** Neighbours in a file this refuses are left out of the written list. */
   keeps?: (file: string) => boolean;
-  /** The cost table's stage for the lister's wall time. */
+  /** The stage name the lister's wall time is logged under (`stage-time` event). */
   stage?: string;
   /** Names the written file and the failure event. */
   step: string;

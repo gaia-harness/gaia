@@ -12,6 +12,7 @@ export type EmitCursor = null | {
   path: string;
   pr_number: number;
   token: string;
+  written_at?: string;
 };
 
 export const cursorForEmit = (cursor: null | ResidueCursor): EmitCursor =>
@@ -30,6 +31,7 @@ export type TallyEmit = {
   schema: 'v1';
   store_skipped: StoreSkip[];
   total_keyed_count: number;
+  unheld_aged_count: number;
   window: WindowEmit;
 };
 
@@ -66,5 +68,6 @@ export const buildFailureEmit = (params: {
   schema: 'v1',
   store_skipped: params.storeSkipped,
   total_keyed_count: params.totalKeyedCount,
+  unheld_aged_count: 0,
   window: params.window,
 });

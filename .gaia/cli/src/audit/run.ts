@@ -318,9 +318,7 @@ export const runStagesAfterAcceptedPark = async (
   logEvent(context, {kind: 'route', route: 'specialist'});
   // A full loop's park leaves deferred findings, tracked work this run keeps.
   context.state.findings.push(
-    ...parkedMinors(context).filter(
-      isKeptDeferred(context.state.everyAccept ?? [])
-    )
+    ...parkedMinors(context).filter(isKeptDeferred(context.state))
   );
 
   await prReviewPath(flow);

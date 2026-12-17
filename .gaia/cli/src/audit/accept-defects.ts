@@ -1,0 +1,105 @@
+/**
+ * The accepted defects a run leaves, one for each file and summary, as the
+ * driver settles a finding: by those, or by an echoed key, and never by its
+ * line (`matchingAccept`). Each names every line it was accepted at, at its
+ * highest severity. A finding of this run ends it only when no single head
+ * accepted it at more than one line.
+ *
+ * Both limits come from accepts recording nothing but a line to tell two
+ * defects under one summary apart. Accepted at several lines on one head, a
+ * fix cannot be tied to one of them, so all of them stay listed, the fixed one
+ * included. Two defects accepted on two heads look like one whose line moved,
+ * so a fix of either drops both.
+ */
+import {isAcceptedFinding} from './accept.js';
+import type {Acceptance} from './accept.js';
+import type {Finding} from './state.js';
+import {severities} from './state.js';
+
+export type AcceptedDefect = {
+  /** The most severe accept. */
+  accept: Acceptance;
+  accepts: readonly Acceptance[];
+  /** The most lines any one head accepted it at. */
+  count: number;
+  /** Every accepted line, ascending; 0 for none. */
+  lines: readonly number[];
+};
+
+type Named = Pick<Finding, 'file' | 'id' | 'summary'>;
+
+// A finding that names no file also needs the id, since its summary does not
+// say which defect it is.
+const isSameContent = (one: Named, other: Named): boolean =>
+  one.file === other.file &&
+  one.summary === other.summary &&
+  (one.file !== '' || one.id === other.id);
+
+const severityRank = ({finding}: Acceptance): number =>
+  severities.indexOf(finding.severity);
+
+const distinctLines = (accepts: readonly Acceptance[]): number[] => [
+  ...new Set(accepts.map(({finding}) => finding.line ?? 0)),
+];
+
+const defectOf = (
+  accept: Acceptance,
+  accepts: readonly Acceptance[]
+): AcceptedDefect => {
+  const lines = distinctLines(accepts);
+
+  return {
+    accept: accepts.reduce(
+      (kept, other) =>
+        severityRank(other) < severityRank(kept) ? other : kept,
+      accept
+    ),
+    accepts,
+    count: Math.max(
+      ...accepts.map(
+        ({head}) =>
+          distinctLines(accepts.filter((other) => other.head === head)).length
+      )
+    ),
+    lines: lines.toSorted((one, other) => one - other),
+  };
+};
+
+/** The defects `accepts` name, in the order each first appears. */
+export const acceptedDefects = (
+  accepts: readonly Acceptance[]
+): AcceptedDefect[] =>
+  accepts.flatMap((accept, index) => {
+    const same = accepts.filter((other) =>
+      isSameContent(other.finding, accept.finding)
+    );
+
+    return accepts.indexOf(same[0] ?? accept) === index ?
+        [defectOf(accept, same)]
+      : [];
+  });
+
+/**
+ * The findings on `defect`. The same content counts at any severity; an echoed
+ * key counts only as the driver settles by it, since a review can echo a key on
+ * another defect.
+ */
+export const findingsOn = (
+  {accept, accepts}: AcceptedDefect,
+  findings: readonly Finding[]
+): Finding[] =>
+  findings.filter(
+    (finding) =>
+      isSameContent(accept.finding, finding) ||
+      isAcceptedFinding(accepts, finding)
+  );
+
+/**
+ * The findings that end `defect`'s row when one is fixed, disputed or listed
+ * elsewhere: those on it, or none when a finding cannot be tied to one of its
+ * lines.
+ */
+export const findingsEnding = (
+  defect: AcceptedDefect,
+  findings: readonly Finding[]
+): Finding[] => (defect.count > 1 ? [] : findingsOn(defect, findings));

@@ -19,7 +19,7 @@ How to write a test at a layer lives in the stack references:
 
 - Test stated requirements only.
 - Assert behavior through public interfaces, never implementation details: a test that a behavior-preserving refactor breaks is coupled to the implementation.
-- Never plan, list or write a test for a corner case or an error path no stated requirement names. A usage error (a bad flag, a missing argument) is such an error path unless a calling script depends on its exit code or message.
+- Never write a test for a corner case or an error path no stated requirement names. A usage error (a bad flag, a missing argument) is such an error path unless a calling script depends on its exit code or message. This limits the tests written, not the inputs the code handles.
 - Give a bug fix one test that reproduces the bug.
 - Write at most one test per user-observable behavior; a case table is one test. This is a cap, not a quota: the tests the rules below require still apply.
 - Assert every case a multi-case requirement lists. Split a compound condition into one case per part (`an open, unlocked account`: a closed account, a locked account). Split an order-of-checks requirement into one case per adjacent pair of checks, with an input that passes every earlier check, fails both checks of the pair, and asserts the earlier one refused.

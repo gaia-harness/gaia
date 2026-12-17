@@ -133,18 +133,16 @@ export type Finding = {
 /** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
 export type Leftover = LeftoverEntry;
 
-/** One supervised model call, as the comment's cost table reads it. */
+/** One supervised model call: priced into the run's cost and logged as a `model-call` event. */
 export type ModelCallRecord = {
   /** The CLI's own figure, kept beside the ledger-priced one. */
   cliCostUsd: number;
   exitCode: number;
   kind: string;
-  /** The step's display name in the comment's cost table. */
+  /** The call's label, as its `model-call` event logs it. */
   label: string;
   model: string;
   sessionId: string;
-  /** When the call started, in epoch milliseconds; the cost table nets overlapping calls with it. */
-  startedAtMs?: number;
   step: string;
   /** Token buckets per model, in the usage ledger's spelling. */
   usageByModel: Record<string, TokenBuckets>;
@@ -158,9 +156,6 @@ export type RecordVerdict = (typeof recordVerdicts)[number];
  * `securityText` once it is, whenever in the run the mark arrives.
  */
 export type Ruling = {findingId: string; securityText: string; text: string};
-
-/** One timed run of a stage that makes no model call, for the cost table. */
-export type StageTiming = {endMs: number; name: string; startMs: number};
 
 export const requirementSchema = z.object({
   id: z.string(),
@@ -256,8 +251,6 @@ export type AuditState = {
   sources: BriefSources | undefined;
   /** Set by the default flow: whether the specialist audit is offered, and why. */
   specialistAuditSignal: SpecialistAuditSignal | undefined;
-  /** The gate runs, CI waits and other stages that make no model call, timed. */
-  stageTimings: StageTiming[];
   /** Notes on tests the audit could not write or keep, one line each. */
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
@@ -314,7 +307,6 @@ export const emptyAuditState = (): AuditState => ({
   securityTests: [],
   sources: undefined,
   specialistAuditSignal: undefined,
-  stageTimings: [],
   tests: [],
   testValue: undefined,
 });
@@ -370,7 +362,10 @@ export type FlowContext = {
 export type LoopContext = {
   /** Whether a finding sits on lines the pull request wrote. */
   isAuthored: (finding: Finding) => boolean;
-  /** `isAuthored`, less the findings a person accepted: the ones the loop still settles. */
+  /**
+   * `isAuthored`, less the findings a person's accept settles at this head
+   * (`settlingAccepts`): the ones the loop still settles.
+   */
   isUnacceptedAuthored: (finding: Finding) => boolean;
   /** The findings held when the last fix round ended; set then. */
   lastRoundFindings?: ReadonlySet<Finding>;
@@ -397,8 +392,8 @@ export const logEvent = (
 };
 
 /**
- * Runs a stage that makes no model call and records its wall time, so the
- * cost table can show where the run's time went.
+ * Runs a stage that makes no model call and logs its wall time as a
+ * `stage-time` event, so the run's events show where its time went.
  */
 export const timeStage = async <T>(
   context: Pick<FlowContext, 'auditFolder' | 'effects' | 'state'>,
@@ -412,7 +407,6 @@ export const timeStage = async <T>(
   } finally {
     const endMs = context.effects.now().getTime();
 
-    context.state.stageTimings.push({endMs, name, startMs});
     logEvent(context, {
       kind: 'stage-time',
       name,

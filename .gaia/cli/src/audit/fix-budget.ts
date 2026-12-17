@@ -46,7 +46,7 @@ import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
 const SCOPE_REASON = /^\s*scope\s*:/i;
 
 /**
- * Records every open Minor in `findings` for the lane instead of fixing it.
+ * Records every open Minor in `findings` for a person instead of fixing it.
  * Prose findings are the exception: they are Minor by construction and the
  * prose check bounds their fixes itself.
  */
@@ -58,9 +58,7 @@ export const recordMinors = (findings: readonly Finding[]): void => {
       finding.source !== PROSE_SOURCE
     ) {
       finding.outcome = 'recorded';
-      finding.notes.push(
-        'a Minor: recorded for the lane, not fixed in the run'
-      );
+      finding.notes.push('a Minor: recorded, not fixed in the run');
     }
   }
 };

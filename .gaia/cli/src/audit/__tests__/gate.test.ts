@@ -32,6 +32,17 @@ const gateIn = (
   return {context, effects, world};
 };
 
+const stageNames = (
+  files: ReadonlyMap<string, string>,
+  auditFolder: string
+): string[] =>
+  (files.get(`${auditFolder}/events.jsonl`) ?? '')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as {kind: string; name?: string})
+    .filter(({kind}) => kind === 'stage-time')
+    .map(({name}) => name ?? '');
+
 describe('runGate fix tier', () => {
   test('a markdown-only fix runs value sets alone', async () => {
     const {context, world} = gateIn(['wiki/page.md', '.claude/rules/x.md']);
@@ -319,7 +330,7 @@ test('runOracles runs the trusted script and stores its table', async () => {
 
   expect(await runOracles(context)).toBe(table);
   expect(context.state.oracles).toBe(table);
-  expect(context.state.stageTimings.map(({name}) => name)).toEqual(['Oracles']);
+  expect(stageNames(effects.files, context.auditFolder)).toEqual(['Oracles']);
   expect(argvOf(effects.runs[0] ?? {args: [], command: ''})).toEqual([
     'bash',
     '/machinery/.gaia/scripts/audit-frontend-oracles.sh',

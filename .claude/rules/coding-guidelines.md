@@ -8,8 +8,6 @@
 
 ## 1. Simplicity First
 
-Write no error handling for a state that cannot occur, but handle and bound real failure modes (a command exits non-zero, a loop does not converge, a network call fails).
-
 Before writing new code, walk this order and use the first step that fully solves the need:
 
 1. Reuse what the codebase already has, the way surrounding code uses it.
@@ -18,22 +16,29 @@ Before writing new code, walk this order and use the first step that fully solve
 4. Add a new dependency only when the earlier steps fall short and it earns its weight, never to save writing a few lines.
 5. Only then write the minimum new code.
 
-Design new code as deep modules, inject dependencies, and prefer pure functions.
+Prefer pure functions.
 
-On a bug fix whose defect lives in shared code, fix it there once rather than at each call site, then check that every caller still holds. Change only callers your fix breaks; a problem found in any other caller is out of scope, so file it as tech debt.
+On a bug fix whose defect lives in shared code, fix it there once rather than at each call site, then check that every caller still holds.
+
+For each input the new code reads (an argument, a file, a ref, a payload, git or tool output, a config key), work out who supplies it and the shapes that supplier can produce (missing, empty, an older format, a user's own config, a concurrent writer, events in the other order), then handle and bound each of those shapes and each failure mode the code can hit (a command exits non-zero, a loop does not converge, a network call fails). A comment asserting an invariant is a claim to run (`wiki/concepts/PR Merge Workflow.md`, `#### Before the first audit: verify your own work`).
 
 Smaller code never justifies cutting trust-boundary validation, error handling that prevents data loss, security, or accessibility.
 
 ## 2. Surgical Changes
 
-Touch only what's needed: don't improve adjacent code, don't refactor unbroken things, match existing style. Remove only the imports/variables YOUR changes made unused; mention (don't delete) pre-existing dead code.
+Keep to the change: no unrelated refactors. What your change makes wrong is part of the change: a caller of a contract you changed, a doc or test that describes it, a defect only your change makes reachable, and each copy of an idiom you changed in the code your change serves (a fast path beside the full path it shortcuts, a twin in the same flow). Find them by meaning, searching for the idiom and not only the literal you edited, and fix each one. A copy in unrelated code, and any other defect in code your change does not touch, is out of scope: file it as tech debt.
 
 ## 3. Test What Matters
 
 Write tests, not too many, mostly integration (the testing trophy). Which test to write and at which layer: `.claude/doctrine/testing.md`.
 
-## 4. Always Verify Your Work
+## 4. Keep Code Clean
 
-Leave formatting and auto-fixable lint to the gate's `pnpm lint` (`eslint --fix`, with Prettier wired in as an `eslint` rule), which normalizes it in one terminal pass; spend tokens only on non-auto-fixable lint.
+The gate's `pnpm lint` runs each workspace member's `lint` script. Where that script runs `eslint --fix` (with Prettier wired in as an `eslint` rule), as the web app's does, leave formatting and auto-fixable lint to it: it normalizes both in one terminal pass, so spend tokens only on non-auto-fixable lint. Where a member's `lint` only reports, fix what it flags.
+<!-- gaia:maintainer-only:start -->
+`.gaia/cli`'s `lint` only reports; `pnpm -C .gaia/cli lint:fix` applies the fixable findings.
+<!-- gaia:maintainer-only:end -->
+
+In a file no formatter touches (shell, workflow YAML, Dockerfiles), match the file's existing style.
 
 When lint flags something, fix the code first. An `eslint-disable` is a last resort, acceptable only when fixing the code would be worse than disabling the rule (a false positive, a gap in a library's typings, a rule that does not fit the case), and its `--` reason names which.

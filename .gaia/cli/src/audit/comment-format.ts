@@ -1,5 +1,6 @@
 /** Text helpers the audit comment's sections share. */
 import type {AuditSummary} from './comment.js';
+import type {Finding} from './state.js';
 import {isSpecialistRoute} from './state.js';
 
 const SECONDS_PER_HOUR = 3600;
@@ -37,6 +38,15 @@ export const cell = (text: string): string =>
     .replaceAll('|', String.raw`\|`)
     .replaceAll(/\s+/g, ' ')
     .trim();
+
+/**
+ * A finding's `path:line` as the comment's rows show it; a finding with no
+ * file or line reads `-:0`, as its leftover row does.
+ */
+export const rowLocation = ({
+  file,
+  line,
+}: Pick<Finding, 'file' | 'line'>): string => `${file || '-'}:${line ?? 0}`;
 
 /** Text safe inside one list item: no pipe escape, which a code span would show. */
 export const listText = (text: string): string =>
@@ -83,21 +93,6 @@ export const listAnd = (items: readonly string[]): string =>
 /** `text` with its first letter upper-cased. */
 export const capitalized = (text: string): string =>
   `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-
-/**
- * A model id as a person reads it: `claude-sonnet-5-5` is `Sonnet 5.5`. An
- * id that does not parse prints as recorded.
- */
-export const modelDisplayName = (id: string): string => {
-  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
-
-  if (match === null) return id;
-
-  const [, family = '', major = '', minor] = match;
-  const version = minor === undefined ? major : `${major}.${minor}`;
-
-  return `${capitalized(family)} ${version}`;
-};
 
 /** The specialist audit ran, or was asked for and the run stopped before routing. */
 export const isSpecialistAudit = (summary: AuditSummary): boolean =>

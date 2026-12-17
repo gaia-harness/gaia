@@ -9,6 +9,7 @@ import type {CandidateInputPr} from '../compute-candidates.js';
 import type {IssueRecord} from '../corpus.js';
 import type {ResolvedCandidate} from '../resolve.js';
 import type {StoreRecord} from '../store.js';
+import {encodeToken} from '../token.js';
 
 type EntryOverrides = Partial<Omit<AttributedEntry, 'key'>> & {
   key?: Partial<ResidueKey>;
@@ -341,6 +342,178 @@ describe('computeCandidates, counts, ordering, and cursor', () => {
     });
 
     expect(result).toMatchObject(expected);
+  });
+
+  test.each<{
+    ageDays: number;
+    disposition: 'accept' | 'defer';
+    isAged: boolean;
+  }>([
+    {ageDays: 0, disposition: 'defer', isAged: true},
+    {ageDays: 0, disposition: 'accept', isAged: false},
+    {ageDays: 29, disposition: 'accept', isAged: false},
+    {ageDays: 30, disposition: 'accept', isAged: true},
+  ])(
+    'a $disposition candidate merged $ageDays days ago counts as aged: $isAged',
+    ({ageDays, disposition, isAged}) => {
+      const now = new Date('2026-03-01T00:00:00Z');
+      const result = computeCandidates({
+        ...baseArgs,
+        now,
+        prs: [
+          pr({
+            entries: [entry({disposition})],
+            mergedAt: new Date(
+              now.getTime() - ageDays * 24 * 60 * 60 * 1000
+            ).toISOString(),
+          }),
+        ],
+      });
+
+      expect(result).toMatchObject({
+        aged_candidate_count: isAged ? 1 : 0,
+        remaining_count: 1,
+      });
+    }
+  );
+
+  test('a deferred candidate due today is emitted before an older accepted one not yet due', () => {
+    const result = computeCandidates({
+      ...baseArgs,
+      cap: 1,
+      now: new Date('2026-03-01T00:00:00Z'),
+      prs: [
+        pr({
+          entries: [entry({key: {path: 'app/older.ts'}})],
+          mergedAt: '2026-02-20T00:00:00Z',
+          number: 1,
+        }),
+        pr({
+          entries: [entry({disposition: 'defer', key: {path: 'app/new.ts'}})],
+          mergedAt: '2026-03-01T00:00:00Z',
+          number: 2,
+        }),
+      ],
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/new.ts',
+    ]);
+  });
+
+  test('a cursor left on a candidate not yet due never skips a due one sorted ahead of it', () => {
+    const result = computeCandidates({
+      ...baseArgs,
+      cursor: {line: 1, path: 'app/held.ts', pr_number: 1},
+      now: new Date('2026-03-01T00:00:00Z'),
+      prs: [
+        pr({
+          entries: [entry({key: {path: 'app/held.ts'}})],
+          mergedAt: '2026-02-20T00:00:00Z',
+          number: 1,
+        }),
+        pr({
+          entries: [entry({disposition: 'defer', key: {path: 'app/new.ts'}})],
+          mergedAt: '2026-03-01T00:00:00Z',
+          number: 2,
+        }),
+      ],
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/new.ts',
+    ]);
+  });
+
+  const heldCorpus = [
+    pr({
+      entries: [entry({key: {path: 'app/held-due.ts'}})],
+      mergedAt: '2026-01-10T00:00:00Z',
+      number: 1,
+    }),
+    pr({
+      entries: [entry({key: {path: 'app/cursor.ts'}})],
+      mergedAt: '2026-02-20T00:00:00Z',
+      number: 2,
+    }),
+    pr({
+      entries: [entry({key: {path: 'app/next.ts'}})],
+      mergedAt: '2026-02-25T00:00:00Z',
+      number: 3,
+    }),
+  ];
+  const cursorOnNotDue = {line: 1, path: 'app/cursor.ts', pr_number: 2};
+
+  test('a due candidate behind a cursor left on one not yet due is offered', () => {
+    const result = computeCandidates({
+      ...baseArgs,
+      cursor: cursorOnNotDue,
+      prs: heldCorpus,
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/held-due.ts',
+      'app/next.ts',
+    ]);
+  });
+
+  test('a candidate the sweep held never refills its batch, yet still counts as due', () => {
+    const held = encodeToken({line: 1, path: 'app/held-due.ts', pr_number: 1});
+    const result = computeCandidates({
+      ...baseArgs,
+      cap: 1,
+      cursor: cursorOnNotDue,
+      excludeTokens: new Set([held]),
+      prs: heldCorpus,
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/next.ts',
+    ]);
+    expect(result.aged_candidate_count).toBe(1);
+  });
+
+  test('a held candidate leaves remaining_count, so the sweep never counts one it will not offer again', () => {
+    const held = encodeToken({line: 1, path: 'app/held-due.ts', pr_number: 1});
+    const result = computeCandidates({
+      ...baseArgs,
+      excludeTokens: new Set([held]),
+      prs: heldCorpus,
+    });
+
+    expect(result.remaining_count).toBe(2);
+    expect(result.aged_candidate_count).toBe(1);
+  });
+
+  test('each emitted candidate says whether it is due, so a mixed batch shows where the newer ones start', () => {
+    const result = computeCandidates({...baseArgs, prs: heldCorpus});
+
+    expect(
+      result.candidates.map((candidate) => [candidate.path, candidate.is_due])
+    ).toEqual([
+      ['app/held-due.ts', true],
+      ['app/cursor.ts', false],
+      ['app/next.ts', false],
+    ]);
+  });
+
+  test('a cursor skips no candidate on its own line in a file that sorts after it', () => {
+    const result = computeCandidates({
+      ...baseArgs,
+      cursor: {line: 1, path: 'app/a.ts', pr_number: 1},
+      prs: [
+        pr({
+          entries: [
+            entry({key: {path: 'app/a.ts'}}),
+            entry({key: {path: 'app/b.ts'}}),
+          ],
+        }),
+      ],
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/b.ts',
+    ]);
   });
 
   test('every emitted candidate carries a cursor_token that round-trips to its own coordinate', () => {
