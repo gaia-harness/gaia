@@ -32,9 +32,14 @@ export const openFindings = (findings: readonly Finding[]): Finding[] =>
 /** One flow's context, held-out findings and steps. */
 export type Flow = {context: FlowContext; heldOut: Finding[]; steps: FlowSteps};
 
+/** The part of a flow one fix needs, which the default flow has too. */
+type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
+  steps: Pick<FlowSteps, 'runFix'>;
+};
+
 /** Runs one fix of `findings` and holds out the security tests it could not pass. */
 export const fixAndHold = async (
-  flow: Flow,
+  flow: FixFlow,
   label: string,
   findings: readonly Finding[]
 ): Promise<FixOutcome> => {
@@ -46,14 +51,14 @@ export const fixAndHold = async (
 };
 
 /**
- * One round's fix. In the full loop an authored Minor goes in its own fix after
- * the round's Critical and Major one, so an overrun of a Minor's scope budget
- * that does not separate abandons only the Minors' fix. When the first fix is
+ * One round's fix. An authored Minor goes in its own fix after the round's
+ * Critical and Major one, so an overrun of a Minor's scope budget that does
+ * not separate abandons only the Minors' fix. When the first fix is
  * abandoned the bound stops on that abandon as it would with no Minors in the
- * round: the PR review's fix retries them, and one left at that fix parks.
+ * round: the PR review's fix, in the flows that run one, retries them.
  */
 export const fixRound = async (
-  flow: Flow,
+  flow: FixFlow,
   label: string,
   findings: readonly Finding[]
 ): Promise<FixOutcome> => {
@@ -160,9 +165,9 @@ export const reviewFix = async (
 };
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
-// after it parks, with no second judging. Its Minors are recorded, not fixed;
-// in the full loop the authored ones are deferred, since no fix review is left
-// to check their fix, and none is left after the last fix round either.
+// after it parks, with no second judging. Its Minors are recorded, not fixed,
+// and in the full loop the authored ones are deferred, since no fix review is
+// left to check their fix, and none is left after the last fix round either.
 const followRedirect = async (
   flow: Flow,
   {approach, finding}: {approach: string; finding: Finding},

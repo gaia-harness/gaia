@@ -57,8 +57,8 @@ const MAXIMUM_PROSE_PASSES = 2;
 type Bound = {label: string; maximumFixReviews: number};
 
 // One fix review of `fix`: the next fix when the bound goes on, undefined
-// when it stops. In the full loop the authored Minors it raises ride the next
-// fix too, and the last allowed fix review defers them.
+// when it stops. The authored Minors it raises ride the next fix too; those the
+// last allowed fix review raises are left, and the full loop defers them.
 const fixReview = async (
   flow: Flow,
   {label, maximumFixReviews}: Bound,
@@ -79,7 +79,7 @@ const fixReview = async (
 
   // An authored Minor an earlier fix left open (no fixer entry, dropped as
   // chained, or a claimed fix the tree does not show) is retried with the new
-  // ones, even when this review raised nothing. None outside the full loop.
+  // ones, even when this review raised nothing.
   const leftOpen = authoredOpenMinors(context, context.state.findings);
 
   if (major.length === 0 && minors.length === 0 && leftOpen.length === 0) {
@@ -96,8 +96,7 @@ const fixReview = async (
 };
 
 // One review's findings through a fix and at most `maximumFixReviews` fix
-// reviews. Minors are recorded, never fixed (`runFix`), except the full loop's
-// authored ones.
+// reviews. Only a Minor on the pull request's own lines is fixed (`runFix`).
 const boundedFix = async (
   flow: Flow,
   findings: readonly Finding[],
@@ -146,9 +145,9 @@ export const reviewOnce = async (
 
 /**
  * PR-review Critical and Major take the fix path with one fix review; its
- * Minors, polish and PR-body findings are recorded, never fixed, except that
- * the full loop fixes its authored Minors with them, with any an earlier fix
- * left open, and with the `carried` ones an earlier run at this head left
+ * polish, PR-body findings and Minors off the pull request's own lines are
+ * recorded, never fixed. Its authored Minors are fixed too, with any an earlier
+ * fix left open and the `carried` ones an earlier full loop at this head left
  * unfixed.
  */
 export const prReviewPath = async (

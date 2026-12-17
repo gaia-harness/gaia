@@ -21,7 +21,7 @@ const checklistNames = readdirSync(path.join(REPOSITORY_ROOT, CHECKLISTS));
 
 /** The shipped prompts and checklists, served from the fake machinery copy. */
 const withMachinery = (effects: FakeEffects): FakeEffects => {
-  for (const name of ['review', 'review-brief']) {
+  for (const name of ['minor-limits', 'review', 'review-brief']) {
     const relative = `.gaia/audit/prompts/${name}.md`;
 
     effects.files.set(
@@ -413,6 +413,22 @@ test("the review reads the threat model page at the driver's copy, never by a gi
     `${MACHINERY}/wiki/concepts/Machinery Threat Model.md`
   );
   expect(prompt).not.toMatch(/`git (show|merge-base)/);
+});
+
+test('the review prompt names the stated design choices file, and an empty path when the context has none', async () => {
+  const stated = setup();
+
+  stated.context.designChoicesFile = '/audit/design-choices.md';
+  await runReview(stated.context, {label: 'Review', step: 'review'}, 'a...b');
+
+  expect(stated.specs[0]?.prompt).toContain(
+    'Stated design choices: /audit/design-choices.md ('
+  );
+
+  const none = setup();
+
+  await runReview(none.context, {label: 'Review', step: 'review'}, 'a...b');
+  expect(none.specs[0]?.prompt).toContain('Stated design choices:  (no path');
 });
 
 test('a whole-range scope takes the re-check without the delta instruction', async () => {

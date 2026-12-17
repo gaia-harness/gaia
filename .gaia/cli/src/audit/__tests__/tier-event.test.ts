@@ -1,25 +1,32 @@
 import {expect, test, vi} from 'vitest';
 import {auditFlow} from '../audit-flow.js';
+import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {TierPlan} from '../tier.js';
 import {fakeEffects, ok} from './fake-effects.js';
+import {finding} from './fix-world.js';
 import {FOLDER, HEAD, isGh} from './publish-world.js';
 
 const ANCESTOR = 'd'.repeat(40);
+const planned = vi.hoisted((): {context?: FlowContext} => ({}));
 
 vi.mock(import('../tier.js'), async (importOriginal) => ({
   ...(await importOriginal()),
-  planTier: (): TierPlan => ({
-    ancestor: ANCESTOR,
-    isSpecialistSeed: false,
-    paths: ['src/a.ts'],
-    priorFindings: [],
-    reason: `changes since ${ANCESTOR.slice(0, 9)}`,
-    tier: 'delta',
-  }),
+  planTier: (context: FlowContext): TierPlan => {
+    planned.context = context;
+
+    return {
+      ancestor: ANCESTOR,
+      isSpecialistSeed: false,
+      paths: ['src/a.ts'],
+      priorFindings: [],
+      reason: `changes since ${ANCESTOR.slice(0, 9)}`,
+      tier: 'delta',
+    };
+  },
 }));
 
-test('a narrow run records its tier, reason and ancestor on the tier stage event', async () => {
+const runToReview = async () => {
   // An empty PR description and no captures, so no distiller call runs.
   const effects = fakeEffects({
     onRun: (call) =>
@@ -54,7 +61,30 @@ test('a narrow run records its tier, reason and ancestor on the tier stage event
     } as unknown as Parameters<typeof auditFlow>[0])
   ).rejects.toThrow('cannot read the review prompt');
 
+  return effects;
+};
+
+test('a narrow run records its tier, reason and ancestor on the tier stage event', async () => {
+  const effects = await runToReview();
+
   expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
     `"reason":"changes since ${ANCESTOR.slice(0, 9)}","stage":"tier","tier":"delta","ancestor":"${ANCESTOR}"`
   );
+});
+
+test("every flow's context carries the stated design choices and the pull request's authorship", async () => {
+  await runToReview();
+
+  expect(planned.context?.designChoicesFile).toBe(
+    `${FOLDER}/design-choices.md`
+  );
+  // A finding naming no file is authored, unless it is a final-gate repair.
+  expect(planned.context?.isUnacceptedAuthored?.(finding({file: ''}))).toBe(
+    true
+  );
+  expect(
+    planned.context?.isUnacceptedAuthored?.(
+      finding({file: '', source: 'final-gate'})
+    )
+  ).toBe(false);
 });

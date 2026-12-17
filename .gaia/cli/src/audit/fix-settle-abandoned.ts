@@ -9,7 +9,7 @@ import {askAboutApprovedWording} from './fix-guards.js';
 import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
-import {isLoopAuthoredMinor} from './minor-rubric.js';
+import {isFixableMinor} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import type {Finding, FixRecord} from './state.js';
 import {logEvent} from './state.js';
@@ -47,7 +47,9 @@ const unofferedReason = (
  * Records `error` against the fix's `targets`. A fix that changed approved
  * wording, went past a finding's scope budget, or changed a path no
  * specialist audit was offered for, parks here: only a person may decide any
- * of them, so no flow goes on past it.
+ * of them, so no flow goes on past it. Outside the full loop a fix of authored
+ * Minors alone never parks: its reset left the tree as it was, and each Minor
+ * is recorded.
  */
 export const settleAbandonedFix = (
   session: FixSession,
@@ -90,7 +92,11 @@ export const settleAbandonedFix = (
     why: error.message,
   });
 
-  if (error.guard?.kind === 'approved-wording') {
+  const isMinorsOnly =
+    context.loop === undefined &&
+    targets.every((finding) => isFixableMinor(context, finding));
+
+  if (error.guard?.kind === 'approved-wording' && !isMinorsOnly) {
     throw new AuditStop(
       'parked',
       'a fix would change maintainer-approved wording',
@@ -102,13 +108,13 @@ export const settleAbandonedFix = (
     const {findingIds: ids, unclaimedIds = []} = error.guard;
 
     for (const finding of targets.filter((target) => ids.includes(target.id))) {
-      // A path no finding claims says nothing about whose fix overran, so the
-      // full loop leaves an authored Minor charged only with such paths open,
-      // for a later fix round or to park on when none follows, rather than
-      // defer it as past its own budget.
+      // A path no finding claims says nothing about whose fix overran, so an
+      // authored Minor charged only with such paths stays open, for a later
+      // fix round, rather than count as past its own budget. With none to
+      // follow the full loop parks on it and any other flow records it.
       if (
         unclaimedIds.includes(finding.id) &&
-        isLoopAuthoredMinor(context, finding)
+        isFixableMinor(context, finding)
       ) {
         finding.notes.push(
           `fix ${record.round} changed a path no finding claims: left open to retry`
@@ -121,7 +127,7 @@ export const settleAbandonedFix = (
     parkOnScopeExceeded(targets, error.shownReason);
   }
 
-  if (error.guard?.kind === 'unoffered-machinery') {
+  if (error.guard?.kind === 'unoffered-machinery' && !isMinorsOnly) {
     throw new AuditStop(
       'parked',
       unofferedReason(error.guard.publicDetail, targets)

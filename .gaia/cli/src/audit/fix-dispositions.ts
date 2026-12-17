@@ -1,6 +1,7 @@
 /** The dispositions file a fix hands the fixer and the verifier. */
 import {findingClass} from './fix-commit.js';
 import {sha256} from './fix-session.js';
+import {isFixableMinor} from './minor-rubric.js';
 import type {Finding, FlowContext} from './state.js';
 import {isFixerNote} from './state.js';
 
@@ -31,8 +32,11 @@ export const writeDispositions = (
       entries: findings.map((finding) => ({
         direction: finding.direction ?? '',
         disposition: 'fix',
-        // Only the full loop hands the fixer an earlier fixer's notes.
-        ...(context.loop === undefined ? {} : earlierNotes(finding)),
+        // Outside the full loop only an authored Minor is retried after an
+        // earlier fixer declined it.
+        ...(context.loop !== undefined || isFixableMinor(context, finding) ?
+          earlierNotes(finding)
+        : {}),
         failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),
         line: finding.line ?? 0,

@@ -3,6 +3,7 @@ import {changelogScopeCheck} from '../fix-companions.js';
 import {runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
 import {hasWord, namesFile} from '../names-file.js';
+import type {FlowContext} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
 import type {World} from './fix-world.js';
 import {
@@ -94,9 +95,13 @@ const heldOutRepair = async (budgetedPaths: string[]) => {
   ]);
 };
 
-describe("the full loop's authored Minors past the budget", () => {
-  const loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
-
+describe.each<[string, Partial<FlowContext>]>([
+  [
+    'in the full loop',
+    {loop: {isAuthored: () => true, isUnacceptedAuthored: () => true}},
+  ],
+  ['outside the full loop', {isUnacceptedAuthored: () => true}],
+])('authored Minors past the budget %s', (_flow, overrides) => {
   const several = (): ReturnType<typeof finding>[] => [
     finding({severity: 'Minor'}),
     finding({file: 'src/b.ts', id: 'review#2', severity: 'Minor'}),
@@ -134,14 +139,14 @@ describe("the full loop's authored Minors past the budget", () => {
       }),
     ]);
 
-    await runFix(flowContext(effects, call, {loop}), 'round-1', targets);
+    await runFix(flowContext(effects, call, overrides), 'round-1', targets);
 
     expect(targets.map((target) => target.outcome)).toEqual(expected);
   });
 });
 
 describe('the Minor rule', () => {
-  test('a review Minor is recorded with no fixer call; a prose Minor still reaches the fixer', async () => {
+  test('a review Minor off the own lines is recorded with no fixer call; a prose Minor still reaches the fixer', async () => {
     const minor = finding({severity: 'Minor'});
     const quiet = scriptedCalls([]);
 

@@ -8,6 +8,7 @@ import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {isAcceptKey} from './accept.js';
 import {threatModelFile} from './machinery.js';
+import {minorLimits} from './minor-limits.js';
 import {AuditStop, readPrompt} from './model.js';
 import {absorbReReport, isCarried, namedSeverity} from './re-report.js';
 import {
@@ -146,6 +147,7 @@ const reviewPrompt = (
     readPrompt(context, 'review', {
       THREAT_MODEL_FILE: threatModelFile(machineryRoot),
     }).trim(),
+    ...minorLimits(context),
     ...(scope === undefined ? [] : [scopePrompt(context, scope)]),
     ...checklists.map(({body}) => body),
   ].join('\n\n');

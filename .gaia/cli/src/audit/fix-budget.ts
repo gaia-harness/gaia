@@ -1,6 +1,6 @@
 /**
- * What a fix may change. Outside the full loop a Minor is recorded, not fixed.
- * A Critical or Major entry, or in the full loop an authored Minor's, may
+ * What a fix may change. A Minor not on the pull request's own lines is
+ * recorded, not fixed. A Critical or Major entry, or an authored Minor's, may
  * change only its finding's file, the files that already named that file (its
  * tests and direct callers), a file its finding names, a file swept for a
  * shared name the entry renamed, its follow-through (`fix-follow-through.ts`),
@@ -58,7 +58,9 @@ export const recordMinors = (findings: readonly Finding[]): void => {
       finding.source !== PROSE_SOURCE
     ) {
       finding.outcome = 'recorded';
-      finding.notes.push('a Minor: recorded, not fixed in the run');
+      finding.notes.push(
+        'a Minor: recorded, since no fix in this run takes it'
+      );
     }
   }
 };

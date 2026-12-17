@@ -5,6 +5,7 @@
  * the fix step records it.
  */
 import path from 'node:path';
+import {minorLimits} from './minor-limits.js';
 import {AuditStop, readPrompt} from './model.js';
 import {isCarried} from './re-report.js';
 import {recheckRunFindings, writeReviewScope} from './review-scope.js';
@@ -218,6 +219,7 @@ const attemptReview = async (
         OUTPUT: output,
         SCRATCH: paths.scratch,
       }),
+      ...minorLimits(context),
       ...(paths.recheck === undefined ? [] : [paths.recheck]),
     ].join('\n'),
     shape: 'agentWrite',

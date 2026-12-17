@@ -638,7 +638,7 @@ describe("the full loop's fix round", () => {
     expect(outcomes).toEqual(['recorded', 'recorded']);
   });
 
-  test('records every Minor outside the loop', async () => {
+  test('records every Minor off the own lines outside the loop', async () => {
     const {outcomes, specs} = await fixMinors({isLoop: false});
 
     expect(specs).toEqual([]);

@@ -294,7 +294,7 @@ describe('runFix', () => {
       outcome: 'open',
       severity: 'Major',
     },
-    // A review Minor is recorded before any routing, never fixed.
+    // One not on the pull request's own lines is recorded before any routing.
     {note: /^a Minor: recorded/, outcome: 'recorded', severity: 'Minor'},
   ] as const)(
     'unattended, a $severity on a protected path also on the enforcement list is settled with no fixer call',
@@ -618,7 +618,7 @@ describe('the fixer dispositions', () => {
     });
   });
 
-  test('hands the fixer no earlier notes outside the full loop', async () => {
+  test('hands the fixer no earlier notes on a Major outside the full loop', async () => {
     expect(await disposedWithNotes(false)).not.toHaveProperty('earlier_notes');
   });
 

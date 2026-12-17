@@ -22,6 +22,7 @@ import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
+import {fixRound} from './run-repair.js';
 import {runFlow} from './run.js';
 import {firstReviewRange} from './scoped-review.js';
 import {specialistAuditSignal} from './signal.js';
@@ -173,7 +174,9 @@ export const runDefaultFlow = async (
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   const open = findings.filter((finding) => finding.outcome === 'open');
 
-  if (open.length > 0) await steps.runFix(context, 'review', open);
+  if (open.length > 0) {
+    await fixRound({context, heldOut: [], steps}, 'review', open);
+  }
 
   // The challenger runs in every mode, before the signal is read, so a
   // requirement conflict or interruption stops the run before any escalation.

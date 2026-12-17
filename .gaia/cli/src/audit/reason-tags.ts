@@ -38,8 +38,8 @@ export const criterionTag = {
  * The tag of a finding the run left standing and nobody accepted. One whose
  * fix the run may not make (a protected path, past its scope budget), or that
  * sits outside the lines the pull request wrote, needs its own issue; any
- * other one only a further fix and audit run would settle, since the default
- * and specialist flows record every Minor unfixed.
+ * other one, whose fix the run abandoned or had no round left to make, only a
+ * further fix and audit run would settle.
  */
 export const leftStandingTag = <Standing extends Pick<Finding, 'outcome'>>(
   finding: Standing,

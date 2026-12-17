@@ -475,7 +475,32 @@ describe('the specialist route', () => {
     expect(run.log).not.toContain('judge sibling#1');
   });
 
-  test('Minors a fix review raises are not fixed and never reviewed again', async () => {
+  test('authored Minors take their own fix after the Major one, and those a fix review raises the next one, within the two fix reviews', async () => {
+    const run = harness({
+      reviews: {
+        'fix-review-1': [MINOR],
+        'fix-review-2': [MINOR],
+        review: [MAJOR, MINOR],
+      },
+    });
+
+    run.context.isUnacceptedAuthored = () => true;
+    await runFlow(run.context, run.steps);
+
+    expect(
+      run.log.filter((line) => /^(?:fix|review fix-review) ?/.test(line))
+    ).toEqual([
+      'fix review',
+      'fix review-minors',
+      'review fix-review-1 c0...c2',
+      'fix fix-review-1',
+      'review fix-review-2 c2...c3',
+      // The last fix review's own waits for the PR review's fix.
+      'fix pr-review',
+    ]);
+  });
+
+  test('Minors off the own lines that a fix review raises are not fixed and never reviewed again', async () => {
     const run = harness({reviews: {'fix-review-1': [MINOR], review: [MAJOR]}});
 
     await runFlow(run.context, run.steps);
@@ -599,7 +624,28 @@ describe('the judge', () => {
 });
 
 describe('the PR review', () => {
-  test('records its Minors and PR-body findings and fixes its Majors with one fix review', async () => {
+  test('fixes a lone authored Minor with one fix review', async () => {
+    const run = harness({prReview: [MINOR]});
+
+    run.context.isUnacceptedAuthored = () => true;
+
+    run.steps.repairFinalGate = async () => {
+      // Raised after the last fix: recorded, never deferred or parked.
+      raise(run.context, 'late', [MINOR]);
+
+      return {after: 'c1', before: 'c1', heldOut: [], isCommitted: false};
+    };
+    await runFlow(run.context, run.steps);
+
+    expect(run.log).toContain('fix pr-review');
+    expect(run.log).toContain('review pr-review-fix-review c0...c1');
+    expect(run.context.state.findings.map(({outcome}) => outcome)).toEqual([
+      'fixed',
+      'recorded',
+    ]);
+  });
+
+  test('records its Minors off the own lines and PR-body findings, and fixes its Majors with one fix review', async () => {
     const run = harness({
       prReview: [MINOR, {...MAJOR, file: 'PR body'}, MAJOR],
     });

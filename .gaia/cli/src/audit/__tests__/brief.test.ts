@@ -37,6 +37,26 @@ test('readCaptureRows reads listed sessions in time order, labels kinds and drop
   ]);
 });
 
+const choicesOf = async (body: string): Promise<string | undefined> => {
+  const effects = template(fakeEffects({onRun: githubWith(body)}));
+  const {call} = fakeCall(
+    [callResult({structured: {endMarker: READ, requirements: []}})],
+    effects
+  );
+  const {designChoicesFile} = await buildBrief(input(effects), call);
+
+  return effects.files.get(designChoicesFile);
+};
+
+test('the stated design choices reach their own file verbatim, empty when the body states none', async () => {
+  expect(
+    await choicesOf(
+      'Do it.\n\n## Design choices\n\n- Keep *one* file.\n\n## Test plan\n'
+    )
+  ).toBe('- Keep *one* file.\n');
+  expect(await choicesOf('Do it.')).toBe('');
+});
+
 test('stripGaiaSpans removes GAIA marker spans and stray markers only', () => {
   expect(
     stripGaiaSpans(

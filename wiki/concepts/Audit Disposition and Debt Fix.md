@@ -93,7 +93,7 @@ The filing script probes the issue backend before any non-security filing:
 A finding on lines the pull request itself wrote is never waived. This rubric disposes of it:
 
 - Critical, Major and security findings: fixed in the pull request, or parked for a human when the fix is too large. Never deferred.
-- A Minor is fixed in the pull request when the fix rides an audit run already owed (a catch-up, a park, another finding's fix).
+- A Minor is fixed in the pull request when `gaia audit run` fixes it ([[Audit Driver#Authored Minors]]), or when the fix rides an audit run already owed (a catch-up, a park, another finding's fix).
 - Otherwise a Minor is deferred when any of these holds:
   1. it is a rare edge case or needs an unusual environment;
   2. the fix needs a design decision the issue did not make;

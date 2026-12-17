@@ -1,8 +1,9 @@
 /**
- * The full loop's rule for a Minor on lines the pull request wrote: fixed in
- * the round that raised it, or deferred under a named criterion, never left
- * as an accepted residual. The driver decides the criteria it can read from
- * the run (3, 4, 5); the judge decides 1 and 2.
+ * The rule for a Minor on lines the pull request wrote. Every flow fixes it in
+ * the run. One left unfixed is recorded, except in the full loop, which defers
+ * it under a named criterion and never leaves it as an accepted residual: the
+ * driver decides the criteria it can read from the run (3, 4, 5); the judge
+ * decides 1 and 2.
  */
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -64,16 +65,28 @@ export const unacceptedAuthored =
     isAuthored(finding);
 
 /**
- * An authored Minor the full loop's fix rounds take; never one in any other
- * flow, nor a prose-check finding, whose check bounds its own fixes.
+ * An authored Minor a fix takes; never one a person accepted, a security
+ * finding, nor a prose-check finding, whose check bounds its own fixes.
  */
+export const isFixableMinor = (
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  finding: Finding
+): boolean => {
+  const isAuthored =
+    context.loop?.isUnacceptedAuthored ?? context.isUnacceptedAuthored;
+
+  return (
+    isAuthored !== undefined &&
+    finding.source !== PROSE_SOURCE &&
+    isAuthoredMinor(finding, isAuthored)
+  );
+};
+
+/** An authored Minor the full loop settles; never one in any other flow. */
 export const isLoopAuthoredMinor = (
   context: Pick<FlowContext, 'loop'>,
   finding: Finding
-): boolean =>
-  context.loop !== undefined &&
-  finding.source !== PROSE_SOURCE &&
-  isAuthoredMinor(finding, context.loop.isUnacceptedAuthored);
+): boolean => context.loop !== undefined && isFixableMinor(context, finding);
 
 const driverCriterion = (
   finding: Finding,
@@ -106,14 +119,13 @@ export const driverDeferral = (
     );
 };
 
-/** The open authored Minors among `findings` in the full loop; none in any other flow. */
+/** The open authored Minors among `findings`, which the next fix takes. */
 export const authoredOpenMinors = (
-  context: Pick<FlowContext, 'loop'>,
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
   findings: readonly Finding[]
 ): Finding[] =>
   findings.filter(
-    (finding) =>
-      finding.outcome === 'open' && isLoopAuthoredMinor(context, finding)
+    (finding) => finding.outcome === 'open' && isFixableMinor(context, finding)
   );
 
 /** The note a deferred finding carries, which the judge reads. */
@@ -137,12 +149,17 @@ export const deferFinding = (
   });
 };
 
-/** Defers each of `findings` the driver's own criteria cover at `raisedIn`. */
+/**
+ * Defers each of `findings` the driver's own criteria cover at `raisedIn`, in
+ * the full loop; any other flow leaves them for its final settle to record.
+ */
 export const deferByDriver = (
-  context: Pick<FlowContext, 'auditFolder' | 'effects'>,
+  context: Pick<FlowContext, 'auditFolder' | 'effects' | 'loop'>,
   findings: readonly Finding[],
   raisedIn: RaisedIn
 ): void => {
+  if (context.loop === undefined) return;
+
   for (const finding of findings) {
     const deferral = driverDeferral(finding, raisedIn);
 
