@@ -98,7 +98,7 @@ const RUNTIME_PREFIXES = ['.gaia/local/'] as const;
  * `.gaia/flow-runners.json` is the optional flow runner registry, likewise the
  * adopter's to write; GAIA's own copy is release-excluded.
  *
- * `release/runtime-deps.ts` derives its own scan set from this one, adding
+ * `release/runtime-deps-shipped.ts` derives its own scan set from this one, adding
  * `manifest.ts`'s git-tracked sentinels, which are present on disk here and so
  * must NOT be exempted from this scan. A new runtime-created sentinel belongs
  * here only; a git-tracked one belongs only in `manifest.ts`.

@@ -4,14 +4,9 @@ import type {SpawnSyncReturns} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {collectCommits} from './changelog-commits.js';
 import {graduateChangelog} from './changelog-graduate.js';
-import {
-  collectCommits,
-  defaultRunner,
-  groupCommits,
-  renderBlock,
-  run,
-} from './changelog.js';
+import {defaultRunner, groupCommits, renderBlock, run} from './changelog.js';
 import type {CommandRunner} from './changelog.js';
 
 // Narrows a graduateChangelog outcome to its 'ok' variant, failing the test

@@ -967,10 +967,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path21) {
-  if (!path21)
+function getElementAtPath(obj, path22) {
+  if (!path22)
     return obj;
-  return path21.reduce((acc, key) => acc?.[key], obj);
+  return path22.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -1310,11 +1310,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path21, issues) {
+function prefixIssues(path22, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path21);
+    iss.path.unshift(path22);
     return iss;
   });
 }
@@ -1776,16 +1776,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path21 = []) => {
+  const processError = (error63, path22 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path21, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path22, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
       } else {
-        const fullpath = [...path21, ...issue2.path];
+        const fullpath = [...path22, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -1824,17 +1824,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path21 = []) => {
+  const processError = (error63, path22 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path21, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path22, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
       } else {
-        const fullpath = [...path21, ...issue2.path];
+        const fullpath = [...path22, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -1873,8 +1873,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path21 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path21) {
+  const path22 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path22) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -19012,13 +19012,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path21 = ref.slice(1).split("/").filter(Boolean);
-  if (path21.length === 0) {
+  const path22 = ref.slice(1).split("/").filter(Boolean);
+  if (path22.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path21[0] === defsKey) {
-    const key = path21[1] === void 0 ? void 0 : decodeJSONPointerSegment(path21[1]);
+  if (path22[0] === defsKey) {
+    const key = path22[1] === void 0 ? void 0 : decodeJSONPointerSegment(path22[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -20551,6 +20551,43 @@ var run3 = (argv, options = {}) => {
 import { existsSync as existsSync3, readFileSync as readFileSync4 } from "node:fs";
 import path4 from "node:path";
 
+// src/release/changelog-commits.ts
+var RECORD_SEPARATOR2 = "---END-COMMIT---";
+var collectCommits2 = (cwd, runner, range) => {
+  const result = runner(
+    "git",
+    ["log", "--no-merges", `--format=%s%n%b%n${RECORD_SEPARATOR2}`, range],
+    { cwd }
+  );
+  if (result.error !== void 0) {
+    throw new Error(`git log failed: ${result.error.message}`);
+  }
+  if ((result.status ?? -1) !== 0) {
+    const stderr = result.stderr.trim();
+    throw new Error(`git log exited ${result.status ?? -1}: ${stderr}`);
+  }
+  const out = result.stdout;
+  const commits = [];
+  for (const chunk of out.split(RECORD_SEPARATOR2)) {
+    const trimmed = chunk.trim();
+    if (trimmed !== "") {
+      const lines = trimmed.split("\n");
+      const subject = lines[0] ?? "";
+      const body = lines.slice(1).join("\n");
+      commits.push({ body, subject });
+    }
+  }
+  return commits;
+};
+var lastTag2 = (cwd, runner) => {
+  const result = runner("git", ["describe", "--tags", "--abbrev=0"], { cwd });
+  if (result.error !== void 0) return null;
+  if ((result.status ?? -1) !== 0) return null;
+  const out = result.stdout.trim();
+  if (out.length === 0) return null;
+  return out;
+};
+
 // src/release/changelog-graduate.ts
 var UNRELEASED_HEADING = "## [Unreleased]";
 var GRADUATE_REFUSALS = {
@@ -20704,41 +20741,6 @@ var renderBlock = (sections) => {
   let joined = lines.join("\n");
   while (joined.endsWith("\n\n")) joined = joined.slice(0, -1);
   return joined;
-};
-var RECORD_SEPARATOR2 = "---END-COMMIT---";
-var collectCommits2 = (cwd, runner, range) => {
-  const result = runner(
-    "git",
-    ["log", "--no-merges", `--format=%s%n%b%n${RECORD_SEPARATOR2}`, range],
-    { cwd }
-  );
-  if (result.error !== void 0) {
-    throw new Error(`git log failed: ${result.error.message}`);
-  }
-  if ((result.status ?? -1) !== 0) {
-    const stderr = result.stderr.trim();
-    throw new Error(`git log exited ${result.status ?? -1}: ${stderr}`);
-  }
-  const out = result.stdout;
-  const commits = [];
-  for (const chunk of out.split(RECORD_SEPARATOR2)) {
-    const trimmed = chunk.trim();
-    if (trimmed !== "") {
-      const lines = trimmed.split("\n");
-      const subject = lines[0] ?? "";
-      const body = lines.slice(1).join("\n");
-      commits.push({ body, subject });
-    }
-  }
-  return commits;
-};
-var lastTag2 = (cwd, runner) => {
-  const result = runner("git", ["describe", "--tags", "--abbrev=0"], { cwd });
-  if (result.error !== void 0) return null;
-  if ((result.status ?? -1) !== 0) return null;
-  const out = result.stdout.trim();
-  if (out.length === 0) return null;
-  return out;
 };
 var readVersion = (cwd, override) => {
   if (override !== void 0 && override.length > 0) return override;
@@ -22698,7 +22700,7 @@ var run9 = (argv, options = {}) => {
 
 // src/release/runtime-deps.ts
 import { readFileSync as readFileSync12, statSync as statSync2 } from "node:fs";
-import path12 from "node:path";
+import path13 from "node:path";
 
 // src/util/tree-walk.ts
 import { readdirSync as readdirSync2 } from "node:fs";
@@ -22715,27 +22717,6 @@ var collectTreeFiles = (root, extensions) => {
   });
   return walk(root).toSorted((a, b) => a.localeCompare(b));
 };
-
-// src/util/packages.ts
-var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
-var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
-var CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
-var cleanString = external_exports.string().min(1).refine((value) => !CONTROL_CHARACTER.test(value));
-var globList = external_exports.array(cleanString);
-var wikiList = external_exports.array(external_exports.string().refine((v) => !CONTROL_CHARACTER.test(v)));
-var registryEntrySchema = external_exports.object({
-  name: external_exports.string().regex(NAME_PATTERN),
-  path: external_exports.string().regex(PATH_PATTERN)
-});
-var registrySchema = external_exports.array(registryEntrySchema);
-
-// src/wiki/dead-paths.ts
-var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
-  ".gaia/flow-runners.json",
-  ".gaia/project.json",
-  ".gaia/update-decisions.json",
-  ".gaia/value-sets.json"
-]);
 
 // src/release/marker-strip.ts
 var textBesideMarkers = (line, lineNumber, bounds) => {
@@ -22793,8 +22774,7 @@ var stripMarkerBlocks = (source, startMarker, endMarker) => {
   return { blocks, output: out.join("\n"), unbalanced };
 };
 
-// src/release/runtime-deps-extract.ts
-var PATH_PREFIXES = [".gaia/", ".claude/", ".github/"];
+// src/release/runtime-deps-allowlist.ts
 var PROSE_PATH_ALLOWLIST = /* @__PURE__ */ new Set([
   ".claude/instructions/add-locale.md",
   ".claude/instructions/remove-i18n.md",
@@ -22828,6 +22808,9 @@ var PROSE_PATH_ALLOWLIST = /* @__PURE__ */ new Set([
   ".github/pull_request_template.md",
   ".github/workflows"
 ]);
+
+// src/release/runtime-deps-extract.ts
+var PATH_PREFIXES = [".gaia/", ".claude/", ".github/"];
 var PATH_BODY_CHAR = /[\w./-]/;
 var PATH_TRUNCATING_METACHAR = /[$*?[{]/;
 var stripCommentSuffix = (line) => {
@@ -22913,36 +22896,31 @@ var extractPathRefs = (filePath, source, allowlist = PROSE_PATH_ALLOWLIST) => {
   return refs;
 };
 
-// src/release/scan-globs.ts
-var SCAN_GLOBS = [
-  ".gaia/statusline",
-  ".gaia/cli/templates",
-  ".gaia/scripts",
-  ".claude/hooks",
-  ".github/actions",
-  ".github/audit"
-];
+// src/release/runtime-deps-shipped.ts
+import path12 from "node:path";
 
-// src/release/runtime-deps.ts
-var HELP_TEXT10 = `Usage: gaia-maintainer release runtime-deps [--staging <dir>] [--manifest <path>] [--json]
+// src/util/packages.ts
+var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
+var CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
+var cleanString = external_exports.string().min(1).refine((value) => !CONTROL_CHARACTER.test(value));
+var globList = external_exports.array(cleanString);
+var wikiList = external_exports.array(external_exports.string().refine((v) => !CONTROL_CHARACTER.test(v)));
+var registryEntrySchema = external_exports.object({
+  name: external_exports.string().regex(NAME_PATTERN),
+  path: external_exports.string().regex(PATH_PATTERN)
+});
+var registrySchema = external_exports.array(registryEntrySchema);
 
-  Scan shipped shell scripts for runtime path references that resolve to
-  release-excluded files.
+// src/wiki/dead-paths.ts
+var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
+  ".gaia/flow-runners.json",
+  ".gaia/project.json",
+  ".gaia/update-decisions.json",
+  ".gaia/value-sets.json"
+]);
 
-  Flags:
-    --staging <dir>   Scan inside <dir> instead of process.cwd(). Used
-                      from release.yml to scan the post-scrub staging tree.
-    --manifest <path> Manifest file to verify against (default:
-                      .gaia/manifest.json under the staging or repo root).
-    --json            Emit a structured JSON report on stdout.
-
-  Exit codes:
-    0  no leaks
-    1  leaks detected, missing inputs, bad flags
-    2  unexpected (manifest load failure, script walk failure)
-`;
-var HELP_TOKENS10 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var UNEXPECTED_EXIT7 = 2;
+// src/release/runtime-deps-shipped.ts
 var ADOPTER_OWNED_SENTINELS3 = /* @__PURE__ */ new Set([
   ...ADOPTER_OWNED_SENTINELS,
   ...ADOPTER_OWNED_SENTINELS2
@@ -22977,11 +22955,42 @@ var isShippedPath = (candidate, manifest, shippedDirs) => {
   if (shippedDirs.has(candidate)) return true;
   return false;
 };
+
+// src/release/scan-globs.ts
+var SCAN_GLOBS = [
+  ".gaia/statusline",
+  ".gaia/cli/templates",
+  ".gaia/scripts",
+  ".claude/hooks",
+  ".github/actions",
+  ".github/audit"
+];
+
+// src/release/runtime-deps.ts
+var HELP_TEXT10 = `Usage: gaia-maintainer release runtime-deps [--staging <dir>] [--manifest <path>] [--json]
+
+  Scan shipped shell scripts for runtime path references that resolve to
+  release-excluded files.
+
+  Flags:
+    --staging <dir>   Scan inside <dir> instead of process.cwd(). Used
+                      from release.yml to scan the post-scrub staging tree.
+    --manifest <path> Manifest file to verify against (default:
+                      .gaia/manifest.json under the staging or repo root).
+    --json            Emit a structured JSON report on stdout.
+
+  Exit codes:
+    0  no leaks
+    1  leaks detected, missing inputs, bad flags
+    2  unexpected (manifest load failure, script walk failure)
+`;
+var HELP_TOKENS10 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var UNEXPECTED_EXIT7 = 2;
 var SHELL_EXTENSIONS = /* @__PURE__ */ new Set([".sh"]);
 var walkScripts = (root) => {
   const out = [];
   for (const sub of SCAN_GLOBS) {
-    const absolute = path12.join(root, sub);
+    const absolute = path13.join(root, sub);
     let exists = true;
     try {
       statSync2(absolute);
@@ -22991,7 +23000,7 @@ var walkScripts = (root) => {
     if (exists) {
       out.push(
         ...collectTreeFiles(absolute, SHELL_EXTENSIONS).map(
-          (relativePath) => path12.posix.join(sub, relativePath)
+          (relativePath) => path13.posix.join(sub, relativePath)
         )
       );
     }
@@ -23050,7 +23059,7 @@ var renderReport = (report, jsonMode) => {
 };
 var resolvePathFlag = (cwd, fallback, flag) => {
   if (flag === void 0) return fallback;
-  return path12.isAbsolute(flag) ? flag : path12.join(cwd, flag);
+  return path13.isAbsolute(flag) ? flag : path13.join(cwd, flag);
 };
 var tryVerifyRootExists = (root) => {
   try {
@@ -23091,7 +23100,7 @@ var collectLeaks = (root, scriptFiles, manifest) => {
   const leaks = [];
   const shippedDirs = computeShippedDirs(manifest);
   for (const scriptPath of scriptFiles) {
-    const rawSource = readFileSync12(path12.join(root, scriptPath), "utf8");
+    const rawSource = readFileSync12(path13.join(root, scriptPath), "utf8");
     const source = stripMarkerBlocks(
       rawSource,
       MAINTAINER_ONLY_START,
@@ -23134,7 +23143,7 @@ var run10 = (argv, options = {}) => {
   }
   const manifestPath = resolvePathFlag(
     cwd,
-    path12.join(root, ".gaia", "manifest.json"),
+    path13.join(root, ".gaia", "manifest.json"),
     parsed.flags.manifestPath
   );
   const manifest = tryLoadManifestOrReport(manifestPath);
@@ -23155,7 +23164,7 @@ var run10 = (argv, options = {}) => {
 
 // src/release/scrub.ts
 import { statSync as statSync5 } from "node:fs";
-import path20 from "node:path";
+import path21 from "node:path";
 
 // ../../node_modules/.pnpm/js-yaml@5.6.0/node_modules/js-yaml/dist/js-yaml.mjs
 var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
@@ -26351,14 +26360,14 @@ var loadConfig = (configPath) => {
 
 // src/release/scrub-transforms.ts
 import { readFileSync as readFileSync19, statSync as statSync4 } from "node:fs";
-import path19 from "node:path";
+import path20 from "node:path";
 
 // src/release/scrub-derived-checks.ts
 import { readFileSync as readFileSync15, statSync as statSync3 } from "node:fs";
-import path15 from "node:path";
+import path16 from "node:path";
 
 // src/release/excluded-refs.ts
-import path13 from "node:path";
+import path14 from "node:path";
 var WORKFLOWS_PREFIX = ".github/workflows/";
 var COMMAND_PATTERN = /^\.claude\/(?:commands\/(?<command>[\w-]+)\.md|skills\/(?<skill>[\w-]+))$/;
 var AGENT_PATTERN = /^\.claude\/agents\/(?<agent>[\w-]+)\.md$/;
@@ -26369,7 +26378,7 @@ var NAME_LEFT_BOUNDARY = String.raw`(?<![\w/.-])`;
 var isUnder = (file2, entry) => file2 === entry || file2.startsWith(`${entry}/`);
 var isReferenceableEntry = (entry, tracked) => entry.includes("/") && !entry.startsWith(WORKFLOWS_PREFIX) && tracked.some((file2) => isUnder(file2, entry));
 var isCodeFile = (file2, isExecutable) => {
-  const extension = path13.extname(file2);
+  const extension = path14.extname(file2);
   return extension === "" ? isExecutable(file2) : CODE_EXTENSIONS.has(extension);
 };
 var sortTokens = (tokens) => {
@@ -26397,8 +26406,8 @@ var deriveExcludedRefTokens = ({
     if (command !== void 0) commands.add(command);
     if (agent !== void 0) agents.add(agent);
     for (const file2 of tracked) {
-      if (isUnder(file2, entry) && !shippedBasenames.has(path13.basename(file2)) && isCodeFile(file2, isExecutable)) {
-        basenames.add(path13.basename(file2));
+      if (isUnder(file2, entry) && !shippedBasenames.has(path14.basename(file2)) && isCodeFile(file2, isExecutable)) {
+        basenames.add(path14.basename(file2));
       }
     }
   }
@@ -26454,7 +26463,7 @@ var compileExcludedRefMatcher = (tokens) => {
 
 // src/release/scrub-leak-scan.ts
 import { readFileSync as readFileSync14 } from "node:fs";
-import path14 from "node:path";
+import path15 from "node:path";
 
 // src/release/scrub-glob.ts
 var REGEX_SPECIAL = /[.+^$()[\]{}|\\]/g;
@@ -26496,7 +26505,7 @@ var scanForLeaks = ({ allowlist, check: check2, files, scopeSkip, stagingRoot },
   const leaks = [];
   for (const relativePath of files) {
     if (isInCheckScope(relativePath, check2, scopeSkip)) {
-      const source = readFileSync14(path14.join(stagingRoot, relativePath), "utf8");
+      const source = readFileSync14(path15.join(stagingRoot, relativePath), "utf8");
       for (const [index, line] of source.split("\n").entries()) {
         if (!allowlist.isAllowed(line)) {
           leaks.push(...findLeaksInLine(line, index + 1, relativePath));
@@ -26526,7 +26535,7 @@ var runLeakCheck = (args) => {
 var RELEASE_EXCLUDE_PATH = ".gaia/release-exclude";
 var WORKFLOWS_DIR = ".github/workflows";
 var isDerivedCheck = (check2) => "derive" in check2;
-var slugFromPath = (filePath) => path15.basename(filePath, ".md");
+var slugFromPath = (filePath) => path16.basename(filePath, ".md");
 var isDirectory = (absolutePath) => {
   try {
     return statSync3(absolutePath).isDirectory();
@@ -26540,16 +26549,16 @@ var addSlugsForExcludeLine = (line, cwd, addSlug) => {
     addSlug(slugFromPath(line));
     return;
   }
-  const absolute = path15.join(cwd, line);
+  const absolute = path16.join(cwd, line);
   if (!isDirectory(absolute)) return;
-  addSlug(path15.basename(line));
+  addSlug(path16.basename(line));
   for (const relative of collectTreeFiles(absolute, EVERY_EXTENSION)) {
     if (relative.endsWith(".md")) addSlug(slugFromPath(relative));
   }
 };
 var buildExcludedSlugSet = (cwd) => {
   const lines = parseExcludeLines(
-    readFileSync15(path15.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
+    readFileSync15(path16.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
   );
   const slugs = /* @__PURE__ */ new Set();
   const addSlug = (value) => {
@@ -26581,7 +26590,7 @@ var runDerivedWikilinkCheck = ({
 };
 var buildNeverPresentWorkflowSet = (cwd) => {
   const lines = parseExcludeLines(
-    readFileSync15(path15.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
+    readFileSync15(path16.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
   );
   const paths = /* @__PURE__ */ new Set();
   for (const line of lines) {
@@ -26613,7 +26622,7 @@ var runDerivedWorkflowCheck = ({
 };
 var isExecutableIn = (cwd) => (relativePath) => {
   try {
-    return (statSync3(path15.join(cwd, relativePath)).mode & 73) !== 0;
+    return (statSync3(path16.join(cwd, relativePath)).mode & 73) !== 0;
   } catch {
     return false;
   }
@@ -26628,11 +26637,11 @@ var runDerivedRefsCheck = ({
 }) => {
   const tokens = deriveExcludedRefTokens({
     excludeLines: parseExcludeLines(
-      readFileSync15(path15.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
+      readFileSync15(path16.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
     ),
     isExecutable: isExecutableIn(cwd),
     optOut: check2["ref-opt-out"] ?? [],
-    shippedBasenames: new Set(files.map((file2) => path15.basename(file2))),
+    shippedBasenames: new Set(files.map((file2) => path16.basename(file2))),
     tracked: listGitFiles(cwd)
   });
   const matcher = compileExcludedRefMatcher(tokens);
@@ -26657,7 +26666,7 @@ var runDerivedRefsCheck = ({
 
 // src/release/scrub-json-strip.ts
 import { readFileSync as readFileSync16 } from "node:fs";
-import path16 from "node:path";
+import path17 from "node:path";
 var parseKeyPath = (key) => key.split(".");
 var deleteKeyPath = (obj, segments) => {
   if (segments.length === 0) return false;
@@ -26701,7 +26710,7 @@ var applyJsonStrip = (stagingRoot, files, transform2) => {
   const keySegments = transform2.keys.map((k) => parseKeyPath(k));
   for (const relativePath of files) {
     if (matchesAnyGlob(relativePath, transform2.paths)) {
-      const absolutePath = path16.join(stagingRoot, relativePath);
+      const absolutePath = path17.join(stagingRoot, relativePath);
       const removed = stripJsonKeysFromFile(
         absolutePath,
         relativePath,
@@ -26787,7 +26796,7 @@ var applyJsonStripArrayElement = (stagingRoot, files, transform2) => {
   }));
   for (const relativePath of files) {
     if (matchesAnyGlob(relativePath, transform2.paths)) {
-      const absolutePath = path16.join(stagingRoot, relativePath);
+      const absolutePath = path17.join(stagingRoot, relativePath);
       const removed = stripArrayElementsFromFile(
         absolutePath,
         relativePath,
@@ -26804,7 +26813,7 @@ var applyJsonStripArrayElement = (stagingRoot, files, transform2) => {
 
 // src/release/scrub-pnpm-strip.ts
 import { existsSync as existsSync9, readFileSync as readFileSync17 } from "node:fs";
-import path17 from "node:path";
+import path18 from "node:path";
 var NOTHING_STRIPPED = {
   filesTouched: [],
   importersRemoved: 0,
@@ -26814,8 +26823,8 @@ var NOTHING_STRIPPED = {
 };
 var applyPnpmMemberStrip = (stagingRoot, transform2, strip) => {
   const paths = {
-    lockfile: path17.join(stagingRoot, transform2.lockfile),
-    workspace: path17.join(stagingRoot, transform2.workspace)
+    lockfile: path18.join(stagingRoot, transform2.lockfile),
+    workspace: path18.join(stagingRoot, transform2.workspace)
   };
   const present = {
     lockfile: existsSync9(paths.lockfile),
@@ -26864,7 +26873,7 @@ var applyPnpmMemberStrip = (stagingRoot, transform2, strip) => {
 
 // src/release/scrub-title-check.ts
 import { readFileSync as readFileSync18 } from "node:fs";
-import path18 from "node:path";
+import path19 from "node:path";
 var WIKILINK_SPAN = /\[\[[^[\]]*\]\]/g;
 var INLINE_CODE_SPAN = /`[^`]*`/g;
 var addTitlesForExcludeLine = (line, cwd, addTitle) => {
@@ -26873,7 +26882,7 @@ var addTitlesForExcludeLine = (line, cwd, addTitle) => {
     addTitle(slugFromPath(line));
     return;
   }
-  const absolute = path18.join(cwd, line);
+  const absolute = path19.join(cwd, line);
   if (!isDirectory(absolute)) return;
   for (const relative of collectTreeFiles(absolute, EVERY_EXTENSION)) {
     if (relative.endsWith(".md")) addTitle(slugFromPath(relative));
@@ -26881,7 +26890,7 @@ var addTitlesForExcludeLine = (line, cwd, addTitle) => {
 };
 var buildExcludedTitleSet = (cwd) => {
   const lines = parseExcludeLines(
-    readFileSync18(path18.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
+    readFileSync18(path19.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
   );
   const titles = /* @__PURE__ */ new Set();
   for (const line of lines) {
@@ -26932,7 +26941,7 @@ var runDerivedTitleCheck = ({
   for (const relativePath of files) {
     if (isInCheckScope(relativePath, check2, scopeSkip)) {
       const content = readFileSync18(
-        path18.join(stagingRoot, relativePath),
+        path19.join(stagingRoot, relativePath),
         "utf8"
       );
       leaks.push(
@@ -26954,7 +26963,7 @@ var applyMarkerStrip = (stagingRoot, files, transform2) => {
   let blocksStripped = 0;
   for (const relativePath of files) {
     if (matchesAnyGlob(relativePath, transform2.paths)) {
-      const absolutePath = path19.join(stagingRoot, relativePath);
+      const absolutePath = path20.join(stagingRoot, relativePath);
       const source = readFileSync19(absolutePath, "utf8");
       const hasAnyMarker = source.includes(transform2.start) || source.includes(transform2.end);
       if (hasAnyMarker) {
@@ -27176,7 +27185,7 @@ var renderHumanReport = (report, jsonMode) => {
   return `${out.join("\n")}
 `;
 };
-var resolveAbsolute = (cwd, value) => path20.isAbsolute(value) ? value : path20.join(cwd, value);
+var resolveAbsolute = (cwd, value) => path21.isAbsolute(value) ? value : path21.join(cwd, value);
 var tryVerifyExists = (target) => {
   try {
     statSync5(target);
@@ -27235,7 +27244,7 @@ var run11 = (argv, options = {}) => {
   }
   const cwd = options.cwd ?? process.cwd();
   const stagingDir = resolveAbsolute(cwd, parsed.flags.stagingDir);
-  const configPath = parsed.flags.configPath === void 0 ? path20.join(cwd, DEFAULT_CONFIG_PATH) : resolveAbsolute(cwd, parsed.flags.configPath);
+  const configPath = parsed.flags.configPath === void 0 ? path21.join(cwd, DEFAULT_CONFIG_PATH) : resolveAbsolute(cwd, parsed.flags.configPath);
   if (!tryVerifyExists(stagingDir)) {
     structuredError({
       code: "staging_dir_missing",

@@ -40,6 +40,8 @@ import {
 import type {CommitType} from '../util/conventional-commit.js';
 import {defaultRunner} from '../util/run-process.js';
 import type {CommandRunner} from '../util/run-process.js';
+import {collectCommits, lastTag} from './changelog-commits.js';
+import type {Commit} from './changelog-commits.js';
 import {GRADUATE_REFUSALS, graduateChangelog} from './changelog-graduate.js';
 
 const HELP_TEXT = `Usage: gaia-maintainer release changelog [--draft] [--version <X.Y.Z>]
@@ -136,11 +138,6 @@ const TYPE_TO_SECTION: Record<CommitType, null | Section> = {
   wiki: null,
 };
 
-export type Commit = {
-  body: string;
-  subject: string;
-};
-
 export type RenderedSections = Record<Section, string[]>;
 
 export const groupCommits = (commits: readonly Commit[]): RenderedSections => {
@@ -190,58 +187,6 @@ export const renderBlock = (sections: RenderedSections): string => {
   while (joined.endsWith('\n\n')) joined = joined.slice(0, -1);
 
   return joined;
-};
-
-const RECORD_SEPARATOR = '---END-COMMIT---';
-
-export const collectCommits = (
-  cwd: string,
-  runner: CommandRunner,
-  range: string
-): Commit[] => {
-  const result = runner(
-    'git',
-    ['log', '--no-merges', `--format=%s%n%b%n${RECORD_SEPARATOR}`, range],
-    {cwd}
-  );
-
-  if (result.error !== undefined) {
-    throw new Error(`git log failed: ${result.error.message}`);
-  }
-
-  if ((result.status ?? -1) !== 0) {
-    const stderr = result.stderr.trim();
-
-    throw new Error(`git log exited ${result.status ?? -1}: ${stderr}`);
-  }
-
-  const out = result.stdout;
-  const commits: Commit[] = [];
-
-  for (const chunk of out.split(RECORD_SEPARATOR)) {
-    const trimmed = chunk.trim();
-
-    if (trimmed !== '') {
-      const lines = trimmed.split('\n');
-      const subject = lines[0] ?? '';
-      const body = lines.slice(1).join('\n');
-      commits.push({body, subject});
-    }
-  }
-
-  return commits;
-};
-
-const lastTag = (cwd: string, runner: CommandRunner): null | string => {
-  const result = runner('git', ['describe', '--tags', '--abbrev=0'], {cwd});
-
-  if (result.error !== undefined) return null;
-  if ((result.status ?? -1) !== 0) return null;
-  const out = result.stdout.trim();
-
-  if (out.length === 0) return null;
-
-  return out;
 };
 
 const readVersion = (cwd: string, override: string | undefined): string => {
