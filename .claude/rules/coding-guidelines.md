@@ -34,6 +34,11 @@ Write tests, not too many, mostly integration (the testing trophy). Which test t
 
 ## 4. Keep Code Clean
 
-Leave formatting and auto-fixable lint to the gate's `pnpm lint` (`eslint --fix`, with Prettier wired in as an `eslint` rule), which normalizes it in one terminal pass; spend tokens only on non-auto-fixable lint. In a file `pnpm lint` does not format (shell, workflow YAML and Dockerfiles, for example), match the file's existing style.
+The gate's `pnpm lint` runs each workspace member's `lint` script. Where that script runs `eslint --fix` (with Prettier wired in as an `eslint` rule), as the web app's does, leave formatting and auto-fixable lint to it: it normalizes both in one terminal pass, so spend tokens only on non-auto-fixable lint. Where a member's `lint` only reports, fix what it flags.
+<!-- gaia:maintainer-only:start -->
+`.gaia/cli`'s `lint` only reports; `pnpm -C .gaia/cli lint:fix` applies the fixable findings.
+<!-- gaia:maintainer-only:end -->
+
+In a file `pnpm lint` does not format (shell, workflow YAML and Dockerfiles, for example), match the file's existing style.
 
 When lint flags something, fix the code first. An `eslint-disable` is a last resort, acceptable only when fixing the code would be worse than disabling the rule (a false positive, a gap in a library's typings, a rule that does not fit the case), and its `--` reason names which.
