@@ -30,7 +30,7 @@ describe('a drop and the entries of the findings it keeps', () => {
     const notes = targets[0]?.notes.join(' ') ?? '';
 
     expect(notes).toContain('cannot_fix: needs a redesign');
-    expect(notes).not.toContain('left open to be retried');
+    expect(notes).not.toContain('its fix was dropped');
     expect(targets[0]?.outcome).toBe('open');
     expect(targets[1]?.outcome).toBe('scope-exceeded');
   });

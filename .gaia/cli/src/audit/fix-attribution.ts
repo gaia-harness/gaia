@@ -11,7 +11,7 @@ import {heldRenames} from './fix-renames.js';
 import type {Rename} from './fix-renames.js';
 import type {FixSession} from './fix-session.js';
 import {readJson} from './fix-session.js';
-import {isLoopAuthoredMinor} from './minor-rubric.js';
+import {isFixableMinor} from './minor-rubric.js';
 import {hasPath, hasWord, namesFile} from './names-file.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
@@ -82,12 +82,12 @@ const isInBudget = (
 
 // A CI finding's `file` is a check's name and a held-out security test's is the
 // reverted test, so neither says where its repair belongs: no budget. A Minor
-// has one only where the full loop fixes it.
+// has one only when a fix takes it.
 export const hasBudget = (
-  context: Pick<FlowContext, 'loop'>,
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
   finding: Finding
 ): boolean =>
-  (isCriticalOrMajor(finding) || isLoopAuthoredMinor(context, finding)) &&
+  (isCriticalOrMajor(finding) || isFixableMinor(context, finding)) &&
   finding.file !== PR_BODY_FILE &&
   finding.source !== 'ci' &&
   !finding.source.startsWith('security-test-');

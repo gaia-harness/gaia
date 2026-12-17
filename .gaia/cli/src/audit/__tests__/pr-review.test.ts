@@ -141,6 +141,25 @@ describe('runPrReview', () => {
     );
   });
 
+  test('carries the limits on Minors, with the stated design choices inside the bundle, when the merge base has them', async () => {
+    const {calls, context, effects} = setup({});
+
+    context.designChoicesFile = '/audit/design-choices.md';
+    effects.files.set('/audit/design-choices.md', '- Keep one file\n');
+    effects.files.set(
+      `${MACHINERY}/.gaia/audit/prompts/minor-limits.md`,
+      'Limits on Minors: {{DESIGN_CHOICES_FILE}}\n'
+    );
+    await runPrReview(context);
+
+    expect(calls[0]?.prompt).toContain(
+      `\nLimits on Minors: ${TEMP}/bundle/design-choices.md`
+    );
+    expect(effects.files.get(`${TEMP}/bundle/design-choices.md`)).toBe(
+      '- Keep one file\n'
+    );
+  });
+
   test('replaces the bundle spec with the brief', async () => {
     const {context, effects} = setup({});
 

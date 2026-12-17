@@ -1,8 +1,9 @@
 /**
- * The full loop's rule for a Minor on lines the pull request wrote: fixed in
- * the round that raised it, or deferred under a named criterion, never left
- * as an accepted residual. The driver decides the criteria it can read from
- * the run (3, 4, 5); the judge decides 1 and 2.
+ * The rule for a Minor on lines the pull request wrote. Every flow fixes it in
+ * the run. One left unfixed is recorded, except in the full loop, which defers
+ * it under a named criterion and never leaves it as an accepted residual: the
+ * driver decides the criteria it can read from the run (3, 4, 5); the judge
+ * decides 1 and 2.
  */
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -10,7 +11,12 @@ import {publicName} from './challenge.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent, PROSE_SOURCE} from './state.js';
+import {
+  isAbandonedFixNote,
+  isCriticalOrMajor,
+  logEvent,
+  PROSE_SOURCE,
+} from './state.js';
 
 /** Why a deferred Minor was not fixed in the run, and who decided. */
 export type Deferral = {
@@ -64,16 +70,49 @@ export const unacceptedAuthored =
     isAuthored(finding);
 
 /**
- * An authored Minor the full loop's fix rounds take; never one in any other
- * flow, nor a prose-check finding, whose check bounds its own fixes.
+ * An authored Minor a fix takes; never one a person accepted, a security
+ * finding, nor a prose-check finding, whose check bounds its own fixes.
  */
+export const isFixableMinor = (
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  finding: Finding
+): boolean => {
+  const isAuthored =
+    context.loop?.isUnacceptedAuthored ?? context.isUnacceptedAuthored;
+
+  return (
+    isAuthored !== undefined &&
+    finding.source !== PROSE_SOURCE &&
+    isAuthoredMinor(finding, isAuthored)
+  );
+};
+
+/**
+ * Whether a fix of `findings` holds only authored Minors outside the full
+ * loop: one that cannot land is taken back and recorded where another would
+ * park, except a failed push that cannot be undone (`pushFix`).
+ */
+export const isMinorsOnly = (
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  findings: readonly Finding[]
+): boolean =>
+  context.loop === undefined &&
+  findings.every((finding) => isFixableMinor(context, finding));
+
+/**
+ * Whether the next fix reads what an earlier fixer noted on `finding`: any
+ * finding in the full loop, and only a Minor a fix takes in any other flow.
+ */
+export const readsEarlierNotes = (
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  finding: Finding
+): boolean => context.loop !== undefined || isFixableMinor(context, finding);
+
+/** An authored Minor the full loop settles; never one in any other flow. */
 export const isLoopAuthoredMinor = (
   context: Pick<FlowContext, 'loop'>,
   finding: Finding
-): boolean =>
-  context.loop !== undefined &&
-  finding.source !== PROSE_SOURCE &&
-  isAuthoredMinor(finding, context.loop.isUnacceptedAuthored);
+): boolean => context.loop !== undefined && isFixableMinor(context, finding);
 
 const driverCriterion = (
   finding: Finding,
@@ -106,15 +145,31 @@ export const driverDeferral = (
     );
 };
 
-/** The open authored Minors among `findings` in the full loop; none in any other flow. */
+/**
+ * The open authored Minors among `findings`, which the next fix takes. Outside
+ * the full loop, one whose fix this run already abandoned is left out, since it
+ * would cost the others their fix again, unless that fix discarded a failing
+ * security test: only a later fix of the same Minor can prove the hole closed.
+ */
 export const authoredOpenMinors = (
-  context: Pick<FlowContext, 'loop'>,
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop' | 'state'>,
   findings: readonly Finding[]
-): Finding[] =>
-  findings.filter(
-    (finding) =>
-      finding.outcome === 'open' && isLoopAuthoredMinor(context, finding)
+): Finding[] => {
+  const unproven = new Set(
+    context.state.findings.flatMap(
+      ({discardedTestTargets}) => discardedTestTargets ?? []
+    )
   );
+
+  return findings.filter(
+    (finding) =>
+      finding.outcome === 'open' &&
+      isFixableMinor(context, finding) &&
+      (context.loop !== undefined ||
+        unproven.has(finding.id) ||
+        !finding.notes.some(isAbandonedFixNote))
+  );
+};
 
 /** The note a deferred finding carries, which the judge reads. */
 export const deferralNote = (deferral: Deferral): string =>
@@ -137,12 +192,17 @@ export const deferFinding = (
   });
 };
 
-/** Defers each of `findings` the driver's own criteria cover at `raisedIn`. */
+/**
+ * Defers each of `findings` the driver's own criteria cover at `raisedIn`, in
+ * the full loop; any other flow leaves them for its final settle to record.
+ */
 export const deferByDriver = (
-  context: Pick<FlowContext, 'auditFolder' | 'effects'>,
+  context: Pick<FlowContext, 'auditFolder' | 'effects' | 'loop'>,
   findings: readonly Finding[],
   raisedIn: RaisedIn
 ): void => {
+  if (context.loop === undefined) return;
+
   for (const finding of findings) {
     const deferral = driverDeferral(finding, raisedIn);
 

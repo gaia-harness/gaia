@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {approvedWording} from '../approved-wording.js';
+import {APPROVED_WORDING_HEADING, bodySection} from '../approved-wording.js';
 import {publicStem} from '../challenge.js';
 import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
@@ -124,7 +124,10 @@ describe('changedByBranch', () => {
   });
 });
 
-describe('approvedWording', () => {
+const approvedWording = (description: string): string =>
+  bodySection(description, APPROVED_WORDING_HEADING);
+
+describe('bodySection', () => {
   test('takes the section verbatim up to the next level-two heading', () => {
     expect(
       approvedWording(

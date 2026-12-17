@@ -147,6 +147,45 @@ const parksWith = async (
 const MAJOR = {severity: 'Major'} as const;
 const MINOR = {severity: 'Minor'} as const;
 
+// The first fix is abandoned with the hole's test discarded; the PR
+// review's fix round tries the Minor again and either proves it or not.
+const abandoning = (isReproved: boolean): Harness => {
+  const run = harness({reviews: {review: [MINOR]}});
+  const {runFix} = run.steps;
+
+  run.context.isUnacceptedAuthored = () => true;
+
+  run.steps.runFix = async (context, label, findings) => {
+    if (label !== 'review' && !(label === 'pr-review' && !isReproved)) {
+      if (label === 'pr-review') {
+        for (const entry of context.state.findings) {
+          delete entry.discardedTestTargets;
+        }
+      }
+
+      return runFix(context, label, findings);
+    }
+
+    run.log.push(`fix ${label}`);
+
+    for (const entry of findings) {
+      entry.notes.push(`fix ${label === 'review' ? 1 : 2} failed: gate`);
+    }
+
+    raise(context, 'held', [
+      {
+        discardedTestTargets: findings.map(({id}) => id),
+        outcome: 'recorded',
+        severity: 'Major',
+      },
+    ]);
+
+    return {after: 'c0', before: 'c0', heldOut: [], isCommitted: false};
+  };
+
+  return run;
+};
+
 const tail = ['final gate', 'oracles', 'worthiness', 'ci'];
 
 const conflictAccept = () => ({
@@ -475,7 +514,81 @@ describe('the specialist route', () => {
     expect(run.log).not.toContain('judge sibling#1');
   });
 
-  test('Minors a fix review raises are not fixed and never reviewed again', async () => {
+  test('authored Minors take their own fix after the Major one, and those a fix review raises the next one, within the two fix reviews', async () => {
+    const run = harness({
+      reviews: {
+        'fix-review-1': [MINOR],
+        'fix-review-2': [MINOR],
+        review: [MAJOR, MINOR],
+      },
+    });
+
+    run.context.isUnacceptedAuthored = () => true;
+    await runFlow(run.context, run.steps);
+
+    expect(
+      run.log.filter((line) => /^(?:fix|review fix-review) ?/.test(line))
+    ).toEqual([
+      'fix review',
+      'fix review-minors',
+      'review fix-review-1 c0...c2',
+      'fix fix-review-1',
+      'review fix-review-2 c2...c3',
+      // The last fix review's own waits for the PR review's fix.
+      'fix pr-review',
+    ]);
+  });
+
+  test('an authored Minor the default audit left untried is fixed with the review that raises it again, and one whose fix was abandoned is not', async () => {
+    const run = harness({reviews: {review: [MINOR]}});
+    const fixed: string[][] = [];
+    const {runFix} = run.steps;
+
+    run.context.isUnacceptedAuthored = () => true;
+    raise(run.context, 'first-review', [
+      MINOR,
+      {...MINOR, notes: ['fix 1 failed: the gate failed']},
+    ]);
+
+    run.steps.runFix = async (context, label, findings) => {
+      fixed.push(findings.map(({id}) => id));
+
+      return runFix(context, label, findings);
+    };
+    await runFlow(run.context, run.steps);
+
+    expect(fixed[0]).toEqual(['review#1', 'first-review#1']);
+  });
+
+  describe('a Minor whose abandoned fix discarded a failing security test', () => {
+    test('is retried by the PR review fix round, and the run goes on once that clears the test', async () => {
+      const run = abandoning(true);
+
+      await runFlow(run.context, run.steps);
+
+      expect(run.log.filter((line) => line.startsWith('fix '))).toEqual([
+        'fix review',
+        'fix pr-review',
+      ]);
+      expect(
+        run.context.state.findings.some(
+          (entry) => entry.discardedTestTargets !== undefined
+        )
+      ).toBe(false);
+    });
+
+    test('parks when the retry fails to clear the test', async () => {
+      const run = abandoning(false);
+
+      await parksWith(run, /discarded a failing security test/);
+      expect(run.log.filter((line) => line.startsWith('fix '))).toEqual([
+        'fix review',
+        'fix pr-review',
+      ]);
+    });
+  });
+
+  test('Minors off the own lines that a fix review raises are not fixed and never reviewed again', async () => {
     const run = harness({reviews: {'fix-review-1': [MINOR], review: [MAJOR]}});
 
     await runFlow(run.context, run.steps);
@@ -599,7 +712,28 @@ describe('the judge', () => {
 });
 
 describe('the PR review', () => {
-  test('records its Minors and PR-body findings and fixes its Majors with one fix review', async () => {
+  test('fixes a lone authored Minor with one fix review', async () => {
+    const run = harness({prReview: [MINOR]});
+
+    run.context.isUnacceptedAuthored = () => true;
+
+    run.steps.repairFinalGate = async () => {
+      // Raised after the last fix: recorded, never deferred or parked.
+      raise(run.context, 'late', [MINOR]);
+
+      return {after: 'c1', before: 'c1', heldOut: [], isCommitted: false};
+    };
+    await runFlow(run.context, run.steps);
+
+    expect(run.log).toContain('fix pr-review');
+    expect(run.log).toContain('review pr-review-fix-review c0...c1');
+    expect(run.context.state.findings.map(({outcome}) => outcome)).toEqual([
+      'fixed',
+      'recorded',
+    ]);
+  });
+
+  test('records its Minors off the own lines and PR-body findings, and fixes its Majors with one fix review', async () => {
     const run = harness({
       prReview: [MINOR, {...MAJOR, file: 'PR body'}, MAJOR],
     });

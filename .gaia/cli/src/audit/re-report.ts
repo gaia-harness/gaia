@@ -3,7 +3,11 @@
  * finding this run already holds.
  */
 import {matchingAccept} from './accept.js';
-import {deferralCriterionText} from './minor-rubric.js';
+import {
+  deferralCriterionText,
+  isFixableMinor,
+  readsEarlierNotes,
+} from './minor-rubric.js';
 import type {RecordFinding} from './record.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
@@ -132,15 +136,13 @@ export const carriedNotes = (
   from: string
 ): string[] => [...(prior.notes ?? []), `${CARRIED_NOTE}${from}`];
 
-/**
- * What a carried finding keeps of its record's scenario and fixer notes: all
- * of it in the full loop, whose next fix reads them, and none in any other flow.
- */
+/** What a carried finding keeps of its record's scenario and fixer notes. */
 const keptForFix = (
-  context: Pick<FlowContext, 'loop'>,
+  context: FlowContext,
+  finding: Finding,
   prior: Pick<RecordFinding, 'failure_scenario' | 'notes'>
 ): Pick<RecordFinding, 'failure_scenario' | 'notes'> =>
-  context.loop === undefined ? {} : prior;
+  readsEarlierNotes(context, finding) ? prior : {};
 
 /** The notes this run added to a finding, after any it carried from an earlier run. */
 export const thisRunNotes = ({notes}: Finding): string[] =>
@@ -152,6 +154,13 @@ export const settleDeferredAgain = (finding: Finding): void => {
   delete finding.deferral;
   finding.notes.push('deferred in an earlier run: settled again');
 };
+
+// Outside the full loop a prose-check one stays recorded, since no scope budget
+// bounds its fix.
+const isRetriedMinor = (context: FlowContext, finding: Finding): boolean =>
+  context.loop === undefined ?
+    isFixableMinor(context, finding)
+  : !isCriticalOrMajor(finding) && context.loop.isUnacceptedAuthored(finding);
 
 // The finding an earlier run left under the id `entry` echoes, which the narrow
 // plan carries, rebuilt as this run's; the caller adds it once it accepts the
@@ -168,12 +177,10 @@ const adoptCarried = (
   if (prior?.id === undefined) return undefined;
 
   const trackedFile = trackedPath(prior.file, tracked);
-  const kept = keptForFix(context, prior);
   const finding: Finding = {
     category: stringOrEmpty(entry.category) || 'defect',
     ...carriedDeferral(prior),
-    failureScenario:
-      stringOrEmpty(entry.failure_scenario) || (kept.failure_scenario ?? ''),
+    failureScenario: stringOrEmpty(entry.failure_scenario),
     file: prior.file,
     ...(trackedFile === undefined ? {} : {trackedFile}),
     id: prior.id,
@@ -181,7 +188,7 @@ const adoptCarried = (
     ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
     ...(prior.sibling === true ? {isSibling: true} : {}),
     ...(prior.line === undefined ? {} : {line: prior.line}),
-    notes: carriedNotes(kept, 'an earlier run'),
+    notes: [],
     // Every flow reads authorship at settleLeftovers, and the recorded line
     // only names the right text at the head that raised it.
     ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
@@ -192,23 +199,24 @@ const adoptCarried = (
     source: prior.id.slice(0, prior.id.lastIndexOf('#')),
     summary: prior.summary,
   };
+  const kept = keptForFix(context, finding, prior);
+
+  finding.failureScenario ||= kept.failure_scenario ?? '';
+  finding.notes = carriedNotes(kept, 'an earlier run');
 
   // In the full loop a deferred one re-reported is settled again. Any other
-  // flow keeps it deferred, since reopened there it would only be recorded as
-  // an accepted residual.
+  // flow keeps it deferred: it is already tracked work.
   if (finding.outcome === 'deferred' && context.loop !== undefined) {
     settleDeferredAgain(finding);
   }
 
-  // A loop park before the Minor judge ruled, or a failed judge call, can leave
-  // an authored Minor `recorded` or `polish`. The judge reads only a decline
-  // made in this run, so a recorded one would never reach it again: reopen it
-  // for the loop to fix, unless a person accepted it.
+  // An earlier run can leave an authored Minor `recorded` or `polish`, and the
+  // full loop's judge reads only a decline made in this run. Reopen it for this
+  // run to fix, unless a person accepted it: the comment lists one left as
+  // needing another audit run, which this is.
   if (
-    context.loop !== undefined &&
     (finding.outcome === 'recorded' || finding.outcome === 'polish') &&
-    !isCriticalOrMajor(finding) &&
-    context.loop.isUnacceptedAuthored(finding)
+    isRetriedMinor(context, finding)
   ) {
     finding.outcome = 'open';
     finding.notes.push('declined in an earlier run: settled again');
@@ -250,7 +258,7 @@ type ReReport = {
  * fix did not hold, and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
  * it, dropping its earlier question and challenge; a carried recorded Minor
- * reopens only when raised to Critical (in the full loop an unaccepted authored one is already reopened on adoption), and any other keeps its outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
+ * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one outside the full loop), and any other keeps its outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
  * re-report carries over, and neither is ever taken back; an unknown severity, or any
  * on a finding the challenger downgraded, is ignored.
  */

@@ -5,6 +5,7 @@
  * the fix step records it.
  */
 import path from 'node:path';
+import {minorLimits} from './minor-limits.js';
 import {AuditStop, readPrompt} from './model.js';
 import {isCarried} from './re-report.js';
 import {recheckRunFindings, writeReviewScope} from './review-scope.js';
@@ -101,6 +102,9 @@ const narrowToDelta = (
   }).trim();
 };
 
+// Copied into the bundle: the reviewer may not read the audit folder.
+const DESIGN_CHOICES_COPY = 'design-choices.md';
+
 const buildBundle = (
   context: FlowContext,
   directory: string
@@ -133,6 +137,12 @@ const buildBundle = (
   const brief = context.effects.readFile(context.briefFile) ?? '';
 
   context.effects.writeFile(path.join(bundle, 'spec.md'), brief);
+  context.effects.writeFile(
+    path.join(bundle, DESIGN_CHOICES_COPY),
+    context.designChoicesFile === undefined ?
+      ''
+    : (context.effects.readFile(context.designChoicesFile) ?? '')
+  );
   const recheck = narrowToDelta(context, bundle);
 
   return {bundle, recheck};
@@ -218,6 +228,7 @@ const attemptReview = async (
         OUTPUT: output,
         SCRATCH: paths.scratch,
       }),
+      ...minorLimits(context, path.join(paths.bundle, DESIGN_CHOICES_COPY)),
       ...(paths.recheck === undefined ? [] : [paths.recheck]),
     ].join('\n'),
     shape: 'agentWrite',

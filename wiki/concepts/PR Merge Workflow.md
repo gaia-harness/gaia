@@ -100,7 +100,9 @@ Run the main checkout's bundle, never the audited branch's: the bundle is the dr
 <main-checkout>/.gaia/cli/gaia audit run --pr <N> --root <worktree> > <log> 2>&1
 ```
 
-Put text a maintainer approved word for word in a `## Approved wording` section of the PR body before the run: the fixer receives it verbatim, and a fix that would remove it is reset and parks the run.
+Put text a maintainer approved word for word in a `## Approved wording` section of the PR body before the run: the fixer receives it verbatim, and a fix that would remove it is reset and parks the run, except a fix of authored Minors alone ([[Audit Driver#Authored Minors]]).
+
+Put each choice you made on purpose and expect a reviewer to question in a `## Design choices` section of the PR body before the run, one bullet per choice: the reviews raise no Minor that only argues against one. What a choice cannot hold back: [[Audit Driver#The brief]].
 
 Run it in the background with its output redirected to a log, and wait for the notification that it exited: it takes a while, CI wait included, so never poll it by hand. Then read the log's last line, `audit <verdict> head <sha>`:
 

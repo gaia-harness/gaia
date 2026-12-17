@@ -50,6 +50,8 @@ export type World = {
   headFiles?: Record<string, string>;
   /** The `-U0` diff of one file in the fix commit. */
   hunks: string;
+  /** The commit HEAD sits on, once a fix commits. */
+  parent?: string;
   /** Repo-relative paths the protected-path matcher confirms. */
   protectedPaths: string[];
   /** Paths changed before the audit's own commits; else `auditChanged`. */
@@ -59,6 +61,8 @@ export type World = {
   pushOutput?: string;
   /** What a refused push prints on stdout, beside `pushOutput` on stderr. */
   pushStdout?: string;
+  /** What `git ls-remote` answers; else the branch unmoved, at `parent`. */
+  remote?: ProcessResult;
   /** The route classifier's one line. */
   route: string;
   /** Bounded runs, as argv. */
@@ -77,6 +81,10 @@ export type World = {
 };
 
 const ROOT = '/tree';
+
+export const PUSH_URL = 'git@host:o/push.git';
+
+const BRANCH = 'feat/x';
 
 export const MACHINERY = '/machinery';
 
@@ -243,18 +251,29 @@ const answerListing = (
     : undefined;
 };
 
+// The one-line reads of where the repository stands.
+const answerIdentity = (world: World, joined: string): string | undefined =>
+  new Map([
+    ['branch --show-current', BRANCH],
+    ['remote get-url --push --all origin', PUSH_URL],
+    [
+      'rev-parse --path-format=absolute --git-path info/exclude',
+      `${ROOT}/.git/info/exclude`,
+    ],
+    ['rev-parse HEAD', world.head],
+    ['rev-parse HEAD^', world.parent ?? ''],
+    ['rev-parse HEAD^{tree}', 'tree-0'],
+  ]).get(joined);
+
 const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   const joined = args.join(' ');
   const listing = answerListing(world, joined);
 
   if (listing !== undefined) return listing;
 
-  if (joined === 'rev-parse HEAD') return ok(`${world.head}\n`);
-  if (joined === 'rev-parse HEAD^{tree}') return ok('tree-0\n');
+  const identity = answerIdentity(world, joined);
 
-  if (joined === 'rev-parse --path-format=absolute --git-path info/exclude') {
-    return ok(`${ROOT}/.git/info/exclude\n`);
-  }
+  if (identity !== undefined) return ok(`${identity}\n`);
 
   if (joined.includes('--git-path index')) return ok(`${ROOT}/.git/index\n`);
 
@@ -287,6 +306,10 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   if (joined.startsWith('reset')) {
     world.changed = [];
     world.staged = [];
+
+    const target = args.at(-1) ?? '';
+
+    if (target.startsWith('head-')) world.head = target;
   }
 
   return ok();
@@ -385,6 +408,26 @@ const fixedOutput = (
     : fixedOutputs.get(command);
 };
 
+// The calls that reach the remote: the push and the read of its branch.
+const answerRemote = (
+  world: World,
+  argv: readonly string[]
+): ProcessResult | undefined => {
+  if (argv.includes('ls-remote')) {
+    return world.remote ?? ok(`${world.parent ?? ''}\trefs/heads/${BRANCH}\n`);
+  }
+
+  if (!argv.includes('push')) return undefined;
+
+  return world.pushExit !== 0 && world.pushOutput !== undefined ?
+      {
+        exitCode: world.pushExit,
+        stderr: world.pushOutput,
+        stdout: world.pushStdout ?? '',
+      }
+    : exit(world.pushExit);
+};
+
 const answerBounded = (
   world: World,
   effects: FakeEffects,
@@ -398,7 +441,8 @@ const answerBounded = (
 
   if (argv[0] === 'git' && argv.includes('commit')) {
     if (world.commitExit === 0) {
-      world.head = 'head-2';
+      world.parent = world.head;
+      world.head = `head-${Number(world.head.slice('head-'.length)) + 1}`;
       world.changed = [];
       world.staged = [];
     }
@@ -406,17 +450,9 @@ const answerBounded = (
     return exit(world.commitExit);
   }
 
-  if (argv[0] === 'git' && argv.includes('push')) {
-    if (world.pushExit !== 0 && world.pushOutput !== undefined) {
-      return {
-        exitCode: world.pushExit,
-        stderr: world.pushOutput,
-        stdout: world.pushStdout ?? '',
-      };
-    }
+  const remote = argv[0] === 'git' ? answerRemote(world, argv) : undefined;
 
-    return exit(world.pushExit);
-  }
+  if (remote !== undefined) return remote;
 
   if (argv.includes('vitest') || argv.includes('playwright')) {
     return exit(world.securityRuns.shift() ?? 0);

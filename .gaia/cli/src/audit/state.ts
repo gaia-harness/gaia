@@ -321,11 +321,19 @@ export type FlowContext = {
   /** Absolute path of `brief.md`, which every judging call reads. */
   briefFile: string;
   call: StepCall;
+  /** The design choices the PR body states, verbatim; absent or empty when none. */
+  designChoicesFile?: string;
   effects: Effects;
   /** The brief lists at least one requirement or a ruling by a person. */
   hasRequirements: boolean;
   /** GAIA's own maintainer repo: maintainer checklists and gate steps apply. */
   isMaintainerRepo: boolean;
+  /**
+   * Whether a finding sits on lines the pull request wrote and no person's
+   * accept settles it: a Minor there is fixed in the run. Absent fixes none;
+   * the full loop reads its own (`LoopContext`).
+   */
+  isUnacceptedAuthored?: (finding: Finding) => boolean;
   /** Unattended with the autonomy switch on: protected paths are recorded, not fixed. */
   isUnattendedAutonomy: boolean;
   /** The full review-and-fix loop's own facts; absent in every other flow. */
@@ -418,6 +426,10 @@ export const timeStage = async <T>(
 /** Whether a fixer's dispute reason calls the finding polish. */
 export const isPolishReason = (reason: string): boolean =>
   /^polish\b/i.test(reason);
+
+/** Whether `note` says an abandoned fix of this run took the finding (`settleAbandonedFix`). */
+export const isAbandonedFixNote = (note: string): boolean =>
+  /^fix \d+ /.test(note);
 
 /** A fixer's note on why it declined, disputed or called a finding polish, which the judge reads. */
 export const isFixerNote = (note: string): boolean =>

@@ -2,7 +2,8 @@
  * The specialist audit's order and its bound. Specialist route: review,
  * challengers, a fix, at most two fix reviews, then an independent judge for
  * any confirmed Critical or Major still standing; the PR review's confirmed
- * Critical and Major take one fix and one fix review. Light route: review,
+ * Critical and Major, and the Minors on the pull request's own lines, take one
+ * fix round and one fix review. Light route: review,
  * one fix, no challengers, unless the review raises a Critical or Major
  * other than an accepted one or a recorded sibling, which switches to the
  * specialist route. Both then run the final gate, one worthiness pass and the
@@ -54,11 +55,37 @@ const MAXIMUM_FIX_REVIEWS = 2;
 /** Prose loops whose commits get a fix review, per prose check. */
 const MAXIMUM_PROSE_PASSES = 2;
 
-type Bound = {label: string; maximumFixReviews: number};
+type Bound = {
+  /** The PR review's fix round follows this bound, so it may retry a Minor. */
+  isFollowedByPrReview?: boolean;
+  label: string;
+  maximumFixReviews: number;
+};
+
+// True when every discarded security test stands on authored Minors the PR
+// review's fix round will take again, so none of them can be parked on yet.
+// Never in the full loop, which parks on one before its PR review.
+const isRetryPending = (context: FlowContext): boolean => {
+  if (context.loop !== undefined) return false;
+
+  const unproven = context.state.findings.filter(
+    (finding) => finding.discardedTestTargets !== undefined
+  );
+
+  if (unproven.length === 0) return false;
+
+  const retried = new Set(
+    authoredOpenMinors(context, context.state.findings).map(({id}) => id)
+  );
+
+  return unproven.every(({discardedTestTargets}) =>
+    discardedTestTargets?.every((id) => retried.has(id))
+  );
+};
 
 // One fix review of `fix`: the next fix when the bound goes on, undefined
-// when it stops. In the full loop the authored Minors it raises ride the next
-// fix too, and the last allowed fix review defers them.
+// when it stops. The authored Minors it raises ride the next fix too; those the
+// last allowed fix review raises are left, and the full loop defers them.
 const fixReview = async (
   flow: Flow,
   {label, maximumFixReviews}: Bound,
@@ -79,7 +106,7 @@ const fixReview = async (
 
   // An authored Minor an earlier fix left open (no fixer entry, dropped as
   // chained, or a claimed fix the tree does not show) is retried with the new
-  // ones, even when this review raised nothing. None outside the full loop.
+  // ones, even when this review raised nothing.
   const leftOpen = authoredOpenMinors(context, context.state.findings);
 
   if (major.length === 0 && minors.length === 0 && leftOpen.length === 0) {
@@ -96,14 +123,13 @@ const fixReview = async (
 };
 
 // One review's findings through a fix and at most `maximumFixReviews` fix
-// reviews. Minors are recorded, never fixed (`runFix`), except the full loop's
-// authored ones.
+// reviews. Only a Minor on the pull request's own lines is fixed (`runFix`).
 const boundedFix = async (
   flow: Flow,
   findings: readonly Finding[],
   bound: Bound
 ): Promise<void> => {
-  const {label, maximumFixReviews} = bound;
+  const {isFollowedByPrReview, label, maximumFixReviews} = bound;
   let fix: FixOutcome | undefined = await fixRound(
     flow,
     label,
@@ -118,7 +144,10 @@ const boundedFix = async (
   }
 
   await judgeStanding(
-    flow,
+    {
+      ...flow,
+      isParkHeld: isFollowedByPrReview === true && isRetryPending(flow.context),
+    },
     `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? '' : 's'}`,
     'last-fix-review'
   );
@@ -146,9 +175,9 @@ export const reviewOnce = async (
 
 /**
  * PR-review Critical and Major take the fix path with one fix review; its
- * Minors, polish and PR-body findings are recorded, never fixed, except that
- * the full loop fixes its authored Minors with them, with any an earlier fix
- * left open, and with the `carried` ones an earlier run at this head left
+ * polish, PR-body findings and Minors off the pull request's own lines are
+ * recorded, never fixed. Its authored Minors are fixed too, with any an earlier
+ * fix left open (`authoredOpenMinors`) and the `carried` ones an earlier full loop at this head left
  * unfixed.
  */
 export const prReviewPath = async (
@@ -336,6 +365,7 @@ export const specialistRounds = async (
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   await challenge(flow, unjudged(context, findings));
   await boundedFix(flow, findings, {
+    isFollowedByPrReview: true,
     label: 'review',
     maximumFixReviews: MAXIMUM_FIX_REVIEWS,
   });
@@ -367,7 +397,11 @@ export const runFlow = async (
     routed.route === 'light' && (await lightRoute(flow, findings));
 
   if (!isLightDone) {
-    await specialistRounds(flow, findings);
+    // A default audit that escalated can leave an authored Minor open, which
+    // this review may have raised again: one fix takes both entries.
+    const untried = authoredOpenMinors(context, context.state.findings);
+
+    await specialistRounds(flow, [...new Set([...findings, ...untried])]);
   }
 
   await finishFlow(flow);

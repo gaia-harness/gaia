@@ -1,5 +1,6 @@
 /**
- * The default audit: one review against the brief, one fix of what it raised,
+ * The default audit: one review against the brief, one fix round on what it
+ * raised (the authored Minors in their own fix after a Critical or Major one),
  * then the final gate with at most one repair, one worthiness pass and the CI
  * wait. No fix reviews or PR review. After the fix, a challenger takes one look
  * at each non-security Major still open on a protected path; a refute or
@@ -22,6 +23,7 @@ import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
+import {fixRound} from './run-repair.js';
 import {runFlow} from './run.js';
 import {firstReviewRange} from './scoped-review.js';
 import {specialistAuditSignal} from './signal.js';
@@ -130,7 +132,7 @@ const challengeProtectedMajors = async (
 };
 
 // A judge redirect on a conflict sets a repair only a fix applies, and the
-// default flow's one fix ran before the challenger: the run parks on it with
+// default flow's fix round ran before the challenger: the run parks on it with
 // the repair named for a person. An escalated specialist flow fixes it instead.
 const parkOnRedirect = (context: FlowContext): void => {
   const redirected = confirmedFindings(context.state.findings).filter(
@@ -155,7 +157,7 @@ export const runDefaultFlow = async (
   steps: DefaultFlowSteps = defaultFlowSteps
 ): Promise<void> => {
   context.state.route = 'default';
-  context.state.routeReason = 'one review, one fix, one gate';
+  context.state.routeReason = 'one review, one fix round, one gate';
   logEvent(context, {kind: 'route', route: 'default'});
 
   // Its own step name: an escalated specialist flow runs its own `review`
@@ -173,7 +175,9 @@ export const runDefaultFlow = async (
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   const open = findings.filter((finding) => finding.outcome === 'open');
 
-  if (open.length > 0) await steps.runFix(context, 'review', open);
+  if (open.length > 0) {
+    await fixRound({context, heldOut: [], steps}, 'review', open);
+  }
 
   // The challenger runs in every mode, before the signal is read, so a
   // requirement conflict or interruption stops the run before any escalation.

@@ -9,7 +9,11 @@
  */
 import {z} from 'zod';
 import path from 'node:path';
-import {approvedWording} from './approved-wording.js';
+import {
+  APPROVED_WORDING_HEADING,
+  bodySection,
+  DESIGN_CHOICES_HEADING,
+} from './approved-wording.js';
 import {readCaptureRows, readPullRequest} from './brief-sources.js';
 import {withoutContextOnlySources} from './context-only-requirements.js';
 import {fitDistillerInput, renderDistillerInput} from './distiller-input.js';
@@ -29,6 +33,8 @@ export type Brief = {
   /** The PR body's approved wording, verbatim; empty when it has none. */
   approvedFile: string;
   briefFile: string;
+  /** The design choices the PR body states, verbatim; empty when it has none. */
+  designChoicesFile: string;
   requirements: QuotedRequirement[];
   sources: BriefSources;
 };
@@ -205,8 +211,9 @@ const distill = async (
 
 /**
  * Builds the brief and writes `brief.md` into the audit folder, with the
- * approved wording beside it in `approved.md`: the distiller paraphrases, and
- * approved text reaches the fixer only as written.
+ * approved wording beside it in `approved.md` and the stated design choices in
+ * `design-choices.md`: the distiller paraphrases, and drops a choice that is no
+ * requirement, so both reach their readers only as written.
  */
 export const buildBrief = async (
   input: BriefInput,
@@ -319,10 +326,23 @@ export const buildBrief = async (
 
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
 
-  const approvedFile = path.join(auditFolder, 'approved.md');
-  const approved = approvedWording(context.description);
+  const writeSection = (name: string, heading: string): string => {
+    const file = path.join(auditFolder, name);
+    const section = bodySection(context.description, heading);
 
-  effects.writeFile(approvedFile, approved === '' ? '' : `${approved}\n`);
+    effects.writeFile(file, section === '' ? '' : `${section}\n`);
 
-  return {approvedFile, briefFile, requirements, sources};
+    return file;
+  };
+
+  return {
+    approvedFile: writeSection('approved.md', APPROVED_WORDING_HEADING),
+    briefFile,
+    designChoicesFile: writeSection(
+      'design-choices.md',
+      DESIGN_CHOICES_HEADING
+    ),
+    requirements,
+    sources,
+  };
 };

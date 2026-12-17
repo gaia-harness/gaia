@@ -241,8 +241,8 @@ const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
  * Whatever is still open after the bound is recorded for a person, never
  * waved through: a Critical or Major left open parks. Every flow calls this
  * last. Each leftover carries the comment's reason tag: one a person's accept
- * settles (`settlingAccepts`) is kept by decision, any other is tagged by its outcome and whether it sits
- * on the pull request's own lines.
+ * settles (`settlingAccepts`) is kept by decision, any other takes
+ * `leftStandingTag`'s.
  */
 export const settleLeftovers = (context: FlowContext): void => {
   const {findings, leftovers} = context.state;

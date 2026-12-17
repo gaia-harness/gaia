@@ -2,16 +2,13 @@
  * The end of a fix: the commit and push of the repair, then the fixer's
  * dispositions read back onto the findings it was given.
  */
-import {homedir} from 'node:os';
 import path from 'node:path';
 import {settleDispute} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {excludeUntracked} from './fix-exclude.js';
+import {pushFix} from './fix-push.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
 import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
-import {AuditStop} from './model.js';
-import {holdsSecurity} from './run-security.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
@@ -24,7 +21,6 @@ export const AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ finding
 
 // The commit runs the pre-commit hooks, which run their own gate steps.
 const COMMIT_TIMEOUT_SECONDS = 1800;
-const PUSH_TIMEOUT_SECONDS = 600;
 
 /** The dispositions entry key the fixer copies back for a finding. */
 export const findingClass = (finding: Finding): string =>
@@ -269,23 +265,15 @@ export const applyDispositions = async (
   }
 };
 
-// The tree's root and the home folder written relative, so a published path
-// names neither the machine nor its user.
-const withLocalPathsHidden = (text: string, root: string): string => {
-  const home = homedir();
-  const relative = text.replaceAll(root, '.');
-
-  return home.length > 1 ? relative.replaceAll(home, '~') : relative;
-};
-
 /**
  * Stages the declared and changed paths, commits through the hooks and
- * pushes; returns the committed paths, none when nothing was staged.
+ * pushes (`pushFix`); returns the committed paths, none when nothing was
+ * staged. `findings` are the fix's targets.
  */
 export const commitAndPush = async (
   session: FixSession,
-  label: string,
-  record: FixRecord
+  findings: readonly Finding[],
+  {label, record}: {label: string; record: FixRecord}
 ): Promise<string[]> => {
   const paths = new Set([
     ...declaredPaths(session),
@@ -344,59 +332,7 @@ export const commitAndPush = async (
   record.isCommitted = true;
   record.outcome = 'committed';
 
-  excludeUntracked(session.context);
-
-  const push = await runBoundedAsync(session.context, PUSH_TIMEOUT_SECONDS, [
-    'git',
-    '-C',
-    session.context.root,
-    'push',
-    'origin',
-    'HEAD',
-  ]);
-
-  if (push.exitCode !== 0) {
-    logEvent(session.context, {
-      kind: 'push-failed',
-      stderr: push.stderr.trim().slice(-500),
-      stdout: push.stdout.trim().slice(-2000),
-    });
-
-    // What refused the push, such as the pre-push knip check naming an export
-    // the fix left unused, so the park says what to fix. Git's own lines about
-    // the refused ref come last and say nothing about why, so they are dropped
-    // before the tail is taken. The server's `remote:` lines stay out of the
-    // park reason, which is published; the event above keeps the output's tail locally.
-    // While the run holds a security finding or this fix wrote security tests,
-    // the output stays local too: it can name the file and symbol of an unpushed fix.
-    const isSecurityRun =
-      holdsSecurity(session.context.state.findings) ||
-      (session.hasSecurityWork ??
-        (readResult(session)?.securityBehaviors ?? []).length > 0);
-    const refusal = withLocalPathsHidden(
-      (isSecurityRun ? [] : [push.stdout, push.stderr])
-        .join('\n')
-        .split('\n')
-        .filter(
-          (line) =>
-            !/^(?:error: failed to push|To \S+$|hint: |remote:)/.test(line)
-        )
-        .join('\n'),
-      session.context.root
-    ).trim();
-    // The tail starts at a whole line, unless one line alone is too long.
-    const output =
-      refusal.length > 600 ?
-        refusal.slice(-600).replace(/^[^\n]*\n/, '')
-      : refusal;
-
-    throw new AuditStop(
-      'parked',
-      output === '' ?
-        'could not push the fix commit'
-      : `could not push the fix commit: ${output}`
-    );
-  }
+  await pushFix(session, findings, record);
 
   return staged;
 };

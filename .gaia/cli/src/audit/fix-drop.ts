@@ -1,10 +1,11 @@
 /**
  * A fix past one finding's scope budget loses only that finding's fix when it
  * separates cleanly from the round's other fixes: its paths go back to HEAD,
- * the finding is left `scope-exceeded` for the run's leftover park (the full
- * loop defers an authored Minor instead), and the other fixes go on to the
- * gate and commit. A fix that does not separate
- * abandons the whole round, which parks.
+ * the finding is left `scope-exceeded` (a Critical or Major parks the run at its
+ * leftover park; an authored Minor is recorded, or deferred in the full loop),
+ * and the other fixes go on to the gate and commit. A fix that does not separate
+ * abandons the whole round, which parks when a Critical or Major is past its
+ * budget.
  */
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -197,10 +198,10 @@ const noteDropped = (session: FixSession, drop: Drop): void => {
     // Published with the finding, so a note names no path: a path can be a
     // diverted security finding's.
     if (drop.chained.has(finding)) {
-      // Its own fix was within budget, so it is retried rather than an accept
+      // Its own fix was within budget, so it stays open rather than an accept
       // settling it as over budget.
       finding.notes.push(
-        `fix ${session.round}: its fix was dropped with a fix past its scope budget, since its entry lists a file that fix changed; left open to be retried`
+        `fix ${session.round}: its fix was dropped with a fix past its scope budget, since its entry lists a file that fix changed`
       );
     } else {
       finding.outcome = 'scope-exceeded';

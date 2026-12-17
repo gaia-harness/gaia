@@ -30,11 +30,22 @@ export const openFindings = (findings: readonly Finding[]): Finding[] =>
   findings.filter((finding) => finding.outcome === 'open');
 
 /** One flow's context, held-out findings and steps. */
-export type Flow = {context: FlowContext; heldOut: Finding[]; steps: FlowSteps};
+export type Flow = {
+  context: FlowContext;
+  heldOut: Finding[];
+  /** Set for a bound whose discarded security test a later fix round retries. */
+  isParkHeld?: boolean;
+  steps: FlowSteps;
+};
+
+/** The part of a flow one fix needs, which the default flow has too. */
+type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
+  steps: Pick<FlowSteps, 'runFix'>;
+};
 
 /** Runs one fix of `findings` and holds out the security tests it could not pass. */
 export const fixAndHold = async (
-  flow: Flow,
+  flow: FixFlow,
   label: string,
   findings: readonly Finding[]
 ): Promise<FixOutcome> => {
@@ -46,14 +57,14 @@ export const fixAndHold = async (
 };
 
 /**
- * One round's fix. In the full loop an authored Minor goes in its own fix after
- * the round's Critical and Major one, so an overrun of a Minor's scope budget
- * that does not separate abandons only the Minors' fix. When the first fix is
+ * One round's fix. An authored Minor goes in its own fix after the round's
+ * Critical and Major one, so an overrun of a Minor's scope budget that does
+ * not separate abandons only the Minors' fix. When the first fix is
  * abandoned the bound stops on that abandon as it would with no Minors in the
- * round: the PR review's fix retries them, and one left at that fix parks.
+ * round: the PR review's fix, in the flows that run one, retries them.
  */
 export const fixRound = async (
-  flow: Flow,
+  flow: FixFlow,
   label: string,
   findings: readonly Finding[]
 ): Promise<FixOutcome> => {
@@ -160,9 +171,11 @@ export const reviewFix = async (
 };
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
-// after it parks, with no second judging. Its Minors are recorded, not fixed;
-// in the full loop the authored ones are deferred, since no fix review is left
-// to check their fix, and none is left after the last fix round either.
+// after it parks, with no second judging. It fixes none of its Minors: the full
+// loop defers the authored ones, since no fix review is left to check their fix,
+// and none is left after the last fix round either. In the specialist flow an
+// authored one stays open for the PR review's fix, or is recorded when that has
+// run.
 const followRedirect = async (
   flow: Flow,
   {approach, finding}: {approach: string; finding: Finding},
@@ -210,7 +223,7 @@ export const judgeStanding = async (
   why: string,
   raisedIn: RaisedIn
 ): Promise<void> => {
-  const {context, heldOut, steps} = flow;
+  const {context, heldOut, isParkHeld, steps} = flow;
   const candidates = [...new Set([...context.state.findings, ...heldOut])];
 
   heldOut.length = 0;
@@ -251,6 +264,7 @@ export const judgeStanding = async (
     }
   }
 
-  // The redirects above are the last retry of anything this bound fixed.
-  parkOnDiscardedTest(context);
+  // The redirects above are the last retry of anything this bound fixed,
+  // unless the caller holds the park for a later fix round that retries it.
+  if (isParkHeld !== true) parkOnDiscardedTest(context);
 };

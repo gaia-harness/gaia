@@ -4,6 +4,7 @@ import {applyChallengerReply} from '../challenge.js';
 import {deferredSection} from '../comment-deferred.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {settleLeftovers} from '../leftover-settle.js';
+import {unacceptedAuthored} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
 import type {RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
@@ -188,7 +189,7 @@ test('a carried deferred Minor a review re-reports is settled again in the full 
 });
 
 test.each(['recorded', 'polish'] as const)(
-  'a carried %s authored Minor a review re-reports reopens in the full loop, and stays outside it',
+  'a carried %s authored Minor a review re-reports reopens in the full loop, and one off the own lines stays',
   (outcome) => {
     const inLoop = carrying(outcome, {prior: {severity: 'Minor'}});
 
@@ -218,31 +219,92 @@ test.each(['recorded', 'polish'] as const)(
   }
 );
 
-test("a carried Minor a review re-reports keeps its record's fixer notes and failure scenario", () => {
-  const context = carrying('recorded', {
+test.each([
+  ['recorded', [], 'open'],
+  ['polish', [], 'open'],
+  ['recorded', ['carried'], 'recorded'],
+  ['polish', ['carried'], 'polish'],
+] as const)(
+  'outside the full loop, a carried %s authored Minor a review re-reports, with accepts of %j, is %s',
+  (outcome, accepted, expected) => {
+    const context = carrying(outcome, {prior: {severity: 'Minor'}});
+
+    context.state.everyAccept = accepted.map((summary) => ({
+      finding: {
+        ...newFinding({file: 'src/b.ts', severity: 'Minor', summary}),
+        number: 1,
+      },
+      reason: 'by design',
+    }));
+    context.isUnacceptedAuthored = unacceptedAuthored(context, () => true);
+    reReportDeferredMinor(context);
+
+    expect(context.state.findings).toEqual([
+      expect.objectContaining({id: 'review#4', outcome: expected}),
+    ]);
+  }
+);
+
+test.each<[string, Partial<FlowContext>]>([
+  [
+    'in the full loop',
+    {loop: {isAuthored: () => true, isUnacceptedAuthored: () => true}},
+  ],
+  ['outside the full loop', {isUnacceptedAuthored: () => true}],
+])(
+  "a carried authored Minor a review re-reports %s keeps its record's fixer notes and failure scenario",
+  (_flow, overrides) => {
+    const context = carrying('recorded', {
+      prior: {
+        failure_scenario: 'an empty list throws',
+        notes: ['cannot_fix: needs a schema change'],
+        severity: 'Minor',
+      },
+    });
+
+    Object.assign(context, overrides);
+    addFindings(context, 'review', [
+      {...RE_REPORT, failure_scenario: '', severity: 'Minor'},
+    ]);
+    expect(context.state.findings).toEqual([
+      expect.objectContaining({
+        failureScenario: 'an empty list throws',
+        notes: [
+          'cannot_fix: needs a schema change',
+          'carried from an earlier run',
+          'declined in an earlier run: settled again',
+          're-reported as: again',
+        ],
+      }),
+    ]);
+  }
+);
+
+test('an authored Minor carried past its scope budget keeps the fixer notes its retry reads', () => {
+  const context = carrying('scope-exceeded', {
     prior: {
-      failure_scenario: 'an empty list throws',
-      notes: ['cannot_fix: needs a schema change'],
+      notes: ['cannot_fix: scope: needs a change in src/c.ts'],
       severity: 'Minor',
     },
   });
 
-  context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
+  context.isUnacceptedAuthored = () => true;
   reReportDeferredMinor(context);
+
   expect(context.state.findings).toEqual([
     expect.objectContaining({
-      failureScenario: 'an empty list throws',
       notes: [
-        'cannot_fix: needs a schema change',
+        'cannot_fix: scope: needs a change in src/c.ts',
         'carried from an earlier run',
-        'declined in an earlier run: settled again',
+        'parked past its scope budget: tried again',
         're-reported as: again',
       ],
+      outcome: 'open',
     }),
   ]);
 });
 
-test("a carried Minor a review re-reports outside the full loop keeps none of its record's fixer notes or failure scenario", () => {
+test("a carried Minor off the own lines a review re-reports outside the full loop keeps none of its record's fixer notes or failure scenario", () => {
   const context = carrying('recorded', {
     prior: {
       failure_scenario: 'an empty list throws',

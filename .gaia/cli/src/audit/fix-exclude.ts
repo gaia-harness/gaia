@@ -34,30 +34,37 @@ const excludePattern = (file: string): string => {
  * every baseline refuse a dirty tree; it is excluded locally in the git
  * common dir's `info/exclude` for the length of the audit, never committed,
  * and `releaseExcluded` removes it, so a work-in-progress file present at the
- * start is not hidden from the clone afterwards.
+ * start is not hidden from the clone afterwards. Returns a function that takes
+ * back what this call excluded alone, so a tree reset's clean deletes it.
  */
-export const excludeUntracked = (context: FlowContext): void => {
+export const excludeUntracked = (context: FlowContext): (() => void) => {
   // A path the block fails to hide is one the tree reset's clean deletes.
   const untracked = untrackedPaths(context);
 
-  if (untracked.length === 0) return;
+  if (untracked.length === 0) return () => undefined;
 
   const exclude = excludeFile(context);
   const existing = context.effects.readFile(exclude) ?? '';
 
+  const block = [
+    // A last line with no newline would swallow the start marker.
+    ...(existing === '' || existing.endsWith('\n') ? [] : ['']),
+    excludeStart(context),
+    ...untracked.map((file) => excludePattern(file)),
+    excludeEnd(context),
+    '',
+  ].join('\n');
+
   context.effects.mkdir(path.dirname(exclude));
-  context.effects.appendFile(
-    exclude,
-    [
-      // A last line with no newline would swallow the start marker.
-      ...(existing === '' || existing.endsWith('\n') ? [] : ['']),
-      excludeStart(context),
-      ...untracked.map((file) => excludePattern(file)),
-      excludeEnd(context),
-      '',
-    ].join('\n')
-  );
+  context.effects.appendFile(exclude, block);
   logEvent(context, {count: untracked.length, kind: 'excluded-untracked'});
+
+  return () => {
+    // Read again: another worktree's audit may have appended its own block.
+    const text = context.effects.readFile(exclude) ?? '';
+
+    context.effects.writeFile(exclude, text.replace(block, ''));
+  };
 };
 
 /** Removes every exclusion block this audit's `excludeUntracked` appended. */

@@ -52,7 +52,8 @@ export const clearReprovenTests = (
 /**
  * Parks on a discarded hole no later fix re-proved. Call it at each point
  * after which no step retries the findings: earlier would park before a retry
- * can re-prove the hole, later spends a gate or CI wait first.
+ * can re-prove the hole, later spends a gate or CI wait first. The full loop
+ * parks before its PR review all the same.
  */
 export const parkOnDiscardedTest = (context: FlowContext): void => {
   const unproven = context.state.findings.find(

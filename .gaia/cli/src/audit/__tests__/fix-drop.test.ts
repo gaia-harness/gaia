@@ -91,16 +91,15 @@ describe('a fix past one finding’s budget', () => {
   });
 
   test.each([
-    ['outside the full loop has no budget', undefined, false],
-    [
-      'in the full loop has a budget',
-      {isAuthored: () => true, isUnacceptedAuthored: () => true},
-      true,
-    ],
-  ] as const)('an authored Minor %s', (_name, loop, expected) => {
+    ['not authored', false],
+    ['authored', true],
+  ] as const)('a Minor that is %s has a budget: %s', (_name, isAuthored) => {
     expect(
-      hasBudget({loop}, finding({file: 'src/d.ts', severity: 'Minor'}))
-    ).toBe(expected);
+      hasBudget(
+        {isUnacceptedAuthored: () => isAuthored},
+        finding({file: 'src/d.ts', severity: 'Minor'})
+      )
+    ).toBe(isAuthored);
   });
 
   test('drops a finding the fixer returned as wider than its budget, and commits the other', async () => {
@@ -185,14 +184,14 @@ describe('a fix past one finding’s budget', () => {
     await expect(runFix(context, 'round-1', targets)).resolves.toMatchObject({
       isCommitted: true,
     });
-    // Its own fix was within budget: left open for a later run to retry.
+    // Its own fix was within budget: left open, and its note promises no retry.
     expect(targets.map((target) => target.outcome)).toEqual([
       'open',
       'scope-exceeded',
       'fixed',
     ]);
-    expect(targets[0]?.notes.join(' ')).toContain(
-      'dropped with a fix past its scope budget'
+    expect(targets[0]?.notes.join(' ')).toMatch(
+      /dropped with a fix past its scope budget.* that fix changed$/
     );
     expect(
       context.state.findings.some((entry) => entry.file === 'docs/a.md')

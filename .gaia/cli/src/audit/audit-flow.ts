@@ -21,6 +21,7 @@ import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
 import {settleCarriedLeftovers} from './leftover-settle.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from './loop-flow.js';
+import {unacceptedAuthored} from './minor-rubric.js';
 import {
   isKeptDeferred,
   parkedDescriptionFindings,
@@ -245,8 +246,13 @@ export const auditFlow: AuditFlow = async (session) => {
     auditFolder: preflight.auditFolder,
     briefFile: brief.briefFile,
     call,
+    designChoicesFile: brief.designChoicesFile,
     hasRequirements: brief.requirements.length > 0 || rulings.length > 0,
     isMaintainerRepo: isMaintainerRepository(roots),
+    isUnacceptedAuthored: unacceptedAuthored(
+      {state},
+      authoredLines({...roots, state})
+    ),
     isUnattendedAutonomy: autonomy.isActive && autonomy.isHeadless,
     mainRoot: options.mainRoot,
     pr: options.pr,

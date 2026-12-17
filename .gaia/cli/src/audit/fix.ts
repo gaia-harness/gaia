@@ -32,7 +32,7 @@ import {
 } from './fix-siblings.js';
 import {verifyWithRetry} from './fix-verify.js';
 import {runGate} from './gate.js';
-import {isLoopAuthoredMinor} from './minor-rubric.js';
+import {isFixableMinor} from './minor-rubric.js';
 import {AuditStop, readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
 import {addFindings} from './review.js';
@@ -87,6 +87,7 @@ const fixAndCommit = async (
     readPrompt(session.context, 'fixer', {
       APPROVED_FILE: session.context.approvedFile ?? '',
       BRIEF_FILE: session.context.briefFile,
+      DESIGN_CHOICES_FILE: session.context.designChoicesFile ?? '',
       DISPOSITIONS: session.dispositionsFile,
       ENFORCEMENT_PATHS: enforcementPromptList(
         enforcementPaths,
@@ -138,7 +139,10 @@ const fixAndCommit = async (
 
   await settlePreAuditCi(session.context);
 
-  const committedPaths = await commitAndPush(session, label, record);
+  const committedPaths = await commitAndPush(session, findings, {
+    label,
+    record,
+  });
 
   await applyDispositions(session, committing, committedPaths);
   recordReportedSiblings(session, findings, record);
@@ -156,15 +160,16 @@ const fixAndCommit = async (
 
 /**
  * Fixes the open findings in `findings` once and commits the repair. A Minor
- * outside the prose check (other than an authored one in the full loop), a
+ * outside the prose check that is not on the pull request's own lines, a
  * sibling in code the pull request did not change and a finding about the PR
  * body are recorded, never fixed, and one on a path
  * the fixer may not edit is settled without a fixer call (`routeUnfixable`). Before it commits, the tree must pass
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure
  * abandons the fix. A fix past one finding's budget drops that finding's fix
  * alone when it separates cleanly (`dropOverBudget`), which leaves it
- * `scope-exceeded` for the leftover park; one that does not abandons the fix
- * and parks.
+ * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
+ * that does not separate abandons the fix and parks, unless it held only
+ * authored Minors.
  */
 export const runFix = async (
   context: FlowContext,
@@ -173,10 +178,8 @@ export const runFix = async (
 ): Promise<FixOutcome> => {
   const before = gitText(context, 'rev-parse', 'HEAD');
 
-  // The full loop's fixer fixes, declines or disputes an authored Minor.
-  recordMinors(
-    findings.filter((finding) => !isLoopAuthoredMinor(context, finding))
-  );
+  // The fixer fixes, declines or disputes an authored Minor.
+  recordMinors(findings.filter((finding) => !isFixableMinor(context, finding)));
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
 

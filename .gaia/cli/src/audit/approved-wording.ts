@@ -1,5 +1,8 @@
 /** The heading of the PR body section a maintainer approved word for word. */
-const APPROVED_WORDING_HEADING = '## Approved wording';
+export const APPROVED_WORDING_HEADING = '## Approved wording';
+
+/** The heading of the PR body section that states its author's design choices. */
+export const DESIGN_CHOICES_HEADING = '## Design choices';
 
 /**
  * The fence a line opens or closes under CommonMark: at most three spaces of
@@ -43,17 +46,17 @@ const firstUnfenced = (
   return after === -1 ? -1 : openedAt + 1 + after;
 };
 
-const isApprovedWordingHeading = (line: string): boolean =>
-  line.trimEnd().toLowerCase() === APPROVED_WORDING_HEADING.toLowerCase();
-
 /**
- * The PR body's approved-wording section, verbatim, up to the next level-two
+ * The PR body's section under `heading`, verbatim, up to the next level-two
  * heading; empty when the body has none. The heading matches in any case, and
  * not inside a fenced block, where it is a sample.
  */
-export const approvedWording = (description: string): string => {
+export const bodySection = (description: string, heading: string): string => {
   const lines = description.split('\n');
-  const start = firstUnfenced(lines, isApprovedWordingHeading);
+  const start = firstUnfenced(
+    lines,
+    (line) => line.trimEnd().toLowerCase() === heading.toLowerCase()
+  );
 
   if (start === -1) return '';
 
