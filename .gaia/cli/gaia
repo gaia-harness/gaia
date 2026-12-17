@@ -36933,7 +36933,7 @@ var followRedirect = async (flow, { approach, finding }, raisedIn) => {
   }
 };
 var judgeStanding = async (flow, why, raisedIn) => {
-  const { context, heldOut, steps } = flow;
+  const { context, heldOut, isParkHeld, steps } = flow;
   const candidates = [.../* @__PURE__ */ new Set([...context.state.findings, ...heldOut])];
   heldOut.length = 0;
   parkProtectedCritical(candidates.filter(isProtectedCritical));
@@ -36960,7 +36960,7 @@ var judgeStanding = async (flow, why, raisedIn) => {
       }
     }
   }
-  parkOnDiscardedTest(context);
+  if (isParkHeld !== true) parkOnDiscardedTest(context);
 };
 
 // src/audit/parked-minors.ts
@@ -37053,6 +37053,18 @@ var foldReRaised = (context, found, carried) => {
 // src/audit/run.ts
 var MAXIMUM_FIX_REVIEWS = 2;
 var MAXIMUM_PROSE_PASSES = 2;
+var isRetryPending = (context) => {
+  const unproven = context.state.findings.filter(
+    (finding) => finding.discardedTestTargets !== void 0
+  );
+  if (unproven.length === 0) return false;
+  const retried = new Set(
+    authoredOpenMinors(context, context.state.findings).map(({ id }) => id)
+  );
+  return unproven.every(
+    ({ discardedTestTargets }) => discardedTestTargets?.every((id) => retried.has(id))
+  );
+};
 var fixReview = async (flow, { label, maximumFixReviews }, { fix, review }) => {
   const { context } = flow;
   const step = maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
@@ -37076,7 +37088,7 @@ var fixReview = async (flow, { label, maximumFixReviews }, { fix, review }) => {
   ]);
 };
 var boundedFix = async (flow, findings, bound) => {
-  const { label, maximumFixReviews } = bound;
+  const { isFollowedByPrReview, label, maximumFixReviews } = bound;
   let fix = await fixRound(
     flow,
     label,
@@ -37088,7 +37100,10 @@ var boundedFix = async (flow, findings, bound) => {
     review += 1;
   }
   await judgeStanding(
-    flow,
+    {
+      ...flow,
+      isParkHeld: isFollowedByPrReview === true && isRetryPending(flow.context)
+    },
     `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? "" : "s"}`,
     "last-fix-review"
   );
@@ -37213,6 +37228,7 @@ var specialistRounds = async (flow, findings) => {
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   await challenge(flow, unjudged(context, findings));
   await boundedFix(flow, findings, {
+    isFollowedByPrReview: true,
     label: "review",
     maximumFixReviews: MAXIMUM_FIX_REVIEWS
   });

@@ -55,7 +55,30 @@ const MAXIMUM_FIX_REVIEWS = 2;
 /** Prose loops whose commits get a fix review, per prose check. */
 const MAXIMUM_PROSE_PASSES = 2;
 
-type Bound = {label: string; maximumFixReviews: number};
+type Bound = {
+  /** The PR review's fix round follows this bound, so it may retry a Minor. */
+  isFollowedByPrReview?: boolean;
+  label: string;
+  maximumFixReviews: number;
+};
+
+// True when every discarded security test stands on authored Minors the PR
+// review's fix round will take again, so none of them can be parked on yet.
+const isRetryPending = (context: FlowContext): boolean => {
+  const unproven = context.state.findings.filter(
+    (finding) => finding.discardedTestTargets !== undefined
+  );
+
+  if (unproven.length === 0) return false;
+
+  const retried = new Set(
+    authoredOpenMinors(context, context.state.findings).map(({id}) => id)
+  );
+
+  return unproven.every(({discardedTestTargets}) =>
+    discardedTestTargets?.every((id) => retried.has(id))
+  );
+};
 
 // One fix review of `fix`: the next fix when the bound goes on, undefined
 // when it stops. The authored Minors it raises ride the next fix too; those the
@@ -103,7 +126,7 @@ const boundedFix = async (
   findings: readonly Finding[],
   bound: Bound
 ): Promise<void> => {
-  const {label, maximumFixReviews} = bound;
+  const {isFollowedByPrReview, label, maximumFixReviews} = bound;
   let fix: FixOutcome | undefined = await fixRound(
     flow,
     label,
@@ -118,7 +141,10 @@ const boundedFix = async (
   }
 
   await judgeStanding(
-    flow,
+    {
+      ...flow,
+      isParkHeld: isFollowedByPrReview === true && isRetryPending(flow.context),
+    },
     `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? '' : 's'}`,
     'last-fix-review'
   );
@@ -336,6 +362,7 @@ export const specialistRounds = async (
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   await challenge(flow, unjudged(context, findings));
   await boundedFix(flow, findings, {
+    isFollowedByPrReview: true,
     label: 'review',
     maximumFixReviews: MAXIMUM_FIX_REVIEWS,
   });

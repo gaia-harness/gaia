@@ -147,6 +147,45 @@ const parksWith = async (
 const MAJOR = {severity: 'Major'} as const;
 const MINOR = {severity: 'Minor'} as const;
 
+// The first fix is abandoned with the hole's test discarded; the PR
+// review's fix round tries the Minor again and either proves it or not.
+const abandoning = (isReproved: boolean): Harness => {
+  const run = harness({reviews: {review: [MINOR]}});
+  const {runFix} = run.steps;
+
+  run.context.isUnacceptedAuthored = () => true;
+
+  run.steps.runFix = async (context, label, findings) => {
+    if (label !== 'review' && !(label === 'pr-review' && !isReproved)) {
+      if (label === 'pr-review') {
+        for (const entry of context.state.findings) {
+          delete entry.discardedTestTargets;
+        }
+      }
+
+      return runFix(context, label, findings);
+    }
+
+    run.log.push(`fix ${label}`);
+
+    for (const entry of findings) {
+      entry.notes.push(`fix ${label === 'review' ? 1 : 2} failed: gate`);
+    }
+
+    raise(context, 'held', [
+      {
+        discardedTestTargets: findings.map(({id}) => id),
+        outcome: 'recorded',
+        severity: 'Major',
+      },
+    ]);
+
+    return {after: 'c0', before: 'c0', heldOut: [], isCommitted: false};
+  };
+
+  return run;
+};
+
 const tail = ['final gate', 'oracles', 'worthiness', 'ci'];
 
 const conflictAccept = () => ({
@@ -519,6 +558,34 @@ describe('the specialist route', () => {
     await runFlow(run.context, run.steps);
 
     expect(fixed[0]).toEqual(['review#1', 'first-review#1']);
+  });
+
+  describe('a Minor whose abandoned fix discarded a failing security test', () => {
+    test('is retried by the PR review fix round, and the run goes on once that clears the test', async () => {
+      const run = abandoning(true);
+
+      await runFlow(run.context, run.steps);
+
+      expect(run.log.filter((line) => line.startsWith('fix '))).toEqual([
+        'fix review',
+        'fix pr-review',
+      ]);
+      expect(
+        run.context.state.findings.some(
+          (entry) => entry.discardedTestTargets !== undefined
+        )
+      ).toBe(false);
+    });
+
+    test('parks when the retry fails to clear the test', async () => {
+      const run = abandoning(false);
+
+      await parksWith(run, /discarded a failing security test/);
+      expect(run.log.filter((line) => line.startsWith('fix '))).toEqual([
+        'fix review',
+        'fix pr-review',
+      ]);
+    });
   });
 
   test('Minors off the own lines that a fix review raises are not fixed and never reviewed again', async () => {

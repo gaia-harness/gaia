@@ -30,7 +30,13 @@ export const openFindings = (findings: readonly Finding[]): Finding[] =>
   findings.filter((finding) => finding.outcome === 'open');
 
 /** One flow's context, held-out findings and steps. */
-export type Flow = {context: FlowContext; heldOut: Finding[]; steps: FlowSteps};
+export type Flow = {
+  context: FlowContext;
+  heldOut: Finding[];
+  /** Set for a bound whose discarded security test a later fix round retries. */
+  isParkHeld?: boolean;
+  steps: FlowSteps;
+};
 
 /** The part of a flow one fix needs, which the default flow has too. */
 type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
@@ -217,7 +223,7 @@ export const judgeStanding = async (
   why: string,
   raisedIn: RaisedIn
 ): Promise<void> => {
-  const {context, heldOut, steps} = flow;
+  const {context, heldOut, isParkHeld, steps} = flow;
   const candidates = [...new Set([...context.state.findings, ...heldOut])];
 
   heldOut.length = 0;
@@ -258,6 +264,7 @@ export const judgeStanding = async (
     }
   }
 
-  // The redirects above are the last retry of anything this bound fixed.
-  parkOnDiscardedTest(context);
+  // The redirects above are the last retry of anything this bound fixed,
+  // unless the caller holds the park for a later fix round that retries it.
+  if (isParkHeld !== true) parkOnDiscardedTest(context);
 };
