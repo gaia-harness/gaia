@@ -90,7 +90,10 @@ export type Finding = {
   failureScenario: string;
   file: string;
   id: string;
-  /** The full loop read it as on lines the pull request wrote; absent in any other flow. */
+  /**
+   * Whether it reads as on lines the pull request wrote: the full loop sets it
+   * on its findings, and any flow on the carried findings it settles.
+   */
   isAuthored?: boolean;
   /** Carried from an earlier run whose challenger ruled on it. */
   isCarriedChallenged?: boolean;

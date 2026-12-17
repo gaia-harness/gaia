@@ -1,4 +1,4 @@
-/** The audit comment's Tests, Oracles and Cost sections. */
+/** The audit comment's Tests and Oracles sections. */
 import {
   asSentenceEnd,
   cell,

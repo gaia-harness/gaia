@@ -55,12 +55,10 @@ const restoreLeftovers = (
   {state}: FlowContext,
   recorded: NonNullable<NarrowPlan['leftovers']>
 ): void => {
-  const raised = [...state.leftovers];
-
   state.leftovers.push(
     ...recorded.filter(
       (entry) =>
-        !raised.some(
+        !state.leftovers.some(
           (own) =>
             own.class === entry.class &&
             own.path === entry.path &&

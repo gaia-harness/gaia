@@ -55,13 +55,6 @@ type MinorContext = Pick<
   'isUnacceptedAuthored' | 'loop' | 'state'
 >;
 
-/** A Minor on the pull request's own lines that this rubric governs. */
-const isAuthoredMinor = (
-  finding: Finding,
-  isAuthored: (finding: Finding) => boolean
-): boolean =>
-  !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
-
 /**
  * `isAuthored`, less the findings a person's accept settles at this head
  * (`settlingAccepts`), which are never fixed, judged or deferred again.
@@ -75,13 +68,16 @@ export const unacceptedAuthored =
     !isAcceptedFinding(settlingAccepts(context.state), finding) &&
     isAuthored(finding);
 
+// A Minor on the pull request's own lines that this rubric governs.
 const isTakenMinor = (
   isAuthored: FlowContext['isUnacceptedAuthored'],
   finding: Finding
 ): boolean =>
   isAuthored !== undefined &&
   finding.source !== PROSE_SOURCE &&
-  isAuthoredMinor(finding, isAuthored);
+  !finding.isSecurity &&
+  !isCriticalOrMajor(finding) &&
+  isAuthored(finding);
 
 // Whether `finding` is security only because a test its own abandoned fix
 // discarded shares its file.

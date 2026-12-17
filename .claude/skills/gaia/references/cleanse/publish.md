@@ -39,7 +39,7 @@ Every command below runs from `RESOLVED_ROOT`, on `<CLEANSE_BRANCH>`, whichever 
    bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
    ```
 
-   Then, on a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` (an audited PR takes none), then the merge:
+   Then, on a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` (an audited PR takes none), then the merge. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`).
 
    ```bash
    gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>

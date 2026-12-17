@@ -1,24 +1,14 @@
 /** The check of a judge's direction before a fixer follows it: the call itself, then each redirect path. */
 import {describe, expect, test} from 'vitest';
-import {readFileSync} from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {checkDirection} from '../direction-check.js';
 import {settleConflicts} from '../judge.js';
 import type {judgeConflict, JudgeRuling} from '../judge.js';
 import type {CallSpec} from '../model.js';
 import {fixAndHold} from '../run-repair.js';
 import type {Finding, FlowContext} from '../state.js';
+import {withPrompts} from './challenge-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
-import {AUDIT, finding, flowContext, MACHINERY} from './fix-world.js';
-
-const PROMPT = readFileSync(
-  path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../../../../audit/prompts/direction-check.md'
-  ),
-  'utf8'
-);
+import {AUDIT, finding, flowContext} from './fix-world.js';
 
 const directed = (overrides: Partial<Finding> = {}): Finding =>
   finding({
@@ -36,7 +26,7 @@ const checking = (
   specs: Omit<CallSpec, 'deadlineSeconds'>[];
 } => {
   const specs: Omit<CallSpec, 'deadlineSeconds'>[] = [];
-  const effects = fakeEffects();
+  const effects = hasPrompt ? withPrompts(fakeEffects()) : fakeEffects();
   const context = flowContext(effects, async (spec) => {
     specs.push(spec);
 
@@ -53,13 +43,6 @@ const checking = (
       },
     } as Awaited<ReturnType<FlowContext['call']>>;
   });
-
-  if (hasPrompt) {
-    effects.files.set(
-      `${MACHINERY}/.gaia/audit/prompts/direction-check.md`,
-      PROMPT
-    );
-  }
 
   context.state.requirements = [
     {id: 'Q27', source: 'prompt', text: 'An unattended run never asks.'},
@@ -116,7 +99,7 @@ describe('the direction check', () => {
     const {context, specs} = checking(answer);
 
     await expect(checkDirection(context, directed())).resolves.toBe(reason);
-    expect(specs).toMatchObject([{model: 'sonnet', shape: 'readOnly'}]);
+    expect(specs).toMatchObject([{model: 'opus', shape: 'readOnly'}]);
     expect(specs[0]?.prompt).toContain('Route section 6 through');
     expect(specs[0]?.prompt).not.toContain('{{');
   });

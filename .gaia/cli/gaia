@@ -27799,6 +27799,13 @@ import {
   rmSync,
   statSync as statSync2
 } from "node:fs";
+
+// src/util/sleep-sync.ts
+var sleepSync = (milliseconds) => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+};
+
+// src/util/exclusive-file-lock.ts
 var STALE_MS = 1e4;
 var POLL_MS = 25;
 var TIMEOUT_MS = 6e4;
@@ -27838,7 +27845,7 @@ var withExclusiveFileLock = (lockFile, section) => {
       throw new Error(`could not take the lock ${lockFile}`);
     }
     removeStale(lockFile);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, POLL_MS);
+    sleepSync(POLL_MS);
   }
   try {
     return section();
@@ -29917,9 +29924,8 @@ var deferralCriterionText = {
   5: "raised by the last fix review on an earlier finding's fix, with no fix review left to check its own"
 };
 var PAST_REACH_NOTE = "past the pull request's reach: no fixer may edit its file";
-var isAuthoredMinor = (finding, isAuthored) => !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
 var unacceptedAuthored = (context, isAuthored) => (finding) => !isAcceptedFinding(settlingAccepts(context.state), finding) && isAuthored(finding);
-var isTakenMinor = (isAuthored, finding) => isAuthored !== void 0 && finding.source !== PROSE_SOURCE && isAuthoredMinor(finding, isAuthored);
+var isTakenMinor = (isAuthored, finding) => isAuthored !== void 0 && finding.source !== PROSE_SOURCE && !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
 var isSecurityByOwnTest = ({ state }, finding) => finding.isSecurity && !isFlagged(finding) && !isCoveredBy(
   runSecuritySet(
     state.findings.filter(
@@ -33393,7 +33399,7 @@ var directionCheckSchema = external_exports.object({
 });
 var DIRECTION_CHECK_SCHEMA = external_exports.toJSONSchema(directionCheckSchema);
 var PART_LIMIT = 120;
-var part = (text) => text.replaceAll(/\s+/g, " ").trim().slice(0, PART_LIMIT);
+var part = (text) => oneLine(text).slice(0, PART_LIMIT);
 var parkReason = (context, finding, { answer, barred, requirement_id: requirementId2, step }) => {
   const subject = `the judge's direction for ${publicName(finding)}`;
   if (answer === "consistent" || part(step) === "") return void 0;
@@ -33401,6 +33407,10 @@ var parkReason = (context, finding, { answer, barred, requirement_id: requiremen
     return context.state.requirements.some(({ id }) => id === requirementId2) ? `${subject} conflicts with ${requirementId2}: ${part(step)}` : void 0;
   }
   return part(barred) === "" ? void 0 : `${subject} needs an edit the fixer may not make (${part(barred)}): ${part(step)}`;
+};
+var redirectFinding = (finding, approach) => {
+  finding.direction = approach;
+  finding.isDirectionUnchecked = true;
 };
 var checkDirection = async (context, finding) => {
   if (finding.isSecurity) return void 0;
@@ -33417,7 +33427,9 @@ var checkDirection = async (context, finding) => {
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
     label: `Direction check: ${publicName(finding)}`,
-    model: "sonnet",
+    // Sonnet missed a step that drops a requirement's limit, the conflict this
+    // check exists for, on every replay of one.
+    model: "opus",
     prompt: readPrompt(context, PROMPT, {
       BRIEF_FILE: context.briefFile,
       DIRECTION: finding.direction ?? "",
@@ -36315,8 +36327,7 @@ var applyConflictRuling = (finding, ruling) => {
     return true;
   }
   if (ruling.decision === "redirect") {
-    finding.direction = ruling.approach;
-    finding.isDirectionUnchecked = true;
+    redirectFinding(finding, ruling.approach);
     finding.isJudgeRedirected = true;
     return true;
   }
@@ -36937,7 +36948,8 @@ var flowSteps = {
 
 // src/audit/parked-minors.ts
 import path57 from "node:path";
-var isCarriedMinor = (finding) => finding.id !== void 0 && !isCriticalOrMajor(finding) && finding.file !== PR_BODY_FILE && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
+var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
+var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
 var REFIXED = ["open", "polish", "recorded"];
 var parkedRecord = (context) => {
   const parsed = auditRecordSchema.safeParse(
@@ -36981,25 +36993,26 @@ var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ??
 var parkedMinors = (context, { isOutcomeKept = false } = {}) => (parkedRecord(context)?.findings ?? []).filter(isCarriedMinor).map((prior) => asFinding(prior, isOutcomeKept));
 var parkedRecordedMajors = (context, accepts) => {
   const settling = settlingAccepts(accepts);
-  return (parkedRecord(context)?.findings ?? []).filter(
-    (prior) => prior.id !== void 0 && isCriticalOrMajor(prior) && prior.file !== PR_BODY_FILE && (prior.outcome === "recorded" || prior.outcome === "polish")
+  return (parkedRecord(context)?.findings ?? []).filter(isOnCode).filter(
+    (prior) => isCriticalOrMajor(prior) && (prior.outcome === "recorded" || prior.outcome === "polish")
   ).map((prior) => asFinding(prior, true)).filter((finding) => !isAcceptedFinding(settling, finding));
 };
-var standingPriorFindings = (priors, held) => priors.filter(
-  (prior) => prior.id !== void 0 && prior.file !== PR_BODY_FILE && prior.outcome !== void 0 && LEFT_STANDING.includes(prior.outcome) && !held.some(({ id }) => id === prior.id)
+var standingPriorFindings = (priors, held) => priors.filter(isOnCode).filter(
+  (prior) => prior.outcome !== void 0 && LEFT_STANDING.includes(prior.outcome) && !held.some(({ id }) => id === prior.id)
 ).map((prior) => asFinding(prior, true, "the earlier run"));
 var isKeptDeferred = (accepts) => {
   const settling = settlingAccepts(accepts);
   return (finding) => finding.outcome === "deferred" && !isAcceptedFinding(settling, finding);
 };
-var parkedStanding = (context) => [
-  ...parkedMinors(context, { isOutcomeKept: true }).filter(
-    (finding) => finding.outcome !== "deferred" || isKeptDeferred(context.state)(finding)
-  ).map(
-    (finding) => finding.outcome === "open" && !isFixableMinor(context, finding) ? { ...finding, outcome: "recorded" } : finding
-  ),
-  ...parkedRecordedMajors(context, context.state)
-];
+var parkedStanding = (context) => {
+  const isKept = isKeptDeferred(context.state);
+  return [
+    ...parkedMinors(context, { isOutcomeKept: true }).filter((finding) => finding.outcome !== "deferred" || isKept(finding)).map(
+      (finding) => finding.outcome === "open" && !isFixableMinor(context, finding) ? { ...finding, outcome: "recorded" } : finding
+    ),
+    ...parkedRecordedMajors(context, context.state)
+  ];
+};
 var isLineKept = (context, file2, { since, to }) => since === to || git(context, "diff", "--quiet", since, to, "--", `:(literal)${file2}`).exitCode === 0;
 var foldOne = (context, { prior, raised }) => {
   const isDeferred = prior.outcome === "deferred";
@@ -37037,6 +37050,12 @@ var foldReRaised = (context, found, carried) => {
   }
   return folded;
 };
+var dropReRaised = (context, found, carried) => {
+  const folded = foldReRaised(context, found, carried);
+  const isKept = (finding) => !folded.has(finding);
+  context.state.findings = context.state.findings.filter(isKept);
+  return isKept;
+};
 var isTriedMinor = (finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || thisRunNotes(finding).some(
   (note) => isAbandonedFixNote(note) || isFixerNote(note)
 ));
@@ -37046,10 +37065,7 @@ var foldTriedMinors = (context, found) => {
   const tried = state.findings.filter(
     (finding) => !found.includes(finding) && isTriedMinor(finding)
   );
-  const folded = foldReRaised(context, found, tried);
-  const isKept = (finding) => !folded.has(finding);
-  state.findings = state.findings.filter(isKept);
-  return found.filter(isKept);
+  return found.filter(dropReRaised(context, found, tried));
 };
 
 // src/audit/scoped-review.ts
@@ -37211,8 +37227,7 @@ var reviewFix = async (flow, step, fix) => {
 };
 var followRedirect = async (flow, { approach, finding }, raisedIn) => {
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
-  finding.direction = approach;
-  finding.isDirectionUnchecked = true;
+  redirectFinding(finding, approach);
   const fix = await fixAndHold(flow, label, [finding]);
   if (!fix.isCommitted) {
     throw park2(
@@ -37330,11 +37345,9 @@ var prReviewPath = async (flow, carried = []) => {
     context,
     async () => steps.runPrReview(context)
   );
-  const folded = foldReRaised(context, reviewed.found, carried);
-  const isKept = (finding) => !folded.has(finding);
+  const isKept = dropReRaised(context, reviewed.found, carried);
   const found = reviewed.found.filter(isKept);
   const unchallenged = reviewed.unchallenged.filter(isKept);
-  context.state.findings = context.state.findings.filter(isKept);
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = "recorded";
   }
@@ -37357,9 +37370,10 @@ var prReviewPath = async (flow, carried = []) => {
 };
 var lightRoute = async (flow, findings) => {
   const { context } = flow;
+  const accepts = settlingAccepts(context.state);
   recordUnchangedSiblings(context, findings);
-  settleAcceptedOverBudget(settlingAccepts(context.state), findings);
-  settleAcceptedByDesign(settlingAccepts(context.state), findings);
+  settleAcceptedOverBudget(accepts, findings);
+  settleAcceptedByDesign(accepts, findings);
   if (findings.some(
     (finding) => isCriticalOrMajor(finding) && !isSettledOutsideRun(context, finding)
   )) {
@@ -37732,8 +37746,7 @@ var settleUnfixedMinors = async (flow, loop) => {
         reason: minorRefutation(context, ruling)
       };
     } else if (decision === "redirect") {
-      finding.direction = approach;
-      finding.isDirectionUnchecked = true;
+      redirectFinding(finding, approach);
       finding.outcome = "open";
       redirected.push(finding);
     } else {
@@ -37826,10 +37839,9 @@ var settleStandingPriors = (context, priors) => {
   );
 };
 var restoreLeftovers = ({ state }, recorded) => {
-  const raised = [...state.leftovers];
   state.leftovers.push(
     ...recorded.filter(
-      (entry) => !raised.some(
+      (entry) => !state.leftovers.some(
         (own2) => own2.class === entry.class && own2.path === entry.path && own2.line === entry.line && own2.summary === entry.summary
       )
     )
@@ -61298,9 +61310,6 @@ var parseArgs13 = (argv) => {
     return { error: "--reason must be comma-joined unavailable-reason tokens" };
   }
   return { count: countNumber, reason, source };
-};
-var sleepSync = (milliseconds) => {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 };
 var acquireLock = (lockDirectory, budgetMs) => {
   const deadline = Date.now() + budgetMs;

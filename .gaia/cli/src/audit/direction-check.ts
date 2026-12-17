@@ -8,6 +8,7 @@ import path from 'node:path';
 import {freshStep, publicName, publicStem} from './challenge.js';
 import {enforcementPromptList, readEnforcementPaths} from './fix-routing.js';
 import {readPrompt} from './model.js';
+import {oneLine} from './requirement-quotes.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, readStructuredReply} from './step-helpers.js';
@@ -32,8 +33,7 @@ type DirectionCheck = z.infer<typeof directionCheckSchema>;
 // cut to leave room for the other.
 const PART_LIMIT = 120;
 
-const part = (text: string): string =>
-  text.replaceAll(/\s+/g, ' ').trim().slice(0, PART_LIMIT);
+const part = (text: string): string => oneLine(text).slice(0, PART_LIMIT);
 
 // A conflict must name a requirement the brief holds, and either answer the
 // step it is about: without them the park would give a person nothing to act on.
@@ -55,6 +55,12 @@ const parkReason = (
   return part(barred) === '' ? undefined : (
       `${subject} needs an edit the fixer may not make (${part(barred)}): ${part(step)}`
     );
+};
+
+/** Records a judge's redirect of `finding`, to be checked before a fixer follows it. */
+export const redirectFinding = (finding: Finding, approach: string): void => {
+  finding.direction = approach;
+  finding.isDirectionUnchecked = true;
 };
 
 /**
@@ -89,7 +95,9 @@ export const checkDirection = async (
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
     label: `Direction check: ${publicName(finding)}`,
-    model: 'sonnet',
+    // Sonnet missed a step that drops a requirement's limit, the conflict this
+    // check exists for, on every replay of one.
+    model: 'opus',
     prompt: readPrompt(context, PROMPT, {
       BRIEF_FILE: context.briefFile,
       DIRECTION: finding.direction ?? '',

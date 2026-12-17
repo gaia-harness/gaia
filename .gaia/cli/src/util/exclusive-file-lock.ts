@@ -12,6 +12,7 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
+import {sleepSync} from './sleep-sync.js';
 
 // A section is a few file reads and writes, so one this old has no live holder.
 const STALE_MS = 10_000;
@@ -74,7 +75,7 @@ export const withExclusiveFileLock = <Result>(
     }
 
     removeStale(lockFile);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, POLL_MS);
+    sleepSync(POLL_MS);
   }
 
   try {

@@ -5,6 +5,7 @@ import {
 } from './accept-settle.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
+import {redirectFinding} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {
   recordUnchangedSiblings,
@@ -214,8 +215,7 @@ const followRedirect = async (
 ): Promise<void> => {
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
 
-  finding.direction = approach;
-  finding.isDirectionUnchecked = true;
+  redirectFinding(finding, approach);
 
   const fix = await fixAndHold(flow, label, [finding]);
 

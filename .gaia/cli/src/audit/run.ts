@@ -30,7 +30,7 @@ import type {FlowSteps} from './flow-steps.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import {
-  foldReRaised,
+  dropReRaised,
   foldTriedMinors,
   parkedStanding,
 } from './parked-minors.js';
@@ -171,12 +171,9 @@ export const prReviewPath = async (
   const reviewed = await withReopened(context, async () =>
     steps.runPrReview(context)
   );
-  const folded = foldReRaised(context, reviewed.found, carried);
-  const isKept = (finding: Finding): boolean => !folded.has(finding);
+  const isKept = dropReRaised(context, reviewed.found, carried);
   const found = reviewed.found.filter(isKept);
   const unchallenged = reviewed.unchallenged.filter(isKept);
-
-  context.state.findings = context.state.findings.filter(isKept);
 
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = 'recorded';
@@ -212,12 +209,13 @@ const lightRoute = async (
   findings: readonly Finding[]
 ): Promise<boolean> => {
   const {context} = flow;
+  const accepts = settlingAccepts(context.state);
 
   // Settled here, so none forces the switch and the unchallenged fix leaves
   // alone what a person accepted.
   recordUnchangedSiblings(context, findings);
-  settleAcceptedOverBudget(settlingAccepts(context.state), findings);
-  settleAcceptedByDesign(settlingAccepts(context.state), findings);
+  settleAcceptedOverBudget(accepts, findings);
+  settleAcceptedByDesign(accepts, findings);
 
   if (
     findings.some(

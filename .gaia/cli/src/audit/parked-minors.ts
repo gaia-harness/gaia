@@ -22,13 +22,18 @@ import {
 } from './state.js';
 import {git, parseJson} from './step-helpers.js';
 
-// A Minor the parked run's record left standing or deferred, never a PR-body one.
+// A finding the record holds on the code, never a PR-body one.
+const isOnCode = (
+  finding: RecordFinding
+): finding is RecordFinding & {id: string} =>
+  finding.id !== undefined && finding.file !== PR_BODY_FILE;
+
+// A Minor the parked run's record left standing or deferred.
 const isCarriedMinor = (
   finding: RecordFinding
 ): finding is RecordFinding & {id: string} =>
-  finding.id !== undefined &&
+  isOnCode(finding) &&
   !isCriticalOrMajor(finding) &&
-  finding.file !== PR_BODY_FILE &&
   (finding.outcome === 'open' ||
     finding.outcome === 'deferred' ||
     (finding.outcome !== undefined && LEFT_STANDING.includes(finding.outcome)));
@@ -155,11 +160,10 @@ export const parkedRecordedMajors = (
   const settling = settlingAccepts(accepts);
 
   return (parkedRecord(context)?.findings ?? [])
+    .filter(isOnCode)
     .filter(
-      (prior): prior is RecordFinding & {id: string} =>
-        prior.id !== undefined &&
+      (prior) =>
         isCriticalOrMajor(prior) &&
-        prior.file !== PR_BODY_FILE &&
         (prior.outcome === 'recorded' || prior.outcome === 'polish')
     )
     .map((prior) => asFinding(prior, true))
@@ -177,10 +181,9 @@ export const standingPriorFindings = (
   held: readonly Finding[]
 ): Finding[] =>
   priors
+    .filter(isOnCode)
     .filter(
-      (prior): prior is RecordFinding & {id: string} =>
-        prior.id !== undefined &&
-        prior.file !== PR_BODY_FILE &&
+      (prior) =>
         prior.outcome !== undefined &&
         LEFT_STANDING.includes(prior.outcome) &&
         !held.some(({id}) => id === prior.id)
@@ -203,19 +206,20 @@ export const isKeptDeferred = (
  * and a second park's record keeps it. Only an authored Minor the park left
  * open, which no fix settled, stays open for the rerun's fix.
  */
-export const parkedStanding = (context: FlowContext): Finding[] => [
-  ...parkedMinors(context, {isOutcomeKept: true})
-    .filter(
-      (finding) =>
-        finding.outcome !== 'deferred' || isKeptDeferred(context.state)(finding)
-    )
-    .map((finding): Finding =>
-      finding.outcome === 'open' && !isFixableMinor(context, finding) ?
-        {...finding, outcome: 'recorded'}
-      : finding
-    ),
-  ...parkedRecordedMajors(context, context.state),
-];
+export const parkedStanding = (context: FlowContext): Finding[] => {
+  const isKept = isKeptDeferred(context.state);
+
+  return [
+    ...parkedMinors(context, {isOutcomeKept: true})
+      .filter((finding) => finding.outcome !== 'deferred' || isKept(finding))
+      .map((finding): Finding =>
+        finding.outcome === 'open' && !isFixableMinor(context, finding) ?
+          {...finding, outcome: 'recorded'}
+        : finding
+      ),
+    ...parkedRecordedMajors(context, context.state),
+  ];
+};
 
 // Whether a line counted at `since` still counts at `to`: the file is unchanged
 // between them.
@@ -283,7 +287,7 @@ const isFoldable = (
  * other stays its own entry, the safe side: a second fix entry, never a lost
  * finding.
  */
-export const foldReRaised = (
+const foldReRaised = (
   context: FlowContext,
   found: readonly Finding[],
   carried: readonly Finding[]
@@ -319,6 +323,23 @@ export const foldReRaised = (
   return folded;
 };
 
+/**
+ * Drops from the run each finding `foldReRaised` gives. Returns whether a
+ * finding is still held, for the caller's own lists.
+ */
+export const dropReRaised = (
+  context: FlowContext,
+  found: readonly Finding[],
+  carried: readonly Finding[]
+): ((finding: Finding) => boolean) => {
+  const folded = foldReRaised(context, found, carried);
+  const isKept = (finding: Finding): boolean => !folded.has(finding);
+
+  context.state.findings = context.state.findings.filter(isKept);
+
+  return isKept;
+};
+
 // Whether a fix of this run already took it and left it: abandoned, declined by
 // its fixer, or past its scope budget.
 const isTriedMinor = (finding: Finding): boolean =>
@@ -344,10 +365,6 @@ export const foldTriedMinors = (
   const tried = state.findings.filter(
     (finding) => !found.includes(finding) && isTriedMinor(finding)
   );
-  const folded = foldReRaised(context, found, tried);
-  const isKept = (finding: Finding): boolean => !folded.has(finding);
 
-  state.findings = state.findings.filter(isKept);
-
-  return found.filter(isKept);
+  return found.filter(dropReRaised(context, found, tried));
 };

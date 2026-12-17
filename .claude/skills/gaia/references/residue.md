@@ -47,10 +47,11 @@ Bind to the top-level fields it prints: `gh_ok`, `count_approximate`, `candidate
 
 `count_approximate: true` means the counts came from a mode that performed no line resolution, so a dismissal whose recorded line content no longer matches the current one may still be suppressed. The interactive run never sets it.
 
-Then the three terminating reads:
+Then follow the arm that matches:
 
 - `gh_ok` is `false`: report, verbatim, `could not complete the GitHub reads; this is not an all-clear, re-run when \`gh\` is available`, then report the populations below and stop. Never claim no findings. Two independent reads set it, the merged-PR window and the tech-debt issue list, and the emit does not say which; naming one of them would send the operator to debug a call that succeeded.
-- `gh_ok` is `true` and `candidate_count` is `0`: report the populations below, then that no keyed residual is currently open, and stop.
+- `gh_ok` is `true`, `candidate_count` is `0` and `remaining_count` is above `0`: an interrupted run left the cursor past a residual that is still open. Run `.gaia/cli/gaia residue-cursor clear`, tally again, and follow the arm the new emit matches.
+- `gh_ok` is `true` and both `candidate_count` and `remaining_count` are `0`: report the populations below, then that no keyed residual is currently open, and stop.
 - Otherwise: proceed to the triage loop below.
 
 Which populations a stop arm carries live differs by arm. The zero-candidate arm carries both, and it is the one that bites: announcing that nothing is open over a truncated corpus, or over a dismissal store some of whose lines could not be read, is exactly the false all-clear this section exists to prevent. The `gh_ok` is `false` arms carry `store_skipped` live, but their `malformed` is always emitted empty whether or not malformed keys exist, so an empty `malformed` there means **unknown**, never none; report it as unknown rather than reporting nothing.
