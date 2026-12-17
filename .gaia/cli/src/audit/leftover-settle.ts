@@ -14,6 +14,7 @@ import {
   parkOnAuthoredLeftStanding,
 } from './minor-rubric.js';
 import {AuditStop} from './model.js';
+import {thisRunNotes} from './re-report.js';
 import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import {LEFT_STANDING} from './review-scope.js';
@@ -121,7 +122,8 @@ export const acceptableStopping = (
 // question itself, or the driver's line when a requirement conflict or a
 // dispute the requirements were silent on gave none. A dispute the brief
 // answered (`BRIEF-REQUIRES` or `BRIEF-CONTRADICTS`) is not unsettled: the
-// requirements settled it.
+// requirements settled it. An earlier run's dispute is not read: its question
+// may have been recorded and dropped when the finding was reopened.
 export const unsettledQuestion = (finding: Finding): string | undefined => {
   if (finding.question !== undefined) return finding.question;
 
@@ -130,7 +132,7 @@ export const unsettledQuestion = (finding: Finding): string | undefined => {
   }
 
   return (
-      finding.notes.some(
+      thisRunNotes(finding).some(
         (note) =>
           note.startsWith('dispute:') && note.includes('; brief: BRIEF-SILENT')
       )

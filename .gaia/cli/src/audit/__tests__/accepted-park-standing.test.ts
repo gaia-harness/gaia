@@ -214,6 +214,34 @@ describe('the rerun after a cut-short park’s accepts', () => {
     expect(thisRunNotes(raise).some(isFixerNote)).toBe(false);
   });
 
+  test('never says a raise’s earlier dispute recorded no question when its fix is abandoned', async () => {
+    const {context} = await rerun(
+      [
+        {
+          ...STANDING,
+          file: 'src/own.ts',
+          notes: ['dispute: too costly; brief: BRIEF-SILENT: may it be slow?'],
+          question: 'may it be slow?',
+        },
+      ],
+      {
+        prReview: [raisedAgain()],
+        runFix: async (_context, _label, targets) => {
+          for (const target of targets) target.outcome = 'recorded';
+
+          return NO_FIX;
+        },
+      }
+    );
+
+    expect(context.state.leftovers).toMatchObject([
+      {summary: STANDING.summary},
+    ]);
+    expect(comment(context)).not.toContain(
+      'no requirement question was recorded'
+    );
+  });
+
   test('keeps them for the next record when the rerun parks too', async () => {
     const {context} = await rerun([STANDING], {
       repairFinalGate: async () => {

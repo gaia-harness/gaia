@@ -27691,7 +27691,7 @@ var recordFindingSchema = external_exports.strictObject({
   file: external_exports.string(),
   id: external_exports.string().optional(),
   line: external_exports.number().int().optional(),
-  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, and in a `--loop` run any carried finding's next fix and the judge. */
+  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does, outside a `--loop` run, that of a raise that replaces a carried one, and in a `--loop` run any carried finding's next fix and the judge. */
   notes: external_exports.array(external_exports.string()).optional(),
   outcome: external_exports.literal(findingOutcomes).optional(),
   /** What a requirement would have to say to settle it, when none does. */
@@ -35714,7 +35714,7 @@ var unsettledQuestion = (finding) => {
   if (finding.challenger === "requirement-conflict") {
     return "the challenger found a requirement conflict and stated no question";
   }
-  return finding.notes.some(
+  return thisRunNotes(finding).some(
     (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-SILENT")
   ) ? "the fixer disputed it and no requirement question was recorded" : void 0;
 };
