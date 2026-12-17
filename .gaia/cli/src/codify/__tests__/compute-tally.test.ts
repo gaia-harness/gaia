@@ -1,7 +1,7 @@
 import {describe, expect, test, vi} from 'vitest';
 import {isValidFindingClass} from '../../schemas/finding-class.js';
+import type {TallyPrRecord} from '../compute-tally-types.js';
 import {computeTally} from '../compute-tally.js';
-import type {TallyPrRecord} from '../compute-tally.js';
 
 const pr = (
   prNumber: number,

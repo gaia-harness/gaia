@@ -31,9 +31,9 @@ import {
   runCheck,
   UNEXPECTED_EXIT,
 } from './manifest-cli-check.js';
+import {computeMissing} from './manifest-drift.js';
 import {
   buildManifest,
-  computeMissing,
   resolveExcludePath,
   resolveManifestPath,
   serialize,

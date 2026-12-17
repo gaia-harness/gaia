@@ -16,13 +16,14 @@ import {existsSync, readFileSync} from 'node:fs';
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
+import {computeDrift} from './manifest-drift.js';
+import type {ManifestDrift} from './manifest-drift.js';
 import {
   buildManifest,
-  computeDrift,
   ManifestSchema,
   resolveManifestPath,
 } from './manifest.js';
-import type {ManifestDrift, ManifestShape} from './manifest.js';
+import type {ManifestShape} from './manifest.js';
 
 export const UNEXPECTED_EXIT = 2;
 

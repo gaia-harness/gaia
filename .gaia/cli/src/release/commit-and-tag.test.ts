@@ -15,7 +15,8 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {checkReleaseFence, run} from './commit-and-tag.js';
+import {checkReleaseFence} from './commit-and-tag-tag.js';
+import {run} from './commit-and-tag.js';
 import type {CommandRunner} from './commit-and-tag.js';
 
 type Sandbox = {

@@ -33,75 +33,28 @@
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {lookupOwn} from '../util/argv.js';
-import {resolveMainWorktreeRoot, sameRealPath} from '../util/main-root.js';
-import {resolveRepoRoot} from '../util/repo-root.js';
+import {finish} from './chain-finish.js';
+import {
+  branchTimestamp,
+  passthroughFailure,
+  resolveRoot,
+  stepOk,
+  unknownFlag,
+  utcTimestamp,
+  wikiLandingSubject,
+} from './chain-shared.js';
+import type {RunOptions} from './chain-shared.js';
 import {
   currentBranch,
-  defaultBranch,
   defaultRunner,
   inspectWorkingTree,
   isProtectedBranch,
 } from './util/branch.js';
-import type {CommandRunner} from './util/branch.js';
-import {
-  commandSucceeded,
-  passthroughFailure as passthroughFailureWithPrefix,
-  refuse,
-  todayUtc,
-  UNEXPECTED_EXIT,
-} from './util/land.js';
-import type {PassthroughFailureOptions} from './util/land.js';
-import {queueAutoMerge} from './util/pr-landing.js';
+import {refuse, UNEXPECTED_EXIT} from './util/land.js';
 import {
   invalidateStatuslineCache,
   refreshWikiDriftInCache,
 } from './util/statusline-cache.js';
-
-// The full shape `.gaia/scripts/branch-name-lib.sh name wiki` mints (UTC date
-// and minute, the timestamp every GAIA maintenance branch carries). `finish`
-// and `commit` match this, not the bare prefix, so a hand-named `wiki/<slug>`
-// branch stays in place; the groups carry the branch's timestamp into the
-// commit subject and PR title.
-const WIKI_CHAIN_BRANCH_PATTERN = /^wiki\/(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})$/u;
-
-type Timestamp = {date: string; hours: string; minutes: string};
-
-const utcTimestamp = (now: Date): Timestamp => ({
-  date: todayUtc(now),
-  hours: String(now.getUTCHours()).padStart(2, '0'),
-  minutes: String(now.getUTCMinutes()).padStart(2, '0'),
-});
-
-const branchTimestamp = (branch: string): null | Timestamp => {
-  const match = WIKI_CHAIN_BRANCH_PATTERN.exec(branch);
-
-  if (match === null) return null;
-
-  const [, date = '', hours = '', minutes = ''] = match;
-
-  return {date, hours, minutes};
-};
-
-// The one commit's subject, reused as the PR title so the squash on main reads
-// the same. `countDriftCommits` excludes this exact shape, so a landed run
-// never reads as drift; the commit the run evaluated through is recorded in
-// `wiki/.state.json`, not here.
-const wikiLandingSubject = ({date, hours, minutes}: Timestamp): string =>
-  `wiki: ${date} ${hours}:${minutes} UTC`;
-
-const passthroughFailure = (
-  result: PassthroughFailureOptions['result'],
-  command: string,
-  args: readonly string[]
-): number =>
-  passthroughFailureWithPrefix({args, command, prefix: 'chain', result});
-
-const stepOk = commandSucceeded;
-
-// `SpawnSyncReturns.stdout` is typed as non-nullable `string`, but a spawn
-// failure can genuinely leave it `null`/`undefined` at runtime despite the
-// type declaration.
-const safeOutput = (value: null | string | undefined): string => value ?? '';
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
 
@@ -135,31 +88,6 @@ const HELP_TEXT = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [a
     1  user-correctable refusal (begin on main, non-wiki changes, ...)
     2  unexpected (git/gh failure)
 `;
-
-type RunOptions = {
-  cwd?: string;
-  /** Override the clock for deterministic tests. */
-  now?: Date;
-  runner?: CommandRunner;
-};
-
-const resolveRoot = (cwdOption: string, action: string): null | string => {
-  try {
-    return resolveRepoRoot(cwdOption);
-  } catch {
-    structuredError({
-      code: 'not_a_git_repo',
-      message: 'gaia wiki chain must run inside a git repository',
-      subcommand: `wiki chain ${action}`,
-    });
-
-    return null;
-  }
-};
-
-// `begin` and `finish` take no flags; the first token names what was refused.
-const unknownFlag = (argv: readonly string[]): string | undefined =>
-  argv[0] === undefined ? undefined : `unknown flag: ${argv[0]}`;
 
 const begin = (argv: readonly string[], options: RunOptions): number => {
   const refusal = unknownFlag(argv);
@@ -286,178 +214,6 @@ const commit = (argv: readonly string[], options: RunOptions): number => {
   invalidateStatuslineCache(repoRoot);
 
   process.stdout.write(`chain commit: ${subject}\n`);
-
-  return EXIT_CODES.OK;
-};
-
-// An unresolvable main root reads as the main checkout, so the empty-branch
-// cleanup still tries its checkout and reports that failure itself.
-const isLinkedWorktree = (repoRoot: string): boolean => {
-  try {
-    return !sameRealPath(repoRoot, resolveMainWorktreeRoot(repoRoot));
-  } catch {
-    return false;
-  }
-};
-
-type FinishEmptyBranchOptions = {
-  base: string;
-  branch: string;
-  repoRoot: string;
-  runner: CommandRunner;
-};
-
-/**
- * `chain finish` when the branch has zero commits ahead of `base`: a clean
- * tree means every stage was a no-op, so drop the empty branch and return to
- * base rather than open an empty PR. A dirty tree means the run stopped
- * before its commit (sync's fabrication guard aborts without committing);
- * leave the branch and changes in place for the maintainer to resolve.
- *
- * In a linked worktree the base is checked out in the main checkout, so
- * `git checkout <base>` would fail, and the checked-out branch cannot be
- * deleted from inside its own tree. The router removes the tree and the
- * branch together (`references/isolation.md`).
- */
-const finishEmptyBranch = (options: FinishEmptyBranchOptions): number => {
-  const {base, branch, repoRoot, runner} = options;
-  let dirty = true;
-
-  try {
-    const tree = inspectWorkingTree(repoRoot, runner);
-    dirty = tree.hasWikiChanges || tree.hasNonWikiChanges;
-  } catch {
-    dirty = true;
-  }
-
-  if (dirty) {
-    process.stdout.write(
-      `chain finish: ${branch} has uncommitted changes and no commits; left in place for review\n`
-    );
-
-    return EXIT_CODES.OK;
-  }
-
-  if (isLinkedWorktree(repoRoot)) {
-    process.stdout.write(
-      `chain finish: nothing to land; ${branch} is held by a linked worktree, left for the caller to remove\n`
-    );
-
-    return EXIT_CODES.OK;
-  }
-
-  const checkoutArgs = ['checkout', base];
-  const checkoutResult = runner('git', checkoutArgs, {cwd: repoRoot});
-
-  if (!stepOk(checkoutResult))
-    return passthroughFailure(checkoutResult, 'git', checkoutArgs);
-
-  runner('git', ['branch', '-D', branch], {cwd: repoRoot});
-  process.stdout.write(
-    `chain finish: nothing to land; removed empty branch ${branch}\n`
-  );
-
-  return EXIT_CODES.OK;
-};
-
-const finish = (argv: readonly string[], options: RunOptions): number => {
-  const refusal = unknownFlag(argv);
-
-  if (refusal !== undefined) {
-    structuredError({
-      code: 'invalid_arguments',
-      message: refusal,
-      subcommand: 'wiki chain finish',
-    });
-
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-
-  const cwd = options.cwd ?? process.cwd();
-  const runner = options.runner ?? defaultRunner;
-  const repoRoot = resolveRoot(cwd, 'finish');
-
-  if (repoRoot === null) return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-
-  let branch: string;
-
-  try {
-    branch = currentBranch(repoRoot, runner);
-  } catch (error) {
-    process.stderr.write(
-      `chain: ${error instanceof Error ? error.message : String(error)}\n`
-    );
-
-    return UNEXPECTED_EXIT;
-  }
-
-  const timestamp = branchTimestamp(branch);
-
-  if (timestamp === null) {
-    // Not a branch the router isolated the run on. The commit already lives
-    // on the developer's branch; opening a PR is their call.
-    process.stdout.write(
-      `chain finish: in-place commits remain on ${branch}; no PR opened\n`
-    );
-
-    return EXIT_CODES.OK;
-  }
-
-  const base = defaultBranch(repoRoot, runner);
-  // A worktree is cut from the remote's base, not the local one, so a local
-  // base that trails the remote would count the remote's own commits as this
-  // run's and push a branch with nothing to land.
-  const remoteBase = `origin/${base}`;
-  const remoteBaseExists = stepOk(
-    runner(
-      'git',
-      ['rev-parse', '--verify', '--quiet', `refs/remotes/${remoteBase}`],
-      {
-        cwd: repoRoot,
-      }
-    )
-  );
-  const countArgs = [
-    'rev-list',
-    '--count',
-    `${remoteBaseExists ? remoteBase : base}..HEAD`,
-  ];
-  const countResult = runner('git', countArgs, {cwd: repoRoot});
-
-  if (!stepOk(countResult))
-    return passthroughFailure(countResult, 'git', countArgs);
-
-  const ahead = Number.parseInt(safeOutput(countResult.stdout).trim(), 10);
-
-  if (!Number.isNaN(ahead) && ahead === 0) {
-    return finishEmptyBranch({base, branch, repoRoot, runner});
-  }
-
-  const prTitle = wikiLandingSubject(timestamp);
-  const prBody =
-    'Automated /gaia-wiki landing (sync + consolidate + lint) via `gaia wiki chain finish`.';
-
-  const queued = queueAutoMerge({
-    branch,
-    prBody,
-    prTitle,
-    repoRoot,
-    runner,
-  });
-
-  if (queued.failureCode !== undefined) {
-    return queued.failureCode;
-  }
-
-  const {artifact} = queued;
-  const prLabel = artifact === undefined ? 'PR' : `PR #${artifact.number}`;
-
-  // `--auto` returns before the merge lands. The router waits on it and cleans
-  // up through the work lifecycle, so `finish` stays on the branch and never
-  // reports a merge it has not seen.
-  process.stdout.write(
-    `chain finish: opened ${prLabel} for ${branch}; auto-merge queued, merge not yet confirmed\n`
-  );
 
   return EXIT_CODES.OK;
 };

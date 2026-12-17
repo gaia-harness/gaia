@@ -47,8 +47,8 @@ import {stripPnpmMember} from './pnpm-member-strip.js';
 import {loadConfig} from './scrub-config.js';
 import type {ScrubConfig} from './scrub-config.js';
 import type {AllowlistWarning, Leak} from './scrub-leak-scan.js';
+import type {PnpmMemberStripper} from './scrub-pnpm-strip.js';
 import {tryRunTransformsOrReport} from './scrub-transforms.js';
-import type {PnpmMemberStripper} from './scrub-transforms.js';
 
 export {loadConfig} from './scrub-config.js';
 

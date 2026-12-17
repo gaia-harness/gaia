@@ -1,9 +1,14 @@
-import {statSync} from 'node:fs';
 import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
-import {takeNonFlagValue} from '../util/argv.js';
 import {resolveCommit} from './base-text.js';
+import {APPLICABILITY, isDirectory} from './check-applicability.js';
+import {parseArguments} from './check-arguments.js';
+import {
+  buildFinding,
+  LINTED_OWNERSHIPS,
+  partitionFindings,
+} from './check-findings.js';
 import {defaultRoot} from './cli-args.js';
 import {
   applySuppressions,
@@ -12,7 +17,6 @@ import {
   CONFIG_PLACEHOLDER,
   loadSuppressionSource,
 } from './config.js';
-import type {RuleContext} from './context.js';
 import {createRuleContext} from './context.js';
 import {discoverFiles, hasPathScopeIn} from './discover.js';
 import {gradeFromCounts, overallGrade} from './grade.js';
@@ -24,10 +28,8 @@ import {redactDeep} from './secrets.js';
 import type {
   Category,
   CheckReport,
-  FileKind,
   Finding,
   Grade,
-  Ownership,
   ProjectFile,
   RuleDefinition,
   Severity,
@@ -52,16 +54,6 @@ const SEVERITY_RANK: Readonly<Record<Severity, number>> = {
   warning: 2,
 };
 
-const UPSTREAM_REMEDIATION =
-  'GAIA ships this file; run /update-gaia to take the upstream fix.';
-
-const FIXABLE_CATEGORIES: ReadonlySet<Category> = new Set([
-  'claudemd',
-  'hooks',
-  'rules',
-  'settings',
-]);
-
 const compareFindings = (a: Finding, b: Finding): number =>
   compareBytes(a.file, b.file) ||
   a.line - b.line ||
@@ -75,108 +67,6 @@ const ruleMatches = (rule: RuleDefinition, selector: string): boolean =>
   [rule.ruleId, ...(rule.aliases ?? [])].some((id) =>
     matchesSelector(selector, id)
   );
-
-const hasHookEntry = (parsed: unknown): boolean => {
-  if (parsed === null || typeof parsed !== 'object') return false;
-
-  const {hooks} = parsed as {hooks?: unknown};
-
-  if (hooks === null || typeof hooks !== 'object') return false;
-
-  return Object.values(hooks).some(
-    (groups: unknown) =>
-      Array.isArray(groups) &&
-      groups.some((group: unknown) => {
-        if (group === null || typeof group !== 'object') return false;
-
-        const inner = (group as {hooks?: unknown}).hooks;
-
-        return Array.isArray(inner) ? inner.length > 0 : 'command' in group;
-      })
-  );
-};
-
-const isDirectory = (target: string): boolean => {
-  try {
-    return statSync(target).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
-const hasAnyKind = (
-  context: RuleContext,
-  kinds: readonly FileKind[]
-): boolean => kinds.some((kind) => context.filesOfKind(kind).length > 0);
-
-/**
- * Whether a category has anything to grade. A category with no input is `n/a`
- * rather than `A+`, so an absent hooks section never reads as a clean one.
- */
-const APPLICABILITY: Readonly<
-  Record<Category, (context: RuleContext) => boolean>
-> = {
-  authoring: (context) =>
-    hasAnyKind(context, ['skill', 'command', 'agent', 'reference', 'playbook']),
-  claudemd: () => true,
-  frontmatter: (context) => hasAnyKind(context, ['skill', 'command', 'agent']),
-  hooks: (context) =>
-    context.settingsFiles.some((file) => hasHookEntry(file.parsed)),
-  prompt: (context) => hasAnyKind(context, ['skill', 'command', 'agent']),
-  rules: (context) => hasAnyKind(context, ['rule']),
-  settings: (context) =>
-    hasAnyKind(context, ['settings', 'settings-local', 'fitness-config']),
-  wiki: (context) => isDirectory(path.join(context.rootDirectory, 'wiki')),
-};
-
-const LINTED_OWNERSHIPS: ReadonlySet<Ownership> = new Set([
-  'adopter',
-  'gaia-shipped',
-  'unknown',
-]);
-
-const buildFinding = (
-  rule: Pick<RuleDefinition, 'category' | 'ruleId' | 'severity'>,
-  raw: {file: string; line: number; message: string; remediation: string},
-  ownership: Ownership
-): Finding => ({
-  /* eslint-disable perfectionist/sort-objects -- the printed key order is part of the report contract */
-  rule_id: rule.ruleId,
-  category: rule.category,
-  severity: rule.severity,
-  file: raw.file,
-  line: raw.line,
-  message: raw.message,
-  remediation: raw.remediation,
-  ownership,
-  fixable:
-    FIXABLE_CATEGORIES.has(rule.category) &&
-    rule.severity !== 'info' &&
-    ownership === 'adopter',
-  /* eslint-enable perfectionist/sort-objects */
-});
-
-/** Drops third-party and ignored findings; gaia-shipped ones outside `all` scope become upstream notes. */
-const partitionFindings = (
-  rawFindings: readonly Finding[],
-  scope: RunCheckOptions['scope']
-): {graded: Finding[]; upstream: Finding[]} => {
-  const graded: Finding[] = [];
-  const upstream: Finding[] = [];
-
-  for (const finding of rawFindings) {
-    if (finding.ownership === 'gaia-shipped' && scope !== 'all') {
-      upstream.push({...finding, remediation: UPSTREAM_REMEDIATION});
-    } else if (
-      finding.ownership !== 'third-party' &&
-      finding.ownership !== 'ignored'
-    ) {
-      graded.push(finding);
-    }
-  }
-
-  return {graded, upstream};
-};
 
 /** Runs the catalog over `root` and returns the report; throws only when the run cannot complete. */
 export const runCheck = (options: RunCheckOptions): CheckReport => {
@@ -349,89 +239,6 @@ export const runCheck = (options: RunCheckOptions): CheckReport => {
       .toSorted((a, b) => compareBytes(a.path, b.path)),
     /* eslint-enable perfectionist/sort-objects */
   };
-};
-
-type ParsedArguments = {
-  base: string | undefined;
-  configPath: string | undefined;
-  enforce: string[];
-  failOn: Severity;
-  only: string[];
-  root: string | undefined;
-  scope: 'adopter' | 'all';
-};
-
-type ParseResult =
-  {message: string; ok: false} | {ok: true; options: ParsedArguments};
-
-const VALUE_FLAGS: ReadonlySet<string> = new Set([
-  '--base',
-  '--config',
-  '--enforce',
-  '--fail-on',
-  '--only',
-  '--root',
-  '--scope',
-]);
-
-/** Stores one flag's value; returns the message when the value is not allowed. */
-const applyFlag = (
-  options: ParsedArguments,
-  flag: string,
-  value: string
-): string | undefined => {
-  if (flag === '--base') options.base = value;
-  else if (flag === '--config') options.configPath = value;
-  else if (flag === '--enforce') options.enforce.push(value);
-  else if (flag === '--only') options.only.push(value);
-  else if (flag === '--root') options.root = value;
-  else if (flag === '--fail-on') {
-    if (!['error', 'info', 'warning'].includes(value)) {
-      return '--fail-on must be error, warning or info';
-    }
-    options.failOn = value as Severity;
-  } else if (value === 'adopter' || value === 'all') options.scope = value;
-  else return '--scope must be adopter or all';
-
-  return undefined;
-};
-
-const parseArguments = (args: readonly string[]): ParseResult => {
-  const options: ParsedArguments = {
-    base: undefined,
-    configPath: undefined,
-    enforce: [],
-    failOn: 'error',
-    only: [],
-    root: undefined,
-    scope: 'adopter',
-  };
-  let index = 0;
-
-  while (index < args.length) {
-    const flag = args[index] ?? '';
-
-    index += 1;
-
-    // `--json` is accepted for symmetry with the other subcommands; JSON is the
-    // only output format.
-    if (flag !== '--json') {
-      if (!VALUE_FLAGS.has(flag)) {
-        return {message: `unknown argument: ${flag}`, ok: false};
-      }
-
-      const taken = takeNonFlagValue(args, index, flag);
-
-      if (!taken.ok) return {message: taken.message, ok: false};
-      index += 1;
-
-      const problem = applyFlag(options, flag, taken.value);
-
-      if (problem !== undefined) return {message: problem, ok: false};
-    }
-  }
-
-  return {ok: true, options};
 };
 
 /** Exit 1 when a finding reaches `failOn`, or a warning-or-worse matches an `--enforce` selector. */

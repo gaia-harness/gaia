@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {memoryKey} from './inventory.js';
+import {memoryKey} from './inventory-stores.js';
 import type {InventoryReport} from './inventory.js';
 import {INVENTORY_ONLY_RULES} from './rules/index.js';
 import {runFitness} from './test-support.js';

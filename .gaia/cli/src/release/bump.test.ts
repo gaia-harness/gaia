@@ -11,14 +11,8 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {COMMIT_TYPES} from '../util/conventional-commit.js';
-import {
-  aggregateBump,
-  applyBump,
-  classifyCommit,
-  collectCommits,
-  defaultRunner,
-  run,
-} from './bump.js';
+import {aggregateBump, applyBump, classifyCommit} from './bump-classify.js';
+import {collectCommits, defaultRunner, run} from './bump.js';
 import type {CommandRunner} from './bump.js';
 
 const expectedBump = (type: string): null | string => {

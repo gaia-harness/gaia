@@ -9,7 +9,8 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {resolveRepoRootFromImportMeta} from '../util/repo-root-fixture.js';
-import {ADOPTER_OWNED_SENTINELS, extractPathRefs, run} from './runtime-deps.js';
+import {extractPathRefs} from './runtime-deps-extract.js';
+import {ADOPTER_OWNED_SENTINELS, run} from './runtime-deps.js';
 import {SCAN_GLOBS} from './scan-globs.js';
 
 type ManifestFiles = Record<string, 'owned' | 'shared' | 'wiki-owned'>;

@@ -20,18 +20,12 @@ import {realEffects} from '../audit/effects.js';
 import {writeRecord} from '../audit/publish.js';
 import type {AuditRecord} from '../audit/record.js';
 import {recordDirectory} from '../audit/record.js';
-import {
-  generatedAttributeArguments,
-  parseGeneratedPaths,
-  SCOPE_ATTRIBUTES,
-  scopeDiffArguments,
-  showsBinary,
-} from '../audit/review-scope.js';
+import {SCOPE_ATTRIBUTES} from '../audit/review-scope.js';
 import {runRoute} from '../audit/run-route.js';
 import {markSecuritySeen} from '../audit/security-seen.js';
 import {recordRoutes} from '../audit/state.js';
-import type {NarrowPlan} from '../audit/tier.js';
 import {execGaiaGit, execGaiaGitRaw} from '../util/git-env.js';
+import {scopeRanges} from './record-tapes-scope.js';
 import {scopeRules, scopeRuleSeeds} from './replay.js';
 import type {ScopeRule} from './replay.js';
 import {
@@ -43,7 +37,7 @@ import {
   REPLAY_DRIVER,
   REPLAY_ROOTS,
 } from './tape.js';
-import type {LineRange, RunTape, Tape} from './tape.js';
+import type {RunTape, Tape} from './tape.js';
 
 /** One archived audit run, as the measurement table holds it. */
 export const measuredRunSchema = z
@@ -126,59 +120,6 @@ const synthesizedRecord = (
   verdict: run.verdict,
   written_at: new Date(run.end).toISOString(),
 });
-
-const NEW_SIDE_HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
-
-/**
- * The new-side lines of each path a delta plan's scoped review shows, from
- * the same diff the driver writes into the review's scope. A file the
- * driver lists as generated, by name only, is given no lines. Undefined when
- * a file it shows reads as binary: the driver then widens the review to the
- * whole branch.
- */
-const scopeRanges = (
-  {attributesFile, root}: {attributesFile: string; root: string},
-  plan: NarrowPlan,
-  {base, head}: {base: string; head: string}
-): Record<string, LineRange[]> | undefined => {
-  const generated = parseGeneratedPaths(
-    execGaiaGitRaw(generatedAttributeArguments(base, plan.paths), root)
-  );
-  const diffs = plan.paths.map((file) => ({
-    diff: execGaiaGitRaw(
-      scopeDiffArguments({
-        attributesFile,
-        from: plan.ancestor,
-        paths: [file],
-        to: head,
-      }),
-      root
-    ),
-    file,
-  }));
-
-  if (diffs.some(({diff, file}) => !generated.has(file) && showsBinary(diff))) {
-    return undefined;
-  }
-
-  return Object.fromEntries(
-    diffs.map(({diff, file}) => [
-      file,
-      generated.has(file) ?
-        []
-      : diff.split('\n').flatMap((line): LineRange[] => {
-          const match = NEW_SIDE_HUNK.exec(line);
-
-          if (match === null) return [];
-
-          const first = Number(match[1]);
-          const count = match[2] === undefined ? 1 : Number(match[2]);
-
-          return [[first, first + Math.max(count, 1) - 1]];
-        }),
-    ])
-  );
-};
 
 const recordTape = (
   run: MeasuredRun,

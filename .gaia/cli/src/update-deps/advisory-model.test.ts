@@ -1,16 +1,17 @@
 import {describe, expect, test} from 'vitest';
+import {advisoriesFromAudit, joinAuditToAlerts} from './advisory-join.js';
 import {
-  advisoriesFromAudit,
   applyBaseline,
   classifyCandidates,
   countAdvisories,
-  joinAuditToAlerts,
-  normalizeAlerts,
-  normalizeChain,
-  normalizePnpmAudit,
   rankAdvisories,
 } from './advisory-model.js';
 import type {Advisory, UpdateOffers} from './advisory-model.js';
+import {
+  normalizeAlerts,
+  normalizeChain,
+  normalizePnpmAudit,
+} from './advisory-normalize.js';
 import {
   ADVISORY_REASON_TEXT,
   ADVISORY_REASON_TOKENS,

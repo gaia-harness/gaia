@@ -1,8 +1,8 @@
 # file<TAB>needle<TAB>reason. A retired-path hit is allowed when its file matches and the line contains the needle.
 # An entry that matches no hit fails the gate as stale. Read by .gaia/scripts/check-retired-paths.sh.
-.gaia/cli/src/release/runtime-deps.ts	'.claude/instructions/	Withheld-token list: names the retired root homes of the moved frontend-only units so a stray root copy never ships.
-.gaia/cli/src/release/runtime-deps.ts	'.claude/rules/	Withheld-token list: names the retired root homes of the moved frontend-only units so a stray root copy never ships.
-.gaia/cli/src/release/runtime-deps.ts	'.claude/skills/	Withheld-token list: names the retired root homes of the moved frontend-only units so a stray root copy never ships.
+.gaia/cli/src/release/runtime-deps-extract.ts	'.claude/instructions/	Withheld-token list: names the retired root homes of the moved frontend-only units so a stray root copy never ships.
+.gaia/cli/src/release/runtime-deps-extract.ts	'.claude/rules/	Withheld-token list: names the retired root homes of the moved frontend-only units so a stray root copy never ships.
+.gaia/cli/src/release/runtime-deps-extract.ts	'.claude/skills/	Withheld-token list: names the retired root homes of the moved frontend-only units so a stray root copy never ships.
 .gaia/scripts/precommit-packages.sh	app/* | test/*	Literal table of the retired root sources a migration rename may move, independent of the registry by design.
 .gaia/scripts/precommit-packages.sh	.dockerignore	Literal table of the retired root sources a migration rename may move, independent of the registry by design.
 .gaia/scripts/precommit-packages.sh	vite.config.ts	Literal table of the retired root sources a migration rename may move, independent of the registry by design.
@@ -33,13 +33,17 @@
 .gaia/cli/src/init/rename.ts	app/services/	Help text naming package-relative paths joined to the package directory from the registry.
 .gaia/cli/src/init/strip-branding.ts	.storybook/preview.ts	Package-relative constant joined to the package directory from the registry.
 .gaia/cli/src/scaffold/component.ts	app/components	Package-relative default parent and a tsconfig-path import specifier written into generated files.
+.gaia/cli/src/scaffold/component-flags.ts	app/components	Package-relative default parent and a tsconfig-path import specifier written into generated files.
 .gaia/cli/src/scaffold/service.ts	app/services/	Package-relative paths resolved against the package directory from the registry.
-.gaia/cli/src/scaffold/service.ts	test/mocks/	Package-relative paths resolved against the package directory from the registry.
+.gaia/cli/src/scaffold/service-args.ts	app/services/	Package-relative paths resolved against the package directory from the registry.
+.gaia/cli/src/scaffold/service-args.ts	test/mocks/	Package-relative paths resolved against the package directory from the registry.
+.gaia/cli/src/scaffold/service-database.ts	test/mocks/	Package-relative paths resolved against the package directory from the registry.
 .gaia/cli/templates/route/page.stories.tsx.tmpl	'test/stubs'	Import specifier resolved by the generated package's tsconfig paths, not a root file path.
 .gaia/cli/src/scaffold/layer.ts	app/services/	Package-relative paths resolved against the package directory from the registry.
 .gaia/cli/src/audit/names-file.ts	replace(/^~\//, 'app/')	Expands a `~/` import specifier to its package-relative tail, matched against the importer's own package.
 .gaia/cli/src/init/configure-data-layer.ts	app/	Package-relative paths joined to the package directory from the registry.
-.gaia/cli/src/init/configure-data-layer.ts	.storybook/	Package-relative paths joined to the package directory from the registry.
+.gaia/cli/src/init/configure-data-layer-plan.ts	app/	Package-relative paths joined to the package directory from the registry.
+.gaia/cli/src/init/configure-data-layer-plan.ts	.storybook/	Package-relative paths joined to the package directory from the registry.
 .gaia/cli/src/init/configure-data-layer.ts	vite.config.ts	Package-relative paths joined to the package directory from the registry.
 .gaia/cli/src/init/configure-data-layer.ts	vitest.config.ts	Package-relative paths joined to the package directory from the registry.
 .gaia/cli/src/scaffold/route-data-story.ts	'test/mocks/url'	Import specifier resolved by the generated package's tsconfig paths, not a root file path.

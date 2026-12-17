@@ -14,10 +14,10 @@ import {EXIT_CODES} from '../exit.js';
 import {
   findOnPath,
   MAX_CAPTURE_BYTES,
-  relativizeRoot,
   TIMEOUT_ENV,
   TRUNCATION_MARKER,
-} from './builtins.js';
+} from './builtins-spawn.js';
+import {relativizeRoot} from './builtins.js';
 import {compareBytes} from './markdown.js';
 import {createScratchProject, runFitness} from './test-support.js';
 import type {FixtureProject} from './types.js';

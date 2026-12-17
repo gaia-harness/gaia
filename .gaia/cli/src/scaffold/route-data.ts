@@ -16,7 +16,7 @@ import type {
   ServiceBinding,
   ServiceField,
 } from './route-service.js';
-import {toCamel, toPascal} from './service.js';
+import {toCamel, toPascal} from './service-names.js';
 import type {TemplateVars} from './template.js';
 
 /** camelCase or kebab-case → sentence case. `displayName` → `Display name`. */

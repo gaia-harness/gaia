@@ -13,14 +13,14 @@ import type {
 } from '../../schemas/labels.js';
 import {resolveRepoRootFromImportMeta} from '../../util/repo-root-fixture.js';
 import {readRegistry} from '../registry.js';
-import type {LiveLabel, SyncAction, SyncFlags} from '../sync.js';
 import {
   classifyGhResult,
   describeAction,
   mutationFor,
-  planSync,
   resolveBlocked,
-} from '../sync.js';
+} from '../sync-mutation.js';
+import {planSync} from '../sync-plan.js';
+import type {LiveLabel, SyncAction, SyncFlags} from '../sync-types.js';
 
 // Built at runtime so no removed-feature literal lands in the tracked tree.
 const REMOVED_FEATURE_NAME = ['gaia', 'ci'].join('-');

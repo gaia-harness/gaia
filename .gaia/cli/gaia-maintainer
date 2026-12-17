@@ -967,10 +967,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path20) {
-  if (!path20)
+function getElementAtPath(obj, path21) {
+  if (!path21)
     return obj;
-  return path20.reduce((acc, key) => acc?.[key], obj);
+  return path21.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -1310,11 +1310,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path20, issues) {
+function prefixIssues(path21, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path20);
+    iss.path.unshift(path21);
     return iss;
   });
 }
@@ -1776,16 +1776,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path20 = []) => {
+  const processError = (error63, path21 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path20, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path21, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
       } else {
-        const fullpath = [...path20, ...issue2.path];
+        const fullpath = [...path21, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -1824,17 +1824,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path20 = []) => {
+  const processError = (error63, path21 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path20, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path21, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
       } else {
-        const fullpath = [...path20, ...issue2.path];
+        const fullpath = [...path21, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -1873,8 +1873,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path20 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path20) {
+  const path21 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path21) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -19012,13 +19012,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path20 = ref.slice(1).split("/").filter(Boolean);
-  if (path20.length === 0) {
+  const path21 = ref.slice(1).split("/").filter(Boolean);
+  if (path21.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path20[0] === defsKey) {
-    const key = path20[1] === void 0 ? void 0 : decodeJSONPointerSegment(path20[1]);
+  if (path21[0] === defsKey) {
+    const key = path21[1] === void 0 ? void 0 : decodeJSONPointerSegment(path21[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -20233,6 +20233,15 @@ var run2 = createSubcommandRouter({
 import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
 import path3 from "node:path";
 
+// src/util/run-process.ts
+import { spawn, spawnSync } from "node:child_process";
+var defaultRunner = (command, args, options) => spawnSync(command, args, {
+  cwd: options.cwd,
+  encoding: "utf8",
+  maxBuffer: MAX_GIT_BUFFER_BYTES,
+  stdio: ["ignore", "pipe", "pipe"]
+});
+
 // src/util/conventional-commit.ts
 var COMMIT_TYPES = [
   "build",
@@ -20265,40 +20274,7 @@ var parseConventionalCommitHeader = (subject) => {
 };
 var isCommitType = (type) => COMMIT_TYPES.includes(type);
 
-// src/util/run-process.ts
-import { spawn, spawnSync } from "node:child_process";
-var defaultRunner = (command, args, options) => spawnSync(command, args, {
-  cwd: options.cwd,
-  encoding: "utf8",
-  maxBuffer: MAX_GIT_BUFFER_BYTES,
-  stdio: ["ignore", "pipe", "pipe"]
-});
-
-// src/release/bump.ts
-var HELP_TEXT3 = `Usage: gaia-maintainer release bump [--auto]
-
-  Compute the next semver bump from conventional-commit subjects since
-  the last tag. Without --auto, prints the proposal. With --auto, writes
-  package.json, apps/web/package.json and .gaia/VERSION.
-
-  Exit codes:
-    0  success
-    1  user-correctable error (no commits, malformed package.json)
-    2  unexpected (git failure)
-`;
-var HELP_TOKENS3 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var UNEXPECTED_EXIT = 2;
-var parseFlags = (argv) => {
-  let auto = false;
-  for (const token of argv) {
-    if (token === "--auto") {
-      auto = true;
-    } else {
-      return { message: `unknown flag: ${token}`, ok: false };
-    }
-  }
-  return { flags: { auto }, ok: true };
-};
+// src/release/bump-classify.ts
 var TYPE_TO_BUMP = {
   build: "patch",
   chore: "patch",
@@ -20348,6 +20324,32 @@ var applyBump = (current, kind) => {
   if (kind === "major") return `${major + 1}.0.0`;
   if (kind === "minor") return `${major}.${minor + 1}.0`;
   return `${major}.${minor}.${patch + 1}`;
+};
+
+// src/release/bump.ts
+var HELP_TEXT3 = `Usage: gaia-maintainer release bump [--auto]
+
+  Compute the next semver bump from conventional-commit subjects since
+  the last tag. Without --auto, prints the proposal. With --auto, writes
+  package.json, apps/web/package.json and .gaia/VERSION.
+
+  Exit codes:
+    0  success
+    1  user-correctable error (no commits, malformed package.json)
+    2  unexpected (git failure)
+`;
+var HELP_TOKENS3 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var UNEXPECTED_EXIT = 2;
+var parseFlags = (argv) => {
+  let auto = false;
+  for (const token of argv) {
+    if (token === "--auto") {
+      auto = true;
+    } else {
+      return { message: `unknown flag: ${token}`, ok: false };
+    }
+  }
+  return { flags: { auto }, ok: true };
 };
 var expectSuccess = (result, command, args) => {
   if (result.error !== void 0) {
@@ -20548,6 +20550,75 @@ var run3 = (argv, options = {}) => {
 // src/release/changelog.ts
 import { existsSync as existsSync3, readFileSync as readFileSync4 } from "node:fs";
 import path4 from "node:path";
+
+// src/release/changelog-graduate.ts
+var UNRELEASED_HEADING = "## [Unreleased]";
+var GRADUATE_REFUSALS = {
+  "empty-unreleased": {
+    code: "empty_unreleased_section",
+    message: "CHANGELOG.md has an empty `## [Unreleased]` section; write the release entries under it before graduating (`release changelog --draft` renders a starting point)"
+  },
+  "no-unreleased": {
+    code: "no_unreleased_section",
+    message: "CHANGELOG.md has no `## [Unreleased]` heading to graduate"
+  }
+};
+var UNRELEASED_REF_PREFIX = "[Unreleased]:";
+var updateLinkReferences = (body, newVersion) => {
+  const lines = body.split("\n");
+  const refIndex = lines.findIndex(
+    (line) => line.startsWith(UNRELEASED_REF_PREFIX)
+  );
+  if (refIndex === -1) {
+    return body;
+  }
+  const target = (lines[refIndex] ?? "").slice(UNRELEASED_REF_PREFIX.length).trim();
+  const compareIndex = target.indexOf("/compare/");
+  if (compareIndex === -1) {
+    return body;
+  }
+  const baseUrl = target.slice(0, compareIndex);
+  lines.splice(
+    refIndex,
+    1,
+    `${UNRELEASED_REF_PREFIX} ${baseUrl}/compare/v${newVersion}...HEAD`,
+    `[${newVersion}]: ${baseUrl}/releases/tag/v${newVersion}`
+  );
+  return lines.join("\n");
+};
+var LINK_DEFINITION = /^\[[^\]]+\]:/u;
+var hasUnreleasedEntries = (lines, unreleasedIndex) => {
+  for (const line of lines.slice(unreleasedIndex + 1)) {
+    if (line.startsWith("## ") || LINK_DEFINITION.test(line)) return false;
+    if (line.trim() !== "") return true;
+  }
+  return false;
+};
+var graduateChangelog = ({
+  current,
+  newVersion,
+  today
+}) => {
+  const versionHeading = `## [${newVersion}] - ${today}`;
+  if (current.includes(`## [${newVersion}]`)) {
+    return { kind: "duplicate" };
+  }
+  const lines = current.split("\n");
+  const unreleasedIndex = lines.findIndex(
+    (line) => line.trim() === UNRELEASED_HEADING
+  );
+  if (unreleasedIndex === -1) {
+    return { kind: "no-unreleased" };
+  }
+  if (!hasUnreleasedEntries(lines, unreleasedIndex)) {
+    return { kind: "empty-unreleased" };
+  }
+  lines.splice(unreleasedIndex, 1, UNRELEASED_HEADING, "", versionHeading);
+  const updated = updateLinkReferences(lines.join("\n"), newVersion);
+  return { kind: "ok", updated };
+};
+
+// src/release/changelog.ts
 var HELP_TEXT4 = `Usage: gaia-maintainer release changelog [--draft] [--version <X.Y.Z>]
 
   Graduate the hand-written \`## [Unreleased]\` block to
@@ -20681,71 +20752,6 @@ var readVersion = (cwd, override) => {
   }
   return parsed.version;
 };
-var UNRELEASED_HEADING = "## [Unreleased]";
-var GRADUATE_REFUSALS = {
-  "empty-unreleased": {
-    code: "empty_unreleased_section",
-    message: "CHANGELOG.md has an empty `## [Unreleased]` section; write the release entries under it before graduating (`release changelog --draft` renders a starting point)"
-  },
-  "no-unreleased": {
-    code: "no_unreleased_section",
-    message: "CHANGELOG.md has no `## [Unreleased]` heading to graduate"
-  }
-};
-var UNRELEASED_REF_PREFIX = "[Unreleased]:";
-var updateLinkReferences = (body, newVersion) => {
-  const lines = body.split("\n");
-  const refIndex = lines.findIndex(
-    (line) => line.startsWith(UNRELEASED_REF_PREFIX)
-  );
-  if (refIndex === -1) {
-    return body;
-  }
-  const target = (lines[refIndex] ?? "").slice(UNRELEASED_REF_PREFIX.length).trim();
-  const compareIndex = target.indexOf("/compare/");
-  if (compareIndex === -1) {
-    return body;
-  }
-  const baseUrl = target.slice(0, compareIndex);
-  lines.splice(
-    refIndex,
-    1,
-    `${UNRELEASED_REF_PREFIX} ${baseUrl}/compare/v${newVersion}...HEAD`,
-    `[${newVersion}]: ${baseUrl}/releases/tag/v${newVersion}`
-  );
-  return lines.join("\n");
-};
-var LINK_DEFINITION = /^\[[^\]]+\]:/u;
-var hasUnreleasedEntries = (lines, unreleasedIndex) => {
-  for (const line of lines.slice(unreleasedIndex + 1)) {
-    if (line.startsWith("## ") || LINK_DEFINITION.test(line)) return false;
-    if (line.trim() !== "") return true;
-  }
-  return false;
-};
-var graduateChangelog = ({
-  current,
-  newVersion,
-  today
-}) => {
-  const versionHeading = `## [${newVersion}] - ${today}`;
-  if (current.includes(`## [${newVersion}]`)) {
-    return { kind: "duplicate" };
-  }
-  const lines = current.split("\n");
-  const unreleasedIndex = lines.findIndex(
-    (line) => line.trim() === UNRELEASED_HEADING
-  );
-  if (unreleasedIndex === -1) {
-    return { kind: "no-unreleased" };
-  }
-  if (!hasUnreleasedEntries(lines, unreleasedIndex)) {
-    return { kind: "empty-unreleased" };
-  }
-  lines.splice(unreleasedIndex, 1, UNRELEASED_HEADING, "", versionHeading);
-  const updated = updateLinkReferences(lines.join("\n"), newVersion);
-  return { kind: "ok", updated };
-};
 var tryReadVersionOrReport = (cwd, override) => {
   try {
     return readVersion(cwd, override);
@@ -20838,6 +20844,113 @@ var run4 = (argv, options = {}) => {
 // src/release/commit-and-tag.ts
 import { existsSync as existsSync4, readFileSync as readFileSync5 } from "node:fs";
 import path5 from "node:path";
+
+// src/release/commit-and-tag-steps.ts
+var UNEXPECTED_EXIT3 = 2;
+var stepSucceeded = (result) => result.error === void 0 && (result.status ?? -1) === 0;
+var passthroughFailure = (result, step) => {
+  const stderr = result.stderr.trim();
+  const errorPart = result.error === void 0 ? "" : ` (${result.error.message})`;
+  const status = result.status ?? -1;
+  process.stderr.write(
+    `commit-and-tag: ${step.command} ${step.args.join(" ")} exited ${status}${errorPart}
+`
+  );
+  if (stderr.length > 0) {
+    process.stderr.write(`${stderr}
+`);
+  }
+  return UNEXPECTED_EXIT3;
+};
+
+// src/release/commit-and-tag-tag.ts
+var RELEASE_TAG_PATTERN = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
+var VERSION_MAJOR_PATTERN = /^(0|[1-9]\d*)\./u;
+var parseReleaseTag = (name) => {
+  const match = RELEASE_TAG_PATTERN.exec(name);
+  if (match === null) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+};
+var compareReleaseTags = (left, right) => left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
+var checkReleaseFence = (version2, tagNames) => {
+  const majorMatch = VERSION_MAJOR_PATTERN.exec(version2);
+  if (majorMatch === null) return { ok: false, unparseable: true };
+  const newMajor = Number(majorMatch[1]);
+  let highest;
+  for (const name of tagNames) {
+    const parts = parseReleaseTag(name);
+    if (parts !== null && (highest === void 0 || compareReleaseTags(parts, highest.parts) > 0)) {
+      highest = { name, parts };
+    }
+  }
+  if (highest !== void 0 && newMajor < highest.parts[0]) {
+    return { highestTag: highest.name, ok: false };
+  }
+  return { ok: true };
+};
+var collectTagNames = (ctx) => {
+  const names = [];
+  const localResult = ctx.runner("git", ["tag", "-l", "v*"], { cwd: ctx.cwd });
+  if (stepSucceeded(localResult)) {
+    names.push(...localResult.stdout.split("\n").map((line) => line.trim()));
+  }
+  const remoteResult = ctx.runner("git", ["ls-remote", "--tags", "origin"], {
+    cwd: ctx.cwd
+  });
+  if (!stepSucceeded(remoteResult)) return null;
+  for (const line of remoteResult.stdout.split("\n")) {
+    const reference = line.split("	", 2)[1]?.trim();
+    if (reference !== void 0 && reference.startsWith("refs/tags/") && !reference.endsWith("^{}")) {
+      names.push(reference.slice("refs/tags/".length));
+    }
+  }
+  return names;
+};
+var runTagMode = (ctx) => {
+  const tagName = `v${ctx.version}`;
+  const message = `Release v${ctx.version}`;
+  const tagNames = collectTagNames(ctx);
+  if (tagNames === null) {
+    process.stderr.write(
+      `REFUSED: could not read origin's tags, so ${tagName} cannot be checked against the highest existing release. Nothing was tagged. Check the network and the origin remote, then re-run.
+`
+    );
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const verdict = checkReleaseFence(ctx.version, tagNames);
+  if (!verdict.ok) {
+    process.stderr.write(
+      "unparseable" in verdict ? `REFUSED: package.json version "${ctx.version}" has no parseable major. Nothing was tagged.
+` : `REFUSED: ${tagName} has a lower major than the existing release tag ${verdict.highestTag}. A 1.x /update-gaia resolves the newest-created release, so publishing a lower major after a higher one routes 1.x adopters past the 2.0.0 fence. Nothing was tagged.
+`
+    );
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const tagStep = {
+    args: ["tag", "-a", tagName, "-m", message],
+    command: "git"
+  };
+  const tagResult = ctx.runner(tagStep.command, tagStep.args, { cwd: ctx.cwd });
+  if (!stepSucceeded(tagResult)) return passthroughFailure(tagResult, tagStep);
+  if (!ctx.noPush) {
+    const pushStep = {
+      args: ["push", "origin", tagName],
+      command: "git"
+    };
+    const pushResult = ctx.runner(pushStep.command, pushStep.args, {
+      cwd: ctx.cwd
+    });
+    if (!stepSucceeded(pushResult))
+      return passthroughFailure(pushResult, pushStep);
+  }
+  process.stdout.write(
+    `commit-and-tag: tagged ${tagName}${ctx.noPush ? " (push skipped)" : " and pushed"}
+`
+  );
+  return EXIT_CODES.OK;
+};
+
+// src/release/commit-and-tag.ts
 var HELP_TEXT5 = `Usage: gaia-maintainer release commit-and-tag (--commit | --tag) [--no-push]
 
   --commit      Stage release-related files and commit, then amend
@@ -20854,7 +20967,6 @@ var HELP_TEXT5 = `Usage: gaia-maintainer release commit-and-tag (--commit | --ta
     2  unexpected (git failure)
 `;
 var HELP_TOKENS5 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var UNEXPECTED_EXIT3 = 2;
 var parseFlags3 = (argv) => {
   let mode;
   let noPush = false;
@@ -20888,21 +21000,6 @@ var readVersion2 = (cwd) => {
     throw new TypeError('package.json has no string "version"');
   }
   return parsed.version;
-};
-var stepSucceeded = (result) => result.error === void 0 && (result.status ?? -1) === 0;
-var passthroughFailure = (result, step) => {
-  const stderr = result.stderr.trim();
-  const errorPart = result.error === void 0 ? "" : ` (${result.error.message})`;
-  const status = result.status ?? -1;
-  process.stderr.write(
-    `commit-and-tag: ${step.command} ${step.args.join(" ")} exited ${status}${errorPart}
-`
-  );
-  if (stderr.length > 0) {
-    process.stderr.write(`${stderr}
-`);
-  }
-  return UNEXPECTED_EXIT3;
 };
 var RELEASE_FILES = [
   "package.json",
@@ -21001,91 +21098,6 @@ var runCommitMode = (ctx) => {
   const releaseSha = releaseResult.stdout.trim();
   process.stdout.write(
     `commit-and-tag: committed v${ctx.version} (${releaseSha.slice(0, 7)})
-`
-  );
-  return EXIT_CODES.OK;
-};
-var RELEASE_TAG_PATTERN = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
-var VERSION_MAJOR_PATTERN = /^(0|[1-9]\d*)\./u;
-var parseReleaseTag = (name) => {
-  const match = RELEASE_TAG_PATTERN.exec(name);
-  if (match === null) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
-};
-var compareReleaseTags = (left, right) => left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
-var checkReleaseFence = (version2, tagNames) => {
-  const majorMatch = VERSION_MAJOR_PATTERN.exec(version2);
-  if (majorMatch === null) return { ok: false, unparseable: true };
-  const newMajor = Number(majorMatch[1]);
-  let highest;
-  for (const name of tagNames) {
-    const parts = parseReleaseTag(name);
-    if (parts !== null && (highest === void 0 || compareReleaseTags(parts, highest.parts) > 0)) {
-      highest = { name, parts };
-    }
-  }
-  if (highest !== void 0 && newMajor < highest.parts[0]) {
-    return { highestTag: highest.name, ok: false };
-  }
-  return { ok: true };
-};
-var collectTagNames = (ctx) => {
-  const names = [];
-  const localResult = ctx.runner("git", ["tag", "-l", "v*"], { cwd: ctx.cwd });
-  if (stepSucceeded(localResult)) {
-    names.push(...localResult.stdout.split("\n").map((line) => line.trim()));
-  }
-  const remoteResult = ctx.runner("git", ["ls-remote", "--tags", "origin"], {
-    cwd: ctx.cwd
-  });
-  if (!stepSucceeded(remoteResult)) return null;
-  for (const line of remoteResult.stdout.split("\n")) {
-    const reference = line.split("	", 2)[1]?.trim();
-    if (reference !== void 0 && reference.startsWith("refs/tags/") && !reference.endsWith("^{}")) {
-      names.push(reference.slice("refs/tags/".length));
-    }
-  }
-  return names;
-};
-var runTagMode = (ctx) => {
-  const tagName = `v${ctx.version}`;
-  const message = `Release v${ctx.version}`;
-  const tagNames = collectTagNames(ctx);
-  if (tagNames === null) {
-    process.stderr.write(
-      `REFUSED: could not read origin's tags, so ${tagName} cannot be checked against the highest existing release. Nothing was tagged. Check the network and the origin remote, then re-run.
-`
-    );
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const verdict = checkReleaseFence(ctx.version, tagNames);
-  if (!verdict.ok) {
-    process.stderr.write(
-      "unparseable" in verdict ? `REFUSED: package.json version "${ctx.version}" has no parseable major. Nothing was tagged.
-` : `REFUSED: ${tagName} has a lower major than the existing release tag ${verdict.highestTag}. A 1.x /update-gaia resolves the newest-created release, so publishing a lower major after a higher one routes 1.x adopters past the 2.0.0 fence. Nothing was tagged.
-`
-    );
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const tagStep = {
-    args: ["tag", "-a", tagName, "-m", message],
-    command: "git"
-  };
-  const tagResult = ctx.runner(tagStep.command, tagStep.args, { cwd: ctx.cwd });
-  if (!stepSucceeded(tagResult)) return passthroughFailure(tagResult, tagStep);
-  if (!ctx.noPush) {
-    const pushStep = {
-      args: ["push", "origin", tagName],
-      command: "git"
-    };
-    const pushResult = ctx.runner(pushStep.command, pushStep.args, {
-      cwd: ctx.cwd
-    });
-    if (!stepSucceeded(pushResult))
-      return passthroughFailure(pushResult, pushStep);
-  }
-  process.stdout.write(
-    `commit-and-tag: tagged ${tagName}${ctx.noPush ? " (push skipped)" : " and pushed"}
 `
   );
   return EXIT_CODES.OK;
@@ -21540,115 +21552,6 @@ var buildManifest = (cwd, options = {}) => {
 };
 var serialize = (manifest) => `${JSON.stringify(manifest, null, 2)}
 `;
-var lookupClass = (files, file2) => files[file2];
-var computeMissingEntries = (expected, actual) => Object.entries(expected.files).filter(([file2]) => lookupClass(actual.files, file2) === void 0).map(([file2, expectedClass]) => ({ expected: expectedClass, file: file2 })).toSorted((a, b) => a.file.localeCompare(b.file));
-var computeMissing = (expected, actual) => computeMissingEntries(expected, actual).map((entry) => entry.file);
-var pathSymmetricDiff = (actualPaths, expectedPaths) => {
-  const actualSet = new Set(actualPaths);
-  const expectedSet = new Set(expectedPaths);
-  return {
-    extra: actualPaths.filter((entry) => !expectedSet.has(entry)).toSorted((a, b) => a.localeCompare(b)),
-    missing: expectedPaths.filter((entry) => !actualSet.has(entry)).toSorted((a, b) => a.localeCompare(b))
-  };
-};
-var argsEqual = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
-var describeContractDrift = (actual, expected) => {
-  const diffs = [];
-  if (actual.startMarker !== expected.startMarker) {
-    diffs.push(
-      `startMarker: committed ${JSON.stringify(actual.startMarker)} vs expected ${JSON.stringify(expected.startMarker)}`
-    );
-  }
-  if (actual.endMarker !== expected.endMarker) {
-    diffs.push(
-      `endMarker: committed ${JSON.stringify(actual.endMarker)} vs expected ${JSON.stringify(expected.endMarker)}`
-    );
-  }
-  if (actual.regenerate.interpreter !== expected.regenerate.interpreter) {
-    diffs.push(
-      `regenerate.interpreter: committed ${JSON.stringify(actual.regenerate.interpreter)} vs expected ${JSON.stringify(expected.regenerate.interpreter)}`
-    );
-  }
-  if (actual.regenerate.operand !== expected.regenerate.operand) {
-    diffs.push(
-      `regenerate.operand: committed ${JSON.stringify(actual.regenerate.operand)} vs expected ${JSON.stringify(expected.regenerate.operand)}`
-    );
-  }
-  if (!argsEqual(actual.regenerate.args, expected.regenerate.args)) {
-    diffs.push(
-      `regenerate.args: committed ${JSON.stringify(actual.regenerate.args)} vs expected ${JSON.stringify(expected.regenerate.args)}`
-    );
-  }
-  return diffs.length === 0 ? void 0 : diffs.join("; ");
-};
-var computeRegionDrift = (expectedRegions, actualRegions) => {
-  const expectedById = new Map(expectedRegions.map((r) => [r.id, r]));
-  const actualById = new Map(actualRegions.map((r) => [r.id, r]));
-  const uniqueIds = [
-    .../* @__PURE__ */ new Set([...expectedById.keys(), ...actualById.keys()])
-  ];
-  const ids = uniqueIds.toSorted((a, b) => a.localeCompare(b));
-  const drift = [];
-  for (const id of ids) {
-    const expected = expectedById.get(id);
-    const actual = actualById.get(id);
-    if (expected === void 0 && actual !== void 0) {
-      drift.push({
-        extra: actual.paths.toSorted((a, b) => a.localeCompare(b)),
-        missing: [],
-        regionId: id
-      });
-    } else if (actual === void 0 && expected !== void 0) {
-      drift.push({
-        extra: [],
-        missing: expected.paths.toSorted((a, b) => a.localeCompare(b)),
-        regionId: id
-      });
-    } else if (expected !== void 0 && actual !== void 0) {
-      const { extra, missing } = pathSymmetricDiff(actual.paths, expected.paths);
-      const contractDrift = describeContractDrift(actual, expected);
-      if (extra.length > 0 || missing.length > 0 || contractDrift !== void 0) {
-        drift.push({
-          ...contractDrift === void 0 ? {} : { contractDrift },
-          extra,
-          missing,
-          regionId: id
-        });
-      }
-    }
-  }
-  return drift;
-};
-var computeDrift = (expected, actual) => {
-  const missing = computeMissingEntries(expected, actual);
-  const extra = [];
-  const drift = [];
-  for (const [file2, expectedClass] of Object.entries(expected.files)) {
-    const actualClass = lookupClass(actual.files, file2);
-    if (actualClass !== void 0 && actualClass !== expectedClass) {
-      drift.push({ actual: actualClass, expected: expectedClass, file: file2 });
-    }
-  }
-  for (const [file2, actualClass] of Object.entries(actual.files)) {
-    if (lookupClass(expected.files, file2) === void 0) {
-      extra.push({ actual: actualClass, file: file2 });
-    }
-  }
-  extra.sort((a, b) => a.file.localeCompare(b.file));
-  drift.sort((a, b) => a.file.localeCompare(b.file));
-  const regionDrift = computeRegionDrift(
-    expected.regions ?? [],
-    actual.regions ?? []
-  );
-  const versionDrift = expected.version === actual.version ? void 0 : { actual: actual.version, expected: expected.version };
-  return {
-    drift,
-    extra,
-    missing,
-    regionDrift,
-    versionDrift
-  };
-};
 
 // src/release/exclude-regex.ts
 var HELP_TEXT6 = `Usage: gaia-maintainer release exclude-regex [--exclude-file <path>]
@@ -21929,6 +21832,119 @@ var parseFlags4 = (argv) => {
 
 // src/release/manifest-cli-check.ts
 import { existsSync as existsSync6, readFileSync as readFileSync9 } from "node:fs";
+
+// src/release/manifest-drift.ts
+var lookupClass = (files, file2) => files[file2];
+var computeMissingEntries = (expected, actual) => Object.entries(expected.files).filter(([file2]) => lookupClass(actual.files, file2) === void 0).map(([file2, expectedClass]) => ({ expected: expectedClass, file: file2 })).toSorted((a, b) => a.file.localeCompare(b.file));
+var computeMissing = (expected, actual) => computeMissingEntries(expected, actual).map((entry) => entry.file);
+var pathSymmetricDiff = (actualPaths, expectedPaths) => {
+  const actualSet = new Set(actualPaths);
+  const expectedSet = new Set(expectedPaths);
+  return {
+    extra: actualPaths.filter((entry) => !expectedSet.has(entry)).toSorted((a, b) => a.localeCompare(b)),
+    missing: expectedPaths.filter((entry) => !actualSet.has(entry)).toSorted((a, b) => a.localeCompare(b))
+  };
+};
+var argsEqual = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
+var describeContractDrift = (actual, expected) => {
+  const diffs = [];
+  if (actual.startMarker !== expected.startMarker) {
+    diffs.push(
+      `startMarker: committed ${JSON.stringify(actual.startMarker)} vs expected ${JSON.stringify(expected.startMarker)}`
+    );
+  }
+  if (actual.endMarker !== expected.endMarker) {
+    diffs.push(
+      `endMarker: committed ${JSON.stringify(actual.endMarker)} vs expected ${JSON.stringify(expected.endMarker)}`
+    );
+  }
+  if (actual.regenerate.interpreter !== expected.regenerate.interpreter) {
+    diffs.push(
+      `regenerate.interpreter: committed ${JSON.stringify(actual.regenerate.interpreter)} vs expected ${JSON.stringify(expected.regenerate.interpreter)}`
+    );
+  }
+  if (actual.regenerate.operand !== expected.regenerate.operand) {
+    diffs.push(
+      `regenerate.operand: committed ${JSON.stringify(actual.regenerate.operand)} vs expected ${JSON.stringify(expected.regenerate.operand)}`
+    );
+  }
+  if (!argsEqual(actual.regenerate.args, expected.regenerate.args)) {
+    diffs.push(
+      `regenerate.args: committed ${JSON.stringify(actual.regenerate.args)} vs expected ${JSON.stringify(expected.regenerate.args)}`
+    );
+  }
+  return diffs.length === 0 ? void 0 : diffs.join("; ");
+};
+var computeRegionDrift = (expectedRegions, actualRegions) => {
+  const expectedById = new Map(expectedRegions.map((r) => [r.id, r]));
+  const actualById = new Map(actualRegions.map((r) => [r.id, r]));
+  const uniqueIds = [
+    .../* @__PURE__ */ new Set([...expectedById.keys(), ...actualById.keys()])
+  ];
+  const ids = uniqueIds.toSorted((a, b) => a.localeCompare(b));
+  const drift = [];
+  for (const id of ids) {
+    const expected = expectedById.get(id);
+    const actual = actualById.get(id);
+    if (expected === void 0 && actual !== void 0) {
+      drift.push({
+        extra: actual.paths.toSorted((a, b) => a.localeCompare(b)),
+        missing: [],
+        regionId: id
+      });
+    } else if (actual === void 0 && expected !== void 0) {
+      drift.push({
+        extra: [],
+        missing: expected.paths.toSorted((a, b) => a.localeCompare(b)),
+        regionId: id
+      });
+    } else if (expected !== void 0 && actual !== void 0) {
+      const { extra, missing } = pathSymmetricDiff(actual.paths, expected.paths);
+      const contractDrift = describeContractDrift(actual, expected);
+      if (extra.length > 0 || missing.length > 0 || contractDrift !== void 0) {
+        drift.push({
+          ...contractDrift === void 0 ? {} : { contractDrift },
+          extra,
+          missing,
+          regionId: id
+        });
+      }
+    }
+  }
+  return drift;
+};
+var computeDrift = (expected, actual) => {
+  const missing = computeMissingEntries(expected, actual);
+  const extra = [];
+  const drift = [];
+  for (const [file2, expectedClass] of Object.entries(expected.files)) {
+    const actualClass = lookupClass(actual.files, file2);
+    if (actualClass !== void 0 && actualClass !== expectedClass) {
+      drift.push({ actual: actualClass, expected: expectedClass, file: file2 });
+    }
+  }
+  for (const [file2, actualClass] of Object.entries(actual.files)) {
+    if (lookupClass(expected.files, file2) === void 0) {
+      extra.push({ actual: actualClass, file: file2 });
+    }
+  }
+  extra.sort((a, b) => a.file.localeCompare(b.file));
+  drift.sort((a, b) => a.file.localeCompare(b.file));
+  const regionDrift = computeRegionDrift(
+    expected.regions ?? [],
+    actual.regions ?? []
+  );
+  const versionDrift = expected.version === actual.version ? void 0 : { actual: actual.version, expected: expected.version };
+  return {
+    drift,
+    extra,
+    missing,
+    regionDrift,
+    versionDrift
+  };
+};
+
+// src/release/manifest-cli-check.ts
 var UNEXPECTED_EXIT5 = 2;
 var renderVersionDriftLines = (result) => result.versionDrift === void 0 ? [] : [
   "",
@@ -22777,46 +22793,7 @@ var stripMarkerBlocks = (source, startMarker, endMarker) => {
   return { blocks, output: out.join("\n"), unbalanced };
 };
 
-// src/release/scan-globs.ts
-var SCAN_GLOBS = [
-  ".gaia/statusline",
-  ".gaia/cli/templates",
-  ".gaia/scripts",
-  ".claude/hooks",
-  ".github/actions",
-  ".github/audit"
-];
-
-// src/release/runtime-deps.ts
-var HELP_TEXT10 = `Usage: gaia-maintainer release runtime-deps [--staging <dir>] [--manifest <path>] [--json]
-
-  Scan shipped shell scripts for runtime path references that resolve to
-  release-excluded files.
-
-  Flags:
-    --staging <dir>   Scan inside <dir> instead of process.cwd(). Used
-                      from release.yml to scan the post-scrub staging tree.
-    --manifest <path> Manifest file to verify against (default:
-                      .gaia/manifest.json under the staging or repo root).
-    --json            Emit a structured JSON report on stdout.
-
-  Exit codes:
-    0  no leaks
-    1  leaks detected, missing inputs, bad flags
-    2  unexpected (manifest load failure, script walk failure)
-`;
-var HELP_TOKENS10 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var UNEXPECTED_EXIT7 = 2;
-var ADOPTER_OWNED_SENTINELS3 = /* @__PURE__ */ new Set([
-  ...ADOPTER_OWNED_SENTINELS,
-  ...ADOPTER_OWNED_SENTINELS2
-]);
-var RUNTIME_PREFIXES = [
-  ".gaia/local",
-  ".claude/worktrees",
-  ".claude/agent-memory",
-  ".claude/audit"
-];
+// src/release/runtime-deps-extract.ts
 var PATH_PREFIXES = [".gaia/", ".claude/", ".github/"];
 var PROSE_PATH_ALLOWLIST = /* @__PURE__ */ new Set([
   ".claude/instructions/add-locale.md",
@@ -22935,6 +22912,47 @@ var extractPathRefs = (filePath, source, allowlist = PROSE_PATH_ALLOWLIST) => {
   }
   return refs;
 };
+
+// src/release/scan-globs.ts
+var SCAN_GLOBS = [
+  ".gaia/statusline",
+  ".gaia/cli/templates",
+  ".gaia/scripts",
+  ".claude/hooks",
+  ".github/actions",
+  ".github/audit"
+];
+
+// src/release/runtime-deps.ts
+var HELP_TEXT10 = `Usage: gaia-maintainer release runtime-deps [--staging <dir>] [--manifest <path>] [--json]
+
+  Scan shipped shell scripts for runtime path references that resolve to
+  release-excluded files.
+
+  Flags:
+    --staging <dir>   Scan inside <dir> instead of process.cwd(). Used
+                      from release.yml to scan the post-scrub staging tree.
+    --manifest <path> Manifest file to verify against (default:
+                      .gaia/manifest.json under the staging or repo root).
+    --json            Emit a structured JSON report on stdout.
+
+  Exit codes:
+    0  no leaks
+    1  leaks detected, missing inputs, bad flags
+    2  unexpected (manifest load failure, script walk failure)
+`;
+var HELP_TOKENS10 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var UNEXPECTED_EXIT7 = 2;
+var ADOPTER_OWNED_SENTINELS3 = /* @__PURE__ */ new Set([
+  ...ADOPTER_OWNED_SENTINELS,
+  ...ADOPTER_OWNED_SENTINELS2
+]);
+var RUNTIME_PREFIXES = [
+  ".gaia/local",
+  ".claude/worktrees",
+  ".claude/agent-memory",
+  ".claude/audit"
+];
 var computeShippedDirs = (manifest) => {
   const dirs = /* @__PURE__ */ new Set();
   for (const filePath of manifest) {
@@ -23137,7 +23155,7 @@ var run10 = (argv, options = {}) => {
 
 // src/release/scrub.ts
 import { statSync as statSync5 } from "node:fs";
-import path19 from "node:path";
+import path20 from "node:path";
 
 // ../../node_modules/.pnpm/js-yaml@5.5.0/node_modules/js-yaml/dist/js-yaml.mjs
 var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
@@ -25635,25 +25653,7 @@ var CHOMPING_CLIP = CHOMPING_MODE.CLIP;
 var CHOMPING_STRIP = CHOMPING_MODE.STRIP;
 var CHOMPING_KEEP = CHOMPING_MODE.KEEP;
 
-// src/release/pnpm-member-strip.ts
-var SUPPORTED_LOCKFILE_VERSION = "9.0";
-var DOCUMENT_START = "---";
-var ENTRY_SECTIONS = ["importers", "packages", "snapshots"];
-var IMPORTER_DEPENDENCY_FIELDS = [
-  "dependencies",
-  "devDependencies",
-  "optionalDependencies"
-];
-var SNAPSHOT_DEPENDENCY_FIELDS = [
-  "dependencies",
-  "optionalDependencies"
-];
-var ALIAS_VALUE = /^(?:@[^@/]+\/)?[^@/:]+@/;
-var ENTRY_LINE = /^ {2}\S/;
-var TOP_LEVEL_LINE = /^\S/;
-var WORKSPACE_PACKAGES_HEADER = /^packages\s*:\s*(?:#.*)?$/;
-var WORKSPACE_ITEM_MARKER = "- ";
-var WORKSPACE_BLOCK_END = /^[^\s#-]/;
+// src/release/pnpm-member-strip-types.ts
 var StripRefusal = class extends Error {
   detail;
   file;
@@ -25670,6 +25670,36 @@ var refuse2 = (file2, token, detail) => {
 };
 var messageOf = (error62) => error62 instanceof Error ? error62.message : String(error62);
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var toRefused = (error62) => {
+  if (error62 instanceof StripRefusal) {
+    return {
+      detail: error62.detail,
+      file: error62.file,
+      kind: "refused",
+      token: error62.token
+    };
+  }
+  return {
+    detail: messageOf(error62),
+    file: "lockfile",
+    kind: "refused",
+    token: "unparseable"
+  };
+};
+
+// src/release/pnpm-lockfile-graph.ts
+var SUPPORTED_LOCKFILE_VERSION = "9.0";
+var DOCUMENT_START = "---";
+var IMPORTER_DEPENDENCY_FIELDS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies"
+];
+var SNAPSHOT_DEPENDENCY_FIELDS = [
+  "dependencies",
+  "optionalDependencies"
+];
+var ALIAS_VALUE = /^(?:@[^@/]+\/)?[^@/:]+@/;
 var splitLockfile = (lockfile) => {
   const lines = lockfile.split("\n");
   const starts = lines.flatMap(
@@ -25847,6 +25877,14 @@ var sortedStrings = (values) => {
   const copy = [...values];
   return copy.toSorted(alphabetical);
 };
+
+// src/release/pnpm-member-strip-edit.ts
+var ENTRY_SECTIONS = ["importers", "packages", "snapshots"];
+var ENTRY_LINE = /^ {2}\S/;
+var TOP_LEVEL_LINE = /^\S/;
+var WORKSPACE_PACKAGES_HEADER = /^packages\s*:\s*(?:#.*)?$/;
+var WORKSPACE_ITEM_MARKER = "- ";
+var WORKSPACE_BLOCK_END = /^[^\s#-]/;
 var parseEntryKey = (line, index) => {
   let parsed;
   try {
@@ -25983,81 +26021,8 @@ var removeWorkspaceMember = (workspace, member) => {
   }
   return lines.filter((_, index) => index !== matches[0]).join("\n");
 };
-var toRefused = (error62) => {
-  if (error62 instanceof StripRefusal) {
-    return {
-      detail: error62.detail,
-      file: error62.file,
-      kind: "refused",
-      token: error62.token
-    };
-  }
-  return {
-    detail: messageOf(error62),
-    file: "lockfile",
-    kind: "refused",
-    token: "unparseable"
-  };
-};
-var stripWith = (input2, policy) => {
-  const split = splitLockfile(input2.lockfile);
-  assertLockfileVersions(split);
-  const document = parseDocument(
-    split.dependencyDocument,
-    "document 2 (dependencies)",
-    FAILSAFE_SCHEMA
-  );
-  const listed = readWorkspacePackages(input2.workspace).filter(
-    (item) => item === input2.member
-  );
-  const graph = buildGraph(document);
-  const hasImporter = graph.importers.has(input2.member);
-  if (listed.length > 1) {
-    refuse2("workspace", "unparseable", `packages lists ${input2.member} twice`);
-  }
-  if (listed.length === 0 && !hasImporter) return { kind: "noop" };
-  if (!hasImporter) {
-    refuse2(
-      "workspace",
-      "member-without-importer",
-      `packages lists ${input2.member} but the lockfile has no importers entry for it`
-    );
-  }
-  if (listed.length === 0) {
-    refuse2(
-      "lockfile",
-      "importer-without-member",
-      `importers has an entry for ${input2.member} but the workspace packages list does not name it`
-    );
-  }
-  const plan = planPrune(graph, policy(pruneView(graph, input2.member)));
-  const dependencyDocument = removeEntries(
-    split.dependencyDocument,
-    document,
-    /* @__PURE__ */ new Map([
-      ["importers", /* @__PURE__ */ new Set([input2.member])],
-      ["packages", plan.packages],
-      ["snapshots", plan.snapshots]
-    ])
-  );
-  return {
-    kind: "stripped",
-    lockfile: `${split.prefix}${dependencyDocument}`,
-    removed: {
-      importers: [input2.member],
-      packages: sortedStrings(plan.packages),
-      snapshots: sortedStrings(plan.snapshots)
-    },
-    workspace: removeWorkspaceMember(input2.workspace, input2.member)
-  };
-};
-var stripPnpmMemberUnchecked = (input2, policy) => {
-  try {
-    return stripWith(input2, policy);
-  } catch (error62) {
-    return toRefused(error62);
-  }
-};
+
+// src/release/pnpm-member-strip-check.ts
 var parseDependencyDocument = (lockfile) => buildGraph(
   parseDocument(
     splitLockfile(lockfile).dependencyDocument,
@@ -26164,6 +26129,67 @@ var checkPair = (input2, stripped) => {
   );
   if (problems.length > 0) refuse2("lockfile", "integrity", problems.join("; "));
 };
+
+// src/release/pnpm-member-strip.ts
+var stripWith = (input2, policy) => {
+  const split = splitLockfile(input2.lockfile);
+  assertLockfileVersions(split);
+  const document = parseDocument(
+    split.dependencyDocument,
+    "document 2 (dependencies)",
+    FAILSAFE_SCHEMA
+  );
+  const listed = readWorkspacePackages(input2.workspace).filter(
+    (item) => item === input2.member
+  );
+  const graph = buildGraph(document);
+  const hasImporter = graph.importers.has(input2.member);
+  if (listed.length > 1) {
+    refuse2("workspace", "unparseable", `packages lists ${input2.member} twice`);
+  }
+  if (listed.length === 0 && !hasImporter) return { kind: "noop" };
+  if (!hasImporter) {
+    refuse2(
+      "workspace",
+      "member-without-importer",
+      `packages lists ${input2.member} but the lockfile has no importers entry for it`
+    );
+  }
+  if (listed.length === 0) {
+    refuse2(
+      "lockfile",
+      "importer-without-member",
+      `importers has an entry for ${input2.member} but the workspace packages list does not name it`
+    );
+  }
+  const plan = planPrune(graph, policy(pruneView(graph, input2.member)));
+  const dependencyDocument = removeEntries(
+    split.dependencyDocument,
+    document,
+    /* @__PURE__ */ new Map([
+      ["importers", /* @__PURE__ */ new Set([input2.member])],
+      ["packages", plan.packages],
+      ["snapshots", plan.snapshots]
+    ])
+  );
+  return {
+    kind: "stripped",
+    lockfile: `${split.prefix}${dependencyDocument}`,
+    removed: {
+      importers: [input2.member],
+      packages: sortedStrings(plan.packages),
+      snapshots: sortedStrings(plan.snapshots)
+    },
+    workspace: removeWorkspaceMember(input2.workspace, input2.member)
+  };
+};
+var stripPnpmMemberUnchecked = (input2, policy) => {
+  try {
+    return stripWith(input2, policy);
+  } catch (error62) {
+    return toRefused(error62);
+  }
+};
 var checkStrippedPair = (input2, stripped) => {
   try {
     checkPair(input2, stripped);
@@ -26268,8 +26294,8 @@ var loadConfig = (configPath) => {
 };
 
 // src/release/scrub-transforms.ts
-import { existsSync as existsSync9, readFileSync as readFileSync18, statSync as statSync4 } from "node:fs";
-import path18 from "node:path";
+import { readFileSync as readFileSync19, statSync as statSync4 } from "node:fs";
+import path19 from "node:path";
 
 // src/release/scrub-derived-checks.ts
 import { readFileSync as readFileSync15, statSync as statSync3 } from "node:fs";
@@ -26720,9 +26746,69 @@ var applyJsonStripArrayElement = (stagingRoot, files, transform2) => {
   return { elementsRemoved, filesTouched };
 };
 
-// src/release/scrub-title-check.ts
-import { readFileSync as readFileSync17 } from "node:fs";
+// src/release/scrub-pnpm-strip.ts
+import { existsSync as existsSync9, readFileSync as readFileSync17 } from "node:fs";
 import path17 from "node:path";
+var NOTHING_STRIPPED = {
+  filesTouched: [],
+  importersRemoved: 0,
+  packagesRemoved: 0,
+  refusal: null,
+  snapshotsRemoved: 0
+};
+var applyPnpmMemberStrip = (stagingRoot, transform2, strip) => {
+  const paths = {
+    lockfile: path17.join(stagingRoot, transform2.lockfile),
+    workspace: path17.join(stagingRoot, transform2.workspace)
+  };
+  const present = {
+    lockfile: existsSync9(paths.lockfile),
+    workspace: existsSync9(paths.workspace)
+  };
+  if (!present.lockfile && !present.workspace) return NOTHING_STRIPPED;
+  if (!present.lockfile || !present.workspace) {
+    const missing = present.lockfile ? "workspace" : "lockfile";
+    return {
+      ...NOTHING_STRIPPED,
+      refusal: {
+        detail: "staged without its pnpm counterpart file",
+        file: paths[missing],
+        token: "unparseable"
+      }
+    };
+  }
+  const input2 = {
+    lockfile: readFileSync17(paths.lockfile, "utf8"),
+    member: transform2.member,
+    workspace: readFileSync17(paths.workspace, "utf8")
+  };
+  const stripped = strip(input2);
+  const outcome = stripped.kind === "stripped" ? checkStrippedPair(input2, stripped) ?? stripped : stripped;
+  if (outcome.kind === "noop") return NOTHING_STRIPPED;
+  if (outcome.kind === "refused") {
+    return {
+      ...NOTHING_STRIPPED,
+      refusal: {
+        detail: outcome.detail,
+        file: paths[outcome.file],
+        token: outcome.token
+      }
+    };
+  }
+  atomicWriteFileSync(paths.workspace, outcome.workspace);
+  atomicWriteFileSync(paths.lockfile, outcome.lockfile);
+  return {
+    filesTouched: [transform2.workspace, transform2.lockfile],
+    importersRemoved: outcome.removed.importers.length,
+    packagesRemoved: outcome.removed.packages.length,
+    refusal: null,
+    snapshotsRemoved: outcome.removed.snapshots.length
+  };
+};
+
+// src/release/scrub-title-check.ts
+import { readFileSync as readFileSync18 } from "node:fs";
+import path18 from "node:path";
 var WIKILINK_SPAN = /\[\[[^[\]]*\]\]/g;
 var INLINE_CODE_SPAN = /`[^`]*`/g;
 var addTitlesForExcludeLine = (line, cwd, addTitle) => {
@@ -26731,7 +26817,7 @@ var addTitlesForExcludeLine = (line, cwd, addTitle) => {
     addTitle(slugFromPath(line));
     return;
   }
-  const absolute = path17.join(cwd, line);
+  const absolute = path18.join(cwd, line);
   if (!isDirectory(absolute)) return;
   for (const relative of collectTreeFiles(absolute, EVERY_EXTENSION)) {
     if (relative.endsWith(".md")) addTitle(slugFromPath(relative));
@@ -26739,7 +26825,7 @@ var addTitlesForExcludeLine = (line, cwd, addTitle) => {
 };
 var buildExcludedTitleSet = (cwd) => {
   const lines = parseExcludeLines(
-    readFileSync17(path17.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
+    readFileSync18(path18.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
   );
   const titles = /* @__PURE__ */ new Set();
   for (const line of lines) {
@@ -26789,8 +26875,8 @@ var runDerivedTitleCheck = ({
   const leaks = [];
   for (const relativePath of files) {
     if (isInCheckScope(relativePath, check2, scopeSkip)) {
-      const content = readFileSync17(
-        path17.join(stagingRoot, relativePath),
+      const content = readFileSync18(
+        path18.join(stagingRoot, relativePath),
         "utf8"
       );
       leaks.push(
@@ -26812,8 +26898,8 @@ var applyMarkerStrip = (stagingRoot, files, transform2) => {
   let blocksStripped = 0;
   for (const relativePath of files) {
     if (matchesAnyGlob(relativePath, transform2.paths)) {
-      const absolutePath = path18.join(stagingRoot, relativePath);
-      const source = readFileSync18(absolutePath, "utf8");
+      const absolutePath = path19.join(stagingRoot, relativePath);
+      const source = readFileSync19(absolutePath, "utf8");
       const hasAnyMarker = source.includes(transform2.start) || source.includes(transform2.end);
       if (hasAnyMarker) {
         const result = stripMarkerBlocks(
@@ -26839,62 +26925,6 @@ var applyMarkerStrip = (stagingRoot, files, transform2) => {
     }
   }
   return { blocksStripped, filesTouched, unbalanced };
-};
-var NOTHING_STRIPPED = {
-  filesTouched: [],
-  importersRemoved: 0,
-  packagesRemoved: 0,
-  refusal: null,
-  snapshotsRemoved: 0
-};
-var applyPnpmMemberStrip = (stagingRoot, transform2, strip) => {
-  const paths = {
-    lockfile: path18.join(stagingRoot, transform2.lockfile),
-    workspace: path18.join(stagingRoot, transform2.workspace)
-  };
-  const present = {
-    lockfile: existsSync9(paths.lockfile),
-    workspace: existsSync9(paths.workspace)
-  };
-  if (!present.lockfile && !present.workspace) return NOTHING_STRIPPED;
-  if (!present.lockfile || !present.workspace) {
-    const missing = present.lockfile ? "workspace" : "lockfile";
-    return {
-      ...NOTHING_STRIPPED,
-      refusal: {
-        detail: "staged without its pnpm counterpart file",
-        file: paths[missing],
-        token: "unparseable"
-      }
-    };
-  }
-  const input2 = {
-    lockfile: readFileSync18(paths.lockfile, "utf8"),
-    member: transform2.member,
-    workspace: readFileSync18(paths.workspace, "utf8")
-  };
-  const stripped = strip(input2);
-  const outcome = stripped.kind === "stripped" ? checkStrippedPair(input2, stripped) ?? stripped : stripped;
-  if (outcome.kind === "noop") return NOTHING_STRIPPED;
-  if (outcome.kind === "refused") {
-    return {
-      ...NOTHING_STRIPPED,
-      refusal: {
-        detail: outcome.detail,
-        file: paths[outcome.file],
-        token: outcome.token
-      }
-    };
-  }
-  atomicWriteFileSync(paths.workspace, outcome.workspace);
-  atomicWriteFileSync(paths.lockfile, outcome.lockfile);
-  return {
-    filesTouched: [transform2.workspace, transform2.lockfile],
-    importersRemoved: outcome.removed.importers.length,
-    packagesRemoved: outcome.removed.packages.length,
-    refusal: null,
-    snapshotsRemoved: outcome.removed.snapshots.length
-  };
 };
 var runLeakChecksForTransform = (transform2, ctx) => {
   const leaks = [];
@@ -27090,7 +27120,7 @@ var renderHumanReport = (report, jsonMode) => {
   return `${out.join("\n")}
 `;
 };
-var resolveAbsolute = (cwd, value) => path19.isAbsolute(value) ? value : path19.join(cwd, value);
+var resolveAbsolute = (cwd, value) => path20.isAbsolute(value) ? value : path20.join(cwd, value);
 var tryVerifyExists = (target) => {
   try {
     statSync5(target);
@@ -27149,7 +27179,7 @@ var run11 = (argv, options = {}) => {
   }
   const cwd = options.cwd ?? process.cwd();
   const stagingDir = resolveAbsolute(cwd, parsed.flags.stagingDir);
-  const configPath = parsed.flags.configPath === void 0 ? path19.join(cwd, DEFAULT_CONFIG_PATH) : resolveAbsolute(cwd, parsed.flags.configPath);
+  const configPath = parsed.flags.configPath === void 0 ? path20.join(cwd, DEFAULT_CONFIG_PATH) : resolveAbsolute(cwd, parsed.flags.configPath);
   if (!tryVerifyExists(stagingDir)) {
     structuredError({
       code: "staging_dir_missing",

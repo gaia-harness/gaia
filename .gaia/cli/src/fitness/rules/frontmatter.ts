@@ -1,69 +1,23 @@
-import {filesOfKinds} from '../context.js';
 import type {RuleContext} from '../context.js';
-import {splitFrontmatter} from '../markdown.js';
-import type {
-  FileKind,
-  ProjectFile,
-  RawFinding,
-  RuleDefinition,
-} from '../types.js';
+import type {RawFinding, RuleDefinition} from '../types.js';
+import {
+  descriptionMaxLength,
+  descriptionNonEmpty,
+  descriptionXmlTag,
+  listingTruncation,
+  nameCharset,
+  nameMaxLength,
+  namePresent,
+  nameReservedWord,
+} from './frontmatter-fields.js';
+import {keyLine, nonEmptyString, parsedFilesOf} from './frontmatter-support.js';
+import type {Parsed} from './frontmatter-support.js';
 
-/** Anthropic's Agent Skills cap on a skill's `name`. */
-const NAME_MAX_CODE_POINTS = 64;
-/** Anthropic's Agent Skills cap on a skill's `description`. */
-const DESCRIPTION_MAX_CODE_POINTS = 1024;
-/** Claude Code cuts a listing entry's description plus `when_to_use` here. */
-const LISTING_MAX_CODE_POINTS = 1536;
-
-const NAME_CHARSET = /^[\da-z]+(?:-[\da-z]+)*$/;
-const RESERVED_WORDS: ReadonlySet<string> = new Set(['anthropic', 'claude']);
-const XML_TAG = /<\/?[A-Z][^>]*>/i;
 const TOP_LEVEL_SCALAR = /^([A-Z_][\w-]*)[\t ]*:[\t ]+(\S.*)$/i;
 
 const SKILL_DIRECTORY = /(?:^|\/)\.claude\/skills\/([^/]+)\/SKILL\.md$/;
 const COMMAND_STEM = /(?:^|\/)\.claude\/commands\/(.+)\.md$/;
 const AGENT_STEM = /(?:^|\/)\.claude\/agents\/(.+)\.md$/;
-
-type Inspection = Omit<RawFinding, 'file'>;
-
-type Parsed = {
-  data: Record<string, unknown>;
-  error: string | undefined;
-  file: ProjectFile;
-  ok: boolean;
-  raw: string;
-};
-
-// eslint-disable-next-line @typescript-eslint/no-misused-spread -- the spread counts code points, which is the unit the Agent Skills limits use
-const codePoints = (text: string): number => [...text].length;
-
-const nonEmptyString = (value: unknown): string | undefined =>
-  typeof value === 'string' && value.trim() !== '' ? value : undefined;
-
-const parsedFilesOf = (
-  context: RuleContext,
-  kinds: readonly FileKind[]
-): readonly Parsed[] =>
-  filesOfKinds(context, kinds).map((file) => {
-    const frontmatter = splitFrontmatter(file.text);
-
-    return {
-      data: frontmatter.data,
-      error: frontmatter.error,
-      file,
-      ok: frontmatter.ok,
-      raw: frontmatter.raw,
-    };
-  });
-
-/** The 1-indexed file line of top-level `key`, else 1. */
-const keyLine = (raw: string, key: string): number => {
-  const index = raw
-    .split('\n')
-    .findIndex((line) => new RegExp(String.raw`^${key}[\t ]*:`).test(line));
-
-  return index === -1 ? 1 : index + 2;
-};
 
 /** Top-level `key: value` lines whose plain value changes meaning in YAML. */
 const hazardsOf = (raw: string): readonly {key: string; line: number}[] =>
@@ -81,19 +35,6 @@ const hazardsOf = (raw: string): readonly {key: string; line: number}[] =>
 
     return hazardous ? [{key, line: index + 2}] : [];
   });
-
-/** Runs `inspect` on every parsed file of `kinds`; a file that did not parse is left to `frontmatter.parse`. */
-const perFile =
-  (
-    kinds: readonly FileKind[],
-    inspect: (parsed: Parsed) => readonly Inspection[]
-  ) =>
-  (context: RuleContext): readonly RawFinding[] =>
-    parsedFilesOf(context, kinds)
-      .filter((parsed) => parsed.ok)
-      .flatMap((parsed) =>
-        inspect(parsed).map((finding) => ({...finding, file: parsed.file.path}))
-      );
 
 const effectiveName = (parsed: Parsed): string | undefined => {
   const declared = nonEmptyString(parsed.data.name)?.trim();
@@ -155,125 +96,6 @@ const hazardCheck = (context: RuleContext): readonly RawFinding[] =>
       remediation: `Wrap the "${key}" value in double quotes.`,
     }))
   );
-
-const namePresent = perFile(['skill', 'agent'], (parsed) =>
-  nonEmptyString(parsed.data.name) === undefined ?
-    [
-      {
-        line: 1,
-        message: 'The "name" field is missing or empty.',
-        remediation: 'Add a "name" field naming the skill or agent.',
-      },
-    ]
-  : []
-);
-
-const nameMaxLength = perFile(['skill', 'agent'], (parsed) => {
-  const name = nonEmptyString(parsed.data.name);
-
-  return name !== undefined && codePoints(name) > NAME_MAX_CODE_POINTS ?
-      [
-        {
-          line: keyLine(parsed.raw, 'name'),
-          message: `The name is ${codePoints(name)} characters; the limit is ${NAME_MAX_CODE_POINTS}.`,
-          remediation: `Shorten the name to ${NAME_MAX_CODE_POINTS} characters or fewer.`,
-        },
-      ]
-    : [];
-});
-
-const nameCharset = perFile(['skill', 'agent'], (parsed) => {
-  const name = nonEmptyString(parsed.data.name);
-
-  return name !== undefined && !NAME_CHARSET.test(name) ?
-      [
-        {
-          line: keyLine(parsed.raw, 'name'),
-          message:
-            'The name must be lowercase letters and digits in hyphen-separated groups.',
-          remediation:
-            'Rename it with only a-z, 0-9 and single hyphens, with no leading or trailing hyphen.',
-        },
-      ]
-    : [];
-});
-
-const nameReservedWord = perFile(['skill', 'agent'], (parsed) => {
-  const name = nonEmptyString(parsed.data.name);
-  const reserved = name?.split('-').find((token) => RESERVED_WORDS.has(token));
-
-  return reserved === undefined ?
-      []
-    : [
-        {
-          line: keyLine(parsed.raw, 'name'),
-          message: `The name holds the reserved word "${reserved}".`,
-          remediation: 'Remove the reserved word from the name.',
-        },
-      ];
-});
-
-const descriptionNonEmpty = perFile(['skill', 'command', 'agent'], (parsed) =>
-  nonEmptyString(parsed.data.description) === undefined ?
-    [
-      {
-        line: keyLine(parsed.raw, 'description'),
-        message: 'The "description" field is missing, not text, or empty.',
-        remediation:
-          'Add a description saying what the file does and when to use it.',
-      },
-    ]
-  : []
-);
-
-const descriptionMaxLength = perFile(['skill', 'command'], (parsed) => {
-  const description = nonEmptyString(parsed.data.description);
-
-  return (
-      description !== undefined &&
-        codePoints(description) > DESCRIPTION_MAX_CODE_POINTS
-    ) ?
-      [
-        {
-          line: keyLine(parsed.raw, 'description'),
-          message: `The description is ${codePoints(description)} characters; the limit is ${DESCRIPTION_MAX_CODE_POINTS}.`,
-          remediation: `Shorten the description to ${DESCRIPTION_MAX_CODE_POINTS} characters or fewer.`,
-        },
-      ]
-    : [];
-});
-
-const listingTruncation = perFile(['skill', 'command'], (parsed) => {
-  const description = nonEmptyString(parsed.data.description) ?? '';
-  const whenToUse = nonEmptyString(parsed.data.when_to_use) ?? '';
-  const total = codePoints(description) + codePoints(whenToUse);
-
-  return total > LISTING_MAX_CODE_POINTS ?
-      [
-        {
-          line: keyLine(parsed.raw, 'description'),
-          message: `The description plus when_to_use is ${total} characters; the session listing cuts it at ${LISTING_MAX_CODE_POINTS}.`,
-          remediation: `Trim the description and when_to_use to ${LISTING_MAX_CODE_POINTS} characters together, keeping the trigger words first.`,
-        },
-      ]
-    : [];
-});
-
-const descriptionXmlTag = perFile(['skill', 'command', 'agent'], (parsed) => {
-  const description = nonEmptyString(parsed.data.description);
-  const outsideCode = description?.replaceAll(/(`+)[\s\S]*?\1/g, '');
-
-  return outsideCode !== undefined && XML_TAG.test(outsideCode) ?
-      [
-        {
-          line: keyLine(parsed.raw, 'description'),
-          message: 'The description holds an XML tag.',
-          remediation:
-            'Remove the tag, or put it in backticks if it must be shown.',
-        },
-      ]
-    : [];
-});
 
 export const FRONTMATTER_RULES: readonly RuleDefinition[] = [
   {

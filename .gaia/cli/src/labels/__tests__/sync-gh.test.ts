@@ -15,7 +15,7 @@ import {LABEL_FEATURES} from '../../schemas/labels.js';
 import {resolveRepoRootFromImportMeta} from '../../util/repo-root-fixture.js';
 import type {ProcessResult} from '../../util/run-process.js';
 import {runGh} from '../../util/run-process.js';
-import type {DegradeSource, SyncReport} from '../sync.js';
+import type {DegradeSource, SyncReport} from '../sync-types.js';
 import {DEGRADED_LINE, run} from '../sync.js';
 
 vi.mock('../../util/run-process.js', () => ({runGh: vi.fn()}));

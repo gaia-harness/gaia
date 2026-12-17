@@ -2,13 +2,16 @@ import {describe, expect, test} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {findMemberOnlyLeftovers} from './pnpm-member-strip-check.js';
+import type {
+  PnpmMemberStripOutcome,
+  PrunePolicy,
+} from './pnpm-member-strip-types.js';
 import {
   checkStrippedPair,
-  findMemberOnlyLeftovers,
   stripPnpmMember,
   stripPnpmMemberUnchecked,
 } from './pnpm-member-strip.js';
-import type {PnpmMemberStripOutcome, PrunePolicy} from './pnpm-member-strip.js';
 
 const MEMBER = '.gaia/cli';
 const FIXTURE_ROOT = path.resolve(

@@ -11,7 +11,7 @@
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {isSnakeCaseLayer} from './layer.js';
-import {deriveNames} from './service.js';
+import {deriveNames} from './service-names.js';
 
 export const DATA_VARIANTS = ['server', 'client', 'query'] as const;
 
