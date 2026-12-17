@@ -7,8 +7,8 @@
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleLeftovers} from './leftover-settle.js';
+import type {Flow} from './run-repair.js';
 import {ciPath, proseCheck, reviewOnce} from './run.js';
-import type {Flow} from './run.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 

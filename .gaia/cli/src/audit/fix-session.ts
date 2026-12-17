@@ -7,20 +7,9 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {continueFixer} from './fix-fixer.js';
 import type {Writer} from './fix-writer.js';
-import {runBoundedAsync} from './gate.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, timeStage} from './state.js';
 import {git, isRecord, stringOrEmpty} from './step-helpers.js';
-
-/** The verifier's kinds that mean a test or an assertion was lost. */
-const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
-
-const lostTestNotes = {
-  'assertion-removed': 'it removed a test assertion',
-  'test-deleted': 'it deleted a test',
-} satisfies Record<(typeof lostTestKinds)[number], string>;
 
 export type FixerEntry = {
   changedPaths: string[];
@@ -86,8 +75,6 @@ export type FixSession = {
 };
 
 export type SecurityBehavior = {behavior: string; kind: string};
-
-const VERIFIER_TIMEOUT_SECONDS = 600;
 
 /** The tracked files that differ from HEAD; undefined when git cannot list them. */
 export const listTrackedChanges = (
@@ -297,141 +284,5 @@ export const declaredPaths = (session: FixSession): string[] => {
       session.context.effects.readFile(
         path.join(session.context.root, file)
       ) !== undefined
-  );
-};
-
-/**
- * Runs the pinned verifier's check on the fixer's latest result. A refusal
- * that lost a test or an assertion is recorded for the comment.
- */
-const verify = async (
-  session: FixSession,
-  extraDeclared: readonly string[]
-): Promise<{errors: string[]; isPassing: boolean}> => {
-  const raw = readJson(session, session.resultFile);
-
-  if (!isRecord(raw)) {
-    return {
-      errors: ['missing-result: the fixer wrote no result file'],
-      isPassing: false,
-    };
-  }
-
-  session.context.effects.writeFile(
-    session.resultFile,
-    `${JSON.stringify({...raw, attempt: session.attempts, round: session.round})}\n`
-  );
-
-  const out = path.join(session.folder, `verifier-${session.attempts}.json`);
-  const args = [
-    session.verifierScript,
-    'check',
-    '--root',
-    session.context.root,
-    '--round',
-    String(session.round),
-    '--attempt',
-    String(session.attempts),
-    '--dispositions',
-    session.dispositionsFile,
-    '--dispositions-sha',
-    session.dispositionsSha,
-    '--baseline',
-    session.baselineFile,
-    '--baseline-sha',
-    session.baselineSha,
-    '--result',
-    session.resultFile,
-    '--out',
-    out,
-  ];
-
-  if (extraDeclared.length > 0) {
-    const extraFile = path.join(
-      session.folder,
-      `extra-${session.attempts}.paths`
-    );
-
-    session.context.effects.writeFile(
-      extraFile,
-      `${extraDeclared.join('\n')}\n`
-    );
-    args.push('--extra-declared', extraFile);
-  }
-
-  const check = await timeStage(session.context, 'Fix verifier', async () =>
-    runBoundedAsync(session.context, VERIFIER_TIMEOUT_SECONDS, [
-      'bash',
-      ...args,
-    ])
-  );
-  const report = readJson(session, out);
-  const errors = (
-    isRecord(report) && Array.isArray(report.errors) ?
-      report.errors
-    : [])
-    .filter(isRecord)
-    .map(
-      (error) => `${stringOrEmpty(error.kind)}: ${stringOrEmpty(error.detail)}`
-    );
-
-  if (check.exitCode !== 0 && errors.length === 0) {
-    errors.push(
-      `verifier exit ${check.exitCode}: ${check.stderr.trim().slice(-300)}`
-    );
-  }
-
-  // The detail names the test, which can be a diverted finding's. The retry
-  // can pass, so the note says an attempt was refused, not the round.
-  for (const kind of lostTestKinds) {
-    const note = `A fix attempt in round ${session.round} was refused: ${lostTestNotes[kind]}.`;
-
-    if (
-      errors.some((error) => error.startsWith(`${kind}:`)) &&
-      !session.context.state.tests.includes(note)
-    ) {
-      session.context.state.tests.push(note);
-    }
-  }
-
-  logEvent(session.context, {
-    attempt: session.attempts,
-    errors: errors.slice(0, 5).join(' | '),
-    isPassing: check.exitCode === 0,
-    kind: 'verify',
-    round: session.round,
-  });
-
-  return {errors, isPassing: check.exitCode === 0};
-};
-
-/**
- * Verifies, giving the fixer its one verifier continuation per fix on a
- * refusal, with `dropped` naming any fixes a drop reverted; a refusal past it
- * abandons the fix.
- */
-export const verifyWithRetry = async (
-  session: FixSession,
-  extraDeclared: readonly string[],
-  dropped = ''
-): Promise<void> => {
-  let verdict = await verify(session, extraDeclared);
-
-  if (verdict.isPassing) return;
-
-  if (!session.hasUsedVerifierRetry) {
-    session.hasUsedVerifierRetry = true;
-    await continueFixer(session, 'fixer-verifier', {
-      DROPPED: dropped,
-      ERRORS: verdict.errors.join('\n'),
-    });
-    verdict = await verify(session, extraDeclared);
-
-    if (verdict.isPassing) return;
-  }
-
-  throw new FixAbandoned(
-    `verifier: ${verdict.errors.slice(0, 3).join('; ')}`,
-    'the fix verifier refused it'
   );
 };

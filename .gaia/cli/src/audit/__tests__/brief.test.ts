@@ -1,10 +1,6 @@
 import {describe, expect, test} from 'vitest';
-import {
-  buildBrief,
-  NO_REQUIREMENTS_LINE,
-  readCaptureRows,
-  stripGaiaSpans,
-} from '../brief.js';
+import {readCaptureRows, stripGaiaSpans} from '../brief-sources.js';
+import {buildBrief, NO_REQUIREMENTS_LINE} from '../brief.js';
 import type {CaptureRow} from '../distiller-input.js';
 import {capRows} from '../distiller-input.js';
 import {AuditStop} from '../model.js';
