@@ -29982,9 +29982,9 @@ var adoptCarried = (context, entry, tracked2) => {
     ...prior.sibling === true ? { isSibling: true } : {},
     ...prior.line === void 0 ? {} : { line: prior.line },
     notes: carriedNotes(kept, "an earlier run"),
-    // Only the full loop reads authorship, so another flow leaves the line
-    // unanchored.
-    ...prior.raised_at === void 0 || context.loop === void 0 ? {} : { raisedAt: prior.raised_at },
+    // Every flow reads authorship at settleLeftovers, and the recorded line
+    // only names the right text at the head that raised it.
+    ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
     // A settled outcome stays, and a finding parked unfixed stays open: only a
     // fixed one reopens as a fix that did not hold.
     outcome: prior.outcome ?? "open",
@@ -53178,14 +53178,14 @@ var emptyAttributionCache = () => ({
   high_water_merged_at: null,
   prs: {},
   resolutions: {},
-  schema: "v5"
+  schema: "v6"
 });
 var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isValidResidueKey = (value) => isRecord3(value) && typeof value.class === "string" && typeof value.line === "number" && typeof value.path === "string";
 var isValidAttributedEntry = (value) => isRecord3(value) && typeof value.disposition === "string" && typeof value.failure_mode === "string" && typeof value.raw_key === "string" && isValidResidueKey(value.key);
 var isValidResolution = (value) => isRecord3(value) && typeof value.resolution === "string" && typeof value.resolved_line_text === "string";
 var isValidPrEntry = (value) => isRecord3(value) && typeof value.headRefOid === "string" && typeof value.mergedAt === "string" && isRecord3(value.attribution) && Array.isArray(value.attribution.entries) && value.attribution.entries.every(isValidAttributedEntry) && Array.isArray(value.attribution.keyless) && Array.isArray(value.attribution.malformed) && value.attribution.malformed.every(isRecord3);
-var isValidCache = (value) => isRecord3(value) && value.schema === "v5" && (value.high_water_merged_at === null || typeof value.high_water_merged_at === "string") && isRecord3(value.prs) && isRecord3(value.resolutions) && Object.values(value.prs).every(isValidPrEntry) && Object.values(value.resolutions).every(isValidResolution);
+var isValidCache = (value) => isRecord3(value) && value.schema === "v6" && (value.high_water_merged_at === null || typeof value.high_water_merged_at === "string") && isRecord3(value.prs) && isRecord3(value.resolutions) && Object.values(value.prs).every(isValidPrEntry) && Object.values(value.resolutions).every(isValidResolution);
 var attributionCachePath = (repoRoot) => path120.join(repoRoot, ...CACHE_DIR_SEGMENTS, ATTRIBUTION_CACHE_FILE);
 var readAttributionCache = (repoRoot) => {
   try {
