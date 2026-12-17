@@ -98,6 +98,28 @@ export const parkedLeftovers = (
 ): NonNullable<AuditRecord['leftovers']> =>
   parkedRecord(context)?.leftovers ?? [];
 
+/**
+ * Puts the leftovers an earlier run recorded back into `state`, less one this
+ * run raised itself: no stage of the rerun reliably raises them again.
+ */
+export const restoreLeftovers = (
+  {leftovers}: Pick<FlowContext['state'], 'leftovers'>,
+  recorded: NonNullable<AuditRecord['leftovers']>
+): void => {
+  leftovers.push(
+    ...recorded.filter(
+      (entry) =>
+        !leftovers.some(
+          (own) =>
+            own.class === entry.class &&
+            own.path === entry.path &&
+            own.line === entry.line &&
+            own.summary === entry.summary
+        )
+    )
+  );
+};
+
 /** The route the parked run at this head took, when its record says. */
 export const parkedRoute = (
   context: ParkedContext

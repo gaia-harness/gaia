@@ -205,6 +205,25 @@ test('a carried recorded finding a review re-reports keeps its requirement quest
   expect(raised.state.findings[0]?.question).toBeUndefined();
 });
 
+test.each(['open', 'fixed'] as const)(
+  'a carried %s finding a review re-reports goes back to work without its settled requirement question',
+  (outcome) => {
+    const context = carrying(outcome, {
+      prior: {
+        question: 'may old records be dropped?',
+        severity: 'Major',
+        unsettled: 'no question was recorded',
+      },
+    });
+
+    addFindings(context, 'review', [{...RE_REPORT, severity: 'Major'}]);
+
+    expect(context.state.findings[0]).toMatchObject({outcome: 'open'});
+    expect(context.state.findings[0]?.question).toBeUndefined();
+    expect(context.state.findings[0]?.unsettled).toBeUndefined();
+  }
+);
+
 const DISPUTE = 'dispute: too costly; brief: BRIEF-SILENT';
 
 test('a finding recorded on an unsettled dispute keeps its missing question when carried, until a raise reopens it', () => {

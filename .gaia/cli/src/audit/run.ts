@@ -32,7 +32,10 @@ import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import {
   dropReRaised,
   foldTriedMinors,
+  parkedDescriptionFindings,
+  parkedLeftovers,
   parkedStanding,
+  restoreLeftovers,
 } from './parked-minors.js';
 import {proseBudget} from './prose-check.js';
 import {
@@ -329,8 +332,23 @@ export const runStagesAfterAcceptedPark = async (
   const carried = parkedStanding(context);
 
   context.state.findings.push(...carried);
-  await prReviewPath(flow, carried);
-  await finishFlow(flow);
+
+  try {
+    await prReviewPath(flow, carried);
+    await finishFlow(flow);
+  } finally {
+    // No stage reliably raises the parked run's other leftovers or its
+    // description findings again, so they come from its record, less one this
+    // run raised itself. A stopped run's record feeds the next run too.
+    const {state} = context;
+
+    restoreLeftovers(state, parkedLeftovers(context));
+    state.findings.push(
+      ...parkedDescriptionFindings(context).filter(
+        (kept) => !state.findings.some(({id}) => id === kept.id)
+      )
+    );
+  }
 };
 
 /** The specialist route after its first review: the challengers, the bounded fix and the PR review. */

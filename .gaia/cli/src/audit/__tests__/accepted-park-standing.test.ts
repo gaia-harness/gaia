@@ -6,7 +6,7 @@ import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
 import {parkedStanding} from '../parked-minors.js';
-import type {RecordFinding} from '../record.js';
+import type {AuditRecord, RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
 import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
@@ -51,10 +51,12 @@ const rerun = async (
   findings: readonly RecordFinding[],
   {
     isUnattendedAutonomy = false,
+    leftovers = [],
     prReview = [],
     ...overrides
   }: Partial<FlowSteps> & {
     isUnattendedAutonomy?: boolean;
+    leftovers?: NonNullable<AuditRecord['leftovers']>;
     prReview?: Finding[];
   } = {}
 ): Promise<{context: FlowContext; fixed: string[]}> => {
@@ -80,6 +82,7 @@ const rerun = async (
       driver: '/main/.gaia/cli/gaia',
       findings,
       head: HEAD,
+      leftovers,
       pr: 12,
       reason: 'the judge parked review#1',
       route: 'specialist',
@@ -159,6 +162,40 @@ describe('the rerun after a cut-short park’s accepts', () => {
     expect(fixed).toEqual(['review#3']);
     expect(comment(context)).toContain('a declined nit');
     expect(comment(context)).not.toContain('a recorded nit');
+  });
+
+  test('keeps the parked record’s other leftovers and its PR body finding, less one this run raises itself', async () => {
+    const worthiness = {
+      class: 'worthiness/fix',
+      line: 0,
+      path: '-',
+      summary: 'a worthiness leftover',
+    };
+    const {context} = await rerun(
+      [
+        {
+          ...STANDING,
+          file: 'PR body',
+          id: 'pr-body#1',
+          line: undefined,
+          summary: 'a description nit',
+        },
+      ],
+      {leftovers: [worthiness]}
+    );
+
+    expect(context.state.leftovers).toEqual([worthiness]);
+    expect(context.state.findings.map(({id}) => id)).toEqual(['pr-body#1']);
+    expect(comment(context)).toContain('a description nit');
+
+    const {context: reRaised} = await rerun([], {
+      leftovers: [worthiness],
+      runWorthiness: async ({state}) => {
+        state.leftovers.push(worthiness);
+      },
+    });
+
+    expect(reRaised.state.leftovers).toEqual([worthiness]);
   });
 
   test('lists one the PR review raises again once', async () => {

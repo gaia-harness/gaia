@@ -30070,7 +30070,7 @@ var carriedDeferral = ({
   }
 };
 var keptForFix = (context, finding, prior) => readsEarlierNotes(context, finding) ? prior : {};
-var keptQuestion = ({ outcome, question, unsettled }, finding) => finding.outcome === outcome ? {
+var keptQuestion = ({ outcome, question, unsettled }, finding) => finding.outcome === outcome && outcome !== "open" && outcome !== "fixed" ? {
   ...question === void 0 ? {} : { question },
   ...unsettled === void 0 ? {} : { unsettled }
 } : {};
@@ -30153,6 +30153,8 @@ var absorbReReport = (context, entry, tracked2) => {
   if (original.outcome === "fixed") {
     original.outcome = "open";
     original.notes.push("re-reported after its fix");
+    delete original.question;
+    delete original.unsettled;
   }
   if (originalNamed === "" && named !== "" && !isFlagged(original)) {
     takeFile(original, file2, trackedFile);
@@ -37022,6 +37024,15 @@ var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => 
   };
 };
 var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
+var restoreLeftovers = ({ leftovers }, recorded) => {
+  leftovers.push(
+    ...recorded.filter(
+      (entry) => !leftovers.some(
+        (own2) => own2.class === entry.class && own2.path === entry.path && own2.line === entry.line && own2.summary === entry.summary
+      )
+    )
+  );
+};
 var parkedRoute = (context) => parkedRecord(context)?.route;
 var parkedDescriptionFindings = (context) => (parkedRecord(context)?.findings ?? []).filter(
   (prior) => prior.id !== void 0 && prior.file === PR_BODY_FILE
@@ -37488,8 +37499,18 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
   logEvent(context, { kind: "route", route: "specialist" });
   const carried = parkedStanding(context);
   context.state.findings.push(...carried);
-  await prReviewPath(flow, carried);
-  await finishFlow(flow);
+  try {
+    await prReviewPath(flow, carried);
+    await finishFlow(flow);
+  } finally {
+    const { state } = context;
+    restoreLeftovers(state, parkedLeftovers(context));
+    state.findings.push(
+      ...parkedDescriptionFindings(context).filter(
+        (kept) => !state.findings.some(({ id }) => id === kept.id)
+      )
+    );
+  }
 };
 var specialistRounds = async (flow, findings) => {
   const { context } = flow;
@@ -37889,15 +37910,6 @@ var settleStandingPriors = (context, priors) => {
     { accepts, isAuthored: authoredLines(context) }
   );
 };
-var restoreLeftovers = ({ state }, recorded) => {
-  state.leftovers.push(
-    ...recorded.filter(
-      (entry) => !state.leftovers.some(
-        (own2) => own2.class === entry.class && own2.path === entry.path && own2.line === entry.line && own2.summary === entry.summary
-      )
-    )
-  );
-};
 var runProseTier = async (context, steps = flowSteps) => {
   const plan = context.state.tier;
   if (plan?.tier !== "prose") throw new Error("the plan is not the prose tier");
@@ -37913,7 +37925,7 @@ var runProseTier = async (context, steps = flowSteps) => {
     settleLeftovers(context);
     settleStandingPriors(context, plan.priorFindings);
   } finally {
-    restoreLeftovers(context, plan.leftovers ?? []);
+    restoreLeftovers(context.state, plan.leftovers ?? []);
   }
 };
 

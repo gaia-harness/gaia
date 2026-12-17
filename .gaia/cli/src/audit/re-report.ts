@@ -140,14 +140,14 @@ const keptForFix = (
 
 /**
  * The question a carried finding keeps, or the driver's line for a missing one:
- * one reopened for another fix is settled afresh, so only one that keeps its
- * outcome keeps it.
+ * one that goes back to the challenger or a fix (`open`, `fixed`) is settled
+ * afresh, so only one that keeps a settled outcome keeps it.
  */
 export const keptQuestion = (
   {outcome, question, unsettled}: RecordFinding,
   finding: Pick<Finding, 'outcome'>
 ): Pick<Finding, 'question' | 'unsettled'> =>
-  finding.outcome === outcome ?
+  finding.outcome === outcome && outcome !== 'open' && outcome !== 'fixed' ?
     {
       ...(question === undefined ? {} : {question}),
       ...(unsettled === undefined ? {} : {unsettled}),
@@ -314,6 +314,8 @@ export const absorbReReport = (
   if (original.outcome === 'fixed') {
     original.outcome = 'open';
     original.notes.push('re-reported after its fix');
+    delete original.question;
+    delete original.unsettled;
   }
 
   // A fileless security finding covers every file; naming one would narrow it.

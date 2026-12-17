@@ -10,14 +10,13 @@ import {authoredLines} from './authored-lines.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleCarriedLeftovers, settleLeftovers} from './leftover-settle.js';
-import {standingPriorFindings} from './parked-minors.js';
+import {restoreLeftovers, standingPriorFindings} from './parked-minors.js';
 import type {RecordFinding} from './record.js';
 import type {Flow} from './run-repair.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {ciPath, proseCheck, reviewOnce} from './run.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import type {NarrowPlan} from './tier.js';
 
 // No code review ran, so what the earlier run left in the code still stands
 // and keeps its row. The record carries it forward and the comment counts it
@@ -49,26 +48,6 @@ const settleStandingPriors = (
   );
 };
 
-// No worthiness pass runs to raise the earlier run's own leftovers again, so
-// they come from its record, less one this run raised itself.
-const restoreLeftovers = (
-  {state}: FlowContext,
-  recorded: NonNullable<NarrowPlan['leftovers']>
-): void => {
-  state.leftovers.push(
-    ...recorded.filter(
-      (entry) =>
-        !state.leftovers.some(
-          (own) =>
-            own.class === entry.class &&
-            own.path === entry.path &&
-            own.line === entry.line &&
-            own.summary === entry.summary
-        )
-    )
-  );
-};
-
 /** Runs the prose tier the plan chose; returns on clean and throws to stop. */
 export const runProseTier = async (
   context: FlowContext,
@@ -92,7 +71,9 @@ export const runProseTier = async (
     settleLeftovers(context);
     settleStandingPriors(context, plan.priorFindings);
   } finally {
-    // A stopped run's record feeds the next run, so it keeps them too.
-    restoreLeftovers(context, plan.leftovers ?? []);
+    // No worthiness pass runs to raise the earlier run's own leftovers again,
+    // so they come from its record. A stopped run's record feeds the next run,
+    // so it keeps them too.
+    restoreLeftovers(context.state, plan.leftovers ?? []);
   }
 };
