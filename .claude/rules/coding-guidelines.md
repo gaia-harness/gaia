@@ -26,7 +26,7 @@ Smaller code never justifies cutting trust-boundary validation, error handling t
 
 ## 2. Surgical Changes
 
-Keep to the change: no unrelated refactors. What your change makes wrong is part of the change: a caller of a contract you changed, a doc or test that describes it, and the twin of an idiom you changed in the code your change serves (a fast path beside the full path it shortcuts). Find them by meaning, searching for the idiom and not only the literal you edited. The same defect in unrelated code is tech debt, as for callers above.
+Keep to the change: no unrelated refactors. What your change makes wrong is part of the change: a caller of a contract you changed, a doc or test that describes it, and the other copy of an idiom you changed. Find them by meaning, searching for the idiom and not only the literal you edited. A defect your change neither created nor exposed, in code it does not touch, is tech debt, as for callers above.
 
 ## 3. Test What Matters
 
