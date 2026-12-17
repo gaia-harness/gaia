@@ -343,6 +343,39 @@ describe('computeCandidates, counts, ordering, and cursor', () => {
     expect(result).toMatchObject(expected);
   });
 
+  test.each<{
+    ageDays: number;
+    disposition: 'accept' | 'defer';
+    isAged: boolean;
+  }>([
+    {ageDays: 0, disposition: 'defer', isAged: true},
+    {ageDays: 0, disposition: 'accept', isAged: false},
+    {ageDays: 29, disposition: 'accept', isAged: false},
+    {ageDays: 30, disposition: 'accept', isAged: true},
+  ])(
+    'a $disposition candidate merged $ageDays days ago counts as aged: $isAged',
+    ({ageDays, disposition, isAged}) => {
+      const now = new Date('2026-03-01T00:00:00Z');
+      const result = computeCandidates({
+        ...baseArgs,
+        now,
+        prs: [
+          pr({
+            entries: [entry({disposition})],
+            mergedAt: new Date(
+              now.getTime() - ageDays * 24 * 60 * 60 * 1000
+            ).toISOString(),
+          }),
+        ],
+      });
+
+      expect(result).toMatchObject({
+        aged_candidate_count: isAged ? 1 : 0,
+        remaining_count: 1,
+      });
+    }
+  );
+
   test('every emitted candidate carries a cursor_token that round-trips to its own coordinate', () => {
     const prs = [
       pr({

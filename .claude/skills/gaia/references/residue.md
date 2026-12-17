@@ -1,6 +1,6 @@
 # /gaia-residue
 
-A triage drain over the keyed audit residue recorded under the canonical headings in merged pull requests. It never fixes anything and never edits a file a residual cites; fixing is `/gaia-debt`'s job.
+A triage drain over the keyed audit residue of merged pull requests: the keyed rows of the audit's summary comment, and the canonical headings of a body written before it. It never fixes anything and never edits a file a residual cites; fixing is `/gaia-debt`'s job.
 
 Contents: Execution model, READ FIRST; Naming disambiguation; Invocation; Fetch the live candidate list; Bounding the run; Present each candidate; The three arms; Record; Sweep batch by batch; Resume after /clear; Refresh the statusline nudge (end of run); Publish approved changes (end of run); Cost record (run end); Guardrails.
 
@@ -41,7 +41,7 @@ Bind to the top-level fields it prints: `gh_ok`, `count_approximate`, `candidate
 
 - `total_keyed_count` is every keyed unit attributed, before any suppression. The corpus size. It never shrinks as the drain proceeds.
 - `remaining_count` is the suppression survivors, before the cursor skip and before the cap. What is still open.
-- `aged_candidate_count` is the subset of `remaining_count` whose age crosses the nudge's threshold. The nudge's numerator.
+- `aged_candidate_count` is the subset of `remaining_count` that is due: every `defer` candidate from its merge, and every other one once its age crosses the nudge's threshold. The nudge's numerator. A `Kept by decision` row in a summary comment carries no key, so it is never a candidate.
 - `candidate_count` is this tally's emitted batch, after the cursor skip and the cap.
 
 `count_approximate: true` means the counts came from a mode that performed no line resolution, so a dismissal whose recorded line content no longer matches the current one may still be suppressed. The interactive run never sets it.

@@ -69,14 +69,16 @@ test('a park block quoting a finding leaves it out of the unfixed list', () => {
   expect(text).not.toContain('### Unfixed');
 });
 
-test('a specialist park puts what a person can do right under the cost fold', () => {
+test('a specialist park puts what a person can do right under its reason', () => {
   const text = renderComment(
     {...parked, route: 'specialist', rulings: ['Second look on F1: stands.']},
     block,
     numberStopping([stopping])
   );
 
-  expect(text).toContain('\n</details>\n\nIt found a problem');
+  expect(text).toContain(
+    'Parked because a confirmed Major was left open.\n\nIt found a problem'
+  );
   expect(text.indexOf('**What you can do**')).toBeLessThan(
     text.indexOf('<details><summary>Challenger rulings and oracles</summary>')
   );
@@ -121,7 +123,10 @@ test('a clean run republished as parked lists each accepted residual once', () =
   );
 
   expect(text).not.toContain('### Unfixed');
-  expect(text).toContain('## Accepted residuals (recorded, not fixed)');
+  expect(text.match(/Tidy it\./g)).toHaveLength(1);
+  expect(text).toContain(
+    '- `src/a.ts:4` Tidy it. Would need another audit run <!-- gaia-debt-key: v1 class=audit-polish path=src/a.ts line=4 -->'
+  );
 });
 
 test('a numbered finding no challenger ruled on carries the mark into the stopping entry and the park block', () => {

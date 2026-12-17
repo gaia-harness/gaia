@@ -1,5 +1,6 @@
 /** Text helpers the audit comment's sections share. */
 import type {AuditSummary} from './comment.js';
+import type {Finding} from './state.js';
 import {isSpecialistRoute} from './state.js';
 
 const SECONDS_PER_HOUR = 3600;
@@ -39,6 +40,15 @@ export const cell = (text: string): string =>
     .trim();
 
 /** Text safe inside one list item: no pipe escape, which a code span would show. */
+/**
+ * A finding's `path:line` as the comment's rows show it; a finding with no
+ * file or line reads `-:0`, as its leftover row does.
+ */
+export const rowLocation = ({
+  file,
+  line,
+}: Pick<Finding, 'file' | 'line'>): string => `${file || '-'}:${line ?? 0}`;
+
 export const listText = (text: string): string =>
   defuseMarkup(text).replaceAll(/\s+/g, ' ').trim();
 

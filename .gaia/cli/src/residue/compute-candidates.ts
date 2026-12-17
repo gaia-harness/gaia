@@ -103,6 +103,12 @@ type ResolveCached = (candidate: ResolveCandidate) => ResolvedCandidate;
 const ageDays = (mergedAt: string, now: Date): number =>
   Math.floor((now.getTime() - Date.parse(mergedAt)) / DAY_MS);
 
+// A deferred finding is tracked work, due once its pull request merges; an
+// accepted residual waits AGE_THRESHOLD_DAYS first.
+const isDue = (candidate: OpenCandidate, now: Date): boolean =>
+  candidate.disposition === 'defer' ||
+  ageDays(candidate.mergedAt, now) >= AGE_THRESHOLD_DAYS;
+
 // Steps 1-2: attribution and key validation already happened upstream
 // (`attribution.ts` splits a body into `entries` and `malformed`); this just
 // flattens both across the window, tagging `malformed` with its
@@ -302,8 +308,8 @@ export const computeCandidates = (
   // Step 5: counts over the full post-suppression population, before the
   // cursor skip and before the cap.
   const remainingCount = open.length;
-  const agedCandidateCount = open.filter(
-    (candidate) => ageDays(candidate.mergedAt, args.now) >= AGE_THRESHOLD_DAYS
+  const agedCandidateCount = open.filter((candidate) =>
+    isDue(candidate, args.now)
   ).length;
 
   const ordered = orderCandidates(open);

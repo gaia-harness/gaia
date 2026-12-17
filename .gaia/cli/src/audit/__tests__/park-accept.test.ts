@@ -1056,11 +1056,12 @@ describe('accepts', () => {
     const comment = cleared.files.get(`${FOLDER}/pr-comment.md`) ?? '';
 
     expect(comment).toContain(
-      'Accepted by a person as by design: `src/a.ts:3` the reader dereferences a null id. Reason: reason 2'
+      '- **Major** `src/a.ts:3` the reader dereferences a null id. Kept by decision\n'
     );
     expect(comment).toContain(
-      'Accepted by a person as by design: a security finding (recorded locally, not shown).'
+      'Kept by decision: a security finding (recorded locally, not shown).'
     );
+    expect(comment).not.toContain('Run /gaia-residue');
     expect(comment).not.toContain('reason 1');
   });
 

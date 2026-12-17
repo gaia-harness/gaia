@@ -889,7 +889,7 @@ describe('runAudit', () => {
     }
   );
 
-  test("the comment's Time column sums to the run's own wall time across timed stages", async () => {
+  test("the comment's time beside the verdict is the run's own wall time across timed stages", async () => {
     const effects = passingEffects();
 
     const flow: AuditFlow = async (session) => {
@@ -919,12 +919,8 @@ describe('runAudit', () => {
       [...effects.files].find(([file]) =>
         file.endsWith('pr-comment.md')
       )?.[1] ?? '';
-    const times = comment
-      .split('\n')
-      .filter((line) => line.includes('| - | $0.00 |'))
-      .map((line) => line.split('|', 5)[4]?.trim() ?? '');
 
-    expect(times).toEqual(['1m00s', '0m30s', '2m00s', '0m10s']);
+    expect(comment).toContain('## GAIA audit: clean ($0.00, 3m40s)');
     expect(comment).toContain('wall_seconds=220 ');
   });
 

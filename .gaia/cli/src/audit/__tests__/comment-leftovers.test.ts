@@ -61,55 +61,48 @@ describe('leftovers round trip', () => {
     expect(extractLeftovers([{body: renderLeftovers([])}])).toBe('');
   });
 
-  test('a folded row reads back with its whole summary as the failure mode', () => {
-    const result = attributeBody(
+  const readBack = (summaryText: string, impact?: string): string[] =>
+    attributeBody(
       residueText('Body.', [
         {
           authorAssociation: 'OWNER',
           body: `${SUMMARY_MARKER}\n${renderLeftovers([
             {
               class: 'audit-recorded',
+              ...(impact === undefined ? {} : {impact}),
               line: 2,
               path: 'src/c.ts',
               question: 'which wins',
               severity: 'Minor',
-              summary: 'First part. Second part with `a.b` code.',
+              summary: summaryText,
             },
           ])}`,
         },
       ])
-    );
+    ).entries.map(({failure_mode}) => failure_mode);
 
+  test('a row reads back as what is wrong, its impact and its fix, without its location or tag', () => {
     expect(
-      result.entries.map(({failure_mode, raw_key}) => [raw_key, failure_mode])
+      readBack(
+        'First part. Second part with `a.b` code. Fix: guard `a.b`.',
+        'A caller crashes.'
+      )
     ).toEqual([
-      [
-        'v1 class=audit-recorded path=src/c.ts line=2',
-        'First part. Second part with `a.b` code.',
-      ],
+      'First part. Unsettled: which wins. Impact: A caller crashes. Suggested fix: guard `a.b`.',
     ]);
   });
 
   test.each([
-    'One sentence only.',
-    'Renders raw HTML. A `</details>` in input closes the panel early.',
-  ])('the summary %j reads back whole as the failure mode', (text) => {
-    const result = attributeBody(
-      renderLeftovers([
-        {
-          class: 'audit-recorded',
-          line: 2,
-          path: 'src/c.ts',
-          question: 'which wins',
-          severity: 'Minor',
-          summary: text,
-        },
-      ])
-    );
-
-    expect(result.entries.map(({failure_mode}) => failure_mode)).toEqual([
-      text.replace('</details>', '< /details>'),
-    ]);
+    [
+      'One sentence only.',
+      'One sentence only. Unsettled: which wins. Impact: not given by the review Suggested fix: not given by the review',
+    ],
+    [
+      'Renders raw HTML. A `</details>` in input closes the panel early.',
+      'Renders raw HTML. Unsettled: which wins. Impact: A `< /details>` in input closes the panel early. Suggested fix: not given by the review',
+    ],
+  ])('the summary %j reads back whole', (text, failureMode) => {
+    expect(readBack(text)).toEqual([failureMode]);
   });
 
   const forged = renderLeftovers([

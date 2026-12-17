@@ -1,5 +1,4 @@
 import {describe, expect, test} from 'vitest';
-import {costSection} from '../comment-tables.js';
 import {
   FINDINGS_END,
   FINDINGS_START,
@@ -7,28 +6,22 @@ import {
   renderFindingsBlock,
   SUMMARY_MARKER,
 } from '../comment.js';
-import {call, finding, summary} from './comment-fixtures.js';
+import {finding, summary} from './comment-fixtures.js';
 
 describe('renderComment', () => {
   test('a clean audit with no findings renders as the approved mockup', () => {
     expect(renderComment(summary())).toBe(
       [
         SUMMARY_MARKER,
-        '## GAIA audit: clean',
+        '## GAIA audit: clean ($1.12, 4m10s)',
         '',
-        'No findings. $1.12, 4m10s.',
+        '<details><summary>About this audit</summary>',
         '',
-        '<details><summary>Cost and time</summary>',
-        '',
-        '| Step | Model | Cost | Time |',
-        '| --- | --- | --- | --- |',
-        '| Brief | Sonnet 5.5 | $0.21 | 0m12s |',
-        '| Review | Opus 5.5 | $0.84 | 3m31s |',
-        '| Test value check | Sonnet 5.5 | $0.07 | 0m27s |',
+        'Judged against the PR description and 12 captured prompts from 2 sessions: 3 requirements.',
         '',
         '</details>',
         '',
-        'Judged against the PR description and 12 captured prompts from 2 sessions: 3 requirements.',
+        'Nothing is left in the code after merge.',
         '',
         '<!-- gaia-audit-leftovers:start -->',
         '<!-- gaia-audit-leftovers:end -->',
@@ -209,9 +202,8 @@ describe('renderComment', () => {
       })
     );
 
-    expect(text).toContain(
-      '## GAIA audit: clean\n\n2 Major findings, all fixed. $1.12, 4m10s.\n'
-    );
+    expect(text).toContain('## GAIA audit: clean ($1.12, 4m10s)\n');
+    expect(text).not.toContain('src/a.ts:4`');
     expect(text).toContain(
       '**Specialist audit offered** for 2 kinds of reason: 3 changed paths are audit machinery or in the signal file (`a.sh`, `b.ts`, 1 more), and the review left 2 Major findings unfixed.'
     );
@@ -247,7 +239,7 @@ describe('renderComment', () => {
       })
     );
 
-    expect(text).toContain('2 findings; 1 fixed, 1 polish.');
+    expect(text).toContain('## GAIA audit: clean ($1.12, 4m10s)\n');
     expect(text).toContain('Asked for with `--specialist`.');
     expect(text).toContain(
       '<details><summary>Challenger rulings and oracles</summary>\n\n### Challenger and judge rulings\n\n- Second look on F1: stands.'
@@ -322,7 +314,7 @@ describe('renderComment', () => {
     expect(renderComment(summary())).not.toContain('Specialist audit');
   });
 
-  test('a parked audit opens with its reason instead of figures', () => {
+  test('a parked audit gives its reason under the verdict', () => {
     const text = renderComment(
       summary({
         reason: 'a confirmed Major was left open: first-review#3',
@@ -331,7 +323,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      '## GAIA audit: parked\n\nParked because a confirmed Major was left open: first-review#3.\n\n<details><summary>Cost and time</summary>'
+      '## GAIA audit: parked ($1.12, 4m10s)\n\nParked because a confirmed Major was left open: first-review#3.\n'
     );
   });
 
@@ -405,20 +397,6 @@ describe('renderComment', () => {
     expect(text).toContain('<!-- gaia-audit-diverted: 1 -->');
   });
 
-  test('the opening line counts only the visible findings', () => {
-    const text = renderComment(
-      summary({
-        findings: [
-          finding(),
-          finding({id: 'F2', isSecurity: true, outcome: 'refuted'}),
-        ],
-      })
-    );
-
-    expect(text).toContain('1 Major finding, fixed. $1.12, 4m10s.');
-    expect(text).not.toContain('refuted');
-  });
-
   test('tests the evaluator gave no verdict for are reported as not judged', () => {
     const text = renderComment(
       summary({testValue: {checked: 0, recorded: 0, unjudged: 4}})
@@ -429,17 +407,20 @@ describe('renderComment', () => {
     );
   });
 
-  test('a clean run whose every finding was diverted never opens with no findings', () => {
+  test('a clean run whose every finding was diverted shows only their count', () => {
     const text = renderComment(
       summary({
         findings: [finding({isSecurity: true}), finding({isSecurity: true})],
       })
     );
 
-    expect(text).toContain('No findings shown; 2 security findings diverted.');
+    expect(text).toContain(
+      'Diverted security findings: 2 (recorded locally, not shown).'
+    );
+    expect(text).not.toContain('src/a.ts:4');
   });
 
-  test('a fixed finding is not listed, only counted', () => {
+  test('a fixed finding is not listed', () => {
     const text = renderComment(summary({findings: [finding()]}));
 
     expect(text).not.toContain('src/a.ts:4');
@@ -503,113 +484,4 @@ test('renderFindingsBlock keys the run and each visible finding on one line', ()
       FINDINGS_END,
     ].join('\n')
   );
-});
-
-// `0m00s` or `-0m20s` to seconds.
-const seconds = (time: string): number => {
-  const match = /^(-?)(\d+)m(\d+)s$/.exec(time);
-
-  if (match === null) throw new Error(`unreadable time ${time}`);
-
-  const sign = match[1] === '-' ? -1 : 1;
-
-  return sign * (Number(match[2]) * 60 + Number(match[3]));
-};
-
-describe('costSection', () => {
-  test('the Time column sums to the headline when gates, security tests, CI waits and parallel calls fill the run', () => {
-    const lines = costSection(
-      summary({
-        calls: [
-          call('Review', 60, {startedAtMs: 0}),
-          call('Second look', 30, {startedAtMs: 100_000}),
-          call('Second look', 30, {startedAtMs: 110_000}),
-        ],
-        pricedCalls: [
-          {costUsd: 1, model: 'claude-opus-5-5'},
-          {costUsd: 0.5, model: 'claude-opus-5-5'},
-          {costUsd: 0.5, model: 'claude-opus-5-5'},
-        ],
-        stageTimings: [
-          {endMs: 260_000, name: 'Checks', startMs: 200_000},
-          {endMs: 290_000, name: 'Security tests', startMs: 260_000},
-          {endMs: 420_000, name: 'Waiting for CI', startMs: 300_000},
-          {endMs: 440_000, name: 'Checks', startMs: 430_000},
-        ],
-        wallSeconds: 500,
-      })
-    );
-    const rows = lines.filter(
-      (line) =>
-        line.startsWith('| ') &&
-        !line.startsWith('| Step') &&
-        !line.startsWith('| ---')
-    );
-
-    expect(rows.slice(3)).toEqual([
-      '| Checks (2 runs) | - | $0.00 | 1m10s |',
-      '| Security tests | - | $0.00 | 0m30s |',
-      '| Waiting for CI | - | $0.00 | 2m00s |',
-      '| Parallel overlap | - | $0.00 | -0m20s |',
-      '| Other | - | $0.00 | 3m00s |',
-    ]);
-    expect(
-      rows
-        .map((row) => seconds(row.split('|', 5)[4]?.trim() ?? ''))
-        .reduce((sum, value) => sum + value, 0)
-    ).toBe(500);
-  });
-
-  test('rounding each row alone adds no overlap between stages that ran apart', () => {
-    const lines = costSection(
-      summary({
-        calls: [],
-        pricedCalls: [],
-        stageTimings: [
-          {endMs: 600, name: 'Checks', startMs: 0},
-          {endMs: 1600, name: 'Oracles', startMs: 1000},
-        ],
-        wallSeconds: 2,
-      })
-    );
-
-    expect(lines.join('\n')).not.toContain('Parallel overlap');
-  });
-
-  test('stage rows that each round up still sum to the headline', () => {
-    const lines = costSection(
-      summary({
-        calls: [],
-        pricedCalls: [],
-        stageTimings: [
-          {endMs: 500, name: 'Checks', startMs: 0},
-          {endMs: 1000, name: 'Security tests', startMs: 500},
-          {endMs: 1500, name: 'Waiting for CI', startMs: 1000},
-        ],
-        wallSeconds: 2,
-      })
-    );
-    const times = lines
-      .filter((line) => line.includes('$0.00'))
-      .map((row) => seconds(row.split('|', 5)[4]?.trim() ?? ''));
-
-    expect(times.reduce((sum, value) => sum + value, 0)).toBe(2);
-    expect(times.filter((value) => value < 0)).toEqual([]);
-  });
-
-  test('a stage that rounds to zero seconds keeps its row', () => {
-    expect(
-      costSection(
-        summary({
-          stageTimings: [{endMs: 400, name: 'Security tests', startMs: 0}],
-        })
-      )
-    ).toContain('| Security tests | - | $0.00 | 0m00s |');
-  });
-
-  test('a run its calls account for wholly shows no Other or overlap row', () => {
-    expect(costSection(summary()).join('\n')).not.toMatch(
-      /Other|Parallel overlap/
-    );
-  });
 });

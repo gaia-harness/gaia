@@ -1,6 +1,7 @@
 /** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
+import {authoredLines} from './authored-lines.js';
 import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {
@@ -9,6 +10,8 @@ import {
   parkOnAuthoredLeftStanding,
 } from './minor-rubric.js';
 import {AuditStop} from './model.js';
+import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
+import type {ReasonTag} from './reason-tags.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {
   isSecurityHeldConflict,
@@ -16,7 +19,7 @@ import {
   runSecuritySet,
 } from './run-security.js';
 import type {RunSecuritySet} from './run-security.js';
-import type {Finding, FlowContext, LoopContext} from './state.js';
+import type {Finding, FlowContext, Leftover, LoopContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
@@ -208,13 +211,33 @@ const settleAuthored = (context: FlowContext, loop: LoopContext): void => {
   parkOnAuthoredLeftStanding(context.state.findings, isAuthored);
 };
 
+const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
+  const question = unsettledQuestion(finding);
+
+  return {
+    class: `audit-${finding.outcome}`,
+    ...(finding.failureScenario.trim() === '' ?
+      {}
+    : {impact: finding.failureScenario}),
+    line: finding.line ?? 0,
+    path: finding.file || '-',
+    ...(question === undefined ? {} : {question}),
+    severity: finding.severity,
+    summary: finding.summary,
+    tag,
+  };
+};
+
 /**
  * Whatever is still open after the bound is recorded for a person, never
  * waved through: a Critical or Major left open parks. Every flow calls this
- * last.
+ * last. Each leftover carries the comment's reason tag: one a person accepted
+ * is kept by decision, any other is tagged by its outcome and whether it sits
+ * on the pull request's own lines.
  */
 export const settleLeftovers = (context: FlowContext): void => {
-  const {findings, leftovers} = context.state;
+  const {everyAccept = [], findings, leftovers} = context.state;
+  const isAuthored = context.loop?.isAuthored ?? authoredLines(context);
 
   // A refutation since the last add can end a file's cover; a mark left stale
   // here would drop the finding from the leftovers that publish shows as public.
@@ -229,16 +252,14 @@ export const settleLeftovers = (context: FlowContext): void => {
     if (finding.outcome === 'open') finding.outcome = 'recorded';
 
     if (!finding.isSecurity && LEFT_STANDING.includes(finding.outcome)) {
-      leftovers.push({
-        class: `audit-${finding.outcome}`,
-        line: finding.line ?? 0,
-        path: finding.file || '-',
-        ...(unsettledQuestion(finding) === undefined ?
-          {}
-        : {question: unsettledQuestion(finding)}),
-        severity: finding.severity,
-        summary: finding.summary,
-      });
+      leftovers.push(
+        leftoverOf(
+          finding,
+          isAcceptedFinding(everyAccept, finding) ?
+            REASON_TAGS.kept
+          : leftStandingTag(finding, isAuthored)
+        )
+      );
     }
   }
 };

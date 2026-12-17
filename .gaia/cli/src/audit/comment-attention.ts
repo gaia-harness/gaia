@@ -10,19 +10,15 @@ import {
   codeSpan,
   firstSentence,
   listText,
+  rowLocation,
 } from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './leftover-settle.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
-// The location an accepted residual row shows (`renderLeftovers`): a finding
-// with no file or line reads `-:0` here as it does there.
-const rowLocation = (finding: Finding): string =>
-  `${finding.file || '-'}:${finding.line ?? 0}`;
-
 /** One finding's row in the comment's lists, ending in `tail`. */
-export const findingRow = (
+const findingRow = (
   finding: Finding,
   tail: string,
   isFolded: boolean

@@ -1,0 +1,265 @@
+import {describe, expect, test} from 'vitest';
+import {attributeBody} from '../../residue/attribution.js';
+import {computeCandidates} from '../../residue/compute-candidates.js';
+import {renderLeftovers, residueText} from '../../residue/leftovers.js';
+import {RESIDUE_NEXT_STEP} from '../comment-left.js';
+import {renderComment, SUMMARY_MARKER} from '../comment.js';
+import {settleLeftovers} from '../leftover-settle.js';
+import {REASON_TAGS} from '../reason-tags.js';
+import type {Finding} from '../state.js';
+import {summary} from './comment-fixtures.js';
+import {fakeEffects, ok} from './fake-effects.js';
+import {finding, flowContext} from './fix-world.js';
+
+// src/a.ts lines 10-12 are the pull request's; src/same.ts is unchanged.
+const DIFF_A = '@@ -9,0 +10,3 @@\n+one\n+two\n+three\n';
+
+const KEPT = finding({
+  file: 'src/a.ts',
+  id: 'review#7',
+  line: 12,
+  outcome: 'scope-exceeded',
+  severity: 'Major',
+  summary: 'A token refresh can race a logout.',
+});
+
+const settled = (findings: Finding[]) => {
+  const context = flowContext(
+    fakeEffects({
+      onRun: ({args}) => {
+        if (args.includes('rev-parse')) return ok(`${'h'.repeat(40)}\n`);
+
+        return ok(args.at(-1) === ':(literal)src/a.ts' ? DIFF_A : '');
+      },
+    }),
+    async () => {
+      throw new Error('no model call expected');
+    }
+  );
+
+  context.state.findings = findings;
+  context.state.everyAccept = [
+    {
+      finding: {
+        file: KEPT.file,
+        id: KEPT.id,
+        isSecurity: false,
+        line: KEPT.line,
+        number: 1,
+        severity: KEPT.severity,
+        summary: KEPT.summary,
+      },
+      reason: 'by design',
+    },
+  ];
+  settleLeftovers(context);
+
+  return context.state;
+};
+
+const minor = (overrides: Partial<Finding>): Finding =>
+  finding({file: 'src/a.ts', line: 10, severity: 'Minor', ...overrides});
+
+describe('the reason tag of each finding a default-flow run leaves', () => {
+  const state = settled([
+    finding({id: 'review#1', line: 10, outcome: 'fixed', summary: 'fixed'}),
+    finding({id: 'review#2', outcome: 'refuted', summary: 'refuted'}),
+    minor({id: 'review#3', outcome: 'recorded', summary: 'authored'}),
+    minor({id: 'review#4', line: 11, outcome: 'polish', summary: 'polish'}),
+    minor({
+      file: 'src/same.ts',
+      id: 'review#5',
+      outcome: 'recorded',
+      summary: 'older',
+    }),
+    finding({
+      file: 'src/a.ts',
+      id: 'review#6',
+      line: 11,
+      outcome: 'protected',
+      summary: 'protected',
+    }),
+    minor({id: 'review#8', outcome: 'scope-exceeded', summary: 'exceeded'}),
+    KEPT,
+  ]);
+
+  test('lists only the unfixed ones, each with the tag its outcome and authorship give', () => {
+    expect(state.leftovers.map(({summary: text, tag}) => [text, tag])).toEqual([
+      ['authored', REASON_TAGS.anotherRun],
+      ['polish', REASON_TAGS.anotherRun],
+      ['older', REASON_TAGS.outOfScope],
+      ['protected', REASON_TAGS.outOfScope],
+      ['exceeded', REASON_TAGS.outOfScope],
+      [KEPT.summary, REASON_TAGS.kept],
+    ]);
+  });
+
+  const comment = renderComment(
+    summary({findings: state.findings, leftovers: state.leftovers})
+  );
+
+  test('shows a severity only above Minor, keys no kept row, and adds no deferred field', () => {
+    expect(comment).not.toContain('**Minor**');
+    expect(comment).toContain(
+      '- **Major** `src/a.ts:12` A token refresh can race a logout. Kept by decision\n'
+    );
+    expect(comment).not.toContain(
+      'class=audit-scope-exceeded path=src/a.ts line=12'
+    );
+    expect(comment).not.toContain('deferred=');
+  });
+
+  test('closes with the residue step once', () => {
+    expect(comment.split(RESIDUE_NEXT_STEP)).toHaveLength(2);
+  });
+
+  test('a kept row yields no residue candidate; every keyed row does', () => {
+    const {entries} = attributeBody(
+      residueText('', [{authorAssociation: 'OWNER', body: comment}])
+    );
+    const result = computeCandidates({
+      cap: 50,
+      cursor: null,
+      issues: [],
+      keepWindowDays: 14,
+      now: new Date('2026-03-01T00:00:00Z'),
+      prs: [
+        {
+          attribution: {entries, keyless: [], keyless_count: 0, malformed: []},
+          headRefOid: 'sha',
+          mergedAt: '2026-03-01T00:00:00Z',
+          number: 1,
+        },
+      ],
+      resolve: () => ({resolution: 'unresolved', resolved_line_text: ''}),
+      storeRecords: [],
+      suppressionMode: 'content-bound',
+    });
+
+    expect(
+      result.candidates
+        .map(({class: kind, line, path}) => `${kind} ${path}:${line}`)
+        .toSorted((left, right) => left.localeCompare(right))
+    ).toEqual([
+      'audit-polish src/a.ts:11',
+      'audit-protected src/a.ts:11',
+      'audit-recorded src/a.ts:10',
+      'audit-recorded src/same.ts:10',
+      'audit-scope-exceeded src/a.ts:10',
+    ]);
+  });
+});
+
+describe('the closing residue step', () => {
+  test('is absent when only a kept row is left', () => {
+    const comment = renderComment(
+      summary({
+        leftovers: [
+          {
+            class: 'audit-recorded',
+            line: 3,
+            path: 'src/a.ts',
+            severity: 'Major',
+            summary: 'kept',
+            tag: REASON_TAGS.kept,
+          },
+        ],
+      })
+    );
+
+    expect(comment).toContain('Kept by decision');
+    expect(comment).not.toContain(RESIDUE_NEXT_STEP);
+  });
+
+  test('is absent when nothing is left', () => {
+    expect(renderComment(summary({}))).not.toContain(RESIDUE_NEXT_STEP);
+  });
+});
+
+const details = (rendered: string): string[] =>
+  rendered
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => /^(?:Impact|Suggested fix):/.test(line));
+
+describe('a row', () => {
+  test('with no severity is tagged for another audit run', () => {
+    expect(
+      renderLeftovers([
+        {
+          class: 'worthiness/drop',
+          line: 4,
+          path: 'src/a.test.ts',
+          summary: 'dup',
+        },
+      ])
+    ).toContain('- `src/a.test.ts:4` dup. Would need another audit run <!--');
+  });
+
+  test('holds exactly its impact and the review’s fix', () => {
+    expect(
+      details(
+        renderLeftovers([
+          {
+            class: 'audit-recorded',
+            impact: 'a background status kills the fix.',
+            line: 83,
+            path: 'src/gate.ts',
+            severity: 'Minor',
+            summary:
+              'A held index lock abandons a passing fix. Fix: retry on index.lock.',
+          },
+        ])
+      )
+    ).toEqual([
+      'Impact: a background status kills the fix.',
+      'Suggested fix: retry on index.lock.',
+    ]);
+  });
+
+  test('with no fix sentence and no failure scenario falls back to the summary', () => {
+    expect(
+      details(
+        renderLeftovers([
+          {
+            class: 'audit-recorded',
+            line: 83,
+            path: 'src/gate.ts',
+            severity: 'Minor',
+            summary: 'A held index lock abandons a fix. The run then stops.',
+          },
+        ])
+      )
+    ).toEqual([
+      'Impact: The run then stops.',
+      'Suggested fix: not given by the review',
+    ]);
+  });
+});
+
+test('an old pull request body under both canonical headings and a new comment are attributed together', () => {
+  const oldBody = [
+    '## Accepted residuals (recorded, not fixed)',
+    '',
+    '- **Minor** `src/old.ts:4` an old residual <!-- gaia-debt-key: v1 class=audit-recorded path=src/old.ts line=4 -->',
+    '',
+    '## Deferred (tracked)',
+    '',
+    '- **Minor** `src/old.ts:9` an old deferral <!-- gaia-debt-key: v1 class=audit-deferred path=src/old.ts line=9 -->',
+    '',
+  ].join('\n');
+  const comment = `${SUMMARY_MARKER}\n${renderLeftovers([
+    {class: 'audit-recorded', line: 2, path: 'src/new.ts', summary: 'new'},
+  ])}`;
+  const {entries} = attributeBody(
+    residueText(oldBody, [{authorAssociation: 'OWNER', body: comment}])
+  );
+
+  expect(
+    entries.map(({disposition, key}) => [disposition, key.path, key.line])
+  ).toEqual([
+    ['accept', 'src/old.ts', 4],
+    ['defer', 'src/old.ts', 9],
+    ['accept', 'src/new.ts', 2],
+  ]);
+});

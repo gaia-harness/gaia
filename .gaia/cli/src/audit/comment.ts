@@ -4,7 +4,7 @@
  * appear only as a count.
  */
 import path from 'node:path';
-import {renderLeftovers, SUMMARY_MARKER} from '../residue/leftovers.js';
+import {SUMMARY_MARKER} from '../residue/leftovers.js';
 import type {ProcessResult} from '../util/run-process.js';
 import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
@@ -16,11 +16,7 @@ import {
   SECURITY_QUESTION_NOTE,
   unfixedSection,
 } from './comment-attention.js';
-import {
-  deferralField,
-  deferredSection,
-  loopFindingFields,
-} from './comment-deferred.js';
+import {deferralField, loopFindingFields} from './comment-deferred.js';
 import {
   asSentenceEnd,
   auditLabel,
@@ -30,15 +26,14 @@ import {
   isSpecialistAudit,
   listText,
   money,
-  plural,
   totalCost,
 } from './comment-format.js';
+import {keptSecurityLines, leftSection} from './comment-left.js';
 import {offeredFields, offerLines, tierLines} from './comment-offer.js';
 import {judgedAgainstLines} from './comment-sources.js';
-import {costSection, oracleSection, testsLines} from './comment-tables.js';
+import {oracleSection, testsLines} from './comment-tables.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
-import {acceptedLines} from './park-comment.js';
 import type {PricedCall} from './price-calls.js';
 import {carriedFindings} from './record-tier-fields.js';
 import {isStandingSecurity} from './security-record.js';
@@ -51,10 +46,9 @@ import type {
   RecordVerdict,
   Requirement,
   SecurityTestRecord,
-  StageTiming,
   TestValueRecord,
 } from './state.js';
-import {appendEvent, findingOutcomes} from './state.js';
+import {appendEvent} from './state.js';
 import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
@@ -101,8 +95,6 @@ export type AuditSummary = {
   securityTests: readonly SecurityTestRecord[];
   sources: BriefSources | undefined;
   specialistAuditSignal: SpecialistAuditSignal | undefined;
-  /** Stages that make no model call, timed; see `AuditState`. */
-  stageTimings?: readonly StageTiming[];
   /** The findings a park stopped on; empty for any other stop. */
   stoppingFindings: readonly Finding[];
   tests: readonly string[];
@@ -125,60 +117,17 @@ const sourceLabel = (source: string): string => {
   return source;
 };
 
-const findingsOutcome = (findings: readonly Finding[]): string => {
-  if (findings.length === 0) return 'no findings';
-
-  const tiers = new Set(findings.map((finding) => finding.severity));
-  const [only] = tiers;
-  const noun =
-    tiers.size === 1 && only !== undefined ?
-      plural(findings.length, `${only} finding`)
-    : plural(findings.length, 'finding');
-  const counts = findingOutcomes
-    .map(
-      (outcome) =>
-        [
-          outcome,
-          findings.filter((finding) => finding.outcome === outcome).length,
-        ] as const
-    )
-    .filter(([, count]) => count > 0);
-  const [first] = counts;
-
-  if (counts.length === 1 && first !== undefined) {
-    return findings.length === 1 ?
-        `${noun}, ${first[0]}`
-      : `${noun}, all ${first[0]}`;
-  }
-
-  const tally = counts
-    .map(([outcome, count]) => `${count} ${outcome}`)
-    .join(', ');
-
-  return `${noun}; ${tally}`;
-};
-
-// The visible findings' outcome. A run whose every finding was diverted says
-// so rather than `no findings`, which the diverted count below contradicts.
-const openingOutcome = (findings: readonly Finding[]): string => {
-  const visible = findings.filter((finding) => !finding.isSecurity);
-  const diverted = findings.length - visible.length;
-
-  if (visible.length === 0 && diverted > 0) {
-    return `no findings shown; ${plural(diverted, 'security finding')} diverted`;
-  }
-
-  return findingsOutcome(visible);
-};
-
-const openingLines = (summary: AuditSummary): string[] => {
-  const line =
-    summary.verdict === 'clean' ?
-      `${capitalized(openingOutcome(summary.findings))}. ${money(totalCost(summary))}, ${duration(summary.wallSeconds)}.`
-    : `${capitalized(summary.verdict)} because ${asSentenceEnd(defuseMarkup(summary.reason.replaceAll(/\s+/g, ' ').trim()))}`;
-
-  return [`## GAIA audit: ${summary.verdict}`, '', line];
-};
+// The verdict with the run's total cost and time beside it; a stopped run
+// says why on the next line.
+const openingLines = (summary: AuditSummary): string[] => [
+  `## GAIA audit: ${summary.verdict} (${money(totalCost(summary))}, ${duration(summary.wallSeconds)})`,
+  ...(summary.verdict === 'clean' ?
+    []
+  : [
+      '',
+      `${capitalized(summary.verdict)} because ${asSentenceEnd(defuseMarkup(summary.reason.replaceAll(/\s+/g, ' ').trim()))}`,
+    ]),
+];
 
 const bulletSection = (heading: string, items: readonly string[]): string[] =>
   items.length === 0 ?
@@ -242,10 +191,31 @@ const specialistDetails = (summary: AuditSummary): string[] => {
 const block = (lines: readonly string[]): string[] =>
   lines.length === 0 ? [] : [...lines, ''];
 
+/** The fold that holds how the audit ran, for whoever wants it. */
+const ABOUT_SUMMARY = '<details><summary>About this audit</summary>';
+
+// How the audit ran rather than what is left: the planned tier, why the
+// specialist audit ran or was offered, what it judged against and the
+// specialist rulings. None of it changes what to do next.
+const aboutLines = (summary: AuditSummary): string[] => {
+  const body = [
+    ...block(tierLines(summary)),
+    ...block(offerLines(summary)),
+    ...block(judgedAgainstLines(summary)),
+    ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
+  ];
+
+  return body.length === 0 ?
+      []
+    : [ABOUT_SUMMARY, '', ...body, '</details>', ''];
+};
+
 /**
- * The whole summary comment, marker first: the verdict, cost and time, then
- * only what still needs a person. `underHeading` is what a person can do
- * about a park, and `quoted` the findings it quotes.
+ * The whole summary comment, marker first: the verdict with its cost and
+ * time, what a person must act on, how the audit ran (folded), then what is
+ * left in the code after merge. `underHeading` is what a person can do about a
+ * park, and `quoted` the findings it quotes. A clean run lists no finding
+ * that was fixed or closed as not a defect.
  */
 export const renderComment = (
   summary: AuditSummary,
@@ -262,31 +232,21 @@ export const renderComment = (
     SUMMARY_MARKER,
     ...openingLines(summary),
     '',
-    ...costSection(summary),
-    '',
     ...block(underHeading),
-    // A park lists what a person must do first; the rulings fold follows.
-    ...(isClean && isSpecialistAudit(summary) ?
-      specialistDetails(summary)
-    : []),
     ...(isClean ?
       []
     : [
         ...blockingQuestionsSection(summary),
         ...unfixedSection(summary, quoted),
-        ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
+        ...refutedSection(summary.findings),
       ]),
-    ...block(tierLines(summary)),
-    ...block(offerLines(summary)),
-    ...block(judgedAgainstLines(summary)),
-    ...block(acceptedLines(summary.accepted)),
     ...echoedAcceptSection(summary.findings),
-    ...refutedSection(summary.findings),
     ...bulletSection(
       '### Checks already red before the audit',
       summary.ciPreexisting.map(listText)
     ),
     ...block(testsLines(summary)),
+    ...block(keptSecurityLines(summary.accepted)),
     ...(diverted === 0 ?
       []
     : [
@@ -297,8 +257,8 @@ export const renderComment = (
     ...(isClean && hasSecurityQuestion(summary) ?
       [SECURITY_QUESTION_NOTE, '']
     : []),
-    ...deferredSection(summary.findings, carriedFindings(summary)),
-    renderLeftovers(summary.leftovers),
+    ...aboutLines(summary),
+    ...leftSection(summary, carriedFindings(summary)),
     '',
     renderFindingsBlock(summary),
   ];

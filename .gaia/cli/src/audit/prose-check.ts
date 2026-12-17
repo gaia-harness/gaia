@@ -3,7 +3,7 @@ import {z} from 'zod';
  * The prose loop: a read-only check of new prose against the criteria and
  * the prose elsewhere that names the same literals, a fix of what it finds,
  * a gate, and a recheck of that fix's hunks, until a check finds nothing. A
- * finding a fix left standing is recorded for the lane.
+ * finding a fix left standing is recorded for a person.
  */
 import path from 'node:path';
 import {runFix} from './fix.js';
@@ -197,7 +197,7 @@ const check = async (
 
 /**
  * Records what a prose fix left: the findings are on prose the driver wrote,
- * so after one fix attempt they go to the lane instead of parking the run.
+ * so after one fix attempt they are recorded for a person instead of parking the run.
  */
 const recordLeft = (
   context: FlowContext,

@@ -1,24 +1,28 @@
 /**
  * The full loop's deferred findings in the summary comment: tracked work, so
- * they sit under their own heading in their own span, outside the accepted
- * residuals span, where the residue tally reads their keys.
+ * they sit in their own span, outside the accepted residuals span, where the
+ * residue tally reads their keys as deferred.
  */
-import {CANON_DEFER} from '../residue/attribution.js';
-import {DEFERRED_END, DEFERRED_START} from '../residue/leftovers.js';
-import {findingRow} from './comment-attention.js';
-import {listText} from './comment-format.js';
-import {deferralCriterionText} from './minor-rubric.js';
+import {
+  DEFERRED_END,
+  DEFERRED_START,
+  leftRowLines,
+} from '../residue/leftovers.js';
+import {listText, rowLocation} from './comment-format.js';
 import {carriedDeferral} from './re-report.js';
+import {criterionTag, REASON_TAGS} from './reason-tags.js';
+import type {ReasonTag} from './reason-tags.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
 
 // A record written before records kept the deferral carries none, so one an
-// earlier run deferred and this run re-reported has none; without a row it would show
-// nowhere.
-const deferralText = ({deferral}: Finding): string =>
+// earlier run deferred and this run re-reported has none; still deferred, so
+// only another run settles it. Its row keeps the key either way, or it would
+// show nowhere.
+const deferralTag = ({deferral}: Finding): ReasonTag =>
   deferral === undefined ?
-    'deferred in an earlier run'
-  : `criterion ${deferral.criterion}, by the ${deferral.by}: ${deferralCriterionText[deferral.criterion]}`;
+    REASON_TAGS.anotherRun
+  : criterionTag[deferral.criterion];
 
 // A narrow run can carry an earlier run's deferred findings in its record
 // without re-reporting them; the row is rebuilt from the record so the comment,
@@ -63,19 +67,17 @@ export const deferredSection = (
 
   return [
     DEFERRED_START,
-    CANON_DEFER,
-    '',
-    ...deferred.flatMap((finding) => {
-      const key = `class=audit-deferred path=${listText(finding.file) || '-'} line=${finding.line ?? 0}`;
-
-      return findingRow(
-        finding,
-        ` (${deferralText(finding)}) <!-- gaia-debt-key: v1 ${key} -->`,
-        true
-      );
-    }),
+    ...deferred.flatMap((finding) =>
+      leftRowLines({
+        impact: finding.failureScenario,
+        key: `class=audit-deferred path=${listText(finding.file) || '-'} line=${finding.line ?? 0}`,
+        location: rowLocation(finding),
+        severity: finding.severity,
+        summary: finding.summary,
+        tag: deferralTag(finding),
+      })
+    ),
     DEFERRED_END,
-    '',
   ];
 };
 

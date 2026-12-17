@@ -159,9 +159,6 @@ export type RecordVerdict = (typeof recordVerdicts)[number];
  */
 export type Ruling = {findingId: string; securityText: string; text: string};
 
-/** One timed run of a stage that makes no model call, for the cost table. */
-export type StageTiming = {endMs: number; name: string; startMs: number};
-
 export const requirementSchema = z.object({
   id: z.string(),
   source: z.string(),
@@ -256,8 +253,6 @@ export type AuditState = {
   sources: BriefSources | undefined;
   /** Set by the default flow: whether the specialist audit is offered, and why. */
   specialistAuditSignal: SpecialistAuditSignal | undefined;
-  /** The gate runs, CI waits and other stages that make no model call, timed. */
-  stageTimings: StageTiming[];
   /** Notes on tests the audit could not write or keep, one line each. */
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
@@ -314,7 +309,6 @@ export const emptyAuditState = (): AuditState => ({
   securityTests: [],
   sources: undefined,
   specialistAuditSignal: undefined,
-  stageTimings: [],
   tests: [],
   testValue: undefined,
 });
@@ -397,8 +391,8 @@ export const logEvent = (
 };
 
 /**
- * Runs a stage that makes no model call and records its wall time, so the
- * cost table can show where the run's time went.
+ * Runs a stage that makes no model call and logs its wall time as a
+ * `stage-time` event, so the run's events show where its time went.
  */
 export const timeStage = async <T>(
   context: Pick<FlowContext, 'auditFolder' | 'effects' | 'state'>,
@@ -412,7 +406,6 @@ export const timeStage = async <T>(
   } finally {
     const endMs = context.effects.now().getTime();
 
-    context.state.stageTimings.push({endMs, name, startMs});
     logEvent(context, {
       kind: 'stage-time',
       name,

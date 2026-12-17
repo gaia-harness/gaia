@@ -172,10 +172,12 @@ describe('the audit flow, dry run', () => {
       },
       {
         class: 'audit-recorded',
+        impact: 'a reader misreads the name',
         line: 9,
         path: 'src/a.ts',
         severity: 'Minor',
         summary: 'a vague name',
+        tag: 'Out of scope: needs its own issue',
       },
     ]);
     expect(effects.spawned).toEqual([]);
