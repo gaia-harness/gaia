@@ -2,7 +2,6 @@ import {describe, expect, test} from 'vitest';
 import {findVerdict, verdictDetail} from '../challenge-verdict.js';
 import {defuseMarkup} from '../comment-format.js';
 import {renderComment} from '../comment.js';
-import {acceptedLines} from '../park-comment.js';
 import {finding, summary} from './comment-fixtures.js';
 
 const conflict = finding({
@@ -60,9 +59,29 @@ describe('a park that stopped on a requirement conflict', () => {
 });
 
 describe('the refuted list', () => {
+  test('a clean run lists no finding closed as not a defect', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({
+            outcome: 'refuted',
+            refutation: {by: 'Challenger', reason: 'guarded upstream'},
+          }),
+          finding({id: 'F2', outcome: 'disputed'}),
+        ],
+      })
+    );
+
+    expect(text).not.toContain('### Refuted');
+    expect(text).toContain('Nothing is left in the code after merge.');
+  });
+
   test('a disputed finding with no refutation record reads as the requirements', () => {
     const text = renderComment(
-      summary({findings: [finding({outcome: 'disputed'})]})
+      summary({
+        findings: [finding({outcome: 'disputed'})],
+        verdict: 'parked',
+      })
     );
 
     expect(text).toContain('Requirements: no reason recorded.');
@@ -78,6 +97,7 @@ describe('the refuted list', () => {
             summary: 'Missing null check on user',
           }),
         ],
+        verdict: 'parked',
       })
     );
 
@@ -98,6 +118,7 @@ describe('test notes', () => {
           }),
         ],
         tests: ['The security test for X was not written: no report'],
+        verdict: 'parked',
       })
     );
 
@@ -162,15 +183,21 @@ describe('verdictDetail', () => {
 
 describe('model-written summaries in the park block', () => {
   test('an accepted finding cannot open an HTML comment', () => {
-    const [line = ''] = acceptedLines([
-      {
-        finding: finding({summary: 'see <!-- note'}),
-        reason: 'by design',
-      } as never,
-    ]);
+    const text = renderComment(
+      summary({
+        accepted: [
+          {
+            finding: finding({summary: 'see <!-- note'}),
+            reason: 'by design',
+          } as never,
+        ],
+      })
+    );
+    const row =
+      text.split('\n').find((line) => line.endsWith('Kept by decision')) ?? '';
 
-    expect(line).toContain(defuseMarkup('see <!-- note'));
-    expect(line).not.toContain('<!--');
+    expect(row).toContain(defuseMarkup('see <!-- note'));
+    expect(row).not.toContain('<!--');
   });
 });
 
@@ -203,6 +230,7 @@ describe('the refuted and unfixed lists', () => {
             summary: 'Retries are unbounded.',
           }),
         ],
+        verdict: 'parked',
       })
     );
 
@@ -248,7 +276,7 @@ describe('the refuted and unfixed lists', () => {
       [
         '### Unfixed',
         '',
-        '- **Minor** `src/a.ts:7` Old records fail to parse. Unsettled: say whether old records must stay readable.',
+        '- `src/a.ts:7` Old records fail to parse. Unsettled: say whether old records must stay readable.',
         '  <details><summary>Full finding</summary>',
         '',
         '  Old records fail to parse. Fix: make it optional.',
@@ -371,6 +399,7 @@ describe('the refuted and unfixed lists', () => {
             summary: '',
           }),
         ],
+        verdict: 'parked',
       })
     );
 

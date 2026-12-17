@@ -3,40 +3,44 @@
  * run's blocking requirement questions and unfixed findings, and the refuted
  * and disputed findings, with who or what refuted each and why.
  */
-import {leadRowLines, unsettledTail} from '../residue/leftovers.js';
+import {
+  leadRowLines,
+  leftRowLines,
+  unsettledTail,
+} from '../residue/leftovers.js';
 import {findingLocation} from './challenge.js';
 import {
   asSentenceEnd,
   codeSpan,
   firstSentence,
   listText,
+  rowLocation,
 } from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './leftover-settle.js';
+import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
-import {isCriticalOrMajor} from './state.js';
+import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 
-// The location an accepted residual row shows (`renderLeftovers`): a finding
-// with no file or line reads `-:0` here as it does there.
-const rowLocation = (finding: Finding): string =>
-  `${finding.file || '-'}:${finding.line ?? 0}`;
-
-/** One finding's row in the comment's lists, ending in `tail`. */
-export const findingRow = (
-  finding: Finding,
+/** One finding's row in the comment's lists, ending in `tail`; a Minor shows no severity. */
+const findingRow = (
+  finding: Pick<Finding, 'file' | 'line' | 'severity' | 'summary'>,
   tail: string,
   isFolded: boolean
-): string[] =>
-  leadRowLines({
-    head: `- **${finding.severity}** ${codeSpan(rowLocation(finding).replaceAll(/\s+/g, ' ').trim())}`,
+): string[] => {
+  const severity = isCriticalOrMajor(finding) ? `**${finding.severity}** ` : '';
+
+  return leadRowLines({
+    head: `- ${severity}${codeSpan(rowLocation(finding).replaceAll(/\s+/g, ' ').trim())}`,
     isFolded,
     summary: listText(finding.summary),
     tail,
   });
+};
 
 // The outcomes a clean run settles into accepted residuals
 // (`leftover-settle.ts`); on any other verdict they are listed as unfixed.
-const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
+export const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
   'open',
   'polish',
   'protected',
@@ -106,6 +110,52 @@ export const unfixedSection = (
     );
 
   return rows.length === 0 ? [] : ['### Unfixed', '', ...rows, ''];
+};
+
+/**
+ * A clean run's findings on the pull request's description, this run's and
+ * the ones in `carried`, every finding a narrow run carried from an earlier
+ * run.
+ */
+export const descriptionFindings = (
+  summary: AuditSummary,
+  carried: readonly RecordFinding[]
+): (Finding | RecordFinding)[] =>
+  [
+    ...summary.findings.filter((finding) => !finding.isSecurity),
+    ...carried,
+  ].filter(
+    (finding) =>
+      finding.file === PR_BODY_FILE &&
+      finding.outcome !== undefined &&
+      unfixedOutcomes.has(finding.outcome)
+  );
+
+/**
+ * The section listing `descriptionFindings`. No fix stage edits the
+ * description and the merge leaves them in no code, so the left list skips
+ * them, but a person still has to read them before the description becomes
+ * the squash message.
+ */
+export const descriptionSection = (
+  summary: AuditSummary,
+  carried: readonly RecordFinding[]
+): string[] => {
+  const rows = descriptionFindings(summary, carried).flatMap((finding) =>
+    leftRowLines({
+      impact:
+        'failureScenario' in finding ?
+          finding.failureScenario
+        : finding.failure_scenario,
+      location: rowLocation(finding),
+      severity: finding.severity,
+      summary: finding.summary,
+    })
+  );
+
+  return rows.length === 0 ?
+      []
+    : ['### In the pull request description', '', ...rows, ''];
 };
 
 const SECURITY_QUESTION_LINE =

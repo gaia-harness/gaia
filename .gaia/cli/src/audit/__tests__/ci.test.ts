@@ -136,6 +136,17 @@ const build = (conclusion: null | string): object => ({
   state: conclusion,
 });
 
+const stageNames = (
+  files: ReadonlyMap<string, string>,
+  auditFolder: string
+): string[] =>
+  (files.get(`${auditFolder}/events.jsonl`) ?? '')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as {kind: string; name?: string})
+    .filter(({kind}) => kind === 'stage-time')
+    .map(({name}) => name ?? '');
+
 describe('waitForCi', () => {
   test('returns green on a green wait', async () => {
     const {context} = setup({wait: {exitCode: 0}});
@@ -409,12 +420,12 @@ describe('settlePreAuditCi', () => {
   });
 
   test('times the pre-audit wait under the same row as the final CI wait', async () => {
-    const {context} = setup({wait: {exitCode: 0}});
+    const {context, effects} = setup({wait: {exitCode: 0}});
 
     await settlePreAuditCi(context);
     await waitForCi(context);
 
-    expect(context.state.stageTimings.map(({name}) => name)).toEqual([
+    expect(stageNames(effects.files, context.auditFolder)).toEqual([
       'Waiting for CI',
       'Waiting for CI',
     ]);

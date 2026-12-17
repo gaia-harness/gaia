@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
+import {settlingAccepts} from './accept-settle.js';
 import {
   acceptedPark,
   acceptRulings,
@@ -14,11 +15,19 @@ import {
   readAccepts,
 } from './accept.js';
 import type {Acceptance} from './accept.js';
+import {authoredLines} from './authored-lines.js';
 import {buildBrief, DistillationStop} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
+import {settleCarriedLeftovers} from './leftover-settle.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from './loop-flow.js';
-import {isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {
+  isKeptDeferred,
+  parkedDescriptionFindings,
+  parkedLeftovers,
+  parkedMinors,
+  parkedRoute,
+} from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
 import {runRoute} from './run-route.js';
 import {runFlow, runStagesAfterAcceptedPark} from './run.js';
@@ -148,20 +157,47 @@ export const auditFlow: AuditFlow = async (session) => {
     if (didParkRunEveryStage(acceptContext)) {
       state.routeReason =
         'a person accepted every finding the last park stopped on';
-      // The parked run's deferred findings are tracked work, so the clean
-      // record and comment keep them. No flow context exists without a brief;
-      // the record read takes only these fields.
+      // The parked run's Minors are still in the code, so the clean record
+      // and comment keep them, less a deferred one a person's accept settles
+      // at this head. No flow context exists without a brief; the record read
+      // takes only these fields.
       const parked = {
         effects,
         mainRoot: options.mainRoot,
         pr: options.pr,
         preAuditHead: preflight.preAuditHead,
-      } as FlowContext;
+      };
+      // Every head's accepts, as a rerun that reads them as rulings carries
+      // them, so the comment keeps an earlier head's kept findings too.
+      state.headAccepts = state.accepted;
+      state.everyAccept = withEarlierAccepts(state.accepted);
+
+      const carried = parkedMinors(parked, {isOutcomeKept: true});
+      const isAuthored = authoredLines({...roots, state});
+
+      // A parked full loop's Minors settle by the loop rubric; the route goes
+      // into the record this run writes, so a retry after a failed publish
+      // reads it back.
+      if (parkedRoute(parked) === 'loop') state.route = 'loop';
+
       state.findings.push(
-        ...parkedMinors(parked).filter(
-          isKeptDeferred(withEarlierAccepts(state.accepted))
-        )
+        ...carried
+          .filter(isKeptDeferred(state))
+          .map((finding) => ({...finding, isAuthored: isAuthored(finding)})),
+        ...parkedDescriptionFindings(parked)
       );
+      settleCarriedLeftovers(
+        state,
+        carried.filter((finding) => finding.outcome !== 'deferred'),
+        {
+          accepts: settlingAccepts(state),
+          isAuthored,
+          isLoop: state.route === 'loop',
+        }
+      );
+      // No stage runs to raise the parked run's other leftovers again, and
+      // the comment is edited in place, so they come from its record.
+      state.leftovers.push(...parkedLeftovers(parked));
 
       return;
     }

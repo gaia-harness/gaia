@@ -22,7 +22,7 @@ const HELP_TEXT = `Usage: gaia residue-cursor <advance|clear> [args]
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
 
-type RunOptions = {cwd?: string};
+type RunOptions = {cwd?: string; now?: () => Date};
 
 const resolveRoot = (cwd: string): string => {
   try {
@@ -32,7 +32,11 @@ const resolveRoot = (cwd: string): string => {
   }
 };
 
-const handleAdvance = (argv: readonly string[], repoRoot: string): number => {
+const handleAdvance = (
+  argv: readonly string[],
+  repoRoot: string,
+  now: Date
+): number => {
   let token: string | undefined;
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -64,7 +68,7 @@ const handleAdvance = (argv: readonly string[], repoRoot: string): number => {
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
 
-  writeCursor(repoRoot, decoded.value);
+  writeCursor(repoRoot, {...decoded.value, written_at: now.toISOString()});
 
   return EXIT_CODES.OK;
 };
@@ -82,7 +86,9 @@ export const run = (
     return sub === undefined ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
   }
 
-  if (sub === 'advance') return handleAdvance(rest, repoRoot);
+  if (sub === 'advance') {
+    return handleAdvance(rest, repoRoot, (options.now ?? (() => new Date()))());
+  }
 
   if (sub === 'clear') {
     clearCursor(repoRoot);

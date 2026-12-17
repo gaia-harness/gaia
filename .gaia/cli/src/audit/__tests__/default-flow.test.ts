@@ -153,7 +153,7 @@ describe('runDefaultFlow', () => {
 });
 
 describe('a Major left open on a protected path', () => {
-  test('a cited refute throws it out, keeping the reason, and the audit ends clean', async () => {
+  test('a cited refute throws it out, keeping the reason, and the audit ends clean with it unlisted', async () => {
     const {context, log, steps} = protectedMajor({
       challenge: 'REFUTED: the guard at src/b.ts:12 rejects that input',
     });
@@ -175,11 +175,10 @@ describe('a Major left open on a protected path', () => {
       '- **Major** `.claude/hooks/x.sh:3` a defect. Challenger: the guard at src/b.ts:12 rejects that input.',
       '',
     ]);
+    // A clean comment lists only what is left in the code.
     expect(
       renderComment(summary({findings: context.state.findings}))
-    ).toContain(
-      '- **Major** `.claude/hooks/x.sh:3` a defect. Challenger: the guard at src/b.ts:12 rejects that input.'
-    );
+    ).not.toContain('a defect.');
   });
 
   test.each([

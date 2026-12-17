@@ -24,7 +24,7 @@ type FileDiff = undefined | {isChanged: boolean; ranges: LineRange[]};
 /**
  * A reader of authorship over `base...raisedAt`, so the audit's own fix
  * commits count as the pull request's lines. A carried finding keeps its
- * record's line and, under the full loop, the head that line counts in. One
+ * record's line and the head that line counts in. One
  * an earlier run deferred is authored; any other from an older record
  * without that head reads at the head the earlier run reviewed (the narrow
  * plan's `ancestor`). Any other unset one reads HEAD. A finding with no

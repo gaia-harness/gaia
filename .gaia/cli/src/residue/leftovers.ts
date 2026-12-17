@@ -1,19 +1,24 @@
 /**
  * The audit's leftovers block: a span in the audit's summary comment holding
- * one keyed entry per leftover, under the same accepted-residuals heading and
- * `gaia-debt-key` grammar the PR-body reader parses. The audit driver writes
- * it; the residue tally appends it to the body it attributes, so a PR audited
+ * one keyed entry per leftover, in the `gaia-debt-key` grammar the PR-body
+ * reader parses. The audit driver writes it; the residue tally appends it to
+ * the body it attributes under the accepted-residuals heading, so a PR audited
  * by the driver and a PR whose body carries the old headings read the same.
  */
 import {
   asSentenceEnd,
+  codeSpan,
   defuseMarkup,
   firstSentence,
 } from '../audit/comment-format.js';
+import {isTriagedTag, REASON_TAGS} from '../audit/reason-tags.js';
+import type {ReasonTag} from '../audit/reason-tags.js';
 import {
   CANON_ACCEPT,
+  CANON_DEFER,
   FOLDED_DETAIL_CLOSE,
   FOLDED_DETAIL_OPEN,
+  ROW_DETAIL_OPEN,
 } from './attribution.js';
 
 /** The first line of the summary comment; the driver finds it by this. */
@@ -35,6 +40,8 @@ const LEFTOVERS_END = '<!-- gaia-audit-leftovers:end -->';
 
 export type LeftoverEntry = {
   class: string;
+  /** When it bites: the review's failure scenario, when it gave one. */
+  impact?: string;
   line: number;
   path: string;
   /** What a requirement would have to say to settle it, when none does. */
@@ -42,6 +49,8 @@ export type LeftoverEntry = {
   /** The finding's severity, when a review raised it. */
   severity?: string;
   summary: string;
+  /** Why it is still in the code; an entry no review raised needs another run. */
+  tag?: ReasonTag;
 };
 
 export type PrComment = {
@@ -54,17 +63,20 @@ export const DEFERRED_START = '<!-- gaia-audit-deferred:start -->';
 
 export const DEFERRED_END = '<!-- gaia-audit-deferred:end -->';
 
+// A span written before the comment showed one list opens with its own
+// heading; a later one holds rows only, so the reader supplies the heading.
+const SPAN_HEADING = /^#{1,6}\s/;
+
 /**
  * The inner text of the span between `start` and `end` in every audit summary
- * comment that carries one, joined. Only a comment that opens with the summary
- * marker and comes from a repository writer counts: anyone can comment on a
- * pull request, and a span in their comment must not read as the audit's own
- * record.
+ * comment that carries one, each under `heading` unless it opens with its own,
+ * joined. Only a comment that opens with the summary marker and comes from a
+ * repository writer counts: anyone can comment on a pull request, and a span
+ * in their comment must not read as the audit's own record.
  */
 const extractSpan = (
   comments: readonly PrComment[],
-  start: string,
-  end: string
+  {end, heading, start}: {end: string; heading: string; start: string}
 ): string =>
   comments
     .flatMap(({authorAssociation, body}) => {
@@ -81,15 +93,24 @@ const extractSpan = (
       const from = text.lastIndexOf(start);
       const to = text.indexOf(end, from);
 
-      return from === -1 || to === -1 ?
-          []
-        : [text.slice(from + start.length, to).trim()];
+      const inner =
+        from === -1 || to === -1 ?
+          ''
+        : text.slice(from + start.length, to).trim();
+
+      if (inner === '') return [];
+
+      return [SPAN_HEADING.test(inner) ? inner : `${heading}\n\n${inner}`];
     })
     .join('\n\n');
 
 /** The leftovers span's inner text in every audit summary comment, joined. */
 export const extractLeftovers = (comments: readonly PrComment[]): string =>
-  extractSpan(comments, LEFTOVERS_START, LEFTOVERS_END);
+  extractSpan(comments, {
+    end: LEFTOVERS_END,
+    heading: CANON_ACCEPT,
+    start: LEFTOVERS_START,
+  });
 
 /**
  * The text the residue tally attributes: the body, then any deferred findings
@@ -100,7 +121,11 @@ export const residueText = (
   comments: readonly PrComment[] | undefined
 ): string => {
   const spans = [
-    extractSpan(comments ?? [], DEFERRED_START, DEFERRED_END),
+    extractSpan(comments ?? [], {
+      end: DEFERRED_END,
+      heading: CANON_DEFER,
+      start: DEFERRED_START,
+    }),
     extractLeftovers(comments ?? []),
   ].filter((span) => span !== '');
 
@@ -151,28 +176,112 @@ export const leadRowLines = ({
 export const unsettledTail = (question: string | undefined): string =>
   question === undefined ? '' : ` Unsettled: ${asSentenceEnd(question)}`;
 
-/** The whole span, entries keyed for the residue reader. */
-export const renderLeftovers = (entries: readonly LeftoverEntry[]): string => {
-  const items = entries.flatMap((entry) => {
-    // An entry no review graded (the prose check, the test value check) shows
-    // no severity rather than an invented one; its class stays in the key.
-    const severity =
-      entry.severity === undefined ? '' : `**${oneLine(entry.severity)}** `;
-    const question =
-      entry.question === undefined ? undefined : oneLine(entry.question);
+/** What a row shows for an impact or fix its summary did not give. */
+const NOT_GIVEN_BY_REVIEW = 'not given by the review';
 
-    return leadRowLines({
-      head: `- ${severity}\`${oneLine(entry.path)}:${entry.line}\``,
-      isFolded: true,
-      summary: oneLine(entry.summary),
-      tail: `${unsettledTail(question)} <!-- gaia-debt-key: v1 class=${oneLine(entry.class)} path=${oneLine(entry.path)} line=${entry.line} -->`,
-    });
-  });
+// A review ends its summary with a `Fix:` sentence. One that follows a sentence
+// end or a closing mark opens it; the last of those wins, since the text before
+// it may quote an earlier fix. With none, the last bare `Fix:` is taken, which
+// cuts a summary that only mentions one in mid-sentence: nothing is lost, but
+// the rest of the sentence shows as the fix.
+const FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
+const BARE_FIX = /\sFix:\s+/g;
+
+/** `summary` on one line, split at its trailing `Fix:` sentence. */
+const splitFix = (
+  summary: string
+): {fix: string | undefined; problem: string} => {
+  const flat = summary.replaceAll(/\s+/g, ' ').trim();
+  const last =
+    [...flat.matchAll(FIX_SENTENCE)].pop() ??
+    [...flat.matchAll(BARE_FIX)].pop();
+
+  if (last === undefined) return {fix: undefined, problem: flat};
+
+  return {
+    fix: flat.slice(last.index + last[0].length).trim() || undefined,
+    // A summary that is only a `Fix:` sentence still owes the row a sentence.
+    problem: flat.slice(0, last.index).trim() || flat,
+  };
+};
+
+/** One row in the left-in-the-code list's shape, as given to `leftRowLines`. */
+export type LeftRow = {
+  impact?: string;
+  /** The row's `gaia-debt-key` fields; a row with none is not triaged. */
+  key?: string;
+  location: string;
+  question?: string;
+  severity?: string;
+  summary: string;
+  /** None on a row outside the left list, which has no reason to give. */
+  tag?: ReasonTag;
+};
+
+/**
+ * A row in the left-in-the-code list's shape: severity unless Minor, location,
+ * what is wrong in one sentence, any unsettled question, the tag and the key
+ * when given, then a fold holding the impact and the suggested fix. With no
+ * impact given, the summary between its first sentence and its fix stands in.
+ */
+export const leftRowLines = (row: LeftRow): string[] => {
+  const {fix, problem} = splitFix(row.summary);
+  const lead = firstSentence(problem);
+  const sentence = /[!.?…]$/.test(lead) || lead === '' ? lead : `${lead}.`;
+  const impact =
+    oneLine(row.impact ?? '') ||
+    oneLine(problem.slice(lead.length)) ||
+    NOT_GIVEN_BY_REVIEW;
+  const severity =
+    row.severity === undefined || row.severity === 'Minor' ?
+      ''
+    : `**${oneLine(row.severity)}** `;
+  const question =
+    row.question === undefined ? undefined : oneLine(row.question);
+  const key =
+    row.key === undefined ? '' : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
+  const tag = row.tag === undefined ? '' : ` ${row.tag}`;
+
+  return [
+    `- ${severity}${codeSpan(oneLine(row.location))} ${oneLine(sentence)}${unsettledTail(question)}${tag}${key}`,
+    `  ${ROW_DETAIL_OPEN}`,
+    '',
+    `  Impact: ${impact}`,
+    '',
+    `  Suggested fix: ${fix === undefined ? NOT_GIVEN_BY_REVIEW : oneLine(fix)}`,
+    '',
+    `  ${FOLDED_DETAIL_CLOSE}`,
+  ];
+};
+
+/** An entry's row, keyed for the residue reader unless a person kept it. */
+export const leftoverRow = (entry: LeftoverEntry): LeftRow => {
+  const tag = entry.tag ?? REASON_TAGS.anotherRun;
+
+  return {
+    ...(isTriagedTag(tag) ?
+      {
+        key: `class=${oneLine(entry.class)} path=${oneLine(entry.path)} line=${entry.line}`,
+      }
+    : {}),
+    ...(entry.impact === undefined ? {} : {impact: entry.impact}),
+    location: `${entry.path}:${entry.line}`,
+    ...(entry.question === undefined ? {} : {question: entry.question}),
+    ...(entry.severity === undefined ? {} : {severity: entry.severity}),
+    summary: entry.summary,
+    tag,
+  };
+};
+
+/**
+ * The whole span: the keyed entries, for the residue reader. An entry a
+ * person kept has no key and is listed outside it.
+ */
+export const renderLeftovers = (entries: readonly LeftoverEntry[]): string => {
+  const items = entries
+    .filter((entry) => isTriagedTag(entry.tag))
+    .flatMap((entry) => leftRowLines(leftoverRow(entry)));
 
   // With no entry the span stays, holding nothing a reader sees.
-  return [
-    LEFTOVERS_START,
-    ...(items.length === 0 ? [] : [CANON_ACCEPT, '', ...items]),
-    LEFTOVERS_END,
-  ].join('\n');
+  return [LEFTOVERS_START, ...items, LEFTOVERS_END].join('\n');
 };

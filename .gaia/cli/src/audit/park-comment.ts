@@ -4,9 +4,9 @@
  * "What you can do" block under the summary comment's heading and no park
  * comment. A diverted security finding shows only its severity.
  */
-import type {Acceptance, StoppingFinding} from './accept.js';
+import type {StoppingFinding} from './accept.js';
 import {findingLocation, NOT_CHALLENGED_TEXT} from './challenge.js';
-import {codeSpan, defuseMarkup, listText} from './comment-format.js';
+import {codeSpan, defuseMarkup} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 
 const SECURITY_TEXT = 'a security finding (details kept on your machine)';
@@ -159,26 +159,3 @@ export const renderParkComment = (
     '',
     `The rest of what needs you is in the audit summary comment. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
   ].join('\n')}\n`;
-
-/**
- * The summary comment's lines for findings a person accepted: a diverted
- * security finding as a count only.
- */
-export const acceptedLines = (accepted: readonly Acceptance[]): string[] => {
-  const visible = accepted.filter(({finding}) => !finding.isSecurity);
-  const security = accepted.length - visible.length;
-  const securityNoun =
-    security === 1 ? 'a security finding' : `${security} security findings`;
-
-  return [
-    ...visible.map(
-      ({finding, reason}) =>
-        `Accepted by a person as by design: ${codeSpan(findingLocation(finding))} ${defuseMarkup(finding.summary).replace(/\.$/, '')}. Reason: ${listText(reason)}`
-    ),
-    ...(security === 0 ?
-      []
-    : [
-        `Accepted by a person as by design: ${securityNoun} (recorded locally, not shown).`,
-      ]),
-  ];
-};

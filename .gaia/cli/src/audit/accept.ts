@@ -11,6 +11,7 @@ import {z} from 'zod';
  */
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import {recordedImpacts} from './accept-history.js';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {recordDirectory} from './record.js';
@@ -64,9 +65,16 @@ const acceptFileSchema = z.object({
 });
 
 /** One recorded accept: the finding and the person's reason. */
-export type Acceptance = {finding: StoppingFinding; reason: string};
+export type Acceptance = {
+  finding: StoppingFinding;
+  /** The head it was recorded on. */
+  head?: string;
+  /** The failure scenario the review gave, from the record of the head it was accepted on. */
+  impact?: string;
+  reason: string;
+};
 
-type AcceptContext = {
+export type AcceptContext = {
   effects: Pick<Effects, 'readFile' | 'run' | 'writeFile'>;
   mainRoot: string;
   pr: number;
@@ -220,7 +228,18 @@ export const readAccepts = (
     return [];
   }
 
-  return parsed.data.accepted.map(({finding, reason}) => ({finding, reason}));
+  const impactOf = recordedImpacts(context, head);
+
+  return parsed.data.accepted.map(({finding, reason}) => {
+    const impact = impactOf(finding);
+
+    return {
+      finding,
+      head,
+      ...(impact === undefined ? {} : {impact}),
+      reason,
+    };
+  });
 };
 
 // A raise past the accepted severity is put to the person again.

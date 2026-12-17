@@ -1,0 +1,131 @@
+import {describe, expect, test} from 'vitest';
+import {renderComment} from '../comment.js';
+import type {FixOutcome} from '../fix.js';
+import type {FlowSteps} from '../flow-steps.js';
+import {runProseTier} from '../prose-tier.js';
+import type {RecordFinding} from '../record.js';
+import type {FlowContext} from '../state.js';
+import type {NarrowPlan} from '../tier.js';
+import {finding, summary} from './comment-fixtures.js';
+import {fakeEffects} from './fake-effects.js';
+import {flowContext} from './fix-world.js';
+
+const ANCESTOR = 'c'.repeat(40);
+
+const uncommitted: FixOutcome = {
+  after: 'h',
+  before: 'h',
+  heldOut: [],
+  isCommitted: false,
+};
+
+const steps: FlowSteps = {
+  challengeFindings: async () => {},
+  judgeFinding: async () => {
+    throw new Error('nothing to judge');
+  },
+  repairFinalGate: async () => uncommitted,
+  routeAudit: () => ({reason: 'test', route: 'specialist'}),
+  runFix: async () => uncommitted,
+  runOracles: async () => '',
+  runProseCheck: async () => undefined,
+  runPrReview: async () => [],
+  runReview: async () => [],
+  runWorthiness: async () => {},
+  waitForCi: async () => ({kind: 'green'}),
+};
+
+const carried = {
+  file: 'src/b.ts',
+  id: 'review#4',
+  line: 7,
+  outcome: 'recorded',
+  severity: 'Minor',
+  summary: 'a recorded nit',
+} satisfies RecordFinding;
+
+const plan = (priorFindings: RecordFinding[]): NarrowPlan => ({
+  ancestor: ANCESTOR,
+  isSpecialistSeed: true,
+  paths: ['wiki/concepts/A.md'],
+  priorFindings,
+  reason: 'prose only since ccccccccc',
+  tier: 'prose',
+});
+
+const proseRun = async (
+  prepare: (context: FlowContext) => void = () => {}
+): Promise<{comment: string; context: FlowContext}> => {
+  const context = flowContext(fakeEffects(), async () => {
+    throw new Error('no model call');
+  });
+
+  context.state.tier = plan([carried]);
+  prepare(context);
+  await runProseTier(context, steps);
+
+  const {everyAccept, findings, headAccepts, leftovers, tier} = context.state;
+
+  return {
+    comment: renderComment(
+      summary({
+        ...(everyAccept === undefined ? {} : {everyAccept}),
+        findings,
+        headAccepts,
+        leftovers,
+        tier,
+        verdict: 'clean',
+      })
+    ),
+    context,
+  };
+};
+
+const occurrences = (text: string, part: string): number =>
+  text.split(part).length - 1;
+
+describe('the prose tier’s carried findings', () => {
+  test('keep their row but are counted apart from the run’s own findings', async () => {
+    const {comment, context} = await proseRun();
+
+    expect(context.state.findings).toEqual([]);
+    expect(context.state.leftovers).toMatchObject([
+      {line: 7, path: 'src/b.ts', summary: 'a recorded nit'},
+    ]);
+    expect(comment).toContain('findings=0 -->');
+    expect(comment).toContain(
+      '1 carried from earlier runs, not re-reported, and not counted here.'
+    );
+    expect(comment).not.toContain('gaia-audit-finding:');
+    expect(occurrences(comment, 'a recorded nit')).toBe(1);
+  });
+
+  test('one a person accepted is listed once, as kept', async () => {
+    const {comment, context} = await proseRun((flow) => {
+      flow.state.everyAccept = [
+        {
+          finding: {...carried, isSecurity: false, number: 1},
+          reason: 'by design',
+        },
+      ];
+    });
+
+    expect(context.state.leftovers).toEqual([]);
+    expect(occurrences(comment, 'a recorded nit')).toBe(1);
+  });
+
+  test('one in a file this run’s security finding covers gets no public row', async () => {
+    const {context} = await proseRun((flow) => {
+      flow.state.findings.push(
+        finding({
+          file: 'src/b.ts',
+          id: 'final-gate#1',
+          isSecurity: true,
+          outcome: 'fixed',
+        })
+      );
+    });
+
+    expect(context.state.leftovers).toEqual([]);
+  });
+});

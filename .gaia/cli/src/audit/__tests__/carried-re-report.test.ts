@@ -161,7 +161,7 @@ const reReportDeferredMinor = (context: FlowContext): void => {
   addFindings(context, 'review', [{...RE_REPORT, severity: 'Minor'}]);
 };
 
-test('a carried deferred Minor a review re-reports stays deferred outside the full loop, listed in the Deferred section, never a residual', () => {
+test('a carried deferred Minor a review re-reports stays deferred outside the full loop, listed in the deferred rows, never a residual', () => {
   const context = carrying('deferred', {prior: {severity: 'Minor'}});
 
   reReportDeferredMinor(context);
@@ -171,9 +171,9 @@ test('a carried deferred Minor a review re-reports stays deferred outside the fu
 
   settleLeftovers(context);
   expect(context.state.leftovers).toEqual([]);
-  // Not a leftover, so the summary comment shows it only in this section.
-  expect(deferredSection(context.state.findings).join('\n')).toMatch(
-    /carried.*\(deferred in an earlier run\)/
+  // Not a leftover, so the summary comment shows it only in the deferred rows.
+  expect(deferredSection(context.state.findings).join('\n')).toContain(
+    '- `src/b.ts:0` carried. Would need another audit run <!-- gaia-debt-key: v1 class=audit-deferred path=src/b.ts line=0 -->'
   );
 });
 

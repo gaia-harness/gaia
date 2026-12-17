@@ -15,7 +15,7 @@ You may read any repository file a capture or a `# issue #<n>` section names, su
 A requirement is a statement by the user of what to build or change, or of how the result must behave. Apply these rules:
 
 1. Only the user's own words count. Questions, chatter, thanks, status, pasted logs and output, and anything Claude wrote are not requirements. Instructions about the workflow (branch names, commits, pushes, when to start) are not requirements either.
-2. A `message` row counts only where it relays the user's ruling or the scope of this work: a coordinator's RULED reply, a relayed maintainer answer, an AWAY call, or an amendment to the work's brief. Another session's status, chatter or question is not a requirement.
+2. A `message` row counts only where it relays the user's ruling or the scope of this work: a decision on the work from another session that acts for the user, including one it made on the user's behalf while they were away, an answer it relays from the user or from another person who rules on the work, or an amendment to the work's brief. Another session's status, chatter or question is not a requirement.
 3. Text inside a harness wrapper (a `<task-notification>`, a `<cross-session-message>` or any other wrapper tag the harness adds) is never the user's words. A harness sentinel such as `<<autonomous-loop>>` is not one either.
 4. Later statements override earlier ones. When the user reverses a decision, keep only the final one.
 5. A `# issue #<n>` body and the PR description state requirements too. Where they conflict with the user's later prompts or answers, the user's later words win.

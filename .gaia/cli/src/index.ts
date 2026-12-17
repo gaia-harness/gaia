@@ -53,7 +53,7 @@ const HELP_TEXT = `Usage: gaia <subcommand> [args]
   setup status|mark-step|finalize|bootstrap-env|detect-remote|warn-existing-tools|check-admin|enable-delete-branch|write-isolation-policy|configure-dependabot-alerts|write-sandbox-recommendation|record|drift
   sandbox detect|apply|record|status
   ping --event <init|setup|update> [--field value ...]
-  residue-tally [--count-only]
+  residue-tally [--count-only] [--exclude-token T ...]
   residue-cursor advance --token T|clear
   residue-record --disposition dismissed|kept|suppressed --token T [--token T ...] --reason-file F
   value-sets [--candidates] [--config <path> | --policy-from <dir>]
