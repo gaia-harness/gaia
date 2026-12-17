@@ -5,6 +5,7 @@
  * and leftovers spans the residue tally reads; a row a person kept has no key
  * and sits outside both, so it never returns for triage.
  */
+import path from 'node:path';
 import {attributeBody} from '../residue/attribution.js';
 import type {LeftRow} from '../residue/leftovers.js';
 import {
@@ -81,7 +82,8 @@ const standingDefects = (summary: AuditSummary): AcceptedDefect[] =>
 // clean run: the challenger reads the accept as a ruling, so a refutation may
 // rest on the person's decision. A run that parks lists a refuted or unfixed
 // one in its own section, so the accept adds no second row; one that parks
-// before raising it keeps the accept's own row.
+// before raising it keeps the accept's own row. Accepts at several lines on one
+// head keep their row in every case (`findingsEnding`).
 const isShown = (summary: AuditSummary, defect: AcceptedDefect): boolean =>
   findingsEnding(defect, summary.findings).some(
     (finding) =>
@@ -123,10 +125,11 @@ const isAcceptedAsSecurity = (summary: AuditSummary, words: string): boolean =>
   ].some(({finding}) => finding.isSecurity && finding.summary === words);
 
 // Whether the comment shows none of the accepted text: a person accepted its
-// words as security, or this run holds it as security, by its file or by a
-// finding on it. An accept keeps its file as cited, with no tracked file, and
-// `comparableFile` cuts some real paths short, so a citation that contains a
-// security file also counts: one too many withheld is the safe direction.
+// words, or the new ones this run raised it under, as security, or this run
+// holds it as security, by its file or by a finding on it. An accept keeps its
+// file as cited, with no tracked file, and `comparableFile` cuts some real
+// paths short, so a citation that contains a security file also counts: one too
+// many withheld is the safe direction.
 const isWithheld = (summary: AuditSummary, defect: AcceptedDefect): boolean => {
   const {files, isEveryFile} = runSecuritySet(summary.findings);
   const {file, summary: words} = defect.accept.finding;
@@ -134,9 +137,16 @@ const isWithheld = (summary: AuditSummary, defect: AcceptedDefect): boolean => {
   return (
     isEveryFile ||
     files.has(comparableFile(file)) ||
-    [...files].some((securityFile) => file.includes(securityFile)) ||
+    [...files].some((securityFile) =>
+      path.posix.normalize(file).includes(securityFile)
+    ) ||
     securityFindingsOn(summary, defect).length > 0 ||
-    isAcceptedAsSecurity(summary, words)
+    [
+      words,
+      ...findingsEnding(defect, summary.findings).map(
+        (finding) => finding.summary
+      ),
+    ].some((text) => isAcceptedAsSecurity(summary, text))
   );
 };
 

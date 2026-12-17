@@ -97,18 +97,18 @@ describe('accepts on one file under one summary, at several lines on one head', 
   });
 
   test.each([
-    ['one again on a later head', [38], 4, 'src/a.ts:4, 38, 40'],
-    ['two on a later head', [41, 90], undefined, 'src/a.ts:4, 40, 41, 90'],
-    ['two on a later head', [41, 90], 90, 'src/a.ts:4, 40, 41, 90'],
+    ['one more and a fix', [38], [fixedAt(4)], 'src/a.ts:4, 38, 40'],
+    ['two more and no fix', [41, 90], [], 'src/a.ts:4, 40, 41, 90'],
+    ['two more and a fix', [41, 90], [fixedAt(90)], 'src/a.ts:4, 40, 41, 90'],
   ])(
-    'with %s at %j and a fix at line %s, keep one row naming every line',
-    (_name, lines, fixed, location) => {
+    'with %s on a later head, keep one row naming every line',
+    (_name, lines, findings, location) => {
       const comment = clean(
         [
           ...accepts,
           ...lines.map((line) => accepted(LATER, line, {severity: 'Critical'})),
         ],
-        fixed === undefined ? [] : [fixedAt(fixed)]
+        findings
       );
 
       expect(keptLocations(comment)).toEqual([location]);
@@ -202,7 +202,7 @@ describe('an accept whose text the comment withholds', () => {
   test.each([
     ['under the same words in another file', {file: 'src/b.ts'}],
     ['as a conflict on an earlier head', {isConflict: true}],
-  ])('covers one accepted %s', (_name, overrides) => {
+  ])('is withheld by a security accept %s', (_name, overrides) => {
     const comment = clean([
       accepted(EARLIER, 4, {isSecurity: true, ...overrides}),
       accepted(LATER, 4),
@@ -219,14 +219,62 @@ describe('an accept whose text the comment withholds', () => {
     expect(comment).toContain('Kept by decision: a security finding');
   });
 
+  test('raised again under words accepted as security, it is still counted', () => {
+    const accept = accepted(EARLIER, 4, {isScopeExceeded: true});
+    const words = 'The token is logged.';
+    const comment = renderComment(
+      summary({
+        everyAccept: [
+          accept,
+          accepted(EARLIER, 9, {
+            file: 'src/b.ts',
+            isConflict: true,
+            isSecurity: true,
+            summary: words,
+          }),
+        ],
+        findings: [
+          raised({
+            id: acceptKey(accept),
+            outcome: 'scope-exceeded',
+            summary: words,
+          }),
+        ],
+        headAccepts: [],
+        leftovers: [
+          {
+            class: 'audit-scope-exceeded',
+            line: 4,
+            path: 'src/a.ts',
+            severity: 'Major',
+            summary: words,
+            tag: REASON_TAGS.kept,
+          },
+        ],
+        verdict: 'clean',
+      })
+    );
+
+    expect(comment).not.toContain(words);
+    expect(comment).toContain('Kept by decision: a security finding');
+    expect(comment).not.toContain('Nothing is left in the code after merge.');
+  });
+
   test.each([
     ['wiki/decisions/Stories as Tests.md', ''],
     ['wiki/decisions/Stories as Tests.md', ':12'],
     ['a/run.ts', ''],
+    ['a/run.ts', ':12'],
   ])('is matched by its tracked file %j, cited with %j', (file, suffix) => {
-    for (const prefix of ['', './', 'b/']) {
+    for (const cited of [
+      file,
+      `./${file}`,
+      `b/${file}`,
+      file.replace('/', '//'),
+      file.replace('/', '/./'),
+    ]) {
       const comment = clean(
-        [accepted(EARLIER, 4, {file: `${prefix}${file}${suffix}`})],
+        [accepted(EARLIER, 4, {file: `${cited}${suffix}`})],
         [
           raised({
             file,
