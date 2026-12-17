@@ -67,6 +67,8 @@ const acceptFileSchema = z.object({
 /** One recorded accept: the finding and the person's reason. */
 export type Acceptance = {
   finding: StoppingFinding;
+  /** The head it was recorded on. */
+  head?: string;
   /** The failure scenario the review gave, from the record of the head it was accepted on. */
   impact?: string;
   reason: string;
@@ -231,7 +233,12 @@ export const readAccepts = (
   return parsed.data.accepted.map(({finding, reason}) => {
     const impact = impactOf(finding);
 
-    return impact === undefined ? {finding, reason} : {finding, impact, reason};
+    return {
+      finding,
+      head,
+      ...(impact === undefined ? {} : {impact}),
+      reason,
+    };
   });
 };
 

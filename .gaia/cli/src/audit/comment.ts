@@ -199,7 +199,7 @@ const block = (lines: readonly string[]): string[] =>
 /** The fold that holds how the audit ran, for whoever wants it. */
 const ABOUT_SUMMARY = '<details><summary>About this audit</summary>';
 
-// An audit that judged no requirement says so in plain view.
+// An audit whose sources left no requirement says so in plain view.
 const emptyBriefLines = (summary: AuditSummary): string[] => {
   const line = emptyBriefLine(summary);
 

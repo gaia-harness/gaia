@@ -43,8 +43,8 @@ export const proseBudget = (): ProseBudget => ({
 
 // A prose finding is the wrong sentence itself, not polish the fixer may
 // decline, and its repair is that sentence alone.
-const PROSE_DIRECTION =
-  'A prose finding: the sentence is the defect. Make the replacement its failure_mode gives, editing only that text or the neighbouring prose it contradicts; change no code.';
+const proseDirection = (fix: string): string =>
+  `A prose finding: the sentence is the defect. Make this replacement, editing only that text or the neighbouring prose it contradicts; change no code: ${fix}`;
 
 /** The steps the check orders; vitest swaps in fakes. */
 type ProseCheckSteps = {runFix: typeof runFix; runGate: typeof runGate};
@@ -175,20 +175,33 @@ const check = async (
   }
 
   // Named as prose on a driver hunk, so a person's own prose pass finds it.
+  const reported = parsed.data.findings.map(
+    ({criterion, file, fix, line, text}) => ({
+      entry: {
+        category: 'prose',
+        failure_scenario: '',
+        file,
+        line,
+        severity: 'Minor',
+        summary: `prose on a driver hunk (${criterion}): "${text}" Fix: ${fix}`,
+      },
+      fix,
+    })
+  );
+  const fixBySummary = new Map(
+    reported.map(({entry, fix}) => [entry.summary, fix])
+  );
   const found = addFindings(
     context,
     PROSE_SOURCE,
-    parsed.data.findings.map(({criterion, file, fix, line, text}) => ({
-      category: 'prose',
-      failure_scenario: '',
-      file,
-      line,
-      severity: 'Minor',
-      summary: `prose on a driver hunk (${criterion}): "${text}" Fix: ${fix}`,
-    }))
+    reported.map(({entry}) => entry)
   );
 
-  for (const finding of found) finding.direction = PROSE_DIRECTION;
+  for (const finding of found) {
+    finding.direction = proseDirection(
+      fixBySummary.get(finding.summary) ?? finding.summary
+    );
+  }
 
   logEvent(context, {findings: found.length, kind: 'prose-check', range, step});
 

@@ -232,11 +232,34 @@ describe('the closing residue step', () => {
       'a deferred finding with no line',
       {findings: [finding({line: undefined, outcome: 'deferred'})]},
     ],
+    [
+      'a leftover whose file breaks the key',
+      {
+        leftovers: [
+          {
+            class: 'audit-recorded',
+            line: 3,
+            path: 'src/a.ts -> src/b.ts',
+            summary: 'x',
+          },
+        ],
+      },
+    ],
+    [
+      'a leftover with a negative line',
+      {
+        leftovers: [
+          {class: 'audit-recorded', line: -1, path: 'src/a.ts', summary: 'x'},
+        ],
+      },
+    ],
   ])('%s is not sent to a command that cannot offer it', (_name, left) => {
     const comment = renderComment(summary(left));
 
     expect(comment).not.toContain(RESIDUE_NEXT_STEP);
     expect(comment).toContain(UNOFFERED_NEXT_STEP);
+    expect(comment).toContain('Left in the code after merge:');
+    expect(comment).not.toContain('Nothing is left in the code after merge.');
   });
 
   test('is absent when only a kept row is left', () => {

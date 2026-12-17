@@ -179,17 +179,22 @@ export const unsettledTail = (question: string | undefined): string =>
 /** What a row shows for an impact or fix its summary did not give. */
 const NOT_GIVEN_BY_REVIEW = 'not given by the review';
 
-// A review ends its summary with a `Fix:` sentence; the last one is the fix,
-// since the text before it may quote an earlier fix. The text before it may end
-// in a closing mark or in no sentence end at all.
-const FIX_SENTENCE = /(?:^|\s)Fix:\s+/g;
+// A review ends its summary with a `Fix:` sentence. One that follows a sentence
+// end or a closing mark opens it; the last of those wins, since the text before
+// it may quote an earlier fix. With none, the last bare `Fix:` is taken, which
+// cuts a summary that only mentions one in mid-sentence: nothing is lost, but
+// the rest of the sentence shows as the fix.
+const FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
+const BARE_FIX = /\sFix:\s+/g;
 
 /** `summary` on one line, split at its trailing `Fix:` sentence. */
 const splitFix = (
   summary: string
 ): {fix: string | undefined; problem: string} => {
   const flat = summary.replaceAll(/\s+/g, ' ').trim();
-  const last = [...flat.matchAll(FIX_SENTENCE)].pop();
+  const last =
+    [...flat.matchAll(FIX_SENTENCE)].pop() ??
+    [...flat.matchAll(BARE_FIX)].pop();
 
   if (last === undefined) return {fix: undefined, problem: flat};
 

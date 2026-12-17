@@ -148,6 +148,17 @@ describe('leftovers round trip', () => {
     expect(failureMode).not.toContain('Fix: check the id. Unsettled');
   });
 
+  test('a `Fix:` quoted inside the fix does not cut it', () => {
+    const [failureMode = ''] = readBack(
+      'The row is cut short. Fix: start the last sentence with Fix: every time.'
+    );
+
+    expect(failureMode).toMatch(/^The row is cut short\. /);
+    expect(failureMode).toContain(
+      'Suggested fix: start the last sentence with Fix: every time.'
+    );
+  });
+
   test('an impact with no sentence end still ends before the suggested fix', () => {
     expect(readBack('A defect. Fix: guard it.', 'A caller crashes')).toEqual([
       'A defect. Unsettled: which wins. Impact: A caller crashes. Suggested fix: guard it.',
