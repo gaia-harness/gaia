@@ -9,6 +9,7 @@ import type {CandidateInputPr} from '../compute-candidates.js';
 import type {IssueRecord} from '../corpus.js';
 import type {ResolvedCandidate} from '../resolve.js';
 import type {StoreRecord} from '../store.js';
+import {encodeToken} from '../token.js';
 
 type EntryOverrides = Partial<Omit<AttributedEntry, 'key'>> & {
   key?: Partial<ResidueKey>;
@@ -424,32 +425,70 @@ describe('computeCandidates, counts, ordering, and cursor', () => {
     ]);
   });
 
-  test('a cursor past the due group skips a due candidate the sweep already offered', () => {
+  const heldCorpus = [
+    pr({
+      entries: [entry({key: {path: 'app/held-due.ts'}})],
+      mergedAt: '2026-01-10T00:00:00Z',
+      number: 1,
+    }),
+    pr({
+      entries: [entry({key: {path: 'app/cursor.ts'}})],
+      mergedAt: '2026-02-20T00:00:00Z',
+      number: 2,
+    }),
+    pr({
+      entries: [entry({key: {path: 'app/next.ts'}})],
+      mergedAt: '2026-02-25T00:00:00Z',
+      number: 3,
+    }),
+  ];
+  const cursorOnNotDue = {line: 1, path: 'app/cursor.ts', pr_number: 2};
+
+  test('a due candidate behind a cursor left on one not yet due is offered', () => {
     const result = computeCandidates({
       ...baseArgs,
-      cursor: {line: 1, path: 'app/held.ts', pr_number: 2},
-      now: new Date('2026-03-01T00:00:00Z'),
+      cursor: cursorOnNotDue,
+      prs: heldCorpus,
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/held-due.ts',
+      'app/next.ts',
+    ]);
+  });
+
+  test('a candidate the sweep held never refills its batch, yet still counts as due', () => {
+    const held = encodeToken({line: 1, path: 'app/held-due.ts', pr_number: 1});
+    const result = computeCandidates({
+      ...baseArgs,
+      cap: 1,
+      cursor: cursorOnNotDue,
+      excludeTokens: new Set([held]),
+      prs: heldCorpus,
+    });
+
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual([
+      'app/next.ts',
+    ]);
+    expect(result.aged_candidate_count).toBe(1);
+  });
+
+  test('a cursor skips no candidate on its own line in a file that sorts after it', () => {
+    const result = computeCandidates({
+      ...baseArgs,
+      cursor: {line: 1, path: 'app/a.ts', pr_number: 1},
       prs: [
         pr({
-          entries: [entry({key: {path: 'app/offered.ts'}})],
-          mergedAt: '2026-01-10T00:00:00Z',
-          number: 1,
-        }),
-        pr({
-          entries: [entry({key: {path: 'app/held.ts'}})],
-          mergedAt: '2026-02-20T00:00:00Z',
-          number: 2,
-        }),
-        pr({
-          entries: [entry({key: {path: 'app/next.ts'}})],
-          mergedAt: '2026-02-25T00:00:00Z',
-          number: 3,
+          entries: [
+            entry({key: {path: 'app/a.ts'}}),
+            entry({key: {path: 'app/b.ts'}}),
+          ],
         }),
       ],
     });
 
     expect(result.candidates.map((candidate) => candidate.path)).toEqual([
-      'app/next.ts',
+      'app/b.ts',
     ]);
   });
 

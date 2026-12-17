@@ -565,6 +565,42 @@ describe('gaia residue-tally', () => {
     expect(secondEmit.candidates[0]?.path).toBe('app/file1.ts');
   });
 
+  test('--exclude-token leaves a held candidate out of the batch', () => {
+    const prs = Array.from({length: 2}, (_, index) => ({
+      body: bodyWithKey(ACCEPT_HEADING, 'x/y', `app/file${index}.ts`, 1),
+      headRefOid: 'sha',
+      mergedAt: new Date(Date.UTC(2026, 0, 1 + index)).toISOString(),
+      number: index + 1,
+    }));
+    const root = makeRoot({blobs: {}, issues: [], prs});
+    const env = {GAIA_RESIDUE_CAP: '1', GAIA_RESIDUE_FIXTURE_DIR: root};
+    const firstOut = capture();
+
+    run([], {cwd: root, env});
+
+    const held = (firstOut.json() as {candidates: {cursor_token: string}[]})
+      .candidates[0]?.cursor_token as string;
+    const secondOut = capture();
+
+    run(['--exclude-token', held], {cwd: root, env});
+
+    expect(
+      (secondOut.json() as {candidates: {path: string}[]}).candidates.map(
+        (candidate) => candidate.path
+      )
+    ).toEqual(['app/file1.ts']);
+  });
+
+  test('--exclude-token refuses a value that is not a cursor_token', () => {
+    const {code, stderr} = runRefused(makeRoot(REFUSAL_CORPUS), [
+      '--exclude-token',
+      'not a token',
+    ]);
+
+    expect(code).not.toBe(0);
+    expect(stderr).toMatch(/--exclude-token needs a cursor_token/);
+  });
+
   test('a full run against a fixture corpus modifies no file outside the attribution cache', () => {
     const prs = [
       {

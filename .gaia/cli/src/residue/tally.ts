@@ -1,5 +1,5 @@
 /**
- * `gaia residue-tally [--count-only]`
+ * `gaia residue-tally [--count-only] [--exclude-token <token>]...`
  *
  * The `/gaia-residue` deterministic primitive: an I/O shell around
  * `compute-candidates.ts`'s pure core, structured like `gaia codify-tally`
@@ -39,7 +39,7 @@ import {resolveCitedLine, unresolvedResolver} from './resolve.js';
 import type {ResolveCandidate, ResolvedCandidate} from './resolve.js';
 import {readKeepWindowDays, readStore} from './store.js';
 import type {StoreSkip, SuppressionMode} from './store.js';
-import {encodeToken} from './token.js';
+import {decodeToken, encodeToken} from './token.js';
 
 const HELP_TEXT = `Usage: gaia residue-tally [options]
 
@@ -53,6 +53,12 @@ const HELP_TEXT = `Usage: gaia residue-tally [options]
                      candidate carries resolution "unresolved"; store
                      suppression matches on path and line alone
                      (count_approximate: true).
+
+  --exclude-token <token>
+                    Leave the candidate with this cursor_token out of the
+                     batch while still counting it. Repeatable: a sweep
+                     passes every candidate it held this run, so none
+                     refills a batch.
 
   One call emits one batch, capped at GAIA_RESIDUE_CAP (default 25); a
   sweep re-runs the tally after each batch.
@@ -83,15 +89,32 @@ const parseCapEnvironment = (env: NodeJS.ProcessEnv): number => {
 
 const parseArgs = (
   argv: readonly string[]
-): {error: string} | {value: {countOnly: boolean}} => {
+):
+  | {error: string}
+  | {value: {countOnly: boolean; excludeTokens: Set<string>}} => {
   let countOnly = false;
+  const excludeTokens = new Set<string>();
 
-  for (const token of argv) {
-    if (token === '--count-only') countOnly = true;
-    else return {error: `unknown argument: ${token}`};
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+
+    if (token === '--count-only') {
+      countOnly = true;
+    } else if (token === '--exclude-token') {
+      index += 1;
+      const value = argv[index];
+
+      if (value === undefined || !decodeToken(value).ok) {
+        return {error: '--exclude-token needs a cursor_token'};
+      }
+
+      excludeTokens.add(value);
+    } else {
+      return {error: `unknown argument: ${token}`};
+    }
   }
 
-  return {value: {countOnly}};
+  return {value: {countOnly, excludeTokens}};
 };
 
 // Deliberately an if-statement, not a `a > b ? a : b` reduce: these are ISO
@@ -416,6 +439,7 @@ export const run = (
   const result = computeCandidates({
     cap,
     cursor,
+    excludeTokens: parsed.value.excludeTokens,
     issues: issuesResult.issues,
     keepWindowDays,
     now,

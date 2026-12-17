@@ -38723,7 +38723,7 @@ var acceptedRow = ({ finding }) => ({
   tag: REASON_TAGS.kept
 });
 var isShownOrGone = (summary, accept2) => summary.findings.some(
-  (finding) => isAcceptedFinding([accept2], finding) && (finding.outcome === "fixed" || finding.outcome === "refuted" || summary.leftovers.some(
+  (finding) => isAcceptedFinding([accept2], finding) && (finding.isSecurity || finding.outcome === "fixed" || finding.outcome === "refuted" || finding.outcome === "disputed" || summary.leftovers.some(
     (entry) => entry.tag === REASON_TAGS.kept && entry.path === (finding.file || "-") && entry.line === (finding.line ?? 0) && entry.summary === finding.summary
   ))
 );
@@ -53698,23 +53698,31 @@ var applyStoreSuppression = (survivors, args, resolveCached) => survivors.filter
 var byMergeOrder = (a, b) => {
   const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
   if (byMergedAt !== 0) return byMergedAt;
-  const byPr = a.prNumber - b.prNumber;
-  return byPr === 0 ? a.line - b.line : byPr;
+  if (a.prNumber !== b.prNumber) return a.prNumber - b.prNumber;
+  if (a.line !== b.line) return a.line - b.line;
+  if (a.path === b.path) return 0;
+  return a.path < b.path ? -1 : 1;
 };
 var orderCandidates = (open2, now) => open2.toSorted(
   (a, b) => Number(isDue(b, now)) - Number(isDue(a, now)) || byMergeOrder(a, b)
 );
 var pastCursor = (ordered, cursor, now) => {
   if (cursor === null) return ordered;
-  const atCursor = ordered.find(
+  const cursorIndex = ordered.findIndex(
     (candidate2) => candidate2.prNumber === cursor.pr_number && candidate2.path === cursor.path && candidate2.line === cursor.line
   );
+  const atCursor = ordered[cursorIndex];
   if (atCursor === void 0) return ordered;
   const isCursorDue = isDue(atCursor, now);
   return ordered.filter(
-    (candidate2) => byMergeOrder(candidate2, atCursor) > 0 || isCursorDue && !isDue(candidate2, now)
+    (candidate2, index) => index > cursorIndex || isDue(candidate2, now) !== isCursorDue
   );
 };
+var tokenOf = (candidate2) => encodeToken({
+  line: candidate2.line,
+  path: candidate2.path,
+  pr_number: candidate2.prNumber
+});
 var buildEmittedCandidates = (batch, now, resolveCached) => batch.map((candidate2) => {
   const resolved = resolveCached({
     headSha: candidate2.headRefOid,
@@ -53725,11 +53733,7 @@ var buildEmittedCandidates = (batch, now, resolveCached) => batch.map((candidate
   return {
     age_days: ageDays(candidate2.mergedAt, now),
     class: candidate2.class,
-    cursor_token: encodeToken({
-      line: candidate2.line,
-      path: candidate2.path,
-      pr_number: candidate2.prNumber
-    }),
+    cursor_token: tokenOf(candidate2),
     disposition: candidate2.disposition,
     failure_mode: candidate2.failure_mode,
     head_sha: candidate2.headRefOid,
@@ -53753,7 +53757,8 @@ var computeCandidates = (args) => {
     (candidate2) => isDue(candidate2, args.now)
   ).length;
   const ordered = orderCandidates(open2, args.now);
-  const batch = pastCursor(ordered, args.cursor, args.now).slice(0, args.cap);
+  const excluded = args.excludeTokens ?? /* @__PURE__ */ new Set();
+  const batch = pastCursor(ordered, args.cursor, args.now).filter((candidate2) => !excluded.has(tokenOf(candidate2))).slice(0, args.cap);
   const candidates = buildEmittedCandidates(batch, args.now, resolveCached);
   return {
     aged_candidate_count: agedCandidateCount,
@@ -53779,6 +53784,12 @@ var HELP_TEXT29 = `Usage: gaia residue-tally [options]
                      suppression matches on path and line alone
                      (count_approximate: true).
 
+  --exclude-token <token>
+                    Leave the candidate with this cursor_token out of the
+                     batch while still counting it. Repeatable: a sweep
+                     passes every candidate it held this run, so none
+                     refills a batch.
+
   One call emits one batch, capped at GAIA_RESIDUE_CAP (default 25); a
   sweep re-runs the tally after each batch.
 
@@ -53796,11 +53807,23 @@ var parseCapEnvironment = (env) => {
 };
 var parseArgs5 = (argv) => {
   let countOnly = false;
-  for (const token of argv) {
-    if (token === "--count-only") countOnly = true;
-    else return { error: `unknown argument: ${token}` };
+  const excludeTokens = /* @__PURE__ */ new Set();
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === "--count-only") {
+      countOnly = true;
+    } else if (token === "--exclude-token") {
+      index += 1;
+      const value = argv[index];
+      if (value === void 0 || !decodeToken(value).ok) {
+        return { error: "--exclude-token needs a cursor_token" };
+      }
+      excludeTokens.add(value);
+    } else {
+      return { error: `unknown argument: ${token}` };
+    }
   }
-  return { value: { countOnly } };
+  return { value: { countOnly, excludeTokens } };
 };
 var latestIsoTimestamp = (timestamps) => {
   let latest = null;
@@ -53974,6 +53997,7 @@ var run35 = (argv, options = {}) => {
   const result = computeCandidates({
     cap,
     cursor,
+    excludeTokens: parsed.value.excludeTokens,
     issues: issuesResult.issues,
     keepWindowDays,
     now,

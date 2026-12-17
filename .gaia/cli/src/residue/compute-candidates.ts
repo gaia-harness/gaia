@@ -38,6 +38,8 @@ export type CandidateInputPr = {
 export type ComputeCandidatesArgs = {
   cap: number;
   cursor: null | {line: number; path: string; pr_number: number};
+  /** Cursor tokens this sweep already held: left out of the batch, still counted. */
+  excludeTokens?: ReadonlySet<string>;
   issues: readonly IssueRecord[];
   keepWindowDays: number;
   now: Date;
@@ -233,15 +235,20 @@ const applyStoreSuppression = (
     return !verdict.suppressed;
   });
 
-// Oldest merge first, then pull request, then line: a total order.
+// Oldest merge first, then pull request, line and path: a total order over
+// the cursor's own identity.
 const byMergeOrder = (a: OpenCandidate, b: OpenCandidate): number => {
   const byMergedAt = Date.parse(a.mergedAt) - Date.parse(b.mergedAt);
 
   if (byMergedAt !== 0) return byMergedAt;
 
-  const byPr = a.prNumber - b.prNumber;
+  if (a.prNumber !== b.prNumber) return a.prNumber - b.prNumber;
 
-  return byPr === 0 ? a.line - b.line : byPr;
+  if (a.line !== b.line) return a.line - b.line;
+
+  if (a.path === b.path) return 0;
+
+  return a.path < b.path ? -1 : 1;
 };
 
 // Step 6: total, stable order; skip past the cursor; slice to the cap.
@@ -256,14 +263,11 @@ const orderCandidates = (
       Number(isDue(b, now)) - Number(isDue(a, now)) || byMergeOrder(a, b)
   );
 
-// The cursor skips what the sweep has offered: every candidate at or before
-// it in merge order, since the due group is swept whole before the rest, but
-// never one not yet due while the cursor sits among the due ones. A deferred
-// candidate merged since sorts after the cursor in merge order and stays,
-// though the due-first order puts it ahead; a held one the sweep already
-// offered sits before it and is skipped, so held ones never fill a batch.
-// Limit: one that ages past 30 days while the cursor sits among the due ones
-// is skipped unoffered, until the cursor is cleared.
+// The cursor skips only within its own due group. A candidate that came due,
+// or a deferred one merged since, sorts ahead of a cursor left on one not yet
+// due without having been offered there, so it stays. A held due candidate
+// stays too; the sweep passes its token in `excludeTokens`, so it never
+// refills a batch in the run that held it, and a later run offers it again.
 const pastCursor = (
   ordered: readonly OpenCandidate[],
   cursor: ComputeCandidatesArgs['cursor'],
@@ -271,23 +275,30 @@ const pastCursor = (
 ): readonly OpenCandidate[] => {
   if (cursor === null) return ordered;
 
-  const atCursor = ordered.find(
+  const cursorIndex = ordered.findIndex(
     (candidate) =>
       candidate.prNumber === cursor.pr_number &&
       candidate.path === cursor.path &&
       candidate.line === cursor.line
   );
+  const atCursor = ordered[cursorIndex];
 
   if (atCursor === undefined) return ordered;
 
   const isCursorDue = isDue(atCursor, now);
 
   return ordered.filter(
-    (candidate) =>
-      byMergeOrder(candidate, atCursor) > 0 ||
-      (isCursorDue && !isDue(candidate, now))
+    (candidate, index) =>
+      index > cursorIndex || isDue(candidate, now) !== isCursorDue
   );
 };
+
+const tokenOf = (candidate: OpenCandidate): string =>
+  encodeToken({
+    line: candidate.line,
+    path: candidate.path,
+    pr_number: candidate.prNumber,
+  });
 
 // Step 7: resolve the emitted batch only.
 const buildEmittedCandidates = (
@@ -306,11 +317,7 @@ const buildEmittedCandidates = (
     return {
       age_days: ageDays(candidate.mergedAt, now),
       class: candidate.class,
-      cursor_token: encodeToken({
-        line: candidate.line,
-        path: candidate.path,
-        pr_number: candidate.prNumber,
-      }),
+      cursor_token: tokenOf(candidate),
       disposition: candidate.disposition,
       failure_mode: candidate.failure_mode,
       head_sha: candidate.headRefOid,
@@ -341,7 +348,10 @@ export const computeCandidates = (
   ).length;
 
   const ordered = orderCandidates(open, args.now);
-  const batch = pastCursor(ordered, args.cursor, args.now).slice(0, args.cap);
+  const excluded = args.excludeTokens ?? new Set<string>();
+  const batch = pastCursor(ordered, args.cursor, args.now)
+    .filter((candidate) => !excluded.has(tokenOf(candidate)))
+    .slice(0, args.cap);
   const candidates = buildEmittedCandidates(batch, args.now, resolveCached);
 
   return {

@@ -265,7 +265,11 @@ describe('the closing residue step', () => {
     expect(comment).toContain('X races Y. Kept by decision');
   });
 
-  test('an accepted finding this run fixed is not listed as left', () => {
+  test.each([
+    ['this run fixed', {outcome: 'fixed'}],
+    ['this run disputed', {outcome: 'disputed'}],
+    ['this run now holds as security', {isSecurity: true, outcome: 'recorded'}],
+  ] as const)('an accepted finding %s gets no kept row', (_kind, overrides) => {
     const comment = renderComment(
       summary({
         accepted: [accept],
@@ -273,15 +277,15 @@ describe('the closing residue step', () => {
           finding({
             file: 'src/a.ts',
             line: 4,
-            outcome: 'fixed',
             severity: 'Major',
             summary: 'X races Y.',
+            ...overrides,
           }),
         ],
       })
     );
 
-    expect(comment).not.toContain('Kept by decision');
+    expect(comment).not.toContain('X races Y. Kept by decision');
   });
 
   test('is absent when nothing is left', () => {
