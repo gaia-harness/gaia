@@ -105,7 +105,7 @@ A finding on lines the pull request itself wrote is never waived. This rubric di
 
 The threat model is [[Machinery Threat Model]], which covers GAIA's machinery only: a finding in application code keeps the full review, so crafted input never closes it as out of model.
 
-`file-tech-debt.sh file` refuses such a finding (`refused-authored`), so a deferred one is tracked as a keyed row in the deferred span of the audit's summary comment, tagged by its criterion, never a bare acceptance, or as a required item in queued work in the same area. The entry carries the dedup key line ([[#Filing a tech-debt issue]] format, `<!-- gaia-debt-key: v1 class=<finding_class> path=<repo-relative-posix-path> line=<integer> -->`), because [[#/gaia-residue: draining accepted residuals]] never offers a keyless entry. An `audit-recorded` leftover row from the audit driver names no criterion, so it is not a deferral.
+`file-tech-debt.sh file` refuses such a finding (`refused-authored`), so a deferred one is tracked as a keyed row in the deferred span of the audit's summary comment, which the residue tally reads under `## Deferred (tracked)`, not `## Accepted residuals`, tagged by its criterion, never a bare acceptance, or as a required item in queued work in the same area. The entry carries the dedup key line ([[#Filing a tech-debt issue]] format, `<!-- gaia-debt-key: v1 class=<finding_class> path=<repo-relative-posix-path> line=<integer> -->`), because [[#/gaia-residue: draining accepted residuals]] never offers a keyless entry. An `audit-recorded` leftover row from the audit driver names no criterion, so it is not a deferral.
 
 ## /gaia-debt: fixing the backlog
 

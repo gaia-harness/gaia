@@ -362,7 +362,10 @@ export type FlowContext = {
 export type LoopContext = {
   /** Whether a finding sits on lines the pull request wrote. */
   isAuthored: (finding: Finding) => boolean;
-  /** `isAuthored`, less the findings a person accepted: the ones the loop still settles. */
+  /**
+   * `isAuthored`, less the findings a person's accept settles at this head
+   * (`settlingAccepts`): the ones the loop still settles.
+   */
   isUnacceptedAuthored: (finding: Finding) => boolean;
   /** The findings held when the last fix round ended; set then. */
   lastRoundFindings?: ReadonlySet<Finding>;
