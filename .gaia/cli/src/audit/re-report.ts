@@ -272,7 +272,7 @@ type ReReport = {
  * undefined when there is none, or when
  * the entry names another file without flagging security, since that is a new
  * finding under a reused id. It reopens a re-reported fixed finding, since its
- * fix did not hold, and a settled one `isReopenable` allows that it raises to
+ * fix did not hold, dropping its earlier question, and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
  * it, dropping its earlier question and challenge; a carried recorded Minor
  * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one outside the full loop), and any other keeps its outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the

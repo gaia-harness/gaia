@@ -37526,17 +37526,18 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
   context.state.route = "specialist";
   context.state.routeReason = "a person accepted every finding the last park stopped on; the stages it cut short run now";
   logEvent(context, { kind: "route", route: "specialist" });
+  const { state } = context;
   const carried = parkedStanding(context);
-  context.state.findings.push(...carried);
+  const described = parkedDescriptionFindings(context);
+  state.findings.push(...carried, ...described);
   try {
     await prReviewPath(flow, carried);
     await finishFlow(flow);
   } finally {
-    const { state } = context;
     restoreLeftovers(state, parkedLeftovers(context));
-    state.findings.push(
-      ...parkedDescriptionFindings(context).filter(
-        (kept) => !state.findings.some(({ id }) => id === kept.id)
+    state.findings = state.findings.filter(
+      (finding) => !described.includes(finding) || !state.findings.some(
+        (raised) => !described.includes(raised) && raised.file === PR_BODY_FILE && raised.summary === finding.summary
       )
     );
   }

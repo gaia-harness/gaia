@@ -9,6 +9,7 @@ import {parkedStanding} from '../parked-minors.js';
 import {dropReRaised, foldTriedMinors} from '../re-raised-minors.js';
 import type {AuditRecord, RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
+import {addFindings} from '../review.js';
 import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {isFixerNote} from '../state.js';
@@ -124,7 +125,8 @@ const rerun = async (
   return {context, fixed};
 };
 
-// The PR review's raise, at `severity`, of a defect the park recorded.
+// The rerun of a park that left `prior`, whose PR review raises that defect
+// again as `raise`.
 const raiseOver = async (
   prior: Partial<RecordFinding>,
   raise: Partial<Finding>
@@ -132,6 +134,14 @@ const raiseOver = async (
   rerun([{...STANDING, file: 'src/own.ts', ...prior}], {
     prReview: [{...raisedAgain(), ...raise}],
   });
+
+// A PR review that raises one Minor through the run's own numbering.
+const raising = (file: string, text: string): Partial<FlowSteps> => ({
+  runPrReview: async (context) =>
+    addFindings(context, 'pr-review', [
+      {file, severity: 'Minor', summary: text},
+    ]),
+});
 
 const comment = ({state: {findings, leftovers}}: FlowContext): string =>
   renderComment(summary({findings, leftovers, verdict: 'clean'}));
@@ -206,6 +216,29 @@ describe('the rerun after a cut-short park’s accepts', () => {
     });
 
     expect(reRaised.state.leftovers).toEqual([worthiness]);
+  });
+
+  test('keeps a PR body finding whose number the PR review would give again, and one entry when it raises the same', async () => {
+    const onBody: RecordFinding = {
+      ...STANDING,
+      file: 'PR body',
+      id: 'pr-review#1',
+      line: undefined,
+      summary: 'a description nit',
+    };
+    const {context} = await rerun([onBody], raising('src/b.ts', 'another nit'));
+    const {context: same} = await rerun(
+      [onBody],
+      raising('PR body', onBody.summary)
+    );
+
+    expect(
+      context.state.findings.map(({id, summary: text}) => [id, text])
+    ).toEqual([
+      ['pr-review#1', 'a description nit'],
+      ['pr-review#2', 'another nit'],
+    ]);
+    expect(same.state.findings.map(({id}) => id)).toEqual(['pr-review#2']);
   });
 
   test('lists one the PR review raises again once', async () => {

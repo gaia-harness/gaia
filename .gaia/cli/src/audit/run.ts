@@ -336,25 +336,31 @@ export const runStagesAfterAcceptedPark = async (
   context.state.routeReason =
     'a person accepted every finding the last park stopped on; the stages it cut short run now';
   logEvent(context, {kind: 'route', route: 'specialist'});
+  const {state} = context;
   const carried = parkedStanding(context);
+  const described = parkedDescriptionFindings(context);
 
-  context.state.findings.push(...carried);
+  // Held from the start, so no finding this run raises takes the id of one.
+  state.findings.push(...carried, ...described);
 
   try {
     await prReviewPath(flow, carried);
     await finishFlow(flow);
   } finally {
-    // No stage reliably raises the parked run's other leftovers or its
-    // description findings again, so they come from its record, less a leftover
-    // this run raised itself and a description finding whose id this run already
-    // holds. A stopped run's record feeds the next run too.
-    const {state} = context;
-
+    // No stage reliably raises the parked run's other leftovers again, so they
+    // come from its record. A stopped run's record feeds the next run too.
     restoreLeftovers(state, parkedLeftovers(context));
-    state.findings.push(
-      ...parkedDescriptionFindings(context).filter(
-        (kept) => !state.findings.some(({id}) => id === kept.id)
-      )
+
+    // One entry for a description finding this run raised again.
+    state.findings = state.findings.filter(
+      (finding) =>
+        !described.includes(finding) ||
+        !state.findings.some(
+          (raised) =>
+            !described.includes(raised) &&
+            raised.file === PR_BODY_FILE &&
+            raised.summary === finding.summary
+        )
     );
   }
 };

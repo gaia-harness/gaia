@@ -38,11 +38,11 @@ const isTriedMinor = (
       (note) => isAbandonedFixNote(note) || isFixerNote(note)
     ));
 
-// Whether a fix round takes `raised` and will not take `prior`. A Critical or
-// Major raise is taken unless it is recorded as a sibling, and a Critical or
-// Major `prior` never gives way to a Minor raise. Over a Minor raise outside the
-// full loop, a deferred `prior` stays deferred and a tried one (`isTriedMinor`)
-// keeps its entry.
+// Whether `prior` gives way to `raised`: to a Critical or Major raise unless it
+// is recorded as a sibling, and to a Minor one when a fix round takes the raise
+// and will not take `prior`. A Critical or Major `prior` never gives way to a
+// Minor raise. Nor, outside the full loop, does a deferred one or a tried one
+// (`isTriedMinor`).
 const isRaiseTaken = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
@@ -63,8 +63,8 @@ const isRaiseTaken = (
 };
 
 // Settles one raise of `prior` and returns the finding the caller drops. When
-// `isRaiseTaken`, `prior` gives way to the raise, so the defect is fixed in this
-// run; a deferred one the full loop takes is settled again with the raise; any
+// `isRaiseTaken`, `prior` gives way to the raise, which this run settles; a
+// deferred one the full loop takes is settled again with the raise; any
 // other absorbs the raise and stays the one entry tracking the defect.
 const foldOne = (
   context: FlowContext,
