@@ -124,12 +124,12 @@ const isAcceptedAsSecurity = (summary: AuditSummary, words: string): boolean =>
     ...(summary.headAccepts ?? []),
   ].some(({finding}) => finding.isSecurity && finding.summary === words);
 
-// Whether the kept rows show none of the accepted text: a person accepted its
-// words, or the new ones this run raised it under, as security, or this run
-// holds it as security, by its file or by a finding on it. An accept keeps its
-// file as cited, with no tracked file, and `comparableFile` cuts some real
-// paths short, so a citation that contains a security file also counts: one too
-// many withheld is the safe direction.
+// Whether the accept's own kept row is withheld: a person accepted its words, or
+// the new ones this run raised it under, as security, or this run holds it as
+// security, by its file or by a finding on it. An accept keeps its file as
+// cited, with no tracked file, and `comparableFile` cuts some real paths short,
+// so a citation that contains a security file also counts: one too many
+// withheld is the safe direction.
 const isWithheld = (summary: AuditSummary, defect: AcceptedDefect): boolean => {
   const {files, isEveryFile} = runSecuritySet(summary.findings);
   const {file, summary: words} = defect.accept.finding;
