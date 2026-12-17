@@ -145,6 +145,40 @@ describe.each<[string, Partial<FlowContext>]>([
   });
 });
 
+test("a Minor keeps its budget when its fix's own red security test marks it as security", async () => {
+  const testFile = 'src/own.test.ts';
+  const world = newWorld({
+    gate: {unit: [1]},
+    headFiles: HEAD_FILES,
+    securityRuns: [1, 1],
+  });
+  const effects = worldEffects(world);
+  const fix = fixer(world, effects, {
+    behaviors: [{behavior: 'only owners read', kind: 'access'}],
+  });
+  const {call} = scriptedCalls([
+    fix,
+    writer(world, effects, {file: testFile, status: 'written'}),
+    fix,
+    // The gate's repair leaves the Minor's budget.
+    fixer(world, effects, {changes: ['src/a.ts', 'src/c.ts']}),
+  ]);
+  const minor = finding({
+    file: testFile,
+    severity: 'Minor',
+    summary: 'src/a.ts lets a stranger read',
+  });
+  const context = flowContext(effects, call, {
+    isUnacceptedAuthored: () => true,
+  });
+
+  context.state.findings.push(minor);
+  await runFix(context, 'round-1', [minor]);
+
+  expect(minor).toMatchObject({isSecurity: true, outcome: 'scope-exceeded'});
+  expect(commits(world)).toEqual([]);
+});
+
 describe('the Minor rule', () => {
   test('a review Minor off the own lines is recorded with no fixer call; a prose Minor still reaches the fixer', async () => {
     const minor = finding({severity: 'Minor'});

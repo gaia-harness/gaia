@@ -145,9 +145,9 @@ const writeScopeFiles = (
   );
 
   context.effects.writeFile(contextFile, content);
-  // The raise head (for reading authorship), category, scenario and fixer notes
-  // are the driver's, kept in the record for a later run: a reviewer is handed
-  // the findings without them.
+  // The raise head (for reading authorship), category, scenario, fixer notes and
+  // unsettled question are the driver's, kept in the record for a later run: a
+  // reviewer is handed the findings without them.
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(
@@ -156,7 +156,9 @@ const writeScopeFiles = (
           category: _category,
           failure_scenario: _failureScenario,
           notes: _notes,
+          question: _question,
           raised_at: _raisedAt,
+          unsettled: _unsettled,
           ...finding
         }) => finding
       ),

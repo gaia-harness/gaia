@@ -6,6 +6,7 @@ import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
 import {parkedStanding} from '../parked-minors.js';
+import {dropReRaised, foldTriedMinors} from '../re-raised-minors.js';
 import type {AuditRecord, RecordFinding} from '../record.js';
 import {recheckFindings} from '../review-scope.js';
 import {runStagesAfterAcceptedPark} from '../run.js';
@@ -122,6 +123,15 @@ const rerun = async (
 
   return {context, fixed};
 };
+
+// The PR review's raise, at `severity`, of a defect the park recorded.
+const raiseOver = async (
+  prior: Partial<RecordFinding>,
+  raise: Partial<Finding>
+): ReturnType<typeof rerun> =>
+  rerun([{...STANDING, file: 'src/own.ts', ...prior}], {
+    prReview: [{...raisedAgain(), ...raise}],
+  });
 
 const comment = ({state: {findings, leftovers}}: FlowContext): string =>
   renderComment(summary({findings, leftovers, verdict: 'clean'}));
@@ -279,6 +289,54 @@ describe('the rerun after a cut-short park’s accepts', () => {
     ]);
   });
 
+  test.each([
+    ['a recorded Major', {severity: 'Major'}, {severity: 'Major'}],
+    ['a recorded Major', {severity: 'Major'}, {severity: 'Critical'}],
+    ['a recorded Minor', {}, {severity: 'Major'}],
+    ['an open Minor', {outcome: 'open'}, {severity: 'Major'}],
+  ] as const)(
+    'fixes once %s the PR review raises again: %o, then %o',
+    async (_name, prior, raise) => {
+      const {context, fixed} = await raiseOver(prior, raise);
+
+      expect(fixed).toEqual(['pr-review#1']);
+      expect(context.state.findings.map(({id}) => id)).toEqual(['pr-review#1']);
+      expect(context.state.leftovers).toEqual([]);
+    }
+  );
+
+  test.each([
+    ['Major', 'Major', 'Major'],
+    ['Minor', 'Major', 'Major'],
+    ['Critical', 'Major', 'Critical'],
+  ] as const)(
+    'keeps the one entry for a recorded %s raised again as a %s sibling in an unchanged file, as a %s',
+    async (recorded, raised, kept) => {
+      const {context, fixed} = await raiseOver(
+        {severity: recorded},
+        {isSibling: true, severity: raised}
+      );
+
+      expect(fixed).toEqual([]);
+      expect(context.state.findings).toMatchObject([
+        {id: 'review#2', isSibling: true, outcome: 'recorded', severity: kept},
+      ]);
+      expect(context.state.leftovers).toHaveLength(1);
+    }
+  );
+
+  test('never folds a security raise of a recorded Major', async () => {
+    const {context} = await raiseOver(
+      {severity: 'Major'},
+      {isFlaggedSecurity: true, isSecurity: true, severity: 'Major'}
+    );
+
+    expect(context.state.findings.map(({id}) => id)).toEqual([
+      'review#2',
+      'pr-review#1',
+    ]);
+  });
+
   test('gives a raise that replaces a declined one its fixer’s notes, as an earlier run’s', async () => {
     const raise = raisedAgain();
 
@@ -335,5 +393,44 @@ describe('the rerun after a cut-short park’s accepts', () => {
     expect(recheckFindings(context.state.findings)).toMatchObject([
       {id: 'review#2', outcome: 'recorded'},
     ]);
+  });
+});
+
+// A tracked Minor in `outcome`, and a Major raise of the same defect.
+const pair = (
+  outcome: Finding['outcome'],
+  overrides: Partial<FlowContext> = {}
+): {context: FlowContext; minor: Finding; raise: Finding} => {
+  const context = flowContext(
+    fakeEffects({onRun: () => ok('')}),
+    async () => {
+      throw new Error('no model call');
+    },
+    overrides
+  );
+  const minor: Finding = {...raisedAgain(), id: 'review#2', outcome};
+  const raise: Finding = {...raisedAgain(), severity: 'Major'};
+
+  context.state.findings.push(minor, raise);
+
+  return {context, minor, raise};
+};
+
+describe('a Major raised over a Minor already tracked keeps both entries', () => {
+  test('in the full loop, which holds the Minor as deferred', () => {
+    const {context, minor, raise} = pair('deferred', {
+      loop: {isAuthored: () => true, isUnacceptedAuthored: () => true},
+    });
+
+    dropReRaised(context, [raise], [minor]);
+
+    expect(context.state.findings).toEqual([minor, raise]);
+  });
+
+  test('when a fix of this run already tried the Minor', () => {
+    const {context, minor, raise} = pair('scope-exceeded');
+
+    expect(foldTriedMinors(context, [raise])).toEqual([raise]);
+    expect(context.state.findings).toEqual([minor, raise]);
   });
 });

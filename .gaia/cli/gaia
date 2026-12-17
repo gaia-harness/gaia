@@ -29829,7 +29829,9 @@ var writeScopeFiles = (context, {
           category: _category,
           failure_scenario: _failureScenario,
           notes: _notes,
+          question: _question,
           raised_at: _raisedAt,
+          unsettled: _unsettled,
           ...finding
         }) => finding
       ),
@@ -33940,7 +33942,7 @@ var readEntries = (session) => {
 var isRoundShared = (session, file2) => session.writers.has(file2) || isCompanion(session.context, file2);
 var attribute = (session, targets, fileless) => {
   const { context, listedFiles: listed = /* @__PURE__ */ new Map() } = session;
-  const budgeted = targets.filter((finding) => hasBudget(context, finding));
+  const budgeted = targets.filter((finding) => session.budgeted.has(finding));
   const entries = readEntries(session);
   const renamesOf = new Map(
     budgeted.map((finding) => [
@@ -33987,12 +33989,16 @@ var overruns = (session, targets, {
   const { context } = session;
   const { budgeted } = attribution;
   if (budgeted.length === 0) return [];
-  const unbudgeted = targets.filter((finding) => !hasBudget(context, finding));
+  const unbudgeted = targets.filter(
+    (finding) => !session.budgeted.has(finding)
+  );
   const changed2 = paths.filter((file2) => !isRoundShared(session, file2));
   const found = [];
   const check3 = (file2) => {
     const claimers = attribution.claimedBy(file2);
-    const claimants = claimers.filter((finding) => hasBudget(context, finding));
+    const claimants = claimers.filter(
+      (finding) => session.budgeted.has(finding)
+    );
     const isUnbudgetedOwn = unbudgeted.some(
       (finding) => claimers.includes(finding) || file2 === finding.file || file2 === finding.trackedFile || isNamedBy(context, finding, file2)
     );
@@ -34186,12 +34192,12 @@ var recordMinors = (findings) => {
   }
 };
 var tooWide = (session, targets) => {
-  const { context } = session;
+  const { budgeted, context } = session;
   return (readResult(session)?.entries ?? []).flatMap((entry) => {
     const finding = targets.find(
       (candidate2) => findingClass(candidate2) === entry.findingClass
     );
-    return finding !== void 0 && hasBudget(context, finding) && entry.disposition === "cannot_fix" && SCOPE_REASON.test(entry.reason) && !(context.isUnattendedAutonomy && entry.protectedPath !== "" && protectedPathStatus(context, entry.protectedPath) !== "not-protected") ? [{ finding, reason: entry.reason }] : [];
+    return finding !== void 0 && budgeted.has(finding) && entry.disposition === "cannot_fix" && SCOPE_REASON.test(entry.reason) && !(context.isUnattendedAutonomy && entry.protectedPath !== "" && protectedPathStatus(context, entry.protectedPath) !== "not-protected") ? [{ finding, reason: entry.reason }] : [];
   });
 };
 var refuseEditedSiblings = (session, targets, paths) => {
@@ -34255,7 +34261,7 @@ var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
   }
   let fileless = [];
   if (targets.some(
-    (finding) => hasBudget(session.context, finding) && finding.file === ""
+    (finding) => session.budgeted.has(finding) && finding.file === ""
   )) {
     const byBranch = changedByBranch(session.context);
     const byFixes = changedByFixes(session.context);
@@ -35702,6 +35708,9 @@ var openSession = async (context, round, findings) => {
     attempts: 0,
     baselineFile,
     baselineSha: sha256(context.effects.readFile(baselineFile) ?? ""),
+    budgeted: new Set(
+      findings.filter((finding) => hasBudget(context, finding))
+    ),
     context,
     dispositionsFile,
     dispositionsSha,
@@ -37000,6 +37009,7 @@ var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(fin
   (note) => isAbandonedFixNote(note) || isFixerNote(note)
 ));
 var isRaiseTaken = (context, { prior, raised }) => {
+  if (isCriticalOrMajor(raised)) return raised.outcome === "open";
   if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
     return false;
   }
@@ -37022,6 +37032,12 @@ var foldOne = (context, { prior, raised }) => {
     settleDeferredAgain(prior);
   }
   prior.notes.push(`raised again as ${raised.id}`);
+  if (isCriticalOrMajor(raised)) {
+    prior.isSibling = true;
+    if (severities.indexOf(raised.severity) < severities.indexOf(prior.severity)) {
+      prior.severity = raised.severity;
+    }
+  }
   if (prior.failureScenario === "") {
     prior.failureScenario = raised.failureScenario;
   }
@@ -37033,10 +37049,10 @@ var foldOne = (context, { prior, raised }) => {
 var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
 var foldReRaised = (context, found, carried) => {
   const folded = /* @__PURE__ */ new Set();
-  const minors = found.filter(
-    (raised) => !isCriticalOrMajor(raised) && !raised.isSecurity && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && !carried.includes(raised)
+  const raises = found.filter(
+    (raised) => (context.loop === void 0 || !isCriticalOrMajor(raised)) && !raised.isSecurity && raised.isFlaggedSecurity !== true && raised.line !== void 0 && raised.raisedAt !== void 0 && !carried.includes(raised)
   );
-  for (const raised of minors) {
+  for (const raised of raises) {
     const prior = carried.find(
       (entry) => isFoldable(context, entry) && entry.file === raised.file && entry.line === raised.line && entry.summary === raised.summary && entry.raisedAt !== void 0 && isLineKept(context, entry.file, {
         since: entry.raisedAt,
@@ -37059,7 +37075,13 @@ var foldTriedMinors = (context, found) => {
   const tried = state.findings.filter(
     (finding) => !found.includes(finding) && isTriedMinor(context, finding)
   );
-  return found.filter(dropReRaised(context, found, tried));
+  return found.filter(
+    dropReRaised(
+      context,
+      found.filter((finding) => !isCriticalOrMajor(finding)),
+      tried
+    )
+  );
 };
 
 // src/audit/scoped-review.ts
@@ -37409,6 +37431,7 @@ var prReviewPath = async (flow, carried = []) => {
     context,
     async () => steps.runPrReview(context)
   );
+  recordUnchangedSiblings(context, reviewed.unchallenged);
   const isKept = dropReRaised(context, reviewed.found, carried);
   const found = reviewed.found.filter(isKept);
   const unchallenged = reviewed.unchallenged.filter(isKept);
@@ -37417,7 +37440,11 @@ var prReviewPath = async (flow, carried = []) => {
   }
   await challenge(flow, openFindings(unchallenged));
   const minors = authoredOpenMinors(context, [
-    .../* @__PURE__ */ new Set([...found, ...carried, ...context.state.findings])
+    .../* @__PURE__ */ new Set([
+      ...found,
+      ...carried.filter(isKept),
+      ...context.state.findings
+    ])
   ]);
   for (const finding of openFindings(found)) {
     if (!isCriticalOrMajor(finding) && !minors.includes(finding)) {
@@ -38907,7 +38934,11 @@ var oneLine2 = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
 var leadOf = (problem) => problem.slice(
   0,
   firstSentence(
-    problem.replaceAll(/"[^"]*"/g, (quoted2) => "_".repeat(quoted2.length))
+    // The quote marks stay: one opens a sentence.
+    problem.replaceAll(
+      /"([^"]*)"/g,
+      (_span, quoted2) => `"${"_".repeat(quoted2.length)}"`
+    )
   ).length
 );
 var leadRowLines = ({

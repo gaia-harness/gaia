@@ -142,7 +142,11 @@ const leadOf = (problem: string): string =>
   problem.slice(
     0,
     firstSentence(
-      problem.replaceAll(/"[^"]*"/g, (quoted) => '_'.repeat(quoted.length))
+      // The quote marks stay: one opens a sentence.
+      problem.replaceAll(
+        /"([^"]*)"/g,
+        (_span, quoted: string) => `"${'_'.repeat(quoted.length)}"`
+      )
     ).length
   );
 

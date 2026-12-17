@@ -3,6 +3,7 @@
  * verifier's baseline.
  */
 import path from 'node:path';
+import {hasBudget} from './fix-attribution.js';
 import {writeDispositions} from './fix-dispositions.js';
 import {excludeUntracked} from './fix-exclude.js';
 import type {FixSession} from './fix-session.js';
@@ -62,6 +63,9 @@ export const openSession = async (
     attempts: 0,
     baselineFile,
     baselineSha: sha256(context.effects.readFile(baselineFile) ?? ''),
+    budgeted: new Set(
+      findings.filter((finding) => hasBudget(context, finding))
+    ),
     context,
     dispositionsFile,
     dispositionsSha,

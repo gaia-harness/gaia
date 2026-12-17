@@ -158,6 +158,30 @@ describe('the first review', () => {
     expect(prior).not.toContain('the body overclaims');
   });
 
+  test('a delta keeps what an earlier run left unsettled from the code reviewer', () => {
+    const context = contextFor();
+
+    context.state.tier = delta({
+      priorFindings: [
+        {
+          file: 'src/x.ts',
+          question: 'may it be slow?',
+          severity: 'Minor',
+          summary: 'standing',
+          unsettled: 'the fixer disputed it',
+        },
+      ],
+    });
+
+    const scoped = firstReviewRange(context, {isSpecialist: false});
+
+    expect(
+      JSON.parse(
+        context.effects.files.get(scoped.scope?.priorFindingsFile ?? '') ?? ''
+      )
+    ).toEqual([{file: 'src/x.ts', severity: 'Minor', summary: 'standing'}]);
+  });
+
   test('a git too old for the narrowed scope widens to full and logs why', () => {
     const context = contextFor({isGitTooOld: true});
 

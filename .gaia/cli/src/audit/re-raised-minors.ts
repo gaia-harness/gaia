@@ -4,7 +4,12 @@ import {isFixableMinor, isLoopAuthoredMinor} from './minor-rubric.js';
 import {settleDeferredAgain} from './re-report.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
-import {isAbandonedFixNote, isCriticalOrMajor, isFixerNote} from './state.js';
+import {
+  isAbandonedFixNote,
+  isCriticalOrMajor,
+  isFixerNote,
+  severities,
+} from './state.js';
 import {git} from './step-helpers.js';
 
 // Whether a line counted at `since` still counts at `to`: the file is unchanged
@@ -34,12 +39,16 @@ const isTriedMinor = (
     ));
 
 // Whether a fix round takes `raised` and will not take `prior`. A Critical or
-// Major never gives way to the Minor raise. Outside the full loop a deferred one
-// stays deferred, and a tried one (`isTriedMinor`) keeps its entry.
+// Major raise is taken unless it is recorded as a sibling, and a Critical or
+// Major `prior` never gives way to a Minor raise. Over a Minor raise outside the
+// full loop, a deferred `prior` stays deferred and a tried one (`isTriedMinor`)
+// keeps its entry.
 const isRaiseTaken = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
 ): boolean => {
+  if (isCriticalOrMajor(raised)) return raised.outcome === 'open';
+
   if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
     return false;
   }
@@ -83,6 +92,17 @@ const foldOne = (
 
   prior.notes.push(`raised again as ${raised.id}`);
 
+  // Only a sibling this run leaves alone gets here at Critical or Major.
+  if (isCriticalOrMajor(raised)) {
+    prior.isSibling = true;
+
+    if (
+      severities.indexOf(raised.severity) < severities.indexOf(prior.severity)
+    ) {
+      prior.severity = raised.severity;
+    }
+  }
+
   if (prior.failureScenario === '') {
     prior.failureScenario = raised.failureScenario;
   }
@@ -107,12 +127,12 @@ const isFoldable = (
 
 /**
  * The findings the caller drops so a defect raised again keeps one entry:
- * each Minor in `found` that raises a `carried` one again (`isFoldable`),
- * folded into it, or a carried one the raise replaces. A raise is the same
- * file, line and summary, the line counted in text unchanged between the two
- * raises, and never a security one: the carried finding is not security. Any
- * other stays its own entry, the safe side: a second fix entry, never a lost
- * finding.
+ * each one in `found` that raises a `carried` one again (`isFoldable`), folded
+ * into it, or a carried one the raise replaces. A raise is the same file, line
+ * and summary, the line counted in text unchanged between the two raises; never
+ * a security one, since the carried finding is not security, nor in the full
+ * loop a Critical or Major. Any other stays its own entry, the safe side: a
+ * second fix entry, never a lost finding.
  */
 const foldReRaised = (
   context: FlowContext,
@@ -120,9 +140,9 @@ const foldReRaised = (
   carried: readonly Finding[]
 ): Set<Finding> => {
   const folded = new Set<Finding>();
-  const minors = found.filter(
+  const raises = found.filter(
     (raised) =>
-      !isCriticalOrMajor(raised) &&
+      (context.loop === undefined || !isCriticalOrMajor(raised)) &&
       !raised.isSecurity &&
       raised.isFlaggedSecurity !== true &&
       raised.line !== undefined &&
@@ -130,7 +150,7 @@ const foldReRaised = (
       !carried.includes(raised)
   );
 
-  for (const raised of minors) {
+  for (const raised of raises) {
     const prior = carried.find(
       (entry) =>
         isFoldable(context, entry) &&
@@ -184,5 +204,11 @@ export const foldTriedMinors = (
     (finding) => !found.includes(finding) && isTriedMinor(context, finding)
   );
 
-  return found.filter(dropReRaised(context, found, tried));
+  return found.filter(
+    dropReRaised(
+      context,
+      found.filter((finding) => !isCriticalOrMajor(finding)),
+      tried
+    )
+  );
 };

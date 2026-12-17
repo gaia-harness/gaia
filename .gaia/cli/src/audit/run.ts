@@ -173,6 +173,10 @@ export const prReviewPath = async (
   const reviewed = await withReopened(context, async () =>
     steps.runPrReview(context)
   );
+
+  // Before the fold, which keeps the carried entry over a raise left unfixed.
+  recordUnchangedSiblings(context, reviewed.unchallenged);
+
   const isKept = dropReRaised(context, reviewed.found, carried);
   const found = reviewed.found.filter(isKept);
   const unchallenged = reviewed.unchallenged.filter(isKept);
@@ -184,7 +188,11 @@ export const prReviewPath = async (
   await challenge(flow, openFindings(unchallenged));
 
   const minors = authoredOpenMinors(context, [
-    ...new Set([...found, ...carried, ...context.state.findings]),
+    ...new Set([
+      ...found,
+      ...carried.filter(isKept),
+      ...context.state.findings,
+    ]),
   ]);
 
   for (const finding of openFindings(found)) {

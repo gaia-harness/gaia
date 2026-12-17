@@ -527,6 +527,12 @@ describe('a row', () => {
       'The page says "Stop. Then go." in two places.',
       'Impact: A reader stops.',
     ],
+    [
+      'only the first sentence, when the next one opens with a quote,',
+      'The flag is dropped. "strict" no longer applies to tests. Fix: restore it.',
+      'The flag is dropped.',
+      'Impact: "strict" no longer applies to tests.',
+    ],
   ])('keeps %s whole in the row', (_name, text, row, impact) => {
     const rendered = renderLeftovers([
       {

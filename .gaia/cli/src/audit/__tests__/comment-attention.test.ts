@@ -289,6 +289,30 @@ describe('the refuted and unfixed lists', () => {
     expect(text).not.toContain('already fixed');
   });
 
+  test('an unfixed row ends at its first sentence when the next one opens with a quote', () => {
+    const stopping = finding({id: 'F1', outcome: 'open', summary: 'stops it'});
+    const text = renderComment(
+      summary({
+        findings: [
+          stopping,
+          finding({
+            id: 'F2',
+            line: 7,
+            outcome: 'recorded',
+            summary: 'The flag is dropped. "strict" no longer applies.',
+          }),
+        ],
+        reason: 'a confirmed Major was left open',
+        stoppingFindings: [stopping],
+        verdict: 'parked',
+      }),
+      ['park block'],
+      [stopping]
+    );
+
+    expect(text).toMatch(/`src\/a\.ts:7` The flag is dropped\.\n/);
+  });
+
   test('a park lists the question a stopping finding raised, the question alone', () => {
     const stopping = finding({
       outcome: 'open',

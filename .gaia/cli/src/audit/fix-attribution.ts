@@ -80,9 +80,13 @@ const isInBudget = (
   );
 };
 
-// A CI finding's `file` is a check's name and a held-out security test's is the
-// reverted test, so neither says where its repair belongs: no budget. A Minor
-// has one only when a fix takes it.
+/**
+ * Whether `finding` has a scope budget. A CI finding's `file` is a check's name
+ * and a held-out security test's is the reverted test, so neither says where its
+ * repair belongs: no budget. A Minor has one only when a fix takes it. Read
+ * once, as the fix opens (`FixSession.budgeted`): a test the fix writes can mark
+ * its own Minor as security.
+ */
 export const hasBudget = (
   context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop' | 'state'>,
   finding: Finding
@@ -149,7 +153,7 @@ export const attribute = (
   fileless: readonly string[]
 ): Attribution => {
   const {context, listedFiles: listed = new Map<string, string[]>()} = session;
-  const budgeted = targets.filter((finding) => hasBudget(context, finding));
+  const budgeted = targets.filter((finding) => session.budgeted.has(finding));
   const entries = readEntries(session);
   const renamesOf = new Map(
     budgeted.map((finding) => [
@@ -217,13 +221,17 @@ export const overruns = (
 
   if (budgeted.length === 0) return [];
 
-  const unbudgeted = targets.filter((finding) => !hasBudget(context, finding));
+  const unbudgeted = targets.filter(
+    (finding) => !session.budgeted.has(finding)
+  );
   const changed = paths.filter((file) => !isRoundShared(session, file));
   const found: Overrun[] = [];
 
   const check = (file: string): void => {
     const claimers = attribution.claimedBy(file);
-    const claimants = claimers.filter((finding) => hasBudget(context, finding));
+    const claimants = claimers.filter((finding) =>
+      session.budgeted.has(finding)
+    );
     // A held-out test's repair is in code its finding never names, so its
     // entry's claim is what puts the path in budget, whatever a budgeted entry
     // also lists.

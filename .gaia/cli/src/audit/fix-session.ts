@@ -34,6 +34,8 @@ export type FixSession = {
   attempts: number;
   baselineFile: string;
   baselineSha: string;
+  /** The findings that have a scope budget (`hasBudget`), read as the fix opens. */
+  budgeted: ReadonlySet<Finding>;
   context: FlowContext;
   dispositionsFile: string;
   dispositionsSha: string;
