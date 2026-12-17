@@ -219,46 +219,55 @@ describe('an accept whose text the comment withholds', () => {
     expect(comment).toContain('Kept by decision: a security finding');
   });
 
-  test('raised again under words accepted as security, it is still counted', () => {
-    const accept = accepted(EARLIER, 4, {isScopeExceeded: true});
-    const words = 'The token is logged.';
-    const comment = renderComment(
-      summary({
-        everyAccept: [
-          accept,
-          accepted(EARLIER, 9, {
-            file: 'src/b.ts',
-            isConflict: true,
-            isSecurity: true,
-            summary: words,
-          }),
-        ],
-        findings: [
-          raised({
-            id: acceptKey(accept),
-            outcome: 'scope-exceeded',
-            summary: words,
-          }),
-        ],
-        headAccepts: [],
-        leftovers: [
-          {
-            class: 'audit-scope-exceeded',
-            line: 4,
-            path: 'src/a.ts',
-            severity: 'Major',
-            summary: words,
-            tag: REASON_TAGS.kept,
-          },
-        ],
-        verdict: 'clean',
-      })
-    );
+  test.each([
+    ['one line', [4], 'a security finding'],
+    ['several lines on one head', [4, 40], '2 security findings'],
+  ])(
+    'raised again under words accepted as security, it is still counted, accepted at %s',
+    (_name, lines, noun) => {
+      const accepts = lines.map((line) =>
+        accepted(EARLIER, line, {isScopeExceeded: true})
+      );
+      const words = 'The token is logged.';
+      const comment = renderComment(
+        summary({
+          everyAccept: [
+            ...accepts,
+            accepted(EARLIER, 9, {
+              file: 'src/b.ts',
+              isConflict: true,
+              isSecurity: true,
+              summary: words,
+            }),
+          ],
+          findings: accepts.slice(0, 1).map((accept) =>
+            raised({
+              id: acceptKey(accept),
+              outcome: 'scope-exceeded',
+              summary: words,
+            })
+          ),
+          headAccepts: [],
+          leftovers: [
+            {
+              class: 'audit-scope-exceeded',
+              line: 4,
+              path: 'src/a.ts',
+              severity: 'Major',
+              summary: words,
+              tag: REASON_TAGS.kept,
+            },
+          ],
+          verdict: 'clean',
+        })
+      );
 
-    expect(comment).not.toContain(words);
-    expect(comment).toContain('Kept by decision: a security finding');
-    expect(comment).not.toContain('Nothing is left in the code after merge.');
-  });
+      expect(comment).not.toContain(words);
+      expect(comment).not.toContain(MAJOR.finding.summary);
+      expect(comment).toContain(`Kept by decision: ${noun}`);
+      expect(comment).not.toContain('Nothing is left in the code after merge.');
+    }
+  );
 
   test.each([
     ['wiki/decisions/Stories as Tests.md', ''],

@@ -197,7 +197,7 @@ describe('accepts', () => {
       '- **Major** `src/a.ts:3` the reader dereferences a null id. Kept by decision\n'
     );
     expect(comment).toContain(
-      'Kept by decision: a security finding (recorded locally, not shown).'
+      'Kept by decision: a security finding (recorded locally).'
     );
     expect(comment).not.toContain('Run /gaia-residue');
     expect(comment).not.toContain('reason 1');

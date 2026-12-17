@@ -80,19 +80,26 @@ export const acceptedDefects = (
   });
 
 /**
- * The findings that end `defect`'s row when one is fixed, disputed or listed
- * elsewhere: those on it, or none when a finding cannot be tied to one of its
- * lines. The same content counts at any severity; an echoed key counts only as
- * the driver settles by it, since a review can echo a key on another defect.
+ * The findings on `defect`. The same content counts at any severity; an echoed
+ * key counts only as the driver settles by it, since a review can echo a key on
+ * another defect.
  */
-export const findingsEnding = (
-  {accept, accepts, count}: AcceptedDefect,
+export const findingsOn = (
+  {accept, accepts}: AcceptedDefect,
   findings: readonly Finding[]
 ): Finding[] =>
-  count > 1 ?
-    []
-  : findings.filter(
-      (finding) =>
-        isSameContent(accept.finding, finding) ||
-        isAcceptedFinding(accepts, finding)
-    );
+  findings.filter(
+    (finding) =>
+      isSameContent(accept.finding, finding) ||
+      isAcceptedFinding(accepts, finding)
+  );
+
+/**
+ * The findings that end `defect`'s row when one is fixed, disputed or listed
+ * elsewhere: those on it, or none when a finding cannot be tied to one of its
+ * lines.
+ */
+export const findingsEnding = (
+  defect: AcceptedDefect,
+  findings: readonly Finding[]
+): Finding[] => (defect.count > 1 ? [] : findingsOn(defect, findings));

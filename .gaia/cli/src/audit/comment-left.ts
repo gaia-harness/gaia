@@ -15,7 +15,7 @@ import {
   residueText,
   SUMMARY_MARKER,
 } from '../residue/leftovers.js';
-import {acceptedDefects, findingsEnding} from './accept-defects.js';
+import {acceptedDefects, findingsEnding, findingsOn} from './accept-defects.js';
 import type {AcceptedDefect} from './accept-defects.js';
 import {settlingAccepts} from './accept-settle.js';
 import {acceptKey, isAcceptedFinding} from './accept.js';
@@ -82,8 +82,8 @@ const standingDefects = (summary: AuditSummary): AcceptedDefect[] =>
 // clean run: the challenger reads the accept as a ruling, so a refutation may
 // rest on the person's decision. A run that parks lists a refuted or unfixed
 // one in its own section, so the accept adds no second row; one that parks
-// before raising it keeps the accept's own row. Accepts at several lines on one
-// head keep their row in every case (`findingsEnding`).
+// before raising it keeps the accept's own row. A finding never counts as
+// showing accepts at several lines on one head (`findingsEnding`).
 const isShown = (summary: AuditSummary, defect: AcceptedDefect): boolean =>
   findingsEnding(defect, summary.findings).some(
     (finding) =>
@@ -124,7 +124,7 @@ const isAcceptedAsSecurity = (summary: AuditSummary, words: string): boolean =>
     ...(summary.headAccepts ?? []),
   ].some(({finding}) => finding.isSecurity && finding.summary === words);
 
-// Whether the comment shows none of the accepted text: a person accepted its
+// Whether the kept rows show none of the accepted text: a person accepted its
 // words, or the new ones this run raised it under, as security, or this run
 // holds it as security, by its file or by a finding on it. An accept keeps its
 // file as cited, with no tracked file, and `comparableFile` cuts some real
@@ -143,9 +143,7 @@ const isWithheld = (summary: AuditSummary, defect: AcceptedDefect): boolean => {
     securityFindingsOn(summary, defect).length > 0 ||
     [
       words,
-      ...findingsEnding(defect, summary.findings).map(
-        (finding) => finding.summary
-      ),
+      ...findingsOn(defect, summary.findings).map((finding) => finding.summary),
     ].some((text) => isAcceptedAsSecurity(summary, text))
   );
 };
@@ -190,9 +188,9 @@ const keptRows = (summary: AuditSummary): LeftRow[] => [
 ];
 
 /**
- * The kept line for accepted findings whose detail stays local: the security
- * ones, and any other this run withholds, unless it counts that one among its
- * own diverted findings.
+ * The kept line, a count of the accepted findings the kept rows withhold: the
+ * security ones, and any other, unless this run counts that one among its own
+ * diverted findings.
  */
 export const keptSecurityLines = (summary: AuditSummary): string[] => {
   const count = standingDefects(summary)
@@ -210,7 +208,7 @@ export const keptSecurityLines = (summary: AuditSummary): string[] => {
   const noun =
     count === 1 ? 'a security finding' : `${count} security findings`;
 
-  return [`Kept by decision: ${noun} (recorded locally, not shown).`];
+  return [`Kept by decision: ${noun} (recorded locally).`];
 };
 
 /**

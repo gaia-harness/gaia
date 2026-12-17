@@ -38894,9 +38894,10 @@ var acceptedDefects = (accepts) => accepts.flatMap((accept2, index) => {
   );
   return accepts.indexOf(same[0] ?? accept2) === index ? [defectOf(accept2, same)] : [];
 });
-var findingsEnding = ({ accept: accept2, accepts, count }, findings) => count > 1 ? [] : findings.filter(
+var findingsOn = ({ accept: accept2, accepts }, findings) => findings.filter(
   (finding) => isSameContent(accept2.finding, finding) || isAcceptedFinding(accepts, finding)
 );
+var findingsEnding = (defect, findings) => defect.count > 1 ? [] : findingsOn(defect, findings);
 
 // src/audit/record-tier-fields.ts
 var carriedFindings2 = (published) => {
@@ -38972,9 +38973,7 @@ var isWithheld = (summary, defect) => {
     (securityFile) => path59.posix.normalize(file2).includes(securityFile)
   ) || securityFindingsOn(summary, defect).length > 0 || [
     words2,
-    ...findingsEnding(defect, summary.findings).map(
-      (finding) => finding.summary
-    )
+    ...findingsOn(defect, summary.findings).map((finding) => finding.summary)
   ].some((text) => isAcceptedAsSecurity(summary, text));
 };
 var isListedDescription = (summary, defect) => summary.verdict === "clean" && descriptionFindings(summary, carriedFindings2(summary)).some(
@@ -38998,7 +38997,7 @@ var keptSecurityLines = (summary) => {
   ).reduce((total, defect) => total + defect.count, 0);
   if (count === 0) return [];
   const noun = count === 1 ? "a security finding" : `${count} security findings`;
-  return [`Kept by decision: ${noun} (recorded locally, not shown).`];
+  return [`Kept by decision: ${noun} (recorded locally).`];
 };
 var leftSection = (summary, carried) => {
   const kept = keptRows(summary).flatMap(leftRowLines);
