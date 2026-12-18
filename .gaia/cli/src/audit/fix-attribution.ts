@@ -1,8 +1,8 @@
+import {escapeRegExp} from '../util/escape-regexp.js';
 /**
  * Who answers for each path a fix changed: the fixer entries that list it and
  * the budgeted findings whose scope budget covers it (`fix-budget.ts`).
  */
-import {citedFileLines} from './challenge-verdict.js';
 import {filesNamed} from './citation.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass} from './fix-commit.js';
@@ -42,20 +42,28 @@ type BudgetReads = {
 
 // Whether `text` cites `file` by line through a shorter spelling, a bare
 // basename or the path's last folders (`fix-siblings.ts:188`), that no other
-// tracked file shares. Only a spelling `file` ends with is resolved, so most
-// citations cost no git call.
+// tracked file shares. The spellings come from `file`, so a route name's `$` or
+// brackets are read whole, and most citations cost no git call.
 const citesByLine = (
   {filesNamedBy}: BudgetReads,
   text: string,
   file: string
-): boolean =>
-  citedFileLines(text).some(({file: cited}) => {
-    if (!file.endsWith(`/${cited}`)) return false;
+): boolean => {
+  const segments = file.split('/');
+
+  return segments.slice(1).some((_segment, index) => {
+    const cited = segments.slice(index + 1).join('/');
+    const citation = new RegExp(
+      String.raw`(?<![\w$+./@~-])${escapeRegExp(cited)}:\d`
+    );
+
+    if (!citation.test(text)) return false;
 
     const files = filesNamedBy(cited);
 
     return files.length === 1 && files[0] === file;
   });
+};
 
 // A finding may cite a file by its absolute path under either checkout; the
 // worktree root goes first, since it sits inside the main one.

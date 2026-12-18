@@ -131,6 +131,46 @@ describe('an audit prompt a module loads', () => {
   });
 });
 
+describe('an audit prompt named in a shell file or behind other syntax', () => {
+  const PROMPT = '.gaia/audit/prompts/judge.md';
+  const QUOTE = `'${PROMPT}'`;
+
+  test.each([
+    ['a bats file', 'a.bats', `LINE_FILE=${QUOTE}`, true],
+    ['a shell script', 'a.sh', `cat ${QUOTE}`, true],
+    ['a shell comment', 'a.sh', `true # see ${QUOTE}`, false],
+    ['a path list', '.gitignore', QUOTE, false],
+    ['a Markdown page', 'a.md', QUOTE, false],
+    ['an unstarred block comment', 'a.ts', `/*\n  see ${QUOTE}\n*/`, false],
+    ['code after a URL', 'a.ts', `get('https://x.test', ${QUOTE});`, true],
+    [
+      'code after a quote regex',
+      'a.ts',
+      String.raw`x(/["']\/*/g, ${QUOTE});`,
+      true,
+    ],
+  ])('%s', (_kind, importer, text, isLoaded) => {
+    expect(loadsFile(`${text}\n`, {importer}, PROMPT)).toBe(isLoaded);
+  });
+});
+
+describe('a file that only cites a module', () => {
+  test.each(['docs/README.md', 'docs/data.json'])(
+    '%s imports nothing',
+    (importer) => {
+      expect(
+        loadsFile('See `./build.mjs`.\n', {importer}, 'docs/build.mjs')
+      ).toBe(false);
+    }
+  );
+
+  test('a shell script quoting a relative module still calls it', () => {
+    expect(
+      namesFile('node "./build.mjs"\n', 'docs/a.sh', 'docs/build.mjs')
+    ).toBe(true);
+  });
+});
+
 describe('a library a shell file loads', () => {
   const LIBRARY = '.gaia/scripts/wait-lib.sh';
 
@@ -138,6 +178,9 @@ describe('a library a shell file loads', () => {
     ['a dot line', '. .gaia/scripts/wait-lib.sh', true],
     ['a source line', 'source .gaia/scripts/wait-lib.sh', true],
     ['a variable folder', '  . "$directory/wait-lib.sh"', true],
+    ['a bare name after a dot', '. wait-lib.sh', true],
+    ['a bare quoted name after source', 'source "wait-lib.sh"', true],
+    ['a bare name of another library', 'source other-wait-lib.sh', false],
     [
       'a command substitution for the folder',
       '. "$(cd "$(dirname "$0")" && pwd)/wait-lib.sh"',

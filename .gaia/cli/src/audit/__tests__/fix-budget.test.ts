@@ -226,6 +226,18 @@ describe('the fix budget', () => {
     await expect(run).resolves.toMatchObject({isCommitted: true});
   });
 
+  test('a route file cited by a unique basename commits', async () => {
+    const route = 'app/routes/_public.$id.tsx';
+    const {run} = await fixWith(['src/a.ts', route], {
+      target: finding({summary: 'see _public.$id.tsx:42'}),
+      world: newWorld({
+        headFiles: {...HEAD_FILES, [route]: 'export default 1;\n'},
+      }),
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
   test('a new file the finding names commits', async () => {
     const {run} = await fixWith(['src/a.ts', 'src/split.ts'], {
       target: finding({direction: 'move the parser into src/split.ts'}),

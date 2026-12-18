@@ -222,29 +222,54 @@ const isImportedConstant = (
   });
 };
 
-// Whether the line holding `index` is a module's comment by that point.
-const isInComment = (text: string, index: number): boolean => {
-  const before = text.slice(text.lastIndexOf('\n', index) + 1, index);
+// The files a `.` or `source` line is a command in: a hook has no extension.
+const SOURCING_EXTENSIONS: readonly string[] = [
+  '',
+  '.bats',
+  ...SHELL_EXTENSIONS,
+];
 
-  return (
-    before.trimStart().startsWith('*') ||
-    before.includes('//') ||
-    before.includes('/*')
-  );
+// Each matches a comment (captured), or a literal that may hold a comment's
+// opener, so reading left to right never starts a comment inside a string.
+const MODULE_TOKEN =
+  /(\/\/.*|\/\*[\s\S]*?\*\/)|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|(?:[!&(,:;=>?[{|}]|\breturn)\s*\/(?![*/])(?:\\.|\[(?:\\.|[^\\\]\n])*\]|[^/[\\\n])+\//g;
+
+const SHELL_TOKEN = /(?<![^\s&();|])(#.*)|\\.|'[^'\n]*'|"(?:\\.|[^"\\\n])*"/g;
+
+// The indexes of `text` where a comment holds `index`, read by `token`.
+const commentTest = (
+  text: string,
+  token: RegExp
+): ((index: number) => boolean) => {
+  const spans = [...text.matchAll(token)]
+    .filter(([, comment]) => comment !== undefined)
+    .map((match) => [match.index, match.index + match[0].length] as const);
+
+  return (index) => spans.some(([from, to]) => from <= index && index < to);
 };
 
 const isAuditPrompt = (file: string): boolean =>
   file.startsWith('.gaia/audit/prompts/');
 
-// Whether the module `importer` loads the audit prompt `target`: its code holds
-// the prompt's quoted path, or passes its name to a prompt loader.
+// Whether `importer` loads the audit prompt `target`: a module or shell file
+// whose code holds the prompt's quoted path, or a module that passes its name to
+// a prompt loader.
 const loadsPrompt = (
   text: string,
   {importer, readText}: {importer: string; readText: ReadText},
   target: string
 ): boolean => {
-  if (!isModulePath(importer)) return false;
+  const isModule = isModulePath(importer);
 
+  if (
+    !isModule &&
+    (PATH_LIST.test(importer) ||
+      !SOURCING_EXTENSIONS.includes(path.posix.extname(importer)))
+  ) {
+    return false;
+  }
+
+  const isInComment = commentTest(text, isModule ? MODULE_TOKEN : SHELL_TOKEN);
   const stem = path.posix.basename(target, path.posix.extname(target));
   const quotedPath = new RegExp(
     String.raw`(["'\`])${escapeRegExp(target)}\1`,
@@ -252,12 +277,10 @@ const loadsPrompt = (
   );
 
   return (
-    [...text.matchAll(quotedPath)].some(
-      ({index}) => !isInComment(text, index)
-    ) ||
-    [...text.matchAll(PROMPT_LOADER)].some(
+    [...text.matchAll(quotedPath)].some(({index}) => !isInComment(index)) ||
+    (isModule ? [...text.matchAll(PROMPT_LOADER)] : []).some(
       ({1: quoted, 2: name, index}) =>
-        !isInComment(text, index) &&
+        !isInComment(index) &&
         (quoted === stem ||
           (name !== undefined &&
             (isConstant(text, name, stem) ||
@@ -276,12 +299,8 @@ const SOURCE_LINE = /^[\t ]*(?:\.|source)[\t ]+(\S.*)$/gm;
 // `${BASH_SOURCE[0]%/*}/` before a path says as little as `$directory/` does.
 const EXPANDED_ROOT = /\$\{[^{}]*\}(?=\/)/g;
 
-// The files a `.` or `source` line is a command in: a hook has no extension.
-const SOURCING_EXTENSIONS: readonly string[] = [
-  '',
-  '.bats',
-  ...SHELL_EXTENSIONS,
-];
+// The first word a source line loads, its quote left off.
+const FIRST_ARGUMENT = /^["']?([^\s"&');|]+)/;
 
 const sourcesLibrary = (
   text: string,
@@ -290,8 +309,10 @@ const sourcesLibrary = (
 ): boolean =>
   SOURCING_EXTENSIONS.includes(path.posix.extname(importer)) &&
   SHELL_EXTENSIONS.includes(path.posix.extname(target)) &&
-  [...text.matchAll(SOURCE_LINE)].some(([, loaded = '']) =>
-    namesBase(loaded.replaceAll(EXPANDED_ROOT, '$$root'), importer, target)
+  [...text.matchAll(SOURCE_LINE)].some(
+    ([, loaded = '']) =>
+      FIRST_ARGUMENT.exec(loaded)?.[1] === path.posix.basename(target) ||
+      namesBase(loaded.replaceAll(EXPANDED_ROOT, '$$root'), importer, target)
   );
 
 /**
@@ -310,7 +331,8 @@ export const loadsFile = (
 ): boolean =>
   isAuditPrompt(target) ?
     loadsPrompt(text, {importer, readText}, target)
-  : importedModules(text, importer, [target]).length > 0 ||
+  : (isModulePath(importer) &&
+      importedModules(text, importer, [target]).length > 0) ||
     sourcesLibrary(text, importer, target);
 
 /**
@@ -332,7 +354,13 @@ export const namesFile = (
 
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ''), target)) return true;
 
-  if (loadsFile(text, {importer}, target)) return true;
+  // A non-module's quoted relative path imports nothing, yet still calls.
+  if (
+    importedModules(text, importer, [target]).length > 0 ||
+    loadsFile(text, {importer}, target)
+  ) {
+    return true;
+  }
 
   const base = path.posix.basename(target);
   const isModule = isModulePath(target);
