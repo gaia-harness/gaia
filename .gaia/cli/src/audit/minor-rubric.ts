@@ -43,12 +43,13 @@ export type DeferralCriterion = keyof typeof deferralCriterionText;
 export type RaisedIn = 'after-last-round' | 'last-fix-review' | 'round';
 
 /**
- * The note on a loop's authored Minor whose own file no fixer may edit (on the
- * fix verifier's enforcement list, or outside the repository): settled as a
- * fixer decline, but past the pull request's reach, so the driver defers it.
+ * The note on a loop's authored Minor that needs a file no fixer may edit (its
+ * own, or one its judge's direction names on the fix verifier's enforcement
+ * list): settled as a fixer decline, but past the pull request's reach, so the
+ * driver defers it.
  */
 export const PAST_REACH_NOTE =
-  "past the pull request's reach: no fixer may edit its file";
+  "past the pull request's reach: no fixer may edit a file it needs";
 
 type MinorContext = Pick<
   FlowContext,

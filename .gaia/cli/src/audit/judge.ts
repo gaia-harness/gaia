@@ -336,6 +336,7 @@ const applyConflictRuling = (
 
   if (ruling.decision === 'redirect') {
     redirectFinding(finding, ruling.approach);
+    finding.isConflictDirection = true;
     finding.isJudgeRedirected = true;
 
     return true;
