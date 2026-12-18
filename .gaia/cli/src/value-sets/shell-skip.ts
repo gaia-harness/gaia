@@ -108,17 +108,13 @@ const startsComment = (
   index: number,
   wordCloses: ReadonlySet<number>
 ): boolean => {
-  let before = index - 1;
+  const previous = source[index - 1] ?? '\n';
 
-  // bash drops a backslash-newline, joining the two lines
-  while (source[before] === '\n' && isEscaped(source, before)) before -= 2;
-
-  if (isEscaped(source, before)) return false;
-
-  const previous = source[before] ?? '\n';
+  // a newline is never taken as escaped: a comment may end in a backslash
+  if (previous !== '\n' && isEscaped(source, index - 1)) return false;
 
   return previous === ')' ?
-      !wordCloses.has(before)
+      !wordCloses.has(index - 1)
     : COMMENT_PRECEDERS.includes(previous);
 };
 

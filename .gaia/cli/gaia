@@ -65117,11 +65117,9 @@ var isEscaped = (source, index) => {
   return (index - start) % 2 === 1;
 };
 var startsComment = (source, index, wordCloses) => {
-  let before = index - 1;
-  while (source[before] === "\n" && isEscaped(source, before)) before -= 2;
-  if (isEscaped(source, before)) return false;
-  const previous = source[before] ?? "\n";
-  return previous === ")" ? !wordCloses.has(before) : COMMENT_PRECEDERS.includes(previous);
+  const previous = source[index - 1] ?? "\n";
+  if (previous !== "\n" && isEscaped(source, index - 1)) return false;
+  return previous === ")" ? !wordCloses.has(index - 1) : COMMENT_PRECEDERS.includes(previous);
 };
 var readArithmeticEnd = (source, from) => {
   const { end, hasComment } = scanParentheses(source, from);

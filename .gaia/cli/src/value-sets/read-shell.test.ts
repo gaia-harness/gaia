@@ -233,7 +233,7 @@ describe('shell reader through runValueSets', () => {
       String.raw`x=$( echo $(( $(printf %s \;#) << 8 ))`.concat('\n)'),
     ],
     [
-      'an escaped parenthesis closing a computed arithmetic base',
+      'an escaped parenthesis inside a computed arithmetic base',
       'n=$((\n  $(echo 16 \\))#11 << 2\n))',
     ],
     [
@@ -245,8 +245,8 @@ describe('shell reader through runValueSets', () => {
       "x=$( ((grep -q '$(' f)# look (here\n  ))",
     ],
     [
-      'a backslash-newline before an arithmetic base',
-      'x=$(( 16\\\n#ff << 2 ))',
+      'a comment ending in a backslash before a commented apostrophe',
+      "x=$(\n# a\\\n# don't\n)",
     ],
     ['a hash after a nested substitution', 'x=$(echo $(true)#x)'],
     ['a hash after nested arithmetic', 'x=$(echo $((1+1))#x)'],
