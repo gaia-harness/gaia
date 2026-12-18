@@ -145,7 +145,8 @@ const DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
 
-// The first sentence of `problem`, never broken inside a double-quoted span.
+// The first sentence of `problem`, never broken inside a double-quoted span. A
+// quote inside a code span opens none.
 const leadOf = (problem: string): string =>
   problem.slice(
     0,
@@ -153,6 +154,7 @@ const leadOf = (problem: string): string =>
       // The quote marks stay: one opens a sentence.
       problem
         .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
+        .replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', '_'))
         .replaceAll(
           /"([^"]*)"/g,
           (_span, quoted: string) => `"${'_'.repeat(quoted.length)}"`

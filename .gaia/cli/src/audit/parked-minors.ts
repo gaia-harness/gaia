@@ -4,6 +4,7 @@ import {settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {carriedNotes} from './finding-notes.js';
+import {originIdOf} from './fix-siblings.js';
 import {isFixableMinor} from './minor-rubric.js';
 import {carriedFields, keptQuestion} from './re-report.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
@@ -112,9 +113,16 @@ const asFinding = (
   };
 };
 
-/** Every finding id the parked run at this head recorded, a fixed finding's included. */
+/**
+ * Every finding id the parked run at this head recorded, a fixed finding's
+ * included, and each id a sibling's or stale reference's summary in its
+ * record names: an earlier head may have fixed that finding, so the record
+ * need not hold it.
+ */
 export const parkedIds = (context: ParkedContext): string[] =>
-  (parkedRecord(context)?.findings ?? []).flatMap(({id}) => id ?? []);
+  (parkedRecord(context)?.findings ?? []).flatMap(({id, summary}) =>
+    [id, originIdOf(summary)].filter((named) => named !== undefined)
+  );
 
 /** The leftovers no finding raised that the parked run at this head recorded. */
 export const parkedLeftovers = (

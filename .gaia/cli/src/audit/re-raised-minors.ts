@@ -13,7 +13,8 @@ import {isAbandonedFixNote, isCriticalOrMajor, isFixerNote} from './state.js';
 import {git} from './step-helpers.js';
 
 // Whether `raised` cites the line `entry` does, each counted in the commit that
-// raised it. In the full loop, only while the file is unchanged between them.
+// raised it. In the full loop, only while the file is unchanged between them;
+// outside it, two that cite no line cite the same one.
 const isSameLine = (
   context: FlowContext,
   entry: Finding,
@@ -21,6 +22,10 @@ const isSameLine = (
 ): boolean => {
   const {file, line, raisedAt: from} = entry;
   const {raisedAt: to} = raised;
+
+  if (context.loop === undefined && line === undefined) {
+    return raised.line === undefined;
+  }
 
   if (line === undefined || from === undefined || to === undefined) {
     return false;

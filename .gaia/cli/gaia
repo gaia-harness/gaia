@@ -33646,8 +33646,18 @@ var recordUnchangedSiblings = (context, findings) => {
   }
 };
 var STALE_PREFIX = "a reference the fix for ";
+var STALE_SUFFIX = " left stale";
+var SAME_DEFECT_PREFIX = "the same defect as ";
+var SAME_DEFECT_SUFFIX = ":";
+var ORIGIN_ID = new RegExp(
+  String.raw`^(?:${SAME_DEFECT_PREFIX}(?<sibling>\S+)${SAME_DEFECT_SUFFIX}|${STALE_PREFIX}(?<stale>\S+)${STALE_SUFFIX}$)`
+);
+var originIdOf = (summary) => {
+  const named = ORIGIN_ID.exec(summary)?.groups;
+  return named?.sibling ?? named?.stale;
+};
 var staleReference = (origin, file2) => {
-  const summary = `${STALE_PREFIX}${origin.id} left stale`;
+  const summary = `${STALE_PREFIX}${origin.id}${STALE_SUFFIX}`;
   return {
     prefix: summary,
     raw: {
@@ -33660,7 +33670,7 @@ var staleReference = (origin, file2) => {
   };
 };
 var sameDefect = (origin, file2) => {
-  const prefix = `the same defect as ${origin.id}:`;
+  const prefix = `${SAME_DEFECT_PREFIX}${origin.id}${SAME_DEFECT_SUFFIX}`;
   return {
     prefix,
     raw: {
@@ -33682,9 +33692,10 @@ var editedSiblings = (session, targets, changed2) => {
     ...(readResult(session)?.entries ?? []).flatMap(
       (entry) => entry.siblings.map((cited) => spelled(context, cited))
     ),
-    // A stale reference is no sibling: a later fix may budget its file.
+    // A stale reference is no sibling: a later fix may budget its file. A
+    // carried one's record marks it as a sibling too.
     ...context.state.findings.filter(
-      (finding) => finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling" && !finding.summary.startsWith(STALE_PREFIX))
+      (finding) => finding.outcome === "recorded" && (finding.isSibling === true || finding.source === "sibling") && !finding.summary.startsWith(STALE_PREFIX)
     ).map((finding) => finding.trackedFile ?? finding.file)
   ]);
   const candidates = changed2.filter(
@@ -36604,7 +36615,7 @@ var leadOf = (problem) => problem.slice(
   0,
   firstSentence(
     // The quote marks stay: one opens a sentence.
-    problem.replace(DRIVER_PROSE_QUOTE, (quoted2) => "_".repeat(quoted2.length)).replaceAll(
+    problem.replace(DRIVER_PROSE_QUOTE, (quoted2) => "_".repeat(quoted2.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(
       /"([^"]*)"/g,
       (_span, quoted2) => `"${"_".repeat(quoted2.length)}"`
     )
@@ -37107,7 +37118,9 @@ var asFinding = (prior, isOutcomeKept, from = "the parked run at this head") => 
     ...keptQuestion(prior, { outcome })
   };
 };
-var parkedIds = (context) => (parkedRecord(context)?.findings ?? []).flatMap(({ id }) => id ?? []);
+var parkedIds = (context) => (parkedRecord(context)?.findings ?? []).flatMap(
+  ({ id, summary }) => [id, originIdOf(summary)].filter((named) => named !== void 0)
+);
 var parkedLeftovers = (context) => parkedRecord(context)?.leftovers ?? [];
 var reportedLeftovers = ({
   earlierLeftovers = [],
@@ -37155,6 +37168,9 @@ var parkedStanding = (context) => {
 var isSameLine = (context, entry, raised) => {
   const { file: file2, line, raisedAt: from } = entry;
   const { raisedAt: to } = raised;
+  if (context.loop === void 0 && line === void 0) {
+    return raised.line === void 0;
+  }
   if (line === void 0 || from === void 0 || to === void 0) {
     return false;
   }
@@ -37664,7 +37680,7 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
   state.findings.push(...carried, ...described);
   state.parkedIds = [
     ...parkedIds(context),
-    ...(state.headAccepts ?? []).map(({ finding }) => finding.id)
+    ...(state.everyAccept ?? []).map(({ finding }) => finding.id)
   ];
   state.earlierLeftovers = parkedLeftovers(context);
   try {

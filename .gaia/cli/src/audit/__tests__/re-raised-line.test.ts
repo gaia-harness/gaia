@@ -1,4 +1,4 @@
-/** A tried Minor raised again after a commit touched its file: the line is followed through the hunks. */
+/** A tried Minor raised again after a commit touched its file, or with no line on either: followed through the hunks, or folded, outside the full loop only. */
 import {expect, test} from 'vitest';
 import {renderComment} from '../comment.js';
 import {settleLeftovers} from '../leftover-settle.js';
@@ -93,6 +93,32 @@ test('the full loop keeps a raise apart once the file changed', () => {
   const raised = raise(5);
 
   context.state.findings.push(carried, raised);
+
+  expect(dropReRaised(context, [raised], [carried])(raised)).toBe(true);
+});
+
+// A tried Minor and its raise, neither citing a line.
+const lineless = (isLoop: boolean) => {
+  const context = contextOver('', isLoop);
+  const earlier: Finding = {...tried, notes: []};
+  const raised = raise(5);
+
+  delete earlier.line;
+  delete raised.line;
+  context.state.findings.push(earlier, raised);
+
+  return {context, earlier, raised};
+};
+
+test('a raise of a tried Minor with no line folds outside the full loop', () => {
+  const {context, raised} = lineless(false);
+
+  expect(foldTriedMinors(context, [raised])).toEqual([]);
+});
+
+test('the full loop keeps a raise of a Minor with no line apart', () => {
+  const {context, earlier, raised} = lineless(true);
+  const carried: Finding = {...earlier, outcome: 'open'};
 
   expect(dropReRaised(context, [raised], [carried])(raised)).toBe(true);
 });

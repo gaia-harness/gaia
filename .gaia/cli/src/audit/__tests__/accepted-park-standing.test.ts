@@ -164,10 +164,44 @@ describe('the rerun after a cut-short park’s accepts', () => {
       ...raising('src/b.ts', 'another nit'),
       headAccepts: [acceptOf({id: 'pr-review#4'})],
     });
+    const {context: pastEarlierAccept} = await rerun([fixedBefore], {
+      ...raising('src/b.ts', 'another nit'),
+      earlierAccepts: [
+        {...acceptOf({id: 'pr-review#6'}), head: 'an-earlier-head'},
+      ],
+    });
 
     expect(past.state.findings.map(({id}) => id)).toEqual(['pr-review#2']);
     expect(pastAccept.state.findings.map(({id}) => id)).toEqual([
       'pr-review#5',
+    ]);
+    expect(pastEarlierAccept.state.findings.map(({id}) => id)).toEqual([
+      'pr-review#7',
+    ]);
+  });
+
+  // The record can hold a sibling or stale reference without the finding its
+  // summary names, which an earlier head fixed.
+  test.each([
+    'the same defect as pr-review#3: a defect',
+    'a reference the fix for pr-review#3 left stale',
+  ])('numbers a new finding past the id a carried "%s" names', async (text) => {
+    const {context} = await rerun(
+      [
+        {
+          ...STANDING,
+          file: 'src/g.ts',
+          id: 'sibling#1',
+          sibling: true,
+          summary: text,
+        },
+      ],
+      raising('src/b.ts', 'another nit')
+    );
+
+    expect(context.state.findings.map(({id}) => id)).toEqual([
+      'sibling#1',
+      'pr-review#4',
     ]);
   });
 

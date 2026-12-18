@@ -1174,6 +1174,37 @@ describe('the sibling record', () => {
     expect(context.state.findings).toEqual(recorded);
   });
 
+  // A carried one comes back from the record marked as a sibling too.
+  test.each([
+    ['this run', {}],
+    ['a carried record', {isSibling: true}],
+  ])(
+    'a later fix may edit the file of a stale reference from %s',
+    async (_from, marks) => {
+      const world = newWorld({headFiles: HEAD_FILES});
+      const effects = worldEffects(world);
+      const {call} = scriptedCalls([
+        fixer(world, effects, {changes: ['src/a.ts', 'src/b.ts']}),
+      ]);
+      const later = flowContext(effects, call);
+
+      later.state.findings = [
+        finding({
+          file: 'src/b.ts',
+          id: 'sibling#1',
+          outcome: 'recorded',
+          source: 'sibling',
+          summary: 'a reference the fix for review#1 left stale',
+          ...marks,
+        }),
+      ];
+
+      await expect(
+        runFix(later, 'round-1', [finding()])
+      ).resolves.toMatchObject({isCommitted: true});
+    }
+  );
+
   test("a marked sibling goes to the fixer when git cannot list the branch's files", async () => {
     const world = newWorld({headFiles: HEAD_FILES});
     const effects = worldEffects(world);

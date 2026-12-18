@@ -247,7 +247,8 @@ export type AuditState = {
   leftovers: Leftover[];
   oracles: string;
   /**
-   * The finding ids an accepted park's record and accepts hold, on its rerun
+   * The finding ids an accepted park's record holds or its sibling and stale
+   * reference summaries name, and every head's accepts hold, on its rerun
    * outside the full loop: a new finding takes none of them, and no fix review
    * is told one, so none can raise a carried finding in place.
    */

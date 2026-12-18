@@ -539,6 +539,12 @@ describe('a row', () => {
       'The flag is dropped.',
       'Impact: "strict" no longer applies to tests.',
     ],
+    [
+      'only the first sentence, when a code span holds a lone quote,',
+      'The `"` is dropped. Tests read "a". Fix: restore it.',
+      'The `"` is dropped.',
+      'Impact: Tests read "a".',
+    ],
   ])('keeps %s whole in the row', (_name, text, row, impact) => {
     const rendered = renderLeftovers([
       {

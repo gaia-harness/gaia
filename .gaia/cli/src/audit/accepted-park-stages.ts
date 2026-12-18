@@ -34,7 +34,7 @@ export const runStagesAfterAcceptedPark = async (
   state.findings.push(...carried, ...described);
   state.parkedIds = [
     ...parkedIds(context),
-    ...(state.headAccepts ?? []).map(({finding}) => finding.id),
+    ...(state.everyAccept ?? []).map(({finding}) => finding.id),
   ];
 
   // No stage reliably raises the parked run's other leftovers again.

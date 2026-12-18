@@ -44,12 +44,14 @@ export const raisedAgain = (file = 'src/own.ts'): Finding =>
 export const rerun = async (
   findings: readonly RecordFinding[],
   {
+    earlierAccepts = [],
     headAccepts,
     isUnattendedAutonomy = false,
     leftovers = [],
     prReview = [],
     ...overrides
   }: Partial<FlowSteps> & {
+    earlierAccepts?: Acceptance[];
     headAccepts?: Acceptance[];
     isUnattendedAutonomy?: boolean;
     leftovers?: NonNullable<AuditRecord['leftovers']>;
@@ -67,6 +69,9 @@ export const rerun = async (
   const fixed: string[] = [];
 
   if (headAccepts !== undefined) context.state.headAccepts = headAccepts;
+
+  // As the run reads them: every head's accepts hold this head's.
+  context.state.everyAccept = [...earlierAccepts, ...(headAccepts ?? [])];
 
   context.isUnacceptedAuthored = unacceptedAuthored(
     context,
