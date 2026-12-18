@@ -1,8 +1,8 @@
 import type {PendingHeredoc} from './shell-skip.js';
 import {
-  skipBalanced,
   skipExpansion,
   skipHeredocBodies,
+  skipParentheses,
   skipQuoted,
 } from './shell-skip.js';
 
@@ -79,7 +79,7 @@ const scanDoubleQuoted = (
       index += 2;
     } else if (character === '$') {
       word.isLiteral = false;
-      index = skipExpansion(source, index);
+      index = skipExpansion(source, index, true);
     } else if (character === '`') {
       word.isLiteral = false;
       index = skipQuoted(source, index + 1, '`');
@@ -275,7 +275,7 @@ const isBareArithmetic = (state: LexState, source: string): boolean => {
 };
 
 const skipBareArithmetic = (state: LexState, source: string): void => {
-  const end = skipBalanced(source, state.index, {close: ')', open: '('});
+  const end = skipParentheses(source, state.index);
 
   state.line += countNewlines(source, state.index, end);
   state.index = end;

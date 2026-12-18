@@ -126,6 +126,53 @@ describe('shell reader through runValueSets', () => {
     expect(mixed.stdout).toContain('--verbose, -v, verbose');
   });
 
+  test.each([
+    ['an escaped quote in a dollar-quoted string', String.raw`text=$'it\'s'`],
+    [
+      'an escaped quote in a dollar-quoted string inside a substitution',
+      String.raw`text=$(echo $'it\'s')`,
+    ],
+    ['an apostrophe in a quoted parameter default', `text="\${name:-don't}"`],
+    [
+      'a here-string inside a multi-line substitution',
+      'text=$(\n  jq . <<<"$json"\n)',
+    ],
+    // eslint-disable-next-line no-template-curly-in-string -- a shell expansion, not a template
+    ['a literal brace in a parameter default', 'text="${3:-{\\}}"'],
+    ['a quoted pattern in a double-quoted expansion', `text="\${x#'"'}"`],
+    [
+      'a dollar-quoted pattern in a double-quoted expansion',
+      `text="\${x#$'\\''}"`,
+    ],
+    ['a dollar sign and quote inside double quotes', `text="a$'"`],
+    ['an escaped dollar before a quote', String.raw`text=$(echo \$'a\')`],
+    ['the process id before a quote', String.raw`text=$$'a\'`],
+    [
+      'the process id before a quote inside a substitution',
+      String.raw`text=$(echo $$'a\')`,
+    ],
+    [
+      'a quote inside a substitution inside a parameter default',
+      `text="\${x:-$(echo '"')}"`,
+    ],
+    [
+      'a brace default holding a paren inside a substitution',
+      // eslint-disable-next-line no-template-curly-in-string -- a shell expansion, not a template
+      'text=$(echo ${x:-(})',
+    ],
+    [
+      'a quote inside a substitution inside a nested double-quoted default',
+      `text="\${x:-"$(echo '"')"}"`,
+    ],
+  ])('%s does not hide a later array', (_form, line) => {
+    expect(
+      execute({
+        'a.sh': `${line}\nkinds=(spec plan research)\n`,
+        'b.sh': 'kinds=(spec plan research)\n',
+      }).code
+    ).toBe(1);
+  });
+
   test('a heredoc apostrophe inside a command substitution and a left shift in a bare arithmetic command do not hide a later array', () => {
     expect(
       execute({

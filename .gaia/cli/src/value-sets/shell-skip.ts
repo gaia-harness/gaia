@@ -1,17 +1,43 @@
 export type PendingHeredoc = {delimiter: string; isTabStripped: boolean};
 
-/** Index just past the `quote` that closes the string opened before `from`; end of file when none does. */
+/**
+ * Index just past the end of the string that `opener` (`"`, `'`, `$'` or a
+ * backtick) opened before `from`; end of file when nothing closes it.
+ */
 export const skipQuoted = (
   source: string,
   from: number,
-  quote: string
+  opener: string
 ): number => {
+  const closer = opener.at(-1);
   let index = from;
 
   while (index < source.length) {
-    if (source[index] === '\\' && quote !== "'") index += 1;
-    else if (source[index] === quote) return index + 1;
+    if (source[index] === '\\' && opener !== "'") index += 1;
+    else if (source[index] === closer) return index + 1;
     index += 1;
+  }
+
+  return source.length;
+};
+
+/**
+ * Index just past the double-quoted string whose text starts at `from`, the
+ * expansions inside it skipped; end of file when nothing closes it.
+ */
+const skipDoubleQuoted = (source: string, from: number): number => {
+  let index = from;
+
+  while (index < source.length) {
+    const character = source[index] as string;
+
+    if (character === '"') return index + 1;
+
+    if (character === '\\') index += 2;
+    else if (character === '`') index = skipQuoted(source, index + 1, '`');
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+    else if (character === '$') index = skipExpansion(source, index, true);
+    else index += 1;
   }
 
   return source.length;
@@ -45,8 +71,6 @@ export const skipHeredocBodies = (
   return index;
 };
 
-type Brackets = {close: string; isCommand?: boolean; open: string};
-
 const HEREDOC_DELIMITER_BREAKS = ' \t\r\n;&|()<>';
 const COMMENT_PRECEDERS = ' \t\n;&|(';
 
@@ -78,14 +102,14 @@ const readHeredocDelimiter = (
 
 /**
  * The heredoc a `<<` at `from` opens inside a command substitution, or
- * undefined for a here-string or a lone `<`. An arithmetic `<<` shift followed
+ * undefined for a lone `<`. An arithmetic `<<` shift followed
  * by a word reads as a heredoc opener; it is not told apart.
  */
 const readSubstitutionHeredoc = (
   source: string,
   from: number
 ): undefined | {end: number; heredoc: PendingHeredoc} => {
-  if (source[from + 1] !== '<' || source[from + 2] === '<') return undefined;
+  if (source[from + 1] !== '<') return undefined;
 
   const isTabStripped = source[from + 2] === '-';
   let delimiterStart = from + (isTabStripped ? 3 : 2);
@@ -102,8 +126,8 @@ const readSubstitutionHeredoc = (
 };
 
 /**
- * Where a command substitution's heredoc newline, comment or heredoc operator
- * at `index` ends, or undefined when `index` holds none of them.
+ * Where a command substitution's heredoc newline, comment, here-string or
+ * heredoc operator at `index` ends, or undefined when `index` holds none of them.
  */
 const skipCommandNoise = (
   source: string,
@@ -130,6 +154,8 @@ const skipCommandNoise = (
   }
 
   if (character === '<') {
+    if (source.startsWith('<<<', index)) return index + 3;
+
     const opened = readSubstitutionHeredoc(source, index);
 
     if (opened === undefined) return undefined;
@@ -141,7 +167,10 @@ const skipCommandNoise = (
   return undefined;
 };
 
-/** Where the escape or quoted string at `index` ends, or undefined when `index` holds neither. */
+/**
+ * Where the escape, quoted string, dollar-quoted string, `$$` or `${...}` at
+ * `index` ends, or undefined when `index` holds none of them.
+ */
 const skipEscapeOrQuote = (
   source: string,
   index: number
@@ -149,21 +178,26 @@ const skipEscapeOrQuote = (
   const character = source[index] as string;
 
   if (character === '\\') return index + 2;
+  if (character === '"') return skipDoubleQuoted(source, index + 1);
+  if (character === "'") return skipQuoted(source, index + 1, "'");
 
-  return character === "'" || character === '"' ?
-      skipQuoted(source, index + 1, character)
+  // `$(` is left to the parenthesis count of the caller
+  return character === '$' && "$'{".includes(source[index + 1] ?? ' ') ?
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+      skipExpansion(source, index)
     : undefined;
 };
 
 /**
- * Index just past the bracket pair opened at `from`, quotes and escapes
- * skipped; end of file when unbalanced. A command substitution (`isCommand`)
- * also skips comments and heredoc bodies, whose quotes and brackets are prose.
+ * Index just past the parenthesis pair opened at `from`, quotes, escapes and
+ * expansions skipped; end of file when unbalanced. A command substitution
+ * (`isCommand`) also skips comments and heredoc bodies, whose quotes and
+ * parentheses are prose.
  */
-export const skipBalanced = (
+export const skipParentheses = (
   source: string,
   from: number,
-  {close, isCommand = false, open}: Brackets
+  isCommand = false
 ): number => {
   let depth = 0;
   let index = from;
@@ -176,8 +210,8 @@ export const skipBalanced = (
       skipEscapeOrQuote(source, index);
 
     if (skipped === undefined) {
-      if (character === open) depth += 1;
-      if (character === close) depth -= 1;
+      if (character === '(') depth += 1;
+      if (character === ')') depth -= 1;
       index += 1;
       if (depth === 0) return index;
     } else index = skipped;
@@ -186,19 +220,73 @@ export const skipBalanced = (
   return source.length;
 };
 
-export const skipExpansion = (source: string, dollarIndex: number): number => {
+/**
+ * The head of a `${...}` whose operator takes a pattern (`#`, `%` or `/`),
+ * where single quotes quote even inside double quotes.
+ */
+const PATTERN_OPERATOR_HEAD =
+  /^[!#]?(?:[A-Z_]\w*|\d+|[#$*?@!-])(?:\[[^\]]*\])?[#%/]/i;
+
+/**
+ * Index just past the `}` that closes the `${` whose brace is at `braceIndex`;
+ * end of file when none does. A bare `{` is literal, so only a nested
+ * expansion nests.
+ */
+const skipParameterExpansion = (
+  source: string,
+  braceIndex: number,
+  isInDoubleQuotes: boolean
+): number => {
+  let index = braceIndex + 1;
+  const isApostropheLiteral =
+    isInDoubleQuotes && !PATTERN_OPERATOR_HEAD.test(source.slice(index));
+
+  while (index < source.length) {
+    const character = source[index] as string;
+
+    if (character === '}') return index + 1;
+
+    if (character === '\\') index += 2;
+    else if (character === '"') index = skipDoubleQuoted(source, index + 1);
+    else if (character === '`' || (character === "'" && !isApostropheLiteral)) {
+      index = skipQuoted(source, index + 1, character);
+    } else if (character === '$') {
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+      index = skipExpansion(source, index, isApostropheLiteral);
+    } else index += 1;
+  }
+
+  return source.length;
+};
+
+/**
+ * Index just past the expansion or dollar-quoted string that the `$` at
+ * `dollarIndex` opens; just past the `$` when it opens neither. `isInDoubleQuotes`
+ * says a `'` here is literal, so `$'` opens no string.
+ */
+export const skipExpansion = (
+  source: string,
+  dollarIndex: number,
+  isInDoubleQuotes = false
+): number => {
   const next = source[dollarIndex + 1];
 
   if (next === '(') {
-    return skipBalanced(source, dollarIndex + 1, {
-      close: ')',
-      isCommand: source[dollarIndex + 2] !== '(',
-      open: '(',
-    });
+    return skipParentheses(
+      source,
+      dollarIndex + 1,
+      source[dollarIndex + 2] !== '('
+    );
   }
 
   if (next === '{') {
-    return skipBalanced(source, dollarIndex + 1, {close: '}', open: '{'});
+    return skipParameterExpansion(source, dollarIndex + 1, isInDoubleQuotes);
+  }
+
+  if (next === '$') return dollarIndex + 2;
+
+  if (next === "'" && !isInDoubleQuotes) {
+    return skipQuoted(source, dollarIndex + 2, "$'");
   }
 
   return dollarIndex + 1;
