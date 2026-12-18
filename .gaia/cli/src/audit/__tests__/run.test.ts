@@ -826,7 +826,7 @@ describe('the judge', () => {
     });
   });
 
-  test('a redirect that commits nothing offers no accept while an earlier fix left a security test discarded', async () => {
+  test('a redirect that commits nothing is still offered while an earlier fix left a security test discarded', async () => {
     const run = harness({
       judge: {'fix-review-2#1': {decision: 'redirect'}},
       reviews: atCap,
@@ -855,7 +855,7 @@ describe('the judge', () => {
 
     await expect(runFlow(run.context, run.steps)).rejects.toMatchObject({
       message: "the judge's redirect for fix-review-2#1 committed nothing",
-      stopping: [],
+      stopping: [{id: 'fix-review-2#1'}],
     });
   });
 

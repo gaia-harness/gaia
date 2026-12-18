@@ -132,6 +132,7 @@ export const checkDirection = async (
     return undefined;
   }
 
+  const enforcementPaths = readEnforcementPaths(context);
   const result = await callStep(context, {
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
@@ -144,7 +145,7 @@ export const checkDirection = async (
       BRIEF_FILE: context.briefFile,
       DIRECTION: finding.direction ?? '',
       ENFORCEMENT_PATHS: enforcementPromptList(
-        readEnforcementPaths(context),
+        enforcementPaths,
         context.machineryRoot
       ),
       FINDING: JSON.stringify(
@@ -182,6 +183,15 @@ export const checkDirection = async (
     kind: PROMPT,
     ...(check ?? {answer: 'none'}),
   });
+
+  // Left to the fixer below; this lets the full loop defer its decline.
+  if (
+    finding.severity === 'Minor' &&
+    check?.answer === 'infeasible' &&
+    enforcementPaths.some((file) => check.barred.includes(file))
+  ) {
+    finding.isDirectionPastReach = true;
+  }
 
   return check === undefined || isLeftToFixer(finding, check) ?
       undefined

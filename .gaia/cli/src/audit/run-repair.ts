@@ -15,7 +15,12 @@ import type {FixOutcome} from './fix.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleConflicts} from './judge.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
-import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
+import {
+  authoredOpenMinors,
+  deferByDriver,
+  isLoopAuthoredMinor,
+  PAST_REACH_NOTE,
+} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import {foldTriedMinors} from './re-raised-minors.js';
@@ -46,25 +51,32 @@ type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
   steps: Pick<FlowSteps, 'checkDirection' | 'runFix'>;
 };
 
+// The findings that each stand for a failing security test: held out, or
+// discarded with an abandoned fix.
+const standingSecurityTests = ({state}: FlowContext): Finding[] =>
+  state.findings.filter(
+    (finding) =>
+      finding.discardedTestTargets !== undefined ||
+      (finding.outcome === 'open' &&
+        finding.source.startsWith('security-test-'))
+  );
+
 // What a park on `finding` alone offers for an accept. Its list takes in every
-// finding still standing (`acceptableStopping`), so while a failing security
-// test no judge ruled on is one of them it offers nothing: accepting the whole
-// list would waive that test.
+// finding still standing (`acceptableStopping`), so it offers nothing when that
+// takes in a failing security test the judge's own park would not have offered
+// (`offeredByJudge` holds those it would): accepting the list would waive it.
 const offeredAlone = (
-  {state}: FlowContext,
-  finding: Finding
+  context: FlowContext,
+  finding: Finding,
+  offeredByJudge: ReadonlySet<Finding>
 ): readonly Finding[] =>
   (
-    state.findings.some(
-      (other) =>
-        other !== finding &&
-        (other.discardedTestTargets !== undefined ||
-          (other.outcome === 'open' &&
-            other.source.startsWith('security-test-')))
+    standingSecurityTests(context).every(
+      (test) => test === finding || offeredByJudge.has(test)
     )
   ) ?
-    []
-  : [finding];
+    [finding]
+  : [];
 
 // Every fix of a reviewed finding passes here, so each judge's direction is
 // checked once, before any fixer is paid to follow it, and only for a finding
@@ -81,12 +93,42 @@ const parkOnBadDirection = async (
       const bad = await steps.checkDirection(context, finding);
 
       if (bad !== undefined) {
+        // The judge's park on a requirement conflict offers only the
+        // conflicts, so a finding it redirected brings in no security test.
         throw park(
           bad.reason,
-          bad.stopping.flatMap((stopped) => offeredAlone(context, stopped))
+          finding.isJudgeRedirected === true ?
+            bad.stopping.flatMap((stopped) =>
+              offeredAlone(context, stopped, new Set())
+            )
+          : bad.stopping
         );
       }
     }
+  }
+};
+
+// A loop's authored Minor whose direction needs an enforcement path is past the
+// pull request's reach once its fixer declines it, so the driver defers it.
+// `noteCounts` is each finding's note count before the fix.
+const notePastReach = (
+  context: FlowContext,
+  noteCounts: ReadonlyMap<Finding, number>
+): void => {
+  for (const [finding, count] of noteCounts) {
+    const isDeclined =
+      finding.outcome === 'recorded' &&
+      finding.notes.slice(count).some((note) => note.startsWith('cannot_fix:'));
+
+    if (
+      finding.isDirectionPastReach === true &&
+      isDeclined &&
+      isLoopAuthoredMinor(context, finding)
+    ) {
+      finding.notes.push(PAST_REACH_NOTE);
+    }
+
+    delete finding.isDirectionPastReach;
   }
 };
 
@@ -96,10 +138,14 @@ export const fixAndHold = async (
   label: string,
   findings: readonly Finding[]
 ): Promise<FixOutcome> => {
+  const noteCounts = new Map(
+    findings.map((finding) => [finding, finding.notes.length])
+  );
   const fix = await flow.steps.runFix(flow.context, label, findings, {
     beforeFixer: async (targets) => parkOnBadDirection(flow, targets),
   });
 
+  notePastReach(flow.context, noteCounts);
   flow.heldOut.push(...fix.heldOut);
 
   return fix;
@@ -243,10 +289,12 @@ const followRedirect = async (
 
   redirectFinding(finding, approach);
 
+  // Those the judge's park would have offered: this fix's own are not.
+  const judged = new Set(standingSecurityTests(flow.context));
   const fix = await fixAndHold(flow, label, [finding]);
 
   if (!fix.isCommitted) {
-    const offered = offeredAlone(flow.context, finding);
+    const offered = offeredAlone(flow.context, finding, judged);
 
     if (isProtectedCritical(finding)) parkProtectedCritical(offered);
 

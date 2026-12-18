@@ -384,7 +384,7 @@ describe('an authored Minor in the full loop', () => {
     expect(run.log.join('\n')).not.toContain('fix judge-redirect-minors');
   });
 
-  test('a redirected Minor its fixer refuses over an enforcement path parks after that fix, with it to accept', async () => {
+  test('a redirected Minor its fixer refuses over an enforcement path is deferred', async () => {
     const run = harness({
       fixLeaves: {'review#1': 'recorded'},
       judgeMinors: {'review#1': 'redirect'},
@@ -392,7 +392,18 @@ describe('an authored Minor in the full loop', () => {
     });
     const firstFix = run.steps.runFix;
 
-    withPrompts(run.context.effects as FakeEffects);
+    const effects = run.context.effects as FakeEffects;
+    const runCommand = effects.run;
+
+    withPrompts(effects);
+    // The fix verifier's enforcement list, read by the check.
+    effects.run = (command, args, options) =>
+      args[2] === 'enforcement-paths' ?
+        {
+          ...runCommand(command, args, options),
+          stdout: '.claude/hooks/guard.sh\n',
+        }
+      : runCommand(command, args, options);
     run.context.call = async () =>
       callResult({
         structured: {
@@ -411,16 +422,21 @@ describe('an authored Minor in the full loop', () => {
 
       if (label !== 'judge-redirect-minors') return outcome;
 
-      for (const entry of findings) entry.outcome = 'recorded';
+      for (const entry of findings) {
+        entry.outcome = 'recorded';
+        entry.notes.push('cannot_fix: the repair edits the guard');
+      }
 
       return {...outcome, isCommitted: false};
     };
 
-    await expect(runLoopFlow(run.context, run.steps)).rejects.toMatchObject({
-      message: expect.stringContaining('neither fixed nor deferred') as string,
-      stopping: [{id: 'review#1'}],
-    });
+    await runLoopFlow(run.context, run.steps);
+
     expect(run.log).toContain('fix judge-redirect-minors review#1');
+    expect(byId(run.context, 'review#1')).toMatchObject({
+      deferral: {criterion: 3},
+      outcome: 'deferred',
+    });
   });
 
   test("the judge's redirect buys one more fix of it", async () => {

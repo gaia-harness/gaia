@@ -30453,7 +30453,7 @@ var deferralCriterionText = {
   4: "raised after the run had no fix round left, so fixing it would cost another audit run",
   5: "raised by the last fix review on an earlier finding's fix, with no fix review left to check its own"
 };
-var PAST_REACH_NOTE = "past the pull request's reach: no fixer may edit its file";
+var PAST_REACH_NOTE = "past the pull request's reach: no fixer may edit a file it needs";
 var unacceptedAuthored = (context, isAuthored) => (finding) => !isAcceptedFinding(settlingAccepts(context.state), finding) && isAuthored(finding);
 var isTakenMinor = (isAuthored, finding) => isAuthored !== void 0 && finding.source !== PROSE_SOURCE && !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
 var isSecurityByOwnTest = ({ state }, finding, target = finding) => finding.isSecurity && !isFlagged(finding) && !isCoveredBy(
@@ -33086,6 +33086,7 @@ var checkDirection = async (context, finding) => {
     });
     return void 0;
   }
+  const enforcementPaths = readEnforcementPaths(context);
   const result = await callStep(context, {
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
@@ -33098,7 +33099,7 @@ var checkDirection = async (context, finding) => {
       BRIEF_FILE: context.briefFile,
       DIRECTION: finding.direction ?? "",
       ENFORCEMENT_PATHS: enforcementPromptList(
-        readEnforcementPaths(context),
+        enforcementPaths,
         context.machineryRoot
       ),
       FINDING: JSON.stringify(
@@ -33131,6 +33132,9 @@ var checkDirection = async (context, finding) => {
     kind: PROMPT,
     ...check3 ?? { answer: "none" }
   });
+  if (finding.severity === "Minor" && check3?.answer === "infeasible" && enforcementPaths.some((file2) => check3.barred.includes(file2))) {
+    finding.isDirectionPastReach = true;
+  }
   return check3 === void 0 || isLeftToFixer(finding, check3) ? void 0 : badDirection(context, finding, check3);
 };
 
@@ -37589,9 +37593,12 @@ var fixReviewRange = (context, step, fix) => {
 // src/audit/run-repair.ts
 var park2 = (reason, stopping = []) => new AuditStop("parked", reason, stopping);
 var openFindings = (findings) => findings.filter((finding) => finding.outcome === "open");
-var offeredAlone = ({ state }, finding) => state.findings.some(
-  (other) => other !== finding && (other.discardedTestTargets !== void 0 || other.outcome === "open" && other.source.startsWith("security-test-"))
-) ? [] : [finding];
+var standingSecurityTests = ({ state }) => state.findings.filter(
+  (finding) => finding.discardedTestTargets !== void 0 || finding.outcome === "open" && finding.source.startsWith("security-test-")
+);
+var offeredAlone = (context, finding, offeredByJudge) => standingSecurityTests(context).every(
+  (test) => test === finding || offeredByJudge.has(test)
+) ? [finding] : [];
 var parkOnBadDirection = async ({ context, steps }, findings) => {
   for (const finding of findings) {
     if (finding.isDirectionUnchecked === true) {
@@ -37600,16 +37607,31 @@ var parkOnBadDirection = async ({ context, steps }, findings) => {
       if (bad !== void 0) {
         throw park2(
           bad.reason,
-          bad.stopping.flatMap((stopped) => offeredAlone(context, stopped))
+          finding.isJudgeRedirected === true ? bad.stopping.flatMap(
+            (stopped) => offeredAlone(context, stopped, /* @__PURE__ */ new Set())
+          ) : bad.stopping
         );
       }
     }
   }
 };
+var notePastReach = (context, noteCounts) => {
+  for (const [finding, count] of noteCounts) {
+    const isDeclined2 = finding.outcome === "recorded" && finding.notes.slice(count).some((note) => note.startsWith("cannot_fix:"));
+    if (finding.isDirectionPastReach === true && isDeclined2 && isLoopAuthoredMinor(context, finding)) {
+      finding.notes.push(PAST_REACH_NOTE);
+    }
+    delete finding.isDirectionPastReach;
+  }
+};
 var fixAndHold = async (flow, label, findings) => {
+  const noteCounts = new Map(
+    findings.map((finding) => [finding, finding.notes.length])
+  );
   const fix = await flow.steps.runFix(flow.context, label, findings, {
     beforeFixer: async (targets) => parkOnBadDirection(flow, targets)
   });
+  notePastReach(flow.context, noteCounts);
   flow.heldOut.push(...fix.heldOut);
   return fix;
 };
@@ -37677,9 +37699,10 @@ var reviewFix = async (flow, step, fix) => {
 var followRedirect = async (flow, { approach, finding }, raisedIn) => {
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
   redirectFinding(finding, approach);
+  const judged = new Set(standingSecurityTests(flow.context));
   const fix = await fixAndHold(flow, label, [finding]);
   if (!fix.isCommitted) {
-    const offered = offeredAlone(flow.context, finding);
+    const offered = offeredAlone(flow.context, finding, judged);
     if (isProtectedCritical(finding)) parkProtectedCritical(offered);
     throw park2(
       `the judge's redirect for ${publicName(finding)} committed nothing`,

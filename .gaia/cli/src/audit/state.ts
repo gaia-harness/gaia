@@ -99,6 +99,8 @@ export type Finding = {
   isCarriedChallenged?: boolean;
   /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
   isChallenged?: boolean;
+  /** Its direction needs an enforcement path; held only until its fix returns. */
+  isDirectionPastReach?: boolean;
   /** Set with a judge's `direction`, until `checkDirection` has read it. */
   isDirectionUnchecked?: boolean;
   /**
