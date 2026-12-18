@@ -32,13 +32,6 @@ export const defuseMarkup = (text: string): string =>
     // that runs to its closing tag, swallowing the rows after it.
     .replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, '< ');
 
-/** Text safe inside one Markdown table cell. */
-export const cell = (text: string): string =>
-  defuseMarkup(text)
-    .replaceAll('|', String.raw`\|`)
-    .replaceAll(/\s+/g, ' ')
-    .trim();
-
 /**
  * A finding's `path:line` as the comment's rows show it; a finding with no
  * file or line reads `-:0`, as its leftover row does.

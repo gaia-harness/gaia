@@ -6,7 +6,7 @@ import {judgeFinding, settleConflicts} from '../judge.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
-import {publicRunText} from '../run-security.js';
+import {publicCalls} from '../run-security.js';
 import {runFlow} from '../run.js';
 import type {
   Finding,
@@ -172,7 +172,7 @@ const publishedSurfaces = ({calls, context, reason, verdict}: Audit) => {
   const effects = publishEffects();
   const summary: AuditSummary = {
     ...context.state,
-    ...publicRunText(context.state.rulings, calls, context.state.findings),
+    calls: publicCalls(calls, context.state.findings),
     head: HEAD,
     isSpecialistRequested: true,
     pricedCalls: [],
@@ -234,7 +234,9 @@ describe('a judge ruling on a security finding', () => {
 
       const {comment, parkDetail, status} = publishedSurfaces(audit);
 
-      expect(comment).toContain('### Challenger and judge rulings');
+      // The rulings stay in the audit folder: the comment lists none.
+      expect(comment).toContain('GAIA Audit:');
+      expect(comment).not.toContain('rulings');
       expect(status).toBeDefined();
       expect(parkDetail === undefined).toBe(verdict === 'clean');
 

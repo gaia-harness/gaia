@@ -31,7 +31,7 @@ describe('a defect accepted on two heads', () => {
       {...MAJOR, finding: {...MAJOR.finding, severity: 'Critical'}},
     ]);
 
-    expect(comment.split('X races Y. Kept by decision')).toHaveLength(2);
+    expect(comment.split('X races Y.<br>Kept by decision')).toHaveLength(2);
     expect(comment).toContain('**Critical**');
   });
 });
@@ -56,7 +56,7 @@ describe('a clean run’s finding on the pull request description', () => {
     expect(comment).toContain('The body claims a compatible migration.');
   });
 
-  test('a Minor shows no severity and folds its impact and suggested fix', () => {
+  test('a Minor folds its impact and suggested fix', () => {
     const comment = renderComment(
       summary({
         findings: [
@@ -71,10 +71,12 @@ describe('a clean run’s finding on the pull request description', () => {
       })
     );
 
-    expect(comment).toMatch(/^- `PR body:\d+` The body names the old flag\.$/m);
-    expect(comment).not.toContain('**Minor**');
-    expect(comment).toContain('Suggested fix: name the new one.');
-    expect(comment).not.toContain('Full finding');
+    expect(comment).toContain(
+      '- 🔵 **Minor** · The body names the old flag.\n' +
+        '  <details><summary>Impact and suggested fix</summary>'
+    );
+    expect(comment).toContain('**Suggested fix:** name the new one.');
+    expect(comment).toMatch(/^ {2}`PR body:\d+`$/m);
   });
 
   test('one a person accepted is listed once, not as left in the code', () => {
@@ -207,7 +209,7 @@ describe('a clean run’s finding on the pull request description', () => {
     );
 
     expect(comment).toContain('The body still claims X.');
-    expect(comment).toContain('The body claims X. Kept by decision');
+    expect(comment).toContain('The body claims X.<br>Kept by decision');
   });
 
   test('one a person accepted that this run did not raise keeps its kept row', () => {
@@ -225,7 +227,7 @@ describe('a clean run’s finding on the pull request description', () => {
           reason: 'by design',
         },
       ])
-    ).toContain('The body claims a compatible migration. Kept by decision');
+    ).toContain('The body claims a compatible migration.<br>Kept by decision');
   });
 });
 

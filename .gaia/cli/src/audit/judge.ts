@@ -6,12 +6,7 @@
 import {z} from 'zod';
 import {settleAcceptedConflicts} from './accept-settle.js';
 import {citedFileLines} from './challenge-verdict.js';
-import {
-  findingLocation,
-  freshStep,
-  publicName,
-  publicStem,
-} from './challenge.js';
+import {freshStep, publicName, publicStem} from './challenge.js';
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
@@ -263,26 +258,18 @@ const rule = async (
 
   const reasoning = ruling.reasoning.slice(0, RULING_REASONING_LIMIT);
 
-  // The rulings reach the public PR comment, so each keeps a line with no id,
-  // location or model text, which `publicRunText` shows once its finding is
-  // security, whenever the mark arrives.
-  context.state.rulings.push({
-    findingId: finding.id,
-    securityText: `Judge on a security finding: ${ruling.decision}.`,
-    text: `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${reasoning}`,
-  });
   logEvent(context, {
     asked: ruling.asked,
     decision: ruling.decision,
     finding: finding.id,
     kind: 'judge',
-    ...(finding.isSecurity ? {reasoning} : {}),
+    reasoning,
   });
 
   return ruling;
 };
 
-/** Asks the judge to rule on `finding`, standing at the bound, recording the ruling line. */
+/** Asks the judge to rule on `finding`, standing at the bound, logging the ruling. */
 export const judgeFinding = async (
   context: FlowContext,
   finding: Finding,

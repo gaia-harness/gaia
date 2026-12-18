@@ -187,7 +187,7 @@ test('a carried deferred Minor a review re-reports stays deferred outside the fu
   expect(context.state.leftovers).toEqual([]);
   // Not a leftover, so the summary comment shows it only in the deferred rows.
   expect(deferredSection(context.state.findings).join('\n')).toContain(
-    '- `src/b.ts:0` carried. Would need another audit run <!-- gaia-debt-key: v1 class=audit-deferred path=src/b.ts line=0 -->'
+    '- 🔵 **Minor** · carried.<br>Would need another audit run <!-- gaia-debt-key: v1 class=audit-deferred path=src/b.ts line=0 -->'
   );
 });
 
@@ -574,7 +574,7 @@ test.each([
       []
     );
 
-    expect(rows.join('\n')).toContain(` ${tag} <!-- gaia-debt-key`);
+    expect(rows.join('\n')).toContain(`<br>${tag} <!-- gaia-debt-key`);
   }
 );
 

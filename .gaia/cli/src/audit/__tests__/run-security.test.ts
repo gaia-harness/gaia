@@ -7,7 +7,7 @@ import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
 import {publishVerdict} from '../publish.js';
 import {citedPath} from '../repo-relative.js';
 import {addFindings} from '../review.js';
-import {comparableFile, publicRunText} from '../run-security.js';
+import {comparableFile, publicCalls} from '../run-security.js';
 import {isUnfixedSecurity} from '../security-record.js';
 import type {Finding, FlowContext, ModelCallRecord} from '../state.js';
 import {emptyAuditState} from '../state.js';
@@ -224,13 +224,12 @@ describe('a security finding file stays security as git listings change', () => 
       true,
     ]);
 
-    const published = publicRunText(
-      [],
+    const published = publicCalls(
       added.map(({id}) => ({label: `judge ${id}`}) as ModelCallRecord),
       context.state.findings
     );
 
-    expect(published.calls.map(({label}) => label)).toEqual([
+    expect(published.map(({label}) => label)).toEqual([
       'judge a security finding',
       'judge a security finding',
     ]);
@@ -247,8 +246,6 @@ const github = (call: RunCall): ReturnType<typeof ok> | undefined => {
 
 // A listing that answers, hangs until its deadline, or fails outright.
 type ListingAnswer = 'fails' | 'succeeds' | 'times out';
-
-const UNRELATED_REASONING = 'the unrelated finding reasoning';
 
 const timedListingContext = (
   current: () => {head?: string; listing: ListingAnswer; verb: string}
@@ -274,30 +271,15 @@ const timedListingContext = (
   return {...flowContext(), effects};
 };
 
-// What the run would publish about each finding: its ruling and its step label.
-const publishedAbout = (context: FlowContext) =>
-  publicRunText(
-    context.state.findings.map(({id}) => ({
-      findingId: id,
-      securityText: 'a security finding was ruled on',
-      text: `${id}: ${UNRELATED_REASONING}`,
-    })),
-    context.state.findings.map(
-      ({id}) => ({label: `judge ${id}`}) as ModelCallRecord
-    ),
-    context.state.findings
-  );
+const expectEveryFindingWithheld = ({state: {findings}}: FlowContext): void => {
+  const text = publicCalls(
+    findings.map(({id}) => ({label: `judge ${id}`}) as ModelCallRecord),
+    findings
+  )
+    .map(({label}) => label)
+    .join('\n');
 
-const expectEveryFindingWithheld = (context: FlowContext): void => {
-  const runText = publishedAbout(context);
-  const text = [
-    ...runText.rulings,
-    ...runText.calls.map(({label}) => label),
-  ].join('\n');
-
-  expect(text).not.toContain(UNRELATED_REASONING);
-
-  for (const {id} of context.state.findings) expect(text).not.toContain(id);
+  for (const {id} of findings) expect(text).not.toContain(id);
 
   // The posted comment, for a park that stopped on every finding.
   const effects = fakeEffects({onRun: github});
@@ -305,12 +287,9 @@ const expectEveryFindingWithheld = (context: FlowContext): void => {
   publishVerdict(
     contextFor(effects),
     summary({
-      findings: context.state.findings,
+      findings,
       reason: 'a park',
-      stoppingFindings: acceptableStopping(
-        context.state.findings,
-        context.state.findings
-      ),
+      stoppingFindings: acceptableStopping(findings, findings),
       verdict: 'parked',
     })
   );
@@ -319,7 +298,7 @@ const expectEveryFindingWithheld = (context: FlowContext): void => {
 
   expect(comment).toContain('Diverted security findings');
 
-  for (const {file, id, summary: detail} of context.state.findings) {
+  for (const {file, id, summary: detail} of findings) {
     expect(record).toContain(detail);
     expect(comment).not.toContain(detail);
     expect(comment).not.toContain(id);
@@ -330,8 +309,8 @@ const expectEveryFindingWithheld = (context: FlowContext): void => {
   expect(comment).not.toContain('Next.js');
   expect(comment).not.toContain('src/b.ts');
 
-  expect(context.state.findings.map((finding) => finding.isSecurity)).toEqual(
-    context.state.findings.map(() => true)
+  expect(findings.map((finding) => finding.isSecurity)).toEqual(
+    findings.map(() => true)
   );
 };
 
@@ -560,10 +539,7 @@ const recording = (call: FlowContext['call']) => {
   };
 };
 
-const publicRulings = (context: FlowContext): string[] =>
-  publicRunText(context.state.rulings, [], context.state.findings).rulings;
-
-// The public text a run publishes, built after a stage marked the finding
+// The call labels a run publishes, built after a stage marked the finding
 // security only once the judge or challenger had already named it.
 const publishedAfterLateMark = (
   context: FlowContext,
@@ -573,86 +549,35 @@ const publishedAfterLateMark = (
     {file: 'src/a.ts', security: true, summary: 'flagged'},
   ]);
 
-  const text = publicRunText(
-    context.state.rulings,
-    calls,
-    context.state.findings
-  );
-
-  return JSON.stringify(text);
+  return JSON.stringify(publicCalls(calls, context.state.findings));
 };
 
-describe('a security finding added after one in the same file', () => {
-  test('keeps the earlier finding out of the judge ruling', async () => {
-    const context = worldContext(
-      worldEffects(newWorld()),
-      scriptedCalls([
-        () => ({structured: {decision: 'park', reasoning: 'the open hole'}}),
-      ]).call
-    );
-    const [earlier] = addFindings(context, 'review', [
-      {file: 'src/a.ts', line: 12, summary: 'the earlier plain report'},
-    ]);
+test.each(STAGES)(
+  'a security finding the %s stage raises marks the earlier findings in its file',
+  (stage) => {
+    const context = flowContext();
+    const earlier = [
+      ...addFindings(context, 'review', [
+        {file: 'src/a.ts', line: 12, summary: 'the earlier plain report'},
+      ]),
+      ...addFindings(context, 'ci', [
+        {file: 'src/a.ts', line: 40, summary: 'a second plain report'},
+      ]),
+    ];
 
-    expect(earlier?.isSecurity).toBe(false);
-    addFindings(context, 'fix-review-1', [
+    expect(earlier.map((finding) => finding.isSecurity)).toEqual([
+      false,
+      false,
+    ]);
+    addFindings(context, stage, [
       {file: 'src/a.ts', security: true, summary: 'flagged'},
     ]);
-    expect(earlier?.isSecurity).toBe(true);
-
-    await judgeFinding(context, earlier!, 'still standing');
-
-    expect(publicRulings(context)).toEqual([
-      'Judge on a security finding: park.',
-    ]);
-  });
-
-  test.each(STAGES)(
-    'raised by the %s stage, keeps the earlier findings out of the judge ruling',
-    async (stage) => {
-      const reasoning = 'the open hole';
-      const context = worldContext(
-        worldEffects(newWorld()),
-        scriptedCalls([
-          () => ({structured: {decision: 'park', reasoning}}),
-          () => ({structured: {decision: 'park', reasoning}}),
-        ]).call
-      );
-      const earlier = [
-        ...addFindings(context, 'review', [
-          {file: 'src/a.ts', line: 12, summary: 'the earlier plain report'},
-        ]),
-        ...addFindings(context, 'ci', [
-          {file: 'src/a.ts', line: 40, summary: 'a second plain report'},
-        ]),
-      ];
-
-      expect(earlier.map((finding) => finding.isSecurity)).toEqual([
-        false,
-        false,
-      ]);
-      addFindings(context, stage, [
-        {file: 'src/a.ts', security: true, summary: 'flagged'},
-      ]);
-      expect(earlier.map((finding) => finding.isSecurity)).toEqual([
-        true,
-        true,
-      ]);
-
-      for (const finding of earlier) {
-        await judgeFinding(context, finding, 'still standing');
-      }
-
-      expect(publicRulings(context)).toEqual([
-        'Judge on a security finding: park.',
-        'Judge on a security finding: park.',
-      ]);
-    }
-  );
-});
+    expect(earlier.map((finding) => finding.isSecurity)).toEqual([true, true]);
+  }
+);
 
 describe('a security finding added after a ruling on a finding in its file', () => {
-  test('keeps the earlier judge ruling and its step label free of the id, location and reasoning', async () => {
+  test('keeps the earlier judge step label free of the id, location and reasoning', async () => {
     const reasoning = 'the open hole';
     const {call, calls} = recording(
       scriptedCalls([() => ({structured: {decision: 'park', reasoning}})]).call
@@ -666,10 +591,6 @@ describe('a security finding added after a ruling on a finding in its file', () 
     expect(JSON.stringify(calls)).toContain(earlier!.id);
 
     const published = publishedAfterLateMark(context, calls);
-
-    expect(publicRulings(context)).toEqual([
-      'Judge on a security finding: park.',
-    ]);
 
     for (const leak of [earlier!.id, 'src/a.ts', reasoning]) {
       expect(published).not.toContain(leak);
@@ -703,7 +624,7 @@ describe('a security finding added after a ruling on a finding in its file', () 
     ] as unknown as Finding[];
     const calls = [{label: 'Second look: review#10'}] as ModelCallRecord[];
 
-    expect(publicRunText([], calls, findings).calls[0]?.label).toBe(
+    expect(publicCalls(calls, findings)[0]?.label).toBe(
       'Second look: review#10'
     );
   });
@@ -1249,7 +1170,6 @@ describe('a re-report of an earlier finding that flags it security', () => {
       earlier!.outcome = outcome;
 
       expect(upstream.files.has(SEEN)).toBe(false);
-      expect(publicRulings(context).join('\n')).toContain(reasoning);
 
       addFindings(context, 'fix-review-1', [
         {
@@ -1264,11 +1184,9 @@ describe('a re-report of an earlier finding that flags it security', () => {
       expect([earlier!.isSecurity, earlier!.severity]).toEqual([true, 'Major']);
       expect(upstream.files.has(SEEN)).toBe(true);
 
-      const rulings = publicRulings(context);
       const effects = published({
         findings: context.state.findings,
         reason: 'a park',
-        rulings,
         verdict: 'parked',
       });
       const comment = effects.files.get(`${FOLDER}/pr-comment.md`);
@@ -1286,7 +1204,6 @@ describe('a re-report of an earlier finding that flags it security', () => {
         reasoning,
       ]) {
         expect(comment).not.toContain(keptLocal);
-        expect(rulings.join('\n')).not.toContain(keptLocal);
       }
     }
   );

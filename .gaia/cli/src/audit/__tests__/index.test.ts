@@ -936,7 +936,8 @@ describe('runAudit', () => {
         file.endsWith('pr-comment.md')
       )?.[1] ?? '';
 
-    expect(comment).toContain('## GAIA audit: clean ($0.00, 3m40s)');
+    expect(comment).toContain('## 🟢 GAIA Audit: Clean\n');
+    expect(comment).toContain('Cost and time: $0.00, 3m40s');
     expect(comment).toContain('wall_seconds=220 ');
   });
 

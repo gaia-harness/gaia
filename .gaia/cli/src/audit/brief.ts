@@ -73,7 +73,7 @@ export type BriefSources = {
 };
 
 /** The distiller's own parked stop, apart from a tree change `call` parks on. */
-export class DistillationStop extends AuditStop {
+class DistillationStop extends AuditStop {
   constructor(message: string) {
     super('parked', message);
   }

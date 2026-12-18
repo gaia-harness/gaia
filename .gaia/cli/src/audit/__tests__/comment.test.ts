@@ -1,5 +1,4 @@
 import {describe, expect, test} from 'vitest';
-import {NO_RESIDUALS} from '../comment-left.js';
 import {
   FINDINGS_END,
   FINDINGS_START,
@@ -14,18 +13,16 @@ describe('renderComment', () => {
     expect(renderComment(summary())).toBe(
       [
         SUMMARY_MARKER,
-        '## GAIA audit: clean ($1.12, 4m10s)',
+        '## 🟢 GAIA Audit: Clean',
         '',
-        '<details><summary>About this audit</summary>',
-        '',
-        'Judged against the PR description and 12 captured prompts from 2 sessions: 3 requirements.',
-        '',
-        '</details>',
-        '',
-        NO_RESIDUALS,
+        'The audit fixed no problem. No residuals: nothing found was left unfixed.',
         '',
         '<!-- gaia-audit-leftovers:start -->',
         '<!-- gaia-audit-leftovers:end -->',
+        '',
+        '---',
+        '',
+        'Cost and time: $1.12, 4m10s',
         '',
         FINDINGS_START,
         `<!-- gaia-audit-run: v1 audit=default verdict=clean head=${'4e7beff99'.padEnd(40, '0')} offered=no reasons=none cost_usd=1.12 wall_seconds=250 calls=3 findings=0 -->`,
@@ -54,12 +51,9 @@ describe('renderComment', () => {
       'No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit judged against the code alone.'
     );
     expect(text).not.toContain('Judged against');
-    expect(text.split('About this audit', 1)[0]).toContain(
-      'No requirement found in'
-    );
   });
 
-  test('closing issues read as context only are named after the sources', () => {
+  test('closing issues read as context only are named on the exception line', () => {
     const text = renderComment(
       summary({
         sources: {
@@ -74,11 +68,11 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      `Issues #8 and #9 were treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement.`
+      'Issues 8 and 9 were not used as requirements: their authors cannot write to this repository, or the audit could not check that.'
     );
   });
 
-  test('closing references left unread are named after the sources', () => {
+  test('closing references left unread are named on the exception line', () => {
     const text = renderComment(
       summary({
         sources: {
@@ -93,7 +87,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'Closing references elsewhere/repo#50 and #8 were left out: one outside this repository, or one the audit could not read, sets no requirement and gives no context.'
+      'Issues elsewhere/repo#50 and #8 were not read: outside this repository, or the audit could not read them.'
     );
   });
 
@@ -117,8 +111,10 @@ describe('renderComment', () => {
       'No requirement kept from 12 captured prompts and the PR description; the audit judged against the code alone.'
     );
     expect(text).toContain(
-      `Issue #8 was treated as context only: an issue whose author cannot write to the repository, or whose author's permission could not be read, sets no requirement. 2 requirements with a source or text the audit cannot trust were dropped.`
+      'the audit judged against the code alone. 2 requirements with a source or text the audit cannot trust were dropped.'
     );
+    // The exception line names the issue; the warning does not repeat it.
+    expect(text.match(/Issue #?8 /g)).toHaveLength(1);
   });
 
   test('requirements dropped with no context-only issue are still counted', () => {
@@ -148,7 +144,7 @@ describe('renderComment', () => {
   test('each requirement the quote check dropped is named with its reason, and an id outside the distiller form is not echoed', () => {
     const text = renderComment(
       summary({
-        requirements: [{id: 'Q1', source: 'prompt', text: 'x'}],
+        requirements: [],
         sources: {
           captureRows: 1,
           droppedRows: 0,
@@ -167,23 +163,6 @@ describe('renderComment', () => {
       'Dropped by the quote check, which keeps a requirement only when it quotes its trusted source word for word and the quote passes the secret check: Q2 (no quote) and a requirement (quote not in its source).'
     );
     expect(text).not.toContain('**bold**');
-  });
-
-  test('unfixed and security findings share one subject in the offer clause', () => {
-    const text = renderComment(
-      summary({
-        specialistAuditSignal: {
-          findingCounts: {critical: 1, major: 0, security: 2},
-          firedPaths: [],
-          isFired: true,
-          reasons: [],
-        },
-      })
-    );
-
-    expect(text).toContain(
-      'the review left 1 Critical finding unfixed and raised 2 security findings.'
-    );
   });
 
   test('fixed findings with a fired signal name the offer as counts and kinds of reason', () => {
@@ -206,11 +185,9 @@ describe('renderComment', () => {
       })
     );
 
-    expect(text).toContain('## GAIA audit: clean ($1.12, 4m10s)\n');
+    expect(text).toContain('## 🟢 GAIA Audit: Clean\n');
     expect(text).not.toContain('src/a.ts:4`');
-    expect(text).toContain(
-      '**Specialist audit offered** for 2 kinds of reason: 3 changed paths are audit machinery or in the signal file (`a.sh`, `b.ts`, 1 more), and the review left 2 Major findings unfixed.'
-    );
+    expect(text).not.toContain('Specialist audit offered');
     expect(text).not.toContain('t/a.bats');
     expect(text).not.toContain('denies a');
     expect(text).not.toContain('the other fix');
@@ -227,14 +204,7 @@ describe('renderComment', () => {
           finding({challenger: 'stands'}),
           finding({id: 'F2', outcome: 'polish', severity: 'Minor'}),
         ],
-        oracles: [
-          '| Oracle | Status | Result | Output |',
-          '| --- | --- | --- | --- |',
-          '| react-doctor | skipped: no .ts or .tsx change | - | - |',
-          '| knip | ran | 2 issues | knip-output.txt |',
-        ].join('\n'),
         route: 'specialist',
-        rulings: ['Second look on F1: stands.'],
         securityTests: [
           {file: 't/a.bats', status: 'held-out', title: 'refuses a quote'},
         ],
@@ -243,11 +213,7 @@ describe('renderComment', () => {
       })
     );
 
-    expect(text).toContain('## GAIA audit: clean ($1.12, 4m10s)\n');
-    expect(text).toContain('Asked for with `--specialist`.');
-    expect(text).toContain(
-      '<details><summary>Challenger rulings and oracles</summary>\n\n### Challenger and judge rulings\n\n- Second look on F1: stands.'
-    );
+    expect(text).toContain('## 🟢 GAIA Audit: Clean\n');
     expect(text).not.toContain('Polish recorded');
     expect(text).toContain(
       'Tests: 1 security test fails after one code fix and was held out of the commit.'
@@ -255,30 +221,8 @@ describe('renderComment', () => {
     expect(text).not.toContain('t/a.bats');
     expect(text).not.toContain('refuses a quote');
     expect(text).not.toContain('Test value check:');
-    expect(text).toContain(
-      '| Oracle | Result |\n| --- | --- |\n| react-doctor | skipped: no .ts or .tsx change |\n| knip | 2 issues |\n\n</details>'
-    );
-    expect(text).not.toContain('knip-output.txt');
     expect(text).toMatch(
       /audit=specialist verdict=clean head=\w+ offered=asked reasons=flag/
-    );
-  });
-
-  test('an unattended escalation says why it ran without an offer', () => {
-    const text = renderComment(
-      summary({
-        route: 'specialist',
-        specialistAuditSignal: {
-          findingCounts: {critical: 0, major: 7, security: 0},
-          firedPaths: ['a', 'b', 'c', 'd', 'e'],
-          isFired: true,
-          reasons: [],
-        },
-      })
-    );
-
-    expect(text).toContain(
-      'Run after the audit, because no one was there to offer it to: 5 signal paths changed and the review left 7 Major findings unfixed.'
     );
   });
 
@@ -293,25 +237,10 @@ describe('renderComment', () => {
       })
     );
 
-    expect(text).toContain('Parked because the brief could not be written.');
-    expect(text).toContain('Asked for with `--specialist`.');
-    expect(text).toContain('audit=specialist verdict=parked head=');
-  });
-
-  test('a specialist run with no rulings and no oracles folds nothing', () => {
-    expect(
-      renderComment(summary({oracles: '', route: 'specialist', rulings: []}))
-    ).not.toContain('Challenger rulings and oracles');
-  });
-
-  test('a light route names its reason, with markup defused, and what it skipped', () => {
-    const text = renderComment(
-      summary({route: 'light', routeReason: 'docs only <!-- x -->'})
-    );
-
     expect(text).toContain(
-      'Light route: docs only <!- - x - ->; challengers, fix reviews and the PR review were skipped.'
+      'The brief could not be written. It found no problem that blocks the merge.'
     );
+    expect(text).toContain('audit=specialist verdict=parked head=');
   });
 
   test('a quiet offer that did not fire is not mentioned', () => {
@@ -327,7 +256,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      '## GAIA audit: parked ($1.12, 4m10s)\n\nParked because a confirmed Major was left open: first-review#3.\n'
+      '## 🔴 GAIA Audit: Parked\n\nA confirmed Major was left open: first-review#3. It found no problem that blocks the merge.'
     );
   });
 
@@ -336,19 +265,21 @@ describe('renderComment', () => {
       summary({reason: 'the retry path is not covered.', verdict: 'parked'})
     );
 
-    expect(text).toContain('Parked because the retry path is not covered.\n');
+    expect(text).toContain(
+      'The retry path is not covered. It found no problem'
+    );
   });
 
   test.each([
-    ['the build broke...', 'the build broke.'],
-    ['the build broke…', 'the build broke.'],
-    ['the build broke?!', 'the build broke?!'],
-    [' the build broke.\n', 'the build broke.'],
+    ['the build broke...', 'The build broke.'],
+    ['the build broke…', 'The build broke.'],
+    ['the build broke?!', 'The build broke?!'],
+    [' the build broke.\n', 'The build broke.'],
     ['...', '...'],
   ])('the opening line ends the reason %j once', (reason, shown) => {
     const text = renderComment(summary({reason, verdict: 'parked'}));
 
-    expect(text).toContain(`Parked because ${shown}\n`);
+    expect(text).toContain(`\n\n${shown} It found no problem`);
   });
 
   test('a diverted security finding the run did not fix is counted as not fixed', () => {
@@ -446,13 +377,7 @@ describe('renderComment', () => {
       })
     );
 
-    expect(text).toContain('- `` docs/c`d.md:4 `` wording.\n');
-  });
-
-  test('with no sources read it says so', () => {
-    expect(renderComment(summary({sources: undefined}))).toContain(
-      'Judged against nothing; the audit stopped before reading its sources.'
-    );
+    expect(text).toContain('\n  `` docs/c`d.md:4 ``\n');
   });
 });
 

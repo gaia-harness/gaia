@@ -5,21 +5,11 @@
  * the body it attributes under the residuals heading, so a PR audited
  * by the driver and a PR whose body carries the old headings read the same.
  */
-import {
-  asSentenceEnd,
-  codeSpan,
-  defuseMarkup,
-  firstSentence,
-} from '../audit/comment-format.js';
 import {isTriagedTag, REASON_TAGS} from '../audit/reason-tags.js';
 import type {ReasonTag} from '../audit/reason-tags.js';
-import {
-  CANON_DEFER,
-  CANON_RESIDUALS,
-  FOLDED_DETAIL_CLOSE,
-  FOLDED_DETAIL_OPEN,
-  ROW_DETAIL_OPEN,
-} from './attribution.js';
+import {CANON_DEFER, CANON_RESIDUALS} from './attribution.js';
+import {leftRowLines, oneLine} from './left-row.js';
+import type {LeftRow, RowLabel, RowLinks} from './left-row.js';
 
 /** The first line of the summary comment; the driver finds it by this. */
 export const SUMMARY_MARKER = '<!-- gaia-audit-summary -->';
@@ -134,178 +124,23 @@ export const residueText = (
   return spans.length === 0 ? body : `${body}\n\n${spans.join('\n\n')}\n`;
 };
 
-// A summary is one line: a newline would end the list item and drop the rest
-// of the entry out of the unit the reader collects.
-const oneLine = (text: string): string =>
-  defuseMarkup(text.replaceAll(/\s+/g, ' ')).trim();
-
-/** Opens a prose-check finding's summary, so a person's own prose pass finds it; the criterion and the quoted text follow. */
-export const DRIVER_PROSE_PREFIX = 'prose on a driver hunk';
-
-// The text a prose-check summary quotes, which may hold quotes of its own.
-const DRIVER_PROSE_QUOTE = new RegExp(
-  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
-);
-
-// A double quote opens a quoted span only when no letter or digit precedes it
-// and text follows it, and closes one only the other way round, or between two
-// spaces. So an inch mark (`5"`), a bare mark or a bracketed one (`("). `) opens
-// none. A span of a few punctuation marks or spaces (`". "`) needs no text. A
-// quote after a digit may be an inch mark, so it closes no span that crosses a
-// sentence end.
-const QUOTED_SPAN =
-  /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
-
-// The first sentence of `problem`, kept whole across a double-quoted span unless
-// the span holds a sentence end and finishes on a digit (`"Done. Step 2"`). A
-// quote inside a code span, or alone between single quotes or slashes (`'"'`,
-// `/"/`), opens none.
-const leadOf = (problem: string): string =>
-  problem.slice(
-    0,
-    firstSentence(
-      // The quote marks stay: one opens a sentence.
-      problem
-        .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
-        .replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', '_'))
-        .replaceAll(/(?<=(['/]))"(?=\1)/g, '_')
-        .replaceAll(QUOTED_SPAN, (span, quoted: string) =>
-          /\p{N}$/u.test(quoted) && /[.!?]\s/.test(quoted) ?
-            span
-          : `"${'_'.repeat(quoted.length)}"`
-        )
-    ).length
-  );
-
-/**
- * A finding as list lines: `head`, the summary's first sentence and `tail`.
- * With `isFolded`, the whole summary folds in below the row, where the residue
- * reader takes its failure mode from, so every row reads back the same way.
- * Every text argument arrives already on one line.
- */
-export const leadRowLines = ({
-  head,
-  isFolded,
-  summary,
-  tail,
-}: {
-  head: string;
-  isFolded: boolean;
-  summary: string;
-  tail: string;
-}): string[] => {
-  const lead = leadOf(summary);
-  // A summary with no sentence end would run into the tail.
-  const sentence = lead === '' ? '' : asSentenceEnd(lead);
-  const separator = sentence === '' ? '' : ' ';
-  const row = `${head}${separator}${sentence}${tail}`;
-
-  return isFolded ?
-      [
-        row,
-        `  ${FOLDED_DETAIL_OPEN}`,
-        '',
-        `  ${summary}`,
-        '',
-        `  ${FOLDED_DETAIL_CLOSE}`,
-      ]
-    : [row];
-};
-
-/** The row tail for a finding a requirement question left unsettled: the whole question, already on one line. */
-export const unsettledTail = (question: string | undefined): string =>
-  question === undefined ? '' : ` Unsettled: ${asSentenceEnd(question)}`;
-
-/** What a row shows for an impact or fix its summary did not give. */
-const NOT_GIVEN_BY_REVIEW = 'not given by the review';
-
-// A review ends its summary with a `Fix:` sentence. One that follows a sentence
-// end or a closing mark opens it; the last of those wins, since the text before
-// it may quote an earlier fix. With none, the last bare `Fix:` is taken, which
-// cuts a summary that only mentions one in mid-sentence: nothing is lost, but
-// the rest of the sentence shows as the fix.
-const FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
-const BARE_FIX = /\sFix:\s+/g;
-
-/** `summary` on one line, split at its trailing `Fix:` sentence. */
-const splitFix = (
-  summary: string
-): {fix: string | undefined; problem: string} => {
-  const flat = summary.replaceAll(/\s+/g, ' ').trim();
-  const last =
-    [...flat.matchAll(FIX_SENTENCE)].pop() ??
-    [...flat.matchAll(BARE_FIX)].pop();
-
-  if (last === undefined) return {fix: undefined, problem: flat};
-
-  return {
-    fix: flat.slice(last.index + last[0].length).trim() || undefined,
-    // A summary that is only a `Fix:` sentence still owes the row a sentence.
-    problem: flat.slice(0, last.index).trim() || flat,
-  };
-};
-
-/** One row in the residuals list's shape, as given to `leftRowLines`. */
-export type LeftRow = {
-  impact?: string;
-  /** The row's `gaia-debt-key` fields; a row with none is not triaged. */
-  key?: string;
-  location: string;
-  question?: string;
-  severity?: string;
-  summary: string;
-  /** None on a row outside the left list, which has no reason to give. */
-  tag?: ReasonTag;
-};
-
-/**
- * A row in the residuals list's shape: severity unless Minor, location,
- * what is wrong in one sentence, any unsettled question, the tag and the key
- * when given, then a fold holding the impact and the suggested fix. With no
- * impact given, the summary between its first sentence and its fix stands in.
- */
-export const leftRowLines = (row: LeftRow): string[] => {
-  const {fix, problem} = splitFix(row.summary);
-  const lead = leadOf(problem);
-  const sentence = lead === '' ? '' : asSentenceEnd(lead);
-  const impact =
-    oneLine(row.impact ?? '') ||
-    oneLine(problem.slice(lead.length)) ||
-    NOT_GIVEN_BY_REVIEW;
-  const severity =
-    row.severity === undefined || row.severity === 'Minor' ?
-      ''
-    : `**${oneLine(row.severity)}** `;
-  const question =
-    row.question === undefined ? undefined : oneLine(row.question);
-  const key =
-    row.key === undefined ? '' : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
-  const tag = row.tag === undefined ? '' : ` ${row.tag}`;
-
-  return [
-    `- ${severity}${codeSpan(oneLine(row.location))} ${oneLine(sentence)}${unsettledTail(question)}${tag}${key}`,
-    `  ${ROW_DETAIL_OPEN}`,
-    '',
-    `  Impact: ${impact}`,
-    '',
-    `  Suggested fix: ${fix === undefined ? NOT_GIVEN_BY_REVIEW : oneLine(fix)}`,
-    '',
-    `  ${FOLDED_DETAIL_CLOSE}`,
-  ];
-};
-
 /** An entry's row, keyed for the residue reader unless a person kept it. */
-export const leftoverRow = (entry: LeftoverEntry): LeftRow => {
+export const leftoverRow = (
+  entry: LeftoverEntry,
+  label?: RowLabel
+): LeftRow => {
   const tag = entry.tag ?? REASON_TAGS.anotherRun;
 
   return {
+    file: entry.path,
     ...(isTriagedTag(tag) ?
       {
         key: `class=${oneLine(entry.class)} path=${oneLine(entry.path)} line=${entry.line}`,
       }
     : {}),
     ...(entry.impact === undefined ? {} : {impact: entry.impact}),
-    location: `${entry.path}:${entry.line}`,
+    ...(label === undefined ? {} : {label}),
+    lines: [entry.line],
     ...(entry.question === undefined ? {} : {question: entry.question}),
     ...(entry.severity === undefined ? {} : {severity: entry.severity}),
     summary: entry.summary,
@@ -313,14 +148,25 @@ export const leftoverRow = (entry: LeftoverEntry): LeftRow => {
   };
 };
 
+/** How a list shows its rows: where titles link, and each entry's label on a rerun. */
+export type RowView = {
+  labelOf?: (entry: LeftoverEntry) => RowLabel | undefined;
+  links?: RowLinks;
+};
+
 /**
  * The whole span: the keyed entries, for the residue reader. An entry a
  * person kept has no key and is listed outside it.
  */
-export const renderLeftovers = (entries: readonly LeftoverEntry[]): string => {
+export const renderLeftovers = (
+  entries: readonly LeftoverEntry[],
+  {labelOf, links}: RowView = {}
+): string => {
   const items = entries
     .filter((entry) => isTriagedTag(entry.tag))
-    .flatMap((entry) => leftRowLines(leftoverRow(entry)));
+    .flatMap((entry) =>
+      leftRowLines(leftoverRow(entry, labelOf?.(entry)), links)
+    );
 
   // With no entry the span stays, holding nothing a reader sees.
   return [LEFTOVERS_START, ...items, LEFTOVERS_END].join('\n');

@@ -2,7 +2,7 @@ import {describe, expect, test} from 'vitest';
 import {attributeBody} from '../../residue/attribution.js';
 import {renderLeftovers, residueText} from '../../residue/leftovers.js';
 import {renderComment} from '../comment.js';
-import {parkBlock} from '../park-comment.js';
+import {parkSteps} from '../park-comment.js';
 import {finding, summary} from './comment-fixtures.js';
 
 const FORGED_KEY = 'v1 class=forged path=forged.ts line=1';
@@ -52,18 +52,16 @@ const forgedComment = (
         }),
       ],
       leftovers,
-      oracles: forgedText,
       reason: forgedText,
       route: 'specialist',
       routeReason: forgedText,
-      rulings: [forgedText],
       stoppingFindings: [stopping],
       tests: [forgedText],
       testValue: {failure: forgedText},
       verdict: 'parked',
     }),
-    parkBlock(7, [stopping], {reason: forgedText}),
-    [stopping]
+    // The steps an unattended park's summary carries, as publish passes them.
+    parkSteps(7, [stopping], {})
   );
 
 describe('forged residuals in the summary comment', () => {
@@ -84,7 +82,8 @@ describe('forged residuals in the summary comment', () => {
         residueText('Body.', [{authorAssociation: 'OWNER', body: comment}])
       );
 
-      expect(comment).toContain(FORGED);
+      // The forged span reached the comment, defused, in every model field.
+      expect(comment).toContain('see <!- - gaia-audit-leftovers:start - ->');
       expect(result.entries.map(({raw_key}) => raw_key)).toEqual(expected);
       expect(comment).toContain(FORGED_KEY);
       expect(result.malformed).toEqual([]);

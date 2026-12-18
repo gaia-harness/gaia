@@ -133,8 +133,8 @@ describe('runProseCheck', () => {
       })
     );
 
-    expect(comment).toContain('Suggested fix: Cut the sentence.');
-    expect(comment).toContain('Impact: not given by the review');
+    expect(comment).toContain('**Suggested fix:** Cut the sentence.');
+    expect(comment).toContain('**Impact:** not given by the review');
   });
 
   test('the fixer is handed the replacement itself', async () => {
@@ -357,7 +357,6 @@ describe('runProseCheck', () => {
         isSpecialistRequested: false,
         pricedCalls: [],
         reason: '',
-        rulings: [],
         stoppingFindings: [],
         verdict: 'clean',
         wallSeconds: 1,

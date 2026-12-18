@@ -13,12 +13,11 @@ import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {movedHead} from './moved-head.js';
 import type {MovedHead} from './moved-head.js';
-import {parkBlock, rerunFlag} from './park-comment.js';
+import {parkSteps, rerunFlag} from './park-comment.js';
 import {replacedPark} from './parked-minors.js';
 import {
-  editSummaryComment,
   removeParkComment,
-  repositoryName,
+  repositoryView,
   upsertSummaryComment,
 } from './publish-comments.js';
 import {postStatusAndHandOff} from './publish-status.js';
@@ -78,13 +77,13 @@ export const publishVerdict = (
   summary: AuditSummary
 ): AuditSummary => {
   const {auditFolder, base, driver, effects, mainRoot, pr} = context;
-  const repository = repositoryName(context);
+  const {name: repository, url: repositoryUrl} = repositoryView(context);
 
   // The backstop to the marking at entry: an outcome set since the last add
   // (a refuted security finding, say) changes the set, so every mark is
   // recomputed before anything publishes.
   markRunSecurity([...summary.findings], runSecuritySet(summary.findings));
-  let published = summary;
+  let published: AuditSummary = {...summary, repositoryUrl};
   // The sha the status lands on: the host refuses one it has never seen, so a
   // local head that is not the PR head parks on the PR head, and the park script
   // then pushes the branch.
@@ -109,7 +108,7 @@ export const publishVerdict = (
       const result = movedHead(summary, prHead, statusHead);
 
       ({moved} = result);
-      published = {...summary, reason: result.reason, verdict: 'parked'};
+      published = {...published, reason: result.reason, verdict: 'parked'};
     }
   }
 
@@ -190,28 +189,23 @@ export const publishVerdict = (
     );
   }
 
-  const postSummary = (isWithParkBlock: boolean, isQuoted = false): void => {
-    // The repost that drops the quoted findings only edits the comment already
-    // there, so an account `gh` cannot name never adds a second one.
-    const write = isQuoted ? editSummaryComment : upsertSummaryComment;
-
+  // The steps go in the summary only for an unattended park whose own
+  // comment was withheld: a person's session asks them otherwise.
+  const postSummary = (isWithSteps: boolean): void => {
     const {isWithheld, text} = scrubForGitHubChecked(
-      context,
+      {...context, isUnattended: published.isUnattended},
       renderComment(
         published,
-        isWithParkBlock ?
-          parkBlock(pr, stopping, {
+        isWithSteps ?
+          parkSteps(pr, stopping, {
             isAcceptUnavailable: published.isAcceptUnavailable,
-            isDefused: true,
-            reason: published.reason,
             rerunFlag: rerunFlag(published),
           })
-        : [],
-        isWithParkBlock || isQuoted ? stopping : []
+        : []
       )
     );
 
-    write(context, repository, text);
+    upsertSummaryComment(context, repository, text);
 
     // A withheld summary has lost its recorded findings, so a clean verdict
     // stops here as a failed publish: the head's record stays parked, and no
@@ -228,7 +222,7 @@ export const publishVerdict = (
   // it before the summary, whose publish fails on a withheld clean summary.
   if (isClean) removeParkComment(context, repository);
 
-  postSummary(published.verdict === 'parked' && !published.isUnattended);
+  postSummary(false);
   appendEvent(effects, auditFolder, {
     kind: 'published',
     reason: published.reason,
@@ -237,8 +231,7 @@ export const publishVerdict = (
 
   if (published.verdict === 'interrupted') return published;
 
-  // An attended park removes it only once its own summary, which carries the
-  // park block, has posted.
+  // An attended park removes it only once its own summary has posted.
   if (!isClean && !published.isUnattended) {
     removeParkComment(context, repository);
   }

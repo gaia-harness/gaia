@@ -6,7 +6,7 @@ import {z} from 'zod';
  * finding a fix left standing is recorded for a person.
  */
 import path from 'node:path';
-import {DRIVER_PROSE_PREFIX} from '../residue/leftovers.js';
+import {DRIVER_PROSE_PREFIX} from '../residue/left-row.js';
 import {runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';

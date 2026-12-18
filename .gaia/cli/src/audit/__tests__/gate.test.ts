@@ -318,7 +318,7 @@ test('the path pattern matches the page skip list', () => {
   ).toBe(false);
 });
 
-test('runOracles runs the trusted script and stores its table', async () => {
+test('runOracles runs the trusted script and writes its table beside the outputs', async () => {
   const {context, effects} = gateIn([]);
   const table = '| Oracle | Status | Result | Output |';
 
@@ -328,8 +328,9 @@ test('runOracles runs the trusted script and stores its table', async () => {
     return {exitCode: 0, stderr: '', stdout: `${table}\n`};
   };
 
-  expect(await runOracles(context)).toBe(table);
-  expect(context.state.oracles).toBe(table);
+  await runOracles(context);
+
+  expect(effects.files.get(`${AUDIT}/oracles/results.md`)).toBe(`${table}\n`);
   expect(stageNames(effects.files, context.auditFolder)).toEqual(['Oracles']);
   expect(argvOf(effects.runs[0] ?? {args: [], command: ''})).toEqual([
     'bash',
@@ -354,7 +355,7 @@ test('runOracles records a script that did not finish', async () => {
 
   await runOracles(context);
 
-  expect(context.state.oracles).toBe(
-    'The oracle script did not finish (exit 124); an oracle it did not reach did not run.'
+  expect(effects.files.get(`${AUDIT}/oracles/results.md`)).toBe(
+    'The oracle script did not finish (exit 124); an oracle it did not reach did not run.\n'
   );
 });

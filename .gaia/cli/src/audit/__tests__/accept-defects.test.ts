@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {acceptKey} from '../accept.js';
 import type {Acceptance} from '../accept.js';
-import {NO_RESIDUALS} from '../comment-left.js';
+import {NO_RESIDUALS} from '../comment-opening.js';
 import {renderComment} from '../comment.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import {clean, MAJOR, raised} from './accept-heads-world.js';
@@ -20,11 +20,15 @@ const accepted = (
   head,
 });
 
-// Each kept row's location, in order.
-const keptLocations = (comment: string): (string | undefined)[] =>
-  [...comment.matchAll(/^- .*?`([^`]+)`.* Kept by decision$/gm)].map(
-    ([, location]) => location
-  );
+// Each kept row's location, in order: the code span under the row, or
+// `no line` when the row says it has none.
+const keptLocations = (comment: string): string[] =>
+  comment
+    .split(/\n(?=- )/)
+    .filter((row) =>
+      (row.split('\n', 1)[0] ?? '').includes('<br>Kept by decision')
+    )
+    .map((row) => /^ {2}`([^`]+)`$/m.exec(row)?.[1] ?? 'no line');
 
 // A clean run that raised the accepted defect again at `line` and kept it.
 const raisedAgain = (accepts: Acceptance[], line: number): string =>
@@ -59,7 +63,9 @@ describe('accepts on one file under one summary, at one line on each head', () =
     const comment = clean(accepts);
 
     expect(keptLocations(comment)).toEqual(['src/a.ts:4, 6']);
-    expect(comment).toContain('- **Critical** `src/a.ts:4, 6`');
+    expect(comment).toContain(
+      '- 🚨 **Critical** · X races Y.<br>Kept by decision'
+    );
   });
 
   // Two defects accepted on two heads leave this same record, so a fix of
@@ -81,7 +87,7 @@ describe('the impact of a defect accepted on two heads', () => {
 
   test('comes from the other accept when the most severe one has none', () => {
     expect(clean([accepted(EARLIER, 4), withoutImpact])).toContain(
-      `Impact: ${MAJOR.impact}`
+      `**Impact:** ${MAJOR.impact}`
     );
   });
 
@@ -89,7 +95,7 @@ describe('the impact of a defect accepted on two heads', () => {
     const severe = {...withoutImpact, impact: 'The ledger is lost.'};
     const comment = clean([accepted(EARLIER, 4), severe]);
 
-    expect(comment).toContain('Impact: The ledger is lost.');
+    expect(comment).toContain('**Impact:** The ledger is lost.');
     expect(comment).not.toContain(MAJOR.impact);
   });
 });
@@ -134,7 +140,9 @@ describe('accepts on one file under one summary, at several lines on one head', 
       );
 
       expect(keptLocations(comment)).toEqual([location]);
-      expect(comment).toContain(`- **Critical** \`${location}\``);
+      expect(comment).toContain(
+        '- 🚨 **Critical** · X races Y.<br>Kept by decision'
+      );
     }
   );
 
@@ -167,7 +175,7 @@ test('accepts that name no file are one defect only under one id', () => {
         }),
       ])
     )
-  ).toEqual(['-:0']);
+  ).toEqual(['no line']);
 });
 
 test('a finding that echoes the accept’s key is the accepted defect', () => {

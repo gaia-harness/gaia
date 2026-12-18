@@ -88,3 +88,19 @@ test("every flow's context carries the stated design choices and the pull reques
     )
   ).toBe(false);
 });
+
+test('the run log keeps what the brief was built from, which the comment no longer lists', async () => {
+  const effects = await runToReview();
+  const row = (effects.files.get(`${FOLDER}/events.jsonl`) ?? '')
+    .split('\n')
+    .filter((line) => line.includes('"kind":"brief-sources"'));
+
+  expect(row).toHaveLength(1);
+  expect(JSON.parse(row[0] ?? '{}')).toMatchObject({
+    captureRows: 0,
+    contextOnlyIssues: [],
+    droppedRows: 0,
+    issues: [],
+    usedPrDescription: false,
+  });
+});

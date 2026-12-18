@@ -14,7 +14,7 @@ import type {AuditOptions, Preflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
 import {createProgress, stageOf} from './progress.js';
 import {publishVerdict} from './publish.js';
-import {publicRunText} from './run-security.js';
+import {publicCalls} from './run-security.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
 import type {
@@ -228,14 +228,9 @@ export const auditInRoot = async (
   const head = effects
     .run('git', ['-C', options.root, 'rev-parse', 'HEAD'])
     .stdout.trim();
-  const publicText = publicRunText(
-    session.state.rulings,
-    calls,
-    session.state.findings
-  );
   const summary: AuditSummary = {
     ...session.state,
-    calls: publicText.calls,
+    calls: publicCalls(calls, session.state.findings),
     head,
     isLoopRequested: options.isLoop,
     isSpecialistRequested: options.isSpecialist,
@@ -251,7 +246,6 @@ export const auditInRoot = async (
       effects.now().toISOString().slice(0, 10)
     ),
     reason: stop.reason,
-    rulings: publicText.rulings,
     stoppingFindings: acceptableStopping(
       stop.stopping,
       session.state.findings,

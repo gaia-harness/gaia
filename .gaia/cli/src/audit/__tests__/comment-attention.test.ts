@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {findVerdict, verdictDetail} from '../challenge-verdict.js';
 import {defuseMarkup} from '../comment-format.js';
-import {NO_RESIDUALS} from '../comment-left.js';
+import {NO_RESIDUALS} from '../comment-opening.js';
 import {renderComment} from '../comment.js';
 import {finding, summary} from './comment-fixtures.js';
 
@@ -20,7 +20,7 @@ describe('a park that stopped on a requirement conflict', () => {
     );
 
     expect(text).toContain('### Open requirement questions');
-    expect(text).not.toContain('### Unfixed');
+    expect(text).not.toContain('unfixed');
     expect(text).not.toContain('Unsettled:');
   });
 
@@ -38,24 +38,6 @@ describe('a park that stopped on a requirement conflict', () => {
       '- `src/a.ts:4`: no question stated (Leaks a token.)\n'
     );
     expect(text).not.toContain('More.');
-  });
-
-  test('puts the specialist fold after the unfixed list', () => {
-    const text = renderComment(
-      summary({
-        findings: [finding({id: 'F9', outcome: 'recorded', severity: 'Minor'})],
-        oracles:
-          '| Oracle | Status | Result | Output |\n| knip | ran | ok | x |',
-        route: 'specialist',
-        rulings: ['a ruling'],
-        verdict: 'parked',
-      }),
-      ['park block']
-    );
-
-    expect(text.indexOf('### Unfixed')).toBeLessThan(
-      text.indexOf('Challenger rulings and oracles')
-    );
   });
 });
 
@@ -103,7 +85,7 @@ describe('the refuted list', () => {
     );
 
     expect(text).toContain(
-      'Missing null check on user. Challenger: guarded upstream.'
+      'Missing null check on user.<br>Challenger: guarded upstream.'
     );
   });
 });
@@ -123,17 +105,19 @@ describe('test notes', () => {
       })
     );
 
-    expect(text).toContain(
-      'Challenger: guarded.\n\nTest notes:\n\n- The security test for X was not written: no report\n'
+    expect(text).toMatch(
+      /`src\/a\.ts:4`\n+Test notes:\n\n- The security test for X was not written: no report\n/
+    );
+    expect(text.indexOf('### Refuted')).toBeLessThan(
+      text.indexOf('Test notes:')
     );
   });
 });
 
-describe('judged against', () => {
-  test('a failed distillation shows a warning, not that the sources went unread', () => {
+describe('a failed distillation', () => {
+  test('gives its reason, not that the sources went unread', () => {
     const text = renderComment(
       summary({
-        isDistillationFailed: true,
         reason: 'the distiller returned no requirement list twice',
         requirements: [],
         sources: undefined,
@@ -142,25 +126,9 @@ describe('judged against', () => {
     );
 
     expect(text).toContain(
-      'No requirements: distillation failed; the audit stopped before judging anything.'
+      'The distiller returned no requirement list twice. It found no problem that blocks the merge.'
     );
     expect(text).not.toContain('stopped before reading its sources');
-  });
-
-  test('a failed distillation published after the head moved still shows the warning', () => {
-    const text = renderComment(
-      summary({
-        isDistillationFailed: true,
-        reason: 'the PR head abc1234 is not the audited head',
-        requirements: [],
-        sources: undefined,
-        verdict: 'parked',
-      })
-    );
-
-    expect(text).toContain(
-      'No requirements: distillation failed; the audit stopped before judging anything.'
-    );
   });
 });
 
@@ -239,13 +207,25 @@ describe('the refuted and unfixed lists', () => {
       [
         '### Refuted',
         '',
-        '- **Major** `src/a.ts:4` The guard is missing. Challenger: guard at src/a.ts:9.',
-        '- **Major** `src/a.ts:8` Unchecked input. Judge: the caller checks it first.',
-        '- **Major** `src/a.ts:12` Retries are unbounded. Requirements: Q3 allows it.',
+        '- 🔴 **Major** · The guard is missing.<br>Challenger: guard at src/a.ts:9.',
         '',
+        '  **Impact:** It lets a bad path in.',
+        '',
+        '  **Suggested fix:** not given by the review',
+        '',
+        '  `src/a.ts:4`',
+        '',
+        '- 🔴 **Major** · Unchecked input.<br>Judge: the caller checks it first.',
+        '',
+        '  **Impact:** not given by the review',
+        '',
+        '  **Suggested fix:** not given by the review',
+        '',
+        '  `src/a.ts:8`',
+        '',
+        '- 🔴 **Major** · Retries are unbounded.<br>Requirements: Q3 allows it.',
       ].join('\n')
     );
-    expect(text).not.toContain('bad path');
     expect(text).not.toContain('no guard');
   });
 
@@ -269,24 +249,27 @@ describe('the refuted and unfixed lists', () => {
         stoppingFindings: [stopping],
         verdict: 'parked',
       }),
-      ['park block'],
-      [stopping]
+      ['park block']
     );
 
     expect(text).toContain(
       [
-        '### Unfixed',
+        '### Also unfixed',
         '',
-        '- `src/a.ts:7` Old records fail to parse. Unsettled: say whether old records must stay readable.',
-        '  <details><summary>Full finding</summary>',
+        '- 🔵 **Minor** · Old records fail to parse.<br>Would need another audit run · Unsettled: say whether old records must stay readable.',
+        '  <details><summary>Impact and suggested fix</summary>',
         '',
-        '  Old records fail to parse. Fix: make it optional.',
+        '  **Impact:** not given by the review',
+        '',
+        '  **Suggested fix:** make it optional.',
+        '',
+        '  `src/a.ts:7`',
         '',
         '  </details>',
         '',
       ].join('\n')
     );
-    expect(text).not.toContain('stops it');
+    expect(text).toContain('### Blocking the merge');
     expect(text).not.toContain('already fixed');
   });
 
@@ -307,11 +290,11 @@ describe('the refuted and unfixed lists', () => {
         stoppingFindings: [stopping],
         verdict: 'parked',
       }),
-      ['park block'],
-      [stopping]
+      ['park block']
     );
 
-    expect(text).toMatch(/`src\/a\.ts:7` The flag is dropped\.\n/);
+    expect(text).toContain('· The flag is dropped.<br>');
+    expect(text).toContain('**Impact:** "strict" no longer applies.');
   });
 
   test('a park lists the question a stopping finding raised, the question alone', () => {
@@ -327,15 +310,14 @@ describe('the refuted and unfixed lists', () => {
         stoppingFindings: [stopping],
         verdict: 'parked',
       }),
-      ['park block'],
-      []
+      ['park block']
     );
 
     expect(text).toContain(
       '### Open requirement questions\n\n- `src/a.ts:4`: state which approach wins\n'
     );
     expect(text).not.toContain('conflicting repair');
-    expect(text).not.toContain('### Unfixed');
+    expect(text).not.toContain('unfixed');
   });
 
   test('an unfixed row with no stated question takes the same unsettled tail as its residual row', () => {
@@ -355,7 +337,7 @@ describe('the refuted and unfixed lists', () => {
     );
 
     expect(text).toContain(
-      'Wording differs. Unsettled: the challenger found a requirement conflict and stated no question.'
+      'Wording differs.<br>Would need another audit run · Unsettled: the challenger found a requirement conflict and stated no question.'
     );
   });
 
@@ -391,8 +373,7 @@ describe('the refuted and unfixed lists', () => {
         stoppingFindings: [stopping],
         verdict: 'parked',
       }),
-      ['park block'],
-      []
+      ['park block']
     );
 
     expect(text).toContain('- `src/a.ts:4`: no question stated\n');
@@ -428,7 +409,7 @@ describe('the refuted and unfixed lists', () => {
       })
     );
 
-    expect(text).toContain('- **Major** `src/a.ts:4` Challenger: guarded.');
+    expect(text).toContain('- 🔴 **Major** · <br>Challenger: guarded.');
   });
 });
 

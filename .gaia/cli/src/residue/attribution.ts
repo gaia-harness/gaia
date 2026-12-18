@@ -31,6 +31,7 @@ import {asSentenceEnd} from '../audit/comment-format.js';
 import {REASON_TAGS} from '../audit/reason-tags.js';
 import {KEY_PATTERN, parseKey} from './key.js';
 import type {ResidueKey} from './key.js';
+import {FOLDED_DETAIL_CLOSE, lookRowFailureMode} from './left-row.js';
 
 export type {ResidueKey} from './key.js';
 
@@ -57,12 +58,10 @@ export const isResidualsHeading = (heading: string): boolean =>
 export const CANON_DEFER = '## Deferred (tracked)';
 
 /** The fold an audit leftover row puts its whole summary in. */
-export const FOLDED_DETAIL_OPEN = '<details><summary>Full finding</summary>';
+const FOLDED_DETAIL_OPEN = '<details><summary>Full finding</summary>';
 
-export const FOLDED_DETAIL_CLOSE = '</details>';
-
-/** The fold a residuals row puts its impact and suggested fix in. */
-export const ROW_DETAIL_OPEN = '<details><summary>Details</summary>';
+/** The fold an older left-in-the-code row put its impact and suggested fix in. */
+const ROW_DETAIL_OPEN = '<details><summary>Details</summary>';
 
 // Neither fold tag holds a regular-expression metacharacter.
 const FOLDED_DETAIL_PATTERN = new RegExp(
@@ -197,6 +196,10 @@ const rowLead = (lead: string): string => {
  */
 const deriveFailureMode = (textLines: readonly string[]): string => {
   const text = textLines.join('\n');
+  const looked = lookRowFailureMode(flattened(text));
+
+  if (looked !== undefined) return looked;
+
   const folded = FOLDED_DETAIL_PATTERN.exec(text)?.[1];
 
   if (folded !== undefined) return flattened(folded);

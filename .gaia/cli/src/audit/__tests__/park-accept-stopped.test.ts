@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {SUMMARY_MARKER, UNCHECKED_TEXT_PLACEHOLDER} from '../comment.js';
+import {SUMMARY_MARKER} from '../comment.js';
 import {PARK_COMMENT_MARKER} from '../publish-comments.js';
 import {publishVerdict} from '../publish.js';
 import {argvOf, fakeEffects, ok} from './fake-effects.js';
@@ -31,17 +31,24 @@ describe('a park that stopped on findings', () => {
     expect(parkArguments(effects)).toContain('--no-comment');
   });
 
-  test('interactive: the summary comment carries what a person can do, with one accept line per finding and no park comment', () => {
-    const effects = published(parked);
+  test('interactive: the summary comment lists what blocks the merge, leaves the question to the session, and no park comment is posted', () => {
+    const effects = published({
+      ...parked,
+      findings: [...parked.stoppingFindings],
+    });
     const comment = effects.files.get(`${FOLDER}/pr-comment.md`) ?? '';
 
-    expect(comment).toContain('**What you can do**');
-    expect(comment).toContain('audit-accept 12 1: <why this is by design>');
-    expect(comment).toContain('audit-accept 12 2: <why this is by design>');
     expect(comment).toContain(
-      '> **1. Critical** · a security finding (details kept on your machine)'
+      'The session that ran the audit asks what to do next.'
     );
+    expect(comment).toContain('### Blocking the merge');
+    expect(comment).toContain(
+      '- 🔴 **Major** · [the reader dereferences a null id.]'
+    );
+    expect(comment).not.toContain('What you can do');
+    expect(comment).not.toContain('audit-accept');
     expect(comment).not.toContain('src/b.ts');
+    expect(comment).not.toContain('the token is logged');
     expect(effects.files.has(`${FOLDER}/park-comment.md`)).toBe(false);
   });
 
@@ -68,14 +75,27 @@ describe('a park that stopped on findings', () => {
     );
   });
 
-  test('a park with more findings than an accept line can number offers no accept line and says why', () => {
+  test('unattended: a blocking row carries the number its accept line takes, a hidden security finding counted', () => {
     const effects = published({
       ...parked,
+      findings: [...parked.stoppingFindings],
+      isUnattended: true,
+    });
+    const comment = effects.files.get(`${FOLDER}/pr-comment.md`) ?? '';
+
+    expect(comment).toContain('<br>Finding 2');
+    expect(comment).not.toContain('Finding 1');
+  });
+
+  test('unattended: a park with more findings than an accept line can number offers no accept line and says why', () => {
+    const effects = published({
+      ...parked,
+      isUnattended: true,
       stoppingFindings: Array.from({length: 100}, (_, index) =>
         finding({id: `review#${index + 1}`})
       ),
     });
-    const comment = effects.files.get(`${FOLDER}/pr-comment.md`) ?? '';
+    const comment = effects.files.get(`${FOLDER}/park-comment.md`) ?? '';
 
     expect(comment).toContain('**Accepting is not available:**');
     expect(comment).not.toContain('audit-accept 12');
@@ -200,7 +220,7 @@ describe('a park that stopped on findings', () => {
 
     expect(parkArguments(effects)).toContain('--no-comment');
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toBe(
-      `${SUMMARY_MARKER}\n${UNCHECKED_TEXT_PLACEHOLDER}\n`
+      `${SUMMARY_MARKER}\n[withheld: the machine-local reference scan could not run. Run the audit again.]\n`
     );
   });
 
@@ -275,13 +295,17 @@ describe('a park that stopped on findings', () => {
 
   test('a park on anything but findings offers no accept and empties the stopping file', () => {
     const effects = published({
+      isUnattended: true,
       reason: 'CI red: lint',
       verdict: 'parked',
     });
 
     expect(stoppingFile(effects).findings).toEqual([]);
-    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+    expect(effects.files.get(`${FOLDER}/park-comment.md`)).toContain(
       'It stopped before it could finish:\n\n> CI red: lint'
+    );
+    expect(effects.files.get(`${FOLDER}/park-comment.md`)).not.toContain(
+      'audit-accept'
     );
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).not.toContain(
       'audit-accept'

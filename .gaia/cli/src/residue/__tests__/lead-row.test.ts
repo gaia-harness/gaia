@@ -1,5 +1,12 @@
 import {describe, expect, test} from 'vitest';
-import {leadRowLines} from '../leftovers.js';
+import {leftRowLines} from '../left-row.js';
+
+// The sentence a Minor row with no link and no label shows as its title.
+const titleOf = (summary: string): string | undefined =>
+  leftRowLines({file: '-', lines: [], summary})[0]?.replace(
+    '- 🔵 **Minor** · ',
+    ''
+  );
 
 describe('a row lead', () => {
   test.each([
@@ -18,14 +25,9 @@ describe('a row lead', () => {
   ])(
     'ends at the first sentence when %s leaves a quote unpaired',
     (_case, summary) => {
-      const [row] = leadRowLines({
-        head: '-',
-        isFolded: false,
-        summary,
-        tail: '',
-      });
+      const title = titleOf(summary);
 
-      expect(row).toBe(`- ${summary.split('. ', 1)[0]}.`);
+      expect(title).toBe(`${summary.split('. ', 1)[0]}.`);
     }
   );
 
@@ -40,31 +42,21 @@ describe('a row lead', () => {
       'The "Save. Continue"\'s label is cut. Then more.',
     ],
   ])('never ends inside a quoted span %s', (_case, summary) => {
-    const [row] = leadRowLines({head: '-', isFolded: false, summary, tail: ''});
+    const title = titleOf(summary);
 
-    expect(row).toBe(`- ${summary.slice(0, summary.indexOf(' Then'))}`);
+    expect(title).toBe(summary.slice(0, summary.indexOf(' Then')));
   });
 
   // The price of never pairing a quote with a later inch mark.
   test('ends inside a quoted span that finishes on a digit', () => {
-    const [row] = leadRowLines({
-      head: '-',
-      isFolded: false,
-      summary: 'Prints "Done. Step 2" before it exits. Then more.',
-      tail: '',
-    });
+    const title = titleOf('Prints "Done. Step 2" before it exits. Then more.');
 
-    expect(row).toBe('- Prints "Done.');
+    expect(title).toBe('Prints "Done.');
   });
 
   test('never ends inside a quoted span that finishes on a letter', () => {
-    const [row] = leadRowLines({
-      head: '-',
-      isFolded: false,
-      summary: 'It says "stop. now" twice. Then more.',
-      tail: '',
-    });
+    const title = titleOf('It says "stop. now" twice. Then more.');
 
-    expect(row).toBe('- It says "stop. now" twice.');
+    expect(title).toBe('It says "stop. now" twice.');
   });
 });

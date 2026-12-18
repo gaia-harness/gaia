@@ -15,7 +15,6 @@ import {checkedParkDetail} from './park.js';
 import {auditStatusCommand, STATUS_DESCRIPTION_LIMIT} from './progress.js';
 import {removeParkComment} from './publish-comments.js';
 import type {PublishContext} from './publish.js';
-import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
 
 // The park script pushes the branch, which runs the pre-push hook.
@@ -45,8 +44,8 @@ export const postStatusAndHandOff = (
   target: {
     /** Set when the PR head is not the audited head. */
     moved?: MovedHead;
-    /** Reposts the summary, with the "What you can do" block, or with Unfixed leaving out the stopping findings the park comment quotes. */
-    postSummary: (isWithParkBlock: boolean, isQuoted?: boolean) => void;
+    /** Reposts the summary with the steps a withheld park comment would have carried. */
+    postSummary: (isWithSteps: boolean) => void;
     repository: string;
     statusHead: string;
     stopping: readonly StoppingFinding[];
@@ -54,7 +53,7 @@ export const postStatusAndHandOff = (
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
   const {moved, postSummary, repository, statusHead, stopping} = target;
-  const {auditFolder, effects, machineryRoot, pr, root} = context;
+  const {effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
   ).trim();
@@ -141,20 +140,4 @@ export const postStatusAndHandOff = (
       root,
     ])
   );
-
-  // Unfixed omits the findings the park comment quotes, but only once that
-  // comment has landed: a failed park step leaves them shown.
-  // The park has landed by now, so a failed repost never fails the publish.
-  if (summary.isUnattended && comment?.isParkCommentRendered === true) {
-    try {
-      postSummary(false, true);
-    } catch (error) {
-      // The event is the record that the summary comment may still list the
-      // stopping findings the park comment quotes.
-      appendEvent(effects, auditFolder, {
-        error: error instanceof Error ? error.message : String(error),
-        kind: 'summary-repost-failed',
-      });
-    }
-  }
 };

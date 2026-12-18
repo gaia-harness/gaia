@@ -8,8 +8,8 @@
 import {z} from 'zod';
 import path from 'node:path';
 import {citedFileLines} from './challenge-verdict.js';
-import {findingLocation, freshStep} from './challenge.js';
-import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
+import {freshStep} from './challenge.js';
+import {citesResolvableFileLine} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {THREAT_MODEL_PAGE, threatModelFile} from './machinery.js';
 import {AuditStop, readPrompt} from './model.js';
@@ -191,12 +191,7 @@ export const judgeMinors = async (
     ).values(),
   ];
 
-  for (const {decision, finding, reasoning} of standing) {
-    context.state.rulings.push({
-      findingId: finding.id,
-      securityText: `Judge on a security finding: ${decision}.`,
-      text: `Judge on ${finding.id} (${findingLocation(finding)}): ${decision}. ${reasoning.slice(0, VERDICT_TEXT_LIMIT)}`,
-    });
+  for (const {decision, finding} of standing) {
     logEvent(context, {decision, finding: finding.id, kind: 'judge-minor'});
   }
 

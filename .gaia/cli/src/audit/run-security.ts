@@ -10,7 +10,7 @@
 import path from 'node:path';
 import {escapeRegExp} from '../util/escape-regexp.js';
 import {citedPath} from './repo-relative.js';
-import type {Finding, ModelCallRecord, Ruling} from './state.js';
+import type {Finding, ModelCallRecord} from './state.js';
 
 /** The files of this run's security findings, or every file when one names none. */
 export type RunSecuritySet = {files: ReadonlySet<string>; isEveryFile: boolean};
@@ -144,16 +144,14 @@ const securityIds = (findings: readonly Finding[]): ReadonlySet<string> => {
 };
 
 /**
- * The rulings and call labels as the public comment shows them, by the
- * findings' final security marks: a ruling or a step label written before its
- * finding was marked security would otherwise publish its id, location and
- * reasoning.
+ * The calls with their labels as the public comment may show them, by the
+ * findings' final security marks: a step label written before its finding was
+ * marked security would otherwise publish its id.
  */
-export const publicRunText = (
-  rulings: readonly Ruling[],
+export const publicCalls = (
   calls: readonly ModelCallRecord[],
   findings: readonly Finding[]
-): {calls: ModelCallRecord[]; rulings: string[]} => {
+): ModelCallRecord[] => {
   const ids = securityIds(findings);
   // A label names a finding by its whole id: `review#1` must not match inside
   // `review#10` or `fix-review#1`.
@@ -163,14 +161,9 @@ export const publicRunText = (
       undefined
     : new RegExp(String.raw`(?<![\w#-])(${alternatives})(?![\w#-])`, 'g');
 
-  return {
-    calls: calls.map((call) =>
-      idPattern === undefined ? call : (
-        {...call, label: call.label.replace(idPattern, 'a security finding')}
-      )
-    ),
-    rulings: rulings.map((ruling) =>
-      ids.has(ruling.findingId) ? ruling.securityText : ruling.text
-    ),
-  };
+  return calls.map((call) =>
+    idPattern === undefined ? call : (
+      {...call, label: call.label.replace(idPattern, 'a security finding')}
+    )
+  );
 };

@@ -17,7 +17,7 @@ import {
 import type {Acceptance} from './accept.js';
 import {runStagesAfterAcceptedPark} from './accepted-park-stages.js';
 import {authoredLines} from './authored-lines.js';
-import {buildBrief, DistillationStop} from './brief.js';
+import {buildBrief} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
 import {settleCarriedLeftovers} from './leftover-settle.js';
@@ -234,16 +234,16 @@ export const auditFlow: AuditFlow = async (session) => {
       runFolder: preflight.runFolder,
     },
     call
-  ).catch((error: unknown) => {
-    if (error instanceof DistillationStop) {
-      state.isDistillationFailed = true;
-    }
-
-    throw error;
-  });
+  );
 
   state.requirements = brief.requirements;
   state.sources = brief.sources;
+  // The summary comment names only the closing issues not used and the cut
+  // input, so the run's own log keeps the rest of what the brief was built from.
+  appendEvent(effects, preflight.auditFolder, {
+    kind: 'brief-sources',
+    ...brief.sources,
+  });
 
   const context: FlowContext = {
     ...roots,

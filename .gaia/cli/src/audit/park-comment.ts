@@ -1,12 +1,14 @@
 /**
- * What a park tells the person on the PR. Unattended, one park comment,
- * edited in place under the park script's marker; interactive, the same
- * "What you can do" block under the summary comment's heading and no park
- * comment. A diverted security finding shows only its severity.
+ * What an unattended park tells the person on the PR: one park comment, edited
+ * in place under the park script's marker, quoting the findings and saying
+ * what a person can do. When that comment is withheld, the summary comment
+ * carries the steps instead. An interactive park posts neither: the session
+ * that ran the audit asks. A diverted security finding shows only its
+ * severity.
  */
 import type {StoppingFinding} from './accept.js';
 import {findingLocation, NOT_CHALLENGED_TEXT} from './challenge.js';
-import {codeSpan, defuseMarkup} from './comment-format.js';
+import {codeSpan} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 
 const SECURITY_TEXT = 'a security finding (details kept on your machine)';
@@ -22,18 +24,13 @@ const fence = (line: string, indent = ''): string[] => [
 // A blockquote line: a newline would end the quote.
 const quoted = (text: string): string => `> ${text.replaceAll('\n', ' ')}`;
 
+// The park comment's only marker is the line `autonomy-park.sh` puts first,
+// so quoted model text there needs no defusing.
 const quoteLines = (
   findings: readonly StoppingFinding[],
-  reason: string,
-  isDefused: boolean
+  reason: string
 ): string[] => {
-  // The summary comment carries start/end marker pairs, so quoted model text
-  // there must not open or close one; the park comment's only marker is the
-  // line `autonomy-park.sh` puts first.
-  const text = (value: string): string =>
-    quoted(isDefused ? defuseMarkup(value) : value);
-
-  if (findings.length === 0) return [text(reason)];
+  if (findings.length === 0) return [quoted(reason)];
 
   const isNumbered = findings.length > 1;
 
@@ -49,7 +46,7 @@ const quoteLines = (
       : [
           ...separator,
           `> ${label} · ${codeSpan(findingLocation(finding))}${finding.isNotChallenged === true ? NOT_CHALLENGED_SUFFIX : ''}`,
-          text(finding.summary),
+          quoted(finding.summary),
         ];
   });
 };
@@ -79,7 +76,7 @@ const acceptBullet = (
   if (findings.length === 0) return [];
 
   return [
-    '- **Accept it as by design:** in an interactive Claude Code session on this branch, type this line as the whole prompt, with your reason:',
+    '- **Accept it as by design:** in a Claude Code session on this branch, type this line with your reason:',
     ...findings.flatMap((finding) => [
       '',
       ...fence(
@@ -99,33 +96,28 @@ export const rerunFlag = (
   return summary.isSpecialistRequested ? ' --specialist' : '';
 };
 
-/** The findings quoted and what the person can do, shared by both comments. */
-export const parkBlock = (
+type StepOptions = {
+  /** The line over the steps; the summary comment's own heading by default. */
+  heading?: string;
+  isAcceptUnavailable?: boolean;
+  /** From `rerunFlag`, so the rerun takes the same audit. */
+  rerunFlag?: string;
+};
+
+/** What a person can do about a park, under its heading, then the rerun command. */
+export const parkSteps = (
   pr: number,
   findings: readonly StoppingFinding[],
   {
+    heading = '### What you can do',
     isAcceptUnavailable = false,
-    isDefused = false,
-    reason,
     rerunFlag: flag = '',
-  }: {
-    isAcceptUnavailable?: boolean;
-    isDefused?: boolean;
-    reason: string;
-    /** From `rerunFlag`, so the rerun takes the same audit. */
-    rerunFlag?: string;
-  }
+  }: StepOptions
 ): string[] => [
-  findings.length === 0 ?
-    'It stopped before it could finish:'
-  : 'It found a problem it could not fix and would not wave through:',
-  '',
-  ...quoteLines(findings, reason, isDefused),
-  '',
-  '**What you can do**',
+  heading,
   '',
   '- **Fix it**, push, and run the audit again.',
-  '- **Disagree with it?** Say why in the PR description or an issue this PR closes. The next audit reads them, though a model still decides whether your reasoning covers this finding.',
+  '- **Disagree with it?** Say why in the pull request description. The next audit reads it, though a model still decides whether your reasoning covers this finding.',
   ...acceptBullet(pr, findings, isAcceptUnavailable),
   '',
   'Run the audit again from the checkout that holds this branch:',
@@ -133,6 +125,29 @@ export const parkBlock = (
   ...fence(
     `<main checkout>/.gaia/cli/gaia audit run --pr ${pr}${flag} --root "$PWD"`
   ),
+];
+
+/** The park comment's findings, quoted, then what the person can do. */
+export const parkBlock = (
+  pr: number,
+  findings: readonly StoppingFinding[],
+  {
+    isAcceptUnavailable = false,
+    reason,
+    rerunFlag: flag = '',
+  }: StepOptions & {reason: string}
+): string[] => [
+  findings.length === 0 ?
+    'It stopped before it could finish:'
+  : 'It found a problem it could not fix and would not wave through:',
+  '',
+  ...quoteLines(findings, reason),
+  '',
+  ...parkSteps(pr, findings, {
+    heading: '**What you can do**',
+    isAcceptUnavailable,
+    rerunFlag: flag,
+  }),
 ];
 
 /** The unattended park comment; `autonomy-park.sh` puts its marker first. */

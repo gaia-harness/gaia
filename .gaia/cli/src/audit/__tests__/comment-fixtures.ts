@@ -59,7 +59,6 @@ export const summary = (
   isSpecialistRequested: false,
   isUnattended: false,
   leftovers: [],
-  oracles: '',
   pricedCalls: [
     {costUsd: 0.21, model: SONNET},
     {costUsd: 0.84, model: OPUS},
@@ -73,7 +72,6 @@ export const summary = (
   ],
   route: 'default',
   routeReason: '',
-  rulings: [],
   securityTests: [],
   sources: {
     captureRows: 12,

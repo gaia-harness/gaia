@@ -185,10 +185,20 @@ describe('a Major left open on a protected path', () => {
         reason: 'the guard at src/b.ts:12 rejects that input',
       },
     });
-    expect(refutedSection(context.state.findings)).toEqual([
+    expect(
+      refutedSection(
+        summary({findings: context.state.findings, verdict: 'parked'})
+      )
+    ).toEqual([
       '### Refuted',
       '',
-      '- **Major** `.claude/hooks/x.sh:3` a defect. Challenger: the guard at src/b.ts:12 rejects that input.',
+      '- 🔴 **Major** · a defect.<br>Challenger: the guard at src/b.ts:12 rejects that input.',
+      '',
+      '  **Impact:** it breaks',
+      '',
+      '  **Suggested fix:** not given by the review',
+      '',
+      '  `.claude/hooks/x.sh:3`',
       '',
     ]);
     // A clean comment lists only what is left in the code.

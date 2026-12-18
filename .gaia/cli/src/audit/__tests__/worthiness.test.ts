@@ -1,5 +1,6 @@
 import {describe, expect, test, vi} from 'vitest';
 import type {CallResult, CallSpec} from '../model.js';
+import type {AuditFlow} from '../session.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {runWorthiness} from '../worthiness.js';
@@ -8,6 +9,7 @@ import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
   audit,
   codeTest,
+  FIRST_ROW,
   parkEarly,
   placed,
   RECORDED,
@@ -17,6 +19,7 @@ import {
   world,
   worthinessPass,
 } from './test-rows-world.js';
+import type {World} from './test-rows-world.js';
 
 const element = (route: string, extra: object = {}): object => ({
   artifact: null,
@@ -241,6 +244,13 @@ describe('runWorthiness', () => {
   });
 });
 
+// A worthiness pass whose evaluator answers.
+const evaluating: AuditFlow = async (session) =>
+  worthinessPass({
+    ...session,
+    call: (async () => ({isOk: true})) as unknown as typeof session.call,
+  });
+
 describe('a recorded row’s class', () => {
   test('holds when the file is lost and a later run routes its test again', async () => {
     vi.spyOn(process.stdout, 'write').mockReturnValue(true);
@@ -257,29 +267,91 @@ describe('a recorded row’s class', () => {
     expect(placed(await audit(state, worthinessPass))).toEqual(rows);
   });
 
-  test('takes a new verdict on the unchanged test', async () => {
+  describe('follows a new verdict', () => {
+    const PROMPT = '/machinery/.gaia/audit/prompts/worthiness.md';
+    const deleted = [routed(codeTest(), 'delete', 'redundant')];
+    const toEvaluate = [routed(codeTest(), 'evaluate', '')];
+    const NEW_ROW = 'worthiness/delete a.test.ts:5 does a thing: redundant';
+
+    const fixRowWithLostFile = async (): Promise<World> => {
+      vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+      const state = await recordedOnce();
+
+      state.effects.files.delete(RECORDED);
+      state.effects.files.set(PROMPT, '{{VERDICT_FILE}} {{TESTS}}');
+
+      return state;
+    };
+
+    test('this run gave the unchanged test', async () => {
+      const state = await fixRowWithLostFile();
+
+      state.routes = [toEvaluate, deleted];
+
+      expect(placed(await audit(state, evaluating))).toEqual([NEW_ROW]);
+    });
+
+    test('this run gave for the same reason as the last', async () => {
+      const state = await fixRowWithLostFile();
+
+      state.routes = [
+        toEvaluate,
+        [routed(codeTest(), 'delete', 'asserts nothing')],
+      ];
+
+      expect(placed(await audit(state, evaluating))).toEqual([
+        'worthiness/delete a.test.ts:5 does a thing: asserts nothing',
+      ]);
+    });
+
+    test('stored before the run', async () => {
+      const state = await fixRowWithLostFile();
+
+      state.routes = [deleted];
+
+      expect(placed(await audit(state, worthinessPass))).toEqual([NEW_ROW]);
+    });
+
+    test('stored by a run whose second route call failed', async () => {
+      const state = await fixRowWithLostFile();
+
+      // Not a list, so the route call fails once the verdict is stored.
+      state.routes = [toEvaluate, {} as object[]];
+      expect(placed(await audit(state, evaluating))).toEqual([FIRST_ROW]);
+
+      state.effects.files.delete(RECORDED);
+      state.routes = [deleted];
+      expect(placed(await audit(state, evaluating))).toEqual([NEW_ROW]);
+    });
+  });
+
+  test('goes when a later deferral gives the row another reason', async () => {
     vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     const state = await recordedOnce();
 
-    state.effects.files.delete(RECORDED);
     state.effects.files.set(
-      '/machinery/.gaia/audit/prompts/worthiness.md',
-      '{{VERDICT_FILE}} {{TESTS}}'
-    );
-    state.routes = [
-      [routed(codeTest(), 'evaluate', '')],
-      [routed(codeTest(), 'delete', 'redundant')],
-    ];
-
-    const rows = await audit(state, async (session) =>
-      worthinessPass({
-        ...session,
-        call: (async () => ({isOk: true})) as unknown as typeof session.call,
-      })
+      RECORDED,
+      `${recordedLine(codeTest(), 'criterion 2: late')}\n`
     );
 
-    expect(placed(rows)).toEqual([
-      'worthiness/delete a.test.ts:5 does a thing: redundant',
+    expect(placed(await audit(state, worthinessPass))).toEqual([
+      'worthiness/residual a.test.ts:5 does a thing: criterion 2: late',
+    ]);
+  });
+
+  test('holds through a new reason while no verdict gave it', async () => {
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const state = world();
+    const {files} = state.effects;
+
+    files.set(RECORDED, `${recordedLine(codeTest(), 'criterion 2: late')}\n`);
+    await audit(state, parkEarly);
+
+    files.delete(RECORDED);
+    state.routes = [[routed(codeTest(), 'fix', 'asserts nothing')]];
+
+    expect(placed(await audit(state, worthinessPass))).toEqual([
+      'worthiness/residual a.test.ts:5 does a thing: asserts nothing',
     ]);
   });
 });

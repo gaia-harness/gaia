@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {numberStopping} from '../accept.js';
 import {renderComment} from '../comment.js';
-import {parkBlock, renderParkComment} from '../park-comment.js';
+import {parkBlock, parkSteps, renderParkComment} from '../park-comment.js';
 import {finding, summary} from './comment-fixtures.js';
 
 const stopping = finding({
@@ -17,10 +17,6 @@ const parked = summary({
   reason: 'a confirmed Major was left open',
   stoppingFindings: [stopping],
   verdict: 'parked',
-});
-
-const block = parkBlock(7, numberStopping([stopping]), {
-  reason: parked.reason,
 });
 
 test('the unattended park comment opens on the stop line, closes on the audit resume line, and is otherwise the park block', () => {
@@ -56,35 +52,26 @@ test('the audit park reason resumes on the line the park comment closes on', () 
   );
 });
 
-test('a park comment with no park block lists the findings it stopped on', () => {
+test('a park comment lists the findings it stopped on as blocking the merge', () => {
   expect(renderComment(parked)).toContain(
-    '### Unfixed\n\n- **Major** `src/a.ts:4` The write is lost.\n'
+    '### Blocking the merge\n\n- 🔴 **Major** · The write is lost.\n'
   );
 });
 
-test('a park block quoting a finding leaves it out of the unfixed list', () => {
-  const text = renderComment(parked, block, numberStopping([stopping]));
-
-  expect(text).toContain('**What you can do**');
-  expect(text).not.toContain('### Unfixed');
-});
-
-test('a specialist park puts what a person can do right under its reason', () => {
+test('a summary that carries the park steps still lists the findings it stopped on, steps after them', () => {
   const text = renderComment(
-    {...parked, route: 'specialist', rulings: ['Second look on F1: stands.']},
-    block,
-    numberStopping([stopping])
+    parked,
+    parkSteps(7, numberStopping([stopping]), {})
   );
 
-  expect(text).toContain(
-    'Parked because a confirmed Major was left open.\n\nIt found a problem'
-  );
-  expect(text.indexOf('**What you can do**')).toBeLessThan(
-    text.indexOf('<details><summary>Challenger rulings and oracles</summary>')
+  expect(text).toContain('### What you can do');
+  expect(text).toContain('- 🔴 **Major** · The write is lost.');
+  expect(text.indexOf('### Blocking the merge')).toBeLessThan(
+    text.indexOf('### What you can do')
   );
 });
 
-test('an unfixed row with no file reads as a residual row does', () => {
+test('an unfixed row with no file says it has no line to link to', () => {
   const text = renderComment({
     ...parked,
     findings: [
@@ -99,7 +86,8 @@ test('an unfixed row with no file reads as a residual row does', () => {
     stoppingFindings: [],
   });
 
-  expect(text).toContain('- `-:0` Lead.\n');
+  expect(text).toContain('- 🔵 **Minor** · Lead.<br>');
+  expect(text).toContain('  No line to link to.\n');
 });
 
 test.each([
@@ -118,7 +106,7 @@ test.each([
     stoppingFindings: [],
   });
 
-  expect(text).toContain(`- \`src/a.ts:4\` ${row}\n`);
+  expect(text).toContain(`- 🔵 **Minor** · ${row}<br>`);
 });
 
 test('a clean run republished as parked lists each residual once', () => {
@@ -141,10 +129,10 @@ test('a clean run republished as parked lists each residual once', () => {
     })
   );
 
-  expect(text).not.toContain('### Unfixed');
+  expect(text).not.toContain('### Also unfixed');
   expect(text.match(/Tidy it\./g)).toHaveLength(1);
   expect(text).toContain(
-    '- `src/a.ts:4` Tidy it. Would need another audit run <!-- gaia-debt-key: v1 class=audit-polish path=src/a.ts line=4 -->'
+    '- 🔵 **Minor** · Tidy it.<br>Would need another audit run <!-- gaia-debt-key: v1 class=audit-polish path=src/a.ts line=4 -->'
   );
 });
 

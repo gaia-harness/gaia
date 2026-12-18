@@ -133,8 +133,8 @@ const ruling = (
 });
 
 describe('judgeMinors', () => {
-  test('rules on each finding it names, in one call, and records each ruling', async () => {
-    const {context, ruled} = await ruleOn({
+  test('rules on each finding it names, in one call', async () => {
+    const {ruled} = await ruleOn({
       structured: {
         rulings: [
           ruling('review#1', 'defer-edge'),
@@ -145,10 +145,6 @@ describe('judgeMinors', () => {
     });
 
     expect(ruled).toEqual({'review#1': 'defer-edge', 'review#2': 'redirect'});
-    expect(context.state.rulings.map(({findingId}) => findingId)).toEqual([
-      'review#1',
-      'review#2',
-    ]);
   });
 
   test('an out-of-model ruling with no file:line the driver can resolve is no ruling', async () => {

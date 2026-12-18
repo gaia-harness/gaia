@@ -1,0 +1,326 @@
+/**
+ * One finding as a row of the audit summary comment's lists: a severity dot
+ * and word, the finding's first sentence as a link to its line at the audited
+ * head, a line of labels, then the impact, the suggested fix and the location,
+ * folded for a Minor. `lookRowFailureMode` reads it back for the residue
+ * reader, so the writer and the reader sit together.
+ */
+import {
+  asSentenceEnd,
+  codeSpan,
+  defuseMarkup,
+  firstSentence,
+} from '../audit/comment-format.js';
+
+/** Closes every fold a row opens. */
+export const FOLDED_DETAIL_CLOSE = '</details>';
+
+/** The fold a Minor row puts its impact, suggested fix and location in. */
+const ROW_FOLD_OPEN = '<details><summary>Impact and suggested fix</summary>';
+
+/** Opens a prose-check finding's summary, so a person's own prose pass finds it; the criterion and the quoted text follow. */
+export const DRIVER_PROSE_PREFIX = 'prose on a driver hunk';
+
+/** The dot before each severity word; the word always follows, so no meaning rests on color. */
+const SEVERITY_DOTS = {
+  Critical: '🚨',
+  Major: '🔴',
+  Minor: '🔵',
+} as const;
+
+/** One row as given to `leftRowLines`. */
+export type LeftRow = {
+  file: string;
+  impact?: string;
+  /** The row's `gaia-debt-key` fields; a row with none is not triaged. */
+  key?: string;
+  label?: RowLabel;
+  /** The cited lines, first linked; empty or 0 when the finding names none. */
+  lines: readonly number[];
+  /** A note after the reason tag: who refuted it, what an accept said. */
+  note?: string;
+  /** The number an `audit-accept` line takes for this finding. */
+  number?: number;
+  question?: string;
+  severity?: string;
+  summary: string;
+  /** None on a row outside the residuals list, which has no reason to give. */
+  tag?: string;
+};
+
+/** Whether a rerun shows the row's finding in the earlier run too. */
+export type RowLabel = 'Carried' | 'New';
+
+/** Where a row's title links: the audited head in the repository's web address. */
+export type RowLinks = {head: string; repositoryUrl: string};
+
+type Severity = keyof typeof SEVERITY_DOTS;
+
+// A summary is one line: a newline would end the list item and drop the rest
+// of the entry out of the unit the reader collects.
+export const oneLine = (text: string): string =>
+  defuseMarkup(text.replaceAll(/\s+/g, ' ')).trim();
+
+// The text a prose-check summary quotes, which may hold quotes of its own.
+const DRIVER_PROSE_QUOTE = new RegExp(
+  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+);
+
+// A double quote opens a quoted span only when no letter or digit precedes it
+// and text follows it, and closes one only the other way round, or between two
+// spaces. So an inch mark (`5"`), a bare mark or a bracketed one (`("). `) opens
+// none. A span of a few punctuation marks or spaces (`". "`) needs no text. A
+// quote after a digit may be an inch mark, so it closes no span that crosses a
+// sentence end.
+const QUOTED_SPAN =
+  /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
+
+// The first sentence of `problem`, kept whole across a double-quoted span unless
+// the span holds a sentence end and finishes on a digit (`"Done. Step 2"`). A
+// quote inside a code span, or alone between single quotes or slashes (`'"'`,
+// `/"/`), opens none.
+const leadOf = (problem: string): string =>
+  problem.slice(
+    0,
+    firstSentence(
+      // The quote marks stay: one opens a sentence.
+      problem
+        .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
+        .replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', '_'))
+        .replaceAll(/(?<=(['/]))"(?=\1)/g, '_')
+        .replaceAll(QUOTED_SPAN, (span, quoted: string) =>
+          /\p{N}$/u.test(quoted) && /[.!?]\s/.test(quoted) ?
+            span
+          : `"${'_'.repeat(quoted.length)}"`
+        )
+    ).length
+  );
+
+/** What a row shows for an impact or fix its summary did not give. */
+const NOT_GIVEN_BY_REVIEW = 'not given by the review';
+
+/** What a row shows in place of a location when the finding names no line. */
+const NO_LINE = 'No line to link to.';
+
+/** What follows the file's code span when the finding names a file but no line. */
+const FILE_WITHOUT_LINE = ` · ${NO_LINE}`;
+
+// A review ends its summary with a `Fix:` sentence. One that follows a sentence
+// end or a closing mark opens it; the last of those wins, since the text before
+// it may quote an earlier fix. With none, the last bare `Fix:` is taken, which
+// cuts a summary that only mentions one in mid-sentence: nothing is lost, but
+// the rest of the sentence shows as the fix.
+const FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
+const BARE_FIX = /\sFix:\s+/g;
+
+/** `summary` on one line, split at its trailing `Fix:` sentence. */
+const splitFix = (
+  summary: string
+): {fix: string | undefined; problem: string} => {
+  const flat = summary.replaceAll(/\s+/g, ' ').trim();
+  const last =
+    [...flat.matchAll(FIX_SENTENCE)].pop() ??
+    [...flat.matchAll(BARE_FIX)].pop();
+
+  if (last === undefined) return {fix: undefined, problem: flat};
+
+  return {
+    fix: flat.slice(last.index + last[0].length).trim() || undefined,
+    // A summary that is only a `Fix:` sentence still owes the row a sentence.
+    problem: flat.slice(0, last.index).trim() || flat,
+  };
+};
+
+/** `severity` as a row shows it: anything but Critical or Major reads as Minor. */
+export const severityOf = (severity: string | undefined): Severity =>
+  severity === 'Critical' || severity === 'Major' ? severity : 'Minor';
+
+// Link text ends at the first unescaped `]`, so brackets and the escape
+// character itself are escaped.
+const linkText = (text: string): string =>
+  text.replaceAll(/([[\\\]])/g, String.raw`\$1`);
+
+// Each path segment percent-encoded, parentheses too, since a bare `)` would
+// end the link's destination.
+const encodedPath = (file: string): string =>
+  file
+    .split('/')
+    .map((segment) =>
+      encodeURIComponent(segment).replaceAll('(', '%28').replaceAll(')', '%29')
+    )
+    .join('/');
+
+// GitHub renders a Markdown file and ignores the line anchor unless the link
+// asks for the plain text.
+const MARKDOWN_FILE = /\.(?:markdown|md|mdx)$/i;
+
+/** The address of `file` at `line` in the audited head; undefined with no file or line. */
+const lineLink = (
+  links: RowLinks | undefined,
+  file: string,
+  line: number | undefined
+): string | undefined =>
+  (
+    links === undefined ||
+    file === '' ||
+    file === '-' ||
+    line === undefined ||
+    line < 1
+  ) ?
+    undefined
+  : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(file)}${MARKDOWN_FILE.test(file) ? '?plain=1' : ''}#L${line}`;
+
+const hasLine = (row: LeftRow): boolean =>
+  row.file !== '' && row.file !== '-' && (row.lines[0] ?? 0) > 0;
+
+/**
+ * A row: the dot and severity word, the finding's first sentence linked to its
+ * line, then the number, label, reason tag, question and note when given, and
+ * the key. Below it the impact, the suggested fix and the location: in plain
+ * view for a Critical or Major, folded for a Minor. With no impact given, the
+ * summary between its first sentence and its fix stands in.
+ */
+export const leftRowLines = (row: LeftRow, links?: RowLinks): string[] => {
+  const {fix, problem} = splitFix(row.summary);
+  const lead = leadOf(problem);
+  const title = oneLine(lead === '' ? problem : asSentenceEnd(lead));
+  const impact =
+    oneLine(row.impact ?? '') ||
+    oneLine(problem.slice(lead.length)) ||
+    NOT_GIVEN_BY_REVIEW;
+  const severity = severityOf(row.severity);
+  const link = lineLink(links, row.file, row.lines[0]);
+  const labels = [
+    row.number === undefined ? '' : `Finding ${row.number}`,
+    row.label ?? '',
+    row.tag ?? '',
+    row.question === undefined ?
+      ''
+    : `Unsettled: ${asSentenceEnd(oneLine(row.question))}`,
+    row.note === undefined ? '' : oneLine(row.note),
+  ].filter((label) => label !== '');
+  const key =
+    row.key === undefined ? '' : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
+  const hasFile = row.file !== '' && row.file !== '-';
+  const location =
+    hasLine(row) ? codeSpan(oneLine(`${row.file}:${row.lines.join(', ')}`))
+    : hasFile ? `${codeSpan(oneLine(row.file))}${FILE_WITHOUT_LINE}`
+    : NO_LINE;
+  const detail = [
+    `  **Impact:** ${impact}`,
+    '',
+    `  **Suggested fix:** ${fix === undefined ? NOT_GIVEN_BY_REVIEW : oneLine(fix)}`,
+    '',
+    `  ${location}`,
+  ];
+  const shownTitle =
+    link === undefined ? title : `[${linkText(title)}](${link})`;
+  const labelLine = labels.length === 0 ? '' : `<br>${labels.join(' · ')}`;
+  const head = `- ${SEVERITY_DOTS[severity]} **${severity}** · ${shownTitle}${labelLine}${key}`;
+
+  return severity === 'Minor' ?
+      [
+        head,
+        `  ${ROW_FOLD_OPEN}`,
+        '',
+        ...detail,
+        '',
+        `  ${FOLDED_DETAIL_CLOSE}`,
+      ]
+    : [head, '', ...detail, ''];
+};
+
+const LOOK_FIELD_LABELS = ['Impact', 'Suggested fix'] as const;
+
+const LOOK_FIELD_SPLIT = /\*\*(Impact|Suggested fix):\*\*/;
+
+// The location that closes a row's detail, cut off its last field: the code
+// span, its fence however long, or the words a row with no line shows.
+const withoutLocation = (field: string): string => {
+  const trimmed = field.trim();
+  // Only the file's code span stands before ` · No line to link to.`; with
+  // the words alone, a code span ending the fix is the fix's own.
+  const isFileWithoutLine = trimmed.endsWith(FILE_WITHOUT_LINE);
+
+  if (!isFileWithoutLine && trimmed.endsWith(NO_LINE)) {
+    return trimmed.slice(0, -NO_LINE.length).trim();
+  }
+
+  const text =
+    isFileWithoutLine ?
+      trimmed.slice(0, -FILE_WITHOUT_LINE.length).trim()
+    : trimmed;
+
+  if (!text.endsWith('`')) return text;
+
+  let fenceLength = 0;
+
+  while (text.at(-1 - fenceLength) === '`') fenceLength += 1;
+
+  const fence = '`'.repeat(fenceLength);
+  const open = text.lastIndexOf(fence, text.length - fence.length - 1);
+
+  return open === -1 ? text : text.slice(0, open).trim();
+};
+
+// The title and what follows it. A linked title's text ends at the first `](`
+// whose `]` no backslash escapes; its destination holds no space or `)`.
+const lookTitle = (rest: string): {after: string; title: string} => {
+  const close = rest.startsWith('[') ? /(?<!\\)\]\(/.exec(rest) : null;
+
+  if (close !== null) {
+    const end = rest.indexOf(')', close.index);
+
+    return {
+      after: end === -1 ? '' : rest.slice(end + 1),
+      title: rest.slice(1, close.index).replaceAll(/\\([[\\\]])/g, '$1'),
+    };
+  }
+
+  const end = [rest.indexOf('<br>'), rest.indexOf('**Impact:**')]
+    .filter((index) => index !== -1)
+    .reduce((first, index) => Math.min(first, index), rest.length);
+
+  return {after: rest.slice(end), title: rest.slice(0, end).trim()};
+};
+
+/**
+ * A current-look row's failure mode from its flattened text (bullet and HTML
+ * comments gone, whitespace collapsed): its title, any unsettled question,
+ * then its impact and suggested fix, each ending a sentence. Undefined for a
+ * row in an older shape, which opens with no severity dot.
+ */
+export const lookRowFailureMode = (flat: string): string | undefined => {
+  const opening = Object.entries(SEVERITY_DOTS)
+    .map(([word, dot]) => `${dot} **${word}** · `)
+    .find((prefix) => flat.startsWith(prefix));
+
+  if (opening === undefined) return undefined;
+
+  const {after, title} = lookTitle(
+    flat
+      .slice(opening.length)
+      .replace(ROW_FOLD_OPEN, ' ')
+      .replace(FOLDED_DETAIL_CLOSE, ' ')
+      .trim()
+  );
+  const [labels = '', ...parts] = after.split(LOOK_FIELD_SPLIT);
+  const question = labels
+    .split(/<br>| · /)
+    .map((label) => label.trim())
+    .find((label) => label.startsWith('Unsettled: '));
+  const fields = LOOK_FIELD_LABELS.flatMap((label) => {
+    const index = parts.indexOf(label);
+    const value = index === -1 ? undefined : parts[index + 1];
+
+    return value === undefined ?
+        []
+      : [asSentenceEnd(`${label}: ${withoutLocation(value)}`)];
+  });
+
+  return [
+    asSentenceEnd(title),
+    ...(question === undefined ? [] : [asSentenceEnd(question)]),
+    ...fields,
+  ].join(' ');
+};

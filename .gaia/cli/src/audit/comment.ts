@@ -15,24 +15,25 @@ import {
   hasSecurityQuestion,
   refutedSection,
   SECURITY_QUESTION_NOTE,
-  unfixedSection,
+  unfixedSections,
 } from './comment-attention.js';
 import {deferralField, loopFindingFields} from './comment-deferred.js';
 import {
-  asSentenceEnd,
   auditLabel,
-  capitalized,
   defuseMarkup,
-  duration,
-  isSpecialistAudit,
   listText,
-  money,
   totalCost,
 } from './comment-format.js';
 import {keptSecurityLines, leftSection} from './comment-left.js';
-import {offeredFields, offerLines, tierLines} from './comment-offer.js';
-import {emptyBriefLine, judgedAgainstLines} from './comment-sources.js';
-import {oracleSection, testsLines} from './comment-tables.js';
+import {offeredFields} from './comment-offer.js';
+import {
+  costLines,
+  exceptionLine,
+  openingSentence,
+  verdictHeading,
+} from './comment-opening.js';
+import {emptyBriefLine} from './comment-sources.js';
+import {testsLines} from './comment-tables.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import type {PricedCall} from './price-calls.js';
@@ -75,8 +76,6 @@ export type AuditSummary = {
   isAcceptUnavailable?: boolean;
   /** A requirement conflict parked the run; see `AuditState`. */
   isConflictPark?: boolean;
-  /** The distiller failed; see `AuditState`. */
-  isDistillationFailed?: boolean;
   /** The flow reached its end; see `AuditState`. */
   isEveryStageRun: boolean;
   /** `--loop` was given; names the audit when it stopped before routing. */
@@ -85,18 +84,18 @@ export type AuditSummary = {
   isSpecialistRequested: boolean;
   isUnattended: boolean;
   leftovers: readonly Leftover[];
-  oracles: string;
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
   pricedCalls: readonly PricedCall[];
   /** The head this run's PR review read; see `AuditState`. */
   prReviewedHead?: string;
   reason: string;
+  /** The repository's web address the rows link into; absent, titles are plain text. */
+  repositoryUrl?: string;
   requirements: readonly Requirement[];
   /** The head the first review read, once it finished; see `AuditState`. */
   reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
-  rulings: readonly string[];
   securityTests: readonly SecurityTestRecord[];
   sources: BriefSources | undefined;
   specialistAuditSignal: SpecialistAuditSignal | undefined;
@@ -121,18 +120,6 @@ const sourceLabel = (source: string): string => {
 
   return source;
 };
-
-// The verdict with the run's total cost and time beside it; a stopped run
-// says why on the next line.
-const openingLines = (summary: AuditSummary): string[] => [
-  `## GAIA audit: ${summary.verdict} (${money(totalCost(summary))}, ${duration(summary.wallSeconds)})`,
-  ...(summary.verdict === 'clean' ?
-    []
-  : [
-      '',
-      `${capitalized(summary.verdict)} because ${asSentenceEnd(defuseMarkup(summary.reason.replaceAll(/\s+/g, ' ').trim()))}`,
-    ]),
-];
 
 const bulletSection = (heading: string, items: readonly string[]): string[] =>
   items.length === 0 ?
@@ -172,69 +159,26 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
   ].join('\n');
 };
 
-/** The specialist audit's rulings and oracle results, folded. */
-const specialistDetails = (summary: AuditSummary): string[] => {
-  const body = [
-    ...bulletSection(
-      '### Challenger and judge rulings',
-      summary.rulings.map(listText)
-    ),
-    ...(summary.oracles === '' ? [] : [...oracleSection(summary.oracles), '']),
-  ];
+const block = (lines: readonly string[]): string[] => {
+  if (lines.length === 0) return [];
 
-  return body.length === 0 ?
-      []
-    : [
-        '<details><summary>Challenger rulings and oracles</summary>',
-        '',
-        ...body,
-        '</details>',
-        '',
-      ];
+  return lines.at(-1) === '' ? [...lines] : [...lines, ''];
 };
 
-const block = (lines: readonly string[]): string[] =>
-  lines.length === 0 ? [] : [...lines, ''];
-
-/** The fold that holds how the audit ran, for whoever wants it. */
-const ABOUT_SUMMARY = '<details><summary>About this audit</summary>';
-
-// An audit whose sources left no requirement says so in plain view.
-const emptyBriefLines = (summary: AuditSummary): string[] => {
-  const line = emptyBriefLine(summary);
-
-  return line === undefined ? [] : [line];
-};
-
-// How the audit ran rather than what is left: the planned tier, why the
-// specialist audit ran or was offered, what it judged against and the
-// specialist rulings. None of it changes what to do next.
-const aboutLines = (summary: AuditSummary): string[] => {
-  const body = [
-    ...block(tierLines(summary)),
-    ...block(offerLines(summary)),
-    ...(emptyBriefLine(summary) === undefined ?
-      block(judgedAgainstLines(summary))
-    : []),
-    ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
-  ];
-
-  return body.length === 0 ?
-      []
-    : [ABOUT_SUMMARY, '', ...body, '</details>', ''];
-};
+const lineBlock = (line: string | undefined): string[] =>
+  line === undefined ? [] : [line, ''];
 
 /**
- * The whole summary comment, marker first: the verdict with its cost and
- * time, what a person must act on, how the audit ran (folded), then the
- * residuals still in the code after merge. `underHeading` is what a person
- * can do about a park, and `quoted` the findings it quotes. A clean run lists
- * no finding that was fixed or closed as not a defect.
+ * The whole summary comment, marker first: the verdict heading, the sentence
+ * built from counts, what a person must read, the residuals list, `steps`
+ * (what a person can do about an unattended park whose park comment was
+ * withheld), then the cost line and the hidden findings span. How the audit
+ * ran stays in its folder and record. A clean run lists no finding that was
+ * fixed or closed as not a defect.
  */
 export const renderComment = (
   summary: AuditSummary,
-  underHeading: readonly string[] = [],
-  quoted: readonly Pick<Finding, 'id'>[] = []
+  steps: readonly string[] = []
 ): string => {
   const isClean = summary.verdict === 'clean';
   const diverted = summary.findings.filter(
@@ -242,20 +186,23 @@ export const renderComment = (
   ).length;
   const unfixedCount = summary.findings.filter(isStandingSecurity).length;
   const unfixed = unfixedCount === 0 ? '' : `, ${unfixedCount} not fixed`;
+  const left = leftSection(summary, carriedFindings(summary));
   const lines = [
     SUMMARY_MARKER,
-    ...openingLines(summary),
+    verdictHeading(summary),
     '',
-    ...block(underHeading),
-    ...block(emptyBriefLines(summary)),
+    openingSentence(summary, left.counts),
+    '',
+    ...lineBlock(exceptionLine(summary)),
+    ...lineBlock(emptyBriefLine(summary)),
     ...(isClean ?
       descriptionSection(summary, carriedFindings(summary))
     : [
         ...blockingQuestionsSection(summary),
-        ...unfixedSection(summary, quoted),
-        ...refutedSection(summary.findings),
+        ...unfixedSections(summary),
+        ...refutedSection(summary),
       ]),
-    ...echoedAcceptSection(summary.findings),
+    ...echoedAcceptSection(summary),
     ...bulletSection(
       '### Checks already red before the audit',
       summary.ciPreexisting.map(listText)
@@ -272,8 +219,11 @@ export const renderComment = (
     ...(isClean && hasSecurityQuestion(summary) ?
       [SECURITY_QUESTION_NOTE, '']
     : []),
-    ...aboutLines(summary),
-    ...leftSection(summary, carriedFindings(summary)),
+    ...block(left.lines),
+    // After the leftovers span, which a reader takes from its last marker, so
+    // the steps must hold no model-written text.
+    ...block(steps),
+    ...costLines(summary),
     '',
     renderFindingsBlock(summary),
   ];
@@ -283,9 +233,14 @@ export const renderComment = (
 
 const LOCAL_REFERENCE_PLACEHOLDER = '[local path]';
 
+const WITHHELD_REASON =
+  'withheld: the machine-local reference scan could not run.';
+
 /** What GitHub gets in place of a text the scan could not check. */
-export const UNCHECKED_TEXT_PLACEHOLDER =
-  '[withheld: the machine-local reference scan could not run. Run the audit again.]';
+export const UNCHECKED_TEXT_PLACEHOLDER = `[${WITHHELD_REASON}]`;
+
+// An unattended run has no session to say the next step, so its text does.
+const UNATTENDED_UNCHECKED_TEXT_PLACEHOLDER = `[${WITHHELD_REASON} Run the audit again.]`;
 
 // One grep pass over a comment-sized text; a stall would hang publish.
 const SCRUB_SCAN_TIMEOUT_SECONDS = 60;
@@ -311,6 +266,8 @@ export const scanMachineLocal = (
 type ScrubContext = {
   auditFolder: string;
   effects: Effects;
+  /** No session reads the run, so withheld text says what to do next. */
+  isUnattended?: boolean;
   machineryRoot: string;
   mainRoot: string;
   root: string;
@@ -330,7 +287,8 @@ export const scrubForGitHubChecked = (
   context: ScrubContext,
   text: string
 ): {isWithheld: boolean; text: string} => {
-  const {auditFolder, effects, machineryRoot, mainRoot, root} = context;
+  const {auditFolder, effects, isUnattended, machineryRoot, mainRoot, root} =
+    context;
   let scrubbed = text;
 
   // A worktree lives under the main checkout, so its longer path goes first.
@@ -353,12 +311,17 @@ export const scrubForGitHubChecked = (
       stderr: scan.stderr.slice(-500),
     });
 
+    const placeholder =
+      isUnattended === true ?
+        UNATTENDED_UNCHECKED_TEXT_PLACEHOLDER
+      : UNCHECKED_TEXT_PLACEHOLDER;
+
     return {
       isWithheld: true,
       text:
         text.startsWith(`${SUMMARY_MARKER}\n`) ?
-          `${SUMMARY_MARKER}\n${UNCHECKED_TEXT_PLACEHOLDER}\n`
-        : UNCHECKED_TEXT_PLACEHOLDER,
+          `${SUMMARY_MARKER}\n${placeholder}\n`
+        : placeholder,
     };
   }
 

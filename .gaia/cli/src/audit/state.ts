@@ -160,12 +160,6 @@ export type ModelCallRecord = {
 
 export type RecordVerdict = (typeof recordVerdicts)[number];
 
-/**
- * A judge ruling: `text` is its public line while its finding is not security,
- * `securityText` once it is, whenever in the run the mark arrives.
- */
-export type Ruling = {findingId: string; securityText: string; text: string};
-
 export const requirementSchema = z.object({
   id: z.string(),
   source: z.string(),
@@ -231,8 +225,6 @@ export type AuditState = {
    * stopping list holds only the conflicts.
    */
   isConflictPark?: boolean;
-  /** The requirement distiller failed twice, so the audit judged nothing. */
-  isDistillationFailed?: boolean;
   /**
    * The flow reached its end, so a park from here cut no stage short and a
    * person's accepts may clear the head with nothing run again.
@@ -256,7 +248,6 @@ export type AuditState = {
     signal: string;
   }[];
   leftovers: Leftover[];
-  oracles: string;
   /**
    * The finding ids an accepted park's record holds or its sibling and stale
    * reference summaries name, and every head's accepts hold, on its rerun
@@ -275,7 +266,6 @@ export type AuditState = {
   reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
-  rulings: Ruling[];
   securityTests: SecurityTestRecord[];
   /** The head the specialist-audit signal read; set with the signal. */
   signalHead?: string;
@@ -330,11 +320,9 @@ export const emptyAuditState = (): AuditState => ({
   isPreAuditCiSettled: false,
   isUnattended: false,
   leftovers: [],
-  oracles: '',
   requirements: [],
   route: 'none',
   routeReason: 'not routed',
-  rulings: [],
   securityTests: [],
   sources: undefined,
   specialistAuditSignal: undefined,

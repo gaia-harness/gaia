@@ -343,6 +343,7 @@ export const runOracles = async (context: FlowContext): Promise<string> => {
     context.machineryRoot,
     '.gaia/scripts/audit-frontend-oracles.sh'
   );
+  const folder = path.join(context.auditFolder, 'oracles');
   const result = await timeStage(context, 'Oracles', async () =>
     runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
       'bash',
@@ -352,11 +353,10 @@ export const runOracles = async (context: FlowContext): Promise<string> => {
       '--base',
       context.base,
       '--out',
-      path.join(context.auditFolder, 'oracles'),
+      folder,
     ])
   );
-  // A timeout or failure must not read as a clean run: the comment folds an
-  // empty table into "nothing to report".
+  // A timeout or failure must not read as a clean run with nothing to report.
   const failure =
     result.exitCode === 0 ?
       []
@@ -367,7 +367,9 @@ export const runOracles = async (context: FlowContext): Promise<string> => {
     .filter((part) => part !== '')
     .join('\n\n');
 
-  context.state.oracles = table;
+  // The script prints its table and never writes it, so this is its only copy.
+  context.effects.mkdir(folder);
+  context.effects.writeFile(path.join(folder, 'results.md'), `${table}\n`);
   logEvent(context, {exitCode: result.exitCode, kind: 'oracles'});
 
   return table;

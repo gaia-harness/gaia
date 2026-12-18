@@ -828,8 +828,9 @@ describe('publishVerdict', () => {
     );
 
     expect(published.reason).toContain('the prose fix left 2 unfixed');
+    // The comment opens its sentence with the reason, capitalized.
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
-      'the prose fix left 2 unfixed'
+      'The prose fix left 2 unfixed'
     );
 
     const events = (effects.files.get(`${FOLDER}/events.jsonl`) ?? '')

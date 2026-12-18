@@ -1,10 +1,10 @@
 import {describe, expect, test} from 'vitest';
 import type {ProcessResult} from '../../util/run-process.js';
-import {tierLines} from '../comment-offer.js';
+import {renderComment} from '../comment.js';
 import {tierFields} from '../record-tier-fields.js';
 import {firstReviewRange, fixReviewRange} from '../scoped-review.js';
 import type {Finding, FlowContext} from '../state.js';
-import {emptyAuditState, findingOutcomes} from '../state.js';
+import {emptyAuditState, findingOutcomes, PR_BODY_FILE} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
@@ -715,44 +715,52 @@ describe('the record fields', () => {
 });
 
 describe('the summary comment', () => {
-  test.each<[NarrowPlan['tier'], string]>([
-    ['delta', `changes since \`${READ.slice(0, 9)}\``],
-    ['prose', `prose only since \`${READ.slice(0, 9)}\``],
-  ])('a %s run says what it covered', (tier, text) => {
-    expect(tierLines(summary({tier: delta({tier})})).join('\n')).toContain(
-      text
-    );
-  });
-
-  test('counts the carried findings no review re-reported, apart from the tally', () => {
+  test('lists a carried deferred finding no review re-reported as a Carried row', () => {
     const plan = delta({
       priorFindings: [
-        {file: 'src/x.ts', id: 'review#4', severity: 'Minor', summary: 'a'},
-        {file: 'src/y.ts', id: 'review#5', severity: 'Minor', summary: 'b'},
+        {
+          file: 'src/x.ts',
+          id: 'review#4',
+          outcome: 'deferred',
+          severity: 'Minor',
+          summary: 'a',
+        },
+        {
+          file: 'src/y.ts',
+          id: 'review#5',
+          outcome: 'deferred',
+          severity: 'Minor',
+          summary: 'b',
+        },
       ],
       tier: 'prose',
     });
-
-    expect(
-      tierLines(summary({findings: [finding({id: 'review#5'})], tier: plan}))
-    ).toContain(
-      '1 carried from earlier runs, not re-reported, and not counted here.'
+    const comment = renderComment(
+      summary({findings: [finding({id: 'review#5'})], tier: plan})
     );
+
+    expect(comment).toContain('<br>Carried · ');
+    expect(comment).toContain('class=audit-deferred path=src/x.ts');
+    expect(comment).not.toContain('path=src/y.ts');
   });
 
-  test('counts none a delta run with a PR review drops from its record', () => {
+  test('lists none a delta run with a PR review drops from its record', () => {
     const plan = delta({
       priorFindings: [
-        {file: 'src/x.ts', id: 'review#4', severity: 'Minor', summary: 'a'},
+        {
+          file: PR_BODY_FILE,
+          id: 'review#4',
+          outcome: 'deferred',
+          severity: 'Minor',
+          summary: 'a',
+        },
       ],
     });
+    const key = 'class=audit-deferred path=PR';
 
+    expect(renderComment(summary({tier: plan}))).toContain(key);
     expect(
-      tierLines(summary({hasPrReviewRun: true, tier: plan})).join('\n')
-    ).not.toContain('carried from earlier runs');
-  });
-
-  test('a full run says nothing', () => {
-    expect(tierLines(summary({tier: {reason: 'x', tier: 'full'}}))).toEqual([]);
+      renderComment(summary({hasPrReviewRun: true, tier: plan}))
+    ).not.toContain(key);
   });
 });
