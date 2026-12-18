@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {NO_RESIDUALS} from '../comment-left.js';
 import {
   FINDINGS_END,
   FINDINGS_START,
@@ -21,7 +22,7 @@ describe('renderComment', () => {
         '',
         '</details>',
         '',
-        'Nothing is left in the code after merge.',
+        NO_RESIDUALS,
         '',
         '<!-- gaia-audit-leftovers:start -->',
         '<!-- gaia-audit-leftovers:end -->',

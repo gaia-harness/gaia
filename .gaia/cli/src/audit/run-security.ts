@@ -91,6 +91,7 @@ export const reopenDeferredSecurity = (finding: Finding): void => {
 
   finding.outcome = 'open';
   delete finding.deferral;
+  delete finding.isQuestionCarried;
   delete finding.question;
   delete finding.unsettled;
   finding.notes.push('deferred, then flagged security: reopened');
@@ -110,7 +111,7 @@ export const markRunSecurity = <Marked extends Finding>(
     finding.isSecurity = isFlagged(finding) || isCoveredBy(set, finding);
 
     // Only the finding's own flag reopens it: a cover a later refute ends would
-    // leave it reopened, undeferred and settled as an accepted residual.
+    // leave it reopened, undeferred and settled untracked.
     if (finding.isFlaggedSecurity === true) reopenDeferredSecurity(finding);
   }
 

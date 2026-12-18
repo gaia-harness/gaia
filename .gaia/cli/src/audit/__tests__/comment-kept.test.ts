@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import type {Acceptance} from '../accept.js';
 import {deferredSection} from '../comment-deferred.js';
+import {NO_RESIDUALS} from '../comment-left.js';
 import {renderComment} from '../comment.js';
 import {settleCarriedLeftovers} from '../leftover-settle.js';
 import {emptyAuditState} from '../state.js';
@@ -44,7 +45,7 @@ describe('an accepted security finding no run raised again', () => {
     const comment = cleanRerun([SECURITY]);
 
     expect(comment).toContain('Kept by decision: a security finding');
-    expect(comment).not.toContain('Nothing is left in the code after merge.');
+    expect(comment).not.toContain(NO_RESIDUALS);
   });
 });
 

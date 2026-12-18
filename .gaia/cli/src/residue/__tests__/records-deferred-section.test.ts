@@ -30,7 +30,7 @@ const comment = renderComment(
 );
 
 describe('the residue reader and the Deferred section', () => {
-  test('reads a deferred finding’s key as tracked, apart from the accepted residuals', () => {
+  test('reads a deferred finding’s key as tracked, apart from the residuals', () => {
     const {entries} = attributeBody(
       residueText('', [{authorAssociation: 'OWNER', body: comment}])
     );

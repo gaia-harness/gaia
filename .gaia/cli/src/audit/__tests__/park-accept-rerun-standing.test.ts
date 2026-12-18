@@ -6,7 +6,7 @@ import type {AuditSummary} from '../comment.js';
 import {publishVerdict} from '../publish.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
-import type {AuditState} from '../state.js';
+import type {AuditState, Leftover} from '../state.js';
 import {emptyAuditState, PR_BODY_FILE} from '../state.js';
 import {summary} from './comment-fixtures.js';
 import {
@@ -24,11 +24,20 @@ import {
   summary as runSummary,
 } from './publish-world.js';
 
-const LEFTOVER = {
+const LEFTOVER: Leftover = {
   class: 'worthiness/deletion',
   line: 3,
   path: 'src/a.test.ts',
-  summary: 'a test that asserts nothing',
+  summary: 'renders: asserts nothing',
+  test: {fullName: 'renders', signal: 's1'},
+};
+
+// As a record from before rows named their test lists one.
+const UNNAMED_LEFTOVER: Leftover = {
+  class: 'worthiness/deletion',
+  line: 9,
+  path: 'src/a.test.ts',
+  summary: 'an unnamed test that asserts nothing',
 };
 
 // The record of a park that ran every stage, with `findings` added and
@@ -42,7 +51,7 @@ const rerunOnAccepts = async (
     leftovers = [],
   }: {
     interrupted?: readonly Partial<AuditSummary>[];
-    leftovers?: (typeof LEFTOVER)[];
+    leftovers?: Leftover[];
   } = {}
 ): Promise<AuditState> => {
   const effects = published(parked);
@@ -214,16 +223,18 @@ describe('a run interrupted between the park and its accepts leaves the rerun wh
     for (const route of ['default', 'loop']) {
       const state = await rerunOnAccepts(standing, route, {
         interrupted,
-        leftovers: [LEFTOVER],
+        leftovers: [LEFTOVER, UNNAMED_LEFTOVER],
       });
 
       const uninterrupted = await rerunOnAccepts(standing, route, {
-        leftovers: [LEFTOVER],
+        leftovers: [LEFTOVER, UNNAMED_LEFTOVER],
       });
 
       expect(state.findings).toEqual(uninterrupted.findings);
       expect(state.leftovers).toEqual(uninterrupted.leftovers);
-      expect(state.leftovers).toContainEqual(LEFTOVER);
+      expect(
+        state.leftovers.filter((entry) => entry.class === LEFTOVER.class)
+      ).toEqual([LEFTOVER]);
     }
   });
 

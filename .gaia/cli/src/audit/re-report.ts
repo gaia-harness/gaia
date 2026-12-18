@@ -146,10 +146,10 @@ const keptForFix = (
 export const keptQuestion = (
   {outcome, question, unsettled}: RecordFinding,
   finding: Pick<Finding, 'outcome'>
-): Pick<Finding, 'question' | 'unsettled'> =>
+): Pick<Finding, 'isQuestionCarried' | 'question' | 'unsettled'> =>
   finding.outcome === outcome && outcome !== 'open' && outcome !== 'fixed' ?
     {
-      ...(question === undefined ? {} : {question}),
+      ...(question === undefined ? {} : {isQuestionCarried: true, question}),
       ...(unsettled === undefined ? {} : {unsettled}),
     }
   : {};
@@ -180,6 +180,7 @@ export const carriedFields = (
 export const settleDeferredAgain = (finding: Finding): void => {
   finding.outcome = 'open';
   delete finding.deferral;
+  delete finding.isQuestionCarried;
   delete finding.question;
   delete finding.unsettled;
   finding.notes.push('deferred in an earlier run: settled again');

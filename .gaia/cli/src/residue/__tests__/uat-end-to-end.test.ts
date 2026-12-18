@@ -25,7 +25,7 @@ import {resolveRepoRootFromImportMeta} from '../../util/repo-root-fixture.js';
 import {collectTreeFiles, EVERY_EXTENSION} from '../../util/tree-walk.js';
 import {attributeBody} from '../attribution.js';
 import type {AttributionResult} from '../attribution.js';
-import {attributionBodyDigest} from '../cache.js';
+import {ATTRIBUTION_CACHE_SCHEMA, attributionBodyDigest} from '../cache.js';
 import {run as runCursor} from '../cursor-cmd.js';
 import {KEY_PATTERN, parseKey, parseWrappedKeys} from '../key.js';
 import {run as runRecord} from '../record-cmd.js';
@@ -622,7 +622,7 @@ describe('UAT-014: the attribution cache schema bump is the discriminator, not t
       // The digest matches the real body byte for byte: reuse happens here
       // anyway, which is what proves the schema bump is the discriminator
       // rather than the digest.
-      schema: 'v6',
+      schema: ATTRIBUTION_CACHE_SCHEMA,
       title:
         'the same scenario under the CURRENT schema stamp is served straight from the cache, not re-attributed',
     },

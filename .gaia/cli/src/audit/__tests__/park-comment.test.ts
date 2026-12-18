@@ -84,7 +84,7 @@ test('a specialist park puts what a person can do right under its reason', () =>
   );
 });
 
-test('an unfixed row with no file reads as an accepted residual row does', () => {
+test('an unfixed row with no file reads as a residual row does', () => {
   const text = renderComment({
     ...parked,
     findings: [
@@ -121,7 +121,7 @@ test.each([
   expect(text).toContain(`- \`src/a.ts:4\` ${row}\n`);
 });
 
-test('a clean run republished as parked lists each accepted residual once', () => {
+test('a clean run republished as parked lists each residual once', () => {
   const text = renderComment(
     summary({
       findings: [

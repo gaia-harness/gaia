@@ -17,6 +17,7 @@ import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {ciPath, proseCheck, reviewOnce} from './run.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {carryLeftovers} from './worthiness-recorded.js';
 
 // No code review ran, so what the earlier run left in the code still stands
 // and keeps its row. The record carries it forward and the comment counts it
@@ -63,8 +64,8 @@ export const runProseTier = async (
   context.state.routeReason = plan.reason;
   logEvent(context, {kind: 'route', route: 'default'});
 
-  // No worthiness pass runs to raise the earlier run's own leftovers again.
-  context.state.earlierLeftovers = plan.leftovers;
+  // No stage reliably raises the earlier run's other leftovers again.
+  carryLeftovers(context.state, plan.leftovers ?? []);
 
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
   await proseCheck(flow, 'prose', plan.ancestor);

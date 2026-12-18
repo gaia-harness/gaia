@@ -175,7 +175,7 @@ const reReportDeferredMinor = (context: FlowContext): void => {
   addFindings(context, 'review', [{...RE_REPORT, severity: 'Minor'}]);
 };
 
-test('a carried deferred Minor a review re-reports stays deferred outside the full loop, listed in the deferred rows, never a residual', () => {
+test('a carried deferred Minor a review re-reports stays deferred outside the full loop, listed in the deferred rows, never an untracked residual', () => {
   const context = carrying('deferred', {prior: {severity: 'Minor'}});
 
   reReportDeferredMinor(context);

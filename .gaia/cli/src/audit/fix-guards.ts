@@ -247,6 +247,7 @@ export const askAboutApprovedWording = (
 
   for (const finding of asked) {
     finding.question = `Its repair changes maintainer-approved wording ("${lines[0] ?? ''}"): may that wording change?`;
+    delete finding.isQuestionCarried;
   }
 
   return asked;

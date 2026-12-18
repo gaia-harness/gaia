@@ -137,6 +137,7 @@ describe('the prose tier’s carried findings', () => {
       line: 4,
       path: 'src/b.test.ts',
       summary: 'reads the label: asserts nothing',
+      test: {fullName: 'reads the label', signal: 's1'},
     };
     const unchecked = {
       class: 'audit-prose-unchecked',
@@ -159,6 +160,7 @@ describe('the prose tier’s carried findings', () => {
       line: 4,
       path: 'src/b.test.ts',
       summary: 'reads the label: asserts nothing',
+      test: {fullName: 'reads the label', signal: 's1'},
     };
     const held: unknown[] = [];
     const context = flowContext(fakeEffects(), async () => {
@@ -203,6 +205,7 @@ describe('the prose tier’s carried findings', () => {
         line: 4,
         path: 'src/b.test.ts',
         summary: 'reads the label: asserts nothing',
+        test: {fullName: 'reads the label', signal: 's1'},
       };
       const context = flowContext(fakeEffects(), async () => {
         throw new Error('no model call');

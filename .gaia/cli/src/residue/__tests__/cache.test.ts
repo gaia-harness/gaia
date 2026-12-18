@@ -10,6 +10,7 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
+  ATTRIBUTION_CACHE_SCHEMA,
   clearCursor,
   emptyAttributionCache,
   readAttributionCache,
@@ -64,7 +65,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v6"',
+            `"schema":"${ATTRIBUTION_CACHE_SCHEMA}"`,
             '"schema":"v2"'
           )
         );
@@ -77,7 +78,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v6"',
+            `"schema":"${ATTRIBUTION_CACHE_SCHEMA}"`,
             '"schema":"v3"'
           )
         );
@@ -94,7 +95,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v6"',
+            `"schema":"${ATTRIBUTION_CACHE_SCHEMA}"`,
             '"schema":"v4"'
           )
         );
@@ -111,7 +112,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v6"',
+            `"schema":"${ATTRIBUTION_CACHE_SCHEMA}"`,
             '"schema":"v5"'
           )
         );

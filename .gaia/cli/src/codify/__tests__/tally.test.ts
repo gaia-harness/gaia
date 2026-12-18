@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {RESIDUALS_HEADINGS} from '../../residue/attribution.js';
 import {
   ReviewTallyInputSchema,
   snapshotFromTally,
@@ -1203,7 +1204,7 @@ describe('codify-tally run', () => {
 
 // Merged PR bodies as the old audit loop rendered their disposition sections,
 // copied from real merged pull requests: a triage waive is
-// `- <path>:<line> <class>: <reason>`, an accepted residual carries a wrapped
+// `- <path>:<line> <class>: <reason>`, a residual carries a wrapped
 // dedup key. The trailing lines are what follows the sections in a real body.
 const WAIVED_BODY = [
   '## Summary',
@@ -1218,6 +1219,8 @@ const WAIVED_BODY = [
   '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
 ].join('\n');
 
+// The body as the audit loop rendered it, under the older residuals spelling;
+// `acceptedBody` swaps in each spelling a reader must still accept.
 const ACCEPTED_BODY = [
   '## Accepted residuals (recorded, not fixed)',
   '',
@@ -1228,6 +1231,9 @@ const ACCEPTED_BODY = [
   '',
   '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
 ].join('\n');
+
+const acceptedBody = (heading: string): string =>
+  ACCEPTED_BODY.replace(/^## [^\n]+/, heading);
 
 const ghPrWithBody = (
   prNumber: number,
@@ -1372,45 +1378,49 @@ describe('codify-tally run: findings the PR body disposes of', () => {
     ]);
   });
 
-  test('accepted residuals cancel by their dedup key, leaving the unmatched finding counted', () => {
-    // The block posted beside ACCEPTED_BODY: three classless findings, two of
-    // them the accepted residuals.
-    const utilsFinding: BlockFinding = {
-      area_tags: ['apps/web/app/utils'],
-      finding_class: 'holistic/unclassified',
-      severity: 'minor',
-    };
-    const testsFinding: BlockFinding = {
-      area_tags: ['apps/web/app/utils/tests'],
-      finding_class: 'holistic/unclassified',
-      severity: 'minor',
-    };
+  test.each(RESIDUALS_HEADINGS)(
+    'residuals under %s cancel by their dedup key, leaving the unmatched finding counted',
+    (heading) => {
+      const body = acceptedBody(heading);
+      // The block posted beside the body: three classless findings, two of
+      // them the body's residuals.
+      const utilsFinding: BlockFinding = {
+        area_tags: ['apps/web/app/utils'],
+        finding_class: 'holistic/unclassified',
+        severity: 'minor',
+      };
+      const testsFinding: BlockFinding = {
+        area_tags: ['apps/web/app/utils/tests'],
+        finding_class: 'holistic/unclassified',
+        severity: 'minor',
+      };
 
-    vi.spyOn(runProcess, 'runGh').mockReturnValue(
-      stubGh([
-        ghPrWithBody(2931, ACCEPTED_BODY, [
-          findingsComment(2931, 'local', [
-            utilsFinding,
-            utilsFinding,
-            testsFinding,
+      vi.spyOn(runProcess, 'runGh').mockReturnValue(
+        stubGh([
+          ghPrWithBody(2931, body, [
+            findingsComment(2931, 'local', [
+              utilsFinding,
+              utilsFinding,
+              testsFinding,
+            ]),
           ]),
-        ]),
-        ghPrWithBody(2762, ACCEPTED_BODY, [
-          findingsComment(2762, 'local', [utilsFinding, testsFinding]),
-        ]),
-        ghPrWithBody(2649, ACCEPTED_BODY, [
-          findingsComment(2649, 'local', [utilsFinding, testsFinding]),
-        ]),
-      ])
-    );
+          ghPrWithBody(2762, body, [
+            findingsComment(2762, 'local', [utilsFinding, testsFinding]),
+          ]),
+          ghPrWithBody(2649, body, [
+            findingsComment(2649, 'local', [utilsFinding, testsFinding]),
+          ]),
+        ])
+      );
 
-    run([], {cwd: sandbox.root, declines: noDeclines});
+      run([], {cwd: sandbox.root, declines: noDeclines});
 
-    const printed = parseStdout(stdout.out);
+      const printed = parseStdout(stdout.out);
 
-    expect(printed.unclassified).toBeNull();
-    expect(printed.unclassified_window_count).toBe(1);
-  });
+      expect(printed.unclassified).toBeNull();
+      expect(printed.unclassified_window_count).toBe(1);
+    }
+  );
 
   test.each([
     {

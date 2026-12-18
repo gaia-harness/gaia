@@ -67,8 +67,10 @@ const prReviewRecordSchema = z.object({
   pr: z.number(),
 });
 
+type RecordsContext = Pick<FlowContext, 'effects' | 'mainRoot' | 'pr'>;
+
 /** The protected audit folder's file names; undefined when it cannot be listed. */
-const listRecords = (context: FlowContext): string[] | undefined => {
+const listRecords = (context: RecordsContext): string[] | undefined => {
   const listed = context.effects.run('ls', [
     '-1',
     recordDirectory(context.mainRoot),
@@ -149,7 +151,7 @@ const pullRequestSchema = z.object({pr: z.number()});
  * whatever else it holds: another driver's records may carry other fields.
  */
 const readRecords = (
-  context: FlowContext,
+  context: RecordsContext,
   names: readonly string[]
 ): {records: AuditRecord[]; unreadable: string[]} => {
   const directory = recordDirectory(context.mainRoot);
@@ -178,6 +180,17 @@ const readRecords = (
   return {records, unreadable};
 };
 
+const newestFirst = (records: readonly AuditRecord[]): AuditRecord[] =>
+  records.toSorted((first, second) =>
+    second.written_at.localeCompare(first.written_at)
+  );
+
+/** This pull request's newest record, on any head and with any verdict. */
+export const newestRecord = (
+  context: RecordsContext
+): AuditRecord | undefined =>
+  newestFirst(readRecords(context, listRecords(context) ?? []).records)[0];
+
 /**
  * The newest record the main checkout's driver wrote for this pull request on
  * a strict ancestor of HEAD whose first review finished, never an interrupted
@@ -189,8 +202,8 @@ const findSeed = (
 ): AuditRecord | undefined => {
   const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
 
-  return records
-    .filter(
+  return newestFirst(
+    records.filter(
       (record) =>
         record.driver === driver &&
         record.verdict !== 'interrupted' &&
@@ -199,14 +212,11 @@ const findSeed = (
         record.reviewed_head !== undefined &&
         record.findings !== undefined
     )
-    .toSorted((first, second) =>
-      second.written_at.localeCompare(first.written_at)
-    )
-    .find(
-      (record) =>
-        isAncestor(context, record.head) &&
-        isAncestor(context, record.reviewed_head ?? record.head)
-    );
+  ).find(
+    (record) =>
+      isAncestor(context, record.head) &&
+      isAncestor(context, record.reviewed_head ?? record.head)
+  );
 };
 
 const findingKey = ({file, line, severity, summary}: RecordFinding): string =>
@@ -222,7 +232,7 @@ const isSpecialistSeedRoute = (route: AuditRecord['route']): boolean =>
 export type RunRoute = Exclude<RecordRoute, 'light' | 'none'>;
 
 // A specialist reads what a default run did not, and the full loop leaves no
-// authored finding as a residual, which only its own record holds to.
+// authored finding untracked, which only its own record holds to.
 const SEEDS_BY_RUN_ROUTE: Record<
   RunRoute,
   {isUsable: (seed: AuditRecord['route']) => boolean; kind: string}
