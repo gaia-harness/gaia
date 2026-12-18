@@ -83,10 +83,10 @@ export const postStatusAndHandOff = (
       })
     : undefined;
 
-  // Without the rendered park comment the person would have no way on: the
-  // summary comment, which left the block to it, takes it back, and an earlier
-  // run's park comment, with its old reason and accept lines, is stale, so it
-  // goes first, before a summary post that can fail.
+  // Without the rendered park comment the person would have no way on, so the
+  // summary comment is posted again with the steps. An earlier run's park
+  // comment, with its old reason and accept lines, is stale, so it goes first,
+  // before a summary post that can fail.
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
     removeParkComment(context, repository);
     postSummary(true);

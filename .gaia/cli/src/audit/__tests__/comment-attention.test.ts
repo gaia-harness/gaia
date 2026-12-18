@@ -360,7 +360,7 @@ describe('the refuted and unfixed lists', () => {
     );
   });
 
-  test('a blocking conflict with no question shows no finding text', () => {
+  test('a blocking conflict with no question shows what it is about', () => {
     const stopping = finding({
       challenger: 'requirement-conflict',
       outcome: 'open',
@@ -372,12 +372,12 @@ describe('the refuted and unfixed lists', () => {
         reason: 'conflict',
         stoppingFindings: [stopping],
         verdict: 'parked',
-      }),
-      ['park block']
+      })
     );
 
-    expect(text).toContain('- `src/a.ts:4`: no question stated\n');
-    expect(text).not.toContain('Leaks a token.');
+    expect(text).toContain(
+      '- `src/a.ts:4`: no question stated (Leaks a token.)\n'
+    );
   });
 
   test('a security finding with a question is noted on a clean run', () => {

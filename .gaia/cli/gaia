@@ -39742,7 +39742,7 @@ var descriptionSection = (summary, carried) => {
   return rowSection("### In the pull request description", rows);
 };
 var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question (recorded locally).";
-var questionText = (finding, stopping) => listText(finding.question ?? "") || (stopping.has(finding.id) ? "no question stated" : `no question stated (${firstSentence(listText(finding.summary))})`);
+var questionText = (finding) => listText(finding.question ?? "") || `no question stated (${firstSentence(listText(finding.summary))})`;
 var hasSecurityQuestion = (summary) => {
   const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   return summary.findings.some(
@@ -39755,7 +39755,7 @@ var blockingQuestionsSection = (summary) => {
   const items = summary.findings.filter(
     (finding) => !finding.isSecurity && hasQuestionRow(finding, stopping)
   ).map(
-    (finding) => `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding, stopping)}`
+    (finding) => `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding)}`
   );
   if (hasSecurityQuestion(summary)) items.push(SECURITY_QUESTION_LINE);
   return items.length === 0 ? [] : ["### Open requirement questions", "", ...items, ""];

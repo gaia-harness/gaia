@@ -539,7 +539,7 @@ const recording = (call: FlowContext['call']) => {
   };
 };
 
-// The call labels a run publishes, built after a stage marked the finding
+// The call labels as `publicCalls` leaves them, built after a stage marked the finding
 // security only once the judge or challenger had already named it.
 const publishedAfterLateMark = (
   context: FlowContext,

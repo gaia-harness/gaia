@@ -237,8 +237,7 @@ const rule = async (
   });
 
   const reply = readReply(result.structured, result.result);
-  // A failed or killed call's output is no ruling, whatever it holds, and
-  // none of it may reach the published ruling line.
+  // A failed or killed call's output is no ruling, whatever it holds.
   const ruling: JudgeRuling =
     result.isOk ?
       {

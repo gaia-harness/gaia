@@ -144,9 +144,9 @@ const securityIds = (findings: readonly Finding[]): ReadonlySet<string> => {
 };
 
 /**
- * The calls with their labels as the public comment may show them, by the
- * findings' final security marks: a step label written before its finding was
- * marked security would otherwise publish its id.
+ * The calls with every security finding's id taken out of their labels, by the
+ * findings' final security marks, so no public text built from them can name
+ * one whose label was written before its mark.
  */
 export const publicCalls = (
   calls: readonly ModelCallRecord[],

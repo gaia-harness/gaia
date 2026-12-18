@@ -336,7 +336,7 @@ export const runFixGate = async (
 
 /**
  * Runs react-doctor, knip and the advisories over the audited change. The
- * table is advisory only: it is shown in the comment and never gates.
+ * table is advisory only: it is kept in the audit folder and never gates.
  */
 export const runOracles = async (context: FlowContext): Promise<string> => {
   const script = path.join(

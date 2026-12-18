@@ -2,8 +2,7 @@
  * The summary comment's residuals list: every problem still in the code after
  * merge, one row each with its reason tag, then, on an unattended run only,
  * the closing lines: one when `/gaia-residue` can offer a row, one when it
- * cannot. A person's session says them otherwise. The keyed rows sit in the deferred
- * and leftovers spans the residue tally reads; a row a person kept has no key
+ * cannot. The keyed rows sit in the deferred and leftovers spans the residue tally reads; a row a person kept has no key
  * and sits outside both, so it never returns for triage.
  */
 import path from 'node:path';

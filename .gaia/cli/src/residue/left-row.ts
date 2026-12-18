@@ -44,7 +44,7 @@ export type LeftRow = {
   question?: string;
   severity?: string;
   summary: string;
-  /** None on a row outside the residuals list, which has no reason to give. */
+  /** Why the finding is still in the code; none when the row's list gives no reason. */
   tag?: string;
 };
 

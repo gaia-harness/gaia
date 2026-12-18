@@ -20,8 +20,8 @@ import {newestRecord} from './tier.js';
 import {pruneRecordedTests, recordedFile} from './worthiness.js';
 import type {PruneContext} from './worthiness.js';
 
-// The class a recorded row takes when no run named its route: the file keeps
-// the reason, not the verdict that led to it.
+// The class a recorded row takes when no run gave it a route for the reason it
+// now carries: the file keeps the reason, not the verdict that led to it.
 const RECORDED_CLASS = `${WORTHINESS_CLASS_PREFIX}residual`;
 
 const recordedRowSchema = z.object({

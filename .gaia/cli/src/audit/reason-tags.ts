@@ -1,6 +1,6 @@
 /**
- * The reason tag each row of the summary comment's residuals list ends
- * with: why the finding is still in the code after merge. One fixed set for
+ * The reason tag each row of the summary comment's residuals list
+ * carries: why the finding is still in the code after merge. One fixed set for
  * every flow; only the full loop's deferral criteria reach the design-decision
  * and edge-case tags.
  */
