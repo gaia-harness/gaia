@@ -100,12 +100,9 @@ describe('an accept of a direction that needs an enforcement path', () => {
     vi.spyOn(flowSteps, 'waitForCi').mockResolvedValue({kind: 'green'});
   });
 
-  test.each([
-    ['Major', false],
-    ['Critical', true],
-  ] as const)(
-    'settles a %s on the rerun, its PR review raising it again: %s',
-    async (severity, isRaisedAgain) => {
+  test.each(['Major', 'Critical'] as const)(
+    'settles a %s on the rerun when its PR review raises it again',
+    async (severity) => {
       const park = await parkOf(severity);
 
       expect(stoppingFile(park).findings).toMatchObject([
@@ -117,11 +114,9 @@ describe('an accept of a direction that needs an enforcement path', () => {
       const briefs: string[] = [];
 
       vi.spyOn(flowSteps, 'runPrReview').mockImplementation(async (context) =>
-        isRaisedAgain ?
-          addFindings(context, 'pr-review', [
-            {file: 'src/a.ts', line: 3, severity, summary: SUMMARY},
-          ])
-        : []
+        addFindings(context, 'pr-review', [
+          {file: 'src/a.ts', line: 3, severity, summary: SUMMARY},
+        ])
       );
 
       // Resolving is what lets the driver publish clean.
@@ -145,14 +140,12 @@ describe('an accept of a direction that needs an enforcement path', () => {
       } as unknown as Parameters<typeof auditFlow>[0]);
 
       expect(state.accepted).toMatchObject([{finding: {summary: SUMMARY}}]);
-      expect(state.findings.map(({outcome}) => outcome)).toEqual(
-        isRaisedAgain ? ['refuted'] : []
-      );
+      expect(state.findings.map(({outcome}) => outcome)).toEqual(['refuted']);
       expect(
         briefs.map((brief) =>
           brief.includes(`A person accepted this ${severity}`)
         )
-      ).toEqual(isRaisedAgain ? [true] : []);
+      ).toEqual([true]);
     }
   );
 });

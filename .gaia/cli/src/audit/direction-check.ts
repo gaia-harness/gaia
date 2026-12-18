@@ -159,7 +159,10 @@ export const checkDirection = async (
         2
       ),
       FIXER_PROMPT_FILE: path.join(prompts, 'fixer.md'),
-      PROTECTED_PATHS: protectedPromptList(context),
+      // A Critical's fixer is tried first: it may repair another way, and a
+      // refusal over a protected path can still be named for an accept.
+      PROTECTED_PATHS:
+        finding.severity === 'Major' ? protectedPromptList(context) : '',
     }),
     shape: 'readOnly',
     step: freshStep(context, `${PROMPT}-${publicStem(context, finding)}`),

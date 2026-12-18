@@ -184,6 +184,24 @@ describe('the direction check', () => {
     expect(specs[0]?.prompt).toContain(barred);
   });
 
+  test.each([
+    ['Major', true],
+    ['Critical', false],
+  ] as const)(
+    'the check of an unattended %s holds the protected paths: %s',
+    async (severity, isHeld) => {
+      const {context, specs} = checking(
+        {answer: 'consistent'},
+        {globs: ok('.claude/hooks/**\n')}
+      );
+
+      context.isUnattendedAutonomy = true;
+      await checkDirection(context, directed({severity}));
+
+      expect(specs[0]?.prompt.includes('.claude/hooks/**')).toBe(isHeld);
+    }
+  );
+
   test('the check in an attended run, whose fixer may edit a protected path, holds none', async () => {
     const {context, specs} = checking(
       {answer: 'consistent'},
@@ -294,7 +312,7 @@ describe('a direction that needs an edit the fixer may not make', () => {
       'recorded',
     ],
   ])(
-    'a Minor whose direction is %s goes to its fixer, and the run does not park',
+    'a Minor whose direction is %s goes to its fixer, not parked by the check',
     async (_name, check, reason, outcome) => {
       const target = directed({severity: 'Minor'});
 
