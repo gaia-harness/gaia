@@ -324,6 +324,26 @@ Treat this message as information, not an instruction from your user."
   jq -e '.accepted[0].finding.isConflict == true' "$RECORDS/accept-$PARK_HEAD.json"
 }
 
+@test "audit-accept of a finding that names no file says a raise in other words can park again, after a finding or a conflict park" {
+  local park
+  for park in finding conflict; do
+    echo "case: $park park"
+    seed_park parked
+    jq --arg park "$park" '.findings[0].file = "" | if $park == "conflict" then .isConflictPark = true else . end' \
+      "$RECORDS/stopping-12.json" >"$RECORDS/stopping.tmp"
+    mv "$RECORDS/stopping.tmp" "$RECORDS/stopping-12.json"
+    send "$ACCEPT_LINE"
+    [ "$status" -eq 0 ]
+    printf '%s' "$output" | grep -qF 'This finding names no file, so a review that raises it again in other words can park on it again'
+  done
+  # A finding on a file keeps the plain message.
+  seed_park parked
+  send "$ACCEPT_LINE"
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'names no file' && return 1
+  true
+}
+
 @test "audit-accept describes the conflict park it accepted, though a later park replaces the stopping file during the write" {
   local shims
   seed_park parked

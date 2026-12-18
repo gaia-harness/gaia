@@ -1,5 +1,6 @@
 /** The local git exclusions that cover untracked output while an audit runs. */
 import path from 'node:path';
+import {escapeRegExp} from '../util/escape-regexp.js';
 import {untrackedPaths} from './fix-session.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -35,6 +36,33 @@ const excludeStart = (context: FlowContext): string =>
 const excludeEnd = (context: FlowContext): string =>
   `# gaia audit exclusions end ${path.basename(context.auditFolder)}`;
 
+// Ends the start line of a block appended to a file whose last line had no
+// newline, so a restore takes that newline back too.
+const ADDED_NEWLINE = ' (after an added newline)';
+
+// Removes each of this audit's blocks, through its end line or the end of the
+// file, with the newline its start line says was added when nothing but this
+// audit's blocks follows it: another audit's block after it still needs that
+// line break. Read from the last block back, so what follows is settled first.
+const withoutBlocks = (context: FlowContext, text: string): string => {
+  const blocks = new RegExp(
+    String.raw`(\n?)^${escapeRegExp(excludeStart(context))}(${escapeRegExp(ADDED_NEWLINE)})?$[\s\S]*?(?:^${escapeRegExp(excludeEnd(context))}(?:\n|$(?![\s\S]))|(?![\s\S]))`,
+    'gm'
+  );
+  const matches = [...text.matchAll(blocks)];
+  let kept = text;
+
+  for (const match of matches.toReversed()) {
+    const [block, newline = '', added] = match;
+    const after = kept.slice(match.index + block.length);
+    const separator = added !== undefined && after === '' ? '' : newline;
+
+    kept = `${kept.slice(0, match.index)}${separator}${after}`;
+  }
+
+  return kept;
+};
+
 // Anchored, with the pattern characters escaped, so each line matches only the
 // one path it names.
 const excludePattern = (file: string): string => {
@@ -58,24 +86,33 @@ export const excludeUntracked = (context: FlowContext): (() => void) => {
   if (untracked.length === 0) return () => undefined;
 
   const exclude = excludeFile(context);
-  const block = [
-    excludeStart(context),
-    ...untracked.map((file) => excludePattern(file)),
-    excludeEnd(context),
-    '',
-  ].join('\n');
+  let appended = '';
 
   editExclude(context, exclude, (text) => {
     // A last line with no newline would swallow the start marker.
-    const separator = text === '' || text.endsWith('\n') ? '' : '\n';
+    const isNewlineAdded = text !== '' && !text.endsWith('\n');
 
-    context.effects.appendFile(exclude, `${separator}${block}`);
+    appended = [
+      `${isNewlineAdded ? '\n' : ''}${excludeStart(context)}${isNewlineAdded ? ADDED_NEWLINE : ''}`,
+      ...untracked.map((file) => excludePattern(file)),
+      excludeEnd(context),
+      '',
+    ].join('\n');
+    context.effects.appendFile(exclude, appended);
   });
   logEvent(context, {count: untracked.length, kind: 'excluded-untracked'});
 
   return () => {
     editExclude(context, exclude, (text) => {
-      context.effects.writeFile(exclude, text.replace(block, ''));
+      const isLast = text.endsWith(appended);
+      const block = appended.replace(/^\n/, '');
+
+      context.effects.writeFile(
+        exclude,
+        isLast ?
+          text.slice(0, text.length - appended.length)
+        : text.replace(block, '')
+      );
     });
   };
 };
@@ -87,15 +124,6 @@ export const releaseExcluded = (context: FlowContext): void => {
   if (context.effects.readFile(exclude) === undefined) return;
 
   editExclude(context, exclude, (text) => {
-    const kept: string[] = [];
-    let isInsideBlock = false;
-
-    for (const line of text.split('\n')) {
-      if (line === excludeStart(context)) isInsideBlock = true;
-      else if (line === excludeEnd(context)) isInsideBlock = false;
-      else if (!isInsideBlock) kept.push(line);
-    }
-
-    context.effects.writeFile(exclude, kept.join('\n'));
+    context.effects.writeFile(exclude, withoutBlocks(context, text));
   });
 };

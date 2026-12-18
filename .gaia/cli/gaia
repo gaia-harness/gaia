@@ -673,16 +673,16 @@ var require_parse = __commonJS({
       let paren = 0;
       let quote = 0;
       let value = "";
-      let escaped2 = false;
+      let escaped = false;
       for (const ch of input2) {
-        if (escaped2 === true) {
+        if (escaped === true) {
           value += ch;
-          escaped2 = false;
+          escaped = false;
           continue;
         }
         if (ch === "\\") {
           value += ch;
-          escaped2 = true;
+          escaped = true;
           continue;
         }
         if (ch === '"') {
@@ -713,14 +713,14 @@ var require_parse = __commonJS({
       return parts;
     };
     var isPlainBranch = (branch) => {
-      let escaped2 = false;
+      let escaped = false;
       for (const ch of branch) {
-        if (escaped2 === true) {
-          escaped2 = false;
+        if (escaped === true) {
+          escaped = false;
           continue;
         }
         if (ch === "\\") {
-          escaped2 = true;
+          escaped = true;
           continue;
         }
         if (/[?*+@!()[\]{}]/.test(ch)) {
@@ -768,15 +768,15 @@ var require_parse = __commonJS({
       let bracket = 0;
       let paren = 0;
       let quote = 0;
-      let escaped2 = false;
+      let escaped = false;
       for (let i = 1; i < pattern2.length; i++) {
         const ch = pattern2[i];
-        if (escaped2 === true) {
-          escaped2 = false;
+        if (escaped === true) {
+          escaped = false;
           continue;
         }
         if (ch === "\\") {
-          escaped2 = true;
+          escaped = true;
           continue;
         }
         if (ch === '"') {
@@ -1251,14 +1251,14 @@ var require_parse = __commonJS({
           if (opts.literalBrackets === false || utils.hasRegexChars(prevValue)) {
             continue;
           }
-          const escaped2 = utils.escapeRegex(prev.value);
+          const escaped = utils.escapeRegex(prev.value);
           state.output = state.output.slice(0, -prev.value.length);
           if (opts.literalBrackets === true) {
-            state.output += escaped2;
-            prev.value = escaped2;
+            state.output += escaped;
+            prev.value = escaped;
             continue;
           }
-          prev.value = `(${capture}${escaped2}|${prev.value})`;
+          prev.value = `(${capture}${escaped}|${prev.value})`;
           state.output += prev.value;
           continue;
         }
@@ -5395,13 +5395,13 @@ function getDoubleQuotedValue(input2, start, end) {
     if (ch === 92) {
       result += input2.slice(captureStart, position);
       position++;
-      const escaped2 = input2.charCodeAt(position);
-      if (escaped2 === 10 || escaped2 === 13) position = skipFoldedBreaks(input2, position, end).position;
-      else if (escaped2 < 256 && simpleEscapeCheck[escaped2]) {
-        result += simpleEscapeMap[escaped2];
+      const escaped = input2.charCodeAt(position);
+      if (escaped === 10 || escaped === 13) position = skipFoldedBreaks(input2, position, end).position;
+      else if (escaped < 256 && simpleEscapeCheck[escaped]) {
+        result += simpleEscapeMap[escaped];
         position++;
       } else {
-        let hexLength = escapedHexLen$1(escaped2);
+        let hexLength = escapedHexLen$1(escaped);
         let hexResult = 0;
         for (; hexLength > 0; hexLength--) {
           position++;
@@ -6095,11 +6095,11 @@ function readDoubleQuotedScalar(state, nodeIndent, props) {
     }
     if (ch === 92) {
       simple = false;
-      const escaped2 = state.input.charCodeAt(++state.position);
-      if (isEol(escaped2)) readFlowScalarBreak(state, nodeIndent);
-      else if (isSimpleEscape(escaped2)) state.position++;
+      const escaped = state.input.charCodeAt(++state.position);
+      if (isEol(escaped)) readFlowScalarBreak(state, nodeIndent);
+      else if (isSimpleEscape(escaped)) state.position++;
       else {
-        let hexLength = escapedHexLen(escaped2);
+        let hexLength = escapedHexLen(escaped);
         if (hexLength === 0) throwError(state, "unknown escape sequence");
         while (hexLength-- > 0) {
           state.position++;
@@ -28180,6 +28180,7 @@ var trustedMachineryPaths = [
 ];
 var optionalMachineryPaths = [
   ".gaia/scripts/prose-neighbours.mjs",
+  ".gaia/scripts/prose-neighbours-grep.mjs",
   ".gaia/scripts/cleanse/cross-file-blocks.mjs"
 ];
 var machineryArchivePathspecs = () => [
@@ -29231,7 +29232,7 @@ var challengerKeywords = [
 ];
 var CITATION_READ_TIMEOUT_SECONDS = 30;
 var MAX_CITATIONS_CHECKED = 3;
-var resolveBasename = (context, name) => {
+var filesNamed = (context, name) => {
   const literal2 = name.replaceAll(/[*?[\]\\]/g, String.raw`\$&`);
   const listed = context.effects.run(
     "git",
@@ -29246,8 +29247,11 @@ var resolveBasename = (context, name) => {
     ],
     { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
   );
-  const matches = splitZStream(listed.stdout);
-  return listed.exitCode === 0 && matches.length === 1 ? matches[0] : void 0;
+  return listed.exitCode === 0 ? splitZStream(listed.stdout) : void 0;
+};
+var resolveBasename = (context, name) => {
+  const matches = filesNamed(context, name) ?? [];
+  return matches.length === 1 ? matches[0] : void 0;
 };
 var isOutsideTree = (relative) => relative.startsWith("/") || relative.startsWith("~") || relative.split("/").includes("..");
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
@@ -29851,7 +29855,7 @@ var stateOf = (rows, name) => {
 };
 
 // src/audit/gate.ts
-import path19 from "node:path";
+import path20 from "node:path";
 
 // src/audit/bounded-run.ts
 var BOUNDED_RUN_SCRIPT = [
@@ -29907,8 +29911,214 @@ var runBoundedAsync = async (context, timeoutSeconds, command) => {
 };
 
 // src/audit/fix-generated.ts
+import path19 from "node:path";
+
+// src/audit/review-scope.ts
 import path18 from "node:path";
-var generatedPaths = (context, paths) => {
+
+// src/audit/finding-notes.ts
+var CARRIED_NOTE = "carried from ";
+var carriedNotes = (prior, from) => [...prior.notes ?? [], `${CARRIED_NOTE}${from}`];
+var thisRunNotes = ({ notes }) => notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
+var unsettledQuestion = (finding) => {
+  if (finding.question !== void 0) return finding.question;
+  if (finding.challenger === "requirement-conflict") {
+    return "the challenger found a requirement conflict and stated no question";
+  }
+  return thisRunNotes(finding).some(
+    (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-SILENT")
+  ) ? "the fixer disputed it and no requirement question was recorded" : finding.unsettled;
+};
+
+// src/audit/review-scope.ts
+var SCOPE_ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
+var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+var scopeDiffArguments = ({
+  attributesFile,
+  from,
+  paths,
+  to
+}) => [
+  // The repository's own in-tree `-diff`, `binary` and `diff=<driver>`
+  // attributes would otherwise hide text files.
+  `--attr-source=${EMPTY_TREE}`,
+  "-c",
+  `core.attributesFile=${attributesFile}`,
+  "diff",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-color",
+  "--no-renames",
+  "-W",
+  from,
+  to,
+  "--",
+  ...paths.map((file2) => `:(literal)${file2}`)
+];
+var showsBinary = (diff) => diff.split("\n").some((line) => line.startsWith("Binary files "));
+var UNKNOWN_OPTION_EXIT = 129;
+var logOldGit = (context, exitCode) => {
+  if (exitCode !== UNKNOWN_OPTION_EXIT) return;
+  logEvent(context, {
+    kind: "scope-git-too-old",
+    reason: "this git rejects the attribute-source options a narrowed review needs; upgrade to git 2.41 or newer"
+  });
+};
+var generatedAttributeArguments = (revision, paths) => [
+  "check-attr",
+  "-z",
+  "--source",
+  revision,
+  "linguist-generated",
+  "--",
+  ...paths
+];
+var parseGeneratedPaths = (stdout) => {
+  const fields = stdout.split("\0");
+  return new Set(
+    fields.filter(
+      (_, index) => index % 3 === 0 && ["set", "true"].includes(fields[index + 2] ?? "")
+    )
+  );
+};
+var generatedPaths = (context, revision, paths) => {
+  if (paths.length === 0) return /* @__PURE__ */ new Set();
+  const checked = git(context, ...generatedAttributeArguments(revision, paths));
+  if (checked.exitCode !== 0) {
+    logOldGit(context, checked.exitCode);
+    return void 0;
+  }
+  return parseGeneratedPaths(checked.stdout);
+};
+var writeScopeFiles = (context, {
+  content,
+  label,
+  priorFindings
+}) => {
+  const contextFile = path18.join(context.auditFolder, `${label}-context.diff`);
+  const priorFindingsFile = path18.join(
+    context.auditFolder,
+    `${label}-prior-findings.json`
+  );
+  context.effects.writeFile(contextFile, content);
+  context.effects.writeFile(
+    priorFindingsFile,
+    `${JSON.stringify(
+      priorFindings.map(
+        ({
+          category: _category,
+          failure_scenario: _failureScenario,
+          notes: _notes,
+          question: _question,
+          raised_at: _raisedAt,
+          unsettled: _unsettled,
+          ...finding
+        }) => finding
+      ),
+      null,
+      2
+    )}
+`
+  );
+  return { contextFile, priorFindingsFile };
+};
+var writeReviewScope = (context, {
+  from,
+  label,
+  paths,
+  priorFindings,
+  to
+}) => {
+  const attributesFile = path18.join(context.auditFolder, "scope-attributes");
+  context.effects.writeFile(attributesFile, SCOPE_ATTRIBUTES);
+  const generated = generatedPaths(context, context.base, paths);
+  if (generated === void 0) return void 0;
+  const shown = paths.filter((file2) => !generated.has(file2));
+  const diff = shown.length === 0 ? void 0 : git(
+    context,
+    ...scopeDiffArguments({ attributesFile, from, paths: shown, to })
+  );
+  if (diff !== void 0 && diff.exitCode !== 0) {
+    logOldGit(context, diff.exitCode);
+    return void 0;
+  }
+  if (diff !== void 0 && showsBinary(diff.stdout)) return void 0;
+  const generatedList = [...generated].map(
+    (file2) => `# Generated files changed (content not shown): ${JSON.stringify(file2)}
+`
+  ).join("");
+  return writeScopeFiles(context, {
+    content: `${diff?.stdout ?? ""}${generatedList}`,
+    label,
+    priorFindings
+  });
+};
+var writeWholeRangeScope = (context, {
+  label,
+  priorFindings
+}) => ({
+  ...writeScopeFiles(context, {
+    content: "# The changes could not be narrowed, so this file limits nothing: review every change in the range this review names.\n",
+    label,
+    priorFindings
+  }),
+  isWholeRange: true
+});
+var toRecordFinding = ({
+  category,
+  challenger,
+  deferral,
+  failureScenario,
+  file: file2,
+  id,
+  isCarriedChallenged,
+  isChallenged,
+  isSibling,
+  line,
+  notes,
+  outcome,
+  question,
+  raisedAt,
+  severity,
+  source,
+  summary,
+  unsettled
+}) => {
+  const fixerNotes = notes.filter(isFixerNote);
+  const recordedLine2 = question === void 0 && outcome === "recorded" ? unsettledQuestion({ challenger, notes, unsettled }) : void 0;
+  return {
+    category,
+    ...isChallenged !== true && isCarriedChallenged !== true ? {} : { challenged: true },
+    ...deferral === void 0 ? {} : { deferral: { by: deferral.by, criterion: deferral.criterion } },
+    ...failureScenario === "" ? {} : { failure_scenario: failureScenario },
+    file: file2,
+    id,
+    ...line === void 0 ? {} : { line },
+    ...fixerNotes.length === 0 ? {} : { notes: fixerNotes },
+    outcome,
+    ...question === void 0 ? {} : { question },
+    ...raisedAt === void 0 ? {} : { raised_at: raisedAt },
+    severity,
+    ...isSibling === true || source === "sibling" ? { sibling: true } : {},
+    summary,
+    ...recordedLine2 === void 0 ? {} : { unsettled: recordedLine2 }
+  };
+};
+var isRecheckable = (finding) => !finding.isSecurity && (finding.outcome === "open" || finding.outcome === "fixed");
+var LEFT_STANDING = [
+  "polish",
+  "protected",
+  "recorded",
+  "scope-exceeded"
+];
+var recheckFindings = (findings) => findings.filter(
+  (finding) => isRecheckable(finding) || !finding.isSecurity && (LEFT_STANDING.includes(finding.outcome) || finding.outcome === "deferred")
+).map(toRecordFinding);
+var heldRunFindings = (findings) => findings.filter((finding) => !finding.isSecurity).map(toRecordFinding);
+var recheckRunFindings = (findings) => findings.filter(isRecheckable).map((finding) => toRecordFinding(finding));
+
+// src/audit/fix-generated.ts
+var generatedPaths2 = (context, paths) => {
   if (paths.length === 0) return [];
   const looked = git(
     context,
@@ -29918,19 +30128,15 @@ var generatedPaths = (context, paths) => {
     "--",
     ...paths
   );
-  if (looked.exitCode !== 0) return [];
-  const fields = looked.stdout.split("\0");
-  return paths.filter(
-    (file2) => fields.some(
-      (field2, index) => index % 3 === 0 && field2 === file2 && ["set", "true"].includes(fields[index + 2] ?? "")
-    )
-  );
+  if (looked.exitCode !== 0) return void 0;
+  const generated = parseGeneratedPaths(looked.stdout);
+  return paths.filter((file2) => generated.has(file2));
 };
 var CLI_BUNDLE_INPUT_PATTERN = /^(?:\.gaia\/cli\/(?:src\/|package\.json$|tsconfig[^/]*\.json$)|pnpm-lock\.yaml$)/;
 var CLI_FOLDER = ".gaia/cli";
 var isCliBundleInput = (file2) => CLI_BUNDLE_INPUT_PATTERN.test(file2);
 var isRebuiltBy = (bundle, sources) => {
-  const folder = path18.posix.dirname(bundle);
+  const folder = path19.posix.dirname(bundle);
   return sources.some(
     (source) => source.startsWith(`${folder}/src/`) || folder === CLI_FOLDER && isCliBundleInput(source)
   );
@@ -30152,7 +30358,7 @@ var runTier = async (context, {
   newFiles = [],
   tier
 }) => {
-  const logFile = path19.join(context.auditFolder, `gate-${label}.log`);
+  const logFile = path20.join(context.auditFolder, `gate-${label}.log`);
   const steps = tierSteps(context, {
     manifestStep,
     paths: changedPaths(context, tier),
@@ -30172,7 +30378,7 @@ var runFixGate = async (context, label, {
   newFiles
 }) => runTier(context, { label, manifestStep, newFiles, tier: "fix" });
 var runOracles = async (context) => {
-  const script2 = path19.join(
+  const script2 = path20.join(
     context.machineryRoot,
     ".gaia/scripts/audit-frontend-oracles.sh"
   );
@@ -30187,7 +30393,7 @@ var runOracles = async (context) => {
       "--base",
       context.base,
       "--out",
-      path19.join(context.auditFolder, "oracles")
+      path20.join(context.auditFolder, "oracles")
     ])
   );
   const failure2 = result.exitCode === 0 ? [] : [
@@ -30218,10 +30424,10 @@ var lastFindingNumber = ({
 );
 
 // src/audit/minor-limits.ts
-import path20 from "node:path";
+import path21 from "node:path";
 var MINOR_LIMITS_PROMPT = "minor-limits";
 var minorLimits = (context, designChoicesFile = context.designChoicesFile ?? "") => {
-  const file2 = path20.join(
+  const file2 = path21.join(
     context.machineryRoot,
     ".gaia/audit/prompts",
     `${MINOR_LIMITS_PROMPT}.md`
@@ -30232,208 +30438,6 @@ var minorLimits = (context, designChoicesFile = context.designChoicesFile ?? "")
     }).trim()
   ];
 };
-
-// src/audit/finding-notes.ts
-var CARRIED_NOTE = "carried from ";
-var carriedNotes = (prior, from) => [...prior.notes ?? [], `${CARRIED_NOTE}${from}`];
-var thisRunNotes = ({ notes }) => notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
-var unsettledQuestion = (finding) => {
-  if (finding.question !== void 0) return finding.question;
-  if (finding.challenger === "requirement-conflict") {
-    return "the challenger found a requirement conflict and stated no question";
-  }
-  return thisRunNotes(finding).some(
-    (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-SILENT")
-  ) ? "the fixer disputed it and no requirement question was recorded" : finding.unsettled;
-};
-
-// src/audit/review-scope.ts
-import path21 from "node:path";
-var SCOPE_ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
-var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-var scopeDiffArguments = ({
-  attributesFile,
-  from,
-  paths,
-  to
-}) => [
-  // The repository's own in-tree `-diff`, `binary` and `diff=<driver>`
-  // attributes would otherwise hide text files.
-  `--attr-source=${EMPTY_TREE}`,
-  "-c",
-  `core.attributesFile=${attributesFile}`,
-  "diff",
-  "--no-ext-diff",
-  "--no-textconv",
-  "--no-color",
-  "--no-renames",
-  "-W",
-  from,
-  to,
-  "--",
-  ...paths.map((file2) => `:(literal)${file2}`)
-];
-var showsBinary = (diff) => diff.split("\n").some((line) => line.startsWith("Binary files "));
-var UNKNOWN_OPTION_EXIT = 129;
-var logOldGit = (context, exitCode) => {
-  if (exitCode !== UNKNOWN_OPTION_EXIT) return;
-  logEvent(context, {
-    kind: "scope-git-too-old",
-    reason: "this git rejects the attribute-source options a narrowed review needs; upgrade to git 2.41 or newer"
-  });
-};
-var generatedAttributeArguments = (revision, paths) => [
-  "check-attr",
-  "-z",
-  "--source",
-  revision,
-  "linguist-generated",
-  "--",
-  ...paths
-];
-var parseGeneratedPaths = (stdout) => {
-  const fields = stdout.split("\0");
-  return new Set(
-    fields.filter(
-      (_, index) => index % 3 === 0 && ["set", "true"].includes(fields[index + 2] ?? "")
-    )
-  );
-};
-var generatedPaths2 = (context, revision, paths) => {
-  if (paths.length === 0) return /* @__PURE__ */ new Set();
-  const checked = git(context, ...generatedAttributeArguments(revision, paths));
-  if (checked.exitCode !== 0) {
-    logOldGit(context, checked.exitCode);
-    return void 0;
-  }
-  return parseGeneratedPaths(checked.stdout);
-};
-var writeScopeFiles = (context, {
-  content,
-  label,
-  priorFindings
-}) => {
-  const contextFile = path21.join(context.auditFolder, `${label}-context.diff`);
-  const priorFindingsFile = path21.join(
-    context.auditFolder,
-    `${label}-prior-findings.json`
-  );
-  context.effects.writeFile(contextFile, content);
-  context.effects.writeFile(
-    priorFindingsFile,
-    `${JSON.stringify(
-      priorFindings.map(
-        ({
-          category: _category,
-          failure_scenario: _failureScenario,
-          notes: _notes,
-          question: _question,
-          raised_at: _raisedAt,
-          unsettled: _unsettled,
-          ...finding
-        }) => finding
-      ),
-      null,
-      2
-    )}
-`
-  );
-  return { contextFile, priorFindingsFile };
-};
-var writeReviewScope = (context, {
-  from,
-  label,
-  paths,
-  priorFindings,
-  to
-}) => {
-  const attributesFile = path21.join(context.auditFolder, "scope-attributes");
-  context.effects.writeFile(attributesFile, SCOPE_ATTRIBUTES);
-  const generated = generatedPaths2(context, context.base, paths);
-  if (generated === void 0) return void 0;
-  const shown = paths.filter((file2) => !generated.has(file2));
-  const diff = shown.length === 0 ? void 0 : git(
-    context,
-    ...scopeDiffArguments({ attributesFile, from, paths: shown, to })
-  );
-  if (diff !== void 0 && diff.exitCode !== 0) {
-    logOldGit(context, diff.exitCode);
-    return void 0;
-  }
-  if (diff !== void 0 && showsBinary(diff.stdout)) return void 0;
-  const generatedList = [...generated].map(
-    (file2) => `# Generated files changed (content not shown): ${JSON.stringify(file2)}
-`
-  ).join("");
-  return writeScopeFiles(context, {
-    content: `${diff?.stdout ?? ""}${generatedList}`,
-    label,
-    priorFindings
-  });
-};
-var writeWholeRangeScope = (context, {
-  label,
-  priorFindings
-}) => ({
-  ...writeScopeFiles(context, {
-    content: "# The changes could not be narrowed, so this file limits nothing: review every change in the range this review names.\n",
-    label,
-    priorFindings
-  }),
-  isWholeRange: true
-});
-var toRecordFinding = ({
-  category,
-  challenger,
-  deferral,
-  failureScenario,
-  file: file2,
-  id,
-  isCarriedChallenged,
-  isChallenged,
-  isSibling,
-  line,
-  notes,
-  outcome,
-  question,
-  raisedAt,
-  severity,
-  source,
-  summary,
-  unsettled
-}) => {
-  const fixerNotes = notes.filter(isFixerNote);
-  const recordedLine2 = question === void 0 && outcome === "recorded" ? unsettledQuestion({ challenger, notes, unsettled }) : void 0;
-  return {
-    category,
-    ...isChallenged !== true && isCarriedChallenged !== true ? {} : { challenged: true },
-    ...deferral === void 0 ? {} : { deferral: { by: deferral.by, criterion: deferral.criterion } },
-    ...failureScenario === "" ? {} : { failure_scenario: failureScenario },
-    file: file2,
-    id,
-    ...line === void 0 ? {} : { line },
-    ...fixerNotes.length === 0 ? {} : { notes: fixerNotes },
-    outcome,
-    ...question === void 0 ? {} : { question },
-    ...raisedAt === void 0 ? {} : { raised_at: raisedAt },
-    severity,
-    ...isSibling === true || source === "sibling" ? { sibling: true } : {},
-    summary,
-    ...recordedLine2 === void 0 ? {} : { unsettled: recordedLine2 }
-  };
-};
-var isRecheckable = (finding) => !finding.isSecurity && (finding.outcome === "open" || finding.outcome === "fixed");
-var LEFT_STANDING = [
-  "polish",
-  "protected",
-  "recorded",
-  "scope-exceeded"
-];
-var recheckFindings = (findings) => findings.filter(
-  (finding) => isRecheckable(finding) || !finding.isSecurity && (LEFT_STANDING.includes(finding.outcome) || finding.outcome === "deferred")
-).map(toRecordFinding);
-var heldRunFindings = (findings) => findings.filter((finding) => !finding.isSecurity).map(toRecordFinding);
-var recheckRunFindings = (findings) => findings.filter(isRecheckable).map((finding) => toRecordFinding(finding));
 
 // src/audit/minor-rubric.ts
 var deferralCriterionText = {
@@ -31501,28 +31505,50 @@ var editExclude = ({ effects }, exclude, edit) => {
 };
 var excludeStart = (context) => `# gaia audit exclusions start ${path27.basename(context.auditFolder)}`;
 var excludeEnd = (context) => `# gaia audit exclusions end ${path27.basename(context.auditFolder)}`;
+var ADDED_NEWLINE = " (after an added newline)";
+var withoutBlocks = (context, text) => {
+  const blocks = new RegExp(
+    String.raw`(\n?)^${escapeRegExp(excludeStart(context))}(${escapeRegExp(ADDED_NEWLINE)})?$[\s\S]*?(?:^${escapeRegExp(excludeEnd(context))}(?:\n|$(?![\s\S]))|(?![\s\S]))`,
+    "gm"
+  );
+  const matches = [...text.matchAll(blocks)];
+  let kept = text;
+  for (const match of matches.toReversed()) {
+    const [block3, newline = "", added] = match;
+    const after = kept.slice(match.index + block3.length);
+    const separator = added !== void 0 && after === "" ? "" : newline;
+    kept = `${kept.slice(0, match.index)}${separator}${after}`;
+  }
+  return kept;
+};
 var excludePattern = (file2) => {
-  const escaped2 = file2.replaceAll(/[*?[\\\]]/g, String.raw`\$&`);
-  return `/${escaped2}`;
+  const escaped = file2.replaceAll(/[*?[\\\]]/g, String.raw`\$&`);
+  return `/${escaped}`;
 };
 var excludeUntracked = (context) => {
   const untracked = untrackedPaths(context);
   if (untracked.length === 0) return () => void 0;
   const exclude = excludeFile(context);
-  const block3 = [
-    excludeStart(context),
-    ...untracked.map((file2) => excludePattern(file2)),
-    excludeEnd(context),
-    ""
-  ].join("\n");
+  let appended = "";
   editExclude(context, exclude, (text) => {
-    const separator = text === "" || text.endsWith("\n") ? "" : "\n";
-    context.effects.appendFile(exclude, `${separator}${block3}`);
+    const isNewlineAdded = text !== "" && !text.endsWith("\n");
+    appended = [
+      `${isNewlineAdded ? "\n" : ""}${excludeStart(context)}${isNewlineAdded ? ADDED_NEWLINE : ""}`,
+      ...untracked.map((file2) => excludePattern(file2)),
+      excludeEnd(context),
+      ""
+    ].join("\n");
+    context.effects.appendFile(exclude, appended);
   });
   logEvent(context, { count: untracked.length, kind: "excluded-untracked" });
   return () => {
     editExclude(context, exclude, (text) => {
-      context.effects.writeFile(exclude, text.replace(block3, ""));
+      const isLast = text.endsWith(appended);
+      const block3 = appended.replace(/^\n/, "");
+      context.effects.writeFile(
+        exclude,
+        isLast ? text.slice(0, text.length - appended.length) : text.replace(block3, "")
+      );
     });
   };
 };
@@ -31530,14 +31556,7 @@ var releaseExcluded = (context) => {
   const exclude = excludeFile(context);
   if (context.effects.readFile(exclude) === void 0) return;
   editExclude(context, exclude, (text) => {
-    const kept = [];
-    let isInsideBlock = false;
-    for (const line of text.split("\n")) {
-      if (line === excludeStart(context)) isInsideBlock = true;
-      else if (line === excludeEnd(context)) isInsideBlock = false;
-      else if (!isInsideBlock) kept.push(line);
-    }
-    context.effects.writeFile(exclude, kept.join("\n"));
+    context.effects.writeFile(exclude, withoutBlocks(context, text));
   });
 };
 
@@ -33313,21 +33332,21 @@ var changelogScopeCheck = (context) => {
 // src/audit/names-file.ts
 import path36 from "node:path";
 var MODULE_EXTENSIONS = [
-  ".cjs",
+  ".ts",
+  ".tsx",
   ".js",
   ".jsx",
   ".mjs",
-  ".ts",
-  ".tsx"
+  ".cjs"
 ];
+var IMPORTED_EXTENSIONS = [...MODULE_EXTENSIONS, ".css", ".json"];
 var SHARED_STEMS = ["CLAUDE", "index", "README", "SKILL"];
-var QUOTED = /["'`]([^\s"'`]+)["'`]/g;
+var QUOTED = /["'`]([^\s"'`?]+)(?:\?[^\s"'`]*)?["'`]/g;
 var ALIASED = /^(?:~\/|#|test\/)/;
 var NESTED_PACKAGE = /^(?:apps|packages)\/[^/]+\//;
-var escaped = (text) => text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
-var hasWord = (text, word) => new RegExp(String.raw`(?<![\w$-])${escaped(word)}(?![\w$-])`).test(text);
+var hasWord = (text, word) => new RegExp(String.raw`(?<![\w$-])${escapeRegExp(word)}(?![\w$-])`).test(text);
 var hasPath = (text, file2) => new RegExp(
-  String.raw`(?<![\w./-])(?:\./)?${escaped(file2)}(?![\w/-]|\.\w)`
+  String.raw`(?<![\w./-])(?:\./)?${escapeRegExp(file2)}(?![\w/-]|\.\w)`
 ).test(text);
 var withoutModuleExtension = (file2) => {
   const extension = path36.posix.extname(file2);
@@ -33357,8 +33376,9 @@ var resolvesTo = (specifier, importer, target) => {
   });
 };
 var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path36.posix.extname(file2));
+var specifiersIn = (text) => [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
 var importedModules = (text, importer, files) => {
-  const specifiers = [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
+  const specifiers = specifiersIn(text);
   return files.filter(
     (file2) => isModulePath(file2) && specifiers.some((specifier) => resolvesTo(specifier, importer, file2))
   );
@@ -33369,7 +33389,7 @@ var SHELL_EXTENSIONS = [".bash", ".sh"];
 var namesBase = (text, importer, target) => {
   const base = path36.posix.basename(target);
   const mention = new RegExp(
-    String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escaped(base)}(?![\w$-])`,
+    String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escapeRegExp(base)}(?![\w$-])`,
     "g"
   );
   return [...text.matchAll(mention)].some((match) => {
@@ -33382,8 +33402,7 @@ var namesBase = (text, importer, target) => {
     if (folders.length > 0) {
       return `/${path36.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
     }
-    const isVariableRooted = text[match.index - 1] === "/" || prefix.includes("$");
-    if (isVariableRooted && SHELL_EXTENSIONS.includes(path36.posix.extname(target))) {
+    if (SHELL_EXTENSIONS.includes(path36.posix.extname(target)) && (text[match.index - 1] === "/" || prefix.includes("$"))) {
       return true;
     }
     const steps = segments.filter((segment) => !segment.includes("$"));
@@ -33392,32 +33411,89 @@ var namesBase = (text, importer, target) => {
 };
 var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
 var runsModule = (text, target) => new RegExp(
-  String.raw`(?<![\w-])(?:node|bun|tsx)\s+["']?(?:\./)?${escaped(target)}(?![\w/-]|\.\w)`
+  String.raw`(?<![\w-])(?:node|bun|tsx)\s+["']?(?:\./)?${escapeRegExp(target)}(?![\w/-]|\.\w)`
 ).test(text.replaceAll(VARIABLE_ROOT, ""));
+var PROMPT_LOADER = /\b(?:continueFixer|readPrompt)\(\s*(?:[\w$.]+|\{(?:[^{}]|\{[^{}]*\})*\}),\s*(?:["'`]([\w-]+)["'`]|([\w$]+))/g;
+var isConstant = (text, name, value) => new RegExp(
+  String.raw`\bconst ${escapeRegExp(name)}\s*(?::[^=;]+)?=\s*["'\`]${escapeRegExp(value)}["'\`]`
+).test(text);
+var isImportedConstant = (text, { importer, name, value }, readText2) => {
+  const imports = text.matchAll(
+    /\bimport\s*\{([^}]*)\}\s*from\s*["'](\.[^"']+)["']/g
+  );
+  return [...imports].some(([, names = "", specifier = ""]) => {
+    const declared = names.split(",").map((entry) => entry.trim().split(" as ")).find((entry) => entry.at(-1) === name)?.[0];
+    if (declared === void 0) return false;
+    const stem = withoutModuleExtension(
+      path36.posix.join(path36.posix.dirname(importer), specifier)
+    );
+    for (const extension of MODULE_EXTENSIONS) {
+      const module = readText2(`${stem}${extension}`);
+      if (module !== void 0) return isConstant(module, declared, value);
+    }
+    return false;
+  });
+};
+var SOURCING_EXTENSIONS = ["", ".bats", ...SHELL_EXTENSIONS];
+var MODULE_TOKEN = /(\/\/.*|\/\*[\s\S]*?\*\/)|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|(?:[!&(,:;=>?[{|}]|\breturn)\s*\/(?![*/])(?:\\.|\[(?:\\.|[^\\\]\n])*\]|[^/[\\\n])+\//g;
+var SHELL_TOKEN = /(?<![^\s&();|])(#.*)|\\.|'[^'\n]*'|"(?:\\.|[^"\\\n])*"/g;
+var withoutComments = (text, token) => text.replaceAll(
+  token,
+  (match, comment) => comment === void 0 ? match : " "
+);
+var isAuditPrompt = (file2) => file2.startsWith(".gaia/audit/prompts/");
+var loadsPrompt = (text, { importer, readText: readText2 }, target) => {
+  const isModule = isModulePath(importer);
+  if (!isModule && (PATH_LIST.test(importer) || !SOURCING_EXTENSIONS.includes(path36.posix.extname(importer)))) {
+    return false;
+  }
+  const code = withoutComments(text, isModule ? MODULE_TOKEN : SHELL_TOKEN);
+  const stem = path36.posix.basename(target, path36.posix.extname(target));
+  const quotedPath = new RegExp(String.raw`(["'\`])${escapeRegExp(target)}\1`);
+  return quotedPath.test(code) || (isModule ? [...code.matchAll(PROMPT_LOADER)] : []).some(
+    ([, quoted2, name]) => quoted2 === stem || name !== void 0 && (isConstant(code, name, stem) || isImportedConstant(code, { importer, name, value: stem }, readText2))
+  );
+};
+var SOURCE_LINE = /^[\t ]*(?:\.|source)[\t ]+(\S.*)$/gm;
+var EXPANSION = /\$\([^()]*\)|\$\{[^{}]*\}/g;
+var DEFAULTED = /\$\{\w+(?:\[[^\]]*\])?:?[-=]([^{}]*)\}(?!["']?\/)/g;
+var FIRST_WORD = /^(?:"[^"]*"|'[^']*'|[^\s"&'();<>|])+/;
+var sourcedPath = (loaded) => {
+  let rest = loaded;
+  let previous;
+  do {
+    previous = rest;
+    rest = rest.replaceAll(DEFAULTED, "$1").replaceAll(EXPANSION, "$$root");
+  } while (rest !== previous);
+  return (FIRST_WORD.exec(rest)?.[0] ?? "").replaceAll(/["']/g, "");
+};
+var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path36.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path36.posix.extname(target)) && [...text.matchAll(SOURCE_LINE)].some(([, loaded = ""]) => {
+  const sourced = sourcedPath(loaded);
+  return sourced === path36.posix.basename(target) || namesBase(sourced, importer, target);
+});
+var loadsFile = (text, {
+  importer,
+  readText: readText2 = () => void 0
+}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && IMPORTED_EXTENSIONS.includes(path36.posix.extname(target)) && specifiersIn(withoutComments(text, MODULE_TOKEN)).some(
+  (specifier) => resolvesTo(specifier, importer, target)
+) || sourcesLibrary(text, importer, target);
 var namesFile = (text, importer, target) => {
   if (PATH_LIST.test(importer)) return false;
   if (isModulePath(target) && path36.posix.extname(importer) === ".md") {
     return runsModule(text, target);
   }
-  if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target)) return true;
+  if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target) || importedModules(text, importer, [target]).length > 0 || loadsFile(text, { importer }, target)) {
+    return true;
+  }
   const base = path36.posix.basename(target);
-  const extension = path36.posix.extname(base);
-  const stem = base.slice(0, base.length - extension.length);
   const isModule = isModulePath(target);
-  const isShared = SHARED_STEMS.includes(stem);
-  const quoted2 = [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
-  if (isModule && quoted2.some((specifier) => resolvesTo(specifier, importer, target))) {
-    return true;
-  }
-  if (target.startsWith(".gaia/audit/prompts/") && quoted2.includes(stem)) {
-    return true;
-  }
-  if (isShared) {
+  if (isSharedName(target)) {
     const parent = path36.posix.basename(path36.posix.dirname(target));
     return !isModule && hasWord(text, `${parent}/${base}`);
   }
   return !isModule && namesBase(text, importer, target);
 };
+var callsFile = (text, source, target) => namesFile(text, source.importer, target) || isAuditPrompt(target) && loadsPrompt(text, source, target);
 
 // src/audit/fix-follow-through.ts
 var WIKI_PAGE = /^wiki\/.+\.md$/;
@@ -33446,7 +33522,13 @@ var isWikiFollowThrough = (context, page, { anchors, listed, text }) => {
 };
 var isCallerTest = (context, test, { anchors, text }) => (isTestFile(test) || test.includes("/__tests__/")) && importedModules(text, test, listHead(context)).some((module) => {
   const moduleText = readHead(context, module);
-  return moduleText !== void 0 && anchors.some((anchor2) => namesFile(moduleText, module, anchor2));
+  return moduleText !== void 0 && anchors.some(
+    (anchor2) => callsFile(
+      moduleText,
+      { importer: module, readText: (file2) => readHead(context, file2) },
+      anchor2
+    )
+  );
 });
 var isFollowThrough = (context, file2, facts) => isWikiFollowThrough(context, file2, facts) || isCallerTest(context, file2, facts);
 
@@ -33472,130 +33554,6 @@ var heldRenames = (context, files, renames) => {
       ({ after, before }) => isSharedName2(before, from) && hasWord(before, from) && !hasWord(after, from) && hasWord(after, to)
     )
   );
-};
-
-// src/audit/fix-attribution.ts
-var anchorsOf = (finding, fileless) => finding.file === "" ? fileless : [finding.trackedFile ?? finding.file];
-var isNamedBy = (context, finding, file2) => [finding.summary, finding.failureScenario, finding.direction ?? ""].some(
-  (text) => hasPath(
-    text.replaceAll(`${context.root}/`, "").replaceAll(`${context.mainRoot}/`, ""),
-    file2
-  )
-);
-var isInBudget = (context, finding, {
-  anchors,
-  file: file2,
-  listed,
-  renames
-}) => {
-  if (file2 === finding.file || file2 === finding.trackedFile) return true;
-  if (isNamedBy(context, finding, file2)) return true;
-  if (anchors.includes(file2)) return true;
-  if (file2 === MANIFEST) return false;
-  const before = readHead(context, file2);
-  if (before === void 0) return false;
-  return anchors.some((anchor2) => namesFile(before, file2, anchor2)) || renames.some(({ from }) => hasWord(before, from)) || isFollowThrough(context, file2, { anchors, listed, text: before });
-};
-var hasBudget = (context, finding) => (isCriticalOrMajor(finding) || isFixableMinor(context, finding)) && finding.file !== PR_BODY_FILE && finding.source !== "ci" && !finding.source.startsWith("security-test-");
-var entryRenames = (entry) => (Array.isArray(entry.renamed) ? entry.renamed : []).filter(isRecord).map((rename) => ({
-  from: stringOrEmpty(rename.from),
-  to: stringOrEmpty(rename.to)
-}));
-var readEntries = (session) => {
-  const raw = readJson(session, session.resultFile);
-  const results = isRecord(raw) && Array.isArray(raw.results) ? raw.results : [];
-  return new Map(
-    results.filter(isRecord).map((entry) => [
-      stringOrEmpty(entry.finding_class),
-      {
-        changed: (Array.isArray(entry.changed_paths) ? entry.changed_paths : []).filter((file2) => typeof file2 === "string"),
-        renames: entryRenames(entry)
-      }
-    ])
-  );
-};
-var isRoundShared = (session, file2) => session.writers.has(file2) || isCompanion(session.context, file2);
-var attribute = (session, targets, fileless) => {
-  const { context, listedFiles: listed = /* @__PURE__ */ new Map() } = session;
-  const budgeted = targets.filter((finding) => session.budgeted.has(finding));
-  const entries = readEntries(session);
-  const renamesOf = new Map(
-    budgeted.map((finding) => [
-      finding,
-      heldRenames(
-        context,
-        anchorsOf(finding, fileless),
-        entries.get(findingClass(finding))?.renames ?? []
-      )
-    ])
-  );
-  const memo2 = (answer) => {
-    const answers2 = /* @__PURE__ */ new Map();
-    return (file2) => {
-      const known = answers2.get(file2) ?? answer(file2);
-      answers2.set(file2, known);
-      return known;
-    };
-  };
-  return {
-    budgeted,
-    claimedBy: memo2(
-      (file2) => targets.filter(
-        (finding) => entries.get(findingClass(finding))?.changed.includes(file2) === true
-      )
-    ),
-    coveredBy: memo2(
-      (file2) => budgeted.filter(
-        (finding) => isInBudget(context, finding, {
-          anchors: anchorsOf(finding, fileless),
-          file: file2,
-          listed,
-          renames: renamesOf.get(finding) ?? []
-        })
-      )
-    )
-  };
-};
-var overruns = (session, targets, {
-  attribution,
-  generated,
-  paths
-}) => {
-  const { context } = session;
-  const { budgeted } = attribution;
-  if (budgeted.length === 0) return [];
-  const unbudgeted = targets.filter(
-    (finding) => !session.budgeted.has(finding)
-  );
-  const changed2 = paths.filter((file2) => !isRoundShared(session, file2));
-  const found = [];
-  const check3 = (file2) => {
-    const claimers = attribution.claimedBy(file2);
-    const claimants = claimers.filter(
-      (finding) => session.budgeted.has(finding)
-    );
-    const isUnbudgetedOwn = unbudgeted.some(
-      (finding) => claimers.includes(finding) || file2 === finding.file || file2 === finding.trackedFile || isNamedBy(context, finding, file2)
-    );
-    if (!isUnbudgetedOwn && attribution.coveredBy(file2).length === 0) {
-      found.push({
-        file: file2,
-        findings: claimants.length > 0 ? claimants : [...budgeted],
-        isUnclaimed: claimants.length === 0 && targets.length > 1
-      });
-    }
-  };
-  const sources = changed2.filter((file2) => !generated.includes(file2));
-  for (const file2 of sources) check3(file2);
-  const inBudget = sources.filter(
-    (source) => !found.some((overrun) => overrun.file === source)
-  );
-  for (const file2 of generated.filter(
-    (other) => !isRebuiltBy(other, inBudget)
-  )) {
-    check3(file2);
-  }
-  return found;
 };
 
 // src/audit/fix-siblings.ts
@@ -33765,6 +33723,191 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
   }
 };
 
+// src/audit/fix-attribution.ts
+var anchorsOf = (finding, fileless) => finding.file === "" ? fileless : [finding.trackedFile ?? finding.file];
+var citesByLine = ({ filesNamedBy }, text, file2) => {
+  const segments = file2.split("/");
+  return segments.slice(1).some((_segment, index) => {
+    const cited = segments.slice(index + 1).join("/");
+    const citation = new RegExp(
+      String.raw`(?<![\w$+./@~-])(?:(?:\.|\.{3}|…)/)?${escapeRegExp(cited)}:\d`
+    );
+    if (!citation.test(text)) return false;
+    const files = filesNamedBy(cited);
+    return files.length === 1 && files[0] === file2;
+  });
+};
+var isNamedBy = (context, finding, { file: file2, reads }) => [finding.summary, finding.failureScenario, finding.direction ?? ""].some(
+  (text) => {
+    const relative = text.replaceAll(`${context.root}/`, "").replaceAll(`${context.mainRoot}/`, "");
+    return hasPath(relative, file2) || citesByLine(reads, relative, file2);
+  }
+);
+var listedOrAbandon = (listed, reason) => {
+  if (listed === void 0) {
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+  return listed;
+};
+var budgetReads = (context) => {
+  let changed2;
+  const named = /* @__PURE__ */ new Map();
+  const texts = /* @__PURE__ */ new Map();
+  return {
+    changed: () => {
+      changed2 ??= new Set(
+        listedOrAbandon(
+          changedByBranch(context),
+          "git could not list what the pull request changed"
+        )
+      );
+      return changed2;
+    },
+    filesNamedBy: (cited) => {
+      const files = named.get(cited) ?? listedOrAbandon(
+        filesNamed(context, cited),
+        "git could not list the files a citation names"
+      );
+      named.set(cited, files);
+      return files;
+    },
+    headText: (file2) => {
+      if (!texts.has(file2)) texts.set(file2, readHead(context, file2));
+      return texts.get(file2);
+    }
+  };
+};
+var isInBudget = (context, finding, {
+  anchors,
+  file: file2,
+  generated,
+  listed,
+  reads,
+  renames
+}) => {
+  if (file2 === finding.file || file2 === finding.trackedFile) return true;
+  if (isNamedBy(context, finding, { file: file2, reads })) return true;
+  const before = reads.headText(file2);
+  if (before === void 0) return false;
+  if (file2 === MANIFEST || generated.includes(file2)) return false;
+  if (anchors.includes(file2)) return true;
+  if (reads.changed().has(file2)) return true;
+  const own2 = finding.trackedFile ?? finding.file;
+  if (own2 !== "") {
+    const ownText = reads.headText(own2);
+    if (ownText !== void 0 && loadsFile(ownText, { importer: own2, readText: reads.headText }, file2)) {
+      return true;
+    }
+  }
+  return anchors.some(
+    (anchor2) => callsFile(before, { importer: file2, readText: reads.headText }, anchor2)
+  ) || renames.some(({ from }) => hasWord(before, from)) || isFollowThrough(context, file2, { anchors, listed, text: before });
+};
+var hasBudget = (context, finding) => (isCriticalOrMajor(finding) || isFixableMinor(context, finding)) && finding.file !== PR_BODY_FILE && finding.source !== "ci" && !finding.source.startsWith("security-test-");
+var entryRenames = (entry) => (Array.isArray(entry.renamed) ? entry.renamed : []).filter(isRecord).map((rename) => ({
+  from: stringOrEmpty(rename.from),
+  to: stringOrEmpty(rename.to)
+}));
+var readEntries = (session) => {
+  const raw = readJson(session, session.resultFile);
+  const results = isRecord(raw) && Array.isArray(raw.results) ? raw.results : [];
+  return new Map(
+    results.filter(isRecord).map((entry) => [
+      stringOrEmpty(entry.finding_class),
+      {
+        changed: (Array.isArray(entry.changed_paths) ? entry.changed_paths : []).filter((file2) => typeof file2 === "string"),
+        renames: entryRenames(entry)
+      }
+    ])
+  );
+};
+var isRoundShared = (session, file2) => session.writers.has(file2) || isCompanion(session.context, file2);
+var attribute = (session, targets, {
+  fileless,
+  generated
+}) => {
+  const { context, listedFiles: listed = /* @__PURE__ */ new Map() } = session;
+  const budgeted = targets.filter((finding) => session.budgeted.has(finding));
+  const entries = readEntries(session);
+  const reads = budgetReads(context);
+  const renamesOf = new Map(
+    budgeted.map((finding) => [
+      finding,
+      heldRenames(
+        context,
+        anchorsOf(finding, fileless),
+        entries.get(findingClass(finding))?.renames ?? []
+      )
+    ])
+  );
+  const memo2 = (answer) => {
+    const answers2 = /* @__PURE__ */ new Map();
+    return (file2) => {
+      const known = answers2.get(file2) ?? answer(file2);
+      answers2.set(file2, known);
+      return known;
+    };
+  };
+  const covers = (covering) => (finding, file2) => isInBudget(context, finding, {
+    anchors: anchorsOf(finding, fileless),
+    file: file2,
+    generated,
+    listed,
+    reads: covering,
+    renames: renamesOf.get(finding) ?? []
+  });
+  return {
+    budgeted,
+    claimedBy: memo2(
+      (file2) => targets.filter(
+        (finding) => entries.get(findingClass(finding))?.changed.includes(file2) === true
+      )
+    ),
+    coveredBy: memo2(
+      (file2) => budgeted.filter((finding) => covers(reads)(finding, file2))
+    ),
+    generated,
+    isCoveredApart: covers({ ...reads, changed: () => /* @__PURE__ */ new Set() }),
+    isNamed: (finding, file2) => isNamedBy(context, finding, { file: file2, reads })
+  };
+};
+var overruns = (session, targets, { attribution, paths }) => {
+  const { budgeted, generated } = attribution;
+  if (budgeted.length === 0) return [];
+  const unbudgeted = targets.filter(
+    (finding) => !session.budgeted.has(finding)
+  );
+  const changed2 = paths.filter((file2) => !isRoundShared(session, file2));
+  const found = [];
+  const check3 = (file2) => {
+    const claimers = attribution.claimedBy(file2);
+    const claimants = claimers.filter(
+      (finding) => session.budgeted.has(finding)
+    );
+    const isUnbudgetedOwn = unbudgeted.some(
+      (finding) => claimers.includes(finding) || file2 === finding.file || file2 === finding.trackedFile || attribution.isNamed(finding, file2)
+    );
+    if (!isUnbudgetedOwn && attribution.coveredBy(file2).length === 0) {
+      found.push({
+        file: file2,
+        findings: claimants.length > 0 ? claimants : [...budgeted],
+        isUnclaimed: claimants.length === 0 && targets.length > 1
+      });
+    }
+  };
+  const sources = changed2.filter((file2) => !generated.includes(file2));
+  for (const file2 of sources) check3(file2);
+  const inBudget = sources.filter(
+    (source) => !found.some((overrun) => overrun.file === source)
+  );
+  for (const file2 of generated.filter(
+    (other) => !isRebuiltBy(other, inBudget)
+  )) {
+    check3(file2);
+  }
+  return found;
+};
+
 // src/audit/fix-budget.ts
 var SCOPE_REASON = /^\s*scope\s*:/i;
 var recordMinors = (findings) => {
@@ -33824,7 +33967,7 @@ var overrunError = (session, {
   const where = isPathHidden ? " (recorded locally)" : ` changed ${first.file}`;
   return new FixAbandoned(
     `fix budget: ${found.map(({ file: file2 }) => file2).join(", ")}`,
-    named === void 0 ? `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? "a path recorded locally" : first.file}` : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
+    named === void 0 ? `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? "a path recorded locally" : first.file}` : `a fix went past its scope budget: ${publicName(named)}${where}`,
     {
       findingIds: findings.map((finding) => finding.id),
       kind: "fix-budget",
@@ -33832,32 +33975,24 @@ var overrunError = (session, {
     }
   );
 };
-var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
-  const wide = tooWide(session, targets);
-  const cannotList = (reason) => {
-    if (wide.length === 0)
-      return new FixAbandoned(`fix budget: ${reason}`, reason);
-    noteTooWide(wide);
-    return tooWideError(wide);
-  };
-  const tracked2 = listTrackedChanges(session.context);
-  const untracked = listUntrackedPaths(session.context);
-  if (tracked2 === void 0 || untracked === void 0) {
-    throw cannotList("git could not list what the fix changed");
+var filelessAnchors = ({ budgeted, context }, targets, generated) => {
+  if (!targets.some((finding) => budgeted.has(finding) && finding.file === "")) {
+    return [];
   }
-  let fileless = [];
-  if (targets.some(
-    (finding) => session.budgeted.has(finding) && finding.file === ""
-  )) {
-    const byBranch = changedByBranch(session.context);
-    const byFixes = changedByFixes(session.context);
-    if (byBranch === void 0 || byFixes === void 0) {
-      throw cannotList(
-        "git could not list what the pull request or the run's fixes changed"
-      );
-    }
-    fileless = [...byBranch, ...byFixes];
-  }
+  const reason = "git could not list what the pull request or the run's fixes changed";
+  return [
+    ...listedOrAbandon(changedByBranch(context), reason),
+    ...listedOrAbandon(changedByFixes(context), reason)
+  ].filter((file2) => !generated.includes(file2));
+};
+var assess = (session, targets, {
+  isAboutToCommit,
+  wide
+}) => {
+  const { context } = session;
+  const reason = "git could not list what the fix changed";
+  const tracked2 = listedOrAbandon(listTrackedChanges(context), reason);
+  const untracked = listedOrAbandon(listUntrackedPaths(context), reason);
   const differing = /* @__PURE__ */ new Set([...tracked2, ...untracked]);
   const paths = [
     .../* @__PURE__ */ new Set([
@@ -33865,12 +34000,18 @@ var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
       ...isAboutToCommit ? tracked2 : []
     ])
   ];
-  const attribution = attribute(session, targets, fileless);
-  const generated = session.context.isMaintainerRepo ? generatedPaths(
-    session.context,
-    paths.filter((file2) => !isRoundShared(session, file2))
+  const generated = context.isMaintainerRepo ? listedOrAbandon(
+    generatedPaths2(
+      context,
+      paths.filter((file2) => !isRoundShared(session, file2))
+    ),
+    "git could not read which changed files are generated"
   ) : [];
-  const found = overruns(session, targets, { attribution, generated, paths });
+  const attribution = attribute(session, targets, {
+    fileless: filelessAnchors(session, targets, generated),
+    generated
+  });
+  const found = overruns(session, targets, { attribution, paths });
   const [first] = found;
   if (first === void 0 && wide.length === 0) {
     refuseEditedSiblings(session, targets, paths);
@@ -33882,11 +34023,20 @@ var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
       // A fixer's own cannot_fix is named first, as before any overrun.
       wide.length > 0 || first === void 0 ? tooWideError(wide) : overrunError(session, { first, found, targets })
     ),
-    generated,
     overruns: found,
     paths,
     tooWide: wide
   };
+};
+var assessFixBudget = (session, targets, { isAboutToCommit = false } = {}) => {
+  const wide = tooWide(session, targets);
+  try {
+    return assess(session, targets, { isAboutToCommit, wide });
+  } catch (error62) {
+    if (!(error62 instanceof FixAbandoned) || wide.length === 0) throw error62;
+    noteTooWide(wide);
+    throw tooWideError(wide);
+  }
 };
 var checkFixBudget = (session, targets, options = {}) => {
   const overrun = assessFixBudget(session, targets, options);
@@ -33974,7 +34124,12 @@ var planDrop = (session, targets, overrun) => {
   const reverted = grow();
   const stray = strayPaths(session);
   const isKeptCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding));
-  const isKeptFixCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding) && isFix(finding));
+  const isKeptFixCovered = (file2) => {
+    const isKeptClaimed = overrun.claimedBy(file2).some((finding) => !isDropped(finding));
+    return overrun.coveredBy(file2).some(
+      (finding) => !isDropped(finding) && isFix(finding) && (isKeptClaimed || !dispositions.has(findingClass(finding)) || overrun.isCoveredApart(finding, file2))
+    );
+  };
   const isSeparable = ![...own2, ...stray].some(
     (file2) => overrun.claimedBy(file2).length === 0 && isKeptCovered(file2)
   ) && shared.every((file2) => {
@@ -35070,8 +35225,8 @@ var readManifestBaseline = async (context) => driftItems(
   ])
 );
 var shellQuote = (value) => {
-  const escaped2 = value.replaceAll("'", String.raw`'\''`);
-  return `'${escaped2}'`;
+  const escaped = value.replaceAll("'", String.raw`'\''`);
+  return `'${escaped}'`;
 };
 var repairNote = (root, indexFile, hasEarlierDrift) => {
   const cli = shellQuote(path47.join(root, MANIFEST_CLI));
@@ -35806,7 +35961,9 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
   });
   return committing;
 };
-var runFix = async (context, label, findings) => {
+var runFix = async (context, label, findings, {
+  beforeFixer
+} = {}) => {
   const before = gitText(context, "rev-parse", "HEAD");
   recordMinors(findings.filter((finding) => !isFixableMinor(context, finding)));
   recordUnchangedSiblings(context, findings);
@@ -35827,6 +35984,7 @@ var runFix = async (context, label, findings) => {
   if (targets.length === 0) {
     return { after: before, before, heldOut: [], isCommitted: false };
   }
+  await beforeFixer?.(targets);
   const record2 = {
     after: before,
     before,
@@ -37693,8 +37851,9 @@ var parkOnBadDirection = async ({ context, steps }, findings) => {
   }
 };
 var fixAndHold = async (flow, label, findings) => {
-  await parkOnBadDirection(flow, findings);
-  const fix = await flow.steps.runFix(flow.context, label, findings);
+  const fix = await flow.steps.runFix(flow.context, label, findings, {
+    beforeFixer: async (targets) => parkOnBadDirection(flow, targets)
+  });
   flow.heldOut.push(...fix.heldOut);
   return fix;
 };
@@ -51875,10 +52034,10 @@ import { existsSync as existsSync28, readFileSync as readFileSync41 } from "node
 import path122 from "node:path";
 var GLOB_SPECIAL = /[$()*?[\\\]{}!,]/gu;
 var exactFilesGlob = (files) => {
-  const escaped2 = files.map(
+  const escaped = files.map(
     (file2) => file2.replaceAll(GLOB_SPECIAL, String.raw`\$&`)
   );
-  return escaped2.length === 1 ? escaped2[0] ?? "" : `{${escaped2.join(",")}}`;
+  return escaped.length === 1 ? escaped[0] ?? "" : `{${escaped.join(",")}}`;
 };
 var runCsfFactoriesCodemod = (runCommand, options) => {
   const result = runCommand(
@@ -52132,8 +52291,8 @@ var dirtyWriteSetPaths = (repoRoot, writeSet) => {
 var SAFE_SHELL_WORD = /^[\w./@%+=:,-]+$/u;
 var shellQuote3 = (word) => {
   if (SAFE_SHELL_WORD.test(word)) return word;
-  const escaped2 = word.replaceAll("'", String.raw`'\''`);
-  return `'${escaped2}'`;
+  const escaped = word.replaceAll("'", String.raw`'\''`);
+  return `'${escaped}'`;
 };
 var buildRestoreCommand = (changedFiles) => changedFiles.length === 0 ? null : `git restore --source=HEAD --staged --worktree -- ${changedFiles.map((file2) => shellQuote3(file2)).join(" ")}`;
 var emptyReport = (packagePath) => ({
@@ -55720,8 +55879,8 @@ var metaElement = (depth, content) => {
   ]);
 };
 var toLiteral = (value) => {
-  const escaped2 = value.replaceAll("'", String.raw`\'`);
-  return `'${escaped2}'`;
+  const escaped = value.replaceAll("'", String.raw`\'`);
+  return `'${escaped}'`;
 };
 var sortNames = (names) => names.toSorted((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 var serviceImportPath = (context) => `~/services/${context.binding.layer}/${context.binding.name}`;

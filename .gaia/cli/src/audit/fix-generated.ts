@@ -4,17 +4,18 @@
  * source `linguist-generated`.
  */
 import path from 'node:path';
+import {parseGeneratedPaths} from './review-scope.js';
 import type {FlowContext} from './state.js';
 import {git} from './step-helpers.js';
 
 /**
- * The `linguist-generated` paths among `paths`. A failed lookup lists none, so
- * a generated file must pass the ordinary budget, which fails toward a park.
+ * The `linguist-generated` paths among `paths`; undefined when git cannot read
+ * their attributes.
  */
 export const generatedPaths = (
   context: FlowContext,
   paths: readonly string[]
-): string[] => {
+): string[] | undefined => {
   if (paths.length === 0) return [];
 
   const looked = git(
@@ -26,20 +27,11 @@ export const generatedPaths = (
     ...paths
   );
 
-  if (looked.exitCode !== 0) return [];
+  if (looked.exitCode !== 0) return undefined;
 
-  const fields = looked.stdout.split('\0');
+  const generated = parseGeneratedPaths(looked.stdout);
 
-  // A bare `linguist-generated` prints `set`; `linguist-generated=true`
-  // prints `true`.
-  return paths.filter((file) =>
-    fields.some(
-      (field, index) =>
-        index % 3 === 0 &&
-        field === file &&
-        ['set', 'true'].includes(fields[index + 2] ?? '')
-    )
-  );
+  return paths.filter((file) => generated.has(file));
 };
 
 // The inputs the pre-commit hook (`.gaia/scripts/cli-autobundle.sh`) rebuilds

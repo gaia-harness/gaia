@@ -46,8 +46,9 @@ type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
   steps: Pick<FlowSteps, 'checkDirection' | 'runFix'>;
 };
 
-// Every fix of a reviewed finding starts here, so each judge's direction is
-// checked once, before any fixer is paid to follow it.
+// Every fix of a reviewed finding passes here, so each judge's direction is
+// checked once, before any fixer is paid to follow it, and only for a finding
+// a fixer will get.
 const parkOnBadDirection = async (
   {context, steps}: FixFlow,
   findings: readonly Finding[]
@@ -70,9 +71,9 @@ export const fixAndHold = async (
   label: string,
   findings: readonly Finding[]
 ): Promise<FixOutcome> => {
-  await parkOnBadDirection(flow, findings);
-
-  const fix = await flow.steps.runFix(flow.context, label, findings);
+  const fix = await flow.steps.runFix(flow.context, label, findings, {
+    beforeFixer: async (targets) => parkOnBadDirection(flow, targets),
+  });
 
   flow.heldOut.push(...fix.heldOut);
 
