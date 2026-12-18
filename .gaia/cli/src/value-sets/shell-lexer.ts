@@ -1,4 +1,4 @@
-import {skipHeredocBodies} from './shell-heredoc.js';
+import {skipHeredocBodies, WORD_BREAK_CHARACTERS} from './shell-heredoc.js';
 import type {PendingHeredoc} from './shell-heredoc.js';
 import {skipExpansion, skipParentheses, skipQuoted} from './shell-skip.js';
 
@@ -51,7 +51,6 @@ type Word = {
   text: string;
 };
 
-const WORD_BREAK_CHARACTERS = ' \t\r\n;&|()<>';
 const GLOB_CHARACTERS = '*?[{}';
 
 const countNewlines = (source: string, from: number, to: number): number =>

@@ -65011,7 +65011,7 @@ var loadPolicy = (options) => {
 };
 
 // src/value-sets/shell-heredoc.ts
-var HEREDOC_DELIMITER_BREAKS = " 	\r\n;&|()<>";
+var WORD_BREAK_CHARACTERS = " 	\r\n;&|()<>";
 var skipHeredocBodies = (source, from, pending) => {
   let index = from;
   for (const heredoc of pending) {
@@ -65031,7 +65031,7 @@ var readHeredocDelimiter = (source, from) => {
   let index = from;
   let text = "";
   let openQuote = "";
-  while (index < source.length && (openQuote !== "" || !HEREDOC_DELIMITER_BREAKS.includes(source[index]))) {
+  while (index < source.length && (openQuote !== "" || !WORD_BREAK_CHARACTERS.includes(source[index]))) {
     const character = source[index];
     if (character === "\\") {
       text += source[index + 1] ?? "";
@@ -65096,7 +65096,7 @@ var skipDoubleQuoted = (source, from) => {
   return source.length;
 };
 var COMMENT_PRECEDERS = " 	\n;&|(";
-var COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS})]#`);
+var COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS}]#`);
 var WORD_PARENTHESIS_PREFIXES = "$<>=@?*+!";
 var readArithmeticEnd = (source, from) => {
   const end = skipParentheses(source, from);
@@ -65111,8 +65111,14 @@ var trackParenthesis = (source, index, scan) => {
     scan.wordCloses.add(index);
   }
 };
+var isEscaped = (source, index) => {
+  let start = index;
+  while (source[start - 1] === "\\") start -= 1;
+  return (index - start) % 2 === 1;
+};
 var startsComment = (source, index, wordCloses) => {
   const previous = source[index - 1] ?? "\n";
+  if (previous !== "\n" && isEscaped(source, index - 1)) return false;
   return previous === ")" ? !wordCloses.has(index - 1) : COMMENT_PRECEDERS.includes(previous);
 };
 var skipCommandNoise = (source, index, { pending, wordCloses }) => {
@@ -65206,7 +65212,6 @@ var skipExpansion = (source, dollarIndex, isInDoubleQuotes = false) => {
 };
 
 // src/value-sets/shell-lexer.ts
-var WORD_BREAK_CHARACTERS = " 	\r\n;&|()<>";
 var GLOB_CHARACTERS = "*?[{}";
 var countNewlines = (source, from, to) => source.slice(from, to).split("\n").length - 1;
 var scanDoubleQuoted = (source, from, word) => {

@@ -211,6 +211,11 @@ describe('shell reader through runValueSets', () => {
       'a quoted heredoc delimiter holding spaces inside a substitution',
       "text=$(cat <<'END OF TEXT'\nbody\nEND OF TEXT\n)",
     ],
+    ['a hash after an escaped parenthesis', String.raw`x=$(echo \)#y)`],
+    [
+      'a shift after a computed arithmetic base inside a substitution',
+      'x=$( echo $(( $(radix)#ff << 8 ))\n)',
+    ],
     ['a hash after a nested substitution', 'x=$(echo $(true)#x)'],
     ['a hash after nested arithmetic', 'x=$(echo $((1+1))#x)'],
     ['a hash after a process substitution', 'x=$(echo <(true)#x)'],

@@ -56,7 +56,7 @@ const skipDoubleQuoted = (source: string, from: number): number => {
 };
 
 const COMMENT_PRECEDERS = ' \t\n;&|(';
-const COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS})]#`);
+const COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS}]#`);
 /** A `(` after one of these is part of a word, and so is a `#` after its `)`. */
 const WORD_PARENTHESIS_PREFIXES = '$<>=@?*+!';
 
@@ -112,16 +112,25 @@ const trackParenthesis = (
   }
 };
 
-/**
- * True when the `#` at `index` starts a word, as bash reads a comment.
- * `wordCloses` holds each `)` that leaves its word open.
- */
+/** True when an odd run of backslashes ends just before `index`. */
+const isEscaped = (source: string, index: number): boolean => {
+  let start = index;
+
+  while (source[start - 1] === '\\') start -= 1;
+
+  return (index - start) % 2 === 1;
+};
+
+/** True when the `#` at `index` starts a word, as bash reads a comment. */
 const startsComment = (
   source: string,
   index: number,
   wordCloses: ReadonlySet<number>
 ): boolean => {
   const previous = source[index - 1] ?? '\n';
+
+  // a backslash-newline joins the lines, so it is not read as an escape here
+  if (previous !== '\n' && isEscaped(source, index - 1)) return false;
 
   return previous === ')' ?
       !wordCloses.has(index - 1)
@@ -202,7 +211,6 @@ const skipEscapeOrQuote = (
     return end < source.length ? end : index + 1;
   }
 
-  // in a command scan, `$(` is left to the parenthesis count of the caller
   const opensExpansion = isCommand ? "$'{" : "$'{(";
 
   return (

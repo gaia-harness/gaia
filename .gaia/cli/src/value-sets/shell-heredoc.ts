@@ -1,6 +1,7 @@
 export type PendingHeredoc = {delimiter: string; isTabStripped: boolean};
 
-const HEREDOC_DELIMITER_BREAKS = ' \t\r\n;&|()<>';
+/** The characters that end an unquoted word. */
+export const WORD_BREAK_CHARACTERS = ' \t\r\n;&|()<>';
 
 /**
  * Consumes heredoc bodies from `from` (the start of the line after a newline);
@@ -42,7 +43,7 @@ const readHeredocDelimiter = (
   while (
     index < source.length &&
     (openQuote !== '' ||
-      !HEREDOC_DELIMITER_BREAKS.includes(source[index] as string))
+      !WORD_BREAK_CHARACTERS.includes(source[index] as string))
   ) {
     const character = source[index] as string;
 
@@ -67,8 +68,8 @@ const readHeredocDelimiter = (
 };
 
 /**
- * The heredoc a `<<` at `from` opens inside a command substitution, or
- * undefined for a lone `<`. A `<<` shift outside `((...))` followed by a word
+ * The heredoc a `<<` at `from` opens, or undefined when `from` holds no `<<`
+ * followed by a word. A `<<` shift outside `((...))` followed by a word
  * reads as a heredoc opener; it is not told apart.
  */
 export const readSubstitutionHeredoc = (
@@ -93,8 +94,8 @@ export const readSubstitutionHeredoc = (
 
 /**
  * True when the text from `from` to `end` opens a heredoc: a `<<`, a newline
- * before `end`, and a later line equal to the delimiter. An arithmetic shift
- * has no such line.
+ * before `end`, and a later line equal to the delimiter. A multi-line shift
+ * whose right operand later stands alone on a line passes too.
  */
 export const holdsHeredoc = (
   source: string,
