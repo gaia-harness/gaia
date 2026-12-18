@@ -27709,7 +27709,9 @@ var recordLeftoverSchema = external_exports.strictObject({
   class: external_exports.string(),
   line: external_exports.number().int(),
   path: external_exports.string(),
-  summary: external_exports.string()
+  summary: external_exports.string(),
+  /** The test a test-value row is about, so a rerun can check it still stands. */
+  test: external_exports.strictObject({ fullName: external_exports.string(), signal: external_exports.string() }).optional()
 });
 var sha = external_exports.string().regex(/^[0-9a-f]{40}$/);
 var auditRecordSchema = external_exports.strictObject({
@@ -27774,11 +27776,12 @@ var auditRecordSchema = external_exports.strictObject({
 });
 var recordDirectory = (mainRoot) => path9.join(mainRoot, ".gaia/local/protected/audit");
 var recordedLeftovers = (leftovers) => {
-  const own2 = leftovers.filter((leftover) => leftover.severity === void 0).map(({ class: leftoverClass, line, path: file2, summary }) => ({
+  const own2 = leftovers.filter((leftover) => leftover.severity === void 0).map(({ class: leftoverClass, line, path: file2, summary, test }) => ({
     class: leftoverClass,
     line,
     path: file2,
-    summary
+    summary,
+    ...test === void 0 ? {} : { test }
   }));
   return own2.length === 0 ? {} : { leftovers: own2 };
 };
@@ -30400,7 +30403,7 @@ var toRecordFinding = ({
   unsettled
 }) => {
   const fixerNotes = notes.filter(isFixerNote);
-  const recordedLine = question === void 0 && outcome === "recorded" ? unsettledQuestion({ challenger, notes, unsettled }) : void 0;
+  const recordedLine2 = question === void 0 && outcome === "recorded" ? unsettledQuestion({ challenger, notes, unsettled }) : void 0;
   return {
     category,
     ...isChallenged !== true && isCarriedChallenged !== true ? {} : { challenged: true },
@@ -30416,7 +30419,7 @@ var toRecordFinding = ({
     severity,
     ...isSibling === true || source === "sibling" ? { sibling: true } : {},
     summary,
-    ...recordedLine === void 0 ? {} : { unsettled: recordedLine }
+    ...recordedLine2 === void 0 ? {} : { unsettled: recordedLine2 }
   };
 };
 var isRecheckable = (finding) => !finding.isSecurity && (finding.outcome === "open" || finding.outcome === "fixed");
@@ -32052,12 +32055,16 @@ var readRecords = (context, names) => {
   }
   return { records, unreadable: unreadable2 };
 };
+var newestFirst = (records) => records.toSorted(
+  (first, second) => second.written_at.localeCompare(first.written_at)
+);
+var newestRecord = (context) => newestFirst(readRecords(context, listRecords(context) ?? []).records)[0];
 var findSeed = (context, { driver, records }) => {
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
-  return records.filter(
-    (record2) => record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && record2.reviewed === true && record2.reviewed_head !== void 0 && record2.findings !== void 0
-  ).toSorted(
-    (first, second) => second.written_at.localeCompare(first.written_at)
+  return newestFirst(
+    records.filter(
+      (record2) => record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && record2.reviewed === true && record2.reviewed_head !== void 0 && record2.findings !== void 0
+    )
   ).find(
     (record2) => isAncestor(context, record2.head) && isAncestor(context, record2.reviewed_head ?? record2.head)
   );
@@ -36626,7 +36633,7 @@ var DRIVER_PROSE_PREFIX = "prose on a driver hunk";
 var DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
-var QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"]*)"(?![\p{L}\p{N}])/gu;
+var QUOTED_SPAN = /(?<![\p{L}\p{N}])"(?![\s)\]},;:!?]|\.(?:\s|$))([^"]*)(?<![\s([{])"(?![\p{L}\p{N}])/gu;
 var leadOf = (problem) => problem.slice(
   0,
   firstSentence(
@@ -36949,49 +36956,133 @@ import path54 from "node:path";
 import path53 from "node:path";
 var WORTHINESS_CLASS_PREFIX = "worthiness/";
 var RECORDED_CLASS = `${WORTHINESS_CLASS_PREFIX}residual`;
+var runWorthinessStep = ({ effects, machineryRoot }, verb, args) => effects.run("bash", [
+  path53.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
+  verb,
+  ...args
+]);
+var pruneRecordedTests = (context) => {
+  const { exitCode } = runWorthinessStep(context, "prune", [
+    "--root",
+    context.root,
+    "--run-folder",
+    context.runFolder
+  ]);
+  if (exitCode !== 0) {
+    appendEvent(context.effects, context.auditFolder, {
+      exitCode,
+      kind: "worthiness-prune-failed"
+    });
+  }
+  return exitCode === 0;
+};
 var isWorthinessRow = (entry) => entry.class.startsWith(WORTHINESS_CLASS_PREFIX);
-var isSamePlace = (entry, row) => entry.path === row.path && entry.line === row.line;
+var isTestRow = (entry) => isWorthinessRow(entry) && entry.test !== void 0;
+var isUnnamedRow = (entry) => isWorthinessRow(entry) && entry.test === void 0;
+var testKey = (file2, fullName, signal) => JSON.stringify([file2, fullName, signal]);
+var keyOf = (entry) => testKey(entry.path, entry.test.fullName, entry.test.signal);
+var rowKey = (row) => testKey(row.path, row.fullName, row.signal);
 var parseRow = (line) => {
   const row = parseJson(line);
-  return isRecord(row) && row.source === "worthiness" && typeof row.path === "string" && row.path !== "" && Number.isInteger(row.line) && row.line > 0 && typeof row.fullName === "string" && typeof row.reason === "string" ? {
+  return isRecord(row) && row.source === "worthiness" && typeof row.path === "string" && row.path !== "" && Number.isInteger(row.line) && row.line > 0 && typeof row.fullName === "string" && typeof row.reason === "string" && typeof row.signal === "string" ? {
     fullName: row.fullName,
     line: row.line,
     path: row.path,
-    reason: row.reason
+    reason: row.reason,
+    signal: row.signal
   } : void 0;
 };
-var recoverRecordedTests = (context) => {
-  const text = context.effects.readFile(
-    path53.join(context.runFolder, "recorded-residuals.jsonl")
+var parseRows = (text) => lines(text).flatMap((line) => parseRow(line) ?? []);
+var recordedLine = ({ line, path: file2, summary, test }) => JSON.stringify({
+  file: file2,
+  finding_class: "holistic/unclassified",
+  fullName: test.fullName,
+  line,
+  member: "worthiness-evaluator",
+  path: file2,
+  reason: summary.slice(`${test.fullName}: `.length),
+  signal: test.signal,
+  source: "worthiness"
+});
+var missingFrom = (recorded, held) => {
+  const unmatched = recorded.map(rowKey);
+  return held.filter((entry) => {
+    const index = unmatched.indexOf(keyOf(entry));
+    if (index === -1) return true;
+    unmatched.splice(index, 1);
+    return false;
+  });
+};
+var seedTestRows = (context) => {
+  const rows = (newestRecord(context)?.leftovers ?? []).filter(isWorthinessRow);
+  if (rows.length > 0) context.state.earlierLeftovers = rows;
+};
+var carryLeftovers = (state, leftovers) => {
+  const seeded = state.earlierLeftovers ?? [];
+  state.earlierLeftovers = [
+    ...seeded,
+    ...leftovers.filter(
+      (entry) => seeded.length === 0 || !isWorthinessRow(entry)
+    )
+  ];
+};
+var isJudgedAgain = ({ judgedTests = [] }, row) => {
+  const named = judgedTests.filter(
+    ({ file: file2, fullName }) => file2 === row.path && fullName === row.fullName
   );
-  if (text === void 0) return;
-  const { state } = context;
-  const plan = state.tier?.tier === "full" ? void 0 : state.tier;
-  const carried = [
-    ...state.earlierLeftovers ?? [],
-    ...plan?.leftovers ?? []
-  ].filter(isWorthinessRow);
-  if (state.earlierLeftovers !== void 0) {
-    state.earlierLeftovers = state.earlierLeftovers.filter(
-      (entry) => !isWorthinessRow(entry)
+  return named.length > 0 && named.every(({ signal }) => signal !== row.signal);
+};
+var isAbout = (entry, row) => entry.path === row.path && entry.summary.startsWith(`${row.fullName}: `);
+var asLeftover = (row, held) => {
+  const key = rowKey(row);
+  const named = held.find((entry) => isTestRow(entry) && keyOf(entry) === key) ?? held.find((entry) => isUnnamedRow(entry) && isAbout(entry, row));
+  return {
+    class: named?.class ?? RECORDED_CLASS,
+    line: row.line,
+    path: row.path,
+    summary: `${row.fullName}: ${row.reason}`,
+    test: { fullName: row.fullName, signal: row.signal }
+  };
+};
+var refreshTestRows = (context) => {
+  const { effects, runFolder, state } = context;
+  const file2 = path53.join(runFolder, "recorded-residuals.jsonl");
+  const before = effects.readFile(file2);
+  const earlier = state.earlierLeftovers ?? [];
+  const held = [...state.leftovers, ...earlier].filter(isWorthinessRow);
+  if (before === void 0 && held.length === 0) return;
+  const recorded = parseRows(before ?? "");
+  const own2 = state.leftovers.filter(isTestRow);
+  const ownKeys = new Set(own2.map(keyOf));
+  const missing = [
+    ...missingFrom(recorded, own2),
+    ...missingFrom(recorded, earlier.filter(isTestRow)).filter(
+      (entry) => !ownKeys.has(keyOf(entry))
+    )
+  ];
+  if (missing.length > 0) {
+    const isLineOpen = (before ?? "") !== "" && !before?.endsWith("\n");
+    effects.mkdir(runFolder);
+    effects.appendFile(
+      file2,
+      // A write cut short can leave the last line without its newline.
+      `${isLineOpen ? "\n" : ""}${missing.map(recordedLine).join("\n")}
+`
     );
   }
-  const rows = lines(text).flatMap((line) => parseRow(line) ?? []);
-  const unlisted = rows.filter(
-    (row) => !state.leftovers.some(
-      (entry) => isWorthinessRow(entry) && isSamePlace(entry, row)
-    )
+  const isPruned = pruneRecordedTests(context);
+  const after = effects.readFile(file2);
+  if (after === void 0) return;
+  const rows = parseRows(after).filter(
+    (row) => isPruned || !isJudgedAgain(state, row)
   );
-  for (const row of unlisted) {
-    const earlier = carried.find((entry) => isSamePlace(entry, row));
-    state.leftovers.push(
-      earlier ?? {
-        class: RECORDED_CLASS,
-        line: row.line,
-        path: row.path,
-        summary: `${row.fullName}: ${row.reason}`
-      }
-    );
+  const isKeptAside = (entry) => !isWorthinessRow(entry) || isUnnamedRow(entry) && !rows.some((row) => isAbout(entry, row));
+  state.leftovers = [
+    ...state.leftovers.filter(isKeptAside),
+    ...rows.map((row) => asLeftover(row, held))
+  ];
+  if (state.earlierLeftovers !== void 0) {
+    state.earlierLeftovers = earlier.filter(isKeptAside);
   }
 };
 
@@ -37010,10 +37101,8 @@ var parseRoutes = (text) => {
     return void 0;
   }
 };
-var stepScript = (context) => path54.join(context.machineryRoot, ".gaia/scripts/worthiness-step.sh");
-var runStep = (context, verb, args) => context.effects.run("bash", [stepScript(context), verb, ...args]);
 var routeOnce = (context) => {
-  const routed = runStep(context, "route", [
+  const routed = runWorthinessStep(context, "route", [
     "--root",
     context.root,
     "--run-folder",
@@ -37054,7 +37143,7 @@ var evaluate = async (context, elements) => {
   if (snapshotTree(context.effects, context.root, "no") !== before) {
     throw new AuditStop("parked", "the worthiness evaluator changed the tree");
   }
-  const recorded = runStep(context, "record", [
+  const recorded = runWorthinessStep(context, "record", [
     "--root",
     context.root,
     "--verdicts",
@@ -37077,7 +37166,7 @@ var evaluate = async (context, elements) => {
 var settleAsLeftover = (context, element2) => {
   const reason = element2.artifact ?? element2.route;
   const firstLine = element2.firstLine > 0 ? element2.firstLine : 1;
-  runStep(context, "settle", [
+  runWorthinessStep(context, "settle", [
     "--run-folder",
     context.runFolder,
     "--file",
@@ -37097,7 +37186,8 @@ var settleAsLeftover = (context, element2) => {
     class: `worthiness/${element2.route}`,
     line: firstLine,
     path: element2.file,
-    summary: `${element2.fullName}: ${reason}`
+    summary: `${element2.fullName}: ${reason}`,
+    test: { fullName: element2.fullName, signal: element2.signal }
   });
 };
 var judgeTests = async (context) => {
@@ -37108,6 +37198,11 @@ var judgeTests = async (context) => {
     elements = routeOnce(context);
     if (elements === void 0) return;
   }
+  context.state.judgedTests = elements.map(({ file: file2, fullName, signal }) => ({
+    file: file2,
+    fullName,
+    signal
+  }));
   const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
   const unjudged2 = elements.filter(({ route }) => route === "evaluate").length;
   for (const element2 of pending) settleAsLeftover(context, element2);
@@ -37123,20 +37218,8 @@ var judgeTests = async (context) => {
   });
 };
 var runWorthiness = async (context) => {
-  const pruned = runStep(context, "prune", [
-    "--root",
-    context.root,
-    "--run-folder",
-    context.runFolder
-  ]);
+  pruneRecordedTests(context);
   await judgeTests(context);
-  if (pruned.exitCode === 0) recoverRecordedTests(context);
-  else {
-    logEvent(context, {
-      exitCode: pruned.exitCode,
-      kind: "worthiness-prune-failed"
-    });
-  }
 };
 
 // src/audit/flow-steps.ts
@@ -37760,7 +37843,7 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
     ...parkedIds(context),
     ...(state.everyAccept ?? []).map(({ finding }) => finding.id)
   ];
-  state.earlierLeftovers = parkedLeftovers(context);
+  carryLeftovers(state, parkedLeftovers(context));
   try {
     await prReviewPath(flow, carried);
     await finishFlow(flow);
@@ -38524,8 +38607,7 @@ var runProseTier = async (context, steps = flowSteps) => {
   context.state.route = "default";
   context.state.routeReason = plan.reason;
   logEvent(context, { kind: "route", route: "default" });
-  context.state.earlierLeftovers = plan.leftovers;
-  recoverRecordedTests(context);
+  carryLeftovers(context.state, plan.leftovers ?? []);
   await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
   await proseCheck(flow, "prose", plan.ancestor);
   context.state.reviewedHead = context.preAuditHead;
@@ -39201,7 +39283,7 @@ var unfixedOutcomes = /* @__PURE__ */ new Set([
   "recorded",
   "scope-exceeded"
 ]);
-var isAcceptedResidual = (summary, finding) => summary.leftovers.some(
+var isListedResidual = (summary, finding) => summary.leftovers.some(
   (leftover) => leftover.class === `audit-${finding.outcome}` && `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary
 );
 var isBlocking = (finding, stopping) => stopping.has(finding.id) || finding.challenger === "requirement-conflict" && finding.outcome === "open" && isCriticalOrMajor(finding);
@@ -39210,7 +39292,7 @@ var unfixedSection = (summary, quoted2) => {
   const quotedIds = new Set(quoted2.map(({ id }) => id));
   const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   const rows = summary.findings.filter(
-    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !quotedIds.has(finding.id) && !hasQuestionRow(finding, stopping) && !isAcceptedResidual(summary, finding)
+    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !quotedIds.has(finding.id) && !hasQuestionRow(finding, stopping) && !isListedResidual(summary, finding)
   ).flatMap(
     (finding) => findingRow(
       finding,
@@ -40660,6 +40742,12 @@ var auditInRoot = async (effects, {
       mainRoot: options.mainRoot,
       root: options.root
     });
+    seedTestRows({
+      effects,
+      mainRoot: options.mainRoot,
+      pr: options.pr,
+      state: session.state
+    });
     await runUntilSignal(session, flow);
   } catch (error62) {
     stop2 = stopFor(error62);
@@ -40671,6 +40759,14 @@ var auditInRoot = async (effects, {
   }
   removeChildSettings(effects, preflight.auditFolder);
   await progress.stop();
+  refreshTestRows({
+    auditFolder: preflight.auditFolder,
+    effects,
+    machineryRoot: preflight.machineryRoot,
+    root: options.root,
+    runFolder: preflight.runFolder,
+    state: session.state
+  });
   const head = effects.run("git", ["-C", options.root, "rev-parse", "HEAD"]).stdout.trim();
   const publicText = publicRunText(
     session.state.rulings,
@@ -41108,7 +41204,7 @@ var RISE_RATIO_NUM = 5;
 var RISE_RATIO_DEN = 4;
 var RISE_MIN_PR_DELTA = 3;
 var MIN_TRUSTED_AUDITED_PRS = 20;
-var TALLY_SCHEMA_VERSION = 6;
+var TALLY_SCHEMA_VERSION = 7;
 var isMaterialRise = ({
   baseAuditedPrCount,
   baseCount,
@@ -53326,14 +53422,14 @@ var emptyAttributionCache = () => ({
   high_water_merged_at: null,
   prs: {},
   resolutions: {},
-  schema: "v6"
+  schema: "v7"
 });
 var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isValidResidueKey = (value) => isRecord3(value) && typeof value.class === "string" && typeof value.line === "number" && typeof value.path === "string";
 var isValidAttributedEntry = (value) => isRecord3(value) && typeof value.disposition === "string" && typeof value.failure_mode === "string" && typeof value.raw_key === "string" && isValidResidueKey(value.key);
 var isValidResolution = (value) => isRecord3(value) && typeof value.resolution === "string" && typeof value.resolved_line_text === "string";
 var isValidPrEntry = (value) => isRecord3(value) && typeof value.headRefOid === "string" && typeof value.mergedAt === "string" && isRecord3(value.attribution) && Array.isArray(value.attribution.entries) && value.attribution.entries.every(isValidAttributedEntry) && Array.isArray(value.attribution.keyless) && Array.isArray(value.attribution.malformed) && value.attribution.malformed.every(isRecord3);
-var isValidCache = (value) => isRecord3(value) && value.schema === "v6" && (value.high_water_merged_at === null || typeof value.high_water_merged_at === "string") && isRecord3(value.prs) && isRecord3(value.resolutions) && Object.values(value.prs).every(isValidPrEntry) && Object.values(value.resolutions).every(isValidResolution);
+var isValidCache = (value) => isRecord3(value) && value.schema === "v7" && (value.high_water_merged_at === null || typeof value.high_water_merged_at === "string") && isRecord3(value.prs) && isRecord3(value.resolutions) && Object.values(value.prs).every(isValidPrEntry) && Object.values(value.resolutions).every(isValidResolution);
 var attributionCachePath = (repoRoot) => path130.join(repoRoot, ...CACHE_DIR_SEGMENTS, ATTRIBUTION_CACHE_FILE);
 var readAttributionCache = (repoRoot) => {
   try {
@@ -59131,10 +59227,10 @@ var baseAdvisory = (key, packageName2, severity) => ({
   severity,
   vulnerableRange: null
 });
-var groupBy = (records, keyOf2) => {
+var groupBy = (records, keyOf3) => {
   const groups = /* @__PURE__ */ new Map();
   for (const record2 of records) {
-    const key = keyOf2(record2);
+    const key = keyOf3(record2);
     const list = groups.get(key);
     if (list === void 0) groups.set(key, [record2]);
     else list.push(record2);
@@ -62350,7 +62446,7 @@ var readDecisions = (root) => {
     return void 0;
   }
 };
-var keyOf = (entry) => typeof entry.key === "string" ? entry.key : "";
+var keyOf2 = (entry) => typeof entry.key === "string" ? entry.key : "";
 var rekeyDecisions = (root) => {
   const log = readDecisions(root);
   const lines2 = [];
@@ -62366,7 +62462,7 @@ var rekeyDecisions = (root) => {
   }
   if (lines2.length === 0) return lines2;
   log.decisions.sort(
-    (left, right) => compareCodeUnits(String(left.path), String(right.path)) || compareCodeUnits(keyOf(left), keyOf(right))
+    (left, right) => compareCodeUnits(String(left.path), String(right.path)) || compareCodeUnits(keyOf2(left), keyOf2(right))
   );
   atomicWriteFileSync(
     path164.join(root, DECISIONS_FILE),

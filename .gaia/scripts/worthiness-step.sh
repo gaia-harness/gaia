@@ -19,9 +19,14 @@
 # A residual settled with `settle --as residual` names no criterion, so it
 # records a leftover (the audit driver's); every deferral the step itself makes
 # goes through `defer`, which requires one. defer records a residual whose
-# reason opens `criterion <n>: `, and gives that reason, with the deferred
-# test's name and signal, to an existing row for the same site that names no
-# criterion.
+# reason opens `criterion <n>: `, and gives that reason to the test's existing
+# row when that row names no criterion.
+#
+# A recorded row belongs to the test its path and name identify; its line and
+# signal tell apart two tests in one file that share a name. A test judged again
+# at a new signal replaces the row at its line, reason included. prune drops a
+# row only when its test is gone or rewritten, moves each row it keeps to its
+# test's current line, and keeps every row of a file it cannot read signals for.
 #
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
@@ -251,21 +256,19 @@ cmd_settle() {
       '{file: $f, fullName: $n, signal: $s, settlement: $k, decidedAt: $t}' >>"$settlements" || die_input "cannot append to $settlements"
   fi
   [ "$kind" = residual ] || return 0
-  # One row per key: finding_class, path and line, as the renderer dedups.
-  if [ -f "$residuals" ] && jq -e -s --arg p "$file" --argjson l "$first_line" \
-    'any(.[]; .finding_class == "holistic/unclassified" and .path == $p and .line == $l)' "$residuals" >/dev/null 2>&1; then
-    [ "$verb" = defer ] || return 0
+  # shellcheck disable=SC2016
+  local own_row='def own_row: .finding_class == "holistic/unclassified" and .path == $p and .line == $l and (.fullName // $n) == $n;'
+  if [ -f "$residuals" ] && jq -e -s --arg p "$file" --arg n "$name" --argjson l "$first_line" \
+    "$own_row"' any(.[]; own_row)' "$residuals" >/dev/null 2>&1; then
     local rewritten_file
     [ -n "$scratch_directory" ] || scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/worthiness-step-XXXXXX")" || die_input 'cannot create a scratch directory'
     rewritten_file="$scratch_directory/recorded-residuals.jsonl"
-    # The row always takes the deferred test's name and signal, or prune would
-    # drop it as stale while the settlement at the new signal stands; only a
-    # row that names no criterion takes the new reason.
-    jq -c --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" \
-      'if .finding_class == "holistic/unclassified" and .path == $p and .line == $l
-       then (if (.reason // "") | test("^criterion [1-5]: ") then . else .reason = $r end)
-         | .file = $p | .fullName = $n | .signal = $s
-       else . end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
+    # At the signal the row already holds, only a deferral's criterion replaces
+    # a reason that names none.
+    jq -c --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" --arg verb "$verb" \
+      "$own_row"' if own_row | not then .
+       elif .signal == $s and ($verb == "settle" or ((.reason // "") | test("^criterion [1-5]: "))) then .
+       else .reason = $r | .file = $p | .fullName = $n | .signal = $s end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
     cat "$rewritten_file" >"$residuals" || die_input "cannot rewrite $residuals"
     return 0
   fi
@@ -300,8 +303,30 @@ cmd_finding() {
     + (if $audience == "" then {} else {audience: $audience} end)' "$entry"
 }
 
+# One recorded line per input line. $current holds {file, tests} for each file
+# whose tests are known. When fewer tests than rows share a name and signal, the
+# rows recorded last are the ones kept.
+# shellcheck disable=SC2016
+PRUNE_JQ='
+def tests_of($file): first($current[] | select(.file == $file) | .tests) // null;
+[inputs | select(length > 0) | {raw: ., row: (fromjson? // null)}
+  | .is_test = ((.row | type) == "object" and .row.source == "worthiness")] | to_entries
+| . as $entries
+| (map(select(.value.is_test)) | group_by(.value.row | [.file, .fullName, .signal])
+  | map(. as $rows | $rows[0].value.row as $test | tests_of($test.file) as $tests
+    | if $tests == null then map({key: (.key | tostring), value: .value.row.line})
+      else ([$tests[] | select(.fullName == $test.fullName and .signal == $test.signal) | .line] | sort) as $lines
+        | (if length > ($lines | length) then .[length - ($lines | length):] else . end | sort_by(.value.row.line)) as $kept
+        | [range($kept | length) | {key: ($kept[.].key | tostring), value: $lines[.]}] end)
+  | add // [] | from_entries) as $line_of
+| $entries[] | (.key | tostring) as $key
+| if .value.is_test | not then .value.raw
+  elif $line_of | has($key) then .value.row | .line = $line_of[$key] | tojson
+  else empty end
+'
+
 cmd_prune() {
-  local root='' run_folder='' residuals kept_file current_file file
+  local root='' run_folder='' residuals kept_file current_file signals_file file can_extract=yes
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --root) require_value "$1" "$#"; root="$(absolute "$2")"; shift 2 ;;
@@ -315,17 +340,25 @@ cmd_prune() {
   load_libraries
   cd "$root" || die_input "cannot enter $root"
   current_file="$scratch_directory/current"
+  signals_file="$scratch_directory/signals"
   : >"$current_file"
+  # test_signals_signals exits 0 with no output without either, which would read
+  # as a file that holds no test.
+  command -v node >/dev/null 2>&1 && [ -f "$(test_signals_signal_script)" ] || can_extract=no
   while IFS= read -r file; do
-    [ -n "$file" ] && [ -f "$root/$file" ] || continue
-    test_signals_signals "$file" 2>/dev/null | jq -c --arg f "$file" 'select(.signal != null) | {file: $f, fullName, signal}' >>"$current_file" 2>/dev/null || true
+    [ -n "$file" ] || continue
+    if [ ! -e "$root/$file" ]; then
+      : >"$signals_file"
+    elif [ "$can_extract" = no ] || ! test_signals_signals "$file" >"$signals_file" 2>/dev/null; then
+      continue
+    fi
+    jq -s -c --arg f "$file" '{file: $f, tests: map(select(.signal != null) | {fullName, signal, line: .firstLine})}' "$signals_file" >>"$current_file" ||
+      die_input "cannot read the signals of $file"
   done <<EOF
-$(jq -r 'select(.source == "worthiness") | .file // empty' "$residuals" 2>/dev/null | sort -u)
+$(jq -R -r 'fromjson? | select(type == "object" and .source == "worthiness") | .file // empty' "$residuals" | sort -u)
 EOF
   kept_file="$scratch_directory/kept"
-  jq -c --slurpfile current "$current_file" '
-    . as $row | select($row.source != "worthiness"
-      or any($current[]; .file == $row.file and .fullName == $row.fullName and .signal == $row.signal))' "$residuals" >"$kept_file" || die_input 'cannot prune the recorded residuals'
+  jq -n -R -r --slurpfile current "$current_file" "$PRUNE_JQ" "$residuals" >"$kept_file" || die_input 'cannot prune the recorded residuals'
   cat "$kept_file" >"$residuals" || die_input "cannot rewrite $residuals"
 }
 

@@ -51,6 +51,8 @@ export type LeftoverEntry = {
   summary: string;
   /** Why it is still in the code; an entry no review raised needs another run. */
   tag?: ReasonTag;
+  /** The test a test-value row is about: with `path`, what identifies the row. */
+  test?: {fullName: string; signal: string};
 };
 
 export type PrComment = {
@@ -145,10 +147,11 @@ const DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
 
-// A double quote opens a quoted span only when no letter or digit precedes
-// it, and closes one only when none follows it, so an inch mark (`5"`) or a
-// quote straight after a word opens none.
-const QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"]*)"(?![\p{L}\p{N}])/gu;
+// A double quote opens a quoted span only when no letter or digit precedes it
+// and text follows it, and closes one only the other way round. So an inch mark
+// (`5"`), a bare mark or a bracketed one (`("). `) opens none.
+const QUOTED_SPAN =
+  /(?<![\p{L}\p{N}])"(?![\s)\]},;:!?]|\.(?:\s|$))([^"]*)(?<![\s([{])"(?![\p{L}\p{N}])/gu;
 
 // The first sentence of `problem`, never broken inside a double-quoted span. A
 // quote inside a code span opens none.

@@ -64,7 +64,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v6"',
+            '"schema":"v7"',
             '"schema":"v2"'
           )
         );
@@ -77,7 +77,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v6"',
+            '"schema":"v7"',
             '"schema":"v3"'
           )
         );
@@ -94,7 +94,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v6"',
+            '"schema":"v7"',
             '"schema":"v4"'
           )
         );
@@ -111,7 +111,7 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v6"',
+            '"schema":"v7"',
             '"schema":"v5"'
           )
         );

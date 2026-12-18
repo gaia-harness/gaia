@@ -50,7 +50,7 @@ export const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
 
 // A clean run republished as parked has already settled its findings into
 // residuals, which the comment lists below.
-const isAcceptedResidual = (summary: AuditSummary, finding: Finding): boolean =>
+const isListedResidual = (summary: AuditSummary, finding: Finding): boolean =>
   summary.leftovers.some(
     (leftover) =>
       leftover.class === `audit-${finding.outcome}` &&
@@ -95,7 +95,7 @@ export const unfixedSection = (
         unfixedOutcomes.has(finding.outcome) &&
         !quotedIds.has(finding.id) &&
         !hasQuestionRow(finding, stopping) &&
-        !isAcceptedResidual(summary, finding)
+        !isListedResidual(summary, finding)
     )
     .flatMap((finding) =>
       findingRow(

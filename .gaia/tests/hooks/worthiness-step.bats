@@ -413,7 +413,7 @@ reset_verdict_state() {
   [ "$(jq -r '.settlement' "$RUN_FOLDER/worthiness-settlements.jsonl")" = residual ]
 }
 
-@test "a deferral gives its criterion and its test's signal to an existing row for the same site that names none, and keeps the reason of a row that names one while taking the new signal" {
+@test "a deferral gives its criterion and its test's signal to an existing row for the same site that names none, keeps the reason of a row that names one at the same signal, and replaces it at a new one" {
   commit_widget_edits
   seed "$WIDGET" "first" fix
   local signal
@@ -432,8 +432,27 @@ reset_verdict_state() {
     --first-line 3 --reason later --criterion 5
   [ "$status" -eq 0 ]
   [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 1 ]
-  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 2: accepted" ]
+  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 5: later" ]
   [ "$(jq -r '.signal' "$RUN_FOLDER/recorded-residuals.jsonl")" = later-signal ]
+
+  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal later-signal \
+    --first-line 3 --reason again --criterion 1
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 5: later" ]
+}
+
+@test "a test recorded at another test's line takes its own row, whichever verb records it" {
+  local verb
+  for verb in 'settle --as residual' 'defer --criterion 2'; do
+    rm -f "$RUN_FOLDER/recorded-residuals.jsonl"
+    settle "$WIDGET" first residual first-signal
+    # shellcheck disable=SC2086 # the verb carries its own flag
+    run bash "$STEP" $verb --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name second --signal second-signal \
+      --first-line 3 --reason other
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.fullName + " " + .signal' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "first first-signal second second-signal " ] ||
+      { echo "row $verb" >&2; return 1; }
+  done
 }
 
 @test "the refused-authored arm fixes on the branch and defers under a named criterion" {
@@ -541,6 +560,76 @@ reset_verdict_state() {
   [ "$status" -eq 0 ]
   [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 2 ]
   [ "$(jq -r '.fullName // .source' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "second filing-replay " ]
+}
+
+# record_row <fullName> <signal> <line>: one recorded row for the widget file.
+record_row() {
+  jq -nc --arg f "$WIDGET" --arg n "$1" --arg s "$2" --argjson l "$3" \
+    '{source: "worthiness", member: "worthiness-evaluator", finding_class: "holistic/unclassified", path: $f, line: $l, reason: "r", file: $f, fullName: $n, signal: $s}' \
+    >>"$RUN_FOLDER/recorded-residuals.jsonl"
+}
+
+@test "prune keeps every row of a file whose signals cannot be read: no node, no extractor, a file that does not parse" {
+  commit_widget_edits
+  record_row first sha256:any 3
+  local before case_name tool bin="$BATS_TEST_TMPDIR/no-node"
+  before="$(cat "$RUN_FOLDER/recorded-residuals.jsonl")"
+  mkdir -p "$bin"
+  for tool in bash sh cat dirname git jq mktemp rm sed sort head tr grep awk uname; do
+    ln -sf "$(command -v "$tool")" "$bin/$tool"
+  done
+
+  PATH="$bin" run "$bin/bash" "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ] || { echo "row no node: status $status $output" >&2; return 1; }
+  [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = "$before" ] || { echo "row no node" >&2; return 1; }
+
+  rm "$REPO/.gaia/scripts/test-signals"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = "$before" ] || { echo "row no extractor" >&2; return 1; }
+  ln -sfn "$HOME_ROOT/.gaia/scripts/test-signals" "$REPO/.gaia/scripts/test-signals"
+
+  printf 'test("first", () => {\n' >"$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = "$before" ] || { echo "row parse error" >&2; return 1; }
+}
+
+@test "prune drops the rows of a deleted file and of a file left with no test, and keeps a line it cannot read" {
+  printf 'not json\n' >"$RUN_FOLDER/recorded-residuals.jsonl"
+  record_row first "$(signal_of "$WIDGET" first)" 3
+  cp "$RUN_FOLDER/recorded-residuals.jsonl" "$BATS_TEST_TMPDIR/rows"
+  printf 'export {};\n' >"$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = 'not json' ]
+
+  cp "$BATS_TEST_TMPDIR/rows" "$RUN_FOLDER/recorded-residuals.jsonl"
+  rm "$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = 'not json' ]
+}
+
+@test "prune moves a row to its test's current line, and keeps one row per test two same-named tests share" {
+  local twin
+  record_row second "$(signal_of "$WIDGET" second)" 9
+  { printf '\n\n'; widget_source; } >"$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.line' "$RUN_FOLDER/recorded-residuals.jsonl")" = 11 ]
+
+  printf "test('twin', () => {});\ntest('twin', () => {});\n" >"$REPO/$WIDGET"
+  twin="$(signal_of "$WIDGET" twin | head -n 1)"
+  rm "$RUN_FOLDER/recorded-residuals.jsonl"
+  record_row twin "$twin" 5
+  record_row twin "$twin" 6
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.line' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "1 2 " ]
+
+  printf "test('twin', () => {});\n" >"$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$(jq -r '.line' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "1 " ]
 }
 
 ROUTE_TEST="apps/web/app/route-tests/orders/tests/refuses-anonymous.test.ts"

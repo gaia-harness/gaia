@@ -8,7 +8,7 @@ import path from 'node:path';
 import {AuditStop, readPrompt, snapshotTree} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import {recoverRecordedTests} from './worthiness-recorded.js';
+import {pruneRecordedTests, runWorthinessStep} from './worthiness-recorded.js';
 
 type RouteElement = {
   artifact: null | string;
@@ -45,18 +45,8 @@ const parseRoutes = (text: string): RouteElement[] | undefined => {
   }
 };
 
-const stepScript = (context: FlowContext): string =>
-  path.join(context.machineryRoot, '.gaia/scripts/worthiness-step.sh');
-
-const runStep = (
-  context: FlowContext,
-  verb: string,
-  args: readonly string[]
-): ReturnType<FlowContext['effects']['run']> =>
-  context.effects.run('bash', [stepScript(context), verb, ...args]);
-
 const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
-  const routed = runStep(context, 'route', [
+  const routed = runWorthinessStep(context, 'route', [
     '--root',
     context.root,
     '--run-folder',
@@ -116,7 +106,7 @@ const evaluate = async (
     throw new AuditStop('parked', 'the worthiness evaluator changed the tree');
   }
 
-  const recorded = runStep(context, 'record', [
+  const recorded = runWorthinessStep(context, 'record', [
     '--root',
     context.root,
     '--verdicts',
@@ -146,7 +136,7 @@ const settleAsLeftover = (
   const reason = element.artifact ?? element.route;
   const firstLine = element.firstLine > 0 ? element.firstLine : 1;
 
-  runStep(context, 'settle', [
+  runWorthinessStep(context, 'settle', [
     '--run-folder',
     context.runFolder,
     '--file',
@@ -167,6 +157,7 @@ const settleAsLeftover = (
     line: firstLine,
     path: element.file,
     summary: `${element.fullName}: ${reason}`,
+    test: {fullName: element.fullName, signal: element.signal},
   });
 };
 
@@ -183,6 +174,12 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
     // say no test needed checking while the evaluated ones went unjudged.
     if (elements === undefined) return;
   }
+
+  context.state.judgedTests = elements.map(({file, fullName, signal}) => ({
+    file,
+    fullName,
+    signal,
+  }));
 
   const pending = elements.filter(({route}) => !QUIET_ROUTES.has(route));
   // Still `evaluate` after the evaluator ran: it gave no verdict for these.
@@ -204,21 +201,8 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
 
 /** Runs the one worthiness pass; a script that cannot answer is recorded, never parked. */
 export const runWorthiness = async (context: FlowContext): Promise<void> => {
-  const pruned = runStep(context, 'prune', [
-    '--root',
-    context.root,
-    '--run-folder',
-    context.runFolder,
-  ]);
-
+  // First, so each row sits at its test's current line before settle writes
+  // beside it; the rows themselves are read back as the run publishes.
+  pruneRecordedTests(context);
   await judgeTests(context);
-
-  // Unpruned, the file can still list a test this run deleted or rewrote.
-  if (pruned.exitCode === 0) recoverRecordedTests(context);
-  else {
-    logEvent(context, {
-      exitCode: pruned.exitCode,
-      kind: 'worthiness-prune-failed',
-    });
-  }
 };

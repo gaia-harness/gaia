@@ -24,6 +24,7 @@ import type {
   RecordVerdict,
 } from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
+import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
 
 export const EXIT = {
   clean: 0,
@@ -184,6 +185,13 @@ export const auditInRoot = async (
       mainRoot: options.mainRoot,
       root: options.root,
     });
+    // Before the first model call, so an interrupted run's record keeps them.
+    seedTestRows({
+      effects,
+      mainRoot: options.mainRoot,
+      pr: options.pr,
+      state: session.state,
+    });
     await runUntilSignal(session, flow);
   } catch (error: unknown) {
     stop = stopFor(error);
@@ -198,6 +206,15 @@ export const auditInRoot = async (
 
   // A pending post landing after the verdict's status would replace it.
   await progress.stop();
+
+  refreshTestRows({
+    auditFolder: preflight.auditFolder,
+    effects,
+    machineryRoot: preflight.machineryRoot,
+    root: options.root,
+    runFolder: preflight.runFolder,
+    state: session.state,
+  });
 
   const head = effects
     .run('git', ['-C', options.root, 'rev-parse', 'HEAD'])

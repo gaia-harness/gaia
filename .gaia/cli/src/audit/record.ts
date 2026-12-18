@@ -76,6 +76,8 @@ const recordLeftoverSchema = z.strictObject({
   line: z.number().int(),
   path: z.string(),
   summary: z.string(),
+  /** The test a test-value row is about, so a rerun can check it still stands. */
+  test: z.strictObject({fullName: z.string(), signal: z.string()}).optional(),
 });
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
@@ -165,11 +167,12 @@ export const recordedLeftovers = (
 ): Pick<AuditRecord, 'leftovers'> => {
   const own = leftovers
     .filter((leftover) => leftover.severity === undefined)
-    .map(({class: leftoverClass, line, path: file, summary}) => ({
+    .map(({class: leftoverClass, line, path: file, summary, test}) => ({
       class: leftoverClass,
       line,
       path: file,
       summary,
+      ...(test === undefined ? {} : {test}),
     }));
 
   return own.length === 0 ? {} : {leftovers: own};

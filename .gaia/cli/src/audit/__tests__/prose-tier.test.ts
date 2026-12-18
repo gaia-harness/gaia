@@ -1,7 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {reportedLeftovers} from '../parked-minors.js';
 import {runProseTier} from '../prose-tier.js';
 import {carriedFindings} from '../record-tier-fields.js';
 import {runFlow} from '../run.js';
@@ -33,13 +32,11 @@ const uncommitted: FixOutcome = {
 
 const harness = ({proseCommits = false}: {proseCommits?: boolean} = {}): {
   context: FlowContext;
-  effects: ReturnType<typeof fakeEffects>;
   log: string[];
   steps: FlowSteps;
 } => {
   const log: string[] = [];
-  const effects = fakeEffects();
-  const context = flowContext(effects, async () => {
+  const context = flowContext(fakeEffects(), async () => {
     throw new Error('no model call');
   });
   let proseChecks = 0;
@@ -83,18 +80,8 @@ const harness = ({proseCommits = false}: {proseCommits?: boolean} = {}): {
     },
   };
 
-  return {context, effects, log, steps};
+  return {context, log, steps};
 };
-
-// A row the worthiness step appends to the run folder's recorded file.
-const recorded = (path: string, line: number): string =>
-  JSON.stringify({
-    fullName: 'does a thing',
-    line,
-    path,
-    reason: 'criterion 2: asserts nothing',
-    source: 'worthiness',
-  });
 
 describe('the prose tier', () => {
   test('runs the final gate, the prose check from the ancestor and CI, and no code review', async () => {
@@ -153,41 +140,6 @@ describe('the prose tier', () => {
       {line: 7, path: 'src/b.ts', summary: 'a recorded nit'},
     ]);
     expect(context.state.findings).toEqual([]);
-  });
-
-  test('lists each test the run folder records, a late pass’s included, keeping a carried row’s class', async () => {
-    const {context, effects, steps} = harness();
-
-    effects.files.set(
-      '/run/recorded-residuals.jsonl',
-      `${recorded('a.test.ts', 5)}\n${recorded('b.test.ts', 9)}\n`
-    );
-    context.state.tier = plan({
-      leftovers: [
-        {
-          class: 'worthiness/fix',
-          line: 5,
-          path: 'a.test.ts',
-          summary: 'does a thing: earlier summary',
-        },
-      ],
-    });
-    await runProseTier(context, steps);
-
-    expect(reportedLeftovers(context.state)).toEqual([
-      {
-        class: 'worthiness/fix',
-        line: 5,
-        path: 'a.test.ts',
-        summary: 'does a thing: earlier summary',
-      },
-      {
-        class: 'worthiness/residual',
-        line: 9,
-        path: 'b.test.ts',
-        summary: 'does a thing: criterion 2: asserts nothing',
-      },
-    ]);
   });
 
   test('keeps a carried finding’s challenge, and an earlier accept still settles it', async () => {

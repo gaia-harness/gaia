@@ -5,6 +5,8 @@ describe('a row lead', () => {
   test.each([
     ['an inch mark', 'The panel is 13" wide. Its "label" is "cut".'],
     ['an unfenced pattern', 'The match /a"b/ misses. The next "one" is fine.'],
+    ['a bare mark', 'A " mark ends it. The next " mark does too.'],
+    ['a bracketed mark', 'It drops the mark ("). The next (") stays.'],
   ])(
     'ends at the first sentence when %s leaves a quote unpaired',
     (_case, summary) => {
@@ -21,6 +23,7 @@ describe('a row lead', () => {
 
   test.each([
     ['after an equals sign', 'Sets title="Save. Continue" on it. Then more.'],
+    ['opening on a dot', 'Reads ".gaia/x. Next" twice. Then more.'],
     ['after a slash', 'Reads a/"b. c"/d twice. Then more.'],
     [
       'before an apostrophe',

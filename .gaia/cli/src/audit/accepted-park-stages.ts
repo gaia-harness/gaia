@@ -11,6 +11,7 @@ import type {Flow} from './run-repair.js';
 import {finishFlow, prReviewPath} from './run.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {carryLeftovers} from './worthiness-recorded.js';
 
 /**
  * The rerun after a person accepted every finding of a park that cut the flow
@@ -38,7 +39,7 @@ export const runStagesAfterAcceptedPark = async (
   ];
 
   // No stage reliably raises the parked run's other leftovers again.
-  state.earlierLeftovers = parkedLeftovers(context);
+  carryLeftovers(state, parkedLeftovers(context));
 
   try {
     await prReviewPath(flow, carried);
