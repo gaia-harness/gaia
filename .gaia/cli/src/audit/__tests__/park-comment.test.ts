@@ -217,6 +217,6 @@ test('a blocking row with an open question says it was not double-checked', () =
   expect(
     renderComment({...parked, findings: [asked], stoppingFindings: [asked]})
   ).toContain(
-    'Unsettled: which wins. · Not double-checked: the check failed twice'
+    'Not double-checked: the check failed twice · Unsettled: which wins.'
   );
 });

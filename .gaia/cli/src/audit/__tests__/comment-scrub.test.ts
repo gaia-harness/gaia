@@ -70,6 +70,25 @@ test.each([
   );
 });
 
+test('a path a lone backtick follows in a title is replaced', () => {
+  const stopping = finding({
+    outcome: 'scope-exceeded',
+    summary: 'Cites .notebook/specs/secret-topic` in prose.',
+  });
+
+  expect(
+    scrubbed(
+      renderComment(
+        summary({
+          findings: [stopping],
+          stoppingFindings: [stopping],
+          verdict: 'parked',
+        })
+      )
+    )
+  ).not.toContain('secret-topic');
+});
+
 test('an id in a linked file name is replaced in the text and kept in the link', () => {
   const stopping = finding({
     file: 'docs/spec-001.md',

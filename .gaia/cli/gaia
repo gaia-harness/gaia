@@ -36511,6 +36511,11 @@ var SEVERITY_DOTS = {
   Minor: "\u{1F535}"
 };
 var oneLine2 = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
+var LOOK_FIELD_LABELS = ["Impact", "Suggested fix"];
+var LOOK_FIELD_SPLIT = new RegExp(
+  String.raw`\*\*(${LOOK_FIELD_LABELS.join("|")}):\*\*`
+);
+var rowText = (text) => oneLine2(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, "g"), "**$1**:");
 var DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
@@ -36571,16 +36576,17 @@ var leftRowLines = (given, links) => {
   const row = { ...given, lines: given.lines.filter((line) => line > 0) };
   const { fix, problem } = splitFix(row.summary);
   const lead = leadOf(problem);
-  const title = oneLine2(lead === "" ? problem : asSentenceEnd(lead));
-  const impact = oneLine2(row.impact ?? "") || oneLine2(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
+  const title = rowText(lead === "" ? problem : asSentenceEnd(lead));
+  const impact = rowText(row.impact ?? "") || rowText(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
   const link = lineLink(links, row);
   const labels = [
     row.number === void 0 ? "" : `Finding ${row.number}`,
     row.label ?? "",
     row.tag ?? "",
-    row.question === void 0 ? "" : `Unsettled: ${asSentenceEnd(oneLine2(row.question))}`,
-    row.note === void 0 ? "" : oneLine2(row.note)
+    row.note === void 0 ? "" : rowText(row.note),
+    // Last, since it may hold the separator and is read to the line's end.
+    row.question === void 0 ? "" : `Unsettled: ${asSentenceEnd(rowText(row.question))}`
   ].filter((label) => label !== "");
   const key = row.key === void 0 ? "" : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
   const hasFile = row.file !== "" && row.file !== "-";
@@ -36588,7 +36594,7 @@ var leftRowLines = (given, links) => {
   const detail = [
     `  **Impact:** ${impact}`,
     "",
-    `  **Suggested fix:** ${fix === void 0 ? NOT_GIVEN_BY_REVIEW : oneLine2(fix)}`,
+    `  **Suggested fix:** ${fix === void 0 ? NOT_GIVEN_BY_REVIEW : rowText(fix)}`,
     "",
     `  ${location2}`
   ];
@@ -36604,8 +36610,6 @@ var leftRowLines = (given, links) => {
     `  ${FOLDED_DETAIL_CLOSE}`
   ] : [head, "", ...detail, ""];
 };
-var LOOK_FIELD_LABELS = ["Impact", "Suggested fix"];
-var LOOK_FIELD_SPLIT = /\*\*(Impact|Suggested fix):\*\*/;
 var withoutLocation2 = (field2) => {
   const trimmed = field2.trim();
   const isFileWithoutLine = trimmed.endsWith(FILE_WITHOUT_LINE);
@@ -36625,18 +36629,20 @@ var withoutEscapes = (text) => text.replaceAll(
   (part2, _fence, escaped) => escaped ?? part2
 );
 var lookTitle = (rest) => {
-  const close = rest.startsWith("[") ? [...rest.matchAll(LINK_TEXT_PART)].find(([part2]) => part2 === "](") : void 0;
-  if (close !== void 0) {
-    const end2 = rest.indexOf(")", close.index);
+  const end = [rest.indexOf("<br>"), rest.indexOf("**Impact:**")].filter((index) => index !== -1).reduce((first, index) => Math.min(first, index), rest.length);
+  const close = rest.startsWith("[") ? [...rest.slice(0, end).matchAll(LINK_TEXT_PART)].find(
+    ({ 0: part2, index }) => part2 === "](" && /^https?:/.test(rest.slice(index + part2.length))
+  ) : void 0;
+  if (close === void 0) {
     return {
-      after: end2 === -1 ? "" : rest.slice(end2 + 1),
-      title: withoutEscapes(rest.slice(1, close.index))
+      after: rest.slice(end),
+      title: withoutEscapes(rest.slice(0, end)).trim()
     };
   }
-  const end = [rest.indexOf("<br>"), rest.indexOf("**Impact:**")].filter((index) => index !== -1).reduce((first, index) => Math.min(first, index), rest.length);
+  const linkEnd = rest.indexOf(")", close.index);
   return {
-    after: rest.slice(end),
-    title: withoutEscapes(rest.slice(0, end)).trim()
+    after: linkEnd === -1 ? "" : rest.slice(linkEnd + 1),
+    title: withoutEscapes(rest.slice(1, close.index))
   };
 };
 var lookRowFailureMode = (flat) => {
@@ -36646,7 +36652,7 @@ var lookRowFailureMode = (flat) => {
     flat.slice(opening.length).replace(ROW_FOLD_OPEN, " ").replace(FOLDED_DETAIL_CLOSE, " ").trim()
   );
   const [labels = "", ...parts] = after.split(LOOK_FIELD_SPLIT);
-  const question = labels.split(/<br>| · /).map((label) => label.trim()).find((label) => label.startsWith("Unsettled: "));
+  const question = /(?:<br>| · )(Unsettled: .*)$/.exec(labels.trim())?.[1];
   const fields = LOOK_FIELD_LABELS.flatMap((label) => {
     const index = parts.indexOf(label);
     const value = index === -1 ? void 0 : parts[index + 1];
@@ -39975,7 +39981,7 @@ var unfixedSections = (summary, { isWithSteps }) => {
   );
   const row = (finding) => {
     const question = unsettledQuestion(finding);
-    const tag = finding.file === PR_BODY_FILE ? void 0 : stopping.has(finding.id) ? blockingTag(finding) : leftStandingTag(
+    const tag = finding.file === PR_BODY_FILE ? void 0 : stopping.has(finding.id) ? blockingTag(finding) : isAcceptedFinding(settlingOf(summary), finding) ? REASON_TAGS.kept : leftStandingTag(
       finding,
       (standing) => standing.isAuthored ?? summary.isAuthored?.(standing) ?? true
     );
@@ -40562,7 +40568,7 @@ var scrubForGitHubChecked = (context, text) => {
   }
   const scan = scanMachineLocal(
     { effects, machineryRoot, root },
-    scrubbed.replaceAll(/\]\(|<br>/g, " $&")
+    scrubbed.replaceAll(/\\([[\\\]`])/g, "$1").replaceAll(/\]\(|<br>/g, " $&")
   );
   const matches = scan.stdout.split("\n").map((line) => /^line \d+: (.+)$/.exec(line)?.[1]).filter((match) => match !== void 0 && match !== "");
   const isAnswered = scan.exitCode === 0 || scan.exitCode === 1 && matches.length > 0;

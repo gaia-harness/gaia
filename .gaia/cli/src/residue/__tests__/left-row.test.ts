@@ -20,6 +20,9 @@ const row = (fields: Partial<LeftRow>): LeftRow => ({
   ...fields,
 });
 
+const readBack = (fields: Partial<LeftRow>): string | undefined =>
+  lookRowFailureMode(flatten(leftRowLines(row(fields))));
+
 describe('a row whose finding names a file but no line', () => {
   test('shows the file, says there is no line to link to, and reads back with its fix whole', () => {
     const lines = leftRowLines(row({}));
@@ -143,6 +146,51 @@ describe('an unlinked title', () => {
       )
     ).toMatch(/^The `< br>` in a row is dropped\. Impact: /);
   });
+});
+
+describe('text that holds the markup a row is read by', () => {
+  test('a question that holds the label separator reads back whole, beside a note', () => {
+    expect(
+      readBack({
+        note: 'Not double-checked',
+        question: 'should it use A · B or C',
+        summary: 'It breaks.',
+        tag: 'Edge case',
+      })
+    ).toMatch(/^It breaks\. Unsettled: should it use A · B or C\. Impact: /);
+  });
+
+  test.each(['**Impact:**', '**Suggested fix:**'])(
+    'a title, impact and fix that quote %s read back whole',
+    (label) => {
+      const shown = label.replace(':**', '**:');
+
+      expect(
+        readBack({
+          impact: `The ${label} field is lost.`,
+          summary: `It drops ${label} here. Fix: add a ${label} field.`,
+        })
+      ).toBe(
+        `It drops ${shown} here. Impact: The ${shown} field is lost. Suggested fix: add a ${shown} field.`
+      );
+    }
+  );
+
+  test.each([undefined, 'Edge case'])(
+    'a plain title that opens with a scrubbed reference is no link, with tag %s',
+    (tag) => {
+      const lines = leftRowLines(
+        row({
+          summary: 'SCRUBBED is cited. Fix: see [the rule](https://x.test/a).',
+          ...(tag === undefined ? {} : {tag}),
+        })
+      ).map((line) => line.replace('SCRUBBED', '[local path]'));
+
+      expect(lookRowFailureMode(flatten(lines))).toBe(
+        '[local path] is cited. Impact: not given by the review. Suggested fix: see [the rule](https://x.test/a).'
+      );
+    }
+  );
 });
 
 describe('what a title links to', () => {

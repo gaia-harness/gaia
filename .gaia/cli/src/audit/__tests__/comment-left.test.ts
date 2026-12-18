@@ -365,7 +365,7 @@ describe('the closing residue step', () => {
     expect(comment).toContain('X can race Y on logout.');
   });
 
-  test('an accepted finding a parked run raised again is listed once, under Unfixed', () => {
+  test('an accepted finding a parked run raised again is listed once, under Also unfixed, as kept', () => {
     const comment = renderComment(
       summary({
         accepted: [accept],
@@ -383,7 +383,9 @@ describe('the closing residue step', () => {
     );
 
     expect(comment.split('· X races Y.')).toHaveLength(2);
-    expect(comment).not.toContain('Kept by decision');
+    expect(comment.split('### Also unfixed', 2)[1]).toContain(
+      'X races Y.<br>Kept by decision'
+    );
   });
 
   test('a rerun that read the accept as a ruling and did not raise it again still lists it', () => {

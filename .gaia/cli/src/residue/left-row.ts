@@ -72,6 +72,18 @@ type Severity = keyof typeof SEVERITY_DOTS;
 export const oneLine = (text: string): string =>
   defuseMarkup(text.replaceAll(/\s+/g, ' ')).trim();
 
+const LOOK_FIELD_LABELS = ['Impact', 'Suggested fix'] as const;
+
+// The label each field opens with, which ends the one before it.
+const LOOK_FIELD_SPLIT = new RegExp(
+  String.raw`\*\*(${LOOK_FIELD_LABELS.join('|')}):\*\*`
+);
+
+// Model-written text of a row: a field label it quotes is respelled, since the
+// reader would end a field there.
+const rowText = (text: string): string =>
+  oneLine(text).replaceAll(new RegExp(LOOK_FIELD_SPLIT, 'g'), '**$1**:');
+
 // The text a prose-check summary quotes, which may hold quotes of its own.
 const DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
@@ -221,7 +233,7 @@ const hasLine = (row: LeftRow): boolean =>
 
 /**
  * A row: the dot and severity word, the finding's first sentence linked to its
- * line, then the number, label, reason tag, question and note when given, and
+ * line, then the number, label, reason tag, note and question when given, and
  * the key. Below it the impact, the suggested fix and the location: in plain
  * view for a Critical or Major, folded for a Minor. With no impact given, the
  * summary between its first sentence and its fix stands in.
@@ -231,10 +243,10 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   const row = {...given, lines: given.lines.filter((line) => line > 0)};
   const {fix, problem} = splitFix(row.summary);
   const lead = leadOf(problem);
-  const title = oneLine(lead === '' ? problem : asSentenceEnd(lead));
+  const title = rowText(lead === '' ? problem : asSentenceEnd(lead));
   const impact =
-    oneLine(row.impact ?? '') ||
-    oneLine(problem.slice(lead.length)) ||
+    rowText(row.impact ?? '') ||
+    rowText(problem.slice(lead.length)) ||
     NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
   const link = lineLink(links, row);
@@ -242,10 +254,11 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
     row.number === undefined ? '' : `Finding ${row.number}`,
     row.label ?? '',
     row.tag ?? '',
+    row.note === undefined ? '' : rowText(row.note),
+    // Last, since it may hold the separator and is read to the line's end.
     row.question === undefined ?
       ''
-    : `Unsettled: ${asSentenceEnd(oneLine(row.question))}`,
-    row.note === undefined ? '' : oneLine(row.note),
+    : `Unsettled: ${asSentenceEnd(rowText(row.question))}`,
   ].filter((label) => label !== '');
   const key =
     row.key === undefined ? '' : ` <!-- gaia-debt-key: v1 ${row.key} -->`;
@@ -257,7 +270,7 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   const detail = [
     `  **Impact:** ${impact}`,
     '',
-    `  **Suggested fix:** ${fix === undefined ? NOT_GIVEN_BY_REVIEW : oneLine(fix)}`,
+    `  **Suggested fix:** ${fix === undefined ? NOT_GIVEN_BY_REVIEW : rowText(fix)}`,
     '',
     `  ${location}`,
   ];
@@ -277,10 +290,6 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
       ]
     : [head, '', ...detail, ''];
 };
-
-const LOOK_FIELD_LABELS = ['Impact', 'Suggested fix'] as const;
-
-const LOOK_FIELD_SPLIT = /\*\*(Impact|Suggested fix):\*\*/;
 
 // The location that closes a row's detail, cut off its last field: the code
 // span, its fence however long, or the words a row with no line shows.
@@ -319,30 +328,34 @@ const withoutEscapes = (text: string): string =>
   );
 
 // The title and what follows it. A linked title's text ends at the first `](`
-// outside a code span whose `]` no backslash escapes; its destination holds no
-// space or `)`.
+// outside a code span whose `]` no backslash escapes; its destination is a web
+// address with no space or `)`. The link closes before the row's labels: the
+// scrub can open a plain title with a bare `[`, and a later field can hold a
+// link.
 const lookTitle = (rest: string): {after: string; title: string} => {
-  const close =
-    rest.startsWith('[') ?
-      [...rest.matchAll(LINK_TEXT_PART)].find(([part]) => part === '](')
-    : undefined;
-
-  if (close !== undefined) {
-    const end = rest.indexOf(')', close.index);
-
-    return {
-      after: end === -1 ? '' : rest.slice(end + 1),
-      title: withoutEscapes(rest.slice(1, close.index)),
-    };
-  }
-
   const end = [rest.indexOf('<br>'), rest.indexOf('**Impact:**')]
     .filter((index) => index !== -1)
     .reduce((first, index) => Math.min(first, index), rest.length);
+  const close =
+    rest.startsWith('[') ?
+      [...rest.slice(0, end).matchAll(LINK_TEXT_PART)].find(
+        ({0: part, index}) =>
+          part === '](' && /^https?:/.test(rest.slice(index + part.length))
+      )
+    : undefined;
+
+  if (close === undefined) {
+    return {
+      after: rest.slice(end),
+      title: withoutEscapes(rest.slice(0, end)).trim(),
+    };
+  }
+
+  const linkEnd = rest.indexOf(')', close.index);
 
   return {
-    after: rest.slice(end),
-    title: withoutEscapes(rest.slice(0, end)).trim(),
+    after: linkEnd === -1 ? '' : rest.slice(linkEnd + 1),
+    title: withoutEscapes(rest.slice(1, close.index)),
   };
 };
 
@@ -367,10 +380,7 @@ export const lookRowFailureMode = (flat: string): string | undefined => {
       .trim()
   );
   const [labels = '', ...parts] = after.split(LOOK_FIELD_SPLIT);
-  const question = labels
-    .split(/<br>| · /)
-    .map((label) => label.trim())
-    .find((label) => label.startsWith('Unsettled: '));
+  const question = /(?:<br>| · )(Unsettled: .*)$/.exec(labels.trim())?.[1];
   const fields = LOOK_FIELD_LABELS.flatMap((label) => {
     const index = parts.indexOf(label);
     const value = index === -1 ? undefined : parts[index + 1];

@@ -20,7 +20,7 @@ import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './finding-notes.js';
 import {NOT_DOUBLE_CHECKED, SECURITY_TEXT} from './park-comment.js';
 import {asFinding} from './parked-minors.js';
-import {leftStandingTag} from './reason-tags.js';
+import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
 import {carriedFindings, uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
@@ -217,6 +217,7 @@ export const unfixedSections = (
     const tag =
       finding.file === PR_BODY_FILE ? undefined
       : stopping.has(finding.id) ? blockingTag(finding)
+      : isAcceptedFinding(settlingOf(summary), finding) ? REASON_TAGS.kept
       : leftStandingTag(
           finding,
           (standing) =>

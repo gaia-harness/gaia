@@ -4,9 +4,9 @@ import type {AuditState, FlowContext} from './state.js';
 /**
  * Reads the autonomy switch and the session's kind in one probe.
  * `isUnattendedAutonomy` needs the switch on and a headless session: a fix then
- * records protected paths. `isUnattended` needs the switch on or no interactive
- * session, a plain shell included: the comments then carry the next steps,
- * since no session asks.
+ * records protected paths. `isUnattended` needs the switch on or a run not
+ * started from the terminal CLI, a plain shell included: the comments then
+ * carry the next steps.
  */
 export const autonomyFacts = (
   context: Pick<FlowContext, 'effects' | 'machineryRoot' | 'root'>

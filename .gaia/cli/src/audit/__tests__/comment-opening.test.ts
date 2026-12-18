@@ -420,3 +420,37 @@ describe('a prose-only rerun that parks', () => {
     }
   });
 });
+
+test('an unfixed finding a person accepted says it was kept, beside another that blocks', () => {
+  const raised = finding({
+    file: 'src/b.ts',
+    id: 'F2',
+    line: 7,
+    outcome: 'scope-exceeded',
+    summary: 'It was accepted.',
+  });
+  const stopping = finding({outcome: 'open', summary: 'It blocks.'});
+  const text = renderComment(
+    parked({
+      accepted: [
+        {
+          finding: {
+            file: 'src/b.ts',
+            id: 'F2',
+            isSecurity: false,
+            line: 7,
+            number: 1,
+            severity: 'Major',
+            summary: 'It was accepted.',
+          },
+          reason: 'by design',
+        },
+      ],
+      findings: [stopping, raised],
+      stoppingFindings: [stopping],
+    })
+  );
+
+  expect(text).toContain('It was accepted.<br>Kept by decision\n');
+  expect(text.split('It was accepted.')).toHaveLength(2);
+});

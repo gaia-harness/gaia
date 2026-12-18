@@ -331,11 +331,11 @@ export const scrubForGitHubChecked = (
   }
 
   // The scan reads a path to the next space, quote or parenthesis, and takes one
-  // with a bracket in it for a placeholder, so the markup a row puts right after
-  // its title is set apart for the scan alone.
+  // with a bracket or a backslash in it for a placeholder, so for the scan alone
+  // a title's escapes go and the markup a row puts right after it is set apart.
   const scan = scanMachineLocal(
     {effects, machineryRoot, root},
-    scrubbed.replaceAll(/\]\(|<br>/g, ' $&')
+    scrubbed.replaceAll(/\\([[\\\]`])/g, '$1').replaceAll(/\]\(|<br>/g, ' $&')
   );
   const matches = scan.stdout
     .split('\n')
