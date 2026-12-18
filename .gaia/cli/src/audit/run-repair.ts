@@ -222,7 +222,8 @@ const followRedirect = async (
 
   if (!fix.isCommitted) {
     throw park(
-      `the judge's redirect for ${publicName(finding)} committed nothing`
+      `the judge's redirect for ${publicName(finding)} committed nothing`,
+      [finding]
     );
   }
 

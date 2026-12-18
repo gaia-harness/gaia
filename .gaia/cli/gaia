@@ -37596,7 +37596,8 @@ var followRedirect = async (flow, { approach, finding }, raisedIn) => {
   const fix = await fixAndHold(flow, label, [finding]);
   if (!fix.isCommitted) {
     throw park2(
-      `the judge's redirect for ${publicName(finding)} committed nothing`
+      `the judge's redirect for ${publicName(finding)} committed nothing`,
+      [finding]
     );
   }
   if (isProtectedCritical(finding)) parkProtectedCritical([finding]);

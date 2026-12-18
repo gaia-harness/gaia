@@ -791,6 +791,29 @@ describe('the judge', () => {
     expect(run.log.filter((line) => line.startsWith('judge'))).toHaveLength(1);
   });
 
+  test('a redirect its fixer refuses parks with the finding to accept', async () => {
+    const run = harness({
+      judge: {'fix-review-2#1': {decision: 'redirect'}},
+      reviews: atCap,
+    });
+    const original = run.steps.runFix;
+
+    run.steps.runFix = async (context, label, findings, options) => {
+      const outcome = await original(context, label, findings, options);
+
+      if (!label.startsWith('judge-redirect')) return outcome;
+
+      for (const entry of findings) entry.outcome = 'open';
+
+      return {...outcome, isCommitted: false};
+    };
+
+    await expect(runFlow(run.context, run.steps)).rejects.toMatchObject({
+      message: "the judge's redirect for fix-review-2#1 committed nothing",
+      stopping: [{id: 'fix-review-2#1'}],
+    });
+  });
+
   test('a protected Critical parks before any judging', async () => {
     const run = harness({reviews: {review: [MAJOR]}});
     const original = run.steps.runFix;
