@@ -49,7 +49,11 @@ const HEAD = 'c3c6337b637946304aa6bafb8a0006a7b6ed9ba6';
 const look = (overrides: Partial<AuditSummary>): AuditSummary =>
   summary({
     head: HEAD,
-    repositoryUrl: 'https://github.com/gaia-harness/gaia',
+    links: {
+      head: HEAD,
+      isCurrent: () => true,
+      repositoryUrl: 'https://github.com/gaia-harness/gaia',
+    },
     testValue: undefined,
     ...overrides,
   });

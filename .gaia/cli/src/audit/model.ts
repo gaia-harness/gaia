@@ -76,9 +76,12 @@ type CallShape = 'agentRead' | 'agentWrite' | 'readOnly';
  * a rate limit or a signal to the driver. A park that stopped on findings
  * names them, so a person can accept each as by design. `isUnfinishedOnly`
  * marks a park whose reason does not itself block the merge; on any other the
- * summary comment never says nothing does.
+ * summary comment never says nothing does. `isReasonShown` marks one whose
+ * reason the comment gives beside its findings.
  */
 export class AuditStop extends Error {
+  readonly isReasonShown: boolean = false;
+
   readonly isUnfinishedOnly: boolean = false;
 
   constructor(
@@ -93,6 +96,15 @@ export class AuditStop extends Error {
 /** A park on no finding, for a reason that kept the audit from finishing and does not itself block the merge. */
 export const unfinishedPark = (reason: string): AuditStop =>
   Object.assign(new AuditStop('parked', reason), {isUnfinishedOnly: true});
+
+/** A park on findings whose reason says what their rows cannot. It is published, so it never describes a security finding. */
+export const explainedPark = (
+  reason: string,
+  stopping: readonly Finding[]
+): AuditStop =>
+  Object.assign(new AuditStop('parked', reason, stopping), {
+    isReasonShown: true,
+  });
 
 // Fix steps edit, run tests and re-run the gate, so they get twice the
 // default; every other non-review call reads and reasons only.

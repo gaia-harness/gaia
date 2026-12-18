@@ -128,9 +128,11 @@ const blockingSentence = (blocking: readonly Finding[]): string => {
   return `${blocking.length} ${noun} the merge: ${listAnd(parts)}.`;
 };
 
+const asSentence = (text: string): string =>
+  capitalized(asSentenceEnd(defuseMarkup(text.replaceAll(/\s+/g, ' '))));
+
 // The reason the run stopped, as a sentence.
-const reasonSentence = ({reason}: AuditSummary): string =>
-  capitalized(asSentenceEnd(defuseMarkup(reason.replaceAll(/\s+/g, ' '))));
+const reasonSentence = ({reason}: AuditSummary): string => asSentence(reason);
 
 // Whether the comment may say nothing it found blocks the merge: the park's
 // own reason does not, the review ran, and no Critical, Major or security finding is left, a residual included.
@@ -149,21 +151,23 @@ const isNothingSeriousLeft = (
       (isCriticalOrMajor(finding) && unfixedOutcomes.has(finding.outcome))
   );
 
-// The two parks whose reason says what the rows of blocking findings cannot:
-// the head moved, or the judge directed another repair. That repair describes
-// the finding, so a security one's is never shown.
-const isReasonBesideRows = ({
-  isHeadMoved,
-  stoppingFindings,
-}: AuditSummary): boolean => {
+// What a park's reason adds to the rows of blocking findings, in four cases:
+// the judge parked one, the merge base has no judge prompt, the judge directed
+// a different repair, or the head moved. A directed repair describes the
+// finding, so with a security one only the moved head is said.
+const reasonBesideRows = (summary: AuditSummary): string[] => {
+  const {isHeadMoved, isReasonShown, movedHeadNote, stoppingFindings} = summary;
   const directed = stoppingFindings.filter(
     ({isJudgeDirected}) => isJudgeDirected === true
   );
 
-  return (
-    directed.every(({isSecurity}) => !isSecurity) &&
-    (isHeadMoved === true || directed.length > 0)
-  );
+  if (isReasonShown !== true && directed.some(({isSecurity}) => isSecurity)) {
+    return movedHeadNote === undefined ? [] : [asSentence(movedHeadNote)];
+  }
+
+  return isReasonShown === true || isHeadMoved === true || directed.length > 0 ?
+      [reasonSentence(summary)]
+    : [];
 };
 
 /**
@@ -212,7 +216,7 @@ export const openingSentence = (
     fixed === 0 ?
       `The audit could not fix ${blocking.length === 1 ? 'it' : 'them'}.`
     : `The audit fixed ${plural(fixed, 'problem')} and could not fix ${could}.`,
-    ...(isReasonBesideRows(summary) ? [reasonSentence(summary)] : []),
+    ...reasonBesideRows(summary),
     ...(isAttended ?
       ['The session that ran the audit asks what to do next.']
     : []),

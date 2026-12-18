@@ -24,7 +24,7 @@ import {
   unfixedOutcomes,
 } from './comment-attention.js';
 import {deferredFindings, deferredSection} from './comment-deferred.js';
-import {findingLabel, leftoverLabel, rowLinks} from './comment-labels.js';
+import {findingLabel, leftoverLabel} from './comment-labels.js';
 import type {ResidualCounts} from './comment-opening.js';
 import type {AuditSummary} from './comment.js';
 import {isTriagedTag, REASON_TAGS} from './reason-tags.js';
@@ -218,7 +218,7 @@ export const leftSection = (
   summary: AuditSummary,
   carried: readonly RecordFinding[]
 ): {counts: ResidualCounts; lines: string[]} => {
-  const links = rowLinks(summary);
+  const {findings, isUnattended, leftovers: left, links} = summary;
   const keptList = keptRows(summary);
   const kept = keptList.flatMap((row) => leftRowLines(row, links));
   const standing = standingDefects(summary).flatMap(({accepts}) => accepts);
@@ -226,13 +226,13 @@ export const leftSection = (
   // and no debt key.
   const isKept = (finding: Finding): boolean =>
     isAcceptedFinding(standing, finding);
-  const deferred = deferredSection(summary.findings, carried, {
+  const deferred = deferredSection(findings, carried, {
     isKept,
     labelOf: (finding) => findingLabel(summary, finding),
     ...(links === undefined ? {} : {links}),
   });
-  const triaged = summary.leftovers.filter((entry) => isTriagedTag(entry.tag));
-  const leftovers = renderLeftovers(summary.leftovers, {
+  const triaged = left.filter((entry) => isTriagedTag(entry.tag));
+  const leftovers = renderLeftovers(left, {
     labelOf: (entry) => leftoverLabel(summary, entry),
     ...(links === undefined ? {} : {links}),
   });
@@ -252,11 +252,10 @@ export const leftSection = (
   // A security finding still in the code is listed only as a count, outside
   // this list, but the sentence may not then say nothing is left.
   const hasSecurityLeft =
-    keptSecurityLines(summary).length > 0 ||
-    summary.findings.some(isStandingSecurity);
+    keptSecurityLines(summary).length > 0 || findings.some(isStandingSecurity);
   const severities = [
     ...keptList.map(({severity}) => severity),
-    ...deferredFindings(summary.findings, carried, isKept).map(
+    ...deferredFindings(findings, carried, isKept).map(
       ({severity}) => severity
     ),
     ...triaged.map(({severity}) => severity),
@@ -273,12 +272,8 @@ export const leftSection = (
       ...kept,
       ...deferred,
       leftovers,
-      ...(summary.isUnattended && entries.length > 0 ?
-        ['', RESIDUE_NEXT_STEP]
-      : []),
-      ...(summary.isUnattended && hasUnoffered ?
-        ['', UNOFFERED_NEXT_STEP]
-      : []),
+      ...(isUnattended && entries.length > 0 ? ['', RESIDUE_NEXT_STEP] : []),
+      ...(isUnattended && hasUnoffered ? ['', UNOFFERED_NEXT_STEP] : []),
     ],
   };
 };

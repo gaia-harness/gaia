@@ -165,7 +165,7 @@ describe('renderComment', () => {
     expect(text).not.toContain('**bold**');
   });
 
-  test('fixed findings with a fired signal name the offer as counts and kinds of reason', () => {
+  test('a fired signal shows only in the hidden run line, and fixed findings get no row', () => {
     const text = renderComment(
       summary({
         findings: [

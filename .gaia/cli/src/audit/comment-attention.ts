@@ -15,7 +15,7 @@ import {
   listText,
   rowLocation,
 } from './comment-format.js';
-import {findingLabel, rowLinks} from './comment-labels.js';
+import {findingLabel} from './comment-labels.js';
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './finding-notes.js';
 import {SECURITY_TEXT} from './park-comment.js';
@@ -31,7 +31,13 @@ const findingRow = (
   summary: AuditSummary,
   finding: Pick<
     Finding,
-    'failureScenario' | 'file' | 'id' | 'line' | 'severity' | 'summary'
+    | 'failureScenario'
+    | 'file'
+    | 'id'
+    | 'line'
+    | 'raisedAt'
+    | 'severity'
+    | 'summary'
   >,
   extra: Pick<LeftRow, 'note' | 'number' | 'question' | 'tag'> = {}
 ): string[] => {
@@ -45,11 +51,12 @@ const findingRow = (
       : {impact: finding.failureScenario}),
       ...(label === undefined ? {} : {label}),
       lines: [finding.line ?? 0],
+      ...(finding.raisedAt === undefined ? {} : {raisedAt: finding.raisedAt}),
       severity: finding.severity,
       summary: finding.summary,
       ...extra,
     },
-    rowLinks(summary)
+    summary.links
   );
 };
 
@@ -194,7 +201,11 @@ export const unfixedSections = (
     const tag =
       stopping.has(finding.id) ?
         blockingTag(finding)
-      : leftStandingTag(finding, ({isAuthored}) => isAuthored !== false);
+      : leftStandingTag(
+          finding,
+          (standing) =>
+            standing.isAuthored ?? summary.isAuthored?.(standing) ?? true
+        );
 
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),

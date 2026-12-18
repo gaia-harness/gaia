@@ -5,7 +5,7 @@
  */
 import {describe, expect, test} from 'vitest';
 import {finalTierSteps, fixTierSteps, valueSetsStep} from '../gate.js';
-import {AuditStop} from '../model.js';
+import {explainedPark} from '../model.js';
 import {runFlow} from '../run.js';
 import type {FakeEffects} from './fake-effects.js';
 import type {ScriptedCall} from './fix-world.js';
@@ -168,6 +168,7 @@ describe('the audit flow, dry run', () => {
         class: 'worthiness/fix',
         line: 4,
         path: 'src/a.test.ts',
+        raisedAt: 'head-2',
         summary: 'reads a: fix',
         test: {fullName: 'reads a', signal: 'test'},
       },
@@ -285,8 +286,7 @@ describe('the audit flow, dry run', () => {
     ]);
 
     await expect(runFlow(flowContext(effects, call))).rejects.toEqual(
-      new AuditStop(
-        'parked',
+      explainedPark(
         'the judge parked fix-review-2#1: every repair breaks the documented contract',
         [expect.objectContaining({id: 'fix-review-2#1'})]
       )

@@ -254,6 +254,8 @@ export type AuditState = {
     signal: string;
   }[];
   leftovers: Leftover[];
+  /** What the advisory oracles found, once they ran: surfaced high or critical advisories, and the oracles with no result. */
+  oracles?: {advisories: number; unfinished: readonly string[]};
   /**
    * The finding ids an accepted park's record holds or its sibling and stale
    * reference summaries name, and every head's accepts hold, on its rerun

@@ -36,6 +36,8 @@ export type LeftoverEntry = {
   path: string;
   /** What a requirement would have to say to settle it, when none does. */
   question?: string;
+  /** The commit `line` counts in, when this run knows it; never recorded. */
+  raisedAt?: string;
   /** The finding's severity, when a review raised it. */
   severity?: string;
   summary: string;
@@ -142,6 +144,7 @@ export const leftoverRow = (
     ...(label === undefined ? {} : {label}),
     lines: [entry.line],
     ...(entry.question === undefined ? {} : {question: entry.question}),
+    ...(entry.raisedAt === undefined ? {} : {raisedAt: entry.raisedAt}),
     ...(entry.severity === undefined ? {} : {severity: entry.severity}),
     summary: entry.summary,
     tag,

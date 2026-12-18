@@ -43,6 +43,8 @@ export type LeftRow = {
   /** The number an `audit-accept` line takes for this finding. */
   number?: number;
   question?: string;
+  /** The commit the first line counts in; unknown, the title never links. */
+  raisedAt?: string;
   severity?: string;
   summary: string;
   /** Why the finding is still in the code; none when the row's list gives no reason. */
@@ -53,7 +55,12 @@ export type LeftRow = {
 export type RowLabel = 'Carried' | 'New';
 
 /** Where a row's title links: the audited head in the repository's web address. */
-export type RowLinks = {head: string; repositoryUrl: string};
+export type RowLinks = {
+  head: string;
+  /** Whether a line of `file` counted in `raisedAt` can link at the head. */
+  isCurrent: (file: string, raisedAt: string | undefined) => boolean;
+  repositoryUrl: string;
+};
 
 type Severity = keyof typeof SEVERITY_DOTS;
 
@@ -175,11 +182,10 @@ const MARKDOWN_FILE = /\.(?:markdown|md|mdx)$/i;
 const isUntracked = (file: string): boolean =>
   file === PR_BODY_FILE || /^(?:\/|\.notebook\/|\.gaia\/local\/)/.test(file);
 
-/** The address of `file` at `line` in the audited head; undefined with no line or no tracked file. */
+/** The address of a row's line in the audited head; undefined with no line, no tracked file, or a line the head may not hold. */
 const lineLink = (
   links: RowLinks | undefined,
-  file: string,
-  line: number | undefined
+  {file, lines: [line], raisedAt}: LeftRow
 ): string | undefined =>
   (
     links === undefined ||
@@ -187,7 +193,8 @@ const lineLink = (
     file === '-' ||
     isUntracked(file) ||
     line === undefined ||
-    line < 1
+    line < 1 ||
+    !links.isCurrent(file, raisedAt)
   ) ?
     undefined
   : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(file)}${MARKDOWN_FILE.test(file) ? '?plain=1' : ''}#L${line}`;
@@ -220,7 +227,7 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
     oneLine(problem.slice(lead.length)) ||
     NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
-  const link = lineLink(links, row.file, row.lines[0]);
+  const link = lineLink(links, row);
   const labels = [
     row.number === undefined ? '' : `Finding ${row.number}`,
     row.label ?? '',

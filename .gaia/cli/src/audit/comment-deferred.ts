@@ -35,6 +35,7 @@ const carriedRow = (prior: RecordFinding): Finding => ({
   ...(prior.line === undefined ? {} : {line: prior.line}),
   notes: [],
   outcome: 'deferred',
+  ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
   severity: prior.severity,
   source: 'carried',
   summary: prior.summary,
@@ -97,6 +98,9 @@ export const deferredSection = (
           key: `class=audit-deferred path=${listText(finding.file) || '-'} line=${finding.line ?? 0}`,
           ...(label === undefined ? {} : {label}),
           lines: [finding.line ?? 0],
+          ...(finding.raisedAt === undefined ?
+            {}
+          : {raisedAt: finding.raisedAt}),
           severity: finding.severity,
           summary: finding.summary,
           tag: deferralTag(finding),

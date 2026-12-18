@@ -28,6 +28,7 @@ import {
   recordedLeftovers,
 } from './record.js';
 import type {AuditRecord} from './record.js';
+import {rowLinks} from './row-links.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
@@ -77,18 +78,20 @@ export const publishVerdict = (
   summary: AuditSummary
 ): AuditSummary => {
   const {auditFolder, base, driver, effects, mainRoot, pr} = context;
-  const {name: repository, url: repositoryUrl} = repositoryView(context);
+  const repositoryNames = repositoryView(context);
+  const {name: repository} = repositoryNames;
 
   // The backstop to the marking at entry: an outcome set since the last add
   // (a refuted security finding, say) changes the set, so every mark is
   // recomputed before anything publishes.
   markRunSecurity([...summary.findings], runSecuritySet(summary.findings));
-  let published: AuditSummary = {...summary, repositoryUrl};
+  let published: AuditSummary = summary;
   // The sha the status lands on: the host refuses one it has never seen, so a
   // local head that is not the PR head parks on the PR head, and the park script
   // then pushes the branch.
   let statusHead = summary.head;
   let moved: MovedHead | undefined;
+  let prHead: string | undefined;
 
   if (summary.verdict !== 'interrupted') {
     const view = runBounded(context, GH_TIMEOUT_SECONDS, [
@@ -101,7 +104,8 @@ export const publishVerdict = (
       '--jq',
       '.headRefOid',
     ]);
-    const prHead = view.stdout.trim();
+
+    prHead = view.stdout.trim();
 
     if (prHead !== summary.head) {
       statusHead = prHead || summary.head;
@@ -114,11 +118,21 @@ export const publishVerdict = (
         // A moved head blocks nothing by itself, so a park keeps its own mark.
         isUnfinishedOnly:
           summary.verdict === 'clean' || summary.isUnfinishedOnly,
+        movedHeadNote: result.moved.park,
         reason: result.reason,
         verdict: 'parked',
       };
     }
   }
+
+  published = {
+    ...published,
+    links: rowLinks(context, {
+      head: summary.head,
+      prHead,
+      repository: repositoryNames,
+    }),
+  };
 
   // A park on another head than the audited one stopped on nothing a
   // person could accept at the audited head.

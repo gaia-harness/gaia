@@ -216,6 +216,7 @@ describe('judgeMinors', () => {
 
     await expect(parked).rejects.toBeInstanceOf(AuditStop);
     await expect(parked).rejects.toMatchObject({
+      isReasonShown: true,
       message: expect.stringContaining('judge-minors'),
       stopping: MINORS,
       verdict: 'parked',

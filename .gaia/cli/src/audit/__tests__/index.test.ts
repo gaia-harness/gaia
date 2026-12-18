@@ -23,6 +23,7 @@ import {stageOf} from '../progress.js';
 import type {AuditState, Finding, FlowContext} from '../state.js';
 import {emptyAuditState, timeStage} from '../state.js';
 import {succeeded, waitForHookScripts} from '../step-helpers.js';
+import {finding as findingWith} from './comment-fixtures.js';
 import type {FakeEffects, RunAsyncHandler, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
@@ -931,7 +932,62 @@ describe('runAudit', () => {
     }
   );
 
-  test("the comment's time beside the verdict is the run's own wall time across timed stages", async () => {
+  // A diff with no text means the pull request did not change the file; one
+  // git cannot read counts the finding as the pull request's own.
+  test.each([
+    ['outside the pull request', ok(''), 'Out of scope: needs its own issue'],
+    ['it cannot place', fail('bad'), 'Would need another audit run'],
+  ])(
+    'a park tags an unfixed finding %s by whose lines it is on',
+    async (_title, diff, tag) => {
+      const effects = passingEffects((call) =>
+        (
+          call.command === 'git' &&
+          call.args.some((argument) => argument.includes('src/a.ts'))
+        ) ?
+          diff
+        : undefined
+      );
+
+      await runAudit(effects, OPTIONS, async (session) => {
+        session.state.findings.push(
+          findingWith({outcome: 'recorded', severity: 'Minor'})
+        );
+
+        throw unfinishedPark('CI did not finish');
+      });
+
+      expect(
+        [...effects.files].find(([file]) => file.endsWith('pr-comment.md'))?.[1]
+      ).toContain(tag);
+    }
+  );
+
+  test.each([
+    ['links a title whose line counts at the audited head', HEAD, true],
+    ['keeps a title plain when its commit is unknown', undefined, false],
+  ])('the published comment %s', async (_title, raisedAt, isLinked) => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.findings.push(
+        findingWith({
+          outcome: 'recorded',
+          ...(raisedAt === undefined ? {} : {raisedAt}),
+        })
+      );
+
+      throw unfinishedPark('CI did not finish');
+    });
+
+    expect(
+      [...effects.files]
+        .find(([file]) => file.endsWith('pr-comment.md'))?.[1]
+        .includes(`/blob/${HEAD}/src/a.ts#L4)`)
+    ).toBe(isLinked);
+  });
+
+  test("the comment's closing time is the run's own wall time across timed stages", async () => {
     const effects = passingEffects();
 
     const flow: AuditFlow = async (session) => {

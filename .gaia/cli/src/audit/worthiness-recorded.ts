@@ -173,13 +173,27 @@ const classOf = (
   );
 };
 
-const asLeftover = (row: RecordedRow, sources: RowSources): Leftover => ({
-  class: classOf(row, sources),
-  line: row.line,
-  path: row.path,
-  summary: summaryOf(row),
-  test: {fullName: row.fullName, signal: row.signal},
-});
+// The commit this run counted the row's line in; unknown for an earlier run's
+// row, or one the prune moved to another line.
+const raisedAtOf = (
+  row: RecordedRow,
+  own: readonly TestRow[]
+): string | undefined =>
+  own.find((entry) => keyOf(entry) === rowKey(row) && entry.line === row.line)
+    ?.raisedAt;
+
+const asLeftover = (row: RecordedRow, sources: RowSources): Leftover => {
+  const raisedAt = raisedAtOf(row, sources.own);
+
+  return {
+    class: classOf(row, sources),
+    line: row.line,
+    path: row.path,
+    ...(raisedAt === undefined ? {} : {raisedAt}),
+    summary: summaryOf(row),
+    test: {fullName: row.fullName, signal: row.signal},
+  };
+};
 
 /**
  * Brings the run's test-value rows up to the tree as it stands: called once,

@@ -12,7 +12,7 @@ import {freshStep} from './challenge.js';
 import {citesResolvableFileLine} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {THREAT_MODEL_PAGE, threatModelFile} from './machinery.js';
-import {AuditStop, readPrompt} from './model.js';
+import {explainedPark, readPrompt} from './model.js';
 import {comparableFile} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -141,8 +141,7 @@ export const judgeMinors = async (
       path.join(context.machineryRoot, '.gaia/audit/prompts', `${PROMPT}.md`)
     ) === undefined
   ) {
-    throw new AuditStop(
-      'parked',
+    throw explainedPark(
       `the merge base has no ${PROMPT} prompt, so no judge ruled on the Minors the fix round left unfixed`,
       findings
     );

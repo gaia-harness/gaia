@@ -180,6 +180,46 @@ describe('a park on findings', () => {
     );
   });
 
+  test.each([
+    [
+      'the judge parked the finding',
+      'the judge parked B1: every repair breaks the contract',
+      'The judge parked B1: every repair breaks the contract.',
+    ],
+    [
+      'the judge parked a security finding',
+      'the judge parked a security finding (reasoning recorded locally)',
+      'The judge parked a security finding (reasoning recorded locally).',
+    ],
+  ])('gives the reason when %s', (_case, reason, sentence) => {
+    expect(
+      opening(
+        renderComment(
+          parked({
+            findings: [blocking],
+            isReasonShown: true,
+            reason,
+            stoppingFindings: [blocking],
+          })
+        )
+      )
+    ).toBe(`${COULD_NOT_FIX} ${sentence} ${ASKS}`);
+  });
+
+  test('says the head moved without the repair when a security finding was redirected', () => {
+    const target = redirected({isSecurity: true});
+    const text = commentAt('c'.repeat(40), {
+      findings: [target],
+      reason: 'the judge redirected B1: trim only on save',
+      stoppingFindings: [target],
+    });
+
+    expect(opening(text)).toContain(
+      'The PR head ccccccccc is not the audited head, so no stopping finding is listed to accept'
+    );
+    expect(text).not.toContain('trim only on save');
+  });
+
   test('stays as it is when the head did not move or could not be read', () => {
     expect(opening(commentAt('a'.repeat(40)))).toBe(`${COULD_NOT_FIX} ${ASKS}`);
     expect(opening(commentAt(''))).toBe(`${COULD_NOT_FIX} ${ASKS}`);

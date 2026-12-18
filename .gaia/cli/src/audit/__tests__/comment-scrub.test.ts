@@ -37,6 +37,12 @@ const scrubbed = (text: string): string => {
   return scrubForGitHubChecked(contextFor(effects), text).text;
 };
 
+const linksTo = (repositoryUrl: string) => ({
+  head: 'c'.repeat(40),
+  isCurrent: () => true,
+  repositoryUrl,
+});
+
 test.each([
   ['a linked title', 'https://github.com/o/r'],
   ['a plain title with a label line', undefined],
@@ -49,7 +55,7 @@ test.each([
     renderComment(
       summary({
         findings: [stopping],
-        ...(repositoryUrl === undefined ? {} : {repositoryUrl}),
+        ...(repositoryUrl === undefined ? {} : {links: linksTo(repositoryUrl)}),
         stoppingFindings: [stopping],
         verdict: 'parked',
       })
@@ -74,7 +80,7 @@ test('an id in a linked file name is replaced in the text and kept in the link',
     renderComment(
       summary({
         findings: [stopping],
-        repositoryUrl: 'https://github.com/o/plan-2024',
+        links: linksTo('https://github.com/o/plan-2024'),
         stoppingFindings: [stopping],
         verdict: 'parked',
       })

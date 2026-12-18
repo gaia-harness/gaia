@@ -22,7 +22,7 @@ import {
   PAST_REACH_NOTE,
 } from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
-import {AuditStop} from './model.js';
+import {AuditStop, explainedPark} from './model.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
 import {fixReviewRange} from './scoped-review.js';
@@ -351,7 +351,7 @@ export const judgeStanding = async (
 
       if (ruling.decision === 'park') {
         // Published; a security finding's reasoning describes the open hole.
-        throw park(
+        throw explainedPark(
           finding.isSecurity ?
             'the judge parked a security finding (reasoning recorded locally)'
           : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300),

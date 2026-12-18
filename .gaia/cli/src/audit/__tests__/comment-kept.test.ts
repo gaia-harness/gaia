@@ -152,6 +152,18 @@ describe('a carried Minor on a rerun a person’s accepts end', () => {
     expect(state.leftovers).toHaveLength(leftoverCount);
   });
 
+  test('a leftover keeps the commit its line counts in, so its title can link', () => {
+    const state = emptyAuditState();
+    const raisedAt = 'b'.repeat(40);
+
+    settleCarriedLeftovers(state, [{...minor, raisedAt}], {
+      accepts: [],
+      isAuthored: () => true,
+    });
+
+    expect(state.leftovers).toMatchObject([{raisedAt}]);
+  });
+
   test('the full loop marks a deferred one authored and notes its criterion', () => {
     const state = emptyAuditState();
 

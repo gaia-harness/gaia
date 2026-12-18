@@ -33,8 +33,8 @@ export const defuseMarkup = (text: string): string =>
     .replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, '< ');
 
 /**
- * A finding's `path:line` as the comment's rows show it; a finding with no
- * file or line reads `-:0`, as its leftover row does.
+ * A finding's `path:line`, to match it with a leftover; one with no file or
+ * line reads `-:0`.
  */
 export const rowLocation = ({
   file,

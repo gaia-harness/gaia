@@ -68,7 +68,11 @@ describe('an impact that ends in a code span', () => {
 });
 
 describe('a linked title', () => {
-  const links = {head: 'abc', repositoryUrl: 'https://github.com/o/r'};
+  const links = {
+    head: 'abc',
+    isCurrent: () => true,
+    repositoryUrl: 'https://github.com/o/r',
+  };
 
   test.each([
     [
@@ -114,7 +118,11 @@ describe('a linked title', () => {
 });
 
 describe('what a title links to', () => {
-  const links = {head: 'abc', repositoryUrl: 'https://github.com/o/r'};
+  const links = {
+    head: 'abc',
+    isCurrent: () => true,
+    repositoryUrl: 'https://github.com/o/r',
+  };
 
   test('a line-less accept beside a real line keeps the link and names the real line', () => {
     const text = leftRowLines(row({lines: [0, 12]}), links).join('\n');

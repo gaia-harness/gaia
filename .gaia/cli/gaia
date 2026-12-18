@@ -28420,9 +28420,13 @@ var AuditStop = class extends Error {
   }
   verdict;
   stopping;
+  isReasonShown = false;
   isUnfinishedOnly = false;
 };
 var unfinishedPark = (reason) => Object.assign(new AuditStop("parked", reason), { isUnfinishedOnly: true });
+var explainedPark = (reason, stopping) => Object.assign(new AuditStop("parked", reason, stopping), {
+  isReasonShown: true
+});
 var FIX_DEADLINE_SECONDS = 1800;
 var DEFAULT_DEADLINE_SECONDS = 900;
 var FIX_KINDS = /* @__PURE__ */ new Set(["fixer", "security-writer"]);
@@ -30205,6 +30209,45 @@ var withNewFilesMarked = async (context, newFiles, checks) => {
 var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
 var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(file2));
 
+// src/audit/oracle-notice.ts
+var ORACLES = ["react-doctor", "knip", "advisories"];
+var SURFACED = /^(\d+) high\/critical surfaced/;
+var oracleOutcome = (table) => {
+  const rows = new Map(
+    table.split("\n").map((line) => line.split("|").map((cell) => cell.trim())).map(([, name = "", status = "", result = ""]) => [
+      name,
+      { result, status }
+    ])
+  );
+  const advisories = rows.get("advisories")?.result ?? "";
+  const surfaced = SURFACED.exec(advisories)?.[1];
+  const isAdvisoryRead = surfaced !== void 0 || advisories.startsWith("No high/critical");
+  return {
+    advisories: Number(surfaced ?? 0),
+    unfinished: ORACLES.filter((name) => {
+      const status = rows.get(name)?.status ?? "";
+      return status === "" || status.startsWith("failed") || name === "advisories" && !isAdvisoryRead;
+    })
+  };
+};
+var oracleLine = ({
+  isUnattended,
+  oracles
+}) => {
+  if (!isUnattended || oracles === void 0) return void 0;
+  const { advisories, unfinished } = oracles;
+  const isOneCheck = unfinished.length === 1;
+  const sentences = [
+    ...advisories === 0 ? [] : [
+      `The dependency check found ${advisories} high or critical ${advisories === 1 ? "advisory; `pnpm audit` lists it" : "advisories; `pnpm audit` lists them"}.`
+    ],
+    ...unfinished.length === 0 ? [] : [
+      `${isOneCheck ? "This check" : "These checks"} failed or did not finish, so ${isOneCheck ? "its" : "their"} results are missing: ${listAnd(unfinished)}.`
+    ]
+  ];
+  return sentences.length === 0 ? void 0 : sentences.join(" ");
+};
+
 // src/audit/gate.ts
 var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
 var valueSetsStep = {
@@ -30401,6 +30444,7 @@ var runOracles = async (context) => {
   context.effects.mkdir(folder);
   context.effects.writeFile(path20.join(folder, "results.md"), `${table}
 `);
+  context.state.oracles = oracleOutcome(table);
   logEvent(context, { exitCode: result.exitCode, kind: "oracles" });
   return table;
 };
@@ -35672,6 +35716,7 @@ var leftoverOf = (finding, tag) => {
     line: finding.line ?? 0,
     path: finding.file || "-",
     ...question === void 0 ? {} : { question },
+    ...finding.raisedAt === void 0 ? {} : { raisedAt: finding.raisedAt },
     severity: finding.severity,
     summary: finding.summary,
     tag
@@ -36512,7 +36557,7 @@ var encodedPath = (file2) => file2.split("/").map(
 ).join("/");
 var MARKDOWN_FILE = /\.(?:markdown|md|mdx)$/i;
 var isUntracked = (file2) => file2 === PR_BODY_FILE || /^(?:\/|\.notebook\/|\.gaia\/local\/)/.test(file2);
-var lineLink = (links, file2, line) => links === void 0 || file2 === "" || file2 === "-" || isUntracked(file2) || line === void 0 || line < 1 ? void 0 : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(file2)}${MARKDOWN_FILE.test(file2) ? "?plain=1" : ""}#L${line}`;
+var lineLink = (links, { file: file2, lines: [line], raisedAt }) => links === void 0 || file2 === "" || file2 === "-" || isUntracked(file2) || line === void 0 || line < 1 || !links.isCurrent(file2, raisedAt) ? void 0 : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(file2)}${MARKDOWN_FILE.test(file2) ? "?plain=1" : ""}#L${line}`;
 var rowSeverity = (severity) => {
   const word = severityOf(severity);
   return `${SEVERITY_DOTS[word]} **${word}**`;
@@ -36525,7 +36570,7 @@ var leftRowLines = (given, links) => {
   const title = oneLine2(lead === "" ? problem : asSentenceEnd(lead));
   const impact = oneLine2(row.impact ?? "") || oneLine2(problem.slice(lead.length)) || NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
-  const link = lineLink(links, row.file, row.lines[0]);
+  const link = lineLink(links, row);
   const labels = [
     row.number === void 0 ? "" : `Finding ${row.number}`,
     row.label ?? "",
@@ -36963,7 +37008,7 @@ var evaluate = async (context, elements) => {
     );
   }
 };
-var settleAsLeftover = (context, element2) => {
+var settleAsLeftover = (context, element2, raisedAt) => {
   const reason = element2.artifact ?? element2.route;
   const firstLine = element2.firstLine > 0 ? element2.firstLine : 1;
   runWorthinessStep(context, "settle", [
@@ -36986,6 +37031,7 @@ var settleAsLeftover = (context, element2) => {
     class: `worthiness/${element2.route}`,
     line: firstLine,
     path: element2.file,
+    ...raisedAt === void 0 ? {} : { raisedAt },
     summary: `${element2.fullName}: ${reason}`,
     test: { fullName: element2.fullName, signal: element2.signal }
   });
@@ -37008,7 +37054,9 @@ var judgeTests = async (context) => {
   }));
   const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
   const unjudged2 = elements.filter(({ route }) => route === "evaluate").length;
-  for (const element2 of pending) settleAsLeftover(context, element2);
+  const head = git(context, "rev-parse", "HEAD");
+  const raisedAt = head.exitCode === 0 ? head.stdout.trim() : void 0;
+  for (const element2 of pending) settleAsLeftover(context, element2, raisedAt);
   context.state.testValue = {
     checked: elements.length - unjudged2,
     recorded: pending.length,
@@ -37454,7 +37502,7 @@ var judgeStanding = async (flow, why, raisedIn) => {
     if (finding.outcome === "open") {
       const ruling = await steps.judgeFinding(context, finding, why);
       if (ruling.decision === "park") {
-        throw park2(
+        throw explainedPark(
           finding.isSecurity ? "the judge parked a security finding (reasoning recorded locally)" : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300),
           [finding]
         );
@@ -37886,13 +37934,18 @@ var classOf = (row, { earlier, newVerdictKeys, own: own2 }) => {
     (entry) => keyOf(entry) === key && entry.summary === summaryOf(row)
   )?.class ?? RECORDED_CLASS;
 };
-var asLeftover = (row, sources) => ({
-  class: classOf(row, sources),
-  line: row.line,
-  path: row.path,
-  summary: summaryOf(row),
-  test: { fullName: row.fullName, signal: row.signal }
-});
+var raisedAtOf = (row, own2) => own2.find((entry) => keyOf(entry) === rowKey(row) && entry.line === row.line)?.raisedAt;
+var asLeftover = (row, sources) => {
+  const raisedAt = raisedAtOf(row, sources.own);
+  return {
+    class: classOf(row, sources),
+    line: row.line,
+    path: row.path,
+    ...raisedAt === void 0 ? {} : { raisedAt },
+    summary: summaryOf(row),
+    test: { fullName: row.fullName, signal: row.signal }
+  };
+};
 var refreshTestRows = (context) => {
   const { effects, runFolder, state } = context;
   const file2 = recordedFile(runFolder);
@@ -38517,8 +38570,7 @@ var judgeMinors = async (context, findings) => {
   if (context.effects.readFile(
     path59.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT2}.md`)
   ) === void 0) {
-    throw new AuditStop(
-      "parked",
+    throw explainedPark(
       `the merge base has no ${PROMPT2} prompt, so no judge ruled on the Minors the fix round left unfixed`,
       findings
     );
@@ -39673,6 +39725,7 @@ var leftoverRow = (entry, label) => {
     ...label === void 0 ? {} : { label },
     lines: [entry.line],
     ...entry.question === void 0 ? {} : { question: entry.question },
+    ...entry.raisedAt === void 0 ? {} : { raisedAt: entry.raisedAt },
     ...entry.severity === void 0 ? {} : { severity: entry.severity },
     summary: entry.summary,
     tag
@@ -39686,7 +39739,6 @@ var renderLeftovers = (entries, { labelOf, links } = {}) => {
 };
 
 // src/audit/comment-labels.ts
-var rowLinks = (summary) => summary.repositoryUrl === void 0 ? void 0 : { head: summary.head, repositoryUrl: summary.repositoryUrl };
 var narrowPlan = (summary) => summary.tier === void 0 || summary.tier.tier === "full" ? void 0 : summary.tier;
 var findingLabel = (summary, finding) => {
   const plan = narrowPlan(summary);
@@ -39852,11 +39904,12 @@ var findingRow = (summary, finding, extra = {}) => {
       ...finding.failureScenario === "" ? {} : { impact: finding.failureScenario },
       ...label === void 0 ? {} : { label },
       lines: [finding.line ?? 0],
+      ...finding.raisedAt === void 0 ? {} : { raisedAt: finding.raisedAt },
       severity: finding.severity,
       summary: finding.summary,
       ...extra
     },
-    rowLinks(summary)
+    summary.links
   );
 };
 var rowSection = (heading, rows) => rows.length === 0 ? [] : [heading, "", ...rows.at(-1) === "" ? rows.slice(0, -1) : rows, ""];
@@ -39906,7 +39959,10 @@ var unfixedSections = (summary, { isWithSteps }) => {
   );
   const row = (finding) => {
     const question = unsettledQuestion(finding);
-    const tag = stopping.has(finding.id) ? blockingTag(finding) : leftStandingTag(finding, ({ isAuthored }) => isAuthored !== false);
+    const tag = stopping.has(finding.id) ? blockingTag(finding) : leftStandingTag(
+      finding,
+      (standing) => standing.isAuthored ?? summary.isAuthored?.(standing) ?? true
+    );
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),
       ...question === void 0 ? {} : { question: listText(question) },
@@ -40002,6 +40058,7 @@ var carriedRow = (prior) => ({
   ...prior.line === void 0 ? {} : { line: prior.line },
   notes: [],
   outcome: "deferred",
+  ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
   severity: prior.severity,
   source: "carried",
   summary: prior.summary
@@ -40031,6 +40088,7 @@ var deferredSection = (findings, carried = [], view = {}) => {
           key: `class=audit-deferred path=${listText(finding.file) || "-"} line=${finding.line ?? 0}`,
           ...label === void 0 ? {} : { label },
           lines: [finding.line ?? 0],
+          ...finding.raisedAt === void 0 ? {} : { raisedAt: finding.raisedAt },
           severity: finding.severity,
           summary: finding.summary,
           tag: deferralTag(finding)
@@ -40152,18 +40210,18 @@ var keptSecurityLines = (summary) => {
   return [`Kept by decision: ${noun} (recorded locally).`];
 };
 var leftSection = (summary, carried) => {
-  const links = rowLinks(summary);
+  const { findings, isUnattended, leftovers: left, links } = summary;
   const keptList = keptRows(summary);
   const kept = keptList.flatMap((row) => leftRowLines(row, links));
   const standing = standingDefects(summary).flatMap(({ accepts }) => accepts);
   const isKept = (finding) => isAcceptedFinding(standing, finding);
-  const deferred = deferredSection(summary.findings, carried, {
+  const deferred = deferredSection(findings, carried, {
     isKept,
     labelOf: (finding) => findingLabel(summary, finding),
     ...links === void 0 ? {} : { links }
   });
-  const triaged = summary.leftovers.filter((entry) => isTriagedTag(entry.tag));
-  const leftovers = renderLeftovers(summary.leftovers, {
+  const triaged = left.filter((entry) => isTriagedTag(entry.tag));
+  const leftovers = renderLeftovers(left, {
     labelOf: (entry) => leftoverLabel(summary, entry),
     ...links === void 0 ? {} : { links }
   });
@@ -40177,10 +40235,10 @@ var leftSection = (summary, carried) => {
   );
   const hasUnoffered = malformed.length > 0 || keyless.length > 0;
   const hasRows = kept.length > 0 || entries.length > 0 || hasUnoffered;
-  const hasSecurityLeft = keptSecurityLines(summary).length > 0 || summary.findings.some(isStandingSecurity);
+  const hasSecurityLeft = keptSecurityLines(summary).length > 0 || findings.some(isStandingSecurity);
   const severities2 = [
     ...keptList.map(({ severity }) => severity),
-    ...deferredFindings(summary.findings, carried, isKept).map(
+    ...deferredFindings(findings, carried, isKept).map(
       ({ severity }) => severity
     ),
     ...triaged.map(({ severity }) => severity)
@@ -40196,8 +40254,8 @@ var leftSection = (summary, carried) => {
       ...kept,
       ...deferred,
       leftovers,
-      ...summary.isUnattended && entries.length > 0 ? ["", RESIDUE_NEXT_STEP] : [],
-      ...summary.isUnattended && hasUnoffered ? ["", UNOFFERED_NEXT_STEP] : []
+      ...isUnattended && entries.length > 0 ? ["", RESIDUE_NEXT_STEP] : [],
+      ...isUnattended && hasUnoffered ? ["", UNOFFERED_NEXT_STEP] : []
     ]
   };
 };
@@ -40275,18 +40333,20 @@ var blockingSentence = (blocking) => {
   ];
   return `${blocking.length} ${noun} the merge: ${listAnd(parts)}.`;
 };
-var reasonSentence = ({ reason }) => capitalized(asSentenceEnd(defuseMarkup(reason.replaceAll(/\s+/g, " "))));
+var asSentence = (text) => capitalized(asSentenceEnd(defuseMarkup(text.replaceAll(/\s+/g, " "))));
+var reasonSentence = ({ reason }) => asSentence(reason);
 var isNothingSeriousLeft = (summary, { hasSecurityLeft, severities: rowSeverities }) => summary.isUnfinishedOnly === true && summary.reviewedHead !== void 0 && !hasSecurityLeft && rowSeverities.every((severity) => severityOf(severity) === "Minor") && ![...summary.findings, ...carriedUnfixed(summary)].some(
   (finding) => isStandingSecurity(finding) || finding.discardedTestTargets !== void 0 || isCriticalOrMajor(finding) && unfixedOutcomes.has(finding.outcome)
 );
-var isReasonBesideRows = ({
-  isHeadMoved,
-  stoppingFindings
-}) => {
+var reasonBesideRows = (summary) => {
+  const { isHeadMoved, isReasonShown, movedHeadNote, stoppingFindings } = summary;
   const directed = stoppingFindings.filter(
     ({ isJudgeDirected }) => isJudgeDirected === true
   );
-  return directed.every(({ isSecurity }) => !isSecurity) && (isHeadMoved === true || directed.length > 0);
+  if (isReasonShown !== true && directed.some(({ isSecurity }) => isSecurity)) {
+    return movedHeadNote === void 0 ? [] : [asSentence(movedHeadNote)];
+  }
+  return isReasonShown === true || isHeadMoved === true || directed.length > 0 ? [reasonSentence(summary)] : [];
 };
 var openingSentence = (summary, counts) => {
   if (summary.verdict === "interrupted") {
@@ -40312,7 +40372,7 @@ var openingSentence = (summary, counts) => {
   return [
     blockingSentence(blocking),
     fixed === 0 ? `The audit could not fix ${blocking.length === 1 ? "it" : "them"}.` : `The audit fixed ${plural2(fixed, "problem")} and could not fix ${could}.`,
-    ...isReasonBesideRows(summary) ? [reasonSentence(summary)] : [],
+    ...reasonBesideRows(summary),
     ...isAttended ? ["The session that ran the audit asks what to do next."] : []
   ].join(" ");
 };
@@ -40423,6 +40483,7 @@ var renderComment = (summary, steps = []) => {
     "",
     ...lineBlock(exceptionLine(summary)),
     ...lineBlock(emptyBriefLine(summary)),
+    ...lineBlock(oracleLine(summary)),
     ...isClean ? descriptionSection(summary, carriedFindings2(summary)) : [
       ...blockingQuestionsSection(summary),
       ...unfixedSections(summary, { isWithSteps: steps.length > 0 }),
@@ -40955,6 +41016,50 @@ var postStatusAndHandOff = (context, target, summary) => {
   );
 };
 
+// src/audit/row-links.ts
+var rowLinks = (context, { head, prHead, repository }) => {
+  let isHeld2 = prHead === head ? true : void 0;
+  const unchanged = /* @__PURE__ */ new Map();
+  const isOnGitHub = () => {
+    if (isHeld2 === void 0) {
+      const commit2 = runBounded(context, GH_TIMEOUT_SECONDS, [
+        "gh",
+        "api",
+        `repos/${repository.name}/commits/${head}`,
+        "--jq",
+        ".sha"
+      ]);
+      isHeld2 = commit2.exitCode === 0 && commit2.stdout.trim() === head;
+    }
+    return isHeld2;
+  };
+  const isUnchanged = (file2, raisedAt) => {
+    if (raisedAt === head) return true;
+    const key = `${raisedAt}\0${file2}`;
+    const known = unchanged.get(key);
+    if (known !== void 0) return known;
+    const diff = git(
+      context,
+      "diff",
+      "--name-only",
+      "--no-ext-diff",
+      raisedAt,
+      head,
+      "--",
+      // Literal, so a glob character in the name matches no other file.
+      `:(literal)${file2}`
+    );
+    const isSame = diff.exitCode === 0 && diff.stdout.trim() === "";
+    unchanged.set(key, isSame);
+    return isSame;
+  };
+  return {
+    head,
+    isCurrent: (file2, raisedAt) => raisedAt !== void 0 && isUnchanged(file2, raisedAt) && isOnGitHub(),
+    repositoryUrl: repository.url
+  };
+};
+
 // src/audit/publish.ts
 var writeRecord = (effects, mainRoot, record2) => {
   const valid = auditRecordSchema.parse(record2);
@@ -40967,11 +41072,13 @@ var writeRecord = (effects, mainRoot, record2) => {
 };
 var publishVerdict = (context, summary) => {
   const { auditFolder, base, driver, effects, mainRoot, pr } = context;
-  const { name: repository, url: repositoryUrl } = repositoryView(context);
+  const repositoryNames = repositoryView(context);
+  const { name: repository } = repositoryNames;
   markRunSecurity([...summary.findings], runSecuritySet(summary.findings));
-  let published = { ...summary, repositoryUrl };
+  let published = summary;
   let statusHead = summary.head;
   let moved;
+  let prHead;
   if (summary.verdict !== "interrupted") {
     const view = runBounded(context, GH_TIMEOUT_SECONDS, [
       "gh",
@@ -40983,7 +41090,7 @@ var publishVerdict = (context, summary) => {
       "--jq",
       ".headRefOid"
     ]);
-    const prHead = view.stdout.trim();
+    prHead = view.stdout.trim();
     if (prHead !== summary.head) {
       statusHead = prHead || summary.head;
       const result = movedHead(summary, prHead, statusHead);
@@ -40993,11 +41100,20 @@ var publishVerdict = (context, summary) => {
         isHeadMoved: statusHead !== summary.head,
         // A moved head blocks nothing by itself, so a park keeps its own mark.
         isUnfinishedOnly: summary.verdict === "clean" || summary.isUnfinishedOnly,
+        movedHeadNote: result.moved.park,
         reason: result.reason,
         verdict: "parked"
       };
     }
   }
+  published = {
+    ...published,
+    links: rowLinks(context, {
+      head: summary.head,
+      prHead,
+      repository: repositoryNames
+    })
+  };
   const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings) : [];
   const record2 = (verdict, reason) => {
     writeRecord(effects, mainRoot, {
@@ -41164,6 +41280,7 @@ var stopFor = (error62) => {
   if (error62 instanceof AuditStop) {
     return {
       exitCode: EXIT[error62.verdict],
+      isReasonShown: error62.isReasonShown,
       isUnfinishedOnly: error62.isUnfinishedOnly,
       reason: message,
       stopping: error62.stopping,
@@ -41302,7 +41419,14 @@ var auditInRoot = async (effects, {
     ...session.state,
     calls: publicCalls(calls, session.state.findings),
     head,
+    isAuthored: authoredLines({
+      base: preflight.base,
+      effects,
+      root: options.root,
+      state: session.state
+    }),
     isLoopRequested: options.isLoop,
+    isReasonShown: stop2.isReasonShown,
     isSpecialistRequested: options.isSpecialist,
     isUnfinishedOnly: stop2.isUnfinishedOnly,
     leftovers: reportedLeftovers(session.state),

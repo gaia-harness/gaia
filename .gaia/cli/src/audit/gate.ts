@@ -1,15 +1,16 @@
-/**
- * The audit's quality gate tiers: the fix tier after every fix and the final
- * tier once before worthiness, plus the advisory oracles. The steps and the
- * skip logic follow `wiki/decisions/Quality Gate.md`; this module owns which
- * steps each audit tier runs.
- */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
+/**
+ * The audit's quality gate tiers: the fix tier after every fix and the final
+ * tier once before worthiness, plus the advisory oracles. The steps and the
+ * skip logic follow `wiki/decisions/Quality Gate.md`; this module owns which
+ * steps each audit tier runs.
+ */
+import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git, lines} from './step-helpers.js';
@@ -370,6 +371,7 @@ export const runOracles = async (context: FlowContext): Promise<string> => {
   // The script prints its table and never writes it, so this is its only copy.
   context.effects.mkdir(folder);
   context.effects.writeFile(path.join(folder, 'results.md'), `${table}\n`);
+  context.state.oracles = oracleOutcome(table);
   logEvent(context, {exitCode: result.exitCode, kind: 'oracles'});
 
   return table;

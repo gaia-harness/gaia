@@ -43,7 +43,7 @@ describe('a park that stopped on findings', () => {
     );
     expect(comment).toContain('### Blocking the merge');
     expect(comment).toContain(
-      '- 🔴 **Major** · [the reader dereferences a null id.]'
+      '- 🔴 **Major** · the reader dereferences a null id.'
     );
     expect(comment).not.toContain('What you can do');
     expect(comment).not.toContain('audit-accept');

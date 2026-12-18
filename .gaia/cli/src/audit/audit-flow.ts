@@ -238,8 +238,8 @@ export const auditFlow: AuditFlow = async (session) => {
 
   state.requirements = brief.requirements;
   state.sources = brief.sources;
-  // The summary comment names only the closing issues not used and the cut
-  // input, so the run's own log keeps the rest of what the brief was built from.
+  // The summary comment names little of what the brief was built from, so the
+  // run's own log keeps it all.
   appendEvent(effects, preflight.auditFolder, {
     kind: 'brief-sources',
     ...brief.sources,

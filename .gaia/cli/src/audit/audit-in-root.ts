@@ -1,3 +1,4 @@
+import {authoredLines} from './authored-lines.js';
 import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
@@ -57,6 +58,8 @@ type Stop = {
   detail?: string;
   exitCode: number;
   /** See `AuditStop`. */
+  isReasonShown?: boolean;
+  /** See `AuditStop`. */
   isUnfinishedOnly?: boolean;
   reason: string;
   stopping: readonly Finding[];
@@ -73,6 +76,7 @@ const stopFor = (error: unknown): Stop => {
   if (error instanceof AuditStop) {
     return {
       exitCode: EXIT[error.verdict],
+      isReasonShown: error.isReasonShown,
       isUnfinishedOnly: error.isUnfinishedOnly,
       reason: message,
       stopping: error.stopping,
@@ -236,7 +240,14 @@ export const auditInRoot = async (
     ...session.state,
     calls: publicCalls(calls, session.state.findings),
     head,
+    isAuthored: authoredLines({
+      base: preflight.base,
+      effects,
+      root: options.root,
+      state: session.state,
+    }),
     isLoopRequested: options.isLoop,
+    isReasonShown: stop.isReasonShown,
     isSpecialistRequested: options.isSpecialist,
     isUnfinishedOnly: stop.isUnfinishedOnly,
     leftovers: reportedLeftovers(session.state),

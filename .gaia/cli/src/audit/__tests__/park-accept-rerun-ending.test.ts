@@ -194,7 +194,7 @@ describe('accepts', () => {
     const comment = cleared.files.get(`${FOLDER}/pr-comment.md`) ?? '';
 
     expect(comment).toContain(
-      `- 🔴 **Major** · [the reader dereferences a null id.](https://github.com/o/r/blob/${HEAD}/src/a.ts#L3)<br>Kept by decision\n`
+      '- 🔴 **Major** · the reader dereferences a null id.<br>Kept by decision\n'
     );
     expect(comment).toContain('\n  `src/a.ts:3`\n');
     expect(comment).toContain(

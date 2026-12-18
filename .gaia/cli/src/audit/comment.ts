@@ -4,6 +4,7 @@
  * appear only as a count.
  */
 import path from 'node:path';
+import type {RowLinks} from '../residue/left-row.js';
 import {SUMMARY_MARKER} from '../residue/leftovers.js';
 import type {ProcessResult} from '../util/run-process.js';
 import type {Acceptance} from './accept.js';
@@ -36,6 +37,7 @@ import {emptyBriefLine} from './comment-sources.js';
 import {testsLines} from './comment-tables.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
+import {oracleLine} from './oracle-notice.js';
 import type {PricedCall} from './price-calls.js';
 import {carriedFindings} from './record-tier-fields.js';
 import {isStandingSecurity} from './security-record.js';
@@ -74,6 +76,8 @@ export type AuditSummary = {
   headAccepts?: readonly Acceptance[];
   /** No accept counts for this branch; see `AuditState`. */
   isAcceptUnavailable?: boolean;
+  /** Whether a finding is on the pull request's own lines, for one no stage marked. */
+  isAuthored?: (finding: Finding) => boolean;
   /** A requirement conflict parked the run; see `AuditState`. */
   isConflictPark?: boolean;
   /** The flow reached its end; see `AuditState`. */
@@ -83,18 +87,24 @@ export type AuditSummary = {
   /** `--loop` was given; names the audit when it stopped before routing. */
   isLoopRequested?: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
+  /** The park's reason says what the rows of its findings cannot; see `AuditStop`. */
+  isReasonShown?: boolean;
   isSpecialistRequested: boolean;
   isUnattended: boolean;
   /** The park's reason does not itself block the merge; see `AuditStop`. */
   isUnfinishedOnly?: boolean;
   leftovers: readonly Leftover[];
+  /** Where the rows' titles link; absent, they are plain text. */
+  links?: RowLinks;
+  /** Why nothing can be accepted, set with `isHeadMoved`. */
+  movedHeadNote?: string;
+  /** The advisory oracles' outcome; see `AuditState`. */
+  oracles?: {advisories: number; unfinished: readonly string[]};
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
   pricedCalls: readonly PricedCall[];
   /** The head this run's PR review read; see `AuditState`. */
   prReviewedHead?: string;
   reason: string;
-  /** The repository's web address the rows link into; absent, titles are plain text. */
-  repositoryUrl?: string;
   requirements: readonly Requirement[];
   /** The head the first review read, once it finished; see `AuditState`. */
   reviewedHead?: string;
@@ -199,6 +209,7 @@ export const renderComment = (
     '',
     ...lineBlock(exceptionLine(summary)),
     ...lineBlock(emptyBriefLine(summary)),
+    ...lineBlock(oracleLine(summary)),
     ...(isClean ?
       descriptionSection(summary, carriedFindings(summary))
     : [

@@ -1,18 +1,11 @@
 /**
- * Where the summary comment's rows link, and the `New` or `Carried` label a
- * rerun shows. Only a run planned on an earlier run's record (a narrow tier)
+ * The `New` or `Carried` label the summary comment's rows show on a rerun. Only a run planned on an earlier run's record (a narrow tier)
  * can compare with it; any other run labels nothing.
  */
-import type {RowLabel, RowLinks} from '../residue/left-row.js';
+import type {RowLabel} from '../residue/left-row.js';
 import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {AuditSummary} from './comment.js';
 import type {Finding} from './state.js';
-
-/** Where the comment's titles link; undefined when the repository's address is unknown. */
-export const rowLinks = (summary: AuditSummary): RowLinks | undefined =>
-  summary.repositoryUrl === undefined ?
-    undefined
-  : {head: summary.head, repositoryUrl: summary.repositoryUrl};
 
 const narrowPlan = (summary: AuditSummary) =>
   summary.tier === undefined || summary.tier.tier === 'full' ?
