@@ -17,10 +17,12 @@ import {
 } from '../residue/leftovers.js';
 import {acceptedDefects, findingsEnding, findingsOn} from './accept-defects.js';
 import type {AcceptedDefect} from './accept-defects.js';
-import {settlingAccepts} from './accept-settle.js';
 import {acceptKey, isAcceptedFinding} from './accept.js';
-import type {Acceptance} from './accept.js';
-import {descriptionFindings, unfixedOutcomes} from './comment-attention.js';
+import {
+  descriptionFindings,
+  settlingOf,
+  unfixedOutcomes,
+} from './comment-attention.js';
 import {deferredFindings, deferredSection} from './comment-deferred.js';
 import {findingLabel, leftoverLabel, rowLinks} from './comment-labels.js';
 import type {ResidualCounts} from './comment-opening.js';
@@ -53,13 +55,6 @@ const acceptedRow = ({
   summary: finding.summary,
   tag: REASON_TAGS.kept,
 });
-
-// Every head's accepts that settle here. A summary that carries neither set has
-// only this head's `accepted`.
-const settlingOf = (summary: AuditSummary): readonly Acceptance[] =>
-  summary.everyAccept === undefined && summary.headAccepts === undefined ?
-    summary.accepted
-  : settlingAccepts(summary);
 
 const hasEnded = (
   summary: AuditSummary,
@@ -268,7 +263,11 @@ export const leftSection = (
   ];
 
   return {
-    counts: {hasSecurityLeft, severities},
+    counts: {
+      hasDescriptionLeft: descriptionFindings(summary, carried).length > 0,
+      hasSecurityLeft,
+      severities,
+    },
     lines: [
       ...(hasRows ? [RESIDUALS_HEADING, ''] : []),
       ...kept,

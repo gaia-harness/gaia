@@ -112,3 +112,24 @@ describe('a linked title', () => {
     ).toBe(summary);
   });
 });
+
+describe('what a title links to', () => {
+  const links = {head: 'abc', repositoryUrl: 'https://github.com/o/r'};
+
+  test('a line-less accept beside a real line keeps the link and names the real line', () => {
+    const text = leftRowLines(row({lines: [0, 12]}), links).join('\n');
+
+    expect(text).toContain('/blob/abc/src/a.ts#L12)');
+    expect(text).toContain('  `src/a.ts:12`');
+  });
+
+  test.each(['PR body', '/srv/a.ts', '.notebook/a.md', '.gaia/local/a.json'])(
+    'a finding on %s links nowhere, since the repository holds no such file',
+    (file) => {
+      const text = leftRowLines(row({file, lines: [3]}), links).join('\n');
+
+      expect(text).not.toContain('/blob/');
+      expect(text).toContain(`\`${file}:3\``);
+    }
+  );
+});

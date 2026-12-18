@@ -4,7 +4,7 @@
  * use, and the closing cost line.
  */
 import {severityOf} from '../residue/left-row.js';
-import {unfixedOutcomes} from './comment-attention.js';
+import {carriedUnfixed, unfixedOutcomes} from './comment-attention.js';
 import {
   asSentenceEnd,
   capitalized,
@@ -74,17 +74,21 @@ const severityClause = (
     .join(' and ');
 };
 
-/** What the residuals list holds: each row's severity, and whether a security finding is still in the code. */
+/** What the residuals list holds: each row's severity, and whether a finding it does not list is left, in the description or a security one. */
 export type ResidualCounts = {
+  hasDescriptionLeft: boolean;
   hasSecurityLeft: boolean;
   severities: (string | undefined)[];
 };
 
 const residualsClause = ({
+  hasDescriptionLeft,
   hasSecurityLeft,
   severities: rowSeverities,
 }: ResidualCounts): string => {
-  if (rowSeverities.length === 0) return hasSecurityLeft ? '' : NO_RESIDUALS;
+  if (rowSeverities.length === 0) {
+    return hasDescriptionLeft || hasSecurityLeft ? '' : NO_RESIDUALS;
+  }
 
   const remain = rowSeverities.length === 1 ? 'remains' : 'remain';
 
@@ -131,13 +135,13 @@ const reasonSentence = ({reason}: AuditSummary): string =>
 // Whether the comment may say nothing it found blocks the merge: the review
 // ran, and no Critical, Major or security finding is left, a residual included.
 const isNothingSeriousLeft = (
-  {findings, reviewedHead}: AuditSummary,
+  summary: AuditSummary,
   {hasSecurityLeft, severities: rowSeverities}: ResidualCounts
 ): boolean =>
-  reviewedHead !== undefined &&
+  summary.reviewedHead !== undefined &&
   !hasSecurityLeft &&
   rowSeverities.every((severity) => severityOf(severity) === 'Minor') &&
-  !findings.some(
+  ![...summary.findings, ...carriedUnfixed(summary)].some(
     (finding) =>
       isStandingSecurity(finding) ||
       finding.discardedTestTargets !== undefined ||

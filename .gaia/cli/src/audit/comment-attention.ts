@@ -5,7 +5,9 @@
  */
 import {leftRowLines, rowSeverity} from '../residue/left-row.js';
 import type {LeftRow} from '../residue/left-row.js';
-import {numberStopping} from './accept.js';
+import {settlingAccepts} from './accept-settle.js';
+import {isAcceptedFinding, numberStopping} from './accept.js';
+import type {Acceptance} from './accept.js';
 import {
   asSentenceEnd,
   capitalized,
@@ -17,7 +19,9 @@ import {findingLabel, rowLinks} from './comment-labels.js';
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './finding-notes.js';
 import {SECURITY_TEXT} from './park-comment.js';
+import {asFinding} from './parked-minors.js';
 import {leftStandingTag} from './reason-tags.js';
+import {carriedFindings} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
@@ -65,6 +69,35 @@ export const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
   'recorded',
   'scope-exceeded',
 ]);
+
+/** Every head's accepts that settle here; only this head's `accepted` when the summary carries neither set. */
+export const settlingOf = (summary: AuditSummary): readonly Acceptance[] =>
+  summary.everyAccept === undefined && summary.headAccepts === undefined ?
+    summary.accepted
+  : settlingAccepts(summary);
+
+/**
+ * The earlier run's unfixed findings a narrow run carried unchecked and lists
+ * nowhere else: a run that stops settles them into no residual. One a person
+ * accepted has its kept row, and the residuals list shows a deferred one.
+ */
+export const carriedUnfixed = (summary: AuditSummary): Finding[] =>
+  carriedFindings(summary)
+    .filter(
+      ({outcome}) => outcome !== undefined && unfixedOutcomes.has(outcome)
+    )
+    .map((prior) =>
+      asFinding({...prior, id: prior.id ?? ''}, true, 'the earlier run')
+    )
+    .filter(
+      (finding) =>
+        !isAcceptedFinding(settlingOf(summary), finding) &&
+        !summary.leftovers.some(
+          (leftover) =>
+            `${leftover.path}:${leftover.line}` === rowLocation(finding) &&
+            leftover.summary === finding.summary
+        )
+    );
 
 // A clean run republished as parked has already settled its findings into
 // residuals, which the comment lists below.
@@ -135,7 +168,7 @@ const blockingTag = ({outcome}: Finding): string | undefined => {
 
 /**
  * A stopped run's unfixed findings: the ones it stopped on under `Blocking the
- * merge`, then the rest under `Also unfixed`, less any already listed as a
+ * merge`, then the rest and any a narrow run carried under `Also unfixed`, less any already listed as a
  * residual and any with a row under the open requirement questions. An
  * unattended park with several numbers each blocking row, since an
  * `audit-accept` line takes the number. With those lines in this comment
@@ -184,7 +217,10 @@ export const unfixedSections = (
     ]),
     ...rowSection(
       '### Also unfixed',
-      unfixed.filter(({id}) => !stopping.has(id)).flatMap(row)
+      [
+        ...unfixed.filter(({id}) => !stopping.has(id)),
+        ...carriedUnfixed(summary),
+      ].flatMap(row)
     ),
   ];
 };

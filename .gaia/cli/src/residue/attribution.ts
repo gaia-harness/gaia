@@ -57,7 +57,7 @@ export const isResidualsHeading = (heading: string): boolean =>
 /** The full loop's deferred findings: tracked work, due on merge. */
 export const CANON_DEFER = '## Deferred (tracked)';
 
-/** The fold an audit leftover row puts its whole summary in. */
+/** The fold an older audit leftover row put its whole summary in. */
 const FOLDED_DETAIL_OPEN = '<details><summary>Full finding</summary>';
 
 /** The fold an older left-in-the-code row put its impact and suggested fix in. */
@@ -161,7 +161,7 @@ const flattened = (text: string): string =>
     .replaceAll(/[\t\n\v\f\r ]+/g, ' ')
     .trim();
 
-// A residuals row opens with its location as a code span, however many
+// An older residuals row opens with its location as a code span, however many
 // backticks the path needed: the span ends at the next run of as many. A
 // Critical or Major row puts its bold severity first, which goes with it.
 const withoutLocation = (text: string): string => {
@@ -188,11 +188,11 @@ const rowLead = (lead: string): string => {
 /**
  * The unit's human-readable one-liner, derived from its list item's lines.
  *
- * Carries no newline or carriage return by construction. An older audit
- * leftover row folds its whole summary under a first-sentence lead; that
- * fold, when present, is the failure mode. A residuals row's fold
- * holds only its impact and fix, so its failure mode is what is wrong, then
- * the fold.
+ * Carries no newline or carriage return by construction.
+ * `lookRowFailureMode` reads a current row. Two older shapes follow: a row that
+ * folds its whole summary under a first-sentence lead, whose fold is the
+ * failure mode, and one whose fold holds only its impact and fix, whose failure
+ * mode is what is wrong, then the fold.
  */
 const deriveFailureMode = (textLines: readonly string[]): string => {
   const text = textLines.join('\n');

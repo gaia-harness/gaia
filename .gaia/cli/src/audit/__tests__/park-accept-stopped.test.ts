@@ -52,7 +52,7 @@ describe('a park that stopped on findings', () => {
     expect(effects.files.has(`${FOLDER}/park-comment.md`)).toBe(false);
   });
 
-  test('unattended: the park script posts the rendered park comment, and the summary comment drops the block', () => {
+  test('unattended: the park script posts the rendered park comment, and the summary comment carries no steps', () => {
     const effects = published({...parked, isUnattended: true});
     const park = effects.files.get(`${FOLDER}/park-comment.md`) ?? '';
     const parkCall = parkArguments(effects);

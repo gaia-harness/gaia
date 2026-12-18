@@ -11,6 +11,7 @@ import {
   defuseMarkup,
   firstSentence,
 } from '../audit/comment-format.js';
+import {PR_BODY_FILE} from '../audit/state.js';
 
 /** Closes every fold a row opens. */
 export const FOLDED_DETAIL_CLOSE = '</details>';
@@ -169,7 +170,12 @@ const encodedPath = (file: string): string =>
 // asks for the plain text.
 const MARKDOWN_FILE = /\.(?:markdown|md|mdx)$/i;
 
-/** The address of `file` at `line` in the audited head; undefined with no file or line. */
+// Nothing in the repository to link to: the pull request's description, an
+// absolute path, and the folders Git never tracks.
+const isUntracked = (file: string): boolean =>
+  file === PR_BODY_FILE || /^(?:\/|\.notebook\/|\.gaia\/local\/)/.test(file);
+
+/** The address of `file` at `line` in the audited head; undefined with no line or no tracked file. */
 const lineLink = (
   links: RowLinks | undefined,
   file: string,
@@ -179,6 +185,7 @@ const lineLink = (
     links === undefined ||
     file === '' ||
     file === '-' ||
+    isUntracked(file) ||
     line === undefined ||
     line < 1
   ) ?
@@ -202,7 +209,9 @@ const hasLine = (row: LeftRow): boolean =>
  * view for a Critical or Major, folded for a Minor. With no impact given, the
  * summary between its first sentence and its fix stands in.
  */
-export const leftRowLines = (row: LeftRow, links?: RowLinks): string[] => {
+export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
+  // An accept recorded with no line adds a 0 beside another accept's real one.
+  const row = {...given, lines: given.lines.filter((line) => line > 0)};
   const {fix, problem} = splitFix(row.summary);
   const lead = leadOf(problem);
   const title = oneLine(lead === '' ? problem : asSentenceEnd(lead));

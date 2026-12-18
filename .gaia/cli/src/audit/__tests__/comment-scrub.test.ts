@@ -63,3 +63,25 @@ test.each([
     : '[The rule is only in [local path].](https://github.com/o/r/blob/'
   );
 });
+
+test('an id in a linked file name is replaced in the text and kept in the link', () => {
+  const stopping = finding({
+    file: 'docs/spec-001.md',
+    outcome: 'scope-exceeded',
+    summary: 'It breaks spec-001.',
+  });
+  const text = scrubbed(
+    renderComment(
+      summary({
+        findings: [stopping],
+        repositoryUrl: 'https://github.com/o/plan-2024',
+        stoppingFindings: [stopping],
+        verdict: 'parked',
+      })
+    )
+  );
+
+  expect(text).toMatch(
+    /\[It breaks \[local path\]\.\]\(https:\/\/github\.com\/o\/plan-2024\/blob\/[\da-f]{40}\/docs\/spec-001\.md\?plain=1#L4\)/
+  );
+});

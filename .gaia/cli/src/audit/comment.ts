@@ -235,6 +235,25 @@ export const renderComment = (
 
 const LOCAL_REFERENCE_PLACEHOLDER = '[local path]';
 
+// A row title's link into the repository at a commit. It names a tracked file,
+// so an id in it is part of that file's public name, and the placeholder's
+// space would break the link.
+const REPOSITORY_LINK =
+  /(\]\(https:\/\/[^\s()]+\/blob\/[\da-f]{40}\/[^\s()]*#L\d+\))/;
+
+// Replaces `match` in `text`: a path everywhere, an id outside those links.
+const withoutReference = (text: string, match: string): string =>
+  match.includes('/') ?
+    text.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER)
+  : text
+      .split(REPOSITORY_LINK)
+      .map((part, index) =>
+        index % 2 === 1 ?
+          part
+        : part.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER)
+      )
+      .join('');
+
 const WITHHELD_REASON =
   'withheld: the machine-local reference scan could not run.';
 
@@ -334,7 +353,7 @@ export const scrubForGitHubChecked = (
   }
 
   for (const match of new Set(matches)) {
-    scrubbed = scrubbed.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER);
+    scrubbed = withoutReference(scrubbed, match);
   }
 
   return {isWithheld: false, text: scrubbed};

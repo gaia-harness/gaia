@@ -309,7 +309,7 @@ Once the PR is up, drive it straight to merge with no confirmation prompt, the i
 Four endings look like that controlled stop and are not it. Each keeps its claim, because the work may still be going somewhere, and `## Cost record (run end)` covers when each one's record is written. The arm list below states what each of them reports, except an audit park, which has no arm of its own:
 
 - **A `--auto` merge still queued when the poll window closes** (the `TIMEOUT` arm, exit 5). It is still progressing toward merge, so the claim stays in place until it resolves.
-- **An audit that ends `audit parked` or `audit interrupted`** (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`). The PR stays open and the `in-progress` claim stays in place: report the verdict and its reason. A drain never reruns the audit to get past a park.
+- **An audit that ends `audit parked` or `audit interrupted`** (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`). The PR stays open and the `in-progress` claim stays in place: report the verdict and its reason. On a park with a person present (never in an unattended run, nor in a `/loop` with nobody there), ask that page's parked question (`#### Run it`) and follow the answer; a drain never reruns the audit past a park without that pick.
 - **A merge wait that refused (exit 2) rather than returning a verdict.** It read nothing, so it establishes neither that the merge landed nor that it did not, and the queued merge may land moments later. Assert no state for the pull request and leave the claim in place.
 - **A `CHECK_FAILED` verdict.** The merge stays queued and lands once the failing check is fixed, so the claim stays in place.
 

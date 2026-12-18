@@ -36524,13 +36524,15 @@ var encodedPath = (file2) => file2.split("/").map(
   (segment) => encodeURIComponent(segment).replaceAll("(", "%28").replaceAll(")", "%29")
 ).join("/");
 var MARKDOWN_FILE = /\.(?:markdown|md|mdx)$/i;
-var lineLink = (links, file2, line) => links === void 0 || file2 === "" || file2 === "-" || line === void 0 || line < 1 ? void 0 : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(file2)}${MARKDOWN_FILE.test(file2) ? "?plain=1" : ""}#L${line}`;
+var isUntracked = (file2) => file2 === PR_BODY_FILE || /^(?:\/|\.notebook\/|\.gaia\/local\/)/.test(file2);
+var lineLink = (links, file2, line) => links === void 0 || file2 === "" || file2 === "-" || isUntracked(file2) || line === void 0 || line < 1 ? void 0 : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(file2)}${MARKDOWN_FILE.test(file2) ? "?plain=1" : ""}#L${line}`;
 var rowSeverity = (severity) => {
   const word = severityOf(severity);
   return `${SEVERITY_DOTS[word]} **${word}**`;
 };
 var hasLine = (row) => row.file !== "" && row.file !== "-" && (row.lines[0] ?? 0) > 0;
-var leftRowLines = (row, links) => {
+var leftRowLines = (given, links) => {
+  const row = { ...given, lines: given.lines.filter((line) => line > 0) };
   const { fix, problem } = splitFix(row.summary);
   const lead = leadOf(problem);
   const title = oneLine2(lead === "" ? problem : asSentenceEnd(lead));
@@ -39818,6 +39820,37 @@ var renderParkComment = ({ pr, time: time3 }, {
 ].join("\n")}
 `;
 
+// src/audit/record-tier-fields.ts
+var carriedFindings2 = (published) => {
+  const plan = published.tier;
+  const narrow = plan === void 0 || plan.tier === "full" ? void 0 : plan;
+  const unreported = (narrow?.priorFindings ?? []).filter(
+    ({ id }) => !published.findings.some((finding) => finding.id === id)
+  );
+  if (narrow === void 0 || holdsSecurity(published.findings)) return [];
+  if (narrow.tier === "prose") return unreported;
+  if (published.hasPrReviewRun === true) return [];
+  return unreported.filter((finding) => finding.file === PR_BODY_FILE);
+};
+var tierFields = (published) => {
+  const plan = published.tier ?? { reason: "", tier: "full" };
+  const narrow = plan.tier === "full" ? void 0 : plan;
+  const reviewedHead = published.findings.some((finding) => finding.isSecurity) ? void 0 : published.reviewedHead;
+  const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
+  return {
+    ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
+    findings: [
+      ...carriedFindings2(published),
+      ...recheckFindings(published.findings)
+    ],
+    pr_reviewed: prReviewedHead !== void 0,
+    ...prReviewedHead === void 0 ? {} : { pr_reviewed_head: prReviewedHead },
+    reviewed: reviewedHead !== void 0,
+    ...reviewedHead === void 0 ? {} : { reviewed_head: reviewedHead },
+    tier: plan.tier
+  };
+};
+
 // src/audit/comment-attention.ts
 var findingRow = (summary, finding, extra = {}) => {
   const label = findingLabel(summary, finding);
@@ -39842,6 +39875,16 @@ var unfixedOutcomes = /* @__PURE__ */ new Set([
   "recorded",
   "scope-exceeded"
 ]);
+var settlingOf = (summary) => summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary);
+var carriedUnfixed = (summary) => carriedFindings2(summary).filter(
+  ({ outcome }) => outcome !== void 0 && unfixedOutcomes.has(outcome)
+).map(
+  (prior) => asFinding({ ...prior, id: prior.id ?? "" }, true, "the earlier run")
+).filter(
+  (finding) => !isAcceptedFinding(settlingOf(summary), finding) && !summary.leftovers.some(
+    (leftover) => `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary
+  )
+);
 var isListedResidual = (summary, finding) => summary.leftovers.some(
   (leftover) => leftover.class === `audit-${finding.outcome}` && `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary
 );
@@ -39888,7 +39931,10 @@ var unfixedSections = (summary, { isWithSteps }) => {
     ]),
     ...rowSection(
       "### Also unfixed",
-      unfixed.filter(({ id }) => !stopping.has(id)).flatMap(row)
+      [
+        ...unfixed.filter(({ id }) => !stopping.has(id)),
+        ...carriedUnfixed(summary)
+      ].flatMap(row)
     )
   ];
 };
@@ -40044,37 +40090,6 @@ var findingsOn = ({ accept: accept2, accepts }, findings) => findings.filter(
 );
 var findingsEnding = (defect, findings) => defect.count > 1 ? [] : findingsOn(defect, findings);
 
-// src/audit/record-tier-fields.ts
-var carriedFindings2 = (published) => {
-  const plan = published.tier;
-  const narrow = plan === void 0 || plan.tier === "full" ? void 0 : plan;
-  const unreported = (narrow?.priorFindings ?? []).filter(
-    ({ id }) => !published.findings.some((finding) => finding.id === id)
-  );
-  if (narrow === void 0 || holdsSecurity(published.findings)) return [];
-  if (narrow.tier === "prose") return unreported;
-  if (published.hasPrReviewRun === true) return [];
-  return unreported.filter((finding) => finding.file === PR_BODY_FILE);
-};
-var tierFields = (published) => {
-  const plan = published.tier ?? { reason: "", tier: "full" };
-  const narrow = plan.tier === "full" ? void 0 : plan;
-  const reviewedHead = published.findings.some((finding) => finding.isSecurity) ? void 0 : published.reviewedHead;
-  const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
-  return {
-    ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
-    findings: [
-      ...carriedFindings2(published),
-      ...recheckFindings(published.findings)
-    ],
-    pr_reviewed: prReviewedHead !== void 0,
-    ...prReviewedHead === void 0 ? {} : { pr_reviewed_head: prReviewedHead },
-    reviewed: reviewedHead !== void 0,
-    ...reviewedHead === void 0 ? {} : { reviewed_head: reviewedHead },
-    tier: plan.tier
-  };
-};
-
 // src/audit/comment-left.ts
 var RESIDUALS_HEADING = `#${CANON_RESIDUALS}`;
 var RESIDUE_NEXT_STEP = "Run /gaia-residue after merging to decide on these.";
@@ -40091,7 +40106,6 @@ var acceptedRow = ({
   summary: finding.summary,
   tag: REASON_TAGS.kept
 });
-var settlingOf = (summary) => summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary);
 var hasEnded = (summary, defect, ending) => findingsEnding(defect, summary.findings).some(
   ({ outcome }) => outcome === ending
 );
@@ -40180,7 +40194,11 @@ var leftSection = (summary, carried) => {
     ...triaged.map(({ severity }) => severity)
   ];
   return {
-    counts: { hasSecurityLeft, severities: severities2 },
+    counts: {
+      hasDescriptionLeft: descriptionFindings(summary, carried).length > 0,
+      hasSecurityLeft,
+      severities: severities2
+    },
     lines: [
       ...hasRows ? [RESIDUALS_HEADING, ""] : [],
       ...kept,
@@ -40240,10 +40258,13 @@ var severityClause = (rowSeverities) => {
   ).join(" and ");
 };
 var residualsClause = ({
+  hasDescriptionLeft,
   hasSecurityLeft,
   severities: rowSeverities
 }) => {
-  if (rowSeverities.length === 0) return hasSecurityLeft ? "" : NO_RESIDUALS;
+  if (rowSeverities.length === 0) {
+    return hasDescriptionLeft || hasSecurityLeft ? "" : NO_RESIDUALS;
+  }
   const remain = rowSeverities.length === 1 ? "remains" : "remain";
   return `${plural2(rowSeverities.length, "residual")} ${remain}, ${severityClause(rowSeverities)}.`;
 };
@@ -40263,7 +40284,7 @@ var blockingSentence = (blocking) => {
   return `${blocking.length} ${noun} the merge: ${listAnd(parts)}.`;
 };
 var reasonSentence = ({ reason }) => capitalized(asSentenceEnd(defuseMarkup(reason.replaceAll(/\s+/g, " "))));
-var isNothingSeriousLeft = ({ findings, reviewedHead }, { hasSecurityLeft, severities: rowSeverities }) => reviewedHead !== void 0 && !hasSecurityLeft && rowSeverities.every((severity) => severityOf(severity) === "Minor") && !findings.some(
+var isNothingSeriousLeft = (summary, { hasSecurityLeft, severities: rowSeverities }) => summary.reviewedHead !== void 0 && !hasSecurityLeft && rowSeverities.every((severity) => severityOf(severity) === "Minor") && ![...summary.findings, ...carriedUnfixed(summary)].some(
   (finding) => isStandingSecurity(finding) || finding.discardedTestTargets !== void 0 || isCriticalOrMajor(finding) && unfixedOutcomes.has(finding.outcome)
 );
 var isReasonBesideRows = ({
@@ -40440,6 +40461,10 @@ var renderComment = (summary, steps = []) => {
 `;
 };
 var LOCAL_REFERENCE_PLACEHOLDER = "[local path]";
+var REPOSITORY_LINK = /(\]\(https:\/\/[^\s()]+\/blob\/[\da-f]{40}\/[^\s()]*#L\d+\))/;
+var withoutReference = (text, match) => match.includes("/") ? text.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER) : text.split(REPOSITORY_LINK).map(
+  (part2, index) => index % 2 === 1 ? part2 : part2.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER)
+).join("");
 var WITHHELD_REASON = "withheld: the machine-local reference scan could not run.";
 var UNCHECKED_TEXT_PLACEHOLDER = `[${WITHHELD_REASON}]`;
 var UNATTENDED_UNCHECKED_TEXT_PLACEHOLDER = `[${WITHHELD_REASON} Run the audit again.]`;
@@ -40484,7 +40509,7 @@ ${placeholder}
     };
   }
   for (const match of new Set(matches)) {
-    scrubbed = scrubbed.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER);
+    scrubbed = withoutReference(scrubbed, match);
   }
   return { isWithheld: false, text: scrubbed };
 };

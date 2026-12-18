@@ -23,7 +23,7 @@ const parked = (overrides: Partial<AuditSummary> = {}): AuditSummary =>
     ...overrides,
   });
 
-// The sentence under the heading, the comment's third block.
+// The sentence under the heading, the comment's fourth line.
 const opening = (text: string): string => text.split('\n', 4)[3] ?? '';
 
 describe('a park with no finding to accept', () => {
@@ -207,5 +207,96 @@ describe('an interrupted run', () => {
     expect(
       opening(renderComment(summary({reason, verdict: 'interrupted'})))
     ).toBe(`${NO_VERDICT}${shown}`);
+  });
+});
+
+describe('a clean run', () => {
+  test('does not say nothing is left when the description holds a finding', () => {
+    const text = renderComment(
+      summary({findings: [finding({file: 'PR body', outcome: 'recorded'})]})
+    );
+
+    expect(opening(text)).toBe('The audit fixed no problem.');
+    expect(text).toContain('### In the pull request description');
+  });
+});
+
+const rerun = (overrides: Partial<AuditSummary> = {}): string =>
+  renderComment(
+    parked({
+      tier: {
+        ancestor: 'c'.repeat(40),
+        isSpecialistSeed: false,
+        paths: [],
+        priorFindings: [
+          {
+            file: 'src/b.ts',
+            id: 'P1',
+            line: 7,
+            outcome: 'recorded',
+            severity: 'Major',
+            summary: 'It still breaks.',
+          },
+          {
+            file: 'src/b.ts',
+            id: 'P2',
+            line: 9,
+            outcome: 'fixed',
+            severity: 'Major',
+            summary: 'It was fixed.',
+          },
+        ],
+        reason: 'prose only',
+        tier: 'prose',
+      },
+      ...overrides,
+    })
+  );
+
+describe('a prose-only rerun that parks', () => {
+  test('lists what the earlier run left unfixed and does not say nothing blocks', () => {
+    const text = rerun();
+
+    expect(opening(text)).toBe(`CI did not finish. ${RERUN_OFFER}`);
+    expect(text).toContain(
+      '### Also unfixed\n\n- 🔴 **Major** · It still breaks.<br>Carried'
+    );
+    expect(text).not.toContain('It was fixed.');
+  });
+
+  test('lists it once when a person accepted it or a residual row holds it', () => {
+    const accepted = rerun({
+      accepted: [
+        {
+          finding: {
+            file: 'src/b.ts',
+            id: 'P1',
+            isSecurity: false,
+            line: 7,
+            number: 1,
+            severity: 'Major',
+            summary: 'It still breaks.',
+          },
+          reason: 'by design',
+        },
+      ],
+    });
+    const settled = rerun({
+      leftovers: [
+        {
+          class: 'audit-recorded',
+          line: 7,
+          path: 'src/b.ts',
+          severity: 'Major',
+          summary: 'It still breaks.',
+          tag: 'Would need another audit run',
+        },
+      ],
+    });
+
+    for (const text of [accepted, settled]) {
+      expect(text.split('It still breaks.')).toHaveLength(2);
+      expect(text).not.toContain('### Also unfixed');
+    }
   });
 });
