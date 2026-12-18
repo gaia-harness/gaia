@@ -206,7 +206,7 @@ const skipEscapeOrQuote = (
  * Index just past the parenthesis pair opened at `from`, quotes, escapes and
  * expansions skipped; end of file when unbalanced. A command substitution
  * (`isCommand`) also skips comments and heredoc bodies, whose quotes and
- * parentheses are prose.
+ * parentheses are prose, and reads here-strings and `((...))` arithmetic whole.
  */
 export const skipParentheses = (
   source: string,
