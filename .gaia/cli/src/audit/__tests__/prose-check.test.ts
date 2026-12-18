@@ -94,7 +94,10 @@ describe('runProseCheck', () => {
           return {failedStep: 'e2e', isPassing: false, logFile: '/gate.log'};
         },
       })
-    ).rejects.toThrow('final gate: e2e');
+    ).rejects.toMatchObject({
+      isUnfinishedOnly: false,
+      message: 'final gate: e2e',
+    });
     expect(tiers).toEqual(['final']);
   });
 

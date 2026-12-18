@@ -7,7 +7,7 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
-import {AuditStop, readPrompt, snapshotTree} from './model.js';
+import {readPrompt, snapshotTree, unfinishedPark} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, parseJson} from './step-helpers.js';
@@ -193,7 +193,7 @@ const evaluate = async (
   });
 
   if (snapshotTree(context.effects, context.root, 'no') !== before) {
-    throw new AuditStop('parked', 'the worthiness evaluator changed the tree');
+    throw unfinishedPark('the worthiness evaluator changed the tree');
   }
 
   const recorded = runWorthinessStep(context, 'record', [

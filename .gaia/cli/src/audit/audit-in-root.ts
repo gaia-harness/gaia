@@ -56,6 +56,8 @@ type Stop = {
   /** A driver error's raw message: for the local event and stderr only. */
   detail?: string;
   exitCode: number;
+  /** See `AuditStop`. */
+  isUnfinishedOnly?: boolean;
   reason: string;
   stopping: readonly Finding[];
   verdict: RecordVerdict;
@@ -71,6 +73,7 @@ const stopFor = (error: unknown): Stop => {
   if (error instanceof AuditStop) {
     return {
       exitCode: EXIT[error.verdict],
+      isUnfinishedOnly: error.isUnfinishedOnly,
       reason: message,
       stopping: error.stopping,
       verdict: error.verdict,
@@ -80,6 +83,7 @@ const stopFor = (error: unknown): Stop => {
   return {
     detail: message.slice(0, 1000),
     exitCode: EXIT.driverFailure,
+    isUnfinishedOnly: true,
     reason: DRIVER_ERROR_REASON,
     stopping: [],
     verdict: 'parked',
@@ -234,6 +238,7 @@ export const auditInRoot = async (
     head,
     isLoopRequested: options.isLoop,
     isSpecialistRequested: options.isSpecialist,
+    isUnfinishedOnly: stop.isUnfinishedOnly,
     leftovers: reportedLeftovers(session.state),
     pricedCalls: priceCalls(
       {

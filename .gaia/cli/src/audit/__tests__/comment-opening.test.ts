@@ -17,6 +17,7 @@ const ASKS = 'The session that ran the audit asks what to do next.';
 
 const parked = (overrides: Partial<AuditSummary> = {}): AuditSummary =>
   summary({
+    isUnfinishedOnly: true,
     reason: 'CI did not finish',
     reviewedHead: 'c'.repeat(40),
     verdict: 'parked',
@@ -45,6 +46,7 @@ describe('a park with no finding to accept', () => {
 
   test.each<[string, Partial<AuditSummary>]>([
     ['no review ran', {reviewedHead: undefined}],
+    ['the park is of a kind nobody marked', {isUnfinishedOnly: undefined}],
     [
       'a Critical still stands',
       {findings: [finding({outcome: 'open', severity: 'Critical'})]},
@@ -182,6 +184,37 @@ describe('a park on findings', () => {
     expect(opening(commentAt('a'.repeat(40)))).toBe(`${COULD_NOT_FIX} ${ASKS}`);
     expect(opening(commentAt(''))).toBe(`${COULD_NOT_FIX} ${ASKS}`);
   });
+
+  test.each<[string, Partial<AuditSummary>, string]>([
+    [
+      'a clean run',
+      {isUnfinishedOnly: undefined, reason: '', verdict: 'clean'},
+      `The PR head ccccccccc is not the audited head. ${NO_PROBLEM} ${RERUN_OFFER}`,
+    ],
+    [
+      'a park whose reason blocks nothing',
+      {reason: 'CI did not finish'},
+      `CI did not finish; the PR head ccccccccc is not the audited head. ${NO_PROBLEM} ${RERUN_OFFER}`,
+    ],
+    [
+      'a park whose reason blocks the merge',
+      {isUnfinishedOnly: undefined, reason: 'final gate: e2e'},
+      `Final gate: e2e; the PR head ccccccccc is not the audited head. ${RERUN_OFFER}`,
+    ],
+  ])(
+    'a moved head keeps what %s says about the merge',
+    (_case, overrides, expected) => {
+      expect(
+        opening(
+          commentAt('c'.repeat(40), {
+            findings: [],
+            stoppingFindings: [],
+            ...overrides,
+          })
+        )
+      ).toBe(expected);
+    }
+  );
 
   test('numbers no finding when the head moved, since no accept line takes one', () => {
     const second = finding({id: 'B2', line: 9, outcome: 'open'});

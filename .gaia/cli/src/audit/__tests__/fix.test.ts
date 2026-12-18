@@ -1643,9 +1643,13 @@ describe('repairFinalGate', () => {
     const effects = worldEffects(world);
     const {call} = scriptedCalls([fixer(world, effects, {entries: []})]);
 
-    await expect(repairFinalGate(flowContext(effects, call))).rejects.toEqual(
-      new AuditStop('parked', 'final gate: e2e')
-    );
+    await expect(
+      repairFinalGate(flowContext(effects, call))
+    ).rejects.toMatchObject({
+      isUnfinishedOnly: false,
+      message: 'final gate: e2e',
+      verdict: 'parked',
+    });
   });
 });
 

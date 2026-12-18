@@ -17,7 +17,7 @@ import {realEffects, withTemporaryRoot} from '../effects.js';
 import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
-import {AuditStop} from '../model.js';
+import {AuditStop, unfinishedPark} from '../model.js';
 import type {AuditOptions} from '../preflight.js';
 import {stageOf} from '../progress.js';
 import type {AuditState, Finding, FlowContext} from '../state.js';
@@ -902,6 +902,32 @@ describe('runAudit', () => {
       );
       expect(eventsOf(effects)).toContain('PLANTED-MARKER');
       expect(output.stderr.includes('PLANTED-MARKER')).toBe(isDriverError);
+    }
+  );
+
+  test.each<[string, Error, boolean]>([
+    ['an unfinished park', unfinishedPark('CI did not finish'), true],
+    ['a driver error', new TypeError('boom'), true],
+    ['an unmarked park', new AuditStop('parked', 'final gate: e2e'), false],
+  ])(
+    'after %s the comment says nothing blocks the merge only when the reason does not',
+    async (_title, error, isSaid) => {
+      const effects = passingEffects();
+
+      await runAudit(effects, OPTIONS, async (session) => {
+        session.state.reviewedHead = HEAD;
+
+        throw error;
+      });
+
+      const comment = [...effects.files].find(([file]) =>
+        file.endsWith('pr-comment.md')
+      )?.[1];
+
+      expect(comment).toContain('GAIA Audit: Parked');
+      expect(
+        comment?.includes('It found no problem that blocks the merge.')
+      ).toBe(isSaid);
     }
   );
 

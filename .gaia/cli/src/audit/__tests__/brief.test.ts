@@ -3,7 +3,7 @@ import {readCaptureRows, stripGaiaSpans} from '../brief-sources.js';
 import {buildBrief, NO_REQUIREMENTS_LINE} from '../brief.js';
 import type {CaptureRow} from '../distiller-input.js';
 import {capRows} from '../distiller-input.js';
-import {AuditStop} from '../model.js';
+import {unfinishedPark} from '../model.js';
 import {redactSecrets} from '../redact-secrets.js';
 import {
   callResult,
@@ -266,10 +266,7 @@ describe('buildBrief', () => {
     ]);
 
     await expect(buildBrief(input(effects), parked.call)).rejects.toEqual(
-      new AuditStop(
-        'parked',
-        'the distiller returned no requirement list twice'
-      )
+      unfinishedPark('the distiller returned no requirement list twice')
     );
   });
 
@@ -312,10 +309,7 @@ describe('buildBrief', () => {
     ]);
 
     await expect(buildBrief(input(effects), unread.call)).rejects.toEqual(
-      new AuditStop(
-        'parked',
-        'the requirement distiller did not read its whole input'
-      )
+      unfinishedPark('the requirement distiller did not read its whole input')
     );
   });
 
@@ -360,10 +354,7 @@ describe('buildBrief', () => {
       const twice = fakeCall([skipped, skipped], effects);
 
       await expect(buildBrief(input(effects), twice.call)).rejects.toEqual(
-        new AuditStop(
-          'parked',
-          'the requirement distiller did not read its whole input'
-        )
+        unfinishedPark('the requirement distiller did not read its whole input')
       );
     });
 
@@ -399,10 +390,7 @@ describe('buildBrief', () => {
       const {call} = fakeCall([missing, missing], effects);
 
       await expect(buildBrief(input(effects), call)).rejects.toEqual(
-        new AuditStop(
-          'parked',
-          'the requirement distiller did not read its whole input'
-        )
+        unfinishedPark('the requirement distiller did not read its whole input')
       );
     });
   });

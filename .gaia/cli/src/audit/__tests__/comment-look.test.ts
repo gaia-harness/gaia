@@ -196,6 +196,7 @@ const CASES: {name: string; render: () => string}[] = [
       renderComment(
         look({
           ...cost(1.9, 2042),
+          isUnfinishedOnly: true,
           reason: 'CI did not finish, so the audit could not finish',
           reviewedHead: HEAD,
           verdict: 'parked',

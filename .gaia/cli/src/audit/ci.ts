@@ -8,7 +8,7 @@ import type {CheckRow} from './ci-checks.js';
 import {readRows, stateOf, wasRed} from './ci-checks.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runBounded} from './gate.js';
-import {AuditStop} from './model.js';
+import {AuditStop, unfinishedPark} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -194,7 +194,7 @@ const settledRows = async (
     if (isAnyBlamed || !isAnyPending) return now;
 
     if (attempt >= WAIT_ATTEMPTS) {
-      throw new AuditStop('parked', 'CI did not finish');
+      throw unfinishedPark('CI did not finish');
     }
 
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
@@ -323,7 +323,7 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
       stderr: waited.stderr.trim().slice(-500),
     });
 
-    throw new AuditStop('parked', 'the CI wait was refused');
+    throw unfinishedPark('the CI wait was refused');
   }
 
   if (waited.exitCode === 3) {
@@ -337,7 +337,7 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   // The deadline's own exit is the same outcome as the script's bound: a hung
   // wait must park, or nobody is told the pull request needs them.
   if (waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT) {
-    throw new AuditStop('parked', 'CI did not finish');
+    throw unfinishedPark('CI did not finish');
   }
 
   if (waited.exitCode === 6) {

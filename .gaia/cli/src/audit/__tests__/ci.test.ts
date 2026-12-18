@@ -272,6 +272,7 @@ describe('waitForCi', () => {
       const slept = instantSleeps(effects);
 
       await expect(waitForCi(context)).rejects.toMatchObject({
+        isUnfinishedOnly: true,
         message: 'CI did not finish',
         verdict: 'parked',
       });
@@ -328,15 +329,16 @@ describe('waitForCi', () => {
   });
 
   test.each([
-    [5, 'CI did not finish'],
-    [124, 'CI did not finish'],
-    [3, 'the base branch conflicts with the pull request'],
-    [6, 'closed'],
-    [2, 'refused'],
-  ])('parks on wait exit %i', async (exitCode, text) => {
+    [5, 'CI did not finish', true],
+    [124, 'CI did not finish', true],
+    [3, 'the base branch conflicts with the pull request', false],
+    [6, 'closed', false],
+    [2, 'refused', true],
+  ])('parks on wait exit %i', async (exitCode, text, isUnfinishedOnly) => {
     const {context} = setup({wait: {exitCode, stderr: 'refused'}});
 
     await expect(waitForCi(context)).rejects.toMatchObject({
+      isUnfinishedOnly,
       message: expect.stringContaining(text) as string,
       verdict: 'parked',
     });
@@ -351,6 +353,7 @@ describe('waitForCi', () => {
       : fail('gh down');
 
     await expect(waitForCi(context)).rejects.toMatchObject({
+      isUnfinishedOnly: false,
       verdict: 'parked',
     });
   });

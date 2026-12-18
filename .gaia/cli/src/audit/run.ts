@@ -29,6 +29,7 @@ import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
+import {unfinishedPark} from './model.js';
 import {proseBudget} from './prose-check.js';
 import {dropReRaised, foldTriedMinors} from './re-raised-minors.js';
 import {
@@ -267,7 +268,7 @@ export const proseCheck = async (
     if (fix === undefined) return;
 
     if (pass > MAXIMUM_PROSE_PASSES) {
-      throw park(
+      throw unfinishedPark(
         `the prose check was still fixing after ${MAXIMUM_PROSE_PASSES} reviewed passes`
       );
     }

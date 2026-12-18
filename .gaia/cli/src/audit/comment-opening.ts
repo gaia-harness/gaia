@@ -132,12 +132,13 @@ const blockingSentence = (blocking: readonly Finding[]): string => {
 const reasonSentence = ({reason}: AuditSummary): string =>
   capitalized(asSentenceEnd(defuseMarkup(reason.replaceAll(/\s+/g, ' '))));
 
-// Whether the comment may say nothing it found blocks the merge: the review
-// ran, and no Critical, Major or security finding is left, a residual included.
+// Whether the comment may say nothing it found blocks the merge: the park's
+// own reason does not, the review ran, and no Critical, Major or security finding is left, a residual included.
 const isNothingSeriousLeft = (
   summary: AuditSummary,
   {hasSecurityLeft, severities: rowSeverities}: ResidualCounts
 ): boolean =>
+  summary.isUnfinishedOnly === true &&
   summary.reviewedHead !== undefined &&
   !hasSecurityLeft &&
   rowSeverities.every((severity) => severityOf(severity) === 'Minor') &&

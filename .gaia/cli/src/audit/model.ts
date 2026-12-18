@@ -74,9 +74,13 @@ type CallShape = 'agentRead' | 'agentWrite' | 'readOnly';
 /**
  * Thrown to stop the audit: `parked` with a park reason, or `interrupted` by
  * a rate limit or a signal to the driver. A park that stopped on findings
- * names them, so a person can accept each as by design.
+ * names them, so a person can accept each as by design. `isUnfinishedOnly`
+ * marks a park whose reason does not itself block the merge; on any other the
+ * summary comment never says nothing does.
  */
 export class AuditStop extends Error {
+  readonly isUnfinishedOnly: boolean = false;
+
   constructor(
     readonly verdict: 'interrupted' | 'parked',
     message: string,
@@ -85,6 +89,10 @@ export class AuditStop extends Error {
     super(message);
   }
 }
+
+/** A park on no finding, for a reason that kept the audit from finishing and does not itself block the merge. */
+export const unfinishedPark = (reason: string): AuditStop =>
+  Object.assign(new AuditStop('parked', reason), {isUnfinishedOnly: true});
 
 // Fix steps edit, run tests and re-run the gate, so they get twice the
 // default; every other non-review call reads and reasons only.
@@ -320,7 +328,7 @@ export const callModel = async (
   context.onRecord?.(record);
 
   if (isReading && snapshotTree(effects, root) !== before) {
-    throw new AuditStop('parked', 'a read-only step changed the tree');
+    throw unfinishedPark('a read-only step changed the tree');
   }
 
   const isError = exitCode !== 0 || output.is_error === true;

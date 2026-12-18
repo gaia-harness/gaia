@@ -7,7 +7,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {excludeUntracked} from './fix-exclude.js';
 import type {FixSession} from './fix-session.js';
 import {readResult} from './fix-session.js';
-import {AuditStop} from './model.js';
+import {unfinishedPark} from './model.js';
 import {holdsSecurity} from './run-security.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -157,8 +157,7 @@ export const pushFix = async (
       refusal.slice(-600).replace(/^[^\n]*\n/, '')
     : refusal;
 
-  throw new AuditStop(
-    'parked',
+  throw unfinishedPark(
     output === '' ?
       'could not push the fix commit'
     : `could not push the fix commit: ${output}`

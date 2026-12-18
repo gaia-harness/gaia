@@ -28420,7 +28420,9 @@ var AuditStop = class extends Error {
   }
   verdict;
   stopping;
+  isUnfinishedOnly = false;
 };
+var unfinishedPark = (reason) => Object.assign(new AuditStop("parked", reason), { isUnfinishedOnly: true });
 var FIX_DEADLINE_SECONDS = 1800;
 var DEFAULT_DEADLINE_SECONDS = 900;
 var FIX_KINDS = /* @__PURE__ */ new Set(["fixer", "security-writer"]);
@@ -28566,7 +28568,7 @@ var callModel = async (context, spec) => {
   });
   context.onRecord?.(record2);
   if (isReading && snapshotTree(effects, root) !== before) {
-    throw new AuditStop("parked", "a read-only step changed the tree");
+    throw unfinishedPark("a read-only step changed the tree");
   }
   const isError = exitCode !== 0 || output2.is_error === true;
   return {
@@ -28816,10 +28818,7 @@ var makeTempDirectory = (context, purpose) => {
     path13.join(context.temporaryRoot, "tmp.XXXXXXXX")
   );
   if (directory === void 0) {
-    throw new AuditStop(
-      "parked",
-      `could not make a temp directory for ${purpose}`
-    );
+    throw unfinishedPark(`could not make a temp directory for ${purpose}`);
   }
   return directory;
 };
@@ -31625,8 +31624,7 @@ var pushFix = async (session, findings, record2) => {
     session.context.root
   ).trim();
   const output2 = refusal.length > 600 ? refusal.slice(-600).replace(/^[^\n]*\n/, "") : refusal;
-  throw new AuditStop(
-    "parked",
+  throw unfinishedPark(
     output2 === "" ? "could not push the fix commit" : `could not push the fix commit: ${output2}`
   );
 };
@@ -32252,8 +32250,7 @@ var changedPathsOf = (context, step, range) => {
     range
   ]);
   if (changed2.exitCode !== 0) {
-    throw new AuditStop(
-      "parked",
+    throw unfinishedPark(
       `${step}: the paths ${range} changed could not be read`
     );
   }
@@ -32401,10 +32398,7 @@ var runReview = async (context, { label, scope, step }, range) => {
     }
     logEvent(context, { kind: "review-unreadable", step: attempt.step });
   }
-  throw new AuditStop(
-    "parked",
-    `${step}: the review returned no findings list twice`
-  );
+  throw unfinishedPark(`${step}: the review returned no findings list twice`);
 };
 
 // src/audit/ci.ts
@@ -32495,7 +32489,7 @@ var settledRows = async (context, head, baseline) => {
     );
     if (isAnyBlamed || !isAnyPending) return now;
     if (attempt >= WAIT_ATTEMPTS) {
-      throw new AuditStop("parked", "CI did not finish");
+      throw unfinishedPark("CI did not finish");
     }
     await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
   }
@@ -32585,7 +32579,7 @@ var waitForCi = async (context) => {
       kind: "ci-wait-refused",
       stderr: waited.stderr.trim().slice(-500)
     });
-    throw new AuditStop("parked", "the CI wait was refused");
+    throw unfinishedPark("the CI wait was refused");
   }
   if (waited.exitCode === 3) {
     throw new AuditStop(
@@ -32595,7 +32589,7 @@ var waitForCi = async (context) => {
   }
   if (waited.exitCode === 4) return classifyFailures(context);
   if (waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT2) {
-    throw new AuditStop("parked", "CI did not finish");
+    throw unfinishedPark("CI did not finish");
   }
   if (waited.exitCode === 6) {
     throw new AuditStop(
@@ -36341,8 +36335,7 @@ var buildBundle = (context, directory) => {
       kind: "pr-review-bundle-failed",
       output: `${built.stdout}${built.stderr}`.trim().slice(-500)
     });
-    throw new AuditStop(
-      "parked",
+    throw unfinishedPark(
       `the PR review bundle failed (exit ${built.exitCode})`
     );
   }
@@ -36393,10 +36386,7 @@ var attemptReview = async (context, paths, attempt) => {
       detail: snapshot.detail.slice(0, 500),
       kind: "pr-review-snapshot-failed"
     });
-    throw new AuditStop(
-      "parked",
-      "the tree could not be snapshotted for the PR review"
-    );
+    throw unfinishedPark("the tree could not be snapshotted for the PR review");
   }
   await callStep(context, {
     agent: "pr-reviewer",
@@ -36428,7 +36418,7 @@ var attemptReview = async (context, paths, attempt) => {
       detail: compared.detail.slice(0, 500),
       kind: "pr-review-tree-changed"
     });
-    throw new AuditStop("parked", "the PR reviewer changed the tree");
+    throw unfinishedPark("the PR reviewer changed the tree");
   }
   return parseArray(context.effects.readFile(output2) ?? "");
 };
@@ -36462,10 +36452,7 @@ var runPrReview = async (context) => {
       return findings;
     }
   }
-  throw new AuditStop(
-    "parked",
-    "the PR reviewer wrote no findings array twice"
-  );
+  throw unfinishedPark("the PR reviewer wrote no findings array twice");
 };
 
 // src/audit/prose-check.ts
@@ -36649,7 +36636,8 @@ var unchecked = (context, why) => {
   });
   logEvent(context, { kind: "prose-check-failed", why });
 };
-var park = (reason) => new AuditStop("parked", reason.slice(0, 300));
+var REASON_LIMIT = 300;
+var park = (reason) => unfinishedPark(reason.slice(0, REASON_LIMIT));
 var recordPartialNeighbours = (context, kind, summary) => {
   const { leftovers } = context.state;
   logEvent(context, { kind });
@@ -36794,7 +36782,10 @@ var runProseCheck = async (context, since, steps = proseCheckSteps) => {
       gate: async (_fix, step) => {
         const gate = await steps.runGate(context, "final", step);
         if (!gate.isPassing) {
-          throw park(`final gate: ${gate.failedStep ?? "unknown"}`);
+          throw new AuditStop(
+            "parked",
+            `final gate: ${gate.failedStep ?? "unknown"}`.slice(0, REASON_LIMIT)
+          );
         }
       },
       range: `${since}..${head}`,
@@ -36950,7 +36941,7 @@ var evaluate = async (context, elements) => {
     step: "worthiness"
   });
   if (snapshotTree(context.effects, context.root, "no") !== before) {
-    throw new AuditStop("parked", "the worthiness evaluator changed the tree");
+    throw unfinishedPark("the worthiness evaluator changed the tree");
   }
   const recorded = runWorthinessStep(context, "record", [
     "--root",
@@ -37607,7 +37598,7 @@ var proseCheck = async (flow, label, since) => {
     const fix = await flow.steps.runProseCheck(context, from);
     if (fix === void 0) return;
     if (pass > MAXIMUM_PROSE_PASSES) {
-      throw park2(
+      throw unfinishedPark(
         `the prose check was still fixing after ${MAXIMUM_PROSE_PASSES} reviewed passes`
       );
     }
@@ -38186,6 +38177,7 @@ var redactSecrets = async (effects, {
 
 // src/audit/brief.ts
 var DistillationStop = class extends AuditStop {
+  isUnfinishedOnly = true;
   constructor(message) {
     super("parked", message);
   }
@@ -40284,7 +40276,7 @@ var blockingSentence = (blocking) => {
   return `${blocking.length} ${noun} the merge: ${listAnd(parts)}.`;
 };
 var reasonSentence = ({ reason }) => capitalized(asSentenceEnd(defuseMarkup(reason.replaceAll(/\s+/g, " "))));
-var isNothingSeriousLeft = (summary, { hasSecurityLeft, severities: rowSeverities }) => summary.reviewedHead !== void 0 && !hasSecurityLeft && rowSeverities.every((severity) => severityOf(severity) === "Minor") && ![...summary.findings, ...carriedUnfixed(summary)].some(
+var isNothingSeriousLeft = (summary, { hasSecurityLeft, severities: rowSeverities }) => summary.isUnfinishedOnly === true && summary.reviewedHead !== void 0 && !hasSecurityLeft && rowSeverities.every((severity) => severityOf(severity) === "Minor") && ![...summary.findings, ...carriedUnfixed(summary)].some(
   (finding) => isStandingSecurity(finding) || finding.discardedTestTargets !== void 0 || isCriticalOrMajor(finding) && unfixedOutcomes.has(finding.outcome)
 );
 var isReasonBesideRows = ({
@@ -40999,6 +40991,8 @@ var publishVerdict = (context, summary) => {
       published = {
         ...published,
         isHeadMoved: statusHead !== summary.head,
+        // A moved head blocks nothing by itself, so a park keeps its own mark.
+        isUnfinishedOnly: summary.verdict === "clean" || summary.isUnfinishedOnly,
         reason: result.reason,
         verdict: "parked"
       };
@@ -41170,6 +41164,7 @@ var stopFor = (error62) => {
   if (error62 instanceof AuditStop) {
     return {
       exitCode: EXIT[error62.verdict],
+      isUnfinishedOnly: error62.isUnfinishedOnly,
       reason: message,
       stopping: error62.stopping,
       verdict: error62.verdict
@@ -41178,6 +41173,7 @@ var stopFor = (error62) => {
   return {
     detail: message.slice(0, 1e3),
     exitCode: EXIT.driverFailure,
+    isUnfinishedOnly: true,
     reason: DRIVER_ERROR_REASON,
     stopping: [],
     verdict: "parked"
@@ -41308,6 +41304,7 @@ var auditInRoot = async (effects, {
     head,
     isLoopRequested: options.isLoop,
     isSpecialistRequested: options.isSpecialist,
+    isUnfinishedOnly: stop2.isUnfinishedOnly,
     leftovers: reportedLeftovers(session.state),
     pricedCalls: priceCalls(
       {

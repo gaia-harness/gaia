@@ -10,7 +10,7 @@ import {DRIVER_PROSE_PREFIX} from '../residue/left-row.js';
 import {runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
-import {AuditStop, readPrompt} from './model.js';
+import {AuditStop, readPrompt, unfinishedPark} from './model.js';
 import {listNeighbours} from './neighbours.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
@@ -63,9 +63,12 @@ const unchecked = (context: FlowContext, why: string): void => {
   logEvent(context, {kind: 'prose-check-failed', why});
 };
 
-/** A park whose reason fits the record's one-line field. */
+// The record's reason is a one-line field.
+const REASON_LIMIT = 300;
+
+/** The prose check could not finish. */
 const park = (reason: string): AuditStop =>
-  new AuditStop('parked', reason.slice(0, 300));
+  unfinishedPark(reason.slice(0, REASON_LIMIT));
 
 // A neighbours list that misses lines is shown, once per run, so a check over
 // it never reads as having read every one.
@@ -334,7 +337,10 @@ export const runProseCheck = async (
         const gate = await steps.runGate(context, 'final', step);
 
         if (!gate.isPassing) {
-          throw park(`final gate: ${gate.failedStep ?? 'unknown'}`);
+          throw new AuditStop(
+            'parked',
+            `final gate: ${gate.failedStep ?? 'unknown'}`.slice(0, REASON_LIMIT)
+          );
         }
       },
       range: `${since}..${head}`,

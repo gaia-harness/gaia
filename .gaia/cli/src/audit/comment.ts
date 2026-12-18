@@ -85,6 +85,8 @@ export type AuditSummary = {
   /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
   isUnattended: boolean;
+  /** The park's reason does not itself block the merge; see `AuditStop`. */
+  isUnfinishedOnly?: boolean;
   leftovers: readonly Leftover[];
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
   pricedCalls: readonly PricedCall[];

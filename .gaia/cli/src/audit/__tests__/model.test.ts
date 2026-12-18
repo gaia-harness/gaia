@@ -8,6 +8,7 @@ import {
   deadlineSecondsFor,
   isVersionAtLeast,
   shapeArguments,
+  unfinishedPark,
 } from '../model.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fakeEffects, ok} from './fake-effects.js';
@@ -269,7 +270,7 @@ describe('callModel', () => {
     });
 
     await expect(callModel(contextFor(effects), spec())).rejects.toEqual(
-      new AuditStop('parked', 'a read-only step changed the tree')
+      unfinishedPark('a read-only step changed the tree')
     );
   });
 

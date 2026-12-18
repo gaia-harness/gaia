@@ -74,6 +74,8 @@ export type BriefSources = {
 
 /** The distiller's own parked stop, apart from a tree change `call` parks on. */
 class DistillationStop extends AuditStop {
+  override readonly isUnfinishedOnly: boolean = true;
+
   constructor(message: string) {
     super('parked', message);
   }
