@@ -1,16 +1,25 @@
-export type PendingHeredoc = {delimiter: string; isTabStripped: boolean};
+import type {PendingHeredoc} from './shell-heredoc.js';
+import {
+  holdsHeredoc,
+  readSubstitutionHeredoc,
+  skipHeredocBodies,
+} from './shell-heredoc.js';
 
-/** Index just past the `quote` that closes the string opened before `from`; end of file when none does. */
+/**
+ * Index just past the end of the string that `opener` (`'`, `$'` or a backtick)
+ * opened before `from`; end of file when nothing closes it.
+ */
 export const skipQuoted = (
   source: string,
   from: number,
-  quote: string
+  opener: string
 ): number => {
+  const closer = opener.at(-1);
   let index = from;
 
   while (index < source.length) {
-    if (source[index] === '\\' && quote !== "'") index += 1;
-    else if (source[index] === quote) return index + 1;
+    if (source[index] === '\\' && opener !== "'") index += 1;
+    else if (source[index] === closer) return index + 1;
     index += 1;
   }
 
@@ -18,97 +27,141 @@ export const skipQuoted = (
 };
 
 /**
- * Consumes heredoc bodies from `from` (the start of the line after a newline);
- * returns the index after the last terminator line, or end of file.
+ * Index just past the double-quoted string whose text starts at `from`, the
+ * expansions inside it skipped; end of file when nothing closes it. A `$`
+ * expansion that runs to end of file is read as text, so a misread one that
+ * never closes does not swallow the rest of the file; a misread one that closes
+ * later in the file still carries past the closing quote. An unclosed backtick
+ * runs to end of file.
  */
-export const skipHeredocBodies = (
-  source: string,
-  from: number,
-  pending: readonly PendingHeredoc[]
-): number => {
+const skipDoubleQuoted = (source: string, from: number): number => {
   let index = from;
 
-  for (const heredoc of pending) {
-    let isOpen = true;
-
-    while (isOpen && index < source.length) {
-      const lineEnd = source.indexOf('\n', index);
-      const stop = lineEnd === -1 ? source.length : lineEnd;
-      const raw = source.slice(index, stop).replace(/\r$/, '');
-      const candidate = heredoc.isTabStripped ? raw.replace(/^\t+/, '') : raw;
-
-      index = lineEnd === -1 ? source.length : lineEnd + 1;
-      isOpen = candidate !== heredoc.delimiter;
-    }
-  }
-
-  return index;
-};
-
-type Brackets = {close: string; isCommand?: boolean; open: string};
-
-const HEREDOC_DELIMITER_BREAKS = ' \t\r\n;&|()<>';
-const COMMENT_PRECEDERS = ' \t\n;&|(';
-
-/** The heredoc delimiter at `from`, quotes and escapes removed, and the index just past it. */
-const readHeredocDelimiter = (
-  source: string,
-  from: number
-): {end: number; text: string} => {
-  let index = from;
-  let text = '';
-
-  while (
-    index < source.length &&
-    !HEREDOC_DELIMITER_BREAKS.includes(source[index] as string)
-  ) {
+  while (index < source.length) {
     const character = source[index] as string;
 
-    if (character === '\\') {
-      text += source[index + 1] ?? '';
-      index += 2;
-    } else {
-      if (character !== "'" && character !== '"') text += character;
-      index += 1;
-    }
+    if (character === '"') return index + 1;
+
+    if (character === '\\') index += 2;
+    else if (character === '`') index = skipQuoted(source, index + 1, '`');
+    else if (character === '$') {
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+      const end = skipExpansion(source, index, true);
+
+      index = end < source.length ? end : index + 1;
+    } else index += 1;
   }
 
-  return {end: index, text};
+  return source.length;
+};
+
+const COMMENT_PRECEDERS = ' \t\n;&|(';
+/** A `(` after one of these is part of a word. */
+const WORD_PARENTHESIS_PREFIXES = '$<>=@?*+!';
+
+/**
+ * What a parenthesis scan carries: the heredocs awaiting their bodies, whether
+ * each open `(` is part of a word, and each `)` that leaves its word open.
+ */
+type ParenthesisScan = {
+  openWordFlags: boolean[];
+  pending: PendingHeredoc[];
+  wordCloses: Set<number>;
+};
+
+const newParenthesisScan = (): ParenthesisScan => ({
+  openWordFlags: [],
+  pending: [],
+  wordCloses: new Set(),
+});
+
+/**
+ * True when the `(` at `openIndex` is part of a word, and so is a `#` after its
+ * `)`: it follows a prefix above, or sits inside a word (a regex group) without
+ * being the `()` of a function definition.
+ */
+const isWordParenthesis = (source: string, openIndex: number): boolean => {
+  const previous = source[openIndex - 1] ?? '\n';
+
+  return (
+    WORD_PARENTHESIS_PREFIXES.includes(previous) ||
+    (!COMMENT_PRECEDERS.includes(previous) && source[openIndex + 1] !== ')')
+  );
+};
+
+/** Records the `(` or `)` at `index`; any other character changes nothing. */
+const trackParenthesis = (
+  source: string,
+  index: number,
+  scan: ParenthesisScan
+): void => {
+  if (source[index] === '(') {
+    scan.openWordFlags.push(isWordParenthesis(source, index));
+  }
+
+  if (source[index] === ')' && scan.openWordFlags.pop() === true) {
+    scan.wordCloses.add(index);
+  }
+};
+
+/** True when an odd run of backslashes ends just before `index`. */
+const isEscaped = (source: string, index: number): boolean => {
+  let start = index;
+
+  while (source[start - 1] === '\\') start -= 1;
+
+  return (index - start) % 2 === 1;
+};
+
+/** True when the `#` at `index` starts a word, as bash reads a comment. */
+const startsComment = (
+  source: string,
+  index: number,
+  wordCloses: ReadonlySet<number>
+): boolean => {
+  const previous = source[index - 1] ?? '\n';
+
+  // a newline is never taken as escaped: a comment may end in a backslash
+  if (previous !== '\n' && isEscaped(source, index - 1)) return false;
+
+  return previous === ')' ?
+      !wordCloses.has(index - 1)
+    : COMMENT_PRECEDERS.includes(previous);
 };
 
 /**
- * The heredoc a `<<` at `from` opens inside a command substitution, or
- * undefined for a here-string or a lone `<`. An arithmetic `<<` shift followed
- * by a word reads as a heredoc opener; it is not told apart.
+ * Index just past the `((...))` arithmetic opened at `from`, or undefined when
+ * the span is not arithmetic. `((` may also open nested subshells: only one
+ * closed by `))` is arithmetic. A comment's parentheses would mislead the
+ * parenthesis count, and so would a heredoc body's, so a span holding either is
+ * left to the command scan.
  */
-const readSubstitutionHeredoc = (
+const readArithmeticEnd = (
   source: string,
   from: number
-): undefined | {end: number; heredoc: PendingHeredoc} => {
-  if (source[from + 1] !== '<' || source[from + 2] === '<') return undefined;
+): number | undefined => {
+  // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+  const {end, hasComment} = scanParentheses(source, from);
 
-  const isTabStripped = source[from + 2] === '-';
-  let delimiterStart = from + (isTabStripped ? 3 : 2);
-
-  while (source[delimiterStart] === ' ' || source[delimiterStart] === '\t') {
-    delimiterStart += 1;
-  }
-
-  const delimiter = readHeredocDelimiter(source, delimiterStart);
-
-  return delimiter.text === '' ?
-      undefined
-    : {end: delimiter.end, heredoc: {delimiter: delimiter.text, isTabStripped}};
+  return (
+      end < source.length &&
+        source.startsWith('))', end - 2) &&
+        !hasComment &&
+        !holdsHeredoc(source, from, end)
+    ) ?
+      end
+    : undefined;
 };
 
 /**
- * Where a command substitution's heredoc newline, comment or heredoc operator
- * at `index` ends, or undefined when `index` holds none of them.
+ * Where a command substitution's heredoc newline, comment, `((...))`,
+ * here-string or heredoc operator at `index` ends, or undefined when `index`
+ * holds none of them.
  */
 const skipCommandNoise = (
   source: string,
   index: number,
-  pending: PendingHeredoc[]
+  {pending, wordCloses}: ParenthesisScan
 ): number | undefined => {
   const character = source[index];
 
@@ -120,16 +173,25 @@ const skipCommandNoise = (
     return bodyEnd;
   }
 
-  if (
-    character === '#' &&
-    COMMENT_PRECEDERS.includes(source[index - 1] ?? '\n')
-  ) {
+  if (character === '#' && startsComment(source, index, wordCloses)) {
     const lineEnd = source.indexOf('\n', index);
 
     return lineEnd === -1 ? source.length : lineEnd;
   }
 
+  if (source.startsWith('((', index)) {
+    const end = readArithmeticEnd(source, index);
+
+    if (end !== undefined && isWordParenthesis(source, index)) {
+      wordCloses.add(end - 1);
+    }
+
+    return end;
+  }
+
   if (character === '<') {
+    if (source.startsWith('<<<', index)) return index + 3;
+
     const opened = readSubstitutionHeredoc(source, index);
 
     if (opened === undefined) return undefined;
@@ -141,64 +203,142 @@ const skipCommandNoise = (
   return undefined;
 };
 
-/** Where the escape or quoted string at `index` ends, or undefined when `index` holds neither. */
+/**
+ * Where the escape, quoted string, dollar-quoted string, `$$` or `${...}` at
+ * `index` ends, or undefined when `index` holds none of them. A command
+ * substitution (`isCommand`) also skips a backtick string; any other scan also
+ * skips a nested `$(...)`, which needs its own command scan.
+ */
 const skipEscapeOrQuote = (
   source: string,
-  index: number
+  index: number,
+  isCommand: boolean
 ): number | undefined => {
   const character = source[index] as string;
 
   if (character === '\\') return index + 2;
+  if (character === '"') return skipDoubleQuoted(source, index + 1);
 
-  return character === "'" || character === '"' ?
-      skipQuoted(source, index + 1, character)
+  if (character === "'") return skipQuoted(source, index + 1, "'");
+
+  if (character === '`' && isCommand) {
+    const end = skipQuoted(source, index + 1, '`');
+
+    return end < source.length ? end : index + 1;
+  }
+
+  const opensExpansion = isCommand ? "$'{" : "$'{(";
+
+  return (
+      character === '$' && opensExpansion.includes(source[index + 1] ?? ' ')
+    ) ?
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+      skipExpansion(source, index)
     : undefined;
 };
 
 /**
- * Index just past the bracket pair opened at `from`, quotes and escapes
- * skipped; end of file when unbalanced. A command substitution (`isCommand`)
- * also skips comments and heredoc bodies, whose quotes and brackets are prose.
+ * Walks the parenthesis pair opened at `from`, quotes, escapes and expansions
+ * skipped. `end` is just past the pair, or end of file when unbalanced;
+ * `hasComment` is true when a `#` the walk did not skip starts a comment.
  */
-export const skipBalanced = (
+const scanParentheses = (
   source: string,
   from: number,
-  {close, isCommand = false, open}: Brackets
-): number => {
-  let depth = 0;
+  isCommand = false
+): {end: number; hasComment: boolean} => {
   let index = from;
-  const pending: PendingHeredoc[] = [];
+  let hasComment = false;
+  const scan = newParenthesisScan();
 
   while (index < source.length) {
-    const character = source[index];
     const skipped =
-      (isCommand ? skipCommandNoise(source, index, pending) : undefined) ??
-      skipEscapeOrQuote(source, index);
+      (isCommand ? skipCommandNoise(source, index, scan) : undefined) ??
+      skipEscapeOrQuote(source, index, isCommand);
 
     if (skipped === undefined) {
-      if (character === open) depth += 1;
-      if (character === close) depth -= 1;
+      hasComment ||=
+        source[index] === '#' && startsComment(source, index, scan.wordCloses);
+      trackParenthesis(source, index, scan);
       index += 1;
-      if (depth === 0) return index;
-    } else index = skipped;
+      if (scan.openWordFlags.length === 0) return {end: index, hasComment};
+    } else {
+      // a skipped `$(...)` leaves its word open
+      if (source.startsWith('$(', index)) scan.wordCloses.add(skipped - 1);
+      index = skipped;
+    }
+  }
+
+  return {end: source.length, hasComment};
+};
+
+/**
+ * Index just past the parenthesis pair opened at `from`; end of file when
+ * unbalanced. A command substitution (`isCommand`) also skips comments and
+ * heredoc bodies, whose quotes and parentheses are prose, reads `((...))`
+ * arithmetic whole, and never takes a `<<<` here-string for a heredoc.
+ */
+export const skipParentheses = (
+  source: string,
+  from: number,
+  isCommand = false
+): number => scanParentheses(source, from, isCommand).end;
+
+/**
+ * Index just past the `}` that closes the `${` whose brace is at `braceIndex`;
+ * end of file when none does. A bare `{` is literal, so only a nested
+ * expansion nests.
+ */
+const skipParameterExpansion = (source: string, braceIndex: number): number => {
+  let index = braceIndex + 1;
+
+  while (index < source.length) {
+    const character = source[index] as string;
+
+    if (character === '}') return index + 1;
+
+    if (character === '\\') index += 2;
+    else if (character === '"') index = skipDoubleQuoted(source, index + 1);
+    else if (character === "'" || character === '`') {
+      index = skipQuoted(source, index + 1, character);
+    } else if (character === '$') {
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+      index = skipExpansion(source, index);
+    } else index += 1;
   }
 
   return source.length;
 };
 
-export const skipExpansion = (source: string, dollarIndex: number): number => {
+/**
+ * Index just past the `$(...)`, `${...}`, `$$` or dollar-quoted string that the
+ * `$` at `dollarIndex` opens; just past the `$` otherwise. Directly inside a
+ * double-quoted string (`isInDoubleQuotes`), `$'` opens no string.
+ */
+export const skipExpansion = (
+  source: string,
+  dollarIndex: number,
+  isInDoubleQuotes = false
+): number => {
   const next = source[dollarIndex + 1];
 
   if (next === '(') {
-    return skipBalanced(source, dollarIndex + 1, {
-      close: ')',
-      isCommand: source[dollarIndex + 2] !== '(',
-      open: '(',
-    });
+    const arithmeticEnd =
+      source[dollarIndex + 2] === '(' ?
+        readArithmeticEnd(source, dollarIndex + 1)
+      : undefined;
+
+    return arithmeticEnd ?? skipParentheses(source, dollarIndex + 1, true);
   }
 
   if (next === '{') {
-    return skipBalanced(source, dollarIndex + 1, {close: '}', open: '{'});
+    return skipParameterExpansion(source, dollarIndex + 1);
+  }
+
+  if (next === '$') return dollarIndex + 2;
+
+  if (next === "'" && !isInDoubleQuotes) {
+    return skipQuoted(source, dollarIndex + 2, "$'");
   }
 
   return dollarIndex + 1;
