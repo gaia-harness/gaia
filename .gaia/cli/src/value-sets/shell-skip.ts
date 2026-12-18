@@ -176,7 +176,7 @@ const skipCommandNoise = (
     const end = skipParentheses(source, index);
 
     // `((` may also open nested subshells: only one closed by `))` is arithmetic.
-    // A comment's parentheses would mislead that count, so a span holding one is
+    // A comment's parentheses would mislead the parenthesis count, so a span holding one is
     // left to the command scan.
     return (
         end < source.length &&
