@@ -65059,7 +65059,9 @@ var readSubstitutionHeredoc = (source, from) => {
 };
 var holdsHeredoc = (source, from, end) => [...source.slice(from, end).matchAll(/(?<!<)<<(?!<)/g)].some((match) => {
   const opened = readSubstitutionHeredoc(source, from + match.index);
-  if (opened === void 0) return false;
+  if (opened === void 0 || /^\d+$/.test(opened.heredoc.delimiter)) {
+    return false;
+  }
   const newline = source.indexOf("\n", opened.end);
   const { delimiter, isTabStripped } = opened.heredoc;
   return newline !== -1 && newline < end && source.slice(newline + 1).split("\n").some(
@@ -65102,7 +65104,10 @@ var newParenthesisScan = () => ({
   pending: [],
   wordCloses: /* @__PURE__ */ new Set()
 });
-var isWordParenthesis = (source, openIndex) => WORD_PARENTHESIS_PREFIXES.includes(source[openIndex - 1] ?? " ");
+var isWordParenthesis = (source, openIndex) => {
+  const previous = source[openIndex - 1] ?? "\n";
+  return WORD_PARENTHESIS_PREFIXES.includes(previous) || !COMMENT_PRECEDERS.includes(previous) && source[openIndex + 1] !== ")";
+};
 var trackParenthesis = (source, index, scan) => {
   if (source[index] === "(") {
     scan.openWordFlags.push(isWordParenthesis(source, index));

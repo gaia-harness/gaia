@@ -94,8 +94,9 @@ export const readSubstitutionHeredoc = (
 
 /**
  * True when the text from `from` to `end` opens a heredoc: a `<<`, a newline
- * before `end`, and a later line equal to the delimiter. A multi-line shift
- * whose right operand later stands alone on a line passes too.
+ * before `end`, and a later line equal to the delimiter. A decimal number is
+ * read as a shift operand, never a delimiter; a multi-line shift by a name that
+ * later stands alone on a line passes too.
  */
 export const holdsHeredoc = (
   source: string,
@@ -105,7 +106,9 @@ export const holdsHeredoc = (
   [...source.slice(from, end).matchAll(/(?<!<)<<(?!<)/g)].some((match) => {
     const opened = readSubstitutionHeredoc(source, from + match.index);
 
-    if (opened === undefined) return false;
+    if (opened === undefined || /^\d+$/.test(opened.heredoc.delimiter)) {
+      return false;
+    }
 
     const newline = source.indexOf('\n', opened.end);
     const {delimiter, isTabStripped} = opened.heredoc;

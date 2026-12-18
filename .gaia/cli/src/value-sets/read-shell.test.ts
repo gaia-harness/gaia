@@ -252,6 +252,14 @@ describe('shell reader through runValueSets', () => {
     ['a hash after nested arithmetic', 'x=$(echo $((1+1))#x)'],
     ['a hash after a process substitution', 'x=$(echo <(true)#x)'],
     ['a hash after an array value', 'x=$(v=(a b)#x)'],
+    [
+      'a hash after a regex group inside a substitution',
+      'hit=$([[ $ref =~ ^(issue|pr)#([0-9]+)$ ]] && echo yes)',
+    ],
+    [
+      'a comment directly after a function definition inside a substitution',
+      "x=$(\n  f()# it's\n  { :; }\n)",
+    ],
   ])('%s does not hide a later array', (_form, line) => {
     expect(
       execute({
@@ -286,6 +294,24 @@ describe('shell reader through runValueSets', () => {
           ')',
           'kinds=(spec plan research)',
           "# a ` tick and it's )",
+          '',
+        ].join('\n'),
+        'b.sh': 'kinds=(spec plan research)\n',
+      }).code
+    ).toBe(1);
+  });
+
+  test('a multi-line left shift whose operand later stands alone on a line does not hide an earlier array', () => {
+    expect(
+      execute({
+        'a.sh': [
+          'n=$((',
+          '  1 << 8',
+          '))',
+          'kinds=(spec plan research)',
+          'cat <<EOF',
+          '8',
+          'EOF',
           '',
         ].join('\n'),
         'b.sh': 'kinds=(spec plan research)\n',

@@ -56,7 +56,7 @@ const skipDoubleQuoted = (source: string, from: number): number => {
 };
 
 const COMMENT_PRECEDERS = ' \t\n;&|(';
-/** A `(` after one of these is part of a word, and so is a `#` after its `)`. */
+/** A `(` after one of these is part of a word, though some also start one. */
 const WORD_PARENTHESIS_PREFIXES = '$<>=@?*+!';
 
 /**
@@ -75,8 +75,19 @@ const newParenthesisScan = (): ParenthesisScan => ({
   wordCloses: new Set(),
 });
 
-const isWordParenthesis = (source: string, openIndex: number): boolean =>
-  WORD_PARENTHESIS_PREFIXES.includes(source[openIndex - 1] ?? ' ');
+/**
+ * True when the `(` at `openIndex` is part of a word, and so is a `#` after its
+ * `)`: it follows a prefix above, or sits inside a word (a regex group) without
+ * being the `()` of a function definition.
+ */
+const isWordParenthesis = (source: string, openIndex: number): boolean => {
+  const previous = source[openIndex - 1] ?? '\n';
+
+  return (
+    WORD_PARENTHESIS_PREFIXES.includes(previous) ||
+    (!COMMENT_PRECEDERS.includes(previous) && source[openIndex + 1] !== ')')
+  );
+};
 
 /** Records the `(` or `)` at `index`; any other character changes nothing. */
 const trackParenthesis = (
