@@ -1,10 +1,6 @@
-import type {PendingHeredoc} from './shell-skip.js';
-import {
-  skipExpansion,
-  skipHeredocBodies,
-  skipParentheses,
-  skipQuoted,
-} from './shell-skip.js';
+import {skipHeredocBodies} from './shell-heredoc.js';
+import type {PendingHeredoc} from './shell-heredoc.js';
+import {skipExpansion, skipParentheses, skipQuoted} from './shell-skip.js';
 
 export type ShellComment = {
   /** The comment body: the `#` and surrounding whitespace removed. */
