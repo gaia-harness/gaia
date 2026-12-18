@@ -271,7 +271,7 @@ export const settleLeftovers = (context: FlowContext): void => {
  * is recorded and listed as a full run lists its
  * leftovers, one a person's accept settles (`settlingAccepts`) as
  * kept, so the comment still shows every problem left. Under the full loop,
- * which leaves no authored Minor as a residual, an unaccepted one is
+ * which leaves no authored Minor untracked, an unaccepted one is
  * deferred instead, under the driver's criteria (`driverDeferral`) for a Minor
  * raised after the last fix round.
  */

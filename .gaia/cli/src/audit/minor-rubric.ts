@@ -282,7 +282,7 @@ const parkOnStanding = (standing: readonly Finding[]): void => {
   );
 };
 
-/** Parks when an authored finding would settle as a residual. */
+/** Parks when an authored finding would be left untracked. */
 export const parkOnAuthoredLeftStanding = (
   findings: readonly Finding[],
   isAuthored: (finding: Finding) => boolean
@@ -290,7 +290,7 @@ export const parkOnAuthoredLeftStanding = (
   parkOnStanding(authoredLeftStanding(findings, isAuthored));
 };
 
-/** Parks when an authored Minor would settle as a residual. */
+/** Parks when an authored Minor would be left untracked. */
 export const parkOnAuthoredStandingMinors = (
   findings: readonly Finding[],
   isAuthored: (finding: Finding) => boolean

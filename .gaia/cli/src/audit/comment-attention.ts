@@ -180,8 +180,9 @@ const questionText = (
 export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
 
-  // A carried question on a finding only the shared-file rule marks security
-  // was raised before any security mark: a record holds no security finding.
+  // A carried question stays silent when only the shared-file rule marks its
+  // finding security: it was asked of a finding no one flagged. One a review
+  // flags security this run is noted.
   return summary.findings.some(
     (finding) =>
       finding.isSecurity &&

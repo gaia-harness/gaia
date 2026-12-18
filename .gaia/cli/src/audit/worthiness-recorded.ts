@@ -3,7 +3,8 @@
  * run folder so each keeps its row in the summary comment. The step's settle
  * and defer append one row per path and line to `recorded-residuals.jsonl`,
  * and its prune drops a row once its test is deleted or rewritten, so after a
- * prune that file is the one record of which test-value rows still stand.
+ * prune, or on the prose tier, whose changes rewrite no test, that file is the
+ * one record of which test-value rows still stand.
  */
 import path from 'node:path';
 import type {FlowContext, Leftover} from './state.js';
@@ -54,7 +55,8 @@ const parseRow = (line: string): RecordedRow | undefined => {
 };
 
 /**
- * Gives each recorded test its row, once, after the step's prune. A carried
+ * Gives each recorded test its row, once: after the step's prune, or on the
+ * prose tier. A carried
  * test-value row the file no longer holds is dropped, and one it still holds
  * keeps the class and summary its earlier run gave it, so its debt key holds.
  * With no file in the run folder (another clone ran the earlier pass),

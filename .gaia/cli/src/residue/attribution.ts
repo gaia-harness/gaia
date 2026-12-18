@@ -35,12 +35,11 @@ import type {ResidueKey} from './key.js';
 export type {ResidueKey} from './key.js';
 
 /**
- * The heading over the findings a clean audit leaves unfixed, in the pull
- * request body and the summary comment: the current spelling first, then each
- * older one. Merged pull requests and posted comments keep the older spelling,
- * so every reader accepts each entry here; every writer uses the first. This
- * list and the pull request body script's list it copies are the only shipped
- * places an older spelling may remain.
+ * The residuals heading, current spelling first, then each older one. The
+ * summary comment writes the first one level down; merged pull request bodies
+ * keep the older one, which every reader and the PR review's strip still
+ * accept. This list and the pull request body script's list it copies are the
+ * only shipped places an older spelling may remain.
  */
 // sanctioned copy of .gaia/scripts/pr-body-sections-lib.sh#PR_BODY_HEADINGS_RESIDUALS
 export const RESIDUALS_HEADINGS = [

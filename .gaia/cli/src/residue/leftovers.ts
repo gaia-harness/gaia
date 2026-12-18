@@ -146,8 +146,8 @@ const DRIVER_PROSE_QUOTE = new RegExp(
 );
 
 // A double quote opens a quoted span only when no letter or digit precedes
-// it, and closes one only when none follows it, so an inch mark or a quote
-// inside an unfenced pattern opens none.
+// it, and closes one only when none follows it, so an inch mark (`5"`) or a
+// quote straight after a word opens none.
 const QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"]*)"(?![\p{L}\p{N}])/gu;
 
 // The first sentence of `problem`, never broken inside a double-quoted span. A

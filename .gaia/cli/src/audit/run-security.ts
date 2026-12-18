@@ -111,7 +111,7 @@ export const markRunSecurity = <Marked extends Finding>(
     finding.isSecurity = isFlagged(finding) || isCoveredBy(set, finding);
 
     // Only the finding's own flag reopens it: a cover a later refute ends would
-    // leave it reopened, undeferred and settled as a residual.
+    // leave it reopened, undeferred and settled untracked.
     if (finding.isFlaggedSecurity === true) reopenDeferredSecurity(finding);
   }
 

@@ -222,7 +222,7 @@ const isSpecialistSeedRoute = (route: AuditRecord['route']): boolean =>
 export type RunRoute = Exclude<RecordRoute, 'light' | 'none'>;
 
 // A specialist reads what a default run did not, and the full loop leaves no
-// authored finding as a residual, which only its own record holds to.
+// authored finding untracked, which only its own record holds to.
 const SEEDS_BY_RUN_ROUTE: Record<
   RunRoute,
   {isUsable: (seed: AuditRecord['route']) => boolean; kind: string}
