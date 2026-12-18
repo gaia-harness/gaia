@@ -1,10 +1,6 @@
-import type {PendingHeredoc} from './shell-skip.js';
-import {
-  skipBalanced,
-  skipExpansion,
-  skipHeredocBodies,
-  skipQuoted,
-} from './shell-skip.js';
+import {skipHeredocBodies, WORD_BREAK_CHARACTERS} from './shell-heredoc.js';
+import type {PendingHeredoc} from './shell-heredoc.js';
+import {skipExpansion, skipParentheses, skipQuoted} from './shell-skip.js';
 
 export type ShellComment = {
   /** The comment body: the `#` and surrounding whitespace removed. */
@@ -55,7 +51,6 @@ type Word = {
   text: string;
 };
 
-const WORD_BREAK_CHARACTERS = ' \t\r\n;&|()<>';
 const GLOB_CHARACTERS = '*?[{}';
 
 const countNewlines = (source: string, from: number, to: number): number =>
@@ -79,7 +74,7 @@ const scanDoubleQuoted = (
       index += 2;
     } else if (character === '$') {
       word.isLiteral = false;
-      index = skipExpansion(source, index);
+      index = skipExpansion(source, index, true);
     } else if (character === '`') {
       word.isLiteral = false;
       index = skipQuoted(source, index + 1, '`');
@@ -127,6 +122,15 @@ const scanWordPart = (
   if (character === '$' || character === '`') {
     word.isLiteral = false;
     word.isPlain = false;
+
+    // a heredoc delimiter is read as a word, so keep the quoted text
+    if (character === '$' && source[index + 1] === "'") {
+      const end = skipQuoted(source, index + 2, "$'");
+
+      word.text += source.slice(index + 2, Math.max(index + 2, end - 1));
+
+      return end;
+    }
 
     return character === '$' ?
         skipExpansion(source, index)
@@ -275,7 +279,7 @@ const isBareArithmetic = (state: LexState, source: string): boolean => {
 };
 
 const skipBareArithmetic = (state: LexState, source: string): void => {
-  const end = skipBalanced(source, state.index, {close: ')', open: '('});
+  const end = skipParentheses(source, state.index);
 
   state.line += countNewlines(source, state.index, end);
   state.index = end;
