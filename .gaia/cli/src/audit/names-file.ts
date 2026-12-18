@@ -230,13 +230,14 @@ const SOURCING_EXTENSIONS: readonly string[] = [
 ];
 
 // Each matches a comment (captured), or a literal that may hold a comment's
-// opener, so reading left to right never starts a comment inside a string.
+// opener, so reading left to right starts no comment inside one. A quoted shell
+// string that spans lines is not matched, so a ` #` in it reads as a comment.
 const MODULE_TOKEN =
   /(\/\/.*|\/\*[\s\S]*?\*\/)|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|(?:[!&(,:;=>?[{|}]|\breturn)\s*\/(?![*/])(?:\\.|\[(?:\\.|[^\\\]\n])*\]|[^/[\\\n])+\//g;
 
 const SHELL_TOKEN = /(?<![^\s&();|])(#.*)|\\.|'[^'\n]*'|"(?:\\.|[^"\\\n])*"/g;
 
-// The indexes of `text` where a comment holds `index`, read by `token`.
+// A test of whether an index of `text` is inside a comment `token` captures.
 const commentTest = (
   text: string,
   token: RegExp
