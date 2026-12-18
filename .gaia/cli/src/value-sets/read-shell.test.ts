@@ -232,6 +232,22 @@ describe('shell reader through runValueSets', () => {
       'an escaped semicolon before a hash in arithmetic inside a substitution',
       String.raw`x=$( echo $(( $(printf %s \;#) << 8 ))`.concat('\n)'),
     ],
+    [
+      'an escaped parenthesis closing a computed arithmetic base',
+      'n=$((\n  $(echo 16 \\))#11 << 2\n))',
+    ],
+    [
+      'a quoted hash before a shift in multi-line arithmetic',
+      "n=$((\n  $(grep -c ' #' f) << 2\n))",
+    ],
+    [
+      'a quoted substitution opener before a comment in nested subshells',
+      "x=$( ((grep -q '$(' f)# look (here\n  ))",
+    ],
+    [
+      'a backslash-newline before an arithmetic base',
+      'x=$(( 16\\\n#ff << 2 ))',
+    ],
     ['a hash after a nested substitution', 'x=$(echo $(true)#x)'],
     ['a hash after nested arithmetic', 'x=$(echo $((1+1))#x)'],
     ['a hash after a process substitution', 'x=$(echo <(true)#x)'],

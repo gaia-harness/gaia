@@ -108,32 +108,18 @@ const startsComment = (
   index: number,
   wordCloses: ReadonlySet<number>
 ): boolean => {
-  const previous = source[index - 1] ?? '\n';
+  let before = index - 1;
 
-  // bash drops a backslash-newline, so a `#` after one continues the word; this reader still reads a comment
-  if (previous !== '\n' && isEscaped(source, index - 1)) return false;
+  // bash drops a backslash-newline, joining the two lines
+  while (source[before] === '\n' && isEscaped(source, before)) before -= 2;
+
+  if (isEscaped(source, before)) return false;
+
+  const previous = source[before] ?? '\n';
 
   return previous === ')' ?
-      !wordCloses.has(index - 1)
+      !wordCloses.has(before)
     : COMMENT_PRECEDERS.includes(previous);
-};
-
-/** True when the text from `from` to `end` holds a `#` that starts a comment. */
-const holdsComment = (source: string, from: number, end: number): boolean => {
-  const scan = newParenthesisScan();
-
-  for (let index = from; index < end; index += 1) {
-    trackParenthesis(source, index, scan);
-
-    if (
-      source[index] === '#' &&
-      startsComment(source, index, scan.wordCloses)
-    ) {
-      return true;
-    }
-  }
-
-  return false;
 };
 
 /**
@@ -148,12 +134,12 @@ const readArithmeticEnd = (
   from: number
 ): number | undefined => {
   // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
-  const end = skipParentheses(source, from);
+  const {end, hasComment} = scanParentheses(source, from);
 
   return (
       end < source.length &&
         source.startsWith('))', end - 2) &&
-        !holdsComment(source, from, end) &&
+        !hasComment &&
         !holdsHeredoc(source, from, end)
     ) ?
       end
@@ -245,18 +231,17 @@ const skipEscapeOrQuote = (
 };
 
 /**
- * Index just past the parenthesis pair opened at `from`, quotes, escapes and
- * expansions skipped; end of file when unbalanced. A command substitution
- * (`isCommand`) also skips comments and heredoc bodies, whose quotes and
- * parentheses are prose, reads `((...))` arithmetic whole, and never takes a
- * `<<<` here-string for a heredoc.
+ * Walks the parenthesis pair opened at `from`, quotes, escapes and expansions
+ * skipped. `end` is just past the pair, or end of file when unbalanced;
+ * `hasComment` is true when a `#` the walk did not skip starts a comment.
  */
-export const skipParentheses = (
+const scanParentheses = (
   source: string,
   from: number,
   isCommand = false
-): number => {
+): {end: number; hasComment: boolean} => {
   let index = from;
+  let hasComment = false;
   const scan = newParenthesisScan();
 
   while (index < source.length) {
@@ -265,14 +250,32 @@ export const skipParentheses = (
       skipEscapeOrQuote(source, index, isCommand);
 
     if (skipped === undefined) {
+      hasComment ||=
+        source[index] === '#' && startsComment(source, index, scan.wordCloses);
       trackParenthesis(source, index, scan);
       index += 1;
-      if (scan.openWordFlags.length === 0) return index;
-    } else index = skipped;
+      if (scan.openWordFlags.length === 0) return {end: index, hasComment};
+    } else {
+      // a skipped `$(...)` leaves its word open
+      if (source.startsWith('$(', index)) scan.wordCloses.add(skipped - 1);
+      index = skipped;
+    }
   }
 
-  return source.length;
+  return {end: source.length, hasComment};
 };
+
+/**
+ * Index just past the parenthesis pair opened at `from`; end of file when
+ * unbalanced. A command substitution (`isCommand`) also skips comments and
+ * heredoc bodies, whose quotes and parentheses are prose, reads `((...))`
+ * arithmetic whole, and never takes a `<<<` here-string for a heredoc.
+ */
+export const skipParentheses = (
+  source: string,
+  from: number,
+  isCommand = false
+): number => scanParentheses(source, from, isCommand).end;
 
 /**
  * Index just past the `}` that closes the `${` whose brace is at `braceIndex`;

@@ -65117,23 +65117,15 @@ var isEscaped = (source, index) => {
   return (index - start) % 2 === 1;
 };
 var startsComment = (source, index, wordCloses) => {
-  const previous = source[index - 1] ?? "\n";
-  if (previous !== "\n" && isEscaped(source, index - 1)) return false;
-  return previous === ")" ? !wordCloses.has(index - 1) : COMMENT_PRECEDERS.includes(previous);
-};
-var holdsComment = (source, from, end) => {
-  const scan = newParenthesisScan();
-  for (let index = from; index < end; index += 1) {
-    trackParenthesis(source, index, scan);
-    if (source[index] === "#" && startsComment(source, index, scan.wordCloses)) {
-      return true;
-    }
-  }
-  return false;
+  let before = index - 1;
+  while (source[before] === "\n" && isEscaped(source, before)) before -= 2;
+  if (isEscaped(source, before)) return false;
+  const previous = source[before] ?? "\n";
+  return previous === ")" ? !wordCloses.has(before) : COMMENT_PRECEDERS.includes(previous);
 };
 var readArithmeticEnd = (source, from) => {
-  const end = skipParentheses(source, from);
-  return end < source.length && source.startsWith("))", end - 2) && !holdsComment(source, from, end) && !holdsHeredoc(source, from, end) ? end : void 0;
+  const { end, hasComment } = scanParentheses(source, from);
+  return end < source.length && source.startsWith("))", end - 2) && !hasComment && !holdsHeredoc(source, from, end) ? end : void 0;
 };
 var skipCommandNoise = (source, index, { pending, wordCloses }) => {
   const character = source[index];
@@ -65177,19 +65169,25 @@ var skipEscapeOrQuote = (source, index, isCommand) => {
     skipExpansion(source, index)
   ) : void 0;
 };
-var skipParentheses = (source, from, isCommand = false) => {
+var scanParentheses = (source, from, isCommand = false) => {
   let index = from;
+  let hasComment = false;
   const scan = newParenthesisScan();
   while (index < source.length) {
     const skipped2 = (isCommand ? skipCommandNoise(source, index, scan) : void 0) ?? skipEscapeOrQuote(source, index, isCommand);
     if (skipped2 === void 0) {
+      hasComment ||= source[index] === "#" && startsComment(source, index, scan.wordCloses);
       trackParenthesis(source, index, scan);
       index += 1;
-      if (scan.openWordFlags.length === 0) return index;
-    } else index = skipped2;
+      if (scan.openWordFlags.length === 0) return { end: index, hasComment };
+    } else {
+      if (source.startsWith("$(", index)) scan.wordCloses.add(skipped2 - 1);
+      index = skipped2;
+    }
   }
-  return source.length;
+  return { end: source.length, hasComment };
 };
+var skipParentheses = (source, from, isCommand = false) => scanParentheses(source, from, isCommand).end;
 var skipParameterExpansion = (source, braceIndex) => {
   let index = braceIndex + 1;
   while (index < source.length) {
