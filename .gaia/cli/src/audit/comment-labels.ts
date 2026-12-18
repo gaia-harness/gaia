@@ -38,8 +38,9 @@ export const findingLabel = (
 
 /**
  * A leftover's label on a rerun: an entry the earlier record left or found
- * too is `Carried`; one this run settled from a finding takes that finding's label;
- * any other is labelled by its file, as a finding is.
+ * too, or a test-value row the run started with, is `Carried`; one this run
+ * settled from a finding takes that finding's label; any other is labelled by
+ * its file, as a finding is.
  */
 export const leftoverLabel = (
   summary: AuditSummary,
