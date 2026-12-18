@@ -33399,9 +33399,9 @@ var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
 var runsModule = (text, target) => new RegExp(
   String.raw`(?<![\w-])(?:node|bun|tsx)\s+["']?(?:\./)?${escapeRegExp(target)}(?![\w/-]|\.\w)`
 ).test(text.replaceAll(VARIABLE_ROOT, ""));
-var PROMPT_LOADER = /\b(?:continueFixer|readPrompt)\(\s*[\w$.]+,\s*(?:["'`]([\w-]+)["'`]|([\w$]+))/g;
+var PROMPT_LOADER = /\b(?:continueFixer|readPrompt)\(\s*(?:[\w$.]+|\{(?:[^{}]|\{[^{}]*\})*\}),\s*(?:["'`]([\w-]+)["'`]|([\w$]+))/g;
 var isConstant = (text, name, value) => new RegExp(
-  String.raw`\bconst ${escapeRegExp(name)}\s*=\s*["'\`]${escapeRegExp(value)}["'\`]`
+  String.raw`\bconst ${escapeRegExp(name)}\s*(?::[^=;]+)?=\s*["'\`]${escapeRegExp(value)}["'\`]`
 ).test(text);
 var isImportedConstant = (text, { importer, name, value }, readText2) => {
   const imports = text.matchAll(
@@ -33442,13 +33442,14 @@ var loadsPrompt = (text, { importer, readText: readText2 }, target) => {
 };
 var SOURCE_LINE = /^[\t ]*(?:\.|source)[\t ]+(\S.*)$/gm;
 var EXPANSION = /\$\([^()]*\)|\$\{[^{}]*\}/g;
+var DEFAULTED = /\$\{\w+(?:\[[^\]]*\])?:?[-=]([^{}]*)\}(?!["']?\/)/g;
 var FIRST_WORD = /^(?:"[^"]*"|'[^']*'|[^\s"&'();<>|])+/;
 var sourcedPath = (loaded) => {
   let rest = loaded;
   let previous;
   do {
     previous = rest;
-    rest = rest.replaceAll(EXPANSION, "$$root");
+    rest = rest.replaceAll(DEFAULTED, "$1").replaceAll(EXPANSION, "$$root");
   } while (rest !== previous);
   return (FIRST_WORD.exec(rest)?.[0] ?? "").replaceAll(/["']/g, "");
 };
@@ -33716,7 +33717,7 @@ var citesByLine = ({ filesNamedBy }, text, file2) => {
   return segments.slice(1).some((_segment, index) => {
     const cited = segments.slice(index + 1).join("/");
     const citation = new RegExp(
-      String.raw`(?<![\w$+./@~-])${escapeRegExp(cited)}:\d`
+      String.raw`(?<![\w$+./@~-])(?:(?:\.|\.{3}|…)/)?${escapeRegExp(cited)}:\d`
     );
     if (!citation.test(text)) return false;
     const files = filesNamedBy(cited);

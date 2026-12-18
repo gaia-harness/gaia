@@ -53,8 +53,9 @@ const citesByLine = (
 
   return segments.slice(1).some((_segment, index) => {
     const cited = segments.slice(index + 1).join('/');
+    // A leading `./`, `.../` or `…/` only abbreviates the folders before it.
     const citation = new RegExp(
-      String.raw`(?<![\w$+./@~-])${escapeRegExp(cited)}:\d`
+      String.raw`(?<![\w$+./@~-])(?:(?:\.|\.{3}|…)/)?${escapeRegExp(cited)}:\d`
     );
 
     if (!citation.test(text)) return false;

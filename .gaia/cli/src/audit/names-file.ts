@@ -186,11 +186,11 @@ const runsModule = (text: string, target: string): boolean =>
 // stem or a constant: `readPrompt` in `model.ts`, or `continueFixer` in
 // `fix-fixer.ts`, which passes the name on.
 const PROMPT_LOADER =
-  /\b(?:continueFixer|readPrompt)\(\s*[\w$.]+,\s*(?:["'`]([\w-]+)["'`]|([\w$]+))/g;
+  /\b(?:continueFixer|readPrompt)\(\s*(?:[\w$.]+|\{(?:[^{}]|\{[^{}]*\})*\}),\s*(?:["'`]([\w-]+)["'`]|([\w$]+))/g;
 
 const isConstant = (text: string, name: string, value: string): boolean =>
   new RegExp(
-    String.raw`\bconst ${escapeRegExp(name)}\s*=\s*["'\`]${escapeRegExp(value)}["'\`]`
+    String.raw`\bconst ${escapeRegExp(name)}\s*(?::[^=;]+)?=\s*["'\`]${escapeRegExp(value)}["'\`]`
   ).test(text);
 
 /** A file's text, undefined when there is none. */
@@ -292,6 +292,10 @@ const SOURCE_LINE = /^[\t ]*(?:\.|source)[\t ]+(\S.*)$/gm;
 // about the folder as `$directory` does.
 const EXPANSION = /\$\([^()]*\)|\$\{[^{}]*\}/g;
 
+// A `${name:-text}`, `-`, `:=` or `=` default that ends the path, so its text
+// names the file. One followed by `/` is only a folder, which may be any folder.
+const DEFAULTED = /\$\{\w+(?:\[[^\]]*\])?:?[-=]([^{}]*)\}(?!["']?\/)/g;
+
 // The first shell word: the path a source line loads. What follows it on the
 // line, a later command or a comment, is not sourced.
 const FIRST_WORD = /^(?:"[^"]*"|'[^']*'|[^\s"&'();<>|])+/;
@@ -302,7 +306,7 @@ const sourcedPath = (loaded: string): string => {
 
   do {
     previous = rest;
-    rest = rest.replaceAll(EXPANSION, '$$root');
+    rest = rest.replaceAll(DEFAULTED, '$1').replaceAll(EXPANSION, '$$root');
   } while (rest !== previous);
 
   return (FIRST_WORD.exec(rest)?.[0] ?? '').replaceAll(/["']/g, '');

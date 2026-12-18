@@ -238,6 +238,21 @@ describe('the fix budget', () => {
     await expect(run).resolves.toMatchObject({isCommitted: true});
   });
 
+  test.each(['./', '.../', '…/'])(
+    'a file cited by line behind a leading %s commits',
+    async (prefix) => {
+      const sibling = 'tools/audit/siblings.ts';
+      const {run} = await fixWith(['src/a.ts', sibling], {
+        target: finding({summary: `see ${prefix}audit/siblings.ts:188`}),
+        world: newWorld({
+          headFiles: {...HEAD_FILES, [sibling]: 'export default 1;\n'},
+        }),
+      });
+
+      await expect(run).resolves.toMatchObject({isCommitted: true});
+    }
+  );
+
   test('a new file the finding names commits', async () => {
     const {run} = await fixWith(['src/a.ts', 'src/split.ts'], {
       target: finding({direction: 'move the parser into src/split.ts'}),

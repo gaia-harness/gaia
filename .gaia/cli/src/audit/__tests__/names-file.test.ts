@@ -88,6 +88,16 @@ describe('an audit prompt a module loads', () => {
       true,
     ],
     [
+      'a constant with a type annotation',
+      "const NAME: string = 'judge';\nreadPrompt(context, NAME, {});",
+      true,
+    ],
+    [
+      'its name beside an object literal',
+      "readPrompt({effects, machineryRoot}, 'judge', {});",
+      true,
+    ],
+    [
       'an imported constant',
       "import {DELTA} from './tier.js';\nreadPrompt(context, DELTA, {});",
       true,
@@ -251,6 +261,24 @@ describe('a library a shell file loads', () => {
     ],
     ['a later command after a semicolon', '. ./a.sh; ./wait-lib.sh', false],
     ['a quoted folder before the name', '. "$directory"/wait-lib.sh', true],
+    [
+      'a name inside a parameter default',
+      // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
+      '. "${WAIT_LIB:-$directory/wait-lib.sh}"',
+      true,
+    ],
+    [
+      'a name inside an assigning default',
+      // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
+      '. "${WAIT_LIB=${directory}/wait-lib.sh}"',
+      true,
+    ],
+    [
+      'a folder with a parameter default',
+      // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
+      '. "${LIBRARIES:-lib}/wait-lib.sh"',
+      true,
+    ],
   ])('%s', (_kind, text, isLoaded) => {
     expect(
       loadsFile(`${text}\n`, {importer: '.gaia/scripts/wait.sh'}, LIBRARY)
