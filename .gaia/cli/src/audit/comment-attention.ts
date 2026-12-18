@@ -165,7 +165,7 @@ const numberField = (
 const uncheckedField = ({challenger}: Finding): Pick<LeftRow, 'note'> =>
   challenger === 'not-challenged' ? {note: NOT_DOUBLE_CHECKED} : {};
 
-// Who closed a finding as not a defect, and why.
+// Who or what refuted a finding, and why.
 const refutationNote = ({outcome, refutation}: Finding): string =>
   `${refutation?.by ?? (outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(firstSentence(listText(refutation?.reason ?? '')) || 'no reason recorded')}`;
 
@@ -375,8 +375,8 @@ export const echoedAcceptSection = (summary: AuditSummary): string[] =>
   );
 
 /**
- * The refuted findings, and the disputed ones the requirements contradict,
- * each with who or what refuted it and why.
+ * The findings closed as not a defect, with who or what refuted each and why,
+ * less any the run stopped on, which `unfixedSections` lists.
  */
 export const refutedSection = (summary: AuditSummary): string[] => {
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
