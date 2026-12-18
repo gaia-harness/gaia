@@ -33422,6 +33422,7 @@ var isInComment = (text, index) => {
   const before = text.slice(text.lastIndexOf("\n", index) + 1, index);
   return before.trimStart().startsWith("*") || before.includes("//") || before.includes("/*");
 };
+var isAuditPrompt = (file2) => file2.startsWith(".gaia/audit/prompts/");
 var loadsPrompt = (text, { importer, readText: readText2 }, target) => {
   if (!isModulePath(importer)) return false;
   const stem = path36.posix.basename(target, path36.posix.extname(target));
@@ -33439,35 +33440,20 @@ var loadsPrompt = (text, { importer, readText: readText2 }, target) => {
     )))
   );
 };
-var SOURCE_COMMAND = /(?:^|[!&(;{|]|\b(?:do|else|if|then))[\t ]*(?:\.|source)[\t ]+/gm;
-var LONE_VARIABLE = /^["']?\$\{?([A-Z_]\w*)\}?["']?(?![^\s);])/i;
-var valuesOf = (text, name) => {
-  const given = new RegExp(
-    String.raw`(?:^|[\s;(])(?:${name}=|for ${name} in )((?:\\[\s\S]|[^\\\n])*)`,
-    "g"
-  );
-  return [...text.matchAll(given)].map((match) => match[1] ?? "");
-};
-var sourcedPaths = (text) => [...text.matchAll(SOURCE_COMMAND)].flatMap((match) => {
-  const [line = ""] = text.slice(match.index + match[0].length).split("\n", 1);
-  const variable = LONE_VARIABLE.exec(line)?.[1];
-  if (variable !== void 0) return valuesOf(text, variable);
-  const end = /\.(?:bash|sh)(?![\w.-])/.exec(line);
-  return end === null ? [] : [line.slice(0, end.index + end[0].length)];
-});
+var SOURCE_LINE = /^[\t ]*(?:\.|source)[\t ]+(\S.*)$/gm;
 var EXPANDED_ROOT = /\$\{[^{}]*\}(?=\/)/g;
 var SOURCING_EXTENSIONS = [
   "",
   ".bats",
   ...SHELL_EXTENSIONS
 ];
-var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path36.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path36.posix.extname(target)) && sourcedPaths(text).some(
-  (sourced) => namesBase(sourced.replaceAll(EXPANDED_ROOT, "$$root"), importer, target)
+var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path36.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path36.posix.extname(target)) && [...text.matchAll(SOURCE_LINE)].some(
+  ([, loaded = ""]) => namesBase(loaded.replaceAll(EXPANDED_ROOT, "$$root"), importer, target)
 );
 var loadsFile = (text, {
   importer,
   readText: readText2 = () => void 0
-}, target) => target.startsWith(".gaia/audit/prompts/") ? loadsPrompt(text, { importer, readText: readText2 }, target) : importedModules(text, importer, [target]).length > 0 || sourcesLibrary(text, importer, target);
+}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : importedModules(text, importer, [target]).length > 0 || sourcesLibrary(text, importer, target);
 var namesFile = (text, importer, target) => {
   if (PATH_LIST.test(importer)) return false;
   if (isModulePath(target) && path36.posix.extname(importer) === ".md") {
@@ -33483,7 +33469,7 @@ var namesFile = (text, importer, target) => {
   }
   return !isModule && namesBase(text, importer, target);
 };
-var callsFile = (text, source, target) => namesFile(text, source.importer, target) || loadsFile(text, source, target);
+var callsFile = (text, source, target) => namesFile(text, source.importer, target) || isAuditPrompt(target) && loadsPrompt(text, source, target);
 
 // src/audit/fix-follow-through.ts
 var WIKI_PAGE = /^wiki\/.+\.md$/;

@@ -233,6 +233,9 @@ const isInComment = (text: string, index: number): boolean => {
   );
 };
 
+const isAuditPrompt = (file: string): boolean =>
+  file.startsWith('.gaia/audit/prompts/');
+
 // Whether the module `importer` loads the audit prompt `target`: its code holds
 // the prompt's quoted path, or passes its name to a prompt loader.
 const loadsPrompt = (
@@ -267,40 +270,8 @@ const loadsPrompt = (
   );
 };
 
-// A `.` or `source` where a shell command starts, up to what it loads.
-const SOURCE_COMMAND =
-  /(?:^|[!&(;{|]|\b(?:do|else|if|then))[\t ]*(?:\.|source)[\t ]+/gm;
-
-// The command's word when it is one variable: `"$library"`.
-const LONE_VARIABLE = /^["']?\$\{?([A-Z_]\w*)\}?["']?(?![^\s);])/i;
-
-// What `text` assigns to the shell variable `name` or loops it over, through
-// any continued line.
-const valuesOf = (text: string, name: string): string[] => {
-  const given = new RegExp(
-    String.raw`(?:^|[\s;(])(?:${name}=|for ${name} in )((?:\\[\s\S]|[^\\\n])*)`,
-    'g'
-  );
-
-  return [...text.matchAll(given)].map((match) => match[1] ?? '');
-};
-
-// What each `.` or `source` command loads, through the library's extension: the
-// path may hold a command substitution with spaces in it. A lone variable
-// stands for what the file gives it.
-const sourcedPaths = (text: string): string[] =>
-  [...text.matchAll(SOURCE_COMMAND)].flatMap((match) => {
-    const [line = ''] = text
-      .slice(match.index + match[0].length)
-      .split('\n', 1);
-    const variable = LONE_VARIABLE.exec(line)?.[1];
-
-    if (variable !== undefined) return valuesOf(text, variable);
-
-    const end = /\.(?:bash|sh)(?![\w.-])/.exec(line);
-
-    return end === null ? [] : [line.slice(0, end.index + end[0].length)];
-  });
+// A line whose first command is `.` or `source`, and what follows on it.
+const SOURCE_LINE = /^[\t ]*(?:\.|source)[\t ]+(\S.*)$/gm;
 
 // `${BASH_SOURCE[0]%/*}/` before a path says as little as `$directory/` does.
 const EXPANDED_ROOT = /\$\{[^{}]*\}(?=\/)/g;
@@ -319,15 +290,15 @@ const sourcesLibrary = (
 ): boolean =>
   SOURCING_EXTENSIONS.includes(path.posix.extname(importer)) &&
   SHELL_EXTENSIONS.includes(path.posix.extname(target)) &&
-  sourcedPaths(text).some((sourced) =>
-    namesBase(sourced.replaceAll(EXPANDED_ROOT, '$$root'), importer, target)
+  [...text.matchAll(SOURCE_LINE)].some(([, loaded = '']) =>
+    namesBase(loaded.replaceAll(EXPANDED_ROOT, '$$root'), importer, target)
   );
 
 /**
  * Whether `text`, the content of `importer`, loads `target`: an import that
  * resolves to the module, a library a shell file sources, or an audit prompt
- * whose quoted path it holds or whose name it passes to a prompt loader. `readText` finds the value of a
- * name constant the importer imports.
+ * whose quoted path it holds or whose name it passes to a prompt loader.
+ * `readText` finds the value of a name constant the importer imports.
  */
 export const loadsFile = (
   text: string,
@@ -337,7 +308,7 @@ export const loadsFile = (
   }: {importer: string; readText?: ReadText},
   target: string
 ): boolean =>
-  target.startsWith('.gaia/audit/prompts/') ?
+  isAuditPrompt(target) ?
     loadsPrompt(text, {importer, readText}, target)
   : importedModules(text, importer, [target]).length > 0 ||
     sourcesLibrary(text, importer, target);
@@ -377,11 +348,13 @@ export const namesFile = (
 
 /**
  * Whether the file `importer`, whose content is `text`, is a direct caller of
- * `target`: it names the file, or loads it through a constant `readText` finds.
+ * `target`: it names the file, or loads the audit prompt through a constant
+ * `readText` finds.
  */
 export const callsFile = (
   text: string,
   source: {importer: string; readText: ReadText},
   target: string
 ): boolean =>
-  namesFile(text, source.importer, target) || loadsFile(text, source, target);
+  namesFile(text, source.importer, target) ||
+  (isAuditPrompt(target) && loadsPrompt(text, source, target));

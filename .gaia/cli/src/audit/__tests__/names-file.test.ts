@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {loadsFile, namesFile} from '../names-file.js';
+import {callsFile, loadsFile, namesFile} from '../names-file.js';
 
 const MODULE = '.gaia/scripts/cleanse/cross-file-candidates.mjs';
 const SKILL = '.claude/skills/gaia/references/cleanse/cross-file.md';
@@ -47,6 +47,24 @@ describe('a Markdown file naming a module', () => {
     ['a run of a longer path', `node ${MODULE}.bak\n`, false],
   ])('%s', (_kind, text, isNamed) => {
     expect(namesFile(text, SKILL, MODULE)).toBe(isNamed);
+  });
+});
+
+describe('a direct caller', () => {
+  const TARGET = 'src/module.ts';
+
+  test.each([
+    ['a module that imports it', 'src/caller.ts', true],
+    ['a Markdown page that cites it', 'src/README.md', false],
+    ['a path list that quotes it', 'src/paths.tsv', false],
+  ])('%s', (_kind, importer, isCaller) => {
+    expect(
+      callsFile(
+        "import './module.js';\n",
+        {importer, readText: () => undefined},
+        TARGET
+      )
+    ).toBe(isCaller);
   });
 });
 
@@ -117,49 +135,23 @@ describe('a library a shell file loads', () => {
   const LIBRARY = '.gaia/scripts/wait-lib.sh';
 
   test.each([
-    ['a dot line', '. "$directory/wait-lib.sh"', true],
+    ['a dot line', '. .gaia/scripts/wait-lib.sh', true],
     ['a source line', 'source .gaia/scripts/wait-lib.sh', true],
+    ['a variable folder', '  . "$directory/wait-lib.sh"', true],
     [
-      'a guarded line',
-      '[ -f "$d/wait-lib.sh" ] && . "$d/wait-lib.sh" 2>/dev/null',
+      'a command substitution for the folder',
+      '. "$(cd "$(dirname "$0")" && pwd)/wait-lib.sh"',
       true,
     ],
     [
-      'a command substitution',
-      '  . "$(cd "$(dirname "$0")" && pwd)/wait-lib.sh"',
-      true,
-    ],
-    ['a later library on the line', '. "$d/a.sh" && . "$d/wait-lib.sh"', true],
-    [
-      'a parameter expansion before the path',
+      'a parameter expansion for the folder',
       // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
       '. "${BASH_SOURCE[0]%/*}/wait-lib.sh"',
       true,
     ],
-    [
-      'a variable assigned the path',
-      'library="$root/.gaia/scripts/wait-lib.sh"\n[ -f "$library" ] && . "$library" || exit 2',
-      true,
-    ],
-    [
-      'a variable assigned the path inside an expansion',
-      // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
-      'library="${here:+$here/../.gaia/scripts/wait-lib.sh}"\n. "$library"',
-      true,
-    ],
-    [
-      'a loop over several paths',
-      'for library in "$d/a.sh" \\\n  "$d/wait-lib.sh"; do\n  . "$library"\ndone',
-      true,
-    ],
-    [
-      'a variable holding another path',
-      'library="$d/a.sh"\nother="$d/wait-lib.sh"\n. "$library"',
-      false,
-    ],
+    ['another library', '. "$directory/other-lib.sh"', false],
     ['a script it runs', 'bash "$directory/wait-lib.sh"', false],
     ['a comment', '# see . "$directory/wait-lib.sh"', false],
-    ['a path argument', 'grep -r name . "$directory/wait-lib.sh"', false],
   ])('%s', (_kind, text, isLoaded) => {
     expect(
       loadsFile(`${text}\n`, {importer: '.gaia/scripts/wait.sh'}, LIBRARY)
