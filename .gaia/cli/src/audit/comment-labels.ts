@@ -27,10 +27,11 @@ export const findingLabel = (
   if (finding.id !== '' && plan.priorFindings.some(({id}) => id === finding.id))
     return 'Carried';
 
+  // A finding stores no file as `''`, a leftover as `-`.
   const isFileSeen = [
-    ...plan.priorFindings.map(({file}) => file),
+    ...plan.priorFindings.map(({file}) => file || '-'),
     ...(plan.leftovers ?? []).map(({path}) => path),
-  ].includes(finding.file);
+  ].includes(finding.file || '-');
 
   return isFileSeen ? undefined : 'New';
 };
@@ -65,7 +66,16 @@ export const leftoverLabel = (
       prior.summary === entry.summary
   );
 
-  if (isSeedEntry || isPriorFinding) return 'Carried';
+  // The run also starts from the newest record's test-value rows, and an
+  // interrupted run's record is never the plan's.
+  const isStartingRow = (summary.seededTestRows ?? []).some(
+    (prior) =>
+      prior.path === entry.path &&
+      prior.test?.fullName === entry.test?.fullName &&
+      prior.test?.signal === entry.test?.signal
+  );
+
+  if (isSeedEntry || isPriorFinding || isStartingRow) return 'Carried';
 
   const raised = summary.findings.find(
     (finding) =>

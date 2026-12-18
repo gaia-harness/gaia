@@ -100,9 +100,10 @@ const missingFrom = (
 export const seedTestRows = (
   context: Pick<FlowContext, 'effects' | 'mainRoot' | 'pr' | 'state'>
 ): void => {
-  context.state.earlierLeftovers = (
-    newestRecord(context)?.leftovers ?? []
-  ).filter(isTestRow);
+  const rows = (newestRecord(context)?.leftovers ?? []).filter(isTestRow);
+
+  context.state.earlierLeftovers = rows;
+  context.state.seededTestRows = rows;
 };
 
 /**

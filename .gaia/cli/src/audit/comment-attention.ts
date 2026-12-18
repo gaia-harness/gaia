@@ -344,13 +344,18 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
   const numbers = acceptNumbers(summary);
   const rows = summary.findings
     .filter((finding) => hasQuestionRow(finding, stopping))
-    .flatMap((finding) =>
-      findingRow(summary, finding, {
+    .flatMap((finding) => {
+      const notes = [
+        uncheckedField(finding).note,
+        finding.outcome === 'disputed' ? refutationNote(finding) : undefined,
+      ].filter((note) => note !== undefined);
+
+      return findingRow(summary, finding, {
         ...numberField(numbers, finding),
-        ...uncheckedField(finding),
+        ...(notes.length === 0 ? {} : {note: notes.join(' · ')}),
         question: listText(unsettledQuestion(finding) ?? ''),
-      })
-    );
+      });
+    });
 
   return rowSection('### Open requirement questions', [
     ...rows,

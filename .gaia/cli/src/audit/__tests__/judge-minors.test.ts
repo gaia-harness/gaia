@@ -147,6 +147,23 @@ describe('judgeMinors', () => {
     expect(ruled).toEqual({'review#1': 'defer-edge', 'review#2': 'redirect'});
   });
 
+  test("keeps each standing ruling's reasoning in the run's log", async () => {
+    const {context} = await ruleOn({
+      structured: {rulings: [ruling('review#1', 'defer-design')]},
+    });
+    const effects = context.effects as ReturnType<typeof fakeEffects>;
+    const [event = ''] = (
+      effects.files.get('/run/audit/t/events.jsonl') ?? ''
+    ).split('\n');
+
+    expect(JSON.parse(event)).toMatchObject({
+      decision: 'defer-design',
+      finding: 'review#1',
+      kind: 'judge-minor',
+      reasoning: 'because.',
+    });
+  });
+
   test('an out-of-model ruling with no file:line the driver can resolve is no ruling', async () => {
     const {ruled} = await ruleOn({
       structured: {

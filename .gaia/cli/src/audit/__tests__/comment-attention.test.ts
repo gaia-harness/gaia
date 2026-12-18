@@ -24,6 +24,24 @@ describe('a park that stopped on a requirement conflict', () => {
     expect(text).not.toContain('unfixed');
   });
 
+  test('says why a disputed one was disputed beside its question', () => {
+    const disputed = finding({
+      ...conflict,
+      outcome: 'disputed',
+      refutation: {by: 'Requirements', reason: 'the issue asks for it'},
+    });
+    const text = renderComment(
+      summary({
+        findings: [disputed],
+        stoppingFindings: [disputed],
+        verdict: 'parked',
+      })
+    );
+
+    expect(text).toContain('### Open requirement questions');
+    expect(text).toContain('Requirements: the issue asks for it.');
+  });
+
   test('says no question was stated, naming the finding, when the challenger gave none', () => {
     const text = renderComment(
       summary({

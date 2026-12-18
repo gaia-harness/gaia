@@ -278,6 +278,11 @@ export type AuditState = {
   route: RecordRoute;
   routeReason: string;
   securityTests: SecurityTestRecord[];
+  /**
+   * The test-value rows the run started with, kept after publishing folds them
+   * into `leftovers`, so the comment can label them as carried.
+   */
+  seededTestRows?: readonly Leftover[];
   /** The head the specialist-audit signal read; set with the signal. */
   signalHead?: string;
   sources: BriefSources | undefined;

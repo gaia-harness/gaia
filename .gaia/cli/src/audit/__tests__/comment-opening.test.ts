@@ -327,6 +327,46 @@ const rerun = (overrides: Partial<AuditSummary> = {}): string =>
   );
 
 describe('a prose-only rerun that parks', () => {
+  test('labels a test row the run started with as carried, not new', () => {
+    const row = {
+      class: 'worthiness-remove',
+      line: 3,
+      path: 'src/x.test.ts',
+      summary: 'adds: it proves nothing',
+      test: {fullName: 'adds', signal: 'abc'},
+    };
+
+    expect(rerun({leftovers: [row]})).toContain('<br>New');
+    expect(rerun({leftovers: [row], seededTestRows: [row]})).not.toContain(
+      '<br>New'
+    );
+  });
+
+  test('never calls a finding with no file new when the earlier record holds a row with none', () => {
+    const fileless = finding({file: '', id: 'F9', line: undefined});
+    const text = (path: string): string =>
+      renderComment(
+        parked({
+          findings: [{...fileless, outcome: 'open'}],
+          stoppingFindings: [fileless],
+          tier: {
+            ancestor: 'c'.repeat(40),
+            isSpecialistSeed: false,
+            leftovers: [
+              {class: 'audit-recorded', line: 0, path, summary: 'Old.'},
+            ],
+            paths: [],
+            priorFindings: [],
+            reason: 'prose only',
+            tier: 'prose',
+          },
+        })
+      );
+
+    expect(text('src/a.ts')).toContain('<br>New');
+    expect(text('-')).not.toContain('<br>New');
+  });
+
   test('lists what the earlier run left unfixed and does not say nothing blocks', () => {
     const text = rerun();
 

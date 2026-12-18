@@ -11,6 +11,7 @@ import {citedFileLines} from './challenge-verdict.js';
 import {freshStep} from './challenge.js';
 import {citesResolvableFileLine} from './citation.js';
 import {firstSentence} from './comment-format.js';
+import {RULING_REASONING_LIMIT} from './judge.js';
 import {THREAT_MODEL_PAGE, threatModelFile} from './machinery.js';
 import {explainedPark, readPrompt} from './model.js';
 import {comparableFile} from './run-security.js';
@@ -190,8 +191,13 @@ export const judgeMinors = async (
     ).values(),
   ];
 
-  for (const {decision, finding} of standing) {
-    logEvent(context, {decision, finding: finding.id, kind: 'judge-minor'});
+  for (const {decision, finding, reasoning} of standing) {
+    logEvent(context, {
+      decision,
+      finding: finding.id,
+      kind: 'judge-minor',
+      reasoning: reasoning.slice(0, RULING_REASONING_LIMIT),
+    });
   }
 
   return standing;

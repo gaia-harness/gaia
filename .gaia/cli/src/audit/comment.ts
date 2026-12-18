@@ -111,6 +111,8 @@ export type AuditSummary = {
   route: RecordRoute;
   routeReason: string;
   securityTests: readonly SecurityTestRecord[];
+  /** The test-value rows the run started with; see `AuditState`. */
+  seededTestRows?: readonly Leftover[];
   sources: BriefSources | undefined;
   specialistAuditSignal: SpecialistAuditSignal | undefined;
   /** The findings a park stopped on; empty for any other stop. */

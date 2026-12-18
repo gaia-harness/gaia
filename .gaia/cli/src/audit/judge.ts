@@ -36,7 +36,8 @@ const judgeReplySchema = judgeOutputSchema
   .extend({decision: z.string()})
   .partial();
 
-const RULING_REASONING_LIMIT = 600;
+/** How much of a ruling's reasoning the run keeps. */
+export const RULING_REASONING_LIMIT = 600;
 
 const JUDGE_CALL_FAILED = 'the judge call failed';
 

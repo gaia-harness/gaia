@@ -30211,8 +30211,9 @@ var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(
 var ORACLES = ["react-doctor", "knip", "advisories"];
 var SURFACED = /^(\d+) high\/critical surfaced/;
 var oracleOutcome = (table) => {
+  const [statusTable = ""] = table.trim().split("\n\n");
   const rows = new Map(
-    table.split("\n").map((line) => line.split("|").map((cell) => cell.trim())).map(([, name = "", status = "", result = ""]) => [
+    statusTable.split("\n").map((line) => line.split("|").map((cell) => cell.trim())).map(([, name = "", status = "", result = ""]) => [
       name,
       { result, status }
     ])
@@ -37919,7 +37920,9 @@ var missingFrom = (recorded, held) => {
   });
 };
 var seedTestRows = (context) => {
-  context.state.earlierLeftovers = (newestRecord(context)?.leftovers ?? []).filter(isTestRow);
+  const rows = (newestRecord(context)?.leftovers ?? []).filter(isTestRow);
+  context.state.earlierLeftovers = rows;
+  context.state.seededTestRows = rows;
 };
 var carryLeftovers = (state, leftovers) => {
   const seeded = state.earlierLeftovers ?? [];
@@ -38624,8 +38627,13 @@ var judgeMinors = async (context, findings) => {
       rulings.filter((ruling) => isStanding2(context, ruling)).map((ruling) => [ruling.finding, ruling])
     ).values()
   ];
-  for (const { decision, finding } of standing) {
-    logEvent(context, { decision, finding: finding.id, kind: "judge-minor" });
+  for (const { decision, finding, reasoning } of standing) {
+    logEvent(context, {
+      decision,
+      finding: finding.id,
+      kind: "judge-minor",
+      reasoning: reasoning.slice(0, RULING_REASONING_LIMIT)
+    });
   }
   return standing;
 };
@@ -38956,18 +38964,18 @@ var autonomyFacts = (context) => {
     "bash",
     [
       "-c",
-      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; [ -n "$CLAUDE_CODE_ENTRYPOINT" ] || printf " sessionless"; exit 0',
+      '[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || printf "nonterminal "; . "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
       "autonomy",
       path60.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       context.root
     ],
     { cwd: context.root }
   );
-  const words2 = probe.exitCode === 0 ? probe.stdout.split(" ") : [];
+  const words2 = probe.stdout.split(" ");
   const isActive = words2.includes("active");
   const isHeadless = words2.includes("headless");
   return {
-    isUnattended: isActive || isHeadless || words2.includes("sessionless"),
+    isUnattended: isActive || isHeadless || words2.includes("nonterminal"),
     isUnattendedAutonomy: isActive && isHeadless
   };
 };
@@ -39763,9 +39771,9 @@ var findingLabel = (summary, finding) => {
   if (finding.id !== "" && plan.priorFindings.some(({ id }) => id === finding.id))
     return "Carried";
   const isFileSeen = [
-    ...plan.priorFindings.map(({ file: file2 }) => file2),
+    ...plan.priorFindings.map(({ file: file2 }) => file2 || "-"),
     ...(plan.leftovers ?? []).map(({ path: path185 }) => path185)
-  ].includes(finding.file);
+  ].includes(finding.file || "-");
   return isFileSeen ? void 0 : "New";
 };
 var leftoverLabel = (summary, entry) => {
@@ -39777,7 +39785,10 @@ var leftoverLabel = (summary, entry) => {
   const isPriorFinding = plan.priorFindings.some(
     (prior) => (prior.file || "-") === entry.path && (prior.line ?? 0) === entry.line && prior.summary === entry.summary
   );
-  if (isSeedEntry || isPriorFinding) return "Carried";
+  const isStartingRow = (summary.seededTestRows ?? []).some(
+    (prior) => prior.path === entry.path && prior.test?.fullName === entry.test?.fullName && prior.test?.signal === entry.test?.signal
+  );
+  if (isSeedEntry || isPriorFinding || isStartingRow) return "Carried";
   const raised = summary.findings.find(
     (finding) => (finding.file || "-") === entry.path && (finding.line ?? 0) === entry.line && finding.summary === entry.summary
   );
@@ -40044,13 +40055,17 @@ var SECURITY_QUESTION_NOTE = "A security finding raised a requirement question (
 var blockingQuestionsSection = (summary) => {
   const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   const numbers = acceptNumbers(summary);
-  const rows = summary.findings.filter((finding) => hasQuestionRow(finding, stopping)).flatMap(
-    (finding) => findingRow(summary, finding, {
+  const rows = summary.findings.filter((finding) => hasQuestionRow(finding, stopping)).flatMap((finding) => {
+    const notes = [
+      uncheckedField(finding).note,
+      finding.outcome === "disputed" ? refutationNote(finding) : void 0
+    ].filter((note) => note !== void 0);
+    return findingRow(summary, finding, {
       ...numberField(numbers, finding),
-      ...uncheckedField(finding),
+      ...notes.length === 0 ? {} : { note: notes.join(" \xB7 ") },
       question: listText(unsettledQuestion(finding) ?? "")
-    })
-  );
+    });
+  });
   return rowSection("### Open requirement questions", [
     ...rows,
     ...hasSecurityQuestion(summary) ? [SECURITY_QUESTION_LINE] : []

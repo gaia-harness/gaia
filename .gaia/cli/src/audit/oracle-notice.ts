@@ -15,8 +15,11 @@ const SURFACED = /^(\d+) high\/critical surfaced/;
 
 /** Reads the table `.gaia/scripts/audit-frontend-oracles.sh` prints; an oracle with no row did not finish. */
 export const oracleOutcome = (table: string): OracleOutcome => {
+  // A blank line ends the status table; an advisory table follows it, whose
+  // package names can match an oracle's.
+  const [statusTable = ''] = table.trim().split('\n\n');
   const rows = new Map(
-    table
+    statusTable
       .split('\n')
       .map((line) => line.split('|').map((cell) => cell.trim()))
       .map(([, name = '', status = '', result = '']) => [

@@ -6,7 +6,8 @@ import type {AuditState, FlowContext} from './state.js';
  * `isUnattendedAutonomy` needs the switch on and a headless session: a fix then
  * records protected paths. `isUnattended` needs the switch on or a run not
  * started from the terminal CLI, a plain shell included: the comments then
- * carry the next steps.
+ * carry the next steps. The entrypoint is read before the library is sourced,
+ * so a library that cannot be loaded never reads such a run as attended.
  */
 export const autonomyFacts = (
   context: Pick<FlowContext, 'effects' | 'machineryRoot' | 'root'>
@@ -15,20 +16,22 @@ export const autonomyFacts = (
     'bash',
     [
       '-c',
-      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; [ -n "$CLAUDE_CODE_ENTRYPOINT" ] || printf " sessionless"; exit 0',
+      '[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || printf "nonterminal "; . "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
       'autonomy',
       path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
       context.root,
     ],
     {cwd: context.root}
   );
-  const words = probe.exitCode === 0 ? probe.stdout.split(' ') : [];
+  // Read whatever the exit code: a failed probe has still printed the
+  // entrypoint's word.
+  const words = probe.stdout.split(' ');
 
   const isActive = words.includes('active');
   const isHeadless = words.includes('headless');
 
   return {
-    isUnattended: isActive || isHeadless || words.includes('sessionless'),
+    isUnattended: isActive || isHeadless || words.includes('nonterminal'),
     isUnattendedAutonomy: isActive && isHeadless,
   };
 };
