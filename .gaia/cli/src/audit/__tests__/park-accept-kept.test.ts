@@ -14,6 +14,7 @@ import {
   parked,
   RECORDS,
   seedAccepts,
+  stoppingFile,
 } from './park-accept-world.js';
 import {contextFor, FOLDER, HEAD, summary} from './publish-world.js';
 
@@ -102,6 +103,57 @@ describe('the accepts a rerun lists as kept', () => {
     expect(readAccepts(acceptContext(effects), HEAD)[0]?.impact).toBe(
       'Two writers corrupt the ledger.'
     );
+  });
+
+  test('an accept keeps its failure scenario after a rerun at its head replaced the record', () => {
+    const effects = twoHeads(0);
+    const [stopped] = parked.stoppingFindings;
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        ...parked,
+        stoppingFindings: [
+          {...stopped, failureScenario: 'Two writers corrupt the ledger.'},
+        ],
+      })
+    );
+
+    // The accept hook copies the stopping finding as the park wrote it.
+    const [copied] = stoppingFile(effects).findings;
+
+    effects.files.set(
+      `${RECORDS}/accept-${HEAD}.json`,
+      JSON.stringify({
+        accepted: [
+          {at: '2026-12-08T00:00:00Z', finding: copied, reason: 'by design'},
+        ],
+        head: HEAD,
+        pr: 12,
+        schema: 1,
+      })
+    );
+    effects.files.delete(RECORD);
+
+    expect(readAccepts(acceptContext(effects), HEAD)[0]?.impact).toBe(
+      'Two writers corrupt the ledger.'
+    );
+  });
+
+  test('only a non-security stopping finding holds its impact', () => {
+    const effects = twoHeads(0);
+
+    publishVerdict(contextFor(effects), summary(parked));
+
+    expect(
+      stoppingFile(effects).findings.map(({impact, isSecurity}) => ({
+        hasImpact: impact !== undefined,
+        isSecurity,
+      }))
+    ).toEqual([
+      {hasImpact: false, isSecurity: true},
+      {hasImpact: true, isSecurity: false},
+    ]);
   });
 
   test('an accept takes no failure scenario from another finding that shares its id', () => {

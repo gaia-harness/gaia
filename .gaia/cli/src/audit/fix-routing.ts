@@ -61,6 +61,36 @@ export const enforcementPromptList = (
   enforcementPaths.join(', ') ||
   `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
 
+const PROTECTED_LIST_PATH = '.gaia/autonomy-protected-paths.json';
+
+/**
+ * The globs no unattended fixer may edit under, for a prompt: the merge base's,
+ * so the audited branch cannot shorten the list; none in an attended run. An
+ * unread list names the file to read, so the prompt never shows an empty one.
+ */
+export const protectedPromptList = (context: FlowContext): string => {
+  if (!context.isUnattendedAutonomy) return '';
+
+  const {exitCode, stdout} = context.effects.run(
+    'bash',
+    [
+      '-c',
+      '. "$1" && autonomy_protected_globs "$2"',
+      'protected-globs',
+      path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
+      context.machineryRoot,
+    ],
+    {timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS}
+  );
+  const globs = stdout.split('\n').filter((line) => line !== '');
+
+  if (exitCode === 0 && globs.length > 0) return globs.join(', ');
+
+  logEvent(context, {exitCode, kind: 'protected-globs-unread'});
+
+  return `every glob in ${path.join(context.machineryRoot, PROTECTED_LIST_PATH)} (read it; a \`package\` glob applies under each package's folder)`;
+};
+
 // A fixer decline the full loop's driver defers: the judge rules only on what
 // a fixer could have reached. Any other flow keeps the decline alone.
 const declinePastReach = (

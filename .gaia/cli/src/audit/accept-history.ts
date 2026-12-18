@@ -4,11 +4,10 @@ import {auditRecordSchema, recordDirectory} from './record.js';
 import {parseJson} from './step-helpers.js';
 
 /**
- * The failure scenario `head`'s record gives a finding: an accept copies the
- * stopping finding, which carries none. A clean record that a person's accepts
- * ended keeps it on its `accepted` entries. Ids repeat across runs at one head,
- * so an entry must also match the file and summary; an `accepted` entry that
- * records neither matches by id when no other entry shares it.
+ * The failure scenario `head`'s record gives a finding, for an accept that
+ * holds none of its own. A clean record that a person's accepts ended keeps it
+ * on its `accepted` entries. Ids repeat across runs at one head, so an entry
+ * must also match the file and summary.
  */
 export const recordedImpacts = (
   context: AcceptContext,
@@ -33,16 +32,10 @@ export const recordedImpacts = (
       summary?: string;
     }): boolean =>
       entry.id === id && entry.file === file && entry.summary === summary;
-    const accepted = record?.accepted ?? [];
-    const sharingId = accepted.filter((entry) => entry.id === id);
-    const unnamed =
-      sharingId.length === 1 && sharingId[0]?.summary === undefined ?
-        sharingId[0]
-      : undefined;
     const scenario = (
       record?.findings?.find(isSame) ??
-      accepted.find(isSame) ??
-      unnamed
+      record?.park?.findings?.find(isSame) ??
+      record?.accepted?.find(isSame)
     )?.failure_scenario;
 
     return scenario === '' ? undefined : scenario;

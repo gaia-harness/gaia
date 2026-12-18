@@ -1,9 +1,11 @@
 import {
   settleAcceptedConflicts,
   settleAcceptedOverBudget,
+  settlingAccepts,
 } from './accept-settle.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
+import {redirectFinding} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {
   recordUnchangedSiblings,
@@ -16,10 +18,11 @@ import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
 import {AuditStop} from './model.js';
+import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
 import {fixReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor} from './state.js';
+import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
 
 export const park = (
   reason: string,
@@ -40,7 +43,25 @@ export type Flow = {
 
 /** The part of a flow one fix needs, which the default flow has too. */
 type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
-  steps: Pick<FlowSteps, 'runFix'>;
+  steps: Pick<FlowSteps, 'checkDirection' | 'runFix'>;
+};
+
+// Every fix of a reviewed finding starts here, so each judge's direction is
+// checked once, before any fixer is paid to follow it.
+const parkOnBadDirection = async (
+  {context, steps}: FixFlow,
+  findings: readonly Finding[]
+): Promise<void> => {
+  for (const finding of findings) {
+    if (finding.isDirectionUnchecked === true) {
+      delete finding.isDirectionUnchecked;
+
+      // eslint-disable-next-line no-await-in-loop -- the first direction that cannot land parks the run, so no later check is paid for
+      const reason = await steps.checkDirection(context, finding);
+
+      if (reason !== undefined) throw park(reason);
+    }
+  }
 };
 
 /** Runs one fix of `findings` and holds out the security tests it could not pass. */
@@ -49,6 +70,8 @@ export const fixAndHold = async (
   label: string,
   findings: readonly Finding[]
 ): Promise<FixOutcome> => {
+  await parkOnBadDirection(flow, findings);
+
   const fix = await flow.steps.runFix(flow.context, label, findings);
 
   flow.heldOut.push(...fix.heldOut);
@@ -56,9 +79,18 @@ export const fixAndHold = async (
   return fix;
 };
 
+// Whether `rest` holds a finding that could park a fix it shares with authored
+// Minors: outside the full loop, a prose-check one too.
+const needsOwnFix = ({loop}: FlowContext, rest: readonly Finding[]): boolean =>
+  loop === undefined ?
+    openFindings(rest).some(
+      (finding) => isCriticalOrMajor(finding) || finding.source === PROSE_SOURCE
+    )
+  : confirmedFindings(rest).length > 0;
+
 /**
  * One round's fix. An authored Minor goes in its own fix after the round's
- * Critical and Major one, so an overrun of a Minor's scope budget that does
+ * other one (`needsOwnFix`), so an overrun of a Minor's scope budget that does
  * not separate abandons only the Minors' fix. When the first fix is
  * abandoned the bound stops on that abandon as it would with no Minors in the
  * round: the PR review's fix, in the flows that run one, retries them.
@@ -71,7 +103,7 @@ export const fixRound = async (
   const minors = authoredOpenMinors(flow.context, findings);
   const rest = findings.filter((finding) => !minors.includes(finding));
 
-  if (minors.length === 0 || confirmedFindings(rest).length === 0) {
+  if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
     return fixAndHold(flow, label, findings);
   }
 
@@ -113,7 +145,7 @@ export const challenge = async (
   findings: readonly Finding[]
 ): Promise<void> => {
   recordUnchangedSiblings(context, findings);
-  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  settleAcceptedOverBudget(settlingAccepts(context.state), findings);
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   await steps.challengeFindings(context, findings, {settleConflicts});
 };
@@ -137,7 +169,7 @@ export const withReopened = async (
   const settled = findings.filter(
     (finding) => finding.outcome !== 'open' && finding.outcome !== 'fixed'
   );
-  const added = await review();
+  const added = foldTriedMinors(context, await review());
   const unchallenged = [
     ...[...openMinors, ...openFindings(fixedMinors)].filter(isCriticalOrMajor),
     ...openFindings(settled),
@@ -183,7 +215,7 @@ const followRedirect = async (
 ): Promise<void> => {
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
 
-  finding.direction = approach;
+  redirectFinding(finding, approach);
 
   const fix = await fixAndHold(flow, label, [finding]);
 

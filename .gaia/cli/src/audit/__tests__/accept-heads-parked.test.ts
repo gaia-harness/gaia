@@ -39,6 +39,34 @@ describe('the clean record a person’s accepts ended', () => {
   });
 });
 
+test('an interrupted run’s record keeps the impacts of the park it replaced', () => {
+  const effects = publishedRecord({verdict: 'interrupted'});
+  const {file, id, severity, summary: defect} = MAJOR.finding;
+
+  effects.files.set(
+    RECORD,
+    JSON.stringify({
+      ...(JSON.parse(effects.files.get(RECORD) ?? '{}') as object),
+      park: {
+        findings: [
+          {
+            failure_scenario: MAJOR.impact,
+            file,
+            id,
+            severity,
+            summary: defect,
+          },
+        ],
+        route: 'default',
+      },
+    })
+  );
+
+  expect(
+    recordedImpacts({effects, mainRoot: '/main', pr: 12}, HEAD)(MAJOR.finding)
+  ).toBe(MAJOR.impact);
+});
+
 describe('the parked run’s flow', () => {
   test.each([
     ['loop', 'loop'],

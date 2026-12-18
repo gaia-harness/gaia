@@ -15,6 +15,7 @@ import {
   readAccepts,
 } from './accept.js';
 import type {Acceptance} from './accept.js';
+import {runStagesAfterAcceptedPark} from './accepted-park-stages.js';
 import {authoredLines} from './authored-lines.js';
 import {buildBrief, DistillationStop} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
@@ -27,11 +28,12 @@ import {
   parkedDescriptionFindings,
   parkedLeftovers,
   parkedMinors,
+  parkedRecordedMajors,
   parkedRoute,
 } from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
 import {runRoute} from './run-route.js';
-import {runFlow, runStagesAfterAcceptedPark} from './run.js';
+import {runFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
@@ -158,9 +160,9 @@ export const auditFlow: AuditFlow = async (session) => {
     if (didParkRunEveryStage(acceptContext)) {
       state.routeReason =
         'a person accepted every finding the last park stopped on';
-      // The parked run's Minors are still in the code, so the clean record
-      // and comment keep them, less a deferred one a person's accept settles
-      // at this head. No flow context exists without a brief; the record read
+      // The parked run's Minors, and the Critical and Major ones it recorded,
+      // are still in the code, so the clean record and comment keep them, less
+      // a deferred one a person's accept settles at this head. No flow context exists without a brief; the record read
       // takes only these fields.
       const parked = {
         effects,
@@ -189,7 +191,10 @@ export const auditFlow: AuditFlow = async (session) => {
       );
       settleCarriedLeftovers(
         state,
-        carried.filter((finding) => finding.outcome !== 'deferred'),
+        [
+          ...carried.filter((finding) => finding.outcome !== 'deferred'),
+          ...parkedRecordedMajors(parked, state),
+        ],
         {
           accepts: settlingAccepts(state),
           isAuthored,

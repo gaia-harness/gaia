@@ -140,7 +140,8 @@ export const seedAccepts = (
     JSON.stringify({
       accepted: numbers.map((number) => ({
         at: '2026-12-08T00:00:00Z',
-        finding: stopping[number - 1],
+        // No impact of its own, so a reader falls back to the head's record.
+        finding: {...stopping[number - 1], impact: undefined},
         reason: `reason ${number}`,
       })),
       head,

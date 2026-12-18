@@ -123,12 +123,27 @@ export const recordUnchangedSiblings = (
 };
 
 const STALE_PREFIX = 'a reference the fix for ';
+const STALE_SUFFIX = ' left stale';
+const SAME_DEFECT_PREFIX = 'the same defect as ';
+const SAME_DEFECT_SUFFIX = ':';
+
+// The two summaries the builders below write, read back for their origin's id.
+const ORIGIN_ID = new RegExp(
+  String.raw`^(?:${SAME_DEFECT_PREFIX}(?<sibling>\S+)${SAME_DEFECT_SUFFIX}|${STALE_PREFIX}(?<stale>\S+)${STALE_SUFFIX}$)`
+);
+
+/** The id of the finding a sibling's or stale reference's summary names, if it names one. */
+export const originIdOf = (summary: string): string | undefined => {
+  const named = ORIGIN_ID.exec(summary)?.groups;
+
+  return named?.sibling ?? named?.stale;
+};
 
 // A stale line carries none of the origin's defect, so it takes its own wording
 // and the lowest severity. It stays a security finding when the origin is one:
 // the path alone can point at the hole.
 const staleReference = (origin: Finding, file: string) => {
-  const summary = `${STALE_PREFIX}${origin.id} left stale`;
+  const summary = `${STALE_PREFIX}${origin.id}${STALE_SUFFIX}`;
 
   return {
     prefix: summary,
@@ -143,7 +158,7 @@ const staleReference = (origin: Finding, file: string) => {
 };
 
 const sameDefect = (origin: Finding, file: string) => {
-  const prefix = `the same defect as ${origin.id}:`;
+  const prefix = `${SAME_DEFECT_PREFIX}${origin.id}${SAME_DEFECT_SUFFIX}`;
 
   return {
     prefix,
@@ -180,14 +195,14 @@ export const editedSiblings = (
     ...(readResult(session)?.entries ?? []).flatMap((entry) =>
       entry.siblings.map((cited) => spelled(context, cited))
     ),
-    // A stale reference is no sibling: a later fix may budget its file.
+    // A stale reference is no sibling: a later fix may budget its file. A
+    // carried one's record marks it as a sibling too.
     ...context.state.findings
       .filter(
         (finding) =>
           finding.outcome === 'recorded' &&
-          (finding.isSibling === true ||
-            (finding.source === 'sibling' &&
-              !finding.summary.startsWith(STALE_PREFIX)))
+          (finding.isSibling === true || finding.source === 'sibling') &&
+          !finding.summary.startsWith(STALE_PREFIX)
       )
       .map((finding) => finding.trackedFile ?? finding.file),
   ]);

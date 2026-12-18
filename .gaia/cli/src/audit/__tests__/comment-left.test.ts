@@ -508,6 +508,58 @@ describe('a row', () => {
     ]);
   });
 
+  test.each([
+    [
+      'two quoted sentences',
+      'prose on a driver hunk (brief): "The gate waits. It then runs." Fix: Cut the second sentence.',
+      'prose on a driver hunk (brief): "The gate waits. It then runs."',
+      'Impact: not given by the review',
+    ],
+    [
+      'one quoted sentence',
+      'prose on a driver hunk (brief): "The gate waits." Fix: Cut it.',
+      'prose on a driver hunk (brief): "The gate waits."',
+      'Impact: not given by the review',
+    ],
+    [
+      'a quoted sentence that quotes another',
+      'prose on a driver hunk (brief): "The page says "Stop. Then go." twice. It repeats." Fix: Cut it to "once".',
+      'prose on a driver hunk (brief): "The page says "Stop. Then go." twice. It repeats."',
+      'Impact: not given by the review',
+    ],
+    [
+      'a quote before the first sentence end',
+      'The page says "Stop. Then go." in two places. A reader stops.',
+      'The page says "Stop. Then go." in two places.',
+      'Impact: A reader stops.',
+    ],
+    [
+      'only the first sentence, when the next one opens with a quote,',
+      'The flag is dropped. "strict" no longer applies to tests. Fix: restore it.',
+      'The flag is dropped.',
+      'Impact: "strict" no longer applies to tests.',
+    ],
+    [
+      'only the first sentence, when a code span holds a lone quote,',
+      'The `"` is dropped. Tests read "a". Fix: restore it.',
+      'The `"` is dropped.',
+      'Impact: Tests read "a".',
+    ],
+  ])('keeps %s whole in the row', (_name, text, row, impact) => {
+    const rendered = renderLeftovers([
+      {
+        class: 'audit-recorded',
+        line: 4,
+        path: 'a.md',
+        severity: 'Minor',
+        summary: text,
+      },
+    ]);
+
+    expect(rendered).toContain(`- \`a.md:4\` ${row} Would need`);
+    expect(details(rendered)[0]).toBe(impact);
+  });
+
   test('a row with no severity says its detail was not given by the review', () => {
     expect(
       details(

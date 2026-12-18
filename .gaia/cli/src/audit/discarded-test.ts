@@ -4,6 +4,7 @@
  * on any that stay unproven.
  */
 import type {FixSession} from './fix-session.js';
+import {authoredOpenMinors} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -68,5 +69,28 @@ export const parkOnDiscardedTest = (context: FlowContext): void => {
   throw new AuditStop(
     'parked',
     'an abandoned fix discarded a failing security test (recorded locally)'
+  );
+};
+
+/**
+ * True when every discarded security test stands on authored Minors the PR
+ * review's fix round will take again, so none of them can be parked on yet.
+ * Never in the full loop, which parks on one before its PR review.
+ */
+export const isRetryPending = (context: FlowContext): boolean => {
+  if (context.loop !== undefined) return false;
+
+  const unproven = context.state.findings.filter(
+    (finding) => finding.discardedTestTargets !== undefined
+  );
+
+  if (unproven.length === 0) return false;
+
+  const retried = new Set(
+    authoredOpenMinors(context, context.state.findings).map(({id}) => id)
+  );
+
+  return unproven.every(({discardedTestTargets}) =>
+    discardedTestTargets?.every((id) => retried.has(id))
   );
 };

@@ -14,6 +14,7 @@ import {runBounded} from './gate.js';
 import {movedHead} from './moved-head.js';
 import type {MovedHead} from './moved-head.js';
 import {parkBlock, rerunFlag} from './park-comment.js';
+import {replacedPark} from './parked-minors.js';
 import {
   editSummaryComment,
   removeParkComment,
@@ -140,6 +141,9 @@ export const publishVerdict = (
       driver,
       head: published.head,
       ...recordedLeftovers(published.leftovers),
+      ...(verdict === 'interrupted' ?
+        replacedPark({effects, mainRoot, pr, preAuditHead: published.head})
+      : {}),
       pr,
       reason,
       route: published.route,

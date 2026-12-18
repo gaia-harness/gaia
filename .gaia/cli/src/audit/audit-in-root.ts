@@ -9,6 +9,7 @@ import {
 import {acceptableStopping} from './leftover-settle.js';
 import type {ModelContext} from './model.js';
 import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
+import {reportedLeftovers} from './parked-minors.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
 import {createProgress, stageOf} from './progress.js';
@@ -212,6 +213,7 @@ export const auditInRoot = async (
     head,
     isLoopRequested: options.isLoop,
     isSpecialistRequested: options.isSpecialist,
+    leftovers: reportedLeftovers(session.state),
     pricedCalls: priceCalls(
       {
         effects,
@@ -227,10 +229,7 @@ export const auditInRoot = async (
     stoppingFindings: acceptableStopping(
       stop.stopping,
       session.state.findings,
-      {
-        accepts: session.state.everyAccept,
-        isConflictPark: session.state.isConflictPark,
-      }
+      session.state
     ),
     verdict: stop.verdict,
     wallSeconds: elapsedSeconds(startedAt, effects.now().getTime()),

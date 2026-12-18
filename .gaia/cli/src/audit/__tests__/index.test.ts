@@ -799,6 +799,21 @@ describe('runAudit', () => {
     expect(output.stdout).toBe(`audit interrupted head ${HEAD}\n`);
   });
 
+  test("an interrupted run records the earlier run's leftovers after its own", async () => {
+    const effects = passingEffects();
+    const own = {class: 'audit-x', line: 0, path: '-', summary: 'this run'};
+    const earlier = {...own, summary: 'an earlier run'};
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.leftovers.push(own);
+      session.state.earlierLeftovers = [earlier, {...own}];
+
+      throw new AuditStop('interrupted', 'rate limit');
+    });
+
+    expect(recordOf(effects)).toMatchObject({leftovers: [own, earlier]});
+  });
+
   test('a driver error is still published as a park and exits 1', async () => {
     const effects = passingEffects();
     const flow = throwing(new TypeError('boom PLANTED-MARKER /private/a.ts'));

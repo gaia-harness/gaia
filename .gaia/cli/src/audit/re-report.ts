@@ -2,7 +2,9 @@
  * What a review's re-report, under the id a scoped review echoes, does to the
  * finding this run already holds.
  */
+import {settlingAccepts} from './accept-settle.js';
 import {matchingAccept} from './accept.js';
+import {carriedNotes} from './finding-notes.js';
 import {
   deferralCriterionText,
   isFixableMinor,
@@ -128,14 +130,6 @@ export const carriedDeferral = ({
       },
     };
 
-const CARRIED_NOTE = 'carried from ';
-
-/** A carried finding's notes: the fixer notes its record kept, then where it was carried from, which closes them off from this run's. */
-export const carriedNotes = (
-  prior: Pick<RecordFinding, 'notes'>,
-  from: string
-): string[] => [...(prior.notes ?? []), `${CARRIED_NOTE}${from}`];
-
 /** What a carried finding keeps of its record's scenario and fixer notes. */
 const keptForFix = (
   context: FlowContext,
@@ -144,14 +138,50 @@ const keptForFix = (
 ): Pick<RecordFinding, 'failure_scenario' | 'notes'> =>
   readsEarlierNotes(context, finding) ? prior : {};
 
-/** The notes this run added to a finding, after any it carried from an earlier run. */
-export const thisRunNotes = ({notes}: Finding): string[] =>
-  notes.slice(notes.findLastIndex((note) => note.startsWith(CARRIED_NOTE)) + 1);
+/**
+ * The question a carried finding keeps, or the driver's line for a missing one:
+ * one that goes back to the challenger or a fix (`open`, `fixed`) is settled
+ * afresh, so only one that keeps a settled outcome keeps it.
+ */
+export const keptQuestion = (
+  {outcome, question, unsettled}: RecordFinding,
+  finding: Pick<Finding, 'outcome'>
+): Pick<Finding, 'question' | 'unsettled'> =>
+  finding.outcome === outcome && outcome !== 'open' && outcome !== 'fixed' ?
+    {
+      ...(question === undefined ? {} : {question}),
+      ...(unsettled === undefined ? {} : {unsettled}),
+    }
+  : {};
+
+/** What every flow that carries a record's finding into this run keeps of it. */
+export const carriedFields = (
+  prior: RecordFinding & {id: string}
+): Omit<Finding, 'category' | 'failureScenario' | 'notes' | 'outcome'> => ({
+  ...carriedDeferral(prior),
+  file: prior.file,
+  id: prior.id,
+  ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
+  // A record holds no security finding, so a mark this run's set adds is never
+  // the finding's own flag.
+  isFlaggedSecurity: false,
+  isSecurity: false,
+  ...(prior.sibling === true ? {isSibling: true} : {}),
+  ...(prior.line === undefined ? {} : {line: prior.line}),
+  // Every flow reads authorship at settleLeftovers, and the recorded line
+  // only names the right text at the head that raised it.
+  ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
+  severity: prior.severity,
+  source: prior.id.slice(0, prior.id.lastIndexOf('#')),
+  summary: prior.summary,
+});
 
 /** Reopens a carried deferred finding in the full loop, to be settled again in this run. */
 export const settleDeferredAgain = (finding: Finding): void => {
   finding.outcome = 'open';
   delete finding.deferral;
+  delete finding.question;
+  delete finding.unsettled;
   finding.notes.push('deferred in an earlier run: settled again');
 };
 
@@ -171,33 +201,22 @@ const adoptCarried = (
   tracked: TrackedIndex | undefined
 ): Finding | undefined => {
   const prior = carriedFindings(context).find(
-    (finding) => finding.id === entry.id
+    (finding): finding is RecordFinding & {id: string} =>
+      finding.id !== undefined && finding.id === entry.id
   );
 
-  if (prior?.id === undefined) return undefined;
+  if (prior === undefined) return undefined;
 
   const trackedFile = trackedPath(prior.file, tracked);
   const finding: Finding = {
+    ...carriedFields(prior),
     category: stringOrEmpty(entry.category) || 'defect',
-    ...carriedDeferral(prior),
     failureScenario: stringOrEmpty(entry.failure_scenario),
-    file: prior.file,
     ...(trackedFile === undefined ? {} : {trackedFile}),
-    id: prior.id,
-    isSecurity: false,
-    ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
-    ...(prior.sibling === true ? {isSibling: true} : {}),
-    ...(prior.line === undefined ? {} : {line: prior.line}),
     notes: [],
-    // Every flow reads authorship at settleLeftovers, and the recorded line
-    // only names the right text at the head that raised it.
-    ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
     // A settled outcome stays, and a finding parked unfixed stays open: only a
     // fixed one reopens as a fix that did not hold.
     outcome: prior.outcome ?? 'open',
-    severity: prior.severity,
-    source: prior.id.slice(0, prior.id.lastIndexOf('#')),
-    summary: prior.summary,
   };
   const kept = keptForFix(context, finding, prior);
 
@@ -226,7 +245,7 @@ const adoptCarried = (
   // is not a fix that did not hold, which the judge counts. One a person
   // accepted stays settled: retried, it would park every later head again.
   if (finding.outcome === 'scope-exceeded') {
-    const accept = matchingAccept(context.state.everyAccept ?? [], finding);
+    const accept = matchingAccept(settlingAccepts(context.state), finding);
 
     if (accept === undefined) {
       finding.outcome = 'open';
@@ -237,7 +256,7 @@ const adoptCarried = (
     }
   }
 
-  return finding;
+  return {...finding, ...keptQuestion(prior, finding)};
 };
 
 /** What a re-report did to the finding this run already holds under its id. */
@@ -331,6 +350,7 @@ export const absorbReReport = (
       delete original.isChallenged;
       delete original.question;
       delete original.refutation;
+      delete original.unsettled;
     }
   }
 

@@ -22,6 +22,8 @@ import {parseJson} from './step-helpers.js';
 const stoppingFindingSchema = z.object({
   file: z.string(),
   id: z.string(),
+  /** The failure scenario the review gave, never a security finding's; the accept copies it. */
+  impact: z.string().optional(),
   /** Set when a challenger found it in conflict with a stated requirement. */
   isConflict: z.boolean().optional(),
   /** Set when its challenger call failed twice, so no challenger ruled on it. */
@@ -69,7 +71,7 @@ export type Acceptance = {
   finding: StoppingFinding;
   /** The head it was recorded on. */
   head?: string;
-  /** The failure scenario the review gave, from the record of the head it was accepted on. */
+  /** The failure scenario the review gave: the accept's own, or the one its head's record holds. */
   impact?: string;
   reason: string;
 };
@@ -155,6 +157,9 @@ export const numberStopping = (
     .map((finding, index) => ({
       file: finding.file,
       id: finding.id,
+      ...(finding.isSecurity || finding.failureScenario === '' ?
+        {}
+      : {impact: finding.failureScenario}),
       ...(finding.challenger === 'requirement-conflict' ?
         {isConflict: true}
       : {}),
@@ -231,7 +236,7 @@ export const readAccepts = (
   const impactOf = recordedImpacts(context, head);
 
   return parsed.data.accepted.map(({finding, reason}) => {
-    const impact = impactOf(finding);
+    const impact = finding.impact ?? impactOf(finding);
 
     return {
       finding,

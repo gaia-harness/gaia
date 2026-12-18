@@ -2,6 +2,7 @@ import {describe, expect, test} from 'vitest';
 import {renderComment} from '../comment.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
+import {reportedLeftovers} from '../parked-minors.js';
 import {runProseTier} from '../prose-tier.js';
 import type {RecordFinding} from '../record.js';
 import type {FlowContext} from '../state.js';
@@ -21,6 +22,7 @@ const uncommitted: FixOutcome = {
 
 const steps: FlowSteps = {
   challengeFindings: async () => {},
+  checkDirection: async () => {},
   judgeFinding: async () => {
     throw new Error('nothing to judge');
   },
@@ -64,7 +66,7 @@ const proseRun = async (
   prepare(context);
   await runProseTier(context, steps);
 
-  const {everyAccept, findings, headAccepts, leftovers, tier} = context.state;
+  const {everyAccept, findings, headAccepts, tier} = context.state;
 
   return {
     comment: renderComment(
@@ -72,7 +74,7 @@ const proseRun = async (
         ...(everyAccept === undefined ? {} : {everyAccept}),
         findings,
         headAccepts,
-        leftovers,
+        leftovers: reportedLeftovers(context.state),
         tier,
         verdict: 'clean',
       })
@@ -128,4 +130,90 @@ describe('the prose tier’s carried findings', () => {
 
     expect(context.state.leftovers).toEqual([]);
   });
+
+  test('the leftovers no finding raised come back, one this run raised itself only once', async () => {
+    const worthiness = {
+      class: 'worthiness/fix',
+      line: 4,
+      path: 'src/b.test.ts',
+      summary: 'reads the label: asserts nothing',
+    };
+    const unchecked = {
+      class: 'audit-prose-unchecked',
+      line: 0,
+      path: '-',
+      summary: 'the prose check failed',
+    };
+    const {comment, context} = await proseRun((flow) => {
+      flow.state.tier = {...plan([]), leftovers: [worthiness, unchecked]};
+      flow.state.leftovers.push({...unchecked});
+    });
+
+    expect(reportedLeftovers(context.state)).toEqual([unchecked, worthiness]);
+    expect(comment).toContain('class=worthiness/fix path=src/b.test.ts line=4');
+  });
+
+  test('the leftovers no finding raised are held while CI runs, so an interrupt there keeps them', async () => {
+    const leftover = {
+      class: 'worthiness/fix',
+      line: 4,
+      path: 'src/b.test.ts',
+      summary: 'reads the label: asserts nothing',
+    };
+    const held: unknown[] = [];
+    const context = flowContext(fakeEffects(), async () => {
+      throw new Error('no model call');
+    });
+
+    context.state.tier = {...plan([]), leftovers: [leftover]};
+    await runProseTier(context, {
+      ...steps,
+      waitForCi: async ({state}) => {
+        held.push(...reportedLeftovers(state));
+
+        return {kind: 'green'};
+      },
+    });
+
+    expect(held).toEqual([leftover]);
+  });
+
+  test.each<[string, Partial<FlowSteps>]>([
+    [
+      'the final gate',
+      {
+        repairFinalGate: async () => {
+          throw new Error('stopped');
+        },
+      },
+    ],
+    [
+      'CI',
+      {
+        waitForCi: async () => {
+          throw new Error('stopped');
+        },
+      },
+    ],
+  ])(
+    'the leftovers no finding raised stay for the next record when %s stops the run',
+    async (_name, stopping) => {
+      const leftover = {
+        class: 'worthiness/fix',
+        line: 4,
+        path: 'src/b.test.ts',
+        summary: 'reads the label: asserts nothing',
+      };
+      const context = flowContext(fakeEffects(), async () => {
+        throw new Error('no model call');
+      });
+
+      context.state.tier = {...plan([]), leftovers: [leftover]};
+
+      await expect(
+        runProseTier(context, {...steps, ...stopping})
+      ).rejects.toThrow('stopped');
+      expect(reportedLeftovers(context.state)).toEqual([leftover]);
+    }
+  );
 });

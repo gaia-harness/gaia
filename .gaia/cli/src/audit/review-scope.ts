@@ -1,5 +1,6 @@
 /** What a scoped review reads, and the findings a run leaves for the next. */
 import path from 'node:path';
+import {unsettledQuestion} from './finding-notes.js';
 import type {RecordFinding} from './record.js';
 import type {Finding, FlowContext} from './state.js';
 import {isFixerNote, logEvent} from './state.js';
@@ -144,9 +145,9 @@ const writeScopeFiles = (
   );
 
   context.effects.writeFile(contextFile, content);
-  // The raise head (for reading authorship), category, scenario and fixer notes
-  // are the driver's, kept in the record for a later run: a reviewer is handed
-  // the findings without them.
+  // The raise head (for reading authorship), category, scenario, fixer notes and
+  // unsettled question are the driver's, kept in the record for a later run: a
+  // reviewer is handed the findings without them.
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(
@@ -155,7 +156,9 @@ const writeScopeFiles = (
           category: _category,
           failure_scenario: _failureScenario,
           notes: _notes,
+          question: _question,
           raised_at: _raisedAt,
+          unsettled: _unsettled,
           ...finding
         }) => finding
       ),
@@ -259,6 +262,7 @@ export const writeWholeRangeScope = (
 
 const toRecordFinding = ({
   category,
+  challenger,
   deferral,
   failureScenario,
   file,
@@ -269,12 +273,21 @@ const toRecordFinding = ({
   line,
   notes,
   outcome,
+  question,
   raisedAt,
   severity,
   source,
   summary,
+  unsettled,
 }: Finding): RecordFinding => {
   const fixerNotes = notes.filter(isFixerNote);
+  // Once carried, a dispute a later reopening replaced reads the same as one
+  // still unsettled, so the record says which it is. Only a `recorded`
+  // finding gets the line.
+  const recordedLine =
+    question === undefined && outcome === 'recorded' ?
+      unsettledQuestion({challenger, notes, unsettled})
+    : undefined;
 
   return {
     category,
@@ -290,16 +303,19 @@ const toRecordFinding = ({
     ...(line === undefined ? {} : {line}),
     ...(fixerNotes.length === 0 ? {} : {notes: fixerNotes}),
     outcome,
+    ...(question === undefined ? {} : {question}),
     ...(raisedAt === undefined ? {} : {raised_at: raisedAt}),
     severity,
     ...(isSibling === true || source === 'sibling' ? {sibling: true} : {}),
     summary,
+    ...(recordedLine === undefined ? {} : {unsettled: recordedLine}),
   };
 };
 
 /**
- * A finding a scoped review re-checks, with the id the review echoes on a
- * re-report; a later run keeps the id, so a re-report is not a new finding.
+ * A finding a scoped review re-checks. The review echoes its id on a re-report,
+ * and a later run keeps the id, so a re-report is not a new finding; one handed
+ * on without its id comes back as new.
  */
 export type PriorFinding = RecordFinding;
 
@@ -309,7 +325,7 @@ const isRecheckable = (finding: Finding): boolean =>
   !finding.isSecurity &&
   (finding.outcome === 'open' || finding.outcome === 'fixed');
 
-// What a run leaves standing once it has settled its open findings. A later
+// What a run leaves standing once it has settled its open findings. A narrow
 // run holds one in its own state only once a review re-reports it, so the
 // record must carry them.
 // subset of .gaia/cli/src/audit/state.ts#findingOutcomes

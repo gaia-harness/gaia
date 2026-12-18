@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import path from 'node:path';
 import {numberStopping} from '../accept.js';
+import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import {FixAbandoned} from '../fix-abandoned.js';
 import {routeUnfixable} from '../fix-routing.js';
 import type {FixOutcome} from '../fix.js';
@@ -10,7 +11,6 @@ import type {LoopSteps} from '../loop-flow.js';
 import {AuditStop} from '../model.js';
 import {recordDirectory} from '../record.js';
 import type {AuditRecord} from '../record.js';
-import {runStagesAfterAcceptedPark} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
@@ -53,6 +53,7 @@ const harness = (script: Script): Harness => {
   const steps: LoopSteps = {
     authoredLines: () => isEveryFindingAuthored,
     challengeFindings: async () => {},
+    checkDirection: async () => {},
     judgeFinding: async () => ({
       approach: '',
       asked: 'refute',
@@ -499,6 +500,7 @@ describe("an accepted park's rerun in the full loop", () => {
         line: 3,
         notes: ['cannot_fix: needs a schema change'],
         outcome: 'recorded',
+        question: 'may the schema change?',
         severity: 'Minor',
         summary: 'left unfixed',
       },
@@ -506,6 +508,8 @@ describe("an accepted park's rerun in the full loop", () => {
 
     await runLoopStagesAfterAcceptedPark(run.context, run.steps);
 
+    // Reopened for this fix, so the earlier run's question is settled afresh.
+    expect(handed[0]?.question).toBeUndefined();
     expect(handed).toMatchObject([
       {
         category: 'robustness',
@@ -841,7 +845,7 @@ describe("an accepted park's rerun in the full loop", () => {
     });
   });
 
-  test('a rerun without --loop still tracks the deferred Minors of a loop park', async () => {
+  test('a rerun without --loop still tracks the Minors a loop park left', async () => {
     const run = harness({});
 
     run.context.preAuditHead = PARKED_HEAD;
@@ -871,7 +875,9 @@ describe("an accepted park's rerun in the full loop", () => {
       deferral: {by: 'judge', criterion: 1},
       outcome: 'deferred',
     });
-    expect(byId(run.context, 'review#3')).toBeUndefined();
+    expect(byId(run.context, 'review#3')).toMatchObject({
+      outcome: 'recorded',
+    });
   });
 
   test('defers a carried prose-check Minor as raised after the last round, never parking on it', async () => {

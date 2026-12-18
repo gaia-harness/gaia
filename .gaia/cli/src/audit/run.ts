@@ -19,7 +19,7 @@ import {
   settlingAccepts,
 } from './accept-settle.js';
 import {confirmedFindings} from './challenge.js';
-import {parkOnDiscardedTest} from './discarded-test.js';
+import {isRetryPending, parkOnDiscardedTest} from './discarded-test.js';
 import {
   recordUnchangedSiblings,
   withoutReportedSiblings,
@@ -29,8 +29,8 @@ import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
-import {foldReRaised, isKeptDeferred, parkedMinors} from './parked-minors.js';
 import {proseBudget} from './prose-check.js';
+import {dropReRaised, foldTriedMinors} from './re-raised-minors.js';
 import {
   challenge,
   confirmedForRepair,
@@ -60,27 +60,6 @@ type Bound = {
   isFollowedByPrReview?: boolean;
   label: string;
   maximumFixReviews: number;
-};
-
-// True when every discarded security test stands on authored Minors the PR
-// review's fix round will take again, so none of them can be parked on yet.
-// Never in the full loop, which parks on one before its PR review.
-const isRetryPending = (context: FlowContext): boolean => {
-  if (context.loop !== undefined) return false;
-
-  const unproven = context.state.findings.filter(
-    (finding) => finding.discardedTestTargets !== undefined
-  );
-
-  if (unproven.length === 0) return false;
-
-  const retried = new Set(
-    authoredOpenMinors(context, context.state.findings).map(({id}) => id)
-  );
-
-  return unproven.every(({discardedTestTargets}) =>
-    discardedTestTargets?.every((id) => retried.has(id))
-  );
 };
 
 // One fix review of `fix`: the next fix when the bound goes on, undefined
@@ -177,8 +156,8 @@ export const reviewOnce = async (
  * PR-review Critical and Major take the fix path with one fix review; its
  * polish, PR-body findings and Minors off the pull request's own lines are
  * recorded, never fixed. Its authored Minors are fixed too, with any an earlier
- * fix left open (`authoredOpenMinors`) and the `carried` ones an earlier full loop at this head left
- * unfixed.
+ * fix left open (`authoredOpenMinors`) and the `carried` ones a parked run at
+ * this head left unfixed.
  */
 export const prReviewPath = async (
   flow: Flow,
@@ -188,12 +167,10 @@ export const prReviewPath = async (
   const reviewed = await withReopened(context, async () =>
     steps.runPrReview(context)
   );
-  const folded = foldReRaised(context, reviewed.found, carried);
-  const isKept = (finding: Finding): boolean => !folded.has(finding);
+
+  const isKept = dropReRaised(context, reviewed.found, carried);
   const found = reviewed.found.filter(isKept);
   const unchallenged = reviewed.unchallenged.filter(isKept);
-
-  context.state.findings = context.state.findings.filter(isKept);
 
   for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
     finding.outcome = 'recorded';
@@ -202,7 +179,11 @@ export const prReviewPath = async (
   await challenge(flow, openFindings(unchallenged));
 
   const minors = authoredOpenMinors(context, [
-    ...new Set([...found, ...carried, ...context.state.findings]),
+    ...new Set([
+      ...found,
+      ...carried.filter(isKept),
+      ...context.state.findings,
+    ]),
   ]);
 
   for (const finding of openFindings(found)) {
@@ -229,12 +210,13 @@ const lightRoute = async (
   findings: readonly Finding[]
 ): Promise<boolean> => {
   const {context} = flow;
+  const accepts = settlingAccepts(context.state);
 
   // Settled here, so none forces the switch and the unchallenged fix leaves
   // alone what a person accepted.
   recordUnchangedSiblings(context, findings);
-  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
-  settleAcceptedByDesign(settlingAccepts(context.state), findings);
+  settleAcceptedOverBudget(accepts, findings);
+  settleAcceptedByDesign(accepts, findings);
 
   if (
     findings.some(
@@ -330,30 +312,6 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
   settleLeftovers(context);
 };
 
-/**
- * The rerun after a person accepted every finding of a park that cut the flow
- * short: the PR review over the whole pull request and everything after it,
- * whichever flow parked, since either may have stopped before its final gate.
- */
-export const runStagesAfterAcceptedPark = async (
-  context: FlowContext,
-  steps: FlowSteps = flowSteps
-): Promise<void> => {
-  const flow: Flow = {context, heldOut: [], steps};
-
-  context.state.route = 'specialist';
-  context.state.routeReason =
-    'a person accepted every finding the last park stopped on; the stages it cut short run now';
-  logEvent(context, {kind: 'route', route: 'specialist'});
-  // A full loop's park leaves deferred findings, tracked work this run keeps.
-  context.state.findings.push(
-    ...parkedMinors(context).filter(isKeptDeferred(context.state))
-  );
-
-  await prReviewPath(flow);
-  await finishFlow(flow);
-};
-
 /** The specialist route after its first review: the challengers, the bounded fix and the PR review. */
 export const specialistRounds = async (
   flow: Flow,
@@ -385,10 +343,13 @@ export const runFlow = async (
   logEvent(context, {kind: 'route', ...routed});
 
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
-  const findings = await steps.runReview(
+  const findings = foldTriedMinors(
     context,
-    {label: 'Review', scope, step: 'review'},
-    range
+    await steps.runReview(
+      context,
+      {label: 'Review', scope, step: 'review'},
+      range
+    )
   );
 
   context.state.reviewedHead = context.preAuditHead;

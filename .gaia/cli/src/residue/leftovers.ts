@@ -137,6 +137,31 @@ export const residueText = (
 const oneLine = (text: string): string =>
   defuseMarkup(text.replaceAll(/\s+/g, ' ')).trim();
 
+/** Opens a prose-check finding's summary, so a person's own prose pass finds it; the criterion and the quoted text follow. */
+export const DRIVER_PROSE_PREFIX = 'prose on a driver hunk';
+
+// The text a prose-check summary quotes, which may hold quotes of its own.
+const DRIVER_PROSE_QUOTE = new RegExp(
+  String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
+);
+
+// The first sentence of `problem`, never broken inside a double-quoted span. A
+// quote inside a code span opens none.
+const leadOf = (problem: string): string =>
+  problem.slice(
+    0,
+    firstSentence(
+      // The quote marks stay: one opens a sentence.
+      problem
+        .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
+        .replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', '_'))
+        .replaceAll(
+          /"([^"]*)"/g,
+          (_span, quoted: string) => `"${'_'.repeat(quoted.length)}"`
+        )
+    ).length
+  );
+
 /**
  * A finding as list lines: `head`, the summary's first sentence and `tail`.
  * With `isFolded`, the whole summary folds in below the row, where the residue
@@ -154,9 +179,9 @@ export const leadRowLines = ({
   summary: string;
   tail: string;
 }): string[] => {
-  const lead = firstSentence(summary);
+  const lead = leadOf(summary);
   // A summary with no sentence end would run into the tail.
-  const sentence = /[!.?…]$/.test(lead) || lead === '' ? lead : `${lead}.`;
+  const sentence = lead === '' ? '' : asSentenceEnd(lead);
   const separator = sentence === '' ? '' : ' ';
   const row = `${head}${separator}${sentence}${tail}`;
 
@@ -226,8 +251,8 @@ export type LeftRow = {
  */
 export const leftRowLines = (row: LeftRow): string[] => {
   const {fix, problem} = splitFix(row.summary);
-  const lead = firstSentence(problem);
-  const sentence = /[!.?…]$/.test(lead) || lead === '' ? lead : `${lead}.`;
+  const lead = leadOf(problem);
+  const sentence = lead === '' ? '' : asSentenceEnd(lead);
   const impact =
     oneLine(row.impact ?? '') ||
     oneLine(problem.slice(lead.length)) ||

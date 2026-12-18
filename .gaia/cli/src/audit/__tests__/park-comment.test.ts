@@ -102,6 +102,25 @@ test('an unfixed row with no file reads as an accepted residual row does', () =>
   expect(text).toContain('- `-:0` Lead.\n');
 });
 
+test.each([
+  [
+    'two sentences',
+    'The page says "It runs. It stops." and it only runs.',
+    'The page says "It runs. It stops." and it only runs.',
+  ],
+  ['one sentence', 'The page says "It runs."', 'The page says "It runs."'],
+])('an unfixed row keeps a quote of %s whole', (_name, quoting, row) => {
+  const text = renderComment({
+    ...parked,
+    findings: [
+      finding({outcome: 'recorded', severity: 'Minor', summary: quoting}),
+    ],
+    stoppingFindings: [],
+  });
+
+  expect(text).toContain(`- \`src/a.ts:4\` ${row}\n`);
+});
+
 test('a clean run republished as parked lists each accepted residual once', () => {
   const text = renderComment(
     summary({

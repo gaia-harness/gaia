@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {numberStopping} from '../accept.js';
+import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import {parseAuditArguments} from '../arguments.js';
 import {selectFlow} from '../audit-flow.js';
 import {renderComment} from '../comment.js';
@@ -13,7 +14,7 @@ import {unacceptedAuthored} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
 import {runProseTier} from '../prose-tier.js';
 import {addFindings} from '../review.js';
-import {runFlow, runStagesAfterAcceptedPark} from '../run.js';
+import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {
@@ -83,6 +84,7 @@ const harness = (script: Script): Harness => {
   const steps: LoopSteps = {
     authoredLines: () => isAuthoredFile,
     challengeFindings: async () => {},
+    checkDirection: async () => {},
     judgeFinding: async () => ({
       approach: '',
       asked: 'refute',
@@ -357,6 +359,21 @@ describe('an authored Minor in the full loop', () => {
       outcome: 'refuted',
       refutation: {by: 'Judge'},
     });
+  });
+
+  test("the judge's redirect parks before its fix when its direction cannot land", async () => {
+    const run = harness({
+      fixLeaves: {'review#1': 'recorded'},
+      judgeMinors: {'review#1': 'redirect'},
+      reviews: {review: [MINOR]},
+    });
+
+    run.steps.checkDirection = async (_context, {id}) => `${id} cannot land`;
+
+    await expect(runLoopFlow(run.context, run.steps)).rejects.toThrow(
+      'review#1 cannot land'
+    );
+    expect(run.log.join('\n')).not.toContain('fix judge-redirect-minors');
   });
 
   test("the judge's redirect buys one more fix of it", async () => {

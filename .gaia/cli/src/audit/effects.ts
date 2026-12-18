@@ -15,6 +15,7 @@ import {
   readFileSync,
 } from 'node:fs';
 import {atomicWriteFileSync} from '../util/atomic-write.js';
+import {withExclusiveFileLock} from '../util/exclusive-file-lock.js';
 import {MAX_GIT_BUFFER_BYTES} from '../util/git-buffer.js';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
 import {run} from '../util/run-process.js';
@@ -36,6 +37,8 @@ export type DetachedSpec = {
 
 export type Effects = {
   appendFile: (filePath: string, text: string) => void;
+  /** Runs `section` while holding `lockFile` against every other process. */
+  exclusively: <Result>(lockFile: string, section: () => Result) => Result;
   /** Sends `signal` to the process group `pid` leads, and to nothing else. */
   killGroup: (pid: number, signal: GroupSignal) => void;
   mkdir: (directory: string) => void;
@@ -318,6 +321,7 @@ export const realEffects: Effects = {
   appendFile: (filePath, text) => {
     appendFileSync(filePath, text);
   },
+  exclusively: withExclusiveFileLock,
   killGroup: killGroupReal,
   mkdir: (directory) => {
     mkdirSync(directory, {recursive: true});

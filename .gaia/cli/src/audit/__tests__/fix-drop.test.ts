@@ -5,6 +5,7 @@ import type {FixSession} from '../fix-session.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
+import {emptyAuditState} from '../state.js';
 import {namingE, second, third, treeWorld} from './fix-drop-world.js';
 import {
   commits,
@@ -96,7 +97,7 @@ describe('a fix past one finding’s budget', () => {
   ] as const)('a Minor that is %s has a budget: %s', (_name, isAuthored) => {
     expect(
       hasBudget(
-        {isUnacceptedAuthored: () => isAuthored},
+        {isUnacceptedAuthored: () => isAuthored, state: emptyAuditState()},
         finding({file: 'src/d.ts', severity: 'Minor'})
       )
     ).toBe(isAuthored);

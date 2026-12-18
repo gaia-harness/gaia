@@ -16,12 +16,7 @@
 import path from 'node:path';
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {
-  attribute,
-  hasBudget,
-  isRoundShared,
-  overruns,
-} from './fix-attribution.js';
+import {attribute, isRoundShared, overruns} from './fix-attribution.js';
 import type {Attribution, Overrun} from './fix-attribution.js';
 import {findingClass, protectedPathStatus} from './fix-commit.js';
 import {generatedPaths} from './fix-generated.js';
@@ -71,7 +66,7 @@ const tooWide = (
   session: FixSession,
   targets: readonly Finding[]
 ): {finding: Finding; reason: string}[] => {
-  const {context} = session;
+  const {budgeted, context} = session;
 
   return (readResult(session)?.entries ?? []).flatMap((entry) => {
     const finding = targets.find(
@@ -80,7 +75,7 @@ const tooWide = (
 
     return (
         finding !== undefined &&
-          hasBudget(context, finding) &&
+          budgeted.has(finding) &&
           entry.disposition === 'cannot_fix' &&
           SCOPE_REASON.test(entry.reason) &&
           !(
@@ -228,7 +223,7 @@ export const assessFixBudget = (
 
   if (
     targets.some(
-      (finding) => hasBudget(session.context, finding) && finding.file === ''
+      (finding) => session.budgeted.has(finding) && finding.file === ''
     )
   ) {
     const byBranch = changedByBranch(session.context);

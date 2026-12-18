@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-01
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [concept, claude, workflow, doctrine]
 ---
 
@@ -33,7 +33,7 @@ Models are ranked by fit to the task class. Fit has two halves: the reasoning de
 | extraction, classification, inventory | Haiku | Each item is decided by a written rule and the result is checkable: a JSON array verified with a count, or a fixed template. Narrow focus keeps it on the brief. At a `low` session effort it can stop early in a long agent prompt. Not for code changes. | A twentieth of Sonnet's input and output rates and a tenth of its cache-read rate, for prompts up to 100k tokens. A prompt over 100k tokens pays five times those rates. |
 | judgment sweep | Sonnet | Wide reads where each item needs a call, such as research, refutation, or verification reads, returning a small result. The brief carries the judgment, and narrow focus keeps each call inside it. | Half of Opus's rate on every tier, cache reads included. |
 | scoped implementation | Sonnet | A bounded change with a written plan and a verifier behind it. The plan carries the judgment, and Sonnet stays inside the brief. At a `max` session effort it reaches for extra review, extra sub-agents, and out-of-scope edits. | Half of Opus's rate on every tier, cache reads included. |
-| review and adversarial check | Opus | Finding what a change got wrong needs sustained judgment and the wider view. The audit driver's review, judge and prose-check children are this class. | Top-model rates. A missed defect costs more than the rate difference. |
+| review and adversarial check | Opus | Finding what a change got wrong needs sustained judgment and the wider view. The audit driver's review, judge, direction-check and prose-check children are this class. | Top-model rates. A missed defect costs more than the rate difference. |
 | synthesis | Opus (Fable when the session is on it or the user picks it) | Wording, positioning, architecture, and design decisions where one weak choice propagates into everything after it. | Top-model rates; Fable's input and output rates are two and a half times Opus's. Fit selects it. |
 | lookup, scaffold, mechanical | Haiku | The answer is fixed by a template, a rule id, or a written convention: scaffolding from a pattern, a fix keyed to a lint or accessibility rule id, a rule-based check. Reasoning depth adds nothing the template does not already carry. | Fit selects it and the lower price follows. A pin is a ceiling: an inline skill's pin holds for the rest of the turn it loads in, so a skill that triggers in the middle of general implementation work is not this class. |
 
@@ -51,7 +51,7 @@ Among the doctrine sources (the rule, `.claude/doctrine/execution.md`, and this 
 - Frontmatter `model:` in skills and agents: `.claude/skills/*/SKILL.md`, `apps/web/.claude/skills/*/SKILL.md`, `.claude/agents/*.md`. A skill pins only for the lookup, scaffold, mechanical row; [[Deliberate Configuration Asymmetries]] records which skills pin and why.
 - Dispatch pins in playbooks: `.claude/skills/gaia/references/cleanse.md`, `.claude/skills/gaia/references/fitness.md`, `.claude/skills/gaia/references/worthiness-step.md` (the test fixer), `.claude/skills/gaia/references/wiki.md` and its stage files `.claude/skills/gaia/references/wiki/*.md`, the update-deps wave and override-audit agents in `.claude/skills/update-deps/SKILL.md`, and the bump agents in `.claude/skills/update-gaia/references/conflict-flow.md`.
 <!-- gaia:maintainer-only:start -->
-- The audit driver's child pins: the `model:` of each stage's child spec under `.gaia/cli/src/audit/` (`review.ts`, `judge.ts` and `prose-check.ts` on the review and adversarial check row; `brief.ts` and `fix-fixer.ts` on Sonnet).
+- The audit driver's child pins: the `model:` of each stage's child spec under `.gaia/cli/src/audit/` (`review.ts`, `judge.ts`, `judge-minors.ts`, `direction-check.ts` and `prose-check.ts` on the review and adversarial check row; `brief.ts` and `fix-fixer.ts` on Sonnet).
 <!-- gaia:maintainer-only:end -->
 - Descriptive wiki pages that restate a pin: `wiki/concepts/Wiki Sync.md`, `wiki/concepts/Wiki Consolidate.md`, `wiki/decisions/Deliberate Configuration Asymmetries.md`.
 

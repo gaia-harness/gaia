@@ -10,6 +10,7 @@ import {isAcceptedFinding} from './accept.js';
 import {publicName} from './challenge.js';
 import {AuditStop} from './model.js';
 import {LEFT_STANDING} from './review-scope.js';
+import {isCoveredBy, isFlagged, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {
   isAbandonedFixNote,
@@ -49,12 +50,10 @@ export type RaisedIn = 'after-last-round' | 'last-fix-review' | 'round';
 export const PAST_REACH_NOTE =
   "past the pull request's reach: no fixer may edit its file";
 
-/** A Minor on the pull request's own lines that this rubric governs. */
-const isAuthoredMinor = (
-  finding: Finding,
-  isAuthored: (finding: Finding) => boolean
-): boolean =>
-  !finding.isSecurity && !isCriticalOrMajor(finding) && isAuthored(finding);
+type MinorContext = Pick<
+  FlowContext,
+  'isUnacceptedAuthored' | 'loop' | 'state'
+>;
 
 /**
  * `isAuthored`, less the findings a person's accept settles at this head
@@ -69,31 +68,67 @@ export const unacceptedAuthored =
     !isAcceptedFinding(settlingAccepts(context.state), finding) &&
     isAuthored(finding);
 
+// A Minor on the pull request's own lines that this rubric governs.
+const isTakenMinor = (
+  isAuthored: FlowContext['isUnacceptedAuthored'],
+  finding: Finding
+): boolean =>
+  isAuthored !== undefined &&
+  finding.source !== PROSE_SOURCE &&
+  !finding.isSecurity &&
+  !isCriticalOrMajor(finding) &&
+  isAuthored(finding);
+
+/**
+ * Whether `finding` is security only because a test its own abandoned fix
+ * discarded shares its file. `target` is the finding that fix was for, when
+ * `finding` raises it again.
+ */
+export const isSecurityByOwnTest = (
+  {state}: Pick<FlowContext, 'state'>,
+  finding: Finding,
+  target: Finding = finding
+): boolean =>
+  finding.isSecurity &&
+  !isFlagged(finding) &&
+  !isCoveredBy(
+    runSecuritySet(
+      state.findings.filter(
+        ({discardedTestTargets}) =>
+          discardedTestTargets?.includes(target.id) !== true
+      )
+    ),
+    finding
+  );
+
 /**
  * An authored Minor a fix takes; never one a person accepted, a security
- * finding, nor a prose-check finding, whose check bounds its own fixes.
+ * finding, nor a prose-check finding, whose check bounds its own fixes. Outside
+ * the full loop, one that is security only by its own discarded test still
+ * counts, since only its retry can prove that test's hole closed.
  */
 export const isFixableMinor = (
-  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  context: MinorContext,
   finding: Finding
-): boolean => {
-  const isAuthored =
-    context.loop?.isUnacceptedAuthored ?? context.isUnacceptedAuthored;
-
-  return (
-    isAuthored !== undefined &&
-    finding.source !== PROSE_SOURCE &&
-    isAuthoredMinor(finding, isAuthored)
-  );
-};
+): boolean =>
+  context.loop === undefined ?
+    isTakenMinor(
+      context.isUnacceptedAuthored,
+      isSecurityByOwnTest(context, finding) ?
+        {...finding, isSecurity: false}
+      : finding
+    )
+  : isTakenMinor(context.loop.isUnacceptedAuthored, finding);
 
 /**
  * Whether a fix of `findings` holds only authored Minors outside the full
  * loop: one that cannot land is taken back and recorded where another would
- * park, except a failed push that cannot be undone (`pushFix`).
+ * park, except a failed push that cannot be undone (`pushFix`). Read once, as
+ * the fix opens (`FixSession.isMinorsOnly`): a test the fix writes can mark its
+ * own Minor as security.
  */
 export const isMinorsOnly = (
-  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  context: MinorContext,
   findings: readonly Finding[]
 ): boolean =>
   context.loop === undefined &&
@@ -104,15 +139,15 @@ export const isMinorsOnly = (
  * finding in the full loop, and only a Minor a fix takes in any other flow.
  */
 export const readsEarlierNotes = (
-  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop'>,
+  context: MinorContext,
   finding: Finding
 ): boolean => context.loop !== undefined || isFixableMinor(context, finding);
 
 /** An authored Minor the full loop settles; never one in any other flow. */
 export const isLoopAuthoredMinor = (
-  context: Pick<FlowContext, 'loop'>,
+  {loop}: Pick<FlowContext, 'loop'>,
   finding: Finding
-): boolean => context.loop !== undefined && isFixableMinor(context, finding);
+): boolean => isTakenMinor(loop?.isUnacceptedAuthored, finding);
 
 const driverCriterion = (
   finding: Finding,
@@ -152,7 +187,7 @@ export const driverDeferral = (
  * security test: only a later fix of the same Minor can prove the hole closed.
  */
 export const authoredOpenMinors = (
-  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop' | 'state'>,
+  context: MinorContext,
   findings: readonly Finding[]
 ): Finding[] => {
   const unproven = new Set(

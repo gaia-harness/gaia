@@ -90,12 +90,17 @@ export type Finding = {
   failureScenario: string;
   file: string;
   id: string;
-  /** The full loop read it as on lines the pull request wrote; absent in any other flow. */
+  /**
+   * Whether it reads as on lines the pull request wrote: the full loop sets it
+   * on its findings, and any flow on the carried findings it settles.
+   */
   isAuthored?: boolean;
   /** Carried from an earlier run whose challenger ruled on it. */
   isCarriedChallenged?: boolean;
   /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
   isChallenged?: boolean;
+  /** Set with a judge's `direction`, until `checkDirection` has read it. */
+  isDirectionUnchecked?: boolean;
   /**
    * The reviewer's own security flag. `isSecurity` is this flag or this run's
    * shared-file rule (`run-security.ts`), recomputed as findings are added, when the
@@ -128,6 +133,8 @@ export type Finding = {
   summary: string;
   /** The tracked file `file` names, when one matches (`trackedPath`). */
   trackedFile?: string;
+  /** The `unsettled` line a carried finding's record kept. */
+  unsettled?: string;
 };
 
 /** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
@@ -196,6 +203,12 @@ export type AuditState = {
   /** A person's accepts that cleared this head's park, when they did. */
   accepted: Acceptance[];
   ciPreexisting: string[];
+  /**
+   * The leftovers no finding raised that an earlier run's record holds, kept
+   * apart from this run's own and joined to them when the run publishes
+   * (`reportedLeftovers`).
+   */
+  earlierLeftovers?: readonly Leftover[];
   /** Every accept recorded on this pull request, on any head; absent when none can count. */
   everyAccept?: Acceptance[];
   findings: Finding[];
@@ -225,14 +238,21 @@ export type AuditState = {
   isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
-
   /**
    * No person is at the session: the autonomy switch is on, or the session
    * is not the terminal CLI. A park then comments on the PR.
    */
   isUnattended: boolean;
+
   leftovers: Leftover[];
   oracles: string;
+  /**
+   * The finding ids an accepted park's record holds or its sibling and stale
+   * reference summaries name, and every head's accepts hold, on its rerun
+   * outside the full loop: a new finding takes none of them, and no fix review
+   * is told one, so none can raise a carried finding in place.
+   */
+  parkedIds?: readonly string[];
   /** The head this run's PR review read, set once it finished. */
   prReviewedHead?: string;
   requirements: Requirement[];

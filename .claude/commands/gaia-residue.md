@@ -1,6 +1,6 @@
 ---
 name: gaia-residue
-description: Triages the keyed audit residue recorded in merged pull-request bodies. Enumerates candidates, resolves each one's cited line, and takes one disposition per entry (promote to a tech-debt issue, dismiss, or keep). Never fixes anything.
+description: Triages the keyed audit residue of merged pull requests. Enumerates candidates, resolves each one's cited line, and takes one disposition per entry (promote to a tech-debt issue, dismiss, or keep). Never fixes anything.
 disable-model-invocation: true
 ---
 

@@ -14,6 +14,7 @@ import {settleAcceptedConflicts} from './accept-settle.js';
 import {challengeFindings, confirmedFindings, publicName} from './challenge.js';
 import {waitForCi} from './ci.js';
 import {VERDICT_TEXT_LIMIT} from './citation.js';
+import {checkDirection} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
 import {repairFinalGate, runFix} from './fix.js';
@@ -35,6 +36,7 @@ import {runWorthiness} from './worthiness.js';
 /** The steps the default flow orders; vitest swaps in fakes. */
 export type DefaultFlowSteps = {
   challengeFindings: typeof challengeFindings;
+  checkDirection: typeof checkDirection;
   isProtectedPath: typeof isProtectedPath;
   repairFinalGate: typeof repairFinalGate;
   runFix: typeof runFix;
@@ -48,6 +50,7 @@ export type DefaultFlowSteps = {
 
 const defaultFlowSteps: DefaultFlowSteps = {
   challengeFindings,
+  checkDirection,
   isProtectedPath,
   repairFinalGate,
   runFix,

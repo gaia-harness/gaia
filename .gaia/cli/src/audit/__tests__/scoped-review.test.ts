@@ -158,6 +158,30 @@ describe('the first review', () => {
     expect(prior).not.toContain('the body overclaims');
   });
 
+  test('a delta keeps what an earlier run left unsettled from the code reviewer', () => {
+    const context = contextFor();
+
+    context.state.tier = delta({
+      priorFindings: [
+        {
+          file: 'src/x.ts',
+          question: 'may it be slow?',
+          severity: 'Minor',
+          summary: 'standing',
+          unsettled: 'the fixer disputed it',
+        },
+      ],
+    });
+
+    const scoped = firstReviewRange(context, {isSpecialist: false});
+
+    expect(
+      JSON.parse(
+        context.effects.files.get(scoped.scope?.priorFindingsFile ?? '') ?? ''
+      )
+    ).toEqual([{file: 'src/x.ts', severity: 'Minor', summary: 'standing'}]);
+  });
+
   test('a git too old for the narrowed scope widens to full and logs why', () => {
     const context = contextFor({isGitTooOld: true});
 
@@ -284,6 +308,47 @@ describe('a fix review', () => {
 
     expect(scoped.range).toBe(`${BASE}...HEAD`);
     expect(prior.map((entry) => entry.id)).toEqual(['review#1', 'review#2']);
+  });
+
+  test.each<[string, World, (string | undefined)[][]]>([
+    [
+      'of the whole branch is handed no finding carried from the park',
+      {protectedPaths: ['src/a.ts']},
+      [['review#4', 'new one']],
+    ],
+    [
+      'of the fix commits is handed a carried finding only when fixed, without its id',
+      {},
+      [
+        ['review#4', 'new one'],
+        [undefined, 'carried fixed'],
+      ],
+    ],
+    [
+      'whose scope cannot be written is handed the same',
+      {diffFails: true},
+      [
+        ['review#4', 'new one'],
+        [undefined, 'carried fixed'],
+      ],
+    ],
+  ])('on an accepted park’s rerun, one %s', (_name, world, handed) => {
+    const context = contextFor(world);
+
+    context.state.parkedIds = ['review#1', 'review#2', 'review#3'];
+    context.state.findings.push(
+      finding({id: 'review#1', outcome: 'fixed', summary: 'carried fixed'}),
+      finding({id: 'review#2', summary: 'carried open'}),
+      finding({id: 'review#3', outcome: 'recorded', summary: 'carried nit'}),
+      finding({id: 'review#4', summary: 'new one'})
+    );
+
+    const scoped = fixReviewRange(context, 'fix-review-1', fix);
+    const prior = JSON.parse(
+      context.effects.files.get(scoped.scope?.priorFindingsFile ?? '') ?? '[]'
+    ) as {id?: string; summary: string}[];
+
+    expect(prior.map(({id, summary: text}) => [id, text])).toEqual(handed);
   });
 
   test('a whole-branch review for an unreadable fix scope still re-checks the earlier findings', () => {

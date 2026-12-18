@@ -45,9 +45,11 @@ const recordFindingSchema = z.strictObject({
   file: z.string(),
   id: z.string().optional(),
   line: z.number().int().optional(),
-  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, and in a `--loop` run any carried finding's next fix and the judge. */
+  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does, outside a `--loop` run, that of a raise that replaces a carried one, and in a `--loop` run any carried finding's next fix and the judge. */
   notes: z.array(z.string()).optional(),
   outcome: z.literal(findingOutcomes).optional(),
+  /** What a requirement would have to say to settle it, when none does. */
+  question: z.string().optional(),
   /** The head `line` counts in; older records carry none. */
   raised_at: z
     .string()
@@ -57,6 +59,8 @@ const recordFindingSchema = z.strictObject({
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: z.boolean().optional(),
   summary: z.string(),
+  /** The driver's line on a `recorded` finding left unsettled with no `question`; kept apart because the comment lists a `question` as one somebody must answer. */
+  unsettled: z.string().optional(),
 });
 
 export type RecordFinding = z.infer<typeof recordFindingSchema>;
@@ -110,6 +114,19 @@ export const auditRecordSchema = z.strictObject({
   head: sha,
   /** The run's leftovers no finding raised; older records carry none. */
   leftovers: z.array(recordLeftoverSchema).optional(),
+  /**
+   * On an interrupted run's record, what the park it replaced left standing.
+   * That park's accepts may still end it, and their rerun reads this in place
+   * of the interrupted run's own fields. A later run never narrows past these
+   * findings either.
+   */
+  park: z
+    .strictObject({
+      findings: z.array(recordFindingSchema).optional(),
+      leftovers: z.array(recordLeftoverSchema).optional(),
+      route: z.literal(recordRoutes),
+    })
+    .optional(),
   pr: z.number().int().positive(),
   /** A PR review covered the pull request up to `pr_reviewed_head`. */
   pr_reviewed: z.boolean().optional(),

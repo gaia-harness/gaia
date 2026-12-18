@@ -17,7 +17,7 @@ import {
   rowLocation,
 } from './comment-format.js';
 import type {AuditSummary} from './comment.js';
-import {unsettledQuestion} from './leftover-settle.js';
+import {unsettledQuestion} from './finding-notes.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';

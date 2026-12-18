@@ -105,7 +105,14 @@ describe('accepts', () => {
 
       expect(acceptedPark(acceptContext(effects), HEAD)).toEqual(
         isCleared ?
-          [{finding: stopping[0], head: HEAD, reason: 'by design'}]
+          [
+            {
+              finding: stopping[0],
+              head: HEAD,
+              impact: finding({}).failureScenario,
+              reason: 'by design',
+            },
+          ]
         : undefined
       );
       expect(effects.runs).toEqual([]);

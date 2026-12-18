@@ -9,7 +9,7 @@ import {askAboutApprovedWording} from './fix-guards.js';
 import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
-import {isFixableMinor, isMinorsOnly} from './minor-rubric.js';
+import {isFixableMinor} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import type {Finding, FixRecord} from './state.js';
 import {logEvent} from './state.js';
@@ -66,7 +66,7 @@ export const settleAbandonedFix = (
     targets,
   }: {error: FixAbandoned; record: FixRecord; targets: readonly Finding[]}
 ): void => {
-  const {context} = session;
+  const {context, isMinorsOnly} = session;
 
   // The raw output can name a diverted security finding's files, so it stays
   // in the local event below.
@@ -99,9 +99,7 @@ export const settleAbandonedFix = (
     why: error.message,
   });
 
-  const isOnlyMinors = isMinorsOnly(context, targets);
-
-  if (error.guard?.kind === 'approved-wording' && !isOnlyMinors) {
+  if (error.guard?.kind === 'approved-wording' && !isMinorsOnly) {
     throw new AuditStop(
       'parked',
       'a fix would change maintainer-approved wording',
@@ -120,7 +118,7 @@ export const settleAbandonedFix = (
       // unless `authoredOpenMinors` takes it again.
       if (
         unclaimedIds.includes(finding.id) &&
-        isFixableMinor(context, finding)
+        (isMinorsOnly || isFixableMinor(context, finding))
       ) {
         finding.notes.push(unclaimedNote(session, record));
       } else {
@@ -131,7 +129,7 @@ export const settleAbandonedFix = (
     parkOnScopeExceeded(targets, error.shownReason);
   }
 
-  if (error.guard?.kind === 'unoffered-machinery' && !isOnlyMinors) {
+  if (error.guard?.kind === 'unoffered-machinery' && !isMinorsOnly) {
     throw new AuditStop(
       'parked',
       unofferedReason(error.guard.publicDetail, targets)

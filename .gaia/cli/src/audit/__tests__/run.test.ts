@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {confirmedFindings} from '../challenge.js';
+import {checkDirection} from '../direction-check.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import type {JudgeRuling} from '../judge.js';
@@ -7,6 +8,7 @@ import {AuditStop} from '../model.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {isCriticalOrMajor} from '../state.js';
+import {callResult, withPrompts} from './challenge-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
 
@@ -14,6 +16,8 @@ type Harness = {context: FlowContext; log: string[]; steps: FlowSteps};
 
 type Script = {
   ci?: ScriptedCi[];
+  /** What the direction check's model answers; unanswered, every direction passes. */
+  directionCheck?: Record<string, string>;
   /** A fix of the round-1 findings that commits nothing. */
   fixCommitsNothing?: boolean;
   /** Findings each fix holds out for the judge, by fix label. */
@@ -47,8 +51,12 @@ const raise = (
 
 const harness = (script: Script): Harness => {
   const log: string[] = [];
-  const context = flowContext(fakeEffects(), async () => {
-    throw new Error('the bound never calls a model itself');
+  const context = flowContext(withPrompts(fakeEffects()), async () => {
+    if (script.directionCheck === undefined) {
+      throw new Error('the bound never calls a model itself');
+    }
+
+    return callResult({structured: script.directionCheck});
   });
   const ci = [...(script.ci ?? [])];
   let commits = 0;
@@ -68,6 +76,10 @@ const harness = (script: Script): Harness => {
     challengeFindings: async (_context, findings) => {
       log.push(`challenge ${findings.map((entry) => entry.id).join(',')}`);
     },
+    checkDirection: async (...check) =>
+      script.directionCheck === undefined ?
+        undefined
+      : checkDirection(...check),
     judgeFinding: async (_context, judged) => {
       log.push(`judge ${judged.id}`);
 
@@ -149,8 +161,14 @@ const MINOR = {severity: 'Minor'} as const;
 
 // The first fix is abandoned with the hole's test discarded; the PR
 // review's fix round tries the Minor again and either proves it or not.
-const abandoning = (isReproved: boolean): Harness => {
-  const run = harness({reviews: {review: [MINOR]}});
+const abandoning = (
+  isReproved: boolean,
+  {
+    prReview,
+    review = MINOR,
+  }: {prReview?: Partial<Finding>[]; review?: Partial<Finding>} = {}
+): Harness => {
+  const run = harness({prReview, reviews: {review: [review]}});
   const {runFix} = run.steps;
 
   run.context.isUnacceptedAuthored = () => true;
@@ -560,6 +578,74 @@ describe('the specialist route', () => {
     expect(fixed[0]).toEqual(['review#1', 'first-review#1']);
   });
 
+  describe('an authored Minor this run already tried, raised again under a new id', () => {
+    const RAISED = {...MINOR, raisedAt: 'c0'};
+    const notes = ['fix 1 failed: the gate failed'];
+
+    // The default audit's fix settled the Minor this way before it escalated.
+    test.each<[string, Partial<Finding>]>([
+      ['abandoned', {notes}],
+      ['declined', {notes: ['cannot_fix: too wide'], outcome: 'recorded'}],
+      ['past its scope budget', {outcome: 'scope-exceeded'}],
+      ['declined on a protected path', {outcome: 'protected'}],
+    ])('%s, is not fixed again and is listed once', async (_name, settled) => {
+      const run = harness({
+        prReview: [RAISED],
+        reviews: {review: [RAISED]},
+      });
+
+      run.context.isUnacceptedAuthored = () => true;
+      run.context.isUnattendedAutonomy = true;
+      raise(run.context, 'first-review', [{...RAISED, ...settled}]);
+      await runFlow(run.context, run.steps);
+
+      expect(
+        run.log.filter((line) => line.startsWith('fix pr-review'))
+      ).toEqual([]);
+      expect(run.context.state.findings.map(({id}) => id)).toEqual([
+        'first-review#1',
+      ]);
+    });
+
+    test('by a fix review, is not fixed again', async () => {
+      const run = harness({
+        reviews: {'fix-review-1': [RAISED], review: [MAJOR, RAISED]},
+      });
+      const {runFix} = run.steps;
+
+      run.context.isUnacceptedAuthored = () => true;
+
+      run.steps.runFix = async (context, label, findings) => {
+        if (label !== 'review-minors') return runFix(context, label, findings);
+
+        for (const entry of findings) entry.notes.push(...notes);
+
+        return {after: 'c1', before: 'c1', heldOut: [], isCommitted: false};
+      };
+      await runFlow(run.context, run.steps);
+
+      expect(run.log.filter((line) => line.startsWith('fix '))).toEqual([
+        'fix review',
+      ]);
+      expect(run.context.state.findings).toHaveLength(2);
+    });
+
+    test('is retried as the one entry while its discarded security test is unproven', async () => {
+      const run = abandoning(true, {prReview: [RAISED], review: RAISED});
+      const fixed: string[][] = [];
+      const {runFix} = run.steps;
+
+      run.steps.runFix = async (context, label, findings) => {
+        fixed.push(findings.map(({id}) => id));
+
+        return runFix(context, label, findings);
+      };
+      await runFlow(run.context, run.steps);
+
+      expect(fixed).toEqual([['review#1'], ['review#1']]);
+    });
+  });
+
   describe('a Minor whose abandoned fix discarded a failing security test', () => {
     test('is retried by the PR review fix round, and the run goes on once that clears the test', async () => {
       const run = abandoning(true);
@@ -640,6 +726,55 @@ describe('the judge', () => {
         ?.direction
     ).toBe('guard the caller');
   });
+
+  // The judge's direction drops a limit the brief states, or
+  // needs a CHANGELOG edit the fixer may not make. With no check, the
+  // first parks on the Major its fix review raises, the second on no commit.
+  test.each([
+    [
+      'conflicts with a requirement',
+      {
+        answer: 'conflicts',
+        barred: '',
+        requirement: 'An unattended run never asks.',
+        requirement_id: 'Q27',
+        step: 'route section 6 through that question',
+      },
+      "the judge's direction for fix-review-2#1 conflicts with Q27: route section 6",
+    ],
+    [
+      'needs an edit the fixer may not make',
+      {
+        answer: 'infeasible',
+        barred: 'CHANGELOG.md',
+        requirement: '',
+        requirement_id: '',
+        step: 'correct the 2.3.0 entry',
+      },
+      "the judge's direction for fix-review-2#1 needs an edit the fixer may not make (CHANGELOG.md)",
+    ],
+  ])(
+    'a redirect whose direction %s parks before any fix of it',
+    async (_name, directionCheck, reason) => {
+      const run = harness({
+        directionCheck,
+        judge: {'fix-review-2#1': {decision: 'redirect'}},
+        reviews: {
+          ...atCap,
+          'judge-redirect-fix-review-2-1-fix-review': [MAJOR],
+        },
+      });
+
+      run.context.state.requirements = [
+        {id: 'Q27', source: 'prompt', text: 'An unattended run never asks.'},
+      ];
+
+      await parksWith(run, reason);
+      expect(
+        run.log.some((line) => line.startsWith('fix judge-redirect'))
+      ).toBe(false);
+    }
+  );
 
   test('a redirect whose fix review confirms a Major parks with no second judging', async () => {
     const run = harness({

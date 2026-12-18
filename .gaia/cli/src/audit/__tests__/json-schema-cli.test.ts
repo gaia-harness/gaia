@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {spawnSync} from 'node:child_process';
 import {DISTILLER_OUTPUT_SCHEMA} from '../brief.js';
+import {DIRECTION_CHECK_SCHEMA} from '../direction-check.js';
 import {JUDGE_OUTPUT_SCHEMA} from '../judge.js';
 import {shapeArguments} from '../model.js';
 
@@ -37,6 +38,7 @@ describe.skipIf(!hasClaude)(
     test.each([
       ['distiller', DISTILLER_OUTPUT_SCHEMA],
       ['judge', JUDGE_OUTPUT_SCHEMA],
+      ['direction check', DIRECTION_CHECK_SCHEMA],
     ])('claude accepts the %s schema', (_name, schema) => {
       const environment = {...process.env};
 

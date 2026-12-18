@@ -1,5 +1,6 @@
 import {challengeFindings} from './challenge.js';
 import {waitForCi} from './ci.js';
+import {checkDirection} from './direction-check.js';
 import {repairFinalGate, runFix} from './fix.js';
 import {runOracles} from './gate.js';
 import {judgeFinding} from './judge.js';
@@ -12,6 +13,7 @@ import {runWorthiness} from './worthiness.js';
 /** The steps the specialist flow orders; vitest swaps in fakes. */
 export type FlowSteps = {
   challengeFindings: typeof challengeFindings;
+  checkDirection: typeof checkDirection;
   judgeFinding: typeof judgeFinding;
   repairFinalGate: typeof repairFinalGate;
   routeAudit: typeof routeAudit;
@@ -26,6 +28,7 @@ export type FlowSteps = {
 
 export const flowSteps: FlowSteps = {
   challengeFindings,
+  checkDirection,
   judgeFinding,
   repairFinalGate,
   routeAudit,

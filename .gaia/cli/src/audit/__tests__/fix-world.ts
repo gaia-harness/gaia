@@ -10,6 +10,7 @@ import {
   valueSetsStep,
 } from '../gate.js';
 import type {CallResult, CallSpec} from '../model.js';
+import {markRunSecurity, runSecuritySet} from '../run-security.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {callResult} from './challenge-fixtures.js';
@@ -718,3 +719,22 @@ export const sessionless =
       },
     };
   };
+
+/** The run's findings once the first one's abandoned fix discarded a security test in its file. */
+export const withOwnDiscardedTest = ({
+  findings,
+}: FlowContext['state']): Finding[] => {
+  const [target] = findings;
+
+  findings.push(
+    finding({
+      discardedTestTargets: [target?.id ?? ''],
+      file: target?.file ?? '',
+      id: 'security-test-1#1',
+      isSecurity: true,
+      outcome: 'recorded',
+    })
+  );
+
+  return markRunSecurity(findings, runSecuritySet(findings));
+};

@@ -6,6 +6,7 @@ import {fixerLabel} from '../fix-fixer.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
+import type {FlowContext} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
 import {fail, ok} from './fake-effects.js';
 import type {World} from './fix-world.js';
@@ -1686,6 +1687,55 @@ describe('excludeUntracked', () => {
     expect(effects.files.get('/tree/.git/info/exclude')).toBe(
       '# gaia audit exclusions start audit\n/notes/café.md\n/draft\\[1\\]\\*\\?.md\n# gaia audit exclusions end audit\n'
     );
+  });
+
+  // Another worktree's audit writes its block while this one waits for the lock,
+  // so an edit of text read before the wait would drop it.
+  test.each<[string, (context: FlowContext) => () => void]>([
+    [
+      'excluding',
+      (context) => () => {
+        excludeUntracked(context);
+      },
+    ],
+    ['taking one back', (context) => excludeUntracked(context)],
+    [
+      'releasing',
+      (context) => {
+        excludeUntracked(context);
+
+        return () => {
+          releaseExcluded(context);
+        };
+      },
+    ],
+  ])('%s keeps a block another audit just wrote', (_name, arrange) => {
+    const exclude = '/tree/.git/info/exclude';
+    const effects = worldEffects(newWorld({untracked: ['uploads/a.png']}));
+    const context = flowContext(effects, scriptedCalls([]).call);
+    const locks: string[] = [];
+    const atEnd: (string | undefined)[] = [];
+    const other = '# another audit\n/notes.md\n';
+
+    effects.files.set(exclude, '/mine.log\n');
+
+    const act = arrange(context);
+
+    effects.exclusively = (lockFile, section) => {
+      locks.push(lockFile);
+      effects.appendFile(exclude, other);
+
+      const result = section();
+
+      atEnd.push(effects.files.get(exclude));
+
+      return result;
+    };
+    act();
+
+    expect(locks).toEqual([`${exclude}.gaia-lock`]);
+    expect(effects.files.get(exclude)).toContain(other);
+    expect(effects.files.get(exclude)).toBe(atEnd[0]);
   });
 
   test('starts the block on its own line when the exclude file lacks a final newline', () => {

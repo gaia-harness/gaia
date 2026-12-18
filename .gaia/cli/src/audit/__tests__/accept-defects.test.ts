@@ -72,6 +72,27 @@ describe('accepts on one file under one summary, at one line on each head', () =
   });
 });
 
+describe('the impact of a defect accepted on two heads', () => {
+  const withoutImpact = {
+    ...accepted(LATER, 6, {severity: 'Critical'}),
+    impact: undefined,
+  };
+
+  test('comes from the other accept when the most severe one has none', () => {
+    expect(clean([accepted(EARLIER, 4), withoutImpact])).toContain(
+      `Impact: ${MAJOR.impact}`
+    );
+  });
+
+  test('comes from the most severe accept that has one', () => {
+    const severe = {...withoutImpact, impact: 'The ledger is lost.'};
+    const comment = clean([accepted(EARLIER, 4), severe]);
+
+    expect(comment).toContain('Impact: The ledger is lost.');
+    expect(comment).not.toContain(MAJOR.impact);
+  });
+});
+
 test('a single accept loses its row to a fix at any line', () => {
   expect(keptLocations(clean([accepted(EARLIER, 4)], [fixedAt(9)]))).toEqual(
     []

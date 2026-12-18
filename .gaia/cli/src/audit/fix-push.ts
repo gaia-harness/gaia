@@ -7,7 +7,6 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {excludeUntracked} from './fix-exclude.js';
 import type {FixSession} from './fix-session.js';
 import {readResult} from './fix-session.js';
-import {isMinorsOnly} from './minor-rubric.js';
 import {AuditStop} from './model.js';
 import {holdsSecurity} from './run-security.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
@@ -118,7 +117,7 @@ export const pushFix = async (
 
   if (
     isRefused(push) &&
-    isMinorsOnly(session.context, findings) &&
+    session.isMinorsOnly &&
     (await undoUnpushedCommit(session.context, record))
   ) {
     // So the reset that follows deletes what the fixer created undeclared.

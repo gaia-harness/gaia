@@ -3,7 +3,7 @@
  * gate with its repairs, then the commit and the dispositions read back.
  * Also the final gate's repair loop.
  */
-import {settleAcceptedOverBudget} from './accept-settle.js';
+import {settleAcceptedOverBudget, settlingAccepts} from './accept-settle.js';
 import {settlePreAuditCi} from './ci.js';
 import {clearReprovenTests} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -181,7 +181,7 @@ export const runFix = async (
   // The fixer fixes, declines or disputes an authored Minor.
   recordMinors(findings.filter((finding) => !isFixableMinor(context, finding)));
   recordUnchangedSiblings(context, findings);
-  settleAcceptedOverBudget(context.state.everyAccept ?? [], findings);
+  settleAcceptedOverBudget(settlingAccepts(context.state), findings);
 
   const open = findings.filter((finding) => finding.outcome === 'open');
 

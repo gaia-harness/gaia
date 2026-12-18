@@ -220,6 +220,7 @@
     ".gaia/audit/checklists/shell.md": "owned",
     ".gaia/audit/path-classes.json": "shared",
     ".gaia/audit/prompts/challenger.md": "owned",
+    ".gaia/audit/prompts/direction-check.md": "owned",
     ".gaia/audit/prompts/dispute.md": "owned",
     ".gaia/audit/prompts/distiller.md": "owned",
     ".gaia/audit/prompts/fixer-gate.md": "owned",

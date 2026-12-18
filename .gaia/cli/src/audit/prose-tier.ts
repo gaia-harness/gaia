@@ -63,6 +63,9 @@ export const runProseTier = async (
   context.state.routeReason = plan.reason;
   logEvent(context, {kind: 'route', route: 'default'});
 
+  // No worthiness pass runs to raise the earlier run's own leftovers again.
+  context.state.earlierLeftovers = plan.leftovers;
+
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
   await proseCheck(flow, 'prose', plan.ancestor);
   context.state.reviewedHead = context.preAuditHead;

@@ -1,5 +1,5 @@
 /** A Minor on the pull request's own lines that no fix of the run lands. */
-import {expect, test} from 'vitest';
+import {describe, expect, test} from 'vitest';
 import {runFix} from '../fix.js';
 import {settleCarriedLeftovers, settleLeftovers} from '../leftover-settle.js';
 import {authoredOpenMinors} from '../minor-rubric.js';
@@ -151,3 +151,49 @@ test.each([
     expect(parkReason(context)).toBe(reason);
   }
 );
+
+describe("a Minor that shares its file with its abandoned fix's discarded test", () => {
+  const file = 'apps/web/app/routes/x.test.ts';
+
+  test.each<[string, Partial<Finding>, Finding[], boolean]>([
+    ['is retried', {}, [], true],
+    [
+      'stays out when its reviewer flagged it as security',
+      {isFlaggedSecurity: true},
+      [],
+      false,
+    ],
+    [
+      'stays out when another security finding is in the file',
+      {},
+      [finding({file, id: 'review#9', isSecurity: true})],
+      false,
+    ],
+  ])('%s', (_name, overrides, others, isRetried) => {
+    const {context} = authoredFix({});
+    const minor = minorWith({
+      file,
+      isSecurity: true,
+      notes: ['fix 1 failed: the gate'],
+      ...overrides,
+    });
+
+    // `isFlaggedSecurity` is false on every review finding with no own flag.
+    minor.isFlaggedSecurity ??= false;
+    context.state.findings.push(
+      minor,
+      finding({
+        discardedTestTargets: [minor.id],
+        file,
+        id: 'security-test-1#1',
+        isSecurity: true,
+        outcome: 'recorded',
+      }),
+      ...others
+    );
+
+    expect(authoredOpenMinors(context, context.state.findings)).toEqual(
+      isRetried ? [minor] : []
+    );
+  });
+});

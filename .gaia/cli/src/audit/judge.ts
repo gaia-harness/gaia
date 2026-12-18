@@ -14,6 +14,7 @@ import {
 } from './challenge.js';
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
+import {redirectFinding} from './direction-check.js';
 import {threatModelFile} from './machinery.js';
 import {AuditStop, readPrompt} from './model.js';
 import {oneLine} from './requirement-quotes.js';
@@ -334,7 +335,7 @@ const applyConflictRuling = (
   }
 
   if (ruling.decision === 'redirect') {
-    finding.direction = ruling.approach;
+    redirectFinding(finding, ruling.approach);
     finding.isJudgeRedirected = true;
 
     return true;

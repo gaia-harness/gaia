@@ -3,12 +3,14 @@
  * verifier's baseline.
  */
 import path from 'node:path';
+import {hasBudget} from './fix-attribution.js';
 import {writeDispositions} from './fix-dispositions.js';
 import {excludeUntracked} from './fix-exclude.js';
 import type {FixSession} from './fix-session.js';
 import {sha256} from './fix-session.js';
 import {readManifestBaseline} from './gate-manifest.js';
 import {runBoundedAsync} from './gate.js';
+import {isMinorsOnly} from './minor-rubric.js';
 import type {Finding, FlowContext} from './state.js';
 import {timeStage} from './state.js';
 import {gitText, makeTempDirectory} from './step-helpers.js';
@@ -61,6 +63,9 @@ export const openSession = async (
     attempts: 0,
     baselineFile,
     baselineSha: sha256(context.effects.readFile(baselineFile) ?? ''),
+    budgeted: new Set(
+      findings.filter((finding) => hasBudget(context, finding))
+    ),
     context,
     dispositionsFile,
     dispositionsSha,
@@ -69,6 +74,7 @@ export const openSession = async (
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
+    isMinorsOnly: isMinorsOnly(context, findings),
     manifestBaseline:
       context.isMaintainerRepo ?
         await readManifestBaseline(context)

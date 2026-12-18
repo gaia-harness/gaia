@@ -20,6 +20,7 @@ import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {atomicWriteFileSync} from '../util/atomic-write.js';
 import {resolveMainWorktreeRoot} from '../util/main-root.js';
+import {sleepSync} from '../util/sleep-sync.js';
 import {ADVISORY_REASON_TOKENS} from './advisory-reasons.js';
 
 const HELP_TEXT = `Usage: gaia update-deps write-security-cache --count <n> --source <dependabot|pnpm-audit> [--reason <tokens>]
@@ -101,10 +102,6 @@ const parseArgs = (argv: readonly string[]): ParsedArgs | {error: string} => {
   }
 
   return {count: countNumber, reason, source};
-};
-
-const sleepSync = (milliseconds: number): void => {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 };
 
 /** True once this process owns the lock, false when the budget ran out. */

@@ -42,6 +42,7 @@ const harness = ({proseCommits = false}: {proseCommits?: boolean} = {}): {
   let proseChecks = 0;
   const steps: FlowSteps = {
     challengeFindings: async () => {},
+    checkDirection: async () => {},
     judgeFinding: async () => {
       throw new Error('nothing to judge');
     },

@@ -1,0 +1,284 @@
+/** The check of a judge's direction before a fixer follows it: the call itself, then each redirect path. */
+import {describe, expect, test} from 'vitest';
+import type {ProcessResult} from '../../util/run-process.js';
+import {applyChallengerReply} from '../challenge.js';
+import {VERDICT_TEXT_LIMIT} from '../citation.js';
+import {checkDirection} from '../direction-check.js';
+import {settleConflicts} from '../judge.js';
+import type {judgeConflict, JudgeRuling} from '../judge.js';
+import type {CallSpec} from '../model.js';
+import {fixAndHold} from '../run-repair.js';
+import type {Finding, FlowContext} from '../state.js';
+import {withPrompts} from './challenge-fixtures.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+import {AUDIT, finding, flowContext} from './fix-world.js';
+
+const directed = (overrides: Partial<Finding> = {}): Finding =>
+  finding({
+    direction: 'Route section 6 through the merge question.',
+    isDirectionUnchecked: true,
+    ...overrides,
+  });
+
+const checking = (
+  answer: Record<string, string>,
+  {
+    globs = ok(),
+    hasPrompt = true,
+    isOk = true,
+  }: {globs?: ProcessResult; hasPrompt?: boolean; isOk?: boolean} = {}
+): {
+  context: FlowContext;
+  events: () => string;
+  specs: Omit<CallSpec, 'deadlineSeconds'>[];
+} => {
+  const specs: Omit<CallSpec, 'deadlineSeconds'>[] = [];
+  const world = fakeEffects({
+    onRun: ({args}) => (args.includes('protected-globs') ? globs : ok()),
+  });
+  const effects = hasPrompt ? withPrompts(world) : world;
+  const context = flowContext(effects, async (spec) => {
+    specs.push(spec);
+
+    return {
+      isOk,
+      isRateLimited: false,
+      result: '',
+      structured: {
+        barred: '',
+        requirement: '',
+        requirement_id: '',
+        step: '',
+        ...answer,
+      },
+    } as Awaited<ReturnType<FlowContext['call']>>;
+  });
+
+  context.state.requirements = [
+    {id: 'Q2', source: 'prompt', text: 'A report names its run.'},
+    {id: 'Q27', source: 'prompt', text: 'An unattended run never asks.'},
+  ];
+
+  return {
+    context,
+    events: () => effects.files.get(`${AUDIT}/events.jsonl`) ?? '',
+    specs,
+  };
+};
+
+const CONFLICT = {
+  answer: 'conflicts',
+  requirement: 'An unattended run never asks.',
+  requirement_id: 'Q27',
+  step: 'route section 6\nthrough that question',
+};
+const INFEASIBLE = {
+  answer: 'infeasible',
+  barred: 'CHANGELOG.md outside its Unreleased section',
+  step: 'correct the 2.3.0 entry',
+};
+
+describe('the direction check', () => {
+  test.each([
+    [
+      'a conflict names the requirement and the step',
+      CONFLICT,
+      "the judge's direction for review#1 conflicts with Q27: route section 6 through that question",
+    ],
+    [
+      'an infeasible step names what bars it',
+      INFEASIBLE,
+      "the judge's direction for review#1 needs an edit the fixer may not make (CHANGELOG.md outside its Unreleased section): correct the 2.3.0 entry",
+    ],
+    ['a consistent direction goes ahead', {answer: 'consistent'}, undefined],
+    [
+      'a conflict naming its requirement with the source is read by its id',
+      {...CONFLICT, requirement_id: 'Q27 (issue #4302)'},
+      "the judge's direction for review#1 conflicts with Q27: route section 6 through that question",
+    ],
+    [
+      'a conflict with two requirements names each the brief holds',
+      {...CONFLICT, requirement_id: 'Q2, Q27, Q99'},
+      "the judge's direction for review#1 conflicts with Q2 and Q27: route section 6 through that question",
+    ],
+    [
+      'a conflict with a requirement the brief does not hold goes ahead',
+      {...CONFLICT, requirement_id: 'Q99'},
+      undefined,
+    ],
+    [
+      'an answer that names no step goes ahead',
+      {...INFEASIBLE, step: ' '},
+      undefined,
+    ],
+    [
+      'an infeasible answer that names nothing barred goes ahead',
+      {...INFEASIBLE, barred: ''},
+      undefined,
+    ],
+  ])('%s', async (_name, answer, reason) => {
+    const {context, specs} = checking(answer);
+
+    await expect(checkDirection(context, directed())).resolves.toBe(reason);
+    expect(specs).toMatchObject([{model: 'opus', shape: 'readOnly'}]);
+    expect(specs[0]?.prompt).toContain('Route section 6 through');
+    expect(specs[0]?.prompt).not.toContain('{{');
+  });
+
+  test('a redirected conflict tells the check both requirements the judge ruled between, however long', async () => {
+    const {context, specs} = checking({answer: 'consistent'});
+    const conflict = directed({isJudgeRedirected: true});
+    const verdict = `REQUIREMENT-CONFLICT: Q1 ${'a'.repeat(VERDICT_TEXT_LIMIT)} or Q2?`;
+
+    applyChallengerReply(context, conflict, verdict);
+    await checkDirection(context, conflict);
+
+    expect(specs[0]?.prompt).toContain(`"settled_conflict": "${verdict}"`);
+  });
+
+  test.each([
+    [
+      'holds the paths the fixer may not edit',
+      ok('.claude/hooks/**\n.gaia/audit/**\n'),
+      '.claude/hooks/**, .gaia/audit/**',
+    ],
+    [
+      'names the file of protected paths it could not read',
+      fail('no jq'),
+      '/machinery/.gaia/autonomy-protected-paths.json',
+    ],
+  ])('the check in an unattended run %s', async (_name, globs, barred) => {
+    const {context, specs} = checking({answer: 'consistent'}, {globs});
+
+    context.isUnattendedAutonomy = true;
+    await checkDirection(context, directed());
+
+    expect(specs[0]?.prompt).toContain(barred);
+  });
+
+  test('the check in an attended run, whose fixer may edit a protected path, holds none', async () => {
+    const {context, specs} = checking(
+      {answer: 'consistent'},
+      {globs: ok('.claude/hooks/**\n')}
+    );
+
+    await checkDirection(context, directed());
+
+    expect(specs[0]?.prompt).not.toContain('.claude/hooks/**');
+  });
+
+  // A limit whose own handling ends better than the check's park, which offers
+  // nothing to accept, is left to that handling.
+  test.each([
+    ['Minor', {approved: false, globs: false}],
+    ['Major', {approved: true, globs: true}],
+    ['Critical', {approved: true, globs: false}],
+  ] as const)(
+    'tells the check of an unattended %s only the limits nothing handles better',
+    async (severity, expected) => {
+      const {context, specs} = checking(
+        {answer: 'consistent'},
+        {globs: ok('.claude/hooks/**\n')}
+      );
+
+      context.isUnattendedAutonomy = true;
+      context.approvedFile = `${AUDIT}/approved.md`;
+      context.designChoicesFile = `${AUDIT}/design-choices.md`;
+      await checkDirection(context, directed({severity}));
+
+      const prompt = specs[0]?.prompt ?? '';
+
+      expect({
+        approved: prompt.includes(`${AUDIT}/approved.md`),
+        globs: prompt.includes('.claude/hooks/**'),
+      }).toEqual(expected);
+      expect(prompt).not.toContain(`${AUDIT}/design-choices.md`);
+    }
+  );
+
+  test('a failed call goes ahead, whatever it returned, and is logged', async () => {
+    const {context, events} = checking(CONFLICT, {isOk: false});
+
+    await expect(checkDirection(context, directed())).resolves.toBeUndefined();
+    expect(events()).toContain('"answer":"none"');
+  });
+
+  test('a merge base with no prompt for it goes ahead, with no call', async () => {
+    const {context, events, specs} = checking(CONFLICT, {hasPrompt: false});
+
+    await expect(checkDirection(context, directed())).resolves.toBeUndefined();
+    expect(specs).toEqual([]);
+    expect(events()).toContain('direction-check-skipped');
+  });
+
+  test('a security finding’s direction is not checked', async () => {
+    const {context, specs} = checking(CONFLICT);
+
+    await expect(
+      checkDirection(context, directed({isSecurity: true}))
+    ).resolves.toBeUndefined();
+    expect(specs).toEqual([]);
+  });
+});
+
+describe('a fix of a redirected finding', () => {
+  test('checks its direction once, however many fixes it takes', async () => {
+    const checked: string[] = [];
+    const target = directed();
+    const flow = {
+      context: checking({}).context,
+      heldOut: [],
+      steps: {
+        checkDirection: async (_context: FlowContext, {id}: Finding) => {
+          checked.push(id);
+
+          return undefined;
+        },
+        runFix: async () => ({
+          after: 'h',
+          before: 'h',
+          heldOut: [],
+          isCommitted: false,
+        }),
+      },
+    };
+
+    await fixAndHold(flow, 'review', [target]);
+    await fixAndHold(flow, 'fix-review-1', [target]);
+
+    expect(checked).toEqual(['review#1']);
+  });
+
+  test('a conflict the judge redirects is checked before its fix', async () => {
+    const conflict = finding({challenger: 'requirement-conflict'});
+    const {context} = checking({});
+    const ruling: JudgeRuling = {
+      approach: 'keep the question',
+      asked: 'redirect',
+      decision: 'redirect',
+      evidence: 'the brief',
+      reasoning: 'the brief says so',
+    };
+    const judge: typeof judgeConflict = async () => ruling;
+
+    await settleConflicts(context, [conflict], {judge});
+
+    await expect(
+      fixAndHold(
+        {
+          context,
+          heldOut: [],
+          steps: {
+            checkDirection: async (_context, {direction}) =>
+              `cannot land: ${direction}`,
+            runFix: async () => {
+              throw new Error('the fixer must not run');
+            },
+          },
+        },
+        'review',
+        [conflict]
+      )
+    ).rejects.toThrow('cannot land: keep the question');
+  });
+});

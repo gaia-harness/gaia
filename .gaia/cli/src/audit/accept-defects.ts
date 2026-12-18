@@ -22,6 +22,8 @@ export type AcceptedDefect = {
   accepts: readonly Acceptance[];
   /** The most lines any one head accepted it at. */
   count: number;
+  /** The impact of the most severe accept that has one. */
+  impact?: string;
   /** Every accepted line, ascending; 0 for none. */
   lines: readonly number[];
 };
@@ -43,17 +45,17 @@ const distinctLines = (accepts: readonly Acceptance[]): number[] => [
 ];
 
 const defectOf = (
-  accept: Acceptance,
+  first: Acceptance,
   accepts: readonly Acceptance[]
 ): AcceptedDefect => {
   const lines = distinctLines(accepts);
+  const bySeverity = accepts.toSorted(
+    (one, other) => severityRank(one) - severityRank(other)
+  );
+  const impact = bySeverity.find((accept) => accept.impact)?.impact;
 
   return {
-    accept: accepts.reduce(
-      (kept, other) =>
-        severityRank(other) < severityRank(kept) ? other : kept,
-      accept
-    ),
+    accept: bySeverity[0] ?? first,
     accepts,
     count: Math.max(
       ...accepts.map(
@@ -61,6 +63,7 @@ const defectOf = (
           distinctLines(accepts.filter((other) => other.head === head)).length
       )
     ),
+    ...(impact === undefined ? {} : {impact}),
     lines: lines.toSorted((one, other) => one - other),
   };
 };

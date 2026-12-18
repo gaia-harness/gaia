@@ -113,6 +113,7 @@ const auditSecurityFinding = async (
   const reasonings: string[] = [];
   const steps: FlowSteps = {
     challengeFindings: async () => {},
+    checkDirection: async () => {},
     judgeFinding: async (...input) => {
       const ruling = await judgeFinding(...input);
 

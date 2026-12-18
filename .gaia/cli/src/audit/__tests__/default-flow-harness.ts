@@ -77,6 +77,7 @@ export const harness = (
         );
       }
     },
+    checkDirection: async () => {},
     isProtectedPath: (_context, file) =>
       (script.protectedPaths ?? []).includes(file),
     repairFinalGate: async (_context, maximumRepairs) => {

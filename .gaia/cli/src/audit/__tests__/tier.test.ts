@@ -658,6 +658,24 @@ describe('a narrow tier is planned', () => {
     });
   });
 
+  test('with the leftovers the seed recorded that no finding raised', () => {
+    const leftovers = [
+      {
+        class: 'worthiness/fix',
+        line: 4,
+        path: 'src/b.test.ts',
+        summary: 'asserts nothing',
+      },
+    ];
+
+    expect(
+      plan({
+        files: {'wiki/concepts/A.md': PROSE_PAGE},
+        records: [record({leftovers})],
+      })
+    ).toMatchObject({leftovers, tier: 'prose'});
+  });
+
   test('a delta from the head the seed review read, carrying its findings', () => {
     expect(plan({changed: ['src/a.ts']})).toMatchObject({
       ancestor: READ,
@@ -869,6 +887,27 @@ describe('the full audit is planned', () => {
           {
             findings: [{file: 'src/y.ts', severity: 'Minor', summary: 'new'}],
             head: 'e'.repeat(40),
+            verdict: 'interrupted',
+            written_at: '2026-12-12T00:00:00.000Z',
+          },
+        ],
+      },
+      'a newer record on this pull request than the one to start from leaves findings standing',
+    ],
+    [
+      'a newer interrupted record replaced a park with findings standing',
+      {
+        records: [
+          {},
+          {
+            findings: [],
+            head: 'e'.repeat(40),
+            park: {
+              findings: [
+                {file: 'src/y.ts', severity: 'Major', summary: 'parked on'},
+              ],
+              route: 'default',
+            },
             verdict: 'interrupted',
             written_at: '2026-12-12T00:00:00.000Z',
           },
