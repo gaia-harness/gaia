@@ -164,6 +164,15 @@ describe('a file that only cites a module', () => {
     }
   );
 
+  test.each([
+    ['a line comment', "// import {parse} from './legacy.js';"],
+    ['a block comment', "/*\n  import {parse} from './legacy.js';\n*/"],
+  ])('a module importing only in %s imports nothing', (_kind, text) => {
+    expect(loadsFile(text, {importer: 'src/a.ts'}, 'src/legacy.ts')).toBe(
+      false
+    );
+  });
+
   test('a shell script quoting a relative module still calls it', () => {
     expect(
       namesFile('node "./build.mjs"\n', 'docs/a.sh', 'docs/build.mjs')
@@ -195,6 +204,18 @@ describe('a library a shell file loads', () => {
     ['another library', '. "$directory/other-lib.sh"', false],
     ['a script it runs', 'bash "$directory/wait-lib.sh"', false],
     ['a comment', '# see . "$directory/wait-lib.sh"', false],
+    [
+      'a script run later on the line',
+      '. "$d/a-lib.sh" && bash "$d/wait-lib.sh"',
+      false,
+    ],
+    [
+      'a name in a trailing comment',
+      '. "$d/a-lib.sh" # replaces $d/wait-lib.sh',
+      false,
+    ],
+    ['a later command after a semicolon', '. ./a.sh; ./wait-lib.sh', false],
+    ['a quoted folder before the name', '. "$directory"/wait-lib.sh', true],
   ])('%s', (_kind, text, isLoaded) => {
     expect(
       loadsFile(`${text}\n`, {importer: '.gaia/scripts/wait.sh'}, LIBRARY)

@@ -33450,15 +33450,29 @@ var loadsPrompt = (text, { importer, readText: readText2 }, target) => {
   );
 };
 var SOURCE_LINE = /^[\t ]*(?:\.|source)[\t ]+(\S.*)$/gm;
-var EXPANDED_ROOT = /\$\{[^{}]*\}(?=\/)/g;
-var FIRST_ARGUMENT = /^["']?([^\s"&');|]+)/;
-var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path36.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path36.posix.extname(target)) && [...text.matchAll(SOURCE_LINE)].some(
-  ([, loaded = ""]) => FIRST_ARGUMENT.exec(loaded)?.[1] === path36.posix.basename(target) || namesBase(loaded.replaceAll(EXPANDED_ROOT, "$$root"), importer, target)
+var EXPANSION = /\$\([^()]*\)|\$\{[^{}]*\}/g;
+var FIRST_WORD = /^(?:"[^"]*"|'[^']*'|[^\s"&'();<>|])+/;
+var sourcedPath = (loaded) => {
+  let rest = loaded;
+  let previous;
+  do {
+    previous = rest;
+    rest = rest.replaceAll(EXPANSION, "$$root");
+  } while (rest !== previous);
+  return (FIRST_WORD.exec(rest)?.[0] ?? "").replaceAll(/["']/g, "");
+};
+var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(path36.posix.extname(importer)) && SHELL_EXTENSIONS.includes(path36.posix.extname(target)) && [...text.matchAll(SOURCE_LINE)].some(([, loaded = ""]) => {
+  const sourced = sourcedPath(loaded);
+  return sourced === path36.posix.basename(target) || namesBase(sourced, importer, target);
+});
+var withoutComments = (text) => text.replaceAll(
+  MODULE_TOKEN,
+  (token, comment) => comment === void 0 ? token : " "
 );
 var loadsFile = (text, {
   importer,
   readText: readText2 = () => void 0
-}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && importedModules(text, importer, [target]).length > 0 || sourcesLibrary(text, importer, target);
+}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && importedModules(withoutComments(text), importer, [target]).length > 0 || sourcesLibrary(text, importer, target);
 var namesFile = (text, importer, target) => {
   if (PATH_LIST.test(importer)) return false;
   if (isModulePath(target) && path36.posix.extname(importer) === ".md") {

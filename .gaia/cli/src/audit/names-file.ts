@@ -296,11 +296,25 @@ const loadsPrompt = (
 // A line whose first command is `.` or `source`, and what follows on it.
 const SOURCE_LINE = /^[\t ]*(?:\.|source)[\t ]+(\S.*)$/gm;
 
-// `${BASH_SOURCE[0]%/*}/` before a path says as little as `$directory/` does.
-const EXPANDED_ROOT = /\$\{[^{}]*\}(?=\/)/g;
+// An innermost `$(...)` or `${...}`: `${BASH_SOURCE[0]%/*}` says as little
+// about the folder as `$directory` does.
+const EXPANSION = /\$\([^()]*\)|\$\{[^{}]*\}/g;
 
-// The first word a source line loads, its quote left off.
-const FIRST_ARGUMENT = /^["']?([^\s"&');|]+)/;
+// The first shell word: the path a source line loads. What follows it on the
+// line, a later command or a comment, is not sourced.
+const FIRST_WORD = /^(?:"[^"]*"|'[^']*'|[^\s"&'();<>|])+/;
+
+const sourcedPath = (loaded: string): string => {
+  let rest = loaded;
+  let previous;
+
+  do {
+    previous = rest;
+    rest = rest.replaceAll(EXPANSION, '$$root');
+  } while (rest !== previous);
+
+  return (FIRST_WORD.exec(rest)?.[0] ?? '').replaceAll(/["']/g, '');
+};
 
 const sourcesLibrary = (
   text: string,
@@ -309,10 +323,19 @@ const sourcesLibrary = (
 ): boolean =>
   SOURCING_EXTENSIONS.includes(path.posix.extname(importer)) &&
   SHELL_EXTENSIONS.includes(path.posix.extname(target)) &&
-  [...text.matchAll(SOURCE_LINE)].some(
-    ([, loaded = '']) =>
-      FIRST_ARGUMENT.exec(loaded)?.[1] === path.posix.basename(target) ||
-      namesBase(loaded.replaceAll(EXPANDED_ROOT, '$$root'), importer, target)
+  [...text.matchAll(SOURCE_LINE)].some(([, loaded = '']) => {
+    const sourced = sourcedPath(loaded);
+
+    return (
+      sourced === path.posix.basename(target) ||
+      namesBase(sourced, importer, target)
+    );
+  });
+
+// `text` with each module comment blanked, so a commented-out import is none.
+const withoutComments = (text: string): string =>
+  text.replaceAll(MODULE_TOKEN, (token: string, comment?: string) =>
+    comment === undefined ? token : ' '
   );
 
 /**
@@ -332,7 +355,7 @@ export const loadsFile = (
   isAuditPrompt(target) ?
     loadsPrompt(text, {importer, readText}, target)
   : (isModulePath(importer) &&
-      importedModules(text, importer, [target]).length > 0) ||
+      importedModules(withoutComments(text), importer, [target]).length > 0) ||
     sourcesLibrary(text, importer, target);
 
 /**
