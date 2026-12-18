@@ -56,7 +56,7 @@ const skipDoubleQuoted = (source: string, from: number): number => {
 };
 
 const COMMENT_PRECEDERS = ' \t\n;&|(';
-/** A `(` after one of these is part of a word, though some also start one. */
+/** A `(` after one of these is part of a word. */
 const WORD_PARENTHESIS_PREFIXES = '$<>=@?*+!';
 
 /**

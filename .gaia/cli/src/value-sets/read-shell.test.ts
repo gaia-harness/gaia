@@ -301,7 +301,7 @@ describe('shell reader through runValueSets', () => {
     ).toBe(1);
   });
 
-  test('a multi-line left shift whose operand later stands alone on a line does not hide an earlier array', () => {
+  test('a multi-line left shift by a number that later stands alone on a line does not hide an array between them', () => {
     expect(
       execute({
         'a.sh': [
