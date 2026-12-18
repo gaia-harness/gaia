@@ -33387,8 +33387,7 @@ var namesBase = (text, importer, target) => {
     if (folders.length > 0) {
       return `/${path36.posix.dirname(target)}`.endsWith(`/${folders.join("/")}`);
     }
-    const isVariableRooted = text[match.index - 1] === "/" || prefix.includes("$");
-    if (isVariableRooted && SHELL_EXTENSIONS.includes(path36.posix.extname(target))) {
+    if (SHELL_EXTENSIONS.includes(path36.posix.extname(target)) && (text[match.index - 1] === "/" || prefix.includes("$"))) {
       return true;
     }
     const steps = segments.filter((segment) => !segment.includes("$"));
@@ -33468,8 +33467,7 @@ var namesFile = (text, importer, target) => {
   if (isModulePath(target) && path36.posix.extname(importer) === ".md") {
     return runsModule(text, target);
   }
-  if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target)) return true;
-  if (importedModules(text, importer, [target]).length > 0 || loadsFile(text, { importer }, target)) {
+  if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target) || importedModules(text, importer, [target]).length > 0 || loadsFile(text, { importer }, target)) {
     return true;
   }
   const base = path36.posix.basename(target);

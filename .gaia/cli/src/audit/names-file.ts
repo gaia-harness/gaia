@@ -153,12 +153,9 @@ const namesBase = (text: string, importer: string, target: string): boolean => {
       return `/${path.posix.dirname(target)}`.endsWith(`/${folders.join('/')}`);
     }
 
-    const isVariableRooted =
-      text[match.index - 1] === '/' || prefix.includes('$');
-
     if (
-      isVariableRooted &&
-      SHELL_EXTENSIONS.includes(path.posix.extname(target))
+      SHELL_EXTENSIONS.includes(path.posix.extname(target)) &&
+      (text[match.index - 1] === '/' || prefix.includes('$'))
     ) {
       return true;
     }
@@ -368,10 +365,9 @@ export const namesFile = (
     return runsModule(text, target);
   }
 
-  if (hasPath(text.replaceAll(VARIABLE_ROOT, ''), target)) return true;
-
   // A non-module's quoted relative path imports nothing, yet still calls.
   if (
+    hasPath(text.replaceAll(VARIABLE_ROOT, ''), target) ||
     importedModules(text, importer, [target]).length > 0 ||
     loadsFile(text, {importer}, target)
   ) {
