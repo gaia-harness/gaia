@@ -260,8 +260,8 @@ named_rename_repo() {
 }
 
 @test "a literal holding regex syntax compiles in one PCRE search" {
-  write_file wiki/Rule.md 'Match `limit(a|b)+[0-9]$` first.'
-  write_file wiki/Paths.md 'See `limit(a|b)+[0-9]$` too.'
+  write_file wiki/Rule.md 'Match `limit(a|b+[0-9]$` first.'
+  write_file wiki/Paths.md 'See `limit(a|b+[0-9]$` too.'
   commit base
   write_file wiki/Rule.md 'Match `bound` first.'
   commit rename
@@ -270,7 +270,7 @@ named_rename_repo() {
 
   neighbours
   listed wiki/Paths.md 1
-  # An unescaped literal would be refused, split and searched again.
+  # Unescaped, the literal's lone `(` would be refused and searched again.
   [ "$(tr '\n' , <"$BATS_TEST_TMPDIR/grep.log")" = 'P 1,' ]
 }
 
