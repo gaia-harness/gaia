@@ -273,7 +273,7 @@ const WITHHELD_REASON =
 /** What GitHub gets in place of a text the scan could not check. */
 export const UNCHECKED_TEXT_PLACEHOLDER = `[${WITHHELD_REASON}]`;
 
-// An unattended run has no session to say the next step, so its text does.
+// No session says an unattended run's next step, so its text does.
 const UNATTENDED_UNCHECKED_TEXT_PLACEHOLDER = `[${WITHHELD_REASON} Run the audit again.]`;
 
 // One grep pass over a comment-sized text; a stall would hang publish.
@@ -300,7 +300,7 @@ export const scanMachineLocal = (
 type ScrubContext = {
   auditFolder: string;
   effects: Effects;
-  /** No session reads the run, so withheld text says what to do next. */
+  /** See `AuditState`: withheld text then says what to do next. */
   isUnattended?: boolean;
   machineryRoot: string;
   mainRoot: string;
@@ -333,9 +333,14 @@ export const scrubForGitHubChecked = (
   // The scan reads a path to the next space, quote or parenthesis, and takes one
   // with a bracket or a backslash in it for a placeholder, so for the scan alone
   // a title's escapes go and the markup a row puts right after it is set apart.
+  // A closing bracket is set apart too: a hit holding one would not match the
+  // escaped text it is replaced in.
   const scan = scanMachineLocal(
     {effects, machineryRoot, root},
-    scrubbed.replaceAll(/\\([[\\\]`])/g, '$1').replaceAll(/\]\(|<br>/g, ' $&')
+    scrubbed
+      .replaceAll(String.raw`\]`, ' ]')
+      .replaceAll(/\\([[\\`])/g, '$1')
+      .replaceAll(/\]\(|<br>/g, ' $&')
   );
   const matches = scan.stdout
     .split('\n')

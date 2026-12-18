@@ -161,9 +161,9 @@ export const severityOf = (severity: string | undefined): Severity =>
 // A code span: a run of backticks, closed by the next run of the same length.
 const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
 
-// Every title is written this way, linked or not, so a bare `[` opens only a
-// linked one. Link text ends at the first unescaped `]`, so brackets and the escape
-// character itself are escaped. A code span shows a backslash and hides its own
+// Every title is written this way, linked or not, so a plain one that opens with
+// a bracket does not read as a link. Link text ends at the first unescaped `]`,
+// so brackets and the escape character itself are escaped. A code span shows a backslash and hides its own
 // brackets, so it stays as written; a backtick that opens no span is escaped,
 // or a later one on the line would close it across the link.
 const linkText = (text: string): string =>

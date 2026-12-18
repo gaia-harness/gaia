@@ -70,11 +70,14 @@ test.each([
   );
 });
 
-test('a path a lone backtick follows in a title is replaced', () => {
-  const stopping = finding({
-    outcome: 'scope-exceeded',
-    summary: 'Cites .notebook/specs/secret-topic` in prose.',
-  });
+test.each([
+  ['a lone backtick follows', 'Cites .notebook/specs/secret-topic` in prose.'],
+  [
+    'sits in brackets',
+    'The rule [see .notebook/plans/secret-topic/README.md] is stale.',
+  ],
+])('a path that %s in a title is replaced', (_case, problem) => {
+  const stopping = finding({outcome: 'scope-exceeded', summary: problem});
 
   expect(
     scrubbed(
