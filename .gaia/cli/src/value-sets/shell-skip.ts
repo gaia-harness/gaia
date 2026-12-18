@@ -56,7 +56,10 @@ const skipDoubleQuoted = (source: string, from: number): number => {
 };
 
 const COMMENT_PRECEDERS = ' \t\n;&|(';
-const COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS}]#`);
+// `)#` counts only before a space: `$(…)#ff` is an arithmetic base
+const COMMENT_IN_SPAN = new RegExp(
+  String.raw`(?<!\\)(?:[${COMMENT_PRECEDERS}]#|\)#\s)|\n#`
+);
 /** A `(` after one of these is part of a word, and so is a `#` after its `)`. */
 const WORD_PARENTHESIS_PREFIXES = '$<>=@?*+!';
 
@@ -129,7 +132,7 @@ const startsComment = (
 ): boolean => {
   const previous = source[index - 1] ?? '\n';
 
-  // a backslash-newline joins the lines, so it is not read as an escape here
+  // bash joins a backslash-newline away; a `#` after one still reads as a comment here
   if (previous !== '\n' && isEscaped(source, index - 1)) return false;
 
   return previous === ')' ?

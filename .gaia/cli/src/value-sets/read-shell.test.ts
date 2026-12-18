@@ -216,6 +216,14 @@ describe('shell reader through runValueSets', () => {
       'a shift after a computed arithmetic base inside a substitution',
       'x=$( echo $(( $(radix)#ff << 8 ))\n)',
     ],
+    [
+      'a comment with parentheses after a subshell that opens a substitution',
+      "x=$((true)# see f()) it's fine\n  true)",
+    ],
+    [
+      'an escaped semicolon before a hash in arithmetic inside a substitution',
+      String.raw`x=$( echo $(( $(printf %s \;#) << 8 ))`.concat('\n)'),
+    ],
     ['a hash after a nested substitution', 'x=$(echo $(true)#x)'],
     ['a hash after nested arithmetic', 'x=$(echo $((1+1))#x)'],
     ['a hash after a process substitution', 'x=$(echo <(true)#x)'],

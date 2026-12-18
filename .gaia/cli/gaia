@@ -65096,7 +65096,9 @@ var skipDoubleQuoted = (source, from) => {
   return source.length;
 };
 var COMMENT_PRECEDERS = " 	\n;&|(";
-var COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS}]#`);
+var COMMENT_IN_SPAN = new RegExp(
+  String.raw`(?<!\\)(?:[${COMMENT_PRECEDERS}]#|\)#\s)|\n#`
+);
 var WORD_PARENTHESIS_PREFIXES = "$<>=@?*+!";
 var readArithmeticEnd = (source, from) => {
   const end = skipParentheses(source, from);
