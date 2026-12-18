@@ -80,7 +80,9 @@ export const skipHeredocBodies = (
 
 const HEREDOC_DELIMITER_BREAKS = ' \t\r\n;&|()<>';
 const COMMENT_PRECEDERS = ' \t\n;&|(';
-const COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS}]#`);
+const COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS})]#`);
+/** A `(` after one of these is part of a word, and so is a `#` after its `)`. */
+const WORD_PARENTHESIS_PREFIXES = '$<>=@?*+!';
 
 /** The heredoc delimiter at `from`, quotes and escapes removed, and the index just past it. */
 const readHeredocDelimiter = (
@@ -93,7 +95,8 @@ const readHeredocDelimiter = (
 
   while (
     index < source.length &&
-    !HEREDOC_DELIMITER_BREAKS.includes(source[index] as string)
+    (openQuote !== '' ||
+      !HEREDOC_DELIMITER_BREAKS.includes(source[index] as string))
   ) {
     const character = source[index] as string;
 
@@ -197,6 +200,50 @@ const readArithmeticEnd = (
 };
 
 /**
+ * What a parenthesis scan carries: the heredocs awaiting their bodies, whether
+ * each open `(` is part of a word, and each `)` that leaves its word open.
+ */
+type ParenthesisScan = {
+  openWordFlags: boolean[];
+  pending: PendingHeredoc[];
+  wordCloses: Set<number>;
+};
+
+const isWordParenthesis = (source: string, openIndex: number): boolean =>
+  WORD_PARENTHESIS_PREFIXES.includes(source[openIndex - 1] ?? ' ');
+
+/** Records the `(` or `)` at `index`; any other character changes nothing. */
+const trackParenthesis = (
+  source: string,
+  index: number,
+  scan: ParenthesisScan
+): void => {
+  if (source[index] === '(') {
+    scan.openWordFlags.push(isWordParenthesis(source, index));
+  }
+
+  if (source[index] === ')' && scan.openWordFlags.pop() === true) {
+    scan.wordCloses.add(index);
+  }
+};
+
+/**
+ * True when the `#` at `index` starts a word, as bash reads a comment.
+ * `wordCloses` holds each `)` that leaves its word open.
+ */
+const startsComment = (
+  source: string,
+  index: number,
+  wordCloses: ReadonlySet<number>
+): boolean => {
+  const previous = source[index - 1] ?? '\n';
+
+  return previous === ')' ?
+      !wordCloses.has(index - 1)
+    : COMMENT_PRECEDERS.includes(previous);
+};
+
+/**
  * Where a command substitution's heredoc newline, comment, `((...))`,
  * here-string or heredoc operator at `index` ends, or undefined when `index`
  * holds none of them.
@@ -204,7 +251,7 @@ const readArithmeticEnd = (
 const skipCommandNoise = (
   source: string,
   index: number,
-  pending: PendingHeredoc[]
+  {pending, wordCloses}: ParenthesisScan
 ): number | undefined => {
   const character = source[index];
 
@@ -216,16 +263,21 @@ const skipCommandNoise = (
     return bodyEnd;
   }
 
-  if (
-    character === '#' &&
-    COMMENT_PRECEDERS.includes(source[index - 1] ?? '\n')
-  ) {
+  if (character === '#' && startsComment(source, index, wordCloses)) {
     const lineEnd = source.indexOf('\n', index);
 
     return lineEnd === -1 ? source.length : lineEnd;
   }
 
-  if (source.startsWith('((', index)) return readArithmeticEnd(source, index);
+  if (source.startsWith('((', index)) {
+    const end = readArithmeticEnd(source, index);
+
+    if (end !== undefined && isWordParenthesis(source, index)) {
+      wordCloses.add(end - 1);
+    }
+
+    return end;
+  }
 
   if (character === '<') {
     if (source.startsWith('<<<', index)) return index + 3;
@@ -288,21 +340,22 @@ export const skipParentheses = (
   from: number,
   isCommand = false
 ): number => {
-  let depth = 0;
   let index = from;
-  const pending: PendingHeredoc[] = [];
+  const scan: ParenthesisScan = {
+    openWordFlags: [],
+    pending: [],
+    wordCloses: new Set(),
+  };
 
   while (index < source.length) {
-    const character = source[index];
     const skipped =
-      (isCommand ? skipCommandNoise(source, index, pending) : undefined) ??
+      (isCommand ? skipCommandNoise(source, index, scan) : undefined) ??
       skipEscapeOrQuote(source, index, isCommand);
 
     if (skipped === undefined) {
-      if (character === '(') depth += 1;
-      if (character === ')') depth -= 1;
+      trackParenthesis(source, index, scan);
       index += 1;
-      if (depth === 0) return index;
+      if (scan.openWordFlags.length === 0) return index;
     } else index = skipped;
   }
 

@@ -65052,12 +65052,13 @@ var skipHeredocBodies = (source, from, pending) => {
 };
 var HEREDOC_DELIMITER_BREAKS = " 	\r\n;&|()<>";
 var COMMENT_PRECEDERS = " 	\n;&|(";
-var COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS}]#`);
+var COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS})]#`);
+var WORD_PARENTHESIS_PREFIXES = "$<>=@?*+!";
 var readHeredocDelimiter = (source, from) => {
   let index = from;
   let text = "";
   let openQuote = "";
-  while (index < source.length && !HEREDOC_DELIMITER_BREAKS.includes(source[index])) {
+  while (index < source.length && (openQuote !== "" || !HEREDOC_DELIMITER_BREAKS.includes(source[index]))) {
     const character = source[index];
     if (character === "\\") {
       text += source[index + 1] ?? "";
@@ -65099,18 +65100,37 @@ var readArithmeticEnd = (source, from) => {
   const end = skipParentheses(source, from);
   return end < source.length && source.startsWith("))", end - 2) && !COMMENT_IN_SPAN.test(source.slice(from, end)) && !holdsHeredoc(source, from, end) ? end : void 0;
 };
-var skipCommandNoise = (source, index, pending) => {
+var isWordParenthesis = (source, openIndex) => WORD_PARENTHESIS_PREFIXES.includes(source[openIndex - 1] ?? " ");
+var trackParenthesis = (source, index, scan) => {
+  if (source[index] === "(") {
+    scan.openWordFlags.push(isWordParenthesis(source, index));
+  }
+  if (source[index] === ")" && scan.openWordFlags.pop() === true) {
+    scan.wordCloses.add(index);
+  }
+};
+var startsComment = (source, index, wordCloses) => {
+  const previous = source[index - 1] ?? "\n";
+  return previous === ")" ? !wordCloses.has(index - 1) : COMMENT_PRECEDERS.includes(previous);
+};
+var skipCommandNoise = (source, index, { pending, wordCloses }) => {
   const character = source[index];
   if (character === "\n" && pending.length > 0) {
     const bodyEnd = skipHeredocBodies(source, index + 1, pending);
     pending.length = 0;
     return bodyEnd;
   }
-  if (character === "#" && COMMENT_PRECEDERS.includes(source[index - 1] ?? "\n")) {
+  if (character === "#" && startsComment(source, index, wordCloses)) {
     const lineEnd = source.indexOf("\n", index);
     return lineEnd === -1 ? source.length : lineEnd;
   }
-  if (source.startsWith("((", index)) return readArithmeticEnd(source, index);
+  if (source.startsWith("((", index)) {
+    const end = readArithmeticEnd(source, index);
+    if (end !== void 0 && isWordParenthesis(source, index)) {
+      wordCloses.add(end - 1);
+    }
+    return end;
+  }
   if (character === "<") {
     if (source.startsWith("<<<", index)) return index + 3;
     const opened = readSubstitutionHeredoc(source, index);
@@ -65136,17 +65156,18 @@ var skipEscapeOrQuote = (source, index, isCommand) => {
   ) : void 0;
 };
 var skipParentheses = (source, from, isCommand = false) => {
-  let depth = 0;
   let index = from;
-  const pending = [];
+  const scan = {
+    openWordFlags: [],
+    pending: [],
+    wordCloses: /* @__PURE__ */ new Set()
+  };
   while (index < source.length) {
-    const character = source[index];
-    const skipped2 = (isCommand ? skipCommandNoise(source, index, pending) : void 0) ?? skipEscapeOrQuote(source, index, isCommand);
+    const skipped2 = (isCommand ? skipCommandNoise(source, index, scan) : void 0) ?? skipEscapeOrQuote(source, index, isCommand);
     if (skipped2 === void 0) {
-      if (character === "(") depth += 1;
-      if (character === ")") depth -= 1;
+      trackParenthesis(source, index, scan);
       index += 1;
-      if (depth === 0) return index;
+      if (scan.openWordFlags.length === 0) return index;
     } else index = skipped2;
   }
   return source.length;

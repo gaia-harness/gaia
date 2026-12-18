@@ -205,6 +205,16 @@ describe('shell reader through runValueSets', () => {
       'a commented substitution inside arithmetic',
       "count=$(( $(grep -c x notes.txt # don't count blanks\n) + 1 ))",
     ],
+    ['a comment directly after a subshell', "x=$( (true)# it's\n)"],
+    ['a comment directly after an arithmetic command', "x=$( (( 1 ))# it's\n)"],
+    [
+      'a quoted heredoc delimiter holding spaces inside a substitution',
+      "text=$(cat <<'END OF TEXT'\nbody\nEND OF TEXT\n)",
+    ],
+    ['a hash after a nested substitution', 'x=$(echo $(true)#x)'],
+    ['a hash after nested arithmetic', 'x=$(echo $((1+1))#x)'],
+    ['a hash after a process substitution', 'x=$(echo <(true)#x)'],
+    ['a hash after an array value', 'x=$(v=(a b)#x)'],
   ])('%s does not hide a later array', (_form, line) => {
     expect(
       execute({
@@ -224,6 +234,21 @@ describe('shell reader through runValueSets', () => {
           'kinds=(spec plan research)',
           "# it's next",
           'case $1 in a) ;; esac',
+          '',
+        ].join('\n'),
+        'b.sh': 'kinds=(spec plan research)\n',
+      }).code
+    ).toBe(1);
+  });
+
+  test('a lone backtick in a comment after a subshell does not pair with a later backtick', () => {
+    expect(
+      execute({
+        'a.sh': [
+          'x=$( (true)# lone ` tick',
+          ')',
+          'kinds=(spec plan research)',
+          "# a ` tick and it's )",
           '',
         ].join('\n'),
         'b.sh': 'kinds=(spec plan research)\n',
