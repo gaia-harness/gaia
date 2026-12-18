@@ -1,7 +1,9 @@
 /**
  * One read-only call on a judge's redirect before a fixer follows it: whether
  * its direction breaks a requirement in the brief, or needs an edit the fixer
- * may not make. Either parks the run with no fix paid for.
+ * may not make. Either parks the run with no fix paid for, except an edit whose
+ * refusal by the fixer ends better (`isLeftToFixer`) and a Critical's on a
+ * protected path, which the check is not told of.
  */
 import {z} from 'zod';
 import path from 'node:path';
@@ -19,7 +21,12 @@ import {callStep, readStructuredReply} from './step-helpers.js';
 
 const PROMPT = 'direction-check';
 
-const answers = ['conflicts', 'consistent', 'infeasible'] as const;
+const answers = [
+  'conflicts',
+  'consistent',
+  'infeasible',
+  'over-budget',
+] as const;
 
 const directionCheckSchema = z.object({
   answer: z.literal(answers),
@@ -39,13 +46,25 @@ const PART_LIMIT = 120;
 
 const part = (text: string): string => oneLine(text).slice(0, PART_LIMIT);
 
+/** Why a judge's direction cannot be followed, and the findings its park may offer for an accept. */
+export type BadDirection = {reason: string; stopping: readonly Finding[]};
+
+// A refusal by the fixer ends better than this park: a Minor's is deferred,
+// recorded or offered for an accept, and a fix past its scope budget parks with
+// the overrun named, which an accept settles on every later head.
+const isLeftToFixer = (
+  {severity}: Finding,
+  {answer}: DirectionCheck
+): boolean =>
+  answer === 'over-budget' || (answer === 'infeasible' && severity === 'Minor');
+
 // A conflict must name a requirement the brief holds, and either answer the
 // step it is about: without them the park would give a person nothing to act on.
-const parkReason = (
+const badDirection = (
   context: FlowContext,
   finding: Finding,
   {answer, barred, requirement_id: requirementId, step}: DirectionCheck
-): string | undefined => {
+): BadDirection | undefined => {
   const subject = `the judge's direction for ${publicName(finding)}`;
 
   if (answer === 'consistent' || part(step) === '') return undefined;
@@ -59,11 +78,17 @@ const parkReason = (
 
     return named.length === 0 ?
         undefined
-      : `${subject} conflicts with ${named.join(' and ')}: ${part(step)}`;
+      : {
+          reason: `${subject} conflicts with ${named.join(' and ')}: ${part(step)}`,
+          stopping: [],
+        };
   }
 
   return part(barred) === '' ? undefined : (
-      `${subject} needs an edit the fixer may not make (${part(barred)}): ${part(step)}`
+      {
+        reason: `${subject} needs an edit the fixer may not make (${part(barred)}): ${part(step)}`,
+        stopping: [finding],
+      }
     );
 };
 
@@ -71,6 +96,7 @@ const parkReason = (
 export const redirectFinding = (finding: Finding, approach: string): void => {
   finding.direction = approach;
   finding.isDirectionUnchecked = true;
+  delete finding.isConflictDirection;
 };
 
 // The two requirements of a conflict the judge redirected by the brief's stated
@@ -78,18 +104,6 @@ export const redirectFinding = (finding: Finding, approach: string): void => {
 // and question are cut, so either could lack a side.
 const settledConflict = (finding: Finding): string | undefined =>
   finding.isJudgeRedirected === true ? finding.challengerText : undefined;
-
-// The check's park offers nothing to accept, so two limits are left out where
-// the fixer's own refusal ends better: a Minor refused over either is deferred
-// or offered for an accept, and a Critical refused over a protected path can be
-// named for one.
-const limits = (
-  context: FlowContext,
-  {severity}: Finding
-): {approvedFile: string; protectedPaths: string} => ({
-  approvedFile: severity === 'Minor' ? '' : (context.approvedFile ?? ''),
-  protectedPaths: severity === 'Major' ? protectedPromptList(context) : '',
-});
 
 /**
  * Why the run parks before a fixer follows the judge's direction for `finding`,
@@ -100,7 +114,7 @@ const limits = (
 export const checkDirection = async (
   context: FlowContext,
   finding: Finding
-): Promise<string | undefined> => {
+): Promise<BadDirection | undefined> => {
   if (finding.isSecurity) return undefined;
 
   const prompts = path.join(context.machineryRoot, '.gaia/audit/prompts');
@@ -119,7 +133,7 @@ export const checkDirection = async (
     return undefined;
   }
 
-  const {approvedFile, protectedPaths} = limits(context, finding);
+  const enforcementPaths = readEnforcementPaths(context);
   const result = await callStep(context, {
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
@@ -128,11 +142,11 @@ export const checkDirection = async (
     // check exists for, on every replay of one.
     model: 'opus',
     prompt: readPrompt(context, PROMPT, {
-      APPROVED_FILE: approvedFile,
+      APPROVED_FILE: context.approvedFile ?? '',
       BRIEF_FILE: context.briefFile,
       DIRECTION: finding.direction ?? '',
       ENFORCEMENT_PATHS: enforcementPromptList(
-        readEnforcementPaths(context),
+        enforcementPaths,
         context.machineryRoot
       ),
       FINDING: JSON.stringify(
@@ -148,7 +162,10 @@ export const checkDirection = async (
         2
       ),
       FIXER_PROMPT_FILE: path.join(prompts, 'fixer.md'),
-      PROTECTED_PATHS: protectedPaths,
+      // A Critical's fixer is tried first: it may repair another way, and a
+      // refusal over a protected path can still be named for an accept.
+      PROTECTED_PATHS:
+        finding.severity === 'Major' ? protectedPromptList(context) : '',
     }),
     shape: 'readOnly',
     step: freshStep(context, `${PROMPT}-${publicStem(context, finding)}`),
@@ -168,5 +185,16 @@ export const checkDirection = async (
     ...(check ?? {answer: 'none'}),
   });
 
-  return check === undefined ? undefined : parkReason(context, finding, check);
+  // Left to the fixer below; this lets the full loop defer its decline.
+  if (
+    finding.severity === 'Minor' &&
+    check?.answer === 'infeasible' &&
+    enforcementPaths.some((file) => check.barred.includes(file))
+  ) {
+    finding.isDirectionPastReach = true;
+  }
+
+  return check === undefined || isLeftToFixer(finding, check) ?
+      undefined
+    : badDirection(context, finding, check);
 };

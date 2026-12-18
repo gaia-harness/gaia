@@ -5,6 +5,7 @@ import {parseAuditArguments} from '../arguments.js';
 import {selectFlow} from '../audit-flow.js';
 import {renderComment} from '../comment.js';
 import {runDefaultFlow} from '../default-flow.js';
+import {checkDirection} from '../direction-check.js';
 import {runFix} from '../fix.js';
 import type {FixOutcome} from '../fix.js';
 import type {MinorRuling} from '../judge-minors.js';
@@ -16,6 +17,8 @@ import {runProseTier} from '../prose-tier.js';
 import {addFindings} from '../review.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
+import {callResult, withPrompts} from './challenge-fixtures.js';
+import type {FakeEffects} from './fake-effects.js';
 import {fakeEffects} from './fake-effects.js';
 import {
   finding,
@@ -370,12 +373,70 @@ describe('an authored Minor in the full loop', () => {
       reviews: {review: [MINOR]},
     });
 
-    run.steps.checkDirection = async (_context, {id}) => `${id} cannot land`;
+    run.steps.checkDirection = async (_context, {id}) => ({
+      reason: `${id} cannot land`,
+      stopping: [],
+    });
 
     await expect(runLoopFlow(run.context, run.steps)).rejects.toThrow(
       'review#1 cannot land'
     );
     expect(run.log.join('\n')).not.toContain('fix judge-redirect-minors');
+  });
+
+  test('a redirected Minor its fixer refuses over an enforcement path is deferred', async () => {
+    const run = harness({
+      fixLeaves: {'review#1': 'recorded'},
+      judgeMinors: {'review#1': 'redirect'},
+      reviews: {review: [MINOR]},
+    });
+    const firstFix = run.steps.runFix;
+
+    const effects = run.context.effects as FakeEffects;
+    const runCommand = effects.run;
+
+    withPrompts(effects);
+    // The fix verifier's enforcement list, read by the check.
+    effects.run = (command, args, options) =>
+      args[2] === 'enforcement-paths' ?
+        {
+          ...runCommand(command, args, options),
+          stdout: '.claude/hooks/guard.sh\n',
+        }
+      : runCommand(command, args, options);
+    run.context.call = async () =>
+      callResult({
+        structured: {
+          answer: 'infeasible',
+          barred: '.claude/hooks/guard.sh',
+          requirement: '',
+          requirement_id: '',
+          step: 'also edit the guard',
+        },
+      });
+
+    run.steps.checkDirection = checkDirection;
+
+    run.steps.runFix = async (context, label, findings, options) => {
+      const outcome = await firstFix(context, label, findings, options);
+
+      if (label !== 'judge-redirect-minors') return outcome;
+
+      for (const entry of findings) {
+        entry.outcome = 'recorded';
+        entry.notes.push('cannot_fix: the repair edits the guard');
+      }
+
+      return {...outcome, isCommitted: false};
+    };
+
+    await runLoopFlow(run.context, run.steps);
+
+    expect(run.log).toContain('fix judge-redirect-minors review#1');
+    expect(byId(run.context, 'review#1')).toMatchObject({
+      deferral: {criterion: 3},
+      outcome: 'deferred',
+    });
   });
 
   test("the judge's redirect buys one more fix of it", async () => {
