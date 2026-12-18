@@ -128,6 +128,28 @@ export const acceptContext = (effects: FakeEffects) => ({
   pr: 12,
 });
 
+/** Records a person's accept of each of `stopping` on `head`. */
+export const acceptStopping = (
+  effects: FakeEffects,
+  head: string,
+  stopping: readonly StoppingFinding[]
+): void => {
+  effects.files.set(
+    `${RECORDS}/accept-${head}.json`,
+    JSON.stringify({
+      accepted: stopping.map((accepted) => ({
+        at: '2026-12-08T00:00:00Z',
+        // No impact of its own, so a reader falls back to the head's record.
+        finding: {...accepted, impact: undefined},
+        reason: `reason ${accepted.number}`,
+      })),
+      head,
+      pr: 12,
+      schema: 1,
+    })
+  );
+};
+
 export const seedAccepts = (
   effects: FakeEffects,
   head: string,
@@ -135,18 +157,9 @@ export const seedAccepts = (
 ): void => {
   const stopping = numberStopping(parked.stoppingFindings);
 
-  effects.files.set(
-    `${RECORDS}/accept-${head}.json`,
-    JSON.stringify({
-      accepted: numbers.map((number) => ({
-        at: '2026-12-08T00:00:00Z',
-        // No impact of its own, so a reader falls back to the head's record.
-        finding: {...stopping[number - 1], impact: undefined},
-        reason: `reason ${number}`,
-      })),
-      head,
-      pr: 12,
-      schema: 1,
-    })
+  acceptStopping(
+    effects,
+    head,
+    numbers.flatMap((number) => stopping[number - 1] ?? [])
   );
 };

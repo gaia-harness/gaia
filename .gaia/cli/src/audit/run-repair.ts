@@ -58,9 +58,9 @@ const parkOnBadDirection = async (
       delete finding.isDirectionUnchecked;
 
       // eslint-disable-next-line no-await-in-loop -- the first direction that cannot land parks the run, so no later check is paid for
-      const reason = await steps.checkDirection(context, finding);
+      const bad = await steps.checkDirection(context, finding);
 
-      if (reason !== undefined) throw park(reason);
+      if (bad !== undefined) throw park(bad.reason, bad.stopping);
     }
   }
 };

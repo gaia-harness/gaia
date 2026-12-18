@@ -33016,7 +33016,12 @@ var withQuotedSources = (requirements, sources) => {
 
 // src/audit/direction-check.ts
 var PROMPT = "direction-check";
-var answers = ["conflicts", "consistent", "infeasible"];
+var answers = [
+  "conflicts",
+  "consistent",
+  "infeasible",
+  "over-budget"
+];
 var directionCheckSchema = external_exports.object({
   answer: external_exports.literal(answers),
   barred: external_exports.string(),
@@ -33027,25 +33032,28 @@ var directionCheckSchema = external_exports.object({
 var DIRECTION_CHECK_SCHEMA = external_exports.toJSONSchema(directionCheckSchema);
 var PART_LIMIT = 120;
 var part = (text) => oneLine(text).slice(0, PART_LIMIT);
-var parkReason = (context, finding, { answer, barred, requirement_id: requirementId2, step }) => {
+var isLeftToFixer = ({ severity }, { answer }) => answer === "over-budget" || answer === "infeasible" && severity === "Minor";
+var badDirection = (context, finding, { answer, barred, requirement_id: requirementId2, step }) => {
   const subject = `the judge's direction for ${publicName(finding)}`;
   if (answer === "consistent" || part(step) === "") return void 0;
   if (answer === "conflicts") {
     const words2 = new Set(requirementId2.split(/[^\w-]+/));
     const named = context.state.requirements.map(({ id }) => id).filter((id) => words2.has(id));
-    return named.length === 0 ? void 0 : `${subject} conflicts with ${named.join(" and ")}: ${part(step)}`;
+    return named.length === 0 ? void 0 : {
+      reason: `${subject} conflicts with ${named.join(" and ")}: ${part(step)}`,
+      stopping: []
+    };
   }
-  return part(barred) === "" ? void 0 : `${subject} needs an edit the fixer may not make (${part(barred)}): ${part(step)}`;
+  return part(barred) === "" ? void 0 : {
+    reason: `${subject} needs an edit the fixer may not make (${part(barred)}): ${part(step)}`,
+    stopping: [finding]
+  };
 };
 var redirectFinding = (finding, approach) => {
   finding.direction = approach;
   finding.isDirectionUnchecked = true;
 };
 var settledConflict = (finding) => finding.isJudgeRedirected === true ? finding.challengerText : void 0;
-var limits = (context, { severity }) => ({
-  approvedFile: severity === "Minor" ? "" : context.approvedFile ?? "",
-  protectedPaths: severity === "Major" ? protectedPromptList(context) : ""
-});
 var checkDirection = async (context, finding) => {
   if (finding.isSecurity) return void 0;
   const prompts = path34.join(context.machineryRoot, ".gaia/audit/prompts");
@@ -33057,7 +33065,6 @@ var checkDirection = async (context, finding) => {
     });
     return void 0;
   }
-  const { approvedFile, protectedPaths } = limits(context, finding);
   const result = await callStep(context, {
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
@@ -33066,7 +33073,7 @@ var checkDirection = async (context, finding) => {
     // check exists for, on every replay of one.
     model: "opus",
     prompt: readPrompt(context, PROMPT, {
-      APPROVED_FILE: approvedFile,
+      APPROVED_FILE: context.approvedFile ?? "",
       BRIEF_FILE: context.briefFile,
       DIRECTION: finding.direction ?? "",
       ENFORCEMENT_PATHS: enforcementPromptList(
@@ -33086,7 +33093,7 @@ var checkDirection = async (context, finding) => {
         2
       ),
       FIXER_PROMPT_FILE: path34.join(prompts, "fixer.md"),
-      PROTECTED_PATHS: protectedPaths
+      PROTECTED_PATHS: protectedPromptList(context)
     }),
     shape: "readOnly",
     step: freshStep(context, `${PROMPT}-${publicStem(context, finding)}`)
@@ -33101,7 +33108,7 @@ var checkDirection = async (context, finding) => {
     kind: PROMPT,
     ...check3 ?? { answer: "none" }
   });
-  return check3 === void 0 ? void 0 : parkReason(context, finding, check3);
+  return check3 === void 0 || isLeftToFixer(finding, check3) ? void 0 : badDirection(context, finding, check3);
 };
 
 // src/audit/discarded-test.ts
@@ -37510,8 +37517,8 @@ var parkOnBadDirection = async ({ context, steps }, findings) => {
   for (const finding of findings) {
     if (finding.isDirectionUnchecked === true) {
       delete finding.isDirectionUnchecked;
-      const reason = await steps.checkDirection(context, finding);
-      if (reason !== void 0) throw park2(reason);
+      const bad = await steps.checkDirection(context, finding);
+      if (bad !== void 0) throw park2(bad.reason, bad.stopping);
     }
   }
 };

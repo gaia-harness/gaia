@@ -17,6 +17,7 @@ import {
   finding,
   fixer,
   flowContext,
+  idle,
   newWorld,
   scriptedCalls,
   worldEffects,
@@ -95,42 +96,58 @@ describe('the direction check', () => {
       'a conflict names the requirement and the step',
       CONFLICT,
       "the judge's direction for review#1 conflicts with Q27: route section 6 through that question",
+      false,
     ],
     [
       'an infeasible step names what bars it',
       INFEASIBLE,
       "the judge's direction for review#1 needs an edit the fixer may not make (CHANGELOG.md outside its Unreleased section): correct the 2.3.0 entry",
+      true,
     ],
-    ['a consistent direction goes ahead', {answer: 'consistent'}, undefined],
+    [
+      'a consistent direction goes ahead',
+      {answer: 'consistent'},
+      undefined,
+      undefined,
+    ],
     [
       'a conflict naming its requirement with the source is read by its id',
       {...CONFLICT, requirement_id: 'Q27 (issue #4302)'},
       "the judge's direction for review#1 conflicts with Q27: route section 6 through that question",
+      false,
     ],
     [
       'a conflict with two requirements names each the brief holds',
       {...CONFLICT, requirement_id: 'Q2, Q27, Q99'},
       "the judge's direction for review#1 conflicts with Q2 and Q27: route section 6 through that question",
+      false,
     ],
     [
       'a conflict with a requirement the brief does not hold goes ahead',
       {...CONFLICT, requirement_id: 'Q99'},
+      undefined,
       undefined,
     ],
     [
       'an answer that names no step goes ahead',
       {...INFEASIBLE, step: ' '},
       undefined,
+      undefined,
     ],
     [
       'an infeasible answer that names nothing barred goes ahead',
       {...INFEASIBLE, barred: ''},
       undefined,
+      undefined,
     ],
-  ])('%s', async (_name, answer, reason) => {
+  ])('%s', async (_name, answer, reason, isOffered) => {
     const {context, specs} = checking(answer);
 
-    await expect(checkDirection(context, directed())).resolves.toBe(reason);
+    const target = directed();
+    const bad = await checkDirection(context, target);
+
+    expect(bad?.reason).toBe(reason);
+    expect(bad?.stopping.includes(target)).toBe(isOffered);
     expect(specs).toMatchObject([{model: 'opus', shape: 'readOnly'}]);
     expect(specs[0]?.prompt).toContain('Route section 6 through');
     expect(specs[0]?.prompt).not.toContain('{{');
@@ -178,34 +195,17 @@ describe('the direction check', () => {
     expect(specs[0]?.prompt).not.toContain('.claude/hooks/**');
   });
 
-  // A limit whose own handling ends better than the check's park, which offers
-  // nothing to accept, is left to that handling.
-  test.each([
-    ['Minor', {approved: false, globs: false}],
-    ['Major', {approved: true, globs: true}],
-    ['Critical', {approved: true, globs: false}],
-  ] as const)(
-    'tells the check of an unattended %s only the limits nothing handles better',
-    async (severity, expected) => {
-      const {context, specs} = checking(
-        {answer: 'consistent'},
-        {globs: ok('.claude/hooks/**\n')}
-      );
+  // The design choices bind only a Minor's fix, and no limit parks a Minor.
+  test('tells the check the approved wording, never the design choices', async () => {
+    const {context, specs} = checking({answer: 'consistent'});
 
-      context.isUnattendedAutonomy = true;
-      context.approvedFile = `${AUDIT}/approved.md`;
-      context.designChoicesFile = `${AUDIT}/design-choices.md`;
-      await checkDirection(context, directed({severity}));
+    context.approvedFile = `${AUDIT}/approved.md`;
+    context.designChoicesFile = `${AUDIT}/design-choices.md`;
+    await checkDirection(context, directed());
 
-      const prompt = specs[0]?.prompt ?? '';
-
-      expect({
-        approved: prompt.includes(`${AUDIT}/approved.md`),
-        globs: prompt.includes('.claude/hooks/**'),
-      }).toEqual(expected);
-      expect(prompt).not.toContain(`${AUDIT}/design-choices.md`);
-    }
-  );
+    expect(specs[0]?.prompt).toContain(`${AUDIT}/approved.md`);
+    expect(specs[0]?.prompt).not.toContain(`${AUDIT}/design-choices.md`);
+  });
 
   test('a failed call goes ahead, whatever it returned, and is logged', async () => {
     const {context, events} = checking(CONFLICT, {isOk: false});
@@ -230,6 +230,105 @@ describe('the direction check', () => {
     ).resolves.toBeUndefined();
     expect(specs).toEqual([]);
   });
+});
+
+const isAuthored = (): boolean => true;
+
+const OVER_BUDGET = {
+  answer: 'over-budget',
+  barred: 'src/caller.ts',
+  requirement: '',
+  requirement_id: '',
+  step: 'also edit its caller in src/caller.ts',
+};
+const ENFORCEMENT = {
+  ...OVER_BUDGET,
+  answer: 'infeasible',
+  barred: '.claude/hooks/guard.sh',
+  step: 'also edit the guard',
+};
+
+// The check's answer, then a fixer that refuses the entry for `reason`.
+const fixRefusing = async (
+  target: Finding,
+  check: Record<string, string>,
+  reason: string
+): Promise<string[]> => {
+  const world = newWorld();
+  const effects = worldEffects(world);
+  const {call, specs} = scriptedCalls([
+    () => ({structured: check}),
+    fixer(world, effects, {
+      changes: [],
+      entries: [{disposition: 'cannot_fix', reason}],
+    }),
+    idle,
+  ]);
+  const context = flowContext(effects, call, {
+    loop: {isAuthored, isUnacceptedAuthored: isAuthored},
+  });
+
+  context.state.findings.push(target);
+
+  await fixAndHold(
+    {context, heldOut: [], steps: {checkDirection, runFix}},
+    'judge-redirect',
+    [target]
+  );
+
+  return specs.map(({kind}) => kind);
+};
+
+describe('a direction that needs an edit the fixer may not make', () => {
+  test.each([
+    [
+      'past its scope budget',
+      OVER_BUDGET,
+      'scope: src/caller.ts must change too',
+      'scope-exceeded',
+    ],
+    [
+      'on an enforcement path',
+      ENFORCEMENT,
+      'the repair edits .claude/hooks/guard.sh',
+      'recorded',
+    ],
+  ])(
+    'a Minor whose direction is %s goes to its fixer, and the run does not park',
+    async (_name, check, reason, outcome) => {
+      const target = directed({severity: 'Minor'});
+
+      await expect(fixRefusing(target, check, reason)).resolves.toContain(
+        'fixer'
+      );
+      expect(target.outcome).toBe(outcome);
+    }
+  );
+
+  test('a Major whose direction is past its scope budget parks with the finding to accept', async () => {
+    const target = directed();
+
+    await expect(
+      fixRefusing(target, OVER_BUDGET, 'scope: src/caller.ts must change too')
+    ).rejects.toMatchObject({stopping: [target], verdict: 'parked'});
+    expect(target.outcome).toBe('scope-exceeded');
+  });
+
+  test.each(['Major', 'Critical'] as const)(
+    'a %s whose direction is on an enforcement path parks before its fix, with the finding to accept',
+    async (severity) => {
+      const target = directed({severity});
+
+      await expect(
+        fixRefusing(target, ENFORCEMENT, 'no fixer may run')
+      ).rejects.toMatchObject({
+        message: expect.stringContaining('.claude/hooks/guard.sh') as string,
+        stopping: [target],
+      });
+      expect(target.outcome).toBe('open');
+      expect(target.notes).toEqual([]);
+    }
+  );
 });
 
 describe('a fix of a redirected finding', () => {
@@ -284,8 +383,10 @@ describe('a fix of a redirected finding', () => {
           context,
           heldOut: [],
           steps: {
-            checkDirection: async (_context, {direction}) =>
-              `cannot land: ${direction}`,
+            checkDirection: async (_context, {direction}) => ({
+              reason: `cannot land: ${direction}`,
+              stopping: [],
+            }),
             runFix: async (_context, _label, findings, {beforeFixer} = {}) => {
               await beforeFixer?.(findings);
 

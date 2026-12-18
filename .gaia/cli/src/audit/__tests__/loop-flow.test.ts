@@ -370,7 +370,10 @@ describe('an authored Minor in the full loop', () => {
       reviews: {review: [MINOR]},
     });
 
-    run.steps.checkDirection = async (_context, {id}) => `${id} cannot land`;
+    run.steps.checkDirection = async (_context, {id}) => ({
+      reason: `${id} cannot land`,
+      stopping: [],
+    });
 
     await expect(runLoopFlow(run.context, run.steps)).rejects.toThrow(
       'review#1 cannot land'
