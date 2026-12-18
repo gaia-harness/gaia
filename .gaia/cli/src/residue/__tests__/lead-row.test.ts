@@ -9,6 +9,10 @@ describe('a row lead', () => {
     ['a word', 'The "foo mark. The next (") stays.'],
     ['a word before a flag', 'Opens "foo and stops. Then "--flag" is read.'],
     ['a bracketed mark', 'It drops the mark ("). The next (") stays.'],
+    [
+      'a later inch mark',
+      'The title "Save is cut. The 13" panel overflows. Then more.',
+    ],
   ])(
     'ends at the first sentence when %s leaves a quote unpaired',
     (_case, summary) => {

@@ -218,6 +218,51 @@ describe('codify-tally run over driver summary comments', () => {
       severity_max: 'major',
     });
   });
+
+  test('a comment headed `Left in the code after merge:` still counts its findings', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'gaia-tally-driver-'));
+    const out: string[] = [];
+    const comment = DRIVER_COMMENT.replace(
+      '<!-- gaia-audit-leftovers:start -->',
+      'Left in the code after merge:\n\n<!-- gaia-audit-leftovers:start -->'
+    );
+
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      out.push(String(chunk));
+
+      return true;
+    });
+    vi.spyOn(runProcess, 'runGh').mockReturnValue({
+      exitCode: 0,
+      stderr: '',
+      stdout: JSON.stringify(
+        [4108, 4107, 4106].map((prNumber) => ({
+          body: '',
+          comments: [{authorAssociation: 'MEMBER', body: comment}],
+          number: prNumber,
+        }))
+      ),
+    });
+
+    try {
+      run([], {
+        cwd: root,
+        declines: {check: () => ({reason: 'no_decline', status: 'resurface'})},
+      });
+    } finally {
+      rmSync(root, {force: true, recursive: true});
+    }
+
+    expect(JSON.parse(out.join(''))).toMatchObject({
+      audited_pr_count: 3,
+      candidates: expect.arrayContaining([
+        expect.objectContaining({
+          distinct_pr_count: 3,
+          finding_class: 'audit/defect',
+        }),
+      ]),
+    });
+  });
 });
 
 const EDITED_PR_NUMBERS = [4120, 4121, 4122] as const;

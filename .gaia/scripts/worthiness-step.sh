@@ -10,9 +10,9 @@
 #   worthiness-step.sh route  --root <tree> --run-folder <dir>
 #   worthiness-step.sh record --root <tree> --verdicts <file> [--expect <route-json-file>]
 #   worthiness-step.sh settle --run-folder <dir> --file <f> --full-name <n> --signal <s>
-#                             --as residual|refused|filed|fixed [--first-line <n> --reason <text>]
+#                             --as residual|refused|filed|fixed [--first-line <n> --reason <text>] [--pr <n>]
 #   worthiness-step.sh defer  --run-folder <dir> --file <f> --full-name <n> --signal <s>
-#                             --first-line <n> --reason <text> --criterion <1-5>
+#                             --first-line <n> --reason <text> --criterion <1-5> [--pr <n>]
 #   worthiness-step.sh finding --entry <file holding one route element>
 #   worthiness-step.sh prune  --root <tree> --run-folder <dir>
 #
@@ -27,6 +27,11 @@
 # at a new signal replaces the row at its line, reason included. prune drops a
 # row only when its test is gone or rewritten, moves each row it keeps to its
 # test's current line, and keeps every row of a file it cannot read signals for.
+# A finished prune prints {"unread": [<those files>]}; the audit driver takes a
+# prune without that line as proving nothing.
+#
+# The run folder is named for the branch, so --pr stamps a row with its pull
+# request, and the audit driver lists no other pull request's row.
 #
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
@@ -59,6 +64,12 @@ absolute() {
 }
 
 require_value() { [ "$2" -ge 2 ] || die_usage "$1 needs a value"; }
+
+# Replaces $2 with $1's content through a sibling file, so a write cut short
+# leaves $2 whole.
+replace_file() {
+  { cat "$1" >"$2.new" && mv -f "$2.new" "$2"; } || die_input "cannot rewrite $2"
+}
 
 load_libraries() {
   local library
@@ -220,7 +231,7 @@ cmd_record() {
 
 # cmd_settle <settle|defer> <argument>...
 cmd_settle() {
-  local verb="$1" run_folder='' file='' name='' signal='' kind='' first_line='' reason='' criterion='' now
+  local verb="$1" run_folder='' file='' name='' signal='' kind='' first_line='' reason='' criterion='' pr='' now
   shift
   [ "$verb" = defer ] && kind=residual
   while [ "$#" -gt 0 ]; do
@@ -233,9 +244,11 @@ cmd_settle() {
       *' --reason') require_value "$1" "$#"; reason="$2"; shift 2 ;;
       'settle --as') require_value "$1" "$#"; kind="$2"; shift 2 ;;
       'defer --criterion') require_value "$1" "$#"; criterion="$2"; shift 2 ;;
+      *' --pr') require_value "$1" "$#"; pr="$2"; shift 2 ;;
       *) die_usage "unknown argument $1" ;;
     esac
   done
+  case "$pr" in *[!0-9]* | 0*) die_usage '--pr must be a pull request number' ;; esac
   [ -n "$run_folder" ] && [ -n "$file" ] && [ -n "$name" ] && [ -n "$signal" ] || die_usage "$verb needs --run-folder, --file, --full-name and --signal"
   case "$kind" in residual | refused | filed | fixed) ;; *) die_usage '--as must be residual, refused, filed or fixed' ;; esac
   if [ "$kind" = residual ]; then
@@ -257,24 +270,27 @@ cmd_settle() {
   fi
   [ "$kind" = residual ] || return 0
   # shellcheck disable=SC2016
-  local own_row='def own_row: .finding_class == "holistic/unclassified" and .path == $p and .line == $l and (.fullName // $n) == $n;'
-  if [ -f "$residuals" ] && jq -e -s --arg p "$file" --arg n "$name" --argjson l "$first_line" \
+  local own_row='def own_row: .finding_class == "holistic/unclassified" and .path == $p and .line == $l and (.fullName // $n) == $n and ($pr == null or (.pr // $pr) == $pr);'
+  if [ -f "$residuals" ] && jq -e -s --arg p "$file" --arg n "$name" --argjson l "$first_line" --argjson pr "${pr:-null}" \
     "$own_row"' any(.[]; own_row)' "$residuals" >/dev/null 2>&1; then
     local rewritten_file
     [ -n "$scratch_directory" ] || scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/worthiness-step-XXXXXX")" || die_input 'cannot create a scratch directory'
     rewritten_file="$scratch_directory/recorded-residuals.jsonl"
     # At the signal the row already holds, only a deferral's criterion replaces
     # a reason that names none.
-    jq -c --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" --arg verb "$verb" \
+    jq -c --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" --arg verb "$verb" --argjson pr "${pr:-null}" \
       "$own_row"' if own_row | not then .
-       elif .signal == $s and ($verb == "settle" or ((.reason // "") | test("^criterion [1-5]: "))) then .
-       else .reason = $r | .file = $p | .fullName = $n | .signal = $s end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
-    cat "$rewritten_file" >"$residuals" || die_input "cannot rewrite $residuals"
+       else (if $pr == null then . else .pr = $pr end)
+       | if .signal == $s and ($verb == "settle" or ((.reason // "") | test("^criterion [1-5]: "))) then .
+         else .reason = $r | .file = $p | .fullName = $n | .signal = $s end
+       end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
+    replace_file "$rewritten_file" "$residuals"
     return 0
   fi
-  jq -nc --arg f "$file" --arg n "$name" --arg s "$signal" --arg r "$reason" --argjson l "$first_line" \
+  jq -nc --arg f "$file" --arg n "$name" --arg s "$signal" --arg r "$reason" --argjson l "$first_line" --argjson pr "${pr:-null}" \
     '{source: "worthiness", member: "worthiness-evaluator", finding_class: "holistic/unclassified",
-      path: $f, line: $l, reason: $r, file: $f, fullName: $n, signal: $s}' >>"$residuals" || die_input "cannot append to $residuals"
+      path: $f, line: $l, reason: $r, file: $f, fullName: $n, signal: $s}
+     + (if $pr == null then {} else {pr: $pr} end)' >>"$residuals" || die_input "cannot append to $residuals"
 }
 
 cmd_finding() {
@@ -326,7 +342,7 @@ def tests_of($file): first($current[] | select(.file == $file) | .tests) // null
 '
 
 cmd_prune() {
-  local root='' run_folder='' residuals kept_file current_file signals_file file can_extract=yes
+  local root='' run_folder='' residuals kept_file current_file signals_file unread_file file can_extract=yes
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --root) require_value "$1" "$#"; root="$(absolute "$2")"; shift 2 ;;
@@ -336,12 +352,14 @@ cmd_prune() {
   done
   [ -n "$root" ] && [ -n "$run_folder" ] || die_usage 'prune needs --root and --run-folder'
   residuals="$run_folder/recorded-residuals.jsonl"
-  [ -f "$residuals" ] || return 0
+  [ -f "$residuals" ] || { printf '{"unread":[]}\n'; return 0; }
   load_libraries
   cd "$root" || die_input "cannot enter $root"
   current_file="$scratch_directory/current"
   signals_file="$scratch_directory/signals"
   : >"$current_file"
+  unread_file="$scratch_directory/unread"
+  : >"$unread_file"
   # Unavailable signals would otherwise read as a file that holds no test.
   test_signals_available 2>/dev/null || can_extract=no
   while IFS= read -r file; do
@@ -349,6 +367,7 @@ cmd_prune() {
     if [ ! -e "$root/$file" ]; then
       : >"$signals_file"
     elif [ "$can_extract" = no ] || ! test_signals_signals "$file" >"$signals_file" 2>/dev/null; then
+      printf '%s\n' "$file" >>"$unread_file"
       continue
     fi
     jq -s -c --arg f "$file" '{file: $f, tests: map(select(.signal != null) | {fullName, signal, line: .firstLine})}' "$signals_file" >>"$current_file" ||
@@ -358,7 +377,8 @@ $(jq -R -r 'fromjson? | select(type == "object" and .source == "worthiness") | .
 EOF
   kept_file="$scratch_directory/kept"
   jq -n -R -r --slurpfile current "$current_file" "$PRUNE_JQ" "$residuals" >"$kept_file" || die_input 'cannot prune the recorded residuals'
-  cat "$kept_file" >"$residuals" || die_input "cannot rewrite $residuals"
+  replace_file "$kept_file" "$residuals"
+  jq -R -s -c '{unread: (split("\n") | map(select(length > 0)))}' "$unread_file" || die_input 'cannot report the prune'
 }
 
 [ "$#" -ge 1 ] || die_usage 'usage: worthiness-step.sh route|record|settle|defer|finding|prune ...'

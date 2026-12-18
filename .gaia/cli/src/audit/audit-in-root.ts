@@ -171,6 +171,15 @@ export const auditInRoot = async (
   };
 
   try {
+    // First, so a setup step that throws, or an interrupted run, still records
+    // them.
+    seedTestRows({
+      effects,
+      mainRoot: options.mainRoot,
+      pr: options.pr,
+      runFolder: preflight.runFolder,
+      state: session.state,
+    });
     Object.assign(
       model,
       writeChildIsolation(effects, {
@@ -184,14 +193,6 @@ export const auditInRoot = async (
       machineryRoot: preflight.machineryRoot,
       mainRoot: options.mainRoot,
       root: options.root,
-    });
-    // Before the first model call, so an interrupted run's record keeps them.
-    seedTestRows({
-      effects,
-      mainRoot: options.mainRoot,
-      pr: options.pr,
-      runFolder: preflight.runFolder,
-      state: session.state,
     });
     await runUntilSignal(session, flow);
   } catch (error: unknown) {
@@ -214,6 +215,7 @@ export const auditInRoot = async (
       auditFolder: preflight.auditFolder,
       effects,
       machineryRoot: preflight.machineryRoot,
+      pr: options.pr,
       root: options.root,
       runFolder: preflight.runFolder,
       state: session.state,

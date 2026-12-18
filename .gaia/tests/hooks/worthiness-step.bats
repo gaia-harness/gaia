@@ -573,7 +573,7 @@ record_row() {
   record_row first sha256:any 3
   local before bin
   before="$(cat "$RUN_FOLDER/recorded-residuals.jsonl")"
-  bin="$(path_allowlist bash sh cat dirname git jq mktemp rm sed sort head tr grep awk uname)"
+  bin="$(path_allowlist bash sh cat dirname git jq mktemp mv rm sed sort head tr grep awk uname)"
 
   PATH="$bin" run "$bin/bash" "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
   [ "$status" -eq 0 ] || { echo "row no node: status $status $output" >&2; return 1; }
@@ -581,6 +581,8 @@ record_row() {
 
   rm "$REPO/.gaia/scripts/test-signals"
   run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ] || { echo "row no extractor: status $status $output" >&2; return 1; }
+  [ "$output" = "{\"unread\":[\"$WIDGET\"]}" ] || { echo "row no extractor: report $output" >&2; return 1; }
   [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = "$before" ] || { echo "row no extractor" >&2; return 1; }
   ln -sfn "$HOME_ROOT/.gaia/scripts/test-signals" "$REPO/.gaia/scripts/test-signals"
 
@@ -626,6 +628,17 @@ record_row() {
   printf "test('twin', () => {});\n" >"$REPO/$WIDGET"
   run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
   [ "$(jq -r '.line' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "1 " ]
+}
+
+@test "defer --pr stamps its row, and leaves another pull request's row at the same site as it was" {
+  local signal
+  signal="$(signal_of "$WIDGET" first)"
+  for pr in 7 8; do
+    run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
+      --first-line 3 --reason "from $pr" --criterion 2 --pr "$pr"
+    [ "$status" -eq 0 ] || { echo "row $pr: status $status $output" >&2; return 1; }
+  done
+  [ "$(jq -r '"\(.pr) \(.reason)"' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ';')" = "7 criterion 2: from 7;8 criterion 2: from 8;" ]
 }
 
 ROUTE_TEST="apps/web/app/route-tests/orders/tests/refuses-anonymous.test.ts"

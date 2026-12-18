@@ -5,10 +5,101 @@
  * merge-time presence check stays the independent second gate.
  */
 import path from 'node:path';
+import type {ProcessResult} from '../util/run-process.js';
 import {AuditStop, readPrompt, snapshotTree} from './model.js';
 import type {FlowContext} from './state.js';
-import {logEvent} from './state.js';
-import {pruneRecordedTests, runWorthinessStep} from './worthiness-recorded.js';
+import {appendEvent, logEvent} from './state.js';
+import {isRecord, parseJson} from './step-helpers.js';
+
+export type PruneContext = Pick<
+  FlowContext,
+  'auditFolder' | 'root' | 'runFolder'
+> &
+  StepContext;
+
+type PruneResult = {
+  /** The recorded file as it now stands; undefined when it cannot be read. */
+  text: string | undefined;
+  /**
+   * The files whose signals the prune could not read, so whose rows it did not
+   * check; undefined when the prune proved nothing about any row.
+   */
+  unread: readonly string[] | undefined;
+};
+
+type StepContext = Pick<FlowContext, 'effects' | 'machineryRoot'>;
+
+/** Runs one verb of the worthiness step's script. */
+const runWorthinessStep = (
+  {effects, machineryRoot}: StepContext,
+  verb: string,
+  args: readonly string[]
+): ProcessResult =>
+  effects.run('bash', [
+    path.join(machineryRoot, '.gaia/scripts/worthiness-step.sh'),
+    verb,
+    ...args,
+  ]);
+
+/** The run folder's file of recorded test-value rows. */
+export const recordedFile = (runFolder: string): string =>
+  path.join(runFolder, 'recorded-residuals.jsonl');
+
+// The line a finished prune prints. A step from before this line also exits 0
+// after dropping the rows of a file it could not read, so without it an exit
+// code proves nothing.
+const unreadFiles = (stdout: string): string[] | undefined => {
+  const report = parseJson(stdout.trim());
+
+  return isRecord(report) && Array.isArray(report.unread) ?
+      report.unread.filter((file): file is string => typeof file === 'string')
+    : undefined;
+};
+
+/**
+ * Prunes the recorded file against the tree. An unproven prune, or a tree that
+ * holds an edit no commit does, leaves the rows the file held before.
+ */
+export const pruneRecordedTests = (context: PruneContext): PruneResult => {
+  const {auditFolder, effects, root, runFolder} = context;
+  const file = recordedFile(runFolder);
+  const diff = effects.run('git', ['-C', root, 'diff', '--quiet', 'HEAD']);
+
+  if (diff.exitCode !== 0) {
+    appendEvent(effects, auditFolder, {kind: 'worthiness-prune-skipped'});
+
+    return {text: effects.readFile(file), unread: undefined};
+  }
+
+  const held = effects.readFile(file);
+  const {exitCode, stdout} = runWorthinessStep(context, 'prune', [
+    '--root',
+    root,
+    '--run-folder',
+    runFolder,
+  ]);
+  const unread = exitCode === 0 ? unreadFiles(stdout) : undefined;
+
+  if (unread !== undefined) return {text: effects.readFile(file), unread};
+
+  appendEvent(effects, auditFolder, {
+    exitCode,
+    kind: 'worthiness-prune-failed',
+  });
+
+  if (held === undefined) return {text: effects.readFile(file), unread};
+
+  try {
+    if (effects.readFile(file) !== held) effects.writeFile(file, held);
+  } catch (error: unknown) {
+    appendEvent(effects, auditFolder, {
+      detail: String(error),
+      kind: 'worthiness-restore-failed',
+    });
+  }
+
+  return {text: held, unread};
+};
 
 type RouteElement = {
   artifact: null | string;

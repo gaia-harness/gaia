@@ -150,7 +150,9 @@ const DRIVER_PROSE_QUOTE = new RegExp(
 // A double quote opens a quoted span only when no letter or digit precedes it
 // and text follows it, and closes one only the other way round, or between two
 // spaces. So an inch mark (`5"`), a bare mark or a bracketed one (`("). `) opens
-// none. A span of a few punctuation marks or spaces (`". "`) needs no text.
+// none. A span of a few punctuation marks or spaces (`". "`) needs no text. A
+// quote after a digit may be an inch mark, so it closes no span that crosses a
+// sentence end.
 const QUOTED_SPAN =
   /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 
@@ -164,9 +166,10 @@ const leadOf = (problem: string): string =>
       problem
         .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
         .replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', '_'))
-        .replaceAll(
-          QUOTED_SPAN,
-          (_span, quoted: string) => `"${'_'.repeat(quoted.length)}"`
+        .replaceAll(QUOTED_SPAN, (span, quoted: string) =>
+          /\p{N}$/u.test(quoted) && /[.!?]\s/.test(quoted) ?
+            span
+          : `"${'_'.repeat(quoted.length)}"`
         )
     ).length
   );

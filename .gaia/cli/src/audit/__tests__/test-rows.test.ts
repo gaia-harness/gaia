@@ -30,11 +30,23 @@ const codeTest = (fields: Partial<CodeTest> = {}): CodeTest => ({
   ...fields,
 });
 
+// What the fake prune prints for a file whose signals it cannot read.
+const unreadReport = (text: string): string => {
+  const unread = text
+    .split('\n')
+    .filter((line) => line.startsWith('{"file"'))
+    .map((line) => (JSON.parse(line) as CodeTest).file);
+
+  return `${JSON.stringify({unread})}\n`;
+};
+
 type World = {
   /** What the working tree holds; undefined when its signals cannot be read. */
   code: CodeTest[] | undefined;
   effects: FakeEffects;
   isPruneFailing: boolean;
+  /** The prune step predates its report line, and drops what it cannot read. */
+  isPruneOld: boolean;
   /** The tree holds an edit no commit does. */
   isTreeDirty: boolean;
   /** What the route step answers, per call. */
@@ -66,6 +78,40 @@ const gitAnswer = (
   if (args.includes('diff')) return isTreeDirty ? fail('', 1) : ok();
 
   return args.at(-1) === 'HEAD' ? ok(`${HEAD}\n`) : undefined;
+};
+
+const fakePrune = (
+  {code, effects, isPruneFailing, isPruneOld}: World,
+  text: string | undefined
+): ReturnType<typeof ok> => {
+  // A failed prune is one cut short mid-write, as a full disk leaves it.
+  if (isPruneFailing || isPruneOld) {
+    if (text !== undefined) effects.files.set(RECORDED, '');
+
+    return isPruneFailing ? fail('cannot prune', 3) : ok();
+  }
+
+  if (text === undefined) return ok('{"unread":[]}\n');
+
+  if (code === undefined) return ok(unreadReport(text));
+
+  const kept = text
+    .split('\n')
+    .filter((line) => line !== '')
+    .flatMap((line) => {
+      if (!line.startsWith('{"file"')) return [line];
+
+      const row = JSON.parse(line) as CodeTest;
+      const current = code.find((entry) => isSameTest(entry, row));
+
+      return current === undefined ?
+          []
+        : [JSON.stringify({...row, line: current.line})];
+    });
+
+  effects.files.set(RECORDED, kept.map((line) => `${line}\n`).join(''));
+
+  return ok('{"unread":[]}\n');
 };
 
 // The step script's own prune and settle are covered by worthiness-step.bats.
@@ -119,34 +165,11 @@ const world = (): World => {
           );
         }
 
-        if (call.args[1] !== 'prune') return ok();
-
-        if (state.isPruneFailing) return fail('cannot prune', 3);
-
-        const {code, effects} = state;
-
-        if (text === undefined || code === undefined) return ok();
-
-        const kept = text
-          .split('\n')
-          .filter((line) => line !== '')
-          .flatMap((line) => {
-            if (!line.startsWith('{"file"')) return [line];
-
-            const row = JSON.parse(line) as CodeTest;
-            const current = code.find((entry) => isSameTest(entry, row));
-
-            return current === undefined ?
-                []
-              : [JSON.stringify({...row, line: current.line})];
-          });
-
-        effects.files.set(RECORDED, kept.map((line) => `${line}\n`).join(''));
-
-        return ok();
+        return call.args[1] === 'prune' ? fakePrune(state, text) : ok();
       },
     }),
     isPruneFailing: false,
+    isPruneOld: false,
     isTreeDirty: false,
     routes: [],
   };
@@ -276,6 +299,21 @@ describe('a recorded test keeps its row on the next run', () => {
       worthinessPass,
     ],
     [
+      'a prune step that predates its report line',
+      (state) => {
+        state.isPruneOld = true;
+      },
+      worthinessPass,
+    ],
+    [
+      'a setup step that throws before the flow',
+      ({effects}) => {
+        effects.files.set('/machinery/.claude/settings.json', 'not json');
+        effects.files.delete(RECORDED);
+      },
+      worthinessPass,
+    ],
+    [
       'a missing recorded file',
       ({effects}) => {
         effects.files.delete(RECORDED);
@@ -365,7 +403,7 @@ test('a run whose recorded file cannot be written still publishes, its rows list
 
 test.each([
   ['before the prune', 1],
-  ['after it', 2],
+  ['after it', 3],
 ])(
   'a recorded file that cannot be read %s loses no row',
   async (_case, failingRead) => {
@@ -525,6 +563,38 @@ test('a row recorded in another run folder is not listed', async () => {
   expect(await audit(state, worthinessPass)).toEqual([]);
 });
 
+test('a row an earlier pull request on the branch recorded is not listed', async () => {
+  const state = await recordedOnce();
+
+  // The first run claimed the row for its pull request.
+  const recorded = state.effects.files.get(RECORDED) ?? '';
+
+  expect(recorded).toContain('"pr":12');
+
+  state.effects.files.set(RECORDED, recorded.replace('"pr":12', '"pr":11'));
+  state.effects.files.delete(`${RECORDS}/record-${OTHER_HEAD}.json`);
+
+  expect(await audit(state, parkEarly)).toEqual([]);
+});
+
+const deltaPass: AuditFlow = async (session) => {
+  session.state.tier = deltaFromFirst;
+  await worthinessPass(session);
+};
+
+test('to the new verdict when the prune cannot read a rewritten test’s file', async () => {
+  const state = await recordedOnce();
+  const rewritten = codeTest({signal: 's2'});
+
+  state.code = undefined;
+  state.routes = [[route(rewritten, 'delete', 'redundant')]];
+
+  const rows = ['worthiness/delete a.test.ts:5 does a thing: redundant'];
+
+  expect(placed(await audit(state, deltaPass))).toEqual(rows);
+  expect(placed(await audit(state, parkEarly))).toEqual(rows);
+});
+
 test('a test deferred after the last run gets its row, whatever the next run reaches', async () => {
   for (const flow of [worthinessPass, parkEarly]) {
     const state = world();
@@ -557,6 +627,38 @@ describe('a row an older record lists without naming its test', () => {
 
     return state;
   };
+
+  test('is replaced one for one, so a same-named test with no recorded row stays', async () => {
+    const state = world();
+    const second = {...unnamed, line: 9, summary: 'does a thing: trivial'};
+
+    await audit(state, async (session) => {
+      session.state.leftovers.push(unnamed, second);
+    });
+    state.effects.files.set(
+      RECORDED,
+      `${recordedLine(codeTest(), 'redundant')}\n`
+    );
+
+    expect(placed(await audit(state, parkEarly))).toEqual([
+      'worthiness/delete a.test.ts:5 does a thing: redundant',
+      'worthiness/delete a.test.ts:9 does a thing: trivial',
+    ]);
+  });
+
+  test('is not taken for a test whose name only opens its own', async () => {
+    const state = world();
+    const longer = {...unnamed, summary: 'does a thing: empty: redundant'};
+    const shorter = codeTest();
+
+    await audit(state, async (session) => {
+      session.state.leftovers.push(longer);
+    });
+    state.effects.files.set(RECORDED, `${recordedLine(shorter, 'trivial')}\n`);
+    state.routes = [[route(shorter, 'keep', '')]];
+
+    expect(await audit(state, worthinessPass)).toEqual([longer]);
+  });
 
   test('stays when nothing recorded matches it', async () => {
     const state = await olderRecord();
