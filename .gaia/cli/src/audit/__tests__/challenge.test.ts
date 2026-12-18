@@ -311,9 +311,7 @@ describe('challengeFindings', () => {
       })
     );
 
-    expect(text).toContain(
-      '### Open requirement questions\n\n- `src/a.ts:12`: state which approach wins\n'
-    );
+    expect(text).toContain('<br>Unsettled: state which approach wins.\n');
   });
 
   test('never has more than the cap of calls in flight', async () => {

@@ -108,7 +108,12 @@ export const publishVerdict = (
       const result = movedHead(summary, prHead, statusHead);
 
       ({moved} = result);
-      published = {...published, reason: result.reason, verdict: 'parked'};
+      published = {
+        ...published,
+        isHeadMoved: statusHead !== summary.head,
+        reason: result.reason,
+        verdict: 'parked',
+      };
     }
   }
 

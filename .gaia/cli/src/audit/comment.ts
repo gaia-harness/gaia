@@ -78,6 +78,8 @@ export type AuditSummary = {
   isConflictPark?: boolean;
   /** The flow reached its end; see `AuditState`. */
   isEveryStageRun: boolean;
+  /** The pull request's head is not the audited one, so no finding can be accepted. */
+  isHeadMoved?: boolean;
   /** `--loop` was given; names the audit when it stopped before routing. */
   isLoopRequested?: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
@@ -199,7 +201,7 @@ export const renderComment = (
       descriptionSection(summary, carriedFindings(summary))
     : [
         ...blockingQuestionsSection(summary),
-        ...unfixedSections(summary),
+        ...unfixedSections(summary, {isWithSteps: steps.length > 0}),
         ...refutedSection(summary),
       ]),
     ...echoedAcceptSection(summary),
@@ -296,7 +298,13 @@ export const scrubForGitHubChecked = (
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
 
-  const scan = scanMachineLocal({effects, machineryRoot, root}, scrubbed);
+  // The scan reads a path to the next space, quote or parenthesis, and takes one
+  // with a bracket in it for a placeholder, so the markup a row puts right after
+  // its title is set apart for the scan alone.
+  const scan = scanMachineLocal(
+    {effects, machineryRoot, root},
+    scrubbed.replaceAll(/\]\(|<br>/g, ' $&')
+  );
   const matches = scan.stdout
     .split('\n')
     .map((line) => /^line \d+: (.+)$/.exec(line)?.[1])

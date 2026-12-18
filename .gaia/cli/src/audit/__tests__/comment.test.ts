@@ -238,7 +238,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'The brief could not be written. It found no problem that blocks the merge.'
+      'The brief could not be written. The session that ran the audit offers to run it again.'
     );
     expect(text).toContain('audit=specialist verdict=parked head=');
   });
@@ -256,7 +256,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      '## 🔴 GAIA Audit: Parked\n\nA confirmed Major was left open: first-review#3. It found no problem that blocks the merge.'
+      '## 🔴 GAIA Audit: Parked\n\nA confirmed Major was left open: first-review#3. The session that ran the audit'
     );
   });
 
@@ -266,7 +266,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'The retry path is not covered. It found no problem'
+      'The retry path is not covered. The session that ran'
     );
   });
 
@@ -279,7 +279,7 @@ describe('renderComment', () => {
   ])('the opening line ends the reason %j once', (reason, shown) => {
     const text = renderComment(summary({reason, verdict: 'parked'}));
 
-    expect(text).toContain(`\n\n${shown} It found no problem`);
+    expect(text).toContain(`\n\n${shown} The session that ran`);
   });
 
   test('a diverted security finding the run did not fix is counted as not fixed', () => {

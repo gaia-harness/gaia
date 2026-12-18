@@ -4,6 +4,7 @@
  * use, and the closing cost line.
  */
 import {severityOf} from '../residue/left-row.js';
+import {unfixedOutcomes} from './comment-attention.js';
 import {
   asSentenceEnd,
   capitalized,
@@ -15,8 +16,9 @@ import {
   totalCost,
 } from './comment-format.js';
 import type {AuditSummary} from './comment.js';
+import {isStandingSecurity} from './security-record.js';
 import type {Finding} from './state.js';
-import {severities} from './state.js';
+import {isCriticalOrMajor, severities} from './state.js';
 
 const VERDICT_DOTS = {
   clean: '🟢',
@@ -122,6 +124,43 @@ const blockingSentence = (blocking: readonly Finding[]): string => {
   return `${blocking.length} ${noun} the merge: ${listAnd(parts)}.`;
 };
 
+// The reason the run stopped, as a sentence.
+const reasonSentence = ({reason}: AuditSummary): string =>
+  capitalized(asSentenceEnd(defuseMarkup(reason.replaceAll(/\s+/g, ' '))));
+
+// Whether the comment may say nothing it found blocks the merge: the review
+// ran, and no Critical, Major or security finding is left, a residual included.
+const isNothingSeriousLeft = (
+  {findings, reviewedHead}: AuditSummary,
+  {hasSecurityLeft, severities: rowSeverities}: ResidualCounts
+): boolean =>
+  reviewedHead !== undefined &&
+  !hasSecurityLeft &&
+  rowSeverities.every((severity) => severityOf(severity) === 'Minor') &&
+  !findings.some(
+    (finding) =>
+      isStandingSecurity(finding) ||
+      finding.discardedTestTargets !== undefined ||
+      (isCriticalOrMajor(finding) && unfixedOutcomes.has(finding.outcome))
+  );
+
+// The two parks whose reason says what the rows of blocking findings cannot:
+// the head moved, or the judge directed another repair. That repair describes
+// the finding, so a security one's is never shown.
+const isReasonBesideRows = ({
+  isHeadMoved,
+  stoppingFindings,
+}: AuditSummary): boolean => {
+  const directed = stoppingFindings.filter(
+    ({isJudgeDirected}) => isJudgeDirected === true
+  );
+
+  return (
+    directed.every(({isSecurity}) => !isSecurity) &&
+    (isHeadMoved === true || directed.length > 0)
+  );
+};
+
 /**
  * The sentence under the heading. A person in the session that ran a parked
  * audit is told the session asks; an unattended run's comment carries the
@@ -132,7 +171,10 @@ export const openingSentence = (
   counts: ResidualCounts
 ): string => {
   if (summary.verdict === 'interrupted') {
-    return 'The audit was interrupted before it finished, so there is no verdict.';
+    return [
+      'The audit was interrupted before it finished, so there is no verdict.',
+      ...(summary.reason.trim() === '' ? [] : [reasonSentence(summary)]),
+    ].join(' ');
   }
 
   const fixed = fixedCount(summary);
@@ -148,10 +190,10 @@ export const openingSentence = (
 
   if (blocking.length === 0) {
     return [
-      capitalized(
-        asSentenceEnd(defuseMarkup(summary.reason.replaceAll(/\s+/g, ' ')))
-      ),
-      'It found no problem that blocks the merge.',
+      reasonSentence(summary),
+      ...(isNothingSeriousLeft(summary, counts) ?
+        ['It found no problem that blocks the merge.']
+      : []),
       ...(isAttended ?
         ['The session that ran the audit offers to run it again.']
       : []),
@@ -165,6 +207,7 @@ export const openingSentence = (
     fixed === 0 ?
       `The audit could not fix ${blocking.length === 1 ? 'it' : 'them'}.`
     : `The audit fixed ${plural(fixed, 'problem')} and could not fix ${could}.`,
+    ...(isReasonBesideRows(summary) ? [reasonSentence(summary)] : []),
     ...(isAttended ?
       ['The session that ran the audit asks what to do next.']
     : []),

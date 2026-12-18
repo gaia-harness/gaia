@@ -1,0 +1,211 @@
+/** When the sentence under the heading gives the reason a run stopped, and what it then says about the findings. */
+import {describe, expect, test} from 'vitest';
+import type {AuditSummary} from '../comment.js';
+import {renderComment} from '../comment.js';
+import {redirectFinding} from '../direction-check.js';
+import {publishVerdict} from '../publish.js';
+import type {Finding} from '../state.js';
+import {finding, summary} from './comment-fixtures.js';
+import {fakeEffects, ok} from './fake-effects.js';
+import {contextFor, FOLDER, isGh} from './publish-world.js';
+
+const NO_PROBLEM = 'It found no problem that blocks the merge.';
+
+const RERUN_OFFER = 'The session that ran the audit offers to run it again.';
+
+const ASKS = 'The session that ran the audit asks what to do next.';
+
+const parked = (overrides: Partial<AuditSummary> = {}): AuditSummary =>
+  summary({
+    reason: 'CI did not finish',
+    reviewedHead: 'c'.repeat(40),
+    verdict: 'parked',
+    ...overrides,
+  });
+
+// The sentence under the heading, the comment's third block.
+const opening = (text: string): string => text.split('\n', 4)[3] ?? '';
+
+describe('a park with no finding to accept', () => {
+  test('says nothing blocks the merge when the review ran and nothing serious stands', () => {
+    expect(
+      opening(
+        renderComment(
+          parked({
+            findings: [
+              finding({outcome: 'recorded', severity: 'Minor'}),
+              finding({id: 'F2'}),
+              finding({id: 'F3', outcome: 'refuted'}),
+            ],
+          })
+        )
+      )
+    ).toBe(`CI did not finish. ${NO_PROBLEM} ${RERUN_OFFER}`);
+  });
+
+  test.each<[string, Partial<AuditSummary>]>([
+    ['no review ran', {reviewedHead: undefined}],
+    [
+      'a Critical still stands',
+      {findings: [finding({outcome: 'open', severity: 'Critical'})]},
+    ],
+    ['a Major still stands', {findings: [finding({outcome: 'open'})]}],
+    [
+      'a Minor security finding still stands',
+      {
+        findings: [
+          finding({isSecurity: true, outcome: 'recorded', severity: 'Minor'}),
+        ],
+      },
+    ],
+    [
+      'a fixed finding lost its security test',
+      {findings: [finding({discardedTestTargets: ['F1'], isSecurity: true})]},
+    ],
+    [
+      'a Major is left as a residual',
+      {
+        leftovers: [
+          {
+            class: 'audit-recorded',
+            line: 3,
+            path: 'src/b.ts',
+            severity: 'Major',
+            summary: 'It breaks.',
+            tag: 'Out of scope: needs its own issue',
+          },
+        ],
+      },
+    ],
+  ])('leaves that sentence out when %s', (_case, overrides) => {
+    expect(opening(renderComment(parked(overrides)))).toBe(
+      `CI did not finish. ${RERUN_OFFER}`
+    );
+  });
+});
+
+const blocking = finding({id: 'B1', outcome: 'open'});
+
+const COULD_NOT_FIX =
+  '1 Major problem blocks the merge. The audit could not fix it.';
+
+const redirected = (overrides: Partial<Finding> = {}): Finding => {
+  const target = finding({id: 'B1', outcome: 'open', ...overrides});
+
+  redirectFinding(target, 'trim only on save');
+
+  return target;
+};
+
+// Publishes a park on `blocking` while GitHub reports `prHead`.
+const commentAt = (
+  prHead: string,
+  overrides: Partial<AuditSummary> = {}
+): string => {
+  const effects = fakeEffects({
+    onRun: (call) => {
+      if (isGh(call, 'repo', 'view'))
+        return ok('o/r\thttps://github.com/o/r\n');
+
+      return ok(isGh(call, 'pr', 'view') ? `${prHead}\n` : '');
+    },
+  });
+
+  publishVerdict(
+    contextFor(effects),
+    parked({
+      findings: [blocking],
+      head: 'a'.repeat(40),
+      reason: 'a confirmed Major was left open: B1',
+      stoppingFindings: [blocking],
+      ...overrides,
+    })
+  );
+
+  return effects.files.get(`${FOLDER}/pr-comment.md`) ?? '';
+};
+
+describe('a park on findings', () => {
+  test('gives no reason when the rows say it all', () => {
+    expect(
+      opening(
+        renderComment(
+          parked({
+            findings: [blocking],
+            reason: 'a confirmed Major was left open: B1',
+            stoppingFindings: [blocking],
+          })
+        )
+      )
+    ).toBe(`${COULD_NOT_FIX} ${ASKS}`);
+  });
+
+  test('gives the reason when the judge directed a different repair', () => {
+    const target = redirected();
+
+    expect(
+      opening(
+        renderComment(
+          parked({
+            findings: [target],
+            reason: 'the judge redirected B1: trim only on save',
+            stoppingFindings: [target],
+          })
+        )
+      )
+    ).toBe(
+      `${COULD_NOT_FIX} The judge redirected B1: trim only on save. ${ASKS}`
+    );
+  });
+
+  test('keeps the repair out when the redirected finding is a security one', () => {
+    const target = redirected({isSecurity: true});
+
+    expect(
+      renderComment(
+        parked({
+          findings: [target],
+          reason: 'the judge redirected B1: trim only on save',
+          stoppingFindings: [target],
+        })
+      )
+    ).not.toContain('trim only on save');
+  });
+
+  test('gives the reason when the pull request head moved, so nothing can be accepted', () => {
+    expect(opening(commentAt('c'.repeat(40)))).toBe(
+      `${COULD_NOT_FIX} A confirmed Major was left open: B1; the PR head ccccccccc is not the audited head, so no stopping finding is listed to accept: run the audit again once the PR head is the audited head. ${ASKS}`
+    );
+  });
+
+  test('stays as it is when the head did not move or could not be read', () => {
+    expect(opening(commentAt('a'.repeat(40)))).toBe(`${COULD_NOT_FIX} ${ASKS}`);
+    expect(opening(commentAt(''))).toBe(`${COULD_NOT_FIX} ${ASKS}`);
+  });
+
+  test('numbers no finding when the head moved, since no accept line takes one', () => {
+    const second = finding({id: 'B2', line: 9, outcome: 'open'});
+    const both = {
+      findings: [blocking, second],
+      isUnattended: true,
+      stoppingFindings: [blocking, second],
+    };
+
+    expect(commentAt('a'.repeat(40), both)).toContain('Finding 2');
+    expect(commentAt('c'.repeat(40), both)).not.toContain('Finding 2');
+  });
+});
+
+describe('an interrupted run', () => {
+  const NO_VERDICT =
+    'The audit was interrupted before it finished, so there is no verdict.';
+
+  test.each([
+    ['the distiller hit a rate limit', ' The distiller hit a rate limit.'],
+    ['', ''],
+  ])('adds the reason %j after the fixed sentence', (reason, shown) => {
+    expect(
+      opening(renderComment(summary({reason, verdict: 'interrupted'})))
+    ).toBe(`${NO_VERDICT}${shown}`);
+  });
+});

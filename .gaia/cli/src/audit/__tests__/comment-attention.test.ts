@@ -20,24 +20,23 @@ describe('a park that stopped on a requirement conflict', () => {
     );
 
     expect(text).toContain('### Open requirement questions');
+    expect(text.match(/Unsettled: which wins\./g)).toHaveLength(1);
     expect(text).not.toContain('unfixed');
-    expect(text).not.toContain('Unsettled:');
   });
 
   test('says no question was stated, naming the finding, when the challenger gave none', () => {
     const text = renderComment(
       summary({
         findings: [
-          {...conflict, question: undefined, summary: 'Leaks a token. More.'},
+          {...conflict, question: undefined, summary: 'Leaks a token.'},
         ],
         verdict: 'parked',
       })
     );
 
     expect(text).toContain(
-      '- `src/a.ts:4`: no question stated (Leaks a token.)\n'
+      '### Open requirement questions\n\n- 🔴 **Major** · Leaks a token.<br>Unsettled: the challenger found a requirement conflict and stated no question.\n'
     );
-    expect(text).not.toContain('More.');
   });
 });
 
@@ -126,7 +125,7 @@ describe('a failed distillation', () => {
     );
 
     expect(text).toContain(
-      'The distiller returned no requirement list twice. It found no problem that blocks the merge.'
+      'The distiller returned no requirement list twice. The session that ran the audit'
     );
     expect(text).not.toContain('stopped before reading its sources');
   });
@@ -169,6 +168,35 @@ describe('model-written summaries in the park block', () => {
     expect(row).not.toContain('<!--');
   });
 });
+
+// One of each kind of row a park can stop on.
+const numberedPark = (isUnattended: boolean) => {
+  const stoppingFindings = [
+    finding({id: 'F1', outcome: 'open', summary: 'Stops it.'}),
+    finding({
+      id: 'F2',
+      outcome: 'open',
+      question: 'which wins',
+      summary: 'Conflicting repair.',
+    }),
+    finding({
+      file: 'src/secret.ts',
+      id: 'F3',
+      isSecurity: true,
+      outcome: 'open',
+      severity: 'Critical',
+      summary: 'Leaks a token.',
+    }),
+  ];
+
+  return summary({
+    findings: stoppingFindings,
+    isUnattended,
+    reason: 'a confirmed Major was left open',
+    stoppingFindings,
+    verdict: 'parked',
+  });
+};
 
 describe('the refuted and unfixed lists', () => {
   test('a refuted or disputed finding shows its first sentence and who or what refuted it, why', () => {
@@ -297,11 +325,12 @@ describe('the refuted and unfixed lists', () => {
     expect(text).toContain('**Impact:** "strict" no longer applies.');
   });
 
-  test('a park lists the question a stopping finding raised, the question alone', () => {
+  test('a park lists the question a stopping finding raised, beside what the finding is', () => {
     const stopping = finding({
+      failureScenario: 'One repair undoes the other.',
       outcome: 'open',
       question: 'state which approach wins',
-      summary: 'conflicting repair',
+      summary: 'Conflicting repair.',
     });
     const text = renderComment(
       summary({
@@ -314,10 +343,40 @@ describe('the refuted and unfixed lists', () => {
     );
 
     expect(text).toContain(
-      '### Open requirement questions\n\n- `src/a.ts:4`: state which approach wins\n'
+      [
+        '### Open requirement questions',
+        '',
+        '- 🔴 **Major** · Conflicting repair.<br>Unsettled: state which approach wins.',
+        '',
+        '  **Impact:** One repair undoes the other.',
+      ].join('\n')
     );
-    expect(text).not.toContain('conflicting repair');
     expect(text).not.toContain('unfixed');
+    expect(text).not.toContain('Blocking the merge');
+  });
+
+  test('an unattended park that shows the steps numbers every finding an accept line names', () => {
+    const text = renderComment(numberedPark(true), ['steps']);
+
+    expect(text).toContain('Stops it.<br>Finding 2');
+    expect(text).toContain(
+      'Conflicting repair.<br>Finding 3 · Unsettled: which wins.'
+    );
+    expect(text).toContain(
+      '- 🚨 **Critical** · A security finding (details kept on your machine)<br>Finding 1\n'
+    );
+    expect(text).not.toContain('Leaks a token');
+    expect(text).not.toContain('src/secret.ts');
+  });
+
+  test('a security finding gets no row when the steps are elsewhere or the session asks', () => {
+    for (const text of [
+      renderComment(numberedPark(true)),
+      renderComment(numberedPark(false)),
+    ]) {
+      expect(text).not.toContain('Finding 1');
+      expect(text).not.toContain('details kept');
+    }
   });
 
   test('an unfixed row with no stated question takes the same unsettled tail as its residual row', () => {
@@ -357,26 +416,6 @@ describe('the refuted and unfixed lists', () => {
 
     expect(text).toContain(
       'Unsettled: Should it be per-user? The brief says shared.'
-    );
-  });
-
-  test('a blocking conflict with no question shows what it is about', () => {
-    const stopping = finding({
-      challenger: 'requirement-conflict',
-      outcome: 'open',
-      summary: 'Leaks a token.',
-    });
-    const text = renderComment(
-      summary({
-        findings: [stopping],
-        reason: 'conflict',
-        stoppingFindings: [stopping],
-        verdict: 'parked',
-      })
-    );
-
-    expect(text).toContain(
-      '- `src/a.ts:4`: no question stated (Leaks a token.)\n'
     );
   });
 

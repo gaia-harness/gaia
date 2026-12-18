@@ -135,10 +135,25 @@ const splitFix = (
 export const severityOf = (severity: string | undefined): Severity =>
   severity === 'Critical' || severity === 'Major' ? severity : 'Minor';
 
+// A code span: a run of backticks, closed by the next run of the same length.
+const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
+
 // Link text ends at the first unescaped `]`, so brackets and the escape
-// character itself are escaped.
+// character itself are escaped. A code span shows a backslash and hides its own
+// brackets, so it stays as written; a backtick that opens no span is escaped,
+// or a later one on the line would close it across the link.
 const linkText = (text: string): string =>
-  text.replaceAll(/([[\\\]])/g, String.raw`\$1`);
+  text.replaceAll(
+    new RegExp(String.raw`${CODE_SPAN}|[[\\\]\x60]`, 'g'),
+    (part, fence?: string) => (fence === undefined ? `\\${part}` : part)
+  );
+
+// What `linkText` writes: a code span, or an escaped character. The last
+// alternative is the `](` that ends the text.
+const LINK_TEXT_PART = new RegExp(
+  String.raw`${CODE_SPAN}|\\([[\\\]\x60])|\]\(`,
+  'g'
+);
 
 // Each path segment percent-encoded, parentheses too, since a bare `)` would
 // end the link's destination.
@@ -169,6 +184,13 @@ const lineLink = (
   ) ?
     undefined
   : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(file)}${MARKDOWN_FILE.test(file) ? '?plain=1' : ''}#L${line}`;
+
+/** The dot and bold severity word every row opens with. */
+export const rowSeverity = (severity: string | undefined): string => {
+  const word = severityOf(severity);
+
+  return `${SEVERITY_DOTS[word]} **${word}**`;
+};
 
 const hasLine = (row: LeftRow): boolean =>
   row.file !== '' && row.file !== '-' && (row.lines[0] ?? 0) > 0;
@@ -216,7 +238,7 @@ export const leftRowLines = (row: LeftRow, links?: RowLinks): string[] => {
   const shownTitle =
     link === undefined ? title : `[${linkText(title)}](${link})`;
   const labelLine = labels.length === 0 ? '' : `<br>${labels.join(' · ')}`;
-  const head = `- ${SEVERITY_DOTS[severity]} **${severity}** · ${shownTitle}${labelLine}${key}`;
+  const head = `- ${rowSeverity(severity)} · ${shownTitle}${labelLine}${key}`;
 
   return severity === 'Minor' ?
       [
@@ -264,16 +286,25 @@ const withoutLocation = (field: string): string => {
 };
 
 // The title and what follows it. A linked title's text ends at the first `](`
-// whose `]` no backslash escapes; its destination holds no space or `)`.
+// outside a code span whose `]` no backslash escapes; its destination holds no
+// space or `)`.
 const lookTitle = (rest: string): {after: string; title: string} => {
-  const close = rest.startsWith('[') ? /(?<!\\)\]\(/.exec(rest) : null;
+  const close =
+    rest.startsWith('[') ?
+      [...rest.matchAll(LINK_TEXT_PART)].find(([part]) => part === '](')
+    : undefined;
 
-  if (close !== null) {
+  if (close !== undefined) {
     const end = rest.indexOf(')', close.index);
 
     return {
       after: end === -1 ? '' : rest.slice(end + 1),
-      title: rest.slice(1, close.index).replaceAll(/\\([[\\\]])/g, '$1'),
+      title: rest
+        .slice(1, close.index)
+        .replaceAll(
+          LINK_TEXT_PART,
+          (part, _fence?: string, escaped?: string) => escaped ?? part
+        ),
     };
   }
 
@@ -313,9 +344,14 @@ export const lookRowFailureMode = (flat: string): string | undefined => {
     const index = parts.indexOf(label);
     const value = index === -1 ? undefined : parts[index + 1];
 
-    return value === undefined ?
-        []
-      : [asSentenceEnd(`${label}: ${withoutLocation(value)}`)];
+    if (value === undefined) return [];
+
+    // Only the last field is followed by the location: an earlier one that ends
+    // in a code span ends in its own.
+    const text =
+      index + 2 === parts.length ? withoutLocation(value) : value.trim();
+
+    return [asSentenceEnd(`${label}: ${text}`)];
   });
 
   return [

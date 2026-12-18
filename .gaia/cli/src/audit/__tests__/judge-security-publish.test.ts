@@ -360,10 +360,9 @@ describe('a diverted security finding', () => {
     expect(status).toBeDefined();
     expect(parkDetail === undefined).toBe(verdict === 'clean');
 
-    // An offered finding's entry shows only its severity.
-    expect(comment?.includes('a security finding (details kept')).toBe(
-      isOffered
-    );
+    // An offered finding shows only as a count of what blocks the merge.
+    expect(comment?.includes('the merge: 1 security finding.')).toBe(isOffered);
+    expect(comment).not.toContain('no problem that blocks the merge');
 
     for (const surface of [comment, status, parkDetail ?? '']) {
       expect(surface).not.toContain(ID);

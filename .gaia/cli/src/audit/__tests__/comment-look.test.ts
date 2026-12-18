@@ -11,9 +11,10 @@ import {REASON_TAGS} from '../reason-tags.js';
 import {finding, summary} from './comment-fixtures.js';
 
 // The approved samples, as rendered on GitHub with the hidden lines left out.
-// Their findings, numbers and links are sample content; only the reason tag of
+// Their findings, numbers and links are sample content; the reason tag of
 // the parked sample's `Also unfixed` row differs from the approved copy, since
-// a standing Minor the audit could not fix is tagged by where it sits.
+// a standing Minor the audit could not fix is tagged by where it sits, and the
+// interrupted sample gives the reason after its approved sentence.
 const sample = (name: string): string =>
   readFileSync(
     path.join(import.meta.dirname, 'fixtures/comment-look', `${name}.md`),
@@ -196,6 +197,7 @@ const CASES: {name: string; render: () => string}[] = [
         look({
           ...cost(1.9, 2042),
           reason: 'CI did not finish, so the audit could not finish',
+          reviewedHead: HEAD,
           verdict: 'parked',
         })
       ),
@@ -203,7 +205,13 @@ const CASES: {name: string; render: () => string}[] = [
   {
     name: '7-interrupted',
     render: () =>
-      renderComment(look({...cost(0.84, 125), verdict: 'interrupted'})),
+      renderComment(
+        look({
+          ...cost(0.84, 125),
+          reason: 'the distiller hit a rate limit',
+          verdict: 'interrupted',
+        })
+      ),
   },
   {
     name: '8-clean-issue-not-used',

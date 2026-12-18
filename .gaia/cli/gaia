@@ -33068,6 +33068,7 @@ var badDirection = (context, finding, { answer, barred, requirement_id: requirem
 var redirectFinding = (finding, approach) => {
   finding.direction = approach;
   finding.isDirectionUnchecked = true;
+  finding.isJudgeDirected = true;
   delete finding.isConflictDirection;
 };
 var settledConflict = (finding) => finding.isJudgeRedirected === true ? finding.challengerText : void 0;
@@ -36510,12 +36511,24 @@ var splitFix = (summary) => {
   };
 };
 var severityOf = (severity) => severity === "Critical" || severity === "Major" ? severity : "Minor";
-var linkText = (text) => text.replaceAll(/([[\\\]])/g, String.raw`\$1`);
+var CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
+var linkText = (text) => text.replaceAll(
+  new RegExp(String.raw`${CODE_SPAN}|[[\\\]\x60]`, "g"),
+  (part2, fence2) => fence2 === void 0 ? `\\${part2}` : part2
+);
+var LINK_TEXT_PART = new RegExp(
+  String.raw`${CODE_SPAN}|\\([[\\\]\x60])|\]\(`,
+  "g"
+);
 var encodedPath = (file2) => file2.split("/").map(
   (segment) => encodeURIComponent(segment).replaceAll("(", "%28").replaceAll(")", "%29")
 ).join("/");
 var MARKDOWN_FILE = /\.(?:markdown|md|mdx)$/i;
 var lineLink = (links, file2, line) => links === void 0 || file2 === "" || file2 === "-" || line === void 0 || line < 1 ? void 0 : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(file2)}${MARKDOWN_FILE.test(file2) ? "?plain=1" : ""}#L${line}`;
+var rowSeverity = (severity) => {
+  const word = severityOf(severity);
+  return `${SEVERITY_DOTS[word]} **${word}**`;
+};
 var hasLine = (row) => row.file !== "" && row.file !== "-" && (row.lines[0] ?? 0) > 0;
 var leftRowLines = (row, links) => {
   const { fix, problem } = splitFix(row.summary);
@@ -36543,7 +36556,7 @@ var leftRowLines = (row, links) => {
   ];
   const shownTitle = link === void 0 ? title : `[${linkText(title)}](${link})`;
   const labelLine = labels.length === 0 ? "" : `<br>${labels.join(" \xB7 ")}`;
-  const head = `- ${SEVERITY_DOTS[severity]} **${severity}** \xB7 ${shownTitle}${labelLine}${key}`;
+  const head = `- ${rowSeverity(severity)} \xB7 ${shownTitle}${labelLine}${key}`;
   return severity === "Minor" ? [
     head,
     `  ${ROW_FOLD_OPEN}`,
@@ -36570,12 +36583,15 @@ var withoutLocation2 = (field2) => {
   return open2 === -1 ? text : text.slice(0, open2).trim();
 };
 var lookTitle = (rest) => {
-  const close = rest.startsWith("[") ? /(?<!\\)\]\(/.exec(rest) : null;
-  if (close !== null) {
+  const close = rest.startsWith("[") ? [...rest.matchAll(LINK_TEXT_PART)].find(([part2]) => part2 === "](") : void 0;
+  if (close !== void 0) {
     const end2 = rest.indexOf(")", close.index);
     return {
       after: end2 === -1 ? "" : rest.slice(end2 + 1),
-      title: rest.slice(1, close.index).replaceAll(/\\([[\\\]])/g, "$1")
+      title: rest.slice(1, close.index).replaceAll(
+        LINK_TEXT_PART,
+        (part2, _fence, escaped) => escaped ?? part2
+      )
     };
   }
   const end = [rest.indexOf("<br>"), rest.indexOf("**Impact:**")].filter((index) => index !== -1).reduce((first, index) => Math.min(first, index), rest.length);
@@ -36592,7 +36608,9 @@ var lookRowFailureMode = (flat) => {
   const fields = LOOK_FIELD_LABELS.flatMap((label) => {
     const index = parts.indexOf(label);
     const value = index === -1 ? void 0 : parts[index + 1];
-    return value === void 0 ? [] : [asSentenceEnd(`${label}: ${withoutLocation2(value)}`)];
+    if (value === void 0) return [];
+    const text = index + 2 === parts.length ? withoutLocation2(value) : value.trim();
+    return [asSentenceEnd(`${label}: ${text}`)];
   });
   return [
     asSentenceEnd(title),
@@ -39703,6 +39721,103 @@ var leftoverLabel = (summary, entry) => {
   return findingLabel(summary, raised ?? { file: entry.path, id: "" });
 };
 
+// src/audit/park-comment.ts
+var SECURITY_TEXT = "a security finding (details kept on your machine)";
+var NOT_CHALLENGED_SUFFIX = ` \xB7 ${NOT_CHALLENGED_TEXT}`;
+var fence = (line, indent2 = "") => [
+  `${indent2}\`\`\``,
+  `${indent2}${line}`,
+  `${indent2}\`\`\``
+];
+var quoted = (text) => `> ${text.replaceAll("\n", " ")}`;
+var quoteLines = (findings, reason) => {
+  if (findings.length === 0) return [quoted(reason)];
+  const isNumbered = findings.length > 1;
+  return findings.flatMap((finding, index) => {
+    const label = isNumbered ? `**${finding.number}. ${finding.severity}**` : `**${finding.severity}**`;
+    const separator = index === 0 ? [] : [">"];
+    return finding.isSecurity ? [...separator, `> ${label} \xB7 ${SECURITY_TEXT}`] : [
+      ...separator,
+      `> ${label} \xB7 ${codeSpan(findingLocation(finding))}${finding.isNotChallenged === true ? NOT_CHALLENGED_SUFFIX : ""}`,
+      quoted(finding.summary)
+    ];
+  });
+};
+var HIGHEST_ACCEPT_NUMBER = 99;
+var acceptBullet = (pr, findings, isAcceptUnavailable) => {
+  if (isAcceptUnavailable && findings.length > 0) {
+    return [
+      "- **Accepting is not available:** this pull request changes the files that record an accept, so none counts for it."
+    ];
+  }
+  if (findings.length > HIGHEST_ACCEPT_NUMBER) {
+    return [
+      `- **Accepting is not available:** this park lists ${findings.length} findings and an accept line numbers at most ${HIGHEST_ACCEPT_NUMBER}. Fix some and run the audit again.`
+    ];
+  }
+  if (findings.length === 0) return [];
+  return [
+    "- **Accept it as by design:** in a Claude Code session on this branch, type this line with your reason:",
+    ...findings.flatMap((finding) => [
+      "",
+      ...fence(
+        `audit-accept ${pr} ${finding.number}: <why this is by design>`,
+        "  "
+      )
+    ])
+  ];
+};
+var rerunFlag = (summary) => {
+  if (summary.isLoopRequested === true) return " --loop";
+  return summary.isSpecialistRequested ? " --specialist" : "";
+};
+var parkSteps = (pr, findings, {
+  heading = "### What you can do",
+  isAcceptUnavailable = false,
+  rerunFlag: flag = ""
+}) => [
+  heading,
+  "",
+  "- **Fix it**, push, and run the audit again.",
+  "- **Disagree with it?** Say why in the pull request description. The next audit reads it, though a model still decides whether your reasoning covers this finding.",
+  ...acceptBullet(pr, findings, isAcceptUnavailable),
+  "",
+  "Run the audit again from the checkout that holds this branch:",
+  "",
+  ...fence(
+    `<main checkout>/.gaia/cli/gaia audit run --pr ${pr}${flag} --root "$PWD"`
+  )
+];
+var parkBlock = (pr, findings, {
+  isAcceptUnavailable = false,
+  reason,
+  rerunFlag: flag = ""
+}) => [
+  findings.length === 0 ? "It stopped before it could finish:" : "It found a problem it could not fix and would not wave through:",
+  "",
+  ...quoteLines(findings, reason),
+  "",
+  ...parkSteps(pr, findings, {
+    heading: "**What you can do**",
+    isAcceptUnavailable,
+    rerunFlag: flag
+  })
+];
+var renderParkComment = ({ pr, time: time3 }, {
+  findings,
+  head,
+  isAcceptUnavailable,
+  reason,
+  rerunFlag: flag
+}) => `${[
+  "**The audit stopped on this pull request and needs you.**",
+  "",
+  ...parkBlock(pr, findings, { isAcceptUnavailable, reason, rerunFlag: flag }),
+  "",
+  `The rest of what needs you is in the audit summary comment. Updated ${time3.toISOString().slice(0, 16).replace("T", " ")} UTC, commit ${head.slice(0, 7)}.`
+].join("\n")}
+`;
+
 // src/audit/comment-attention.ts
 var findingRow = (summary, finding, extra = {}) => {
   const label = findingLabel(summary, finding);
@@ -39731,6 +39846,16 @@ var isListedResidual = (summary, finding) => summary.leftovers.some(
   (leftover) => leftover.class === `audit-${finding.outcome}` && `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary
 );
 var isBlocking = (finding, stopping) => stopping.has(finding.id) || finding.challenger === "requirement-conflict" && finding.outcome === "open" && isCriticalOrMajor(finding);
+var acceptNumbers = (summary) => summary.isUnattended && summary.isHeadMoved !== true && summary.stoppingFindings.length > 1 ? new Map(
+  numberStopping(summary.stoppingFindings).map(({ id, number: number4 }) => [
+    id,
+    number4
+  ])
+) : /* @__PURE__ */ new Map();
+var numberField = (numbers, { id }) => {
+  const number4 = numbers.get(id);
+  return number4 === void 0 ? {} : { number: number4 };
+};
 var hasQuestionRow = (finding, stopping) => !finding.isSecurity && isBlocking(finding, stopping) && (finding.question !== void 0 || finding.challenger === "requirement-conflict");
 var blockingTag = ({ outcome }) => {
   if (outcome === "scope-exceeded") {
@@ -39738,29 +39863,29 @@ var blockingTag = ({ outcome }) => {
   }
   return outcome === "protected" ? "The fix is in a file the audit may not change" : void 0;
 };
-var unfixedSections = (summary) => {
-  const stopping = new Map(
-    numberStopping(summary.stoppingFindings).map(({ id, number: number4 }) => [id, number4])
-  );
-  const isNumbered = summary.isUnattended && stopping.size > 1;
+var unfixedSections = (summary, { isWithSteps }) => {
+  const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
+  const numbers = acceptNumbers(summary);
   const unfixed = summary.findings.filter(
-    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !hasQuestionRow(finding, new Set(stopping.keys())) && !isListedResidual(summary, finding)
+    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !hasQuestionRow(finding, stopping) && !isListedResidual(summary, finding)
   );
   const row = (finding) => {
     const question = unsettledQuestion(finding);
     const tag = stopping.has(finding.id) ? blockingTag(finding) : leftStandingTag(finding, ({ isAuthored }) => isAuthored !== false);
-    const number4 = stopping.get(finding.id);
     return findingRow(summary, finding, {
-      ...isNumbered && number4 !== void 0 ? { number: number4 } : {},
+      ...numberField(numbers, finding),
       ...question === void 0 ? {} : { question: listText(question) },
       ...tag === void 0 ? {} : { tag }
     });
   };
+  const securityRows = summary.stoppingFindings.filter(({ id, isSecurity }) => isWithSteps && isSecurity && numbers.has(id)).map(
+    ({ id, severity }) => `- ${rowSeverity(severity)} \xB7 ${capitalized(SECURITY_TEXT)}<br>Finding ${numbers.get(id) ?? ""}`
+  );
   return [
-    ...rowSection(
-      "### Blocking the merge",
-      unfixed.filter(({ id }) => stopping.has(id)).flatMap(row)
-    ),
+    ...rowSection("### Blocking the merge", [
+      ...unfixed.filter(({ id }) => stopping.has(id)).flatMap(row),
+      ...securityRows
+    ]),
     ...rowSection(
       "### Also unfixed",
       unfixed.filter(({ id }) => !stopping.has(id)).flatMap(row)
@@ -39787,7 +39912,6 @@ var descriptionSection = (summary, carried) => {
   return rowSection("### In the pull request description", rows);
 };
 var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question (recorded locally).";
-var questionText = (finding) => listText(finding.question ?? "") || `no question stated (${firstSentence(listText(finding.summary))})`;
 var hasSecurityQuestion = (summary) => {
   const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   return summary.findings.some(
@@ -39797,13 +39921,17 @@ var hasSecurityQuestion = (summary) => {
 var SECURITY_QUESTION_NOTE = "A security finding raised a requirement question (recorded locally).";
 var blockingQuestionsSection = (summary) => {
   const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
-  const items = summary.findings.filter(
-    (finding) => !finding.isSecurity && hasQuestionRow(finding, stopping)
-  ).map(
-    (finding) => `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding)}`
+  const numbers = acceptNumbers(summary);
+  const rows = summary.findings.filter((finding) => hasQuestionRow(finding, stopping)).flatMap(
+    (finding) => findingRow(summary, finding, {
+      ...numberField(numbers, finding),
+      question: listText(unsettledQuestion(finding) ?? "")
+    })
   );
-  if (hasSecurityQuestion(summary)) items.push(SECURITY_QUESTION_LINE);
-  return items.length === 0 ? [] : ["### Open requirement questions", "", ...items, ""];
+  return rowSection("### Open requirement questions", [
+    ...rows,
+    ...hasSecurityQuestion(summary) ? [SECURITY_QUESTION_LINE] : []
+  ]);
 };
 var echoedAcceptSection = (summary) => rowSection(
   "### Settled by an earlier accept",
@@ -40134,9 +40262,25 @@ var blockingSentence = (blocking) => {
   ];
   return `${blocking.length} ${noun} the merge: ${listAnd(parts)}.`;
 };
+var reasonSentence = ({ reason }) => capitalized(asSentenceEnd(defuseMarkup(reason.replaceAll(/\s+/g, " "))));
+var isNothingSeriousLeft = ({ findings, reviewedHead }, { hasSecurityLeft, severities: rowSeverities }) => reviewedHead !== void 0 && !hasSecurityLeft && rowSeverities.every((severity) => severityOf(severity) === "Minor") && !findings.some(
+  (finding) => isStandingSecurity(finding) || finding.discardedTestTargets !== void 0 || isCriticalOrMajor(finding) && unfixedOutcomes.has(finding.outcome)
+);
+var isReasonBesideRows = ({
+  isHeadMoved,
+  stoppingFindings
+}) => {
+  const directed = stoppingFindings.filter(
+    ({ isJudgeDirected }) => isJudgeDirected === true
+  );
+  return directed.every(({ isSecurity }) => !isSecurity) && (isHeadMoved === true || directed.length > 0);
+};
 var openingSentence = (summary, counts) => {
   if (summary.verdict === "interrupted") {
-    return "The audit was interrupted before it finished, so there is no verdict.";
+    return [
+      "The audit was interrupted before it finished, so there is no verdict.",
+      ...summary.reason.trim() === "" ? [] : [reasonSentence(summary)]
+    ].join(" ");
   }
   const fixed = fixedCount(summary);
   if (summary.verdict === "clean") {
@@ -40146,10 +40290,8 @@ var openingSentence = (summary, counts) => {
   const isAttended = !summary.isUnattended;
   if (blocking.length === 0) {
     return [
-      capitalized(
-        asSentenceEnd(defuseMarkup(summary.reason.replaceAll(/\s+/g, " ")))
-      ),
-      "It found no problem that blocks the merge.",
+      reasonSentence(summary),
+      ...isNothingSeriousLeft(summary, counts) ? ["It found no problem that blocks the merge."] : [],
       ...isAttended ? ["The session that ran the audit offers to run it again."] : []
     ].join(" ");
   }
@@ -40157,6 +40299,7 @@ var openingSentence = (summary, counts) => {
   return [
     blockingSentence(blocking),
     fixed === 0 ? `The audit could not fix ${blocking.length === 1 ? "it" : "them"}.` : `The audit fixed ${plural2(fixed, "problem")} and could not fix ${could}.`,
+    ...isReasonBesideRows(summary) ? [reasonSentence(summary)] : [],
     ...isAttended ? ["The session that ran the audit asks what to do next."] : []
   ].join(" ");
 };
@@ -40269,7 +40412,7 @@ var renderComment = (summary, steps = []) => {
     ...lineBlock(emptyBriefLine(summary)),
     ...isClean ? descriptionSection(summary, carriedFindings2(summary)) : [
       ...blockingQuestionsSection(summary),
-      ...unfixedSections(summary),
+      ...unfixedSections(summary, { isWithSteps: steps.length > 0 }),
       ...refutedSection(summary)
     ],
     ...echoedAcceptSection(summary),
@@ -40319,7 +40462,10 @@ var scrubForGitHubChecked = (context, text) => {
   for (const prefix of [root, mainRoot]) {
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
-  const scan = scanMachineLocal({ effects, machineryRoot, root }, scrubbed);
+  const scan = scanMachineLocal(
+    { effects, machineryRoot, root },
+    scrubbed.replaceAll(/\]\(|<br>/g, " $&")
+  );
   const matches = scan.stdout.split("\n").map((line) => /^line \d+: (.+)$/.exec(line)?.[1]).filter((match) => match !== void 0 && match !== "");
   const isAnswered = scan.exitCode === 0 || scan.exitCode === 1 && matches.length > 0;
   if (!isAnswered) {
@@ -40568,103 +40714,6 @@ var movedHeadFields = (moved, statusReasonLimit) => ({
     (reason, taken) => reason.slice(0, statusReasonLimit - taken)
   )
 });
-
-// src/audit/park-comment.ts
-var SECURITY_TEXT = "a security finding (details kept on your machine)";
-var NOT_CHALLENGED_SUFFIX = ` \xB7 ${NOT_CHALLENGED_TEXT}`;
-var fence = (line, indent2 = "") => [
-  `${indent2}\`\`\``,
-  `${indent2}${line}`,
-  `${indent2}\`\`\``
-];
-var quoted = (text) => `> ${text.replaceAll("\n", " ")}`;
-var quoteLines = (findings, reason) => {
-  if (findings.length === 0) return [quoted(reason)];
-  const isNumbered = findings.length > 1;
-  return findings.flatMap((finding, index) => {
-    const label = isNumbered ? `**${finding.number}. ${finding.severity}**` : `**${finding.severity}**`;
-    const separator = index === 0 ? [] : [">"];
-    return finding.isSecurity ? [...separator, `> ${label} \xB7 ${SECURITY_TEXT}`] : [
-      ...separator,
-      `> ${label} \xB7 ${codeSpan(findingLocation(finding))}${finding.isNotChallenged === true ? NOT_CHALLENGED_SUFFIX : ""}`,
-      quoted(finding.summary)
-    ];
-  });
-};
-var HIGHEST_ACCEPT_NUMBER = 99;
-var acceptBullet = (pr, findings, isAcceptUnavailable) => {
-  if (isAcceptUnavailable && findings.length > 0) {
-    return [
-      "- **Accepting is not available:** this pull request changes the files that record an accept, so none counts for it."
-    ];
-  }
-  if (findings.length > HIGHEST_ACCEPT_NUMBER) {
-    return [
-      `- **Accepting is not available:** this park lists ${findings.length} findings and an accept line numbers at most ${HIGHEST_ACCEPT_NUMBER}. Fix some and run the audit again.`
-    ];
-  }
-  if (findings.length === 0) return [];
-  return [
-    "- **Accept it as by design:** in a Claude Code session on this branch, type this line with your reason:",
-    ...findings.flatMap((finding) => [
-      "",
-      ...fence(
-        `audit-accept ${pr} ${finding.number}: <why this is by design>`,
-        "  "
-      )
-    ])
-  ];
-};
-var rerunFlag = (summary) => {
-  if (summary.isLoopRequested === true) return " --loop";
-  return summary.isSpecialistRequested ? " --specialist" : "";
-};
-var parkSteps = (pr, findings, {
-  heading = "### What you can do",
-  isAcceptUnavailable = false,
-  rerunFlag: flag = ""
-}) => [
-  heading,
-  "",
-  "- **Fix it**, push, and run the audit again.",
-  "- **Disagree with it?** Say why in the pull request description. The next audit reads it, though a model still decides whether your reasoning covers this finding.",
-  ...acceptBullet(pr, findings, isAcceptUnavailable),
-  "",
-  "Run the audit again from the checkout that holds this branch:",
-  "",
-  ...fence(
-    `<main checkout>/.gaia/cli/gaia audit run --pr ${pr}${flag} --root "$PWD"`
-  )
-];
-var parkBlock = (pr, findings, {
-  isAcceptUnavailable = false,
-  reason,
-  rerunFlag: flag = ""
-}) => [
-  findings.length === 0 ? "It stopped before it could finish:" : "It found a problem it could not fix and would not wave through:",
-  "",
-  ...quoteLines(findings, reason),
-  "",
-  ...parkSteps(pr, findings, {
-    heading: "**What you can do**",
-    isAcceptUnavailable,
-    rerunFlag: flag
-  })
-];
-var renderParkComment = ({ pr, time: time3 }, {
-  findings,
-  head,
-  isAcceptUnavailable,
-  reason,
-  rerunFlag: flag
-}) => `${[
-  "**The audit stopped on this pull request and needs you.**",
-  "",
-  ...parkBlock(pr, findings, { isAcceptUnavailable, reason, rerunFlag: flag }),
-  "",
-  `The rest of what needs you is in the audit summary comment. Updated ${time3.toISOString().slice(0, 16).replace("T", " ")} UTC, commit ${head.slice(0, 7)}.`
-].join("\n")}
-`;
 
 // src/audit/publish-comments.ts
 import path67 from "node:path";
@@ -40922,7 +40971,12 @@ var publishVerdict = (context, summary) => {
       statusHead = prHead || summary.head;
       const result = movedHead(summary, prHead, statusHead);
       ({ moved } = result);
-      published = { ...published, reason: result.reason, verdict: "parked" };
+      published = {
+        ...published,
+        isHeadMoved: statusHead !== summary.head,
+        reason: result.reason,
+        verdict: "parked"
+      };
     }
   }
   const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings) : [];

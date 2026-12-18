@@ -11,7 +11,9 @@ import {findingLocation, NOT_CHALLENGED_TEXT} from './challenge.js';
 import {codeSpan} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 
-const SECURITY_TEXT = 'a security finding (details kept on your machine)';
+/** All a public row says of a diverted security finding, after its severity. */
+export const SECURITY_TEXT =
+  'a security finding (details kept on your machine)';
 
 const NOT_CHALLENGED_SUFFIX = ` · ${NOT_CHALLENGED_TEXT}`;
 

@@ -3,13 +3,12 @@
  * run's blocking requirement questions and unfixed findings, and the refuted
  * and disputed findings, with who or what refuted each and why.
  */
-import {leftRowLines} from '../residue/left-row.js';
+import {leftRowLines, rowSeverity} from '../residue/left-row.js';
 import type {LeftRow} from '../residue/left-row.js';
 import {numberStopping} from './accept.js';
-import {findingLocation} from './challenge.js';
 import {
   asSentenceEnd,
-  codeSpan,
+  capitalized,
   firstSentence,
   listText,
   rowLocation,
@@ -17,6 +16,7 @@ import {
 import {findingLabel, rowLinks} from './comment-labels.js';
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './finding-notes.js';
+import {SECURITY_TEXT} from './park-comment.js';
 import {leftStandingTag} from './reason-tags.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
@@ -84,6 +84,33 @@ const isBlocking = (finding: Finding, stopping: ReadonlySet<string>): boolean =>
     finding.outcome === 'open' &&
     isCriticalOrMajor(finding));
 
+// The number each finding's `audit-accept` line takes, the stopping file's,
+// security findings included. Shown only when a person reads the lines in a
+// comment and there are several; a moved head lists none to accept.
+const acceptNumbers = (summary: AuditSummary): ReadonlyMap<string, number> =>
+  (
+    summary.isUnattended &&
+    summary.isHeadMoved !== true &&
+    summary.stoppingFindings.length > 1
+  ) ?
+    new Map(
+      numberStopping(summary.stoppingFindings).map(({id, number}) => [
+        id,
+        number,
+      ])
+    )
+  : new Map();
+
+// The row's `number` field, absent when the finding shows none.
+const numberField = (
+  numbers: ReadonlyMap<string, number>,
+  {id}: Finding
+): Pick<LeftRow, 'number'> => {
+  const number = numbers.get(id);
+
+  return number === undefined ? {} : {number};
+};
+
 // A non-security blocking finding with a question gets a row under the open
 // requirement questions; a requirement conflict gets one without.
 const hasQuestionRow = (
@@ -111,20 +138,21 @@ const blockingTag = ({outcome}: Finding): string | undefined => {
  * merge`, then the rest under `Also unfixed`, less any already listed as a
  * residual and any with a row under the open requirement questions. An
  * unattended park with several numbers each blocking row, since an
- * `audit-accept` line takes the number.
+ * `audit-accept` line takes the number. With those lines in this comment
+ * (`isWithSteps`), each security finding one names gets a row of its number and
+ * severity alone; otherwise the park comment says it.
  */
-export const unfixedSections = (summary: AuditSummary): string[] => {
-  // The stopping file's numbers, security findings included, so a row's
-  // number is the one its `audit-accept` line takes.
-  const stopping = new Map(
-    numberStopping(summary.stoppingFindings).map(({id, number}) => [id, number])
-  );
-  const isNumbered = summary.isUnattended && stopping.size > 1;
+export const unfixedSections = (
+  summary: AuditSummary,
+  {isWithSteps}: {isWithSteps: boolean}
+): string[] => {
+  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
+  const numbers = acceptNumbers(summary);
   const unfixed = summary.findings.filter(
     (finding) =>
       !finding.isSecurity &&
       unfixedOutcomes.has(finding.outcome) &&
-      !hasQuestionRow(finding, new Set(stopping.keys())) &&
+      !hasQuestionRow(finding, stopping) &&
       !isListedResidual(summary, finding)
   );
 
@@ -134,20 +162,26 @@ export const unfixedSections = (summary: AuditSummary): string[] => {
       stopping.has(finding.id) ?
         blockingTag(finding)
       : leftStandingTag(finding, ({isAuthored}) => isAuthored !== false);
-    const number = stopping.get(finding.id);
 
     return findingRow(summary, finding, {
-      ...(isNumbered && number !== undefined ? {number} : {}),
+      ...numberField(numbers, finding),
       ...(question === undefined ? {} : {question: listText(question)}),
       ...(tag === undefined ? {} : {tag}),
     });
   };
 
+  const securityRows = summary.stoppingFindings
+    .filter(({id, isSecurity}) => isWithSteps && isSecurity && numbers.has(id))
+    .map(
+      ({id, severity}) =>
+        `- ${rowSeverity(severity)} · ${capitalized(SECURITY_TEXT)}<br>Finding ${numbers.get(id) ?? ''}`
+    );
+
   return [
-    ...rowSection(
-      '### Blocking the merge',
-      unfixed.filter(({id}) => stopping.has(id)).flatMap(row)
-    ),
+    ...rowSection('### Blocking the merge', [
+      ...unfixed.filter(({id}) => stopping.has(id)).flatMap(row),
+      ...securityRows,
+    ]),
     ...rowSection(
       '### Also unfixed',
       unfixed.filter(({id}) => !stopping.has(id)).flatMap(row)
@@ -204,12 +238,6 @@ export const descriptionSection = (
 const SECURITY_QUESTION_LINE =
   '- A security finding raised a requirement question (recorded locally).';
 
-// A conflict that stated no question still shows what it is about, since this
-// row is the finding's only one in the comment.
-const questionText = (finding: Finding): string =>
-  listText(finding.question ?? '') ||
-  `no question stated (${firstSentence(listText(finding.summary))})`;
-
 /**
  * Whether a diverted security finding raised a requirement question. Its
  * details never reach the comment, whatever the verdict.
@@ -235,23 +263,23 @@ export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
 export const SECURITY_QUESTION_NOTE =
   'A security finding raised a requirement question (recorded locally).';
 
-/** The requirement questions a park stopped on, each row the question alone when one was stated. */
+/** The findings a park stopped on over a requirement question, each with its question. */
 export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
-  const items = summary.findings
-    .filter(
-      (finding) => !finding.isSecurity && hasQuestionRow(finding, stopping)
-    )
-    .map(
-      (finding) =>
-        `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding)}`
+  const numbers = acceptNumbers(summary);
+  const rows = summary.findings
+    .filter((finding) => hasQuestionRow(finding, stopping))
+    .flatMap((finding) =>
+      findingRow(summary, finding, {
+        ...numberField(numbers, finding),
+        question: listText(unsettledQuestion(finding) ?? ''),
+      })
     );
 
-  if (hasSecurityQuestion(summary)) items.push(SECURITY_QUESTION_LINE);
-
-  return items.length === 0 ?
-      []
-    : ['### Open requirement questions', '', ...items, ''];
+  return rowSection('### Open requirement questions', [
+    ...rows,
+    ...(hasSecurityQuestion(summary) ? [SECURITY_QUESTION_LINE] : []),
+  ]);
 };
 
 /**

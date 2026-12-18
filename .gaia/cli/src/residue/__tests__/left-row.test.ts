@@ -54,3 +54,61 @@ describe('a row title', () => {
     }
   );
 });
+
+describe('an impact that ends in a code span', () => {
+  test.each([[[3]], [[]]])('reads back whole with lines %j', (lines) => {
+    const flat = flatten(
+      leftRowLines(row({impact: 'The call throws in `parse()`', lines}))
+    );
+
+    expect(lookRowFailureMode(flat)).toBe(
+      'The id is read before it is set. Impact: The call throws in `parse()`. Suggested fix: guard `id`.'
+    );
+  });
+});
+
+describe('a linked title', () => {
+  const links = {head: 'abc', repositoryUrl: 'https://github.com/o/r'};
+
+  test.each([
+    [
+      'keeps a code span as written',
+      'Reads `rows[0]` with regex `\\d+`.',
+      'Reads `rows[0]` with regex `\\d+`.',
+    ],
+    [
+      'keeps a link shape inside a code span as written',
+      'The text `[x](y)` ends it.',
+      'The text `[x](y)` ends it.',
+    ],
+    [
+      'keeps a span fenced by two backticks as written',
+      'Reads ``a`[0]`` first.',
+      'Reads ``a`[0]`` first.',
+    ],
+    [
+      'escapes brackets and backslashes outside a code span',
+      String.raw`Reads rows[0] and \d.`,
+      String.raw`Reads rows\[0\] and \\d.`,
+    ],
+    [
+      'escapes a backtick that opens no span, so none starts past the title',
+      'Drops a lone ` mark [here].',
+      String.raw`Drops a lone \` mark \[here\].`,
+    ],
+  ])('%s', (_case, summary, shown) => {
+    const [head = ''] = leftRowLines(
+      row({lines: [3], question: 'is `x` right', summary}),
+      links
+    );
+
+    expect(head).toContain(
+      ` · [${shown}](https://github.com/o/r/blob/abc/src/a.ts#L3)<br>`
+    );
+    expect(
+      lookRowFailureMode(
+        flatten(leftRowLines(row({lines: [3], summary}), links))
+      )?.split(' Impact: ', 1)[0]
+    ).toBe(summary);
+  });
+});

@@ -1,6 +1,6 @@
 ## 🟡 GAIA Audit: Interrupted
 
-The audit was interrupted before it finished, so there is no verdict.
+The audit was interrupted before it finished, so there is no verdict. The distiller hit a rate limit.
 
 ---
 
