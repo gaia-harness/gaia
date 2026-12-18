@@ -223,8 +223,8 @@ const asLeftover = (row: RecordedRow, held: readonly Leftover[]): Leftover => {
   };
 };
 
-// The entries the listed rows do not stand for. Every named test row is listed
-// again from `rows`; each row no named entry already holds replaces at most one
+// The entries the listed rows do not stand for. A named test row stands only
+// through `rows`; each row no earlier named entry holds replaces at most one
 // unnamed one, so same-named tests stay separate.
 const keptAside = (
   entries: readonly Leftover[],

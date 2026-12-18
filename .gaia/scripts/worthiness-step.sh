@@ -24,9 +24,10 @@
 #
 # A recorded row belongs to the test its path and name identify; its line and
 # signal tell apart two tests in one file that share a name. A test judged again
-# at a new signal replaces the row at its line, reason included. prune drops a
-# row only when its test is gone or rewritten, moves each row it keeps to its
-# test's current line, and keeps every row of a file it cannot read signals for.
+# at a new signal replaces the row at its line, reason included, unless --pr
+# names a different pull request than the row carries. prune drops a row only
+# when its test is gone or rewritten, moves each row it keeps to its test's
+# current line, and keeps every row of a file it cannot read signals for.
 # A finished prune prints {"unread": [<those files>]}; the audit driver takes a
 # prune without that line as proving nothing.
 #

@@ -18,7 +18,7 @@ export type PruneContext = Pick<
   StepContext;
 
 type PruneResult = {
-  /** The recorded file as it now stands; undefined when it cannot be read. */
+  /** The recorded file's text, from before the prune when that proved nothing; undefined when it cannot be read. */
   text: string | undefined;
   /**
    * The files whose signals the prune could not read, so whose rows it did not
