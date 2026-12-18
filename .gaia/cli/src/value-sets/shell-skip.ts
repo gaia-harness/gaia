@@ -23,7 +23,9 @@ export const skipQuoted = (
 
 /**
  * Index just past the double-quoted string whose text starts at `from`, the
- * expansions inside it skipped; end of file when nothing closes it.
+ * expansions inside it skipped; end of file when nothing closes it. An
+ * expansion that runs to end of file is read as text, so a construct the
+ * skippers misread cannot carry past the closing quote.
  */
 const skipDoubleQuoted = (source: string, from: number): number => {
   let index = from;
@@ -35,9 +37,12 @@ const skipDoubleQuoted = (source: string, from: number): number => {
 
     if (character === '\\') index += 2;
     else if (character === '`') index = skipQuoted(source, index + 1, '`');
-    // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
-    else if (character === '$') index = skipExpansion(source, index, true);
-    else index += 1;
+    else if (character === '$') {
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+      const end = skipExpansion(source, index, true);
+
+      index = end < source.length ? end : index + 1;
+    } else index += 1;
   }
 
   return source.length;
@@ -73,6 +78,7 @@ export const skipHeredocBodies = (
 
 const HEREDOC_DELIMITER_BREAKS = ' \t\r\n;&|()<>';
 const COMMENT_PRECEDERS = ' \t\n;&|(';
+const COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS}]#`);
 
 /** The heredoc delimiter at `from`, quotes and escapes removed, and the index just past it. */
 const readHeredocDelimiter = (
@@ -81,6 +87,7 @@ const readHeredocDelimiter = (
 ): {end: number; text: string} => {
   let index = from;
   let text = '';
+  let openQuote = '';
 
   while (
     index < source.length &&
@@ -91,10 +98,16 @@ const readHeredocDelimiter = (
     if (character === '\\') {
       text += source[index + 1] ?? '';
       index += 2;
-    } else if (character === '$' && source[index + 1] === "'") {
+    } else if (
+      character === '$' &&
+      openQuote === '' &&
+      source[index + 1] === "'"
+    ) {
       index += 1;
     } else {
       if (character !== "'" && character !== '"') text += character;
+      else if (openQuote === '') openQuote = character;
+      else if (openQuote === character) openQuote = '';
       index += 1;
     }
   }
@@ -160,8 +173,14 @@ const skipCommandNoise = (
     // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
     const end = skipParentheses(source, index);
 
-    // `((` may also open nested subshells: only one closed by `))` is arithmetic
-    return end < source.length && source.startsWith('))', end - 2) ?
+    // `((` may also open nested subshells: only one closed by `))` is arithmetic.
+    // A comment's parentheses would mislead that count, so a span holding one is
+    // left to the command scan.
+    return (
+        end < source.length &&
+          source.startsWith('))', end - 2) &&
+          !COMMENT_IN_SPAN.test(source.slice(index, end))
+      ) ?
         end
       : undefined;
   }

@@ -64983,8 +64983,10 @@ var skipDoubleQuoted = (source, from) => {
     if (character === '"') return index + 1;
     if (character === "\\") index += 2;
     else if (character === "`") index = skipQuoted(source, index + 1, "`");
-    else if (character === "$") index = skipExpansion(source, index, true);
-    else index += 1;
+    else if (character === "$") {
+      const end = skipExpansion(source, index, true);
+      index = end < source.length ? end : index + 1;
+    } else index += 1;
   }
   return source.length;
 };
@@ -65005,18 +65007,22 @@ var skipHeredocBodies = (source, from, pending) => {
 };
 var HEREDOC_DELIMITER_BREAKS = " 	\r\n;&|()<>";
 var COMMENT_PRECEDERS = " 	\n;&|(";
+var COMMENT_IN_SPAN = new RegExp(`[${COMMENT_PRECEDERS}]#`);
 var readHeredocDelimiter = (source, from) => {
   let index = from;
   let text = "";
+  let openQuote = "";
   while (index < source.length && !HEREDOC_DELIMITER_BREAKS.includes(source[index])) {
     const character = source[index];
     if (character === "\\") {
       text += source[index + 1] ?? "";
       index += 2;
-    } else if (character === "$" && source[index + 1] === "'") {
+    } else if (character === "$" && openQuote === "" && source[index + 1] === "'") {
       index += 1;
     } else {
       if (character !== "'" && character !== '"') text += character;
+      else if (openQuote === "") openQuote = character;
+      else if (openQuote === character) openQuote = "";
       index += 1;
     }
   }
@@ -65045,7 +65051,7 @@ var skipCommandNoise = (source, index, pending) => {
   }
   if (source.startsWith("((", index)) {
     const end = skipParentheses(source, index);
-    return end < source.length && source.startsWith("))", end - 2) ? end : void 0;
+    return end < source.length && source.startsWith("))", end - 2) && !COMMENT_IN_SPAN.test(source.slice(index, end)) ? end : void 0;
   }
   if (character === "<") {
     if (source.startsWith("<<<", index)) return index + 3;

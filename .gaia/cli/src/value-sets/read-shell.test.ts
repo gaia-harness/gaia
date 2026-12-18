@@ -176,6 +176,18 @@ describe('shell reader through runValueSets', () => {
       'a double quote between single quotes in a quoted parameter default',
       `x="\${u:-'"'}"`,
     ],
+    [
+      'a backtick comment with an apostrophe in a nested quoted substitution',
+      `out=$(printf '%s' "$(\n  printf x \`# don't pad\`\n)")`,
+    ],
+    [
+      'a commented open paren in nested subshells inside a substitution',
+      'x=$( ((cd a && b) || # retry (slow\n   c))',
+    ],
+    [
+      'a quoted heredoc delimiter ending in a dollar sign inside a substitution',
+      `text=$(cat <<'END$'\nbody\nEND$\n)`,
+    ],
   ])('%s does not hide a later array', (_form, line) => {
     expect(
       execute({
