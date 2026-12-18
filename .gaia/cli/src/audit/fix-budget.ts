@@ -16,8 +16,9 @@
  * changes an in-budget input it rebuilds from (`isRebuiltBy` in
  * `fix-generated.ts`). A finding that names no file (a final-gate repair among
  * them) takes the pull request's changed files and those the run's committed
- * fixes changed in place of one. A path in any budgeted finding's budget is in
- * the fix's budget, whichever entry lists it.
+ * fixes changed in place of one, though the same two exceptions stay out of its
+ * budget. A path in any budgeted finding's budget is in the fix's budget,
+ * whichever entry lists it.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';

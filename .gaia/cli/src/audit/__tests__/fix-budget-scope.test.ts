@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
 import type {Finding} from '../state.js';
@@ -125,6 +126,35 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
     await expectCommitted(finding({file: RE_REPORT}), STEP_HELPERS);
     await expectParked(finding({file: RUN}), STEP_HELPERS);
   });
+
+  test('what the changed files load stays outside for a finding that names no file', async () => {
+    const loadersChanged = () =>
+      newWorld({
+        headFiles: HEAD_FILES,
+        pullRequestChanged: [RE_REPORT, DIRECTION_CHECK],
+      });
+
+    await expectCommitted(finding({file: ''}), RE_REPORT, loadersChanged());
+    await expectParked(finding({file: ''}), STEP_HELPERS, loadersChanged());
+    await expectParked(finding({file: ''}), DIRECTION_PROMPT, loadersChanged());
+  });
+
+  test.each([
+    ['names a file', RUN],
+    ['names no file', ''],
+  ])(
+    'the release manifest the pull request changed stays outside for a finding that %s',
+    async (_kind, file) => {
+      await expectParked(
+        finding({file}),
+        MANIFEST,
+        newWorld({
+          headFiles: {...HEAD_FILES, [MANIFEST]: '{"files":{}}'},
+          pullRequestChanged: [RUN, MANIFEST],
+        })
+      );
+    }
+  );
 
   test('a file the pull request deleted stays outside unless the finding names it', async () => {
     const deleted = `${AUDIT_SOURCE}/deleted.ts`;

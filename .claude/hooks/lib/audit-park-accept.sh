@@ -86,8 +86,9 @@ gaia_record_park_accept() {
   if [ "$accept_is_conflict_park" = true ]; then
     recorded_message="Recorded: audit-accept $accept_pr $accept_number for commit ${accept_head:0:7}. Run the audit again once every conflict the park listed is accepted: it then runs the whole audit, settles those conflicts, and still fixes or parks on any other finding."
   fi
-  # A finding that names no file is settled only by its own id, which a review
-  # raising it again in other words does not keep.
+  # A finding that names no file is settled only by its own id or, for a
+  # non-security scope-exceeded accept, by that accept's key when the review
+  # echoes it. A review raising it again in other words may carry neither.
   accept_is_fileless="$(jq -r '.file == ""' <<<"$accept_finding" 2>/dev/null)" || accept_is_fileless=false
   if [ "$accept_is_fileless" = true ]; then
     recorded_message="$recorded_message This finding names no file, so a review that raises it again in other words can park on it again; to end that, fix it or give the reason in the pull request description."

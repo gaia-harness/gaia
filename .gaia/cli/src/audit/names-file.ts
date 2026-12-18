@@ -230,8 +230,9 @@ const SOURCING_EXTENSIONS: readonly string[] = [
 ];
 
 // Each matches a comment (captured), or a literal that may hold a comment's
-// opener, so reading left to right starts no comment inside one. A quoted shell
-// string that spans lines is not matched, so a ` #` in it reads as a comment.
+// opener, so reading left to right starts no comment inside one. Not matched, so
+// an opener in one reads as a comment: a quoted shell string that spans lines, a
+// template nested in another, a regex after a `)`.
 const MODULE_TOKEN =
   /(\/\/.*|\/\*[\s\S]*?\*\/)|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|(?:[!&(,:;=>?[{|}]|\breturn)\s*\/(?![*/])(?:\\.|\[(?:\\.|[^\\\]\n])*\]|[^/[\\\n])+\//g;
 

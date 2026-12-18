@@ -33735,19 +33735,17 @@ var listedOrAbandon = (listed, reason) => {
   }
   return listed;
 };
-var budgetReads = (context, generated) => {
+var budgetReads = (context) => {
   let changed2;
   const named = /* @__PURE__ */ new Map();
   const texts = /* @__PURE__ */ new Map();
   return {
     changed: () => {
       changed2 ??= new Set(
-        [
-          ...listedOrAbandon(
-            changedByBranch(context),
-            "git could not list what the pull request changed"
-          )
-        ].filter((file2) => !generated.includes(file2))
+        listedOrAbandon(
+          changedByBranch(context),
+          "git could not list what the pull request changed"
+        )
       );
       return changed2;
     },
@@ -33768,6 +33766,7 @@ var budgetReads = (context, generated) => {
 var isInBudget = (context, finding, {
   anchors,
   file: file2,
+  generated,
   listed,
   reads,
   renames
@@ -33776,8 +33775,8 @@ var isInBudget = (context, finding, {
   if (isNamedBy(context, finding, { file: file2, reads })) return true;
   const before = reads.headText(file2);
   if (before === void 0) return false;
+  if (file2 === MANIFEST || generated.includes(file2)) return false;
   if (anchors.includes(file2)) return true;
-  if (file2 === MANIFEST) return false;
   if (reads.changed().has(file2)) return true;
   const own2 = finding.trackedFile ?? finding.file;
   if (own2 !== "") {
@@ -33816,7 +33815,7 @@ var attribute = (session, targets, {
   const { context, listedFiles: listed = /* @__PURE__ */ new Map() } = session;
   const budgeted = targets.filter((finding) => session.budgeted.has(finding));
   const entries = readEntries(session);
-  const reads = budgetReads(context, generated);
+  const reads = budgetReads(context);
   const renamesOf = new Map(
     budgeted.map((finding) => [
       finding,
@@ -33847,6 +33846,7 @@ var attribute = (session, targets, {
         (finding) => isInBudget(context, finding, {
           anchors: anchorsOf(finding, fileless),
           file: file2,
+          generated,
           listed,
           reads,
           renames: renamesOf.get(finding) ?? []

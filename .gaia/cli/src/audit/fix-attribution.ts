@@ -1,8 +1,8 @@
-import {escapeRegExp} from '../util/escape-regexp.js';
 /**
  * Who answers for each path a fix changed: the fixer entries that list it and
  * the budgeted findings whose scope budget covers it (`fix-budget.ts`).
  */
+import {escapeRegExp} from '../util/escape-regexp.js';
 import {filesNamed} from './citation.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass} from './fix-commit.js';
@@ -32,8 +32,8 @@ const anchorsOf = (
   finding.file === '' ? fileless : [finding.trackedFile ?? finding.file];
 
 // Read on first need and once per `attribute` call: the files the pull request
-// changes other than the generated ones, the tracked files a short spelling can
-// stand for, and a file's text at HEAD.
+// changes, the tracked files a short spelling can stand for, and a file's text
+// at HEAD.
 type BudgetReads = {
   changed: () => ReadonlySet<string>;
   filesNamedBy: (cited: string) => readonly string[];
@@ -98,10 +98,7 @@ export const listedOrAbandon = <T>(
   return listed;
 };
 
-const budgetReads = (
-  context: FlowContext,
-  generated: readonly string[]
-): BudgetReads => {
+const budgetReads = (context: FlowContext): BudgetReads => {
   let changed: ReadonlySet<string> | undefined;
   const named = new Map<string, readonly string[]>();
   const texts = new Map<string, string | undefined>();
@@ -109,12 +106,10 @@ const budgetReads = (
   return {
     changed: () => {
       changed ??= new Set(
-        [
-          ...listedOrAbandon(
-            changedByBranch(context),
-            'git could not list what the pull request changed'
-          ),
-        ].filter((file) => !generated.includes(file))
+        listedOrAbandon(
+          changedByBranch(context),
+          'git could not list what the pull request changed'
+        )
       );
 
       return changed;
@@ -146,12 +141,14 @@ const isInBudget = (
   {
     anchors,
     file,
+    generated,
     listed,
     reads,
     renames,
   }: {
     anchors: readonly string[];
     file: string;
+    generated: readonly string[];
     listed: ReadonlyMap<string, readonly string[]>;
     reads: BudgetReads;
     renames: readonly Rename[];
@@ -167,9 +164,9 @@ const isInBudget = (
   // budget only when the finding names it.
   if (before === undefined) return false;
 
-  if (anchors.includes(file)) return true;
+  if (file === MANIFEST || generated.includes(file)) return false;
 
-  if (file === MANIFEST) return false;
+  if (anchors.includes(file)) return true;
 
   if (reads.changed().has(file)) return true;
 
@@ -259,8 +256,8 @@ export type Attribution = {
   coveredBy: (file: string) => Finding[];
   /**
    * The changed paths that are CLI bundles the pre-commit hook rebuilds: each
-   * answers to the source it is rebuilt from (`isRebuiltBy`), so the pull
-   * request changing one puts it in no budget.
+   * answers to the source it is rebuilt from (`isRebuiltBy`), so only a finding
+   * on it or naming it holds it in budget.
    */
   generated: readonly string[];
   /** Whether `finding` names `file`, by path or by a `file:line` citation. */
@@ -281,7 +278,7 @@ export const attribute = (
   const {context, listedFiles: listed = new Map<string, string[]>()} = session;
   const budgeted = targets.filter((finding) => session.budgeted.has(finding));
   const entries = readEntries(session);
-  const reads = budgetReads(context, generated);
+  const reads = budgetReads(context);
   const renamesOf = new Map(
     budgeted.map((finding) => [
       finding,
@@ -322,6 +319,7 @@ export const attribute = (
         isInBudget(context, finding, {
           anchors: anchorsOf(finding, fileless),
           file,
+          generated,
           listed,
           reads,
           renames: renamesOf.get(finding) ?? [],

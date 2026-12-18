@@ -273,6 +273,7 @@ describe('the fix budget', () => {
     const rebuilt = async (
       changes: string[],
       {
+        bundleText = 'bundle\n',
         generatedExit = 0,
         isMaintainerRepo = true,
         mark = 'set',
@@ -288,7 +289,7 @@ describe('the fix budget', () => {
           generatedExit,
           headFiles: {
             ...HEAD_FILES,
-            [bundle]: 'bundle\n',
+            [bundle]: bundleText,
             [other]: '2\n',
             [source]: '1\n',
           },
@@ -338,6 +339,12 @@ describe('the fix budget', () => {
         target: finding({file: source}),
       },
       {changes: [bundle], name: 'with only the bundle changed'},
+      {
+        bundleText: "run('src/a.ts');\n",
+        changes: ['src/a.ts', bundle],
+        name: 'with no source change, though its text names the finding file',
+        target: finding(),
+      },
       {
         changes: ['src/a.ts', bundle],
         name: 'with no source change, though the pull request changed the bundle',
