@@ -153,7 +153,70 @@ test('a numbered finding no challenger ruled on carries the mark into the stoppi
   const quoted = parkBlock(7, entries, {reason: 'parked'}).join('\n');
 
   expect(quoted).toContain(
-    '> **2. Major** · `src/a.ts:4` · not challenged: the challenger call failed twice'
+    '> **2. Major** · `src/a.ts:4` · Not double-checked: the check failed twice'
   );
-  expect(quoted).not.toContain('**1. Major** · `src/a.ts:4` · not challenged');
+  expect(quoted).not.toContain('**1. Major** · `src/a.ts:4` · Not');
+});
+
+test('several accept lines are each sent as a message of their own', () => {
+  const entries = numberStopping([stopping, {...stopping, id: 'F2'}]);
+
+  expect(parkBlock(7, entries, {reason: 'parked'}).join('\n')).toContain(
+    'send each line as its own message, with nothing else in it:'
+  );
+});
+
+test('a blocking row says when its finding was not double-checked, a security one without its content', () => {
+  const unchallenged = finding({
+    challenger: 'not-challenged',
+    id: 'F2',
+    outcome: 'open',
+    summary: 'The lock is never released.',
+  });
+  const security = finding({
+    challenger: 'not-challenged',
+    id: 'F3',
+    isSecurity: true,
+    outcome: 'open',
+    summary: 'PLANTED-MARKER',
+  });
+  const blocking = [stopping, unchallenged, security];
+  const entries = numberStopping(blocking);
+  const text = renderComment(
+    {
+      ...parked,
+      findings: blocking,
+      isUnattended: true,
+      stoppingFindings: blocking,
+    },
+    parkSteps(7, entries, {})
+  );
+  const note = 'Not double-checked: the check failed twice';
+
+  expect(text).toContain(
+    `- 🔴 **Major** · The lock is never released.<br>Finding 2 · ${note}\n`
+  );
+  expect(text).toContain(`<br>Finding 3 · ${note}\n`);
+  expect(text.split(note)).toHaveLength(3);
+
+  const quoted = parkBlock(7, entries, {reason: 'parked'}).join('\n');
+
+  expect(quoted).toContain(
+    `> **3. Major** · a security finding (details kept on your machine) · ${note}`
+  );
+  expect(`${text}${quoted}`).not.toContain('PLANTED-MARKER');
+});
+
+test('a blocking row with an open question says it was not double-checked', () => {
+  const asked = finding({
+    challenger: 'not-challenged',
+    outcome: 'open',
+    question: 'which wins',
+  });
+
+  expect(
+    renderComment({...parked, findings: [asked], stoppingFindings: [asked]})
+  ).toContain(
+    'Unsettled: which wins. · Not double-checked: the check failed twice'
+  );
 });

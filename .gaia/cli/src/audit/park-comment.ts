@@ -7,7 +7,7 @@
  * severity.
  */
 import type {StoppingFinding} from './accept.js';
-import {findingLocation, NOT_CHALLENGED_TEXT} from './challenge.js';
+import {findingLocation} from './challenge.js';
 import {codeSpan} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 
@@ -15,7 +15,8 @@ import type {AuditSummary} from './comment.js';
 export const SECURITY_TEXT =
   'a security finding (details kept on your machine)';
 
-const NOT_CHALLENGED_SUFFIX = ` · ${NOT_CHALLENGED_TEXT}`;
+/** What a blocking row says when the finding's challenger call failed twice, so nothing confirmed it. */
+export const NOT_DOUBLE_CHECKED = 'Not double-checked: the check failed twice';
 
 const fence = (line: string, indent = ''): string[] => [
   `${indent}\`\`\``,
@@ -42,12 +43,14 @@ const quoteLines = (
         `**${finding.number}. ${finding.severity}**`
       : `**${finding.severity}**`;
     const separator = index === 0 ? [] : ['>'];
+    const note =
+      finding.isNotChallenged === true ? ` · ${NOT_DOUBLE_CHECKED}` : '';
 
     return finding.isSecurity ?
-        [...separator, `> ${label} · ${SECURITY_TEXT}`]
+        [...separator, `> ${label} · ${SECURITY_TEXT}${note}`]
       : [
           ...separator,
-          `> ${label} · ${codeSpan(findingLocation(finding))}${finding.isNotChallenged === true ? NOT_CHALLENGED_SUFFIX : ''}`,
+          `> ${label} · ${codeSpan(findingLocation(finding))}${note}`,
           quoted(finding.summary),
         ];
   });
@@ -78,7 +81,7 @@ const acceptBullet = (
   if (findings.length === 0) return [];
 
   return [
-    '- **Accept it as by design:** in a Claude Code session on this branch, type this line with your reason:',
+    `- **Accept it as by design:** in a Claude Code session on this branch, send ${findings.length === 1 ? 'this' : 'each'} line as its own message, with nothing else in it:`,
     ...findings.flatMap((finding) => [
       '',
       ...fence(

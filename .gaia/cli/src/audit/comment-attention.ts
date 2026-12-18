@@ -18,7 +18,7 @@ import {
 import {findingLabel} from './comment-labels.js';
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './finding-notes.js';
-import {SECURITY_TEXT} from './park-comment.js';
+import {NOT_DOUBLE_CHECKED, SECURITY_TEXT} from './park-comment.js';
 import {asFinding} from './parked-minors.js';
 import {leftStandingTag} from './reason-tags.js';
 import {carriedFindings} from './record-tier-fields.js';
@@ -151,6 +151,10 @@ const numberField = (
   return number === undefined ? {} : {number};
 };
 
+// The row's `note` field on a blocking finding no challenger ruled on.
+const uncheckedField = ({challenger}: Finding): Pick<LeftRow, 'note'> =>
+  challenger === 'not-challenged' ? {note: NOT_DOUBLE_CHECKED} : {};
+
 // A non-security blocking finding with a question gets a row under the open
 // requirement questions; a requirement conflict gets one without.
 const hasQuestionRow = (
@@ -210,6 +214,7 @@ export const unfixedSections = (
 
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),
+      ...(stopping.has(finding.id) ? uncheckedField(finding) : {}),
       ...(question === undefined ? {} : {question: listText(question)}),
       ...(tag === undefined ? {} : {tag}),
     });
@@ -217,10 +222,12 @@ export const unfixedSections = (
 
   const securityRows = summary.stoppingFindings
     .filter(({id, isSecurity}) => isWithSteps && isSecurity && numbers.has(id))
-    .map(
-      ({id, severity}) =>
-        `- ${rowSeverity(severity)} · ${capitalized(SECURITY_TEXT)}<br>Finding ${numbers.get(id) ?? ''}`
-    );
+    .map((finding) => {
+      const {note} = uncheckedField(finding);
+      const suffix = note === undefined ? '' : ` · ${note}`;
+
+      return `- ${rowSeverity(finding.severity)} · ${capitalized(SECURITY_TEXT)}<br>Finding ${numbers.get(finding.id) ?? ''}${suffix}`;
+    });
 
   return [
     ...rowSection('### Blocking the merge', [
@@ -320,6 +327,7 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
     .flatMap((finding) =>
       findingRow(summary, finding, {
         ...numberField(numbers, finding),
+        ...uncheckedField(finding),
         question: listText(unsettledQuestion(finding) ?? ''),
       })
     );

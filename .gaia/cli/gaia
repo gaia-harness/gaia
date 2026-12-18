@@ -39776,7 +39776,7 @@ var leftoverLabel = (summary, entry) => {
 
 // src/audit/park-comment.ts
 var SECURITY_TEXT = "a security finding (details kept on your machine)";
-var NOT_CHALLENGED_SUFFIX = ` \xB7 ${NOT_CHALLENGED_TEXT}`;
+var NOT_DOUBLE_CHECKED = "Not double-checked: the check failed twice";
 var fence = (line, indent2 = "") => [
   `${indent2}\`\`\``,
   `${indent2}${line}`,
@@ -39789,9 +39789,10 @@ var quoteLines = (findings, reason) => {
   return findings.flatMap((finding, index) => {
     const label = isNumbered ? `**${finding.number}. ${finding.severity}**` : `**${finding.severity}**`;
     const separator = index === 0 ? [] : [">"];
-    return finding.isSecurity ? [...separator, `> ${label} \xB7 ${SECURITY_TEXT}`] : [
+    const note = finding.isNotChallenged === true ? ` \xB7 ${NOT_DOUBLE_CHECKED}` : "";
+    return finding.isSecurity ? [...separator, `> ${label} \xB7 ${SECURITY_TEXT}${note}`] : [
       ...separator,
-      `> ${label} \xB7 ${codeSpan(findingLocation(finding))}${finding.isNotChallenged === true ? NOT_CHALLENGED_SUFFIX : ""}`,
+      `> ${label} \xB7 ${codeSpan(findingLocation(finding))}${note}`,
       quoted(finding.summary)
     ];
   });
@@ -39810,7 +39811,7 @@ var acceptBullet = (pr, findings, isAcceptUnavailable) => {
   }
   if (findings.length === 0) return [];
   return [
-    "- **Accept it as by design:** in a Claude Code session on this branch, type this line with your reason:",
+    `- **Accept it as by design:** in a Claude Code session on this branch, send ${findings.length === 1 ? "this" : "each"} line as its own message, with nothing else in it:`,
     ...findings.flatMap((finding) => [
       "",
       ...fence(
@@ -39951,6 +39952,7 @@ var numberField = (numbers, { id }) => {
   const number4 = numbers.get(id);
   return number4 === void 0 ? {} : { number: number4 };
 };
+var uncheckedField = ({ challenger }) => challenger === "not-challenged" ? { note: NOT_DOUBLE_CHECKED } : {};
 var hasQuestionRow = (finding, stopping) => !finding.isSecurity && isBlocking(finding, stopping) && (finding.question !== void 0 || finding.challenger === "requirement-conflict");
 var blockingTag = ({ outcome }) => {
   if (outcome === "scope-exceeded") {
@@ -39972,13 +39974,16 @@ var unfixedSections = (summary, { isWithSteps }) => {
     );
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),
+      ...stopping.has(finding.id) ? uncheckedField(finding) : {},
       ...question === void 0 ? {} : { question: listText(question) },
       ...tag === void 0 ? {} : { tag }
     });
   };
-  const securityRows = summary.stoppingFindings.filter(({ id, isSecurity }) => isWithSteps && isSecurity && numbers.has(id)).map(
-    ({ id, severity }) => `- ${rowSeverity(severity)} \xB7 ${capitalized(SECURITY_TEXT)}<br>Finding ${numbers.get(id) ?? ""}`
-  );
+  const securityRows = summary.stoppingFindings.filter(({ id, isSecurity }) => isWithSteps && isSecurity && numbers.has(id)).map((finding) => {
+    const { note } = uncheckedField(finding);
+    const suffix = note === void 0 ? "" : ` \xB7 ${note}`;
+    return `- ${rowSeverity(finding.severity)} \xB7 ${capitalized(SECURITY_TEXT)}<br>Finding ${numbers.get(finding.id) ?? ""}${suffix}`;
+  });
   return [
     ...rowSection("### Blocking the merge", [
       ...unfixed.filter(({ id }) => stopping.has(id)).flatMap(row),
@@ -40026,6 +40031,7 @@ var blockingQuestionsSection = (summary) => {
   const rows = summary.findings.filter((finding) => hasQuestionRow(finding, stopping)).flatMap(
     (finding) => findingRow(summary, finding, {
       ...numberField(numbers, finding),
+      ...uncheckedField(finding),
       question: listText(unsettledQuestion(finding) ?? "")
     })
   );
