@@ -14,6 +14,7 @@ import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {judgeMinors, minorRefutation} from './judge-minors.js';
 import type {MinorRuling} from './judge-minors.js';
+import {parkOnStanding} from './leftover-settle.js';
 import {
   authoredOpenMinors,
   authoredStandingMinors,
@@ -53,7 +54,9 @@ const REDIRECT_LABEL = 'judge-redirect-minors';
 // whose fix reached past the pull request is deferred; one otherwise left
 // unfixed (an overrun on a path no finding claims leaves it open) parks the
 // run before the final gate; a Minor that review raises on another finding has
-// no fix review left, so it is deferred.
+// no fix review left, so it is deferred. A security test the fix leaves failing,
+// or any other Critical or Major still standing (`parkOnStanding`), parks here: a
+// later stage would take it up only if that stage happened to commit a fix.
 const followMinorRedirects = async (
   flow: Flow,
   redirected: readonly Finding[]
@@ -63,8 +66,9 @@ const followMinorRedirects = async (
   deferByDriver(flow.context, redirected, 'round');
 
   if (!fix.isCommitted) {
-    // No later fix can prove the hole closed.
+    // First, so no other finding's accept can waive the discarded test.
     parkOnDiscardedTest(flow.context);
+    parkOnStanding(flow.context);
 
     return;
   }
@@ -87,6 +91,7 @@ const followMinorRedirects = async (
     ),
     'last-fix-review'
   );
+  parkOnStanding(flow.context);
 };
 
 // The fixer declined it (its `cannot_fix` note), disputed it as polish, or

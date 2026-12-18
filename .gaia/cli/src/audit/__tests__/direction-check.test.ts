@@ -3,7 +3,7 @@ import {describe, expect, test} from 'vitest';
 import type {ProcessResult} from '../../util/run-process.js';
 import {applyChallengerReply} from '../challenge.js';
 import {VERDICT_TEXT_LIMIT} from '../citation.js';
-import {checkDirection} from '../direction-check.js';
+import {checkDirection, DIRECTION_CHECK_SCHEMA} from '../direction-check.js';
 import {runFix} from '../fix.js';
 import {settleConflicts} from '../judge.js';
 import type {judgeConflict, JudgeRuling} from '../judge.js';
@@ -26,7 +26,7 @@ import {
 type RunFixOptions = NonNullable<Parameters<typeof runFix>[3]>;
 
 const checking = (
-  answer: Record<string, boolean | string>,
+  answer: Record<string, boolean | string | undefined>,
   {
     globs = ok(),
     hasPrompt = true,
@@ -115,6 +115,18 @@ describe('the direction check', () => {
       {...CONFLICT, requirement_id: 'Q2, Q27, Q99'},
       "the judge's direction for review#1 conflicts with Q2 and Q27: route section 6 through that question",
       false,
+    ],
+    [
+      'a conflict that leaves out the enforcement-list field still parks',
+      {...CONFLICT, is_on_enforcement_list: undefined},
+      "the judge's direction for review#1 conflicts with Q27: route section 6 through that question",
+      false,
+    ],
+    [
+      'an infeasible answer that leaves out the enforcement-list field still parks',
+      {...INFEASIBLE, is_on_enforcement_list: undefined},
+      "the judge's direction for review#1 needs an edit the fixer may not make (CHANGELOG.md outside its Unreleased section): correct the 2.3.0 entry",
+      true,
     ],
     [
       'a conflict with a requirement the brief does not hold goes ahead',
@@ -241,6 +253,13 @@ describe('the direction check', () => {
       checkDirection(context, directed({isSecurity: true}))
     ).resolves.toBeUndefined();
     expect(specs).toEqual([]);
+  });
+});
+
+test('the schema sent to the model requires the enforcement-list field', () => {
+  expect(DIRECTION_CHECK_SCHEMA).toMatchObject({
+    properties: {is_on_enforcement_list: {type: 'boolean'}},
+    required: expect.arrayContaining(['is_on_enforcement_list']) as string[],
   });
 });
 

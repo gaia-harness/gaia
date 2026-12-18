@@ -39,6 +39,12 @@ const directionCheckSchema = z.object({
 
 export const DIRECTION_CHECK_SCHEMA = z.toJSONSchema(directionCheckSchema);
 
+// The prompt is the merge base's, and an older one does not name the field, so
+// a reply without it keeps the rest of its answer.
+const directionReplySchema = directionCheckSchema.extend({
+  is_on_enforcement_list: z.boolean().catch(false),
+});
+
 type DirectionCheck = z.infer<typeof directionCheckSchema>;
 
 // The reason is one line of the record and the status, so each quoted part is
@@ -175,7 +181,7 @@ export const checkDirection = async (
   const check =
     result.isOk ?
       readStructuredReply(
-        directionCheckSchema,
+        directionReplySchema,
         result.structured,
         result.result
       )

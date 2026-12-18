@@ -33084,6 +33084,9 @@ var directionCheckSchema = external_exports.object({
   step: external_exports.string()
 });
 var DIRECTION_CHECK_SCHEMA = external_exports.toJSONSchema(directionCheckSchema);
+var directionReplySchema = directionCheckSchema.extend({
+  is_on_enforcement_list: external_exports.boolean().catch(false)
+});
 var PART_LIMIT = 120;
 var part = (text) => oneLine(text).slice(0, PART_LIMIT);
 var isLeftToFixer = ({ severity }, { answer }) => answer === "over-budget" || answer === "infeasible" && severity === "Minor";
@@ -33158,7 +33161,7 @@ var checkDirection = async (context, finding) => {
     step: freshStep(context, `${PROMPT}-${publicStem(context, finding)}`)
   });
   const check3 = result.isOk ? readStructuredReply(
-    directionCheckSchema,
+    directionReplySchema,
     result.structured,
     result.result
   ) : void 0;
@@ -38652,6 +38655,7 @@ var followMinorRedirects = async (flow, redirected) => {
   deferByDriver(flow.context, redirected, "round");
   if (!fix.isCommitted) {
     parkOnDiscardedTest(flow.context);
+    parkOnStanding2(flow.context);
     return;
   }
   const found = await reviewFix(flow, `${REDIRECT_LABEL}-fix-review`, fix);
@@ -38670,6 +38674,7 @@ var followMinorRedirects = async (flow, redirected) => {
     ),
     "last-fix-review"
   );
+  parkOnStanding2(flow.context);
 };
 var isBriefRequired = (finding) => thisRunNotes(finding).some(
   (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-REQUIRES")
