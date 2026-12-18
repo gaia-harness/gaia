@@ -3,69 +3,33 @@
  * run's blocking requirement questions and unfixed findings, and the refuted
  * and disputed findings, with who or what refuted each and why.
  */
-import {leftRowLines, rowSeverity} from '../residue/left-row.js';
-import type {LeftRow} from '../residue/left-row.js';
+import {rowSeverity} from '../residue/left-row.js';
 import {settlingAccepts} from './accept-settle.js';
-import {isAcceptedFinding, numberStopping} from './accept.js';
+import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
+import {
+  acceptNumbers,
+  findingRow,
+  numberField,
+  refutationNote,
+  rowSection,
+  uncheckedField,
+} from './comment-finding-row.js';
 import {
   asSentenceEnd,
   capitalized,
-  firstSentence,
   listText,
   rowLocation,
 } from './comment-format.js';
-import {findingLabel} from './comment-labels.js';
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './finding-notes.js';
-import {NOT_DOUBLE_CHECKED, SECURITY_TEXT} from './park-comment.js';
+import {SECURITY_TEXT} from './park-comment.js';
 import {asFinding} from './parked-minors.js';
 import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
 import {carriedFindings, uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
-
-/** One finding's row in the comment's lists, with its link and its label on a rerun. */
-const findingRow = (
-  summary: AuditSummary,
-  finding: Pick<
-    Finding,
-    | 'failureScenario'
-    | 'file'
-    | 'id'
-    | 'line'
-    | 'raisedAt'
-    | 'severity'
-    | 'summary'
-  >,
-  extra: Pick<LeftRow, 'note' | 'number' | 'question' | 'tag'> = {}
-): string[] => {
-  const label = findingLabel(summary, finding);
-
-  return leftRowLines(
-    {
-      file: finding.file || '-',
-      ...(finding.failureScenario === '' ?
-        {}
-      : {impact: finding.failureScenario}),
-      ...(label === undefined ? {} : {label}),
-      lines: [finding.line ?? 0],
-      ...(finding.raisedAt === undefined ? {} : {raisedAt: finding.raisedAt}),
-      severity: finding.severity,
-      summary: finding.summary,
-      ...extra,
-    },
-    summary.links
-  );
-};
-
-// A Critical or Major row already ends in a blank line; one blank line closes
-// the section either way.
-const rowSection = (heading: string, rows: readonly string[]): string[] =>
-  rows.length === 0 ?
-    []
-  : [heading, '', ...(rows.at(-1) === '' ? rows.slice(0, -1) : rows), ''];
 
 // The outcomes a clean run settles into residuals
 // (`leftover-settle.ts`); on any other verdict they are listed as unfixed.
@@ -132,42 +96,6 @@ const isBlocking = (finding: Finding, stopping: ReadonlySet<string>): boolean =>
   (finding.challenger === 'requirement-conflict' &&
     finding.outcome === 'open' &&
     isCriticalOrMajor(finding));
-
-// The number each finding's `audit-accept` line takes, the stopping file's,
-// security findings included. Shown only when a person reads the lines in a
-// comment and there are several; a moved head lists none to accept.
-const acceptNumbers = (summary: AuditSummary): ReadonlyMap<string, number> =>
-  (
-    summary.isUnattended &&
-    summary.isHeadMoved !== true &&
-    summary.stoppingFindings.length > 1
-  ) ?
-    new Map(
-      numberStopping(summary.stoppingFindings).map(({id, number}) => [
-        id,
-        number,
-      ])
-    )
-  : new Map();
-
-// The row's `number` field, absent when the finding shows none.
-const numberField = (
-  numbers: ReadonlyMap<string, number>,
-  {id}: Finding
-): Pick<LeftRow, 'number'> => {
-  const number = numbers.get(id);
-
-  return number === undefined ? {} : {number};
-};
-
-// The row's `note` field on a blocking finding whose challenger call failed
-// twice.
-const uncheckedField = ({challenger}: Finding): Pick<LeftRow, 'note'> =>
-  challenger === 'not-challenged' ? {note: NOT_DOUBLE_CHECKED} : {};
-
-// Who or what refuted a finding, and why.
-const refutationNote = ({outcome, refutation}: Finding): string =>
-  `${refutation?.by ?? (outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(firstSentence(listText(refutation?.reason ?? '')) || 'no reason recorded')}`;
 
 // A non-security blocking finding with a question gets a row under the open
 // requirement questions; a requirement conflict gets one without.

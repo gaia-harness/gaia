@@ -39893,6 +39893,37 @@ var renderParkComment = ({ pr, time: time3 }, {
 ].join("\n")}
 `;
 
+// src/audit/comment-finding-row.ts
+var findingRow = (summary, finding, extra = {}) => {
+  const label = findingLabel(summary, finding);
+  return leftRowLines(
+    {
+      file: finding.file || "-",
+      ...finding.failureScenario === "" ? {} : { impact: finding.failureScenario },
+      ...label === void 0 ? {} : { label },
+      lines: [finding.line ?? 0],
+      ...finding.raisedAt === void 0 ? {} : { raisedAt: finding.raisedAt },
+      severity: finding.severity,
+      summary: finding.summary,
+      ...extra
+    },
+    summary.links
+  );
+};
+var rowSection = (heading, rows) => rows.length === 0 ? [] : [heading, "", ...rows.at(-1) === "" ? rows.slice(0, -1) : rows, ""];
+var acceptNumbers = (summary) => summary.isUnattended && summary.isHeadMoved !== true && summary.stoppingFindings.length > 1 ? new Map(
+  numberStopping(summary.stoppingFindings).map(({ id, number: number4 }) => [
+    id,
+    number4
+  ])
+) : /* @__PURE__ */ new Map();
+var numberField = (numbers, { id }) => {
+  const number4 = numbers.get(id);
+  return number4 === void 0 ? {} : { number: number4 };
+};
+var uncheckedField = ({ challenger }) => challenger === "not-challenged" ? { note: NOT_DOUBLE_CHECKED } : {};
+var refutationNote = ({ outcome, refutation }) => `${refutation?.by ?? (outcome === "disputed" ? "Requirements" : "Challenger")}: ${asSentenceEnd(firstSentence(listText(refutation?.reason ?? "")) || "no reason recorded")}`;
+
 // src/audit/record-tier-fields.ts
 var uncheckedPriors = (published) => {
   const plan = published.tier;
@@ -39926,23 +39957,6 @@ var tierFields = (published) => {
 };
 
 // src/audit/comment-attention.ts
-var findingRow = (summary, finding, extra = {}) => {
-  const label = findingLabel(summary, finding);
-  return leftRowLines(
-    {
-      file: finding.file || "-",
-      ...finding.failureScenario === "" ? {} : { impact: finding.failureScenario },
-      ...label === void 0 ? {} : { label },
-      lines: [finding.line ?? 0],
-      ...finding.raisedAt === void 0 ? {} : { raisedAt: finding.raisedAt },
-      severity: finding.severity,
-      summary: finding.summary,
-      ...extra
-    },
-    summary.links
-  );
-};
-var rowSection = (heading, rows) => rows.length === 0 ? [] : [heading, "", ...rows.at(-1) === "" ? rows.slice(0, -1) : rows, ""];
 var unfixedOutcomes = /* @__PURE__ */ new Set([
   "open",
   "polish",
@@ -39966,18 +39980,6 @@ var isListedResidual = (summary, finding) => summary.leftovers.some(
   (leftover) => leftover.class === `audit-${finding.outcome}` && `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary
 );
 var isBlocking = (finding, stopping) => stopping.has(finding.id) || finding.challenger === "requirement-conflict" && finding.outcome === "open" && isCriticalOrMajor(finding);
-var acceptNumbers = (summary) => summary.isUnattended && summary.isHeadMoved !== true && summary.stoppingFindings.length > 1 ? new Map(
-  numberStopping(summary.stoppingFindings).map(({ id, number: number4 }) => [
-    id,
-    number4
-  ])
-) : /* @__PURE__ */ new Map();
-var numberField = (numbers, { id }) => {
-  const number4 = numbers.get(id);
-  return number4 === void 0 ? {} : { number: number4 };
-};
-var uncheckedField = ({ challenger }) => challenger === "not-challenged" ? { note: NOT_DOUBLE_CHECKED } : {};
-var refutationNote = ({ outcome, refutation }) => `${refutation?.by ?? (outcome === "disputed" ? "Requirements" : "Challenger")}: ${asSentenceEnd(firstSentence(listText(refutation?.reason ?? "")) || "no reason recorded")}`;
 var hasQuestionRow = (finding, stopping) => !finding.isSecurity && isBlocking(finding, stopping) && (finding.question !== void 0 || finding.challenger === "requirement-conflict");
 var blockingTag = ({ outcome }) => {
   if (outcome === "scope-exceeded") {
