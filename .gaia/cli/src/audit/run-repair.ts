@@ -46,6 +46,26 @@ type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
   steps: Pick<FlowSteps, 'checkDirection' | 'runFix'>;
 };
 
+// What a park on `finding` alone offers for an accept. Its list takes in every
+// finding still standing (`acceptableStopping`), so while a failing security
+// test no judge ruled on is one of them it offers nothing: accepting the whole
+// list would waive that test.
+const offeredAlone = (
+  {state}: FlowContext,
+  finding: Finding
+): readonly Finding[] =>
+  (
+    state.findings.some(
+      (other) =>
+        other !== finding &&
+        (other.discardedTestTargets !== undefined ||
+          (other.outcome === 'open' &&
+            other.source.startsWith('security-test-')))
+    )
+  ) ?
+    []
+  : [finding];
+
 // Every fix of a reviewed finding passes here, so each judge's direction is
 // checked once, before any fixer is paid to follow it, and only for a finding
 // a fixer will get.
@@ -60,7 +80,12 @@ const parkOnBadDirection = async (
       // eslint-disable-next-line no-await-in-loop -- the first direction that cannot land parks the run, so no later check is paid for
       const bad = await steps.checkDirection(context, finding);
 
-      if (bad !== undefined) throw park(bad.reason, bad.stopping);
+      if (bad !== undefined) {
+        throw park(
+          bad.reason,
+          bad.stopping.flatMap((stopped) => offeredAlone(context, stopped))
+        );
+      }
     }
   }
 };
@@ -218,22 +243,16 @@ const followRedirect = async (
 
   redirectFinding(finding, approach);
 
-  const discarded = (): number =>
-    flow.context.state.findings.filter(
-      (entry) => entry.discardedTestTargets !== undefined
-    ).length;
-  const discardedBefore = discarded();
-
   const fix = await fixAndHold(flow, label, [finding]);
 
   if (!fix.isCommitted) {
-    // A security test this fix could not pass raised a finding the judge never
-    // ruled on, and accepting all a park offers must not waive it.
-    const isTestRed = fix.heldOut.length > 0 || discarded() > discardedBefore;
+    const offered = offeredAlone(flow.context, finding);
+
+    if (isProtectedCritical(finding)) parkProtectedCritical(offered);
 
     throw park(
       `the judge's redirect for ${publicName(finding)} committed nothing`,
-      isTestRed ? [] : [finding]
+      offered
     );
   }
 

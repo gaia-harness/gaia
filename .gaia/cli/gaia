@@ -37515,12 +37515,20 @@ var fixReviewRange = (context, step, fix) => {
 // src/audit/run-repair.ts
 var park2 = (reason, stopping = []) => new AuditStop("parked", reason, stopping);
 var openFindings = (findings) => findings.filter((finding) => finding.outcome === "open");
+var offeredAlone = ({ state }, finding) => state.findings.some(
+  (other) => other !== finding && (other.discardedTestTargets !== void 0 || other.outcome === "open" && other.source.startsWith("security-test-"))
+) ? [] : [finding];
 var parkOnBadDirection = async ({ context, steps }, findings) => {
   for (const finding of findings) {
     if (finding.isDirectionUnchecked === true) {
       delete finding.isDirectionUnchecked;
       const bad = await steps.checkDirection(context, finding);
-      if (bad !== void 0) throw park2(bad.reason, bad.stopping);
+      if (bad !== void 0) {
+        throw park2(
+          bad.reason,
+          bad.stopping.flatMap((stopped) => offeredAlone(context, stopped))
+        );
+      }
     }
   }
 };
@@ -37595,16 +37603,13 @@ var reviewFix = async (flow, step, fix) => {
 var followRedirect = async (flow, { approach, finding }, raisedIn) => {
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
   redirectFinding(finding, approach);
-  const discarded = () => flow.context.state.findings.filter(
-    (entry) => entry.discardedTestTargets !== void 0
-  ).length;
-  const discardedBefore = discarded();
   const fix = await fixAndHold(flow, label, [finding]);
   if (!fix.isCommitted) {
-    const isTestRed = fix.heldOut.length > 0 || discarded() > discardedBefore;
+    const offered = offeredAlone(flow.context, finding);
+    if (isProtectedCritical(finding)) parkProtectedCritical(offered);
     throw park2(
       `the judge's redirect for ${publicName(finding)} committed nothing`,
-      isTestRed ? [] : [finding]
+      offered
     );
   }
   if (isProtectedCritical(finding)) parkProtectedCritical([finding]);

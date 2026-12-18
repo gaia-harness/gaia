@@ -826,6 +826,39 @@ describe('the judge', () => {
     });
   });
 
+  test('a redirect that commits nothing offers no accept while an earlier fix left a security test discarded', async () => {
+    const run = harness({
+      judge: {'fix-review-2#1': {decision: 'redirect'}},
+      reviews: atCap,
+    });
+    const original = run.steps.runFix;
+
+    run.context.state.findings.push(
+      finding({
+        discardedTestTargets: ['review#1'],
+        id: 'security-test-1#1',
+        isSecurity: true,
+        outcome: 'recorded',
+        source: 'security-test-1',
+      })
+    );
+
+    run.steps.runFix = async (context, label, findings, options) => {
+      const outcome = await original(context, label, findings, options);
+
+      if (!label.startsWith('judge-redirect')) return outcome;
+
+      for (const entry of findings) entry.outcome = 'open';
+
+      return {...outcome, isCommitted: false};
+    };
+
+    await expect(runFlow(run.context, run.steps)).rejects.toMatchObject({
+      message: "the judge's redirect for fix-review-2#1 committed nothing",
+      stopping: [],
+    });
+  });
+
   test.each([
     ['discarded', 'recorded', ['review#1']],
     ['held out', 'open', undefined],
@@ -852,6 +885,7 @@ describe('the judge', () => {
           id: 'security-test-3#1',
           isSecurity: true,
           outcome,
+          source: 'security-test-3',
         });
 
         context.state.findings.push(raised);
@@ -985,6 +1019,34 @@ describe('the judge', () => {
     expect(run.log).not.toContain(
       'review judge-redirect-fix-review-2-1-fix-review c2...c3'
     );
+  });
+
+  test('a Critical whose redirect is refused over a protected path parks with that reason, to accept', async () => {
+    const run = harness({
+      judge: {'fix-review-2#1': {decision: 'redirect'}},
+      reviews: atCap,
+    });
+    const original = run.steps.runFix;
+
+    run.steps.runFix = async (context, label, findings, options) => {
+      const outcome = await original(context, label, findings, options);
+
+      if (!label.startsWith('judge-redirect')) return outcome;
+
+      for (const entry of findings) {
+        entry.outcome = 'protected';
+        entry.severity = 'Critical';
+      }
+
+      return {...outcome, isCommitted: false};
+    };
+
+    await expect(runFlow(run.context, run.steps)).rejects.toMatchObject({
+      message: expect.stringContaining(
+        'only fix edits a protected path'
+      ) as string,
+      stopping: [{id: 'fix-review-2#1'}],
+    });
   });
 
   test('a finding a fix holds out goes to the judge', async () => {

@@ -6,6 +6,7 @@ import {fixAndHold} from '../run-repair.js';
 import type {Finding} from '../state.js';
 import {directed} from './direction-fixtures.js';
 import {
+  finding,
   fixer,
   flowContext,
   idle,
@@ -34,7 +35,8 @@ const ENFORCEMENT = {
 const fixRefusing = async (
   target: Finding,
   check: Record<string, string>,
-  reason: string
+  reason: string,
+  others: readonly Finding[] = []
 ): Promise<string[]> => {
   const world = newWorld();
   const effects = worldEffects(world);
@@ -50,7 +52,7 @@ const fixRefusing = async (
     loop: {isAuthored, isUnacceptedAuthored: isAuthored},
   });
 
-  context.state.findings.push(target);
+  context.state.findings.push(target, ...others);
 
   await fixAndHold(
     {context, heldOut: [], steps: {checkDirection, runFix}},
@@ -109,6 +111,29 @@ describe('a direction that needs an edit the fixer may not make', () => {
       });
       expect(target.outcome).toBe('open');
       expect(target.notes).toEqual([]);
+    }
+  );
+
+  test.each([
+    ['discarded', {discardedTestTargets: ['review#2'], outcome: 'recorded'}],
+    ['held out', {outcome: 'open'}],
+  ] as const)(
+    'a Major parked on its direction offers no accept while a security test stands %s',
+    async (_name, {outcome, ...marks}) => {
+      const standing = finding({
+        discardedTestTargets:
+          'discardedTestTargets' in marks ?
+            [...marks.discardedTestTargets]
+          : undefined,
+        id: 'security-test-1#1',
+        isSecurity: true,
+        outcome,
+        source: 'security-test-1',
+      });
+
+      await expect(
+        fixRefusing(directed(), ENFORCEMENT, 'no fixer may run', [standing])
+      ).rejects.toMatchObject({stopping: [], verdict: 'parked'});
     }
   );
 });
