@@ -1,17 +1,17 @@
 ---
 type: meta
-title: 'Lint Report 2026-12-04'
-created: 2026-12-04
-updated: 2026-12-04
+title: 'Lint Report 2026-12-19'
+created: 2026-12-19
+updated: 2026-12-19
 tags: [meta, lint]
 status: developing
 ---
 
-# Lint Report: 2026-12-04
+# Lint Report: 2026-12-19
 
 ## #11: Wiki drift check
 
-✓ Wiki in sync with HEAD (771e6fc).
+✓ Wiki in sync with HEAD (10844d0).
 
 ## #12: Dead repo-relative paths
 
