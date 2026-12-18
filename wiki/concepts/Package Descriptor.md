@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-03
-updated: 2026-12-10
+updated: 2026-12-19
 tags: [concept, monorepo, guards, claude]
 ---
 
@@ -16,6 +16,8 @@ GAIA is a monorepo: the harness (`.claude/`, `.gaia/`, `.githooks/`, `.github/`,
 - **Descriptor, `<member path>/gaia.package.json`.** Names the member and holds its glob lists: which files are unit tests, which sources are candidates for the strict classification, which tests are emergent, which sources trigger the pre-commit gate, and where the member's dependency manifests and doctor config sit. Every `globs` key is required and each list may be empty. An empty list adds nothing to what that key matches, except an empty `preCommitSource`, which means any staged path in the member plans it. It also carries the `wiki` path lists the wiki tooling reads. Globs are member-relative. Two optional fields:
   - `stack`: the only accepted value is `"web"`. It marks a React app, which gets the frontend tooling, rules and generated settings. Absent means not web.
   - `generatedSettings`: a boolean. A web-stack member always has generated settings; any other member has them only when this is `true`. Default `false`.
+
+Globs live in each member's descriptor, not in the `.gaia/packages.json` registry, so each fact has one home: the registry says where a member sits, and the descriptor says how it is laid out. Moving a member therefore changes its registry `path`, not its globs.
 
 The schema lives in the readers and the shipped `apps/web/gaia.package.json` is the worked example; read those rather than a list here.
 
