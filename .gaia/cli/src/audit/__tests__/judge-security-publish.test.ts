@@ -3,7 +3,7 @@ import {challengeFindings, settleDispute} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {judgeFinding, settleConflicts} from '../judge.js';
-import {settleLeftovers} from '../leftover-settle.js';
+import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
 import {publicCalls} from '../run-security.js';
@@ -53,20 +53,24 @@ type Audit = {
   calls: ModelCallRecord[];
   context: FlowContext;
   reason: string;
+  /** The findings the stop named, which the park offers for an accept. */
+  stopping: readonly Finding[];
   verdict: RecordVerdict;
 };
 
-type Outcome = Pick<Audit, 'reason' | 'verdict'>;
+type Outcome = Pick<Audit, 'reason' | 'stopping' | 'verdict'>;
 
 const outcomeOf = async (run: () => unknown): Promise<Outcome> => {
   try {
     await run();
 
-    return {reason: '', verdict: 'clean'};
+    return {reason: '', stopping: [], verdict: 'clean'};
   } catch (error) {
     if (!(error instanceof AuditStop)) throw error;
 
-    return {reason: error.message, verdict: error.verdict};
+    const {message, stopping, verdict} = error;
+
+    return {reason: message, stopping, verdict};
   }
 };
 
@@ -168,7 +172,13 @@ const auditSecurityFinding = async (
   };
 };
 
-const publishedSurfaces = ({calls, context, reason, verdict}: Audit) => {
+const publishedSurfaces = ({
+  calls,
+  context,
+  reason,
+  stopping,
+  verdict,
+}: Audit) => {
   const effects = publishEffects();
   const summary: AuditSummary = {
     ...context.state,
@@ -177,7 +187,11 @@ const publishedSurfaces = ({calls, context, reason, verdict}: Audit) => {
     isSpecialistRequested: true,
     pricedCalls: [],
     reason,
-    stoppingFindings: [],
+    stoppingFindings: acceptableStopping(
+      stopping,
+      context.state.findings,
+      context.state
+    ),
     verdict,
     wallSeconds: 0,
   };
@@ -280,33 +294,38 @@ const leftovers = async (overrides: Partial<Finding>): Promise<Audit> =>
   });
 
 describe('a diverted security finding', () => {
-  test.each<[string, RecordVerdict, () => Promise<Audit>]>([
+  test.each<[string, RecordVerdict, boolean, () => Promise<Audit>]>([
     [
       'a Critical whose only fix edits a protected path',
       'parked',
+      true,
       async () => leftovers({outcome: 'protected', severity: 'Critical'}),
     ],
-    ['a Major left open', 'parked', async () => leftovers({})],
+    ['a Major left open', 'parked', true, async () => leftovers({})],
     [
       'a discarded security test',
       'parked',
+      false,
       async () => leftovers({discardedTestTargets: [ID], outcome: 'recorded'}),
     ],
     [
       'a judge redirect that commits nothing',
       'parked',
+      true,
       async () =>
         auditSecurityFinding('redirect', {isCommitted: false, isFixed: false}),
     ],
     [
       'a finding that stands after a judge redirect',
       'parked',
+      true,
       async () =>
         auditSecurityFinding('redirect', {isCommitted: true, isFixed: false}),
     ],
     [
       'a challenger requirement conflict',
       'parked',
+      true,
       async () =>
         auditStep(
           {},
@@ -318,6 +337,7 @@ describe('a diverted security finding', () => {
     [
       'a fixer dispute the requirements are silent on',
       'clean',
+      false,
       async () =>
         auditStep(
           {severity: 'Minor'},
@@ -327,7 +347,7 @@ describe('a diverted security finding', () => {
         ),
     ],
   ])('is named by id on no published surface after %s', async (...row) => {
-    const [, verdict, run] = row;
+    const [, verdict, isOffered, run] = row;
     const audit = await run();
 
     // The id exists upstream, and the case reached the verdict it names.
@@ -340,8 +360,15 @@ describe('a diverted security finding', () => {
     expect(status).toBeDefined();
     expect(parkDetail === undefined).toBe(verdict === 'clean');
 
+    // An offered finding's entry shows only its severity.
+    expect(comment?.includes('a security finding (details kept')).toBe(
+      isOffered
+    );
+
     for (const surface of [comment, status, parkDetail ?? '']) {
       expect(surface).not.toContain(ID);
+      expect(surface).not.toContain('token-check');
+      expect(surface).not.toContain(String(LINE));
     }
   });
 });

@@ -11,6 +11,7 @@ import type {CallSpec} from '../model.js';
 import {fixAndHold} from '../run-repair.js';
 import type {Finding, FlowContext} from '../state.js';
 import {withPrompts} from './challenge-fixtures.js';
+import {directed} from './direction-fixtures.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
   AUDIT,
@@ -23,13 +24,6 @@ import {
 } from './fix-world.js';
 
 type RunFixOptions = NonNullable<Parameters<typeof runFix>[3]>;
-
-const directed = (overrides: Partial<Finding> = {}): Finding =>
-  finding({
-    direction: 'Route section 6 through the merge question.',
-    isDirectionUnchecked: true,
-    ...overrides,
-  });
 
 const checking = (
   answer: Record<string, string>,
@@ -95,42 +89,58 @@ describe('the direction check', () => {
       'a conflict names the requirement and the step',
       CONFLICT,
       "the judge's direction for review#1 conflicts with Q27: route section 6 through that question",
+      false,
     ],
     [
       'an infeasible step names what bars it',
       INFEASIBLE,
       "the judge's direction for review#1 needs an edit the fixer may not make (CHANGELOG.md outside its Unreleased section): correct the 2.3.0 entry",
+      true,
     ],
-    ['a consistent direction goes ahead', {answer: 'consistent'}, undefined],
+    [
+      'a consistent direction goes ahead',
+      {answer: 'consistent'},
+      undefined,
+      undefined,
+    ],
     [
       'a conflict naming its requirement with the source is read by its id',
       {...CONFLICT, requirement_id: 'Q27 (issue #4302)'},
       "the judge's direction for review#1 conflicts with Q27: route section 6 through that question",
+      false,
     ],
     [
       'a conflict with two requirements names each the brief holds',
       {...CONFLICT, requirement_id: 'Q2, Q27, Q99'},
       "the judge's direction for review#1 conflicts with Q2 and Q27: route section 6 through that question",
+      false,
     ],
     [
       'a conflict with a requirement the brief does not hold goes ahead',
       {...CONFLICT, requirement_id: 'Q99'},
+      undefined,
       undefined,
     ],
     [
       'an answer that names no step goes ahead',
       {...INFEASIBLE, step: ' '},
       undefined,
+      undefined,
     ],
     [
       'an infeasible answer that names nothing barred goes ahead',
       {...INFEASIBLE, barred: ''},
       undefined,
+      undefined,
     ],
-  ])('%s', async (_name, answer, reason) => {
+  ])('%s', async (_name, answer, reason, isOffered) => {
     const {context, specs} = checking(answer);
 
-    await expect(checkDirection(context, directed())).resolves.toBe(reason);
+    const target = directed();
+    const bad = await checkDirection(context, target);
+
+    expect(bad?.reason).toBe(reason);
+    expect(bad?.stopping.includes(target)).toBe(isOffered);
     expect(specs).toMatchObject([{model: 'opus', shape: 'readOnly'}]);
     expect(specs[0]?.prompt).toContain('Route section 6 through');
     expect(specs[0]?.prompt).not.toContain('{{');
@@ -167,6 +177,24 @@ describe('the direction check', () => {
     expect(specs[0]?.prompt).toContain(barred);
   });
 
+  test.each([
+    ['Major', true],
+    ['Critical', false],
+  ] as const)(
+    'the check of an unattended %s holds the protected paths: %s',
+    async (severity, isHeld) => {
+      const {context, specs} = checking(
+        {answer: 'consistent'},
+        {globs: ok('.claude/hooks/**\n')}
+      );
+
+      context.isUnattendedAutonomy = true;
+      await checkDirection(context, directed({severity}));
+
+      expect(specs[0]?.prompt.includes('.claude/hooks/**')).toBe(isHeld);
+    }
+  );
+
   test('the check in an attended run, whose fixer may edit a protected path, holds none', async () => {
     const {context, specs} = checking(
       {answer: 'consistent'},
@@ -178,34 +206,17 @@ describe('the direction check', () => {
     expect(specs[0]?.prompt).not.toContain('.claude/hooks/**');
   });
 
-  // A limit whose own handling ends better than the check's park, which offers
-  // nothing to accept, is left to that handling.
-  test.each([
-    ['Minor', {approved: false, globs: false}],
-    ['Major', {approved: true, globs: true}],
-    ['Critical', {approved: true, globs: false}],
-  ] as const)(
-    'tells the check of an unattended %s only the limits nothing handles better',
-    async (severity, expected) => {
-      const {context, specs} = checking(
-        {answer: 'consistent'},
-        {globs: ok('.claude/hooks/**\n')}
-      );
+  // The design choices bind only a Minor's fix, and the check parks no Minor over a limit.
+  test('tells the check the approved wording, never the design choices', async () => {
+    const {context, specs} = checking({answer: 'consistent'});
 
-      context.isUnattendedAutonomy = true;
-      context.approvedFile = `${AUDIT}/approved.md`;
-      context.designChoicesFile = `${AUDIT}/design-choices.md`;
-      await checkDirection(context, directed({severity}));
+    context.approvedFile = `${AUDIT}/approved.md`;
+    context.designChoicesFile = `${AUDIT}/design-choices.md`;
+    await checkDirection(context, directed());
 
-      const prompt = specs[0]?.prompt ?? '';
-
-      expect({
-        approved: prompt.includes(`${AUDIT}/approved.md`),
-        globs: prompt.includes('.claude/hooks/**'),
-      }).toEqual(expected);
-      expect(prompt).not.toContain(`${AUDIT}/design-choices.md`);
-    }
-  );
+    expect(specs[0]?.prompt).toContain(`${AUDIT}/approved.md`);
+    expect(specs[0]?.prompt).not.toContain(`${AUDIT}/design-choices.md`);
+  });
 
   test('a failed call goes ahead, whatever it returned, and is logged', async () => {
     const {context, events} = checking(CONFLICT, {isOk: false});
@@ -284,8 +295,10 @@ describe('a fix of a redirected finding', () => {
           context,
           heldOut: [],
           steps: {
-            checkDirection: async (_context, {direction}) =>
-              `cannot land: ${direction}`,
+            checkDirection: async (_context, {direction}) => ({
+              reason: `cannot land: ${direction}`,
+              stopping: [],
+            }),
             runFix: async (_context, _label, findings, {beforeFixer} = {}) => {
               await beforeFixer?.(findings);
 
