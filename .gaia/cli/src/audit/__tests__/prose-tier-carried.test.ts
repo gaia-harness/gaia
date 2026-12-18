@@ -95,11 +95,14 @@ describe('the prose tier’s carried findings', () => {
       {line: 7, path: 'src/b.ts', summary: 'a recorded nit'},
     ]);
     expect(comment).toContain('findings=0 -->');
-    expect(comment).toContain(
-      '1 carried from earlier runs, not re-reported, and not counted here.'
-    );
     expect(comment).not.toContain('gaia-audit-finding:');
     expect(occurrences(comment, 'a recorded nit')).toBe(1);
+  });
+
+  test('label their row Carried, since the earlier run found them', async () => {
+    const {comment} = await proseRun();
+
+    expect(comment).toMatch(/a recorded nit\.<br>Carried · /);
   });
 
   test('one a person accepted is listed once, as kept', async () => {

@@ -10,7 +10,7 @@ import {isAcceptKey} from './accept.js';
 import {lastFindingNumber} from './finding-numbers.js';
 import {threatModelFile} from './machinery.js';
 import {minorLimits} from './minor-limits.js';
-import {AuditStop, readPrompt} from './model.js';
+import {readPrompt, unfinishedPark} from './model.js';
 import {absorbReReport, isCarried, namedSeverity} from './re-report.js';
 import {
   branchFiles,
@@ -117,8 +117,7 @@ const changedPathsOf = (
   ]);
 
   if (changed.exitCode !== 0) {
-    throw new AuditStop(
-      'parked',
+    throw unfinishedPark(
       `${step}: the paths ${range} changed could not be read`
     );
   }
@@ -382,8 +381,5 @@ export const runReview = async (
     logEvent(context, {kind: 'review-unreadable', step: attempt.step});
   }
 
-  throw new AuditStop(
-    'parked',
-    `${step}: the review returned no findings list twice`
-  );
+  throw unfinishedPark(`${step}: the review returned no findings list twice`);
 };

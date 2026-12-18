@@ -16,28 +16,39 @@ const github = (call: RunCall): ReturnType<typeof ok> | undefined => {
 const COMMAND =
   '<main checkout>/.gaia/cli/gaia audit run --pr 12 --loop --root "$PWD"';
 
-test.each([
-  ['the summary comment', false, 'pr-comment.md'],
-  ['the park comment', true, 'park-comment.md'],
-])(
-  'a parked full-loop run gives its own flag in %s',
-  (_where, isUnattended, file) => {
-    const effects = fakeEffects({onRun: github});
+const parkedLoop = (isUnattended: boolean) =>
+  summary({
+    isEveryStageRun: true,
+    isLoopRequested: true,
+    isUnattended,
+    reason: 'a confirmed Major was left open: review#1',
+    stoppingFindings: [
+      finding({id: 'review#1', outcome: 'open', severity: 'Major'}),
+    ],
+    verdict: 'parked',
+  });
 
-    publishVerdict(
-      contextFor(effects),
-      summary({
-        isEveryStageRun: true,
-        isLoopRequested: true,
-        isUnattended,
-        reason: 'a confirmed Major was left open: review#1',
-        stoppingFindings: [
-          finding({id: 'review#1', outcome: 'open', severity: 'Major'}),
-        ],
-        verdict: 'parked',
-      })
-    );
+test('a parked full-loop run gives its own flag in the park comment', () => {
+  const effects = fakeEffects({onRun: github});
 
-    expect(effects.files.get(`${FOLDER}/${file}`) ?? '').toContain(COMMAND);
-  }
-);
+  publishVerdict(contextFor(effects), parkedLoop(true));
+
+  expect(effects.files.get(`${FOLDER}/park-comment.md`) ?? '').toContain(
+    COMMAND
+  );
+});
+
+// In a session the session asks what to do next, so the comment carries no
+// rerun command to copy.
+test('a parked run in a session leaves the rerun command out of the summary comment', () => {
+  const effects = fakeEffects({onRun: github});
+
+  publishVerdict(contextFor(effects), parkedLoop(false));
+
+  expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+    'GAIA Audit: Parked'
+  );
+  expect(effects.files.get(`${FOLDER}/pr-comment.md`)).not.toContain(
+    'audit run --pr'
+  );
+});

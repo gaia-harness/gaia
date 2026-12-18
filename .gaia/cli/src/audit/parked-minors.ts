@@ -90,7 +90,7 @@ export const replacedPark = (
 
 // A record finding as this run's, carried from `from`; `parkedMinors` says
 // which outcome it takes.
-const asFinding = (
+export const asFinding = (
   prior: RecordFinding & {id: string},
   isOutcomeKept: boolean,
   from = 'the parked run at this head'

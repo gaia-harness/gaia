@@ -96,6 +96,7 @@ const badDirection = (
 export const redirectFinding = (finding: Finding, approach: string): void => {
   finding.direction = approach;
   finding.isDirectionUnchecked = true;
+  finding.isJudgeDirected = true;
   delete finding.isConflictDirection;
 };
 

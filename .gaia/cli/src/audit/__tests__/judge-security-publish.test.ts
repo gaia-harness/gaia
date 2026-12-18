@@ -6,7 +6,7 @@ import {judgeFinding, settleConflicts} from '../judge.js';
 import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
-import {publicRunText} from '../run-security.js';
+import {publicCalls} from '../run-security.js';
 import {runFlow} from '../run.js';
 import type {
   Finding,
@@ -182,7 +182,7 @@ const publishedSurfaces = ({
   const effects = publishEffects();
   const summary: AuditSummary = {
     ...context.state,
-    ...publicRunText(context.state.rulings, calls, context.state.findings),
+    calls: publicCalls(calls, context.state.findings),
     head: HEAD,
     isSpecialistRequested: true,
     pricedCalls: [],
@@ -248,7 +248,9 @@ describe('a judge ruling on a security finding', () => {
 
       const {comment, parkDetail, status} = publishedSurfaces(audit);
 
-      expect(comment).toContain('### Challenger and judge rulings');
+      // The rulings stay in the audit folder: the comment lists none.
+      expect(comment).toContain('GAIA Audit:');
+      expect(comment).not.toContain('rulings');
       expect(status).toBeDefined();
       expect(parkDetail === undefined).toBe(verdict === 'clean');
 
@@ -358,10 +360,9 @@ describe('a diverted security finding', () => {
     expect(status).toBeDefined();
     expect(parkDetail === undefined).toBe(verdict === 'clean');
 
-    // An offered finding's entry shows only its severity.
-    expect(comment?.includes('a security finding (details kept')).toBe(
-      isOffered
-    );
+    // An offered finding shows only as a count of what blocks the merge.
+    expect(comment?.includes('the merge: 1 security finding.')).toBe(isOffered);
+    expect(comment).not.toContain('no problem that blocks the merge');
 
     for (const surface of [comment, status, parkDetail ?? '']) {
       expect(surface).not.toContain(ID);

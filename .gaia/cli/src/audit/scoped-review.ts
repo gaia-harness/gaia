@@ -42,8 +42,8 @@ const withPriorFindings = (
     };
 
 const widen = (context: FlowContext, reason: string): ScopedRange => {
-  // The whole branch is reviewed, so the record and comment must not say
-  // delta.
+  // The whole branch is reviewed, so the record must not say delta, nor the
+  // comment label rows against an earlier run.
   context.state.tier = widenedPlan(reason);
   logEvent(context, {kind: 'tier-widened', reason});
 

@@ -1,28 +1,31 @@
 /**
- * The summary comment's closing list: every problem still in the code after
- * merge, one row each with its reason tag, then the closing lines: one when
- * `/gaia-residue` can offer a row, one when it cannot. The keyed rows sit in the deferred
- * and leftovers spans the residue tally reads; a row a person kept has no key
+ * The summary comment's residuals list: every problem still in the code after
+ * merge, one row each with its reason tag, then, on an unattended run only,
+ * the closing lines: one when `/gaia-residue` can offer a row, one when it
+ * cannot. The keyed rows sit in the deferred and leftovers spans the residue tally reads; a row a person kept has no key
  * and sits outside both, so it never returns for triage.
  */
 import path from 'node:path';
 import {attributeBody, CANON_RESIDUALS} from '../residue/attribution.js';
-import type {LeftRow} from '../residue/leftovers.js';
+import {leftRowLines} from '../residue/left-row.js';
+import type {LeftRow} from '../residue/left-row.js';
 import {
   leftoverRow,
-  leftRowLines,
   renderLeftovers,
   residueText,
   SUMMARY_MARKER,
 } from '../residue/leftovers.js';
 import {acceptedDefects, findingsEnding, findingsOn} from './accept-defects.js';
 import type {AcceptedDefect} from './accept-defects.js';
-import {settlingAccepts} from './accept-settle.js';
 import {acceptKey, isAcceptedFinding} from './accept.js';
-import type {Acceptance} from './accept.js';
-import {descriptionFindings, unfixedOutcomes} from './comment-attention.js';
-import {deferredSection} from './comment-deferred.js';
-import {rowLocation} from './comment-format.js';
+import {
+  descriptionFindings,
+  settlingOf,
+  unfixedOutcomes,
+} from './comment-attention.js';
+import {deferredFindings, deferredSection} from './comment-deferred.js';
+import {findingLabel, leftoverLabel} from './comment-labels.js';
+import type {ResidualCounts} from './comment-opening.js';
 import type {AuditSummary} from './comment.js';
 import {isTriagedTag, REASON_TAGS} from './reason-tags.js';
 import {carriedFindings} from './record-tier-fields.js';
@@ -31,11 +34,8 @@ import {comparableFile, runSecuritySet} from './run-security.js';
 import {isStandingSecurity} from './security-record.js';
 import type {Finding} from './state.js';
 
-// One level below the comment's own heading.
+// One level under the comment's own heading.
 const RESIDUALS_HEADING = `#${CANON_RESIDUALS}`;
-
-/** The residuals list's one line when a clean run left nothing unfixed. */
-export const NO_RESIDUALS = 'No residuals: nothing found was left unfixed.';
 
 export const RESIDUE_NEXT_STEP =
   'Run /gaia-residue after merging to decide on these.';
@@ -48,19 +48,13 @@ const acceptedRow = ({
   impact,
   lines: [line = 0, ...otherLines],
 }: AcceptedDefect): LeftRow => ({
+  file: finding.file || '-',
   ...(impact === undefined ? {} : {impact}),
-  location: [rowLocation({file: finding.file, line}), ...otherLines].join(', '),
+  lines: [line, ...otherLines],
   severity: finding.severity,
   summary: finding.summary,
   tag: REASON_TAGS.kept,
 });
-
-// Every head's accepts that settle here. A summary that carries neither set has
-// only this head's `accepted`.
-const settlingOf = (summary: AuditSummary): readonly Acceptance[] =>
-  summary.everyAccept === undefined && summary.headAccepts === undefined ?
-    summary.accepted
-  : settlingAccepts(summary);
 
 const hasEnded = (
   summary: AuditSummary,
@@ -178,7 +172,7 @@ const keptRows = (summary: AuditSummary): LeftRow[] => [
         !isTriagedTag(entry.tag) &&
         !isAcceptedAsSecurity(summary, entry.summary)
     )
-    .map(leftoverRow),
+    .map((entry) => leftoverRow(entry, leftoverLabel(summary, entry))),
   ...standingDefects(summary)
     .filter(
       (defect) =>
@@ -218,19 +212,30 @@ export const keptSecurityLines = (summary: AuditSummary): string[] => {
  * The whole list, spans last but for the closing lines: the residue tally reads
  * each span from its last marker, so no model-written text may follow one.
  * `carried` holds the earlier run's deferred findings a narrow run kept.
+ * `counts` is what the sentence under the comment's heading reports.
  */
 export const leftSection = (
   summary: AuditSummary,
   carried: readonly RecordFinding[]
-): string[] => {
-  const kept = keptRows(summary).flatMap(leftRowLines);
+): {counts: ResidualCounts; lines: string[]} => {
+  const {findings, isUnattended, leftovers: left, links} = summary;
+  const keptList = keptRows(summary);
+  const kept = keptList.flatMap((row) => leftRowLines(row, links));
   const standing = standingDefects(summary).flatMap(({accepts}) => accepts);
   // A deferred finding a person accepted is kept, so it gets the accept's row
   // and no debt key.
-  const deferred = deferredSection(summary.findings, carried, (finding) =>
-    isAcceptedFinding(standing, finding)
-  );
-  const leftovers = renderLeftovers(summary.leftovers);
+  const isKept = (finding: Finding): boolean =>
+    isAcceptedFinding(standing, finding);
+  const deferred = deferredSection(findings, carried, {
+    isKept,
+    labelOf: (finding) => findingLabel(summary, finding),
+    ...(links === undefined ? {} : {links}),
+  });
+  const triaged = left.filter((entry) => isTriagedTag(entry.tag));
+  const leftovers = renderLeftovers(left, {
+    labelOf: (entry) => leftoverLabel(summary, entry),
+    ...(links === undefined ? {} : {links}),
+  });
   // Read back as `/gaia-residue` reads the posted comment, so the closing
   // lines promise only what it offers.
   const {entries, keyless, malformed} = attributeBody(
@@ -245,19 +250,30 @@ export const leftSection = (
   const hasUnoffered = malformed.length > 0 || keyless.length > 0;
   const hasRows = kept.length > 0 || entries.length > 0 || hasUnoffered;
   // A security finding still in the code is listed only as a count, outside
-  // this list, but the list may not then say nothing is left.
+  // this list, but the sentence may not then say nothing is left.
   const hasSecurityLeft =
-    keptSecurityLines(summary).length > 0 ||
-    summary.findings.some(isStandingSecurity);
-
-  return [
-    ...(hasRows ? [RESIDUALS_HEADING, '']
-    : summary.verdict === 'clean' && !hasSecurityLeft ? [NO_RESIDUALS, '']
-    : []),
-    ...kept,
-    ...deferred,
-    leftovers,
-    ...(entries.length > 0 ? ['', RESIDUE_NEXT_STEP] : []),
-    ...(hasUnoffered ? ['', UNOFFERED_NEXT_STEP] : []),
+    keptSecurityLines(summary).length > 0 || findings.some(isStandingSecurity);
+  const severities = [
+    ...keptList.map(({severity}) => severity),
+    ...deferredFindings(findings, carried, isKept).map(
+      ({severity}) => severity
+    ),
+    ...triaged.map(({severity}) => severity),
   ];
+
+  return {
+    counts: {
+      hasDescriptionLeft: descriptionFindings(summary, carried).length > 0,
+      hasSecurityLeft,
+      severities,
+    },
+    lines: [
+      ...(hasRows ? [RESIDUALS_HEADING, ''] : []),
+      ...kept,
+      ...deferred,
+      leftovers,
+      ...(isUnattended && entries.length > 0 ? ['', RESIDUE_NEXT_STEP] : []),
+      ...(isUnattended && hasUnoffered ? ['', UNOFFERED_NEXT_STEP] : []),
+    ],
+  };
 };

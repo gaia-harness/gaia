@@ -6,12 +6,7 @@
 import {z} from 'zod';
 import {settleAcceptedConflicts} from './accept-settle.js';
 import {citedFileLines} from './challenge-verdict.js';
-import {
-  findingLocation,
-  freshStep,
-  publicName,
-  publicStem,
-} from './challenge.js';
+import {freshStep, publicName, publicStem} from './challenge.js';
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
@@ -41,7 +36,8 @@ const judgeReplySchema = judgeOutputSchema
   .extend({decision: z.string()})
   .partial();
 
-const RULING_REASONING_LIMIT = 600;
+/** How many characters of a ruling's reasoning its `events.jsonl` line keeps. */
+export const RULING_REASONING_LIMIT = 600;
 
 const JUDGE_CALL_FAILED = 'the judge call failed';
 
@@ -242,8 +238,7 @@ const rule = async (
   });
 
   const reply = readReply(result.structured, result.result);
-  // A failed or killed call's output is no ruling, whatever it holds, and
-  // none of it may reach the published ruling line.
+  // A failed or killed call's output is no ruling, whatever it holds.
   const ruling: JudgeRuling =
     result.isOk ?
       {
@@ -263,26 +258,18 @@ const rule = async (
 
   const reasoning = ruling.reasoning.slice(0, RULING_REASONING_LIMIT);
 
-  // The rulings reach the public PR comment, so each keeps a line with no id,
-  // location or model text, which `publicRunText` shows once its finding is
-  // security, whenever the mark arrives.
-  context.state.rulings.push({
-    findingId: finding.id,
-    securityText: `Judge on a security finding: ${ruling.decision}.`,
-    text: `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${reasoning}`,
-  });
   logEvent(context, {
     asked: ruling.asked,
     decision: ruling.decision,
     finding: finding.id,
     kind: 'judge',
-    ...(finding.isSecurity ? {reasoning} : {}),
+    reasoning,
   });
 
   return ruling;
 };
 
-/** Asks the judge to rule on `finding`, standing at the bound, recording the ruling line. */
+/** Asks the judge to rule on `finding`, standing at the bound, logging the ruling. */
 export const judgeFinding = async (
   context: FlowContext,
   finding: Finding,

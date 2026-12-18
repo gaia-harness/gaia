@@ -672,7 +672,6 @@ describe('the full loop in the summary comment', () => {
       isSpecialistRequested: false,
       pricedCalls: [],
       reason: 'clean',
-      rulings: [],
       stoppingFindings: [],
       verdict: 'clean',
       wallSeconds: 60,
@@ -684,8 +683,9 @@ describe('the full loop in the summary comment', () => {
     );
 
     expect(deferred).toContain(
-      '- `src/a.ts:3` a defect. Would need another audit run <!-- gaia-debt-key: v1 class=audit-deferred path=src/a.ts line=3 -->'
+      '- 🔵 **Minor** · a defect.<br>Would need another audit run <!-- gaia-debt-key: v1 class=audit-deferred path=src/a.ts line=3 -->'
     );
+    expect(deferred).toContain('  `src/a.ts:3`');
     expect(comment).toContain('audit=loop');
     expect(comment).toMatch(
       /gaia-audit-finding: v1 severity=Minor outcome=deferred .* authored=yes deferred=5 -->/

@@ -4,11 +4,7 @@ import {computeCandidates} from '../../residue/compute-candidates.js';
 import {renderLeftovers, residueText} from '../../residue/leftovers.js';
 import {acceptKey} from '../accept.js';
 import type {Acceptance} from '../accept.js';
-import {
-  NO_RESIDUALS,
-  RESIDUE_NEXT_STEP,
-  UNOFFERED_NEXT_STEP,
-} from '../comment-left.js';
+import {RESIDUE_NEXT_STEP, UNOFFERED_NEXT_STEP} from '../comment-left.js';
 import {renderComment, SUMMARY_MARKER} from '../comment.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {REASON_TAGS} from '../reason-tags.js';
@@ -17,6 +13,8 @@ import {PR_BODY_FILE} from '../state.js';
 import {summary} from './comment-fixtures.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
+
+const NO_RESIDUALS = 'No residuals';
 
 // src/a.ts lines 10-12 are the pull request's; src/same.ts is unchanged.
 const DIFF_A = '@@ -9,0 +10,3 @@\n+one\n+two\n+three\n';
@@ -162,10 +160,10 @@ describe('the reason tag of each finding a default-flow run leaves', () => {
     summary({findings: state.findings, leftovers: state.leftovers})
   );
 
-  test('shows a severity only above Minor, keys no kept row, and adds no deferred field', () => {
-    expect(comment).not.toContain('**Minor**');
+  test('shows each row’s severity, keys no kept row, and adds no deferred field', () => {
+    expect(comment).toContain('- 🔵 **Minor** · authored.<br>');
     expect(comment).toContain(
-      '- **Major** `src/a.ts:12` A token refresh can race a logout. Kept by decision\n'
+      '- 🔴 **Major** · A token refresh can race a logout.<br>Kept by decision\n'
     );
     expect(comment).not.toContain(
       'class=audit-scope-exceeded path=src/a.ts line=12'
@@ -173,8 +171,17 @@ describe('the reason tag of each finding a default-flow run leaves', () => {
     expect(comment).not.toContain('deferred=');
   });
 
-  test('closes with the residue step once', () => {
-    expect(comment.split(RESIDUE_NEXT_STEP)).toHaveLength(2);
+  test('closes with the residue step once on an unattended run, and never in a person’s session', () => {
+    const unattended = renderComment(
+      summary({
+        findings: state.findings,
+        isUnattended: true,
+        leftovers: state.leftovers,
+      })
+    );
+
+    expect(unattended.split(RESIDUE_NEXT_STEP)).toHaveLength(2);
+    expect(comment).not.toContain(RESIDUE_NEXT_STEP);
   });
 
   test('a kept row yields no residue candidate; every keyed row does', () => {
@@ -258,7 +265,7 @@ describe('the closing residue step', () => {
       },
     ],
   ])('%s is not sent to a command that cannot offer it', (_name, left) => {
-    const comment = renderComment(summary(left));
+    const comment = renderComment(summary({...left, isUnattended: true}));
 
     expect(comment).not.toContain(RESIDUE_NEXT_STEP);
     expect(comment).toContain(UNOFFERED_NEXT_STEP);
@@ -269,6 +276,7 @@ describe('the closing residue step', () => {
   test('is absent when only a kept row is left', () => {
     const comment = renderComment(
       summary({
+        isUnattended: true,
         leftovers: [
           {
             class: 'audit-recorded',
@@ -357,7 +365,7 @@ describe('the closing residue step', () => {
     expect(comment).toContain('X can race Y on logout.');
   });
 
-  test('an accepted finding a parked run raised again is listed once, under Unfixed', () => {
+  test('an accepted finding a parked run raised again is listed once, under Also unfixed, as kept', () => {
     const comment = renderComment(
       summary({
         accepted: [accept],
@@ -374,8 +382,10 @@ describe('the closing residue step', () => {
       })
     );
 
-    expect(comment.split('`src/a.ts:4` X races Y.')).toHaveLength(2);
-    expect(comment).not.toContain('Kept by decision');
+    expect(comment.split('· X races Y.')).toHaveLength(2);
+    expect(comment.split('### Also unfixed', 2)[1]).toContain(
+      'X races Y.<br>Kept by decision'
+    );
   });
 
   test('a rerun that read the accept as a ruling and did not raise it again still lists it', () => {
@@ -387,7 +397,7 @@ describe('the closing residue step', () => {
       })
     );
 
-    expect(comment).toContain('X races Y. Kept by decision');
+    expect(comment).toContain('X races Y.<br>Kept by decision');
     expect(comment).not.toContain(NO_RESIDUALS);
   });
 
@@ -423,7 +433,7 @@ describe('the closing residue step', () => {
       })
     );
 
-    expect(comment).not.toContain('X races Y. Kept by decision');
+    expect(comment).not.toContain('X races Y.<br>Kept by decision');
   });
 
   test('an accepted finding the challenger refuted on the ruling keeps its row', () => {
@@ -442,11 +452,13 @@ describe('the closing residue step', () => {
       })
     );
 
-    expect(comment).toContain('X races Y. Kept by decision');
+    expect(comment).toContain('X races Y.<br>Kept by decision');
   });
 
   test('is absent when nothing is left', () => {
-    expect(renderComment(summary({}))).not.toContain(RESIDUE_NEXT_STEP);
+    expect(renderComment(summary({isUnattended: true}))).not.toContain(
+      RESIDUE_NEXT_STEP
+    );
   });
 });
 
@@ -454,7 +466,8 @@ const details = (rendered: string): string[] =>
   rendered
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => /^(?:Impact|Suggested fix):/.test(line));
+    .filter((line) => /^\*\*(?:Impact|Suggested fix):\*\* /.test(line))
+    .map((line) => line.replace(/^\*\*([^*]+):\*\* /, '$1: '));
 
 describe('a row', () => {
   test('with no severity is tagged for another audit run', () => {
@@ -467,7 +480,7 @@ describe('a row', () => {
           summary: 'dup',
         },
       ])
-    ).toContain('- `src/a.test.ts:4` dup. Would need another audit run <!--');
+    ).toContain('- 🔵 **Minor** · dup.<br>Would need another audit run <!--');
   });
 
   test('holds exactly its impact and the review’s fix', () => {
@@ -558,7 +571,7 @@ describe('a row', () => {
       },
     ]);
 
-    expect(rendered).toContain(`- \`a.md:4\` ${row} Would need`);
+    expect(rendered).toContain(`- 🔵 **Minor** · ${row}<br>Would need`);
     expect(details(rendered)[0]).toBe(impact);
   });
 
@@ -592,7 +605,7 @@ describe('a row', () => {
         },
       ])
     ).toContain(
-      '- `src/a.ts:3` Fix: guard the null id. Would need another audit run'
+      '- 🔵 **Minor** · Fix: guard the null id.<br>Would need another audit run'
     );
   });
 });

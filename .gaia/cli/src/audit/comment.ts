@@ -4,6 +4,7 @@
  * appear only as a count.
  */
 import path from 'node:path';
+import type {RowLinks} from '../residue/left-row.js';
 import {SUMMARY_MARKER} from '../residue/leftovers.js';
 import type {ProcessResult} from '../util/run-process.js';
 import type {Acceptance} from './accept.js';
@@ -15,26 +16,28 @@ import {
   hasSecurityQuestion,
   refutedSection,
   SECURITY_QUESTION_NOTE,
-  unfixedSection,
+  unfixedSections,
 } from './comment-attention.js';
 import {deferralField, loopFindingFields} from './comment-deferred.js';
 import {
-  asSentenceEnd,
   auditLabel,
-  capitalized,
   defuseMarkup,
-  duration,
-  isSpecialistAudit,
   listText,
-  money,
   totalCost,
 } from './comment-format.js';
 import {keptSecurityLines, leftSection} from './comment-left.js';
-import {offeredFields, offerLines, tierLines} from './comment-offer.js';
-import {emptyBriefLine, judgedAgainstLines} from './comment-sources.js';
-import {oracleSection, testsLines} from './comment-tables.js';
+import {offeredFields} from './comment-offer.js';
+import {
+  costLines,
+  exceptionLine,
+  openingSentence,
+  verdictHeading,
+} from './comment-opening.js';
+import {emptyBriefLine} from './comment-sources.js';
+import {testsLines} from './comment-tables.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
+import {oracleLine} from './oracle-notice.js';
 import type {PricedCall} from './price-calls.js';
 import {carriedFindings} from './record-tier-fields.js';
 import {isStandingSecurity} from './security-record.js';
@@ -73,19 +76,30 @@ export type AuditSummary = {
   headAccepts?: readonly Acceptance[];
   /** No accept counts for this branch; see `AuditState`. */
   isAcceptUnavailable?: boolean;
+  /** Whether a finding is on the pull request's own lines, for one no stage marked. */
+  isAuthored?: (finding: Finding) => boolean;
   /** A requirement conflict parked the run; see `AuditState`. */
   isConflictPark?: boolean;
-  /** The distiller failed; see `AuditState`. */
-  isDistillationFailed?: boolean;
   /** The flow reached its end; see `AuditState`. */
   isEveryStageRun: boolean;
+  /** The pull request's head is not the audited one, so no finding can be accepted. */
+  isHeadMoved?: boolean;
   /** `--loop` was given; names the audit when it stopped before routing. */
   isLoopRequested?: boolean;
+  /** The park's reason says what the rows of its findings cannot; see `AuditStop`. */
+  isReasonShown?: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
   isUnattended: boolean;
+  /** The park's reason does not itself block the merge; see `AuditStop`. */
+  isUnfinishedOnly?: boolean;
   leftovers: readonly Leftover[];
-  oracles: string;
+  /** Where the rows' titles link; absent, they are plain text. */
+  links?: RowLinks;
+  /** That the pull request's head is not the audited one, or could not be read; see `movedHead`. */
+  movedHeadNote?: string;
+  /** The advisory oracles' outcome; see `AuditState`. */
+  oracles?: {advisories: number; unfinished: readonly string[]};
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
   pricedCalls: readonly PricedCall[];
   /** The head this run's PR review read; see `AuditState`. */
@@ -96,8 +110,9 @@ export type AuditSummary = {
   reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
-  rulings: readonly string[];
   securityTests: readonly SecurityTestRecord[];
+  /** The test-value rows the run started with; see `AuditState`. */
+  seededTestRows?: readonly Leftover[];
   sources: BriefSources | undefined;
   specialistAuditSignal: SpecialistAuditSignal | undefined;
   /** The findings a park stopped on; empty for any other stop. */
@@ -121,18 +136,6 @@ const sourceLabel = (source: string): string => {
 
   return source;
 };
-
-// The verdict with the run's total cost and time beside it; a stopped run
-// says why on the next line.
-const openingLines = (summary: AuditSummary): string[] => [
-  `## GAIA audit: ${summary.verdict} (${money(totalCost(summary))}, ${duration(summary.wallSeconds)})`,
-  ...(summary.verdict === 'clean' ?
-    []
-  : [
-      '',
-      `${capitalized(summary.verdict)} because ${asSentenceEnd(defuseMarkup(summary.reason.replaceAll(/\s+/g, ' ').trim()))}`,
-    ]),
-];
 
 const bulletSection = (heading: string, items: readonly string[]): string[] =>
   items.length === 0 ?
@@ -172,69 +175,26 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
   ].join('\n');
 };
 
-/** The specialist audit's rulings and oracle results, folded. */
-const specialistDetails = (summary: AuditSummary): string[] => {
-  const body = [
-    ...bulletSection(
-      '### Challenger and judge rulings',
-      summary.rulings.map(listText)
-    ),
-    ...(summary.oracles === '' ? [] : [...oracleSection(summary.oracles), '']),
-  ];
+const block = (lines: readonly string[]): string[] => {
+  if (lines.length === 0) return [];
 
-  return body.length === 0 ?
-      []
-    : [
-        '<details><summary>Challenger rulings and oracles</summary>',
-        '',
-        ...body,
-        '</details>',
-        '',
-      ];
+  return lines.at(-1) === '' ? [...lines] : [...lines, ''];
 };
 
-const block = (lines: readonly string[]): string[] =>
-  lines.length === 0 ? [] : [...lines, ''];
-
-/** The fold that holds how the audit ran, for whoever wants it. */
-const ABOUT_SUMMARY = '<details><summary>About this audit</summary>';
-
-// An audit whose sources left no requirement says so in plain view.
-const emptyBriefLines = (summary: AuditSummary): string[] => {
-  const line = emptyBriefLine(summary);
-
-  return line === undefined ? [] : [line];
-};
-
-// How the audit ran rather than what is left: the planned tier, why the
-// specialist audit ran or was offered, what it judged against and the
-// specialist rulings. None of it changes what to do next.
-const aboutLines = (summary: AuditSummary): string[] => {
-  const body = [
-    ...block(tierLines(summary)),
-    ...block(offerLines(summary)),
-    ...(emptyBriefLine(summary) === undefined ?
-      block(judgedAgainstLines(summary))
-    : []),
-    ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
-  ];
-
-  return body.length === 0 ?
-      []
-    : [ABOUT_SUMMARY, '', ...body, '</details>', ''];
-};
+const lineBlock = (line: string | undefined): string[] =>
+  line === undefined ? [] : [line, ''];
 
 /**
- * The whole summary comment, marker first: the verdict with its cost and
- * time, what a person must act on, how the audit ran (folded), then the
- * residuals still in the code after merge. `underHeading` is what a person
- * can do about a park, and `quoted` the findings it quotes. A clean run lists
- * no finding that was fixed or closed as not a defect.
+ * The whole summary comment, marker first: the verdict heading, the sentence
+ * built from counts, what a person must read, the residuals list, `steps`
+ * (what a person can do about an unattended park whose park comment was
+ * withheld), then the cost line and the hidden findings span. How the audit
+ * ran stays in its folder and record. A clean run lists no finding that was
+ * fixed or closed as not a defect.
  */
 export const renderComment = (
   summary: AuditSummary,
-  underHeading: readonly string[] = [],
-  quoted: readonly Pick<Finding, 'id'>[] = []
+  steps: readonly string[] = []
 ): string => {
   const isClean = summary.verdict === 'clean';
   const diverted = summary.findings.filter(
@@ -242,20 +202,24 @@ export const renderComment = (
   ).length;
   const unfixedCount = summary.findings.filter(isStandingSecurity).length;
   const unfixed = unfixedCount === 0 ? '' : `, ${unfixedCount} not fixed`;
+  const left = leftSection(summary, carriedFindings(summary));
   const lines = [
     SUMMARY_MARKER,
-    ...openingLines(summary),
+    verdictHeading(summary),
     '',
-    ...block(underHeading),
-    ...block(emptyBriefLines(summary)),
+    openingSentence(summary, left.counts),
+    '',
+    ...lineBlock(exceptionLine(summary)),
+    ...lineBlock(emptyBriefLine(summary)),
+    ...lineBlock(oracleLine(summary)),
     ...(isClean ?
       descriptionSection(summary, carriedFindings(summary))
     : [
         ...blockingQuestionsSection(summary),
-        ...unfixedSection(summary, quoted),
-        ...refutedSection(summary.findings),
+        ...unfixedSections(summary, {isWithSteps: steps.length > 0}),
+        ...refutedSection(summary),
       ]),
-    ...echoedAcceptSection(summary.findings),
+    ...echoedAcceptSection(summary),
     ...bulletSection(
       '### Checks already red before the audit',
       summary.ciPreexisting.map(listText)
@@ -272,8 +236,11 @@ export const renderComment = (
     ...(isClean && hasSecurityQuestion(summary) ?
       [SECURITY_QUESTION_NOTE, '']
     : []),
-    ...aboutLines(summary),
-    ...leftSection(summary, carriedFindings(summary)),
+    ...block(left.lines),
+    // After the leftovers span, which a reader takes from its last marker, so
+    // the steps must hold no model-written text.
+    ...block(steps),
+    ...costLines(summary),
     '',
     renderFindingsBlock(summary),
   ];
@@ -283,9 +250,38 @@ export const renderComment = (
 
 const LOCAL_REFERENCE_PLACEHOLDER = '[local path]';
 
+// A row title's link into the repository at a commit. It names a tracked file,
+// so an id in it is part of that file's public name, and the placeholder's
+// space would break the link.
+const REPOSITORY_LINK =
+  /(\]\(https:\/\/[^\s()]+\/blob\/[\da-f]{40}\/[^\s()]*#L\d+\))/;
+
+// Replaces `match` in `text`: a path everywhere, an id outside those links.
+const withoutReference = (text: string, match: string): string =>
+  match.includes('/') ?
+    text.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER)
+  : text
+      .split(REPOSITORY_LINK)
+      .map((part, index) =>
+        index % 2 === 1 ?
+          part
+        : part.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER)
+      )
+      .join('');
+
+// A reference as the text holds it, and as a row's title does: with its
+// brackets, backslashes and backticks escaped.
+const spellingsOf = (reference: string): ReadonlySet<string> =>
+  new Set([reference, reference.replaceAll(/[[\\\]`]/g, String.raw`\$&`)]);
+
+const WITHHELD_REASON =
+  'withheld: the machine-local reference scan could not run.';
+
 /** What GitHub gets in place of a text the scan could not check. */
-export const UNCHECKED_TEXT_PLACEHOLDER =
-  '[withheld: the machine-local reference scan could not run. Run the audit again.]';
+export const UNCHECKED_TEXT_PLACEHOLDER = `[${WITHHELD_REASON}]`;
+
+// No session says an unattended run's next step, so its text does.
+const UNATTENDED_UNCHECKED_TEXT_PLACEHOLDER = `[${WITHHELD_REASON} Run the audit again.]`;
 
 // One grep pass over a comment-sized text; a stall would hang publish.
 const SCRUB_SCAN_TIMEOUT_SECONDS = 60;
@@ -311,6 +307,8 @@ export const scanMachineLocal = (
 type ScrubContext = {
   auditFolder: string;
   effects: Effects;
+  /** See `AuditState`: withheld text then says what to do next. */
+  isUnattended?: boolean;
   machineryRoot: string;
   mainRoot: string;
   root: string;
@@ -330,15 +328,25 @@ export const scrubForGitHubChecked = (
   context: ScrubContext,
   text: string
 ): {isWithheld: boolean; text: string} => {
-  const {auditFolder, effects, machineryRoot, mainRoot, root} = context;
+  const {auditFolder, effects, isUnattended, machineryRoot, mainRoot, root} =
+    context;
   let scrubbed = text;
 
   // A worktree lives under the main checkout, so its longer path goes first.
-  for (const prefix of [root, mainRoot]) {
+  for (const prefix of [root, mainRoot].flatMap((each) => [
+    ...spellingsOf(each),
+  ])) {
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
 
-  const scan = scanMachineLocal({effects, machineryRoot, root}, scrubbed);
+  // The scan reads a path to the next space, quote or parenthesis, and takes one
+  // whose identifying folder holds a bracket or a backslash for a placeholder,
+  // so for the scan alone a title's escapes go and the markup a row puts right
+  // after it is set apart.
+  const scan = scanMachineLocal(
+    {effects, machineryRoot, root},
+    scrubbed.replaceAll(/\\([[\\\]`])/g, '$1').replaceAll(/\]\(|<br>/g, ' $&')
+  );
   const matches = scan.stdout
     .split('\n')
     .map((line) => /^line \d+: (.+)$/.exec(line)?.[1])
@@ -353,17 +361,24 @@ export const scrubForGitHubChecked = (
       stderr: scan.stderr.slice(-500),
     });
 
+    const placeholder =
+      isUnattended === true ?
+        UNATTENDED_UNCHECKED_TEXT_PLACEHOLDER
+      : UNCHECKED_TEXT_PLACEHOLDER;
+
     return {
       isWithheld: true,
       text:
         text.startsWith(`${SUMMARY_MARKER}\n`) ?
-          `${SUMMARY_MARKER}\n${UNCHECKED_TEXT_PLACEHOLDER}\n`
-        : UNCHECKED_TEXT_PLACEHOLDER,
+          `${SUMMARY_MARKER}\n${placeholder}\n`
+        : placeholder,
     };
   }
 
-  for (const match of new Set(matches)) {
-    scrubbed = scrubbed.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER);
+  for (const match of new Set(
+    matches.flatMap((each) => [...spellingsOf(each)])
+  )) {
+    scrubbed = withoutReference(scrubbed, match);
   }
 
   return {isWithheld: false, text: scrubbed};

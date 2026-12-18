@@ -10,6 +10,7 @@ import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {withNewFilesMarked} from './gate-new-files.js';
 import {selectGatePaths} from './gate-path-pattern.js';
+import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git, lines} from './step-helpers.js';
@@ -336,13 +337,14 @@ export const runFixGate = async (
 
 /**
  * Runs react-doctor, knip and the advisories over the audited change. The
- * table is advisory only: it is shown in the comment and never gates.
+ * table is advisory only: it is kept in the audit folder and never gates.
  */
 export const runOracles = async (context: FlowContext): Promise<string> => {
   const script = path.join(
     context.machineryRoot,
     '.gaia/scripts/audit-frontend-oracles.sh'
   );
+  const folder = path.join(context.auditFolder, 'oracles');
   const result = await timeStage(context, 'Oracles', async () =>
     runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
       'bash',
@@ -352,11 +354,10 @@ export const runOracles = async (context: FlowContext): Promise<string> => {
       '--base',
       context.base,
       '--out',
-      path.join(context.auditFolder, 'oracles'),
+      folder,
     ])
   );
-  // A timeout or failure must not read as a clean run: the comment folds an
-  // empty table into "nothing to report".
+  // A timeout or failure must not read as a clean run with nothing to report.
   const failure =
     result.exitCode === 0 ?
       []
@@ -367,7 +368,10 @@ export const runOracles = async (context: FlowContext): Promise<string> => {
     .filter((part) => part !== '')
     .join('\n\n');
 
-  context.state.oracles = table;
+  // The script prints its table and never writes it, so this is its only copy.
+  context.effects.mkdir(folder);
+  context.effects.writeFile(path.join(folder, 'results.md'), `${table}\n`);
+  context.state.oracles = oracleOutcome(table);
   logEvent(context, {exitCode: result.exitCode, kind: 'oracles'});
 
   return table;

@@ -214,6 +214,7 @@ const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
     line: finding.line ?? 0,
     path: finding.file || '-',
     ...(question === undefined ? {} : {question}),
+    ...(finding.raisedAt === undefined ? {} : {raisedAt: finding.raisedAt}),
     severity: finding.severity,
     summary: finding.summary,
     tag,

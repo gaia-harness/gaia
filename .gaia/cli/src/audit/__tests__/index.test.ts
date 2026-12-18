@@ -17,12 +17,13 @@ import {realEffects, withTemporaryRoot} from '../effects.js';
 import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
-import {AuditStop} from '../model.js';
+import {AuditStop, unfinishedPark} from '../model.js';
 import type {AuditOptions} from '../preflight.js';
 import {stageOf} from '../progress.js';
 import type {AuditState, Finding, FlowContext} from '../state.js';
 import {emptyAuditState, timeStage} from '../state.js';
 import {succeeded, waitForHookScripts} from '../step-helpers.js';
+import {finding as findingWith} from './comment-fixtures.js';
 import type {FakeEffects, RunAsyncHandler, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
@@ -89,6 +90,19 @@ const requiredCheckAnswer = (
     : undefined;
 };
 
+const gitAnswer = ({
+  args,
+  command,
+}: RunCall): ReturnType<typeof ok> | undefined => {
+  if (command !== 'git') return undefined;
+
+  if (args.includes('--show-current')) return ok('feat/x\n');
+
+  if (args.includes('ls-tree')) return ok('src/a.ts\0');
+
+  return args.at(-1) === 'HEAD' ? ok(`${HEAD}\n`) : undefined;
+};
+
 // Answers every preflight, settings and publish call for an audit that may
 // proceed; `overrides` answers first.
 const passingEffects = (
@@ -105,13 +119,9 @@ const passingEffects = (
 
       if (tool !== undefined) return tool;
 
-      if (call.command === 'git' && call.args.includes('--show-current')) {
-        return ok('feat/x\n');
-      }
+      const read = gitAnswer(call);
 
-      if (call.command === 'git' && call.args.at(-1) === 'HEAD') {
-        return ok(`${HEAD}\n`);
-      }
+      if (read !== undefined) return read;
 
       if (
         isGh(call, 'pr', 'view') &&
@@ -905,7 +915,123 @@ describe('runAudit', () => {
     }
   );
 
-  test("the comment's time beside the verdict is the run's own wall time across timed stages", async () => {
+  test.each<[string, Error, boolean]>([
+    ['an unfinished park', unfinishedPark('CI did not finish'), true],
+    ['a driver error', new TypeError('boom'), true],
+    ['an unmarked park', new AuditStop('parked', 'final gate: e2e'), false],
+  ])(
+    'after %s the comment says nothing blocks the merge only when the reason does not',
+    async (_title, error, isSaid) => {
+      const effects = passingEffects();
+
+      await runAudit(effects, OPTIONS, async (session) => {
+        session.state.reviewedHead = HEAD;
+
+        throw error;
+      });
+
+      const comment = [...effects.files].find(([file]) =>
+        file.endsWith('pr-comment.md')
+      )?.[1];
+
+      expect(comment).toContain('GAIA Audit: Parked');
+      expect(
+        comment?.includes('It found no problem that blocks the merge.')
+      ).toBe(isSaid);
+    }
+  );
+
+  // A diff with no text means the pull request did not change the file; one
+  // git cannot read counts the finding as the pull request's own.
+  test.each([
+    ['outside the pull request', ok(''), 'Out of scope: needs its own issue'],
+    ['it cannot place', fail('bad'), 'Would need another audit run'],
+  ])(
+    'a park tags an unfixed finding %s by whose lines it is on',
+    async (_title, diff, tag) => {
+      const effects = passingEffects((call) =>
+        (
+          call.command === 'git' &&
+          call.args.some((argument) => argument.includes('src/a.ts'))
+        ) ?
+          diff
+        : undefined
+      );
+
+      await runAudit(effects, OPTIONS, async (session) => {
+        session.state.findings.push(
+          findingWith({outcome: 'recorded', severity: 'Minor'})
+        );
+
+        throw unfinishedPark('CI did not finish');
+      });
+
+      expect(
+        [...effects.files].find(([file]) => file.endsWith('pr-comment.md'))?.[1]
+      ).toContain(tag);
+    }
+  );
+
+  test.each([
+    ['links a title at the audited head', {raisedAt: HEAD}, true],
+    ['keeps a title plain when its commit is unknown', {}, false],
+    [
+      'links the file a citation with a line number names',
+      {file: 'src/a.ts:4', raisedAt: HEAD},
+      true,
+    ],
+    [
+      'keeps a title plain when the head holds no such file',
+      {file: 'src/gone.ts', raisedAt: HEAD},
+      false,
+    ],
+  ])('the published comment %s', async (_title, fields, isLinked) => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.findings.push(
+        findingWith({outcome: 'recorded', ...fields})
+      );
+
+      throw unfinishedPark('CI did not finish');
+    });
+
+    const comment =
+      [...effects.files].find(([file]) =>
+        file.endsWith('pr-comment.md')
+      )?.[1] ?? '';
+
+    expect(
+      comment.includes(`](https://github.com/o/r/blob/${HEAD}/src/a.ts#L4)`)
+    ).toBe(isLinked);
+    expect(comment.includes('](https://github.com/o/r/blob/')).toBe(isLinked);
+  });
+
+  test('an unattended run that fails in setup still says how to rerun it', async () => {
+    const effects = passingEffects((call) => {
+      if (bashScript(call).includes('autonomy_session_headless')) {
+        return ok(' headless');
+      }
+
+      return bashScript(call).includes('print_child_settings') ?
+          fail('no settings', 1)
+        : undefined;
+    });
+
+    await runAudit(effects, OPTIONS, async () => {
+      throw new Error('the flow ran');
+    });
+
+    const textOf = (name: string): string | undefined =>
+      [...effects.files].find(([file]) => file.endsWith(name))?.[1];
+
+    expect(textOf('park-comment.md')).toContain('gaia audit run');
+    expect(textOf('pr-comment.md')).not.toContain(
+      'The session that ran the audit offers'
+    );
+  });
+
+  test("the comment's closing time is the run's own wall time across timed stages", async () => {
     const effects = passingEffects();
 
     const flow: AuditFlow = async (session) => {
@@ -936,7 +1062,8 @@ describe('runAudit', () => {
         file.endsWith('pr-comment.md')
       )?.[1] ?? '';
 
-    expect(comment).toContain('## GAIA audit: clean ($0.00, 3m40s)');
+    expect(comment).toContain('## 🟢 GAIA Audit: Clean\n');
+    expect(comment).toContain('Cost and time: $0.00, 3m40s');
     expect(comment).toContain('wall_seconds=220 ');
   });
 

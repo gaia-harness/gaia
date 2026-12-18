@@ -2,7 +2,7 @@ import {describe, expect, test} from 'vitest';
 import {measuredRunSchema} from '../../audit-floor/record-tapes.js';
 import {elapsedSeconds} from '../audit-in-root.js';
 import {auditLabel} from '../comment-format.js';
-import {offerLines} from '../comment-offer.js';
+import {offeredFields} from '../comment-offer.js';
 import {summary} from './comment-fixtures.js';
 
 const row = (route: string[]): unknown => ({
@@ -21,11 +21,10 @@ const routeOf = (route: string[]): string =>
   measuredRunSchema.parse(row(route)).route;
 
 describe('how a loop run is labelled', () => {
-  test('a loop run says it was asked for with --loop, not --specialist', () => {
-    const lines = offerLines(summary({route: 'loop'}));
-
-    expect(lines.join(' ')).toContain('`--loop`');
-    expect(lines.join(' ')).not.toContain('--specialist');
+  test('a loop run records its reason as loop, never a specialist offer', () => {
+    expect(offeredFields(summary({route: 'loop'}))).toBe(
+      'offered=no reasons=loop'
+    );
   });
 
   test('a loop run that stopped before routing is labelled loop', () => {

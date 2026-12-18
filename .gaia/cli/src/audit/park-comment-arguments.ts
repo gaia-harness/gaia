@@ -10,7 +10,7 @@ import {appendEvent} from './state.js';
  * the driver renders: unattended it does, interactive none is posted. It
  * refuses a body its machine-local reference scan flags, so a body that scan
  * flags, or could not check, is not handed over: the summary comment then
- * carries the park block.
+ * carries the park's steps.
  */
 export const parkCommentArguments = (
   context: PublishContext,

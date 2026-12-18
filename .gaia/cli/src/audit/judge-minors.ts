@@ -8,11 +8,12 @@
 import {z} from 'zod';
 import path from 'node:path';
 import {citedFileLines} from './challenge-verdict.js';
-import {findingLocation, freshStep} from './challenge.js';
-import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
+import {freshStep} from './challenge.js';
+import {citesResolvableFileLine} from './citation.js';
 import {firstSentence} from './comment-format.js';
+import {RULING_REASONING_LIMIT} from './judge.js';
 import {THREAT_MODEL_PAGE, threatModelFile} from './machinery.js';
-import {AuditStop, readPrompt} from './model.js';
+import {explainedPark, readPrompt} from './model.js';
 import {comparableFile} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -141,8 +142,7 @@ export const judgeMinors = async (
       path.join(context.machineryRoot, '.gaia/audit/prompts', `${PROMPT}.md`)
     ) === undefined
   ) {
-    throw new AuditStop(
-      'parked',
+    throw explainedPark(
       `the merge base has no ${PROMPT} prompt, so no judge ruled on the Minors the fix round left unfixed`,
       findings
     );
@@ -192,12 +192,12 @@ export const judgeMinors = async (
   ];
 
   for (const {decision, finding, reasoning} of standing) {
-    context.state.rulings.push({
-      findingId: finding.id,
-      securityText: `Judge on a security finding: ${decision}.`,
-      text: `Judge on ${finding.id} (${findingLocation(finding)}): ${decision}. ${reasoning.slice(0, VERDICT_TEXT_LIMIT)}`,
+    logEvent(context, {
+      decision,
+      finding: finding.id,
+      kind: 'judge-minor',
+      reasoning: reasoning.slice(0, RULING_REASONING_LIMIT),
     });
-    logEvent(context, {decision, finding: finding.id, kind: 'judge-minor'});
   }
 
   return standing;

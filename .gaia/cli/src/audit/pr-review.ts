@@ -6,7 +6,7 @@
  */
 import path from 'node:path';
 import {minorLimits} from './minor-limits.js';
-import {AuditStop, readPrompt} from './model.js';
+import {readPrompt, unfinishedPark} from './model.js';
 import {isCarried} from './re-report.js';
 import {recheckRunFindings, writeReviewScope} from './review-scope.js';
 import {addFindings} from './review.js';
@@ -127,8 +127,7 @@ const buildBundle = (
       output: `${built.stdout}${built.stderr}`.trim().slice(-500),
     });
 
-    throw new AuditStop(
-      'parked',
+    throw unfinishedPark(
       `the PR review bundle failed (exit ${built.exitCode})`
     );
   }
@@ -212,10 +211,7 @@ const attemptReview = async (
       kind: 'pr-review-snapshot-failed',
     });
 
-    throw new AuditStop(
-      'parked',
-      'the tree could not be snapshotted for the PR review'
-    );
+    throw unfinishedPark('the tree could not be snapshotted for the PR review');
   }
 
   await callStep(context, {
@@ -251,7 +247,7 @@ const attemptReview = async (
       kind: 'pr-review-tree-changed',
     });
 
-    throw new AuditStop('parked', 'the PR reviewer changed the tree');
+    throw unfinishedPark('the PR reviewer changed the tree');
   }
 
   return parseArray(context.effects.readFile(output) ?? '');
@@ -301,8 +297,5 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
     }
   }
 
-  throw new AuditStop(
-    'parked',
-    'the PR reviewer wrote no findings array twice'
-  );
+  throw unfinishedPark('the PR reviewer wrote no findings array twice');
 };

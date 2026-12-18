@@ -1,11 +1,5 @@
-/** The audit comment's Tests and Oracles sections. */
-import {
-  asSentenceEnd,
-  cell,
-  defuseMarkup,
-  listText,
-  plural,
-} from './comment-format.js';
+/** The audit comment's tests lines. */
+import {asSentenceEnd, listText, plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {SecurityTestRecord, TestValueRecord} from './state.js';
 
@@ -61,66 +55,5 @@ export const testsLines = (summary: AuditSummary): string[] => {
     'Test notes:',
     '',
     ...summary.tests.map((note) => `- ${listText(note)}`),
-  ];
-};
-
-const oracleNames: Readonly<Record<string, string>> = {
-  advisories: 'dependency advisories',
-  knip: 'knip',
-  'react-doctor': 'react-doctor',
-};
-
-// The oracle script's own pointer at its Output column, which the comment
-// drops. `audit-frontend-oracles.sh` may append a note to it, so it is
-// matched as a prefix and the note kept.
-const SEE_OUTPUT = 'see output';
-
-// The note `audit-frontend-oracles.sh` appends to a gated oracle's Result. A
-// row that shows its Status instead carries the note over from the Result.
-const SCOPE_NOTE = ' (scope unresolved; ran anyway)';
-
-const resultText = (shown: string): string =>
-  shown.startsWith(SEE_OUTPUT) ?
-    `output kept on the auditing machine${shown.slice(SEE_OUTPUT.length)}`
-  : shown;
-
-// The oracle script prints `| Oracle | Status | Result | Output |`, then any
-// surfaced advisories as their own table after a blank line. The comment
-// keeps one Result column: Output names a file on the auditing machine. A row
-// the script gains, or an adopter adds, prints under its own name.
-export const oracleSection = (oracles: string): string[] => {
-  const lines = oracles.split('\n');
-  const blank = lines.findIndex((line) => line.trim() === '');
-  const statusTable = blank === -1 ? lines : lines.slice(0, blank);
-  const rows = statusTable.flatMap((line) => {
-    if (!line.trim().startsWith('|')) return [];
-
-    const fields = line.split('|').map((field) => field.trim());
-    const [, oracle = '', status = '', result = ''] = fields;
-
-    if (oracle === '' || oracle === 'Oracle' || /^:?-+:?$/.test(oracle)) {
-      return [];
-    }
-
-    const note = result.endsWith(SCOPE_NOTE) ? SCOPE_NOTE : '';
-    const shown = status.startsWith('ran') ? result : `${status}${note}`;
-
-    return [
-      `| ${cell(oracleNames[oracle] ?? oracle)} | ${cell(resultText(shown))} |`,
-    ];
-  });
-  const advisories = blank === -1 ? [] : lines.slice(blank);
-
-  return [
-    '### Oracles (advisory)',
-    '',
-    ...(rows.length === 0 ?
-      [defuseMarkup(oracles)]
-    : [
-        '| Oracle | Result |',
-        '| --- | --- |',
-        ...rows,
-        ...advisories.map(defuseMarkup),
-      ]),
   ];
 };

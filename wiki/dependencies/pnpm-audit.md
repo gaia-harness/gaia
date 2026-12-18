@@ -38,7 +38,7 @@ No workflow GAIA renders into your project runs `pnpm audit` on a schedule or op
 
 ## Acting on output
 
-High/critical advisories surface in the oracle table the audit's summary comment folds, never as Critical/Major/Minor findings. They are **advisory, not blocking**, like knip's and react-doctor's; they never block the audit's verdict or [[PR Merge Workflow]]. Per surfaced advisory, the fix path is one of:
+High/critical advisories surface in the oracle table a specialist or `--loop` audit writes to `oracles/results.md` in its audit folder, and an unattended one's summary comment counts them; never as Critical/Major/Minor findings. They are **advisory, not blocking**, like knip's and react-doctor's; they never block the audit's verdict or [[PR Merge Workflow]]. Per surfaced advisory, the fix path is one of:
 
 1. **Bump**: a `patched_versions` range exists; update the dependency to a patched version.
 2. **Override**: no patched range and the advisory is transitive; pin a safe version via an `overrides` entry in `pnpm-workspace.yaml`. Apply it with `pnpm dedupe`, not `pnpm install`, which does not re-resolve an overrides-only change; see [[pnpm-overrides]].

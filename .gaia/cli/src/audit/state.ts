@@ -111,6 +111,8 @@ export type Finding = {
    * leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
+  /** Set when the judge directed a different repair of it. */
+  isJudgeDirected?: boolean;
   /** Set when the judge redirected a requirement conflict's repair by the brief's quoted precedence. */
   isJudgeRedirected?: boolean;
   /** Set when the judge refuted a requirement conflict by the brief's quoted precedence. */
@@ -163,12 +165,6 @@ export type ModelCallRecord = {
 };
 
 export type RecordVerdict = (typeof recordVerdicts)[number];
-
-/**
- * A judge ruling: `text` is its public line while its finding is not security,
- * `securityText` once it is, whenever in the run the mark arrives.
- */
-export type Ruling = {findingId: string; securityText: string; text: string};
 
 export const requirementSchema = z.object({
   id: z.string(),
@@ -235,8 +231,6 @@ export type AuditState = {
    * direction of its ruling's redirect, so its stopping list holds only the conflicts.
    */
   isConflictPark?: boolean;
-  /** The requirement distiller failed twice, so the audit judged nothing. */
-  isDistillationFailed?: boolean;
   /**
    * The flow reached its end, so a park from here cut no stage short and a
    * person's accepts may clear the head with nothing run again.
@@ -245,10 +239,13 @@ export type AuditState = {
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
   /**
-   * No person is at the session: the autonomy switch is on, or the session
-   * is not the terminal CLI. A park then comments on the PR.
+   * The autonomy switch is on, the session is not the terminal CLI, or a plain
+   * shell started the run. No session is then counted on to ask a person, so
+   * the comments on the PR carry the next steps.
    */
   isUnattended: boolean;
+  /** See `FlowContext`. */
+  isUnattendedAutonomy: boolean;
 
   /** The tests this run's worthiness pass routed, as they stood then. */
   judgedTests?: readonly {
@@ -260,7 +257,8 @@ export type AuditState = {
     signal: string;
   }[];
   leftovers: Leftover[];
-  oracles: string;
+  /** What the advisory oracles found, once they ran: surfaced high or critical advisories, and the oracles with no result. */
+  oracles?: {advisories: number; unfinished: readonly string[]};
   /**
    * The finding ids an accepted park's record holds or its sibling and stale
    * reference summaries name, and every head's accepts hold, on its rerun
@@ -279,8 +277,12 @@ export type AuditState = {
   reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
-  rulings: Ruling[];
   securityTests: SecurityTestRecord[];
+  /**
+   * The test-value rows the run started with, kept after publishing folds them
+   * into `leftovers`, so the comment can label them as carried.
+   */
+  seededTestRows?: readonly Leftover[];
   /** The head the specialist-audit signal read; set with the signal. */
   signalHead?: string;
   sources: BriefSources | undefined;
@@ -333,12 +335,11 @@ export const emptyAuditState = (): AuditState => ({
   isEveryStageRun: false,
   isPreAuditCiSettled: false,
   isUnattended: false,
+  isUnattendedAutonomy: false,
   leftovers: [],
-  oracles: '',
   requirements: [],
   route: 'none',
   routeReason: 'not routed',
-  rulings: [],
   securityTests: [],
   sources: undefined,
   specialistAuditSignal: undefined,
@@ -369,7 +370,7 @@ export type FlowContext = {
    * the full loop reads its own (`LoopContext`).
    */
   isUnacceptedAuthored?: (finding: Finding) => boolean;
-  /** Unattended with the autonomy switch on: protected paths are recorded, not fixed. */
+  /** A headless session with the autonomy switch on: protected paths are recorded, not fixed. */
   isUnattendedAutonomy: boolean;
   /** The full review-and-fix loop's own facts; absent in every other flow. */
   loop?: LoopContext;

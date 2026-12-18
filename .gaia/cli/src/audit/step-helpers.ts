@@ -6,7 +6,7 @@ import type {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import type {CallResult, CallSpec} from './model.js';
-import {AuditStop} from './model.js';
+import {AuditStop, unfinishedPark} from './model.js';
 import {spellings} from './repo-relative.js';
 import type {FlowContext} from './state.js';
 
@@ -154,10 +154,7 @@ export const makeTempDirectory = (
   );
 
   if (directory === undefined) {
-    throw new AuditStop(
-      'parked',
-      `could not make a temp directory for ${purpose}`
-    );
+    throw unfinishedPark(`could not make a temp directory for ${purpose}`);
   }
 
   return directory;

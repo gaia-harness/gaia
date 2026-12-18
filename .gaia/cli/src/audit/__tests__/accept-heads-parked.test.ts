@@ -107,7 +107,7 @@ describe('a review that echoes an accept’s key on another defect', () => {
           }),
         ]
       )
-    ).toContain('X races Y. Kept by decision');
+    ).toContain('X races Y.<br>Kept by decision');
   });
 });
 

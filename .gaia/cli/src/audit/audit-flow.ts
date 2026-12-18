@@ -3,7 +3,6 @@
  * flow, or with `--specialist` the specialist flow's bounded review, fix,
  * gates and CI wait.
  */
-import path from 'node:path';
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
 import {settlingAccepts} from './accept-settle.js';
 import {
@@ -17,7 +16,7 @@ import {
 import type {Acceptance} from './accept.js';
 import {runStagesAfterAcceptedPark} from './accepted-park-stages.js';
 import {authoredLines} from './authored-lines.js';
-import {buildBrief, DistillationStop} from './brief.js';
+import {buildBrief} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
 import {settleCarriedLeftovers} from './leftover-settle.js';
@@ -49,34 +48,6 @@ const isMaintainerRepository = (
 ): boolean =>
   git(context, 'cat-file', '-e', `${context.base}:${MAINTAINER_MARKER_PATH}`)
     .exitCode === 0;
-
-/**
- * The autonomy switch's state and whether the session is headless, from one
- * probe: a fix records protected paths only when both hold, while a park
- * comments on the PR when either does, since then no person reads the
- * session.
- */
-const autonomyFacts = (
-  context: Pick<FlowContext, 'effects' | 'machineryRoot' | 'root'>
-): {isActive: boolean; isHeadless: boolean} => {
-  const probe = context.effects.run(
-    'bash',
-    [
-      '-c',
-      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
-      'autonomy',
-      path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
-      context.root,
-    ],
-    {cwd: context.root}
-  );
-  const words = probe.exitCode === 0 ? probe.stdout.split(' ') : [];
-
-  return {
-    isActive: words.includes('active'),
-    isHeadless: words.includes('headless'),
-  };
-};
 
 /**
  * The flow a run takes: the stages an accepted park cut short, else the prose
@@ -123,10 +94,6 @@ export const auditFlow: AuditFlow = async (session) => {
     ...earlierAccepts(acceptContext, preflight.preAuditHead),
     ...headAccepts,
   ];
-
-  const autonomy = autonomyFacts(roots);
-
-  state.isUnattended = autonomy.isActive || autonomy.isHeadless;
 
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
 
@@ -234,16 +201,16 @@ export const auditFlow: AuditFlow = async (session) => {
       runFolder: preflight.runFolder,
     },
     call
-  ).catch((error: unknown) => {
-    if (error instanceof DistillationStop) {
-      state.isDistillationFailed = true;
-    }
-
-    throw error;
-  });
+  );
 
   state.requirements = brief.requirements;
   state.sources = brief.sources;
+  // The summary comment names little of what the brief was built from, so the
+  // run's own log keeps it all.
+  appendEvent(effects, preflight.auditFolder, {
+    kind: 'brief-sources',
+    ...brief.sources,
+  });
 
   const context: FlowContext = {
     ...roots,
@@ -258,7 +225,7 @@ export const auditFlow: AuditFlow = async (session) => {
       {state},
       authoredLines({...roots, state})
     ),
-    isUnattendedAutonomy: autonomy.isActive && autonomy.isHeadless,
+    isUnattendedAutonomy: state.isUnattendedAutonomy,
     mainRoot: options.mainRoot,
     pr: options.pr,
     preAuditHead: preflight.preAuditHead,

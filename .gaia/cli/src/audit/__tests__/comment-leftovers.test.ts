@@ -194,8 +194,8 @@ describe('leftovers round trip', () => {
       },
     ]);
 
-    expect(rendered).toContain('Impact: not given by the review');
-    expect(rendered).toContain('Suggested fix: not given by the review');
+    expect(rendered).toContain('**Impact:** not given by the review');
+    expect(rendered).toContain('**Suggested fix:** not given by the review');
   });
 
   test.each(['First part. Second part with `a.b` code.', 'One sentence only.'])(
@@ -215,6 +215,35 @@ describe('leftovers round trip', () => {
       ).toEqual([['v1 class=audit-recorded path=src/c.ts line=2', text]]);
     }
   );
+
+  test('a row posted before the dotted look, its impact and fix in a Details fold, reads back as what is wrong, its impact and its fix', () => {
+    const preLook = [
+      '<!-- gaia-audit-leftovers:start -->',
+      '- **Major** `src/c.ts:2` A defect. Unsettled: which wins. Would need another audit run <!-- gaia-debt-key: v1 class=audit-recorded path=src/c.ts line=2 -->',
+      '  <details><summary>Details</summary>',
+      '',
+      '  Impact: A caller crashes',
+      '',
+      '  Suggested fix: guard it.',
+      '',
+      '  </details>',
+      '<!-- gaia-audit-leftovers:end -->',
+    ].join('\n');
+    const result = attributeBody(
+      residueText('Body.', [
+        {authorAssociation: 'OWNER', body: `${SUMMARY_MARKER}\n${preLook}`},
+      ])
+    );
+
+    expect(
+      result.entries.map(({failure_mode, raw_key}) => [raw_key, failure_mode])
+    ).toEqual([
+      [
+        'v1 class=audit-recorded path=src/c.ts line=2',
+        'A defect. Unsettled: which wins. Impact: A caller crashes. Suggested fix: guard it.',
+      ],
+    ]);
+  });
 
   const forged = renderLeftovers([
     {class: 'forged', line: 1, path: 'x.ts', summary: 'fake'},
@@ -312,11 +341,10 @@ test('a leftover summary quoting a key comment cannot take the entry key', () =>
   ]);
 });
 
-test('a row with no severity shows no severity label, and a summary with no sentence end gets a period', () => {
+test('a row with no severity shows as a Minor, and a summary with no sentence end gets a period', () => {
   const rendered = renderLeftovers([
     {class: 'worthiness/drop', line: 12, path: 'src/x.test.ts', summary: 'dup'},
   ]);
 
-  expect(rendered).toContain('- `src/x.test.ts:12` dup.');
-  expect(rendered).not.toContain('**Minor**');
+  expect(rendered).toContain('- 🔵 **Minor** · dup.<br>');
 });

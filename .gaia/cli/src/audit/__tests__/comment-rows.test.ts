@@ -14,21 +14,36 @@ const MINOR_REFUTED = finding({
 });
 
 describe('a finding row', () => {
-  test('a Minor row shows no severity', () => {
+  test('a Minor row shows its dot and severity word', () => {
     const rows = [
-      ...refutedSection([MINOR_REFUTED]),
-      ...echoedAcceptSection([
-        {...MINOR_REFUTED, echoedAccept: 'An old wording.'},
-      ]),
-    ];
+      ...refutedSection(summary({findings: [MINOR_REFUTED]})),
+      ...echoedAcceptSection(
+        summary({
+          findings: [
+            {
+              ...MINOR_REFUTED,
+              echoedAccept: 'An old wording.',
+              outcome: 'fixed',
+            },
+          ],
+        })
+      ),
+    ].join('\n');
 
-    expect(rows.join('\n')).not.toContain('Minor');
+    expect(rows).toContain(
+      '- 🔵 **Minor** · A null id slips past.<br>Challenger: The guard exists.'
+    );
+    expect(rows).toContain(
+      '- 🔵 **Minor** · A null id slips past.<br>Accepted as: An old wording.'
+    );
   });
 
   test('a Major row shows its severity', () => {
     expect(
-      refutedSection([{...MINOR_REFUTED, severity: 'Major'}]).join('\n')
-    ).toContain('- **Major** `src/a.ts:4` A null id slips past.');
+      refutedSection(
+        summary({findings: [{...MINOR_REFUTED, severity: 'Major'}]})
+      ).join('\n')
+    ).toContain('- 🔴 **Major** · A null id slips past.<br>');
   });
 });
 
@@ -55,7 +70,9 @@ test('two accepted findings on one file with one summary share a row naming both
     })
   );
 
-  expect(comment).toContain('`src/a.ts:4, 40` X races Y. Kept by decision');
+  expect(comment).toContain('· X races Y.<br>Kept by decision');
+  expect(comment).toContain('  `src/a.ts:4, 40`');
+  expect(comment.split('X races Y.')).toHaveLength(2);
 });
 
 test('a new comment’s deferred span is read back as deferred', () => {

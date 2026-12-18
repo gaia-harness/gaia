@@ -10,14 +10,7 @@ import {
 import {publishVerdict} from '../publish.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
-import {
-  contextFor,
-  FOLDER,
-  HEAD,
-  isGh,
-  parkDetail,
-  summary,
-} from './publish-world.js';
+import {contextFor, HEAD, isGh, parkDetail, summary} from './publish-world.js';
 
 const RECORD = `/main/.gaia/local/protected/audit/record-${HEAD}.json`;
 
@@ -108,7 +101,7 @@ const isSummaryWrite = (call: RunCall): boolean =>
 const parkedUnattended = () =>
   summary({isUnattended: true, reason: 'it stopped', verdict: 'parked'});
 
-describe('the repost after an unattended park', () => {
+describe('the summary comment of an unattended park', () => {
   test('an account gh cannot name never gets a second summary comment', () => {
     const effects = fakeEffects({
       onRun: github((call) =>
@@ -121,28 +114,16 @@ describe('the repost after an unattended park', () => {
     expect(effects.runs.filter(isSummaryWrite)).toHaveLength(1);
   });
 
-  test('a failed repost leaves the landed park standing', () => {
-    let writes = 0;
+  test('an account gh can name gets one summary comment too, and the park stands', () => {
     const effects = fakeEffects({
-      onRun: github((call) => {
-        if (isGh(call, 'api', 'user')) return ok('someone\n');
-
-        if (call.args.includes('--paginate')) return ok('555\n');
-
-        if (isSummaryWrite(call)) {
-          writes += 1;
-
-          return writes === 2 ? fail('offline', 1) : undefined;
-        }
-
-        return undefined;
-      }),
+      onRun: github((call) =>
+        isGh(call, 'api', 'user') ? ok('someone\n') : undefined
+      ),
     });
 
-    expect(() =>
-      publishVerdict(contextFor(effects), parkedUnattended())
-    ).not.toThrow();
-    expect(writes).toBe(2);
+    publishVerdict(contextFor(effects), parkedUnattended());
+
+    expect(effects.runs.filter(isSummaryWrite)).toHaveLength(1);
     expect(recordVerdict(effects)).toBe('parked');
   });
 });
@@ -182,7 +163,7 @@ describe('what an earlier park left behind', () => {
     expect(effects.files.get(`${RECORDS}/stopping-12.json`)).toBe('the park');
   });
 
-  test('a run cleared by accepts keeps the security record and says what it judged against', () => {
+  test('a run cleared by accepts keeps the security record', () => {
     const effects = fakeEffects({onRun: github()});
 
     effects.files.set(`${RECORDS}/security-12.json`, 'the detail');
@@ -223,9 +204,6 @@ describe('what an earlier park left behind', () => {
     );
 
     expect(effects.files.get(`${RECORDS}/security-12.json`)).toBe('the detail');
-    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
-      'Judged against nothing new; a person accepted every finding the last audit of this commit stopped on.'
-    );
   });
 
   test.each<[string, AuditSummary['findings'], string[]]>([

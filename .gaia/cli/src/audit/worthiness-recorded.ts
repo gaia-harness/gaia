@@ -20,8 +20,8 @@ import {newestRecord} from './tier.js';
 import {pruneRecordedTests, recordedFile} from './worthiness.js';
 import type {PruneContext} from './worthiness.js';
 
-// The class a recorded row takes when no run named its route: the file keeps
-// the reason, not the verdict that led to it.
+// The class a recorded row takes when no run gave it a route for the reason it
+// now carries: the file keeps the reason, not the verdict that led to it.
 const RECORDED_CLASS = `${WORTHINESS_CLASS_PREFIX}residual`;
 
 const recordedRowSchema = z.object({
@@ -100,9 +100,10 @@ const missingFrom = (
 export const seedTestRows = (
   context: Pick<FlowContext, 'effects' | 'mainRoot' | 'pr' | 'state'>
 ): void => {
-  context.state.earlierLeftovers = (
-    newestRecord(context)?.leftovers ?? []
-  ).filter(isTestRow);
+  const rows = (newestRecord(context)?.leftovers ?? []).filter(isTestRow);
+
+  context.state.earlierLeftovers = rows;
+  context.state.seededTestRows = rows;
 };
 
 /**
@@ -137,14 +138,63 @@ const isJudgedAgain = (
   return named.length > 0 && named.every(({signal}) => signal !== row.signal);
 };
 
-const asLeftover = (row: RecordedRow, held: readonly TestRow[]): Leftover => ({
-  class:
-    held.find((entry) => keyOf(entry) === rowKey(row))?.class ?? RECORDED_CLASS,
-  line: row.line,
-  path: row.path,
-  summary: `${row.fullName}: ${row.reason}`,
-  test: {fullName: row.fullName, signal: row.signal},
-});
+const summaryOf = ({fullName, reason}: RecordedRow): string =>
+  `${fullName}: ${reason}`;
+
+type RowSources = {
+  earlier: readonly TestRow[];
+  /** The tests this run got a verdict for that the ledger did not hold. */
+  newVerdictKeys: ReadonlySet<string>;
+  own: readonly TestRow[];
+};
+
+// A row keeps the class an earlier run gave it, so its debt key holds when this
+// run routes the same verdict differently. The run cannot always tell a new
+// verdict from a stored one (an earlier run may have stored it and then failed),
+// but a verdict brings its reason, so a class goes only beside the reason it
+// came with. The recorded class names no verdict, so it stands beside any.
+const classOf = (
+  row: RecordedRow,
+  {earlier, newVerdictKeys, own}: RowSources
+): string => {
+  const key = rowKey(row);
+  const isRecordedClassHeld = earlier.some(
+    (entry) => entry.class === RECORDED_CLASS && keyOf(entry) === key
+  );
+
+  if (isRecordedClassHeld) return RECORDED_CLASS;
+
+  const held =
+    newVerdictKeys.has(key) ? [...own, ...earlier] : [...earlier, ...own];
+
+  return (
+    held.find(
+      (entry) => keyOf(entry) === key && entry.summary === summaryOf(row)
+    )?.class ?? RECORDED_CLASS
+  );
+};
+
+// The commit this run counted the row's line in; unknown for an earlier run's
+// row, or one the prune moved to another line.
+const raisedAtOf = (
+  row: RecordedRow,
+  own: readonly TestRow[]
+): string | undefined =>
+  own.find((entry) => keyOf(entry) === rowKey(row) && entry.line === row.line)
+    ?.raisedAt;
+
+const asLeftover = (row: RecordedRow, sources: RowSources): Leftover => {
+  const raisedAt = raisedAtOf(row, sources.own);
+
+  return {
+    class: classOf(row, sources),
+    line: row.line,
+    path: row.path,
+    ...(raisedAt === undefined ? {} : {raisedAt}),
+    summary: summaryOf(row),
+    test: {fullName: row.fullName, signal: row.signal},
+  };
+};
 
 /**
  * Brings the run's test-value rows up to the tree as it stands: called once,
@@ -214,16 +264,15 @@ export const refreshTestRows = (
     );
   });
 
-  // A row keeps the class an earlier run gave it, so its debt key holds when
-  // this run routes the stored verdict differently. A new verdict replaces it.
-  const newVerdictKeys = judgedKeys(({isNewVerdict}) => !!isNewVerdict);
-  const earlierFirst = [...earlier.filter(isTestRow), ...own];
+  const sources: RowSources = {
+    earlier: earlier.filter(isTestRow),
+    newVerdictKeys: judgedKeys(({isNewVerdict}) => !!isNewVerdict),
+    own,
+  };
 
   state.leftovers = [
     ...state.leftovers.filter((entry) => !isWorthinessRow(entry)),
-    ...parseRows(current).map((row) =>
-      asLeftover(row, newVerdictKeys.has(rowKey(row)) ? held : earlierFirst)
-    ),
+    ...parseRows(current).map((row) => asLeftover(row, sources)),
   ];
   state.earlierLeftovers = earlier.filter((entry) => !isWorthinessRow(entry));
 

@@ -1,3 +1,5 @@
+import {authoredLines} from './authored-lines.js';
+import {autonomyFacts} from './autonomy.js';
 import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
@@ -14,7 +16,7 @@ import type {AuditOptions, Preflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
 import {createProgress, stageOf} from './progress.js';
 import {publishVerdict} from './publish.js';
-import {publicRunText} from './run-security.js';
+import {publicCalls} from './run-security.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
 import type {
@@ -56,6 +58,10 @@ type Stop = {
   /** A driver error's raw message: for the local event and stderr only. */
   detail?: string;
   exitCode: number;
+  /** See `AuditStop`. */
+  isReasonShown?: boolean;
+  /** See `AuditStop`. */
+  isUnfinishedOnly?: boolean;
   reason: string;
   stopping: readonly Finding[];
   verdict: RecordVerdict;
@@ -71,6 +77,8 @@ const stopFor = (error: unknown): Stop => {
   if (error instanceof AuditStop) {
     return {
       exitCode: EXIT[error.verdict],
+      isReasonShown: error.isReasonShown,
+      isUnfinishedOnly: error.isUnfinishedOnly,
       reason: message,
       stopping: error.stopping,
       verdict: error.verdict,
@@ -80,6 +88,7 @@ const stopFor = (error: unknown): Stop => {
   return {
     detail: message.slice(0, 1000),
     exitCode: EXIT.driverFailure,
+    isUnfinishedOnly: true,
     reason: DRIVER_ERROR_REASON,
     stopping: [],
     verdict: 'parked',
@@ -160,7 +169,16 @@ export const auditInRoot = async (
     pendingCalls: new Set(),
     preflight,
     stage: progress.stage,
-    state: emptyAuditState(),
+    state: {
+      ...emptyAuditState(),
+      // Before any setup step, so a run that fails in one still publishes as
+      // unattended, with the steps a person needs.
+      ...autonomyFacts({
+        effects,
+        machineryRoot: preflight.machineryRoot,
+        root: options.root,
+      }),
+    },
     temporaryRoot,
   };
   let stop: Stop = {
@@ -228,17 +246,20 @@ export const auditInRoot = async (
   const head = effects
     .run('git', ['-C', options.root, 'rev-parse', 'HEAD'])
     .stdout.trim();
-  const publicText = publicRunText(
-    session.state.rulings,
-    calls,
-    session.state.findings
-  );
   const summary: AuditSummary = {
     ...session.state,
-    calls: publicText.calls,
+    calls: publicCalls(calls, session.state.findings),
     head,
+    isAuthored: authoredLines({
+      base: preflight.base,
+      effects,
+      root: options.root,
+      state: session.state,
+    }),
     isLoopRequested: options.isLoop,
+    isReasonShown: stop.isReasonShown,
     isSpecialistRequested: options.isSpecialist,
+    isUnfinishedOnly: stop.isUnfinishedOnly,
     leftovers: reportedLeftovers(session.state),
     pricedCalls: priceCalls(
       {
@@ -251,7 +272,6 @@ export const auditInRoot = async (
       effects.now().toISOString().slice(0, 10)
     ),
     reason: stop.reason,
-    rulings: publicText.rulings,
     stoppingFindings: acceptableStopping(
       stop.stopping,
       session.state.findings,

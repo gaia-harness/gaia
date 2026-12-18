@@ -48,7 +48,7 @@ const MAXIMUM_NAMED_PATHS = 3;
 
 /**
  * The offer and why: `reasons` for the terminal line, the counts for the
- * comment's opening and its run marker.
+ * comment's hidden run line.
  */
 export type SpecialistAuditSignal = {
   findingCounts: {critical: number; major: number; security: number};

@@ -3,12 +3,10 @@
  * they sit in their own span, outside the residuals span, where the
  * residue tally reads their keys as deferred.
  */
-import {
-  DEFERRED_END,
-  DEFERRED_START,
-  leftRowLines,
-} from '../residue/leftovers.js';
-import {listText, rowLocation} from './comment-format.js';
+import {leftRowLines} from '../residue/left-row.js';
+import type {RowLabel, RowLinks} from '../residue/left-row.js';
+import {DEFERRED_END, DEFERRED_START} from '../residue/leftovers.js';
+import {listText} from './comment-format.js';
 import {carriedDeferral} from './re-report.js';
 import {criterionTag, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
@@ -37,23 +35,25 @@ const carriedRow = (prior: RecordFinding): Finding => ({
   ...(prior.line === undefined ? {} : {line: prior.line}),
   notes: [],
   outcome: 'deferred',
+  ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
   severity: prior.severity,
   source: 'carried',
   summary: prior.summary,
 });
 
 /**
- * The deferred section, with a debt key per row; empty when nothing was
- * deferred. `carried` holds the earlier run's findings a narrow run kept
- * without re-reporting; one `isKept` names is the caller's to list.
+ * The deferred findings the section lists: this run's and the ones in
+ * `carried`, the earlier run's findings a narrow run kept without
+ * re-reporting, less any `isKept` names, which the caller lists.
  */
-export const deferredSection = (
+export const deferredFindings = (
   findings: readonly Finding[],
   carried: readonly RecordFinding[] = [],
   isKept: (finding: Finding) => boolean = () => false
-): string[] => {
+): Finding[] => {
   const reported = new Set(findings.map(({id}) => id));
-  const deferred = [
+
+  return [
     ...findings,
     ...carried
       .filter(
@@ -66,21 +66,48 @@ export const deferredSection = (
     (finding) =>
       !finding.isSecurity && finding.outcome === 'deferred' && !isKept(finding)
   );
+};
+
+/**
+ * The deferred section, with a debt key per row; empty when nothing was
+ * deferred. `view` names the findings a person kept, which the caller lists,
+ * and gives each row its link and its label on a rerun.
+ */
+export const deferredSection = (
+  findings: readonly Finding[],
+  carried: readonly RecordFinding[] = [],
+  view: {
+    isKept?: (finding: Finding) => boolean;
+    labelOf?: (finding: Finding) => RowLabel | undefined;
+    links?: RowLinks;
+  } = {}
+): string[] => {
+  const deferred = deferredFindings(findings, carried, view.isKept);
 
   if (deferred.length === 0) return [];
 
   return [
     DEFERRED_START,
-    ...deferred.flatMap((finding) =>
-      leftRowLines({
-        impact: finding.failureScenario,
-        key: `class=audit-deferred path=${listText(finding.file) || '-'} line=${finding.line ?? 0}`,
-        location: rowLocation(finding),
-        severity: finding.severity,
-        summary: finding.summary,
-        tag: deferralTag(finding),
-      })
-    ),
+    ...deferred.flatMap((finding) => {
+      const label = view.labelOf?.(finding);
+
+      return leftRowLines(
+        {
+          file: finding.file,
+          impact: finding.failureScenario,
+          key: `class=audit-deferred path=${listText(finding.file) || '-'} line=${finding.line ?? 0}`,
+          ...(label === undefined ? {} : {label}),
+          lines: [finding.line ?? 0],
+          ...(finding.raisedAt === undefined ?
+            {}
+          : {raisedAt: finding.raisedAt}),
+          severity: finding.severity,
+          summary: finding.summary,
+          tag: deferralTag(finding),
+        },
+        view.links
+      );
+    }),
     DEFERRED_END,
   ];
 };

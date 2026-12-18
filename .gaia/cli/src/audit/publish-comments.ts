@@ -8,8 +8,14 @@ import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
 // `--paginate` makes one round trip per page of comments.
 const COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
 
-/** The PR's `owner/name`. */
-export const repositoryName = (context: PublishContext): string => {
+/**
+ * The PR's repository: its `owner/name`, and the web address the summary
+ * comment's rows link into. A host that names no address falls back to
+ * github.com.
+ */
+export const repositoryView = (
+  context: PublishContext
+): {name: string; url: string} => {
   const view = succeeded(
     'gh repo view',
     runBounded(context, GH_TIMEOUT_SECONDS, [
@@ -17,16 +23,19 @@ export const repositoryName = (context: PublishContext): string => {
       'repo',
       'view',
       '--json',
-      'nameWithOwner',
+      'nameWithOwner,url',
       '--jq',
-      '.nameWithOwner',
+      '[.nameWithOwner, .url] | @tsv',
     ])
   );
-  const name = view.stdout.trim();
+  const [name = '', url = ''] = view.stdout.trim().split('\t');
 
   if (name === '') throw new Error('gh repo view failed: no repository name');
 
-  return name;
+  return {
+    name,
+    url: /^https:\/\/[^\s"<>]+$/.test(url) ? url : `https://github.com/${name}`,
+  };
 };
 
 // The marker `.gaia/scripts/autonomy-park.sh` puts first in every park comment
@@ -112,11 +121,15 @@ export const removeParkComment = (
   }
 };
 
-const writeSummaryComment = (
+/**
+ * Edits this account's summary comment in place, or creates one when there is
+ * none, or when the account cannot be named.
+ */
+export const upsertSummaryComment = (
   context: PublishContext,
-  target: {body: string; isEditOnly: boolean; repository: string}
+  repository: string,
+  body: string
 ): void => {
-  const {body, isEditOnly, repository} = target;
   const {auditFolder, effects, pr, root} = context;
   const bodyFile = path.join(auditFolder, 'pr-comment.md');
 
@@ -137,10 +150,6 @@ const writeSummaryComment = (
     );
   const existing = found?.stdout.trim().split('\n', 1)[0] ?? '';
 
-  if (isEditOnly && existing === '') return;
-
-  // Written once a post will be attempted, so an edit-only run with no
-  // comment to edit leaves no body file.
   effects.writeFile(bodyFile, body);
 
   // -F reads the body from the file behind @; -f would post the path itself.
@@ -161,28 +170,4 @@ const writeSummaryComment = (
       timeoutSeconds: GH_TIMEOUT_SECONDS,
     })
   );
-};
-
-/**
- * Edits this account's summary comment in place, or creates one when there is
- * none, or when the account cannot be named.
- */
-export const upsertSummaryComment = (
-  context: PublishContext,
-  repository: string,
-  body: string
-): void => {
-  writeSummaryComment(context, {body, isEditOnly: false, repository});
-};
-
-/**
- * Edits this account's summary comment and posts nothing new: a repost that
- * finds no comment of its own leaves the PR as it is.
- */
-export const editSummaryComment = (
-  context: PublishContext,
-  repository: string,
-  body: string
-): void => {
-  writeSummaryComment(context, {body, isEditOnly: true, repository});
 };

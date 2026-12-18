@@ -53,7 +53,7 @@ export type BriefInput = {
   runFolder: string;
 };
 
-/** What the brief was built from, for the comment's sources line. */
+/** What the brief was built from, for the `brief-sources` event and the comment's lines on what the audit did not use. */
 export type BriefSources = {
   captureRows: number;
   /** Distilled requirements the context-only filter dropped; `withoutContextOnlySources` says which. */
@@ -73,7 +73,9 @@ export type BriefSources = {
 };
 
 /** The distiller's own parked stop, apart from a tree change `call` parks on. */
-export class DistillationStop extends AuditStop {
+class DistillationStop extends AuditStop {
+  override readonly isUnfinishedOnly: boolean = true;
+
   constructor(message: string) {
     super('parked', message);
   }

@@ -1,98 +1,74 @@
+/** When an unattended run's comment says what its advisory oracles found. */
 import {describe, expect, test} from 'vitest';
+import type {AuditSummary} from '../comment.js';
 import {renderComment} from '../comment.js';
+import {oracleOutcome} from '../oracle-notice.js';
 import {summary} from './comment-fixtures.js';
 
-describe('the oracle results', () => {
-  test('oracles that did not finish are reported', () => {
-    const note =
-      'The oracle script did not finish (exit 124); an oracle it did not reach did not run.';
-    const text = renderComment(summary({oracles: note, route: 'specialist'}));
+const ADVISORIES =
+  'The dependency check found 2 high or critical advisories; `pnpm audit` lists them.';
 
-    expect(text).toContain(`### Oracles (advisory)\n\n${note}`);
+const UNFINISHED =
+  'These checks failed or did not finish, so their results are missing: knip and advisories.';
+
+const commentWith = (overrides: Partial<AuditSummary>): string =>
+  renderComment(summary({isUnattended: true, ...overrides}));
+
+describe('an unattended run', () => {
+  test.each<[string, NonNullable<AuditSummary['oracles']>, string]>([
+    ['advisories', {advisories: 2, unfinished: []}, ADVISORIES],
+    [
+      'one advisory',
+      {advisories: 1, unfinished: []},
+      'The dependency check found 1 high or critical advisory; `pnpm audit` lists it.',
+    ],
+    [
+      'failed checks',
+      {advisories: 0, unfinished: ['knip', 'advisories']},
+      UNFINISHED,
+    ],
+    [
+      'one failed check',
+      {advisories: 0, unfinished: ['knip']},
+      'This check failed or did not finish, so its results are missing: knip.',
+    ],
+    [
+      'both, on one line',
+      {advisories: 2, unfinished: ['knip', 'advisories']},
+      `${ADVISORIES} ${UNFINISHED}`,
+    ],
+  ])('says %s', (_case, oracles, line) => {
+    expect(commentWith({oracles}).split('\n')).toContain(line);
   });
 
-  test('an oracle row the comment has no name for still shows, and no result points at a dropped column', () => {
-    const text = renderComment(
-      summary({
-        oracles: [
-          '| Oracle | Status | Result | Output |',
-          '|---|---|---|---|',
-          '| knip | ran | 2 issues | /out/knip.json |',
-          '| advisories | ran (exit 0) | see output | /out/advisories.json |',
-          '| semgrep | ran | 3 hits | /out/semgrep.txt |',
-        ].join('\n'),
-        route: 'specialist',
-      })
-    );
-
-    expect(text).toContain(
-      '| Oracle | Result |\n| --- | --- |\n| knip | 2 issues |\n| dependency advisories | output kept on the auditing machine |\n| semgrep | 3 hits |'
-    );
-    expect(text).not.toContain('see output');
-  });
-
-  test('an oracle result with a scope note keeps the note and still points at no dropped column', () => {
-    const text = renderComment(
-      summary({
-        oracles: [
-          '| Oracle | Status | Result | Output |',
-          '|---|---|---|---|',
-          '| react-doctor | ran | see output (scope unresolved; ran anyway) | /out/rd.json |',
-        ].join('\n'),
-        route: 'specialist',
-      })
-    );
-
-    expect(text).toContain(
-      '| react-doctor | output kept on the auditing machine (scope unresolved; ran anyway) |'
-    );
-    expect(text).not.toContain('see output');
-  });
-
-  test('a failed oracle shows its status and keeps the scope note from its result', () => {
-    const text = renderComment(
-      summary({
-        oracles: [
-          '| Oracle | Status | Result | Output |',
-          '|---|---|---|---|',
-          '| knip | failed (exit 1) | see output (scope unresolved; ran anyway) | /out/knip.json |',
-        ].join('\n'),
-        route: 'specialist',
-      })
-    );
-
-    expect(text).toContain(
-      '| knip | failed (exit 1) (scope unresolved; ran anyway) |'
+  test('says nothing when the oracles found nothing or never ran', () => {
+    expect(commentWith({oracles: {advisories: 0, unfinished: []}})).toBe(
+      commentWith({})
     );
   });
 });
 
-describe('the tests lines', () => {
-  test('a held-out security test and a failed value check are separate paragraphs', () => {
-    const text = renderComment(
-      summary({
-        securityTests: [
-          {file: 'src/a.test.ts', status: 'held-out', title: 'rejects it'},
-        ],
-        testValue: {failure: 'the evaluator crashed'},
-      })
-    );
+test('an advisory for a package named like an oracle leaves that oracle failed', () => {
+  const table = [
+    '| Oracle | Status | Result | Output |',
+    '|---|---|---|---|',
+    '| react-doctor | ran | ok | a.txt |',
+    '| knip | failed (exit 1) | see output | b.json |',
+    '| advisories | ran | 1 high/critical surfaced | c.json |',
+    '',
+    '| Package | Severity | Advisory | Fix |',
+    '|---|---|---|---|',
+    '| knip | high | GHSA-xxxx | 5.1.0 |',
+  ].join('\n');
 
-    expect(text).toContain(
-      'commit.\n\nTest value check could not run: the evaluator crashed.'
-    );
-  });
+  expect(oracleOutcome(table)).toEqual({advisories: 1, unfinished: ['knip']});
+});
 
-  test('a pipe in a code span of a route reason or a test note keeps no backslash', () => {
-    const text = renderComment(
-      summary({
-        route: 'light',
-        routeReason: 'docs only (`a|b`)',
-        tests: ['kept `a|b`'],
-      })
-    );
-
-    expect(text).toContain('Light route: docs only (`a|b`);');
-    expect(text).toContain('- kept `a|b`');
-  });
+test("a person's session reports them, so its comment does not", () => {
+  expect(
+    commentWith({
+      isUnattended: false,
+      oracles: {advisories: 2, unfinished: ['knip']},
+    })
+  ).toBe(commentWith({isUnattended: false}));
 });

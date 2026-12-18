@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import type {Acceptance} from '../accept.js';
 import {deferredSection} from '../comment-deferred.js';
-import {NO_RESIDUALS} from '../comment-left.js';
+import {NO_RESIDUALS} from '../comment-opening.js';
 import {renderComment} from '../comment.js';
 import {settleCarriedLeftovers} from '../leftover-settle.js';
 import {emptyAuditState} from '../state.js';
@@ -35,8 +35,11 @@ describe('a kept row from an earlier head’s accept', () => {
   test('is listed with the recorded impact', () => {
     const comment = cleanRerun([MAJOR]);
 
-    expect(comment).toContain('`src/a.ts:4` X races Y. Kept by decision');
-    expect(comment).toContain('Impact: Two writers corrupt the ledger.');
+    expect(comment).toContain(
+      '- 🔴 **Major** · X races Y.<br>Kept by decision'
+    );
+    expect(comment).toContain('**Impact:** Two writers corrupt the ledger.');
+    expect(comment).toContain('  `src/a.ts:4`');
   });
 });
 
@@ -69,7 +72,7 @@ describe('a deferred finding a person accepted', () => {
       })
     );
 
-    expect(comment).toContain('X races Y. Kept by decision');
+    expect(comment).toContain('X races Y.<br>Kept by decision');
     expect(comment).not.toContain('class=audit-deferred');
   });
 });
@@ -91,7 +94,7 @@ describe('a deferred row rebuilt from an earlier run’s record', () => {
           },
         ]
       ).join('\n')
-    ).toContain('Impact: A stale lock aborts the fix.');
+    ).toContain('**Impact:** A stale lock aborts the fix.');
   });
 });
 
@@ -116,7 +119,8 @@ describe('an accepted finding a parked run refuted', () => {
       })
     );
 
-    expect(comment.split('`src/a.ts:4` X races Y.')).toHaveLength(2);
+    expect(comment.split('· X races Y.')).toHaveLength(2);
+    expect(comment).toContain('### Refuted');
     expect(comment).not.toContain('Kept by decision');
   });
 });
@@ -146,6 +150,18 @@ describe('a carried Minor on a rerun a person’s accepts end', () => {
     expect(state.findings.map((each) => each.outcome)).toEqual([outcome]);
     expect(state.findings[0]?.isAuthored).toBe(true);
     expect(state.leftovers).toHaveLength(leftoverCount);
+  });
+
+  test('a leftover keeps the commit its line counts in, so its title can link', () => {
+    const state = emptyAuditState();
+    const raisedAt = 'b'.repeat(40);
+
+    settleCarriedLeftovers(state, [{...minor, raisedAt}], {
+      accepts: [],
+      isAuthored: () => true,
+    });
+
+    expect(state.leftovers).toMatchObject([{raisedAt}]);
   });
 
   test('the full loop marks a deferred one authored and notes its criterion', () => {

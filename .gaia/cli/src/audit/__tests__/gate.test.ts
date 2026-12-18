@@ -318,7 +318,7 @@ test('the path pattern matches the page skip list', () => {
   ).toBe(false);
 });
 
-test('runOracles runs the trusted script and stores its table', async () => {
+test('runOracles runs the trusted script and writes its table beside the outputs', async () => {
   const {context, effects} = gateIn([]);
   const table = '| Oracle | Status | Result | Output |';
 
@@ -328,8 +328,9 @@ test('runOracles runs the trusted script and stores its table', async () => {
     return {exitCode: 0, stderr: '', stdout: `${table}\n`};
   };
 
-  expect(await runOracles(context)).toBe(table);
-  expect(context.state.oracles).toBe(table);
+  await runOracles(context);
+
+  expect(effects.files.get(`${AUDIT}/oracles/results.md`)).toBe(`${table}\n`);
   expect(stageNames(effects.files, context.auditFolder)).toEqual(['Oracles']);
   expect(argvOf(effects.runs[0] ?? {args: [], command: ''})).toEqual([
     'bash',
@@ -354,7 +355,86 @@ test('runOracles records a script that did not finish', async () => {
 
   await runOracles(context);
 
-  expect(context.state.oracles).toBe(
-    'The oracle script did not finish (exit 124); an oracle it did not reach did not run.'
+  expect(effects.files.get(`${AUDIT}/oracles/results.md`)).toBe(
+    'The oracle script did not finish (exit 124); an oracle it did not reach did not run.\n'
   );
+});
+
+const ORACLE_TABLE = (rows: {advisories: string; knip: string}): string =>
+  [
+    '| Oracle | Status | Result | Output |',
+    '|---|---|---|---|',
+    '| react-doctor | skipped: no .ts or .tsx change | - | /out/r.txt |',
+    `| knip | ${rows.knip} | /out/knip.json |`,
+    `| advisories | ${rows.advisories} | /out/advisories.json |`,
+  ].join('\n');
+
+const CLEAN_KNIP = 'ran (exit 1) | 3 issues';
+const NO_ADVISORY = 'ran (exit 0) | No high/critical advisories';
+
+test.each([
+  ['nothing to tell', {advisories: NO_ADVISORY, knip: CLEAN_KNIP}, 0, []],
+  [
+    'advisories',
+    {
+      advisories:
+        'ran (exit 0) | 2 high/critical surfaced; 1 acknowledged suppressed',
+      knip: CLEAN_KNIP,
+    },
+    2,
+    [],
+  ],
+  [
+    'only acknowledged advisories',
+    {
+      advisories:
+        'ran (exit 0) | 0 high/critical surfaced; 2 acknowledged suppressed',
+      knip: CLEAN_KNIP,
+    },
+    0,
+    [],
+  ],
+  [
+    'a failed oracle and no advisory source',
+    {
+      advisories: 'ran (exit 0) | source unavailable',
+      knip: 'failed (exit 2) | see output',
+    },
+    0,
+    ['knip', 'advisories'],
+  ],
+  [
+    'a payload it could not read',
+    {advisories: 'ran (exit 0) | see output', knip: CLEAN_KNIP},
+    0,
+    ['advisories'],
+  ],
+])(
+  'runOracles keeps for the comment %s',
+  async (_case, rows, advisories, unfinished) => {
+    const {context, effects} = gateIn([]);
+
+    effects.runAsync = async () => ({
+      exitCode: 0,
+      stderr: '',
+      stdout: ORACLE_TABLE(rows),
+    });
+
+    await runOracles(context);
+
+    expect(context.state.oracles).toEqual({advisories, unfinished});
+  }
+);
+
+test('runOracles names every oracle a stopped script printed no row for', async () => {
+  const {context, effects} = gateIn([]);
+
+  effects.runAsync = async () => ({exitCode: 124, stderr: '', stdout: ''});
+
+  await runOracles(context);
+
+  expect(context.state.oracles).toEqual({
+    advisories: 0,
+    unfinished: ['react-doctor', 'knip', 'advisories'],
+  });
 });

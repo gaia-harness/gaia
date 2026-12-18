@@ -133,8 +133,8 @@ const ruling = (
 });
 
 describe('judgeMinors', () => {
-  test('rules on each finding it names, in one call, and records each ruling', async () => {
-    const {context, ruled} = await ruleOn({
+  test('rules on each finding it names, in one call', async () => {
+    const {ruled} = await ruleOn({
       structured: {
         rulings: [
           ruling('review#1', 'defer-edge'),
@@ -145,10 +145,23 @@ describe('judgeMinors', () => {
     });
 
     expect(ruled).toEqual({'review#1': 'defer-edge', 'review#2': 'redirect'});
-    expect(context.state.rulings.map(({findingId}) => findingId)).toEqual([
-      'review#1',
-      'review#2',
-    ]);
+  });
+
+  test("keeps each standing ruling's reasoning in the run's log", async () => {
+    const {context} = await ruleOn({
+      structured: {rulings: [ruling('review#1', 'defer-design')]},
+    });
+    const effects = context.effects as ReturnType<typeof fakeEffects>;
+    const [event = ''] = (
+      effects.files.get('/run/audit/t/events.jsonl') ?? ''
+    ).split('\n');
+
+    expect(JSON.parse(event)).toMatchObject({
+      decision: 'defer-design',
+      finding: 'review#1',
+      kind: 'judge-minor',
+      reasoning: 'because.',
+    });
   });
 
   test('an out-of-model ruling with no file:line the driver can resolve is no ruling', async () => {
@@ -220,6 +233,7 @@ describe('judgeMinors', () => {
 
     await expect(parked).rejects.toBeInstanceOf(AuditStop);
     await expect(parked).rejects.toMatchObject({
+      isReasonShown: true,
       message: expect.stringContaining('judge-minors'),
       stopping: MINORS,
       verdict: 'parked',

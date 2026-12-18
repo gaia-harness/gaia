@@ -94,7 +94,10 @@ describe('runProseCheck', () => {
           return {failedStep: 'e2e', isPassing: false, logFile: '/gate.log'};
         },
       })
-    ).rejects.toThrow('final gate: e2e');
+    ).rejects.toMatchObject({
+      isUnfinishedOnly: false,
+      message: 'final gate: e2e',
+    });
     expect(tiers).toEqual(['final']);
   });
 
@@ -133,8 +136,8 @@ describe('runProseCheck', () => {
       })
     );
 
-    expect(comment).toContain('Suggested fix: Cut the sentence.');
-    expect(comment).toContain('Impact: not given by the review');
+    expect(comment).toContain('**Suggested fix:** Cut the sentence.');
+    expect(comment).toContain('**Impact:** not given by the review');
   });
 
   test('the fixer is handed the replacement itself', async () => {
@@ -357,7 +360,6 @@ describe('runProseCheck', () => {
         isSpecialistRequested: false,
         pricedCalls: [],
         reason: '',
-        rulings: [],
         stoppingFindings: [],
         verdict: 'clean',
         wallSeconds: 1,

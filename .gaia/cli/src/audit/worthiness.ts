@@ -7,7 +7,7 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
-import {AuditStop, readPrompt, snapshotTree} from './model.js';
+import {readPrompt, snapshotTree, unfinishedPark} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, parseJson} from './step-helpers.js';
@@ -193,7 +193,7 @@ const evaluate = async (
   });
 
   if (snapshotTree(context.effects, context.root, 'no') !== before) {
-    throw new AuditStop('parked', 'the worthiness evaluator changed the tree');
+    throw unfinishedPark('the worthiness evaluator changed the tree');
   }
 
   const recorded = runWorthinessStep(context, 'record', [
@@ -221,7 +221,8 @@ const evaluate = async (
 
 const settleAsLeftover = (
   context: FlowContext,
-  element: RouteElement
+  element: RouteElement,
+  raisedAt: string | undefined
 ): void => {
   const reason = element.artifact ?? element.route;
   const firstLine = element.firstLine > 0 ? element.firstLine : 1;
@@ -246,6 +247,7 @@ const settleAsLeftover = (
     class: `worthiness/${element.route}`,
     line: firstLine,
     path: element.file,
+    ...(raisedAt === undefined ? {} : {raisedAt}),
     summary: `${element.fullName}: ${reason}`,
     test: {fullName: element.fullName, signal: element.signal},
   });
@@ -280,7 +282,10 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
   // Still `evaluate` after the evaluator ran: it gave no verdict for these.
   const unjudged = elements.filter(({route}) => route === 'evaluate').length;
 
-  for (const element of pending) settleAsLeftover(context, element);
+  const head = git(context, 'rev-parse', 'HEAD');
+  const raisedAt = head.exitCode === 0 ? head.stdout.trim() : undefined;
+
+  for (const element of pending) settleAsLeftover(context, element, raisedAt);
 
   context.state.testValue = {
     checked: elements.length - unjudged,

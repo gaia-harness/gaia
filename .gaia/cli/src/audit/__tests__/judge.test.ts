@@ -162,15 +162,12 @@ describe('judgeFinding', () => {
     expect(specs[0]?.prompt).toContain('none committed');
   });
 
-  test('refute with a file:line stands and is recorded', async () => {
-    const {context, ruling} = await judge(
+  test('refute with a file:line stands', async () => {
+    const {ruling} = await judge(
       ruled('refute', {evidence: 'guard at src/b.ts:40'})
     );
 
     expect(ruling).toMatchObject({asked: 'refute', decision: 'refute'});
-    expect(context.state.rulings.map((entry) => entry.text)).toEqual([
-      'Judge on review-1#1 (src/a.ts:12): refute (asked refute). because',
-    ]);
   });
 
   test('at the bound, a finding the challenger found in conflict still needs a file:line to refute', async () => {
@@ -200,21 +197,19 @@ describe('judgeFinding', () => {
   });
 
   test('refute citing a file with no extension stands', async () => {
-    const {context, ruling} = await judge(
+    const {ruling} = await judge(
       ruled('refute', {evidence: 'guard at Makefile:12'})
     );
 
     expect(ruling).toMatchObject({asked: 'refute', decision: 'refute'});
-    expect(context.state.rulings).toHaveLength(1);
   });
 
   test('refute without a file:line reads as park', async () => {
-    const {context, ruling} = await judge(
+    const {ruling} = await judge(
       ruled('refute', {evidence: 'it is guarded somewhere'})
     );
 
     expect(ruling).toMatchObject({asked: 'refute', decision: 'park'});
-    expect(context.state.rulings[0]?.text).toContain(': park (asked refute).');
   });
 
   test('redirect with an approach stands; without one it reads as park', async () => {
@@ -253,14 +248,18 @@ describe('judgeFinding', () => {
     expect(ruling).toMatchObject({decision: 'refute', reasoning: 'covered'});
   });
 
-  test('cuts the reasoning in the ruling line', async () => {
+  test('logs the reasoning, cut to its limit', async () => {
     const {context} = await judge(ruled('park', {reasoning: 'x'.repeat(900)}));
+    const log =
+      (context.effects as FakeEffects).files.get(
+        `${context.auditFolder}/events.jsonl`
+      ) ?? '';
 
-    expect(context.state.rulings[0]?.text).toMatch(/\(asked park\)\. x{600}$/);
+    expect(log).toMatch(/"kind":"judge".*"reasoning":"x{600}"/);
   });
 
-  test('a call that failed parks and publishes none of its partial output', async () => {
-    const {context, ruling} = await judge({
+  test('a call that failed parks and keeps none of its partial output', async () => {
+    const {ruling} = await judge({
       ...ruled('redirect', {
         approach: 'validate in the parser',
         evidence: 'partial evidence at src/b.ts:4',
@@ -276,9 +275,6 @@ describe('judgeFinding', () => {
       evidence: '',
       reasoning: 'the judge call failed',
     });
-    expect(context.state.rulings[0]?.text).toBe(
-      'Judge on review-1#1 (src/a.ts:12): park (asked none). the judge call failed'
-    );
   });
 
   test('a rate limit interrupts', async () => {
