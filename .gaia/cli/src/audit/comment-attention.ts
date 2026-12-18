@@ -106,14 +106,12 @@ const unfixedOf = (
         )
     );
 
-/**
- * The earlier run's unfixed findings a narrow run carried unchecked and lists
- * nowhere else: a run that stops settles them into no residual.
- */
-export const carriedUnfixed = (summary: AuditSummary): Finding[] =>
+// The earlier run's unfixed findings a narrow run carried unchecked and lists
+// nowhere else: a run that stops settles them into no residual.
+const carriedUnfixed = (summary: AuditSummary): Finding[] =>
   unfixedOf(summary, carriedFindings(summary));
 
-/** `carriedUnfixed` with the findings a security finding keeps out of the comment. */
+/** The earlier run's unfixed findings this run left unchecked, those a security finding keeps out of the comment included. */
 export const standingUnfixed = (summary: AuditSummary): Finding[] =>
   unfixedOf(summary, uncheckedPriors(summary));
 
