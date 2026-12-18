@@ -75,7 +75,7 @@ A segment is covered when it carries `act`, or when an `activity` row of the sam
 
 The flusher reads the session's ledger rows once per run and extends them with a tail read from a recorded line boundary, leaving a half-written row for the next read, so its cost does not grow with other sessions' rows. It parses outside the ledger lock, then takes the lock for a short commit that re-checks the cursor before appending (compare-and-swap), so two flushers racing over one file count each message once. A close binding that lands after the flusher prepared is a conflict too: the flusher re-prepares, so no committed segment straddles a close. On a lock timeout it appends nothing and leaves the file due for the next run; there is no unlocked fallback. The trailing, possibly still-growing group of a live transcript is held back until it is quiet, and a finished session is flushed whole.
 
-The audit driver's headless child sessions have no parent link, so a merge's cost box can miss their cost. The verdict record's `cost_usd` is the source for the audit's model cost ([[Audit Driver#The verdict]]).
+The verdict record's `cost_usd` is the source for the audit's model cost ([[Audit Driver#The verdict]]).
 
 The merge hook and `usage.sh record` each add a capped synchronous flush of their own session (see Recording a run and Readouts). Nothing runs without `jq`.
 
