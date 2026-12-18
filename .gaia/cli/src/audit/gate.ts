@@ -1,15 +1,15 @@
-import path from 'node:path';
-import type {ProcessResult} from '../util/run-process.js';
-import {runBoundedAsync} from './bounded-run.js';
-import {isCliBundleInput} from './fix-generated.js';
-import {withNewFilesMarked} from './gate-new-files.js';
-import {selectGatePaths} from './gate-path-pattern.js';
 /**
  * The audit's quality gate tiers: the fix tier after every fix and the final
  * tier once before worthiness, plus the advisory oracles. The steps and the
  * skip logic follow `wiki/decisions/Quality Gate.md`; this module owns which
  * steps each audit tier runs.
  */
+import path from 'node:path';
+import type {ProcessResult} from '../util/run-process.js';
+import {runBoundedAsync} from './bounded-run.js';
+import {isCliBundleInput} from './fix-generated.js';
+import {withNewFilesMarked} from './gate-new-files.js';
+import {selectGatePaths} from './gate-path-pattern.js';
 import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';

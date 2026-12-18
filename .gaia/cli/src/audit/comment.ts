@@ -86,9 +86,9 @@ export type AuditSummary = {
   isHeadMoved?: boolean;
   /** `--loop` was given; names the audit when it stopped before routing. */
   isLoopRequested?: boolean;
-  /** `--specialist` was given; names the audit when it stopped before routing. */
   /** The park's reason says what the rows of its findings cannot; see `AuditStop`. */
   isReasonShown?: boolean;
+  /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
   isUnattended: boolean;
   /** The park's reason does not itself block the merge; see `AuditStop`. */
@@ -96,7 +96,7 @@ export type AuditSummary = {
   leftovers: readonly Leftover[];
   /** Where the rows' titles link; absent, they are plain text. */
   links?: RowLinks;
-  /** Why nothing can be accepted, set with `isHeadMoved`. */
+  /** That the pull request's head is not the audited one, or could not be read; see `movedHead`. */
   movedHeadNote?: string;
   /** The advisory oracles' outcome; see `AuditState`. */
   oracles?: {advisories: number; unfinished: readonly string[]};
