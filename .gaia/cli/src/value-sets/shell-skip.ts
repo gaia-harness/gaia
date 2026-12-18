@@ -56,36 +56,8 @@ const skipDoubleQuoted = (source: string, from: number): number => {
 };
 
 const COMMENT_PRECEDERS = ' \t\n;&|(';
-// `)#` counts only before a space: `$(…)#ff` is an arithmetic base
-const COMMENT_IN_SPAN = new RegExp(
-  String.raw`(?<!\\)(?:[${COMMENT_PRECEDERS}]#|\)#\s)|\n#`
-);
 /** A `(` after one of these is part of a word, and so is a `#` after its `)`. */
 const WORD_PARENTHESIS_PREFIXES = '$<>=@?*+!';
-
-/**
- * Index just past the `((...))` arithmetic opened at `from`, or undefined when
- * the span is not arithmetic. `((` may also open nested subshells: only one
- * closed by `))` is arithmetic. A comment's parentheses would mislead the
- * parenthesis count, and so would a heredoc body's, so a span holding either is
- * left to the command scan.
- */
-const readArithmeticEnd = (
-  source: string,
-  from: number
-): number | undefined => {
-  // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
-  const end = skipParentheses(source, from);
-
-  return (
-      end < source.length &&
-        source.startsWith('))', end - 2) &&
-        !COMMENT_IN_SPAN.test(source.slice(from, end)) &&
-        !holdsHeredoc(source, from, end)
-    ) ?
-      end
-    : undefined;
-};
 
 /**
  * What a parenthesis scan carries: the heredocs awaiting their bodies, whether
@@ -96,6 +68,12 @@ type ParenthesisScan = {
   pending: PendingHeredoc[];
   wordCloses: Set<number>;
 };
+
+const newParenthesisScan = (): ParenthesisScan => ({
+  openWordFlags: [],
+  pending: [],
+  wordCloses: new Set(),
+});
 
 const isWordParenthesis = (source: string, openIndex: number): boolean =>
   WORD_PARENTHESIS_PREFIXES.includes(source[openIndex - 1] ?? ' ');
@@ -132,12 +110,54 @@ const startsComment = (
 ): boolean => {
   const previous = source[index - 1] ?? '\n';
 
-  // bash joins a backslash-newline away; a `#` after one still reads as a comment here
+  // bash drops a backslash-newline, so a `#` after one continues the word; this reader still reads a comment
   if (previous !== '\n' && isEscaped(source, index - 1)) return false;
 
   return previous === ')' ?
       !wordCloses.has(index - 1)
     : COMMENT_PRECEDERS.includes(previous);
+};
+
+/** True when the text from `from` to `end` holds a `#` that starts a comment. */
+const holdsComment = (source: string, from: number, end: number): boolean => {
+  const scan = newParenthesisScan();
+
+  for (let index = from; index < end; index += 1) {
+    trackParenthesis(source, index, scan);
+
+    if (
+      source[index] === '#' &&
+      startsComment(source, index, scan.wordCloses)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/**
+ * Index just past the `((...))` arithmetic opened at `from`, or undefined when
+ * the span is not arithmetic. `((` may also open nested subshells: only one
+ * closed by `))` is arithmetic. A comment's parentheses would mislead the
+ * parenthesis count, and so would a heredoc body's, so a span holding either is
+ * left to the command scan.
+ */
+const readArithmeticEnd = (
+  source: string,
+  from: number
+): number | undefined => {
+  // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+  const end = skipParentheses(source, from);
+
+  return (
+      end < source.length &&
+        source.startsWith('))', end - 2) &&
+        !holdsComment(source, from, end) &&
+        !holdsHeredoc(source, from, end)
+    ) ?
+      end
+    : undefined;
 };
 
 /**
@@ -237,11 +257,7 @@ export const skipParentheses = (
   isCommand = false
 ): number => {
   let index = from;
-  const scan: ParenthesisScan = {
-    openWordFlags: [],
-    pending: [],
-    wordCloses: new Set(),
-  };
+  const scan = newParenthesisScan();
 
   while (index < source.length) {
     const skipped =

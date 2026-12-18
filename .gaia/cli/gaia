@@ -65096,14 +65096,12 @@ var skipDoubleQuoted = (source, from) => {
   return source.length;
 };
 var COMMENT_PRECEDERS = " 	\n;&|(";
-var COMMENT_IN_SPAN = new RegExp(
-  String.raw`(?<!\\)(?:[${COMMENT_PRECEDERS}]#|\)#\s)|\n#`
-);
 var WORD_PARENTHESIS_PREFIXES = "$<>=@?*+!";
-var readArithmeticEnd = (source, from) => {
-  const end = skipParentheses(source, from);
-  return end < source.length && source.startsWith("))", end - 2) && !COMMENT_IN_SPAN.test(source.slice(from, end)) && !holdsHeredoc(source, from, end) ? end : void 0;
-};
+var newParenthesisScan = () => ({
+  openWordFlags: [],
+  pending: [],
+  wordCloses: /* @__PURE__ */ new Set()
+});
 var isWordParenthesis = (source, openIndex) => WORD_PARENTHESIS_PREFIXES.includes(source[openIndex - 1] ?? " ");
 var trackParenthesis = (source, index, scan) => {
   if (source[index] === "(") {
@@ -65122,6 +65120,20 @@ var startsComment = (source, index, wordCloses) => {
   const previous = source[index - 1] ?? "\n";
   if (previous !== "\n" && isEscaped(source, index - 1)) return false;
   return previous === ")" ? !wordCloses.has(index - 1) : COMMENT_PRECEDERS.includes(previous);
+};
+var holdsComment = (source, from, end) => {
+  const scan = newParenthesisScan();
+  for (let index = from; index < end; index += 1) {
+    trackParenthesis(source, index, scan);
+    if (source[index] === "#" && startsComment(source, index, scan.wordCloses)) {
+      return true;
+    }
+  }
+  return false;
+};
+var readArithmeticEnd = (source, from) => {
+  const end = skipParentheses(source, from);
+  return end < source.length && source.startsWith("))", end - 2) && !holdsComment(source, from, end) && !holdsHeredoc(source, from, end) ? end : void 0;
 };
 var skipCommandNoise = (source, index, { pending, wordCloses }) => {
   const character = source[index];
@@ -65167,11 +65179,7 @@ var skipEscapeOrQuote = (source, index, isCommand) => {
 };
 var skipParentheses = (source, from, isCommand = false) => {
   let index = from;
-  const scan = {
-    openWordFlags: [],
-    pending: [],
-    wordCloses: /* @__PURE__ */ new Set()
-  };
+  const scan = newParenthesisScan();
   while (index < source.length) {
     const skipped2 = (isCommand ? skipCommandNoise(source, index, scan) : void 0) ?? skipEscapeOrQuote(source, index, isCommand);
     if (skipped2 === void 0) {

@@ -217,8 +217,16 @@ describe('shell reader through runValueSets', () => {
       'x=$( echo $(( $(radix)#ff << 8 ))\n)',
     ],
     [
-      'a comment with parentheses after a subshell that opens a substitution',
-      "x=$((true)# see f()) it's fine\n  true)",
+      'a comment holding a parenthesis directly after a nested subshell',
+      'x=$( ((true)# retry (slow\n  ))',
+    ],
+    [
+      'an unspaced comment holding a parenthesis after a nested subshell',
+      'x=$( ((true)#retry (slow\n  ))',
+    ],
+    [
+      'a comment after an escaped backslash inside nested subshells',
+      String.raw`x=$( ((true) || echo \\ # retry (slow`.concat('\n  ))'),
     ],
     [
       'an escaped semicolon before a hash in arithmetic inside a substitution',
