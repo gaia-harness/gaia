@@ -237,17 +237,12 @@ const MODULE_TOKEN =
 
 const SHELL_TOKEN = /(?<![^\s&();|])(#.*)|\\.|'[^'\n]*'|"(?:\\.|[^"\\\n])*"/g;
 
-// A test of whether an index of `text` is inside a comment `token` captures.
-const commentTest = (
-  text: string,
-  token: RegExp
-): ((index: number) => boolean) => {
-  const spans = [...text.matchAll(token)]
-    .filter(([, comment]) => comment !== undefined)
-    .map((match) => [match.index, match.index + match[0].length] as const);
-
-  return (index) => spans.some(([from, to]) => from <= index && index < to);
-};
+// `text` with each comment `token` captures blanked, so a commented-out import
+// or prompt load is none.
+const withoutComments = (text: string, token: RegExp): string =>
+  text.replaceAll(token, (match: string, comment?: string) =>
+    comment === undefined ? match : ' '
+  );
 
 const isAuditPrompt = (file: string): boolean =>
   file.startsWith('.gaia/audit/prompts/');
@@ -270,26 +265,18 @@ const loadsPrompt = (
     return false;
   }
 
-  const isInComment = commentTest(text, isModule ? MODULE_TOKEN : SHELL_TOKEN);
+  const code = withoutComments(text, isModule ? MODULE_TOKEN : SHELL_TOKEN);
   const stem = path.posix.basename(target, path.posix.extname(target));
-  const quotedPath = new RegExp(
-    String.raw`(["'\`])${escapeRegExp(target)}\1`,
-    'g'
-  );
+  const quotedPath = new RegExp(String.raw`(["'\`])${escapeRegExp(target)}\1`);
 
   return (
-    [...text.matchAll(quotedPath)].some(({index}) => !isInComment(index)) ||
-    (isModule ? [...text.matchAll(PROMPT_LOADER)] : []).some(
-      ({1: quoted, 2: name, index}) =>
-        !isInComment(index) &&
-        (quoted === stem ||
-          (name !== undefined &&
-            (isConstant(text, name, stem) ||
-              isImportedConstant(
-                text,
-                {importer, name, value: stem},
-                readText
-              ))))
+    quotedPath.test(code) ||
+    (isModule ? [...code.matchAll(PROMPT_LOADER)] : []).some(
+      ([, quoted, name]) =>
+        quoted === stem ||
+        (name !== undefined &&
+          (isConstant(code, name, stem) ||
+            isImportedConstant(code, {importer, name, value: stem}, readText)))
     )
   );
 };
@@ -333,12 +320,6 @@ const sourcesLibrary = (
     );
   });
 
-// `text` with each module comment blanked, so a commented-out import is none.
-const withoutComments = (text: string): string =>
-  text.replaceAll(MODULE_TOKEN, (token: string, comment?: string) =>
-    comment === undefined ? token : ' '
-  );
-
 /**
  * Whether `text`, the content of `importer`, loads `target`: an import that
  * resolves to the module, a library a shell file sources, or an audit prompt
@@ -356,7 +337,8 @@ export const loadsFile = (
   isAuditPrompt(target) ?
     loadsPrompt(text, {importer, readText}, target)
   : (isModulePath(importer) &&
-      importedModules(withoutComments(text), importer, [target]).length > 0) ||
+      importedModules(withoutComments(text, MODULE_TOKEN), importer, [target])
+        .length > 0) ||
     sourcesLibrary(text, importer, target);
 
 /**
