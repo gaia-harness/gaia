@@ -20,7 +20,8 @@ export const duration = (seconds: number): string =>
 /**
  * Model-written text that cannot open or close an HTML comment or a fold: a
  * comment would forge or swallow a marker, and a `</details>` would end the
- * row's fold early, on GitHub and in the residue reader.
+ * row's fold early, on GitHub and in the residue reader. That reader also ends
+ * a row's title at `<br>`.
  */
 export const defuseMarkup = (text: string): string =>
   text
@@ -30,7 +31,7 @@ export const defuseMarkup = (text: string): string =>
     .replaceAll('--!>', '- -!>')
     // `pre`, `script`, `style` and `textarea` open a CommonMark HTML block
     // that runs to its closing tag, swallowing the rows after it.
-    .replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, '< ');
+    .replaceAll(/<(?=\/?(?:br|details|pre|script|style|textarea)\b)/gi, '< ');
 
 /**
  * A finding's `path:line`, to match it with a leftover; one with no file or

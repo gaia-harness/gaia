@@ -3,15 +3,15 @@
  * in place under the park script's marker, quoting the findings and saying
  * what a person can do. When that comment is withheld, the summary comment
  * carries the steps instead. An interactive park posts neither: the session
- * that ran the audit asks. A diverted security finding shows only its
- * severity.
+ * that ran the audit asks. A diverted security finding shows its
+ * severity and whether it was double-checked, never its detail.
  */
 import type {StoppingFinding} from './accept.js';
 import {findingLocation} from './challenge.js';
 import {codeSpan} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 
-/** All a public row says of a diverted security finding, after its severity. */
+/** What a public row says in place of a diverted security finding's detail. */
 export const SECURITY_TEXT =
   'a security finding (details kept on your machine)';
 

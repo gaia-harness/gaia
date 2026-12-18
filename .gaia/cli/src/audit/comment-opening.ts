@@ -4,7 +4,7 @@
  * use, and the closing cost line.
  */
 import {severityOf} from '../residue/left-row.js';
-import {carriedUnfixed, unfixedOutcomes} from './comment-attention.js';
+import {standingUnfixed, unfixedOutcomes} from './comment-attention.js';
 import {
   asSentenceEnd,
   capitalized,
@@ -144,7 +144,7 @@ const isNothingSeriousLeft = (
   summary.reviewedHead !== undefined &&
   !hasSecurityLeft &&
   rowSeverities.every((severity) => severityOf(severity) === 'Minor') &&
-  ![...summary.findings, ...carriedUnfixed(summary)].some(
+  ![...summary.findings, ...standingUnfixed(summary)].some(
     (finding) =>
       isStandingSecurity(finding) ||
       finding.discardedTestTargets !== undefined ||

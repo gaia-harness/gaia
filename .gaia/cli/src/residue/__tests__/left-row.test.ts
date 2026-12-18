@@ -117,6 +117,34 @@ describe('a linked title', () => {
   });
 });
 
+describe('an unlinked title', () => {
+  test.each([
+    ['opens with a wikilink', '[[Audit Driver]] names a removed section.'],
+    ['opens with a link', '[Audit Driver](a.md) names a removed section.'],
+    ['holds an escape', String.raw`Reads \d and rows[0].`],
+  ])('that %s reads back whole', (_case, summary) => {
+    const read = lookRowFailureMode(
+      flatten(
+        leftRowLines(
+          row({impact: 'See [the page](x.md).', summary, tag: 'Edge case'})
+        )
+      )
+    );
+
+    expect(read).toBe(
+      `${summary} Impact: See [the page](x.md). Suggested fix: not given by the review.`
+    );
+  });
+
+  test('that names a line-break tag reads back with the words after it', () => {
+    expect(
+      lookRowFailureMode(
+        flatten(leftRowLines(row({summary: 'The `<br>` in a row is dropped.'})))
+      )
+    ).toMatch(/^The `< br>` in a row is dropped\. Impact: /);
+  });
+});
+
 describe('what a title links to', () => {
   const links = {
     head: 'abc',

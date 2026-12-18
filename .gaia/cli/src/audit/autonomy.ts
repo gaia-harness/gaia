@@ -2,10 +2,11 @@ import path from 'node:path';
 import type {AuditState, FlowContext} from './state.js';
 
 /**
- * The autonomy switch's state and whether the session is headless, from one
- * probe: a fix records protected paths only when both hold, while a park
- * comments on the PR when either does, since then no person reads the
- * session.
+ * Reads the autonomy switch and the session's kind in one probe.
+ * `isUnattendedAutonomy` needs the switch on and a headless session: a fix then
+ * records protected paths. `isUnattended` needs the switch on or no interactive
+ * session, a plain shell included: the comments then carry the next steps,
+ * since no session asks.
  */
 export const autonomyFacts = (
   context: Pick<FlowContext, 'effects' | 'machineryRoot' | 'root'>
@@ -14,7 +15,7 @@ export const autonomyFacts = (
     'bash',
     [
       '-c',
-      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
+      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; [ -n "$CLAUDE_CODE_ENTRYPOINT" ] || printf " sessionless"; exit 0',
       'autonomy',
       path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
       context.root,
@@ -27,7 +28,7 @@ export const autonomyFacts = (
   const isHeadless = words.includes('headless');
 
   return {
-    isUnattended: isActive || isHeadless,
+    isUnattended: isActive || isHeadless || words.includes('sessionless'),
     isUnattendedAutonomy: isActive && isHeadless,
   };
 };

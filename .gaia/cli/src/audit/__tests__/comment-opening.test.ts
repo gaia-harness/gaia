@@ -375,6 +375,15 @@ describe('a prose-only rerun that parks', () => {
     expect(text).not.toContain('Would need another audit run');
   });
 
+  test('does not say nothing blocks when a security finding keeps the earlier rows out', () => {
+    const text = rerun({
+      findings: [finding({id: 'F9', isSecurity: true, outcome: 'fixed'})],
+    });
+
+    expect(text).not.toContain('It still breaks.');
+    expect(text).not.toContain(NO_PROBLEM);
+  });
+
   test('lists it once when a person accepted it or a residual row holds it', () => {
     const accepted = rerun({
       accepted: [

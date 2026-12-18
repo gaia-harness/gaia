@@ -29105,7 +29105,7 @@ var SECONDS_PER_MINUTE = 60;
 var money = (dollars) => `$${dollars.toFixed(2)}`;
 var twoDigits = (value) => String(value).padStart(2, "0");
 var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
-var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll("--!>", "- -!>").replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, "< ");
+var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll("--!>", "- -!>").replaceAll(/<(?=\/?(?:br|details|pre|script|style|textarea)\b)/gi, "< ");
 var rowLocation = ({
   file: file2,
   line
@@ -36592,7 +36592,7 @@ var leftRowLines = (given, links) => {
     "",
     `  ${location2}`
   ];
-  const shownTitle = link === void 0 ? title : `[${linkText(title)}](${link})`;
+  const shownTitle = link === void 0 ? linkText(title) : `[${linkText(title)}](${link})`;
   const labelLine = labels.length === 0 ? "" : `<br>${labels.join(" \xB7 ")}`;
   const head = `- ${rowSeverity(severity)} \xB7 ${shownTitle}${labelLine}${key}`;
   return severity === "Minor" ? [
@@ -36620,20 +36620,24 @@ var withoutLocation2 = (field2) => {
   const open2 = text.lastIndexOf(fence2, text.length - fence2.length - 1);
   return open2 === -1 ? text : text.slice(0, open2).trim();
 };
+var withoutEscapes = (text) => text.replaceAll(
+  LINK_TEXT_PART,
+  (part2, _fence, escaped) => escaped ?? part2
+);
 var lookTitle = (rest) => {
   const close = rest.startsWith("[") ? [...rest.matchAll(LINK_TEXT_PART)].find(([part2]) => part2 === "](") : void 0;
   if (close !== void 0) {
     const end2 = rest.indexOf(")", close.index);
     return {
       after: end2 === -1 ? "" : rest.slice(end2 + 1),
-      title: rest.slice(1, close.index).replaceAll(
-        LINK_TEXT_PART,
-        (part2, _fence, escaped) => escaped ?? part2
-      )
+      title: withoutEscapes(rest.slice(1, close.index))
     };
   }
   const end = [rest.indexOf("<br>"), rest.indexOf("**Impact:**")].filter((index) => index !== -1).reduce((first, index) => Math.min(first, index), rest.length);
-  return { after: rest.slice(end), title: rest.slice(0, end).trim() };
+  return {
+    after: rest.slice(end),
+    title: withoutEscapes(rest.slice(0, end)).trim()
+  };
 };
 var lookRowFailureMode = (flat) => {
   const opening = Object.entries(SEVERITY_DOTS).map(([word, dot]) => `${dot} **${word}** \xB7 `).find((prefix) => flat.startsWith(prefix));
@@ -38946,7 +38950,7 @@ var autonomyFacts = (context) => {
     "bash",
     [
       "-c",
-      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
+      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; [ -n "$CLAUDE_CODE_ENTRYPOINT" ] || printf " sessionless"; exit 0',
       "autonomy",
       path60.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       context.root
@@ -38957,7 +38961,7 @@ var autonomyFacts = (context) => {
   const isActive = words2.includes("active");
   const isHeadless = words2.includes("headless");
   return {
-    isUnattended: isActive || isHeadless,
+    isUnattended: isActive || isHeadless || words2.includes("sessionless"),
     isUnattendedAutonomy: isActive && isHeadless
   };
 };
@@ -39873,17 +39877,18 @@ var renderParkComment = ({ pr, time: time3 }, {
 `;
 
 // src/audit/record-tier-fields.ts
-var carriedFindings2 = (published) => {
+var uncheckedPriors = (published) => {
   const plan = published.tier;
   const narrow = plan === void 0 || plan.tier === "full" ? void 0 : plan;
   const unreported = (narrow?.priorFindings ?? []).filter(
     ({ id }) => !published.findings.some((finding) => finding.id === id)
   );
-  if (narrow === void 0 || holdsSecurity(published.findings)) return [];
+  if (narrow === void 0) return [];
   if (narrow.tier === "prose") return unreported;
   if (published.hasPrReviewRun === true) return [];
   return unreported.filter((finding) => finding.file === PR_BODY_FILE);
 };
+var carriedFindings2 = (published) => holdsSecurity(published.findings) ? [] : uncheckedPriors(published);
 var tierFields = (published) => {
   const plan = published.tier ?? { reason: "", tier: "full" };
   const narrow = plan.tier === "full" ? void 0 : plan;
@@ -39929,7 +39934,7 @@ var unfixedOutcomes = /* @__PURE__ */ new Set([
   "scope-exceeded"
 ]);
 var settlingOf = (summary) => summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary);
-var carriedUnfixed = (summary) => carriedFindings2(summary).filter(
+var unfixedOf = (summary, priors) => priors.filter(
   ({ outcome }) => outcome !== void 0 && unfixedOutcomes.has(outcome)
 ).map(
   (prior) => asFinding({ ...prior, id: prior.id ?? "" }, true, "the earlier run")
@@ -39938,6 +39943,8 @@ var carriedUnfixed = (summary) => carriedFindings2(summary).filter(
     (leftover) => `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary
   )
 );
+var carriedUnfixed = (summary) => unfixedOf(summary, carriedFindings2(summary));
+var standingUnfixed = (summary) => unfixedOf(summary, uncheckedPriors(summary));
 var isListedResidual = (summary, finding) => summary.leftovers.some(
   (leftover) => leftover.class === `audit-${finding.outcome}` && `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary
 );
@@ -40348,7 +40355,7 @@ var blockingSentence = (blocking) => {
 };
 var asSentence = (text) => capitalized(asSentenceEnd(defuseMarkup(text.replaceAll(/\s+/g, " "))));
 var reasonSentence = ({ reason }) => asSentence(reason);
-var isNothingSeriousLeft = (summary, { hasSecurityLeft, severities: rowSeverities }) => summary.isUnfinishedOnly === true && summary.reviewedHead !== void 0 && !hasSecurityLeft && rowSeverities.every((severity) => severityOf(severity) === "Minor") && ![...summary.findings, ...carriedUnfixed(summary)].some(
+var isNothingSeriousLeft = (summary, { hasSecurityLeft, severities: rowSeverities }) => summary.isUnfinishedOnly === true && summary.reviewedHead !== void 0 && !hasSecurityLeft && rowSeverities.every((severity) => severityOf(severity) === "Minor") && ![...summary.findings, ...standingUnfixed(summary)].some(
   (finding) => isStandingSecurity(finding) || finding.discardedTestTargets !== void 0 || isCriticalOrMajor(finding) && unfixedOutcomes.has(finding.outcome)
 );
 var reasonBesideRows = (summary) => {

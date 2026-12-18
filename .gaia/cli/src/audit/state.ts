@@ -239,8 +239,9 @@ export type AuditState = {
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
   /**
-   * No person is at the session: the autonomy switch is on, or the session
-   * is not the terminal CLI. A park then comments on the PR.
+   * No session is there to ask a person: the autonomy switch is on, the
+   * session is not the terminal CLI, or a plain shell started the run. The
+   * comments on the PR then carry the next steps.
    */
   isUnattended: boolean;
   /** See `FlowContext`. */

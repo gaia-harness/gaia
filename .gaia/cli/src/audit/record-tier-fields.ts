@@ -5,27 +5,36 @@ import {recheckFindings} from './review-scope.js';
 import {holdsSecurity} from './run-security.js';
 import {PR_BODY_FILE} from './state.js';
 
-/** The earlier runs' findings this run's record carries forward unchecked. */
-export const carriedFindings = (
+/** The earlier runs' findings this run neither checked nor re-reported. */
+export const uncheckedPriors = (
   published: AuditSummary
 ): AuditRecord['findings'] & object => {
   const plan = published.tier;
   const narrow = plan === undefined || plan.tier === 'full' ? undefined : plan;
   // The prose tier runs no code review, so what the seed left still stands. A
   // delta's code review is not handed PR-body findings, so without a PR review
-  // of its own they still stand too. A run that raised a security finding
-  // carries none: they were never checked against it, and the next run is full.
-  // One a review re-reported is this run's own finding now.
+  // of its own they still stand too. One a review re-reported is this run's own
+  // finding now.
   const unreported = (narrow?.priorFindings ?? []).filter(
     ({id}) => !published.findings.some((finding) => finding.id === id)
   );
 
-  if (narrow === undefined || holdsSecurity(published.findings)) return [];
+  if (narrow === undefined) return [];
   if (narrow.tier === 'prose') return unreported;
   if (published.hasPrReviewRun === true) return [];
 
   return unreported.filter((finding) => finding.file === PR_BODY_FILE);
 };
+
+/**
+ * The `uncheckedPriors` this run's record carries forward. A run that raised a
+ * security finding carries none: they were never checked against it, and the
+ * next run is full.
+ */
+export const carriedFindings = (
+  published: AuditSummary
+): AuditRecord['findings'] & object =>
+  holdsSecurity(published.findings) ? [] : uncheckedPriors(published);
 
 /**
  * This run's tier and ancestor, whether its first review finished and the

@@ -90,8 +90,6 @@ const requiredCheckAnswer = (
     : undefined;
 };
 
-// Answers every preflight, settings and publish call for an audit that may
-// proceed; `overrides` answers first.
 const gitAnswer = ({
   args,
   command,
@@ -105,6 +103,8 @@ const gitAnswer = ({
   return args.at(-1) === 'HEAD' ? ok(`${HEAD}\n`) : undefined;
 };
 
+// Answers every preflight, settings and publish call for an audit that may
+// proceed; `overrides` answers first.
 const passingEffects = (
   overrides: (call: RunCall) => ReturnType<typeof ok> | undefined = () =>
     undefined,

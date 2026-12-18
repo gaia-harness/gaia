@@ -21,7 +21,7 @@ import {unsettledQuestion} from './finding-notes.js';
 import {NOT_DOUBLE_CHECKED, SECURITY_TEXT} from './park-comment.js';
 import {asFinding} from './parked-minors.js';
 import {leftStandingTag} from './reason-tags.js';
-import {carriedFindings} from './record-tier-fields.js';
+import {carriedFindings, uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
@@ -83,13 +83,13 @@ export const settlingOf = (summary: AuditSummary): readonly Acceptance[] =>
     summary.accepted
   : settlingAccepts(summary);
 
-/**
- * The earlier run's unfixed findings a narrow run carried unchecked and lists
- * nowhere else: a run that stops settles them into no residual. One a person
- * accepted has its kept row, and the residuals list shows a deferred one.
- */
-export const carriedUnfixed = (summary: AuditSummary): Finding[] =>
-  carriedFindings(summary)
+// The findings in `priors` still unfixed and listed nowhere else. One a person
+// accepted has its kept row, and the residuals list shows a deferred one.
+const unfixedOf = (
+  summary: AuditSummary,
+  priors: readonly RecordFinding[]
+): Finding[] =>
+  priors
     .filter(
       ({outcome}) => outcome !== undefined && unfixedOutcomes.has(outcome)
     )
@@ -105,6 +105,17 @@ export const carriedUnfixed = (summary: AuditSummary): Finding[] =>
             leftover.summary === finding.summary
         )
     );
+
+/**
+ * The earlier run's unfixed findings a narrow run carried unchecked and lists
+ * nowhere else: a run that stops settles them into no residual.
+ */
+export const carriedUnfixed = (summary: AuditSummary): Finding[] =>
+  unfixedOf(summary, carriedFindings(summary));
+
+/** `carriedUnfixed` with the findings a security finding keeps out of the comment. */
+export const standingUnfixed = (summary: AuditSummary): Finding[] =>
+  unfixedOf(summary, uncheckedPriors(summary));
 
 // A clean run republished as parked has already settled its findings into
 // residuals, which the comment lists below.
@@ -151,7 +162,8 @@ const numberField = (
   return number === undefined ? {} : {number};
 };
 
-// The row's `note` field on a blocking finding no challenger ruled on.
+// The row's `note` field on a blocking finding whose challenger call failed
+// twice.
 const uncheckedField = ({challenger}: Finding): Pick<LeftRow, 'note'> =>
   challenger === 'not-challenged' ? {note: NOT_DOUBLE_CHECKED} : {};
 
@@ -183,8 +195,9 @@ const blockingTag = ({outcome}: Finding): string | undefined => {
  * residual and any with a row under the open requirement questions. An
  * unattended park with several numbers each blocking row, since an
  * `audit-accept` line takes the number. With those lines in this comment
- * (`isWithSteps`), each security finding one names gets a row of its number and
- * severity alone; otherwise the park comment says it.
+ * (`isWithSteps`), each security finding one names gets a row of its number,
+ * severity and any not-double-checked note, never its detail; otherwise the
+ * park comment says it.
  */
 export const unfixedSections = (
   summary: AuditSummary,

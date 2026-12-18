@@ -38,7 +38,7 @@ export type LeftRow = {
   label?: RowLabel;
   /** The cited lines, first linked; empty or 0 when the finding names none. */
   lines: readonly number[];
-  /** A note after the reason tag: who refuted it, what an accept said. */
+  /** A note after the reason tag: who refuted it, what an accept said, that it was not double-checked. */
   note?: string;
   /** The number an `audit-accept` line takes for this finding. */
   number?: number;
@@ -47,7 +47,7 @@ export type LeftRow = {
   raisedAt?: string;
   severity?: string;
   summary: string;
-  /** Why the finding is still in the code; none when the row's list gives no reason. */
+  /** Why the finding is still in the code; none when its list gives no reason or it is on the pull request's description. */
   tag?: string;
 };
 
@@ -149,7 +149,8 @@ export const severityOf = (severity: string | undefined): Severity =>
 // A code span: a run of backticks, closed by the next run of the same length.
 const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
 
-// Link text ends at the first unescaped `]`, so brackets and the escape
+// Every title is written this way, linked or not, so a bare `[` opens only a
+// linked one. Link text ends at the first unescaped `]`, so brackets and the escape
 // character itself are escaped. A code span shows a backslash and hides its own
 // brackets, so it stays as written; a backtick that opens no span is escaped,
 // or a later one on the line would close it across the link.
@@ -261,7 +262,7 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
     `  ${location}`,
   ];
   const shownTitle =
-    link === undefined ? title : `[${linkText(title)}](${link})`;
+    link === undefined ? linkText(title) : `[${linkText(title)}](${link})`;
   const labelLine = labels.length === 0 ? '' : `<br>${labels.join(' · ')}`;
   const head = `- ${rowSeverity(severity)} · ${shownTitle}${labelLine}${key}`;
 
@@ -310,6 +311,13 @@ const withoutLocation = (field: string): string => {
   return open === -1 ? text : text.slice(0, open).trim();
 };
 
+// The title as it was before `linkText`.
+const withoutEscapes = (text: string): string =>
+  text.replaceAll(
+    LINK_TEXT_PART,
+    (part, _fence?: string, escaped?: string) => escaped ?? part
+  );
+
 // The title and what follows it. A linked title's text ends at the first `](`
 // outside a code span whose `]` no backslash escapes; its destination holds no
 // space or `)`.
@@ -324,12 +332,7 @@ const lookTitle = (rest: string): {after: string; title: string} => {
 
     return {
       after: end === -1 ? '' : rest.slice(end + 1),
-      title: rest
-        .slice(1, close.index)
-        .replaceAll(
-          LINK_TEXT_PART,
-          (part, _fence?: string, escaped?: string) => escaped ?? part
-        ),
+      title: withoutEscapes(rest.slice(1, close.index)),
     };
   }
 
@@ -337,7 +340,10 @@ const lookTitle = (rest: string): {after: string; title: string} => {
     .filter((index) => index !== -1)
     .reduce((first, index) => Math.min(first, index), rest.length);
 
-  return {after: rest.slice(end), title: rest.slice(0, end).trim()};
+  return {
+    after: rest.slice(end),
+    title: withoutEscapes(rest.slice(0, end)).trim(),
+  };
 };
 
 /**
