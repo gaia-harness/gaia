@@ -84,27 +84,36 @@ const gitLines = (root, args, deadline, onLine) =>
 
 const PCRE_SPECIAL = /[$()*+.?[\\\]^{|}]/g;
 
-// One alternation matching exactly `words`, branching on shared prefixes.
+// One alternation matching exactly `words`, branching on shared prefixes. A node
+// is made after its parent, so reading them in reverse has each child's pattern
+// ready with no recursion, which a long literal would overflow.
 const trieOf = (words) => {
   const root = new Map();
+  const nodes = [root];
   for (const word of words) {
     let node = root;
     for (const character of word) {
-      if (!node.has(character)) node.set(character, new Map());
+      if (!node.has(character)) {
+        const child = new Map();
+        node.set(character, child);
+        nodes.push(child);
+      }
       node = node.get(character);
     }
     node.set('', undefined);
   }
-  const emit = (node) => {
+  const patterns = new Map();
+  const patternFor = (node) => {
     const branches = [...node]
       .filter(([character]) => character !== '')
-      .map(([character, next]) => `${character.replaceAll(PCRE_SPECIAL, String.raw`\$&`)}${emit(next)}`);
+      .map(([character, next]) => `${character.replaceAll(PCRE_SPECIAL, String.raw`\$&`)}${patterns.get(next)}`);
     if (branches.length === 0) return '';
     const body = branches.length === 1 ? branches[0] : `(?:${branches.join('|')})`;
     if (!node.has('')) return body;
     return branches.length === 1 ? `(?:${body})?` : `${body}?`;
   };
-  return emit(root);
+  for (const node of nodes.toReversed()) patterns.set(node, patternFor(node));
+  return patterns.get(root);
 };
 
 /** The literals as at most `parts` whole-word PCRE patterns, each a trie of a sorted slice. */

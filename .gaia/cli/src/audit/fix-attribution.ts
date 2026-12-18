@@ -260,6 +260,9 @@ export type Attribution = {
    * on it or naming it holds it in budget.
    */
   generated: readonly string[];
+  // A finding that names no file keeps the pull request's files, its stand-ins.
+  /** Whether `finding`'s budget covers `file` apart from the pull request having changed it. */
+  isCoveredApart: (finding: Finding, file: string) => boolean;
   /** Whether `finding` names `file`, by path or by a `file:line` citation. */
   isNamed: (finding: Finding, file: string) => boolean;
 };
@@ -306,6 +309,18 @@ export const attribute = (
     };
   };
 
+  const covers =
+    (covering: BudgetReads) =>
+    (finding: Finding, file: string): boolean =>
+      isInBudget(context, finding, {
+        anchors: anchorsOf(finding, fileless),
+        file,
+        generated,
+        listed,
+        reads: covering,
+        renames: renamesOf.get(finding) ?? [],
+      });
+
   return {
     budgeted,
     claimedBy: memo((file) =>
@@ -315,18 +330,10 @@ export const attribute = (
       )
     ),
     coveredBy: memo((file) =>
-      budgeted.filter((finding) =>
-        isInBudget(context, finding, {
-          anchors: anchorsOf(finding, fileless),
-          file,
-          generated,
-          listed,
-          reads,
-          renames: renamesOf.get(finding) ?? [],
-        })
-      )
+      budgeted.filter((finding) => covers(reads)(finding, file))
     ),
     generated,
+    isCoveredApart: covers({...reads, changed: () => new Set()}),
     isNamed: (finding, file) => isNamedBy(context, finding, {file, reads}),
   };
 };

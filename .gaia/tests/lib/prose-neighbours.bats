@@ -274,6 +274,30 @@ named_rename_repo() {
   [ "$(tr '\n' , <"$BATS_TEST_TMPDIR/grep.log")" = 'P 1,' ]
 }
 
+@test "a very long literal is searched, not a crash" {
+  write_file wiki/Limits.md 'The limit is 4096.'
+  write_file src/a.ts 'export const limit = 4096;'
+  commit base
+  # More characters than a call stack holds frames, and still a size git takes.
+  write_file src/a.ts "export const limit = $(printf '%020000d' 7);"
+  commit change
+
+  neighbours
+  listed wiki/Limits.md 1
+}
+
+@test "thousands of literals that are prefixes of each other are searched, not a crash" {
+  write_file wiki/Limits.md 'The limit is 4096.'
+  # Removed, so the tree searched does not hold them: git is slow on those lines.
+  awk 'BEGIN { print "limit = 4096;"; digits = "777"; for (count = 1; count <= 3000; count++) { digits = digits "7"; print digits } }' >"$REPO/a.txt"
+  commit base
+  write_file a.txt 'limit = 12345;'
+  commit change
+
+  neighbours
+  listed wiki/Limits.md 1
+}
+
 @test "a common literal matching more text than a buffer holds still lists the rare neighbour" {
   renamed_repo
   # 270 MB of matching rows, past the 256 MB one buffered git call may hold,

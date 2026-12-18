@@ -154,6 +154,41 @@ describe('an audit prompt named in a shell file or behind other syntax', () => {
   });
 });
 
+describe('a file a module imports that is not a module', () => {
+  test.each([
+    ['a stylesheet', "import './theme.css';", 'src/theme.css', true],
+    ['JSON', "import data from './data.json';", 'src/data.json', true],
+    [
+      'a stylesheet with a bundler query',
+      "import styles from './theme.css?url';",
+      'src/theme.css',
+      true,
+    ],
+    [
+      'a commented-out import',
+      "// import './theme.css';",
+      'src/theme.css',
+      false,
+    ],
+    ['another stylesheet', "import './theme.css';", 'src/other.css', false],
+    ['a page it reads', "read('./notes.md');", 'src/notes.md', false],
+  ])('%s', (_kind, text, target, isLoaded) => {
+    expect(loadsFile(`${text}\n`, {importer: 'src/a.ts'}, target)).toBe(
+      isLoaded
+    );
+  });
+
+  test('a stylesheet under the app alias', () => {
+    expect(
+      loadsFile(
+        "import '~/styles/theme.css';\n",
+        {importer: 'apps/web/.storybook/preview.ts'},
+        'apps/web/app/styles/theme.css'
+      )
+    ).toBe(true);
+  });
+});
+
 describe('a file that only cites a module', () => {
   test.each(['docs/README.md', 'docs/data.json'])(
     '%s imports nothing',

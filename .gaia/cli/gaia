@@ -33324,8 +33324,9 @@ var MODULE_EXTENSIONS = [
   ".mjs",
   ".cjs"
 ];
+var IMPORTED_EXTENSIONS = [...MODULE_EXTENSIONS, ".css", ".json"];
 var SHARED_STEMS = ["CLAUDE", "index", "README", "SKILL"];
-var QUOTED = /["'`]([^\s"'`]+)["'`]/g;
+var QUOTED = /["'`]([^\s"'`?]+)(?:\?[^\s"'`]*)?["'`]/g;
 var ALIASED = /^(?:~\/|#|test\/)/;
 var NESTED_PACKAGE = /^(?:apps|packages)\/[^/]+\//;
 var hasWord = (text, word) => new RegExp(String.raw`(?<![\w$-])${escapeRegExp(word)}(?![\w$-])`).test(text);
@@ -33360,8 +33361,9 @@ var resolvesTo = (specifier, importer, target) => {
   });
 };
 var isModulePath = (file2) => MODULE_EXTENSIONS.includes(path36.posix.extname(file2));
+var specifiersIn = (text) => [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
 var importedModules = (text, importer, files) => {
-  const specifiers = [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
+  const specifiers = specifiersIn(text);
   return files.filter(
     (file2) => isModulePath(file2) && specifiers.some((specifier) => resolvesTo(specifier, importer, file2))
   );
@@ -33418,11 +33420,7 @@ var isImportedConstant = (text, { importer, name, value }, readText2) => {
     return false;
   });
 };
-var SOURCING_EXTENSIONS = [
-  "",
-  ".bats",
-  ...SHELL_EXTENSIONS
-];
+var SOURCING_EXTENSIONS = ["", ".bats", ...SHELL_EXTENSIONS];
 var MODULE_TOKEN = /(\/\/.*|\/\*[\s\S]*?\*\/)|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|(?:[!&(,:;=>?[{|}]|\breturn)\s*\/(?![*/])(?:\\.|\[(?:\\.|[^\\\]\n])*\]|[^/[\\\n])+\//g;
 var SHELL_TOKEN = /(?<![^\s&();|])(#.*)|\\.|'[^'\n]*'|"(?:\\.|[^"\\\n])*"/g;
 var withoutComments = (text, token) => text.replaceAll(
@@ -33461,7 +33459,9 @@ var sourcesLibrary = (text, importer, target) => SOURCING_EXTENSIONS.includes(pa
 var loadsFile = (text, {
   importer,
   readText: readText2 = () => void 0
-}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && importedModules(withoutComments(text, MODULE_TOKEN), importer, [target]).length > 0 || sourcesLibrary(text, importer, target);
+}, target) => isAuditPrompt(target) ? loadsPrompt(text, { importer, readText: readText2 }, target) : isModulePath(importer) && IMPORTED_EXTENSIONS.includes(path36.posix.extname(target)) && specifiersIn(withoutComments(text, MODULE_TOKEN)).some(
+  (specifier) => resolvesTo(specifier, importer, target)
+) || sourcesLibrary(text, importer, target);
 var namesFile = (text, importer, target) => {
   if (PATH_LIST.test(importer)) return false;
   if (isModulePath(target) && path36.posix.extname(importer) === ".md") {
@@ -33834,6 +33834,14 @@ var attribute = (session, targets, {
       return known;
     };
   };
+  const covers = (covering) => (finding, file2) => isInBudget(context, finding, {
+    anchors: anchorsOf(finding, fileless),
+    file: file2,
+    generated,
+    listed,
+    reads: covering,
+    renames: renamesOf.get(finding) ?? []
+  });
   return {
     budgeted,
     claimedBy: memo2(
@@ -33842,18 +33850,10 @@ var attribute = (session, targets, {
       )
     ),
     coveredBy: memo2(
-      (file2) => budgeted.filter(
-        (finding) => isInBudget(context, finding, {
-          anchors: anchorsOf(finding, fileless),
-          file: file2,
-          generated,
-          listed,
-          reads,
-          renames: renamesOf.get(finding) ?? []
-        })
-      )
+      (file2) => budgeted.filter((finding) => covers(reads)(finding, file2))
     ),
     generated,
+    isCoveredApart: covers({ ...reads, changed: () => /* @__PURE__ */ new Set() }),
     isNamed: (finding, file2) => isNamedBy(context, finding, { file: file2, reads })
   };
 };
@@ -34110,7 +34110,12 @@ var planDrop = (session, targets, overrun) => {
   const reverted = grow();
   const stray = strayPaths(session);
   const isKeptCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding));
-  const isKeptFixCovered = (file2) => overrun.coveredBy(file2).some((finding) => !isDropped(finding) && isFix(finding));
+  const isKeptFixCovered = (file2) => {
+    const isKeptClaimed = overrun.claimedBy(file2).some((finding) => !isDropped(finding));
+    return overrun.coveredBy(file2).some(
+      (finding) => !isDropped(finding) && isFix(finding) && (isKeptClaimed || !dispositions.has(findingClass(finding)) || overrun.isCoveredApart(finding, file2))
+    );
+  };
   const isSeparable = ![...own2, ...stray].some(
     (file2) => overrun.claimedBy(file2).length === 0 && isKeptCovered(file2)
   ) && shared.every((file2) => {

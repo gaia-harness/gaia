@@ -15,11 +15,15 @@ const MODULE_EXTENSIONS: readonly string[] = [
   '.cjs',
 ];
 
+// What a module imports beside modules.
+const IMPORTED_EXTENSIONS = [...MODULE_EXTENSIONS, '.css', '.json'];
+
 // Names many folders share: alone, one of these points at no particular file.
 const SHARED_STEMS: readonly string[] = ['CLAUDE', 'index', 'README', 'SKILL'];
 
 // A quoted token with no space in it, so a comment's apostrophe pairs nothing.
-const QUOTED = /["'`]([^\s"'`]+)["'`]/g;
+// A bundler query (`./app.css?url`) says how to load the file, not which.
+const QUOTED = /["'`]([^\s"'`?]+)(?:\?[^\s"'`]*)?["'`]/g;
 
 // The non-relative specifiers the packages' path aliases and imports resolve.
 const ALIASED = /^(?:~\/|#|test\/)/;
@@ -95,13 +99,16 @@ const resolvesTo = (
 const isModulePath = (file: string): boolean =>
   MODULE_EXTENSIONS.includes(path.posix.extname(file));
 
+const specifiersIn = (text: string): string[] =>
+  [...text.matchAll(QUOTED)].map((match) => match[1] ?? '');
+
 /** The modules among `files` that a quoted specifier in `importer`'s `text` resolves to. */
 export const importedModules = (
   text: string,
   importer: string,
   files: readonly string[]
 ): string[] => {
-  const specifiers = [...text.matchAll(QUOTED)].map((match) => match[1] ?? '');
+  const specifiers = specifiersIn(text);
 
   return files.filter(
     (file) =>
@@ -223,11 +230,7 @@ const isImportedConstant = (
 };
 
 // The files a `.` or `source` line is a command in: a hook has no extension.
-const SOURCING_EXTENSIONS: readonly string[] = [
-  '',
-  '.bats',
-  ...SHELL_EXTENSIONS,
-];
+const SOURCING_EXTENSIONS = ['', '.bats', ...SHELL_EXTENSIONS];
 
 // Each matches a comment (captured), or a literal that may hold a comment's
 // opener, so reading left to right starts no comment inside one. Not matched, so
@@ -323,7 +326,7 @@ const sourcesLibrary = (
 
 /**
  * Whether `text`, the content of `importer`, loads `target`: an import that
- * resolves to the module, a library a shell file sources, or an audit prompt
+ * resolves to it, a library a shell file sources, or an audit prompt
  * whose quoted path it holds or whose name it passes to a prompt loader.
  * `readText` finds the value of a name constant the importer imports.
  */
@@ -338,8 +341,10 @@ export const loadsFile = (
   isAuditPrompt(target) ?
     loadsPrompt(text, {importer, readText}, target)
   : (isModulePath(importer) &&
-      importedModules(withoutComments(text, MODULE_TOKEN), importer, [target])
-        .length > 0) ||
+      IMPORTED_EXTENSIONS.includes(path.posix.extname(target)) &&
+      specifiersIn(withoutComments(text, MODULE_TOKEN)).some((specifier) =>
+        resolvesTo(specifier, importer, target)
+      )) ||
     sourcesLibrary(text, importer, target);
 
 /**

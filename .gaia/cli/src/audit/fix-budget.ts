@@ -6,19 +6,19 @@
  * recorded, not fixed, and so is a sibling in a file the pull request did not
  * change, even inside a budget. A Critical or Major entry, or an authored
  * Minor's, may change only its finding's file, the files that already named
- * that file (its tests and direct callers), the modules that file imports, the
- * libraries it sources, the audit prompts it loads, the files the pull request
- * changes other than the release manifest and, in the maintainer repository, a
- * generated file, a file its finding names or cites by `file:line`, a file
- * swept for a shared name the entry renamed, its follow-through
- * (`fix-follow-through.ts`), the release companions (`fix-companions.ts`) and,
- * in the maintainer repository, a `linguist-generated` file when the fix
- * changes an in-budget input it rebuilds from (`isRebuiltBy` in
- * `fix-generated.ts`). A finding that names no file (a final-gate repair among
- * them) takes the pull request's changed files and those the run's committed
- * fixes changed in place of one, though the same two exceptions stay out of its
- * budget. A path in any budgeted finding's budget is in the fix's budget,
- * whichever entry lists it.
+ * that file (its tests and direct callers), the modules, stylesheets and JSON
+ * files that file imports, the libraries it sources, the audit prompts it
+ * loads, the files the pull request changes other than the release manifest
+ * and, in the maintainer repository, a generated file, a file its finding names
+ * or cites by `file:line`, a file swept for a shared name the entry renamed,
+ * its follow-through (`fix-follow-through.ts`), the release companions
+ * (`fix-companions.ts`) and, in the maintainer repository, a
+ * `linguist-generated` file when the fix changes an in-budget input it rebuilds
+ * from (`isRebuiltBy` in `fix-generated.ts`). A finding that names no file (a
+ * final-gate repair among them) takes the pull request's changed files and
+ * those the run's committed fixes changed in place of one, though the same two
+ * exceptions stay out of its budget. A path in any budgeted finding's budget is
+ * in the fix's budget, whichever entry lists it.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';

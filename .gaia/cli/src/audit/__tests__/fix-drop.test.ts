@@ -154,7 +154,7 @@ describe('a fix past one finding’s budget', () => {
   });
 
   test('drops a finding whose entry lists a path the drop puts back', async () => {
-    const {effects, restored, world} = treeWorld({pullRequestChanged: []});
+    const {effects, restored, world} = treeWorld();
     const targets = [finding(), second(), third()];
     const {call} = scriptedCalls([
       fixer(world, effects, {
@@ -263,32 +263,108 @@ describe('a fix past one finding’s budget', () => {
     expect(commits(world)).toHaveLength(0);
   });
 
-  test('a drop that would put back a file the pull request changed abandons the round', async () => {
+  describe('a dropped fix in a file the pull request changed', () => {
     // src/a.ts is the pull request's own file, so every kept budget reaches it.
-    const {effects, world} = treeWorld({pullRequestChanged: ['src/a.ts']});
-    const targets = [finding({summary: namingE}), second()];
-    const {call} = scriptedCalls([
-      fixer(world, effects, {
-        changes: ['src/a.ts', 'src/c.ts', 'src/d.ts'],
+    const droppedEntry = {
+      changed_paths: ['src/a.ts', 'src/c.ts'],
+      disposition: 'fixed',
+    };
+    const keptEntry = {
+      changed_paths: ['src/d.ts'],
+      disposition: 'fixed',
+      finding_class: 'defect/review#2',
+    };
+
+    const roundOf = (
+      entries: NonNullable<Parameters<typeof fixer>[2]>['entries'],
+      targets: ReturnType<typeof finding>[]
+    ) => {
+      const {effects, restored, world} = treeWorld({
+        pullRequestChanged: ['src/a.ts'],
+      });
+      const {call} = scriptedCalls([
+        fixer(world, effects, {
+          changes: ['src/d.ts', 'src/a.ts', 'src/c.ts'],
+          entries,
+        }),
+      ]);
+
+      return {
+        restored,
+        run: runFix(flowContext(effects, call), 'round-1', targets),
+        targets,
+        world,
+      };
+    };
+
+    test('goes alone, and the kept fix commits', async () => {
+      const {restored, run, targets, world} = roundOf(
+        [droppedEntry, keptEntry],
+        [finding(), second()]
+      );
+
+      await expect(run).resolves.toMatchObject({isCommitted: true});
+      expect(targets.map((target) => target.outcome)).toEqual([
+        'scope-exceeded',
+        'fixed',
+      ]);
+      expect(commits(world)).toHaveLength(1);
+      expect(
+        restored.toSorted((left, right) => left.localeCompare(right))
+      ).toEqual(['src/a.ts', 'src/c.ts']);
+    });
+
+    test.each([
+      {
         entries: [
-          {changed_paths: ['src/a.ts', 'src/c.ts'], disposition: 'fixed'},
+          droppedEntry,
+          keptEntry,
           {
-            changed_paths: ['src/d.ts'],
-            disposition: 'fixed',
-            finding_class: 'defect/review#2',
+            changed_paths: ['src/a.ts'],
+            disposition: 'disputed',
+            finding_class: 'defect/review#3',
+            reason: 'by design',
           },
         ],
-      }),
-    ]);
+        name: 'a kept entry lists that file too',
+        targets: [finding(), second(), third()],
+      },
+      {
+        entries: [droppedEntry, keptEntry],
+        name: 'a kept fix has no entry',
+        targets: [finding(), second(), third()],
+      },
+      {
+        entries: [
+          droppedEntry,
+          keptEntry,
+          {disposition: 'fixed', finding_class: 'defect/review#3'},
+        ],
+        name: 'a kept finding names no file',
+        targets: [finding(), second(), finding({file: '', id: 'review#3'})],
+      },
+      {
+        entries: [droppedEntry, keptEntry],
+        name: 'a kept finding names that file',
+        targets: [
+          finding(),
+          finding({
+            file: 'src/d.ts',
+            id: 'review#2',
+            summary: 'a defect reaching src/a.ts',
+          }),
+        ],
+      },
+    ])('abandons the round when $name', async ({entries, targets}) => {
+      const {run, world} = roundOf(entries, targets);
 
-    await expect(
-      runFix(flowContext(effects, call), 'round-1', targets)
-    ).rejects.toBeInstanceOf(AuditStop);
-    expect(commits(world)).toHaveLength(0);
+      await expect(run).rejects.toBeInstanceOf(AuditStop);
+      expect(commits(world)).toHaveLength(0);
+    });
   });
 
   test("puts back a dropped finding's edit to a path it never declared", async () => {
-    const {effects, restored, world} = treeWorld({pullRequestChanged: []});
+    const {effects, restored, world} = treeWorld();
     const targets = [finding({summary: namingE}), second()];
     const {call} = scriptedCalls([
       fixer(world, effects, {
