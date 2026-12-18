@@ -13,11 +13,11 @@
 # orchestrator/human after the skill has left the conversation, so this hook
 # is the reliable trigger rather than a best-effort in-conversation touch.
 #
-# This complements one in-flow touch that is best-effort belt-and-suspenders,
-# not a replacement: the audit's own touch after it files an issue (the
-# file-tech-debt skill's sentinel-touch step, which runs where the issue
-# is filed). The `/gaia-debt` skill touches nothing itself, because every claim,
-# release, park, and reopen it makes is a `gh issue` command this hook answers.
+# This hook does not see a scripted filing, whose command text holds no `gh`
+# verb, so `.gaia/scripts/file-tech-debt.sh file` makes its own best-effort
+# touch once the filed issue is verified. The `/gaia-debt` skill touches nothing
+# itself, because every claim, release, park, and reopen it makes is a
+# `gh issue` command this hook answers.
 # A main-session `gh issue create`/`close` is caught only here.
 # The SessionStart reconcile hook (debt-session-reconcile.sh) backstops closes
 # that never reach any hook at all.
