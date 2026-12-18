@@ -19,7 +19,7 @@ const LISTED_RULE = {
 
 // A redirected Minor whose direction the check bars, and how its fix ends.
 const redirectBarred = (
-  bar: typeof LISTED_RULE,
+  bar: typeof LISTED_RULE & {step?: string},
   endFix: (entry: Finding, context: FlowContext) => Partial<FixOutcome>
 ): Harness => {
   const run = harness({
@@ -44,11 +44,11 @@ const redirectBarred = (
   run.context.call = async () =>
     callResult({
       structured: {
-        ...bar,
         answer: 'infeasible',
         requirement: '',
         requirement_id: '',
         step: 'also edit the guard',
+        ...bar,
       },
     });
   run.steps.checkDirection = checkDirection;
@@ -113,6 +113,15 @@ describe('a Minor the judge redirects in the full loop', () => {
     [
       'the check names a listed path and leaves the list unmarked',
       {barred: '.claude/hooks/guard.sh', is_on_enforcement_list: false},
+      declining,
+    ],
+    [
+      'only the step names a listed path',
+      {
+        barred: 'files the fixer may never edit',
+        is_on_enforcement_list: false,
+        step: 'also edit .claude/hooks/guard.sh',
+      },
       declining,
     ],
   ])(

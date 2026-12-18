@@ -33170,7 +33170,9 @@ var checkDirection = async (context, finding) => {
     kind: PROMPT,
     ...check3 ?? { answer: "none" }
   });
-  if (finding.severity === "Minor" && check3?.answer === "infeasible" && (check3.is_on_enforcement_list || enforcementPaths.some((file2) => check3.barred.includes(file2)))) {
+  if (finding.severity === "Minor" && check3?.answer === "infeasible" && (check3.is_on_enforcement_list || enforcementPaths.some(
+    (file2) => check3.barred.includes(file2) || check3.step.includes(file2)
+  ))) {
     finding.isDirectionPastReach = true;
   }
   return check3 === void 0 || isLeftToFixer(finding, check3) ? void 0 : badDirection(context, finding, check3);

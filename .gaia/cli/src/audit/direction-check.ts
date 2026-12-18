@@ -194,13 +194,15 @@ export const checkDirection = async (
   });
 
   // Left to the fixer below; this lets the full loop defer it when the fixer
-  // declines it or its fix is abandoned. A listed path in `barred` counts too:
-  // a merge base's older prompt does not explain the field.
+  // declines it or its fix is abandoned. A listed path in `barred` or `step`
+  // counts too: a merge base's older prompt does not explain the field.
   if (
     finding.severity === 'Minor' &&
     check?.answer === 'infeasible' &&
     (check.is_on_enforcement_list ||
-      enforcementPaths.some((file) => check.barred.includes(file)))
+      enforcementPaths.some(
+        (file) => check.barred.includes(file) || check.step.includes(file)
+      ))
   ) {
     finding.isDirectionPastReach = true;
   }
