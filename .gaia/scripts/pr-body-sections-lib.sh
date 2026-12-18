@@ -12,7 +12,6 @@
 PR_BODY_HEADING_AUDIT_ROUNDS='## Audit rounds'
 # The residuals heading, current spelling first, then each older one a merged
 # body still carries; the strip removes every spelling.
-# sanctioned copy of .gaia/cli/src/residue/attribution.ts#RESIDUALS_HEADINGS
 PR_BODY_HEADINGS_RESIDUALS=('## Residuals (found, not fixed)' '## Accepted residuals (recorded, not fixed)')
 PR_BODY_HEADING_DECIDED_UNATTENDED='## Decided unattended'
 PR_BODY_HEADING_OUT_OF_SCOPE='## Out-of-scope machinery findings (recorded, not filed)'

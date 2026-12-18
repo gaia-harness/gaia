@@ -39,8 +39,10 @@ export type {ResidueKey} from './key.js';
  * request body and the summary comment: the current spelling first, then each
  * older one. Merged pull requests and posted comments keep the older spelling,
  * so every reader accepts each entry here; every writer uses the first. This
- * list is the only shipped place an older spelling may remain.
+ * list and the pull request body script's list it copies are the only shipped
+ * places an older spelling may remain.
  */
+// sanctioned copy of .gaia/scripts/pr-body-sections-lib.sh#PR_BODY_HEADINGS_RESIDUALS
 export const RESIDUALS_HEADINGS = [
   '## Residuals (found, not fixed)',
   '## Accepted residuals (recorded, not fixed)',
