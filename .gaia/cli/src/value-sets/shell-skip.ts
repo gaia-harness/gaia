@@ -103,7 +103,7 @@ const readHeredocDelimiter = (
     } else if (
       character === '$' &&
       openQuote === '' &&
-      source[index + 1] === "'"
+      (source[index + 1] === "'" || source[index + 1] === '"')
     ) {
       index += 1;
     } else {
@@ -143,6 +143,60 @@ const readSubstitutionHeredoc = (
 };
 
 /**
+ * True when the text from `from` to `end` opens a heredoc: a `<<`, a newline
+ * before `end`, and a later line equal to the delimiter. An arithmetic shift
+ * has no such line.
+ */
+const holdsHeredoc = (source: string, from: number, end: number): boolean =>
+  [...source.slice(from, end).matchAll(/(?<!<)<<(?!<)/g)].some((match) => {
+    const opened = readSubstitutionHeredoc(source, from + match.index);
+
+    if (opened === undefined) return false;
+
+    const newline = source.indexOf('\n', opened.end);
+    const {delimiter, isTabStripped} = opened.heredoc;
+
+    return (
+      newline !== -1 &&
+      newline < end &&
+      source
+        .slice(newline + 1)
+        .split('\n')
+        .some(
+          (line) =>
+            (isTabStripped ? line.replace(/^\t+/, '') : line).replace(
+              /\r$/,
+              ''
+            ) === delimiter
+        )
+    );
+  });
+
+/**
+ * Index just past the `((...))` arithmetic opened at `from`, or undefined when
+ * the span is not arithmetic. `((` may also open nested subshells: only one
+ * closed by `))` is arithmetic. A comment's parentheses would mislead the
+ * parenthesis count, and so would a heredoc body's, so a span holding either is
+ * left to the command scan.
+ */
+const readArithmeticEnd = (
+  source: string,
+  from: number
+): number | undefined => {
+  // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+  const end = skipParentheses(source, from);
+
+  return (
+      end < source.length &&
+        source.startsWith('))', end - 2) &&
+        !COMMENT_IN_SPAN.test(source.slice(from, end)) &&
+        !holdsHeredoc(source, from, end)
+    ) ?
+      end
+    : undefined;
+};
+
+/**
  * Where a command substitution's heredoc newline, comment, `((...))`,
  * here-string or heredoc operator at `index` ends, or undefined when `index`
  * holds none of them.
@@ -171,21 +225,7 @@ const skipCommandNoise = (
     return lineEnd === -1 ? source.length : lineEnd;
   }
 
-  if (source.startsWith('((', index)) {
-    // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
-    const end = skipParentheses(source, index);
-
-    // `((` may also open nested subshells: only one closed by `))` is arithmetic.
-    // A comment's parentheses would mislead the parenthesis count, so a span holding one is
-    // left to the command scan.
-    return (
-        end < source.length &&
-          source.startsWith('))', end - 2) &&
-          !COMMENT_IN_SPAN.test(source.slice(index, end))
-      ) ?
-        end
-      : undefined;
-  }
+  if (source.startsWith('((', index)) return readArithmeticEnd(source, index);
 
   if (character === '<') {
     if (source.startsWith('<<<', index)) return index + 3;
@@ -203,11 +243,14 @@ const skipCommandNoise = (
 
 /**
  * Where the escape, quoted string, dollar-quoted string, `$$` or `${...}` at
- * `index` ends, or undefined when `index` holds none of them.
+ * `index` ends, or undefined when `index` holds none of them. A command
+ * substitution (`isCommand`) also skips a backtick string; any other scan also
+ * skips a nested `$(...)`, which needs its own command scan.
  */
 const skipEscapeOrQuote = (
   source: string,
-  index: number
+  index: number,
+  isCommand: boolean
 ): number | undefined => {
   const character = source[index] as string;
 
@@ -216,8 +259,18 @@ const skipEscapeOrQuote = (
 
   if (character === "'") return skipQuoted(source, index + 1, "'");
 
-  // `$(` is left to the parenthesis count of the caller
-  return character === '$' && "$'{".includes(source[index + 1] ?? ' ') ?
+  if (character === '`' && isCommand) {
+    const end = skipQuoted(source, index + 1, '`');
+
+    return end < source.length ? end : index + 1;
+  }
+
+  // in a command scan, `$(` is left to the parenthesis count of the caller
+  const opensExpansion = isCommand ? "$'{" : "$'{(";
+
+  return (
+      character === '$' && opensExpansion.includes(source[index + 1] ?? ' ')
+    ) ?
       // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
       skipExpansion(source, index)
     : undefined;
@@ -243,7 +296,7 @@ export const skipParentheses = (
     const character = source[index];
     const skipped =
       (isCommand ? skipCommandNoise(source, index, pending) : undefined) ??
-      skipEscapeOrQuote(source, index);
+      skipEscapeOrQuote(source, index, isCommand);
 
     if (skipped === undefined) {
       if (character === '(') depth += 1;
@@ -295,11 +348,12 @@ export const skipExpansion = (
   const next = source[dollarIndex + 1];
 
   if (next === '(') {
-    return skipParentheses(
-      source,
-      dollarIndex + 1,
-      source[dollarIndex + 2] !== '('
-    );
+    const arithmeticEnd =
+      source[dollarIndex + 2] === '(' ?
+        readArithmeticEnd(source, dollarIndex + 1)
+      : undefined;
+
+    return arithmeticEnd ?? skipParentheses(source, dollarIndex + 1, true);
   }
 
   if (next === '{') {

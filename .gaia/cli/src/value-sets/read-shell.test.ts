@@ -188,10 +188,44 @@ describe('shell reader through runValueSets', () => {
       'a quoted heredoc delimiter ending in a dollar sign inside a substitution',
       `text=$(cat <<'END$'\nbody\nEND$\n)`,
     ],
+    ['a backtick comment inside a substitution', "x=$(true `# it's`\n)"],
+    [
+      'a heredoc holding a double paren in nested subshells inside a substitution',
+      "x=$( ((cat <<EOF\na))\nit's here\nEOF\n) || true) )",
+    ],
+    [
+      'a comment in a substitution that opens with a subshell and no space',
+      "x=$((cd a && true) || # it's fine\n  true)",
+    ],
+    [
+      'a locale-quoted heredoc delimiter inside a substitution',
+      'text=$(cat <<$"EOF"\nbody\nEOF\n)',
+    ],
+    [
+      'a commented substitution inside arithmetic',
+      "count=$(( $(grep -c x notes.txt # don't count blanks\n) + 1 ))",
+    ],
   ])('%s does not hide a later array', (_form, line) => {
     expect(
       execute({
         'a.sh': `${line}\nkinds=(spec plan research)\n`,
+        'b.sh': 'kinds=(spec plan research)\n',
+      }).code
+    ).toBe(1);
+  });
+
+  test('a backtick comment with an apostrophe does not pair with a later apostrophe', () => {
+    expect(
+      execute({
+        'a.sh': [
+          `out=$(printf '%s' "$(`,
+          "  printf x `# don't pad`",
+          ')")',
+          'kinds=(spec plan research)',
+          "# it's next",
+          'case $1 in a) ;; esac',
+          '',
+        ].join('\n'),
         'b.sh': 'kinds=(spec plan research)\n',
       }).code
     ).toBe(1);
