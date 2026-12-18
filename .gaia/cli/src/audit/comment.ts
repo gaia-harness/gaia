@@ -267,6 +267,11 @@ const withoutReference = (text: string, match: string): string =>
       )
       .join('');
 
+// A reference as the text holds it, and as a row's title does: with its
+// brackets, backslashes and backticks escaped.
+const spellingsOf = (reference: string): ReadonlySet<string> =>
+  new Set([reference, reference.replaceAll(/[[\\\]`]/g, String.raw`\$&`)]);
+
 const WITHHELD_REASON =
   'withheld: the machine-local reference scan could not run.';
 
@@ -326,21 +331,18 @@ export const scrubForGitHubChecked = (
   let scrubbed = text;
 
   // A worktree lives under the main checkout, so its longer path goes first.
-  for (const prefix of [root, mainRoot]) {
+  for (const prefix of [root, mainRoot].flatMap((each) => [
+    ...spellingsOf(each),
+  ])) {
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
 
   // The scan reads a path to the next space, quote or parenthesis, and takes one
   // with a bracket or a backslash in it for a placeholder, so for the scan alone
   // a title's escapes go and the markup a row puts right after it is set apart.
-  // A closing bracket is set apart too: a hit holding one would not match the
-  // escaped text it is replaced in.
   const scan = scanMachineLocal(
     {effects, machineryRoot, root},
-    scrubbed
-      .replaceAll(String.raw`\]`, ' ]')
-      .replaceAll(/\\([[\\`])/g, '$1')
-      .replaceAll(/\]\(|<br>/g, ' $&')
+    scrubbed.replaceAll(/\\([[\\\]`])/g, '$1').replaceAll(/\]\(|<br>/g, ' $&')
   );
   const matches = scan.stdout
     .split('\n')
@@ -370,7 +372,9 @@ export const scrubForGitHubChecked = (
     };
   }
 
-  for (const match of new Set(matches)) {
+  for (const match of new Set(
+    matches.flatMap((each) => [...spellingsOf(each)])
+  )) {
     scrubbed = withoutReference(scrubbed, match);
   }
 

@@ -165,6 +165,10 @@ const numberField = (
 const uncheckedField = ({challenger}: Finding): Pick<LeftRow, 'note'> =>
   challenger === 'not-challenged' ? {note: NOT_DOUBLE_CHECKED} : {};
 
+// Who closed a finding as not a defect, and why.
+const refutationNote = ({outcome, refutation}: Finding): string =>
+  `${refutation?.by ?? (outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(firstSentence(listText(refutation?.reason ?? '')) || 'no reason recorded')}`;
+
 // A non-security blocking finding with a question gets a row under the open
 // requirement questions; a requirement conflict gets one without.
 const hasQuestionRow = (
@@ -206,7 +210,7 @@ export const unfixedSections = (
   const unfixed = summary.findings.filter(
     (finding) =>
       !finding.isSecurity &&
-      unfixedOutcomes.has(finding.outcome) &&
+      (unfixedOutcomes.has(finding.outcome) || stopping.has(finding.id)) &&
       !hasQuestionRow(finding, stopping) &&
       !isListedResidual(summary, finding)
   );
@@ -227,6 +231,10 @@ export const unfixedSections = (
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),
       ...(stopping.has(finding.id) ? uncheckedField(finding) : {}),
+      // A run can stop on a finding the requirements contradict.
+      ...(finding.outcome === 'disputed' ?
+        {note: refutationNote(finding)}
+      : {}),
       ...(question === undefined ? {} : {question: listText(question)}),
       ...(tag === undefined ? {} : {tag}),
     });
@@ -370,18 +378,22 @@ export const echoedAcceptSection = (summary: AuditSummary): string[] =>
  * The refuted findings, and the disputed ones the requirements contradict,
  * each with who or what refuted it and why.
  */
-export const refutedSection = (summary: AuditSummary): string[] =>
-  rowSection(
+export const refutedSection = (summary: AuditSummary): string[] => {
+  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
+
+  return rowSection(
     '### Refuted',
     summary.findings
       .filter(
         (finding) =>
           (finding.outcome === 'refuted' || finding.outcome === 'disputed') &&
+          !stopping.has(finding.id) &&
           !finding.isSecurity
       )
       .flatMap((finding) =>
         findingRow(summary, finding, {
-          note: `${finding.refutation?.by ?? (finding.outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(firstSentence(listText(finding.refutation?.reason ?? '')) || 'no reason recorded')}`,
+          note: refutationNote(finding),
         })
       )
   );
+};

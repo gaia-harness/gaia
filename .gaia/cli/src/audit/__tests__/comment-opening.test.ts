@@ -454,3 +454,20 @@ test('an unfixed finding a person accepted says it was kept, beside another that
   expect(text).toContain('It was accepted.<br>Kept by decision\n');
   expect(text.split('It was accepted.')).toHaveLength(2);
 });
+
+test('a disputed finding the run stopped on is listed as blocking, with why it was disputed, and not as refuted', () => {
+  const stopping = finding({
+    outcome: 'disputed',
+    refutation: {by: 'Requirements', reason: 'the issue asks for it'},
+    summary: 'It blocks.',
+  });
+  const text = renderComment(
+    parked({findings: [stopping], stoppingFindings: [stopping]})
+  );
+
+  expect(text).toContain(
+    '### Blocking the merge\n\n- 🔴 **Major** · It blocks.<br>Requirements: the issue asks for it.\n'
+  );
+  expect(text).not.toContain('### Refuted');
+  expect(text.split('It blocks.')).toHaveLength(2);
+});

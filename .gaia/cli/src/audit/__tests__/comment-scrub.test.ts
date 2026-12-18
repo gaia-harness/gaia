@@ -76,6 +76,11 @@ test.each([
     'sits in brackets',
     'The rule [see .notebook/plans/secret-topic/README.md] is stale.',
   ],
+  ['holds a bracket', 'It cites .notebook/plans/secret-topic/[id].md here.'],
+  [
+    'holds a backslash',
+    String.raw`It cites .notebook/plans/secret-topic/a\b.md here.`,
+  ],
 ])('a path that %s in a title is replaced', (_case, problem) => {
   const stopping = finding({outcome: 'scope-exceeded', summary: problem});
 

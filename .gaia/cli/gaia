@@ -39966,6 +39966,7 @@ var numberField = (numbers, { id }) => {
   return number4 === void 0 ? {} : { number: number4 };
 };
 var uncheckedField = ({ challenger }) => challenger === "not-challenged" ? { note: NOT_DOUBLE_CHECKED } : {};
+var refutationNote = ({ outcome, refutation }) => `${refutation?.by ?? (outcome === "disputed" ? "Requirements" : "Challenger")}: ${asSentenceEnd(firstSentence(listText(refutation?.reason ?? "")) || "no reason recorded")}`;
 var hasQuestionRow = (finding, stopping) => !finding.isSecurity && isBlocking(finding, stopping) && (finding.question !== void 0 || finding.challenger === "requirement-conflict");
 var blockingTag = ({ outcome }) => {
   if (outcome === "scope-exceeded") {
@@ -39977,7 +39978,7 @@ var unfixedSections = (summary, { isWithSteps }) => {
   const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   const numbers = acceptNumbers(summary);
   const unfixed = summary.findings.filter(
-    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !hasQuestionRow(finding, stopping) && !isListedResidual(summary, finding)
+    (finding) => !finding.isSecurity && (unfixedOutcomes.has(finding.outcome) || stopping.has(finding.id)) && !hasQuestionRow(finding, stopping) && !isListedResidual(summary, finding)
   );
   const row = (finding) => {
     const question = unsettledQuestion(finding);
@@ -39988,6 +39989,8 @@ var unfixedSections = (summary, { isWithSteps }) => {
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),
       ...stopping.has(finding.id) ? uncheckedField(finding) : {},
+      // A run can stop on a finding the requirements contradict.
+      ...finding.outcome === "disputed" ? { note: refutationNote(finding) } : {},
       ...question === void 0 ? {} : { question: listText(question) },
       ...tag === void 0 ? {} : { tag }
     });
@@ -40061,16 +40064,19 @@ var echoedAcceptSection = (summary) => rowSection(
     })
   )
 );
-var refutedSection = (summary) => rowSection(
-  "### Refuted",
-  summary.findings.filter(
-    (finding) => (finding.outcome === "refuted" || finding.outcome === "disputed") && !finding.isSecurity
-  ).flatMap(
-    (finding) => findingRow(summary, finding, {
-      note: `${finding.refutation?.by ?? (finding.outcome === "disputed" ? "Requirements" : "Challenger")}: ${asSentenceEnd(firstSentence(listText(finding.refutation?.reason ?? "")) || "no reason recorded")}`
-    })
-  )
-);
+var refutedSection = (summary) => {
+  const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
+  return rowSection(
+    "### Refuted",
+    summary.findings.filter(
+      (finding) => (finding.outcome === "refuted" || finding.outcome === "disputed") && !stopping.has(finding.id) && !finding.isSecurity
+    ).flatMap(
+      (finding) => findingRow(summary, finding, {
+        note: refutationNote(finding)
+      })
+    )
+  );
+};
 
 // src/audit/comment-deferred.ts
 var deferralTag = ({ deferral }) => deferral === void 0 ? REASON_TAGS.anotherRun : criterionTag[deferral.criterion];
@@ -40544,6 +40550,7 @@ var REPOSITORY_LINK = /(\]\(https:\/\/[^\s()]+\/blob\/[\da-f]{40}\/[^\s()]*#L\d+
 var withoutReference = (text, match) => match.includes("/") ? text.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER) : text.split(REPOSITORY_LINK).map(
   (part2, index) => index % 2 === 1 ? part2 : part2.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER)
 ).join("");
+var spellingsOf = (reference) => /* @__PURE__ */ new Set([reference, reference.replaceAll(/[[\\\]`]/g, String.raw`\$&`)]);
 var WITHHELD_REASON = "withheld: the machine-local reference scan could not run.";
 var UNCHECKED_TEXT_PLACEHOLDER = `[${WITHHELD_REASON}]`;
 var UNATTENDED_UNCHECKED_TEXT_PLACEHOLDER = `[${WITHHELD_REASON} Run the audit again.]`;
@@ -40563,12 +40570,14 @@ var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT
 var scrubForGitHubChecked = (context, text) => {
   const { auditFolder, effects, isUnattended, machineryRoot, mainRoot, root } = context;
   let scrubbed = text;
-  for (const prefix of [root, mainRoot]) {
+  for (const prefix of [root, mainRoot].flatMap((each) => [
+    ...spellingsOf(each)
+  ])) {
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
   const scan = scanMachineLocal(
     { effects, machineryRoot, root },
-    scrubbed.replaceAll(String.raw`\]`, " ]").replaceAll(/\\([[\\`])/g, "$1").replaceAll(/\]\(|<br>/g, " $&")
+    scrubbed.replaceAll(/\\([[\\\]`])/g, "$1").replaceAll(/\]\(|<br>/g, " $&")
   );
   const matches = scan.stdout.split("\n").map((line) => /^line \d+: (.+)$/.exec(line)?.[1]).filter((match) => match !== void 0 && match !== "");
   const isAnswered = scan.exitCode === 0 || scan.exitCode === 1 && matches.length > 0;
@@ -40587,7 +40596,9 @@ ${placeholder}
 ` : placeholder
     };
   }
-  for (const match of new Set(matches)) {
+  for (const match of new Set(
+    matches.flatMap((each) => [...spellingsOf(each)])
+  )) {
     scrubbed = withoutReference(scrubbed, match);
   }
   return { isWithheld: false, text: scrubbed };
