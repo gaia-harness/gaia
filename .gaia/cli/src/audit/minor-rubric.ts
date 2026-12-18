@@ -45,8 +45,7 @@ export type RaisedIn = 'after-last-round' | 'last-fix-review' | 'round';
 /**
  * The note on a loop's authored Minor that needs a file no fixer may edit (its
  * own, or one its judge's direction names on the fix verifier's enforcement
- * list): settled as a fixer decline, but past the pull request's reach, so the
- * driver defers it.
+ * list): its fix did not land, and no later one can, so the driver defers it.
  */
 export const PAST_REACH_NOTE =
   "past the pull request's reach: no fixer may edit a file it needs";

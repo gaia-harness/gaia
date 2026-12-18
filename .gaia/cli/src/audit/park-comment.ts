@@ -132,15 +132,22 @@ export const parkSteps = (
   ),
 ];
 
-/** The park comment's findings, quoted, then what the person can do. */
+type ParkBlockOptions = StepOptions & {
+  reason: string;
+  /** What the reason adds to the quoted findings, from `reasonBesideRows`. */
+  reasonBeside?: readonly string[];
+};
+
+/** The park comment's findings, quoted, then what the reason adds to them, then what the person can do. */
 export const parkBlock = (
   pr: number,
   findings: readonly StoppingFinding[],
   {
     isAcceptUnavailable = false,
     reason,
+    reasonBeside = [],
     rerunFlag: flag = '',
-  }: StepOptions & {reason: string}
+  }: ParkBlockOptions
 ): string[] => [
   findings.length === 0 ?
     'It stopped before it could finish:'
@@ -148,6 +155,8 @@ export const parkBlock = (
   '',
   ...quoteLines(findings, reason),
   '',
+  // With no finding, the quote is the reason itself.
+  ...(findings.length === 0 ? [] : reasonBeside.flatMap((line) => [line, ''])),
   ...parkSteps(pr, findings, {
     heading: '**What you can do**',
     isAcceptUnavailable,
@@ -163,19 +172,26 @@ export const renderParkComment = (
     head,
     isAcceptUnavailable,
     reason,
+    reasonBeside,
     rerunFlag: flag,
   }: {
     findings: readonly StoppingFinding[];
     head: string;
     isAcceptUnavailable?: boolean;
     reason: string;
+    reasonBeside?: readonly string[];
     rerunFlag?: string;
   }
 ): string =>
   `${[
     '**The audit stopped on this pull request and needs you.**',
     '',
-    ...parkBlock(pr, findings, {isAcceptUnavailable, reason, rerunFlag: flag}),
+    ...parkBlock(pr, findings, {
+      isAcceptUnavailable,
+      reason,
+      reasonBeside,
+      rerunFlag: flag,
+    }),
     '',
     `The rest of what needs you is in the audit summary comment. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
   ].join('\n')}\n`;

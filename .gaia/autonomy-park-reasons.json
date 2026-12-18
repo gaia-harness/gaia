@@ -13,7 +13,7 @@
     "audit": {
       "summary": "an audit that did not clear this PR",
       "headline": "The audit stopped on this pull request and needs you.",
-      "resume": "The rest of what needs you is in the audit summary comment.",
+      "resume": "An interactive Claude Code session on this branch asks you what to do next: the parked question in `wiki/concepts/PR Merge Workflow.md` (`#### Run it`).",
       "requires_pr": true,
       "requires_detail": false
     },

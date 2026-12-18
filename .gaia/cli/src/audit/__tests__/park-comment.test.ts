@@ -19,7 +19,7 @@ const parked = summary({
   verdict: 'parked',
 });
 
-test('the unattended park comment opens on the stop line, closes on the audit resume line, and is otherwise the park block', () => {
+test('the unattended park comment opens on the stop line, closes on where the rest is, and is otherwise the park block', () => {
   const findings = numberStopping([stopping]);
   const text = renderParkComment(
     {pr: 7, time: new Date('2026-01-02T03:04:05Z')},
@@ -37,19 +37,25 @@ test('the unattended park comment opens on the stop line, closes on the audit re
   );
 });
 
-test('the audit park reason resumes on the line the park comment closes on', () => {
-  const reasons = JSON.parse(
-    readFileSync(
-      fileURLToPath(
-        new URL('../../../../autonomy-park-reasons.json', import.meta.url)
-      ),
-      'utf8'
-    )
-  ) as {reasons: Record<string, undefined | {resume?: string}>};
-
-  expect(reasons.reasons.audit?.resume).toBe(
-    'The rest of what needs you is in the audit summary comment.'
+const repositoryFile = (file: string): string =>
+  readFileSync(
+    fileURLToPath(new URL(`../../../../../${file}`, import.meta.url)),
+    'utf8'
   );
+
+test('the audit park reason sends a later session to the parked question', () => {
+  const {reasons} = JSON.parse(
+    repositoryFile('.gaia/autonomy-park-reasons.json')
+  ) as {reasons: Record<string, undefined | {resume?: string}>};
+  const [, page = '', heading = ''] =
+    /the parked question in `([^`]+)` \(`([^`]+)`\)/.exec(
+      reasons.audit?.resume ?? ''
+    ) ?? [];
+
+  expect(page).toBe('wiki/concepts/PR Merge Workflow.md');
+  expect(
+    repositoryFile(page).split(`\n${heading}\n`)[1]?.split('\n#', 1)[0]
+  ).toContain('**The question.**');
 });
 
 test('a park comment lists the findings it stopped on as blocking the merge', () => {

@@ -31,12 +31,19 @@ const answers = [
 const directionCheckSchema = z.object({
   answer: z.literal(answers),
   barred: z.string(),
+  is_on_enforcement_list: z.boolean(),
   requirement: z.string(),
   requirement_id: z.string(),
   step: z.string(),
 });
 
 export const DIRECTION_CHECK_SCHEMA = z.toJSONSchema(directionCheckSchema);
+
+// The prompt is the merge base's, and an older one does not name the field, so
+// a reply without it keeps the rest of its answer.
+const directionReplySchema = directionCheckSchema.extend({
+  is_on_enforcement_list: z.boolean().catch(false),
+});
 
 type DirectionCheck = z.infer<typeof directionCheckSchema>;
 
@@ -174,7 +181,7 @@ export const checkDirection = async (
   const check =
     result.isOk ?
       readStructuredReply(
-        directionCheckSchema,
+        directionReplySchema,
         result.structured,
         result.result
       )
@@ -186,11 +193,16 @@ export const checkDirection = async (
     ...(check ?? {answer: 'none'}),
   });
 
-  // Left to the fixer below; this lets the full loop defer its decline.
+  // Left to the fixer below; this lets the full loop defer it when the fixer
+  // declines it or its fix is abandoned. A listed path in `barred` or `step`
+  // counts too: a merge base's older prompt does not explain the field.
   if (
     finding.severity === 'Minor' &&
     check?.answer === 'infeasible' &&
-    enforcementPaths.some((file) => check.barred.includes(file))
+    (check.is_on_enforcement_list ||
+      enforcementPaths.some(
+        (file) => check.barred.includes(file) || check.step.includes(file)
+      ))
   ) {
     finding.isDirectionPastReach = true;
   }

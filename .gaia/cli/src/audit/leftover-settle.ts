@@ -118,7 +118,11 @@ export const acceptableStopping = (
   return [...new Set([...stopping, ...standing])];
 };
 
-const parkOnStanding = (context: FlowContext): void => {
+/**
+ * Parks on a protected Critical, a Critical or Major past its scope budget or
+ * left open, or a discarded security test.
+ */
+export const parkOnStanding = (context: FlowContext): void => {
   const protectedCriticals = context.state.findings.filter(isProtectedCritical);
 
   parkProtectedCritical(protectedCriticals);

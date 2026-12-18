@@ -8,11 +8,13 @@ import {authoredLines} from './authored-lines.js';
 import {confirmedFindings, publicName} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
+import {parkOnDiscardedTest} from './discarded-test.js';
 import {thisRunNotes} from './finding-notes.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {judgeMinors, minorRefutation} from './judge-minors.js';
 import type {MinorRuling} from './judge-minors.js';
+import {parkOnStanding} from './leftover-settle.js';
 import {
   authoredOpenMinors,
   authoredStandingMinors,
@@ -52,7 +54,9 @@ const REDIRECT_LABEL = 'judge-redirect-minors';
 // whose fix reached past the pull request is deferred; one otherwise left
 // unfixed (an overrun on a path no finding claims leaves it open) parks the
 // run before the final gate; a Minor that review raises on another finding has
-// no fix review left, so it is deferred.
+// no fix review left, so it is deferred. A security test the fix leaves failing,
+// or anything else `parkOnStanding` parks on, parks here, before the final gate
+// and the stages after it are paid for.
 const followMinorRedirects = async (
   flow: Flow,
   redirected: readonly Finding[]
@@ -61,7 +65,13 @@ const followMinorRedirects = async (
 
   deferByDriver(flow.context, redirected, 'round');
 
-  if (!fix.isCommitted) return;
+  if (!fix.isCommitted) {
+    // First, so no other finding's accept can waive the discarded test.
+    parkOnDiscardedTest(flow.context);
+    parkOnStanding(flow.context);
+
+    return;
+  }
 
   const found = await reviewFix(flow, `${REDIRECT_LABEL}-fix-review`, fix);
   const [stands] = confirmedFindings(found);
@@ -81,6 +91,7 @@ const followMinorRedirects = async (
     ),
     'last-fix-review'
   );
+  parkOnStanding(flow.context);
 };
 
 // The fixer declined it (its `cannot_fix` note), disputed it as polish, or

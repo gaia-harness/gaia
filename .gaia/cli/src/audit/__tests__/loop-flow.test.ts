@@ -5,21 +5,14 @@ import {parseAuditArguments} from '../arguments.js';
 import {selectFlow} from '../audit-flow.js';
 import {renderComment} from '../comment.js';
 import {runDefaultFlow} from '../default-flow.js';
-import {checkDirection} from '../direction-check.js';
 import {runFix} from '../fix.js';
-import type {FixOutcome} from '../fix.js';
-import type {MinorRuling} from '../judge-minors.js';
 import {runLoopFlow, runLoopStagesAfterAcceptedPark} from '../loop-flow.js';
-import type {LoopSteps} from '../loop-flow.js';
 import {unacceptedAuthored} from '../minor-rubric.js';
 import {AuditStop} from '../model.js';
 import {runProseTier} from '../prose-tier.js';
 import {addFindings} from '../review.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
-import {callResult, withPrompts} from './challenge-fixtures.js';
-import type {FakeEffects} from './fake-effects.js';
-import {fakeEffects} from './fake-effects.js';
 import {
   finding,
   fixer,
@@ -28,25 +21,16 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
-
-type Harness = {context: FlowContext; log: string[]; steps: LoopSteps};
-
-type Script = {
-  /** Finding ids their first fix leaves unfixed, and the outcome it gives them. */
-  fixLeaves?: Record<string, Finding['outcome']>;
-  /** The note a first fix that leaves a finding adds, by id; a `cannot_fix` note when absent. */
-  fixNotes?: Record<string, string>;
-  /** What the judge rules on an unfixed Minor, by finding id; no ruling when absent. */
-  judgeMinors?: Record<string, MinorRuling['decision']>;
-  prReview?: Partial<Finding>[];
-  repairsFinalGate?: boolean;
-  /** Findings each review raises, by step label. */
-  reviews?: Record<string, Partial<Finding>[]>;
-};
-
-const NOT_AUTHORED = 'old/b.ts';
-
-const isAuthoredFile = (entry: Finding): boolean => entry.file !== NOT_AUTHORED;
+import {
+  byId,
+  harness,
+  isAuthoredFile,
+  MAJOR,
+  MINOR,
+  NOT_AUTHORED,
+  stopOf,
+} from './loop-harness.js';
+import type {Harness, Script} from './loop-harness.js';
 
 // A person's accept of `accepted`, as a park's accept file records it.
 const accept = (context: FlowContext, accepted: Partial<Finding>): void => {
@@ -54,118 +38,6 @@ const accept = (context: FlowContext, accepted: Partial<Finding>): void => {
 
   context.state.everyAccept = [{finding: stopping!, reason: 'intended'}];
 };
-
-const harness = (script: Script): Harness => {
-  const log: string[] = [];
-  const context = flowContext(fakeEffects(), async () => {
-    throw new Error('the loop never calls a model itself');
-  });
-  let commits = 0;
-  const leftOnce = new Set<string>();
-
-  const raise = (source: string, partials: readonly Partial<Finding>[]) => {
-    const raised = partials.map((partial, index) =>
-      finding({id: `${source}#${index + 1}`, source, ...partial})
-    );
-
-    context.state.findings.push(...raised);
-
-    return raised;
-  };
-
-  const fixOutcome = (isCommitted: boolean): FixOutcome => {
-    commits += isCommitted ? 1 : 0;
-
-    return {
-      after: `c${commits}`,
-      before: `c${commits - 1}`,
-      heldOut: [],
-      isCommitted,
-    };
-  };
-
-  const steps: LoopSteps = {
-    authoredLines: () => isAuthoredFile,
-    challengeFindings: async () => {},
-    checkDirection: async () => {},
-    judgeFinding: async () => ({
-      approach: '',
-      asked: 'refute',
-      decision: 'refute',
-      evidence: 'src/a.ts:3',
-      reasoning: 'not reachable',
-    }),
-    judgeMinors: async (_context, findings) => {
-      log.push(`judge minors ${findings.map((entry) => entry.id).join(',')}`);
-
-      return findings.flatMap((entry) => {
-        const decision = script.judgeMinors?.[entry.id];
-
-        return decision === undefined ?
-            []
-          : [
-              {
-                approach: 'another way',
-                decision,
-                evidence: 'src/a.ts:3',
-                finding: entry,
-                reasoning: 'ruled.',
-              },
-            ];
-      });
-    },
-    repairFinalGate: async () => {
-      log.push('final gate');
-
-      return fixOutcome(script.repairsFinalGate === true);
-    },
-    routeAudit: () => {
-      throw new Error('the loop has no routes');
-    },
-    runFix: async (_context, label, findings, {beforeFixer} = {}) => {
-      // This stub hands every finding to a fixer, so each has its direction checked.
-      await beforeFixer?.(findings);
-      log.push(`fix ${label} ${findings.map((entry) => entry.id).join(',')}`);
-
-      for (const entry of findings) {
-        const left = script.fixLeaves?.[entry.id];
-
-        entry.outcome =
-          left === undefined || leftOnce.has(entry.id) ? 'fixed' : left;
-        leftOnce.add(entry.id);
-
-        // The fixer's own decline is what makes a Minor the judge's to rule on.
-        if (left !== undefined && entry.outcome === left) {
-          entry.notes.push(script.fixNotes?.[entry.id] ?? 'cannot_fix: test');
-        }
-      }
-
-      return fixOutcome(findings.length > 0);
-    },
-    runOracles: async () => '',
-    runProseCheck: async () => {},
-    runPrReview: async () => {
-      log.push('pr review');
-
-      return raise('pr-review', script.prReview ?? []);
-    },
-    runReview: async (_context, {step}) => {
-      log.push(`review ${step}`);
-
-      return raise(step, script.reviews?.[step] ?? []);
-    },
-    runWorthiness: async () => {},
-    waitForCi: async () => ({kind: 'green'}),
-  };
-
-  return {context, log, steps};
-};
-
-const MINOR = {severity: 'Minor'} as const;
-const MAJOR = {severity: 'Major'} as const;
-
-const byId = (context: FlowContext, id: string): Finding | undefined =>
-  context.state.findings.find((entry) => entry.id === id);
 
 // A fixer that never addresses `id`: every retry leaves it open.
 const neverAddressing = (run: Harness, id: string): Harness => {
@@ -182,12 +54,6 @@ const neverAddressing = (run: Harness, id: string): Harness => {
 
   return run;
 };
-
-const stopOf = async (run: Harness): Promise<unknown> =>
-  runLoopFlow(run.context, run.steps).then(
-    () => undefined,
-    (error: unknown) => error
-  );
 
 describe('selecting the full loop', () => {
   test('--loop is off unless asked for, and cannot be combined with --specialist', () => {
@@ -363,95 +229,6 @@ describe('an authored Minor in the full loop', () => {
     expect(byId(run.context, 'review#1')).toMatchObject({
       outcome: 'refuted',
       refutation: {by: 'Judge'},
-    });
-  });
-
-  test("the judge's redirect parks before its fix when its direction cannot land", async () => {
-    const run = harness({
-      fixLeaves: {'review#1': 'recorded'},
-      judgeMinors: {'review#1': 'redirect'},
-      reviews: {review: [MINOR]},
-    });
-
-    run.steps.checkDirection = async (_context, {id}) => ({
-      reason: `${id} cannot land`,
-      stopping: [],
-    });
-
-    await expect(runLoopFlow(run.context, run.steps)).rejects.toThrow(
-      'review#1 cannot land'
-    );
-    expect(run.log.join('\n')).not.toContain('fix judge-redirect-minors');
-  });
-
-  test('a redirected Minor its fixer refuses over an enforcement path is deferred', async () => {
-    const run = harness({
-      fixLeaves: {'review#1': 'recorded'},
-      judgeMinors: {'review#1': 'redirect'},
-      reviews: {review: [MINOR]},
-    });
-    const firstFix = run.steps.runFix;
-
-    const effects = run.context.effects as FakeEffects;
-    const runCommand = effects.run;
-
-    withPrompts(effects);
-    // The fix verifier's enforcement list, read by the check.
-    effects.run = (command, args, options) =>
-      args[2] === 'enforcement-paths' ?
-        {
-          ...runCommand(command, args, options),
-          stdout: '.claude/hooks/guard.sh\n',
-        }
-      : runCommand(command, args, options);
-    run.context.call = async () =>
-      callResult({
-        structured: {
-          answer: 'infeasible',
-          barred: '.claude/hooks/guard.sh',
-          requirement: '',
-          requirement_id: '',
-          step: 'also edit the guard',
-        },
-      });
-
-    run.steps.checkDirection = checkDirection;
-
-    run.steps.runFix = async (context, label, findings, options) => {
-      const outcome = await firstFix(context, label, findings, options);
-
-      if (label !== 'judge-redirect-minors') return outcome;
-
-      for (const entry of findings) {
-        entry.outcome = 'recorded';
-        entry.notes.push('cannot_fix: the repair edits the guard');
-      }
-
-      return {...outcome, isCommitted: false};
-    };
-
-    await runLoopFlow(run.context, run.steps);
-
-    expect(run.log).toContain('fix judge-redirect-minors review#1');
-    expect(byId(run.context, 'review#1')).toMatchObject({
-      deferral: {criterion: 3},
-      outcome: 'deferred',
-    });
-  });
-
-  test("the judge's redirect buys one more fix of it", async () => {
-    const run = harness({
-      fixLeaves: {'review#1': 'recorded'},
-      judgeMinors: {'review#1': 'redirect'},
-      reviews: {review: [MINOR]},
-    });
-
-    await runLoopFlow(run.context, run.steps);
-
-    expect(run.log).toContain('fix judge-redirect-minors review#1');
-    expect(byId(run.context, 'review#1')).toMatchObject({
-      direction: 'another way',
-      outcome: 'fixed',
     });
   });
 

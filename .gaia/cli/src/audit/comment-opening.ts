@@ -151,12 +151,14 @@ const isNothingSeriousLeft = (
       (isCriticalOrMajor(finding) && unfixedOutcomes.has(finding.outcome))
   );
 
-// What a park's reason adds to the rows of blocking findings, in four cases:
-// the judge parked one, the merge base has no judge prompt, the judge directed
-// a different repair, or the head moved. A directed repair describes the
-// finding, so with a security one only the note on the pull
-// request's head is said.
-const reasonBesideRows = (summary: AuditSummary): string[] => {
+/**
+ * What a park's reason adds to the rows of blocking findings, in four cases:
+ * the judge parked one, the merge base has no judge prompt, the judge directed
+ * a different repair, or the head moved. A directed repair describes the
+ * finding, so with a security one only the note on the pull
+ * request's head is said.
+ */
+export const reasonBesideRows = (summary: AuditSummary): string[] => {
   const {isHeadMoved, isReasonShown, movedHeadNote, stoppingFindings} = summary;
   const directed = stoppingFindings.filter(
     ({isJudgeDirected}) => isJudgeDirected === true
@@ -180,7 +182,8 @@ const sessionSentence = ({isHeadMoved}: AuditSummary): string =>
 /**
  * The sentence under the heading. A person in the session that ran a parked
  * audit is told the session asks, or offers a rerun when there is no finding
- * to accept; an unattended park's own park comment carries the steps instead.
+ * to accept. An unattended park's steps are in its park comment, or in the
+ * summary comment when the park comment is not posted.
  */
 export const openingSentence = (
   summary: AuditSummary,

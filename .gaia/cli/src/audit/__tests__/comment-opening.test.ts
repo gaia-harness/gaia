@@ -99,10 +99,12 @@ const redirected = (overrides: Partial<Finding> = {}): Finding => {
   return target;
 };
 
-// Publishes a park on `blocking` while GitHub reports `prHead`.
+// Publishes a park on `blocking` while GitHub reports `prHead`: `file` is the
+// comment read back.
 const commentAt = (
   prHead: string,
-  overrides: Partial<AuditSummary> = {}
+  overrides: Partial<AuditSummary> = {},
+  file = 'pr-comment.md'
 ): string => {
   const effects = fakeEffects({
     onRun: (call) => {
@@ -124,7 +126,7 @@ const commentAt = (
     })
   );
 
-  return effects.files.get(`${FOLDER}/pr-comment.md`) ?? '';
+  return effects.files.get(`${FOLDER}/${file}`) ?? '';
 };
 
 describe('a park on findings', () => {
@@ -173,6 +175,39 @@ describe('a park on findings', () => {
       )
     ).not.toContain('trim only on save');
   });
+
+  test.each([
+    [
+      'gives the reason under the finding',
+      {},
+      '\n\nThe judge redirected B1: trim only on save.\n\n**What you can do**',
+      true,
+    ],
+    [
+      'keeps the repair of a security finding out',
+      {isSecurity: true},
+      'trim only on save',
+      false,
+    ],
+  ])(
+    "an unattended park comment on a judge's different repair %s",
+    (_case, overrides, text, isShown) => {
+      const target = redirected(overrides);
+      const comment = commentAt(
+        'a'.repeat(40),
+        {
+          findings: [target],
+          isUnattended: true,
+          reason: 'the judge redirected B1: trim only on save',
+          stoppingFindings: [target],
+        },
+        'park-comment.md'
+      );
+
+      expect(comment).toContain('**What you can do**');
+      expect(comment.includes(text)).toBe(isShown);
+    }
+  );
 
   test('gives the reason when the pull request head moved, so nothing can be accepted', () => {
     expect(opening(commentAt('c'.repeat(40)))).toBe(

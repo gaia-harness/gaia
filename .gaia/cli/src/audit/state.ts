@@ -99,7 +99,7 @@ export type Finding = {
   isCarriedChallenged?: boolean;
   /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
   isChallenged?: boolean;
-  /** Its unchecked direction came from a conflict ruling, so a park that offers it for an accept is a conflict park. */
+  /** Its unchecked direction came from a conflict ruling, so the direction check's own park that offers it for an accept is a conflict park. */
   isConflictDirection?: boolean;
   /** Its direction needs an enforcement path; held only until its fix returns. */
   isDirectionPastReach?: boolean;

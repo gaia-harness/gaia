@@ -35,6 +35,7 @@ const isAuthored = (): boolean => true;
 const OVER_BUDGET = {
   answer: 'over-budget',
   barred: 'src/caller.ts',
+  is_on_enforcement_list: false,
   requirement: '',
   requirement_id: '',
   step: 'also edit its caller in src/caller.ts',
@@ -43,13 +44,14 @@ const ENFORCEMENT = {
   ...OVER_BUDGET,
   answer: 'infeasible',
   barred: '.claude/hooks/guard.sh',
+  is_on_enforcement_list: true,
   step: 'also edit the guard',
 };
 
 // The check's answer, then a fixer that refuses the entry for `reason`.
 const fixRefusing = async (
   target: Finding,
-  check: Record<string, string>,
+  check: Record<string, boolean | string>,
   reason: string,
   others: readonly Finding[] = []
 ): Promise<string[]> => {
@@ -130,7 +132,7 @@ const critical = (): Finding =>
   });
 
 const redirectedPark = async (
-  beside: Finding = critical()
+  beside: Finding
 ): Promise<
   Awaited<ReturnType<typeof parkOnEnforcement>> & {target: Finding}
 > => {
@@ -217,37 +219,6 @@ describe('a direction that needs an edit the fixer may not make', () => {
     }
   );
 
-  test.each([
-    ['discarded', {discardedTestTargets: ['review#2'], outcome: 'recorded'}],
-    ['held out', {outcome: 'open'}],
-  ] as const)(
-    'a conflict redirect parked on its direction offers only itself while a security test stands %s',
-    async (_name, {outcome, ...marks}) => {
-      const target = directed({
-        isConflictDirection: true,
-        isJudgeRedirected: true,
-      });
-      const standing = finding({
-        discardedTestTargets:
-          'discardedTestTargets' in marks ?
-            [...marks.discardedTestTargets]
-          : undefined,
-        id: 'security-test-1#1',
-        isSecurity: true,
-        outcome,
-        source: 'security-test-1',
-      });
-
-      const {context, stop} = await parkOnEnforcement(target, [standing]);
-
-      expect(stop).toMatchObject({stopping: [target], verdict: 'parked'});
-      expect(context.state.isConflictPark).toBe(true);
-      expect(offeredAt(context, stop)).toEqual([target]);
-      expect(target.outcome).toBe('open');
-      expect(standing.outcome).toBe(outcome);
-    }
-  );
-
   test('a redirect at the cap of a once conflict-redirected finding parks as an ordinary one', async () => {
     const target = finding({isJudgeRedirected: true});
     const {call} = scriptedCalls([() => ({structured: ENFORCEMENT})]);
@@ -279,41 +250,6 @@ describe('a direction that needs an edit the fixer may not make', () => {
       )
     ).rejects.toMatchObject({stopping: [target], verdict: 'parked'});
     expect(context.state.isConflictPark).toBeUndefined();
-  });
-});
-
-describe('a conflict redirect onto an enforcement path, beside a security Critical', () => {
-  test('offers only the Major, as a conflict park', async () => {
-    const {context, stop, target} = await redirectedPark();
-
-    expect(offeredAt(context, stop)).toEqual([target]);
-    expect(context.state.isConflictPark).toBe(true);
-  });
-
-  test('reruns the whole flow on its accept, which settles only the Major', async () => {
-    const {context, stop} = await redirectedPark();
-    const effects = fakeEffects();
-    const numbered = numberStopping(offeredAt(context, stop));
-
-    writeStopping(
-      acceptContext(effects),
-      {
-        base: BASE,
-        head: HEAD,
-        isConflictPark: context.state.isConflictPark,
-        isEveryStageRun: false,
-      },
-      numbered
-    );
-    acceptStopping(effects, HEAD, numbered);
-
-    expect(acceptedPark(acceptContext(effects), HEAD)).toBeUndefined();
-
-    const rerun = [conflicted(), critical()];
-
-    settleAcceptedConflicts(readAccepts(acceptContext(effects), HEAD), rerun);
-
-    expect(rerun.map(({outcome}) => outcome)).toEqual(['recorded', 'open']);
   });
 });
 

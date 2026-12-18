@@ -177,6 +177,10 @@ jobs:
               # compares against that registry: a pull request that hand-edits
               # only the span touches neither the registry nor the CLI.
               - 'wiki/concepts/GitHub Labels.md'
+              # src/audit/__tests__/park-comment.test.ts reads the park reasons
+              # and the page their `resume` text points into.
+              - '.gaia/autonomy-park-reasons.json'
+              - 'wiki/concepts/PR Merge Workflow.md'
               # src/release/workflow-prefix.test.ts reads every workflow's
               # `name:` against the release-exclude derive, so a pull request
               # that only adds or renames a workflow must re-run this job.

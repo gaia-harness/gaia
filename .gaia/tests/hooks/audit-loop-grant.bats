@@ -396,6 +396,8 @@ SHIM
     [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $prompt"; return 1; }
   done <<'ROWS'
 audit-accept 12 3: by design|no finding numbered 3
+audit-accept 12 3: by design|the audit-accept line a session on this branch handed over
+audit-accept 12 3: by design|for an unattended run, from the audit's comment on the PR
 audit-accept 13 1: by design|did not park on findings
 audit-accept 12 1: <why this is by design>|replace <why this is by design>
 ROWS
