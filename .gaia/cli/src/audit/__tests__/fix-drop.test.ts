@@ -154,7 +154,7 @@ describe('a fix past one finding’s budget', () => {
   });
 
   test('drops a finding whose entry lists a path the drop puts back', async () => {
-    const {effects, restored, world} = treeWorld();
+    const {effects, restored, world} = treeWorld({pullRequestChanged: []});
     const targets = [finding(), second(), third()];
     const {call} = scriptedCalls([
       fixer(world, effects, {
@@ -263,8 +263,32 @@ describe('a fix past one finding’s budget', () => {
     expect(commits(world)).toHaveLength(0);
   });
 
+  test('a drop that would put back a file the pull request changed abandons the round', async () => {
+    // src/a.ts is the pull request's own file, so every kept budget reaches it.
+    const {effects, world} = treeWorld({pullRequestChanged: ['src/a.ts']});
+    const targets = [finding({summary: namingE}), second()];
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/c.ts', 'src/d.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts', 'src/c.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+
+    await expect(
+      runFix(flowContext(effects, call), 'round-1', targets)
+    ).rejects.toBeInstanceOf(AuditStop);
+    expect(commits(world)).toHaveLength(0);
+  });
+
   test("puts back a dropped finding's edit to a path it never declared", async () => {
-    const {effects, restored, world} = treeWorld();
+    const {effects, restored, world} = treeWorld({pullRequestChanged: []});
     const targets = [finding({summary: namingE}), second()];
     const {call} = scriptedCalls([
       fixer(world, effects, {

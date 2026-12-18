@@ -169,13 +169,19 @@ const fixAndCommit = async (
  * alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
  * that does not separate abandons the fix and parks, unless it held only
- * authored Minors.
+ * authored Minors. `beforeFixer` sees the findings a fixer will get, before
+ * any is paid for; what it throws stops the fix with nothing started.
  */
+/* eslint-disable max-params -- an optional options bag beside the three-argument contract every flow step and test stub codes against */
 export const runFix = async (
   context: FlowContext,
   label: string,
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  {
+    beforeFixer,
+  }: {beforeFixer?: (targets: readonly Finding[]) => Promise<void>} = {}
 ): Promise<FixOutcome> => {
+  /* eslint-enable max-params */
   const before = gitText(context, 'rev-parse', 'HEAD');
 
   // The fixer fixes, declines or disputes an authored Minor.
@@ -202,6 +208,8 @@ export const runFix = async (
   if (targets.length === 0) {
     return {after: before, before, heldOut: [], isCommitted: false};
   }
+
+  await beforeFixer?.(targets);
 
   const record: FixRecord = {
     after: before,

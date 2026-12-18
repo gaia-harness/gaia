@@ -1,17 +1,21 @@
 /**
- * What a fix may change. A Minor not on the pull request's own lines is
- * recorded, not fixed. A Critical or Major entry, or an authored Minor's, may
- * change only its finding's file, the files that already named that file (its
- * tests and direct callers), a file its finding names, a file swept for a
- * shared name the entry renamed, its follow-through (`fix-follow-through.ts`),
- * the release companions (`fix-companions.ts`)
- * and, in the maintainer repository, a `linguist-generated` file when the fix
- * changes an in-budget input it rebuilds from (`isRebuiltBy` in
- * `fix-generated.ts`). A finding that
- * names no file (a final-gate repair among them) takes the pull request's
- * changed files and those the run's committed fixes changed in place of one.
- * A path in any budgeted finding's budget is in the fix's budget, whichever
- * entry lists it.
+ * What a fix may change: the mechanical form of the scope the coding
+ * guidelines give a change (`## 2. Surgical Changes` in
+ * `.claude/rules/coding-guidelines.md`), with the pull request as the change.
+ * What it adds to the guideline: a Minor not on the pull request's own lines is
+ * recorded, not fixed, and so is a sibling in a file the pull request did not
+ * change, even inside a budget. A Critical or Major entry, or an authored
+ * Minor's, may change only its finding's file, the files that already named
+ * that file (its tests and direct callers), the modules that file imports and
+ * the audit prompts it loads, the files the pull request changes, a file its
+ * finding names or cites by `file:line`, a file swept for a shared name the
+ * entry renamed, its follow-through (`fix-follow-through.ts`), the release
+ * companions (`fix-companions.ts`) and, in the maintainer repository, a
+ * `linguist-generated` file when the fix changes an in-budget input it
+ * rebuilds from (`isRebuiltBy` in `fix-generated.ts`). A finding that names no
+ * file (a final-gate repair among them) takes the pull request's changed files
+ * and those the run's committed fixes changed in place of one. A path in any
+ * budgeted finding's budget is in the fix's budget, whichever entry lists it.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
@@ -170,7 +174,7 @@ const overrunError = (
     `fix budget: ${found.map(({file}) => file).join(', ')}`,
     named === undefined ?
       `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? 'a path recorded locally' : first.file}`
-    : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
+    : `a fix went past its scope budget: ${publicName(named)}${where}`,
     {
       findingIds: findings.map((finding) => finding.id),
       kind: 'fix-budget',

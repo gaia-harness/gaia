@@ -28177,6 +28177,7 @@ var trustedMachineryPaths = [
 ];
 var optionalMachineryPaths = [
   ".gaia/scripts/prose-neighbours.mjs",
+  ".gaia/scripts/prose-neighbours-grep.mjs",
   ".gaia/scripts/cleanse/cross-file-blocks.mjs"
 ];
 var machineryArchivePathspecs = () => [
@@ -31490,6 +31491,23 @@ var editExclude = ({ effects }, exclude, edit) => {
 };
 var excludeStart = (context) => `# gaia audit exclusions start ${path27.basename(context.auditFolder)}`;
 var excludeEnd = (context) => `# gaia audit exclusions end ${path27.basename(context.auditFolder)}`;
+var ADDED_NEWLINE = " (after an added newline)";
+var regExpLiteral = (text) => text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+var withoutBlocks = (context, text) => {
+  const blocks = new RegExp(
+    String.raw`(\n?)^${regExpLiteral(excludeStart(context))}(${regExpLiteral(ADDED_NEWLINE)})?$[\s\S]*?(?:^${regExpLiteral(excludeEnd(context))}(?:\n|$(?![\s\S]))|(?![\s\S]))`,
+    "gm"
+  );
+  let kept = "";
+  let from = 0;
+  for (const match of text.matchAll(blocks)) {
+    const [block3, newline = "", added] = match;
+    const isLast = match.index + block3.length === text.length;
+    kept += `${text.slice(from, match.index)}${added !== void 0 && isLast ? "" : newline}`;
+    from = match.index + block3.length;
+  }
+  return `${kept}${text.slice(from)}`;
+};
 var excludePattern = (file2) => {
   const escaped2 = file2.replaceAll(/[*?[\\\]]/g, String.raw`\$&`);
   return `/${escaped2}`;
@@ -31498,20 +31516,26 @@ var excludeUntracked = (context) => {
   const untracked = untrackedPaths(context);
   if (untracked.length === 0) return () => void 0;
   const exclude = excludeFile(context);
-  const block3 = [
-    excludeStart(context),
-    ...untracked.map((file2) => excludePattern(file2)),
-    excludeEnd(context),
-    ""
-  ].join("\n");
+  let appended = "";
   editExclude(context, exclude, (text) => {
-    const separator = text === "" || text.endsWith("\n") ? "" : "\n";
-    context.effects.appendFile(exclude, `${separator}${block3}`);
+    const isNewlineAdded = text !== "" && !text.endsWith("\n");
+    appended = [
+      `${isNewlineAdded ? "\n" : ""}${excludeStart(context)}${isNewlineAdded ? ADDED_NEWLINE : ""}`,
+      ...untracked.map((file2) => excludePattern(file2)),
+      excludeEnd(context),
+      ""
+    ].join("\n");
+    context.effects.appendFile(exclude, appended);
   });
   logEvent(context, { count: untracked.length, kind: "excluded-untracked" });
   return () => {
     editExclude(context, exclude, (text) => {
-      context.effects.writeFile(exclude, text.replace(block3, ""));
+      const isLast = text.endsWith(appended);
+      const block3 = appended.replace(/^\n/, "");
+      context.effects.writeFile(
+        exclude,
+        isLast ? text.slice(0, text.length - appended.length) : text.replace(block3, "")
+      );
     });
   };
 };
@@ -31519,14 +31543,7 @@ var releaseExcluded = (context) => {
   const exclude = excludeFile(context);
   if (context.effects.readFile(exclude) === void 0) return;
   editExclude(context, exclude, (text) => {
-    const kept = [];
-    let isInsideBlock = false;
-    for (const line of text.split("\n")) {
-      if (line === excludeStart(context)) isInsideBlock = true;
-      else if (line === excludeEnd(context)) isInsideBlock = false;
-      else if (!isInsideBlock) kept.push(line);
-    }
-    context.effects.writeFile(exclude, kept.join("\n"));
+    context.effects.writeFile(exclude, withoutBlocks(context, text));
   });
 };
 
@@ -33379,25 +33396,23 @@ var PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
 var runsModule = (text, target) => new RegExp(
   String.raw`(?<![\w-])(?:node|bun|tsx)\s+["']?(?:\./)?${escaped(target)}(?![\w/-]|\.\w)`
 ).test(text.replaceAll(VARIABLE_ROOT, ""));
+var loadsFile = (text, importer, target) => {
+  if (target.startsWith(".gaia/audit/prompts/")) {
+    const stem = path36.posix.basename(target, path36.posix.extname(target));
+    return [...text.matchAll(QUOTED)].some((match) => match[1] === stem);
+  }
+  return importedModules(text, importer, [target]).length > 0;
+};
 var namesFile = (text, importer, target) => {
   if (PATH_LIST.test(importer)) return false;
   if (isModulePath(target) && path36.posix.extname(importer) === ".md") {
     return runsModule(text, target);
   }
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ""), target)) return true;
+  if (loadsFile(text, importer, target)) return true;
   const base = path36.posix.basename(target);
-  const extension = path36.posix.extname(base);
-  const stem = base.slice(0, base.length - extension.length);
   const isModule = isModulePath(target);
-  const isShared = SHARED_STEMS.includes(stem);
-  const quoted2 = [...text.matchAll(QUOTED)].map((match) => match[1] ?? "");
-  if (isModule && quoted2.some((specifier) => resolvesTo(specifier, importer, target))) {
-    return true;
-  }
-  if (target.startsWith(".gaia/audit/prompts/") && quoted2.includes(stem)) {
-    return true;
-  }
-  if (isShared) {
+  if (isSharedName(target)) {
     const parent = path36.posix.basename(path36.posix.dirname(target));
     return !isModule && hasWord(text, `${parent}/${base}`);
   }
@@ -33457,130 +33472,6 @@ var heldRenames = (context, files, renames) => {
       ({ after, before }) => isSharedName2(before, from) && hasWord(before, from) && !hasWord(after, from) && hasWord(after, to)
     )
   );
-};
-
-// src/audit/fix-attribution.ts
-var anchorsOf = (finding, fileless) => finding.file === "" ? fileless : [finding.trackedFile ?? finding.file];
-var isNamedBy = (context, finding, file2) => [finding.summary, finding.failureScenario, finding.direction ?? ""].some(
-  (text) => hasPath(
-    text.replaceAll(`${context.root}/`, "").replaceAll(`${context.mainRoot}/`, ""),
-    file2
-  )
-);
-var isInBudget = (context, finding, {
-  anchors,
-  file: file2,
-  listed,
-  renames
-}) => {
-  if (file2 === finding.file || file2 === finding.trackedFile) return true;
-  if (isNamedBy(context, finding, file2)) return true;
-  if (anchors.includes(file2)) return true;
-  if (file2 === MANIFEST) return false;
-  const before = readHead(context, file2);
-  if (before === void 0) return false;
-  return anchors.some((anchor2) => namesFile(before, file2, anchor2)) || renames.some(({ from }) => hasWord(before, from)) || isFollowThrough(context, file2, { anchors, listed, text: before });
-};
-var hasBudget = (context, finding) => (isCriticalOrMajor(finding) || isFixableMinor(context, finding)) && finding.file !== PR_BODY_FILE && finding.source !== "ci" && !finding.source.startsWith("security-test-");
-var entryRenames = (entry) => (Array.isArray(entry.renamed) ? entry.renamed : []).filter(isRecord).map((rename) => ({
-  from: stringOrEmpty(rename.from),
-  to: stringOrEmpty(rename.to)
-}));
-var readEntries = (session) => {
-  const raw = readJson(session, session.resultFile);
-  const results = isRecord(raw) && Array.isArray(raw.results) ? raw.results : [];
-  return new Map(
-    results.filter(isRecord).map((entry) => [
-      stringOrEmpty(entry.finding_class),
-      {
-        changed: (Array.isArray(entry.changed_paths) ? entry.changed_paths : []).filter((file2) => typeof file2 === "string"),
-        renames: entryRenames(entry)
-      }
-    ])
-  );
-};
-var isRoundShared = (session, file2) => session.writers.has(file2) || isCompanion(session.context, file2);
-var attribute = (session, targets, fileless) => {
-  const { context, listedFiles: listed = /* @__PURE__ */ new Map() } = session;
-  const budgeted = targets.filter((finding) => session.budgeted.has(finding));
-  const entries = readEntries(session);
-  const renamesOf = new Map(
-    budgeted.map((finding) => [
-      finding,
-      heldRenames(
-        context,
-        anchorsOf(finding, fileless),
-        entries.get(findingClass(finding))?.renames ?? []
-      )
-    ])
-  );
-  const memo2 = (answer) => {
-    const answers2 = /* @__PURE__ */ new Map();
-    return (file2) => {
-      const known = answers2.get(file2) ?? answer(file2);
-      answers2.set(file2, known);
-      return known;
-    };
-  };
-  return {
-    budgeted,
-    claimedBy: memo2(
-      (file2) => targets.filter(
-        (finding) => entries.get(findingClass(finding))?.changed.includes(file2) === true
-      )
-    ),
-    coveredBy: memo2(
-      (file2) => budgeted.filter(
-        (finding) => isInBudget(context, finding, {
-          anchors: anchorsOf(finding, fileless),
-          file: file2,
-          listed,
-          renames: renamesOf.get(finding) ?? []
-        })
-      )
-    )
-  };
-};
-var overruns = (session, targets, {
-  attribution,
-  generated,
-  paths
-}) => {
-  const { context } = session;
-  const { budgeted } = attribution;
-  if (budgeted.length === 0) return [];
-  const unbudgeted = targets.filter(
-    (finding) => !session.budgeted.has(finding)
-  );
-  const changed2 = paths.filter((file2) => !isRoundShared(session, file2));
-  const found = [];
-  const check3 = (file2) => {
-    const claimers = attribution.claimedBy(file2);
-    const claimants = claimers.filter(
-      (finding) => session.budgeted.has(finding)
-    );
-    const isUnbudgetedOwn = unbudgeted.some(
-      (finding) => claimers.includes(finding) || file2 === finding.file || file2 === finding.trackedFile || isNamedBy(context, finding, file2)
-    );
-    if (!isUnbudgetedOwn && attribution.coveredBy(file2).length === 0) {
-      found.push({
-        file: file2,
-        findings: claimants.length > 0 ? claimants : [...budgeted],
-        isUnclaimed: claimants.length === 0 && targets.length > 1
-      });
-    }
-  };
-  const sources = changed2.filter((file2) => !generated.includes(file2));
-  for (const file2 of sources) check3(file2);
-  const inBudget = sources.filter(
-    (source) => !found.some((overrun) => overrun.file === source)
-  );
-  for (const file2 of generated.filter(
-    (other) => !isRebuiltBy(other, inBudget)
-  )) {
-    check3(file2);
-  }
-  return found;
 };
 
 // src/audit/fix-siblings.ts
@@ -33750,6 +33641,160 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
   }
 };
 
+// src/audit/fix-attribution.ts
+var anchorsOf = (finding, fileless) => finding.file === "" ? fileless : [finding.trackedFile ?? finding.file];
+var citesByLine = (context, text, file2) => citedFileLines(text).some(
+  ({ file: cited }) => file2.endsWith(`/${cited}`) && resolveBasename(context, cited) === file2
+);
+var isNamedBy = (context, finding, file2) => [finding.summary, finding.failureScenario, finding.direction ?? ""].some(
+  (text) => {
+    const relative = text.replaceAll(`${context.root}/`, "").replaceAll(`${context.mainRoot}/`, "");
+    return hasPath(relative, file2) || citesByLine(context, relative, file2);
+  }
+);
+var pullRequestReads = (context) => {
+  let changed2;
+  const texts = /* @__PURE__ */ new Map();
+  return {
+    changed: () => {
+      changed2 ??= changedByBranch(context);
+      if (changed2 === void 0) {
+        const reason = "git could not list what the pull request changed";
+        throw new FixAbandoned(`fix budget: ${reason}`, reason);
+      }
+      return changed2;
+    },
+    headText: (file2) => {
+      if (!texts.has(file2)) texts.set(file2, readHead(context, file2));
+      return texts.get(file2);
+    }
+  };
+};
+var isInBudget = (context, finding, {
+  anchors,
+  file: file2,
+  listed,
+  pullRequest,
+  renames
+}) => {
+  if (file2 === finding.file || file2 === finding.trackedFile) return true;
+  if (isNamedBy(context, finding, file2)) return true;
+  if (anchors.includes(file2)) return true;
+  if (file2 === MANIFEST) return false;
+  if (pullRequest.changed().has(file2)) return true;
+  const own2 = finding.trackedFile ?? finding.file;
+  if (own2 !== "") {
+    const ownText = pullRequest.headText(own2);
+    if (ownText !== void 0 && loadsFile(ownText, own2, file2)) return true;
+  }
+  const before = readHead(context, file2);
+  if (before === void 0) return false;
+  return anchors.some((anchor2) => namesFile(before, file2, anchor2)) || renames.some(({ from }) => hasWord(before, from)) || isFollowThrough(context, file2, { anchors, listed, text: before });
+};
+var hasBudget = (context, finding) => (isCriticalOrMajor(finding) || isFixableMinor(context, finding)) && finding.file !== PR_BODY_FILE && finding.source !== "ci" && !finding.source.startsWith("security-test-");
+var entryRenames = (entry) => (Array.isArray(entry.renamed) ? entry.renamed : []).filter(isRecord).map((rename) => ({
+  from: stringOrEmpty(rename.from),
+  to: stringOrEmpty(rename.to)
+}));
+var readEntries = (session) => {
+  const raw = readJson(session, session.resultFile);
+  const results = isRecord(raw) && Array.isArray(raw.results) ? raw.results : [];
+  return new Map(
+    results.filter(isRecord).map((entry) => [
+      stringOrEmpty(entry.finding_class),
+      {
+        changed: (Array.isArray(entry.changed_paths) ? entry.changed_paths : []).filter((file2) => typeof file2 === "string"),
+        renames: entryRenames(entry)
+      }
+    ])
+  );
+};
+var isRoundShared = (session, file2) => session.writers.has(file2) || isCompanion(session.context, file2);
+var attribute = (session, targets, fileless) => {
+  const { context, listedFiles: listed = /* @__PURE__ */ new Map() } = session;
+  const budgeted = targets.filter((finding) => session.budgeted.has(finding));
+  const entries = readEntries(session);
+  const pullRequest = pullRequestReads(context);
+  const renamesOf = new Map(
+    budgeted.map((finding) => [
+      finding,
+      heldRenames(
+        context,
+        anchorsOf(finding, fileless),
+        entries.get(findingClass(finding))?.renames ?? []
+      )
+    ])
+  );
+  const memo2 = (answer) => {
+    const answers2 = /* @__PURE__ */ new Map();
+    return (file2) => {
+      const known = answers2.get(file2) ?? answer(file2);
+      answers2.set(file2, known);
+      return known;
+    };
+  };
+  return {
+    budgeted,
+    claimedBy: memo2(
+      (file2) => targets.filter(
+        (finding) => entries.get(findingClass(finding))?.changed.includes(file2) === true
+      )
+    ),
+    coveredBy: memo2(
+      (file2) => budgeted.filter(
+        (finding) => isInBudget(context, finding, {
+          anchors: anchorsOf(finding, fileless),
+          file: file2,
+          listed,
+          pullRequest,
+          renames: renamesOf.get(finding) ?? []
+        })
+      )
+    )
+  };
+};
+var overruns = (session, targets, {
+  attribution,
+  generated,
+  paths
+}) => {
+  const { context } = session;
+  const { budgeted } = attribution;
+  if (budgeted.length === 0) return [];
+  const unbudgeted = targets.filter(
+    (finding) => !session.budgeted.has(finding)
+  );
+  const changed2 = paths.filter((file2) => !isRoundShared(session, file2));
+  const found = [];
+  const check3 = (file2) => {
+    const claimers = attribution.claimedBy(file2);
+    const claimants = claimers.filter(
+      (finding) => session.budgeted.has(finding)
+    );
+    const isUnbudgetedOwn = unbudgeted.some(
+      (finding) => claimers.includes(finding) || file2 === finding.file || file2 === finding.trackedFile || isNamedBy(context, finding, file2)
+    );
+    if (!isUnbudgetedOwn && attribution.coveredBy(file2).length === 0) {
+      found.push({
+        file: file2,
+        findings: claimants.length > 0 ? claimants : [...budgeted],
+        isUnclaimed: claimants.length === 0 && targets.length > 1
+      });
+    }
+  };
+  const sources = changed2.filter((file2) => !generated.includes(file2));
+  for (const file2 of sources) check3(file2);
+  const inBudget = sources.filter(
+    (source) => !found.some((overrun) => overrun.file === source)
+  );
+  for (const file2 of generated.filter(
+    (other) => !isRebuiltBy(other, inBudget)
+  )) {
+    check3(file2);
+  }
+  return found;
+};
+
 // src/audit/fix-budget.ts
 var SCOPE_REASON = /^\s*scope\s*:/i;
 var recordMinors = (findings) => {
@@ -33809,7 +33854,7 @@ var overrunError = (session, {
   const where = isPathHidden ? " (recorded locally)" : ` changed ${first.file}`;
   return new FixAbandoned(
     `fix budget: ${found.map(({ file: file2 }) => file2).join(", ")}`,
-    named === void 0 ? `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? "a path recorded locally" : first.file}` : `a fix went past its scope budget: ${publicName(named)}${where}, outside its file, tests and direct callers`,
+    named === void 0 ? `a fix went past its scope budget: no finding claims the change to ${isPathHidden ? "a path recorded locally" : first.file}` : `a fix went past its scope budget: ${publicName(named)}${where}`,
     {
       findingIds: findings.map((finding) => finding.id),
       kind: "fix-budget",
@@ -35790,7 +35835,9 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
   });
   return committing;
 };
-var runFix = async (context, label, findings) => {
+var runFix = async (context, label, findings, {
+  beforeFixer
+} = {}) => {
   const before = gitText(context, "rev-parse", "HEAD");
   recordMinors(findings.filter((finding) => !isFixableMinor(context, finding)));
   recordUnchangedSiblings(context, findings);
@@ -35811,6 +35858,7 @@ var runFix = async (context, label, findings) => {
   if (targets.length === 0) {
     return { after: before, before, heldOut: [], isCommitted: false };
   }
+  await beforeFixer?.(targets);
   const record2 = {
     after: before,
     before,
@@ -37358,8 +37406,9 @@ var parkOnBadDirection = async ({ context, steps }, findings) => {
   }
 };
 var fixAndHold = async (flow, label, findings) => {
-  await parkOnBadDirection(flow, findings);
-  const fix = await flow.steps.runFix(flow.context, label, findings);
+  const fix = await flow.steps.runFix(flow.context, label, findings, {
+    beforeFixer: async (targets) => parkOnBadDirection(flow, targets)
+  });
   flow.heldOut.push(...fix.heldOut);
   return fix;
 };

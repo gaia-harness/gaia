@@ -2,6 +2,9 @@
  * Who answers for each path a fix changed: the fixer entries that list it and
  * the budgeted findings whose scope budget covers it (`fix-budget.ts`).
  */
+import {citedFileLines} from './challenge-verdict.js';
+import {resolveBasename} from './citation.js';
+import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
 import {isFollowThrough} from './fix-follow-through.js';
@@ -11,8 +14,9 @@ import {heldRenames} from './fix-renames.js';
 import type {Rename} from './fix-renames.js';
 import type {FixSession} from './fix-session.js';
 import {readJson} from './fix-session.js';
+import {changedByBranch} from './fix-siblings.js';
 import {isFixableMinor} from './minor-rubric.js';
-import {hasPath, hasWord, namesFile} from './names-file.js';
+import {hasPath, hasWord, loadsFile, namesFile} from './names-file.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
@@ -27,6 +31,20 @@ const anchorsOf = (
 ): readonly string[] =>
   finding.file === '' ? fileless : [finding.trackedFile ?? finding.file];
 
+// Whether `text` cites `file` by line through a shorter spelling, a bare
+// basename or the path's last folders (`fix-siblings.ts:188`), that no other
+// tracked file shares. Only a spelling `file` ends with is resolved, so most
+// citations cost no git call.
+const citesByLine = (
+  context: FlowContext,
+  text: string,
+  file: string
+): boolean =>
+  citedFileLines(text).some(
+    ({file: cited}) =>
+      file.endsWith(`/${cited}`) && resolveBasename(context, cited) === file
+  );
+
 // A finding may cite a file by its absolute path under either checkout; the
 // worktree root goes first, since it sits inside the main one.
 const isNamedBy = (
@@ -35,14 +53,47 @@ const isNamedBy = (
   file: string
 ): boolean =>
   [finding.summary, finding.failureScenario, finding.direction ?? ''].some(
-    (text) =>
-      hasPath(
-        text
-          .replaceAll(`${context.root}/`, '')
-          .replaceAll(`${context.mainRoot}/`, ''),
-        file
-      )
+    (text) => {
+      const relative = text
+        .replaceAll(`${context.root}/`, '')
+        .replaceAll(`${context.mainRoot}/`, '');
+
+      return hasPath(relative, file) || citesByLine(context, relative, file);
+    }
   );
+
+// Read on first need and once per fix: the files the pull request changes,
+// and a finding file's text at HEAD.
+type PullRequestReads = {
+  changed: () => ReadonlySet<string>;
+  headText: (file: string) => string | undefined;
+};
+
+const pullRequestReads = (context: FlowContext): PullRequestReads => {
+  let changed: ReadonlySet<string> | undefined;
+  const texts = new Map<string, string | undefined>();
+
+  return {
+    changed: () => {
+      changed ??= changedByBranch(context);
+
+      // Taking a failed listing for an empty one would park the fix and ask a
+      // person to accept a git failure.
+      if (changed === undefined) {
+        const reason = 'git could not list what the pull request changed';
+
+        throw new FixAbandoned(`fix budget: ${reason}`, reason);
+      }
+
+      return changed;
+    },
+    headText: (file) => {
+      if (!texts.has(file)) texts.set(file, readHead(context, file));
+
+      return texts.get(file);
+    },
+  };
+};
 
 /** Whether `file` is inside `finding`'s budget, with the renames its entry made. */
 const isInBudget = (
@@ -52,11 +103,13 @@ const isInBudget = (
     anchors,
     file,
     listed,
+    pullRequest,
     renames,
   }: {
     anchors: readonly string[];
     file: string;
     listed: ReadonlyMap<string, readonly string[]>;
+    pullRequest: PullRequestReads;
     renames: readonly Rename[];
   }
 ): boolean => {
@@ -67,6 +120,16 @@ const isInBudget = (
   if (anchors.includes(file)) return true;
 
   if (file === MANIFEST) return false;
+
+  if (pullRequest.changed().has(file)) return true;
+
+  const own = finding.trackedFile ?? finding.file;
+
+  if (own !== '') {
+    const ownText = pullRequest.headText(own);
+
+    if (ownText !== undefined && loadsFile(ownText, own, file)) return true;
+  }
 
   const before = readHead(context, file);
 
@@ -155,6 +218,7 @@ export const attribute = (
   const {context, listedFiles: listed = new Map<string, string[]>()} = session;
   const budgeted = targets.filter((finding) => session.budgeted.has(finding));
   const entries = readEntries(session);
+  const pullRequest = pullRequestReads(context);
   const renamesOf = new Map(
     budgeted.map((finding) => [
       finding,
@@ -196,6 +260,7 @@ export const attribute = (
           anchors: anchorsOf(finding, fileless),
           file,
           listed,
+          pullRequest,
           renames: renamesOf.get(finding) ?? [],
         })
       )

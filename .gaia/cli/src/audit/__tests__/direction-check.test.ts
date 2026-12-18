@@ -4,6 +4,7 @@ import type {ProcessResult} from '../../util/run-process.js';
 import {applyChallengerReply} from '../challenge.js';
 import {VERDICT_TEXT_LIMIT} from '../citation.js';
 import {checkDirection} from '../direction-check.js';
+import {runFix} from '../fix.js';
 import {settleConflicts} from '../judge.js';
 import type {judgeConflict, JudgeRuling} from '../judge.js';
 import type {CallSpec} from '../model.js';
@@ -11,7 +12,17 @@ import {fixAndHold} from '../run-repair.js';
 import type {Finding, FlowContext} from '../state.js';
 import {withPrompts} from './challenge-fixtures.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
-import {AUDIT, finding, flowContext} from './fix-world.js';
+import {
+  AUDIT,
+  finding,
+  fixer,
+  flowContext,
+  newWorld,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
+
+type RunFixOptions = NonNullable<Parameters<typeof runFix>[3]>;
 
 const directed = (overrides: Partial<Finding> = {}): Finding =>
   finding({
@@ -234,12 +245,16 @@ describe('a fix of a redirected finding', () => {
 
           return undefined;
         },
-        runFix: async () => ({
-          after: 'h',
-          before: 'h',
-          heldOut: [],
-          isCommitted: false,
-        }),
+        runFix: async (
+          _context: FlowContext,
+          _label: string,
+          findings: readonly Finding[],
+          {beforeFixer}: RunFixOptions = {}
+        ) => {
+          await beforeFixer?.(findings);
+
+          return {after: 'h', before: 'h', heldOut: [], isCommitted: false};
+        },
       },
     };
 
@@ -271,7 +286,9 @@ describe('a fix of a redirected finding', () => {
           steps: {
             checkDirection: async (_context, {direction}) =>
               `cannot land: ${direction}`,
-            runFix: async () => {
+            runFix: async (_context, _label, findings, {beforeFixer} = {}) => {
+              await beforeFixer?.(findings);
+
               throw new Error('the fixer must not run');
             },
           },
@@ -280,5 +297,47 @@ describe('a fix of a redirected finding', () => {
         [conflict]
       )
     ).rejects.toThrow('cannot land: keep the question');
+  });
+
+  test('only a finding a fixer will get has its direction checked, and before that fixer runs', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const order: string[] = [];
+    const fixing = fixer(world, effects, {changes: ['src/a.ts']});
+    const {call} = scriptedCalls([
+      (spec) => {
+        order.push('fixer');
+
+        return fixing(spec);
+      },
+    ]);
+    const context = flowContext(effects, call);
+    const target = directed();
+    const skipped = [
+      directed({file: 'PR body', id: 'review#2'}),
+      directed({file: '/elsewhere/a.ts', id: 'review#3'}),
+    ];
+
+    await fixAndHold(
+      {
+        context,
+        heldOut: [],
+        steps: {
+          checkDirection: async (_context, {id}) => {
+            order.push(id);
+
+            return undefined;
+          },
+          runFix,
+        },
+      },
+      'review',
+      [target, ...skipped]
+    );
+
+    expect(order).toEqual(['review#1', 'fixer']);
+    expect(
+      skipped.map(({isDirectionUnchecked}) => isDirectionUnchecked)
+    ).toEqual([true, true]);
   });
 });

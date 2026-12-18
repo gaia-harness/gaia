@@ -1747,12 +1747,51 @@ describe('excludeUntracked', () => {
     excludeUntracked(context);
 
     expect(effects.files.get('/tree/.git/info/exclude')).toBe(
-      '/mine.log\n# gaia audit exclusions start audit\n/uploads/a.png\n# gaia audit exclusions end audit\n'
+      '/mine.log\n# gaia audit exclusions start audit (after an added newline)\n/uploads/a.png\n# gaia audit exclusions end audit\n'
     );
 
     releaseExcluded(context);
 
-    expect(effects.files.get('/tree/.git/info/exclude')).toBe('/mine.log\n');
+    expect(effects.files.get('/tree/.git/info/exclude')).toBe('/mine.log');
+  });
+
+  test.each<[string, string, string]>([
+    ['a last line with no newline', '/mine.log', '/mine.log'],
+    ['a final newline', '/mine.log\n', '/mine.log\n'],
+    ['nothing', '', ''],
+  ])(
+    'taking a block back restores a file ending in %s byte for byte',
+    (_name, before, after) => {
+      const exclude = '/tree/.git/info/exclude';
+      const effects = worldEffects(newWorld({untracked: ['uploads/a.png']}));
+      const context = flowContext(effects, scriptedCalls([]).call);
+
+      effects.files.set(exclude, before);
+      excludeUntracked(context)();
+
+      expect(effects.files.get(exclude)).toBe(after);
+    }
+  );
+
+  test('a block another audit appended after keeps its line break when this one is taken back or released', () => {
+    const exclude = '/tree/.git/info/exclude';
+    const other = '# another audit\n/notes.md\n';
+
+    for (const restore of ['take back', 'release'] as const) {
+      const effects = worldEffects(newWorld({untracked: ['uploads/a.png']}));
+      const context = flowContext(effects, scriptedCalls([]).call);
+
+      effects.files.set(exclude, '/mine.log');
+
+      const takeBack = excludeUntracked(context);
+
+      effects.appendFile(exclude, other);
+
+      if (restore === 'take back') takeBack();
+      else releaseExcluded(context);
+
+      expect(effects.files.get(exclude)).toBe(`/mine.log\n${other}`);
+    }
   });
 });
 

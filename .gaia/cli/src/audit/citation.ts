@@ -31,12 +31,13 @@ const CITATION_READ_TIMEOUT_SECONDS = 30;
 // not run them per token.
 const MAX_CITATIONS_CHECKED = 3;
 
-// The one tracked file a bare basename stands for, or undefined when none has
-// it or two or more do. The glob pathspec keeps the listing to the matches,
-// where a whole-tree listing could pass the spawn's output limit in a large
-// repository; the `ls-tree HEAD` check after it still requires the file at
-// HEAD.
-const resolveBasename = (
+/**
+ * The one tracked file a bare basename, or a path's trailing segments, stands
+ * for; undefined when none has it, two or more do, or git cannot list them.
+ * The glob pathspec keeps the listing to the matches, where a whole-tree
+ * listing could pass the spawn's output limit in a large repository.
+ */
+export const resolveBasename = (
   context: FlowContext,
   name: string
 ): string | undefined => {

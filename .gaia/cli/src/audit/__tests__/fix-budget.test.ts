@@ -246,9 +246,7 @@ describe('the fix budget', () => {
 
       expect(stop).toBeInstanceOf(AuditStop);
       expect((stop as AuditStop).message).toMatch(
-        new RegExp(
-          `a fix went past its scope budget: .+ changed ${other}, outside its file, tests and direct callers`
-        )
+        new RegExp(`a fix went past its scope budget: .+ changed ${other}$`)
       );
       expect(target.outcome).toBe('scope-exceeded');
       expect(commits(world)).toHaveLength(0);
@@ -337,7 +335,7 @@ describe('the fix budget', () => {
       const {run, world} = await rebuilt(changes, options);
       const stop = await park(run);
 
-      expect(stop.message).toContain(`changed ${bundle}, outside its file`);
+      expect(stop.message).toMatch(new RegExp(`changed ${bundle}$`));
       expect(commits(world)).toHaveLength(0);
     });
   });

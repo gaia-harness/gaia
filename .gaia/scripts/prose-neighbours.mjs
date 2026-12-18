@@ -25,7 +25,8 @@
 //
 // A neighbour is a line of a tracked Markdown or text file, the comment part
 // of a code line (after `#`, `//`, `/*`, `*` or `<!--`), or a line of help
-// text, matched as a whole word (`git grep -w`; macOS `git grep -E` has no
+// text, matched as a whole word (a `git grep -P` alternation bounded by
+// lookarounds, or `-w` where git has no PCRE; macOS `git grep -E` has no
 // `\b`). Lines the range adds are not neighbours, and of CHANGELOG.md only the
 // `## [Unreleased]` section is searched. `helpLinesOf` in
 // cleanse/cross-file-blocks.mjs says which lines are help text.
@@ -38,11 +39,11 @@
 // file read failed (one `prose-neighbours: <reason>` line on stderr, nothing on
 // stdout).
 
-import {spawn, spawnSync} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {helpLinesOf, literalsOf} from './cleanse/cross-file-blocks.mjs';
+import {grepLiterals, millisecondsUntil} from './prose-neighbours-grep.mjs';
 
 // git's well-known empty tree: as the attribute source it holds no
 // `.gitattributes`.
@@ -53,25 +54,12 @@ const DEFAULT_MAX_LINES = 300;
 const DEFAULT_TIMEOUT_SECONDS = 100;
 // Past about 2147483 seconds Node's timer overflows and fires at once.
 const MAXIMUM_TIMEOUT_SECONDS = 3600;
-// A failing git can write without end; its first lines name the failure.
-const MAXIMUM_STDERR_LENGTH = 64 * 1024;
 // Shorter tokens are mostly ordinary words and short identifiers.
 const MINIMUM_LITERAL_LENGTH = 4;
 // A change log's released sections are history; its Unreleased one describes
 // current behavior, so only that section is searched.
 const CHANGELOG_FILE = 'CHANGELOG.md';
 const UNRELEASED_HEADING = /^## \[Unreleased\]/i;
-// History ledgers and generated files, never prose a change makes stale.
-const EXCLUDED_PATHSPECS = [
-  ':!wiki/meta/**',
-  // Both CLI bundles; the glob avoids naming the maintainer one, which no
-  // adopter tree has.
-  ':(exclude,glob).gaia/cli/gaia*',
-  ':!**/*.snap',
-  ':!**/*.json',
-  ':!**/*.jsonl',
-  ':!pnpm-lock.yaml',
-];
 const PROSE_FILE = /\.(md|mdx|txt)$/;
 const TOKEN_PATTERNS = [
   // Repo paths with an extension.
@@ -132,8 +120,6 @@ const parseArguments = (argv) => {
   return options;
 };
 
-// A zero timeout means none to Node, so a passed deadline still gets 1 ms.
-const millisecondsUntil = (deadline) => Math.max(1, deadline - Date.now());
 
 const git = (root, args, deadline) => {
   // Unquoted, so a non-ASCII path reads as the file it names.
@@ -260,51 +246,6 @@ const matcherFor = (literals) => {
   };
 };
 
-/**
- * Hands each line of `git`'s output to `onLine` as it arrives: the matches of a
- * common literal run past any buffer. `onLine` returns false to stop and kill
- * git, as `deadline` does. Resolves with the exit status, null when
- * killed, and the start of stderr.
- */
-const gitLines = (root, args, deadline, onLine) =>
-  new Promise((resolve) => {
-    const child = spawn('git', ['-C', root, '-c', 'core.quotePath=false', ...args], {
-      timeout: millisecondsUntil(deadline),
-    });
-    // A line's chunks are joined once, at its end: re-copying the partial line
-    // on every chunk is quadratic in its length.
-    let pending = [];
-    let stderr = '';
-    let isStopped = false;
-    const hand = (line) => {
-      if (isStopped || onLine(line) !== false) return;
-      isStopped = true;
-      child.kill();
-    };
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => {
-      let from = 0;
-      for (let end = chunk.indexOf('\n'); end !== -1; end = chunk.indexOf('\n', from)) {
-        pending.push(chunk.slice(from, end));
-        hand(pending.join(''));
-        pending = [];
-        from = end + 1;
-      }
-      if (from < chunk.length) pending.push(chunk.slice(from));
-    });
-    child.stderr.on('data', (chunk) => {
-      stderr = (stderr + chunk).slice(0, MAXIMUM_STDERR_LENGTH);
-    });
-    child.on('error', (error) => resolve({status: null, stderr: error.message}));
-    child.on('close', (status, signal) => {
-      if (pending.length > 0) hand(pending.join(''));
-      resolve({
-        status,
-        stderr: signal === null ? stderr : `killed by ${signal}; ${stderr}`,
-      });
-    });
-  });
 
 /** The part of a matched line that is prose: all of it in a prose file, else its comment. */
 const proseOf = (file, text) => {
@@ -391,25 +332,7 @@ const main = async () => {
     candidates.push({file, line: Number(lineNumber), literals: named, text: text.trim()});
   };
 
-  const folder = mkdtempSync(path.join(tmpdir(), 'prose-neighbours-'));
-  const patternFile = path.join(folder, 'patterns');
-  let grep;
-  try {
-    writeFileSync(patternFile, `${[...literals].join('\n')}\n`);
-    grep = await gitLines(
-      options.root,
-      [
-        // -z, so a path git would C-quote arrives as the file it names.
-        // --no-column: `grep.column` would add a field to each row.
-        'grep', '-z', '-n', '--no-column', '-I', '-F', '-w', '--no-color', '-f', patternFile,
-        '--', '.', ...EXCLUDED_PATHSPECS,
-      ],
-      deadline,
-      readRow
-    );
-  } finally {
-    rmSync(folder, {force: true, recursive: true});
-  }
+  const grep = await grepLiterals(options.root, literals, deadline, readRow);
   if (readFailure !== undefined) fail(3, readFailure);
   // Exit 1 is no match.
   if (grep.status !== 0 && grep.status !== 1) fail(3, `git grep failed: ${grep.stderr.trim()}`);

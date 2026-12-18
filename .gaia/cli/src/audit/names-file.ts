@@ -174,6 +174,25 @@ const runsModule = (text: string, target: string): boolean =>
   ).test(text.replaceAll(VARIABLE_ROOT, ''));
 
 /**
+ * Whether `text`, the content of `importer`, loads `target`: an import that
+ * resolves to the module, or the audit prompt it reads, which the driver names
+ * by its stem without the extension.
+ */
+export const loadsFile = (
+  text: string,
+  importer: string,
+  target: string
+): boolean => {
+  if (target.startsWith('.gaia/audit/prompts/')) {
+    const stem = path.posix.basename(target, path.posix.extname(target));
+
+    return [...text.matchAll(QUOTED)].some((match) => match[1] === stem);
+  }
+
+  return importedModules(text, importer, [target]).length > 0;
+};
+
+/**
  * Whether `text`, the content of `importer`, names the file `target`. A module
  * is named only by its path or an import that resolves to it, never by its
  * basename, which unrelated files share. Markdown calls a module only by
@@ -192,26 +211,12 @@ export const namesFile = (
 
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ''), target)) return true;
 
+  if (loadsFile(text, importer, target)) return true;
+
   const base = path.posix.basename(target);
-  const extension = path.posix.extname(base);
-  const stem = base.slice(0, base.length - extension.length);
   const isModule = isModulePath(target);
-  const isShared = SHARED_STEMS.includes(stem);
-  const quoted = [...text.matchAll(QUOTED)].map((match) => match[1] ?? '');
 
-  if (
-    isModule &&
-    quoted.some((specifier) => resolvesTo(specifier, importer, target))
-  ) {
-    return true;
-  }
-
-  // A prompt is named as the driver reads it, without its extension.
-  if (target.startsWith('.gaia/audit/prompts/') && quoted.includes(stem)) {
-    return true;
-  }
-
-  if (isShared) {
+  if (isSharedName(target)) {
     const parent = path.posix.basename(path.posix.dirname(target));
 
     return !isModule && hasWord(text, `${parent}/${base}`);

@@ -59,6 +59,9 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
+- The audit fixer's scope budget now covers the scope the coding guidelines give a change: every file the pull request already changes, the modules and audit prompts a finding's file loads, and a file the finding cites as `file:line` by a name no other tracked file shares. A fix inside that scope no longer abandons or parks the audit as past its budget; a sibling in code the pull request did not change is still recorded, not fixed.
+- The fixer's list of prose naming what it changes is found by one PCRE pattern instead of a fixed-string search per literal, so a large pull request's list arrives in seconds instead of passing its deadline; a git without PCRE uses the old search.
+
 - **The lint package moves to `@gaia-harness/lint` 3.3, with a file size limit:** its `guardrails` preset now sets `max-lines`, which fails any `.ts` or `.js` file over 300 lines of code and any `.tsx` or `.jsx` file over 400, skipping blank lines and comments; tests and test support, stories, Storybook and Playwright folders, language files, root config files, type declarations and vendored shadcn files are exempt. **Action required:** after `/update-gaia`, run `pnpm lint` and split each file it reports over the limit (#4296)
 - **Sessions check their own work the way the audit will:** before the first audit, a session reviews its branch against the audit's checklists and the stated requirements, and before a later audit run it reviews only its own new commits. The coding guidelines now have a session handle each shape an input's supplier can produce and carry a change to the callers, docs, tests and copies of the same idiom it makes wrong; the line ruling out error handling for a state judged impossible is gone, and so is the unused-imports line, which lint enforces. The aim is fewer audit findings a session could have caught itself, and fewer reruns (#4304, #4308).
 - **A finding on code your branch wrote is never waived:** it is fixed on the branch, parked when the fix is too large, or, for a Minor only, deferred under one named reason and tracked as a deferred finding tagged with that reason. The worthiness step defers a verdict on the branch's own test the same way. The rubric is in `wiki/concepts/Audit Disposition and Debt Fix.md` (#4234, #4252).
@@ -137,6 +140,9 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **The wiki change log is gone:** GAIA no longer writes `wiki/log.md`. Its one shared insertion point made every pair of branches that each added a line conflict on merge, and nothing acted on the entries, since git history already records each change. Wiki promotion, `/gaia-wiki`, `/gaia-cleanse` promotions and `/gaia-init` stop writing it, and `gaia wiki log-prepend` is removed. `/update-gaia` moves your existing `wiki/log.md` to `wiki/meta/log.md` unchanged, where the wiki checks skip it. Nothing is deleted, and `[[log]]` links still resolve.
 
 ### Fixed
+
+- An audit no longer pays for, or parks on, a judge's redirect check for a finding no fixer will get, and its restore of `.git/info/exclude` puts back a file that lacked a final newline byte for byte.
+- An `audit-accept` of a finding that names no file now says a review raising it again in other words can park on it again, instead of promising the rerun stops parking on it.
 
 - **The audit checks a judge's repair direction before a fixer follows it:** a direction that breaks a requirement, or needs an edit the fixer may not make, now parks the run with that reason before a fix is paid for (#4302).
 - **`/gaia-residue` no longer reports nothing open after an interrupted sweep:** it starts the list over when open entries remain behind its saved position (#4315).

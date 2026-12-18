@@ -150,6 +150,102 @@ renamed_repo() {
   commit rename
 }
 
+# pcre_shim <refusal>: puts a `git` first on PATH that logs each grep's mode
+# and pattern count to $BATS_TEST_TMPDIR/grep.log, and answers a `-P` grep by
+# sourcing <refusal> first, with $patterns the pattern file's line count: the
+# refusal exits to refuse, else the real git runs.
+pcre_shim() {
+  local real_git
+  real_git="$(command -v git)"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '%s\n' "$1" >"$BATS_TEST_TMPDIR/refusal.sh"
+  cat >"$BATS_TEST_TMPDIR/bin/git" <<SHIM
+#!/usr/bin/env bash
+case " \$* " in
+  *" grep "*)
+    mode=F
+    patterns=0
+    previous=""
+    for argument in "\$@"; do
+      [ "\$argument" != -P ] || mode=P
+      [ "\$previous" != -f ] || patterns="\$(wc -l <"\$argument" | tr -d ' ')"
+      previous="\$argument"
+    done
+    printf '%s %s\n' "\$mode" "\$patterns" >>"$BATS_TEST_TMPDIR/grep.log"
+    [ "\$mode" != P ] || . "$BATS_TEST_TMPDIR/refusal.sh"
+    ;;
+esac
+exec "$real_git" "\$@"
+SHIM
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+}
+
+# A rename with a wiki line naming the old name, for the shim tests.
+named_rename_repo() {
+  write_file src/a.ts 'export const readTimeoutSeconds = 4096;'
+  write_file wiki/Limits.md '# Limits' '' 'The `readTimeoutSeconds` bound.'
+  commit base
+  write_file src/a.ts 'export const readDeadlineSeconds = 4096;'
+  commit rename
+}
+
+@test "a git built without PCRE falls back to the fixed-string search with the same list" {
+  named_rename_repo
+  pcre_shim "echo 'fatal: cannot use Perl-compatible regexes when not compiled with USE_LIBPCRE' >&2; exit 128"
+
+  neighbours
+  listed wiki/Limits.md 3
+  # One refused PCRE try, then the fixed strings.
+  [ "$(cut -d' ' -f1 "$BATS_TEST_TMPDIR/grep.log" | tr -d '\n')" = PF ]
+}
+
+@test "a pattern git refuses as too large is split in two and searched again" {
+  named_rename_repo
+  pcre_shim '[ "$patterns" -gt 1 ] || { echo "fatal: pattern too large" >&2; exit 128; }'
+
+  neighbours
+  listed wiki/Limits.md 3
+  [ "$(tr '\n' , <"$BATS_TEST_TMPDIR/grep.log")" = 'P 1,P 2,' ]
+}
+
+@test "a pattern git refuses at every split falls back to the fixed-string search" {
+  named_rename_repo
+  pcre_shim 'echo "fatal: pattern too large" >&2; exit 128'
+
+  neighbours
+  listed wiki/Limits.md 3
+  [ "$(tail -n 1 "$BATS_TEST_TMPDIR/grep.log" | cut -d' ' -f1)" = F ]
+}
+
+@test "a non-ASCII letter bounds a literal as a word, an ASCII one does not" {
+  write_file src/a.ts 'export const readTimeoutSeconds = 1;'
+  write_file wiki/Words.md 'éreadTimeoutSecondsé is bounded.' 'xreadTimeoutSeconds is not.' 'readTimeoutSeconds_2 is not.'
+  commit base
+  write_file src/a.ts 'export const readDeadlineSeconds = 1;'
+  commit rename
+
+  neighbours
+  listed wiki/Words.md 1
+  listed wiki/Words.md 2 && return 1
+  listed wiki/Words.md 3 && return 1
+  true
+}
+
+@test "a literal holding regex syntax compiles in one PCRE search" {
+  write_file wiki/Rule.md 'Match `limit(a|b)+[0-9]$` first.'
+  write_file wiki/Paths.md 'See `limit(a|b)+[0-9]$` too.'
+  commit base
+  write_file wiki/Rule.md 'Match `bound` first.'
+  commit rename
+  pcre_shim ':'
+
+  neighbours
+  listed wiki/Paths.md 1
+  # An unescaped literal would be refused, split and searched again.
+  [ "$(tr '\n' , <"$BATS_TEST_TMPDIR/grep.log")" = 'P 1,' ]
+}
+
 @test "a common literal matching more text than a buffer holds still lists the rare neighbour" {
   renamed_repo
   # 270 MB of matching rows, past the 256 MB one buffered git call may hold,

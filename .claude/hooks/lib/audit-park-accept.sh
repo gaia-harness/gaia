@@ -18,7 +18,7 @@ gaia_record_park_accept() {
   local accept_pr accept_number accept_reason record_directory stopping_file accept_head
   local accept_finding accept_verdict accept_file accepted_before accepted_after accept_temporary recorded_message
   local accept_branch
-  local accept_is_conflict_park
+  local accept_is_conflict_park accept_is_fileless
   [ "${BASH_SOURCE[1]-}" -ef "${BASH_SOURCE[0]%/*}/../audit-loop-grant.sh" ] || return 1
   read -r _ accept_pr accept_number accept_reason <<<"$parsed"
   case "$accept_reason" in
@@ -85,6 +85,12 @@ gaia_record_park_accept() {
   # A conflict park listed only its conflicts, so its rerun runs the whole audit.
   if [ "$accept_is_conflict_park" = true ]; then
     recorded_message="Recorded: audit-accept $accept_pr $accept_number for commit ${accept_head:0:7}. Run the audit again once every conflict the park listed is accepted: it then runs the whole audit, settles those conflicts, and still fixes or parks on any other finding."
+  fi
+  # A finding that names no file is settled only by its own id, which a review
+  # raising it again in other words does not keep.
+  accept_is_fileless="$(jq -r '.file == ""' <<<"$accept_finding" 2>/dev/null)" || accept_is_fileless=false
+  if [ "$accept_is_fileless" = true ]; then
+    recorded_message="$recorded_message This finding names no file, so a review that raises it again in other words can park on it again; to end that, fix it or give the reason in the pull request description."
   fi
   _gl_say "$recorded_message" "$recorded_message Claude: the human typed this line. Do not edit the accept or the stopping file."
   return 0

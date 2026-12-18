@@ -206,6 +206,17 @@ const answerRead = (
 ): ProcessResult | undefined => {
   if (joined.startsWith('show HEAD:')) return answerShow(world, joined);
 
+  // The tracked files a basename or trailing path stands for.
+  if (joined.includes(' ls-files -z --with-tree=HEAD -- ')) {
+    const name = (args.at(-1) ?? '').replace(':(glob)**/', '');
+
+    return ok(
+      Object.keys(world.headFiles ?? {})
+        .filter((file) => file === name || file.endsWith(`/${name}`))
+        .join('\0')
+    );
+  }
+
   return joined.startsWith('check-attr ') ?
       answerAttributes(world, args)
     : undefined;
