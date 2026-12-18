@@ -39764,16 +39764,22 @@ var renderLeftovers = (entries, { labelOf, links } = {}) => {
 };
 
 // src/audit/comment-labels.ts
+var seenAs = (file2) => comparableFile(file2) || "-";
 var narrowPlan = (summary) => summary.tier === void 0 || summary.tier.tier === "full" ? void 0 : summary.tier;
 var findingLabel = (summary, finding) => {
   const plan = narrowPlan(summary);
   if (plan === void 0) return void 0;
   if (finding.id !== "" && plan.priorFindings.some(({ id }) => id === finding.id))
     return "Carried";
-  const isFileSeen = [
-    ...plan.priorFindings.map(({ file: file2 }) => file2 || "-"),
-    ...(plan.leftovers ?? []).map(({ path: path185 }) => path185)
-  ].includes(finding.file || "-");
+  const seen = new Set(
+    [
+      ...plan.priorFindings.map(({ file: file2 }) => file2),
+      ...(plan.leftovers ?? []).map(({ path: path185 }) => path185)
+    ].map(seenAs)
+  );
+  const isFileSeen = [finding.file, finding.trackedFile ?? finding.file].some(
+    (file2) => seen.has(seenAs(file2))
+  );
   return isFileSeen ? void 0 : "New";
 };
 var leftoverLabel = (summary, entry) => {
@@ -39783,7 +39789,7 @@ var leftoverLabel = (summary, entry) => {
     (prior) => prior.class === entry.class && prior.path === entry.path && prior.line === entry.line && prior.summary === entry.summary
   );
   const isPriorFinding = plan.priorFindings.some(
-    (prior) => (prior.file || "-") === entry.path && (prior.line ?? 0) === entry.line && prior.summary === entry.summary
+    (prior) => seenAs(prior.file) === seenAs(entry.path) && (prior.line ?? 0) === entry.line && prior.summary === entry.summary
   );
   const isStartingRow = (summary.seededTestRows ?? []).some(
     (prior) => prior.path === entry.path && prior.test?.fullName === entry.test?.fullName && prior.test?.signal === entry.test?.signal
@@ -40397,6 +40403,7 @@ var reasonBesideRows = (summary) => {
   }
   return isReasonShown === true || isHeadMoved === true || directed.length > 0 ? [reasonSentence(summary)] : [];
 };
+var sessionSentence = ({ isHeadMoved }) => isHeadMoved === true ? "The session that ran the audit offers to run it again." : "The session that ran the audit asks what to do next.";
 var openingSentence = (summary, counts) => {
   if (summary.verdict === "interrupted") {
     return [
@@ -40422,7 +40429,7 @@ var openingSentence = (summary, counts) => {
     blockingSentence(blocking),
     fixed === 0 ? `The audit could not fix ${blocking.length === 1 ? "it" : "them"}.` : `The audit fixed ${plural2(fixed, "problem")} and could not fix ${could}.`,
     ...reasonBesideRows(summary),
-    ...isAttended ? ["The session that ran the audit asks what to do next."] : []
+    ...isAttended ? [sessionSentence(summary)] : []
   ].join(" ");
 };
 var isOne = (list) => list.length === 1;

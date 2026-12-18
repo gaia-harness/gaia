@@ -5,7 +5,12 @@
 import type {RowLabel} from '../residue/left-row.js';
 import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {AuditSummary} from './comment.js';
+import {comparableFile} from './run-security.js';
 import type {Finding} from './state.js';
+
+// A finding stores no file as `''`, a leftover as `-`; one file can be cited
+// under several spellings.
+const seenAs = (file: string): string => comparableFile(file) || '-';
 
 const narrowPlan = (summary: AuditSummary) =>
   summary.tier === undefined || summary.tier.tier === 'full' ?
@@ -19,7 +24,7 @@ const narrowPlan = (summary: AuditSummary) =>
  */
 export const findingLabel = (
   summary: AuditSummary,
-  finding: Pick<Finding, 'file' | 'id'>
+  finding: Pick<Finding, 'file' | 'id' | 'trackedFile'>
 ): RowLabel | undefined => {
   const plan = narrowPlan(summary);
 
@@ -27,11 +32,15 @@ export const findingLabel = (
   if (finding.id !== '' && plan.priorFindings.some(({id}) => id === finding.id))
     return 'Carried';
 
-  // A finding stores no file as `''`, a leftover as `-`.
-  const isFileSeen = [
-    ...plan.priorFindings.map(({file}) => file || '-'),
-    ...(plan.leftovers ?? []).map(({path}) => path),
-  ].includes(finding.file || '-');
+  const seen = new Set(
+    [
+      ...plan.priorFindings.map(({file}) => file),
+      ...(plan.leftovers ?? []).map(({path}) => path),
+    ].map(seenAs)
+  );
+  const isFileSeen = [finding.file, finding.trackedFile ?? finding.file].some(
+    (file) => seen.has(seenAs(file))
+  );
 
   return isFileSeen ? undefined : 'New';
 };
@@ -62,7 +71,7 @@ export const leftoverLabel = (
   // raising them again, so a row the record's own finding names is carried.
   const isPriorFinding = plan.priorFindings.some(
     (prior) =>
-      (prior.file || '-') === entry.path &&
+      seenAs(prior.file) === seenAs(entry.path) &&
       (prior.line ?? 0) === entry.line &&
       prior.summary === entry.summary
   );

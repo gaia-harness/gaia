@@ -176,7 +176,7 @@ describe('a park on findings', () => {
 
   test('gives the reason when the pull request head moved, so nothing can be accepted', () => {
     expect(opening(commentAt('c'.repeat(40)))).toBe(
-      `${COULD_NOT_FIX} A confirmed Major was left open: B1; the PR head ccccccccc is not the audited head, so no stopping finding is listed to accept: run the audit again once the PR head is the audited head. ${ASKS}`
+      `${COULD_NOT_FIX} A confirmed Major was left open: B1; the PR head ccccccccc is not the audited head, so no stopping finding is listed to accept: run the audit again once the PR head is the audited head. ${RERUN_OFFER}`
     );
   });
 
@@ -365,6 +365,44 @@ describe('a prose-only rerun that parks', () => {
 
     expect(text('src/a.ts')).toContain('<br>New');
     expect(text('-')).not.toContain('<br>New');
+  });
+
+  test('compares cited files, not their spelling, before labelling a row', () => {
+    const raised = finding({file: 'src/a.ts', id: 'F9'});
+    const text = renderComment(
+      parked({
+        findings: [{...raised, outcome: 'open'}],
+        leftovers: [
+          {
+            class: 'audit-recorded',
+            line: 4,
+            path: 'src/a.ts',
+            summary: 'Old.',
+          },
+        ],
+        stoppingFindings: [raised],
+        tier: {
+          ancestor: 'c'.repeat(40),
+          isSpecialistSeed: false,
+          paths: [],
+          priorFindings: [
+            {
+              file: './src/a.ts:12',
+              id: 'P1',
+              line: 4,
+              outcome: 'fixed',
+              severity: 'Major',
+              summary: 'Old.',
+            },
+          ],
+          reason: 'prose only',
+          tier: 'prose',
+        },
+      })
+    );
+
+    expect(text).not.toContain('<br>New');
+    expect(text).toContain('<br>Carried');
   });
 
   test('lists what the earlier run left unfixed and does not say nothing blocks', () => {

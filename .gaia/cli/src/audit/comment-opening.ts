@@ -171,6 +171,12 @@ const reasonBesideRows = (summary: AuditSummary): string[] => {
     : [];
 };
 
+// A moved head leaves no finding to accept, so there is nothing to ask.
+const sessionSentence = ({isHeadMoved}: AuditSummary): string =>
+  isHeadMoved === true ?
+    'The session that ran the audit offers to run it again.'
+  : 'The session that ran the audit asks what to do next.';
+
 /**
  * The sentence under the heading. A person in the session that ran a parked
  * audit is told the session asks; an unattended run's comment carries the
@@ -218,9 +224,7 @@ export const openingSentence = (
       `The audit could not fix ${blocking.length === 1 ? 'it' : 'them'}.`
     : `The audit fixed ${plural(fixed, 'problem')} and could not fix ${could}.`,
     ...reasonBesideRows(summary),
-    ...(isAttended ?
-      ['The session that ran the audit asks what to do next.']
-    : []),
+    ...(isAttended ? [sessionSentence(summary)] : []),
   ].join(' ');
 };
 
