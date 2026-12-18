@@ -24,8 +24,9 @@ export const skipQuoted = (
 /**
  * Index just past the double-quoted string whose text starts at `from`, the
  * expansions inside it skipped; end of file when nothing closes it. An
- * expansion that runs to end of file is read as text, so a construct the
- * skippers misread cannot carry past the closing quote.
+ * expansion that runs to end of file is read as text, so a misread one that
+ * never closes does not swallow the rest of the file; a misread one that closes
+ * later in the file still carries past the closing quote.
  */
 const skipDoubleQuoted = (source: string, from: number): number => {
   let index = from;
