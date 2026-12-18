@@ -87,22 +87,22 @@ const parkOnBadDirection = async (
 ): Promise<void> => {
   for (const finding of findings) {
     if (finding.isDirectionUnchecked === true) {
+      const isConflict = finding.isConflictDirection === true;
+
       delete finding.isDirectionUnchecked;
+      delete finding.isConflictDirection;
 
       // eslint-disable-next-line no-await-in-loop -- the first direction that cannot land parks the run, so no later check is paid for
       const bad = await steps.checkDirection(context, finding);
 
       if (bad !== undefined) {
-        // The judge's park on a requirement conflict offers only the
-        // conflicts, so a finding it redirected brings in no security test.
-        throw park(
-          bad.reason,
-          finding.isJudgeRedirected === true ?
-            bad.stopping.flatMap((stopped) =>
-              offeredAlone(context, stopped, new Set())
-            )
-          : bad.stopping
-        );
+        // As the judge's own conflict park: only the conflict is offered, and
+        // accepting it reruns the whole flow.
+        if (isConflict && bad.stopping.length > 0) {
+          context.state.isConflictPark = true;
+        }
+
+        throw park(bad.reason, bad.stopping);
       }
     }
   }

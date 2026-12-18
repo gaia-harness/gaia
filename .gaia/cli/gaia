@@ -33073,6 +33073,7 @@ var badDirection = (context, finding, { answer, barred, requirement_id: requirem
 var redirectFinding = (finding, approach) => {
   finding.direction = approach;
   finding.isDirectionUnchecked = true;
+  delete finding.isConflictDirection;
 };
 var settledConflict = (finding) => finding.isJudgeRedirected === true ? finding.challengerText : void 0;
 var checkDirection = async (context, finding) => {
@@ -36241,6 +36242,7 @@ var applyConflictRuling = (finding, ruling) => {
   }
   if (ruling.decision === "redirect") {
     redirectFinding(finding, ruling.approach);
+    finding.isConflictDirection = true;
     finding.isJudgeRedirected = true;
     return true;
   }
@@ -37602,15 +37604,15 @@ var offeredAlone = (context, finding, offeredByJudge) => standingSecurityTests(c
 var parkOnBadDirection = async ({ context, steps }, findings) => {
   for (const finding of findings) {
     if (finding.isDirectionUnchecked === true) {
+      const isConflict = finding.isConflictDirection === true;
       delete finding.isDirectionUnchecked;
+      delete finding.isConflictDirection;
       const bad = await steps.checkDirection(context, finding);
       if (bad !== void 0) {
-        throw park2(
-          bad.reason,
-          finding.isJudgeRedirected === true ? bad.stopping.flatMap(
-            (stopped) => offeredAlone(context, stopped, /* @__PURE__ */ new Set())
-          ) : bad.stopping
-        );
+        if (isConflict && bad.stopping.length > 0) {
+          context.state.isConflictPark = true;
+        }
+        throw park2(bad.reason, bad.stopping);
       }
     }
   }

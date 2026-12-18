@@ -96,6 +96,7 @@ const badDirection = (
 export const redirectFinding = (finding: Finding, approach: string): void => {
   finding.direction = approach;
   finding.isDirectionUnchecked = true;
+  delete finding.isConflictDirection;
 };
 
 // The two requirements of a conflict the judge redirected by the brief's stated

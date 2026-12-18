@@ -99,6 +99,8 @@ export type Finding = {
   isCarriedChallenged?: boolean;
   /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
   isChallenged?: boolean;
+  /** Its unchecked direction came from a conflict ruling, so a park on it is a conflict park. */
+  isConflictDirection?: boolean;
   /** Its direction needs an enforcement path; held only until its fix returns. */
   isDirectionPastReach?: boolean;
   /** Set with a judge's `direction`, until `checkDirection` has read it. */
@@ -229,8 +231,8 @@ export type AuditState = {
   /** The branch changes what records an accept, so no accept counts for it. */
   isAcceptUnavailable?: boolean;
   /**
-   * A requirement conflict parked the run from a challenge step, so its
-   * stopping list holds only the conflicts.
+   * A requirement conflict parked the run from a challenge step, or on the
+   * direction of its ruling's redirect, so its stopping list holds only that.
    */
   isConflictPark?: boolean;
   /** The requirement distiller failed twice, so the audit judged nothing. */
