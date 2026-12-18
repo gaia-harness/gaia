@@ -1,6 +1,6 @@
 /**
  * The full loop's deferred findings in the summary comment: tracked work, so
- * they sit in their own span, outside the accepted residuals span, where the
+ * they sit in their own span, outside the residuals span, where the
  * residue tally reads their keys as deferred.
  */
 import {

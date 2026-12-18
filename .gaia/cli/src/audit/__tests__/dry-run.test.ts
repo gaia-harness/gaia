@@ -169,6 +169,7 @@ describe('the audit flow, dry run', () => {
         line: 4,
         path: 'src/a.test.ts',
         summary: 'reads a: fix',
+        test: {fullName: 'reads a', signal: 'test'},
       },
       {
         class: 'audit-recorded',

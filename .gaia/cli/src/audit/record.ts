@@ -76,7 +76,25 @@ const recordLeftoverSchema = z.strictObject({
   line: z.number().int(),
   path: z.string(),
   summary: z.string(),
+  /** The test a test-value row is about, so a rerun can check it still stands. */
+  test: z.strictObject({fullName: z.string(), signal: z.string()}).optional(),
 });
+
+/** The leftover class every test-value row carries, before its route. */
+export const WORTHINESS_CLASS_PREFIX = 'worthiness/';
+
+// Less the test-value rows that name no test. Only a record from before rows
+// named theirs holds one, and nothing could prove it stale; the run folder's
+// recorded row stands in for it.
+const recordLeftoversSchema = z
+  .array(recordLeftoverSchema)
+  .transform((leftovers) =>
+    leftovers.filter(
+      (entry) =>
+        !entry.class.startsWith(WORTHINESS_CLASS_PREFIX) ||
+        entry.test !== undefined
+    )
+  );
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
 
@@ -113,7 +131,7 @@ export const auditRecordSchema = z.strictObject({
   findings: z.array(recordFindingSchema).optional(),
   head: sha,
   /** The run's leftovers no finding raised; older records carry none. */
-  leftovers: z.array(recordLeftoverSchema).optional(),
+  leftovers: recordLeftoversSchema.optional(),
   /**
    * On an interrupted run's record, what the park it replaced left standing.
    * That park's accepts may still end it, and their rerun reads this in place
@@ -123,7 +141,7 @@ export const auditRecordSchema = z.strictObject({
   park: z
     .strictObject({
       findings: z.array(recordFindingSchema).optional(),
-      leftovers: z.array(recordLeftoverSchema).optional(),
+      leftovers: recordLeftoversSchema.optional(),
       route: z.literal(recordRoutes),
     })
     .optional(),
@@ -165,11 +183,12 @@ export const recordedLeftovers = (
 ): Pick<AuditRecord, 'leftovers'> => {
   const own = leftovers
     .filter((leftover) => leftover.severity === undefined)
-    .map(({class: leftoverClass, line, path: file, summary}) => ({
+    .map(({class: leftoverClass, line, path: file, summary, test}) => ({
       class: leftoverClass,
       line,
       path: file,
       summary,
+      ...(test === undefined ? {} : {test}),
     }));
 
   return own.length === 0 ? {} : {leftovers: own};

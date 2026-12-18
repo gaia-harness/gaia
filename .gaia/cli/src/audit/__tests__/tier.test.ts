@@ -665,6 +665,7 @@ describe('a narrow tier is planned', () => {
         line: 4,
         path: 'src/b.test.ts',
         summary: 'asserts nothing',
+        test: {fullName: 'renders', signal: 's1'},
       },
     ];
 

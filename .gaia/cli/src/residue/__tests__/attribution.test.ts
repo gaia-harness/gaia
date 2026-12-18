@@ -1,6 +1,11 @@
 import {describe, expect, test} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {attributeBody, CANON_ACCEPT, CANON_WAIVE} from '../attribution.js';
+import {
+  attributeBody,
+  CANON_RESIDUALS,
+  CANON_WAIVE,
+  RESIDUALS_HEADINGS,
+} from '../attribution.js';
 
 // Fixtures are arrays of lines, and every expected line number is computed
 // from the array rather than hand-counted, so reordering a fixture cannot
@@ -24,7 +29,7 @@ const MIXED_LINES = [
   '# Summary',
   `Prose outside any canonical section, carrying ${key('x/prose', 'app/prose.ts', 1)}.`,
   '',
-  CANON_ACCEPT,
+  CANON_RESIDUALS,
   '',
   `Intro prose beneath the canonical heading, carrying ${key('x/intro', 'app/intro.ts', 2)} outside any unit.`,
   '',
@@ -42,7 +47,7 @@ const MIXED_LINES = [
 ];
 
 const FIRST_MATCH_LINES = [
-  CANON_ACCEPT,
+  CANON_RESIDUALS,
   `- First unit ${key('a/first', 'app/first.ts', 1)}`,
   '  more text',
   '  and more',
@@ -51,7 +56,7 @@ const FIRST_MATCH_LINES = [
 ];
 
 const KEYLESS_LINES = [
-  CANON_ACCEPT,
+  CANON_RESIDUALS,
   `- A keyed entry ${key('a/keyed', 'app/keyed.ts', 7)}`,
   '- An entry nobody keyed',
   '  with a continuation line and still no key',
@@ -60,14 +65,14 @@ const KEYLESS_LINES = [
 ];
 
 const INTERRUPTED_LINES = [
-  CANON_ACCEPT,
+  CANON_RESIDUALS,
   '- An entry whose key arrives too late',
   '#### An interrupting heading',
   `Now a key ${key('a/late', 'app/late.ts', 9)}`,
 ];
 
 const MALFORMED_LINES = [
-  CANON_ACCEPT,
+  CANON_RESIDUALS,
   `- Absolute path ${key('m/abs', '/etc/passwd', 5)}`,
   `- Traversal path ${key('m/traverse', 'app/../../etc/passwd', 5)}`,
   `- Traversal after normalization ${key('m/normalized', 'app/./../../x', 5)}`,
@@ -76,7 +81,7 @@ const MALFORMED_LINES = [
 ];
 
 const NO_V1_LINES = [
-  CANON_ACCEPT,
+  CANON_RESIDUALS,
   '- An entry whose key omits the version token <!-- gaia-debt-key: class=n/one path=app/n.ts line=5 -->',
 ];
 
@@ -313,7 +318,7 @@ describe('attributeBody handles malformed keys as the gate does', () => {
         malformed: [],
       },
       lines: [
-        CANON_ACCEPT,
+        CANON_RESIDUALS,
         `- Dotted ${key('a/dot', 'app/./services//foo.ts', 1)}`,
       ],
       title: 'a valid path carrying a dot segment collapses and attributes',
@@ -343,5 +348,22 @@ describe('attributeBody, recorded residual section', () => {
       path: 'app/components/button.test.tsx',
       version: 'v1',
     });
+  });
+});
+
+describe('attributeBody: every spelling of the residuals heading', () => {
+  test.each(RESIDUALS_HEADINGS)('reads an entry under %s', (heading) => {
+    expect(
+      attributeBody(bodyOf([heading, `- One ${key('a/one', 'app/one.ts', 3)}`]))
+        .entries
+    ).toMatchObject([{disposition: 'accept', key: {path: 'app/one.ts'}}]);
+  });
+
+  test('reads no entry under a heading that is no spelling of it', () => {
+    expect(
+      attributeBody(
+        bodyOf(['## Residuals', `- One ${key('a/one', 'app/one.ts', 3)}`])
+      ).entries
+    ).toEqual([]);
   });
 });

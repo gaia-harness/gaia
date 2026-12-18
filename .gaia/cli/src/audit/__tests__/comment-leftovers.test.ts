@@ -2,7 +2,7 @@ import {afterEach, describe, expect, test} from 'vitest';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {attributeBody, CANON_ACCEPT} from '../../residue/attribution.js';
+import {attributeBody} from '../../residue/attribution.js';
 import {fixtureProvider} from '../../residue/corpus.js';
 import {
   extractLeftovers as extractLeftoversFrom,
@@ -27,7 +27,7 @@ const extractLeftovers = (comments: readonly {body?: null | string}[]) =>
 const olderLeftovers = (summaryText: string): string =>
   [
     '<!-- gaia-audit-leftovers:start -->',
-    CANON_ACCEPT,
+    '## Accepted residuals (recorded, not fixed)',
     '',
     `- \`src/c.ts:2\` ${summaryText.split('. ', 1)[0]?.replace(/\.?$/, '.')} Unsettled: which wins. <!-- gaia-debt-key: v1 class=audit-recorded path=src/c.ts line=2 -->`,
     '  <details><summary>Full finding</summary>',
@@ -50,7 +50,26 @@ describe('leftovers round trip', () => {
       rmSync(dir, {force: true, recursive: true});
   });
 
-  test('every leftover in the comment reads back as an accepted residual with its key', () => {
+  test('a comment headed `Left in the code after merge:` still reads back', () => {
+    const comment = [
+      SUMMARY_MARKER,
+      '## GAIA audit: clean ($1.00, 5m00s)',
+      '',
+      'Left in the code after merge:',
+      '',
+      olderLeftovers('The reader drops a row. It matters.'),
+    ].join('\n');
+    const {entries: read, malformed} = attributeBody(
+      residueText('Older body.', [{authorAssociation: 'OWNER', body: comment}])
+    );
+
+    expect(malformed).toEqual([]);
+    expect(read).toMatchObject([
+      {disposition: 'accept', key: {line: 2, path: 'src/c.ts'}},
+    ]);
+  });
+
+  test('every leftover in the comment reads back as a residual with its key', () => {
     const comment = renderComment(
       summary({
         leftovers: entries,

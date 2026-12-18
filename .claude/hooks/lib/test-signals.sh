@@ -49,25 +49,29 @@ test_signals_repo_relative_path() {
   printf '%s\n' "$path"
 }
 
-# Run the Node signal helper for a repo-relative test path and echo its NDJSON
-# output. Propagates the helper's exit code so the caller can apply its own
-# fail-open / fail-closed policy. Exits 0 with no output (and a stderr note) if
-# Node is unavailable, treating that as "cannot recompute signal".
-test_signals_signals() {
-  local relative_path="$1"
+# False, with a stderr note, when signals cannot be computed here at all.
+test_signals_available() {
   local script
-  script=$(test_signals_signal_script)
-
   if ! command -v node >/dev/null 2>&1; then
     echo "test-signals: node not found; cannot compute signals" >&2
-    return 0
+    return 1
   fi
+  script=$(test_signals_signal_script)
   [ -f "$script" ] || {
     echo "test-signals: signal helper missing at $script" >&2
-    return 0
+    return 1
   }
+}
 
-  node "$script" "$relative_path"
+# Run the Node signal helper for a repo-relative test path and echo its NDJSON
+# output. Propagates the helper's exit code so the caller can apply its own
+# fail-open / fail-closed policy. Exits 0 with no output when
+# test_signals_available is false; a caller that must tell that from a file with
+# no tests asks it first.
+test_signals_signals() {
+  local relative_path="$1"
+  test_signals_available || return 0
+  node "$(test_signals_signal_script)" "$relative_path"
 }
 
 # Exit 7 is the extractor refusing a story shape it cannot resolve.

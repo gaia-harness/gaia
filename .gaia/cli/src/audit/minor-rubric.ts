@@ -1,7 +1,7 @@
 /**
  * The rule for a Minor on lines the pull request wrote. Every flow fixes it in
  * the run. One left unfixed is recorded, except in the full loop, which defers
- * it under a named criterion and never leaves it as an accepted residual: the
+ * it under a named criterion and never leaves it untracked: the
  * driver decides the criteria it can read from the run (3, 4, 5); the judge
  * decides 1 and 2.
  */
@@ -247,7 +247,7 @@ export const deferByDriver = (
 
 /**
  * The authored, non-security findings a settle would leave standing as
- * accepted residuals. In the full loop each one is a fault: it should have
+ * residuals. In the full loop each one is a fault: it should have
  * been fixed, deferred or parked.
  */
 const authoredLeftStanding = (
@@ -261,7 +261,7 @@ const authoredLeftStanding = (
       isAuthored(finding)
   );
 
-/** The authored Minors among `findings` a settle would leave standing as accepted residuals. */
+/** The authored Minors among `findings` a settle would leave standing as residuals. */
 export const authoredStandingMinors = (
   findings: readonly Finding[],
   isAuthored: (finding: Finding) => boolean
@@ -282,7 +282,7 @@ const parkOnStanding = (standing: readonly Finding[]): void => {
   );
 };
 
-/** Parks when an authored finding would settle as an accepted residual. */
+/** Parks when an authored finding would be left untracked. */
 export const parkOnAuthoredLeftStanding = (
   findings: readonly Finding[],
   isAuthored: (finding: Finding) => boolean
@@ -290,7 +290,7 @@ export const parkOnAuthoredLeftStanding = (
   parkOnStanding(authoredLeftStanding(findings, isAuthored));
 };
 
-/** Parks when an authored Minor would settle as an accepted residual. */
+/** Parks when an authored Minor would be left untracked. */
 export const parkOnAuthoredStandingMinors = (
   findings: readonly Finding[],
   isAuthored: (finding: Finding) => boolean

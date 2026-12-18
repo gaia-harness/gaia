@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {findVerdict, verdictDetail} from '../challenge-verdict.js';
 import {defuseMarkup} from '../comment-format.js';
+import {NO_RESIDUALS} from '../comment-left.js';
 import {renderComment} from '../comment.js';
 import {finding, summary} from './comment-fixtures.js';
 
@@ -73,7 +74,7 @@ describe('the refuted list', () => {
     );
 
     expect(text).not.toContain('### Refuted');
-    expect(text).toContain('Nothing is left in the code after merge.');
+    expect(text).toContain(NO_RESIDUALS);
   });
 
   test('a disputed finding with no refutation record reads as the requirements', () => {
