@@ -8,6 +8,7 @@ import {authoredLines} from './authored-lines.js';
 import {confirmedFindings, publicName} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
+import {parkOnDiscardedTest} from './discarded-test.js';
 import {thisRunNotes} from './finding-notes.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -61,7 +62,12 @@ const followMinorRedirects = async (
 
   deferByDriver(flow.context, redirected, 'round');
 
-  if (!fix.isCommitted) return;
+  if (!fix.isCommitted) {
+    // No later fix can prove the hole closed.
+    parkOnDiscardedTest(flow.context);
+
+    return;
+  }
 
   const found = await reviewFix(flow, `${REDIRECT_LABEL}-fix-review`, fix);
   const [stands] = confirmedFindings(found);

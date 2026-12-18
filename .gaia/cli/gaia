@@ -33121,6 +33121,7 @@ var checkDirection = async (context, finding) => {
     });
     return void 0;
   }
+  const enforcementPaths = readEnforcementPaths(context);
   const result = await callStep(context, {
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
@@ -33133,7 +33134,7 @@ var checkDirection = async (context, finding) => {
       BRIEF_FILE: context.briefFile,
       DIRECTION: finding.direction ?? "",
       ENFORCEMENT_PATHS: enforcementPromptList(
-        readEnforcementPaths(context),
+        enforcementPaths,
         context.machineryRoot
       ),
       FINDING: JSON.stringify(
@@ -33166,7 +33167,7 @@ var checkDirection = async (context, finding) => {
     kind: PROMPT,
     ...check3 ?? { answer: "none" }
   });
-  if (finding.severity === "Minor" && check3?.answer === "infeasible" && check3.is_on_enforcement_list) {
+  if (finding.severity === "Minor" && check3?.answer === "infeasible" && (check3.is_on_enforcement_list || enforcementPaths.some((file2) => check3.barred.includes(file2)))) {
     finding.isDirectionPastReach = true;
   }
   return check3 === void 0 || isLeftToFixer(finding, check3) ? void 0 : badDirection(context, finding, check3);
@@ -38649,7 +38650,10 @@ var REDIRECT_LABEL = "judge-redirect-minors";
 var followMinorRedirects = async (flow, redirected) => {
   const fix = await fixAndHold(flow, REDIRECT_LABEL, redirected);
   deferByDriver(flow.context, redirected, "round");
-  if (!fix.isCommitted) return;
+  if (!fix.isCommitted) {
+    parkOnDiscardedTest(flow.context);
+    return;
+  }
   const found = await reviewFix(flow, `${REDIRECT_LABEL}-fix-review`, fix);
   const [stands] = confirmedFindings(found);
   if (stands !== void 0) {

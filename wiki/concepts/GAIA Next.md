@@ -42,7 +42,7 @@ A pull request whose job in this session ended with no progress, so that the com
 ## Ending
 
 - One job per run: when it finishes or stops partway, the run ends.
-- An audit park with a person present asks the parked question first ([[PR Merge Workflow#Run it]]), and the run goes on when the person picks a rerun. Every other park ends the run, and the next run skips the parked item.
+- An audit park with a person present asks the parked question first ([[PR Merge Workflow#Run it]]), and the run goes on when the person picks a rerun. Otherwise a park ends the run, and the next unattended run skips the parked item.
 - A run in a session whose context reading is at or past the red band takes no job and hands off, and a `/loop` ends there too. The run saves its restart prompt at the session's save target (`.gaia/local/runs/session-<session id>/STATE.md` under the main checkout), so any launcher finds it by the ending session's id, and prints it for the human's `/clear` and paste. `.claude/commands/gaia-next.md` `## 2. Pick the job` owns the steps and the prompt; `gaia_next_band_handoff` in `.gaia/scripts/gaia-next-handoff-lib.sh` owns the rule. Edge cases:
   - The check runs only at `pick`, so the iteration that crosses the band ends normally and the handoff prints at the next one.
   - A session with no reading (headless, scheduled) or with the checkpoint off never hands off.

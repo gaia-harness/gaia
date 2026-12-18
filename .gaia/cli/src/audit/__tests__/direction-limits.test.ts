@@ -219,37 +219,6 @@ describe('a direction that needs an edit the fixer may not make', () => {
     }
   );
 
-  test.each([
-    ['discarded', {discardedTestTargets: ['review#2'], outcome: 'recorded'}],
-    ['held out', {outcome: 'open'}],
-  ] as const)(
-    'a conflict redirect parked on its direction offers only itself while a security test stands %s',
-    async (_name, {outcome, ...marks}) => {
-      const target = directed({
-        isConflictDirection: true,
-        isJudgeRedirected: true,
-      });
-      const standing = finding({
-        discardedTestTargets:
-          'discardedTestTargets' in marks ?
-            [...marks.discardedTestTargets]
-          : undefined,
-        id: 'security-test-1#1',
-        isSecurity: true,
-        outcome,
-        source: 'security-test-1',
-      });
-
-      const {context, stop} = await parkOnEnforcement(target, [standing]);
-
-      expect(stop).toMatchObject({stopping: [target], verdict: 'parked'});
-      expect(context.state.isConflictPark).toBe(true);
-      expect(offeredAt(context, stop)).toEqual([target]);
-      expect(target.outcome).toBe('open');
-      expect(standing.outcome).toBe(outcome);
-    }
-  );
-
   test('a redirect at the cap of a once conflict-redirected finding parks as an ordinary one', async () => {
     const target = finding({isJudgeRedirected: true});
     const {call} = scriptedCalls([() => ({structured: ENFORCEMENT})]);

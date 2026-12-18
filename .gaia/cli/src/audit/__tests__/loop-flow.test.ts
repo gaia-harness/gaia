@@ -385,10 +385,16 @@ describe('an authored Minor in the full loop', () => {
     expect(run.log.join('\n')).not.toContain('fix judge-redirect-minors');
   });
 
+  // The rule, not a path, as the check may name it.
+  const LISTED_RULE = {
+    barred: 'the list of files no fixer may edit',
+    is_on_enforcement_list: true,
+  };
+
   // A redirected Minor whose direction the check bars, and how its fix ends.
   const redirectBarred = (
-    isOnEnforcementList: boolean,
-    endFix: (entry: Finding) => Partial<FixOutcome>
+    bar: typeof LISTED_RULE,
+    endFix: (entry: Finding, context: FlowContext) => Partial<FixOutcome>
   ): Harness => {
     const run = harness({
       fixLeaves: {'review#1': 'recorded'},
@@ -397,14 +403,23 @@ describe('an authored Minor in the full loop', () => {
     });
     const firstFix = run.steps.runFix;
 
-    withPrompts(run.context.effects as FakeEffects);
+    const effects = run.context.effects as FakeEffects;
+    const runCommand = effects.run;
+
+    withPrompts(effects);
+    // The fix verifier's enforcement list, read by the check.
+    effects.run = (command, args, options) =>
+      args[2] === 'enforcement-paths' ?
+        {
+          ...runCommand(command, args, options),
+          stdout: '.claude/hooks/guard.sh\n',
+        }
+      : runCommand(command, args, options);
     run.context.call = async () =>
       callResult({
         structured: {
+          ...bar,
           answer: 'infeasible',
-          // The rule, not a path, as the check may name it.
-          barred: 'the list of files no fixer may edit',
-          is_on_enforcement_list: isOnEnforcementList,
           requirement: '',
           requirement_id: '',
           step: 'also edit the guard',
@@ -419,7 +434,7 @@ describe('an authored Minor in the full loop', () => {
 
       const [entry] = findings;
 
-      return {...outcome, isCommitted: false, ...endFix(entry!)};
+      return {...outcome, isCommitted: false, ...endFix(entry!, context)};
     };
 
     return run;
@@ -432,20 +447,24 @@ describe('an authored Minor in the full loop', () => {
     return {};
   };
 
-  test.each<[string, (entry: Finding) => Partial<FixOutcome>]>([
-    ['its fixer declines it', declining],
-    [
-      'its fix is abandoned',
-      (entry) => {
-        entry.outcome = 'open';
+  const abandoning = (entry: Finding): Partial<FixOutcome> => {
+    entry.outcome = 'open';
 
-        return {abandoned: new FixAbandoned('refused', 'a check refused it')};
-      },
+    return {abandoned: new FixAbandoned('refused', 'a check refused it')};
+  };
+
+  test.each([
+    ['its fixer declines it', LISTED_RULE, declining],
+    ['its fix is abandoned', LISTED_RULE, abandoning],
+    [
+      'the check names a listed path and leaves the list unmarked',
+      {barred: '.claude/hooks/guard.sh', is_on_enforcement_list: false},
+      declining,
     ],
   ])(
     'a redirected Minor that needs an enforcement path is deferred when %s',
-    async (_name, endFix) => {
-      const run = redirectBarred(true, endFix);
+    async (_name, bar, endFix) => {
+      const run = redirectBarred(bar, endFix);
 
       await runLoopFlow(run.context, run.steps);
 
@@ -458,11 +477,35 @@ describe('an authored Minor in the full loop', () => {
   );
 
   test('a redirected Minor barred by another rule parks when its fixer declines it', async () => {
-    const run = redirectBarred(false, declining);
+    const run = redirectBarred(
+      {barred: 'another rule', is_on_enforcement_list: false},
+      declining
+    );
 
     await expect(runLoopFlow(run.context, run.steps)).rejects.toThrow(
       'neither fixed nor deferred: review#1'
     );
+  });
+
+  test('an abandoned redirect that discarded a failing security test parks before the final gate', async () => {
+    const run = redirectBarred(LISTED_RULE, (entry, context) => {
+      context.state.findings.push(
+        finding({
+          discardedTestTargets: [entry.id],
+          id: 'security-test-1#1',
+          isSecurity: true,
+          outcome: 'recorded',
+          source: 'security-test-1',
+        })
+      );
+
+      return abandoning(entry);
+    });
+
+    await expect(runLoopFlow(run.context, run.steps)).rejects.toThrow(
+      'an abandoned fix discarded a failing security test'
+    );
+    expect(run.log).not.toContain('final gate');
   });
 
   test("the judge's redirect buys one more fix of it", async () => {

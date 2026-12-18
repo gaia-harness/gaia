@@ -42,7 +42,7 @@ gaia_record_park_accept() {
     return 0
   fi
   if [ -z "$accept_finding" ]; then
-    _gl_say "Not recorded: the last audit park on PR #$accept_pr lists no finding numbered $accept_number. Copy the number from the audit-accept line the session that ran the audit handed over or, for an unattended run, from the audit's comment on the PR; only a park that stopped on findings has them."
+    _gl_say "Not recorded: the last audit park on PR #$accept_pr lists no finding numbered $accept_number. Copy the number from the audit-accept line a session on this branch handed over or, for an unattended run, from the audit's comment on the PR; only a park that stopped on findings has them."
     return 0
   fi
   # The record's audit folder is <main>/.gaia/local/runs/<branch key>/audit/<time>.
