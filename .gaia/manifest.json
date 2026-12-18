@@ -374,6 +374,7 @@
     ".gaia/scripts/pr-wait-merge-green-lib.sh": "owned",
     ".gaia/scripts/pr-wait-merge.sh": "owned",
     ".gaia/scripts/precommit-packages.sh": "owned",
+    ".gaia/scripts/prose-neighbours-grep.mjs": "owned",
     ".gaia/scripts/prose-neighbours.mjs": "owned",
     ".gaia/scripts/provision-wait.sh": "owned",
     ".gaia/scripts/push-knip.sh": "owned",

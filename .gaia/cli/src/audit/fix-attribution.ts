@@ -2,6 +2,9 @@
  * Who answers for each path a fix changed: the fixer entries that list it and
  * the budgeted findings whose scope budget covers it (`fix-budget.ts`).
  */
+import {escapeRegExp} from '../util/escape-regexp.js';
+import {filesNamed} from './citation.js';
+import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass} from './fix-commit.js';
 import {isCompanion, MANIFEST} from './fix-companions.js';
 import {isFollowThrough} from './fix-follow-through.js';
@@ -11,8 +14,9 @@ import {heldRenames} from './fix-renames.js';
 import type {Rename} from './fix-renames.js';
 import type {FixSession} from './fix-session.js';
 import {readJson} from './fix-session.js';
+import {changedByBranch} from './fix-siblings.js';
 import {isFixableMinor} from './minor-rubric.js';
-import {hasPath, hasWord, namesFile} from './names-file.js';
+import {callsFile, hasPath, hasWord, loadsFile} from './names-file.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
@@ -27,22 +31,109 @@ const anchorsOf = (
 ): readonly string[] =>
   finding.file === '' ? fileless : [finding.trackedFile ?? finding.file];
 
+// Read on first need and once per `attribute` call: the files the pull request
+// changes, the tracked files a short spelling can stand for, and a file's text
+// at HEAD.
+type BudgetReads = {
+  changed: () => ReadonlySet<string>;
+  filesNamedBy: (cited: string) => readonly string[];
+  headText: (file: string) => string | undefined;
+};
+
+// Whether `text` cites `file` by line through a shorter spelling, a bare
+// basename or the path's last folders (`fix-siblings.ts:188`), that no other
+// tracked file shares. The spellings come from `file`, so a route name's `$` or
+// brackets are read whole, and most citations cost no git call.
+const citesByLine = (
+  {filesNamedBy}: BudgetReads,
+  text: string,
+  file: string
+): boolean => {
+  const segments = file.split('/');
+
+  return segments.slice(1).some((_segment, index) => {
+    const cited = segments.slice(index + 1).join('/');
+    // A leading `./`, `.../` or `…/` only abbreviates the folders before it.
+    const citation = new RegExp(
+      String.raw`(?<![\w$+./@~-])(?:(?:\.|\.{3}|…)/)?${escapeRegExp(cited)}:\d`
+    );
+
+    if (!citation.test(text)) return false;
+
+    const files = filesNamedBy(cited);
+
+    return files.length === 1 && files[0] === file;
+  });
+};
+
 // A finding may cite a file by its absolute path under either checkout; the
 // worktree root goes first, since it sits inside the main one.
 const isNamedBy = (
   context: FlowContext,
   finding: Finding,
-  file: string
+  {file, reads}: {file: string; reads: BudgetReads}
 ): boolean =>
   [finding.summary, finding.failureScenario, finding.direction ?? ''].some(
-    (text) =>
-      hasPath(
-        text
-          .replaceAll(`${context.root}/`, '')
-          .replaceAll(`${context.mainRoot}/`, ''),
-        file
-      )
+    (text) => {
+      const relative = text
+        .replaceAll(`${context.root}/`, '')
+        .replaceAll(`${context.mainRoot}/`, '');
+
+      return hasPath(relative, file) || citesByLine(reads, relative, file);
+    }
   );
+
+/**
+ * `listed`, or the fix abandoned for `reason` when git could not give it:
+ * taking a failed listing for an empty one would park the fix and ask a person
+ * to accept a git failure.
+ */
+export const listedOrAbandon = <T>(
+  listed: T | undefined,
+  reason: string
+): T => {
+  if (listed === undefined) {
+    throw new FixAbandoned(`fix budget: ${reason}`, reason);
+  }
+
+  return listed;
+};
+
+const budgetReads = (context: FlowContext): BudgetReads => {
+  let changed: ReadonlySet<string> | undefined;
+  const named = new Map<string, readonly string[]>();
+  const texts = new Map<string, string | undefined>();
+
+  return {
+    changed: () => {
+      changed ??= new Set(
+        listedOrAbandon(
+          changedByBranch(context),
+          'git could not list what the pull request changed'
+        )
+      );
+
+      return changed;
+    },
+    filesNamedBy: (cited) => {
+      const files =
+        named.get(cited) ??
+        listedOrAbandon(
+          filesNamed(context, cited),
+          'git could not list the files a citation names'
+        );
+
+      named.set(cited, files);
+
+      return files;
+    },
+    headText: (file) => {
+      if (!texts.has(file)) texts.set(file, readHead(context, file));
+
+      return texts.get(file);
+    },
+  };
+};
 
 /** Whether `file` is inside `finding`'s budget, with the renames its entry made. */
 const isInBudget = (
@@ -51,30 +142,52 @@ const isInBudget = (
   {
     anchors,
     file,
+    generated,
     listed,
+    reads,
     renames,
   }: {
     anchors: readonly string[];
     file: string;
+    generated: readonly string[];
     listed: ReadonlyMap<string, readonly string[]>;
+    reads: BudgetReads;
     renames: readonly Rename[];
   }
 ): boolean => {
   if (file === finding.file || file === finding.trackedFile) return true;
 
-  if (isNamedBy(context, finding, file)) return true;
+  if (isNamedBy(context, finding, {file, reads})) return true;
+
+  const before = reads.headText(file);
+
+  // A file the fix created, one the pull request deleted among them, is in
+  // budget only when the finding names it.
+  if (before === undefined) return false;
+
+  if (file === MANIFEST || generated.includes(file)) return false;
 
   if (anchors.includes(file)) return true;
 
-  if (file === MANIFEST) return false;
+  if (reads.changed().has(file)) return true;
 
-  const before = readHead(context, file);
+  const own = finding.trackedFile ?? finding.file;
 
-  // A file the fix created is in budget only when the finding names it.
-  if (before === undefined) return false;
+  if (own !== '') {
+    const ownText = reads.headText(own);
+
+    if (
+      ownText !== undefined &&
+      loadsFile(ownText, {importer: own, readText: reads.headText}, file)
+    ) {
+      return true;
+    }
+  }
 
   return (
-    anchors.some((anchor) => namesFile(before, file, anchor)) ||
+    anchors.some((anchor) =>
+      callsFile(before, {importer: file, readText: reads.headText}, anchor)
+    ) ||
     renames.some(({from}) => hasWord(before, from)) ||
     isFollowThrough(context, file, {anchors, listed, text: before})
   );
@@ -142,6 +255,17 @@ export type Attribution = {
   claimedBy: (file: string) => Finding[];
   /** The budgeted targets whose budget covers `file`. */
   coveredBy: (file: string) => Finding[];
+  /**
+   * The changed paths that are CLI bundles the pre-commit hook rebuilds: each
+   * answers to the source it is rebuilt from (`isRebuiltBy`), so only a finding
+   * on it or naming it holds it in budget.
+   */
+  generated: readonly string[];
+  // A finding that names no file keeps the pull request's files, its stand-ins.
+  /** Whether `finding`'s budget covers `file` apart from the pull request having changed it. */
+  isCoveredApart: (finding: Finding, file: string) => boolean;
+  /** Whether `finding` names `file`, by path or by a `file:line` citation. */
+  isNamed: (finding: Finding, file: string) => boolean;
 };
 
 /** One path past the budget and the findings it is charged to. */
@@ -150,11 +274,15 @@ export type Overrun = {file: string; findings: Finding[]; isUnclaimed: boolean};
 export const attribute = (
   session: FixSession,
   targets: readonly Finding[],
-  fileless: readonly string[]
+  {
+    fileless,
+    generated,
+  }: {fileless: readonly string[]; generated: readonly string[]}
 ): Attribution => {
   const {context, listedFiles: listed = new Map<string, string[]>()} = session;
   const budgeted = targets.filter((finding) => session.budgeted.has(finding));
   const entries = readEntries(session);
+  const reads = budgetReads(context);
   const renamesOf = new Map(
     budgeted.map((finding) => [
       finding,
@@ -166,8 +294,8 @@ export const attribute = (
     ])
   );
 
-  // Read once per path: a budget check reads the file's HEAD text from git,
-  // and a drop asks again for every path on each pass.
+  // Answered once per path: the follow-through check lists and reads the tree at
+  // HEAD, and a drop asks again for every path on each pass.
   const memo = (
     answer: (file: string) => Finding[]
   ): ((file: string) => Finding[]) => {
@@ -182,6 +310,18 @@ export const attribute = (
     };
   };
 
+  const covers =
+    (covering: BudgetReads) =>
+    (finding: Finding, file: string): boolean =>
+      isInBudget(context, finding, {
+        anchors: anchorsOf(finding, fileless),
+        file,
+        generated,
+        listed,
+        reads: covering,
+        renames: renamesOf.get(finding) ?? [],
+      });
+
   return {
     budgeted,
     claimedBy: memo((file) =>
@@ -191,33 +331,20 @@ export const attribute = (
       )
     ),
     coveredBy: memo((file) =>
-      budgeted.filter((finding) =>
-        isInBudget(context, finding, {
-          anchors: anchorsOf(finding, fileless),
-          file,
-          listed,
-          renames: renamesOf.get(finding) ?? [],
-        })
-      )
+      budgeted.filter((finding) => covers(reads)(finding, file))
     ),
+    generated,
+    isCoveredApart: covers({...reads, changed: () => new Set()}),
+    isNamed: (finding, file) => isNamedBy(context, finding, {file, reads}),
   };
 };
 
 export const overruns = (
   session: FixSession,
   targets: readonly Finding[],
-  {
-    attribution,
-    generated,
-    paths,
-  }: {
-    attribution: Attribution;
-    generated: readonly string[];
-    paths: readonly string[];
-  }
+  {attribution, paths}: {attribution: Attribution; paths: readonly string[]}
 ): Overrun[] => {
-  const {context} = session;
-  const {budgeted} = attribution;
+  const {budgeted, generated} = attribution;
 
   if (budgeted.length === 0) return [];
 
@@ -240,7 +367,7 @@ export const overruns = (
         claimers.includes(finding) ||
         file === finding.file ||
         file === finding.trackedFile ||
-        isNamedBy(context, finding, file)
+        attribution.isNamed(finding, file)
     );
 
     // Any budgeted finding's budget covers the path, whichever entry lists it.

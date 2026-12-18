@@ -98,7 +98,9 @@ const harness = (script: Script): Harness => {
       return fixOutcome('final-gate', script.repairsFinalGate === true);
     },
     routeAudit: () => ({reason: 'test', route: script.route ?? 'specialist'}),
-    runFix: async (_context, label, findings) => {
+    runFix: async (_context, label, findings, {beforeFixer} = {}) => {
+      // This stub hands every finding to a fixer, so each has its direction checked.
+      await beforeFixer?.(findings);
       log.push(`fix ${label}`);
 
       for (const entry of findings) entry.outcome = 'fixed';

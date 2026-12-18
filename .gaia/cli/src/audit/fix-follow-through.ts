@@ -5,11 +5,11 @@
  */
 import {listHead, readHead} from './fix-head.js';
 import {
+  callsFile,
   hasPath,
   hasWord,
   importedModules,
   isSharedName,
-  namesFile,
 } from './names-file.js';
 import type {FlowContext} from './state.js';
 import {isTestFile} from './tier.js';
@@ -92,7 +92,13 @@ const isCallerTest = (
 
     return (
       moduleText !== undefined &&
-      anchors.some((anchor) => namesFile(moduleText, module, anchor))
+      anchors.some((anchor) =>
+        callsFile(
+          moduleText,
+          {importer: module, readText: (file) => readHead(context, file)},
+          anchor
+        )
+      )
     );
   });
 

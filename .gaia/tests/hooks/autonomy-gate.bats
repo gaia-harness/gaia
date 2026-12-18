@@ -264,7 +264,8 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   for path in .gaia/audit/prompts/distiller.md \
     .gaia/scripts/audit-code-review-child.sh .gaia/scripts/audit-code-review-guard.sh \
     .gaia/scripts/token-pricing-lib.sh .gaia/scripts/machine-local-ref-lib.sh .gaia/scripts/usage.sh \
-    .gaia/scripts/prose-neighbours.mjs .gaia/scripts/cleanse/cross-file-blocks.mjs; do
+    .gaia/scripts/prose-neighbours.mjs .gaia/scripts/prose-neighbours-grep.mjs \
+    .gaia/scripts/cleanse/cross-file-blocks.mjs; do
     for tool in $ORDINARY_TOOLS; do
       echo "case: $tool $path"
       call "$tool" "{\"file_path\":\"$MAIN/$path\"}"

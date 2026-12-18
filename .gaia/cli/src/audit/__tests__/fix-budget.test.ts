@@ -226,6 +226,33 @@ describe('the fix budget', () => {
     await expect(run).resolves.toMatchObject({isCommitted: true});
   });
 
+  test('a route file cited by a unique basename commits', async () => {
+    const route = 'app/routes/_public.$id.tsx';
+    const {run} = await fixWith(['src/a.ts', route], {
+      target: finding({summary: 'see _public.$id.tsx:42'}),
+      world: newWorld({
+        headFiles: {...HEAD_FILES, [route]: 'export default 1;\n'},
+      }),
+    });
+
+    await expect(run).resolves.toMatchObject({isCommitted: true});
+  });
+
+  test.each(['./', '.../', '…/'])(
+    'a file cited by line behind a leading %s commits',
+    async (prefix) => {
+      const sibling = 'tools/audit/siblings.ts';
+      const {run} = await fixWith(['src/a.ts', sibling], {
+        target: finding({summary: `see ${prefix}audit/siblings.ts:188`}),
+        world: newWorld({
+          headFiles: {...HEAD_FILES, [sibling]: 'export default 1;\n'},
+        }),
+      });
+
+      await expect(run).resolves.toMatchObject({isCommitted: true});
+    }
+  );
+
   test('a new file the finding names commits', async () => {
     const {run} = await fixWith(['src/a.ts', 'src/split.ts'], {
       target: finding({direction: 'move the parser into src/split.ts'}),
@@ -246,9 +273,7 @@ describe('the fix budget', () => {
 
       expect(stop).toBeInstanceOf(AuditStop);
       expect((stop as AuditStop).message).toMatch(
-        new RegExp(
-          `a fix went past its scope budget: .+ changed ${other}, outside its file, tests and direct callers`
-        )
+        new RegExp(`a fix went past its scope budget: .+ changed ${other}$`)
       );
       expect(target.outcome).toBe('scope-exceeded');
       expect(commits(world)).toHaveLength(0);
@@ -263,9 +288,11 @@ describe('the fix budget', () => {
     const rebuilt = async (
       changes: string[],
       {
+        bundleText = 'bundle\n',
         generatedExit = 0,
         isMaintainerRepo = true,
         mark = 'set',
+        pullRequestChanged = ['src/a.ts'],
         target = finding({file: source}),
       } = {}
     ) =>
@@ -277,10 +304,11 @@ describe('the fix budget', () => {
           generatedExit,
           headFiles: {
             ...HEAD_FILES,
-            [bundle]: 'bundle\n',
+            [bundle]: bundleText,
             [other]: '2\n',
             [source]: '1\n',
           },
+          pullRequestChanged,
         }),
       });
 
@@ -325,19 +353,45 @@ describe('the fix budget', () => {
         name: 'outside the maintainer repository',
         target: finding({file: source}),
       },
-      {
-        changes: [source, bundle],
-        generatedExit: 1,
-        name: 'when its attributes cannot be read',
-      },
       {changes: [bundle], name: 'with only the bundle changed'},
+      {
+        bundleText: "run('src/a.ts');\n",
+        changes: ['src/a.ts', bundle],
+        name: 'with no source change, though its text names the finding file',
+        target: finding(),
+      },
+      {
+        changes: ['src/a.ts', bundle],
+        name: 'with no source change, though the pull request changed the bundle',
+        pullRequestChanged: ['src/a.ts', bundle],
+        target: finding(),
+      },
+      {
+        changes: ['src/a.ts', bundle],
+        name: 'with no source change, for a finding that names no file',
+        pullRequestChanged: ['src/a.ts', bundle],
+        target: finding({file: ''}),
+      },
       {changes: [source, bundle], mark: 'false', name: 'marked false'},
       {changes: [source, bundle], mark: 'unset', name: 'marked unset'},
     ])('parks $name', async ({changes, ...options}) => {
       const {run, world} = await rebuilt(changes, options);
       const stop = await park(run);
 
-      expect(stop.message).toContain(`changed ${bundle}, outside its file`);
+      expect(stop.message).toMatch(new RegExp(`changed ${bundle}$`));
+      expect(commits(world)).toHaveLength(0);
+    });
+
+    test('abandons without parking when its attributes cannot be read', async () => {
+      const {context, run, world} = await rebuilt([source, bundle], {
+        generatedExit: 1,
+        pullRequestChanged: [source, bundle],
+      });
+
+      await expect(run).resolves.toMatchObject({isCommitted: false});
+      expect(context.state.fixes[0]?.outcome).toContain(
+        'git could not read which changed files are generated'
+      );
       expect(commits(world)).toHaveLength(0);
     });
   });

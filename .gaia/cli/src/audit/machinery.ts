@@ -53,6 +53,7 @@ export const trustedMachineryPaths = [
  */
 export const optionalMachineryPaths = [
   '.gaia/scripts/prose-neighbours.mjs',
+  '.gaia/scripts/prose-neighbours-grep.mjs',
   '.gaia/scripts/cleanse/cross-file-blocks.mjs',
 ] as const;
 
