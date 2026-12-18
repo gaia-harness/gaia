@@ -180,7 +180,7 @@ const sessionSentence = ({isHeadMoved}: AuditSummary): string =>
 /**
  * The sentence under the heading. A person in the session that ran a parked
  * audit is told the session asks, or offers a rerun when there is no finding
- * to accept; an unattended run's comment carries the steps instead.
+ * to accept; an unattended park's own park comment carries the steps instead.
  */
 export const openingSentence = (
   summary: AuditSummary,
