@@ -64851,9 +64851,7 @@ var skipEscapeOrQuote = (source, index) => {
   const character = source[index];
   if (character === "\\") return index + 2;
   if (character === '"') return skipDoubleQuoted(source, index + 1);
-  if (character === "'" || character === "`") {
-    return skipQuoted(source, index + 1, character);
-  }
+  if (character === "'") return skipQuoted(source, index + 1, "'");
   return character === "$" && "$'{".includes(source[index + 1] ?? " ") ? (
     // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
     skipExpansion(source, index)

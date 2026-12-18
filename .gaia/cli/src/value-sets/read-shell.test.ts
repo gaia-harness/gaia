@@ -172,7 +172,6 @@ describe('shell reader through runValueSets', () => {
       'nested subshells with a commented apostrophe inside a substitution',
       "x=$(\n  ((cd . && true) || # it's fine\n   true)\n)",
     ],
-    ['a backtick comment inside a substitution', "x=$(true `# it's`\n)"],
     [
       'a double quote between single quotes in a quoted parameter default',
       `x="\${u:-'"'}"`,

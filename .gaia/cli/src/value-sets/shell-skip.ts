@@ -160,7 +160,7 @@ const skipCommandNoise = (
     // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
     const end = skipParentheses(source, index);
 
-    // `((` may also open nested subshells: only an adjacent `))` is arithmetic
+    // `((` may also open nested subshells: only one closed by `))` is arithmetic
     return end < source.length && source.startsWith('))', end - 2) ?
         end
       : undefined;
@@ -181,8 +181,8 @@ const skipCommandNoise = (
 };
 
 /**
- * Where the escape, quoted or backtick string, dollar-quoted string, `$$` or
- * `${...}` at `index` ends, or undefined when `index` holds none of them.
+ * Where the escape, quoted string, dollar-quoted string, `$$` or `${...}` at
+ * `index` ends, or undefined when `index` holds none of them.
  */
 const skipEscapeOrQuote = (
   source: string,
@@ -193,9 +193,7 @@ const skipEscapeOrQuote = (
   if (character === '\\') return index + 2;
   if (character === '"') return skipDoubleQuoted(source, index + 1);
 
-  if (character === "'" || character === '`') {
-    return skipQuoted(source, index + 1, character);
-  }
+  if (character === "'") return skipQuoted(source, index + 1, "'");
 
   // `$(` is left to the parenthesis count of the caller
   return character === '$' && "$'{".includes(source[index + 1] ?? ' ') ?
