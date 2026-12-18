@@ -6,6 +6,7 @@ import {selectFlow} from '../audit-flow.js';
 import {renderComment} from '../comment.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {checkDirection} from '../direction-check.js';
+import {FixAbandoned} from '../fix-abandoned.js';
 import {runFix} from '../fix.js';
 import type {FixOutcome} from '../fix.js';
 import type {MinorRuling} from '../judge-minors.js';
@@ -384,7 +385,11 @@ describe('an authored Minor in the full loop', () => {
     expect(run.log.join('\n')).not.toContain('fix judge-redirect-minors');
   });
 
-  test('a redirected Minor its fixer refuses over an enforcement path is deferred', async () => {
+  // A redirected Minor whose direction the check bars, and how its fix ends.
+  const redirectBarred = (
+    isOnEnforcementList: boolean,
+    endFix: (entry: Finding) => Partial<FixOutcome>
+  ): Harness => {
     const run = harness({
       fixLeaves: {'review#1': 'recorded'},
       judgeMinors: {'review#1': 'redirect'},
@@ -392,29 +397,19 @@ describe('an authored Minor in the full loop', () => {
     });
     const firstFix = run.steps.runFix;
 
-    const effects = run.context.effects as FakeEffects;
-    const runCommand = effects.run;
-
-    withPrompts(effects);
-    // The fix verifier's enforcement list, read by the check.
-    effects.run = (command, args, options) =>
-      args[2] === 'enforcement-paths' ?
-        {
-          ...runCommand(command, args, options),
-          stdout: '.claude/hooks/guard.sh\n',
-        }
-      : runCommand(command, args, options);
+    withPrompts(run.context.effects as FakeEffects);
     run.context.call = async () =>
       callResult({
         structured: {
           answer: 'infeasible',
-          barred: '.claude/hooks/guard.sh',
+          // The rule, not a path, as the check may name it.
+          barred: 'the list of files no fixer may edit',
+          is_on_enforcement_list: isOnEnforcementList,
           requirement: '',
           requirement_id: '',
           step: 'also edit the guard',
         },
       });
-
     run.steps.checkDirection = checkDirection;
 
     run.steps.runFix = async (context, label, findings, options) => {
@@ -422,21 +417,52 @@ describe('an authored Minor in the full loop', () => {
 
       if (label !== 'judge-redirect-minors') return outcome;
 
-      for (const entry of findings) {
-        entry.outcome = 'recorded';
-        entry.notes.push('cannot_fix: the repair edits the guard');
-      }
+      const [entry] = findings;
 
-      return {...outcome, isCommitted: false};
+      return {...outcome, isCommitted: false, ...endFix(entry!)};
     };
 
-    await runLoopFlow(run.context, run.steps);
+    return run;
+  };
 
-    expect(run.log).toContain('fix judge-redirect-minors review#1');
-    expect(byId(run.context, 'review#1')).toMatchObject({
-      deferral: {criterion: 3},
-      outcome: 'deferred',
-    });
+  const declining = (entry: Finding): Partial<FixOutcome> => {
+    entry.outcome = 'recorded';
+    entry.notes.push('cannot_fix: the repair edits the guard');
+
+    return {};
+  };
+
+  test.each<[string, (entry: Finding) => Partial<FixOutcome>]>([
+    ['its fixer declines it', declining],
+    [
+      'its fix is abandoned',
+      (entry) => {
+        entry.outcome = 'open';
+
+        return {abandoned: new FixAbandoned('refused', 'a check refused it')};
+      },
+    ],
+  ])(
+    'a redirected Minor that needs an enforcement path is deferred when %s',
+    async (_name, endFix) => {
+      const run = redirectBarred(true, endFix);
+
+      await runLoopFlow(run.context, run.steps);
+
+      expect(run.log).toContain('fix judge-redirect-minors review#1');
+      expect(byId(run.context, 'review#1')).toMatchObject({
+        deferral: {criterion: 3},
+        outcome: 'deferred',
+      });
+    }
+  );
+
+  test('a redirected Minor barred by another rule parks when its fixer declines it', async () => {
+    const run = redirectBarred(false, declining);
+
+    await expect(runLoopFlow(run.context, run.steps)).rejects.toThrow(
+      'neither fixed nor deferred: review#1'
+    );
   });
 
   test("the judge's redirect buys one more fix of it", async () => {

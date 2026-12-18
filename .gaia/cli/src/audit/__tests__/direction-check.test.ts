@@ -26,7 +26,7 @@ import {
 type RunFixOptions = NonNullable<Parameters<typeof runFix>[3]>;
 
 const checking = (
-  answer: Record<string, string>,
+  answer: Record<string, boolean | string>,
   {
     globs = ok(),
     hasPrompt = true,
@@ -51,6 +51,7 @@ const checking = (
       result: '',
       structured: {
         barred: '',
+        is_on_enforcement_list: false,
         requirement: '',
         requirement_id: '',
         step: '',

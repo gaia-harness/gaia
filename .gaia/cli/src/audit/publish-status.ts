@@ -4,6 +4,7 @@
  */
 import path from 'node:path';
 import type {StoppingFinding} from './accept.js';
+import {reasonBesideRows} from './comment-opening.js';
 import type {AuditSummary} from './comment.js';
 import {scrubForGitHub} from './comment.js';
 import {runBounded} from './gate.js';
@@ -78,6 +79,7 @@ export const postStatusAndHandOff = (
         isAcceptUnavailable: summary.isAcceptUnavailable,
         isUnattended: summary.isUnattended,
         reason,
+        reasonBeside: reasonBesideRows(summary),
         rerunFlag: rerunFlag(summary),
         stopping,
       })

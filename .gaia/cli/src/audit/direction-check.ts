@@ -31,6 +31,7 @@ const answers = [
 const directionCheckSchema = z.object({
   answer: z.literal(answers),
   barred: z.string(),
+  is_on_enforcement_list: z.boolean(),
   requirement: z.string(),
   requirement_id: z.string(),
   step: z.string(),
@@ -134,7 +135,6 @@ export const checkDirection = async (
     return undefined;
   }
 
-  const enforcementPaths = readEnforcementPaths(context);
   const result = await callStep(context, {
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
@@ -147,7 +147,7 @@ export const checkDirection = async (
       BRIEF_FILE: context.briefFile,
       DIRECTION: finding.direction ?? '',
       ENFORCEMENT_PATHS: enforcementPromptList(
-        enforcementPaths,
+        readEnforcementPaths(context),
         context.machineryRoot
       ),
       FINDING: JSON.stringify(
@@ -186,11 +186,11 @@ export const checkDirection = async (
     ...(check ?? {answer: 'none'}),
   });
 
-  // Left to the fixer below; this lets the full loop defer its decline.
+  // Left to the fixer below; this lets the full loop defer a fix that does not land.
   if (
     finding.severity === 'Minor' &&
     check?.answer === 'infeasible' &&
-    enforcementPaths.some((file) => check.barred.includes(file))
+    check.is_on_enforcement_list
   ) {
     finding.isDirectionPastReach = true;
   }

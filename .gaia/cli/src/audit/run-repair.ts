@@ -109,20 +109,22 @@ const parkOnBadDirection = async (
 };
 
 // A loop's authored Minor whose direction needs an enforcement path is past the
-// pull request's reach once its fixer declines it, so the driver defers it.
-// `noteCounts` is each finding's note count before the fix.
+// pull request's reach once its fixer declines it or its fix is abandoned, so
+// the driver defers it. `noteCounts` is each finding's note count before the fix.
 const notePastReach = (
   context: FlowContext,
-  noteCounts: ReadonlyMap<Finding, number>
+  noteCounts: ReadonlyMap<Finding, number>,
+  {abandoned}: Pick<FixOutcome, 'abandoned'>
 ): void => {
   for (const [finding, count] of noteCounts) {
     const isDeclined =
       finding.outcome === 'recorded' &&
       finding.notes.slice(count).some((note) => note.startsWith('cannot_fix:'));
+    const isAbandoned = abandoned !== undefined && finding.outcome === 'open';
 
     if (
       finding.isDirectionPastReach === true &&
-      isDeclined &&
+      (isDeclined || isAbandoned) &&
       isLoopAuthoredMinor(context, finding)
     ) {
       finding.notes.push(PAST_REACH_NOTE);
@@ -145,7 +147,7 @@ export const fixAndHold = async (
     beforeFixer: async (targets) => parkOnBadDirection(flow, targets),
   });
 
-  notePastReach(flow.context, noteCounts);
+  notePastReach(flow.context, noteCounts, fix);
   flow.heldOut.push(...fix.heldOut);
 
   return fix;

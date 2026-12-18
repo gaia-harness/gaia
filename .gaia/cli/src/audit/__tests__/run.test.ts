@@ -1,177 +1,11 @@
 import {describe, expect, test} from 'vitest';
 import {confirmedFindings} from '../challenge.js';
-import {checkDirection} from '../direction-check.js';
-import {runFix as runRealFix} from '../fix.js';
-import type {FixOutcome} from '../fix.js';
-import type {FlowSteps} from '../flow-steps.js';
-import type {JudgeRuling} from '../judge.js';
-import {AuditStop} from '../model.js';
-import {judgeStanding} from '../run-repair.js';
 import {runFlow} from '../run.js';
-import type {Finding, FlowContext} from '../state.js';
+import type {Finding} from '../state.js';
 import {isCriticalOrMajor} from '../state.js';
-import {callResult, withPrompts} from './challenge-fixtures.js';
-import {fakeEffects} from './fake-effects.js';
-import {
-  commits as commitsMade,
-  finding,
-  fixer,
-  flowContext,
-  idle,
-  newWorld,
-  scriptedCalls,
-  worldEffects,
-  writer,
-} from './fix-world.js';
-
-type Harness = {context: FlowContext; log: string[]; steps: FlowSteps};
-
-type Script = {
-  ci?: ScriptedCi[];
-  /** What the direction check's model answers; unanswered, every direction passes. */
-  directionCheck?: Record<string, string>;
-  /** A fix of the round-1 findings that commits nothing. */
-  fixCommitsNothing?: boolean;
-  /** Findings each fix holds out for the judge, by fix label. */
-  heldOut?: Record<string, Partial<Finding>[]>;
-  /** What the judge rules, by finding id; refute when absent. */
-  judge?: Record<string, Partial<JudgeRuling>>;
-  prReview?: Partial<Finding>[];
-  /** Whether the final gate needed a repair commit. */
-  repairsFinalGate?: boolean;
-  /** Findings each review raises, by step label. */
-  reviews?: Record<string, Partial<Finding>[]>;
-  route?: 'light' | 'specialist';
-};
-
-type ScriptedCi =
-  {findings: Partial<Finding>[]; kind: 'new-failures'} | {kind: 'green'};
-
-const raise = (
-  context: FlowContext,
-  source: string,
-  partials: readonly Partial<Finding>[]
-): Finding[] => {
-  const raised = partials.map((partial, index) =>
-    finding({id: `${source}#${index + 1}`, source, ...partial})
-  );
-
-  context.state.findings.push(...raised);
-
-  return raised;
-};
-
-const harness = (script: Script): Harness => {
-  const log: string[] = [];
-  const context = flowContext(withPrompts(fakeEffects()), async () => {
-    if (script.directionCheck === undefined) {
-      throw new Error('the bound never calls a model itself');
-    }
-
-    return callResult({structured: script.directionCheck});
-  });
-  const ci = [...(script.ci ?? [])];
-  let commits = 0;
-
-  const fixOutcome = (label: string, isCommitted: boolean): FixOutcome => {
-    commits += isCommitted ? 1 : 0;
-
-    return {
-      after: `c${commits}`,
-      before: `c${commits - 1}`,
-      heldOut: raise(context, `${label}-held`, script.heldOut?.[label] ?? []),
-      isCommitted,
-    };
-  };
-
-  const steps: FlowSteps = {
-    challengeFindings: async (_context, findings) => {
-      log.push(`challenge ${findings.map((entry) => entry.id).join(',')}`);
-    },
-    checkDirection: async (...check) =>
-      script.directionCheck === undefined ?
-        undefined
-      : checkDirection(...check),
-    judgeFinding: async (_context, judged) => {
-      log.push(`judge ${judged.id}`);
-
-      return {
-        approach: 'another way',
-        asked: 'refute',
-        decision: 'refute',
-        evidence: 'src/a.ts:3',
-        reasoning: 'not reachable',
-        ...script.judge?.[judged.id],
-      };
-    },
-    repairFinalGate: async () => {
-      log.push('final gate');
-
-      return fixOutcome('final-gate', script.repairsFinalGate === true);
-    },
-    routeAudit: () => ({reason: 'test', route: script.route ?? 'specialist'}),
-    runFix: async (_context, label, findings, {beforeFixer} = {}) => {
-      // This stub hands every finding to a fixer, so each has its direction checked.
-      await beforeFixer?.(findings);
-      log.push(`fix ${label}`);
-
-      for (const entry of findings) entry.outcome = 'fixed';
-
-      const isCommitted =
-        findings.length > 0 &&
-        !(label === 'review' && script.fixCommitsNothing === true);
-
-      return fixOutcome(label, isCommitted);
-    },
-    runOracles: async () => {
-      log.push('oracles');
-
-      return '';
-    },
-    runProseCheck: async () => {},
-    runPrReview: async () => {
-      log.push('pr review');
-
-      return raise(context, 'pr-review', script.prReview ?? []);
-    },
-    runReview: async (_context, {step}, range) => {
-      log.push(`review ${step} ${range}`);
-
-      return raise(context, step, script.reviews?.[step] ?? []);
-    },
-    runWorthiness: async () => {
-      log.push('worthiness');
-    },
-    waitForCi: async () => {
-      log.push('ci');
-
-      const next = ci.shift() ?? {kind: 'green'};
-
-      return next.kind === 'green' ?
-          next
-        : {findings: raise(context, 'ci', next.findings), kind: next.kind};
-    },
-  };
-
-  return {context, log, steps};
-};
-
-const parksWith = async (
-  {context, steps}: Harness,
-  reason: RegExp | string
-): Promise<void> => {
-  const stopped = await runFlow(context, steps).then(
-    () => undefined,
-    (error: unknown) => error
-  );
-
-  expect(stopped).toBeInstanceOf(AuditStop);
-  expect(stopped).toMatchObject({verdict: 'parked'});
-  expect((stopped as AuditStop).message).toMatch(reason);
-};
-
-const MAJOR = {severity: 'Major'} as const;
-const MINOR = {severity: 'Minor'} as const;
+import {finding} from './fix-world.js';
+import type {Harness, ScriptedCi} from './run-harness.js';
+import {atCap, harness, MAJOR, MINOR, parksWith, raise} from './run-harness.js';
 
 // The first fix is abandoned with the hole's test discarded; the PR
 // review's fix round tries the Minor again and either proves it or not.
@@ -703,12 +537,6 @@ describe('the specialist route', () => {
 });
 
 describe('the judge', () => {
-  const atCap = {
-    'fix-review-1': [MAJOR],
-    'fix-review-2': [MAJOR],
-    review: [MAJOR],
-  };
-
   test('a park ruling parks the audit with its reasoning', async () => {
     const run = harness({
       judge: {'fix-review-2#1': {decision: 'park', reasoning: 'a real defect'}},
@@ -750,6 +578,7 @@ describe('the judge', () => {
       {
         answer: 'conflicts',
         barred: '',
+        is_on_enforcement_list: false,
         requirement: 'An unattended run never asks.',
         requirement_id: 'Q27',
         step: 'route section 6 through that question',
@@ -761,6 +590,7 @@ describe('the judge', () => {
       {
         answer: 'infeasible',
         barred: 'CHANGELOG.md',
+        is_on_enforcement_list: false,
         requirement: '',
         requirement_id: '',
         step: 'correct the 2.3.0 entry',
@@ -802,179 +632,6 @@ describe('the judge', () => {
     await parksWith(run, /stands after the judge's redirect/);
     expect(run.log.filter((line) => line.startsWith('judge'))).toHaveLength(1);
   });
-
-  test('a redirect its fixer refuses parks with the finding to accept', async () => {
-    const run = harness({
-      judge: {'fix-review-2#1': {decision: 'redirect'}},
-      reviews: atCap,
-    });
-    const original = run.steps.runFix;
-
-    run.steps.runFix = async (context, label, findings, options) => {
-      const outcome = await original(context, label, findings, options);
-
-      if (!label.startsWith('judge-redirect')) return outcome;
-
-      for (const entry of findings) entry.outcome = 'open';
-
-      return {...outcome, isCommitted: false};
-    };
-
-    await expect(runFlow(run.context, run.steps)).rejects.toMatchObject({
-      message: "the judge's redirect for fix-review-2#1 committed nothing",
-      stopping: [{id: 'fix-review-2#1'}],
-    });
-  });
-
-  test('a redirect that commits nothing is still offered while an earlier fix left a security test discarded', async () => {
-    const run = harness({
-      judge: {'fix-review-2#1': {decision: 'redirect'}},
-      reviews: atCap,
-    });
-    const original = run.steps.runFix;
-
-    run.context.state.findings.push(
-      finding({
-        discardedTestTargets: ['review#1'],
-        id: 'security-test-1#1',
-        isSecurity: true,
-        outcome: 'recorded',
-        source: 'security-test-1',
-      })
-    );
-
-    run.steps.runFix = async (context, label, findings, options) => {
-      const outcome = await original(context, label, findings, options);
-
-      if (!label.startsWith('judge-redirect')) return outcome;
-
-      for (const entry of findings) entry.outcome = 'open';
-
-      return {...outcome, isCommitted: false};
-    };
-
-    await expect(runFlow(run.context, run.steps)).rejects.toMatchObject({
-      message: "the judge's redirect for fix-review-2#1 committed nothing",
-      stopping: [{id: 'fix-review-2#1'}],
-    });
-  });
-
-  test.each([
-    ['discarded', 'recorded', ['review#1']],
-    ['held out', 'open', undefined],
-  ] as const)(
-    'a redirect that commits nothing with its security test %s offers no accept',
-    async (_name, outcome, discardedTestTargets) => {
-      const run = harness({
-        judge: {'fix-review-2#1': {decision: 'redirect'}},
-        reviews: atCap,
-      });
-      const original = run.steps.runFix;
-
-      run.steps.runFix = async (context, label, findings, options) => {
-        const result = await original(context, label, findings, options);
-
-        if (!label.startsWith('judge-redirect')) return result;
-
-        for (const entry of findings) entry.outcome = 'open';
-
-        const raised = finding({
-          discardedTestTargets: discardedTestTargets && [
-            ...discardedTestTargets,
-          ],
-          id: 'security-test-3#1',
-          isSecurity: true,
-          outcome,
-          source: 'security-test-3',
-        });
-
-        context.state.findings.push(raised);
-
-        return {
-          ...result,
-          heldOut: outcome === 'open' ? [raised] : [],
-          isCommitted: false,
-        };
-      };
-
-      await expect(runFlow(run.context, run.steps)).rejects.toMatchObject({
-        message: "the judge's redirect for fix-review-2#1 committed nothing",
-        stopping: [],
-      });
-    }
-  );
-
-  test.each([
-    ['discarded', 'recorded', ['review#1']],
-    ['held out', 'open', undefined],
-  ] as const)(
-    'a redirect whose real fix leaves its security test %s offers no accept',
-    async (name, outcome, discardedTestTargets) => {
-      const isDiscarded = name === 'discarded';
-      // Red on the written test, and again after its one code fix.
-      const world = newWorld({
-        gate: isDiscarded ? {unit: [1, 1]} : {},
-        securityRuns: [1, 1],
-      });
-      const effects = worldEffects(world);
-
-      effects.files.set('/tree/apps/web/package.json', '{}');
-
-      const declaring = fixer(world, effects, {
-        behaviors: [{behavior: 'only owners read', kind: 'access'}],
-        // A held-out fix edits nothing; a discarded one is reset at the gate.
-        ...(isDiscarded ?
-          {}
-        : {
-            changes: [],
-            entries: [{disposition: 'cannot_fix', reason: 'no safe repair'}],
-          }),
-      });
-      const writing = writer(world, effects, {
-        file: 'apps/web/app/routes/x.test.ts',
-        status: 'written',
-      });
-      const {call} = scriptedCalls(
-        isDiscarded ?
-          [declaring, writing, fixer(world, effects), fixer(world, effects)]
-        : [declaring, idle, writing, idle]
-      );
-      const context = flowContext(effects, call);
-      const target = finding({challenger: 'stands'});
-
-      context.state.findings.push(target);
-
-      const flow = {
-        context,
-        heldOut: [],
-        steps: {
-          ...harness({}).steps,
-          judgeFinding: async (): Promise<JudgeRuling> => ({
-            approach: 'another way',
-            asked: 'redirect',
-            decision: 'redirect',
-            evidence: 'src/a.ts:3',
-            reasoning: 'repair it another way',
-          }),
-          runFix: runRealFix,
-        },
-      };
-
-      await expect(judgeStanding(flow, 'cap', 'round')).rejects.toMatchObject({
-        message: "the judge's redirect for review#1 committed nothing",
-        stopping: [],
-        verdict: 'parked',
-      });
-      // The written test ran red both times, and nothing landed.
-      expect(world.securityRuns).toEqual([]);
-      expect(commitsMade(world)).toEqual([]);
-      expect(context.state.findings).toHaveLength(2);
-      expect(context.state.findings[1]).toMatchObject({outcome});
-      expect(context.state.findings[1]?.discardedTestTargets).toEqual(
-        discardedTestTargets
-      );
-    }
-  );
 
   test('a protected Critical parks before any judging', async () => {
     const run = harness({reviews: {review: [MAJOR]}});
@@ -1019,34 +676,6 @@ describe('the judge', () => {
     expect(run.log).not.toContain(
       'review judge-redirect-fix-review-2-1-fix-review c2...c3'
     );
-  });
-
-  test('a Critical whose redirect is refused over a protected path parks with that reason, to accept', async () => {
-    const run = harness({
-      judge: {'fix-review-2#1': {decision: 'redirect'}},
-      reviews: atCap,
-    });
-    const original = run.steps.runFix;
-
-    run.steps.runFix = async (context, label, findings, options) => {
-      const outcome = await original(context, label, findings, options);
-
-      if (!label.startsWith('judge-redirect')) return outcome;
-
-      for (const entry of findings) {
-        entry.outcome = 'protected';
-        entry.severity = 'Critical';
-      }
-
-      return {...outcome, isCommitted: false};
-    };
-
-    await expect(runFlow(run.context, run.steps)).rejects.toMatchObject({
-      message: expect.stringContaining(
-        'only fix edits a protected path'
-      ) as string,
-      stopping: [{id: 'fix-review-2#1'}],
-    });
   });
 
   test('a finding a fix holds out goes to the judge', async () => {

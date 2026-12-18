@@ -33078,6 +33078,7 @@ var answers = [
 var directionCheckSchema = external_exports.object({
   answer: external_exports.literal(answers),
   barred: external_exports.string(),
+  is_on_enforcement_list: external_exports.boolean(),
   requirement: external_exports.string(),
   requirement_id: external_exports.string(),
   step: external_exports.string()
@@ -33120,7 +33121,6 @@ var checkDirection = async (context, finding) => {
     });
     return void 0;
   }
-  const enforcementPaths = readEnforcementPaths(context);
   const result = await callStep(context, {
     jsonSchema: DIRECTION_CHECK_SCHEMA,
     kind: PROMPT,
@@ -33133,7 +33133,7 @@ var checkDirection = async (context, finding) => {
       BRIEF_FILE: context.briefFile,
       DIRECTION: finding.direction ?? "",
       ENFORCEMENT_PATHS: enforcementPromptList(
-        enforcementPaths,
+        readEnforcementPaths(context),
         context.machineryRoot
       ),
       FINDING: JSON.stringify(
@@ -33166,7 +33166,7 @@ var checkDirection = async (context, finding) => {
     kind: PROMPT,
     ...check3 ?? { answer: "none" }
   });
-  if (finding.severity === "Minor" && check3?.answer === "infeasible" && enforcementPaths.some((file2) => check3.barred.includes(file2))) {
+  if (finding.severity === "Minor" && check3?.answer === "infeasible" && check3.is_on_enforcement_list) {
     finding.isDirectionPastReach = true;
   }
   return check3 === void 0 || isLeftToFixer(finding, check3) ? void 0 : badDirection(context, finding, check3);
@@ -37397,10 +37397,11 @@ var parkOnBadDirection = async ({ context, steps }, findings) => {
     }
   }
 };
-var notePastReach = (context, noteCounts) => {
+var notePastReach = (context, noteCounts, { abandoned }) => {
   for (const [finding, count] of noteCounts) {
     const isDeclined2 = finding.outcome === "recorded" && finding.notes.slice(count).some((note) => note.startsWith("cannot_fix:"));
-    if (finding.isDirectionPastReach === true && isDeclined2 && isLoopAuthoredMinor(context, finding)) {
+    const isAbandoned = abandoned !== void 0 && finding.outcome === "open";
+    if (finding.isDirectionPastReach === true && (isDeclined2 || isAbandoned) && isLoopAuthoredMinor(context, finding)) {
       finding.notes.push(PAST_REACH_NOTE);
     }
     delete finding.isDirectionPastReach;
@@ -37413,7 +37414,7 @@ var fixAndHold = async (flow, label, findings) => {
   const fix = await flow.steps.runFix(flow.context, label, findings, {
     beforeFixer: async (targets) => parkOnBadDirection(flow, targets)
   });
-  notePastReach(flow.context, noteCounts);
+  notePastReach(flow.context, noteCounts, fix);
   flow.heldOut.push(...fix.heldOut);
   return fix;
 };
@@ -39872,12 +39873,15 @@ var parkSteps = (pr, findings, {
 var parkBlock = (pr, findings, {
   isAcceptUnavailable = false,
   reason,
+  reasonBeside = [],
   rerunFlag: flag = ""
 }) => [
   findings.length === 0 ? "It stopped before it could finish:" : "It found a problem it could not fix and would not wave through:",
   "",
   ...quoteLines(findings, reason),
   "",
+  // With no finding, the quote is the reason itself.
+  ...findings.length === 0 ? [] : reasonBeside.flatMap((line) => [line, ""]),
   ...parkSteps(pr, findings, {
     heading: "**What you can do**",
     isAcceptUnavailable,
@@ -39889,11 +39893,17 @@ var renderParkComment = ({ pr, time: time3 }, {
   head,
   isAcceptUnavailable,
   reason,
+  reasonBeside,
   rerunFlag: flag
 }) => `${[
   "**The audit stopped on this pull request and needs you.**",
   "",
-  ...parkBlock(pr, findings, { isAcceptUnavailable, reason, rerunFlag: flag }),
+  ...parkBlock(pr, findings, {
+    isAcceptUnavailable,
+    reason,
+    reasonBeside,
+    rerunFlag: flag
+  }),
   "",
   `The rest of what needs you is in the audit summary comment. Updated ${time3.toISOString().slice(0, 16).replace("T", " ")} UTC, commit ${head.slice(0, 7)}.`
 ].join("\n")}
@@ -40978,6 +40988,7 @@ var parkCommentArguments = (context, parkScript, park3) => {
         head: park3.head,
         isAcceptUnavailable: park3.isAcceptUnavailable,
         reason: park3.reason,
+        reasonBeside: park3.reasonBeside,
         rerunFlag: park3.rerunFlag
       }
     )
@@ -41026,6 +41037,7 @@ var postStatusAndHandOff = (context, target, summary) => {
     isAcceptUnavailable: summary.isAcceptUnavailable,
     isUnattended: summary.isUnattended,
     reason,
+    reasonBeside: reasonBesideRows(summary),
     rerunFlag: rerunFlag(summary),
     stopping
   }) : void 0;

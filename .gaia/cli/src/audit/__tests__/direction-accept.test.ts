@@ -47,6 +47,7 @@ const parkOf = async (severity: Finding['severity']): Promise<FakeEffects> => {
       structured: {
         answer: 'infeasible',
         barred: '.claude/hooks/guard.sh',
+        is_on_enforcement_list: true,
         requirement: '',
         requirement_id: '',
         step: 'also edit the guard',

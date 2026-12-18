@@ -20,6 +20,8 @@ export const parkCommentArguments = (
     isAcceptUnavailable?: boolean;
     isUnattended: boolean;
     reason: string;
+    /** From `reasonBesideRows`. */
+    reasonBeside?: readonly string[];
     /** From `rerunFlag`, so the comment's rerun takes the same audit. */
     rerunFlag?: string;
     stopping: readonly StoppingFinding[];
@@ -47,6 +49,7 @@ export const parkCommentArguments = (
         head: park.head,
         isAcceptUnavailable: park.isAcceptUnavailable,
         reason: park.reason,
+        reasonBeside: park.reasonBeside,
         rerunFlag: park.rerunFlag,
       }
     )

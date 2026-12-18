@@ -35,6 +35,7 @@ const isAuthored = (): boolean => true;
 const OVER_BUDGET = {
   answer: 'over-budget',
   barred: 'src/caller.ts',
+  is_on_enforcement_list: false,
   requirement: '',
   requirement_id: '',
   step: 'also edit its caller in src/caller.ts',
@@ -43,13 +44,14 @@ const ENFORCEMENT = {
   ...OVER_BUDGET,
   answer: 'infeasible',
   barred: '.claude/hooks/guard.sh',
+  is_on_enforcement_list: true,
   step: 'also edit the guard',
 };
 
 // The check's answer, then a fixer that refuses the entry for `reason`.
 const fixRefusing = async (
   target: Finding,
-  check: Record<string, string>,
+  check: Record<string, boolean | string>,
   reason: string,
   others: readonly Finding[] = []
 ): Promise<string[]> => {
@@ -130,7 +132,7 @@ const critical = (): Finding =>
   });
 
 const redirectedPark = async (
-  beside: Finding = critical()
+  beside: Finding
 ): Promise<
   Awaited<ReturnType<typeof parkOnEnforcement>> & {target: Finding}
 > => {
@@ -279,41 +281,6 @@ describe('a direction that needs an edit the fixer may not make', () => {
       )
     ).rejects.toMatchObject({stopping: [target], verdict: 'parked'});
     expect(context.state.isConflictPark).toBeUndefined();
-  });
-});
-
-describe('a conflict redirect onto an enforcement path, beside a security Critical', () => {
-  test('offers only the Major, as a conflict park', async () => {
-    const {context, stop, target} = await redirectedPark();
-
-    expect(offeredAt(context, stop)).toEqual([target]);
-    expect(context.state.isConflictPark).toBe(true);
-  });
-
-  test('reruns the whole flow on its accept, which settles only the Major', async () => {
-    const {context, stop} = await redirectedPark();
-    const effects = fakeEffects();
-    const numbered = numberStopping(offeredAt(context, stop));
-
-    writeStopping(
-      acceptContext(effects),
-      {
-        base: BASE,
-        head: HEAD,
-        isConflictPark: context.state.isConflictPark,
-        isEveryStageRun: false,
-      },
-      numbered
-    );
-    acceptStopping(effects, HEAD, numbered);
-
-    expect(acceptedPark(acceptContext(effects), HEAD)).toBeUndefined();
-
-    const rerun = [conflicted(), critical()];
-
-    settleAcceptedConflicts(readAccepts(acceptContext(effects), HEAD), rerun);
-
-    expect(rerun.map(({outcome}) => outcome)).toEqual(['recorded', 'open']);
   });
 });
 

@@ -1,0 +1,169 @@
+/** A specialist-flow run whose steps log what they did and raise the findings a test scripts. */
+import {expect} from 'vitest';
+import {checkDirection} from '../direction-check.js';
+import type {FixOutcome} from '../fix.js';
+import type {FlowSteps} from '../flow-steps.js';
+import type {JudgeRuling} from '../judge.js';
+import {AuditStop} from '../model.js';
+import {runFlow} from '../run.js';
+import type {Finding, FlowContext} from '../state.js';
+import {callResult, withPrompts} from './challenge-fixtures.js';
+import {fakeEffects} from './fake-effects.js';
+import {finding, flowContext} from './fix-world.js';
+
+export type Harness = {context: FlowContext; log: string[]; steps: FlowSteps};
+
+export type ScriptedCi =
+  {findings: Partial<Finding>[]; kind: 'new-failures'} | {kind: 'green'};
+
+type Script = {
+  ci?: ScriptedCi[];
+  /** What the direction check's model answers; unanswered, every direction passes. */
+  directionCheck?: Record<string, boolean | string>;
+  /** A fix of the round-1 findings that commits nothing. */
+  fixCommitsNothing?: boolean;
+  /** Findings each fix holds out for the judge, by fix label. */
+  heldOut?: Record<string, Partial<Finding>[]>;
+  /** What the judge rules, by finding id; refute when absent. */
+  judge?: Record<string, Partial<JudgeRuling>>;
+  prReview?: Partial<Finding>[];
+  /** Whether the final gate needed a repair commit. */
+  repairsFinalGate?: boolean;
+  /** Findings each review raises, by step label. */
+  reviews?: Record<string, Partial<Finding>[]>;
+  route?: 'light' | 'specialist';
+};
+
+export const raise = (
+  context: FlowContext,
+  source: string,
+  partials: readonly Partial<Finding>[]
+): Finding[] => {
+  const raised = partials.map((partial, index) =>
+    finding({id: `${source}#${index + 1}`, source, ...partial})
+  );
+
+  context.state.findings.push(...raised);
+
+  return raised;
+};
+
+export const harness = (script: Script): Harness => {
+  const log: string[] = [];
+  const context = flowContext(withPrompts(fakeEffects()), async () => {
+    if (script.directionCheck === undefined) {
+      throw new Error('the bound never calls a model itself');
+    }
+
+    return callResult({structured: script.directionCheck});
+  });
+  const ci = [...(script.ci ?? [])];
+  let commits = 0;
+
+  const fixOutcome = (label: string, isCommitted: boolean): FixOutcome => {
+    commits += isCommitted ? 1 : 0;
+
+    return {
+      after: `c${commits}`,
+      before: `c${commits - 1}`,
+      heldOut: raise(context, `${label}-held`, script.heldOut?.[label] ?? []),
+      isCommitted,
+    };
+  };
+
+  const steps: FlowSteps = {
+    challengeFindings: async (_context, findings) => {
+      log.push(`challenge ${findings.map((entry) => entry.id).join(',')}`);
+    },
+    checkDirection: async (...check) =>
+      script.directionCheck === undefined ?
+        undefined
+      : checkDirection(...check),
+    judgeFinding: async (_context, judged) => {
+      log.push(`judge ${judged.id}`);
+
+      return {
+        approach: 'another way',
+        asked: 'refute',
+        decision: 'refute',
+        evidence: 'src/a.ts:3',
+        reasoning: 'not reachable',
+        ...script.judge?.[judged.id],
+      };
+    },
+    repairFinalGate: async () => {
+      log.push('final gate');
+
+      return fixOutcome('final-gate', script.repairsFinalGate === true);
+    },
+    routeAudit: () => ({reason: 'test', route: script.route ?? 'specialist'}),
+    runFix: async (...[, label, findings, {beforeFixer} = {}]) => {
+      // This stub hands every finding to a fixer, so each has its direction checked.
+      await beforeFixer?.(findings);
+      log.push(`fix ${label}`);
+
+      for (const entry of findings) entry.outcome = 'fixed';
+
+      const isCommitted =
+        findings.length > 0 &&
+        !(label === 'review' && script.fixCommitsNothing === true);
+
+      return fixOutcome(label, isCommitted);
+    },
+    runOracles: async () => {
+      log.push('oracles');
+
+      return '';
+    },
+    runProseCheck: async () => {},
+    runPrReview: async () => {
+      log.push('pr review');
+
+      return raise(context, 'pr-review', script.prReview ?? []);
+    },
+    runReview: async (_context, {step}, range) => {
+      log.push(`review ${step} ${range}`);
+
+      return raise(context, step, script.reviews?.[step] ?? []);
+    },
+    runWorthiness: async () => {
+      log.push('worthiness');
+    },
+    waitForCi: async () => {
+      log.push('ci');
+
+      const next = ci.shift() ?? {kind: 'green'};
+
+      return next.kind === 'green' ?
+          next
+        : {findings: raise(context, 'ci', next.findings), kind: next.kind};
+    },
+  };
+
+  return {context, log, steps};
+};
+
+export const parksWith = async (
+  {context, steps}: Harness,
+  reason: RegExp | string
+): Promise<void> => {
+  const stopped = await runFlow(context, steps).then(
+    () => undefined,
+    (error: unknown) => error
+  );
+
+  expect(stopped).toBeInstanceOf(AuditStop);
+  expect(stopped).toMatchObject({verdict: 'parked'});
+  expect((stopped as AuditStop).message).toMatch(reason);
+};
+
+export const MAJOR = {severity: 'Major'} as const;
+
+export const MINOR = {severity: 'Minor'} as const;
+
+/** A Major standing after each of the bound's reviews, so the judge rules on the last. */
+export const atCap = {
+  'fix-review-1': [MAJOR],
+  'fix-review-2': [MAJOR],
+  review: [MAJOR],
+};
