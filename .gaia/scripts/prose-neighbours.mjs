@@ -26,9 +26,10 @@
 // A neighbour is a line of a tracked Markdown or text file, the comment part
 // of a code line (after `#`, `//`, `/*`, `*` or `<!--`), or a line of help
 // text, matched as a whole word (a `git grep -P` alternation bounded by
-// lookarounds, or `-w` where git has no PCRE; macOS `git grep -E` has no
-// `\b`). Lines the range adds are not neighbours, and of CHANGELOG.md only the
-// `## [Unreleased]` section is searched. `helpLinesOf` in
+// lookarounds, or `-w` where git has no PCRE or refuses even the smallest
+// patterns; macOS `git grep -E` has no `\b`). Lines the range adds are not
+// neighbours, and of CHANGELOG.md only the `## [Unreleased]` section is
+// searched. `helpLinesOf` in
 // cleanse/cross-file-blocks.mjs says which lines are help text.
 //
 // stdout (exit 0), one JSON object:

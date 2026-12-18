@@ -107,7 +107,7 @@ const trieOf = (words) => {
   return emit(root);
 };
 
-/** The literals as `parts` whole-word PCRE patterns, each a trie of a sorted slice. */
+/** The literals as at most `parts` whole-word PCRE patterns, each a trie of a sorted slice. */
 const patternsOf = (literals, parts) => {
   const sorted = [...literals].toSorted();
   const size = Math.ceil(sorted.length / parts);

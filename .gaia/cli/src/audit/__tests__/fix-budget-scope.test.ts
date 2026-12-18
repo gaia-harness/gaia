@@ -13,8 +13,7 @@ import {
   worldEffects,
 } from './fix-world.js';
 
-// The budget's coding-guidelines scope, on the four files that parked or
-// abandoned a fix in one pull request's audit runs.
+// The budget's coding-guidelines scope.
 const AUDIT_SOURCE = '.gaia/cli/src/audit';
 const DIRECTION_CHECK = `${AUDIT_SOURCE}/direction-check.ts`;
 const DIRECTION_PROMPT = '.gaia/audit/prompts/direction-check.md';
@@ -25,7 +24,8 @@ const STEP_HELPERS = `${AUDIT_SOURCE}/step-helpers.ts`;
 const PARK_STAGES = `${AUDIT_SOURCE}/accepted-park-stages.ts`;
 const FIX_SIBLINGS = `${AUDIT_SOURCE}/fix-siblings.ts`;
 
-// None of these names another, so only the rule under test can budget one.
+// Only RE_REPORT's import of STEP_HELPERS and DIRECTION_CHECK's prompt stem
+// link two of these, so only the rule under test can budget one.
 const HEAD_FILES: Record<string, string> = {
   [DIRECTION_CHECK]: "const PROMPT = 'direction-check';\n",
   [DIRECTION_PROMPT]: 'Judge the direction.\n',

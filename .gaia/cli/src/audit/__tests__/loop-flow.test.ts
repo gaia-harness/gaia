@@ -120,7 +120,7 @@ const harness = (script: Script): Harness => {
       throw new Error('the loop has no routes');
     },
     runFix: async (_context, label, findings, {beforeFixer} = {}) => {
-      // The real fix hands every finding here to a fixer.
+      // This stub hands every finding to a fixer, so each has its direction checked.
       await beforeFixer?.(findings);
       log.push(`fix ${label} ${findings.map((entry) => entry.id).join(',')}`);
 

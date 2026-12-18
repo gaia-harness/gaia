@@ -31492,10 +31492,9 @@ var editExclude = ({ effects }, exclude, edit) => {
 var excludeStart = (context) => `# gaia audit exclusions start ${path27.basename(context.auditFolder)}`;
 var excludeEnd = (context) => `# gaia audit exclusions end ${path27.basename(context.auditFolder)}`;
 var ADDED_NEWLINE = " (after an added newline)";
-var regExpLiteral = (text) => text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 var withoutBlocks = (context, text) => {
   const blocks = new RegExp(
-    String.raw`(\n?)^${regExpLiteral(excludeStart(context))}(${regExpLiteral(ADDED_NEWLINE)})?$[\s\S]*?(?:^${regExpLiteral(excludeEnd(context))}(?:\n|$(?![\s\S]))|(?![\s\S]))`,
+    String.raw`(\n?)^${escapeRegExp(excludeStart(context))}(${escapeRegExp(ADDED_NEWLINE)})?$[\s\S]*?(?:^${escapeRegExp(excludeEnd(context))}(?:\n|$(?![\s\S]))|(?![\s\S]))`,
     "gm"
   );
   let kept = "";

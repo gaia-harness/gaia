@@ -1,5 +1,6 @@
 /** The local git exclusions that cover untracked output while an audit runs. */
 import path from 'node:path';
+import {escapeRegExp} from '../util/escape-regexp.js';
 import {untrackedPaths} from './fix-session.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -39,15 +40,12 @@ const excludeEnd = (context: FlowContext): string =>
 // newline, so a restore takes that newline back too.
 const ADDED_NEWLINE = ' (after an added newline)';
 
-const regExpLiteral = (text: string): string =>
-  text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
-
 // Removes each of this audit's blocks, through its end line or the end of the
 // file, with the newline its start line says was added when nothing follows
 // it: another audit's block after it still needs that line break.
 const withoutBlocks = (context: FlowContext, text: string): string => {
   const blocks = new RegExp(
-    String.raw`(\n?)^${regExpLiteral(excludeStart(context))}(${regExpLiteral(ADDED_NEWLINE)})?$[\s\S]*?(?:^${regExpLiteral(excludeEnd(context))}(?:\n|$(?![\s\S]))|(?![\s\S]))`,
+    String.raw`(\n?)^${escapeRegExp(excludeStart(context))}(${escapeRegExp(ADDED_NEWLINE)})?$[\s\S]*?(?:^${escapeRegExp(excludeEnd(context))}(?:\n|$(?![\s\S]))|(?![\s\S]))`,
     'gm'
   );
   let kept = '';

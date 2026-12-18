@@ -7,8 +7,8 @@
  * change, even inside a budget. A Critical or Major entry, or an authored
  * Minor's, may change only its finding's file, the files that already named
  * that file (its tests and direct callers), the modules that file imports and
- * the audit prompts it loads, the files the pull request changes, a file its
- * finding names or cites by `file:line`, a file swept for a shared name the
+ * the audit prompts it loads, the files the pull request changes other than the
+ * release manifest, a file its finding names or cites by `file:line`, a file swept for a shared name the
  * entry renamed, its follow-through (`fix-follow-through.ts`), the release
  * companions (`fix-companions.ts`) and, in the maintainer repository, a
  * `linguist-generated` file when the fix changes an in-budget input it

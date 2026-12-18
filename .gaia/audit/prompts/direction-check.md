@@ -9,7 +9,7 @@ The direction:
 Read both before you answer:
 
 - {{BRIEF_FILE}}: the requirements every reviewer checks the fix against.
-- {{FIXER_PROMPT_FILE}}: the fixer's own instructions. They set which files a repair may change (the scope budget, in the paragraph that starts `Change only each entry's own file`) and what the fixer may never edit (the paragraph that starts `Never:`). A file the direction names by its path is inside the budget.
+- {{FIXER_PROMPT_FILE}}: the fixer's own instructions. They set which files a repair may change (the scope budget, in the paragraph that starts `Your scope is`) and what the fixer may never edit (the paragraph that starts `Never:`). A file the direction names by its path is inside the budget.
 
 The fixer may also never edit a file on this list: {{ENFORCEMENT_PATHS}}
 

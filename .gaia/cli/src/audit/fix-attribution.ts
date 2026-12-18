@@ -62,8 +62,8 @@ const isNamedBy = (
     }
   );
 
-// Read on first need and once per fix: the files the pull request changes,
-// and a finding file's text at HEAD.
+// Read on first need and once per `attribute` call: the files the pull
+// request changes, and a finding file's text at HEAD.
 type PullRequestReads = {
   changed: () => ReadonlySet<string>;
   headText: (file: string) => string | undefined;
