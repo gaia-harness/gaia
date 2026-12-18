@@ -190,6 +190,7 @@ export const auditInRoot = async (
       effects,
       mainRoot: options.mainRoot,
       pr: options.pr,
+      runFolder: preflight.runFolder,
       state: session.state,
     });
     await runUntilSignal(session, flow);
@@ -207,14 +208,22 @@ export const auditInRoot = async (
   // A pending post landing after the verdict's status would replace it.
   await progress.stop();
 
-  refreshTestRows({
-    auditFolder: preflight.auditFolder,
-    effects,
-    machineryRoot: preflight.machineryRoot,
-    root: options.root,
-    runFolder: preflight.runFolder,
-    state: session.state,
-  });
+  // A finished run still owes its verdict, with the rows as they stand.
+  try {
+    refreshTestRows({
+      auditFolder: preflight.auditFolder,
+      effects,
+      machineryRoot: preflight.machineryRoot,
+      root: options.root,
+      runFolder: preflight.runFolder,
+      state: session.state,
+    });
+  } catch (error: unknown) {
+    appendEvent(effects, preflight.auditFolder, {
+      detail: String(error),
+      kind: 'worthiness-refresh-failed',
+    });
+  }
 
   const head = effects
     .run('git', ['-C', options.root, 'rev-parse', 'HEAD'])

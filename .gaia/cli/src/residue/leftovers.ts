@@ -148,10 +148,11 @@ const DRIVER_PROSE_QUOTE = new RegExp(
 );
 
 // A double quote opens a quoted span only when no letter or digit precedes it
-// and text follows it, and closes one only the other way round. So an inch mark
-// (`5"`), a bare mark or a bracketed one (`("). `) opens none.
+// and text follows it, and closes one only the other way round, or between two
+// spaces. So an inch mark (`5"`), a bare mark or a bracketed one (`("). `) opens
+// none. A span of a few punctuation marks or spaces (`". "`) needs no text.
 const QUOTED_SPAN =
-  /(?<![\p{L}\p{N}])"(?![\s)\]},;:!?]|\.(?:\s|$))([^"]*)(?<![\s([{])"(?![\p{L}\p{N}])/gu;
+  /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 
 // The first sentence of `problem`, never broken inside a double-quoted span. A
 // quote inside a code span opens none.

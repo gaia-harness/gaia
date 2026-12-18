@@ -247,7 +247,12 @@ export type AuditState = {
   isUnattended: boolean;
 
   /** The tests this run's worthiness pass routed, as they stood then. */
-  judgedTests?: readonly {file: string; fullName: string; signal: string}[];
+  judgedTests?: readonly {
+    file: string;
+    fullName: string;
+    route: string;
+    signal: string;
+  }[];
   leftovers: Leftover[];
   oracles: string;
   /**

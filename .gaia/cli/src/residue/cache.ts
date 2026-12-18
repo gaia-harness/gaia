@@ -37,14 +37,16 @@ const CACHE_DIR_SEGMENTS = ['.gaia', 'local', 'cache'];
 const ATTRIBUTION_CACHE_FILE = 'residual-attribution.json';
 const CURSOR_FILE = 'residual-cursor.json';
 
+// Bumped independently of the dedup key's own v1 token: this cache's keying is
+// blind to a change in the grammar its stored attributions were produced
+// under, so a reader change that alters attribution bumps this.
+export const ATTRIBUTION_CACHE_SCHEMA = 'v7';
+
 export type AttributionCache = {
   high_water_merged_at: null | string;
   prs: Record<string, CachedPrAttribution>;
   resolutions: Record<string, CachedResolution>;
-  // Bumped independently of the dedup key's own v1 token: this cache's
-  // keying is blind to a change in the grammar its stored attributions were
-  // produced under, so a reader change that alters attribution bumps this.
-  schema: 'v7';
+  schema: typeof ATTRIBUTION_CACHE_SCHEMA;
 };
 
 type CachedPrAttribution = {
@@ -69,7 +71,7 @@ export const emptyAttributionCache = (): AttributionCache => ({
   high_water_merged_at: null,
   prs: {},
   resolutions: {},
-  schema: 'v7',
+  schema: ATTRIBUTION_CACHE_SCHEMA,
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -126,7 +128,7 @@ const isValidPrEntry = (value: unknown): value is CachedPrAttribution =>
 
 const isValidCache = (value: unknown): value is AttributionCache =>
   isRecord(value) &&
-  value.schema === 'v7' &&
+  value.schema === ATTRIBUTION_CACHE_SCHEMA &&
   (value.high_water_merged_at === null ||
     typeof value.high_water_merged_at === 'string') &&
   isRecord(value.prs) &&

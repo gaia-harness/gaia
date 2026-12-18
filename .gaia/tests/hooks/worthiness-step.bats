@@ -25,6 +25,7 @@ setup() {
   HOME_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   . "$HOME_ROOT/.gaia/tests/hooks/helpers/package-fixture.sh"
   . "$HOME_ROOT/.gaia/tests/hooks/helpers/require-node-typescript.sh"
+  . "$HOME_ROOT/.gaia/tests/helpers/path.sh"
   require_node_typescript "$HOME_ROOT"
   STEP_SOURCE="${WORTHINESS_STEP_SOURCE:-$HOME_ROOT/.gaia/scripts/worthiness-step.sh}"
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
@@ -546,22 +547,6 @@ reset_verdict_state() {
   [ "$(jq -r '.issue_severity' <<<"$output")" = Minor ]
 }
 
-@test "prune drops a worthiness row whose signal changed, keeps a current one and a replay row" {
-  commit_widget_edits
-  local current stale
-  current="$(signal_of "$WIDGET" second)"
-  stale="sha256:stale"
-  {
-    jq -nc --arg f "$WIDGET" --arg s "$current" '{source: "worthiness", member: "worthiness-evaluator", finding_class: "holistic/unclassified", path: $f, line: 9, reason: "r", file: $f, fullName: "second", signal: $s}'
-    jq -nc --arg f "$WIDGET" --arg s "$stale" '{source: "worthiness", member: "worthiness-evaluator", finding_class: "holistic/unclassified", path: $f, line: 3, reason: "r", file: $f, fullName: "first", signal: $s}'
-    jq -nc '{source: "filing-replay", member: "code-audit-frontend", finding_class: "rule/x", path: "apps/web/a.ts", line: 0, reason: "r"}'
-  } >"$RUN_FOLDER/recorded-residuals.jsonl"
-  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
-  [ "$status" -eq 0 ]
-  [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 2 ]
-  [ "$(jq -r '.fullName // .source' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "second filing-replay " ]
-}
-
 # record_row <fullName> <signal> <line>: one recorded row for the widget file.
 record_row() {
   jq -nc --arg f "$WIDGET" --arg n "$1" --arg s "$2" --argjson l "$3" \
@@ -569,15 +554,26 @@ record_row() {
     >>"$RUN_FOLDER/recorded-residuals.jsonl"
 }
 
+@test "prune drops a worthiness row whose signal changed, keeps a current one and a replay row" {
+  commit_widget_edits
+  local current stale
+  current="$(signal_of "$WIDGET" second)"
+  stale="sha256:stale"
+  record_row second "$current" 9
+  record_row first "$stale" 3
+  jq -nc '{source: "filing-replay", member: "code-audit-frontend", finding_class: "rule/x", path: "apps/web/a.ts", line: 0, reason: "r"}' >>"$RUN_FOLDER/recorded-residuals.jsonl"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 2 ]
+  [ "$(jq -r '.fullName // .source' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "second filing-replay " ]
+}
+
 @test "prune keeps every row of a file whose signals cannot be read: no node, no extractor, a file that does not parse" {
   commit_widget_edits
   record_row first sha256:any 3
-  local before case_name tool bin="$BATS_TEST_TMPDIR/no-node"
+  local before bin
   before="$(cat "$RUN_FOLDER/recorded-residuals.jsonl")"
-  mkdir -p "$bin"
-  for tool in bash sh cat dirname git jq mktemp rm sed sort head tr grep awk uname; do
-    ln -sf "$(command -v "$tool")" "$bin/$tool"
-  done
+  bin="$(path_allowlist bash sh cat dirname git jq mktemp rm sed sort head tr grep awk uname)"
 
   PATH="$bin" run "$bin/bash" "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
   [ "$status" -eq 0 ] || { echo "row no node: status $status $output" >&2; return 1; }
@@ -610,7 +606,7 @@ record_row() {
   [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = 'not json' ]
 }
 
-@test "prune moves a row to its test's current line, and keeps one row per test two same-named tests share" {
+@test "prune moves a row to its test's current line, and keeps as many rows as tests share a name and signal" {
   local twin
   record_row second "$(signal_of "$WIDGET" second)" 9
   { printf '\n\n'; widget_source; } >"$REPO/$WIDGET"

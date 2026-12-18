@@ -11,6 +11,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {collectTreeFiles, EVERY_EXTENSION} from '../../util/tree-walk.js';
 import * as attribution from '../attribution.js';
+import {ATTRIBUTION_CACHE_SCHEMA} from '../cache.js';
 import {run as runCursor} from '../cursor-cmd.js';
 import {run} from '../tally.js';
 
@@ -735,7 +736,7 @@ describe('gaia residue-tally', () => {
           high_water_merged_at: '2026-02-01T00:00:00Z',
           prs: {1: {}, abc: {}},
           resolutions: {},
-          schema: 'v7',
+          schema: ATTRIBUTION_CACHE_SCHEMA,
         },
         corpus: corpusWithBody(
           bodyWithKey(ACCEPT_HEADING, 'x/y', 'app/a.ts', 1)
@@ -755,7 +756,7 @@ describe('gaia residue-tally', () => {
             },
           },
           resolutions: {},
-          schema: 'v7',
+          schema: ATTRIBUTION_CACHE_SCHEMA,
         },
         corpus: corpusWithBody(
           bodyWithKey(ACCEPT_HEADING, 'x/y', 'app/a.ts', 1)
@@ -768,7 +769,7 @@ describe('gaia residue-tally', () => {
           high_water_merged_at: null,
           prs: {},
           resolutions: {'sha1:app/a.ts:2': null},
-          schema: 'v7',
+          schema: ATTRIBUTION_CACHE_SCHEMA,
         },
         corpus: {
           blobs: {'sha1:app/a.ts': 'preamble\nthe cited line\n'},
@@ -842,7 +843,7 @@ describe('gaia residue-tally', () => {
             },
           },
           resolutions: {},
-          schema: 'v7',
+          schema: ATTRIBUTION_CACHE_SCHEMA,
         })
       );
 

@@ -64,7 +64,7 @@ export const runProseTier = async (
   context.state.routeReason = plan.reason;
   logEvent(context, {kind: 'route', route: 'default'});
 
-  // No worthiness pass runs to raise the earlier run's own leftovers again.
+  // No stage reliably raises the earlier run's other leftovers again.
   carryLeftovers(context.state, plan.leftovers ?? []);
 
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));

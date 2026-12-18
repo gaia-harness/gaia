@@ -175,11 +175,7 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
     if (elements === undefined) return;
   }
 
-  context.state.judgedTests = elements.map(({file, fullName, signal}) => ({
-    file,
-    fullName,
-    signal,
-  }));
+  context.state.judgedTests = elements;
 
   const pending = elements.filter(({route}) => !QUIET_ROUTES.has(route));
   // Still `evaluate` after the evaluator ran: it gave no verdict for these.

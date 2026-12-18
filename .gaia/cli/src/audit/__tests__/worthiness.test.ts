@@ -19,7 +19,6 @@ const element = (route: string, extra: object = {}): object => ({
 const setup = (options: {
   /** The evaluator commits, moving HEAD. */
   isCommitting?: boolean;
-  pruneExit?: number;
   recordExit?: number;
   /** An exit code fails the step; a string is its raw stdout. */
   routes: (number | object[] | string)[];
@@ -50,10 +49,6 @@ const setup = (options: {
         return typeof next === 'number' ?
             fail('extractor refused', next)
           : ok(JSON.stringify(next));
-      }
-
-      if (verb === 'prune' && options.pruneExit !== undefined) {
-        return fail('cannot prune', options.pruneExit);
       }
 
       if (verb === 'record' && options.recordExit !== undefined) {

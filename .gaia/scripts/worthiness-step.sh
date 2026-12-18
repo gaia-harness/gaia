@@ -303,9 +303,9 @@ cmd_finding() {
     + (if $audience == "" then {} else {audience: $audience} end)' "$entry"
 }
 
-# One recorded line per input line. $current holds {file, tests} for each file
-# whose tests are known. When fewer tests than rows share a name and signal, the
-# rows recorded last are the ones kept.
+# Reads the recorded file as raw lines and prints the ones kept. $current holds
+# {file, tests} for each file whose tests are known. When fewer tests than rows
+# share a name and signal, the rows recorded last are the ones kept.
 # shellcheck disable=SC2016
 PRUNE_JQ='
 def tests_of($file): first($current[] | select(.file == $file) | .tests) // null;
@@ -342,9 +342,8 @@ cmd_prune() {
   current_file="$scratch_directory/current"
   signals_file="$scratch_directory/signals"
   : >"$current_file"
-  # test_signals_signals exits 0 with no output without either, which would read
-  # as a file that holds no test.
-  command -v node >/dev/null 2>&1 && [ -f "$(test_signals_signal_script)" ] || can_extract=no
+  # Unavailable signals would otherwise read as a file that holds no test.
+  test_signals_available 2>/dev/null || can_extract=no
   while IFS= read -r file; do
     [ -n "$file" ] || continue
     if [ ! -e "$root/$file" ]; then

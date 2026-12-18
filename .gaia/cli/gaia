@@ -4026,7 +4026,7 @@ var require_semver2 = __commonJS({
 // src/audit/index.ts
 import { realpathSync as realpathSync4 } from "node:fs";
 import { tmpdir } from "node:os";
-import path72 from "node:path";
+import path73 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/stderr.ts
@@ -4215,7 +4215,7 @@ var parseAuditArguments = (argv, currentDirectory) => {
 };
 
 // src/audit/audit-flow.ts
-import path60 from "node:path";
+import path61 from "node:path";
 
 // src/fitness/rules/line-limit.ts
 import { readFileSync as readFileSync3 } from "node:fs";
@@ -36633,7 +36633,7 @@ var DRIVER_PROSE_PREFIX = "prose on a driver hunk";
 var DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
-var QUOTED_SPAN = /(?<![\p{L}\p{N}])"(?![\s)\]},;:!?]|\.(?:\s|$))([^"]*)(?<![\s([{])"(?![\p{L}\p{N}])/gu;
+var QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 var leadOf = (problem) => problem.slice(
   0,
   firstSentence(
@@ -36950,26 +36950,188 @@ var routeAudit = (context) => {
 };
 
 // src/audit/worthiness.ts
-import path54 from "node:path";
+import path55 from "node:path";
 
 // src/audit/worthiness-recorded.ts
+import path54 from "node:path";
+
+// src/schemas/finding-class.ts
+import { existsSync as existsSync4, readFileSync as readFileSync7 } from "node:fs";
 import path53 from "node:path";
+var FINDING_CLASS_PREFIXES = [
+  "react-doctor",
+  "axe",
+  "knip",
+  "cve",
+  "audit",
+  "holistic",
+  "rule",
+  "workflow"
+];
+var ORACLE_PREFIXES = [
+  "react-doctor",
+  "axe",
+  "knip",
+  "cve"
+];
+var ORACLE_SLUG_PATTERN = /^[A-Z0-9][\w.-]*(?:\/[A-Z0-9][\w.-]*)*$/i;
+var ORACLE_SLUG_MAX_LENGTH = 128;
+var isOracleSlug = (slug) => slug.length <= ORACLE_SLUG_MAX_LENGTH && ORACLE_SLUG_PATTERN.test(slug);
+var AUDIT_CATEGORY_PREFIX = "audit";
+var auditFindingClass = (category) => `${AUDIT_CATEGORY_PREFIX}/${category.toLowerCase()}`;
+var HOLISTIC_FINDING_CLASSES = [
+  "holistic/missing-auth-check",
+  "holistic/secret-exposure",
+  "holistic/n-plus-one",
+  "holistic/unnecessary-rerender",
+  "holistic/unhandled-promise-rejection",
+  "holistic/swallowed-error",
+  "holistic/over-permissive-zod",
+  "holistic/business-logic-in-component",
+  "holistic/hardcoded-string",
+  "holistic/non-null-assertion",
+  "holistic/hollow-assertion",
+  "holistic/uncoupled-restatement",
+  "holistic/stale-figure",
+  "holistic/unarmed-guard",
+  "holistic/fail-open-discovery",
+  "holistic/partial-cause-reporting",
+  "holistic/dangling-reference",
+  "holistic/drifting-duplicate",
+  "holistic/ambient-context-resolution",
+  "holistic/shared-state-collision",
+  "holistic/unbounded-invocation",
+  "holistic/overclaimed-guarantee",
+  "holistic/incomplete-enumeration",
+  "holistic/repeated-round-trip"
+];
+var OUT_OF_SCOPE_FALLBACK_FINDING_CLASS = "holistic/unclassified";
+var RULE_FINDING_CLASSES = [
+  "rule/use-effect-derived-state",
+  "rule/use-effect-state-reset",
+  "rule/unnecessary-use-callback",
+  "rule/missing-effect-cleanup",
+  "rule/generic-handler-name",
+  "rule/switch-statement",
+  "rule/interface-declaration",
+  "rule/z-enum",
+  "rule/array-generic-syntax",
+  "rule/thin-route-violation"
+];
+var WORKFLOW_FINDING_CLASSES = [
+  "workflow/script-injection",
+  "workflow/unsafe-pull-request-target",
+  "workflow/unpinned-action",
+  "workflow/broad-permissions"
+];
+var CLOSED_VOCABULARY = /* @__PURE__ */ new Set([
+  ...HOLISTIC_FINDING_CLASSES,
+  ...RULE_FINDING_CLASSES,
+  ...WORKFLOW_FINDING_CLASSES
+]);
+var splitPrefix = (value) => {
+  const separatorIndex = value.indexOf("/");
+  if (separatorIndex === -1) return void 0;
+  return {
+    prefix: value.slice(0, separatorIndex),
+    slug: value.slice(separatorIndex + 1)
+  };
+};
+var EMPTY_FINDING_CLASS_VOCABULARY = {
+  classes: [],
+  oracle_prefixes: []
+};
+var isOraclePrefix = (prefix, vocabulary) => ORACLE_PREFIXES.includes(prefix) || vocabulary.oracle_prefixes.includes(prefix);
+var isOpenPrefix = (prefix, vocabulary) => prefix === AUDIT_CATEGORY_PREFIX || isOraclePrefix(prefix, vocabulary);
+var hasOpenPrefix = (findingClass2) => {
+  const parts = splitPrefix(findingClass2);
+  return parts !== void 0 && isOpenPrefix(parts.prefix, EMPTY_FINDING_CLASS_VOCABULARY);
+};
+var isOracleFindingClass = (findingClass2, vocabulary = EMPTY_FINDING_CLASS_VOCABULARY) => {
+  const parts = splitPrefix(findingClass2);
+  return parts !== void 0 && isOraclePrefix(parts.prefix, vocabulary);
+};
+var isValidFindingClass = (value, vocabulary = EMPTY_FINDING_CLASS_VOCABULARY) => {
+  const parts = splitPrefix(value);
+  if (parts === void 0) return false;
+  if (isOpenPrefix(parts.prefix, vocabulary)) {
+    return isOracleSlug(parts.slug);
+  }
+  return CLOSED_VOCABULARY.has(value) || vocabulary.classes.includes(value);
+};
+var KEBAB_SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
+var CLOSED_SLUG_PATTERN = new RegExp(`^${KEBAB_SEGMENT}$`);
+var CLOSED_SLUG_MAX_LENGTH = 128;
+var isFileableFindingClass = (value, vocabulary = EMPTY_FINDING_CLASS_VOCABULARY) => {
+  if (isValidFindingClass(value, vocabulary)) return true;
+  const parts = splitPrefix(value);
+  return parts !== void 0 && FINDING_CLASS_PREFIXES.includes(parts.prefix) && !isOpenPrefix(parts.prefix, vocabulary) && parts.slug.length <= CLOSED_SLUG_MAX_LENGTH && CLOSED_SLUG_PATTERN.test(parts.slug);
+};
+var FindingClassSchema = external_exports.string().refine(isValidFindingClass, {
+  error: "finding_class must match the per-bucket convention (oracle id or controlled vocabulary)"
+});
+var PROJECT_PREFIX_PATTERN = new RegExp(`^${KEBAB_SEGMENT}$`);
+var PROJECT_CLASS_PATTERN = new RegExp(`^${KEBAB_SEGMENT}/${KEBAB_SEGMENT}$`);
+var ProjectClassSchema = external_exports.string().regex(PROJECT_CLASS_PATTERN, "class must be <prefix>/<slug>, kebab-case").refine((value) => value !== OUT_OF_SCOPE_FALLBACK_FINDING_CLASS, {
+  error: `${OUT_OF_SCOPE_FALLBACK_FINDING_CLASS} is the classless fallback, never a class`
+}).refine((value) => !hasOpenPrefix(value), {
+  error: "a built-in open prefix already accepts any id"
+});
+var ProjectOraclePrefixSchema = external_exports.string().regex(PROJECT_PREFIX_PATTERN, "oracle prefix must be kebab-case").refine(
+  (value) => !FINDING_CLASS_PREFIXES.includes(value),
+  { error: "oracle prefix must not be a built-in prefix" }
+);
+var ProjectFindingClassesSchema = external_exports.object({
+  classes: external_exports.array(ProjectClassSchema),
+  oracle_prefixes: external_exports.array(ProjectOraclePrefixSchema)
+});
+var reportMalformed = (message) => {
+  structuredError({ code: "malformed_finding_classes", message });
+  return { malformed: true, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
+};
+var readProjectFindingClassesChecked = (repoRoot) => {
+  const filePath = path53.join(repoRoot, ".gaia", "finding-classes.json");
+  if (!existsSync4(filePath)) {
+    return { malformed: false, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync7(filePath, "utf8"));
+  } catch (error62) {
+    return reportMalformed(
+      `${filePath}: ${error62 instanceof Error ? error62.message : String(error62)}`
+    );
+  }
+  const result = ProjectFindingClassesSchema.safeParse(parsed);
+  if (!result.success) {
+    return reportMalformed(summarizeZodError(filePath, result.error));
+  }
+  return { malformed: false, vocabulary: result.data };
+};
+
+// src/audit/worthiness-recorded.ts
 var WORTHINESS_CLASS_PREFIX = "worthiness/";
 var RECORDED_CLASS = `${WORTHINESS_CLASS_PREFIX}residual`;
 var runWorthinessStep = ({ effects, machineryRoot }, verb, args) => effects.run("bash", [
-  path53.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
+  path54.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
   verb,
   ...args
 ]);
 var pruneRecordedTests = (context) => {
+  const { auditFolder, effects, root, runFolder } = context;
+  const diff = effects.run("git", ["-C", root, "diff", "--quiet", "HEAD"]);
+  if (diff.exitCode !== 0) {
+    appendEvent(effects, auditFolder, { kind: "worthiness-prune-skipped" });
+    return false;
+  }
   const { exitCode } = runWorthinessStep(context, "prune", [
     "--root",
-    context.root,
+    root,
     "--run-folder",
-    context.runFolder
+    runFolder
   ]);
   if (exitCode !== 0) {
-    appendEvent(context.effects, context.auditFolder, {
+    appendEvent(effects, auditFolder, {
       exitCode,
       kind: "worthiness-prune-failed"
     });
@@ -36978,7 +37140,6 @@ var pruneRecordedTests = (context) => {
 };
 var isWorthinessRow = (entry) => entry.class.startsWith(WORTHINESS_CLASS_PREFIX);
 var isTestRow = (entry) => isWorthinessRow(entry) && entry.test !== void 0;
-var isUnnamedRow = (entry) => isWorthinessRow(entry) && entry.test === void 0;
 var testKey = (file2, fullName, signal) => JSON.stringify([file2, fullName, signal]);
 var keyOf = (entry) => testKey(entry.path, entry.test.fullName, entry.test.signal);
 var rowKey = (row) => testKey(row.path, row.fullName, row.signal);
@@ -36992,10 +37153,10 @@ var parseRow = (line) => {
     signal: row.signal
   } : void 0;
 };
-var parseRows = (text) => lines(text).flatMap((line) => parseRow(line) ?? []);
+var parseRows = (recorded) => recorded.flatMap((line) => parseRow(line) ?? []);
 var recordedLine = ({ line, path: file2, summary, test }) => JSON.stringify({
   file: file2,
-  finding_class: "holistic/unclassified",
+  finding_class: OUT_OF_SCOPE_FALLBACK_FINDING_CLASS,
   fullName: test.fullName,
   line,
   member: "worthiness-evaluator",
@@ -37004,6 +37165,8 @@ var recordedLine = ({ line, path: file2, summary, test }) => JSON.stringify({
   signal: test.signal,
   source: "worthiness"
 });
+var asText = (recorded) => recorded.map((line) => `${line}
+`).join("");
 var missingFrom = (recorded, held) => {
   const unmatched = recorded.map(rowKey);
   return held.filter((entry) => {
@@ -37013,9 +37176,18 @@ var missingFrom = (recorded, held) => {
     return false;
   });
 };
+var isAbout = (entry, { fullName, path: file2 }) => entry.path === file2 && entry.summary.startsWith(`${fullName}: `);
+var recordedFile = (runFolder) => path54.join(runFolder, "recorded-residuals.jsonl");
 var seedTestRows = (context) => {
-  const rows = (newestRecord(context)?.leftovers ?? []).filter(isWorthinessRow);
-  if (rows.length > 0) context.state.earlierLeftovers = rows;
+  const unclaimed = parseRows(
+    lines(context.effects.readFile(recordedFile(context.runFolder)) ?? "")
+  );
+  context.state.earlierLeftovers = (newestRecord(context)?.leftovers ?? []).filter(isWorthinessRow).map((entry) => {
+    const index = entry.test === void 0 ? unclaimed.findIndex((row) => isAbout(entry, row)) : -1;
+    if (index === -1) return entry;
+    const [{ fullName, signal }] = unclaimed.splice(index, 1);
+    return { ...entry, test: { fullName, signal } };
+  });
 };
 var carryLeftovers = (state, leftovers) => {
   const seeded = state.earlierLeftovers ?? [];
@@ -37032,10 +37204,15 @@ var isJudgedAgain = ({ judgedTests = [] }, row) => {
   );
   return named.length > 0 && named.every(({ signal }) => signal !== row.signal);
 };
-var isAbout = (entry, row) => entry.path === row.path && entry.summary.startsWith(`${row.fullName}: `);
+var isUnnamedKept = ({ judgedTests = [] }, entry) => {
+  const named = judgedTests.filter(
+    ({ file: file2, fullName }) => isAbout(entry, { fullName, path: file2 })
+  );
+  return named.length > 0 && named.every(({ route }) => route === "keep");
+};
 var asLeftover = (row, held) => {
   const key = rowKey(row);
-  const named = held.find((entry) => isTestRow(entry) && keyOf(entry) === key) ?? held.find((entry) => isUnnamedRow(entry) && isAbout(entry, row));
+  const named = held.find((entry) => isTestRow(entry) && keyOf(entry) === key) ?? held.find((entry) => entry.test === void 0 && isAbout(entry, row));
   return {
     class: named?.class ?? RECORDED_CLASS,
     line: row.line,
@@ -37046,44 +37223,45 @@ var asLeftover = (row, held) => {
 };
 var refreshTestRows = (context) => {
   const { effects, runFolder, state } = context;
-  const file2 = path53.join(runFolder, "recorded-residuals.jsonl");
-  const before = effects.readFile(file2);
+  const file2 = recordedFile(runFolder);
+  const text = effects.readFile(file2);
+  const before = lines(text ?? "");
   const earlier = state.earlierLeftovers ?? [];
   const held = [...state.leftovers, ...earlier].filter(isWorthinessRow);
-  if (before === void 0 && held.length === 0) return;
-  const recorded = parseRows(before ?? "");
+  if (before.length === 0 && held.length === 0) return;
+  const keptKeys = new Set(
+    (state.judgedTests ?? []).filter(({ route }) => route === "keep").map((judged) => testKey(judged.file, judged.fullName, judged.signal))
+  );
+  const standing = before.filter((line) => {
+    const row = parseRow(line);
+    return row === void 0 || !keptKeys.has(rowKey(row));
+  });
   const own2 = state.leftovers.filter(isTestRow);
-  const ownKeys = new Set(own2.map(keyOf));
-  const missing = [
-    ...missingFrom(recorded, own2),
-    ...missingFrom(recorded, earlier.filter(isTestRow)).filter(
-      (entry) => !ownKeys.has(keyOf(entry))
-    )
-  ];
-  if (missing.length > 0) {
-    const isLineOpen = (before ?? "") !== "" && !before?.endsWith("\n");
+  const supersededKeys = /* @__PURE__ */ new Set([...keptKeys, ...own2.map(keyOf)]);
+  const missing = missingFrom(parseRows(standing), [
+    ...own2,
+    ...earlier.filter(isTestRow).filter((entry) => !supersededKeys.has(keyOf(entry)))
+  ]);
+  const added = asText(missing.map(recordedLine));
+  if (standing.length < before.length) {
+    effects.writeFile(file2, `${asText(standing)}${added}`);
+  } else if (added !== "") {
+    const lineEnd = !!text && !text.endsWith("\n") ? "\n" : "";
     effects.mkdir(runFolder);
-    effects.appendFile(
-      file2,
-      // A write cut short can leave the last line without its newline.
-      `${isLineOpen ? "\n" : ""}${missing.map(recordedLine).join("\n")}
-`
-    );
+    effects.appendFile(file2, `${lineEnd}${added}`);
   }
   const isPruned = pruneRecordedTests(context);
   const after = effects.readFile(file2);
-  if (after === void 0) return;
-  const rows = parseRows(after).filter(
+  if (after === void 0 && (text !== void 0 || added !== "")) return;
+  const rows = parseRows(lines(after ?? "")).filter(
     (row) => isPruned || !isJudgedAgain(state, row)
   );
-  const isKeptAside = (entry) => !isWorthinessRow(entry) || isUnnamedRow(entry) && !rows.some((row) => isAbout(entry, row));
+  const isKeptAside = (entry) => !isWorthinessRow(entry) || entry.test === void 0 && !rows.some((row) => isAbout(entry, row)) && !isUnnamedKept(state, entry);
   state.leftovers = [
     ...state.leftovers.filter(isKeptAside),
     ...rows.map((row) => asLeftover(row, held))
   ];
-  if (state.earlierLeftovers !== void 0) {
-    state.earlierLeftovers = earlier.filter(isKeptAside);
-  }
+  state.earlierLeftovers = earlier.filter(isKeptAside);
 };
 
 // src/audit/worthiness.ts
@@ -37123,9 +37301,9 @@ var routeOnce = (context) => {
 };
 var evaluate = async (context, elements) => {
   const toEvaluate = elements.filter(({ route }) => route === "evaluate");
-  const folder = path54.join(context.auditFolder, "worthiness");
-  const routeFile = path54.join(folder, "route.json");
-  const verdictFile = path54.join(folder, "verdicts.json");
+  const folder = path55.join(context.auditFolder, "worthiness");
+  const routeFile = path55.join(folder, "route.json");
+  const verdictFile = path55.join(folder, "verdicts.json");
   context.effects.mkdir(folder);
   context.effects.writeFile(routeFile, JSON.stringify(elements));
   const before = snapshotTree(context.effects, context.root, "no");
@@ -37198,11 +37376,7 @@ var judgeTests = async (context) => {
     elements = routeOnce(context);
     if (elements === void 0) return;
   }
-  context.state.judgedTests = elements.map(({ file: file2, fullName, signal }) => ({
-    file: file2,
-    fullName,
-    signal
-  }));
+  context.state.judgedTests = elements;
   const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
   const unjudged2 = elements.filter(({ route }) => route === "evaluate").length;
   for (const element2 of pending) settleAsLeftover(context, element2);
@@ -37239,7 +37413,7 @@ var flowSteps = {
 };
 
 // src/audit/parked-minors.ts
-import path55 from "node:path";
+import path56 from "node:path";
 var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
 var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
 var REFIXED = ["open", "polish", "recorded"];
@@ -37247,7 +37421,7 @@ var recordAtHead = (context) => {
   const parsed = auditRecordSchema.safeParse(
     parseJson(
       context.effects.readFile(
-        path55.join(
+        path56.join(
           recordDirectory(context.mainRoot),
           `record-${context.preAuditHead}.json`
         )
@@ -37857,10 +38031,10 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
 };
 
 // src/audit/brief.ts
-import path58 from "node:path";
+import path59 from "node:path";
 
 // src/audit/brief-sources.ts
-import path56 from "node:path";
+import path57 from "node:path";
 
 // src/audit/closing-issues.ts
 var WRITE_PERMISSIONS = /* @__PURE__ */ new Set(["admin", "write"]);
@@ -37955,11 +38129,11 @@ var captureRow = (row) => {
   return { kind: row.kind, text: lines2.join("\n"), ts: row.ts, userTexts };
 };
 var readCaptureRows = (effects, mainRoot, runFolder) => {
-  const sessionIds = (effects.readFile(path56.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
+  const sessionIds = (effects.readFile(path57.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
   const sessions = new Set(sessionIds);
   const rows = [];
   for (const sessionId of sessions) {
-    const file2 = path56.join(
+    const file2 = path57.join(
       mainRoot,
       ".gaia/local/captures",
       `${sessionId}.jsonl`
@@ -38004,7 +38178,7 @@ var readPullRequest = (effects, root, pr) => {
 };
 
 // src/audit/redact-secrets.ts
-import path57 from "node:path";
+import path58 from "node:path";
 var SECRET_HOOK_TIMEOUT_SECONDS = 30;
 var REDACTED = "[redacted: held a secret]";
 var UNCHECKED_REDACTED = "[redacted: not checked for a secret]";
@@ -38036,7 +38210,7 @@ var redactSecrets = async (effects, {
   onQuoteRedacted,
   root
 }, requirements) => {
-  const hook = path57.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
+  const hook = path58.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
   const state = { hasTimedOut: false };
   const check3 = async (content) => {
     if (state.hasTimedOut) return "unchecked";
@@ -38163,13 +38337,13 @@ var buildBrief = async (input2, call) => {
     sessions,
     usedPrDescription: context.description !== ""
   };
-  const briefFile = path58.join(auditFolder, "brief.md");
+  const briefFile = path59.join(auditFolder, "brief.md");
   const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
   let requirements = [];
   if (hasSource) {
-    const inputFile = path58.join(auditFolder, "distiller-input.md");
+    const inputFile = path59.join(auditFolder, "distiller-input.md");
     const template = effects.readFile(
-      path58.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
+      path59.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
     );
     if (template === void 0) {
       throw new Error("cannot read .gaia/audit/prompts/distiller.md");
@@ -38219,7 +38393,7 @@ var buildBrief = async (input2, call) => {
   }
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
   const writeSection = (name, heading) => {
-    const file2 = path58.join(auditFolder, name);
+    const file2 = path59.join(auditFolder, name);
     const section = bodySection(context.description, heading);
     effects.writeFile(file2, section === "" ? "" : `${section}
 `);
@@ -38341,7 +38515,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
 };
 
 // src/audit/judge-minors.ts
-import path59 from "node:path";
+import path60 from "node:path";
 var PROMPT2 = "judge-minors";
 var REVIEW_PROMPT = ".gaia/audit/prompts/review.md";
 var HEAD_READ_TIMEOUT_SECONDS = 30;
@@ -38365,7 +38539,7 @@ var minorRulingsSchema = external_exports.object({
 var MINOR_RULINGS_SCHEMA = external_exports.toJSONSchema(minorRulingsSchema);
 var machineryLines = (context) => new Set(
   (context.effects.readFile(
-    path59.join(context.machineryRoot, REVIEW_PROMPT)
+    path60.join(context.machineryRoot, REVIEW_PROMPT)
   ) ?? "").split("\n").filter((line) => line.includes(THREAT_MODEL_PAGE))
 );
 var reviewPromptAtHead = (context) => {
@@ -38399,7 +38573,7 @@ var minorRefutation = (context, { evidence, reasoning }) => {
 var judgeMinors = async (context, findings) => {
   if (findings.length === 0) return [];
   if (context.effects.readFile(
-    path59.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT2}.md`)
+    path60.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT2}.md`)
   ) === void 0) {
     throw new AuditStop(
       "parked",
@@ -38637,7 +38811,7 @@ var autonomyFacts = (context) => {
       "-c",
       '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
       "autonomy",
-      path60.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      path61.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       context.root
     ],
     { cwd: context.root }
@@ -38865,10 +39039,10 @@ var judgedAgainstLines = (summary) => {
 };
 
 // src/audit/isolation.ts
-import path62 from "node:path";
+import path63 from "node:path";
 
 // src/audit/child-permissions.ts
-import path61 from "node:path";
+import path62 from "node:path";
 var DRIVER_OWNED_FILES = [
   "approved.md",
   "brief.md",
@@ -38891,7 +39065,7 @@ var DRIVER_OWNED_FILES = [
   "write-settings.json"
 ];
 var UNREADABLE_BY_CHILDREN = "calls/**";
-var permissionRule = (tool, auditFolder, file2) => `${tool}(/${path61.join(auditFolder, file2)})`;
+var permissionRule = (tool, auditFolder, file2) => `${tool}(/${path62.join(auditFolder, file2)})`;
 var denyPrivateReads = (auditFolder) => ({
   permissions: {
     deny: [permissionRule("Read", auditFolder, UNREADABLE_BY_CHILDREN)]
@@ -38970,7 +39144,7 @@ var localProviderSettings = (effects, mainRoot) => {
   ]);
   if (tracked2.exitCode === 0) return {};
   const local = parseSettings(
-    effects.readFile(path62.join(mainRoot, LOCAL_SETTINGS)),
+    effects.readFile(path63.join(mainRoot, LOCAL_SETTINGS)),
     `your ${LOCAL_SETTINGS}`
   );
   return {
@@ -38980,7 +39154,7 @@ var localProviderSettings = (effects, mainRoot) => {
 };
 var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
   const committed = parseSettings(
-    effects.readFile(path62.join(machineryRoot, ".claude/settings.json")),
+    effects.readFile(path63.join(machineryRoot, ".claude/settings.json")),
     "the merge base's .claude/settings.json"
   );
   const local = localProviderSettings(effects, mainRoot);
@@ -38994,16 +39168,16 @@ var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
     ...settings,
     hooks: rewriteHookCommands(
       settings.hooks,
-      path62.join(machineryRoot, ".claude/hooks")
+      path63.join(machineryRoot, ".claude/hooks")
     )
   };
 };
 var baseInstructions = (effects, machineryRoot) => {
-  const rootInstructions = path62.join(machineryRoot, "CLAUDE.md");
+  const rootInstructions = path63.join(machineryRoot, "CLAUDE.md");
   const listed = effects.run("find", [
     machineryRoot,
     "-path",
-    path62.join(machineryRoot, ".gaia"),
+    path63.join(machineryRoot, ".gaia"),
     "-prune",
     "-o",
     "-type",
@@ -39021,7 +39195,7 @@ var baseInstructions = (effects, machineryRoot) => {
   return [rootInstructions, ...others].map((file2) => ({ file: file2, text: effects.readFile(file2) })).filter(
     (entry) => entry.text !== void 0
   ).map(
-    ({ file: file2, text }) => `# ${path62.relative(machineryRoot, file2)}
+    ({ file: file2, text }) => `# ${path63.relative(machineryRoot, file2)}
 
 ${text.trim()}
 `
@@ -39030,8 +39204,8 @@ ${text.trim()}
 var removeChildSettings = (effects, auditFolder) => {
   effects.run("rm", [
     "-f",
-    path62.join(auditFolder, "write-settings.json"),
-    path62.join(auditFolder, "read-only-settings.json")
+    path63.join(auditFolder, "write-settings.json"),
+    path63.join(auditFolder, "read-only-settings.json")
   ]);
 };
 var writeChildIsolation = (effects, {
@@ -39039,7 +39213,7 @@ var writeChildIsolation = (effects, {
   machineryRoot,
   mainRoot
 }) => {
-  const writeSettingsFile = path62.join(auditFolder, "write-settings.json");
+  const writeSettingsFile = path63.join(auditFolder, "write-settings.json");
   const instructions = baseInstructions(effects, machineryRoot);
   effects.writeFile(
     writeSettingsFile,
@@ -39055,7 +39229,7 @@ var writeChildIsolation = (effects, {
     OWNER_ONLY
   );
   if (instructions === "") return { writeSettingsFile };
-  const instructionsFile = path62.join(auditFolder, "instructions.md");
+  const instructionsFile = path63.join(auditFolder, "instructions.md");
   effects.writeFile(instructionsFile, instructions);
   return { instructionsFile, writeSettingsFile };
 };
@@ -39070,16 +39244,16 @@ var writeReadOnlySettings = (effects, {
   mainRoot,
   root
 }) => {
-  const library = path62.join(
+  const library = path63.join(
     machineryRoot,
     ".gaia/scripts/audit-code-review-child.sh"
   );
-  const guard2 = path62.join(
+  const guard2 = path63.join(
     machineryRoot,
     ".gaia/scripts/audit-code-review-guard.sh"
   );
-  const attempt = path62.join(auditFolder, "read-only-attempt");
-  const settingsFile = path62.join(auditFolder, "read-only-settings.json");
+  const attempt = path63.join(auditFolder, "read-only-attempt");
+  const settingsFile = path63.join(auditFolder, "read-only-settings.json");
   effects.mkdir(attempt);
   const printed = effects.run("bash", [
     "-c",
@@ -39117,7 +39291,7 @@ var writeReadOnlySettings = (effects, {
 };
 
 // src/audit/price-calls.ts
-import path63 from "node:path";
+import path64 from "node:path";
 var PRICING_TIMEOUT_SECONDS = 60;
 var tokenTotal = (buckets) => Object.values(buckets).reduce((sum, count) => sum + count, 0);
 var largestModel = (call, weights) => weights.reduce(
@@ -39139,7 +39313,7 @@ var priceCalls = (context, calls, date5) => {
       "-c",
       '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | .dollars]"',
       "price-calls",
-      path63.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
+      path64.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
       mainRoot
     ],
     input: JSON.stringify(rows)
@@ -39258,13 +39432,13 @@ var createProgress = (context) => {
 };
 
 // src/audit/publish.ts
-import path70 from "node:path";
+import path71 from "node:path";
 
 // src/audit/build-cost.ts
-import path66 from "node:path";
+import path67 from "node:path";
 
 // src/audit/comment.ts
-import path65 from "node:path";
+import path66 from "node:path";
 
 // src/audit/comment-attention.ts
 var findingRow = (finding, tail, isFolded) => {
@@ -39409,7 +39583,7 @@ var deferralField = ({ deferral, outcome }) => outcome === "deferred" && deferra
 var loopFindingFields = (finding) => ` authored=${finding.isAuthored === true ? "yes" : "no"}`;
 
 // src/audit/comment-left.ts
-import path64 from "node:path";
+import path65 from "node:path";
 
 // src/audit/accept-defects.ts
 var isSameContent = (one, other) => one.file === other.file && one.summary === other.summary && (one.file !== "" || one.id === other.id);
@@ -39518,7 +39692,7 @@ var isWithheld = (summary, defect) => {
   const { files, isEveryFile } = runSecuritySet(summary.findings);
   const { file: file2, summary: words2 } = defect.accept.finding;
   return isEveryFile || files.has(comparableFile(file2)) || [...files].some(
-    (securityFile) => path64.posix.normalize(file2).includes(securityFile)
+    (securityFile) => path65.posix.normalize(file2).includes(securityFile)
   ) || securityFindingsOn(summary, defect).length > 0 || [
     words2,
     ...findingsOn(defect, summary.findings).map((finding) => finding.summary)
@@ -39847,7 +40021,7 @@ var SCRUB_SCAN_TIMEOUT_SECONDS = 60;
 var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
   argv: [
     "bash",
-    path65.join(
+    path66.join(
       context.machineryRoot,
       ".gaia/scripts/machine-local-ref-lib.sh"
     ),
@@ -39982,7 +40156,7 @@ var headBranchUsage = (context, readUsage) => {
 };
 var replaceBuildCost = (context, calls) => {
   const { auditFolder, effects, machineryRoot, pr } = context;
-  const excluded = path66.join(auditFolder, "child-sessions.txt");
+  const excluded = path67.join(auditFolder, "child-sessions.txt");
   effects.writeFile(
     excluded,
     calls.map((call) => call.sessionId).filter((id) => id !== "").map((id) => `${id}
@@ -39991,7 +40165,7 @@ var replaceBuildCost = (context, calls) => {
   const readUsage = (branchArguments, format = "--line") => runBounded(context, USAGE_TIMEOUT_SECONDS, {
     argv: [
       "bash",
-      path66.join(machineryRoot, ".gaia/scripts/usage.sh"),
+      path67.join(machineryRoot, ".gaia/scripts/usage.sh"),
       "pr",
       String(pr),
       ...branchArguments,
@@ -40028,7 +40202,7 @@ ${BUILD_COST_END}`;
       ".body"
     ])
   );
-  const bodyFile = path66.join(auditFolder, "pr-body.md");
+  const bodyFile = path67.join(auditFolder, "pr-body.md");
   effects.writeFile(
     bodyFile,
     withBuildCost(withoutHeadStamp(view.stdout.replace(/\n$/, "")), block3)
@@ -40200,7 +40374,7 @@ var renderParkComment = ({ pr, time: time3 }, {
 `;
 
 // src/audit/publish-comments.ts
-import path67 from "node:path";
+import path68 from "node:path";
 var COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
 var repositoryName = (context) => {
   const view = succeeded(
@@ -40268,7 +40442,7 @@ ${EARLIER_QUESTION_HEADLINE}`
 var writeSummaryComment = (context, target) => {
   const { body, isEditOnly, repository } = target;
   const { auditFolder, effects, pr, root } = context;
-  const bodyFile = path67.join(auditFolder, "pr-comment.md");
+  const bodyFile = path68.join(auditFolder, "pr-comment.md");
   const login = accountLogin(context);
   const found = login === void 0 ? void 0 : succeeded(
     "looking up the summary comment",
@@ -40307,10 +40481,10 @@ var editSummaryComment = (context, repository, body) => {
 };
 
 // src/audit/publish-status.ts
-import path69 from "node:path";
+import path70 from "node:path";
 
 // src/audit/park-comment-arguments.ts
-import path68 from "node:path";
+import path69 from "node:path";
 var parkCommentArguments = (context, parkScript, park3) => {
   const { auditFolder, effects, pr } = context;
   const unrendered = { flags: ["--no-comment"], isParkCommentRendered: false };
@@ -40318,7 +40492,7 @@ var parkCommentArguments = (context, parkScript, park3) => {
     return { flags: [], isParkCommentRendered: false };
   }
   if (!park3.isUnattended) return unrendered;
-  const bodyFile = path68.join(auditFolder, "park-comment.md");
+  const bodyFile = path69.join(auditFolder, "park-comment.md");
   const { isWithheld: isWithheld2, text: body } = scrubForGitHubChecked(
     context,
     renderParkComment(
@@ -40363,14 +40537,14 @@ var statusDescription = ({
 var postStatusAndHandOff = (context, target, summary) => {
   const { moved, postSummary, repository, statusHead, stopping } = target;
   const { auditFolder, effects, machineryRoot, pr, root } = context;
-  const gaiaVersion = (effects.readFile(path69.join(root, ".gaia/VERSION")) ?? "").trim();
+  const gaiaVersion = (effects.readFile(path70.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
   const fields = moved && movedHeadFields(
     { ...moved, runReason: scrubForGitHub(context, moved.runReason) },
     STATUS_DESCRIPTION_LIMIT - PARKED_PREFIX.length
   );
   const detail = summary.verdict === "parked" ? checkedParkDetail(context, fields?.parkReason ?? reason) : "";
-  const parkScript = path69.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
+  const parkScript = path70.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
   const comment = summary.verdict === "parked" ? parkCommentArguments(context, parkScript, {
     head: summary.head,
     isAcceptUnavailable: summary.isAcceptUnavailable,
@@ -40441,7 +40615,7 @@ var postStatusAndHandOff = (context, target, summary) => {
 var writeRecord = (effects, mainRoot, record2) => {
   const valid = auditRecordSchema.parse(record2);
   const directory = recordDirectory(mainRoot);
-  const file2 = path70.join(directory, `record-${valid.head}.json`);
+  const file2 = path71.join(directory, `record-${valid.head}.json`);
   effects.mkdir(directory);
   effects.writeFile(file2, `${JSON.stringify(valid, null, 2)}
 `);
@@ -40746,6 +40920,7 @@ var auditInRoot = async (effects, {
       effects,
       mainRoot: options.mainRoot,
       pr: options.pr,
+      runFolder: preflight.runFolder,
       state: session.state
     });
     await runUntilSignal(session, flow);
@@ -40759,14 +40934,21 @@ var auditInRoot = async (effects, {
   }
   removeChildSettings(effects, preflight.auditFolder);
   await progress.stop();
-  refreshTestRows({
-    auditFolder: preflight.auditFolder,
-    effects,
-    machineryRoot: preflight.machineryRoot,
-    root: options.root,
-    runFolder: preflight.runFolder,
-    state: session.state
-  });
+  try {
+    refreshTestRows({
+      auditFolder: preflight.auditFolder,
+      effects,
+      machineryRoot: preflight.machineryRoot,
+      root: options.root,
+      runFolder: preflight.runFolder,
+      state: session.state
+    });
+  } catch (error62) {
+    appendEvent(effects, preflight.auditFolder, {
+      detail: String(error62),
+      kind: "worthiness-refresh-failed"
+    });
+  }
   const head = effects.run("git", ["-C", options.root, "rev-parse", "HEAD"]).stdout.trim();
   const publicText = publicRunText(
     session.state.rulings,
@@ -40844,10 +41026,10 @@ var auditInRoot = async (effects, {
 };
 
 // src/audit/gate-paths.ts
-import { readFileSync as readFileSync7 } from "node:fs";
+import { readFileSync as readFileSync8 } from "node:fs";
 var GATE_PATHS_EXIT = { error: 2, match: 0, noMatch: 40 };
 var realIo = {
-  readStdin: () => readFileSync7(0, "utf8"),
+  readStdin: () => readFileSync8(0, "utf8"),
   write: (text) => {
     process.stdout.write(text);
   }
@@ -40880,7 +41062,7 @@ var runGatePaths = (args, io = realIo) => {
 };
 
 // src/audit/preflight.ts
-import path71 from "node:path";
+import path72 from "node:path";
 var pullRequestSchema2 = external_exports.object({
   baseRefName: external_exports.string(),
   headRefOid: external_exports.string(),
@@ -40898,7 +41080,7 @@ var isSameRepository = (effects, { machineryRoot, root }, pr) => effects.run(
     "-c",
     '. "$1" && gaia_pr_is_cross_repository "$2"',
     "cross-repo",
-    path71.join(machineryRoot, ".claude/hooks/lib/cross-repo-refusal.sh"),
+    path72.join(machineryRoot, ".claude/hooks/lib/cross-repo-refusal.sh"),
     String(pr)
   ],
   { cwd: root }
@@ -40908,7 +41090,7 @@ var normalizedBranch = (effects, mainRoot, branch) => {
     "-c",
     '. "$1" && gaia_branch_normalize "$2"',
     "branch-normalize",
-    path71.join(mainRoot, ".gaia/scripts/branch-name-lib.sh"),
+    path72.join(mainRoot, ".gaia/scripts/branch-name-lib.sh"),
     branch
   ]).stdout.trim();
   return key.startsWith("/") || key.split("/").includes("..") ? "" : key;
@@ -40990,8 +41172,8 @@ var checkPreflight = (effects, options) => {
   }
   const branchKey = normalizedBranch(effects, mainRoot, branch);
   if (branchKey === "") return refuse(`cannot normalize branch ${branch}`);
-  const runFolder = path71.join(mainRoot, ".gaia/local/runs", branchKey);
-  const auditFolder = path71.join(
+  const runFolder = path72.join(mainRoot, ".gaia/local/runs", branchKey);
+  const auditFolder = path72.join(
     runFolder,
     "audit",
     effects.now().toISOString().replaceAll(":", "-")
@@ -41050,7 +41232,7 @@ var runAudit = async (effects, options, flow) => {
   });
   const temporaryRoot = mktempDirectory(
     effects,
-    path72.join(tmpdir(), "gaia-audit.XXXXXXXX")
+    path73.join(tmpdir(), "gaia-audit.XXXXXXXX")
   );
   if (temporaryRoot === void 0) {
     process.stderr.write("gaia audit: refused: could not make a temp root\n");
@@ -41121,10 +41303,10 @@ var run2 = async (args) => {
     {
       ...parsed.value,
       driver: realPathOrEmpty(fileURLToPath(import.meta.url)),
-      mainDriver: realPathOrEmpty(path72.join(mainRoot, ".gaia/cli/gaia")),
+      mainDriver: realPathOrEmpty(path73.join(mainRoot, ".gaia/cli/gaia")),
       mainRoot,
-      recordedDriver: path72.join(
-        realPathOrEmpty(path72.join(mainRoot, ".gaia/cli")),
+      recordedDriver: path73.join(
+        realPathOrEmpty(path73.join(mainRoot, ".gaia/cli")),
         "gaia"
       ),
       root
@@ -41134,9 +41316,9 @@ var run2 = async (args) => {
 };
 
 // src/schemas/decline-ledger.ts
-import { existsSync as existsSync4, readFileSync as readFileSync8 } from "node:fs";
-import path73 from "node:path";
-var declineLedgerPath = (repoRoot) => path73.join(repoRoot, ".gaia", "local", "codify", "declines.json");
+import { existsSync as existsSync5, readFileSync as readFileSync9 } from "node:fs";
+import path74 from "node:path";
+var declineLedgerPath = (repoRoot) => path74.join(repoRoot, ".gaia", "local", "codify", "declines.json");
 var DeclineEntrySchema = external_exports.object({
   declined_at: external_exports.iso.datetime(),
   declined_at_audited_pr_count: external_exports.number().int().nonnegative(),
@@ -41151,10 +41333,10 @@ var DeclineLedgerSchema = external_exports.object({
 });
 var readDeclineLedger = (repoRoot) => {
   const filePath = declineLedgerPath(repoRoot);
-  if (!existsSync4(filePath)) return { status: "missing" };
+  if (!existsSync5(filePath)) return { status: "missing" };
   let raw;
   try {
-    raw = readFileSync8(filePath, "utf8");
+    raw = readFileSync9(filePath, "utf8");
   } catch (error62) {
     return {
       error: `${filePath}: ${error62 instanceof Error ? error62.message : String(error62)}`,
@@ -41182,8 +41364,8 @@ var readDeclineLedger = (repoRoot) => {
 
 // src/codify/decline-store.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { mkdirSync as mkdirSync3, readdirSync, readFileSync as readFileSync9, writeFileSync as writeFileSync3 } from "node:fs";
-import path74 from "node:path";
+import { mkdirSync as mkdirSync3, readdirSync, readFileSync as readFileSync10, writeFileSync as writeFileSync3 } from "node:fs";
+import path75 from "node:path";
 
 // src/schemas/decline-file.ts
 var DECLINE_STORE_RELATIVE_PATH = ".gaia/codify-declines";
@@ -41221,12 +41403,12 @@ var isMaterialRise = ({
 // src/codify/decline-store.ts
 var DAY_MS = 864e5;
 var MAX_CLASS_SLUG_LENGTH = 80;
-var storeFolder = (repoRoot) => path74.join(repoRoot, ...DECLINE_STORE_RELATIVE_PATH.split("/"));
+var storeFolder = (repoRoot) => path75.join(repoRoot, ...DECLINE_STORE_RELATIVE_PATH.split("/"));
 var describeError = (error62) => error62 instanceof Error ? error62.message : String(error62);
 var parseDeclineFile = (absolutePath, relativePath) => {
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync9(absolutePath, "utf8"));
+    parsed = JSON.parse(readFileSync10(absolutePath, "utf8"));
   } catch (error62) {
     return {
       ok: false,
@@ -41272,7 +41454,7 @@ var readDeclineStore = (repoRoot) => {
   const result = { files: [], skipped: [] };
   for (const name of names) {
     const relativePath = `${DECLINE_STORE_RELATIVE_PATH}/${name}`;
-    const parsed = parseDeclineFile(path74.join(folder, name), relativePath);
+    const parsed = parseDeclineFile(path75.join(folder, name), relativePath);
     if (parsed.ok) {
       result.files.push({ entry: parsed.entry, relativePath });
     } else {
@@ -41328,7 +41510,7 @@ var writeDeclineFile = ({
     tally_schema_version: TALLY_SCHEMA_VERSION
   };
   mkdirSync3(folder, { recursive: true });
-  writeFileSync3(path74.join(folder, name), `${JSON.stringify(body, null, 2)}
+  writeFileSync3(path75.join(folder, name), `${JSON.stringify(body, null, 2)}
 `, {
     flag: "wx"
   });
@@ -41359,13 +41541,13 @@ var lapsedDeclinePaths = ({
 }) => readDeclineStore(repoRoot).files.filter((file2) => isLapsed(file2.entry.declined_at, now, windowDays)).map((file2) => file2.relativePath).toSorted(byName);
 
 // src/codify/snapshot.ts
-import { readFileSync as readFileSync12 } from "node:fs";
-import path77 from "node:path";
+import { readFileSync as readFileSync13 } from "node:fs";
+import path78 from "node:path";
 
 // src/schemas/review-snapshot.ts
-import { existsSync as existsSync5, mkdirSync as mkdirSync4, readFileSync as readFileSync10 } from "node:fs";
-import path75 from "node:path";
-var reviewSnapshotPath = (repoRoot) => path75.join(repoRoot, ".gaia", "local", "codify", "reviewed.json");
+import { existsSync as existsSync6, mkdirSync as mkdirSync4, readFileSync as readFileSync11 } from "node:fs";
+import path76 from "node:path";
+var reviewSnapshotPath = (repoRoot) => path76.join(repoRoot, ".gaia", "local", "codify", "reviewed.json");
 var ClassSummarySchema = external_exports.object({
   distinct_pr_count: external_exports.number().int().min(1),
   share: external_exports.number().min(0).max(1)
@@ -41381,10 +41563,10 @@ var ReviewSnapshotSchema = external_exports.object({
 });
 var readReviewSnapshot = (repoRoot) => {
   const filePath = reviewSnapshotPath(repoRoot);
-  if (!existsSync5(filePath)) return { status: "missing" };
+  if (!existsSync6(filePath)) return { status: "missing" };
   let raw;
   try {
-    raw = readFileSync10(filePath, "utf8");
+    raw = readFileSync11(filePath, "utf8");
   } catch (error62) {
     return {
       error: `${filePath}: ${error62 instanceof Error ? error62.message : String(error62)}`,
@@ -41411,7 +41593,7 @@ var readReviewSnapshot = (repoRoot) => {
 };
 var writeReviewSnapshot = (repoRoot, snapshot) => {
   const target = reviewSnapshotPath(repoRoot);
-  mkdirSync4(path75.dirname(target), { mode: 493, recursive: true });
+  mkdirSync4(path76.dirname(target), { mode: 493, recursive: true });
   const serialized = `${JSON.stringify(snapshot, null, 2)}
 `;
   atomicWriteFileSync(target, serialized);
@@ -41454,13 +41636,13 @@ var snapshotFromTally = (tally, now) => {
 
 // src/codify/state-dir.ts
 import {
-  existsSync as existsSync6,
+  existsSync as existsSync7,
   mkdirSync as mkdirSync5,
   readdirSync as readdirSync2,
-  readFileSync as readFileSync11,
+  readFileSync as readFileSync12,
   renameSync as renameSync2
 } from "node:fs";
-import path76 from "node:path";
+import path77 from "node:path";
 var EARLIER_DIRECTORY = "harden";
 var CURRENT_DIRECTORY = "codify";
 var LEDGER_FILE = "declines.json";
@@ -41475,21 +41657,21 @@ var isMainCheckout = (cwd) => {
 };
 var isVersionOneLedger = (ledgerPath) => {
   try {
-    const parsed = JSON.parse(readFileSync11(ledgerPath, "utf8"));
+    const parsed = JSON.parse(readFileSync12(ledgerPath, "utf8"));
     return typeof parsed === "object" && parsed !== null && "version" in parsed && parsed.version === 1;
   } catch {
     return false;
   }
 };
 var relocateCodifyState = (repoRoot, cwd = process.cwd()) => {
-  const localDirectory = path76.join(repoRoot, ".gaia", "local");
-  const earlierPath = path76.join(localDirectory, EARLIER_DIRECTORY);
-  const currentPath = path76.join(localDirectory, CURRENT_DIRECTORY);
-  if (existsSync6(currentPath)) return "kept-new";
-  if (!existsSync6(earlierPath)) return "none";
+  const localDirectory = path77.join(repoRoot, ".gaia", "local");
+  const earlierPath = path77.join(localDirectory, EARLIER_DIRECTORY);
+  const currentPath = path77.join(localDirectory, CURRENT_DIRECTORY);
+  if (existsSync7(currentPath)) return "kept-new";
+  if (!existsSync7(earlierPath)) return "none";
   if (!isMainCheckout(cwd)) return "skipped-not-main-checkout";
   try {
-    if (!isVersionOneLedger(path76.join(earlierPath, LEDGER_FILE))) {
+    if (!isVersionOneLedger(path77.join(earlierPath, LEDGER_FILE))) {
       renameSync2(earlierPath, currentPath);
       return "moved";
     }
@@ -41497,8 +41679,8 @@ var relocateCodifyState = (repoRoot, cwd = process.cwd()) => {
     for (const entry of readdirSync2(earlierPath)) {
       if (entry !== LEDGER_FILE) {
         renameSync2(
-          path76.join(earlierPath, entry),
-          path76.join(currentPath, entry)
+          path77.join(earlierPath, entry),
+          path77.join(currentPath, entry)
         );
       }
     }
@@ -41567,7 +41749,7 @@ var handleRecord = (argv, options) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const tallyPath = path77.resolve(
+  const tallyPath = path78.resolve(
     options.cwd ?? process.cwd(),
     parsed.value.tallyFile
   );
@@ -41575,7 +41757,7 @@ var handleRecord = (argv, options) => {
   if (repoRoot === null) return EXIT_CODES.STORAGE_INACCESSIBLE;
   let raw;
   try {
-    raw = readFileSync12(tallyPath, "utf8");
+    raw = readFileSync13(tallyPath, "utf8");
   } catch (error62) {
     structuredError({
       code: "tally_file_unreadable",
@@ -41835,160 +42017,6 @@ var run3 = (argv, options = {}) => {
 
 // src/codify/tally.ts
 import path81 from "node:path";
-
-// src/schemas/finding-class.ts
-import { existsSync as existsSync7, readFileSync as readFileSync13 } from "node:fs";
-import path78 from "node:path";
-var FINDING_CLASS_PREFIXES = [
-  "react-doctor",
-  "axe",
-  "knip",
-  "cve",
-  "audit",
-  "holistic",
-  "rule",
-  "workflow"
-];
-var ORACLE_PREFIXES = [
-  "react-doctor",
-  "axe",
-  "knip",
-  "cve"
-];
-var ORACLE_SLUG_PATTERN = /^[A-Z0-9][\w.-]*(?:\/[A-Z0-9][\w.-]*)*$/i;
-var ORACLE_SLUG_MAX_LENGTH = 128;
-var isOracleSlug = (slug) => slug.length <= ORACLE_SLUG_MAX_LENGTH && ORACLE_SLUG_PATTERN.test(slug);
-var AUDIT_CATEGORY_PREFIX = "audit";
-var auditFindingClass = (category) => `${AUDIT_CATEGORY_PREFIX}/${category.toLowerCase()}`;
-var HOLISTIC_FINDING_CLASSES = [
-  "holistic/missing-auth-check",
-  "holistic/secret-exposure",
-  "holistic/n-plus-one",
-  "holistic/unnecessary-rerender",
-  "holistic/unhandled-promise-rejection",
-  "holistic/swallowed-error",
-  "holistic/over-permissive-zod",
-  "holistic/business-logic-in-component",
-  "holistic/hardcoded-string",
-  "holistic/non-null-assertion",
-  "holistic/hollow-assertion",
-  "holistic/uncoupled-restatement",
-  "holistic/stale-figure",
-  "holistic/unarmed-guard",
-  "holistic/fail-open-discovery",
-  "holistic/partial-cause-reporting",
-  "holistic/dangling-reference",
-  "holistic/drifting-duplicate",
-  "holistic/ambient-context-resolution",
-  "holistic/shared-state-collision",
-  "holistic/unbounded-invocation",
-  "holistic/overclaimed-guarantee",
-  "holistic/incomplete-enumeration",
-  "holistic/repeated-round-trip"
-];
-var OUT_OF_SCOPE_FALLBACK_FINDING_CLASS = "holistic/unclassified";
-var RULE_FINDING_CLASSES = [
-  "rule/use-effect-derived-state",
-  "rule/use-effect-state-reset",
-  "rule/unnecessary-use-callback",
-  "rule/missing-effect-cleanup",
-  "rule/generic-handler-name",
-  "rule/switch-statement",
-  "rule/interface-declaration",
-  "rule/z-enum",
-  "rule/array-generic-syntax",
-  "rule/thin-route-violation"
-];
-var WORKFLOW_FINDING_CLASSES = [
-  "workflow/script-injection",
-  "workflow/unsafe-pull-request-target",
-  "workflow/unpinned-action",
-  "workflow/broad-permissions"
-];
-var CLOSED_VOCABULARY = /* @__PURE__ */ new Set([
-  ...HOLISTIC_FINDING_CLASSES,
-  ...RULE_FINDING_CLASSES,
-  ...WORKFLOW_FINDING_CLASSES
-]);
-var splitPrefix = (value) => {
-  const separatorIndex = value.indexOf("/");
-  if (separatorIndex === -1) return void 0;
-  return {
-    prefix: value.slice(0, separatorIndex),
-    slug: value.slice(separatorIndex + 1)
-  };
-};
-var EMPTY_FINDING_CLASS_VOCABULARY = {
-  classes: [],
-  oracle_prefixes: []
-};
-var isOraclePrefix = (prefix, vocabulary) => ORACLE_PREFIXES.includes(prefix) || vocabulary.oracle_prefixes.includes(prefix);
-var isOpenPrefix = (prefix, vocabulary) => prefix === AUDIT_CATEGORY_PREFIX || isOraclePrefix(prefix, vocabulary);
-var hasOpenPrefix = (findingClass2) => {
-  const parts = splitPrefix(findingClass2);
-  return parts !== void 0 && isOpenPrefix(parts.prefix, EMPTY_FINDING_CLASS_VOCABULARY);
-};
-var isOracleFindingClass = (findingClass2, vocabulary = EMPTY_FINDING_CLASS_VOCABULARY) => {
-  const parts = splitPrefix(findingClass2);
-  return parts !== void 0 && isOraclePrefix(parts.prefix, vocabulary);
-};
-var isValidFindingClass = (value, vocabulary = EMPTY_FINDING_CLASS_VOCABULARY) => {
-  const parts = splitPrefix(value);
-  if (parts === void 0) return false;
-  if (isOpenPrefix(parts.prefix, vocabulary)) {
-    return isOracleSlug(parts.slug);
-  }
-  return CLOSED_VOCABULARY.has(value) || vocabulary.classes.includes(value);
-};
-var KEBAB_SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
-var CLOSED_SLUG_PATTERN = new RegExp(`^${KEBAB_SEGMENT}$`);
-var CLOSED_SLUG_MAX_LENGTH = 128;
-var isFileableFindingClass = (value, vocabulary = EMPTY_FINDING_CLASS_VOCABULARY) => {
-  if (isValidFindingClass(value, vocabulary)) return true;
-  const parts = splitPrefix(value);
-  return parts !== void 0 && FINDING_CLASS_PREFIXES.includes(parts.prefix) && !isOpenPrefix(parts.prefix, vocabulary) && parts.slug.length <= CLOSED_SLUG_MAX_LENGTH && CLOSED_SLUG_PATTERN.test(parts.slug);
-};
-var FindingClassSchema = external_exports.string().refine(isValidFindingClass, {
-  error: "finding_class must match the per-bucket convention (oracle id or controlled vocabulary)"
-});
-var PROJECT_PREFIX_PATTERN = new RegExp(`^${KEBAB_SEGMENT}$`);
-var PROJECT_CLASS_PATTERN = new RegExp(`^${KEBAB_SEGMENT}/${KEBAB_SEGMENT}$`);
-var ProjectClassSchema = external_exports.string().regex(PROJECT_CLASS_PATTERN, "class must be <prefix>/<slug>, kebab-case").refine((value) => value !== OUT_OF_SCOPE_FALLBACK_FINDING_CLASS, {
-  error: `${OUT_OF_SCOPE_FALLBACK_FINDING_CLASS} is the classless fallback, never a class`
-}).refine((value) => !hasOpenPrefix(value), {
-  error: "a built-in open prefix already accepts any id"
-});
-var ProjectOraclePrefixSchema = external_exports.string().regex(PROJECT_PREFIX_PATTERN, "oracle prefix must be kebab-case").refine(
-  (value) => !FINDING_CLASS_PREFIXES.includes(value),
-  { error: "oracle prefix must not be a built-in prefix" }
-);
-var ProjectFindingClassesSchema = external_exports.object({
-  classes: external_exports.array(ProjectClassSchema),
-  oracle_prefixes: external_exports.array(ProjectOraclePrefixSchema)
-});
-var reportMalformed = (message) => {
-  structuredError({ code: "malformed_finding_classes", message });
-  return { malformed: true, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
-};
-var readProjectFindingClassesChecked = (repoRoot) => {
-  const filePath = path78.join(repoRoot, ".gaia", "finding-classes.json");
-  if (!existsSync7(filePath)) {
-    return { malformed: false, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(readFileSync13(filePath, "utf8"));
-  } catch (error62) {
-    return reportMalformed(
-      `${filePath}: ${error62 instanceof Error ? error62.message : String(error62)}`
-    );
-  }
-  const result = ProjectFindingClassesSchema.safeParse(parsed);
-  if (!result.success) {
-    return reportMalformed(summarizeZodError(filePath, result.error));
-  }
-  return { malformed: false, vocabulary: result.data };
-};
 
 // src/codify/compute-tally-aggregate.ts
 var SEVERITY_RANK = {
@@ -53417,19 +53445,20 @@ import path130 from "node:path";
 var CACHE_DIR_SEGMENTS = [".gaia", "local", "cache"];
 var ATTRIBUTION_CACHE_FILE = "residual-attribution.json";
 var CURSOR_FILE = "residual-cursor.json";
+var ATTRIBUTION_CACHE_SCHEMA = "v7";
 var attributionBodyDigest = (body) => createHash6("sha256").update(body, "utf8").digest("hex");
 var emptyAttributionCache = () => ({
   high_water_merged_at: null,
   prs: {},
   resolutions: {},
-  schema: "v7"
+  schema: ATTRIBUTION_CACHE_SCHEMA
 });
 var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isValidResidueKey = (value) => isRecord3(value) && typeof value.class === "string" && typeof value.line === "number" && typeof value.path === "string";
 var isValidAttributedEntry = (value) => isRecord3(value) && typeof value.disposition === "string" && typeof value.failure_mode === "string" && typeof value.raw_key === "string" && isValidResidueKey(value.key);
 var isValidResolution = (value) => isRecord3(value) && typeof value.resolution === "string" && typeof value.resolved_line_text === "string";
 var isValidPrEntry = (value) => isRecord3(value) && typeof value.headRefOid === "string" && typeof value.mergedAt === "string" && isRecord3(value.attribution) && Array.isArray(value.attribution.entries) && value.attribution.entries.every(isValidAttributedEntry) && Array.isArray(value.attribution.keyless) && Array.isArray(value.attribution.malformed) && value.attribution.malformed.every(isRecord3);
-var isValidCache = (value) => isRecord3(value) && value.schema === "v7" && (value.high_water_merged_at === null || typeof value.high_water_merged_at === "string") && isRecord3(value.prs) && isRecord3(value.resolutions) && Object.values(value.prs).every(isValidPrEntry) && Object.values(value.resolutions).every(isValidResolution);
+var isValidCache = (value) => isRecord3(value) && value.schema === ATTRIBUTION_CACHE_SCHEMA && (value.high_water_merged_at === null || typeof value.high_water_merged_at === "string") && isRecord3(value.prs) && isRecord3(value.resolutions) && Object.values(value.prs).every(isValidPrEntry) && Object.values(value.resolutions).every(isValidResolution);
 var attributionCachePath = (repoRoot) => path130.join(repoRoot, ...CACHE_DIR_SEGMENTS, ATTRIBUTION_CACHE_FILE);
 var readAttributionCache = (repoRoot) => {
   try {

@@ -6,6 +6,8 @@ describe('a row lead', () => {
     ['an inch mark', 'The panel is 13" wide. Its "label" is "cut".'],
     ['an unfenced pattern', 'The match /a"b/ misses. The next "one" is fine.'],
     ['a bare mark', 'A " mark ends it. The next " mark does too.'],
+    ['a word', 'The "foo mark. The next (") stays.'],
+    ['a word before a flag', 'Opens "foo and stops. Then "--flag" is read.'],
     ['a bracketed mark', 'It drops the mark ("). The next (") stays.'],
   ])(
     'ends at the first sentence when %s leaves a quote unpaired',
@@ -24,6 +26,8 @@ describe('a row lead', () => {
   test.each([
     ['after an equals sign', 'Sets title="Save. Continue" on it. Then more.'],
     ['opening on a dot', 'Reads ".gaia/x. Next" twice. Then more.'],
+    ['closing on a space', 'Prints "Done. Next: " before it. Then more.'],
+    ['of punctuation only', 'Splits on ". " and drops the tail. Then more.'],
     ['after a slash', 'Reads a/"b. c"/d twice. Then more.'],
     [
       'before an apostrophe',

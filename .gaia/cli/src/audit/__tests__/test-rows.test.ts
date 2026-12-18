@@ -2,12 +2,13 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {auditInRoot} from '../audit-in-root.js';
 import {AuditStop} from '../model.js';
 import type {AuditFlow} from '../session.js';
-import type {FlowContext, Leftover} from '../state.js';
+import type {Leftover} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
 import {carryLeftovers} from '../worthiness-recorded.js';
 import {runWorthiness} from '../worthiness.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
-import type {FakeEffects} from './fake-effects.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {flowContext} from './fix-world.js';
 import {BASE, github, OTHER_HEAD, RECORDS} from './park-accept-world.js';
 import {FOLDER, HEAD} from './publish-world.js';
 
@@ -34,6 +35,8 @@ type World = {
   code: CodeTest[] | undefined;
   effects: FakeEffects;
   isPruneFailing: boolean;
+  /** The tree holds an edit no commit does. */
+  isTreeDirty: boolean;
   /** What the route step answers, per call. */
   routes: object[][];
 };
@@ -56,8 +59,17 @@ const isSameTest = (one: CodeTest, other: CodeTest): boolean =>
   one.fullName === other.fullName &&
   one.signal === other.signal;
 
-// The step script's own prune and settle are covered by worthiness-step.bats;
-// this answers as they do.
+const gitAnswer = (
+  {args}: RunCall,
+  isTreeDirty: boolean
+): ReturnType<typeof github> => {
+  if (args.includes('diff')) return isTreeDirty ? fail('', 1) : ok();
+
+  return args.at(-1) === 'HEAD' ? ok(`${HEAD}\n`) : undefined;
+};
+
+// The step script's own prune and settle are covered by worthiness-step.bats.
+// This settle always appends, where the script's replaces a row at its line.
 const world = (): World => {
   const state: World = {
     code: [codeTest()],
@@ -79,8 +91,8 @@ const world = (): World => {
         }
 
         if (!script.endsWith('worthiness-step.sh')) {
-          return call.command === 'git' && call.args.at(-1) === 'HEAD' ?
-              ok(`${HEAD}\n`)
+          return call.command === 'git' ?
+              gitAnswer(call, state.isTreeDirty)
             : github(call);
         }
 
@@ -135,6 +147,7 @@ const world = (): World => {
       },
     }),
     isPruneFailing: false,
+    isTreeDirty: false,
     routes: [],
   };
 
@@ -194,13 +207,13 @@ const audit = async (
 };
 
 const worthinessPass: AuditFlow = async (session) =>
-  runWorthiness({
-    ...session.preflight,
-    ...session.options,
-    call: session.call,
-    effects: session.effects,
-    state: session.state,
-  } as unknown as FlowContext);
+  runWorthiness(
+    flowContext(session.effects as FakeEffects, session.call, {
+      ...session.preflight,
+      ...session.options,
+      state: session.state,
+    })
+  );
 
 const parkEarly: AuditFlow = async () => {
   throw new AuditStop('parked', 'a confirmed Major was left open');
@@ -315,7 +328,96 @@ describe('a recorded test keeps its row on the next run', () => {
   });
 });
 
+test('a recorded test keeps its row when only an uncommitted edit deleted it', async () => {
+  const state = await recordedOnce();
+
+  const rows = await audit(state, async (session) => {
+    await worthinessPass(session);
+    state.code = [];
+    state.isTreeDirty = true;
+
+    throw new AuditStop('parked', 'the worthiness evaluator changed the tree');
+  });
+
+  expect(placed(rows)).toEqual([FIRST_ROW]);
+});
+
+test('a run whose recorded file cannot be written still publishes, its rows listed', async () => {
+  const state = await recordedOnce();
+  const {effects} = state;
+  const {files, writeFile} = effects;
+
+  files.delete(RECORDED);
+
+  const refuse = (file: string): void => {
+    if (file === RECORDED) throw new Error('ENOSPC');
+  };
+
+  effects.appendFile = refuse;
+
+  effects.writeFile = (file, ...rest) => {
+    refuse(file);
+    writeFile(file, ...rest);
+  };
+
+  expect(placed(await audit(state, parkEarly))).toEqual([FIRST_ROW]);
+});
+
+test.each([
+  ['before the prune', 1],
+  ['after it', 2],
+])(
+  'a recorded file that cannot be read %s loses no row',
+  async (_case, failingRead) => {
+    const state = await recordedOnce();
+    const {effects} = state;
+    const {files, readFile} = effects;
+    const late = codeTest({fullName: 'late', line: 9, signal: 's9'});
+
+    state.code = [codeTest(), late];
+    files.set(RECORDED, `${recordedLine(late, 'criterion 2: late')}\n`);
+
+    const rows = await audit(state, async () => {
+      let reads = 0;
+
+      effects.readFile = (file) => {
+        if (file === RECORDED) reads += 1;
+
+        return file === RECORDED && reads === failingRead ?
+            undefined
+          : readFile(file);
+      };
+    });
+
+    effects.readFile = readFile;
+
+    expect(placed(rows)).toContain(FIRST_ROW);
+    expect(files.get(RECORDED)).toContain('criterion 2: late');
+  }
+);
+
 describe('a recorded test loses its row', () => {
+  test.each<[string, (effects: FakeEffects) => void]>([
+    ['still recorded', () => {}],
+    [
+      'recorded only in the newest record',
+      ({files}) => {
+        files.delete(RECORDED);
+      },
+    ],
+  ])(
+    'once the unchanged test is judged worth keeping, %s',
+    async (_case, change) => {
+      const state = await recordedOnce();
+
+      change(state.effects);
+      state.routes = [[route(codeTest(), 'keep', '')]];
+
+      expect(await audit(state, worthinessPass)).toEqual([]);
+      expect(await audit(state, parkEarly)).toEqual([]);
+    }
+  );
+
   test.each<[string, CodeTest[]]>([
     ['deleted', []],
     ['rewritten', [codeTest({signal: 's2'})]],
@@ -460,6 +562,28 @@ describe('a row an older record lists without naming its test', () => {
     const state = await olderRecord();
 
     expect(await audit(state, worthinessPass)).toEqual([unnamed]);
+  });
+
+  test('goes once the recorded row for its test is proven stale', async () => {
+    for (const flow of [worthinessPass, parkEarly]) {
+      const state = await olderRecord();
+
+      state.effects.files.set(
+        RECORDED,
+        `${recordedLine(codeTest(), 'redundant')}\n`
+      );
+      state.code = [];
+
+      expect(await audit(state, flow)).toEqual([]);
+    }
+  });
+
+  test('goes once its test is judged worth keeping', async () => {
+    const state = await olderRecord();
+
+    state.routes = [[route(codeTest(), 'keep', '')]];
+
+    expect(await audit(state, worthinessPass)).toEqual([]);
   });
 
   test('gives its class to the recorded row for its test, listed once', async () => {
