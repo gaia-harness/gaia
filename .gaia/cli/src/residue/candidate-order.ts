@@ -32,8 +32,8 @@ export type OpenCandidate = {
 export const ageDays = (mergedAt: string, now: Date): number =>
   Math.floor((now.getTime() - Date.parse(mergedAt)) / DAY_MS);
 
-// A deferred finding is tracked work, due once its pull request merges; a
-// residual waits AGE_THRESHOLD_DAYS first.
+// A deferred finding is tracked work, due once its pull request merges; any
+// other residual waits AGE_THRESHOLD_DAYS first.
 export const isDue = (candidate: OpenCandidate, now: Date): boolean =>
   candidate.disposition === 'defer' ||
   ageDays(candidate.mergedAt, now) >= AGE_THRESHOLD_DAYS;

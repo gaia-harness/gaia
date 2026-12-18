@@ -17,6 +17,7 @@ import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {ciPath, proseCheck, reviewOnce} from './run.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {recoverRecordedTests} from './worthiness-recorded.js';
 
 // No code review ran, so what the earlier run left in the code still stands
 // and keeps its row. The record carries it forward and the comment counts it
@@ -65,6 +66,9 @@ export const runProseTier = async (
 
   // No worthiness pass runs to raise the earlier run's own leftovers again.
   context.state.earlierLeftovers = plan.leftovers;
+  // A late worthiness pass after the earlier run recorded its tests only in
+  // the run folder. No prune is needed: a prose-only change rewrites no test.
+  recoverRecordedTests(context);
 
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
   await proseCheck(flow, 'prose', plan.ancestor);

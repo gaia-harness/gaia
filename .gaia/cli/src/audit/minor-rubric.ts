@@ -1,7 +1,7 @@
 /**
  * The rule for a Minor on lines the pull request wrote. Every flow fixes it in
  * the run. One left unfixed is recorded, except in the full loop, which defers
- * it under a named criterion and never leaves it as a residual: the
+ * it under a named criterion and never leaves it untracked: the
  * driver decides the criteria it can read from the run (3, 4, 5); the judge
  * decides 1 and 2.
  */

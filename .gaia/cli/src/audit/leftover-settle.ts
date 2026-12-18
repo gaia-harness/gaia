@@ -186,7 +186,7 @@ export const parkOnLeftovers = (context: FlowContext): void => {
 // The full loop's settle of the findings on the pull request's own lines: a
 // Minor raised after the last fix round, or whose fix reaches past the pull
 // request, is deferred; any other one still standing parks, since the loop
-// leaves none as a residual. A finding a person accepted stays
+// leaves none untracked. A finding a person accepted stays
 // settled. The loop parks on every authored Minor still standing when it marks
 // the last round, so once marked, one standing here was raised or reopened
 // after it, with no fix round left either way. No mark reads every finding as

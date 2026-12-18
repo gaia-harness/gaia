@@ -1383,7 +1383,7 @@ describe('codify-tally run: findings the PR body disposes of', () => {
     (heading) => {
       const body = acceptedBody(heading);
       // The block posted beside the body: three classless findings, two of
-      // them the accepted residuals.
+      // them the body's residuals.
       const utilsFinding: BlockFinding = {
         area_tags: ['apps/web/app/utils'],
         finding_class: 'holistic/unclassified',

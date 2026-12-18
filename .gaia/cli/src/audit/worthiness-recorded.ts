@@ -57,7 +57,7 @@ const parseRow = (line: string): RecordedRow | undefined => {
  * Gives each recorded test its row, once, after the step's prune. A carried
  * test-value row the file no longer holds is dropped, and one it still holds
  * keeps the class and summary its earlier run gave it, so its debt key holds.
- * With no file in the run folder (another checkout ran the earlier pass),
+ * With no file in the run folder (another clone ran the earlier pass),
  * nothing carried is dropped.
  */
 export const recoverRecordedTests = (context: FlowContext): void => {

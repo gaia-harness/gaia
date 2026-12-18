@@ -36626,7 +36626,7 @@ var DRIVER_PROSE_PREFIX = "prose on a driver hunk";
 var DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
-var QUOTED_SPAN = /(?<=^|[\s([{])"([^"]*)"(?=$|[\s!),.:;?\]}])/g;
+var QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"]*)"(?![\p{L}\p{N}])/gu;
 var leadOf = (problem) => problem.slice(
   0,
   firstSentence(
@@ -38525,6 +38525,7 @@ var runProseTier = async (context, steps = flowSteps) => {
   context.state.routeReason = plan.reason;
   logEvent(context, { kind: "route", route: "default" });
   context.state.earlierLeftovers = plan.leftovers;
+  recoverRecordedTests(context);
   await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
   await proseCheck(flow, "prose", plan.ancestor);
   context.state.reviewedHead = context.preAuditHead;
@@ -39243,7 +39244,7 @@ var questionText = (finding, stopping) => listText(finding.question ?? "") || (s
 var hasSecurityQuestion = (summary) => {
   const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   return summary.findings.some(
-    (finding) => finding.isSecurity && (finding.question !== void 0 && finding.isQuestionCarried !== true || isBlocking(finding, stopping) && finding.challenger === "requirement-conflict")
+    (finding) => finding.isSecurity && (finding.question !== void 0 && (finding.isQuestionCarried !== true || finding.isFlaggedSecurity === true) || isBlocking(finding, stopping) && finding.challenger === "requirement-conflict")
   );
 };
 var SECURITY_QUESTION_NOTE = "A security finding raised a requirement question (recorded locally).";

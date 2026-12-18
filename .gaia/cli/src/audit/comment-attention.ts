@@ -180,12 +180,14 @@ const questionText = (
 export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
 
-  // A carried question was raised before this run marked the finding security
-  // by its file: a record holds no security finding.
+  // A carried question on a finding only the shared-file rule marks security
+  // was raised before any security mark: a record holds no security finding.
   return summary.findings.some(
     (finding) =>
       finding.isSecurity &&
-      ((finding.question !== undefined && finding.isQuestionCarried !== true) ||
+      ((finding.question !== undefined &&
+        (finding.isQuestionCarried !== true ||
+          finding.isFlaggedSecurity === true)) ||
         (isBlocking(finding, stopping) &&
           finding.challenger === 'requirement-conflict'))
   );

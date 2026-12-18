@@ -19,6 +19,19 @@ describe('a row lead', () => {
     }
   );
 
+  test.each([
+    ['after an equals sign', 'Sets title="Save. Continue" on it. Then more.'],
+    ['after a slash', 'Reads a/"b. c"/d twice. Then more.'],
+    [
+      'before an apostrophe',
+      'The "Save. Continue"\'s label is cut. Then more.',
+    ],
+  ])('never ends inside a quoted span %s', (_case, summary) => {
+    const [row] = leadRowLines({head: '-', isFolded: false, summary, tail: ''});
+
+    expect(row).toBe(`- ${summary.slice(0, summary.indexOf(' Then'))}`);
+  });
+
   test('never ends inside a quoted span', () => {
     const [row] = leadRowLines({
       head: '-',

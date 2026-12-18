@@ -145,10 +145,10 @@ const DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
 
-// A double quote opens a quoted span only after a space or opening
-// punctuation, and closes one only before a space, punctuation or the end, so
-// an inch mark or a quote inside an unfenced pattern pairs with nothing.
-const QUOTED_SPAN = /(?<=^|[\s([{])"([^"]*)"(?=$|[\s!),.:;?\]}])/g;
+// A double quote opens a quoted span only when no letter or digit precedes
+// it, and closes one only when none follows it, so an inch mark or a quote
+// inside an unfenced pattern opens none.
+const QUOTED_SPAN = /(?<![\p{L}\p{N}])"([^"]*)"(?![\p{L}\p{N}])/gu;
 
 // The first sentence of `problem`, never broken inside a double-quoted span. A
 // quote inside a code span opens none.

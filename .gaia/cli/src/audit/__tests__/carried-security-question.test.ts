@@ -42,3 +42,18 @@ test('a question a security finding raised this run is still noted', () => {
     renderComment(summary({findings: [raised], verdict: 'clean'}))
   ).toContain(SECURITY_QUESTION_NOTE);
 });
+
+test('a carried question on a finding a review flags security this run is still noted', () => {
+  const flagged = finding({
+    ...keptQuestion(prior, {outcome: 'recorded'}),
+    file: 'src/a.ts',
+    id: 'review#3',
+    isFlaggedSecurity: true,
+    isSecurity: true,
+    outcome: 'recorded',
+  });
+
+  expect(
+    renderComment(summary({findings: [flagged], verdict: 'clean'}))
+  ).toContain(SECURITY_QUESTION_NOTE);
+});
