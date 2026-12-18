@@ -2,7 +2,8 @@
  * One read-only call on a judge's redirect before a fixer follows it: whether
  * its direction breaks a requirement in the brief, or needs an edit the fixer
  * may not make. Either parks the run with no fix paid for, except an edit whose
- * refusal by the fixer ends better (`isLeftToFixer`).
+ * refusal by the fixer ends better (`isLeftToFixer`) and a Critical's on a
+ * protected path, which the check is not told of.
  */
 import {z} from 'zod';
 import path from 'node:path';
