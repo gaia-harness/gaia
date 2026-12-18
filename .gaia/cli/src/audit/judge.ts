@@ -370,6 +370,7 @@ export const settleConflicts = async (
   for (const finding of open) {
     if (finding.outcome === 'recorded') {
       delete finding.question;
+      delete finding.isQuestionCarried;
       delete finding.challenger;
     }
   }

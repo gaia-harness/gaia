@@ -4,7 +4,11 @@ import {computeCandidates} from '../../residue/compute-candidates.js';
 import {renderLeftovers, residueText} from '../../residue/leftovers.js';
 import {acceptKey} from '../accept.js';
 import type {Acceptance} from '../accept.js';
-import {RESIDUE_NEXT_STEP, UNOFFERED_NEXT_STEP} from '../comment-left.js';
+import {
+  NO_RESIDUALS,
+  RESIDUE_NEXT_STEP,
+  UNOFFERED_NEXT_STEP,
+} from '../comment-left.js';
 import {renderComment, SUMMARY_MARKER} from '../comment.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {REASON_TAGS} from '../reason-tags.js';
@@ -258,8 +262,8 @@ describe('the closing residue step', () => {
 
     expect(comment).not.toContain(RESIDUE_NEXT_STEP);
     expect(comment).toContain(UNOFFERED_NEXT_STEP);
-    expect(comment).toContain('Left in the code after merge:');
-    expect(comment).not.toContain('Nothing is left in the code after merge.');
+    expect(comment).toContain('### Residuals (found, not fixed)');
+    expect(comment).not.toContain(NO_RESIDUALS);
   });
 
   test('is absent when only a kept row is left', () => {
@@ -306,9 +310,7 @@ describe('the closing residue step', () => {
       {findings: [finding({isSecurity: true, outcome: 'recorded'})]},
     ],
   ])('a clean run with %s never says nothing is left', (_kind, overrides) => {
-    expect(renderComment(summary(overrides))).not.toContain(
-      'Nothing is left in the code after merge.'
-    );
+    expect(renderComment(summary(overrides))).not.toContain(NO_RESIDUALS);
   });
 
   const accept = {
@@ -386,7 +388,7 @@ describe('the closing residue step', () => {
     );
 
     expect(comment).toContain('X races Y. Kept by decision');
-    expect(comment).not.toContain('Nothing is left in the code after merge.');
+    expect(comment).not.toContain(NO_RESIDUALS);
   });
 
   test("an earlier head's conflict accept is not listed on a later head", () => {

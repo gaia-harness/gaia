@@ -261,7 +261,7 @@ const EDITED_WINDOW: runProcess.ProcessResult = {
   ),
 };
 
-const runEditedTally = (history: runProcess.ProcessResult) => {
+const runTally = (window: runProcess.ProcessResult, history = window) => {
   const root = mkdtempSync(path.join(tmpdir(), 'gaia-tally-history-'));
   const out: string[] = [];
 
@@ -272,9 +272,7 @@ const runEditedTally = (history: runProcess.ProcessResult) => {
   });
   const gh = vi
     .spyOn(runProcess, 'runGh')
-    .mockImplementation((args) =>
-      args[0] === 'api' ? history : EDITED_WINDOW
-    );
+    .mockImplementation((args) => (args[0] === 'api' ? history : window));
 
   try {
     run([], {
@@ -301,7 +299,7 @@ describe('codify-tally run over an edited summary comment', () => {
   });
 
   test('a parked run the clean rerun edited over still counts its findings, once per pull request', () => {
-    const {gh, printed} = runEditedTally({
+    const {gh, printed} = runTally(EDITED_WINDOW, {
       exitCode: 0,
       stderr: '',
       stdout: JSON.stringify({
@@ -333,7 +331,7 @@ describe('codify-tally run over an edited summary comment', () => {
   });
 
   test('a history read that fails reports gh_ok false rather than counting only the last runs', () => {
-    const {printed} = runEditedTally({
+    const {printed} = runTally(EDITED_WINDOW, {
       exitCode: 1,
       stderr: 'HTTP 502',
       stdout: '',
@@ -341,5 +339,39 @@ describe('codify-tally run over an edited summary comment', () => {
 
     expect(printed.gh_ok).toBe(false);
     expect(printed.audited_pr_count).toBe(0);
+  });
+});
+
+describe('codify-tally run over an older leftovers heading', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('a comment headed `Left in the code after merge:` still counts its findings', () => {
+    const comment = DRIVER_COMMENT.replace(
+      '<!-- gaia-audit-leftovers:start -->',
+      'Left in the code after merge:\n\n<!-- gaia-audit-leftovers:start -->'
+    );
+    const {printed} = runTally({
+      exitCode: 0,
+      stderr: '',
+      stdout: JSON.stringify(
+        [4108, 4107, 4106].map((prNumber) => ({
+          body: '',
+          comments: [{authorAssociation: 'MEMBER', body: comment}],
+          number: prNumber,
+        }))
+      ),
+    });
+
+    expect(printed.audited_pr_count).toBe(3);
+    expect(printed.candidates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          distinct_pr_count: 3,
+          finding_class: 'audit/defect',
+        }),
+      ])
+    );
   });
 });

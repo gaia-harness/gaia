@@ -2,7 +2,7 @@
  * The audit's leftovers block: a span in the audit's summary comment holding
  * one keyed entry per leftover, in the `gaia-debt-key` grammar the PR-body
  * reader parses. The audit driver writes it; the residue tally appends it to
- * the body it attributes under the accepted-residuals heading, so a PR audited
+ * the body it attributes under the residuals heading, so a PR audited
  * by the driver and a PR whose body carries the old headings read the same.
  */
 import {
@@ -14,8 +14,8 @@ import {
 import {isTriagedTag, REASON_TAGS} from '../audit/reason-tags.js';
 import type {ReasonTag} from '../audit/reason-tags.js';
 import {
-  CANON_ACCEPT,
   CANON_DEFER,
+  CANON_RESIDUALS,
   FOLDED_DETAIL_CLOSE,
   FOLDED_DETAIL_OPEN,
   ROW_DETAIL_OPEN,
@@ -51,6 +51,8 @@ export type LeftoverEntry = {
   summary: string;
   /** Why it is still in the code; an entry no review raised needs another run. */
   tag?: ReasonTag;
+  /** The test a test-value row is about: with `path`, what identifies the row. */
+  test?: {fullName: string; signal: string};
 };
 
 export type PrComment = {
@@ -108,7 +110,7 @@ const extractSpan = (
 export const extractLeftovers = (comments: readonly PrComment[]): string =>
   extractSpan(comments, {
     end: LEFTOVERS_END,
-    heading: CANON_ACCEPT,
+    heading: CANON_RESIDUALS,
     start: LEFTOVERS_START,
   });
 
@@ -145,8 +147,19 @@ const DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
 
-// The first sentence of `problem`, never broken inside a double-quoted span. A
-// quote inside a code span opens none.
+// A double quote opens a quoted span only when no letter or digit precedes it
+// and text follows it, and closes one only the other way round, or between two
+// spaces. So an inch mark (`5"`), a bare mark or a bracketed one (`("). `) opens
+// none. A span of a few punctuation marks or spaces (`". "`) needs no text. A
+// quote after a digit may be an inch mark, so it closes no span that crosses a
+// sentence end.
+const QUOTED_SPAN =
+  /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
+
+// The first sentence of `problem`, kept whole across a double-quoted span unless
+// the span holds a sentence end and finishes on a digit (`"Done. Step 2"`). A
+// quote inside a code span, or alone between single quotes or slashes (`'"'`,
+// `/"/`), opens none.
 const leadOf = (problem: string): string =>
   problem.slice(
     0,
@@ -155,9 +168,11 @@ const leadOf = (problem: string): string =>
       problem
         .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
         .replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', '_'))
-        .replaceAll(
-          /"([^"]*)"/g,
-          (_span, quoted: string) => `"${'_'.repeat(quoted.length)}"`
+        .replaceAll(/(?<=(['/]))"(?=\1)/g, '_')
+        .replaceAll(QUOTED_SPAN, (span, quoted: string) =>
+          /\p{N}$/u.test(quoted) && /[.!?]\s/.test(quoted) ?
+            span
+          : `"${'_'.repeat(quoted.length)}"`
         )
     ).length
   );
@@ -230,7 +245,7 @@ const splitFix = (
   };
 };
 
-/** One row in the left-in-the-code list's shape, as given to `leftRowLines`. */
+/** One row in the residuals list's shape, as given to `leftRowLines`. */
 export type LeftRow = {
   impact?: string;
   /** The row's `gaia-debt-key` fields; a row with none is not triaged. */
@@ -244,7 +259,7 @@ export type LeftRow = {
 };
 
 /**
- * A row in the left-in-the-code list's shape: severity unless Minor, location,
+ * A row in the residuals list's shape: severity unless Minor, location,
  * what is wrong in one sentence, any unsettled question, the tag and the key
  * when given, then a fold holding the impact and the suggested fix. With no
  * impact given, the summary between its first sentence and its fix stands in.

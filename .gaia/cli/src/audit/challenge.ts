@@ -153,7 +153,10 @@ export const applyChallengerReply = (
 
     const detail = verdictDetail(keyword, line);
 
-    if (detail !== '') finding.question = detail.slice(0, VERDICT_TEXT_LIMIT);
+    if (detail !== '') {
+      finding.question = detail.slice(0, VERDICT_TEXT_LIMIT);
+      delete finding.isQuestionCarried;
+    }
 
     // Unlike `detail`, the judge's note keeps everything after the first colon.
     const colon = line.indexOf(':');
@@ -389,7 +392,10 @@ export const settleDispute = async (
   } else {
     finding.outcome = 'recorded';
 
-    if (detail !== '') finding.question = detail;
+    if (detail !== '') {
+      finding.question = detail;
+      delete finding.isQuestionCarried;
+    }
   }
 
   logEvent(context, {

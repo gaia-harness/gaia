@@ -102,7 +102,8 @@ describe('the rerun after a cut-short park’s accepts', () => {
       class: 'worthiness/fix',
       line: 0,
       path: '-',
-      summary: 'a worthiness leftover',
+      summary: 'renders: asserts nothing',
+      test: {fullName: 'renders', signal: 's1'},
     };
     const held: unknown[] = [];
     const {context} = await rerun([], {

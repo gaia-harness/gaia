@@ -25,6 +25,7 @@ setup() {
   HOME_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   . "$HOME_ROOT/.gaia/tests/hooks/helpers/package-fixture.sh"
   . "$HOME_ROOT/.gaia/tests/hooks/helpers/require-node-typescript.sh"
+  . "$HOME_ROOT/.gaia/tests/helpers/path.sh"
   require_node_typescript "$HOME_ROOT"
   STEP_SOURCE="${WORTHINESS_STEP_SOURCE:-$HOME_ROOT/.gaia/scripts/worthiness-step.sh}"
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
@@ -413,7 +414,7 @@ reset_verdict_state() {
   [ "$(jq -r '.settlement' "$RUN_FOLDER/worthiness-settlements.jsonl")" = residual ]
 }
 
-@test "a deferral gives its criterion and its test's signal to an existing row for the same site that names none, and keeps the reason of a row that names one while taking the new signal" {
+@test "a deferral gives its criterion and its test's signal to an existing row for the same site that names none, keeps the reason of a row that names one at the same signal, and replaces it at a new one" {
   commit_widget_edits
   seed "$WIDGET" "first" fix
   local signal
@@ -432,8 +433,49 @@ reset_verdict_state() {
     --first-line 3 --reason later --criterion 5
   [ "$status" -eq 0 ]
   [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 1 ]
-  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 2: accepted" ]
+  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 5: later" ]
   [ "$(jq -r '.signal' "$RUN_FOLDER/recorded-residuals.jsonl")" = later-signal ]
+
+  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal later-signal \
+    --first-line 3 --reason again --criterion 1
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 5: later" ]
+}
+
+@test "judging a test again at one signal gives its row, restored with no settlement, the new reason" {
+  printf '{"finding_class":"holistic/unclassified","path":"%s","line":3,"fullName":"first","signal":"s","reason":"asserts nothing"}\n' \
+    "$WIDGET" >"$RUN_FOLDER/recorded-residuals.jsonl"
+  settle "$WIDGET" first residual s
+  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = accepted ]
+}
+
+@test "a line that does not parse hides no row: settle and defer keep one row per test and keep that line" {
+  local verb
+  for verb in 'settle --as residual' 'defer --criterion 2'; do
+    printf '{"finding_class":"holis\n{"finding_class":"holistic/unclassified","path":"%s","line":3,"fullName":"first","signal":"s","reason":"old"}\n' \
+      "$WIDGET" >"$RUN_FOLDER/recorded-residuals.jsonl"
+    # shellcheck disable=SC2086 # the verb carries its own flag
+    run bash "$STEP" $verb --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal s \
+      --first-line 3 --reason new
+    [ "$status" -eq 0 ] || { echo "row $verb: status $status" >&2; return 1; }
+    [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 2 ] || { echo "row $verb: row count" >&2; return 1; }
+    [ "$(head -n 1 "$RUN_FOLDER/recorded-residuals.jsonl")" = '{"finding_class":"holis' ] ||
+      { echo "row $verb: unreadable line changed" >&2; return 1; }
+  done
+}
+
+@test "a test recorded at another test's line takes its own row, whichever verb records it" {
+  local verb
+  for verb in 'settle --as residual' 'defer --criterion 2'; do
+    rm -f "$RUN_FOLDER/recorded-residuals.jsonl"
+    settle "$WIDGET" first residual first-signal
+    # shellcheck disable=SC2086 # the verb carries its own flag
+    run bash "$STEP" $verb --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name second --signal second-signal \
+      --first-line 3 --reason other
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.fullName + " " + .signal' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "first first-signal second second-signal " ] ||
+      { echo "row $verb" >&2; return 1; }
+  done
 }
 
 @test "the refused-authored arm fixes on the branch and defers under a named criterion" {
@@ -527,20 +569,134 @@ reset_verdict_state() {
   [ "$(jq -r '.issue_severity' <<<"$output")" = Minor ]
 }
 
+# record_row <fullName> <signal> <line>: one recorded row for the widget file.
+record_row() {
+  jq -nc --arg f "$WIDGET" --arg n "$1" --arg s "$2" --argjson l "$3" \
+    '{source: "worthiness", member: "worthiness-evaluator", finding_class: "holistic/unclassified", path: $f, line: $l, reason: "r", file: $f, fullName: $n, signal: $s}' \
+    >>"$RUN_FOLDER/recorded-residuals.jsonl"
+}
+
 @test "prune drops a worthiness row whose signal changed, keeps a current one and a replay row" {
   commit_widget_edits
   local current stale
   current="$(signal_of "$WIDGET" second)"
   stale="sha256:stale"
-  {
-    jq -nc --arg f "$WIDGET" --arg s "$current" '{source: "worthiness", member: "worthiness-evaluator", finding_class: "holistic/unclassified", path: $f, line: 9, reason: "r", file: $f, fullName: "second", signal: $s}'
-    jq -nc --arg f "$WIDGET" --arg s "$stale" '{source: "worthiness", member: "worthiness-evaluator", finding_class: "holistic/unclassified", path: $f, line: 3, reason: "r", file: $f, fullName: "first", signal: $s}'
-    jq -nc '{source: "filing-replay", member: "code-audit-frontend", finding_class: "rule/x", path: "apps/web/a.ts", line: 0, reason: "r"}'
-  } >"$RUN_FOLDER/recorded-residuals.jsonl"
+  record_row second "$current" 9
+  record_row first "$stale" 3
+  jq -nc '{source: "filing-replay", member: "code-audit-frontend", finding_class: "rule/x", path: "apps/web/a.ts", line: 0, reason: "r"}' >>"$RUN_FOLDER/recorded-residuals.jsonl"
   run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
   [ "$status" -eq 0 ]
   [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 2 ]
   [ "$(jq -r '.fullName // .source' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "second filing-replay " ]
+}
+
+@test "prune keeps every row of a file whose signals cannot be read: no node, no extractor, a file that does not parse" {
+  commit_widget_edits
+  record_row first sha256:any 3
+  local before bin
+  before="$(cat "$RUN_FOLDER/recorded-residuals.jsonl")"
+  bin="$(path_allowlist bash sh cat dirname git jq mktemp mv rm sed sort head tr grep awk uname)"
+
+  PATH="$bin" run "$bin/bash" "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ] || { echo "row no node: status $status $output" >&2; return 1; }
+  [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = "$before" ] || { echo "row no node" >&2; return 1; }
+
+  rm "$REPO/.gaia/scripts/test-signals"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ] || { echo "row no extractor: status $status $output" >&2; return 1; }
+  [ "$output" = "{\"unread\":[\"$WIDGET\"]}" ] || { echo "row no extractor: report $output" >&2; return 1; }
+  [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = "$before" ] || { echo "row no extractor" >&2; return 1; }
+  ln -sfn "$HOME_ROOT/.gaia/scripts/test-signals" "$REPO/.gaia/scripts/test-signals"
+
+  printf 'test("first", () => {\n' >"$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = "$before" ] || { echo "row parse error" >&2; return 1; }
+}
+
+@test "prune drops the rows of a deleted file and of a file left with no test, and keeps a line it cannot read" {
+  printf 'not json\n' >"$RUN_FOLDER/recorded-residuals.jsonl"
+  record_row first "$(signal_of "$WIDGET" first)" 3
+  cp "$RUN_FOLDER/recorded-residuals.jsonl" "$BATS_TEST_TMPDIR/rows"
+  printf 'export {};\n' >"$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = 'not json' ]
+
+  cp "$BATS_TEST_TMPDIR/rows" "$RUN_FOLDER/recorded-residuals.jsonl"
+  rm "$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RUN_FOLDER/recorded-residuals.jsonl")" = 'not json' ]
+}
+
+@test "prune moves a row to its test's current line, and keeps as many rows as tests share a name and signal" {
+  local twin
+  record_row second "$(signal_of "$WIDGET" second)" 9
+  { printf '\n\n'; widget_source; } >"$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.line' "$RUN_FOLDER/recorded-residuals.jsonl")" = 11 ]
+
+  printf "test('twin', () => {});\ntest('twin', () => {});\n" >"$REPO/$WIDGET"
+  twin="$(signal_of "$WIDGET" twin | head -n 1)"
+  rm "$RUN_FOLDER/recorded-residuals.jsonl"
+  record_row twin "$twin" 5
+  record_row twin "$twin" 6
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.line' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "1 2 " ]
+
+  printf "test('twin', () => {});\n" >"$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$(jq -r '.line' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "1 " ]
+}
+
+@test "a deferred test rewritten, pruned and reverted routes again, and prune leaves a listed test settled" {
+  commit_widget_edits
+  local name
+  for name in first third; do
+    seed "$WIDGET" "$name" fix
+    run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name "$name" \
+      --signal "$(signal_of "$WIDGET" "$name")" --first-line 3 --reason weak --criterion 2
+    [ "$status" -eq 0 ]
+  done
+  cp "$REPO/$WIDGET" "$BATS_TEST_TMPDIR/deferred"
+
+  sed 's/const value = 1;/const value = 1 + 0;/' "$BATS_TEST_TMPDIR/deferred" >"$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.fullName' "$RUN_FOLDER/recorded-residuals.jsonl")" = third ]
+
+  cp "$BATS_TEST_TMPDIR/deferred" "$REPO/$WIDGET"
+  run_route
+  [ "$(field "$WIDGET" first .route)" = fix ]
+  [ "$(field "$WIDGET" third .route)" = settled ]
+}
+
+@test "a residual settles its test only while its recorded row stands, a row that names no test included, and settling it again lists it once" {
+  commit_widget_edits
+  local recorded="$RUN_FOLDER/recorded-residuals.jsonl" call
+  seed "$WIDGET" first fix
+  settle "$WIDGET" first residual
+  for call in first second; do
+    run_route
+    expect_field "row stands, $call route" "$WIDGET" first .route settled
+  done
+
+  jq -c 'del(.fullName)' "$recorded" >"$BATS_TEST_TMPDIR/unnamed"
+  cp "$BATS_TEST_TMPDIR/unnamed" "$recorded"
+  run_route
+  expect_field "unnamed row stands" "$WIDGET" first .route settled
+
+  # As the audit driver leaves it when the prune fails and it drops the row itself.
+  : >"$recorded"
+  run_route
+  expect_field "row dropped" "$WIDGET" first .route fix
+  settle "$WIDGET" first residual
+  [ "$(jq -r '.fullName' "$recorded")" = first ]
+  run_route
+  expect_field "row listed again" "$WIDGET" first .route settled
 }
 
 ROUTE_TEST="apps/web/app/route-tests/orders/tests/refuses-anonymous.test.ts"

@@ -6,7 +6,7 @@
  * and sits outside both, so it never returns for triage.
  */
 import path from 'node:path';
-import {attributeBody} from '../residue/attribution.js';
+import {attributeBody, CANON_RESIDUALS} from '../residue/attribution.js';
 import type {LeftRow} from '../residue/leftovers.js';
 import {
   leftoverRow,
@@ -31,9 +31,11 @@ import {comparableFile, runSecuritySet} from './run-security.js';
 import {isStandingSecurity} from './security-record.js';
 import type {Finding} from './state.js';
 
-const LEFT_HEADING = 'Left in the code after merge:';
+// One level below the comment's own heading.
+const RESIDUALS_HEADING = `#${CANON_RESIDUALS}`;
 
-const NOTHING_LEFT = 'Nothing is left in the code after merge.';
+/** The residuals list's one line when a clean run left nothing unfixed. */
+export const NO_RESIDUALS = 'No residuals: nothing found was left unfixed.';
 
 export const RESIDUE_NEXT_STEP =
   'Run /gaia-residue after merging to decide on these.';
@@ -249,8 +251,8 @@ export const leftSection = (
     summary.findings.some(isStandingSecurity);
 
   return [
-    ...(hasRows ? [LEFT_HEADING, '']
-    : summary.verdict === 'clean' && !hasSecurityLeft ? [NOTHING_LEFT, '']
+    ...(hasRows ? [RESIDUALS_HEADING, '']
+    : summary.verdict === 'clean' && !hasSecurityLeft ? [NO_RESIDUALS, '']
     : []),
     ...kept,
     ...deferred,

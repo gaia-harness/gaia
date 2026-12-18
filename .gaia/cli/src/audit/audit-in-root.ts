@@ -24,6 +24,7 @@ import type {
   RecordVerdict,
 } from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
+import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
 
 export const EXIT = {
   clean: 0,
@@ -170,6 +171,14 @@ export const auditInRoot = async (
   };
 
   try {
+    // First, so a setup step that throws, or an interrupted run, still records
+    // them.
+    seedTestRows({
+      effects,
+      mainRoot: options.mainRoot,
+      pr: options.pr,
+      state: session.state,
+    });
     Object.assign(
       model,
       writeChildIsolation(effects, {
@@ -198,6 +207,23 @@ export const auditInRoot = async (
 
   // A pending post landing after the verdict's status would replace it.
   await progress.stop();
+
+  // A finished run still owes its verdict, with the rows as they stand.
+  try {
+    refreshTestRows({
+      auditFolder: preflight.auditFolder,
+      effects,
+      machineryRoot: preflight.machineryRoot,
+      root: options.root,
+      runFolder: preflight.runFolder,
+      state: session.state,
+    });
+  } catch (error: unknown) {
+    appendEvent(effects, preflight.auditFolder, {
+      detail: String(error),
+      kind: 'worthiness-refresh-failed',
+    });
+  }
 
   const head = effects
     .run('git', ['-C', options.root, 'rev-parse', 'HEAD'])

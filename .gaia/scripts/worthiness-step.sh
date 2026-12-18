@@ -19,9 +19,18 @@
 # A residual settled with `settle --as residual` names no criterion, so it
 # records a leftover (the audit driver's); every deferral the step itself makes
 # goes through `defer`, which requires one. defer records a residual whose
-# reason opens `criterion <n>: `, and gives that reason, with the deferred
-# test's name and signal, to an existing row for the same site that names no
-# criterion.
+# reason opens `criterion <n>: `. Both verbs give their reason to the test's
+# existing row when that row names no criterion.
+#
+# A recorded row belongs to the test its path and name identify; its line and
+# signal tell apart two tests in one file that share a name. A test judged again
+# at a new signal replaces the row at its line, reason included. A residual
+# settlement counts only while its test's row stands, so a test whose row was
+# dropped routes again when it is reverted. prune drops a row only when its test
+# is gone or rewritten, moves each row it keeps to its test's current line, and
+# keeps every row of a file it cannot read signals for. A finished prune prints
+# {"unread": [<those files>]}; the audit driver takes a prune without that line
+# as proving nothing.
 #
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
@@ -54,6 +63,12 @@ absolute() {
 }
 
 require_value() { [ "$2" -ge 2 ] || die_usage "$1 needs a value"; }
+
+# Replaces $2 with $1's content through a sibling file, so a write cut short
+# leaves $2 whole.
+replace_file() {
+  { cat "$1" >"$2.new" && mv -f "$2.new" "$2"; } || die_input "cannot rewrite $2"
+}
 
 load_libraries() {
   local library
@@ -93,6 +108,8 @@ def verdict_for($file; $name; $signal):
   [$ledger[] | select((.schema // 0) == 1 and .file == $file and .fullName == $name and .signal == $signal)] | last;
 def settled_as($file; $name; $signal; $kind):
   any($settlements[]; .file == $file and .fullName == $name and .signal == $signal and .settlement == $kind);
+def is_listed($file; $name; $signal):
+  any($residuals[]; .path == $file and (.fullName // $name) == $name and .signal == $signal);
 def authored_in($ranges; $path):
   any($ranges[]; . as $range | any(range($range[0]; $range[1] + 1);
     . as $line | ({path: $path, line: $line} | authorship($names; $hunks)) as $answer
@@ -106,6 +123,7 @@ split("\n") | map(select(length > 0) | index("\t") as $tab | {path: .[:$tab], te
      else true end) as $authored
   | verdict_for($record.path; $test.fullName; $test.signal) as $stored
   | (if (settled_as($record.path; $test.fullName; $test.signal; "residual")
+           and is_listed($record.path; $test.fullName; $test.signal)
          or settled_as($record.path; $test.fullName; $test.signal; "refused")
          or settled_as($record.path; $test.fullName; $test.signal; "filed")) then "settled"
      elif $stored == null then "evaluate"
@@ -163,6 +181,7 @@ cmd_route() {
   jq -R -s -c \
     --argjson ledger "$(read_jsonl "$ledger_path")" \
     --argjson settlements "$(read_jsonl "$run_folder/worthiness-settlements.jsonl")" \
+    --argjson residuals "$(read_jsonl "$run_folder/recorded-residuals.jsonl")" \
     --argjson names "$(printf '%s' "$authorship_json" | jq -c '.names')" \
     --argjson hunks "$(printf '%s' "$authorship_json" | jq -c '.hunks')" \
     --arg state "$state" \
@@ -251,22 +270,25 @@ cmd_settle() {
       '{file: $f, fullName: $n, signal: $s, settlement: $k, decidedAt: $t}' >>"$settlements" || die_input "cannot append to $settlements"
   fi
   [ "$kind" = residual ] || return 0
-  # One row per key: finding_class, path and line, as the renderer dedups.
-  if [ -f "$residuals" ] && jq -e -s --arg p "$file" --argjson l "$first_line" \
-    'any(.[]; .finding_class == "holistic/unclassified" and .path == $p and .line == $l)' "$residuals" >/dev/null 2>&1; then
-    [ "$verb" = defer ] || return 0
+  # shellcheck disable=SC2016
+  local own_row='def own_row: type == "object" and .finding_class == "holistic/unclassified" and .path == $p and .line == $l and (.fullName // $n) == $n;'
+  # Read line by line, as route and prune do: a line that does not parse hides no
+  # row and passes through unchanged.
+  if [ -f "$residuals" ] && jq -e -R -n --arg p "$file" --arg n "$name" --argjson l "$first_line" \
+    "$own_row"' any(inputs | fromjson?; own_row)' "$residuals" >/dev/null 2>&1; then
     local rewritten_file
     [ -n "$scratch_directory" ] || scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/worthiness-step-XXXXXX")" || die_input 'cannot create a scratch directory'
     rewritten_file="$scratch_directory/recorded-residuals.jsonl"
-    # The row always takes the deferred test's name and signal, or prune would
-    # drop it as stale while the settlement at the new signal stands; only a
-    # row that names no criterion takes the new reason.
-    jq -c --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" \
-      'if .finding_class == "holistic/unclassified" and .path == $p and .line == $l
-       then (if (.reason // "") | test("^criterion [1-5]: ") then . else .reason = $r end)
-         | .file = $p | .fullName = $n | .signal = $s
-       else . end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
-    cat "$rewritten_file" >"$residuals" || die_input "cannot rewrite $residuals"
+    # At the signal the row already holds, a reason that names a criterion stays;
+    # any other takes this verdict's.
+    jq -R -r --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" \
+      "$own_row"' . as $raw | [fromjson?] as $parsed
+       | if ($parsed | length) == 0 or ($parsed[0] | own_row | not) then $raw
+         else $parsed[0]
+           | if .signal == $s and ((.reason // "") | test("^criterion [1-5]: ")) then $raw
+             else .reason = $r | .file = $p | .fullName = $n | .signal = $s | tojson end
+         end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
+    replace_file "$rewritten_file" "$residuals"
     return 0
   fi
   jq -nc --arg f "$file" --arg n "$name" --arg s "$signal" --arg r "$reason" --argjson l "$first_line" \
@@ -300,8 +322,30 @@ cmd_finding() {
     + (if $audience == "" then {} else {audience: $audience} end)' "$entry"
 }
 
+# Reads the recorded file as raw lines and prints the ones kept. $current holds
+# {file, tests} for each file whose tests are known. When fewer tests than rows
+# share a name and signal, the rows recorded last are the ones kept.
+# shellcheck disable=SC2016
+PRUNE_JQ='
+def tests_of($file): first($current[] | select(.file == $file) | .tests) // null;
+[inputs | select(length > 0) | {raw: ., row: (fromjson? // null)}
+  | .is_test = ((.row | type) == "object" and .row.source == "worthiness")] | to_entries
+| . as $entries
+| (map(select(.value.is_test)) | group_by(.value.row | [.file, .fullName, .signal])
+  | map(. as $rows | $rows[0].value.row as $test | tests_of($test.file) as $tests
+    | if $tests == null then map({key: (.key | tostring), value: .value.row.line})
+      else ([$tests[] | select(.fullName == $test.fullName and .signal == $test.signal) | .line] | sort) as $lines
+        | (if length > ($lines | length) then .[length - ($lines | length):] else . end | sort_by(.value.row.line)) as $kept
+        | [range($kept | length) | {key: ($kept[.].key | tostring), value: $lines[.]}] end)
+  | add // [] | from_entries) as $line_of
+| $entries[] | (.key | tostring) as $key
+| if .value.is_test | not then .value.raw
+  elif $line_of | has($key) then .value.row | .line = $line_of[$key] | tojson
+  else empty end
+'
+
 cmd_prune() {
-  local root='' run_folder='' residuals kept_file current_file file
+  local root='' run_folder='' residuals kept_file current_file signals_file unread_file file can_extract=yes
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --root) require_value "$1" "$#"; root="$(absolute "$2")"; shift 2 ;;
@@ -311,22 +355,33 @@ cmd_prune() {
   done
   [ -n "$root" ] && [ -n "$run_folder" ] || die_usage 'prune needs --root and --run-folder'
   residuals="$run_folder/recorded-residuals.jsonl"
-  [ -f "$residuals" ] || return 0
+  [ -f "$residuals" ] || { printf '{"unread":[]}\n'; return 0; }
   load_libraries
   cd "$root" || die_input "cannot enter $root"
   current_file="$scratch_directory/current"
+  signals_file="$scratch_directory/signals"
   : >"$current_file"
+  unread_file="$scratch_directory/unread"
+  : >"$unread_file"
+  # Unavailable signals would otherwise read as a file that holds no test.
+  test_signals_available 2>/dev/null || can_extract=no
   while IFS= read -r file; do
-    [ -n "$file" ] && [ -f "$root/$file" ] || continue
-    test_signals_signals "$file" 2>/dev/null | jq -c --arg f "$file" 'select(.signal != null) | {file: $f, fullName, signal}' >>"$current_file" 2>/dev/null || true
+    [ -n "$file" ] || continue
+    if [ ! -e "$root/$file" ]; then
+      : >"$signals_file"
+    elif [ "$can_extract" = no ] || ! test_signals_signals "$file" >"$signals_file" 2>/dev/null; then
+      printf '%s\n' "$file" >>"$unread_file"
+      continue
+    fi
+    jq -s -c --arg f "$file" '{file: $f, tests: map(select(.signal != null) | {fullName, signal, line: .firstLine})}' "$signals_file" >>"$current_file" ||
+      die_input "cannot read the signals of $file"
   done <<EOF
-$(jq -r 'select(.source == "worthiness") | .file // empty' "$residuals" 2>/dev/null | sort -u)
+$(jq -R -r 'fromjson? | select(type == "object" and .source == "worthiness") | .file // empty' "$residuals" | sort -u)
 EOF
   kept_file="$scratch_directory/kept"
-  jq -c --slurpfile current "$current_file" '
-    . as $row | select($row.source != "worthiness"
-      or any($current[]; .file == $row.file and .fullName == $row.fullName and .signal == $row.signal))' "$residuals" >"$kept_file" || die_input 'cannot prune the recorded residuals'
-  cat "$kept_file" >"$residuals" || die_input "cannot rewrite $residuals"
+  jq -n -R -r --slurpfile current "$current_file" "$PRUNE_JQ" "$residuals" >"$kept_file" || die_input 'cannot prune the recorded residuals'
+  replace_file "$kept_file" "$residuals"
+  jq -R -s -c '{unread: (split("\n") | map(select(length > 0)))}' "$unread_file" || die_input 'cannot report the prune'
 }
 
 [ "$#" -ge 1 ] || die_usage 'usage: worthiness-step.sh route|record|settle|defer|finding|prune ...'
