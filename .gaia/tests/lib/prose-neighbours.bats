@@ -182,7 +182,8 @@ SHIM
 }
 
 # Skips a test that lets the real git run `-P` where that git was built without
-# PCRE, whose refusal would add a fixed-string search to the log.
+# PCRE, whose refusal would add a fixed-string search to the log. On a CI runner
+# it fails the test instead.
 require_git_pcre() {
   local status=0
   git -C "$REPO" grep -q -P 'x' -- . >/dev/null 2>&1 || status=$?

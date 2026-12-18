@@ -79,7 +79,27 @@ describe('an audit prompt a module loads', () => {
       "import {DELTA as NAME} from './tier.js';\nreadPrompt(context, NAME, {});",
       true,
     ],
+    [
+      'its quoted path to a file read',
+      "readFile(join(root, '.gaia/audit/prompts/judge.md'));",
+      true,
+    ],
     ['another prompt', "readPrompt(context, 'judge-minors', {});", false],
+    [
+      'its path in a doc comment alone',
+      '/** The prefix (`.gaia/audit/prompts/judge.md`). */',
+      false,
+    ],
+    [
+      'its path in a line comment alone',
+      "const a = 1; // see '.gaia/audit/prompts/judge.md'",
+      false,
+    ],
+    [
+      'its path inside a block comment alone',
+      "/*\n * '.gaia/audit/prompts/judge.md'\n */",
+      false,
+    ],
     ['the same word elsewhere', "call({kind: 'judge', step: 'judge'});", false],
     [
       'a constant no loader reads',
@@ -110,6 +130,33 @@ describe('a library a shell file loads', () => {
       true,
     ],
     ['a later library on the line', '. "$d/a.sh" && . "$d/wait-lib.sh"', true],
+    [
+      'a parameter expansion before the path',
+      // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
+      '. "${BASH_SOURCE[0]%/*}/wait-lib.sh"',
+      true,
+    ],
+    [
+      'a variable assigned the path',
+      'library="$root/.gaia/scripts/wait-lib.sh"\n[ -f "$library" ] && . "$library" || exit 2',
+      true,
+    ],
+    [
+      'a variable assigned the path inside an expansion',
+      // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion, not a template
+      'library="${here:+$here/../.gaia/scripts/wait-lib.sh}"\n. "$library"',
+      true,
+    ],
+    [
+      'a loop over several paths',
+      'for library in "$d/a.sh" \\\n  "$d/wait-lib.sh"; do\n  . "$library"\ndone',
+      true,
+    ],
+    [
+      'a variable holding another path',
+      'library="$d/a.sh"\nother="$d/wait-lib.sh"\n. "$library"',
+      false,
+    ],
     ['a script it runs', 'bash "$directory/wait-lib.sh"', false],
     ['a comment', '# see . "$directory/wait-lib.sh"', false],
     ['a path argument', 'grep -r name . "$directory/wait-lib.sh"', false],

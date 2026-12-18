@@ -16,7 +16,7 @@ import type {FixSession} from './fix-session.js';
 import {readJson} from './fix-session.js';
 import {changedByBranch} from './fix-siblings.js';
 import {isFixableMinor} from './minor-rubric.js';
-import {hasPath, hasWord, loadsFile, namesFile} from './names-file.js';
+import {callsFile, hasPath, hasWord, loadsFile} from './names-file.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
@@ -179,7 +179,9 @@ const isInBudget = (
   }
 
   return (
-    anchors.some((anchor) => namesFile(before, file, anchor)) ||
+    anchors.some((anchor) =>
+      callsFile(before, {importer: file, readText: reads.headText}, anchor)
+    ) ||
     renames.some(({from}) => hasWord(before, from)) ||
     isFollowThrough(context, file, {anchors, listed, text: before})
   );
@@ -283,8 +285,8 @@ export const attribute = (
     ])
   );
 
-  // Read once per path: a budget check reads the file's HEAD text from git,
-  // and a drop asks again for every path on each pass.
+  // Answered once per path: the follow-through check lists and reads the tree at
+  // HEAD, and a drop asks again for every path on each pass.
   const memo = (
     answer: (file: string) => Finding[]
   ): ((file: string) => Finding[]) => {

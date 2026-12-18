@@ -24,8 +24,8 @@ const STEP_HELPERS = `${AUDIT_SOURCE}/step-helpers.ts`;
 const PARK_STAGES = `${AUDIT_SOURCE}/accepted-park-stages.ts`;
 const FIX_SIBLINGS = `${AUDIT_SOURCE}/fix-siblings.ts`;
 
-// Only RE_REPORT's import of STEP_HELPERS and DIRECTION_CHECK's prompt stem
-// link two of these, so only the rule under test can budget one.
+// Only RE_REPORT's import of STEP_HELPERS and DIRECTION_CHECK's `readPrompt`
+// call link two of these, so only the rule under test can budget one.
 const HEAD_FILES: Record<string, string> = {
   [DIRECTION_CHECK]:
     "const PROMPT = 'direction-check';\nreadPrompt(context, PROMPT, {});\n",
@@ -84,6 +84,27 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
   test('a prompt the finding file loads', async () => {
     await expectCommitted(finding({file: DIRECTION_CHECK}), DIRECTION_PROMPT);
     await expectParked(finding({file: RUN}), DIRECTION_PROMPT);
+  });
+
+  test('a module that loads the prompt the finding is on, by a constant it imports', async () => {
+    const tier = `${AUDIT_SOURCE}/tier.ts`;
+    const loader = `${AUDIT_SOURCE}/scope-prompt.ts`;
+    const promptWorld = () =>
+      newWorld({
+        headFiles: {
+          ...HEAD_FILES,
+          [loader]:
+            "import {CHECK_PROMPT} from './tier.js';\nreadPrompt(context, CHECK_PROMPT, {});\n",
+          [tier]: "export const CHECK_PROMPT = 'direction-check';\n",
+        },
+      });
+
+    await expectCommitted(
+      finding({file: DIRECTION_PROMPT}),
+      loader,
+      promptWorld()
+    );
+    await expectParked(finding({file: DIRECTION_PROMPT}), tier, promptWorld());
   });
 
   test('a file the pull request already changed', async () => {
