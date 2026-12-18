@@ -27713,6 +27713,12 @@ var recordLeftoverSchema = external_exports.strictObject({
   /** The test a test-value row is about, so a rerun can check it still stands. */
   test: external_exports.strictObject({ fullName: external_exports.string(), signal: external_exports.string() }).optional()
 });
+var WORTHINESS_CLASS_PREFIX = "worthiness/";
+var recordLeftoversSchema = external_exports.array(recordLeftoverSchema).transform(
+  (leftovers) => leftovers.filter(
+    (entry) => !entry.class.startsWith(WORTHINESS_CLASS_PREFIX) || entry.test !== void 0
+  )
+);
 var sha = external_exports.string().regex(/^[0-9a-f]{40}$/);
 var auditRecordSchema = external_exports.strictObject({
   /**
@@ -27741,7 +27747,7 @@ var auditRecordSchema = external_exports.strictObject({
   findings: external_exports.array(recordFindingSchema).optional(),
   head: sha,
   /** The run's leftovers no finding raised; older records carry none. */
-  leftovers: external_exports.array(recordLeftoverSchema).optional(),
+  leftovers: recordLeftoversSchema.optional(),
   /**
    * On an interrupted run's record, what the park it replaced left standing.
    * That park's accepts may still end it, and their rerun reads this in place
@@ -27750,7 +27756,7 @@ var auditRecordSchema = external_exports.strictObject({
    */
   park: external_exports.strictObject({
     findings: external_exports.array(recordFindingSchema).optional(),
-    leftovers: external_exports.array(recordLeftoverSchema).optional(),
+    leftovers: recordLeftoversSchema.optional(),
     route: external_exports.literal(recordRoutes)
   }).optional(),
   pr: external_exports.number().int().positive(),
@@ -37115,19 +37121,16 @@ var runWorthinessStep = ({ effects, machineryRoot }, verb, args) => effects.run(
   ...args
 ]);
 var recordedFile = (runFolder) => path53.join(runFolder, "recorded-residuals.jsonl");
-var unreadFiles = (stdout) => {
-  const report2 = parseJson(stdout.trim());
-  return isRecord(report2) && Array.isArray(report2.unread) ? report2.unread.filter((file2) => typeof file2 === "string") : void 0;
-};
+var pruneReportSchema = external_exports.object({ unread: external_exports.array(external_exports.string()) });
+var unreadFiles = (stdout) => pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
 var pruneRecordedTests = (context) => {
-  const { auditFolder, effects, root, runFolder } = context;
+  const { effects, root, runFolder } = context;
   const file2 = recordedFile(runFolder);
-  const diff = effects.run("git", ["-C", root, "diff", "--quiet", "HEAD"]);
-  if (diff.exitCode !== 0) {
-    appendEvent(effects, auditFolder, { kind: "worthiness-prune-skipped" });
-    return { text: effects.readFile(file2), unread: void 0 };
-  }
   const held = effects.readFile(file2);
+  if (git(context, "diff", "--quiet", "HEAD").exitCode !== 0) {
+    logEvent(context, { kind: "worthiness-prune-skipped" });
+    return { text: held, unread: void 0 };
+  }
   const { exitCode, stdout } = runWorthinessStep(context, "prune", [
     "--root",
     root,
@@ -37136,7 +37139,7 @@ var pruneRecordedTests = (context) => {
   ]);
   const unread2 = exitCode === 0 ? unreadFiles(stdout) : void 0;
   if (unread2 !== void 0) return { text: effects.readFile(file2), unread: unread2 };
-  appendEvent(effects, auditFolder, {
+  logEvent(context, {
     exitCode,
     kind: "worthiness-prune-failed"
   });
@@ -37144,7 +37147,7 @@ var pruneRecordedTests = (context) => {
   try {
     if (effects.readFile(file2) !== held) effects.writeFile(file2, held);
   } catch (error62) {
-    appendEvent(effects, auditFolder, {
+    logEvent(context, {
       detail: String(error62),
       kind: "worthiness-restore-failed"
     });
@@ -38045,7 +38048,6 @@ var readProjectFindingClassesChecked = (repoRoot) => {
 };
 
 // src/audit/worthiness-recorded.ts
-var WORTHINESS_CLASS_PREFIX = "worthiness/";
 var RECORDED_CLASS = `${WORTHINESS_CLASS_PREFIX}residual`;
 var recordedRowSchema = external_exports.object({
   fullName: external_exports.string(),
@@ -38084,7 +38086,6 @@ var missingFrom = (recorded, held) => {
     return false;
   });
 };
-var withoutUnnamedTests = (leftovers) => leftovers.filter((entry) => !isWorthinessRow(entry) || isTestRow(entry));
 var seedTestRows = (context) => {
   context.state.earlierLeftovers = (newestRecord(context)?.leftovers ?? []).filter(isTestRow);
 };
@@ -38092,7 +38093,7 @@ var carryLeftovers = (state, leftovers) => {
   const seeded = state.earlierLeftovers ?? [];
   state.earlierLeftovers = [
     ...seeded,
-    ...withoutUnnamedTests(leftovers).filter(
+    ...leftovers.filter(
       (entry) => seeded.length === 0 || !isWorthinessRow(entry)
     )
   ];
@@ -38144,7 +38145,7 @@ var refreshTestRows = (context) => {
   const recorded = lines(after ?? "");
   const current = recorded.filter((line) => {
     const row = parseRow(line);
-    return row === void 0 || unread2 !== void 0 && !unread2.includes(row.path) || !isJudgedAgain(state, row);
+    return row === void 0 || unread2?.includes(row.path) === false || !isJudgedAgain(state, row);
   });
   state.leftovers = [
     ...state.leftovers.filter((entry) => !isWorthinessRow(entry)),
@@ -39042,7 +39043,7 @@ var auditFlow = async (session) => {
           isLoop: state.route === "loop"
         }
       );
-      state.leftovers.push(...withoutUnnamedTests(parkedLeftovers(parked)));
+      state.leftovers.push(...parkedLeftovers(parked));
       return;
     }
   }

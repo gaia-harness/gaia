@@ -24,12 +24,13 @@
 #
 # A recorded row belongs to the test its path and name identify; its line and
 # signal tell apart two tests in one file that share a name. A test judged again
-# at a new signal replaces the row at its line, reason included. prune drops a
-# row only when its test is gone or rewritten, and that test's residual
-# settlement with it, so a revert routes the test again. It moves each row it
-# keeps to its test's current line, and keeps every row of a file it cannot read
-# signals for. A finished prune prints {"unread": [<those files>]}; the audit
-# driver takes a prune without that line as proving nothing.
+# at a new signal replaces the row at its line, reason included. A residual
+# settlement counts only while its test's row stands, so a test whose row was
+# dropped routes again when it is reverted. prune drops a row only when its test
+# is gone or rewritten, moves each row it keeps to its test's current line, and
+# keeps every row of a file it cannot read signals for. A finished prune prints
+# {"unread": [<those files>]}; the audit driver takes a prune without that line
+# as proving nothing.
 #
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
@@ -107,6 +108,8 @@ def verdict_for($file; $name; $signal):
   [$ledger[] | select((.schema // 0) == 1 and .file == $file and .fullName == $name and .signal == $signal)] | last;
 def settled_as($file; $name; $signal; $kind):
   any($settlements[]; .file == $file and .fullName == $name and .signal == $signal and .settlement == $kind);
+def is_listed($file; $name; $signal):
+  any($residuals[]; .path == $file and (.fullName // $name) == $name and .signal == $signal);
 def authored_in($ranges; $path):
   any($ranges[]; . as $range | any(range($range[0]; $range[1] + 1);
     . as $line | ({path: $path, line: $line} | authorship($names; $hunks)) as $answer
@@ -120,6 +123,7 @@ split("\n") | map(select(length > 0) | index("\t") as $tab | {path: .[:$tab], te
      else true end) as $authored
   | verdict_for($record.path; $test.fullName; $test.signal) as $stored
   | (if (settled_as($record.path; $test.fullName; $test.signal; "residual")
+           and is_listed($record.path; $test.fullName; $test.signal)
          or settled_as($record.path; $test.fullName; $test.signal; "refused")
          or settled_as($record.path; $test.fullName; $test.signal; "filed")) then "settled"
      elif $stored == null then "evaluate"
@@ -177,6 +181,7 @@ cmd_route() {
   jq -R -s -c \
     --argjson ledger "$(read_jsonl "$ledger_path")" \
     --argjson settlements "$(read_jsonl "$run_folder/worthiness-settlements.jsonl")" \
+    --argjson residuals "$(read_jsonl "$run_folder/recorded-residuals.jsonl")" \
     --argjson names "$(printf '%s' "$authorship_json" | jq -c '.names')" \
     --argjson hunks "$(printf '%s' "$authorship_json" | jq -c '.hunks')" \
     --arg state "$state" \
@@ -334,18 +339,8 @@ def tests_of($file): first($current[] | select(.file == $file) | .tests) // null
   else empty end
 '
 
-# The settlement lines, less the residual one of each test whose last recorded
-# row this prune drops.
-# shellcheck disable=SC2016
-UNSETTLE_JQ='
-def tests: [split("\n")[] | fromjson? | select(type == "object" and .source == "worthiness") | [.file, .fullName, .signal]];
-(($before | tests) - ($after | tests)) as $dropped
-| inputs | . as $raw | (fromjson? // null)
-| if type == "object" and .settlement == "residual" and ([.file, .fullName, .signal] | IN($dropped[])) then empty else $raw end
-'
-
 cmd_prune() {
-  local root='' run_folder='' residuals settlements kept_file current_file signals_file unread_file file can_extract=yes
+  local root='' run_folder='' residuals kept_file current_file signals_file unread_file file can_extract=yes
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --root) require_value "$1" "$#"; root="$(absolute "$2")"; shift 2 ;;
@@ -380,13 +375,6 @@ $(jq -R -r 'fromjson? | select(type == "object" and .source == "worthiness") | .
 EOF
   kept_file="$scratch_directory/kept"
   jq -n -R -r --slurpfile current "$current_file" "$PRUNE_JQ" "$residuals" >"$kept_file" || die_input 'cannot prune the recorded residuals'
-  settlements="$run_folder/worthiness-settlements.jsonl"
-  if [ -f "$settlements" ]; then
-    jq -n -R -r --rawfile before "$residuals" --rawfile after "$kept_file" "$UNSETTLE_JQ" "$settlements" >"$scratch_directory/settlements" ||
-      die_input "cannot read $settlements"
-    # Before the rows, so a prune cut short between the two loses none.
-    replace_file "$scratch_directory/settlements" "$settlements"
-  fi
   replace_file "$kept_file" "$residuals"
   jq -R -s -c '{unread: (split("\n") | map(select(length > 0)))}' "$unread_file" || die_input 'cannot report the prune'
 }

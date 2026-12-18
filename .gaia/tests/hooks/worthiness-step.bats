@@ -652,6 +652,31 @@ record_row() {
   [ "$(field "$WIDGET" third .route)" = settled ]
 }
 
+@test "a residual settles its test only while its recorded row stands, a row that names no test included, and settling it again lists it once" {
+  commit_widget_edits
+  local recorded="$RUN_FOLDER/recorded-residuals.jsonl" call
+  seed "$WIDGET" first fix
+  settle "$WIDGET" first residual
+  for call in first second; do
+    run_route
+    expect_field "row stands, $call route" "$WIDGET" first .route settled
+  done
+
+  jq -c 'del(.fullName)' "$recorded" >"$BATS_TEST_TMPDIR/unnamed"
+  cp "$BATS_TEST_TMPDIR/unnamed" "$recorded"
+  run_route
+  expect_field "unnamed row stands" "$WIDGET" first .route settled
+
+  # As the audit driver leaves it when the prune fails and it drops the row itself.
+  : >"$recorded"
+  run_route
+  expect_field "row dropped" "$WIDGET" first .route fix
+  settle "$WIDGET" first residual
+  [ "$(jq -r '.fullName' "$recorded")" = first ]
+  run_route
+  expect_field "row listed again" "$WIDGET" first .route settled
+}
+
 ROUTE_TEST="apps/web/app/route-tests/orders/tests/refuses-anonymous.test.ts"
 
 commit_route_test() {

@@ -192,7 +192,7 @@ export const route = (
   signal: entry.signal,
 });
 
-/** One audit run of `flow`, returning the test rows its record lists. */
+/** One audit run of `flow`, returning the leftovers its record lists. */
 export const audit = async (
   {effects}: World,
   flow: AuditFlow

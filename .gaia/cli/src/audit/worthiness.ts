@@ -4,12 +4,13 @@
  * `delete` becomes a leftover for `/gaia-residue`, never an edit, and the
  * merge-time presence check stays the independent second gate.
  */
+import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {AuditStop, readPrompt, snapshotTree} from './model.js';
 import type {FlowContext} from './state.js';
-import {appendEvent, logEvent} from './state.js';
-import {isRecord, parseJson} from './step-helpers.js';
+import {logEvent} from './state.js';
+import {git, parseJson} from './step-helpers.js';
 
 export type PruneContext = Pick<
   FlowContext,
@@ -29,7 +30,6 @@ type PruneResult = {
 
 type StepContext = Pick<FlowContext, 'effects' | 'machineryRoot'>;
 
-/** Runs one verb of the worthiness step's script. */
 const runWorthinessStep = (
   {effects, machineryRoot}: StepContext,
   verb: string,
@@ -48,30 +48,26 @@ export const recordedFile = (runFolder: string): string =>
 // The line a finished prune prints. A step from before this line also exits 0
 // after dropping the rows of a file it could not read, so without it an exit
 // code proves nothing.
-const unreadFiles = (stdout: string): string[] | undefined => {
-  const report = parseJson(stdout.trim());
+const pruneReportSchema = z.object({unread: z.array(z.string())});
 
-  return isRecord(report) && Array.isArray(report.unread) ?
-      report.unread.filter((file): file is string => typeof file === 'string')
-    : undefined;
-};
+const unreadFiles = (stdout: string): string[] | undefined =>
+  pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
 
 /**
  * Prunes the recorded file against the tree. An unproven prune, or a tree that
  * holds an edit no commit does, leaves the rows the file held before.
  */
 export const pruneRecordedTests = (context: PruneContext): PruneResult => {
-  const {auditFolder, effects, root, runFolder} = context;
+  const {effects, root, runFolder} = context;
   const file = recordedFile(runFolder);
-  const diff = effects.run('git', ['-C', root, 'diff', '--quiet', 'HEAD']);
+  const held = effects.readFile(file);
 
-  if (diff.exitCode !== 0) {
-    appendEvent(effects, auditFolder, {kind: 'worthiness-prune-skipped'});
+  if (git(context, 'diff', '--quiet', 'HEAD').exitCode !== 0) {
+    logEvent(context, {kind: 'worthiness-prune-skipped'});
 
-    return {text: effects.readFile(file), unread: undefined};
+    return {text: held, unread: undefined};
   }
 
-  const held = effects.readFile(file);
   const {exitCode, stdout} = runWorthinessStep(context, 'prune', [
     '--root',
     root,
@@ -82,7 +78,7 @@ export const pruneRecordedTests = (context: PruneContext): PruneResult => {
 
   if (unread !== undefined) return {text: effects.readFile(file), unread};
 
-  appendEvent(effects, auditFolder, {
+  logEvent(context, {
     exitCode,
     kind: 'worthiness-prune-failed',
   });
@@ -92,7 +88,7 @@ export const pruneRecordedTests = (context: PruneContext): PruneResult => {
   try {
     if (effects.readFile(file) !== held) effects.writeFile(file, held);
   } catch (error: unknown) {
-    appendEvent(effects, auditFolder, {
+    logEvent(context, {
       detail: String(error),
       kind: 'worthiness-restore-failed',
     });

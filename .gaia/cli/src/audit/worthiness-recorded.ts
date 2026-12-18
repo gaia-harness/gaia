@@ -13,14 +13,12 @@
  */
 import {z} from 'zod';
 import {OUT_OF_SCOPE_FALLBACK_FINDING_CLASS} from '../schemas/finding-class.js';
+import {WORTHINESS_CLASS_PREFIX} from './record.js';
 import type {AuditState, FlowContext, Leftover} from './state.js';
 import {lines, parseJson} from './step-helpers.js';
 import {newestRecord} from './tier.js';
 import {pruneRecordedTests, recordedFile} from './worthiness.js';
 import type {PruneContext} from './worthiness.js';
-
-/** The leftover class every test-value row carries, before its route. */
-const WORTHINESS_CLASS_PREFIX = 'worthiness/';
 
 // The class a recorded row takes when no run named its route: the file keeps
 // the reason, not the verdict that led to it.
@@ -35,7 +33,7 @@ const recordedRowSchema = z.object({
   source: z.literal('worthiness'),
 });
 
-type RecordedRow = Omit<z.infer<typeof recordedRowSchema>, 'source'>;
+type RecordedRow = z.infer<typeof recordedRowSchema>;
 
 type TestRow = Leftover & Required<Pick<Leftover, 'test'>>;
 
@@ -96,16 +94,6 @@ const missingFrom = (
   });
 };
 
-/**
- * `leftovers` less the test-value rows that name no test. Only a record from
- * before rows named theirs holds one, and nothing could prove it stale; the run
- * folder's recorded row stands in for it.
- */
-export const withoutUnnamedTests = (
-  leftovers: readonly Leftover[]
-): Leftover[] =>
-  leftovers.filter((entry) => !isWorthinessRow(entry) || isTestRow(entry));
-
 /** Starts a run from the test-value rows this pull request's newest record lists. */
 export const seedTestRows = (
   context: Pick<FlowContext, 'effects' | 'mainRoot' | 'pr' | 'state'>
@@ -128,7 +116,7 @@ export const carryLeftovers = (
 
   state.earlierLeftovers = [
     ...seeded,
-    ...withoutUnnamedTests(leftovers).filter(
+    ...leftovers.filter(
       (entry) => seeded.length === 0 || !isWorthinessRow(entry)
     ),
   ];
@@ -217,7 +205,7 @@ export const refreshTestRows = (
 
     return (
       row === undefined ||
-      (unread !== undefined && !unread.includes(row.path)) ||
+      unread?.includes(row.path) === false ||
       !isJudgedAgain(state, row)
     );
   });

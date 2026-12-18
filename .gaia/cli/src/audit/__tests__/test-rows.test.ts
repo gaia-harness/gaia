@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {AuditStop} from '../model.js';
 import type {AuditFlow} from '../session.js';
+import {newestRecord} from '../tier.js';
 import {carryLeftovers} from '../worthiness-recorded.js';
 import type {FakeEffects} from './fake-effects.js';
 import {OTHER_HEAD, RECORDS} from './park-accept-world.js';
@@ -332,6 +333,14 @@ test('a test deferred after the last run gets its row, whatever the next run rea
   }
 });
 
+// A run that continues from the newest record.
+const carryNewest: AuditFlow = async (session) =>
+  carryLeftovers(
+    session.state,
+    newestRecord({...session.options, effects: session.effects})?.leftovers ??
+      []
+  );
+
 test('a row an older record lists without naming its test is dropped, the recorded row listed for it', async () => {
   const unnamed = {
     class: 'worthiness/delete',
@@ -339,10 +348,8 @@ test('a row an older record lists without naming its test is dropped, the record
     path: 'a.test.ts',
     summary: 'does a thing: redundant-with: b.test.ts',
   };
-  const carryUnnamed: AuditFlow = async (session) =>
-    carryLeftovers(session.state, [unnamed]);
 
-  for (const flow of [parkEarly, carryUnnamed]) {
+  for (const flow of [parkEarly, carryNewest]) {
     const state = await recordedOnce();
     const {files} = state.effects;
     const recordFile = `${RECORDS}/record-${OTHER_HEAD}.json`;
@@ -355,6 +362,12 @@ test('a row an older record lists without naming its test is dropped, the record
       })
     );
 
+    const recorded = files.get(RECORDED) ?? '';
+
+    files.delete(RECORDED);
+    expect(placed(await audit(state, flow))).toEqual([]);
+
+    files.set(RECORDED, recorded);
     expect(placed(await audit(state, flow))).toEqual([
       'worthiness/residual a.test.ts:5 does a thing: asserts nothing',
     ]);
