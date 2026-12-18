@@ -218,12 +218,22 @@ const followRedirect = async (
 
   redirectFinding(finding, approach);
 
+  const discarded = (): number =>
+    flow.context.state.findings.filter(
+      (entry) => entry.discardedTestTargets !== undefined
+    ).length;
+  const discardedBefore = discarded();
+
   const fix = await fixAndHold(flow, label, [finding]);
 
   if (!fix.isCommitted) {
+    // A security test this fix could not pass raised a finding the judge never
+    // ruled on, and accepting all a park offers must not waive it.
+    const isTestRed = fix.heldOut.length > 0 || discarded() > discardedBefore;
+
     throw park(
       `the judge's redirect for ${publicName(finding)} committed nothing`,
-      [finding]
+      isTestRed ? [] : [finding]
     );
   }
 

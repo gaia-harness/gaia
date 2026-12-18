@@ -37593,11 +37593,16 @@ var reviewFix = async (flow, step, fix) => {
 var followRedirect = async (flow, { approach, finding }, raisedIn) => {
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
   redirectFinding(finding, approach);
+  const discarded = () => flow.context.state.findings.filter(
+    (entry) => entry.discardedTestTargets !== void 0
+  ).length;
+  const discardedBefore = discarded();
   const fix = await fixAndHold(flow, label, [finding]);
   if (!fix.isCommitted) {
+    const isTestRed = fix.heldOut.length > 0 || discarded() > discardedBefore;
     throw park2(
       `the judge's redirect for ${publicName(finding)} committed nothing`,
-      [finding]
+      isTestRed ? [] : [finding]
     );
   }
   if (isProtectedCritical(finding)) parkProtectedCritical([finding]);
