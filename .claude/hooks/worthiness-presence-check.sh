@@ -84,7 +84,7 @@ input=$(cat)
 # is. Presence is not proof of membership -- an ordinary command carrying `gh`
 # inside a word satisfies it too -- and that over-deny is the safe direction.
 # What it cannot reach is a spelling the shell assembles (`g\h pr merge`), which
-# the arm's own header already names as the accepted residual.
+# the arm's own header already names as its known gap.
 _jq_library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null && pwd)" || _jq_library_directory=''
 # shellcheck source=lib/jq-availability.sh
 [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/jq-availability.sh" ] && . "$_jq_library_directory/jq-availability.sh" 2>/dev/null

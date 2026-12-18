@@ -19,6 +19,7 @@ const element = (route: string, extra: object = {}): object => ({
 const setup = (options: {
   /** The evaluator commits, moving HEAD. */
   isCommitting?: boolean;
+  pruneExit?: number;
   recordExit?: number;
   /** An exit code fails the step; a string is its raw stdout. */
   routes: (number | object[] | string)[];
@@ -49,6 +50,10 @@ const setup = (options: {
         return typeof next === 'number' ?
             fail('extractor refused', next)
           : ok(JSON.stringify(next));
+      }
+
+      if (verb === 'prune' && options.pruneExit !== undefined) {
+        return fail('cannot prune', options.pruneExit);
       }
 
       if (verb === 'record' && options.recordExit !== undefined) {
@@ -224,5 +229,147 @@ describe('runWorthiness', () => {
     expect(context.state.testValue).toEqual({
       failure: 'its route step exited 4',
     });
+  });
+});
+
+// A row the worthiness step's settle or defer writes to the run folder.
+const recordedRow = (fields: object = {}): string =>
+  JSON.stringify({
+    file: 'a.test.ts',
+    finding_class: 'holistic/unclassified',
+    fullName: 'does a thing',
+    line: 5,
+    member: 'worthiness-evaluator',
+    path: 'a.test.ts',
+    reason: 'criterion 2: asserts nothing',
+    signal: 'test',
+    source: 'worthiness',
+    ...fields,
+  });
+
+const RECORDED = '/run/recorded-residuals.jsonl';
+
+describe('a test the run folder records as left unfixed', () => {
+  test('gets its row with its named reason, though the route calls it settled', async () => {
+    const {context, effects} = setup({routes: [[element('settled')]]});
+
+    effects.files.set(RECORDED, `${recordedRow()}\n`);
+    await runWorthiness(context);
+
+    expect(context.state.leftovers).toEqual([
+      {
+        class: 'worthiness/residual',
+        line: 5,
+        path: 'a.test.ts',
+        summary: 'does a thing: criterion 2: asserts nothing',
+      },
+    ]);
+  });
+
+  test('raised again by this pass is listed once', async () => {
+    const {context, effects} = setup({
+      routes: [[element('fix', {artifact: 'asserts nothing'})]],
+    });
+
+    effects.files.set(
+      RECORDED,
+      `${recordedRow({reason: 'asserts nothing'})}\n`
+    );
+    await runWorthiness(context);
+
+    expect(context.state.leftovers).toEqual([
+      {
+        class: 'worthiness/fix',
+        line: 5,
+        path: 'a.test.ts',
+        summary: 'does a thing: asserts nothing',
+      },
+    ]);
+  });
+
+  test('keeps the class and summary an earlier run gave it, so its key holds across reruns', async () => {
+    const {context, effects} = setup({routes: [[element('settled')]]});
+    const earlier = {
+      class: 'worthiness/fix',
+      line: 5,
+      path: 'a.test.ts',
+      summary: 'does a thing: asserts nothing',
+    };
+
+    context.state.tier = {
+      ancestor: 'c'.repeat(40),
+      isSpecialistSeed: false,
+      leftovers: [earlier],
+      paths: ['src/a.ts'],
+      priorFindings: [],
+      reason: 'changes since ccccccccc',
+      tier: 'delta',
+    };
+    effects.files.set(
+      RECORDED,
+      `${recordedRow({reason: 'asserts nothing'})}\n`
+    );
+    await runWorthiness(context);
+
+    expect(context.state.leftovers).toEqual([earlier]);
+  });
+
+  test('a carried row whose test the prune dropped, deleted or rewritten, is gone', async () => {
+    const {context, effects} = setup({routes: [[]]});
+
+    context.state.earlierLeftovers = [
+      {
+        class: 'worthiness/fix',
+        line: 5,
+        path: 'a.test.ts',
+        summary: 'does a thing: asserts nothing',
+      },
+      {class: 'audit-prose-unchecked', line: 1, path: 'a.md', summary: 'x'},
+    ];
+    effects.files.set(RECORDED, '');
+    await runWorthiness(context);
+
+    expect(context.state.leftovers).toEqual([]);
+    expect(context.state.earlierLeftovers).toEqual([
+      {class: 'audit-prose-unchecked', line: 1, path: 'a.md', summary: 'x'},
+    ]);
+  });
+
+  test('with no recorded file, or a prune that failed, nothing is read and nothing carried is dropped', async () => {
+    const carried = {
+      class: 'worthiness/fix',
+      line: 5,
+      path: 'a.test.ts',
+      summary: 'does a thing: asserts nothing',
+    };
+
+    for (const pruneExit of [undefined, 1]) {
+      const {context, effects} = setup({
+        ...(pruneExit === undefined ? {} : {pruneExit}),
+        routes: [[]],
+      });
+
+      context.state.earlierLeftovers = [carried];
+
+      if (pruneExit !== undefined)
+        effects.files.set(RECORDED, `${recordedRow()}\n`);
+
+      await runWorthiness(context);
+
+      expect(context.state.leftovers).toEqual([]);
+      expect(context.state.earlierLeftovers).toEqual([carried]);
+    }
+  });
+
+  test('a line that does not parse, or is not a worthiness row, is skipped', async () => {
+    const {context, effects} = setup({routes: [[]]});
+
+    effects.files.set(
+      RECORDED,
+      `not json\n${recordedRow({source: 'review'})}\n${recordedRow({line: 0})}\n`
+    );
+    await runWorthiness(context);
+
+    expect(context.state.leftovers).toEqual([]);
   });
 });

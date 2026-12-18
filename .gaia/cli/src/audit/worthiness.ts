@@ -8,6 +8,7 @@ import path from 'node:path';
 import {AuditStop, readPrompt, snapshotTree} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {recoverRecordedTests} from './worthiness-recorded.js';
 
 type RouteElement = {
   artifact: null | string;
@@ -169,15 +170,7 @@ const settleAsLeftover = (
   });
 };
 
-/** Runs the one worthiness pass; a script that cannot answer is recorded, never parked. */
-export const runWorthiness = async (context: FlowContext): Promise<void> => {
-  runStep(context, 'prune', [
-    '--root',
-    context.root,
-    '--run-folder',
-    context.runFolder,
-  ]);
-
+const judgeTests = async (context: FlowContext): Promise<void> => {
   let elements = routeOnce(context);
 
   if (elements === undefined) return;
@@ -207,4 +200,25 @@ export const runWorthiness = async (context: FlowContext): Promise<void> => {
     leftovers: pending.length,
     routed: elements.length,
   });
+};
+
+/** Runs the one worthiness pass; a script that cannot answer is recorded, never parked. */
+export const runWorthiness = async (context: FlowContext): Promise<void> => {
+  const pruned = runStep(context, 'prune', [
+    '--root',
+    context.root,
+    '--run-folder',
+    context.runFolder,
+  ]);
+
+  await judgeTests(context);
+
+  // Unpruned, the file can still list a test this run deleted or rewrote.
+  if (pruned.exitCode === 0) recoverRecordedTests(context);
+  else {
+    logEvent(context, {
+      exitCode: pruned.exitCode,
+      kind: 'worthiness-prune-failed',
+    });
+  }
 };

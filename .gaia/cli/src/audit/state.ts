@@ -111,6 +111,8 @@ export type Finding = {
   isJudgeRedirected?: boolean;
   /** Set when the judge refuted a requirement conflict by the brief's quoted precedence. */
   isPrecedenceSettled?: boolean;
+  /** Its `question` came from an earlier run's record, not from this run. */
+  isQuestionCarried?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
   /** A review, a re-report or an earlier run's record says it repeats another finding's defect in unchanged code. */

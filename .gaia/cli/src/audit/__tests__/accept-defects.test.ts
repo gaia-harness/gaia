@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {acceptKey} from '../accept.js';
 import type {Acceptance} from '../accept.js';
+import {NO_RESIDUALS} from '../comment-left.js';
 import {renderComment} from '../comment.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import {clean, MAJOR, raised} from './accept-heads-world.js';
@@ -198,7 +199,7 @@ describe('an accept whose text the comment withholds', () => {
 
     expect(comment).not.toContain(MAJOR.finding.summary);
     expect(comment).toContain('Kept by decision: a security finding');
-    expect(comment).not.toContain('Nothing is left in the code after merge.');
+    expect(comment).not.toContain(NO_RESIDUALS);
   });
 
   test('raised again as security, it is counted once', () => {
@@ -286,7 +287,7 @@ describe('an accept whose text the comment withholds', () => {
       expect(comment).not.toContain(words);
       expect(comment).not.toContain(MAJOR.finding.summary);
       expect(comment).toContain(`Kept by decision: ${noun}`);
-      expect(comment).not.toContain('Nothing is left in the code after merge.');
+      expect(comment).not.toContain(NO_RESIDUALS);
     }
   );
 

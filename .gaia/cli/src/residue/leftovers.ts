@@ -2,7 +2,7 @@
  * The audit's leftovers block: a span in the audit's summary comment holding
  * one keyed entry per leftover, in the `gaia-debt-key` grammar the PR-body
  * reader parses. The audit driver writes it; the residue tally appends it to
- * the body it attributes under the accepted-residuals heading, so a PR audited
+ * the body it attributes under the residuals heading, so a PR audited
  * by the driver and a PR whose body carries the old headings read the same.
  */
 import {
@@ -14,8 +14,8 @@ import {
 import {isTriagedTag, REASON_TAGS} from '../audit/reason-tags.js';
 import type {ReasonTag} from '../audit/reason-tags.js';
 import {
-  CANON_ACCEPT,
   CANON_DEFER,
+  CANON_RESIDUALS,
   FOLDED_DETAIL_CLOSE,
   FOLDED_DETAIL_OPEN,
   ROW_DETAIL_OPEN,
@@ -108,7 +108,7 @@ const extractSpan = (
 export const extractLeftovers = (comments: readonly PrComment[]): string =>
   extractSpan(comments, {
     end: LEFTOVERS_END,
-    heading: CANON_ACCEPT,
+    heading: CANON_RESIDUALS,
     start: LEFTOVERS_START,
   });
 
@@ -145,6 +145,11 @@ const DRIVER_PROSE_QUOTE = new RegExp(
   String.raw`(?<=^${DRIVER_PROSE_PREFIX} \([^)]*\): ").*?(?="(?: Fix: |$))`
 );
 
+// A double quote opens a quoted span only after a space or opening
+// punctuation, and closes one only before a space, punctuation or the end, so
+// an inch mark or a quote inside an unfenced pattern pairs with nothing.
+const QUOTED_SPAN = /(?<=^|[\s([{])"([^"]*)"(?=$|[\s!),.:;?\]}])/g;
+
 // The first sentence of `problem`, never broken inside a double-quoted span. A
 // quote inside a code span opens none.
 const leadOf = (problem: string): string =>
@@ -156,7 +161,7 @@ const leadOf = (problem: string): string =>
         .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
         .replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', '_'))
         .replaceAll(
-          /"([^"]*)"/g,
+          QUOTED_SPAN,
           (_span, quoted: string) => `"${'_'.repeat(quoted.length)}"`
         )
     ).length
@@ -230,7 +235,7 @@ const splitFix = (
   };
 };
 
-/** One row in the left-in-the-code list's shape, as given to `leftRowLines`. */
+/** One row in the residuals list's shape, as given to `leftRowLines`. */
 export type LeftRow = {
   impact?: string;
   /** The row's `gaia-debt-key` fields; a row with none is not triaged. */
@@ -244,7 +249,7 @@ export type LeftRow = {
 };
 
 /**
- * A row in the left-in-the-code list's shape: severity unless Minor, location,
+ * A row in the residuals list's shape: severity unless Minor, location,
  * what is wrong in one sentence, any unsettled question, the tag and the key
  * when given, then a fold holding the impact and the suggested fix. With no
  * impact given, the summary between its first sentence and its fix stands in.

@@ -38,7 +38,7 @@ const findingRow = (
   });
 };
 
-// The outcomes a clean run settles into accepted residuals
+// The outcomes a clean run settles into residuals
 // (`leftover-settle.ts`); on any other verdict they are listed as unfixed.
 export const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
   'open',
@@ -49,7 +49,7 @@ export const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
 ]);
 
 // A clean run republished as parked has already settled its findings into
-// accepted residuals, which the comment lists below.
+// residuals, which the comment lists below.
 const isAcceptedResidual = (summary: AuditSummary, finding: Finding): boolean =>
   summary.leftovers.some(
     (leftover) =>
@@ -79,7 +79,7 @@ const hasQuestionRow = (
 
 /**
  * A stopped run's unfixed findings, less `quoted` (the ones a park block
- * quotes), any already listed as an accepted residual, and any with a row
+ * quotes), any already listed as a residual, and any with a row
  * under the open requirement questions.
  */
 export const unfixedSection = (
@@ -180,10 +180,12 @@ const questionText = (
 export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
 
+  // A carried question was raised before this run marked the finding security
+  // by its file: a record holds no security finding.
   return summary.findings.some(
     (finding) =>
       finding.isSecurity &&
-      (finding.question !== undefined ||
+      ((finding.question !== undefined && finding.isQuestionCarried !== true) ||
         (isBlocking(finding, stopping) &&
           finding.challenger === 'requirement-conflict'))
   );

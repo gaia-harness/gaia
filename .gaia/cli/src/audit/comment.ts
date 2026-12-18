@@ -227,7 +227,7 @@ const aboutLines = (summary: AuditSummary): string[] => {
 /**
  * The whole summary comment, marker first: the verdict with its cost and
  * time, what a person must act on, how the audit ran (folded), then what is
- * left in the code after merge. `underHeading` is what a person can do about a
+ * still in the code after merge, its residuals. `underHeading` is what a person can do about a
  * park, and `quoted` the findings it quotes. A clean run lists no finding
  * that was fixed or closed as not a defect.
  */

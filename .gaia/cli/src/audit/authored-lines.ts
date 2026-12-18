@@ -91,7 +91,7 @@ export const authoredLines = (
     // Deferred only because it was authored. An older record keeps no head
     // for its line, which may count after that run's fix commits where the
     // ancestor read below cannot place it, and a misread there would settle it
-    // as an accepted residual.
+    // as a residual.
     if (isCarriedDeferred(context, finding)) return true;
 
     const plan = context.state.tier;

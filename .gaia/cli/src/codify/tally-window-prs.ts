@@ -2,6 +2,7 @@
  * The merged-PR window read behind `gaia codify-tally`: the `gh` read, the
  * PR-body disposed-finding scan and the per-PR record. See `tally.ts`.
  */
+import {isResidualsHeading} from '../residue/attribution.js';
 import {KEY_PATTERN, parseKey} from '../residue/key.js';
 import {
   SUMMARY_MARKER,
@@ -62,7 +63,6 @@ type GhPr = {
 // author can hand-write a section that hides findings on their own PR. It
 // reaches only that PR's record, never another PR's.
 const WAIVED_HEADING = '## Waived below triage threshold (not filed)';
-const ACCEPTED_HEADING = '## Accepted residuals (recorded, not fixed)';
 const WAIVED_LINE_PATTERN = /^- (?<path>.+?):\d+ (?<findingClass>[\w./-]+): /u;
 
 // A legacy block's default area tag was the finding path's directory, so that
@@ -109,7 +109,7 @@ const disposedFindings = (body: string): DisposedFinding[] => {
 
     if (line.startsWith('#')) {
       heading =
-        trimmed === WAIVED_HEADING || trimmed === ACCEPTED_HEADING ?
+        trimmed === WAIVED_HEADING || isResidualsHeading(trimmed) ?
           trimmed
         : null;
       listStarted = false;

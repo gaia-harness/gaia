@@ -10,7 +10,10 @@
 
 # shellcheck disable=SC2034 # each variable is read by the writer that owns it
 PR_BODY_HEADING_AUDIT_ROUNDS='## Audit rounds'
-PR_BODY_HEADING_ACCEPTED_RESIDUALS='## Accepted residuals (recorded, not fixed)'
+# The residuals heading, current spelling first, then each older one a merged
+# body still carries; the strip removes every spelling.
+# sanctioned copy of .gaia/cli/src/residue/attribution.ts#RESIDUALS_HEADINGS
+PR_BODY_HEADINGS_RESIDUALS=('## Residuals (found, not fixed)' '## Accepted residuals (recorded, not fixed)')
 PR_BODY_HEADING_DECIDED_UNATTENDED='## Decided unattended'
 PR_BODY_HEADING_OUT_OF_SCOPE='## Out-of-scope machinery findings (recorded, not filed)'
 PR_BODY_HEADING_WAIVED='## Waived below triage threshold (not filed)'
@@ -26,7 +29,7 @@ PR_BODY_HEADING_PR_REVIEW='## PR review'
 gaia_pr_body_audit_headings() {
   printf '%s\n' \
     "$PR_BODY_HEADING_AUDIT_ROUNDS" \
-    "$PR_BODY_HEADING_ACCEPTED_RESIDUALS" \
+    "${PR_BODY_HEADINGS_RESIDUALS[@]}" \
     "$PR_BODY_HEADING_DECIDED_UNATTENDED" \
     "$PR_BODY_HEADING_OUT_OF_SCOPE" \
     "$PR_BODY_HEADING_WAIVED" \

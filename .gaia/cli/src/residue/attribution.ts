@@ -34,9 +34,25 @@ import type {ResidueKey} from './key.js';
 
 export type {ResidueKey} from './key.js';
 
-export const CANON_ACCEPT = '## Accepted residuals (recorded, not fixed)';
+/**
+ * The heading over the findings a clean audit leaves unfixed, in the pull
+ * request body and the summary comment: the current spelling first, then each
+ * older one. Merged pull requests and posted comments keep the older spelling,
+ * so every reader accepts each entry here; every writer uses the first. This
+ * list is the only shipped place an older spelling may remain.
+ */
+export const RESIDUALS_HEADINGS = [
+  '## Residuals (found, not fixed)',
+  '## Accepted residuals (recorded, not fixed)',
+] as const;
 
-/** The full loop's deferred findings: tracked work, never accepted residuals. */
+export const [CANON_RESIDUALS] = RESIDUALS_HEADINGS;
+
+/** Whether `heading`, trimmed, is any spelling of the residuals heading. */
+export const isResidualsHeading = (heading: string): boolean =>
+  (RESIDUALS_HEADINGS as readonly string[]).includes(heading);
+
+/** The full loop's deferred findings: tracked work, never residuals. */
 export const CANON_DEFER = '## Deferred (tracked)';
 
 /** The fold an audit leftover row puts its whole summary in. */
@@ -44,7 +60,7 @@ export const FOLDED_DETAIL_OPEN = '<details><summary>Full finding</summary>';
 
 export const FOLDED_DETAIL_CLOSE = '</details>';
 
-/** The fold a left-in-the-code row puts its impact and suggested fix in. */
+/** The fold a residuals row puts its impact and suggested fix in. */
 export const ROW_DETAIL_OPEN = '<details><summary>Details</summary>';
 
 // Neither fold tag holds a regular-expression metacharacter.
@@ -67,8 +83,8 @@ export type AttributedEntry = {
 };
 
 export type AttributionPredicates = {
-  canonAccept: string;
   canonDefer: string;
+  canonResiduals: (heading: string) => boolean;
   canonWaive: string;
   keyPattern: RegExp;
 };
@@ -95,8 +111,8 @@ type KeylessUnit = {
 };
 
 const DEFAULT_PREDICATES: AttributionPredicates = {
-  canonAccept: CANON_ACCEPT,
   canonDefer: CANON_DEFER,
+  canonResiduals: isResidualsHeading,
   canonWaive: CANON_WAIVE,
   keyPattern: KEY_PATTERN,
 };
@@ -145,7 +161,7 @@ const flattened = (text: string): string =>
     .replaceAll(/[\t\n\v\f\r ]+/g, ' ')
     .trim();
 
-// A left-in-the-code row opens with its location as a code span, however many
+// A residuals row opens with its location as a code span, however many
 // backticks the path needed: the span ends at the next run of as many. A
 // Critical or Major row puts its bold severity first, which goes with it.
 const withoutLocation = (text: string): string => {
@@ -174,7 +190,7 @@ const rowLead = (lead: string): string => {
  *
  * Carries no newline or carriage return by construction. An older audit
  * leftover row folds its whole summary under a first-sentence lead; that
- * fold, when present, is the failure mode. A left-in-the-code row's fold
+ * fold, when present, is the failure mode. A residuals row's fold
  * holds only its impact and fix, so its failure mode is what is wrong, then
  * the fold.
  */
@@ -278,7 +294,7 @@ const canonicalDisposition = (
   trimmedHeading: string,
   predicates: AttributionPredicates
 ): null | ResidueDisposition => {
-  if (trimmedHeading === predicates.canonAccept) return 'accept';
+  if (predicates.canonResiduals(trimmedHeading)) return 'accept';
   if (trimmedHeading === predicates.canonDefer) return 'defer';
   if (trimmedHeading === predicates.canonWaive) return 'waive';
 
