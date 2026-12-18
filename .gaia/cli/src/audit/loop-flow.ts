@@ -55,8 +55,8 @@ const REDIRECT_LABEL = 'judge-redirect-minors';
 // unfixed (an overrun on a path no finding claims leaves it open) parks the
 // run before the final gate; a Minor that review raises on another finding has
 // no fix review left, so it is deferred. A security test the fix leaves failing,
-// or any other Critical or Major still standing (`parkOnStanding`), parks here: a
-// later stage would take it up only if that stage happened to commit a fix.
+// or anything else `parkOnStanding` parks on, parks here, before the final gate
+// and the stages after it are paid for.
 const followMinorRedirects = async (
   flow: Flow,
   redirected: readonly Finding[]
