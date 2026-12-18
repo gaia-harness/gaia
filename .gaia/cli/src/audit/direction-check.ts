@@ -46,7 +46,7 @@ const PART_LIMIT = 120;
 
 const part = (text: string): string => oneLine(text).slice(0, PART_LIMIT);
 
-/** Why a judge's direction cannot be followed, and the findings its park offers for an accept. */
+/** Why a judge's direction cannot be followed, and the findings its park may offer for an accept. */
 export type BadDirection = {reason: string; stopping: readonly Finding[]};
 
 // A refusal by the fixer ends better than this park: a Minor's is deferred,
