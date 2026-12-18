@@ -38051,8 +38051,6 @@ var recordedRowSchema = external_exports.object({
   fullName: external_exports.string(),
   line: external_exports.int().positive(),
   path: external_exports.string().min(1),
-  /** The pull request that recorded it; absent until one claims it. */
-  pr: external_exports.number().optional(),
   reason: external_exports.string(),
   signal: external_exports.string(),
   source: external_exports.literal("worthiness")
@@ -38064,16 +38062,13 @@ var keyOf = (entry) => testKey(entry.path, entry.test.fullName, entry.test.signa
 var rowKey = (row) => testKey(row.path, row.fullName, row.signal);
 var parseRow = (line) => recordedRowSchema.safeParse(parseJson(line)).data;
 var parseRows = (recorded) => recorded.flatMap((line) => parseRow(line) ?? []);
-var isOfPullRequest = (row, pr) => row.pr === void 0 || row.pr === pr;
-var ownRows = (recorded, pr) => parseRows(recorded).filter((row) => isOfPullRequest(row, pr));
-var recordedLine = ({ line, path: file2, summary, test }, pr) => JSON.stringify({
+var recordedLine = ({ line, path: file2, summary, test }) => JSON.stringify({
   file: file2,
   finding_class: OUT_OF_SCOPE_FALLBACK_FINDING_CLASS,
   fullName: test.fullName,
   line,
   member: "worthiness-evaluator",
   path: file2,
-  pr,
   reason: summary.slice(`${test.fullName}: `.length),
   signal: test.signal,
   source: "worthiness"
@@ -38089,33 +38084,15 @@ var missingFrom = (recorded, held) => {
     return false;
   });
 };
-var isAbout = (entry, {
-  fullName,
-  path: file2,
-  reason
-}) => {
-  const prefix = `${fullName}: `;
-  if (entry.path !== file2 || !entry.summary.startsWith(prefix)) return false;
-  const rest = entry.summary.slice(prefix.length);
-  return rest === reason || !rest.includes(": ");
-};
+var withoutUnnamedTests = (leftovers) => leftovers.filter((entry) => !isWorthinessRow(entry) || isTestRow(entry));
 var seedTestRows = (context) => {
-  const unclaimed = ownRows(
-    lines(context.effects.readFile(recordedFile(context.runFolder)) ?? ""),
-    context.pr
-  );
-  context.state.earlierLeftovers = (newestRecord(context)?.leftovers ?? []).filter(isWorthinessRow).map((entry) => {
-    const index = entry.test === void 0 ? unclaimed.findIndex((row) => isAbout(entry, row)) : -1;
-    if (index === -1) return entry;
-    const [{ fullName, signal }] = unclaimed.splice(index, 1);
-    return { ...entry, test: { fullName, signal } };
-  });
+  context.state.earlierLeftovers = (newestRecord(context)?.leftovers ?? []).filter(isTestRow);
 };
 var carryLeftovers = (state, leftovers) => {
   const seeded = state.earlierLeftovers ?? [];
   state.earlierLeftovers = [
     ...seeded,
-    ...leftovers.filter(
+    ...withoutUnnamedTests(leftovers).filter(
       (entry) => seeded.length === 0 || !isWorthinessRow(entry)
     )
   ];
@@ -38126,57 +38103,20 @@ var isJudgedAgain = ({ judgedTests = [] }, row) => {
   );
   return named.length > 0 && named.every(({ signal }) => signal !== row.signal);
 };
-var isUnnamedKept = ({ judgedTests = [] }, entry) => {
-  const named = judgedTests.filter(
-    ({ file: file2, fullName }) => isAbout(entry, { fullName, path: file2 })
-  );
-  return named.length > 0 && named.every(({ route }) => route === "keep");
-};
-var asLeftover = (row, held) => {
-  const key = rowKey(row);
-  const named = held.find((entry) => isTestRow(entry) && keyOf(entry) === key) ?? held.find((entry) => entry.test === void 0 && isAbout(entry, row));
-  return {
-    class: named?.class ?? RECORDED_CLASS,
-    line: row.line,
-    path: row.path,
-    summary: `${row.fullName}: ${row.reason}`,
-    test: { fullName: row.fullName, signal: row.signal }
-  };
-};
-var keptAside = (entries, {
-  claimed,
-  rows,
-  state
-}) => {
-  const unclaimed = rows.filter((row) => !claimed.has(rowKey(row)));
-  return entries.filter((entry) => {
-    if (!isWorthinessRow(entry)) return true;
-    if (entry.test !== void 0 || isUnnamedKept(state, entry)) return false;
-    const index = unclaimed.findIndex((row) => isAbout(entry, row));
-    if (index === -1) return true;
-    unclaimed.splice(index, 1);
-    return false;
-  });
-};
-var claimRows = ({ effects, pr, runFolder }, text, isSuperseded) => {
-  const recorded = lines(text);
-  const claimed = recorded.flatMap((line) => {
-    const row = parseRow(line);
-    if (row === void 0 || !isOfPullRequest(row, pr)) return [line];
-    if (isSuperseded(row)) return [];
-    return row.pr === void 0 ? [JSON.stringify({ ...parseJson(line), pr })] : [line];
-  });
-  if (asText(claimed) !== asText(recorded)) {
-    effects.writeFile(recordedFile(runFolder), asText(claimed));
-  }
-};
+var asLeftover = (row, held) => ({
+  class: held.find((entry) => keyOf(entry) === rowKey(row))?.class ?? RECORDED_CLASS,
+  line: row.line,
+  path: row.path,
+  summary: `${row.fullName}: ${row.reason}`,
+  test: { fullName: row.fullName, signal: row.signal }
+});
 var refreshTestRows = (context) => {
-  const { effects, pr, runFolder, state } = context;
+  const { effects, runFolder, state } = context;
   const file2 = recordedFile(runFolder);
   const text = effects.readFile(file2);
   const before = lines(text ?? "");
   const earlier = state.earlierLeftovers ?? [];
-  const held = [...state.leftovers, ...earlier].filter(isWorthinessRow);
+  const held = [...state.leftovers, ...earlier].filter(isTestRow);
   if (before.length === 0 && held.length === 0) return;
   const keptKeys = new Set(
     (state.judgedTests ?? []).filter(({ route }) => route === "keep").map((judged) => testKey(judged.file, judged.fullName, judged.signal))
@@ -38187,11 +38127,11 @@ var refreshTestRows = (context) => {
   });
   const own2 = state.leftovers.filter(isTestRow);
   const supersededKeys = /* @__PURE__ */ new Set([...keptKeys, ...own2.map(keyOf)]);
-  const missing = missingFrom(ownRows(standing, pr), [
+  const missing = missingFrom(parseRows(standing), [
     ...own2,
     ...earlier.filter(isTestRow).filter((entry) => !supersededKeys.has(keyOf(entry)))
   ]);
-  const added = asText(missing.map((entry) => recordedLine(entry, pr)));
+  const added = asText(missing.map(recordedLine));
   if (standing.length < before.length) {
     effects.writeFile(file2, `${asText(standing)}${added}`);
   } else if (added !== "") {
@@ -38201,21 +38141,18 @@ var refreshTestRows = (context) => {
   }
   const { text: after, unread: unread2 } = pruneRecordedTests(context);
   if (after === void 0 && (text !== void 0 || added !== "")) return;
-  const isSuperseded = (row) => (unread2 === void 0 || unread2.includes(row.path)) && isJudgedAgain(state, row);
-  const rows = ownRows(lines(after ?? ""), pr).filter(
-    (row) => !isSuperseded(row)
-  );
-  const listed = {
-    claimed: new Set(earlier.filter(isTestRow).map(keyOf)),
-    rows,
-    state
-  };
+  const recorded = lines(after ?? "");
+  const current = recorded.filter((line) => {
+    const row = parseRow(line);
+    return row === void 0 || unread2 !== void 0 && !unread2.includes(row.path) || !isJudgedAgain(state, row);
+  });
   state.leftovers = [
-    ...keptAside(state.leftovers, listed),
-    ...rows.map((row) => asLeftover(row, held))
+    ...state.leftovers.filter((entry) => !isWorthinessRow(entry)),
+    ...parseRows(current).map((row) => asLeftover(row, held))
   ];
-  state.earlierLeftovers = keptAside(earlier, listed);
-  if (after !== void 0) claimRows(context, after, isSuperseded);
+  state.earlierLeftovers = earlier.filter((entry) => !isWorthinessRow(entry));
+  if (current.length < recorded.length)
+    effects.writeFile(file2, asText(current));
 };
 
 // src/audit/accepted-park-stages.ts
@@ -39105,7 +39042,7 @@ var auditFlow = async (session) => {
           isLoop: state.route === "loop"
         }
       );
-      state.leftovers.push(...parkedLeftovers(parked));
+      state.leftovers.push(...withoutUnnamedTests(parkedLeftovers(parked)));
       return;
     }
   }
@@ -41121,7 +41058,6 @@ var auditInRoot = async (effects, {
       effects,
       mainRoot: options.mainRoot,
       pr: options.pr,
-      runFolder: preflight.runFolder,
       state: session.state
     });
     Object.assign(
@@ -41154,7 +41090,6 @@ var auditInRoot = async (effects, {
       auditFolder: preflight.auditFolder,
       effects,
       machineryRoot: preflight.machineryRoot,
-      pr: options.pr,
       root: options.root,
       runFolder: preflight.runFolder,
       state: session.state

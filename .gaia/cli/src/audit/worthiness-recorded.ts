@@ -10,9 +10,6 @@
  * rows whose test it judged worth keeping, puts back into the file any other it
  * lacks, has the step prune the file against the tree, and lists what is left
  * (`refreshTestRows`).
- *
- * The run folder is named for the branch, so a recorded row carries its pull
- * request's number: from the step when it was given one, else stamped here.
  */
 import {z} from 'zod';
 import {OUT_OF_SCOPE_FALLBACK_FINDING_CLASS} from '../schemas/finding-class.js';
@@ -33,8 +30,6 @@ const recordedRowSchema = z.object({
   fullName: z.string(),
   line: z.int().positive(),
   path: z.string().min(1),
-  /** The pull request that recorded it; absent until one claims it. */
-  pr: z.number().optional(),
   reason: z.string(),
   signal: z.string(),
   source: z.literal('worthiness'),
@@ -42,7 +37,6 @@ const recordedRowSchema = z.object({
 
 type RecordedRow = Omit<z.infer<typeof recordedRowSchema>, 'source'>;
 
-/** A row that names its test; one an older record holds names none. */
 type TestRow = Leftover & Required<Pick<Leftover, 'test'>>;
 
 const isWorthinessRow = (entry: Leftover): boolean =>
@@ -66,17 +60,8 @@ const parseRow = (line: string): RecordedRow | undefined =>
 const parseRows = (recorded: readonly string[]): RecordedRow[] =>
   recorded.flatMap((line) => parseRow(line) ?? []);
 
-const isOfPullRequest = (row: RecordedRow, pr: number): boolean =>
-  row.pr === undefined || row.pr === pr;
-
-const ownRows = (recorded: readonly string[], pr: number): RecordedRow[] =>
-  parseRows(recorded).filter((row) => isOfPullRequest(row, pr));
-
 // A row as the step's own settle writes it, so the step reads it back as one.
-const recordedLine = (
-  {line, path: file, summary, test}: TestRow,
-  pr: number
-): string =>
+const recordedLine = ({line, path: file, summary, test}: TestRow): string =>
   JSON.stringify({
     file,
     finding_class: OUT_OF_SCOPE_FALLBACK_FINDING_CLASS,
@@ -84,7 +69,6 @@ const recordedLine = (
     line,
     member: 'worthiness-evaluator',
     path: file,
-    pr,
     reason: summary.slice(`${test.fullName}: `.length),
     signal: test.signal,
     source: 'worthiness',
@@ -112,56 +96,23 @@ const missingFrom = (
   });
 };
 
-// An older record's row names no test, so only its summary says which it is. A
-// name can open another (`parse` and `parse: empty`), so a summary that splits
-// more than one way is this test's only when the rest is its recorded reason.
-const isAbout = (
-  entry: Leftover,
-  {
-    fullName,
-    path: file,
-    reason,
-  }: Pick<RecordedRow, 'fullName' | 'path'> & {reason?: string}
-): boolean => {
-  const prefix = `${fullName}: `;
-
-  if (entry.path !== file || !entry.summary.startsWith(prefix)) return false;
-
-  const rest = entry.summary.slice(prefix.length);
-
-  return rest === reason || !rest.includes(': ');
-};
-
 /**
- * Starts a run from the test-value rows this pull request's newest record
- * lists. One that names no test takes its recorded row's, before a prune can
- * drop that row.
+ * `leftovers` less the test-value rows that name no test. Only a record from
+ * before rows named theirs holds one, and nothing could prove it stale; the run
+ * folder's recorded row stands in for it.
  */
+export const withoutUnnamedTests = (
+  leftovers: readonly Leftover[]
+): Leftover[] =>
+  leftovers.filter((entry) => !isWorthinessRow(entry) || isTestRow(entry));
+
+/** Starts a run from the test-value rows this pull request's newest record lists. */
 export const seedTestRows = (
-  context: Pick<
-    FlowContext,
-    'effects' | 'mainRoot' | 'pr' | 'runFolder' | 'state'
-  >
+  context: Pick<FlowContext, 'effects' | 'mainRoot' | 'pr' | 'state'>
 ): void => {
-  const unclaimed = ownRows(
-    lines(context.effects.readFile(recordedFile(context.runFolder)) ?? ''),
-    context.pr
-  );
-
-  context.state.earlierLeftovers = (newestRecord(context)?.leftovers ?? [])
-    .filter(isWorthinessRow)
-    .map((entry) => {
-      const index =
-        entry.test === undefined ?
-          unclaimed.findIndex((row) => isAbout(entry, row))
-        : -1;
-
-      if (index === -1) return entry;
-
-      const [{fullName, signal}] = unclaimed.splice(index, 1) as [RecordedRow];
-
-      return {...entry, test: {fullName, signal}};
-    });
+  context.state.earlierLeftovers = (
+    newestRecord(context)?.leftovers ?? []
+  ).filter(isTestRow);
 };
 
 /**
@@ -177,7 +128,7 @@ export const carryLeftovers = (
 
   state.earlierLeftovers = [
     ...seeded,
-    ...leftovers.filter(
+    ...withoutUnnamedTests(leftovers).filter(
       (entry) => seeded.length === 0 || !isWorthinessRow(entry)
     ),
   ];
@@ -196,89 +147,14 @@ const isJudgedAgain = (
   return named.length > 0 && named.every(({signal}) => signal !== row.signal);
 };
 
-// An unnamed row's test, when every test of its name was judged worth keeping.
-const isUnnamedKept = (
-  {judgedTests = []}: AuditState,
-  entry: Leftover
-): boolean => {
-  const named = judgedTests.filter(({file, fullName}) =>
-    isAbout(entry, {fullName, path: file})
-  );
-
-  return named.length > 0 && named.every(({route}) => route === 'keep');
-};
-
-const asLeftover = (row: RecordedRow, held: readonly Leftover[]): Leftover => {
-  const key = rowKey(row);
-  const named =
-    held.find((entry) => isTestRow(entry) && keyOf(entry) === key) ??
-    held.find((entry) => entry.test === undefined && isAbout(entry, row));
-
-  return {
-    class: named?.class ?? RECORDED_CLASS,
-    line: row.line,
-    path: row.path,
-    summary: `${row.fullName}: ${row.reason}`,
-    test: {fullName: row.fullName, signal: row.signal},
-  };
-};
-
-// The entries the listed rows do not stand for. A named test row stands only
-// through `rows`; each row no earlier named entry holds replaces at most one
-// unnamed one, so same-named tests stay separate.
-const keptAside = (
-  entries: readonly Leftover[],
-  {
-    claimed,
-    rows,
-    state,
-  }: {
-    claimed: ReadonlySet<string>;
-    rows: readonly RecordedRow[];
-    state: AuditState;
-  }
-): Leftover[] => {
-  const unclaimed = rows.filter((row) => !claimed.has(rowKey(row)));
-
-  return entries.filter((entry) => {
-    if (!isWorthinessRow(entry)) return true;
-
-    if (entry.test !== undefined || isUnnamedKept(state, entry)) return false;
-
-    const index = unclaimed.findIndex((row) => isAbout(entry, row));
-
-    if (index === -1) return true;
-
-    unclaimed.splice(index, 1);
-
-    return false;
-  });
-};
-
-// Rewrites the file without the rows proven judged again, and with this pull
-// request's number on each row no one has claimed.
-const claimRows = (
-  {effects, pr, runFolder}: Pick<FlowContext, 'effects' | 'pr' | 'runFolder'>,
-  text: string,
-  isSuperseded: (row: RecordedRow) => boolean
-): void => {
-  const recorded = lines(text);
-  const claimed = recorded.flatMap((line) => {
-    const row = parseRow(line);
-
-    if (row === undefined || !isOfPullRequest(row, pr)) return [line];
-
-    if (isSuperseded(row)) return [];
-
-    return row.pr === undefined ?
-        [JSON.stringify({...(parseJson(line) as object), pr})]
-      : [line];
-  });
-
-  if (asText(claimed) !== asText(recorded)) {
-    effects.writeFile(recordedFile(runFolder), asText(claimed));
-  }
-};
+const asLeftover = (row: RecordedRow, held: readonly TestRow[]): Leftover => ({
+  class:
+    held.find((entry) => keyOf(entry) === rowKey(row))?.class ?? RECORDED_CLASS,
+  line: row.line,
+  path: row.path,
+  summary: `${row.fullName}: ${row.reason}`,
+  test: {fullName: row.fullName, signal: row.signal},
+});
 
 /**
  * Brings the run's test-value rows up to the tree as it stands: called once,
@@ -287,14 +163,14 @@ const claimRows = (
  * that fails proves nothing.
  */
 export const refreshTestRows = (
-  context: Pick<FlowContext, 'pr' | 'state'> & PruneContext
+  context: Pick<FlowContext, 'state'> & PruneContext
 ): void => {
-  const {effects, pr, runFolder, state} = context;
+  const {effects, runFolder, state} = context;
   const file = recordedFile(runFolder);
   const text = effects.readFile(file);
   const before = lines(text ?? '');
   const earlier = state.earlierLeftovers ?? [];
-  const held = [...state.leftovers, ...earlier].filter(isWorthinessRow);
+  const held = [...state.leftovers, ...earlier].filter(isTestRow);
 
   if (before.length === 0 && held.length === 0) return;
 
@@ -310,14 +186,14 @@ export const refreshTestRows = (
   });
   const own = state.leftovers.filter(isTestRow);
   const supersededKeys = new Set([...keptKeys, ...own.map(keyOf)]);
-  const missing = missingFrom(ownRows(standing, pr), [
+  const missing = missingFrom(parseRows(standing), [
     ...own,
     ...earlier
       .filter(isTestRow)
       .filter((entry) => !supersededKeys.has(keyOf(entry))),
   ]);
 
-  const added = asText(missing.map((entry) => recordedLine(entry, pr)));
+  const added = asText(missing.map(recordedLine));
 
   if (standing.length < before.length) {
     effects.writeFile(file, `${asText(standing)}${added}`);
@@ -335,24 +211,24 @@ export const refreshTestRows = (
   // The file exists by now, so it could not be read.
   if (after === undefined && (text !== undefined || added !== '')) return;
 
-  const isSuperseded = (row: RecordedRow): boolean =>
-    (unread === undefined || unread.includes(row.path)) &&
-    isJudgedAgain(state, row);
-  const rows = ownRows(lines(after ?? ''), pr).filter(
-    (row) => !isSuperseded(row)
-  );
-  const listed = {
-    claimed: new Set(earlier.filter(isTestRow).map(keyOf)),
-    rows,
-    state,
-  };
+  const recorded = lines(after ?? '');
+  const current = recorded.filter((line) => {
+    const row = parseRow(line);
+
+    return (
+      row === undefined ||
+      (unread !== undefined && !unread.includes(row.path)) ||
+      !isJudgedAgain(state, row)
+    );
+  });
 
   state.leftovers = [
-    ...keptAside(state.leftovers, listed),
-    ...rows.map((row) => asLeftover(row, held)),
+    ...state.leftovers.filter((entry) => !isWorthinessRow(entry)),
+    ...parseRows(current).map((row) => asLeftover(row, held)),
   ];
-  state.earlierLeftovers = keptAside(earlier, listed);
+  state.earlierLeftovers = earlier.filter((entry) => !isWorthinessRow(entry));
 
   // Last, so a write that throws costs no listed row.
-  if (after !== undefined) claimRows(context, after, isSuperseded);
+  if (current.length < recorded.length)
+    effects.writeFile(file, asText(current));
 };

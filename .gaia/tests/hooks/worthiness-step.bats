@@ -630,15 +630,26 @@ record_row() {
   [ "$(jq -r '.line' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "1 " ]
 }
 
-@test "defer --pr stamps its row, and leaves another pull request's row at the same site as it was" {
-  local signal
-  signal="$(signal_of "$WIDGET" first)"
-  for pr in 7 8; do
-    run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
-      --first-line 3 --reason "from $pr" --criterion 2 --pr "$pr"
-    [ "$status" -eq 0 ] || { echo "row $pr: status $status $output" >&2; return 1; }
+@test "a deferred test rewritten, pruned and reverted routes again, and prune leaves a listed test settled" {
+  commit_widget_edits
+  local name
+  for name in first third; do
+    seed "$WIDGET" "$name" fix
+    run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name "$name" \
+      --signal "$(signal_of "$WIDGET" "$name")" --first-line 3 --reason weak --criterion 2
+    [ "$status" -eq 0 ]
   done
-  [ "$(jq -r '"\(.pr) \(.reason)"' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ';')" = "7 criterion 2: from 7;8 criterion 2: from 8;" ]
+  cp "$REPO/$WIDGET" "$BATS_TEST_TMPDIR/deferred"
+
+  sed 's/const value = 1;/const value = 1 + 0;/' "$BATS_TEST_TMPDIR/deferred" >"$REPO/$WIDGET"
+  run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.fullName' "$RUN_FOLDER/recorded-residuals.jsonl")" = third ]
+
+  cp "$BATS_TEST_TMPDIR/deferred" "$REPO/$WIDGET"
+  run_route
+  [ "$(field "$WIDGET" first .route)" = fix ]
+  [ "$(field "$WIDGET" third .route)" = settled ]
 }
 
 ROUTE_TEST="apps/web/app/route-tests/orders/tests/refuses-anonymous.test.ts"

@@ -19,7 +19,7 @@ A residual this step records defers a Minor on the branch's own test (`finding` 
 
 ```bash
 bash .gaia/scripts/worthiness-step.sh defer --run-folder <RUN_FOLDER> --file <file> --full-name <fullName> --signal <signal> \
-  --first-line <firstLine> --reason <artifact> --criterion <n> --pr <pr>
+  --first-line <firstLine> --reason <artifact> --criterion <n>
 ```
 
 `<RESOLVED_ROOT>` is the working root. `<RUN_FOLDER>` is the run folder `.claude/doctrine/execution.md` names, at its main-checkout absolute path. Scratch files live in the session's scratchpad directory.

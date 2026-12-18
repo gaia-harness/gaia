@@ -39,6 +39,7 @@ import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
 import {planTier} from './tier.js';
 import type {TierPlan} from './tier.js';
+import {withoutUnnamedTests} from './worthiness-recorded.js';
 import type {AuditFlow} from './index.js';
 
 // Read at the merge base, like the rest of the machinery: a branch that
@@ -203,7 +204,7 @@ export const auditFlow: AuditFlow = async (session) => {
       );
       // No stage runs to raise the parked run's other leftovers again, and
       // the comment is edited in place, so they come from its record.
-      state.leftovers.push(...parkedLeftovers(parked));
+      state.leftovers.push(...withoutUnnamedTests(parkedLeftovers(parked)));
 
       return;
     }

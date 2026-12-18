@@ -10,9 +10,9 @@
 #   worthiness-step.sh route  --root <tree> --run-folder <dir>
 #   worthiness-step.sh record --root <tree> --verdicts <file> [--expect <route-json-file>]
 #   worthiness-step.sh settle --run-folder <dir> --file <f> --full-name <n> --signal <s>
-#                             --as residual|refused|filed|fixed [--first-line <n> --reason <text>] [--pr <n>]
+#                             --as residual|refused|filed|fixed [--first-line <n> --reason <text>]
 #   worthiness-step.sh defer  --run-folder <dir> --file <f> --full-name <n> --signal <s>
-#                             --first-line <n> --reason <text> --criterion <1-5> [--pr <n>]
+#                             --first-line <n> --reason <text> --criterion <1-5>
 #   worthiness-step.sh finding --entry <file holding one route element>
 #   worthiness-step.sh prune  --root <tree> --run-folder <dir>
 #
@@ -24,15 +24,12 @@
 #
 # A recorded row belongs to the test its path and name identify; its line and
 # signal tell apart two tests in one file that share a name. A test judged again
-# at a new signal replaces the row at its line, reason included, unless --pr
-# names a different pull request than the row carries. prune drops a row only
-# when its test is gone or rewritten, moves each row it keeps to its test's
-# current line, and keeps every row of a file it cannot read signals for.
-# A finished prune prints {"unread": [<those files>]}; the audit driver takes a
-# prune without that line as proving nothing.
-#
-# The run folder is named for the branch, so --pr stamps a row with its pull
-# request, and the audit driver lists no other pull request's row.
+# at a new signal replaces the row at its line, reason included. prune drops a
+# row only when its test is gone or rewritten, and that test's residual
+# settlement with it, so a revert routes the test again. It moves each row it
+# keeps to its test's current line, and keeps every row of a file it cannot read
+# signals for. A finished prune prints {"unread": [<those files>]}; the audit
+# driver takes a prune without that line as proving nothing.
 #
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
@@ -232,7 +229,7 @@ cmd_record() {
 
 # cmd_settle <settle|defer> <argument>...
 cmd_settle() {
-  local verb="$1" run_folder='' file='' name='' signal='' kind='' first_line='' reason='' criterion='' pr='' now
+  local verb="$1" run_folder='' file='' name='' signal='' kind='' first_line='' reason='' criterion='' now
   shift
   [ "$verb" = defer ] && kind=residual
   while [ "$#" -gt 0 ]; do
@@ -245,11 +242,9 @@ cmd_settle() {
       *' --reason') require_value "$1" "$#"; reason="$2"; shift 2 ;;
       'settle --as') require_value "$1" "$#"; kind="$2"; shift 2 ;;
       'defer --criterion') require_value "$1" "$#"; criterion="$2"; shift 2 ;;
-      *' --pr') require_value "$1" "$#"; pr="$2"; shift 2 ;;
       *) die_usage "unknown argument $1" ;;
     esac
   done
-  case "$pr" in *[!0-9]* | 0*) die_usage '--pr must be a pull request number' ;; esac
   [ -n "$run_folder" ] && [ -n "$file" ] && [ -n "$name" ] && [ -n "$signal" ] || die_usage "$verb needs --run-folder, --file, --full-name and --signal"
   case "$kind" in residual | refused | filed | fixed) ;; *) die_usage '--as must be residual, refused, filed or fixed' ;; esac
   if [ "$kind" = residual ]; then
@@ -271,27 +266,24 @@ cmd_settle() {
   fi
   [ "$kind" = residual ] || return 0
   # shellcheck disable=SC2016
-  local own_row='def own_row: .finding_class == "holistic/unclassified" and .path == $p and .line == $l and (.fullName // $n) == $n and ($pr == null or (.pr // $pr) == $pr);'
-  if [ -f "$residuals" ] && jq -e -s --arg p "$file" --arg n "$name" --argjson l "$first_line" --argjson pr "${pr:-null}" \
+  local own_row='def own_row: .finding_class == "holistic/unclassified" and .path == $p and .line == $l and (.fullName // $n) == $n;'
+  if [ -f "$residuals" ] && jq -e -s --arg p "$file" --arg n "$name" --argjson l "$first_line" \
     "$own_row"' any(.[]; own_row)' "$residuals" >/dev/null 2>&1; then
     local rewritten_file
     [ -n "$scratch_directory" ] || scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/worthiness-step-XXXXXX")" || die_input 'cannot create a scratch directory'
     rewritten_file="$scratch_directory/recorded-residuals.jsonl"
     # At the signal the row already holds, only a deferral's criterion replaces
     # a reason that names none.
-    jq -c --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" --arg verb "$verb" --argjson pr "${pr:-null}" \
+    jq -c --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" --arg verb "$verb" \
       "$own_row"' if own_row | not then .
-       else (if $pr == null then . else .pr = $pr end)
-       | if .signal == $s and ($verb == "settle" or ((.reason // "") | test("^criterion [1-5]: "))) then .
-         else .reason = $r | .file = $p | .fullName = $n | .signal = $s end
-       end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
+       elif .signal == $s and ($verb == "settle" or ((.reason // "") | test("^criterion [1-5]: "))) then .
+       else .reason = $r | .file = $p | .fullName = $n | .signal = $s end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
     replace_file "$rewritten_file" "$residuals"
     return 0
   fi
-  jq -nc --arg f "$file" --arg n "$name" --arg s "$signal" --arg r "$reason" --argjson l "$first_line" --argjson pr "${pr:-null}" \
+  jq -nc --arg f "$file" --arg n "$name" --arg s "$signal" --arg r "$reason" --argjson l "$first_line" \
     '{source: "worthiness", member: "worthiness-evaluator", finding_class: "holistic/unclassified",
-      path: $f, line: $l, reason: $r, file: $f, fullName: $n, signal: $s}
-     + (if $pr == null then {} else {pr: $pr} end)' >>"$residuals" || die_input "cannot append to $residuals"
+      path: $f, line: $l, reason: $r, file: $f, fullName: $n, signal: $s}' >>"$residuals" || die_input "cannot append to $residuals"
 }
 
 cmd_finding() {
@@ -342,8 +334,18 @@ def tests_of($file): first($current[] | select(.file == $file) | .tests) // null
   else empty end
 '
 
+# The settlement lines, less the residual one of each test whose last recorded
+# row this prune drops.
+# shellcheck disable=SC2016
+UNSETTLE_JQ='
+def tests: [split("\n")[] | fromjson? | select(type == "object" and .source == "worthiness") | [.file, .fullName, .signal]];
+(($before | tests) - ($after | tests)) as $dropped
+| inputs | . as $raw | (fromjson? // null)
+| if type == "object" and .settlement == "residual" and ([.file, .fullName, .signal] | IN($dropped[])) then empty else $raw end
+'
+
 cmd_prune() {
-  local root='' run_folder='' residuals kept_file current_file signals_file unread_file file can_extract=yes
+  local root='' run_folder='' residuals settlements kept_file current_file signals_file unread_file file can_extract=yes
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --root) require_value "$1" "$#"; root="$(absolute "$2")"; shift 2 ;;
@@ -378,6 +380,13 @@ $(jq -R -r 'fromjson? | select(type == "object" and .source == "worthiness") | .
 EOF
   kept_file="$scratch_directory/kept"
   jq -n -R -r --slurpfile current "$current_file" "$PRUNE_JQ" "$residuals" >"$kept_file" || die_input 'cannot prune the recorded residuals'
+  settlements="$run_folder/worthiness-settlements.jsonl"
+  if [ -f "$settlements" ]; then
+    jq -n -R -r --rawfile before "$residuals" --rawfile after "$kept_file" "$UNSETTLE_JQ" "$settlements" >"$scratch_directory/settlements" ||
+      die_input "cannot read $settlements"
+    # Before the rows, so a prune cut short between the two loses none.
+    replace_file "$scratch_directory/settlements" "$settlements"
+  fi
   replace_file "$kept_file" "$residuals"
   jq -R -s -c '{unread: (split("\n") | map(select(length > 0)))}' "$unread_file" || die_input 'cannot report the prune'
 }

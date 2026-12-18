@@ -177,7 +177,6 @@ export const auditInRoot = async (
       effects,
       mainRoot: options.mainRoot,
       pr: options.pr,
-      runFolder: preflight.runFolder,
       state: session.state,
     });
     Object.assign(
@@ -215,7 +214,6 @@ export const auditInRoot = async (
       auditFolder: preflight.auditFolder,
       effects,
       machineryRoot: preflight.machineryRoot,
-      pr: options.pr,
       root: options.root,
       runFolder: preflight.runFolder,
       state: session.state,
