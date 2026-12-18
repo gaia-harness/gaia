@@ -27,13 +27,14 @@ const FIX_SIBLINGS = `${AUDIT_SOURCE}/fix-siblings.ts`;
 // Only RE_REPORT's import of STEP_HELPERS and DIRECTION_CHECK's prompt stem
 // link two of these, so only the rule under test can budget one.
 const HEAD_FILES: Record<string, string> = {
-  [DIRECTION_CHECK]: "const PROMPT = 'direction-check';\n",
+  [DIRECTION_CHECK]:
+    "const PROMPT = 'direction-check';\nreadPrompt(context, PROMPT, {});\n",
   [DIRECTION_PROMPT]: 'Judge the direction.\n',
   [FIX_SIBLINGS]: 'export const editedSiblings = 1;\n',
   [PARK_STAGES]: 'export const stages = 1;\n',
   [RE_RAISED]: 'export const fold = 1;\n',
   [RE_REPORT]: "import {stringOrEmpty} from './step-helpers.js';\n",
-  [RUN]: 'export const run = 1;\n',
+  [RUN]: "export const run = {kind: 'direction-check'};\n",
   [STEP_HELPERS]: 'export const stringOrEmpty = 1;\n',
 };
 
@@ -43,7 +44,7 @@ const fixOf = async (
   world: World = newWorld({headFiles: HEAD_FILES})
 ) => {
   const effects = worldEffects(world);
-  const changes = [target.file, other];
+  const changes = [target.file, other].filter((file) => file !== '');
   const {call} = scriptedCalls([fixer(world, effects, {changes})]);
   const context = flowContext(effects, call);
   const outcome = await runFix(context, 'round-1', [target]).catch(
@@ -104,6 +105,38 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
     await expectParked(finding({file: RUN}), STEP_HELPERS);
   });
 
+  test('a file the pull request deleted stays outside unless the finding names it', async () => {
+    const deleted = `${AUDIT_SOURCE}/deleted.ts`;
+    const deletedByPullRequest = () =>
+      newWorld({headFiles: HEAD_FILES, pullRequestChanged: [RUN, deleted]});
+
+    await expectParked(finding({file: RUN}), deleted, deletedByPullRequest());
+    await expectParked(finding({file: ''}), deleted, deletedByPullRequest());
+    await expectCommitted(
+      finding({file: RUN, summary: `restore ${deleted}`}),
+      deleted,
+      deletedByPullRequest()
+    );
+  });
+
+  test('a library a shell finding file sources, not a script it only runs', async () => {
+    const script = '.gaia/scripts/wait.sh';
+    const library = '.gaia/scripts/wait-lib.sh';
+    const other = '.gaia/scripts/report.sh';
+    const shellWorld = () =>
+      newWorld({
+        headFiles: {
+          [library]: 'wait() { :; }\n',
+          [other]: 'echo done\n',
+          [script]:
+            '. "$directory/wait-lib.sh" || exit 2\nbash "$directory/report.sh"\n',
+        },
+      });
+
+    await expectCommitted(finding({file: script}), library, shellWorld());
+    await expectParked(finding({file: script}), other, shellWorld());
+  });
+
   test('a file the finding cites by line, by basename or trailing path', async () => {
     await expectCommitted(
       citing('`editedSiblings` (fix-siblings.ts:188) tests the flag first'),
@@ -131,6 +164,13 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
     );
   });
 
+  test('a new file does not take the citation of the tracked file sharing its basename', async () => {
+    await expectParked(
+      citing('fix-siblings.ts:188 tests the flag first'),
+      'src/fix-siblings.ts'
+    );
+  });
+
   test('a git failure listing the pull request abandons the fix without parking', async () => {
     const failing = newWorld({auditDiffExit: 128, headFiles: HEAD_FILES});
     const {context, outcome} = await fixOf(
@@ -145,7 +185,42 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
     );
   });
 
-  test('a sibling in code the pull request did not change is still refused, though the finding file imports it', async () => {
+  test("a git failure listing the pull request keeps a fixer's own scope park and its reason", async () => {
+    const world = newWorld({auditDiffExit: 128, headFiles: HEAD_FILES});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: [RE_RAISED],
+        entries: [{disposition: 'cannot_fix', reason: 'scope: needs a split'}],
+      }),
+    ]);
+    const target = finding({file: RUN});
+    const stop = await runFix(flowContext(effects, call), 'round-1', [
+      target,
+    ]).catch((error: unknown) => error);
+
+    expect(stop).toBeInstanceOf(AuditStop);
+    expect((stop as AuditStop).message).toContain(
+      'a fix needs more than its scope budget'
+    );
+    expect(target.notes).toContain('cannot_fix: scope: needs a split');
+  });
+
+  test('a git failure resolving a cited basename abandons the fix without parking', async () => {
+    const failing = newWorld({basenameExit: 128, headFiles: HEAD_FILES});
+    const {context, outcome} = await fixOf(
+      citing('fix-siblings.ts:188 tests the flag first'),
+      FIX_SIBLINGS,
+      failing
+    );
+
+    expect(outcome).toMatchObject({isCommitted: false});
+    expect(context.state.fixes[0]?.outcome).toContain(
+      'git could not list the files a citation names'
+    );
+  });
+
+  test('a sibling in code the pull request did not change is still refused and recorded, though the finding file imports it', async () => {
     const world = newWorld({
       headFiles: HEAD_FILES,
       pullRequestChanged: [RE_REPORT],
@@ -170,6 +245,13 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
       runFix(context, 'round-1', [finding({file: RE_REPORT})])
     ).resolves.toMatchObject({isCommitted: false});
     expect(context.state.fixes[0]?.outcome).toContain('edited a sibling');
+    expect(context.state.findings).toContainEqual(
+      expect.objectContaining({
+        file: STEP_HELPERS,
+        outcome: 'recorded',
+        source: 'sibling',
+      })
+    );
     expect(commits(world)).toHaveLength(0);
   });
 });

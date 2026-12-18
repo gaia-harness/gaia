@@ -32,15 +32,15 @@ const CITATION_READ_TIMEOUT_SECONDS = 30;
 const MAX_CITATIONS_CHECKED = 3;
 
 /**
- * The one tracked file a bare basename, or a path's trailing segments, stands
- * for; undefined when none has it, two or more do, or git cannot list them.
- * The glob pathspec keeps the listing to the matches, where a whole-tree
- * listing could pass the spawn's output limit in a large repository.
+ * The tracked files a bare basename, or a path's trailing segments, can stand
+ * for; undefined when git cannot list them. The glob pathspec keeps the listing
+ * to the matches, where a whole-tree listing could pass the spawn's output
+ * limit in a large repository.
  */
-export const resolveBasename = (
+export const filesNamed = (
   context: FlowContext,
   name: string
-): string | undefined => {
+): string[] | undefined => {
   const literal = name.replaceAll(/[*?[\]\\]/g, String.raw`\$&`);
   const listed = context.effects.run(
     'git',
@@ -55,9 +55,19 @@ export const resolveBasename = (
     ],
     {timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS}
   );
-  const matches = splitZStream(listed.stdout);
 
-  return listed.exitCode === 0 && matches.length === 1 ? matches[0] : undefined;
+  return listed.exitCode === 0 ? splitZStream(listed.stdout) : undefined;
+};
+
+// The one tracked file `name` stands for; undefined when none has it, two or
+// more do, or git cannot list them.
+const resolveBasename = (
+  context: FlowContext,
+  name: string
+): string | undefined => {
+  const matches = filesNamed(context, name) ?? [];
+
+  return matches.length === 1 ? matches[0] : undefined;
 };
 
 // `~/`, an absolute path, or one that climbs out with `..`.

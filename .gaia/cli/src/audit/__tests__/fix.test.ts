@@ -1755,6 +1755,31 @@ describe('excludeUntracked', () => {
     expect(effects.files.get('/tree/.git/info/exclude')).toBe('/mine.log');
   });
 
+  test.each([
+    ['no final newline', '/mine.log'],
+    ['a final newline', '/mine.log\n'],
+    ['nothing in it', ''],
+  ])(
+    'releasing the blocks of several rounds restores a file with %s byte for byte',
+    (_name, before) => {
+      const exclude = '/tree/.git/info/exclude';
+      const world = newWorld();
+      const effects = worldEffects(world);
+      const context = flowContext(effects, scriptedCalls([]).call);
+
+      effects.files.set(exclude, before);
+
+      for (const file of ['uploads/a.png', 'uploads/b.png', 'uploads/c.png']) {
+        world.untracked = [file];
+        excludeUntracked(context);
+      }
+
+      releaseExcluded(context);
+
+      expect(effects.files.get(exclude)).toBe(before);
+    }
+  );
+
   test.each<[string, string, string]>([
     ['a last line with no newline', '/mine.log', '/mine.log'],
     ['a final newline', '/mine.log\n', '/mine.log\n'],

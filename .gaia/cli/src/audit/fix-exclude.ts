@@ -41,25 +41,26 @@ const excludeEnd = (context: FlowContext): string =>
 const ADDED_NEWLINE = ' (after an added newline)';
 
 // Removes each of this audit's blocks, through its end line or the end of the
-// file, with the newline its start line says was added when nothing follows
-// it: another audit's block after it still needs that line break.
+// file, with the newline its start line says was added when nothing but this
+// audit's blocks follows it: another audit's block after it still needs that
+// line break. Read from the last block back, so what follows is settled first.
 const withoutBlocks = (context: FlowContext, text: string): string => {
   const blocks = new RegExp(
     String.raw`(\n?)^${escapeRegExp(excludeStart(context))}(${escapeRegExp(ADDED_NEWLINE)})?$[\s\S]*?(?:^${escapeRegExp(excludeEnd(context))}(?:\n|$(?![\s\S]))|(?![\s\S]))`,
     'gm'
   );
-  let kept = '';
-  let from = 0;
+  const matches = [...text.matchAll(blocks)];
+  let kept = text;
 
-  for (const match of text.matchAll(blocks)) {
+  for (const match of matches.toReversed()) {
     const [block, newline = '', added] = match;
-    const isLast = match.index + block.length === text.length;
+    const after = kept.slice(match.index + block.length);
+    const separator = added !== undefined && after === '' ? '' : newline;
 
-    kept += `${text.slice(from, match.index)}${added !== undefined && isLast ? '' : newline}`;
-    from = match.index + block.length;
+    kept = `${kept.slice(0, match.index)}${separator}${after}`;
   }
 
-  return `${kept}${text.slice(from)}`;
+  return kept;
 };
 
 // Anchored, with the pattern characters escaped, so each line matches only the

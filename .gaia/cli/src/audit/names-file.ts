@@ -1,13 +1,15 @@
 /** Whether one file's text names another, by its whole path or by an import that resolves to it. */
 import path from 'node:path';
+import {escapeRegExp} from '../util/escape-regexp.js';
 
+// In the order a constant's module is looked for: most are TypeScript.
 const MODULE_EXTENSIONS: readonly string[] = [
-  '.cjs',
+  '.ts',
+  '.tsx',
   '.js',
   '.jsx',
   '.mjs',
-  '.ts',
-  '.tsx',
+  '.cjs',
 ];
 
 // Names many folders share: alone, one of these points at no particular file.
@@ -22,17 +24,14 @@ const ALIASED = /^(?:~\/|#|test\/)/;
 // Where the harness puts packages; one kept elsewhere is not recognized.
 const NESTED_PACKAGE = /^(?:apps|packages)\/[^/]+\//;
 
-const escaped = (text: string): string =>
-  text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
-
 /** Whether `text` holds `word` as a whole name, not inside a longer one. */
 export const hasWord = (text: string, word: string): boolean =>
-  new RegExp(String.raw`(?<![\w$-])${escaped(word)}(?![\w$-])`).test(text);
+  new RegExp(String.raw`(?<![\w$-])${escapeRegExp(word)}(?![\w$-])`).test(text);
 
 /** Whether `text` holds the whole repo-relative path `file`. */
 export const hasPath = (text: string, file: string): boolean =>
   new RegExp(
-    String.raw`(?<![\w./-])(?:\./)?${escaped(file)}(?![\w/-]|\.\w)`
+    String.raw`(?<![\w./-])(?:\./)?${escapeRegExp(file)}(?![\w/-]|\.\w)`
   ).test(text);
 
 const withoutModuleExtension = (file: string): string => {
@@ -125,7 +124,7 @@ const SHELL_EXTENSIONS: readonly string[] = ['.bash', '.sh'];
 const namesBase = (text: string, importer: string, target: string): boolean => {
   const base = path.posix.basename(target);
   const mention = new RegExp(
-    String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escaped(base)}(?![\w$-])`,
+    String.raw`(?<![\w.-])((?:[\w.$\{\}-]+/)*)${escapeRegExp(base)}(?![\w$-])`,
     'g'
   );
 
@@ -170,27 +169,122 @@ const PATH_LIST = /(?:\.tsv|ignore|-exclude|CODEOWNERS)$/;
 // agent and skill instructions do.
 const runsModule = (text: string, target: string): boolean =>
   new RegExp(
-    String.raw`(?<![\w-])(?:node|bun|tsx)\s+["']?(?:\./)?${escaped(target)}(?![\w/-]|\.\w)`
+    String.raw`(?<![\w-])(?:node|bun|tsx)\s+["']?(?:\./)?${escapeRegExp(target)}(?![\w/-]|\.\w)`
   ).test(text.replaceAll(VARIABLE_ROOT, ''));
 
-/**
- * Whether `text`, the content of `importer`, loads `target`: an import that
- * resolves to the module, or the audit prompt it reads, which the driver names
- * by its stem without the extension.
- */
-export const loadsFile = (
+// A call that reads the audit prompt its second argument names, by a quoted
+// stem or a constant: `readPrompt` in `model.ts`, or `continueFixer` in
+// `fix-fixer.ts`, which passes the name on.
+const PROMPT_LOADER =
+  /\b(?:continueFixer|readPrompt)\(\s*[\w$.]+,\s*(?:["'`]([\w-]+)["'`]|([\w$]+))/g;
+
+const isConstant = (text: string, name: string, value: string): boolean =>
+  new RegExp(
+    String.raw`\bconst ${escapeRegExp(name)}\s*=\s*["'\`]${escapeRegExp(value)}["'\`]`
+  ).test(text);
+
+/** A file's text, undefined when there is none. */
+type ReadText = (file: string) => string | undefined;
+
+// Whether `importer` imports `name` from a relative module that declares it as
+// a constant holding `value`.
+const isImportedConstant = (
+  text: string,
+  {importer, name, value}: {importer: string; name: string; value: string},
+  readText: ReadText
+): boolean => {
+  const imports = text.matchAll(
+    /\bimport\s*\{([^}]*)\}\s*from\s*["'](\.[^"']+)["']/g
+  );
+
+  return [...imports].some(([, names = '', specifier = '']) => {
+    const declared = names
+      .split(',')
+      .map((entry) => entry.trim().split(' as '))
+      .find((entry) => entry.at(-1) === name)?.[0];
+
+    if (declared === undefined) return false;
+
+    const stem = withoutModuleExtension(
+      path.posix.join(path.posix.dirname(importer), specifier)
+    );
+
+    for (const extension of MODULE_EXTENSIONS) {
+      const module = readText(`${stem}${extension}`);
+
+      if (module !== undefined) return isConstant(module, declared, value);
+    }
+
+    return false;
+  });
+};
+
+const loadsPrompt = (
+  text: string,
+  importer: string,
+  {readText, stem}: {readText: ReadText; stem: string}
+): boolean =>
+  [...text.matchAll(PROMPT_LOADER)].some(
+    ([, quoted, name]) =>
+      quoted === stem ||
+      (name !== undefined &&
+        (isConstant(text, name, stem) ||
+          isImportedConstant(text, {importer, name, value: stem}, readText)))
+  );
+
+// A `.` or `source` where a shell command starts, up to what it loads.
+const SOURCE_COMMAND =
+  /(?:^|[!&(;{|]|\b(?:do|else|if|then))[\t ]*(?:\.|source)[\t ]+/gm;
+
+// What each `.` or `source` command loads, through the library's extension: the
+// path may hold a command substitution with spaces in it.
+const sourcedPaths = (text: string): string[] =>
+  [...text.matchAll(SOURCE_COMMAND)].flatMap((match) => {
+    const [line = ''] = text
+      .slice(match.index + match[0].length)
+      .split('\n', 1);
+    const end = /\.(?:bash|sh)(?![\w.-])/.exec(line);
+
+    return end === null ? [] : [line.slice(0, end.index + end[0].length)];
+  });
+
+// The files a `.` or `source` line is a command in: a hook has no extension.
+const SOURCING_EXTENSIONS: readonly string[] = [
+  '',
+  '.bats',
+  ...SHELL_EXTENSIONS,
+];
+
+const sourcesLibrary = (
   text: string,
   importer: string,
   target: string
-): boolean => {
-  if (target.startsWith('.gaia/audit/prompts/')) {
-    const stem = path.posix.basename(target, path.posix.extname(target));
+): boolean =>
+  SOURCING_EXTENSIONS.includes(path.posix.extname(importer)) &&
+  SHELL_EXTENSIONS.includes(path.posix.extname(target)) &&
+  sourcedPaths(text).some((sourced) => namesBase(sourced, importer, target));
 
-    return [...text.matchAll(QUOTED)].some((match) => match[1] === stem);
-  }
-
-  return importedModules(text, importer, [target]).length > 0;
-};
+/**
+ * Whether `text`, the content of `importer`, loads `target`: an import that
+ * resolves to the module, a library a shell file sources, or an audit prompt
+ * whose name it passes to a prompt loader. `readText` finds the value of a
+ * name constant the importer imports.
+ */
+export const loadsFile = (
+  text: string,
+  {
+    importer,
+    readText = () => undefined,
+  }: {importer: string; readText?: ReadText},
+  target: string
+): boolean =>
+  target.startsWith('.gaia/audit/prompts/') ?
+    loadsPrompt(text, importer, {
+      readText,
+      stem: path.posix.basename(target, path.posix.extname(target)),
+    })
+  : importedModules(text, importer, [target]).length > 0 ||
+    sourcesLibrary(text, importer, target);
 
 /**
  * Whether `text`, the content of `importer`, names the file `target`. A module
@@ -211,7 +305,7 @@ export const namesFile = (
 
   if (hasPath(text.replaceAll(VARIABLE_ROOT, ''), target)) return true;
 
-  if (loadsFile(text, importer, target)) return true;
+  if (loadsFile(text, {importer}, target)) return true;
 
   const base = path.posix.basename(target);
   const isModule = isModulePath(target);

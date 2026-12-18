@@ -24,6 +24,8 @@ export type World = {
   auditChanged: string[];
   /** The exit of that listing; non-zero is git unable to give it. */
   auditDiffExit: number;
+  /** The exit of the listing that resolves a basename or trailing path. */
+  basenameExit?: number;
   changed: string[];
   commitExit: number;
   /** The exit of the tree-to-tree listing a revert reads. */
@@ -210,7 +212,8 @@ const answerRead = (
   if (joined.includes(' ls-files -z --with-tree=HEAD -- ')) {
     const name = (args.at(-1) ?? '').replace(':(glob)**/', '');
 
-    return ok(
+    return exit(
+      world.basenameExit ?? 0,
       Object.keys(world.headFiles ?? {})
         .filter((file) => file === name || file.endsWith(`/${name}`))
         .join('\0')

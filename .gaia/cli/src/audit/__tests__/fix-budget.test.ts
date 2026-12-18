@@ -264,6 +264,7 @@ describe('the fix budget', () => {
         generatedExit = 0,
         isMaintainerRepo = true,
         mark = 'set',
+        pullRequestChanged = ['src/a.ts'],
         target = finding({file: source}),
       } = {}
     ) =>
@@ -279,6 +280,7 @@ describe('the fix budget', () => {
             [other]: '2\n',
             [source]: '1\n',
           },
+          pullRequestChanged,
         }),
       });
 
@@ -323,12 +325,19 @@ describe('the fix budget', () => {
         name: 'outside the maintainer repository',
         target: finding({file: source}),
       },
-      {
-        changes: [source, bundle],
-        generatedExit: 1,
-        name: 'when its attributes cannot be read',
-      },
       {changes: [bundle], name: 'with only the bundle changed'},
+      {
+        changes: ['src/a.ts', bundle],
+        name: 'with no source change, though the pull request changed the bundle',
+        pullRequestChanged: ['src/a.ts', bundle],
+        target: finding(),
+      },
+      {
+        changes: ['src/a.ts', bundle],
+        name: 'with no source change, for a finding that names no file',
+        pullRequestChanged: ['src/a.ts', bundle],
+        target: finding({file: ''}),
+      },
       {changes: [source, bundle], mark: 'false', name: 'marked false'},
       {changes: [source, bundle], mark: 'unset', name: 'marked unset'},
     ])('parks $name', async ({changes, ...options}) => {
@@ -336,6 +345,19 @@ describe('the fix budget', () => {
       const stop = await park(run);
 
       expect(stop.message).toMatch(new RegExp(`changed ${bundle}$`));
+      expect(commits(world)).toHaveLength(0);
+    });
+
+    test('abandons without parking when its attributes cannot be read', async () => {
+      const {context, run, world} = await rebuilt([source, bundle], {
+        generatedExit: 1,
+        pullRequestChanged: [source, bundle],
+      });
+
+      await expect(run).resolves.toMatchObject({isCommitted: false});
+      expect(context.state.fixes[0]?.outcome).toContain(
+        'git could not read which changed files are generated'
+      );
       expect(commits(world)).toHaveLength(0);
     });
   });

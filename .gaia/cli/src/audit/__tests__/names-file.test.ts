@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {namesFile} from '../names-file.js';
+import {loadsFile, namesFile} from '../names-file.js';
 
 const MODULE = '.gaia/scripts/cleanse/cross-file-candidates.mjs';
 const SKILL = '.claude/skills/gaia/references/cleanse/cross-file.md';
@@ -47,5 +47,81 @@ describe('a Markdown file naming a module', () => {
     ['a run of a longer path', `node ${MODULE}.bak\n`, false],
   ])('%s', (_kind, text, isNamed) => {
     expect(namesFile(text, SKILL, MODULE)).toBe(isNamed);
+  });
+});
+
+describe('an audit prompt a module loads', () => {
+  const SOURCE = '.gaia/cli/src/audit';
+  const PROMPT = '.gaia/audit/prompts/judge.md';
+  const TIER = `${SOURCE}/tier.ts`;
+  const readTier = (file: string): string | undefined =>
+    file === TIER ? "export const DELTA = 'judge';\n" : undefined;
+
+  test.each([
+    ['its name', "readPrompt(context, 'judge', {});", true],
+    [
+      'its name to a fixer continuation',
+      "continueFixer(session, 'judge', {});",
+      true,
+    ],
+    [
+      'a constant',
+      "const NAME = 'judge';\nreadPrompt(session.context, NAME, {});",
+      true,
+    ],
+    [
+      'an imported constant',
+      "import {DELTA} from './tier.js';\nreadPrompt(context, DELTA, {});",
+      true,
+    ],
+    [
+      'a renamed import',
+      "import {DELTA as NAME} from './tier.js';\nreadPrompt(context, NAME, {});",
+      true,
+    ],
+    ['another prompt', "readPrompt(context, 'judge-minors', {});", false],
+    ['the same word elsewhere', "call({kind: 'judge', step: 'judge'});", false],
+    [
+      'a constant no loader reads',
+      "const NAME = 'judge';\nreadPrompt(context, 'review', {});",
+      false,
+    ],
+  ])('passing %s', (_kind, text, isLoaded) => {
+    expect(
+      loadsFile(text, {importer: `${SOURCE}/x.ts`, readText: readTier}, PROMPT)
+    ).toBe(isLoaded);
+  });
+});
+
+describe('a library a shell file loads', () => {
+  const LIBRARY = '.gaia/scripts/wait-lib.sh';
+
+  test.each([
+    ['a dot line', '. "$directory/wait-lib.sh"', true],
+    ['a source line', 'source .gaia/scripts/wait-lib.sh', true],
+    [
+      'a guarded line',
+      '[ -f "$d/wait-lib.sh" ] && . "$d/wait-lib.sh" 2>/dev/null',
+      true,
+    ],
+    [
+      'a command substitution',
+      '  . "$(cd "$(dirname "$0")" && pwd)/wait-lib.sh"',
+      true,
+    ],
+    ['a later library on the line', '. "$d/a.sh" && . "$d/wait-lib.sh"', true],
+    ['a script it runs', 'bash "$directory/wait-lib.sh"', false],
+    ['a comment', '# see . "$directory/wait-lib.sh"', false],
+    ['a path argument', 'grep -r name . "$directory/wait-lib.sh"', false],
+  ])('%s', (_kind, text, isLoaded) => {
+    expect(
+      loadsFile(`${text}\n`, {importer: '.gaia/scripts/wait.sh'}, LIBRARY)
+    ).toBe(isLoaded);
+  });
+
+  test('a module that quotes a source line loads nothing', () => {
+    expect(
+      loadsFile('. "$d/wait-lib.sh"\n', {importer: 'src/a.ts'}, LIBRARY)
+    ).toBe(false);
   });
 });

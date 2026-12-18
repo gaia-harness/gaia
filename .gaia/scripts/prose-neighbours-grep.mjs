@@ -26,9 +26,9 @@ const EXCLUDED_PATHSPECS = [
 // form passes PCRE2's size limit; a refusal splits the literals into twice as
 // many patterns, up to this many, past which the search falls back to `-F -w`.
 const MAXIMUM_PATTERNS = 64;
-// git's refusal when built without PCRE. It truncates any other error at 4,096
-// bytes, with the long pattern first, so a size refusal says nothing to match.
-const NO_PCRE = /USE_LIBPCRE|Perl-compatible/;
+// git's refusal when built without PCRE, matched as its whole line: a size
+// refusal quotes the pattern, whose literals can hold any of these words.
+const NO_PCRE = /^fatal: cannot use Perl-compatible regexes when not compiled with USE_LIBPCRE$/m;
 // `-w`'s word characters, ASCII only, so a non-ASCII letter beside a literal
 // bounds it as it does under `-w`.
 const WORD_CHARACTER = '[A-Za-z0-9_]';

@@ -181,6 +181,19 @@ SHIM
   PATH="$BATS_TEST_TMPDIR/bin:$PATH"
 }
 
+# Skips a test that lets the real git run `-P` where that git was built without
+# PCRE, whose refusal would add a fixed-string search to the log.
+require_git_pcre() {
+  local status=0
+  git -C "$REPO" grep -q -P 'x' -- . >/dev/null 2>&1 || status=$?
+  [ "$status" -gt 1 ] || return 0
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    echo "git has no PCRE on a CI runner; the PCRE search would go untested." >&2
+    return 1
+  fi
+  skip "git was built without PCRE"
+}
+
 # A rename with a wiki line naming the old name, for the shim tests.
 named_rename_repo() {
   write_file src/a.ts 'export const readTimeoutSeconds = 4096;'
@@ -202,7 +215,20 @@ named_rename_repo() {
 
 @test "a pattern git refuses as too large is split in two and searched again" {
   named_rename_repo
+  require_git_pcre
   pcre_shim '[ "$patterns" -gt 1 ] || { echo "fatal: pattern too large" >&2; exit 128; }'
+
+  neighbours
+  listed wiki/Limits.md 3
+  [ "$(tr '\n' , <"$BATS_TEST_TMPDIR/grep.log")" = 'P 1,P 2,' ]
+}
+
+@test "a size refusal that quotes the missing-PCRE message still splits" {
+  named_rename_repo
+  require_git_pcre
+  # git prints the pattern in a size refusal, so a changed literal can hold any
+  # word of the missing-PCRE message.
+  pcre_shim '[ "$patterns" -gt 1 ] || { echo "fatal: In '"'p'"' at 1, '"'(?:USE_LIBPCRE|cannot use Perl-compatible regexes when not compiled with USE_LIBPCRE)'"': too large" >&2; exit 128; }'
 
   neighbours
   listed wiki/Limits.md 3
@@ -238,6 +264,7 @@ named_rename_repo() {
   commit base
   write_file wiki/Rule.md 'Match `bound` first.'
   commit rename
+  require_git_pcre
   pcre_shim ':'
 
   neighbours

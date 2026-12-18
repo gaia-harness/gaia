@@ -1,26 +1,32 @@
 /**
- * What a fix may change: the mechanical form of the scope the coding
- * guidelines give a change (`## 2. Surgical Changes` in
+ * What a fix may change: the mechanical form of the scope the coding guidelines
+ * give a change (`## 2. Surgical Changes` in
  * `.claude/rules/coding-guidelines.md`), with the pull request as the change.
  * What it adds to the guideline: a Minor not on the pull request's own lines is
  * recorded, not fixed, and so is a sibling in a file the pull request did not
  * change, even inside a budget. A Critical or Major entry, or an authored
  * Minor's, may change only its finding's file, the files that already named
- * that file (its tests and direct callers), the modules that file imports and
- * the audit prompts it loads, the files the pull request changes other than the
- * release manifest, a file its finding names or cites by `file:line`, a file swept for a shared name the
+ * that file (its tests and direct callers), the modules that file imports, the
+ * libraries it sources, the audit prompts it loads, the files the pull request
+ * changes other than the release manifest and a generated file, a file its
+ * finding names or cites by `file:line`, a file swept for a shared name the
  * entry renamed, its follow-through (`fix-follow-through.ts`), the release
  * companions (`fix-companions.ts`) and, in the maintainer repository, a
- * `linguist-generated` file when the fix changes an in-budget input it
- * rebuilds from (`isRebuiltBy` in `fix-generated.ts`). A finding that names no
- * file (a final-gate repair among them) takes the pull request's changed files
- * and those the run's committed fixes changed in place of one. A path in any
+ * `linguist-generated` file when the fix changes an in-budget input it rebuilds
+ * from (`isRebuiltBy` in `fix-generated.ts`). A finding that names no file (a
+ * final-gate repair among them) takes the pull request's changed files and
+ * those the run's committed fixes changed in place of one. A path in any
  * budgeted finding's budget is in the fix's budget, whichever entry lists it.
  */
 import path from 'node:path';
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {attribute, isRoundShared, overruns} from './fix-attribution.js';
+import {
+  attribute,
+  isRoundShared,
+  listedOrAbandon,
+  overruns,
+} from './fix-attribution.js';
 import type {Attribution, Overrun} from './fix-attribution.js';
 import {findingClass, protectedPathStatus} from './fix-commit.js';
 import {generatedPaths} from './fix-generated.js';
@@ -120,8 +126,6 @@ const refuseEditedSiblings = (
 /** A fix past its budget: the whole-round abandon, and who answers for each path. */
 export type BudgetOverrun = Attribution & {
   error: FixAbandoned;
-  /** The charged paths that are CLI bundles the pre-commit hook rebuilds. */
-  generated: readonly string[];
   overruns: readonly Overrun[];
   /** Every path the check charged. */
   paths: readonly string[];
@@ -185,63 +189,43 @@ const overrunError = (
   );
 };
 
-/**
- * Reads the fix against its targets' budgets: undefined when it is within
- * them, else the overrun with the abandon `checkFixBudget` throws. Throws
- * itself when git cannot list the change, or the fix edited a sibling in code
- * the pull request did not change. `isAboutToCommit` also counts every
- * tracked change: the security writer and a gate repair's autofix edit files
- * no one declared, and the commit holds them.
- */
-export const assessFixBudget = (
+// The files that stand in for the file of a finding that names none. Listed
+// once, so no later git failure can quietly shrink a budget.
+const filelessAnchors = (
+  {budgeted, context}: FixSession,
+  targets: readonly Finding[],
+  generated: readonly string[]
+): string[] => {
+  if (
+    !targets.some((finding) => budgeted.has(finding) && finding.file === '')
+  ) {
+    return [];
+  }
+
+  const reason =
+    "git could not list what the pull request or the run's fixes changed";
+
+  return [
+    ...listedOrAbandon(changedByBranch(context), reason),
+    ...listedOrAbandon(changedByFixes(context), reason),
+  ].filter((file) => !generated.includes(file));
+};
+
+const assess = (
   session: FixSession,
   targets: readonly Finding[],
-  {isAboutToCommit = false}: {isAboutToCommit?: boolean} = {}
+  {
+    isAboutToCommit,
+    wide,
+  }: {isAboutToCommit: boolean; wide: BudgetOverrun['tooWide']}
 ): BudgetOverrun | undefined => {
-  const wide = tooWide(session, targets);
-
-  // A git failure is no scope park: a person must not be asked to accept it.
-  // A fixer's own cannot_fix needs no listing, so it still parks, noted here
-  // since no caller gets an overrun to note.
-  const cannotList = (reason: string): FixAbandoned => {
-    if (wide.length === 0)
-      return new FixAbandoned(`fix budget: ${reason}`, reason);
-
-    noteTooWide(wide);
-
-    return tooWideError(wide);
-  };
-
+  const {context} = session;
+  // Without both listings, an out-of-budget edit would commit unchecked.
+  const reason = 'git could not list what the fix changed';
+  const tracked = listedOrAbandon(listTrackedChanges(context), reason);
+  const untracked = listedOrAbandon(listUntrackedPaths(context), reason);
   // A declared path the tree no longer differs on (an edit the fixer undid)
   // changes nothing, so it spends no budget.
-  const tracked = listTrackedChanges(session.context);
-  const untracked = listUntrackedPaths(session.context);
-
-  // Without both listings, an out-of-budget edit would commit unchecked.
-  if (tracked === undefined || untracked === undefined) {
-    throw cannotList('git could not list what the fix changed');
-  }
-
-  // Listed once, so no later git failure can quietly shrink a budget.
-  let fileless: string[] = [];
-
-  if (
-    targets.some(
-      (finding) => session.budgeted.has(finding) && finding.file === ''
-    )
-  ) {
-    const byBranch = changedByBranch(session.context);
-    const byFixes = changedByFixes(session.context);
-
-    if (byBranch === undefined || byFixes === undefined) {
-      throw cannotList(
-        "git could not list what the pull request or the run's fixes changed"
-      );
-    }
-
-    fileless = [...byBranch, ...byFixes];
-  }
-
   const differing = new Set([...tracked, ...untracked]);
   const paths = [
     ...new Set([
@@ -249,15 +233,21 @@ export const assessFixBudget = (
       ...(isAboutToCommit ? tracked : []),
     ]),
   ];
-  const attribution = attribute(session, targets, fileless);
   const generated =
-    session.context.isMaintainerRepo ?
-      generatedPaths(
-        session.context,
-        paths.filter((file) => !isRoundShared(session, file))
+    context.isMaintainerRepo ?
+      listedOrAbandon(
+        generatedPaths(
+          context,
+          paths.filter((file) => !isRoundShared(session, file))
+        ),
+        'git could not read which changed files are generated'
       )
     : [];
-  const found = overruns(session, targets, {attribution, generated, paths});
+  const attribution = attribute(session, targets, {
+    fileless: filelessAnchors(session, targets, generated),
+    generated,
+  });
+  const found = overruns(session, targets, {attribution, paths});
   const [first] = found;
 
   if (first === undefined && wide.length === 0) {
@@ -273,11 +263,39 @@ export const assessFixBudget = (
       wide.length > 0 || first === undefined ?
         tooWideError(wide)
       : overrunError(session, {first, found, targets}),
-    generated,
     overruns: found,
     paths,
     tooWide: wide,
   };
+};
+
+/**
+ * Reads the fix against its targets' budgets: undefined when it is within
+ * them, else the overrun with the abandon `checkFixBudget` throws. Throws
+ * itself when git cannot read what the budgets rest on, or the fix edited a
+ * sibling in code the pull request did not change. `isAboutToCommit` also
+ * counts every tracked change: the security writer and a gate repair's autofix
+ * edit files no one declared, and the commit holds them.
+ */
+export const assessFixBudget = (
+  session: FixSession,
+  targets: readonly Finding[],
+  {isAboutToCommit = false}: {isAboutToCommit?: boolean} = {}
+): BudgetOverrun | undefined => {
+  const wide = tooWide(session, targets);
+
+  try {
+    return assess(session, targets, {isAboutToCommit, wide});
+  } catch (error) {
+    // A git failure is no scope park: a person must not be asked to accept it.
+    // A fixer's own cannot_fix needs no git read, so it still parks, noted here
+    // since no caller gets an overrun to note.
+    if (!(error instanceof FixAbandoned) || wide.length === 0) throw error;
+
+    noteTooWide(wide);
+
+    throw tooWideError(wide);
+  }
 };
 
 /**
