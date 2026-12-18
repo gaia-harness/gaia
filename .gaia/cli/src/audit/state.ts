@@ -243,6 +243,8 @@ export type AuditState = {
    * is not the terminal CLI. A park then comments on the PR.
    */
   isUnattended: boolean;
+  /** See `FlowContext`. */
+  isUnattendedAutonomy: boolean;
 
   /** The tests this run's worthiness pass routed, as they stood then. */
   judgedTests?: readonly {
@@ -327,6 +329,7 @@ export const emptyAuditState = (): AuditState => ({
   isEveryStageRun: false,
   isPreAuditCiSettled: false,
   isUnattended: false,
+  isUnattendedAutonomy: false,
   leftovers: [],
   requirements: [],
   route: 'none',

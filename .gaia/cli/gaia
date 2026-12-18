@@ -4214,9 +4214,6 @@ var parseAuditArguments = (argv, currentDirectory) => {
   };
 };
 
-// src/audit/audit-flow.ts
-import path60 from "node:path";
-
 // src/fitness/rules/line-limit.ts
 import { readFileSync as readFileSync3 } from "node:fs";
 import path7 from "node:path";
@@ -27632,6 +27629,7 @@ var emptyAuditState = () => ({
   isEveryStageRun: false,
   isPreAuditCiSettled: false,
   isUnattended: false,
+  isUnattendedAutonomy: false,
   leftovers: [],
   requirements: [],
   route: "none",
@@ -36557,7 +36555,13 @@ var encodedPath = (file2) => file2.split("/").map(
 ).join("/");
 var MARKDOWN_FILE = /\.(?:markdown|md|mdx)$/i;
 var isUntracked = (file2) => file2 === PR_BODY_FILE || /^(?:\/|\.notebook\/|\.gaia\/local\/)/.test(file2);
-var lineLink = (links, { file: file2, lines: [line], raisedAt }) => links === void 0 || file2 === "" || file2 === "-" || isUntracked(file2) || line === void 0 || line < 1 || !links.isCurrent(file2, raisedAt) ? void 0 : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(file2)}${MARKDOWN_FILE.test(file2) ? "?plain=1" : ""}#L${line}`;
+var lineLink = (links, { file: file2, lines: [line], raisedAt }) => {
+  if (links === void 0 || file2 === "" || file2 === "-" || isUntracked(file2) || line === void 0 || line < 1) {
+    return void 0;
+  }
+  const linked = links.linkedFile(file2, raisedAt);
+  return linked === void 0 ? void 0 : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(linked)}${MARKDOWN_FILE.test(linked) ? "?plain=1" : ""}#L${line}`;
+};
 var rowSeverity = (severity) => {
   const word = severityOf(severity);
   return `${SEVERITY_DOTS[word]} **${word}**`;
@@ -38793,24 +38797,6 @@ var runRoute = ({
 
 // src/audit/audit-flow.ts
 var isMaintainerRepository = (context) => git(context, "cat-file", "-e", `${context.base}:${MAINTAINER_MARKER_PATH}`).exitCode === 0;
-var autonomyFacts = (context) => {
-  const probe = context.effects.run(
-    "bash",
-    [
-      "-c",
-      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
-      "autonomy",
-      path60.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
-      context.root
-    ],
-    { cwd: context.root }
-  );
-  const words2 = probe.exitCode === 0 ? probe.stdout.split(" ") : [];
-  return {
-    isActive: words2.includes("active"),
-    isHeadless: words2.includes("headless")
-  };
-};
 var selectFlow = ({
   isAcceptedPark,
   isLoop,
@@ -38837,8 +38823,6 @@ var auditFlow = async (session) => {
     ...earlierAccepts(acceptContext, preflight.preAuditHead),
     ...headAccepts
   ];
-  const autonomy = autonomyFacts(roots);
-  state.isUnattended = autonomy.isActive || autonomy.isHeadless;
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
   const accepted = state.isAcceptUnavailable || !preflight.isEndedByAccept && didParkRunEveryStage(acceptContext) ? void 0 : acceptedPark(
     { ...acceptContext, base: preflight.base },
@@ -38920,7 +38904,7 @@ var auditFlow = async (session) => {
       { state },
       authoredLines({ ...roots, state })
     ),
-    isUnattendedAutonomy: autonomy.isActive && autonomy.isHeadless,
+    isUnattendedAutonomy: state.isUnattendedAutonomy,
     mainRoot: options.mainRoot,
     pr: options.pr,
     preAuditHead: preflight.preAuditHead,
@@ -38953,6 +38937,29 @@ var auditFlow = async (session) => {
   } finally {
     releaseExcluded(context);
   }
+};
+
+// src/audit/autonomy.ts
+import path60 from "node:path";
+var autonomyFacts = (context) => {
+  const probe = context.effects.run(
+    "bash",
+    [
+      "-c",
+      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
+      "autonomy",
+      path60.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      context.root
+    ],
+    { cwd: context.root }
+  );
+  const words2 = probe.exitCode === 0 ? probe.stdout.split(" ") : [];
+  const isActive = words2.includes("active");
+  const isHeadless = words2.includes("headless");
+  return {
+    isUnattended: isActive || isHeadless,
+    isUnattendedAutonomy: isActive && isHeadless
+  };
 };
 
 // src/audit/comment-sources.ts
@@ -39959,7 +39966,7 @@ var unfixedSections = (summary, { isWithSteps }) => {
   );
   const row = (finding) => {
     const question = unsettledQuestion(finding);
-    const tag = stopping.has(finding.id) ? blockingTag(finding) : leftStandingTag(
+    const tag = finding.file === PR_BODY_FILE ? void 0 : stopping.has(finding.id) ? blockingTag(finding) : leftStandingTag(
       finding,
       (standing) => standing.isAuthored ?? summary.isAuthored?.(standing) ?? true
     );
@@ -41019,7 +41026,21 @@ var postStatusAndHandOff = (context, target, summary) => {
 // src/audit/row-links.ts
 var rowLinks = (context, { head, prHead, repository }) => {
   let isHeld2 = prHead === head ? true : void 0;
+  let tracked2;
   const unchanged = /* @__PURE__ */ new Map();
+  const fileAtHead = (cited) => {
+    if (tracked2 === void 0) {
+      tracked2 = { files: /* @__PURE__ */ new Set(), longest: 0 };
+      const listing = git(
+        context,
+        ...gitZArgs("ls-tree", ["-r", "--name-only", head])
+      );
+      if (listing.exitCode === 0) {
+        growIndex(tracked2, splitZStream(listing.stdout));
+      }
+    }
+    return trackedPath(cited, tracked2);
+  };
   const isOnGitHub = () => {
     if (isHeld2 === void 0) {
       const commit2 = runBounded(context, GH_TIMEOUT_SECONDS, [
@@ -41055,7 +41076,11 @@ var rowLinks = (context, { head, prHead, repository }) => {
   };
   return {
     head,
-    isCurrent: (file2, raisedAt) => raisedAt !== void 0 && isUnchanged(file2, raisedAt) && isOnGitHub(),
+    linkedFile: (cited, raisedAt) => {
+      if (raisedAt === void 0) return void 0;
+      const file2 = fileAtHead(cited);
+      return file2 !== void 0 && isUnchanged(file2, raisedAt) && isOnGitHub() ? file2 : void 0;
+    },
     repositoryUrl: repository.url
   };
 };
@@ -41358,7 +41383,16 @@ var auditInRoot = async (effects, {
     pendingCalls: /* @__PURE__ */ new Set(),
     preflight,
     stage: progress.stage,
-    state: emptyAuditState(),
+    state: {
+      ...emptyAuditState(),
+      // Before any setup step, so a run that fails in one still publishes as
+      // unattended, with the steps a person needs.
+      ...autonomyFacts({
+        effects,
+        machineryRoot: preflight.machineryRoot,
+        root: options.root
+      })
+    },
     temporaryRoot
   };
   let stop2 = {

@@ -1,6 +1,9 @@
 /** Where the summary comment's titles link, and which rows may link at all. */
 import type {RowLinks} from '../residue/left-row.js';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {runBounded} from './gate.js';
+import type {TrackedIndex} from './repo-relative.js';
+import {growIndex, trackedPath} from './repo-relative.js';
 import type {FlowContext} from './state.js';
 import {GH_TIMEOUT_SECONDS, git} from './step-helpers.js';
 
@@ -12,16 +15,37 @@ type LinkTarget = {
 };
 
 /**
- * A title links to the audited head only when GitHub holds that commit and the
- * finding's line still counts there: its file did not change since the commit
- * the finding was raised at. Anything unread or unknown leaves it plain text.
+ * A title links to the audited head only when GitHub holds that commit, the
+ * cited value names a file there, and the finding's line still counts: the file
+ * did not change since the commit the finding was raised at. Anything unread or
+ * unknown leaves it plain text.
  */
 export const rowLinks = (
   context: Pick<FlowContext, 'effects' | 'root'>,
   {head, prHead, repository}: LinkTarget
 ): RowLinks => {
   let isHeld = prHead === head ? true : undefined;
+  let tracked: TrackedIndex | undefined;
   const unchanged = new Map<string, boolean>();
+
+  // A reviewer may cite `a.ts:12`; only the file it names has a page. A failed
+  // listing leaves the index empty, so nothing links.
+  const fileAtHead = (cited: string): string | undefined => {
+    if (tracked === undefined) {
+      tracked = {files: new Set(), longest: 0};
+
+      const listing = git(
+        context,
+        ...gitZArgs('ls-tree', ['-r', '--name-only', head])
+      );
+
+      if (listing.exitCode === 0) {
+        growIndex(tracked, splitZStream(listing.stdout));
+      }
+    }
+
+    return trackedPath(cited, tracked);
+  };
 
   const isOnGitHub = (): boolean => {
     if (isHeld === undefined) {
@@ -67,8 +91,15 @@ export const rowLinks = (
 
   return {
     head,
-    isCurrent: (file, raisedAt) =>
-      raisedAt !== undefined && isUnchanged(file, raisedAt) && isOnGitHub(),
+    linkedFile: (cited, raisedAt) => {
+      if (raisedAt === undefined) return undefined;
+
+      const file = fileAtHead(cited);
+
+      return file !== undefined && isUnchanged(file, raisedAt) && isOnGitHub() ?
+          file
+        : undefined;
+    },
     repositoryUrl: repository.url,
   };
 };

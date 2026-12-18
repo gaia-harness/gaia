@@ -1,4 +1,5 @@
 import {authoredLines} from './authored-lines.js';
+import {autonomyFacts} from './autonomy.js';
 import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
@@ -168,7 +169,16 @@ export const auditInRoot = async (
     pendingCalls: new Set(),
     preflight,
     stage: progress.stage,
-    state: emptyAuditState(),
+    state: {
+      ...emptyAuditState(),
+      // Before any setup step, so a run that fails in one still publishes as
+      // unattended, with the steps a person needs.
+      ...autonomyFacts({
+        effects,
+        machineryRoot: preflight.machineryRoot,
+        root: options.root,
+      }),
+    },
     temporaryRoot,
   };
   let stop: Stop = {

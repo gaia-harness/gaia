@@ -51,7 +51,7 @@ const look = (overrides: Partial<AuditSummary>): AuditSummary =>
     head: HEAD,
     links: {
       head: HEAD,
-      isCurrent: () => true,
+      linkedFile: (file: string) => file,
       repositoryUrl: 'https://github.com/gaia-harness/gaia',
     },
     testValue: undefined,

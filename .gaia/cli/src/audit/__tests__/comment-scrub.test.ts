@@ -39,7 +39,7 @@ const scrubbed = (text: string): string => {
 
 const linksTo = (repositoryUrl: string) => ({
   head: 'c'.repeat(40),
-  isCurrent: () => true,
+  linkedFile: (file: string) => file,
   repositoryUrl,
 });
 

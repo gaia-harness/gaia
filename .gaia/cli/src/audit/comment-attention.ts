@@ -198,9 +198,10 @@ export const unfixedSections = (
 
   const row = (finding: Finding): string[] => {
     const question = unsettledQuestion(finding);
+    // An edit to the description settles a finding on it, so no reason fits.
     const tag =
-      stopping.has(finding.id) ?
-        blockingTag(finding)
+      finding.file === PR_BODY_FILE ? undefined
+      : stopping.has(finding.id) ? blockingTag(finding)
       : leftStandingTag(
           finding,
           (standing) =>

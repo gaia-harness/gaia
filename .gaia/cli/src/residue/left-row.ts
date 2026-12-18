@@ -57,8 +57,11 @@ export type RowLabel = 'Carried' | 'New';
 /** Where a row's title links: the audited head in the repository's web address. */
 export type RowLinks = {
   head: string;
-  /** Whether a line of `file` counted in `raisedAt` can link at the head. */
-  isCurrent: (file: string, raisedAt: string | undefined) => boolean;
+  /** The file at the head a cited value names; undefined when a line of it counted in `raisedAt` cannot link there. */
+  linkedFile: (
+    cited: string,
+    raisedAt: string | undefined
+  ) => string | undefined;
   repositoryUrl: string;
 };
 
@@ -186,18 +189,24 @@ const isUntracked = (file: string): boolean =>
 const lineLink = (
   links: RowLinks | undefined,
   {file, lines: [line], raisedAt}: LeftRow
-): string | undefined =>
-  (
+): string | undefined => {
+  if (
     links === undefined ||
     file === '' ||
     file === '-' ||
     isUntracked(file) ||
     line === undefined ||
-    line < 1 ||
-    !links.isCurrent(file, raisedAt)
-  ) ?
-    undefined
-  : `${links.repositoryUrl}/blob/${links.head}/${encodedPath(file)}${MARKDOWN_FILE.test(file) ? '?plain=1' : ''}#L${line}`;
+    line < 1
+  ) {
+    return undefined;
+  }
+
+  const linked = links.linkedFile(file, raisedAt);
+
+  return linked === undefined ? undefined : (
+      `${links.repositoryUrl}/blob/${links.head}/${encodedPath(linked)}${MARKDOWN_FILE.test(linked) ? '?plain=1' : ''}#L${line}`
+    );
+};
 
 /** The dot and bold severity word every row opens with. */
 export const rowSeverity = (severity: string | undefined): string => {

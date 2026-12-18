@@ -337,6 +337,44 @@ describe('a prose-only rerun that parks', () => {
     expect(text).not.toContain('It was fixed.');
   });
 
+  test('gives a finding on the description no reason, this run or carried', () => {
+    const text = renderComment(
+      parked({
+        findings: [
+          finding({
+            file: 'PR body',
+            id: 'F1',
+            line: undefined,
+            outcome: 'recorded',
+            summary: 'It names the wrong flag.',
+          }),
+        ],
+        isAuthored: () => false,
+        tier: {
+          ancestor: 'c'.repeat(40),
+          isSpecialistSeed: false,
+          paths: [],
+          priorFindings: [
+            {
+              file: 'PR body',
+              id: 'P1',
+              outcome: 'recorded',
+              severity: 'Major',
+              summary: 'It omits a step.',
+            },
+          ],
+          reason: 'prose only',
+          tier: 'prose',
+        },
+      })
+    );
+
+    expect(text).toContain('It names the wrong flag.');
+    expect(text).toContain('It omits a step.');
+    expect(text).not.toContain('Out of scope');
+    expect(text).not.toContain('Would need another audit run');
+  });
+
   test('lists it once when a person accepted it or a residual row holds it', () => {
     const accepted = rerun({
       accepted: [

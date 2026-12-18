@@ -70,7 +70,7 @@ describe('an impact that ends in a code span', () => {
 describe('a linked title', () => {
   const links = {
     head: 'abc',
-    isCurrent: () => true,
+    linkedFile: (file: string) => file,
     repositoryUrl: 'https://github.com/o/r',
   };
 
@@ -120,7 +120,7 @@ describe('a linked title', () => {
 describe('what a title links to', () => {
   const links = {
     head: 'abc',
-    isCurrent: () => true,
+    linkedFile: (file: string) => file,
     repositoryUrl: 'https://github.com/o/r',
   };
 

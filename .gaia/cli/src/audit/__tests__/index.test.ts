@@ -92,6 +92,19 @@ const requiredCheckAnswer = (
 
 // Answers every preflight, settings and publish call for an audit that may
 // proceed; `overrides` answers first.
+const gitAnswer = ({
+  args,
+  command,
+}: RunCall): ReturnType<typeof ok> | undefined => {
+  if (command !== 'git') return undefined;
+
+  if (args.includes('--show-current')) return ok('feat/x\n');
+
+  if (args.includes('ls-tree')) return ok('src/a.ts\0');
+
+  return args.at(-1) === 'HEAD' ? ok(`${HEAD}\n`) : undefined;
+};
+
 const passingEffects = (
   overrides: (call: RunCall) => ReturnType<typeof ok> | undefined = () =>
     undefined,
@@ -106,13 +119,9 @@ const passingEffects = (
 
       if (tool !== undefined) return tool;
 
-      if (call.command === 'git' && call.args.includes('--show-current')) {
-        return ok('feat/x\n');
-      }
+      const read = gitAnswer(call);
 
-      if (call.command === 'git' && call.args.at(-1) === 'HEAD') {
-        return ok(`${HEAD}\n`);
-      }
+      if (read !== undefined) return read;
 
       if (
         isGh(call, 'pr', 'view') &&
@@ -964,27 +973,62 @@ describe('runAudit', () => {
   );
 
   test.each([
-    ['links a title whose line counts at the audited head', HEAD, true],
-    ['keeps a title plain when its commit is unknown', undefined, false],
-  ])('the published comment %s', async (_title, raisedAt, isLinked) => {
+    ['links a title at the audited head', {raisedAt: HEAD}, true],
+    ['keeps a title plain when its commit is unknown', {}, false],
+    [
+      'links the file a citation with a line number names',
+      {file: 'src/a.ts:4', raisedAt: HEAD},
+      true,
+    ],
+    [
+      'keeps a title plain when the head holds no such file',
+      {file: 'src/gone.ts', raisedAt: HEAD},
+      false,
+    ],
+  ])('the published comment %s', async (_title, fields, isLinked) => {
     const effects = passingEffects();
 
     await runAudit(effects, OPTIONS, async (session) => {
       session.state.findings.push(
-        findingWith({
-          outcome: 'recorded',
-          ...(raisedAt === undefined ? {} : {raisedAt}),
-        })
+        findingWith({outcome: 'recorded', ...fields})
       );
 
       throw unfinishedPark('CI did not finish');
     });
 
+    const comment =
+      [...effects.files].find(([file]) =>
+        file.endsWith('pr-comment.md')
+      )?.[1] ?? '';
+
     expect(
-      [...effects.files]
-        .find(([file]) => file.endsWith('pr-comment.md'))?.[1]
-        .includes(`/blob/${HEAD}/src/a.ts#L4)`)
+      comment.includes(`](https://github.com/o/r/blob/${HEAD}/src/a.ts#L4)`)
     ).toBe(isLinked);
+    expect(comment.includes('](https://github.com/o/r/blob/')).toBe(isLinked);
+  });
+
+  test('an unattended run that fails in setup still says how to rerun it', async () => {
+    const effects = passingEffects((call) => {
+      if (bashScript(call).includes('autonomy_session_headless')) {
+        return ok(' headless');
+      }
+
+      return bashScript(call).includes('print_child_settings') ?
+          fail('no settings', 1)
+        : undefined;
+    });
+
+    await runAudit(effects, OPTIONS, async () => {
+      throw new Error('the flow ran');
+    });
+
+    const textOf = (name: string): string | undefined =>
+      [...effects.files].find(([file]) => file.endsWith(name))?.[1];
+
+    expect(textOf('park-comment.md')).toContain('gaia audit run');
+    expect(textOf('pr-comment.md')).not.toContain(
+      'The session that ran the audit offers'
+    );
   });
 
   test("the comment's closing time is the run's own wall time across timed stages", async () => {
