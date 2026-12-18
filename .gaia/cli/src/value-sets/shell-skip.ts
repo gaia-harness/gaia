@@ -1,8 +1,8 @@
 export type PendingHeredoc = {delimiter: string; isTabStripped: boolean};
 
 /**
- * Index just past the end of the string that `opener` (`"`, `'`, `$'` or a
- * backtick) opened before `from`; end of file when nothing closes it.
+ * Index just past the end of the string that `opener` (`'`, `$'` or a backtick)
+ * opened before `from`; end of file when nothing closes it.
  */
 export const skipQuoted = (
   source: string,
@@ -91,6 +91,8 @@ const readHeredocDelimiter = (
     if (character === '\\') {
       text += source[index + 1] ?? '';
       index += 2;
+    } else if (character === '$' && source[index + 1] === "'") {
+      index += 1;
     } else {
       if (character !== "'" && character !== '"') text += character;
       index += 1;
@@ -102,8 +104,8 @@ const readHeredocDelimiter = (
 
 /**
  * The heredoc a `<<` at `from` opens inside a command substitution, or
- * undefined for a lone `<`. An arithmetic `<<` shift followed
- * by a word reads as a heredoc opener; it is not told apart.
+ * undefined for a lone `<`. A `<<` shift outside `((...))` followed by a word
+ * reads as a heredoc opener; it is not told apart.
  */
 const readSubstitutionHeredoc = (
   source: string,
@@ -126,8 +128,9 @@ const readSubstitutionHeredoc = (
 };
 
 /**
- * Where a command substitution's heredoc newline, comment, here-string or
- * heredoc operator at `index` ends, or undefined when `index` holds none of them.
+ * Where a command substitution's heredoc newline, comment, `((...))`,
+ * here-string or heredoc operator at `index` ends, or undefined when `index`
+ * holds none of them.
  */
 const skipCommandNoise = (
   source: string,
@@ -151,6 +154,11 @@ const skipCommandNoise = (
     const lineEnd = source.indexOf('\n', index);
 
     return lineEnd === -1 ? source.length : lineEnd;
+  }
+
+  if (source.startsWith('((', index)) {
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
+    return skipParentheses(source, index);
   }
 
   if (character === '<') {
@@ -221,11 +229,11 @@ export const skipParentheses = (
 };
 
 /**
- * The head of a `${...}` whose operator takes a pattern (`#`, `%` or `/`),
- * where single quotes quote even inside double quotes.
+ * The head of a `${...}` whose operator takes a pattern (`#`, `%`, `/`, `^` or
+ * `,`), where single quotes quote even inside double quotes.
  */
 const PATTERN_OPERATOR_HEAD =
-  /^[!#]?(?:[A-Z_]\w*|\d+|[#$*?@!-])(?:\[[^\]]*\])?[#%/]/i;
+  /^[!#]?(?:[A-Z_]\w*|\d+|[#$*?@!-])(?:\[(?:[^[\]]|\[[^\]]*\])*\])?[#%/,^]/i;
 
 /**
  * Index just past the `}` that closes the `${` whose brace is at `braceIndex`;
@@ -250,6 +258,9 @@ const skipParameterExpansion = (
     else if (character === '"') index = skipDoubleQuoted(source, index + 1);
     else if (character === '`' || (character === "'" && !isApostropheLiteral)) {
       index = skipQuoted(source, index + 1, character);
+    } else if (character === '$' && source[index + 1] === "'") {
+      // bash reads `$'...'` here even inside double quotes
+      index = skipQuoted(source, index + 2, "$'");
     } else if (character === '$') {
       // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
       index = skipExpansion(source, index, isApostropheLiteral);
@@ -260,8 +271,8 @@ const skipParameterExpansion = (
 };
 
 /**
- * Index just past the expansion or dollar-quoted string that the `$` at
- * `dollarIndex` opens; just past the `$` when it opens neither. `isInDoubleQuotes`
+ * Index just past the `$(...)`, `${...}`, `$$` or dollar-quoted string that the
+ * `$` at `dollarIndex` opens; just past the `$` otherwise. `isInDoubleQuotes`
  * says a `'` here is literal, so `$'` opens no string.
  */
 export const skipExpansion = (

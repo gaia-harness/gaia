@@ -128,6 +128,15 @@ const scanWordPart = (
     word.isLiteral = false;
     word.isPlain = false;
 
+    // a heredoc delimiter is read as a word, so keep the quoted text
+    if (character === '$' && source[index + 1] === "'") {
+      const end = skipQuoted(source, index + 2, "$'");
+
+      word.text += source.slice(index + 2, Math.max(index + 2, end - 1));
+
+      return end;
+    }
+
     return character === '$' ?
         skipExpansion(source, index)
       : skipQuoted(source, index + 1, '`');

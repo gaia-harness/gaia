@@ -164,6 +164,24 @@ describe('shell reader through runValueSets', () => {
       'a quote inside a substitution inside a nested double-quoted default',
       `text="\${x:-"$(echo '"')"}"`,
     ],
+    [
+      'a case-conversion pattern in a double-quoted expansion',
+      `text="\${x^^'"'}"`,
+    ],
+    [
+      'a pattern after a nested subscript in a double-quoted expansion',
+      `text="\${x[i[0]]#'"'}"`,
+    ],
+    ['a double quote in a dollar-quoted default', `text="\${x:-$'"'}"`],
+    ['a dollar-quoted heredoc delimiter', `cat <<$'EOF'\nit's\nEOF`],
+    [
+      'a dollar-quoted heredoc delimiter inside a substitution',
+      `text=$(cat <<$'EOF'\nit's\nEOF\n)`,
+    ],
+    [
+      'a shift in arithmetic inside a quoted substitution inside a substitution',
+      'text=$(echo "$( (( 1 << n ))\necho)")',
+    ],
   ])('%s does not hide a later array', (_form, line) => {
     expect(
       execute({
