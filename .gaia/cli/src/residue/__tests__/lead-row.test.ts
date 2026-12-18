@@ -9,6 +9,8 @@ describe('a row lead', () => {
     ['a word', 'The "foo mark. The next (") stays.'],
     ['a word before a flag', 'Opens "foo and stops. Then "--flag" is read.'],
     ['a bracketed mark', 'It drops the mark ("). The next (") stays.'],
+    ['a mark in single quotes', `It splits on '"'. The next '"' stays.`],
+    ['a mark between slashes', 'It matches /"/. The next /"/ stays.'],
     [
       'a later inch mark',
       'The title "Save is cut. The 13" panel overflows. Then more.',
@@ -41,6 +43,18 @@ describe('a row lead', () => {
     const [row] = leadRowLines({head: '-', isFolded: false, summary, tail: ''});
 
     expect(row).toBe(`- ${summary.slice(0, summary.indexOf(' Then'))}`);
+  });
+
+  // The price of never pairing a quote with a later inch mark.
+  test('ends inside a quoted span that finishes on a digit', () => {
+    const [row] = leadRowLines({
+      head: '-',
+      isFolded: false,
+      summary: 'Prints "Done. Step 2" before it exits. Then more.',
+      tail: '',
+    });
+
+    expect(row).toBe('- Prints "Done.');
   });
 
   test('never ends inside a quoted span', () => {

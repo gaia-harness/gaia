@@ -110,6 +110,9 @@ type RouteElement = {
 // a test already settled, and one still waiting for the evaluator.
 const QUIET_ROUTES = new Set(['evaluate', 'keep', 'settled']);
 
+const testOf = ({file, fullName, signal}: RouteElement): string =>
+  JSON.stringify([file, fullName, signal]);
+
 const isRouteElement = (value: unknown): value is RouteElement => {
   if (value === null || typeof value !== 'object') return false;
 
@@ -253,7 +256,13 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
 
   if (elements === undefined) return;
 
+  const unstored = new Set<string>();
+
   if (elements.some(({route}) => route === 'evaluate')) {
+    for (const element of elements) {
+      if (element.route === 'evaluate') unstored.add(testOf(element));
+    }
+
     await evaluate(context, elements);
     elements = routeOnce(context);
 
@@ -262,7 +271,10 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
     if (elements === undefined) return;
   }
 
-  context.state.judgedTests = elements;
+  context.state.judgedTests = elements.map((element) => ({
+    ...element,
+    isNewVerdict: unstored.has(testOf(element)),
+  }));
 
   const pending = elements.filter(({route}) => !QUIET_ROUTES.has(route));
   // Still `evaluate` after the evaluator ran: it gave no verdict for these.

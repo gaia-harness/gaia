@@ -442,6 +442,28 @@ reset_verdict_state() {
   [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 5: later" ]
 }
 
+@test "judging a test again at one signal gives its row, restored with no settlement, the new reason" {
+  printf '{"finding_class":"holistic/unclassified","path":"%s","line":3,"fullName":"first","signal":"s","reason":"asserts nothing"}\n' \
+    "$WIDGET" >"$RUN_FOLDER/recorded-residuals.jsonl"
+  settle "$WIDGET" first residual s
+  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = accepted ]
+}
+
+@test "a line that does not parse hides no row: settle and defer keep one row per test and keep that line" {
+  local verb
+  for verb in 'settle --as residual' 'defer --criterion 2'; do
+    printf '{"finding_class":"holis\n{"finding_class":"holistic/unclassified","path":"%s","line":3,"fullName":"first","signal":"s","reason":"old"}\n' \
+      "$WIDGET" >"$RUN_FOLDER/recorded-residuals.jsonl"
+    # shellcheck disable=SC2086 # the verb carries its own flag
+    run bash "$STEP" $verb --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal s \
+      --first-line 3 --reason new
+    [ "$status" -eq 0 ] || { echo "row $verb: status $status" >&2; return 1; }
+    [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 2 ] || { echo "row $verb: row count" >&2; return 1; }
+    [ "$(head -n 1 "$RUN_FOLDER/recorded-residuals.jsonl")" = '{"finding_class":"holis' ] ||
+      { echo "row $verb: unreadable line changed" >&2; return 1; }
+  done
+}
+
 @test "a test recorded at another test's line takes its own row, whichever verb records it" {
   local verb
   for verb in 'settle --as residual' 'defer --criterion 2'; do

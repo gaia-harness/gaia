@@ -33,6 +33,8 @@ const recordedRowSchema = z.object({
   source: z.literal('worthiness'),
 });
 
+type JudgedTest = NonNullable<AuditState['judgedTests']>[number];
+
 type RecordedRow = z.infer<typeof recordedRowSchema>;
 
 type TestRow = Leftover & Required<Pick<Leftover, 'test'>>;
@@ -162,11 +164,13 @@ export const refreshTestRows = (
 
   if (before.length === 0 && held.length === 0) return;
 
-  const keptKeys = new Set(
-    (state.judgedTests ?? [])
-      .filter(({route}) => route === 'keep')
-      .map((judged) => testKey(judged.file, judged.fullName, judged.signal))
-  );
+  const judgedKeys = (isWanted: (judged: JudgedTest) => boolean): Set<string> =>
+    new Set(
+      (state.judgedTests ?? [])
+        .filter(isWanted)
+        .map((judged) => testKey(judged.file, judged.fullName, judged.signal))
+    );
+  const keptKeys = judgedKeys(({route}) => route === 'keep');
   const standing = before.filter((line) => {
     const row = parseRow(line);
 
@@ -210,9 +214,16 @@ export const refreshTestRows = (
     );
   });
 
+  // A row keeps the class an earlier run gave it, so its debt key holds when
+  // this run routes the stored verdict differently. A new verdict replaces it.
+  const newVerdictKeys = judgedKeys(({isNewVerdict}) => !!isNewVerdict);
+  const earlierFirst = [...earlier.filter(isTestRow), ...own];
+
   state.leftovers = [
     ...state.leftovers.filter((entry) => !isWorthinessRow(entry)),
-    ...parseRows(current).map((row) => asLeftover(row, held)),
+    ...parseRows(current).map((row) =>
+      asLeftover(row, newVerdictKeys.has(rowKey(row)) ? held : earlierFirst)
+    ),
   ];
   state.earlierLeftovers = earlier.filter((entry) => !isWorthinessRow(entry));
 

@@ -19,8 +19,8 @@
 # A residual settled with `settle --as residual` names no criterion, so it
 # records a leftover (the audit driver's); every deferral the step itself makes
 # goes through `defer`, which requires one. defer records a residual whose
-# reason opens `criterion <n>: `, and gives that reason to the test's existing
-# row when that row names no criterion.
+# reason opens `criterion <n>: `. Both verbs give their reason to the test's
+# existing row when that row names no criterion.
 #
 # A recorded row belongs to the test its path and name identify; its line and
 # signal tell apart two tests in one file that share a name. A test judged again
@@ -271,18 +271,23 @@ cmd_settle() {
   fi
   [ "$kind" = residual ] || return 0
   # shellcheck disable=SC2016
-  local own_row='def own_row: .finding_class == "holistic/unclassified" and .path == $p and .line == $l and (.fullName // $n) == $n;'
-  if [ -f "$residuals" ] && jq -e -s --arg p "$file" --arg n "$name" --argjson l "$first_line" \
-    "$own_row"' any(.[]; own_row)' "$residuals" >/dev/null 2>&1; then
+  local own_row='def own_row: type == "object" and .finding_class == "holistic/unclassified" and .path == $p and .line == $l and (.fullName // $n) == $n;'
+  # Read line by line, as route and prune do: a line that does not parse hides no
+  # row and passes through unchanged.
+  if [ -f "$residuals" ] && jq -e -R -n --arg p "$file" --arg n "$name" --argjson l "$first_line" \
+    "$own_row"' any(inputs | fromjson?; own_row)' "$residuals" >/dev/null 2>&1; then
     local rewritten_file
     [ -n "$scratch_directory" ] || scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/worthiness-step-XXXXXX")" || die_input 'cannot create a scratch directory'
     rewritten_file="$scratch_directory/recorded-residuals.jsonl"
-    # At the signal the row already holds, only a deferral's criterion replaces
-    # a reason that names none.
-    jq -c --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" --arg verb "$verb" \
-      "$own_row"' if own_row | not then .
-       elif .signal == $s and ($verb == "settle" or ((.reason // "") | test("^criterion [1-5]: "))) then .
-       else .reason = $r | .file = $p | .fullName = $n | .signal = $s end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
+    # At the signal the row already holds, a reason that names a criterion stays;
+    # any other takes this verdict's.
+    jq -R -r --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" \
+      "$own_row"' . as $raw | [fromjson?] as $parsed
+       | if ($parsed | length) == 0 or ($parsed[0] | own_row | not) then $raw
+         else $parsed[0]
+           | if .signal == $s and ((.reason // "") | test("^criterion [1-5]: ")) then $raw
+             else .reason = $r | .file = $p | .fullName = $n | .signal = $s | tojson end
+         end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
     replace_file "$rewritten_file" "$residuals"
     return 0
   fi

@@ -156,8 +156,11 @@ const DRIVER_PROSE_QUOTE = new RegExp(
 const QUOTED_SPAN =
   /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 
-// The first sentence of `problem`, never broken inside a double-quoted span. A
-// quote inside a code span opens none.
+// The first sentence of `problem`, kept whole across a double-quoted span. A
+// quote inside a code span, or alone between single quotes or slashes (`'"'`,
+// `/"/`), opens none. One span does break: a quotation that holds a sentence end
+// and finishes on a digit (`"Done. Step 2"`) reads like an unpaired quote and a
+// later inch mark, and two unpaired quotes must never pair.
 const leadOf = (problem: string): string =>
   problem.slice(
     0,
@@ -166,6 +169,7 @@ const leadOf = (problem: string): string =>
       problem
         .replace(DRIVER_PROSE_QUOTE, (quoted) => '_'.repeat(quoted.length))
         .replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', '_'))
+        .replaceAll(/(?<=(['/]))"(?=\1)/g, '_')
         .replaceAll(QUOTED_SPAN, (span, quoted: string) =>
           /\p{N}$/u.test(quoted) && /[.!?]\s/.test(quoted) ?
             span

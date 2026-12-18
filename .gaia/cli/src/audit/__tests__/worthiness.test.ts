@@ -1,10 +1,22 @@
-import {describe, expect, test} from 'vitest';
+import {describe, expect, test, vi} from 'vitest';
 import type {CallResult, CallSpec} from '../model.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {runWorthiness} from '../worthiness.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
+import {
+  audit,
+  codeTest,
+  parkEarly,
+  placed,
+  RECORDED,
+  recordedLine,
+  recordedOnce,
+  route as routed,
+  world,
+  worthinessPass,
+} from './test-rows-world.js';
 
 const element = (route: string, extra: object = {}): object => ({
   artifact: null,
@@ -226,5 +238,48 @@ describe('runWorthiness', () => {
     expect(context.state.testValue).toEqual({
       failure: 'its route step exited 4',
     });
+  });
+});
+
+describe('a recorded row’s class', () => {
+  test('holds when the file is lost and a later run routes its test again', async () => {
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const state = world();
+    const {files} = state.effects;
+
+    files.set(RECORDED, `${recordedLine(codeTest(), 'criterion 2: late')}\n`);
+
+    const rows = placed(await audit(state, parkEarly));
+
+    files.delete(RECORDED);
+    state.routes = [[routed(codeTest(), 'fix', 'criterion 2: late')]];
+
+    expect(placed(await audit(state, worthinessPass))).toEqual(rows);
+  });
+
+  test('takes a new verdict on the unchanged test', async () => {
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const state = await recordedOnce();
+
+    state.effects.files.delete(RECORDED);
+    state.effects.files.set(
+      '/machinery/.gaia/audit/prompts/worthiness.md',
+      '{{VERDICT_FILE}} {{TESTS}}'
+    );
+    state.routes = [
+      [routed(codeTest(), 'evaluate', '')],
+      [routed(codeTest(), 'delete', 'redundant')],
+    ];
+
+    const rows = await audit(state, async (session) =>
+      worthinessPass({
+        ...session,
+        call: (async () => ({isOk: true})) as unknown as typeof session.call,
+      })
+    );
+
+    expect(placed(rows)).toEqual([
+      'worthiness/delete a.test.ts:5 does a thing: redundant',
+    ]);
   });
 });

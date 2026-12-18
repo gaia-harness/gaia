@@ -36802,7 +36802,7 @@ var leadOf = (problem) => problem.slice(
   0,
   firstSentence(
     // The quote marks stay: one opens a sentence.
-    problem.replace(DRIVER_PROSE_QUOTE, (quoted2) => "_".repeat(quoted2.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(
+    problem.replace(DRIVER_PROSE_QUOTE, (quoted2) => "_".repeat(quoted2.length)).replaceAll(/`[^`]*`/g, (code) => code.replaceAll('"', "_")).replaceAll(/(?<=(['/]))"(?=\1)/g, "_").replaceAll(
       QUOTED_SPAN,
       (span, quoted2) => new RegExp("\\p{N}$", "u").test(quoted2) && /[.!?]\s/.test(quoted2) ? span : `"${"_".repeat(quoted2.length)}"`
     )
@@ -37155,6 +37155,7 @@ var pruneRecordedTests = (context) => {
   return { text: held, unread: unread2 };
 };
 var QUIET_ROUTES = /* @__PURE__ */ new Set(["evaluate", "keep", "settled"]);
+var testOf = ({ file: file2, fullName, signal }) => JSON.stringify([file2, fullName, signal]);
 var isRouteElement = (value) => {
   if (value === null || typeof value !== "object") return false;
   const element2 = value;
@@ -37260,12 +37261,19 @@ var settleAsLeftover = (context, element2) => {
 var judgeTests = async (context) => {
   let elements = routeOnce(context);
   if (elements === void 0) return;
+  const unstored = /* @__PURE__ */ new Set();
   if (elements.some(({ route }) => route === "evaluate")) {
+    for (const element2 of elements) {
+      if (element2.route === "evaluate") unstored.add(testOf(element2));
+    }
     await evaluate(context, elements);
     elements = routeOnce(context);
     if (elements === void 0) return;
   }
-  context.state.judgedTests = elements;
+  context.state.judgedTests = elements.map((element2) => ({
+    ...element2,
+    isNewVerdict: unstored.has(testOf(element2))
+  }));
   const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
   const unjudged2 = elements.filter(({ route }) => route === "evaluate").length;
   for (const element2 of pending) settleAsLeftover(context, element2);
@@ -38119,9 +38127,10 @@ var refreshTestRows = (context) => {
   const earlier = state.earlierLeftovers ?? [];
   const held = [...state.leftovers, ...earlier].filter(isTestRow);
   if (before.length === 0 && held.length === 0) return;
-  const keptKeys = new Set(
-    (state.judgedTests ?? []).filter(({ route }) => route === "keep").map((judged) => testKey(judged.file, judged.fullName, judged.signal))
+  const judgedKeys = (isWanted) => new Set(
+    (state.judgedTests ?? []).filter(isWanted).map((judged) => testKey(judged.file, judged.fullName, judged.signal))
   );
+  const keptKeys = judgedKeys(({ route }) => route === "keep");
   const standing = before.filter((line) => {
     const row = parseRow(line);
     return row === void 0 || !keptKeys.has(rowKey(row));
@@ -38147,9 +38156,13 @@ var refreshTestRows = (context) => {
     const row = parseRow(line);
     return row === void 0 || unread2?.includes(row.path) === false || !isJudgedAgain(state, row);
   });
+  const newVerdictKeys = judgedKeys(({ isNewVerdict }) => !!isNewVerdict);
+  const earlierFirst = [...earlier.filter(isTestRow), ...own2];
   state.leftovers = [
     ...state.leftovers.filter((entry) => !isWorthinessRow(entry)),
-    ...parseRows(current).map((row) => asLeftover(row, held))
+    ...parseRows(current).map(
+      (row) => asLeftover(row, newVerdictKeys.has(rowKey(row)) ? held : earlierFirst)
+    )
   ];
   state.earlierLeftovers = earlier.filter((entry) => !isWorthinessRow(entry));
   if (current.length < recorded.length)
