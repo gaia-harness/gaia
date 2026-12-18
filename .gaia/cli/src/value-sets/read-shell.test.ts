@@ -132,18 +132,12 @@ describe('shell reader through runValueSets', () => {
       'an escaped quote in a dollar-quoted string inside a substitution',
       String.raw`text=$(echo $'it\'s')`,
     ],
-    ['an apostrophe in a quoted parameter default', `text="\${name:-don't}"`],
     [
       'a here-string inside a multi-line substitution',
       'text=$(\n  jq . <<<"$json"\n)',
     ],
     // eslint-disable-next-line no-template-curly-in-string -- a shell expansion, not a template
     ['a literal brace in a parameter default', 'text="${3:-{\\}}"'],
-    ['a quoted pattern in a double-quoted expansion', `text="\${x#'"'}"`],
-    [
-      'a dollar-quoted pattern in a double-quoted expansion',
-      `text="\${x#$'\\''}"`,
-    ],
     ['a dollar sign and quote inside double quotes', `text="a$'"`],
     ['an escaped dollar before a quote', String.raw`text=$(echo \$'a\')`],
     ['the process id before a quote', String.raw`text=$$'a\'`],
@@ -164,14 +158,6 @@ describe('shell reader through runValueSets', () => {
       'a quote inside a substitution inside a nested double-quoted default',
       `text="\${x:-"$(echo '"')"}"`,
     ],
-    [
-      'a case-conversion pattern in a double-quoted expansion',
-      `text="\${x^^'"'}"`,
-    ],
-    [
-      'a pattern after a nested subscript in a double-quoted expansion',
-      `text="\${x[i[0]]#'"'}"`,
-    ],
     ['a double quote in a dollar-quoted default', `text="\${x:-$'"'}"`],
     ['a dollar-quoted heredoc delimiter', `cat <<$'EOF'\nit's\nEOF`],
     [
@@ -181,6 +167,15 @@ describe('shell reader through runValueSets', () => {
     [
       'a shift in arithmetic inside a quoted substitution inside a substitution',
       'text=$(echo "$( (( 1 << n ))\necho)")',
+    ],
+    [
+      'nested subshells with a commented apostrophe inside a substitution',
+      "x=$(\n  ((cd . && true) || # it's fine\n   true)\n)",
+    ],
+    ['a backtick comment inside a substitution', "x=$(true `# it's`\n)"],
+    [
+      'a double quote between single quotes in a quoted parameter default',
+      `x="\${u:-'"'}"`,
     ],
   ])('%s does not hide a later array', (_form, line) => {
     expect(

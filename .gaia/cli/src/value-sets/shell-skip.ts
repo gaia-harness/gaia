@@ -158,7 +158,12 @@ const skipCommandNoise = (
 
   if (source.startsWith('((', index)) {
     // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
-    return skipParentheses(source, index);
+    const end = skipParentheses(source, index);
+
+    // `((` may also open nested subshells: only an adjacent `))` is arithmetic
+    return end < source.length && source.startsWith('))', end - 2) ?
+        end
+      : undefined;
   }
 
   if (character === '<') {
@@ -176,8 +181,8 @@ const skipCommandNoise = (
 };
 
 /**
- * Where the escape, quoted string, dollar-quoted string, `$$` or `${...}` at
- * `index` ends, or undefined when `index` holds none of them.
+ * Where the escape, quoted or backtick string, dollar-quoted string, `$$` or
+ * `${...}` at `index` ends, or undefined when `index` holds none of them.
  */
 const skipEscapeOrQuote = (
   source: string,
@@ -187,7 +192,10 @@ const skipEscapeOrQuote = (
 
   if (character === '\\') return index + 2;
   if (character === '"') return skipDoubleQuoted(source, index + 1);
-  if (character === "'") return skipQuoted(source, index + 1, "'");
+
+  if (character === "'" || character === '`') {
+    return skipQuoted(source, index + 1, character);
+  }
 
   // `$(` is left to the parenthesis count of the caller
   return character === '$' && "$'{".includes(source[index + 1] ?? ' ') ?
@@ -229,25 +237,12 @@ export const skipParentheses = (
 };
 
 /**
- * The head of a `${...}` whose operator takes a pattern (`#`, `%`, `/`, `^` or
- * `,`), where single quotes quote even inside double quotes.
- */
-const PATTERN_OPERATOR_HEAD =
-  /^[!#]?(?:[A-Z_]\w*|\d+|[#$*?@!-])(?:\[(?:[^[\]]|\[[^\]]*\])*\])?[#%/,^]/i;
-
-/**
  * Index just past the `}` that closes the `${` whose brace is at `braceIndex`;
  * end of file when none does. A bare `{` is literal, so only a nested
  * expansion nests.
  */
-const skipParameterExpansion = (
-  source: string,
-  braceIndex: number,
-  isInDoubleQuotes: boolean
-): number => {
+const skipParameterExpansion = (source: string, braceIndex: number): number => {
   let index = braceIndex + 1;
-  const isApostropheLiteral =
-    isInDoubleQuotes && !PATTERN_OPERATOR_HEAD.test(source.slice(index));
 
   while (index < source.length) {
     const character = source[index] as string;
@@ -256,14 +251,11 @@ const skipParameterExpansion = (
 
     if (character === '\\') index += 2;
     else if (character === '"') index = skipDoubleQuoted(source, index + 1);
-    else if (character === '`' || (character === "'" && !isApostropheLiteral)) {
+    else if (character === "'" || character === '`') {
       index = skipQuoted(source, index + 1, character);
-    } else if (character === '$' && source[index + 1] === "'") {
-      // bash reads `$'...'` here even inside double quotes
-      index = skipQuoted(source, index + 2, "$'");
     } else if (character === '$') {
       // eslint-disable-next-line @typescript-eslint/no-use-before-define -- the skippers recurse into each other
-      index = skipExpansion(source, index, isApostropheLiteral);
+      index = skipExpansion(source, index);
     } else index += 1;
   }
 
@@ -272,8 +264,8 @@ const skipParameterExpansion = (
 
 /**
  * Index just past the `$(...)`, `${...}`, `$$` or dollar-quoted string that the
- * `$` at `dollarIndex` opens; just past the `$` otherwise. `isInDoubleQuotes`
- * says a `'` here is literal, so `$'` opens no string.
+ * `$` at `dollarIndex` opens; just past the `$` otherwise. Directly inside a
+ * double-quoted string (`isInDoubleQuotes`), `$'` opens no string.
  */
 export const skipExpansion = (
   source: string,
@@ -291,7 +283,7 @@ export const skipExpansion = (
   }
 
   if (next === '{') {
-    return skipParameterExpansion(source, dollarIndex + 1, isInDoubleQuotes);
+    return skipParameterExpansion(source, dollarIndex + 1);
   }
 
   if (next === '$') return dollarIndex + 2;
