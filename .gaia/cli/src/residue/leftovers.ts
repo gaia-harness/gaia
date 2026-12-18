@@ -156,11 +156,10 @@ const DRIVER_PROSE_QUOTE = new RegExp(
 const QUOTED_SPAN =
   /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 
-// The first sentence of `problem`, kept whole across a double-quoted span. A
+// The first sentence of `problem`, kept whole across a double-quoted span unless
+// the span holds a sentence end and finishes on a digit (`"Done. Step 2"`). A
 // quote inside a code span, or alone between single quotes or slashes (`'"'`,
-// `/"/`), opens none. One span does break: a quotation that holds a sentence end
-// and finishes on a digit (`"Done. Step 2"`) reads like an unpaired quote and a
-// later inch mark, and two unpaired quotes must never pair.
+// `/"/`), opens none.
 const leadOf = (problem: string): string =>
   problem.slice(
     0,

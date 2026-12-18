@@ -250,7 +250,7 @@ export type AuditState = {
   judgedTests?: readonly {
     file: string;
     fullName: string;
-    /** This run's evaluator gave the verdict, rather than the ledger. */
+    /** The ledger held no verdict for the test until this run sent it to the evaluator, which may have given none. */
     isNewVerdict?: boolean;
     route: string;
     signal: string;

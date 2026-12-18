@@ -57,7 +57,7 @@ describe('a row lead', () => {
     expect(row).toBe('- Prints "Done.');
   });
 
-  test('never ends inside a quoted span', () => {
+  test('never ends inside a quoted span that finishes on a letter', () => {
     const [row] = leadRowLines({
       head: '-',
       isFolded: false,
