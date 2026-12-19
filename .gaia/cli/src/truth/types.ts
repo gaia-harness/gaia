@@ -182,7 +182,7 @@ export const wordingContextSchema = z.object({
  */
 export type GateResult<Row> =
   | {
-      /** The claims left out of `rows` for good: nothing asks for them again. */
+      /** The claims dropped from the rows kept. Each rejected row carries its own. */
       dropped?: number;
       isOk: true;
       rejected: RejectedRow[];
@@ -195,7 +195,7 @@ export type WordingCheck = z.infer<typeof wordingCheckSchema>;
 export type WordingContext = z.infer<typeof wordingContextSchema>;
 
 type RejectedRow = {
-  /** The claims the row's answer lost, counted if the row is given up on. */
+  /** The claims the row's answer lost with it. */
   dropped?: number;
   id: string;
   problem: string;

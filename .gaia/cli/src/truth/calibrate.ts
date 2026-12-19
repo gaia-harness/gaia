@@ -209,7 +209,8 @@ export const calibrate = async (
   registerLedger(around);
 
   const stopped = await runCases(context, {
-    asked: aside === undefined ? CASES : ['main'],
+    // A move the flag did not ask for still leaves the other cases to pay for.
+    asked: flags['again-main'] === true ? ['main'] : CASES,
     capUsd,
   });
 

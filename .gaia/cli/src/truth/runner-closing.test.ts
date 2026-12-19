@@ -143,3 +143,17 @@ test.each(CASES)(
     expect(effects.spawned).toHaveLength(calls + (left.length > 0 ? 2 : 0));
   }
 );
+
+test('a repeat of the second look that keeps no row twice is closed', async () => {
+  const {context, effects} = world(() => ({rows: [{id: 'a', isBad: true}]}));
+  const repeat = {
+    ...markedRows('rejudge-late-prose-001', ['a']),
+    stage: 'rejudge-late-prose',
+  };
+
+  await runBatches(context, [repeat]);
+  await runBatches(context, [repeat]);
+
+  expect(effects.spawned).toHaveLength(2);
+  expect(answeredSoFar(context, repeat).missing).toStrictEqual(['a']);
+});

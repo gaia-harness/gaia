@@ -27974,8 +27974,8 @@ var writeJson = (effects, file2, value) => {
 var answerFile = (runFolder, batch) => path23.join(runFolder, "out", `${batch}.json`);
 var readStored = (effects, runFolder, batch) => readJson(effects, answerFile(runFolder, batch));
 var readAnswer = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.rows;
-var writeAnswer = (effects, runFolder, { batch, lost, missing = [], rows, unanswered }) => {
-  const answer = { lost, missing, rows, unanswered };
+var writeAnswer = (effects, runFolder, { batch, missing = [], rows, unanswered }) => {
+  const answer = { missing, rows, unanswered };
   writeJson(effects, answerFile(runFolder, batch), answer);
 };
 var recordEvent = (effects, runFolder, event) => {
@@ -28045,14 +28045,20 @@ var readSpend = (effects, runFolder) => {
     usdByStage: {}
   };
   const counted = /* @__PURE__ */ new Set();
+  const lost = /* @__PURE__ */ new Map();
   for (const event of readEvents(effects, runFolder)) {
-    if ("dropped" in event && "kind" in event) {
-      spend.droppedClaims += event.dropped;
-    } else if (!("reservedUsd" in event)) {
+    if (!("reservedUsd" in event)) {
       spend.totalUsd += event.costUsd;
-      if ("batch" in event) addCall(spend, counted, event);
+      if ("batch" in event) {
+        addCall(spend, counted, event);
+        for (const [row, claims] of Object.entries(event.lost ?? {})) {
+          lost.set(`${event.batch}
+${row}`, claims);
+        }
+      }
     }
   }
+  for (const claims of lost.values()) spend.droppedClaims += claims;
   return spend;
 };
 var chargeUnfinishedCalls = (effects, runFolder) => {
@@ -28083,28 +28089,22 @@ var rowsToAskAgain = (asked, result) => {
   );
   return asked.filter((row) => rejected.has(idOf(row)));
 };
-var takeRows = (result, lost) => {
-  for (const { dropped = 0, id } of result.rejected) lost.set(id, dropped);
-  return result.rows;
-};
+var dropCounts = (result) => result.isOk ? {
+  dropped: result.dropped,
+  lost: Object.fromEntries(
+    result.rejected.flatMap(
+      ({ dropped = 0, id }) => dropped > 0 ? [[id, dropped]] : []
+    )
+  )
+} : {};
 var keepAccepted = ({ effects, runFolder }, batch, {
   accepted,
-  lost,
   missing = [],
   unanswered = []
 }) => {
-  const dropped = missing.reduce(
-    (sum, row) => sum + (lost?.get(idOf(row)) ?? 0),
-    0
-  );
-  if (dropped > 0) {
-    recordEvent(effects, runFolder, { dropped, for: batch.id, kind: "dropped" });
-  }
   if (accepted.length === 0 && unanswered.length > 0) return;
-  const owedLost = unanswered.map((row) => [idOf(row), lost?.get(idOf(row)) ?? 0]).filter(([, count]) => count > 0);
   writeAnswer(effects, runFolder, {
     batch: batch.id,
-    ...owedLost.length > 0 && { lost: Object.fromEntries(owedLost) },
     missing: missing.map((row) => idOf(row)),
     // As they came: a claim's id is its place here, so a later row goes last.
     rows: accepted,
@@ -28117,7 +28117,6 @@ var answeredSoFar = ({ effects, runFolder }, { id, input: input2 }) => {
   return {
     accepted: [...stored?.rows ?? []],
     left: stored === void 0 ? input2 : input2.filter((row) => unanswered.has(idOf(row))),
-    lost: new Map(Object.entries(stored?.lost ?? {})),
     missing: stored?.missing ?? []
   };
 };
@@ -30843,6 +30842,7 @@ var runAttempt = async (context, batch, { asked, reserveUsd }) => {
   const problem = checked.isOk ? checked.rejected.map((row) => `${row.id} ${row.problem}`).join("; ") : checked.problem;
   const askedAgain = new Set(rowsToAskAgain(asked, checked));
   const answered = asked.filter((row) => !askedAgain.has(row));
+  const isTreeChanged = snapshotTree(effects, batch.root) !== before;
   recordEvent(effects, runFolder, {
     batch: batch.id,
     call,
@@ -30852,9 +30852,9 @@ var runAttempt = async (context, batch, { asked, reserveUsd }) => {
     units: checked.isOk ? batch.unitsOf(answered) : 0,
     ...outcome.isCostAssumed && { isCostAssumed: true },
     ...problem !== "" && { problem },
-    ...checked.isOk && !!checked.dropped && { dropped: checked.dropped }
+    ...!isTreeChanged && dropCounts(checked)
   });
-  if (snapshotTree(effects, batch.root) !== before) {
+  if (isTreeChanged) {
     return { detail: `${batch.root} changed during ${batch.id}`, reason: "tree" };
   }
   return outcome.isRateLimited ? {
@@ -30899,21 +30899,20 @@ var settleBatch = (context, progress, {
   emptiedAnswers,
   isEveryCallAnswered,
   isProgress,
-  left,
-  lost
+  left
 }) => {
-  const isAllEmptied = batch.stage === "extract" && accepted.length === 0 && emptiedAnswers === MOST_ATTEMPTS;
+  const isAllEmptied = (batch.stage === "extract" || batch.stage.startsWith("rejudge-late-")) && accepted.length === 0 && emptiedAnswers === MOST_ATTEMPTS;
   if (left.length === 0 || isProgress) progress.failedInARow = 0;
   else countFailure(progress, batch);
   if (left.length > 0 && !isAllEmptied && (accepted.length === 0 || !isEveryCallAnswered)) {
     progress.missing.push(batch.id);
     return;
   }
-  keepAccepted(context, batch, { accepted, lost, missing: left });
+  keepAccepted(context, batch, { accepted, missing: left });
   progress.missing.push(...left.map((row) => `${batch.id}:${idOf(row)}`));
 };
 var runBatch = async (context, progress, batch) => {
-  const { accepted, left, lost } = answeredSoFar(context, batch);
+  const { accepted, left } = answeredSoFar(context, batch);
   const keptBefore = accepted.length;
   let asked = left;
   let isEveryCallAnswered = true;
@@ -30937,10 +30936,10 @@ var runBatch = async (context, progress, batch) => {
     isEveryCallAnswered &&= isAnswered;
     if (result.isOk) {
       if (result.rows.length === 0) emptiedAnswers += 1;
-      accepted.push(...takeRows(result, lost));
+      accepted.push(...result.rows);
       asked = rowsToAskAgain(asked, result);
       if (asked.length === 0) break;
-      keepAccepted(context, batch, { accepted, lost, unanswered: asked });
+      keepAccepted(context, batch, { accepted, unanswered: asked });
     }
   }
   settleBatch(context, progress, {
@@ -30949,8 +30948,7 @@ var runBatch = async (context, progress, batch) => {
     emptiedAnswers,
     isEveryCallAnswered,
     isProgress: accepted.length > keptBefore,
-    left: asked,
-    lost
+    left: asked
   });
 };
 var runBatches = async (context, batches) => {
@@ -31785,7 +31783,8 @@ var calibrate = async (around, args) => {
   }
   registerLedger(around);
   const stopped = await runCases(context, {
-    asked: aside === void 0 ? CASES : ["main"],
+    // A move the flag did not ask for still leaves the other cases to pay for.
+    asked: flags["again-main"] === true ? ["main"] : CASES,
     capUsd
   });
   if (stopped !== void 0) return sayStop(stopped);
@@ -31855,14 +31854,18 @@ var openState = (context, {
     const closed = rows.filter(({ id }) => missing.has(id));
     return { closed, isOpen: closed.length < rows.length };
   });
-  const closedRanges = new Set(
-    answersOf(context, ["extract"]).flatMap((answer) => answer.missing)
-  );
+  const owesRanges = (stage) => {
+    const closed = new Set(
+      answersOf(context, [stage]).flatMap((answer) => answer.missing)
+    );
+    return unreadChunks(context, tree, stage).some(
+      (chunk) => !closed.has(rowKey(chunk))
+    );
+  };
   return {
     closedCount: byStep.reduce((sum, { closed }) => sum + closed.length, 0),
-    isOpen: byStep.some(({ isOpen }) => isOpen) || unreadChunks(context, tree, "extract").some(
-      (chunk) => !closedRanges.has(rowKey(chunk))
-    )
+    isOpen: byStep.some(({ isOpen }) => isOpen) || owesRanges("extract"),
+    owesWording: owesRanges("wording") || answersOf(context, ["wording-check"]).some(({ left }) => left.length > 0)
   };
 };
 
@@ -32150,9 +32153,14 @@ var unfinishedSection = (context, {
     `rewordings found and not checked, some of them set aside because a fix covers them: ${unchecked.length}`
   ]);
 };
+var progressOf = (isOpen, owesWording) => {
+  if (isOpen) return "this run is unfinished, so it may call more claims false";
+  return owesWording ? "this run is unfinished, with rewordings still to read or check" : "this run is finished";
+};
 var catchSection = ({
   closedCount,
   isOpen,
+  owesWording,
   unrepeatedCount,
   unsettledCount
 }) => list([
@@ -32161,7 +32169,7 @@ var catchSection = ({
     ...CATCH_RATE.caveat === void 0 ? [] : [CATCH_RATE.caveat]
   ].join(". "),
   [
-    isOpen ? "this run is unfinished, so it may call more claims false" : "this run is finished",
+    progressOf(isOpen, owesWording),
     `claims closed without an answer: ${closedCount}`,
     `claims held false and left unsettled: ${unsettledCount}`
   ].join("; "),

@@ -124,6 +124,36 @@ describe("a second check of today's main", () => {
     expect(next.calls.map(({root}) => root)).toContain(owed);
   });
 
+  test('that was cut off is finished by a call without the flag, which asks what the other text owes', async () => {
+    const owed = calibrationPath('2/tree');
+
+    await calibrate(
+      openWorld({
+        judge: (rows: readonly Claim[], tree: string) =>
+          (
+            tree === owed &&
+            rows.some(({claim}) => claim === 'Fact 1 is wrong.')
+          ) ?
+            new Error('boom')
+          : judge(rows),
+      })
+    );
+
+    const cutOff = world({
+      onRun: (command) =>
+        command === 'mv' ?
+          {exitCode: 1, stderr: 'cut off', stdout: ''}
+        : undefined,
+    });
+
+    await expect(calibrate(cutOff, 'calibrate --again-main')).resolves.toBe(2);
+
+    const next = openWorld();
+
+    await expect(calibrate(next, 'calibrate')).resolves.toBe(0);
+    expect(next.calls.map(({root}) => root)).toContain(owed);
+  });
+
   test('is not started over while one is unfinished, or with answers to the last one', async () => {
     await calibrate(openWorld());
 

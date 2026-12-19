@@ -10,10 +10,10 @@ import {killLiveChildren} from '../audit/supervise.js';
 import type {ChildRegistry} from '../audit/supervise.js';
 import {
   answeredSoFar,
+  dropCounts,
   idOf,
   keepAccepted,
   rowsToAskAgain,
-  takeRows,
 } from './batch-answers.js';
 import {admitCall, projectRunFinding} from './budget.js';
 import {callModel} from './call.js';
@@ -148,6 +148,8 @@ const runAttempt = async (
     : checked.problem;
   const askedAgain = new Set(rowsToAskAgain(asked, checked));
   const answered = asked.filter((row) => !askedAgain.has(row));
+  // An answer from a tree that moved is thrown away, and so are its drop counts.
+  const isTreeChanged = snapshotTree(effects, batch.root) !== before;
 
   recordEvent(effects, runFolder, {
     batch: batch.id,
@@ -158,10 +160,10 @@ const runAttempt = async (
     units: checked.isOk ? batch.unitsOf(answered) : 0,
     ...(outcome.isCostAssumed && {isCostAssumed: true}),
     ...(problem !== '' && {problem}),
-    ...(checked.isOk && !!checked.dropped && {dropped: checked.dropped}),
+    ...(!isTreeChanged && dropCounts(checked)),
   });
 
-  if (snapshotTree(effects, batch.root) !== before) {
+  if (isTreeChanged) {
     return {detail: `${batch.root} changed during ${batch.id}`, reason: 'tree'};
   }
 
@@ -234,7 +236,6 @@ const settleBatch = (
     isEveryCallAnswered,
     isProgress,
     left,
-    lost,
   }: {
     accepted: readonly unknown[];
     batch: Batch;
@@ -245,17 +246,17 @@ const settleBatch = (
     /** Some call of this run had a row accepted. */
     isProgress: boolean;
     left: readonly unknown[];
-    lost: ReadonlyMap<string, number>;
   }
 ): void => {
-  // An extraction whose every range was emptied by both answers is closed with
-  // them unread: asking again would pay for the same answer on each later run.
+  // Two answers that each kept no row close an extraction, whose ranges stay
+  // unread, and a repeat of the second look, so the first answer stands. Asking
+  // again would pay for the same answer on each later run.
   const isAllEmptied =
-    batch.stage === 'extract' &&
+    (batch.stage === 'extract' || batch.stage.startsWith('rejudge-late-')) &&
     accepted.length === 0 &&
     emptiedAnswers === MOST_ATTEMPTS;
 
-  // An all-emptied extraction counts as a failure, though it closes.
+  // An all-emptied batch counts as a failure, though it closes.
   if (left.length === 0 || isProgress) progress.failedInARow = 0;
   else countFailure(progress, batch);
 
@@ -271,7 +272,7 @@ const settleBatch = (
   }
 
   // Rows two answers left rejected are reported, not asked for again.
-  keepAccepted(context, batch, {accepted, lost, missing: left});
+  keepAccepted(context, batch, {accepted, missing: left});
   progress.missing.push(...left.map((row) => `${batch.id}:${idOf(row)}`));
 };
 
@@ -280,7 +281,7 @@ const runBatch = async (
   progress: Progress,
   batch: Batch
 ): Promise<void> => {
-  const {accepted, left, lost} = answeredSoFar(context, batch);
+  const {accepted, left} = answeredSoFar(context, batch);
   const keptBefore = accepted.length;
   let asked = left;
   let isEveryCallAnswered = true;
@@ -316,12 +317,12 @@ const runBatch = async (
 
     if (result.isOk) {
       if (result.rows.length === 0) emptiedAnswers += 1;
-      accepted.push(...takeRows(result, lost));
+      accepted.push(...result.rows);
       asked = rowsToAskAgain(asked, result);
 
       if (asked.length === 0) break;
 
-      keepAccepted(context, batch, {accepted, lost, unanswered: asked});
+      keepAccepted(context, batch, {accepted, unanswered: asked});
     }
   }
 
@@ -332,7 +333,6 @@ const runBatch = async (
     isEveryCallAnswered,
     isProgress: accepted.length > keptBefore,
     left: asked,
-    lost,
   });
 };
 

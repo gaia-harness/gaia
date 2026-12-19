@@ -28,9 +28,10 @@ export const closedAtConfirm = (context: SweepContext): ReadonlySet<unknown> =>
   );
 
 /**
- * Whether the run may still call some claim false, and how many claims it
- * closed without an answer, which no step asks for again. A claim only the
- * repeat of the second look was closed without is settled, so it is not one.
+ * Whether the run may still call some claim false, whether it has rewordings
+ * left to read or check, and how many claims it closed without an answer, which
+ * no step asks for again. A claim only the repeat of the second look was closed
+ * without is settled, so it is not one.
  */
 export const openState = (
   context: SweepContext,
@@ -39,7 +40,7 @@ export const openState = (
     judgments,
     tree,
   }: {claims: readonly SettledClaim[]; judgments: Judgments; tree: Tree}
-): {closedCount: number; isOpen: boolean} => {
+): {closedCount: number; isOpen: boolean; owesWording: boolean} => {
   const {held, unjudged, waiting} = openClaims(claims, judgments);
   const byStep = [
     {
@@ -61,16 +62,21 @@ export const openState = (
     return {closed, isOpen: closed.length < rows.length};
   });
 
-  const closedRanges = new Set(
-    answersOf(context, ['extract']).flatMap((answer) => answer.missing)
-  );
+  const owesRanges = (stage: 'extract' | 'wording'): boolean => {
+    const closed = new Set(
+      answersOf(context, [stage]).flatMap((answer) => answer.missing)
+    );
+
+    return unreadChunks(context, tree, stage).some(
+      (chunk) => !closed.has(rowKey(chunk))
+    );
+  };
 
   return {
     closedCount: byStep.reduce((sum, {closed}) => sum + closed.length, 0),
-    isOpen:
-      byStep.some(({isOpen}) => isOpen) ||
-      unreadChunks(context, tree, 'extract').some(
-        (chunk) => !closedRanges.has(rowKey(chunk))
-      ),
+    isOpen: byStep.some(({isOpen}) => isOpen) || owesRanges('extract'),
+    owesWording:
+      owesRanges('wording') ||
+      answersOf(context, ['wording-check']).some(({left}) => left.length > 0),
   };
 };

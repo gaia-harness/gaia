@@ -126,14 +126,24 @@ const unfinishedSection = (
   ]);
 };
 
+const progressOf = (isOpen: boolean, owesWording: boolean): string => {
+  if (isOpen) return 'this run is unfinished, so it may call more claims false';
+
+  return owesWording ?
+      'this run is unfinished, with rewordings still to read or check'
+    : 'this run is finished';
+};
+
 const catchSection = ({
   closedCount,
   isOpen,
+  owesWording,
   unrepeatedCount,
   unsettledCount,
 }: {
   closedCount: number;
   isOpen: boolean;
+  owesWording: boolean;
   unrepeatedCount: number;
   unsettledCount: number;
 }): string =>
@@ -143,9 +153,7 @@ const catchSection = ({
       ...(CATCH_RATE.caveat === undefined ? [] : [CATCH_RATE.caveat]),
     ].join('. '),
     [
-      isOpen ?
-        'this run is unfinished, so it may call more claims false'
-      : 'this run is finished',
+      progressOf(isOpen, owesWording),
       `claims closed without an answer: ${closedCount}`,
       `claims held false and left unsettled: ${unsettledCount}`,
     ].join('; '),

@@ -11,7 +11,7 @@ export type Spend = {
   answeredStages: Set<string>;
   /** The answered batches whose cost is known. */
   batchesByStage: Record<string, number>;
-  /** The claims the gate dropped from the rows it took, and those lost with the rows given up on. */
+  /** The claims the gate dropped from the rows it took and the rows it rejected. */
   droppedClaims: number;
   /** The dearest call of each stage that reported its cost. */
   highestByStage: Record<string, number>;
@@ -29,11 +29,13 @@ type CallEvent = {
   /** Names the reservation this call's cost replaces. */
   call?: string;
   costUsd: number;
-  /** The claims the gate dropped from the rows it took. Those lost with ranges given up on are in a `DroppedEvent`. */
+  /** The claims the gate dropped from the rows it took. */
   dropped?: number;
   /** The call reported no cost, so it is charged all it had reserved. */
   isCostAssumed?: boolean;
   isOk: boolean;
+  /** The claims each rejected row lost, by its id. A later answer's count replaces it. */
+  lost?: Record<string, number>;
   /** Why an answer was not accepted. */
   problem?: string;
   stage: string;
@@ -41,9 +43,6 @@ type CallEvent = {
 };
 
 type ChargeEvent = {at: string; costUsd: number; for: string; kind: 'charge'};
-
-/** The claims lost with the rows a batch was closed without. */
-type DroppedEvent = {at: string; dropped: number; for: string; kind: 'dropped'};
 
 /** Written before a call starts, so a killed process still leaves what it may spend. */
 type ReserveEvent = {
@@ -54,7 +53,7 @@ type ReserveEvent = {
   stage: string;
 };
 
-type RunEvent = CallEvent | ChargeEvent | DroppedEvent | ReserveEvent;
+type RunEvent = CallEvent | ChargeEvent | ReserveEvent;
 
 const eventsFile = (runFolder: string): string =>
   path.join(runFolder, 'events.jsonl');
@@ -75,8 +74,6 @@ export const writeJson = (
 };
 
 type Answer = {
-  /** The claims each row still owed lost, by its id. */
-  lost?: Record<string, number>;
   /** The ids of rows given up on when the batch closed. */
   missing?: readonly unknown[];
   /** The accepted rows. */
@@ -104,13 +101,13 @@ export const readAnswer = <Row>(
 ): Row[] | undefined =>
   readStored(effects, runFolder, batch)?.rows as Row[] | undefined;
 
-/** Keeps a batch's accepted rows, which it still owes and the claims those lost, and which it closed without. */
+/** Keeps a batch's accepted rows, which it still owes, and which it closed without. */
 export const writeAnswer = (
   effects: Effects,
   runFolder: string,
-  {batch, lost, missing = [], rows, unanswered}: Answer & {batch: string}
+  {batch, missing = [], rows, unanswered}: Answer & {batch: string}
 ): void => {
-  const answer: Answer = {lost, missing, rows, unanswered};
+  const answer: Answer = {missing, rows, unanswered};
 
   writeJson(effects, answerFile(runFolder, batch), answer);
 };
@@ -119,10 +116,7 @@ export const recordEvent = (
   effects: Effects,
   runFolder: string,
   event:
-    | Omit<CallEvent, 'at'>
-    | Omit<ChargeEvent, 'at'>
-    | Omit<DroppedEvent, 'at'>
-    | Omit<ReserveEvent, 'at'>
+    Omit<CallEvent, 'at'> | Omit<ChargeEvent, 'at'> | Omit<ReserveEvent, 'at'>
 ): void => {
   effects.mkdir(runFolder);
 
@@ -222,17 +216,25 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
     usdByStage: {},
   };
   const counted = new Set<string>();
+  // Keyed by batch and row, so a row emptied twice counts its claims once.
+  const lost = new Map<string, number>();
 
   for (const event of readEvents(effects, runFolder)) {
-    if ('dropped' in event && 'kind' in event) {
-      spend.droppedClaims += event.dropped;
-      // A reservation is not spend: the call's own event carries the cost.
-    } else if (!('reservedUsd' in event)) {
+    // A reservation is not spend: the call's own event carries the cost.
+    if (!('reservedUsd' in event)) {
       spend.totalUsd += event.costUsd;
 
-      if ('batch' in event) addCall(spend, counted, event);
+      if ('batch' in event) {
+        addCall(spend, counted, event);
+
+        for (const [row, claims] of Object.entries(event.lost ?? {})) {
+          lost.set(`${event.batch}\n${row}`, claims);
+        }
+      }
     }
   }
+
+  for (const claims of lost.values()) spend.droppedClaims += claims;
 
   return spend;
 };

@@ -37,6 +37,7 @@ const reportOf = (
     'confirm-prose': 'hold',
     'judge-prose': 'false',
     'rejudge-prose': 'hold',
+    ...(stages['wording-check'] && {'wording-check': 'keep'}),
     ...(isLookingTwice && {
       'rejudge-late-code': 'hold',
       'rejudge-late-prose': 'hold',
@@ -204,6 +205,15 @@ test.each([
     );
   }
 );
+
+test('a rewording check still owed leaves the run unfinished', () => {
+  const report = reportOf({'wording-check': {unanswered: [FIRST]}});
+
+  expect(report).toContain(
+    'this run is unfinished, with rewordings still to read or check'
+  );
+  expect(report).not.toContain('this run is finished');
+});
 
 test('a claim closed at one step and open at the next is still open', () => {
   expect(
