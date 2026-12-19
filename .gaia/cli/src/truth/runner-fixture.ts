@@ -133,7 +133,7 @@ export const world = (
     limitUsd: 100,
     repoRoot: '/repo',
     runFolder: RUN,
-    stages: [{id: 'judge-prose', priorRate: 0.001, totalUnits: 1000}],
+    stages: () => [{id: 'judge-prose', priorRate: 0.001, totalUnits: 1000}],
   };
 
   return {attempts, context, effects, live};

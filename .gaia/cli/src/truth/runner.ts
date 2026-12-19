@@ -47,8 +47,11 @@ export type RunContext = {
   limitUsd: number;
   repoRoot: string;
   runFolder: string;
-  /** Every stage the projection counts, started or not. */
-  stages: readonly StagePlan[];
+  /**
+   * Every stage the projection counts, started or not. Read at each check,
+   * since a batch that closes with rows missing leaves less to pay for.
+   */
+  stages: () => readonly StagePlan[];
 };
 
 export type StagePlan = {id: string; priorRate: number; totalUnits: number};
@@ -73,7 +76,7 @@ const projectionStop = (
   // without the flag.
   const projectedUsd = projectFinding({
     spentUsd: spend.totalUsd,
-    stages: stageProgress(stages, spend),
+    stages: stageProgress(stages(), spend),
   });
 
   return projectedUsd > limitUsd ?

@@ -240,3 +240,21 @@ export const answerFile = (lines: readonly string[]): string => {
 
   return file;
 };
+
+/** How many calls some cases made. */
+export const callsOf = (cases: readonly string[]): number =>
+  cases.flatMap((name) =>
+    readFileSync(calibrationPath(`${name}/events.jsonl`), 'utf8')
+      .trim()
+      .split('\n')
+      // Each call also has a reservation line, which carries no cost.
+      .filter((line) => line.includes('"costUsd"'))
+  ).length;
+
+/** Below zero by what was spent since the plan's usage was last read. */
+export const weekCountedFrom = (name: string): number =>
+  (
+    JSON.parse(readFileSync(calibrationPath(`${name}/usage.json`), 'utf8')) as {
+      seven_day: {spentUsd: number};
+    }
+  ).seven_day.spentUsd;

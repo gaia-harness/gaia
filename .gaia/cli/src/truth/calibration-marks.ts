@@ -117,7 +117,7 @@ export const explainFindings = async (
     stage: STAGE,
   });
   const {stop} = await runBatches(
-    {...own, isPastProjection: true, limitUsd, stages: []},
+    {...own, isPastProjection: true, limitUsd, stages: () => []},
     toBatches(planned, STAGE, {
       brief: STAGE,
       gate: (asked, answer) =>

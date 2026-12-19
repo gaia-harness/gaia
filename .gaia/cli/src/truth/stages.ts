@@ -68,8 +68,7 @@ const runStages = async (
         ...context,
         isPastProjection,
         limitUsd,
-        // Only finding is projected.
-        stages: isPastProjection ? [] : findingStages(context, tree),
+        stages: () => findingStages(context, tree),
       },
       batches
     );

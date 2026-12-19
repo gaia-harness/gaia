@@ -13,6 +13,7 @@ import {
   commitToMain,
   git,
   GUIDE,
+  judge,
   rejudge,
   removeRepo,
   reword,
@@ -163,6 +164,29 @@ describe('a run that does not get to the end', () => {
     await expect(truth('run')).resolves.toBe(3);
     expect(calls).toHaveLength(extracted);
     await expect(truth('run --cap 40')).resolves.toBe(0);
+  });
+
+  test('claims a judge batch closes without stop counting before the stage ends', async () => {
+    write(
+      'wiki/concepts/List.md',
+      Array.from({length: 560}, (_item, index) => `Item ${index} has results.`)
+    );
+    commitToMain();
+
+    const {truth} = world({
+      answers: {
+        judge: (rows: readonly Claim[]) =>
+          judge(rows).map((row, index) =>
+            index === 0 ? row : {...row, citations: [], searches: []}
+          ),
+      },
+      costUsd: 0.5,
+    });
+
+    // Each full batch spends $1 and closes without 110 claims, $2.09 at the
+    // expected rate.
+    await truth('start --cap 18');
+    await expect(truth('run')).resolves.toBe(0);
   });
 
   test('text expected to hold too many claims is extracted, and goes on when it holds few', async () => {
