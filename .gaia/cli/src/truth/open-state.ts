@@ -56,9 +56,9 @@ const owesChecks = (context: SweepContext, tree: Tree): boolean => {
 
 /**
  * Whether the run may still call some claim false, whether it has rewordings
- * left to read or check, and how many claims it closed without an answer, which
- * no step asks for again. A claim only the repeat of the second look was closed
- * without is settled, so it is not one.
+ * left to read or check, and how many claims and rewordings it closed without an
+ * answer, which no step asks for again. A claim only the repeat of the second
+ * look was closed without is settled, so it is not one.
  */
 export const openState = (
   context: SweepContext,
@@ -67,7 +67,12 @@ export const openState = (
     judgments,
     tree,
   }: {claims: readonly SettledClaim[]; judgments: Judgments; tree: Tree}
-): {closedCount: number; isOpen: boolean; owesWording: boolean} => {
+): {
+  closedCount: number;
+  isOpen: boolean;
+  owesWording: boolean;
+  uncheckedCount: number;
+} => {
   const {held, unjudged, waiting} = openClaims(claims, judgments);
   const byStep = [
     {
@@ -103,5 +108,8 @@ export const openState = (
     closedCount: byStep.reduce((sum, {closed}) => sum + closed.length, 0),
     isOpen: byStep.some(({isOpen}) => isOpen) || owesRanges('extract'),
     owesWording: owesRanges('wording') || owesChecks(context, tree),
+    uncheckedCount: answersOf(context, ['wording-check']).flatMap(
+      (answer) => answer.missing
+    ).length,
   };
 };

@@ -31884,7 +31884,10 @@ var openState = (context, {
   return {
     closedCount: byStep.reduce((sum, { closed }) => sum + closed.length, 0),
     isOpen: byStep.some(({ isOpen }) => isOpen) || owesRanges("extract"),
-    owesWording: owesRanges("wording") || owesChecks(context, tree)
+    owesWording: owesRanges("wording") || owesChecks(context, tree),
+    uncheckedCount: answersOf(context, ["wording-check"]).flatMap(
+      (answer) => answer.missing
+    ).length
   };
 };
 
@@ -32172,14 +32175,22 @@ var unfinishedSection = (context, {
     `rewordings found and not checked, some of them set aside because a fix covers them: ${unchecked.length}`
   ]);
 };
-var progressOf = (isOpen, owesWording) => {
+var progressOf = ({
+  isOpen,
+  owesWording,
+  uncheckedCount
+}) => {
   if (isOpen) return "this run is unfinished, so it may call more claims false";
-  return owesWording ? "this run is unfinished, with rewordings still to read or check" : "this run is finished";
+  if (owesWording) {
+    return "this run is unfinished, with rewordings still to read or check";
+  }
+  return uncheckedCount > 0 ? "this run has nothing left to ask, but some rewordings were never checked" : "this run is finished";
 };
 var catchSection = ({
   closedCount,
   isOpen,
   owesWording,
+  uncheckedCount,
   unrepeatedCount,
   unsettledCount
 }) => list([
@@ -32188,11 +32199,12 @@ var catchSection = ({
     ...CATCH_RATE.caveat === void 0 ? [] : [CATCH_RATE.caveat]
   ].join(". "),
   [
-    progressOf(isOpen, owesWording),
+    progressOf({ isOpen, owesWording, uncheckedCount }),
     `claims closed without an answer: ${closedCount}`,
     `claims held false and left unsettled: ${unsettledCount}`
   ].join("; "),
   `claims whose repeat of the second look was closed without an answer, so the first answer stands: ${unrepeatedCount}`,
+  `rewordings closed without a check: ${uncheckedCount}`,
   "that rate leaves out every claim no extraction found"
 ]);
 var scriptSection = (confirmed) => {

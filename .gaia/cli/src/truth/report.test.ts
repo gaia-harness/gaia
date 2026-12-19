@@ -215,6 +215,14 @@ test('a rewording check still owed leaves the run unfinished', () => {
   expect(report).not.toContain('this run is finished');
 });
 
+test('a rewording closed without a check is counted and the run is not finished', () => {
+  const report = reportOf({'wording-check': {missing: [FIRST, SECOND]}});
+
+  expect(report).toContain('rewordings closed without a check: 2\n');
+  expect(report).toContain('some rewordings were never checked');
+  expect(report).not.toContain('this run is finished');
+});
+
 test('a claim closed at one step and open at the next is still open', () => {
   expect(
     reportOf({

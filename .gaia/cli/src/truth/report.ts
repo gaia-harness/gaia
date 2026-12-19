@@ -126,11 +126,23 @@ const unfinishedSection = (
   ]);
 };
 
-const progressOf = (isOpen: boolean, owesWording: boolean): string => {
+const progressOf = ({
+  isOpen,
+  owesWording,
+  uncheckedCount,
+}: {
+  isOpen: boolean;
+  owesWording: boolean;
+  uncheckedCount: number;
+}): string => {
   if (isOpen) return 'this run is unfinished, so it may call more claims false';
 
-  return owesWording ?
-      'this run is unfinished, with rewordings still to read or check'
+  if (owesWording) {
+    return 'this run is unfinished, with rewordings still to read or check';
+  }
+
+  return uncheckedCount > 0 ?
+      'this run has nothing left to ask, but some rewordings were never checked'
     : 'this run is finished';
 };
 
@@ -138,12 +150,14 @@ const catchSection = ({
   closedCount,
   isOpen,
   owesWording,
+  uncheckedCount,
   unrepeatedCount,
   unsettledCount,
 }: {
   closedCount: number;
   isOpen: boolean;
   owesWording: boolean;
+  uncheckedCount: number;
   unrepeatedCount: number;
   unsettledCount: number;
 }): string =>
@@ -153,11 +167,12 @@ const catchSection = ({
       ...(CATCH_RATE.caveat === undefined ? [] : [CATCH_RATE.caveat]),
     ].join('. '),
     [
-      progressOf(isOpen, owesWording),
+      progressOf({isOpen, owesWording, uncheckedCount}),
       `claims closed without an answer: ${closedCount}`,
       `claims held false and left unsettled: ${unsettledCount}`,
     ].join('; '),
     `claims whose repeat of the second look was closed without an answer, so the first answer stands: ${unrepeatedCount}`,
+    `rewordings closed without a check: ${uncheckedCount}`,
     'that rate leaves out every claim no extraction found',
   ]);
 
