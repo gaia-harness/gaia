@@ -234,7 +234,8 @@ export const buildReport = (context: SweepContext): string => {
   const confirmed = claims.filter(
     (row): row is Confirmed => row.confirmation !== undefined
   );
-  // From the answers, not `confirmed`: the confirm step may drop the sentence of a bug.
+  // From the answers, not `confirmed`: the confirm step may answer `drop` for a
+  // claim and still flag a bug.
   const bugs = claims.flatMap(({claim}) => {
     const confirmation = judgments.confirmations.get(claim.id);
 
