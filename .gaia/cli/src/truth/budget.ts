@@ -110,3 +110,19 @@ export const projectFinding = ({
 
   return cents(spentUsd + left);
 };
+
+/**
+ * `projectFinding` for a run under way, counting as spent only what these stages
+ * cost: other stages and hand charges are not finding.
+ */
+export const projectRunFinding = (
+  stages: Parameters<typeof stageProgress>[0],
+  spend: Spend
+): number =>
+  projectFinding({
+    spentUsd: stages.reduce(
+      (sum, {id}) => sum + (spend.usdByStage[id] ?? 0),
+      0
+    ),
+    stages: stageProgress(stages, spend),
+  });

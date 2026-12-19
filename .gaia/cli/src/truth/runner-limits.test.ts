@@ -1,5 +1,5 @@
 import {expect, test, vi} from 'vitest';
-import {readSpend} from './run-store.js';
+import {readSpend, recordEvent} from './run-store.js';
 import {batch, ids, RUN, world} from './runner-fixture.js';
 import {runBatches} from './runner.js';
 
@@ -100,6 +100,22 @@ test('a measured projection past the limit stops the run, unless it is told to g
       ids(30).map((id) => batch(id))
     )
   ).toStrictEqual({missing: [], stop: undefined});
+});
+
+test('money settling spent leaves a resumed finding stage on budget, not on the projection', async () => {
+  const {context, effects} = world(() => ({}));
+
+  recordEvent(effects, RUN, {
+    batch: 'rejudge-prose-001',
+    costUsd: 9.5,
+    isOk: true,
+    stage: 'rejudge-prose',
+    units: 1,
+  });
+
+  const result = await runBatches({...context, limitUsd: 10}, [batch('j-0')]);
+
+  expect(result.stop?.reason).toBe('budget');
 });
 
 test('a rate limit stops the run without spending the batch attempt', async () => {

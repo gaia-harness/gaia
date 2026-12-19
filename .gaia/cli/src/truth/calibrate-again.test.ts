@@ -4,12 +4,14 @@ import {
   calibrate,
   calibrationPath,
   callsOf,
+  judge,
   lineOf,
   openWorld,
   setUpCalibration,
   weekCountedFrom,
 } from './calibrate-fixture.js';
 import {commitToMain, removeRepo, world, write} from './sweep-fixture.js';
+import type {Claim} from './types.js';
 
 // Each test runs all four cases over real repositories.
 vi.setConfig({testTimeout: 30_000});
@@ -92,6 +94,26 @@ describe("a second check of today's main", () => {
     ).resolves.toBe(2);
     expect(existsSync(calibrationPath('4-1'))).toBe(false);
     await expect(calibrate(openWorld(), 'calibrate')).resolves.toBe(0);
+  });
+
+  test('is refused while a batch of the other text still owes answers', async () => {
+    await calibrate(
+      openWorld({
+        judge: (rows: readonly Claim[], tree: string) =>
+          (
+            tree === calibrationPath('2/tree') &&
+            rows.some(({claim}) => claim === 'Fact 1 is wrong.')
+          ) ?
+            new Error('boom')
+          : judge(rows),
+      })
+    );
+
+    const opened = openWorld();
+
+    await expect(calibrate(opened, 'calibrate --again-main')).resolves.toBe(2);
+    expect(opened.calls).toHaveLength(0);
+    expect(existsSync(calibrationPath('4-1'))).toBe(false);
   });
 
   test('is not started over while one is unfinished, or with answers to the last one', async () => {

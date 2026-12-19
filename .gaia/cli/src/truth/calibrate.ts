@@ -10,6 +10,7 @@ import {
   readSample,
   removeCaseTrees,
 } from './calibration-cases.js';
+import type {CaseName} from './calibration-cases.js';
 import {
   catchRates,
   gradeCases,
@@ -82,9 +83,10 @@ const projectionLines = (stages: readonly ProjectedStage[]): string[] => {
 /** The batches that still owe rows (`left`), or were closed without some (`missing`). */
 export const batchesWith = (
   {effects, mainRoot}: Pick<SweepContext, 'effects' | 'mainRoot'>,
-  rowsOf: 'left' | 'missing'
+  rowsOf: 'left' | 'missing',
+  cases: readonly CaseName[] = CASES
 ): string[] =>
-  CASES.flatMap((name) => {
+  cases.flatMap((name) => {
     const runFolder = caseFolder(mainRoot, name);
 
     return STAGES.flatMap((stage) =>
@@ -149,6 +151,23 @@ const buildCalibrationReport = (
   return reportText('# Calibration of the truth sweep', sections);
 };
 
+/** Only today's main is asked again, so another case may owe nothing: the run after the move would pay for it. */
+const setOnlyMainAside = (context: SweepContext): string => {
+  const owing = batchesWith(
+    context,
+    'left',
+    CASES.filter((name) => name !== 'main')
+  );
+
+  if (owing.length > 0) {
+    throw new Error(
+      `other cases still owe answers (${owing.join(', ')}); call calibrate without --again-main`
+    );
+  }
+
+  return setMainAside(context);
+};
+
 const sayStop = ({detail, reason}: Stop): number => {
   say(
     `stopped (${reason}): ${detail}\nrun calibrate again to go on; --cap raises the limit`
@@ -197,7 +216,7 @@ export const calibrate = async (
   // A move an earlier call left part done is finished first, flag or not.
   const aside =
     finishSettingAside(context) ??
-    (flags['again-main'] === true ? setMainAside(context) : undefined);
+    (flags['again-main'] === true ? setOnlyMainAside(context) : undefined);
 
   if (aside !== undefined) {
     say(

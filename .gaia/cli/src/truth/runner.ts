@@ -15,7 +15,7 @@ import {
   rowsToAskAgain,
   takeRows,
 } from './batch-answers.js';
-import {admitCall, projectFinding, stageProgress} from './budget.js';
+import {admitCall, projectRunFinding} from './budget.js';
 import {callModel} from './call.js';
 import type {Model} from './call.js';
 import {holdForUsage, stopRun} from './progress.js';
@@ -74,10 +74,10 @@ const projectionStop = (
 
   // Asked before every call, so a run started again does not get past a stop
   // without the flag.
-  const projectedUsd = projectFinding({
-    spentUsd: spend.totalUsd,
-    stages: stageProgress(stages(), spend),
-  });
+  // Settling and hand charges stay out: counted here, they would stop a resumed
+  // run short of the settling its own limit still has room for. Admission counts
+  // them, and its `budget` stop goes on to settling.
+  const projectedUsd = projectRunFinding(stages(), spend);
 
   return projectedUsd > limitUsd ?
       {

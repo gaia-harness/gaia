@@ -19,7 +19,8 @@ type Stage = {
 /** A finished run whose 12 claims the judge and the confirm step called false. */
 const reportOf = (
   stages: Record<string, Stage>,
-  extract: readonly unknown[] = []
+  extract: readonly unknown[] = [],
+  {isLookingTwice = false}: {isLookingTwice?: boolean} = {}
 ): string => {
   const effects = fakeEffects({});
   const claims = IDS.map((id, index) => ({
@@ -36,6 +37,7 @@ const reportOf = (
     'confirm-prose': 'hold',
     'judge-prose': 'false',
     'rejudge-prose': 'hold',
+    ...(isLookingTwice && {'rejudge-late-prose': 'hold'}),
   };
 
   writeJson(effects, `${RUN}/run.json`, {
@@ -43,6 +45,7 @@ const reportOf = (
     commit: 'c',
     id: 'r1',
     isJudgingExtracted: true,
+    isLookingTwice,
     mode: 'changes',
     seed: 1,
   });
@@ -139,14 +142,26 @@ test('the report states the catch rate, its sample and its margin', () => {
 
 const STEPS = STAGES.filter((name) => name.endsWith('-prose'));
 
-test.each(STEPS)('a row %s still owes leaves the run unfinished', (stage) => {
-  // No later step was asked about it either.
-  const owing = STEPS.slice(STEPS.indexOf(stage)).map((name) => [
-    name,
-    {unanswered: [FIRST]},
-  ]);
+test.each(STEPS.filter((name) => name !== 'rejudge-late-prose'))(
+  'a row %s still owes leaves the run unfinished',
+  (stage) => {
+    // No later step was asked about it either.
+    const owing = STEPS.slice(STEPS.indexOf(stage)).map((name) => [
+      name,
+      {unanswered: [FIRST]},
+    ]);
 
-  expect(reportOf(Object.fromEntries(owing))).toContain(OPEN);
+    expect(reportOf(Object.fromEntries(owing))).toContain(OPEN);
+  }
+);
+
+test('a repeat of the second look still owed leaves the run unfinished', () => {
+  const stages = {
+    'rejudge-late-prose': {unanswered: [FIRST]},
+    'rejudge-prose': {answers: {[FIRST]: {verdict: 'drop'}}},
+  };
+
+  expect(reportOf(stages, [], {isLookingTwice: true})).toContain(OPEN);
 });
 
 test('a claim closed at one step and open at the next is still open', () => {

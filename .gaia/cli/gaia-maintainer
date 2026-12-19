@@ -27760,6 +27760,13 @@ var projectFinding = ({
   }, 0);
   return cents(spentUsd + left);
 };
+var projectRunFinding = (stages, spend) => projectFinding({
+  spentUsd: stages.reduce(
+    (sum, { id }) => sum + (spend.usdByStage[id] ?? 0),
+    0
+  ),
+  stages: stageProgress(stages, spend)
+});
 
 // src/truth/calibrate.ts
 import path38 from "node:path";
@@ -30800,10 +30807,7 @@ var MOST_ATTEMPTS = 2;
 var MOST_FAILED_IN_A_ROW = 3;
 var projectionStop = ({ isPastProjection, limitUsd, stages }, spend) => {
   if (isPastProjection) return void 0;
-  const projectedUsd = projectFinding({
-    spentUsd: spend.totalUsd,
-    stages: stageProgress(stages(), spend)
-  });
+  const projectedUsd = projectRunFinding(stages(), spend);
   return projectedUsd > limitUsd ? {
     detail: `finding would cost $${projectedUsd}, past the $${limitUsd} limit`,
     reason: "projection"
@@ -31686,7 +31690,7 @@ var projectionLines = (stages) => {
     "the doubtful share comes from claims known to be true, so claims that are false today come on top too"
   ];
 };
-var batchesWith = ({ effects, mainRoot }, rowsOf) => CASES.flatMap((name) => {
+var batchesWith = ({ effects, mainRoot }, rowsOf, cases = CASES) => cases.flatMap((name) => {
   const runFolder = caseFolder(mainRoot, name);
   return STAGES.flatMap(
     (stage) => readPlan(effects, runFolder, stage).filter(
@@ -31737,6 +31741,19 @@ var buildCalibrationReport = (context, checks, known) => {
   ];
   return reportText("# Calibration of the truth sweep", sections);
 };
+var setOnlyMainAside = (context) => {
+  const owing = batchesWith(
+    context,
+    "left",
+    CASES.filter((name) => name !== "main")
+  );
+  if (owing.length > 0) {
+    throw new Error(
+      `other cases still owe answers (${owing.join(", ")}); call calibrate without --again-main`
+    );
+  }
+  return setMainAside(context);
+};
 var sayStop = ({ detail, reason }) => {
   say(
     `stopped (${reason}): ${detail}
@@ -31771,7 +31788,7 @@ var calibrate = async (around, args) => {
       "the findings these answers are to are being set aside; call calibrate without --answers"
     );
   }
-  const aside = finishSettingAside(context) ?? (flags["again-main"] === true ? setMainAside(context) : void 0);
+  const aside = finishSettingAside(context) ?? (flags["again-main"] === true ? setOnlyMainAside(context) : void 0);
   if (aside !== void 0) {
     say(
       `moved the last check of today's main to ${aside}; what it cost no longer counts toward the limit`
