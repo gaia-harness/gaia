@@ -162,7 +162,7 @@ export const recordMarks = (context: SweepContext, file: string): void => {
   });
 };
 
-/** The one check a person decides, open until enough findings are marked. */
+/** The one check a person decides: open while findings wait for a mark, failed when none is left and none was decided. */
 export const markCheck = (context: SweepContext): Check => {
   const {decided, picked, unclear, waiting} = readMarking(context);
   const kept = decided.filter((mark) => mark === 'keep').length;

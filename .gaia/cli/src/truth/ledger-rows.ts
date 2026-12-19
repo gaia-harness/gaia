@@ -28,7 +28,7 @@ export type SettledRow = {
   row: LedgerRow;
 };
 
-/** Where a quote stands in its file: its first line, and its first and last character. */
+/** Where a quote, or the sentences it stands in, are in the file: the quote's first line, and the first and last character. */
 type Place = {end: number; line: number; start: number};
 
 type Rows = {old: readonly LocatedRow[]; settled: readonly SettledRow[]};
@@ -125,7 +125,8 @@ const quotePlace = (
     .toSorted((a, b) => Math.abs(a.line - line) - Math.abs(b.line - line))[0];
 };
 
-// A full stop, and what closes around it, before a space. Not after `e.g.`.
+// A `.`, `!` or `?`, and what closes around it, before a space or the line's
+// end. Not after an abbreviation such as `e.g.`.
 const SENTENCE_END = /(?<!\b(?:e\.g|i\.e|vs|cf))[.!?]["'`)\]*_]*(?=\s|$)/g;
 
 // A wrapped line goes on in lower case. Outside Markdown only comments wrap;
@@ -231,8 +232,8 @@ const nextRowsOf = (
         (held.place === undefined || place === undefined) &&
         held.row.line === row.line
     );
-  // The same words on an unchanged line have their own rows. Only the words:
-  // another line of a wrapped sentence may hold a row that changed.
+  // The same words on an unchanged line have their own rows. A changed row is
+  // also dropped when its sentence holds the quote of an unchanged row.
   const takenPlaces = [
     ...judgedPlaces,
     ...unchanged.flatMap(({quoted}) => quoted ?? []),

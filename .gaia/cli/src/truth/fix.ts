@@ -307,7 +307,7 @@ const copyNotes = (
       skipped === undefined ? place : `${place} (${skipped})`
     )
   );
-  // A line already named exactly is found again by the wrapped search.
+  // One line can hold both an exact match and the start of a wrapped one.
   const places = [
     ...new Set([
       ...toRead.flatMap((copy) => placesOf(copy, soughtIn(row))),

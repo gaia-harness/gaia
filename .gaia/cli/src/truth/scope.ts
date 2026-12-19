@@ -19,8 +19,8 @@ const AREA_OF: Readonly<Record<Stratum, Area>> = {
   skills: 'skills',
 };
 
-// The vendored playwright skill is upstream's text. A CLI fixture module holds
-// statements that are false on purpose.
+// The vendored playwright skill is upstream's text. A CLI fixture or
+// test-support module can hold statements that are false on purpose.
 const LEFT_OUT =
   /(?:^|\/)(?:__tests__|fixtures|test-fixtures|tests)\/|\.test\.ts$|^\.gaia\/cli\/src\/.*(?:[-./]fixtures?|\/test-support)\.ts$|\.(?:bats|base|canvas|json|jsonl|snap|tsv)$|^wiki\/(?:log\.md|meta\/|\.)|\/playwright-cli\//;
 
