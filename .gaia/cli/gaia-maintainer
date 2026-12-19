@@ -31081,7 +31081,7 @@ var markCheck = (context) => {
   const name = "word choice, real";
   const asides = [
     `${unclear} marked cannot tell`,
-    ...decided.length + waiting.length < FINDINGS_TO_MARK ? [`fewer than ${FINDINGS_TO_MARK} findings to mark`] : []
+    ...picked.length < FINDINGS_TO_MARK ? [`fewer than ${FINDINGS_TO_MARK} findings to mark`] : []
   ].join(", ");
   const isUsedUp = markable(context).length === picked.length;
   if (waiting.length === 0 && decided.length === 0 && isUsedUp) {
@@ -31758,6 +31758,11 @@ var answersOf = ({ effects, runFolder }, stages) => stages.flatMap(
     ({ id, rows }) => answeredSoFar({ effects, runFolder }, { id, input: rows })
   )
 );
+var closedAtConfirm = (context) => new Set(
+  answersOf(context, ["confirm-prose", "confirm-code"]).flatMap(
+    (answer) => answer.missing
+  )
+);
 var openState = (context, {
   claims,
   judgments,
@@ -32140,10 +32145,12 @@ var fixSection = (effects, runFolder) => {
     ...areaOfRow("rewordings", wordingFixes(effects, runFolder))
   ]);
 };
-var unsettledLine = ({ claim: claim2 }, { confirmations }) => {
+var unsettledLine = ({ claim: claim2 }, { confirmations }, closed) => {
   const place = `${claim2.path}:${claim2.line}: ${claim2.claim}`;
   const answer = confirmations.get(claim2.id);
-  if (answer === void 0) return `${place} (no answer)`;
+  if (answer === void 0) {
+    return `${place} (${closed.has(claim2.id) ? "closed without an answer" : "no answer yet"})`;
+  }
   return `${place} (${answer.gone ? "gone" : "unverifiable"}) ${answer.reason}`;
 };
 var buildReport = (context) => {
@@ -32173,6 +32180,7 @@ var buildReport = (context) => {
     const held = judgments.rejudgements.get(id);
     return held !== void 0 && held.verdict !== "drop";
   });
+  const closed = closedAtConfirm(context);
   const wordings = settledWordings(effects, runFolder);
   const sections = [
     ["Spend", spendSection(effects, runFolder)],
@@ -32210,7 +32218,7 @@ var buildReport = (context) => {
     [
       "Held false, then not settled by the confirm step",
       list(
-        heldFalse.filter(({ verdict }) => verdict === "unsure").map((row) => unsettledLine(row, judgments))
+        heldFalse.filter(({ verdict }) => verdict === "unsure").map((row) => unsettledLine(row, judgments, closed))
       )
     ],
     [

@@ -154,8 +154,8 @@ test('every claim held false is confirmed, dropped as needing no fix, or named a
   ).toStrictEqual([
     `- wiki/concepts/A.md:3: ${gone} (gone) it left the file`,
     `- wiki/concepts/A.md:4: ${unverifiable} (unverifiable) nothing settles it`,
-    `- wiki/concepts/A.md:5: ${missing} (no answer)`,
-    `- wiki/concepts/A.md:6: ${unanswered} (no answer)`,
+    `- wiki/concepts/A.md:5: ${missing} (closed without an answer)`,
+    `- wiki/concepts/A.md:6: ${unanswered} (no answer yet)`,
   ]);
 });
 

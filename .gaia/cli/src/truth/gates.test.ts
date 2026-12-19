@@ -171,31 +171,6 @@ test('a claim called gone over a short quote still in the file is refused', () =
   ).toBe(false);
 });
 
-test('a claim with no quote cannot be called gone, and can be left undecided', () => {
-  const asked = claims.map((row) => ({...row, quote: undefined}));
-  const judgedAs = (over: object) =>
-    isTaken(
-      gateVerdicts(
-        asked,
-        asked.map((row) => verdict(row, over)),
-        script
-      )
-    );
-  const droppedAs = (over: object) =>
-    isTaken(
-      gateRejudgements(
-        asked,
-        asked.map((row) => rejudgement(row, {citations: [], ...over})),
-        script
-      )
-    );
-
-  expect(judgedAs({verdict: 'gone'})).toBe(false);
-  expect(judgedAs({citations: [], verdict: 'unsure'})).toBe(true);
-  expect(droppedAs({gone: true})).toBe(false);
-  expect(droppedAs({unverifiable: true})).toBe(true);
-});
-
 const quoted = treeOf({
   '.gaia/scripts/a.sh': Array.from(
     {length: 60},

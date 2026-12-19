@@ -10,7 +10,7 @@ import {readFixes} from './fix-store.js';
 import {groupBy} from './group-by.js';
 import {unreadFiles} from './ledger-store.js';
 import {list, reportText, usd} from './markdown.js';
-import {openState} from './open-state.js';
+import {closedAtConfirm, openState} from './open-state.js';
 import {leftToFind} from './projection.js';
 import {claimFixes, wordingFixes} from './run-fixes.js';
 import {judgedTree, readRun, readStart} from './run-record.js';
@@ -212,12 +212,15 @@ const fixSection = (effects: Effects, runFolder: string): string => {
 
 const unsettledLine = (
   {claim}: SettledClaim,
-  {confirmations}: Judgments
+  {confirmations}: Judgments,
+  closed: ReadonlySet<unknown>
 ): string => {
   const place = `${claim.path}:${claim.line}: ${claim.claim}`;
   const answer = confirmations.get(claim.id);
 
-  if (answer === undefined) return `${place} (no answer)`;
+  if (answer === undefined) {
+    return `${place} (${closed.has(claim.id) ? 'closed without an answer' : 'no answer yet'})`;
+  }
 
   return `${place} (${answer.gone ? 'gone' : 'unverifiable'}) ${answer.reason}`;
 };
@@ -254,6 +257,7 @@ export const buildReport = (context: SweepContext): string => {
 
     return held !== undefined && held.verdict !== 'drop';
   });
+  const closed = closedAtConfirm(context);
   const wordings = settledWordings(effects, runFolder);
   const sections: [string, string][] = [
     ['Spend', spendSection(effects, runFolder)],
@@ -295,7 +299,7 @@ export const buildReport = (context: SweepContext): string => {
       list(
         heldFalse
           .filter(({verdict}) => verdict === 'unsure')
-          .map((row) => unsettledLine(row, judgments))
+          .map((row) => unsettledLine(row, judgments, closed))
       ),
     ],
     [

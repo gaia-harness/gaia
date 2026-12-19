@@ -169,7 +169,7 @@ export const markCheck = (context: SweepContext): Check => {
   const name = 'word choice, real';
   const asides = [
     `${unclear} marked cannot tell`,
-    ...(decided.length + waiting.length < FINDINGS_TO_MARK ?
+    ...(picked.length < FINDINGS_TO_MARK ?
       [`fewer than ${FINDINGS_TO_MARK} findings to mark`]
     : []),
   ].join(', ');
