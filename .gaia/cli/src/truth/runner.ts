@@ -245,8 +245,8 @@ const settleBatch = (
     lost: ReadonlyMap<string, number>;
   }
 ): void => {
-  // An extraction whose every range was emptied is closed with them unread:
-  // asking again would pay for the same answer on each later run.
+  // An extraction whose every range was emptied by both answers is closed with
+  // them unread: asking again would pay for the same answer on each later run.
   const isAllEmptied =
     batch.stage === 'extract' &&
     accepted.length === 0 &&

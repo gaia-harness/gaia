@@ -104,7 +104,7 @@ export const readAnswer = <Row>(
 ): Row[] | undefined =>
   readStored(effects, runFolder, batch)?.rows as Row[] | undefined;
 
-/** Keeps a batch's accepted rows, which it still owes, and which it closed without. */
+/** Keeps a batch's accepted rows, which it still owes and the claims those lost, and which it closed without. */
 export const writeAnswer = (
   effects: Effects,
   runFolder: string,
