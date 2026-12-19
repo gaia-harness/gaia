@@ -62,7 +62,7 @@ In the worktree of each area's branch:
 
    For an area split over several pull requests, run them in each worktree and restore the files that belong to the others before you commit.
 
-2. Make each `by-hand` fix yourself, including every copy its line lists after `copies to fix by hand:` (copies listed before that are already fixed), then record it with `truth fixed --ids <id,id>`.
+2. Make each `by-hand` fix yourself, including every copy its line lists after `copies to fix by hand:` and any file it says `holds the old text` more than once (other copies it lists are already fixed), then record it with `truth fixed --ids <id,id>`.
 3. Take the pull request through the normal audit, and count what that cost with `truth charge --usd <n> --for "<pull request>"`.
 
 ## Finish
