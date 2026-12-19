@@ -227,18 +227,18 @@ const settleBatch = (
   {
     accepted,
     batch,
+    emptiedAnswers,
     isEveryCallAnswered,
-    isGated,
     isProgress,
     left,
     lost,
   }: {
     accepted: readonly unknown[];
     batch: Batch;
+    /** Answers of this run the gate took and kept no row of. */
+    emptiedAnswers: number;
     /** No call of this run failed. */
     isEveryCallAnswered: boolean;
-    /** The gate took some answer of this run, row by row. */
-    isGated: boolean;
     /** Some call of this run had a row accepted. */
     isProgress: boolean;
     left: readonly unknown[];
@@ -250,8 +250,7 @@ const settleBatch = (
   const isAllEmptied =
     batch.stage === 'extract' &&
     accepted.length === 0 &&
-    isEveryCallAnswered &&
-    isGated;
+    emptiedAnswers === MOST_ATTEMPTS;
 
   // An all-emptied extraction counts as a failure, though it closes.
   if (left.length === 0 || isProgress) progress.failedInARow = 0;
@@ -278,12 +277,11 @@ const runBatch = async (
   progress: Progress,
   batch: Batch
 ): Promise<void> => {
-  const {accepted, left} = answeredSoFar(context, batch);
+  const {accepted, left, lost} = answeredSoFar(context, batch);
   const keptBefore = accepted.length;
   let asked = left;
   let isEveryCallAnswered = true;
-  let isGated = false;
-  const lost = new Map<string, number>();
+  let emptiedAnswers = 0;
 
   for (let number = 1; number <= MOST_ATTEMPTS; number += 1) {
     // eslint-disable-next-line no-await-in-loop -- the retry's reservation must count what the first attempt spent
@@ -314,21 +312,21 @@ const runBatch = async (
     isEveryCallAnswered &&= isAnswered;
 
     if (result.isOk) {
-      isGated = true;
+      if (result.rows.length === 0) emptiedAnswers += 1;
       accepted.push(...takeRows(result, lost));
       asked = rowsToAskAgain(asked, result);
 
       if (asked.length === 0) break;
 
-      keepAccepted(context, batch, {accepted, unanswered: asked});
+      keepAccepted(context, batch, {accepted, lost, unanswered: asked});
     }
   }
 
   settleBatch(context, progress, {
     accepted,
     batch,
+    emptiedAnswers,
     isEveryCallAnswered,
-    isGated,
     isProgress: accepted.length > keptBefore,
     left: asked,
     lost,

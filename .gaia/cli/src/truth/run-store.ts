@@ -75,6 +75,8 @@ export const writeJson = (
 };
 
 type Answer = {
+  /** The claims each row still owed lost, by its id. */
+  lost?: Record<string, number>;
   /** The ids of rows given up on when the batch closed. */
   missing?: readonly unknown[];
   /** The accepted rows. */
@@ -106,9 +108,9 @@ export const readAnswer = <Row>(
 export const writeAnswer = (
   effects: Effects,
   runFolder: string,
-  {batch, missing = [], rows, unanswered}: Answer & {batch: string}
+  {batch, lost, missing = [], rows, unanswered}: Answer & {batch: string}
 ): void => {
-  const answer: Answer = {missing, rows, unanswered};
+  const answer: Answer = {lost, missing, rows, unanswered};
 
   writeJson(effects, answerFile(runFolder, batch), answer);
 };

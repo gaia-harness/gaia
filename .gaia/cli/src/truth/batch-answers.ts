@@ -64,8 +64,14 @@ export const keepAccepted = (
   // With nothing accepted and rows still owed, there is no answer to keep.
   if (accepted.length === 0 && unanswered.length > 0) return;
 
+  // A later run may close the batch, so what each owed row lost is kept too.
+  const owedLost = unanswered
+    .map((row) => [idOf(row), lost?.get(idOf(row)) ?? 0] as const)
+    .filter(([, count]) => count > 0);
+
   writeAnswer(effects, runFolder, {
     batch: batch.id,
+    ...(owedLost.length > 0 && {lost: Object.fromEntries(owedLost)}),
     missing: missing.map((row) => idOf(row)),
     // As they came: a claim's id is its place here, so a later row goes last.
     rows: accepted,
@@ -73,13 +79,17 @@ export const keepAccepted = (
   });
 };
 
-/** What a batch has accepted, what it still owes, and the ids of the rows it was closed without. */
+/**
+ * What a batch has accepted, what it still owes and the claims those rows lost,
+ * and the ids of the rows it was closed without.
+ */
 export const answeredSoFar = (
   {effects, runFolder}: Store,
   {id, input}: AskedBatch
 ): {
   accepted: unknown[];
   left: readonly unknown[];
+  lost: Map<string, number>;
   missing: readonly unknown[];
 } => {
   const stored = readStored(effects, runFolder, id);
@@ -91,6 +101,7 @@ export const answeredSoFar = (
       stored === undefined ? input : (
         input.filter((row) => unanswered.has(idOf(row)))
       ),
+    lost: new Map(Object.entries(stored?.lost ?? {})),
     missing: stored?.missing ?? [],
   };
 };

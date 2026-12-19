@@ -18,7 +18,7 @@ export type RunRecord = {
   isJudgingExtracted: boolean;
   /**
    * What the second look clears is asked once more. Calibration cases kept
-   * from before the tool did this lack it, and are asked nothing new.
+   * from before the tool did this lack it, and are not asked the repeat.
    */
   isLookingTwice?: boolean;
   mode: 'calibration' | 'changes' | 'full';

@@ -27967,8 +27967,8 @@ var writeJson = (effects, file2, value) => {
 var answerFile = (runFolder, batch) => path23.join(runFolder, "out", `${batch}.json`);
 var readStored = (effects, runFolder, batch) => readJson(effects, answerFile(runFolder, batch));
 var readAnswer = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.rows;
-var writeAnswer = (effects, runFolder, { batch, missing = [], rows, unanswered }) => {
-  const answer = { missing, rows, unanswered };
+var writeAnswer = (effects, runFolder, { batch, lost, missing = [], rows, unanswered }) => {
+  const answer = { lost, missing, rows, unanswered };
   writeJson(effects, answerFile(runFolder, batch), answer);
 };
 var recordEvent = (effects, runFolder, event) => {
@@ -28094,8 +28094,10 @@ var keepAccepted = ({ effects, runFolder }, batch, {
     recordEvent(effects, runFolder, { dropped, for: batch.id, kind: "dropped" });
   }
   if (accepted.length === 0 && unanswered.length > 0) return;
+  const owedLost = unanswered.map((row) => [idOf(row), lost?.get(idOf(row)) ?? 0]).filter(([, count]) => count > 0);
   writeAnswer(effects, runFolder, {
     batch: batch.id,
+    ...owedLost.length > 0 && { lost: Object.fromEntries(owedLost) },
     missing: missing.map((row) => idOf(row)),
     // As they came: a claim's id is its place here, so a later row goes last.
     rows: accepted,
@@ -28108,6 +28110,7 @@ var answeredSoFar = ({ effects, runFolder }, { id, input: input2 }) => {
   return {
     accepted: [...stored?.rows ?? []],
     left: stored === void 0 ? input2 : input2.filter((row) => unanswered.has(idOf(row))),
+    lost: new Map(Object.entries(stored?.lost ?? {})),
     missing: stored?.missing ?? []
   };
 };
@@ -30890,13 +30893,13 @@ var countFailure = (progress, batch) => {
 var settleBatch = (context, progress, {
   accepted,
   batch,
+  emptiedAnswers,
   isEveryCallAnswered,
-  isGated,
   isProgress,
   left,
   lost
 }) => {
-  const isAllEmptied = batch.stage === "extract" && accepted.length === 0 && isEveryCallAnswered && isGated;
+  const isAllEmptied = batch.stage === "extract" && accepted.length === 0 && emptiedAnswers === MOST_ATTEMPTS;
   if (left.length === 0 || isProgress) progress.failedInARow = 0;
   else countFailure(progress, batch);
   if (left.length > 0 && !isAllEmptied && (accepted.length === 0 || !isEveryCallAnswered)) {
@@ -30907,12 +30910,11 @@ var settleBatch = (context, progress, {
   progress.missing.push(...left.map((row) => `${batch.id}:${idOf(row)}`));
 };
 var runBatch = async (context, progress, batch) => {
-  const { accepted, left } = answeredSoFar(context, batch);
+  const { accepted, left, lost } = answeredSoFar(context, batch);
   const keptBefore = accepted.length;
   let asked = left;
   let isEveryCallAnswered = true;
-  let isGated = false;
-  const lost = /* @__PURE__ */ new Map();
+  let emptiedAnswers = 0;
   for (let number4 = 1; number4 <= MOST_ATTEMPTS; number4 += 1) {
     const admitted = await admit(context, progress, batch);
     if (typeof admitted !== "number") {
@@ -30931,18 +30933,18 @@ var runBatch = async (context, progress, batch) => {
     const { isAnswered, result } = attempted;
     isEveryCallAnswered &&= isAnswered;
     if (result.isOk) {
-      isGated = true;
+      if (result.rows.length === 0) emptiedAnswers += 1;
       accepted.push(...takeRows(result, lost));
       asked = rowsToAskAgain(asked, result);
       if (asked.length === 0) break;
-      keepAccepted(context, batch, { accepted, unanswered: asked });
+      keepAccepted(context, batch, { accepted, lost, unanswered: asked });
     }
   }
   settleBatch(context, progress, {
     accepted,
     batch,
+    emptiedAnswers,
     isEveryCallAnswered,
-    isGated,
     isProgress: accepted.length > keptBefore,
     left: asked,
     lost
