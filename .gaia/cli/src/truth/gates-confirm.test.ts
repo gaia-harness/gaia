@@ -1,0 +1,235 @@
+import {describe, expect, test} from 'vitest';
+import {cite, claim, isTaken, treeOf} from './gates-fixture.js';
+import {gateConfirmations, gateExtraction} from './gates.js';
+import type {Claim} from './types.js';
+
+describe('the confirm gate', () => {
+  const tree = treeOf({
+    '.gaia/scripts/a.sh':
+      '# exits with code 1\nexit 2\n# shellcheck disable=SC2034\necho "exits with code 1 today"\necho "exits 1" # shellcheck disable=SC2086\necho "add an eslint-disable"\n',
+  });
+  const gate = (item: Claim, over: object) =>
+    isTaken(
+      gateConfirmations(
+        [item],
+        [
+          {
+            action: 'correct',
+            action_reason: 'a caller reads this exit code',
+            citations: cite(2),
+            id: item.id,
+            new: '# exits with code 2',
+            old: '# exits with code 1',
+            reason: '.gaia/scripts/a.sh:2 `exit 2` contradicts the header',
+            truth: 'it exits 2',
+            verdict: 'hold',
+            ...over,
+          },
+        ],
+        tree
+      )
+    );
+  const comment = claim(1);
+  const message = claim(1, {surface: 'message'});
+
+  test.each([
+    ['a needed comment is corrected', comment, {}, true],
+    [
+      'a page that names a lint tool is corrected',
+      claim(1, {surface: 'doc'}),
+      {new: '# no directive', old: '# shellcheck disable=SC2034'},
+      true,
+    ],
+    [
+      'a statement that is gone, with nothing to cite',
+      claim(1, {quote: 'exits with code 9'}),
+      {citations: [], gone: true, truth: undefined, verdict: 'drop'},
+      true,
+    ],
+    [
+      'a statement called gone whose quote still stands',
+      comment,
+      {citations: [], gone: true, truth: undefined, verdict: 'drop'},
+      false,
+    ],
+    [
+      'an unneeded comment is deleted, its names looked up',
+      comment,
+      {action: 'delete', names_checked: 'none defined', new: ''},
+      true,
+    ],
+    [
+      'a deletion without the name lookup',
+      comment,
+      {action: 'delete', new: ''},
+      false,
+    ],
+    [
+      'a cut without the name lookup',
+      comment,
+      {action: 'trim', new: '# code 2'},
+      false,
+    ],
+    ['a comment with no choice made', comment, {action: undefined}, false],
+    ['a choice with no reason', comment, {action_reason: ''}, false],
+    [
+      'a deletion that leaves text behind',
+      comment,
+      {action: 'delete', names_checked: 'none defined'},
+      false,
+    ],
+    [
+      'a printed message deleted',
+      message,
+      {action: 'delete', names_checked: 'none', new: ''},
+      false,
+    ],
+    [
+      'a comment a tool parses reworded',
+      comment,
+      {new: '# shellcheck', old: '# shellcheck disable=SC2034'},
+      false,
+    ],
+    [
+      'a message corrected along with the directive above it',
+      message,
+      {
+        new: 'echo "exits with code 2 today"',
+        old: '# shellcheck disable=SC2034\necho "exits with code 1 today"',
+      },
+      false,
+    ],
+    [
+      'a message corrected along with the directive after it',
+      message,
+      {
+        new: 'echo "exits 2"',
+        old: 'echo "exits 1" # shellcheck disable=SC2086',
+      },
+      false,
+    ],
+    [
+      'a message that names a lint tool is corrected',
+      message,
+      {new: 'echo "fix the code"', old: 'echo "add an eslint-disable"'},
+      true,
+    ],
+    ['old text the file does not hold', comment, {old: '# exits 9'}, false],
+    ['no new text', comment, {new: undefined}, false],
+    [
+      'a fix that changes nothing',
+      comment,
+      {new: '# exits with code 1'},
+      false,
+    ],
+    [
+      'a prose fix that does not say how',
+      claim(1, {surface: 'doc'}),
+      {action: undefined},
+      false,
+    ],
+    [
+      'a true sentence over wrong code, which gets no edit',
+      comment,
+      {behavior_bug: true, new: undefined, old: undefined},
+      true,
+    ],
+    [
+      'a note on whether a script could have caught it',
+      comment,
+      {script_check: 'yes', script_compares: 'the code against line 2'},
+      true,
+    ],
+    [
+      'the same note in a form nobody asked for',
+      comment,
+      {script_check: {is: 'maybe'}, script_compares: 3},
+      true,
+    ],
+    [
+      'a replacement with an em dash',
+      comment,
+      {new: '# exits \u2014 2'},
+      false,
+    ],
+    [
+      'a comment replaced by a pointer to its owner',
+      comment,
+      {action: 'point', new: '# exit codes: usage.sh'},
+      true,
+    ],
+    [
+      'true after all',
+      comment,
+      {action: undefined, new: undefined, old: undefined, verdict: 'drop'},
+      true,
+    ],
+  ])('%s', (_name, item, over, isOk) => {
+    expect(gate(item, over)).toBe(isOk);
+  });
+});
+
+const found = (over: object = {}) => [
+  {
+    claims: [
+      {
+        claim: 'the hook exits 2',
+        kind: 'exit-code',
+        line: 1,
+        quote: 'exits with code 2',
+        surface: 'doc',
+        ...over,
+      },
+    ],
+    end: 3,
+    path: 'wiki/a.md',
+    start: 1,
+  },
+];
+
+describe('the extraction gate', () => {
+  const chunk = {
+    end: 3,
+    path: 'wiki/a.md',
+    start: 1,
+    stratum: 'concepts',
+    words: 12,
+  };
+  const text = 'The hook exits with code 2.\nIt runs on every push.\nEnd.\n';
+  test.each([
+    ['a verbatim quote on its line', found(), true],
+    [
+      'a quote the file does not hold',
+      found({quote: 'exits with 3 now'}),
+      false,
+    ],
+    ['a quote too short to place', found({quote: 'The'}), false],
+    ['another range than the one asked for', [], false],
+  ])('%s', (_name, answer, isOk) => {
+    expect(
+      isTaken(gateExtraction([chunk], answer, treeOf({'wiki/a.md': text})))
+    ).toBe(isOk);
+  });
+
+  test('a claim outside its range is refused even when its quote is there', () => {
+    const asked = {...chunk, start: 2};
+    const answer = found().map((row) => ({...row, start: 2}));
+
+    expect(
+      gateExtraction([asked], answer, treeOf({'wiki/a.md': text})).isOk
+    ).toBe(false);
+  });
+
+  test('ranges answered out of order are refused', () => {
+    const other = {...chunk, path: 'wiki/b.md'};
+    const answer = [{...other, claims: []}, ...found()];
+
+    expect(
+      gateExtraction(
+        [chunk, other],
+        answer,
+        treeOf({'wiki/a.md': text, 'wiki/b.md': text})
+      ).isOk
+    ).toBe(false);
+  });
+});

@@ -1,248 +1,36 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import {PLANTED_CLAIMS, PLANTED_RULES} from './fixtures/planted.js';
 import {
-  commitToMain,
-  git,
-  removeRepo,
-  repo,
-  setUpRepo,
-  world,
-  write,
-} from './sweep-fixture.js';
-import type {Chunk, Claim, FoundWording, Wording} from './types.js';
-
-const SHARDED = 'wiki/decisions/Sharded CI Test Matrix.md';
-const SHARD_LINES = [
-  '- `shards`, a matrix whose legs are the bats shards and the `commitlint` leg.',
-  'The sandbox, concurrency meter and commitlint steps at 2.',
-];
-
-const FACTS = 'wiki/concepts/Facts.md';
-const FACT_COUNT = 60;
-const FALSE_COUNT = 10;
-
-const facts = Array.from({length: FACT_COUNT}, (_item, index) =>
-  index < FALSE_COUNT ?
-    `Fact ${index + 1} is wrong.`
-  : `Fact ${index + 1} is right.`
-);
-
-const WORDY_FILES = 24;
-
-const calibrationPath = (...parts: string[]): string =>
-  path.join(repo.root, '.notebook/research/truth-ledger/checks', ...parts);
-
-const sampleFile = (): string => path.join(repo.root, '.notebook/sample.json');
-
-const writeSample = (): void => {
-  const commit = git('rev-parse', 'HEAD');
-  const run = {
-    claims: facts.map((claim, index) => ({
-      claim,
-      expected: index < FALSE_COUNT ? 'false' : 'true',
-      kind: 'behavior',
-      line: index + 1,
-      path: FACTS,
-      stratum: 'concepts',
-    })),
-    commit,
-    extracted: ['Guide', 'Other'].map((name) => ({
-      line: 3,
-      path: `wiki/concepts/${name}.md`,
-      stratum: 'concepts',
-    })),
-  };
-
-  write('.notebook/sample.json', [JSON.stringify({runs: [run, run]})]);
-};
+  calibrate,
+  calibrationPath,
+  checkWording,
+  confirm,
+  extract,
+  isMissed,
+  isWronglyHeld,
+  judge,
+  lineOf,
+  openWorld,
+  plantedOf,
+  rejudge,
+  reportText,
+  reword,
+  sampleFile,
+  setUpCalibration,
+  SHARD_LINES,
+  SHARDED,
+} from './calibrate-fixture.js';
+import {PLANTED_RULES} from './fixtures/planted.js';
+import {commitToMain, removeRepo, repo, write} from './sweep-fixture.js';
+import type {Chunk, Claim, Wording} from './types.js';
 
 // Each test runs all four cases over real repositories.
 vi.setConfig({testTimeout: 30_000});
 
-beforeEach(() => {
-  setUpRepo();
-  write('.claude/rules/code-comments.md', ['# Code Comments']);
-  write(FACTS, facts);
-  write('wiki/concepts/Other.md', ['# Other', '', 'It exits 0.']);
-  write(SHARDED, SHARD_LINES);
-
-  for (let index = 1; index <= WORDY_FILES; index += 1) {
-    write(`wiki/flows/Flow ${index}.md`, [
-      '# Flow',
-      '',
-      `In order to start flow ${index}, you must first run <setup> & wait.`,
-      'The line after it.',
-    ]);
-  }
-
-  commitToMain();
-  writeSample();
-});
+beforeEach(setUpCalibration);
 
 afterEach(removeRepo);
-
-const plantedOf = ({claim}: Claim) =>
-  PLANTED_CLAIMS.find((row) => row.claim === claim);
-
-const isFalse = (row: Claim): boolean =>
-  row.claim.endsWith('is wrong.') ||
-  row.path === SHARDED ||
-  plantedOf(row) !== undefined;
-
-const isMissed = ({line, path: file}: Claim): boolean =>
-  file === FACTS && line <= 4;
-
-const isWronglyHeld = ({claim}: Claim): boolean =>
-  ['Fact 20 is right.', 'Fact 21 is right.'].includes(claim);
-
-const cite = ({id, line, path: file}: Claim) => ({
-  citations: [{end: line, path: file, start: line}],
-  id,
-  searches: [],
-});
-
-const judge = (rows: readonly Claim[]) =>
-  rows.map((row) => ({
-    ...cite(row),
-    evidence: `${row.id}: the cited line settles this one`,
-    truth: 'what is so',
-    verdict: isFalse(row) ? 'false' : 'true',
-  }));
-
-const rejudge = (rows: readonly Claim[]) =>
-  rows.map((row) => ({
-    ...cite(row),
-    reason: `${row.id}: the cited line settles this one`,
-    truth: 'the protected-tests leg is missing',
-    verdict: plantedOf(row)?.expected === 'untouched' ? 'drop' : 'hold',
-  }));
-
-const confirm = (rows: readonly Claim[], tree: string) =>
-  rejudge(rows).map((row, index) => {
-    const claim = rows[index]!;
-    const action = plantedOf(claim)?.expected ?? 'correct';
-    const old =
-      readFileSync(path.join(tree, claim.path), 'utf8').split('\n')[
-        claim.line - 1
-      ] ?? '';
-
-    return {
-      ...row,
-      action: action === 'untouched' ? undefined : action,
-      action_reason: 'by the test in the rule',
-      names_checked: 'none defined',
-      new: action === 'delete' ? '' : '# So.',
-      old,
-    };
-  });
-
-const extract = (rows: readonly Chunk[], tree: string) =>
-  rows.map(({end, path: file, start}) => ({
-    claims: readFileSync(path.join(tree, file), 'utf8')
-      .split('\n')
-      .flatMap((text, index) =>
-        /commitlint|[Ee]xits/.test(text) ?
-          [
-            {
-              claim: text,
-              kind: 'list',
-              line: index + 1,
-              quote: text,
-              surface: 'doc',
-            },
-          ]
-        : []
-      ),
-    end,
-    path: file,
-    start,
-  }));
-
-const wordyOf = (file: string): {kind: FoundWording['kind']; text: string}[] =>
-  file.startsWith('wiki/flows/Flow ') ?
-    [
-      {
-        kind: 'shorter',
-        text: `In order to start flow ${/\d+/.exec(file)?.[0] ?? ''}, you must first run <setup> & wait.`,
-      },
-    ]
-  : (PLANTED_RULES[file] ?? []).flatMap(({kind, text}) =>
-      kind === undefined ? [] : [{kind, text}]
-    );
-
-const reword = (rows: readonly Chunk[]): FoundWording[] =>
-  rows.flatMap(({path: file}) =>
-    wordyOf(file).map(({kind, text}) => ({
-      kind,
-      line: 3,
-      new: 'Run <setup> & wait.',
-      old: text,
-      path: file,
-      why: 'fewer words',
-    }))
-  );
-
-const checkWording = (rows: readonly Wording[]) =>
-  rows.map(({id}) => ({
-    facts: [{fact: 'setup runs first', kept_by: 'Run <setup>'}],
-    id,
-    loss: 'the order is <implied>',
-    reason: 'the same instruction',
-    verdict: 'keep',
-  }));
-
-const explain = (rows: readonly Wording[]) =>
-  rows.map(({id, path: file}) => ({
-    file_is: `A page about ${file}.`,
-    id,
-    kind_means: 'The text can be shorter.',
-    passage_for: 'It makes Claude run the setup.',
-    why_for_claude: 'It aims to be read faster.',
-  }));
-
-const ANSWERS = {
-  confirm,
-  extract,
-  judge,
-  rejudge,
-  wording: reword,
-  'wording-check': checkWording,
-  'wording-context': explain,
-};
-
-const openWorld = (
-  answers: NonNullable<Parameters<typeof world>[0]>['answers'] = {},
-  costUsd?: number
-) => world({answers: {...ANSWERS, ...answers}, ...(costUsd && {costUsd})});
-
-const calibrate = async (
-  {truth}: ReturnType<typeof world>,
-  line = `calibrate --sample ${sampleFile()}`
-): Promise<number> => truth(line);
-
-const reportText = (): string =>
-  readFileSync(calibrationPath('report.md'), 'utf8');
-
-const lineOf = (name: string): string =>
-  reportText()
-    .split('\n')
-    .find((line) => line.includes(name)) ?? '';
-
-const pageText = (): string =>
-  readFileSync(calibrationPath('page.html'), 'utf8');
-
-const idsOnPage = (): string[] =>
-  [...pageText().matchAll(/data-id="([^"]+)"/g)].map(([, id]) => id ?? '');
-
-const answerFile = (lines: readonly string[]): string => {
-  const file = path.join(repo.root, '.notebook/answers.txt');
-
-  writeFileSync(file, `${lines.join('\n')}\n`);
-
-  return file;
-};
 
 describe('a calibration where every answer is right', () => {
   test('passes each check, and hides from the judges what is expected', async () => {
@@ -502,112 +290,4 @@ test('one limit covers every case together', async () => {
 
 test('the first call needs the sample', async () => {
   await expect(calibrate(openWorld(), 'calibrate')).resolves.toBe(2);
-});
-
-describe('the page of real findings', () => {
-  test('shows 20 of them in context, with nothing unescaped and no advice', async () => {
-    await calibrate(openWorld());
-
-    expect(new Set(idsOnPage()).size).toBe(20);
-
-    const page = pageText();
-
-    expect(page).toContain('The line after it.');
-    expect(page).toContain('&lt;setup&gt; &amp; wait');
-    expect(page).not.toContain('<setup>');
-    expect(page).toContain('the order is &lt;implied&gt;');
-    expect(page).toContain('It makes Claude run the setup.');
-    expect(page).toContain('no recommendation');
-    // The box for the answers is a section too, and is not a finding.
-    expect(page).toContain("querySelectorAll('section[data-id]').length");
-  });
-
-  test('cannot tell brings another finding, and 20 decided ones settle the check', async () => {
-    const opened = openWorld();
-
-    await calibrate(opened);
-
-    const first = idsOnPage();
-    const file = answerFile(
-      first.map((id, index) => `${id} ${index < 3 ? 'cannot tell' : 'keep'}`)
-    );
-
-    await expect(
-      calibrate(opened, `calibrate --answers ${file}`)
-    ).resolves.toBe(0);
-
-    const second = idsOnPage();
-
-    expect(second).toHaveLength(3);
-    expect(first).not.toEqual(expect.arrayContaining(second.slice(0, 1)));
-    expect(lineOf('word choice, real')).toContain('OPEN');
-
-    answerFile(second.map((id) => `${id} reject`));
-    await calibrate(opened, `calibrate --answers ${file}`);
-
-    expect(lineOf('word choice, real')).toContain('PASS');
-    expect(lineOf('word choice, real')).toContain('17 of 20');
-    expect(lineOf('word choice, real')).toContain('3 marked cannot tell');
-    expect(existsSync(calibrationPath('4/tree'))).toBe(false);
-  });
-
-  test('an answer to a finding it never showed is refused', async () => {
-    const opened = openWorld();
-
-    await calibrate(opened);
-
-    for (const line of ['W999-001 keep', `${idsOnPage()[0] ?? ''} maybe`]) {
-      const file = answerFile([line]);
-
-      await expect(
-        calibrate(opened, `calibrate --answers ${file}`)
-      ).resolves.toBe(2);
-    }
-  });
-
-  test('fewer than 20 findings settle the check with what there is, and say so', async () => {
-    const opened = openWorld({
-      'wording-check': (rows: readonly Wording[]) =>
-        checkWording(rows).map((row, index) =>
-          /Flow \d\d/.test(rows[index]!.path) ?
-            {...row, verdict: 'reject'}
-          : row
-        ),
-    });
-
-    await calibrate(opened);
-
-    expect(idsOnPage()).toHaveLength(9);
-
-    const file = answerFile(
-      idsOnPage().map((id, index) => `${id} ${index < 2 ? 'reject' : 'keep'}`)
-    );
-
-    await calibrate(opened, `calibrate --answers ${file}`);
-
-    expect(lineOf('word choice, real')).toContain('FAIL');
-    expect(lineOf('word choice, real')).toContain('7 of 9');
-    expect(lineOf('word choice, real')).toContain('fewer than 20');
-  });
-});
-
-test('reads about 24,000 words of prose for wording, and no more', async () => {
-  for (let index = 1; index <= 10; index += 1) {
-    write(`wiki/flows/Long ${index}.md`, ['word '.repeat(3900)]);
-  }
-
-  commitToMain();
-
-  const opened = openWorld();
-
-  await calibrate(opened);
-
-  const words = opened.calls
-    .filter(({brief}) => brief === 'wording')
-    .flatMap(({rows}) => rows as Chunk[])
-    .filter(({path: file}) => file.startsWith('wiki/'))
-    .reduce((sum, chunk) => sum + chunk.words, 0);
-
-  expect(words).toBeGreaterThanOrEqual(24_000);
-  expect(words).toBeLessThan(28_000);
 });
