@@ -1,0 +1,278 @@
+import {expect, test} from 'vitest';
+import path from 'node:path';
+import {fakeEffects, ok} from '../audit/__tests__/fake-effects.js';
+import type {DetachedSpec} from '../audit/effects.js';
+import {readSpend} from './run-store.js';
+import {runBatches} from './runner.js';
+import type {Batch, RunContext} from './runner.js';
+
+const RUN = '/ledger/runs/r1';
+
+type Answer = {cost?: number; error?: string; hangs?: boolean; rows?: unknown};
+
+const batch = (id: string, over: Partial<Batch> = {}): Batch => ({
+  brief: 'judge',
+  gate: (_asked, answer) =>
+    Array.isArray(answer) ?
+      {isOk: true, rejected: [], rows: answer}
+    : {isOk: false, problem: 'not a list'},
+  id,
+  input: [{id}],
+  kind: 'judge',
+  model: 'sonnet',
+  root: '/tree',
+  stage: 'judge-prose',
+  units: 1,
+  ...over,
+});
+
+const ids = (count: number) =>
+  Array.from({length: count}, (_item, index) => `j-${index}`);
+
+/** A world where each call writes `answers(id, attempt)` and exits. */
+const world = (
+  answers: (id: string, attempt: number) => Answer,
+  {window = ''}: {window?: string} = {}
+) => {
+  const attempts = new Map<string, number>();
+  const live = {most: 0, now: 0};
+  const effects = fakeEffects({
+    onRun: ({args}) => (args.includes('windows') ? ok(window) : undefined),
+    onSpawn: (spec: DetachedSpec, fake) => {
+      const folder = path.dirname(spec.stdoutFile);
+      const id = path.basename(path.dirname(folder));
+      const attempt = (attempts.get(id) ?? 0) + 1;
+      const {cost = 0.1, error, hangs, rows = []} = answers(id, attempt);
+
+      attempts.set(id, attempt);
+      live.now += 1;
+      live.most = Math.max(live.most, live.now);
+
+      return {
+        exited: new Promise((resolve) => {
+          setTimeout(() => {
+            live.now -= 1;
+
+            if (hangs) {
+              fake.advance(3_600_000);
+              resolve({code: null, signal: 'SIGTERM'});
+
+              return;
+            }
+
+            fake.files.set(
+              spec.stdoutFile,
+              JSON.stringify({
+                is_error: error !== undefined,
+                result: error ?? 'done',
+                total_cost_usd: cost,
+              })
+            );
+            fake.files.set(path.join(folder, 'out.json'), JSON.stringify(rows));
+            resolve({code: error === undefined ? 0 : 1, signal: null});
+          }, 1);
+        }),
+        pid: 100,
+      };
+    },
+  });
+
+  effects.files.set('/repo/.gaia/cli/src/truth/briefs/judge.md', 'Judge.');
+
+  const context: RunContext = {
+    children: new Set(),
+    effects,
+    isPastProjection: false,
+    limitUsd: 100,
+    repoRoot: '/repo',
+    runFolder: RUN,
+    stages: [{id: 'judge-prose', priorRate: 0.1, totalUnits: 1000}],
+  };
+
+  return {attempts, context, effects, live};
+};
+
+test('three calls run at a time and each answer is kept', async () => {
+  const {context, effects, live} = world(() => ({rows: [{id: 'a'}]}));
+  const result = await runBatches(
+    context,
+    ids(7).map((id) => batch(id))
+  );
+
+  expect(result).toStrictEqual({missing: [], stop: undefined});
+  expect(live.most).toBe(3);
+  expect(effects.files.get(`${RUN}/out/j-6.json`)).toBe('[{"id":"a"}]');
+});
+
+test('a rejected answer is asked for once more, then reported missing', async () => {
+  const {attempts, context, effects} = world((id, attempt) => ({
+    rows: id === 'j-1' || (id === 'j-0' && attempt === 1) ? 'nothing' : [],
+  }));
+  const result = await runBatches(
+    context,
+    ids(3).map((id) => batch(id))
+  );
+
+  expect(attempts.get('j-0')).toBe(2);
+  expect(attempts.get('j-1')).toBe(2);
+  expect(result.missing).toStrictEqual(['j-1']);
+  expect(effects.files.has(`${RUN}/out/j-1.json`)).toBe(false);
+});
+
+const rowSchema = (answer: unknown) =>
+  answer as {id: string; isBad?: boolean}[];
+
+test('only the rows a gate rejected are asked for again', async () => {
+  const {context, effects} = world((_id, attempt) => ({
+    rows: attempt === 1 ? [{id: 'a'}, {id: 'b', isBad: true}] : [{id: 'b'}],
+  }));
+  const result = await runBatches(context, [
+    batch('j-0', {
+      gate: (_asked, answer) => ({
+        isOk: true,
+        rejected: rowSchema(answer)
+          .filter(({isBad}) => isBad)
+          .map(({id}) => ({id, problem: 'bad'})),
+        rows: rowSchema(answer).filter(({isBad}) => !isBad),
+      }),
+      input: [{id: 'a'}, {id: 'b'}],
+    }),
+  ]);
+
+  expect(effects.files.get(`${RUN}/calls/j-0/2/in.json`)).toBe('[{"id":"b"}]');
+  expect(effects.files.get(`${RUN}/out/j-0.json`)).toBe(
+    '[{"id":"a"},{"id":"b"}]'
+  );
+  expect(result.missing).toStrictEqual([]);
+});
+
+test('a finding set aside is recorded and nothing is asked again', async () => {
+  const {attempts, context, effects} = world(() => ({rows: [{line: 1}]}));
+  const result = await runBatches(context, [
+    batch('j-0', {
+      gate: (_asked, answer) => ({
+        isOk: true,
+        rejected: [{id: 'wiki/a.md:9', problem: 'is outside its range'}],
+        rows: answer as unknown[],
+      }),
+      input: [{path: 'wiki/a.md'}],
+    }),
+  ]);
+
+  expect(result).toStrictEqual({missing: [], stop: undefined});
+  expect(attempts.get('j-0')).toBe(1);
+  expect(readSpend(effects, RUN).unitsByStage).toStrictEqual({
+    'judge-prose': 1,
+  });
+  expect(effects.files.get(`${RUN}/events.jsonl`)).toContain(
+    'wiki/a.md:9 is outside its range'
+  );
+});
+
+test('the extraction is told every kind of claim', async () => {
+  const {context, effects} = world(() => ({}));
+  let prompt = '';
+  const {files, spawnDetached} = effects;
+
+  effects.spawnDetached = (spec) => {
+    prompt = spec.args[1] ?? '';
+
+    return spawnDetached(spec);
+  };
+  files.set(
+    '/repo/.gaia/cli/src/truth/briefs/extract.md',
+    'Kinds:\n\n{{KINDS}}\n'
+  );
+  await runBatches(context, [batch('e-0', {brief: 'extract'})]);
+
+  expect(prompt).toContain('- `exit-code`: what a command exits with');
+  expect(prompt).not.toContain('{{');
+});
+
+test('a call past its time is stopped and charged all it had reserved', async () => {
+  const {context, effects} = world(() => ({hangs: true}));
+  const result = await runBatches(context, [batch('j-0')]);
+
+  expect(effects.signals[0]).toStrictEqual({pid: 100, signal: 'SIGTERM'});
+  expect(result.missing).toStrictEqual(['j-0']);
+  expect(readSpend(effects, RUN).totalUsd).toBeGreaterThanOrEqual(3);
+});
+
+test('no call starts that could pass the limit, and the rest is left for a resume', async () => {
+  const {attempts, context, effects} = world(() => ({cost: 2}));
+  const result = await runBatches(
+    {...context, limitUsd: 20},
+    ids(20).map((id) => batch(id))
+  );
+
+  expect(result.stop?.reason).toBe('budget');
+  expect(readSpend(effects, RUN).totalUsd).toBeLessThanOrEqual(20);
+
+  const before = attempts.size;
+
+  await runBatches(
+    {...context, limitUsd: 30},
+    ids(20).map((id) => batch(id))
+  );
+
+  expect(attempts.size).toBeGreaterThan(before);
+  expect([...attempts.values()].every((count) => count === 1)).toBe(true);
+});
+
+test('a measured projection past the limit stops the run, unless it is told to go on', async () => {
+  const dear = world(() => ({cost: 0.5}));
+  const result = await runBatches(
+    dear.context,
+    ids(30).map((id) => batch(id))
+  );
+
+  expect(result.stop?.reason).toBe('projection');
+  expect(dear.attempts.size).toBeLessThan(15);
+
+  const allowed = world(() => ({cost: 0.5}));
+
+  expect(
+    await runBatches(
+      {...allowed.context, isPastProjection: true},
+      ids(30).map((id) => batch(id))
+    )
+  ).toStrictEqual({missing: [], stop: undefined});
+});
+
+test('a rate limit stops the run without spending the batch attempt', async () => {
+  const {context} = world((id) =>
+    id === 'j-1' ? {error: 'usage limit reached'} : {}
+  );
+  const result = await runBatches(
+    context,
+    ids(9).map((id) => batch(id))
+  );
+
+  expect(result.stop?.reason).toBe('usage');
+  expect(result.missing).toStrictEqual([]);
+});
+
+test('a weekly window at 90% stops the run before the next call', async () => {
+  const {attempts, context} = world(() => ({}), {
+    window: 'seven_day\t91\t1797900000\tlive\tWed 08:00\n',
+  });
+  const result = await runBatches(context, [batch('j-0')]);
+
+  expect(result.stop?.reason).toBe('usage');
+  expect(attempts.size).toBe(0);
+});
+
+test('a judged tree that changed stops the run', async () => {
+  const {context, effects} = world(() => ({}));
+  let reads = 0;
+
+  effects.run = (_command, args) => {
+    if (args.includes('--porcelain')) reads += 1;
+
+    return ok(args.includes('--porcelain') && reads > 1 ? ' M a.sh' : '');
+  };
+
+  const result = await runBatches(context, [batch('j-0')]);
+
+  expect(result.stop?.reason).toBe('tree');
+});

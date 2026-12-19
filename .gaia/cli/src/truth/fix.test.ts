@@ -1,0 +1,104 @@
+import {afterEach, beforeEach, expect, test} from 'vitest';
+import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {realEffects} from '../audit/effects.js';
+import {execGaiaGit} from '../util/git-env.js';
+import {newMainCheckout} from '../util/main-checkout-fixture.js';
+import {applyFixes} from './fix.js';
+import type {FixRow} from './fix.js';
+
+let root = '';
+
+const FILES = {
+  '.gaia/scripts/run.sh':
+    '#!/usr/bin/env bash\n# Runs the thing.\n# Exits 1 on a failed lookup.\nset -u\nexit 2 # leaves at once\n',
+  '.gaia/scripts/tests/run.bats': 'grep "the pinned sentence of the guide"\n',
+  'wiki/guide.md':
+    'The script exits 1 on a failed lookup, every time.\n\nthe pinned sentence of the guide\n\ntwice\n\ntwice\n',
+  'wiki/other.md': 'Note: The script exits 1 on a failed lookup, every time.\n',
+};
+
+beforeEach(() => {
+  root = newMainCheckout('truth-fix-');
+
+  for (const [file, text] of Object.entries(FILES)) {
+    mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
+    writeFileSync(path.join(root, file), text);
+  }
+
+  execGaiaGit(['add', '-A'], root);
+  execGaiaGit(['commit', '-q', '-m', 'files'], root);
+});
+
+afterEach(() => {
+  rmSync(root, {force: true, recursive: true});
+});
+
+const apply = (over: Partial<FixRow>) => {
+  const row: FixRow = {
+    action: 'correct',
+    id: 'T1',
+    new: 'The script exits 2 on a failed lookup, every time.',
+    old: 'The script exits 1 on a failed lookup, every time.',
+    path: 'wiki/guide.md',
+    pins: [],
+    surface: 'doc',
+    ...over,
+  };
+
+  return applyFixes(realEffects, root, [row])[0];
+};
+const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
+
+test('a fix replaces its text and every copy of it', () => {
+  expect(apply({})).toMatchObject({
+    copies: ['wiki/other.md'],
+    status: 'applied',
+  });
+  expect(read('wiki/guide.md')).toContain('exits 2 on a failed lookup');
+  expect(read('wiki/other.md')).toBe(
+    'Note: The script exits 2 on a failed lookup, every time.\n'
+  );
+});
+
+test('a deleted comment leaves no empty line', () => {
+  expect(
+    apply({
+      action: 'delete',
+      new: '',
+      old: '# Exits 1 on a failed lookup.',
+      path: '.gaia/scripts/run.sh',
+      surface: 'comment',
+    })?.status
+  ).toBe('applied');
+  expect(read('.gaia/scripts/run.sh')).toBe(
+    '#!/usr/bin/env bash\n# Runs the thing.\nset -u\nexit 2 # leaves at once\n'
+  );
+});
+
+test.each([
+  ['text a test asserts', {old: 'the pinned sentence of the guide'}],
+  ['text that occurs twice', {old: 'twice'}],
+  ['text that is gone', {old: 'never there'}],
+  [
+    'a comment fix that takes code with it',
+    {
+      action: 'delete',
+      new: '',
+      old: 'set -u\nexit 2 # leaves at once',
+      path: '.gaia/scripts/run.sh',
+      surface: 'comment',
+    },
+  ],
+] as const)('%s is left to be fixed by hand', (_name, over) => {
+  const before = Object.keys(FILES).map((file) => read(file));
+
+  expect(apply(over)?.status).toBe('by-hand');
+  expect(Object.keys(FILES).map((file) => read(file))).toStrictEqual(before);
+});
+
+test('a fix already made is not made again', () => {
+  apply({});
+
+  expect(apply({})?.status).toBe('already');
+});

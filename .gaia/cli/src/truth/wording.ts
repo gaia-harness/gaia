@@ -1,0 +1,125 @@
+/** The mechanical checks on proposed rewordings and on their meaning check. */
+import {
+  EM_DASH,
+  failure,
+  parseInOrder,
+  parseRows,
+  rejectRows,
+  TOOL_COMMENT,
+} from './gate-rows.js';
+import type {Tree} from './tree.js';
+import {wordingCheckSchema, wordingSchema} from './types.js';
+import type {
+  Chunk,
+  FoundWording,
+  GateResult,
+  WordingCheck,
+  WordingToCheck,
+} from './types.js';
+
+// A finding with a fault costs only itself. Past this share the reader was
+// not copying from the file, and its other findings are no better.
+const MOST_FAULTY_SHARE = 0.5;
+
+const newTextProblem = (old: string, next: string): string | undefined => {
+  if (next.includes(EM_DASH)) return 'puts an em dash in the new text';
+
+  return next === old ? 'changes nothing' : undefined;
+};
+
+const wordingProblem = (
+  asked: readonly Chunk[],
+  row: FoundWording,
+  tree: Tree
+): string | undefined => {
+  const parts = (tree.lines(row.path) ?? []).join('\n').split(row.old);
+
+  if (parts.length !== 2) {
+    return `quotes old text the file holds ${parts.length - 1} times`;
+  }
+
+  const start = (parts[0] ?? '').split('\n').length;
+  const end = start + row.old.split('\n').length - 1;
+
+  if (
+    !asked.some(
+      (chunk) =>
+        chunk.path === row.path && start >= chunk.start && end <= chunk.end
+    )
+  ) {
+    return 'is outside the ranges asked for';
+  }
+
+  return TOOL_COMMENT.test(row.old) ?
+      'edits a comment a tool parses'
+    : newTextProblem(row.old, row.new);
+};
+
+/** The findings that can be used; the others are set aside and not asked for again. */
+export const gateWordings = (
+  asked: readonly Chunk[],
+  answer: unknown,
+  tree: Tree
+): GateResult<FoundWording> => {
+  const result = parseRows(wordingSchema, answer);
+
+  if (!result.isOk) return result;
+
+  const checked = result.rows.map((row) => ({
+    problem: wordingProblem(asked, row, tree),
+    row,
+  }));
+  const rejected = checked.flatMap(({problem, row}) =>
+    problem === undefined ? [] : [{id: `${row.path}:${row.line}`, problem}]
+  );
+
+  return rejected.length > MOST_FAULTY_SHARE * checked.length ?
+      failure(
+        `${rejected.length} of ${checked.length} findings cannot be used, the first: ${rejected[0]?.problem ?? ''}`
+      )
+    : {
+        isOk: true,
+        rejected,
+        rows: checked.flatMap(({problem, row}) =>
+          problem === undefined ? [row] : []
+        ),
+      };
+};
+
+const checkProblem = (
+  asked: undefined | WordingToCheck,
+  row: WordingCheck
+): string | undefined => {
+  if (asked === undefined || row.verdict === 'reject') return undefined;
+
+  const kept = new Set(
+    row.facts.flatMap(({claim_id: claimId, kept_by: keptBy}) =>
+      keptBy.trim() === '' ? [] : [claimId]
+    )
+  );
+  const lost = asked.claims.find(({id}) => !kept.has(id));
+
+  if (lost !== undefined) return `does not show what keeps claim ${lost.id}`;
+
+  if (row.facts.some(({kept_by: keptBy}) => keptBy.trim() === '')) {
+    return 'keeps a rewording that loses a fact';
+  }
+
+  if (row.verdict === 'keep') return undefined;
+
+  return typeof row.new === 'string' ?
+      newTextProblem(asked.old, row.new)
+    : 'corrects a rewording without the corrected text';
+};
+
+/** One answer per rewording, each showing what keeps every fact the old text states. */
+export const gateWordingChecks = (
+  asked: readonly WordingToCheck[],
+  answer: unknown
+): GateResult<WordingCheck> => {
+  const byId = new Map(asked.map((row) => [row.id, row]));
+
+  return rejectRows(parseInOrder(wordingCheckSchema, asked, answer), (row) =>
+    checkProblem(byId.get(row.id), row)
+  );
+};

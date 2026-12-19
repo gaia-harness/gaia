@@ -1,0 +1,90 @@
+/**
+ * The run's dollar limits. Every call reserves what it may spend before it
+ * starts, and `claude --max-budget-usd` holds it to that, so money spent plus
+ * money reserved never passes the limit.
+ */
+
+/** The share of the cap finding may spend; the rest lands the fixes. */
+const FINDING_SHARE = 0.75;
+
+/** Batches before a stage's measured rate replaces its assumed one. */
+export const BATCHES_PER_PROJECTION = 10;
+
+// Before a kind of call has run once, nothing says what it costs. A call that
+// meets this limit fails and is retried once at the next reservation.
+const FIRST_RESERVE_USD = 3;
+
+// A batch's cost varies with how far its claims lead, so a call may spend
+// twice the dearest so far.
+const RESERVE_MULTIPLE = 2;
+
+const SMALLEST_RESERVE_USD = 0.5;
+
+export type StageProgress = {
+  batchesDone: number;
+  doneUnits: number;
+  id: string;
+  /** Dollars per unit on past runs, until this run has measured its own. */
+  priorRate: number;
+  spentUsd: number;
+  totalUnits: number;
+};
+
+type AdmitRequest = {
+  highestByKind: Readonly<Record<string, number>>;
+  kind: string;
+  limitUsd: number;
+  reservedUsd: number;
+  spentUsd: number;
+};
+
+const cents = (value: number): number => Number(value.toFixed(2));
+
+/** Where finding stops under a run's cap. */
+export const findingStop = (capUsd: number): number =>
+  cents(capUsd * FINDING_SHARE);
+
+/** Whether the next call fits under the limit, and the most it may spend. */
+export const admitCall = ({
+  highestByKind,
+  kind,
+  limitUsd,
+  reservedUsd,
+  spentUsd,
+}: AdmitRequest): {isAdmitted: boolean; reserveUsd: number} => {
+  const highest = highestByKind[kind];
+  const reserveUsd =
+    highest === undefined ? FIRST_RESERVE_USD : (
+      cents(Math.max(SMALLEST_RESERVE_USD, highest * RESERVE_MULTIPLE))
+    );
+
+  return {
+    isAdmitted: spentUsd + reservedUsd + reserveUsd <= limitUsd,
+    reserveUsd,
+  };
+};
+
+/** What finding will have cost once every stage is done. */
+export const projectFinding = ({
+  spentUsd,
+  stages,
+}: {
+  spentUsd: number;
+  stages: readonly StageProgress[];
+}): {isMeasured: boolean; totalUsd: number} => {
+  const isMeasuredStage = (stage: StageProgress): boolean =>
+    stage.batchesDone >= BATCHES_PER_PROJECTION && stage.doneUnits > 0;
+  const left = stages.reduce((sum, stage) => {
+    const rate =
+      isMeasuredStage(stage) ?
+        stage.spentUsd / stage.doneUnits
+      : stage.priorRate;
+
+    return sum + Math.max(0, stage.totalUnits - stage.doneUnits) * rate;
+  }, 0);
+
+  return {
+    isMeasured: stages.some((stage) => isMeasuredStage(stage)),
+    totalUsd: cents(spentUsd + left),
+  };
+};

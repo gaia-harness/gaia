@@ -1,0 +1,209 @@
+/**
+ * What the sweep remembers between runs: one row per judged claim, and which
+ * of those rows the next run judges again.
+ */
+import type {Effects} from '../audit/effects.js';
+import {hashLines, isSearchUnchanged, isSpanUnchanged} from './evidence.js';
+import type {StoredEvidence} from './evidence.js';
+import {sample, seededRandom} from './random.js';
+import {areaOf} from './scope.js';
+import type {Area} from './scope.js';
+import type {Tree} from './tree.js';
+import type {Claim, FixAction} from './types.js';
+
+/** The one shape of a ledger row. */
+export type LedgerRow = Omit<Claim, 'id'> &
+  StoredEvidence & {
+    area: Area;
+    /** What judging this claim cost, its share of every batch it was in. */
+    costUsd: number;
+    /** How a confirmed false was fixed; absent while it stands. */
+    fix?: FixAction;
+    judges: string[];
+    /** The claim's own line, so a moved line is told from a changed one. */
+    lineHash: string;
+    sha: string;
+    verdict: 'false' | 'true' | 'unsure';
+  };
+
+export type Recheck = {row: LedgerRow; why: RecheckReason};
+
+type JudgedClaim = Pick<
+  LedgerRow,
+  'costUsd' | 'fix' | 'judges' | 'sha' | 'verdict'
+> & {claim: Claim; evidence: StoredEvidence};
+
+type Range = {end: number; path: string; start: number};
+
+type RecheckReason =
+  'citation' | 'false' | 'line' | 'no-evidence' | 'sample' | 'search';
+
+const lineHashAt = (tree: Tree, path: string, line: number): string =>
+  hashLines([tree.lines(path)?.[line - 1] ?? '']);
+
+export const toLedgerRow = (
+  tree: Tree,
+  {claim: {id: _id, ...claim}, evidence, ...judged}: JudgedClaim
+): LedgerRow => ({
+  ...claim,
+  ...evidence,
+  ...judged,
+  area: areaOf(claim.stratum),
+  lineHash: lineHashAt(tree, claim.path, claim.line),
+});
+
+/** Where each renamed file went between two commits. */
+const renamesSince = (
+  effects: Effects,
+  {from, root, to}: {from: string; root: string; to: string}
+): Map<string, string> => {
+  const {exitCode, stdout} = effects.run('git', [
+    '-C',
+    root,
+    'diff',
+    '--no-ext-diff',
+    '--name-status',
+    '-z',
+    '-M',
+    '--diff-filter=R',
+    from,
+    to,
+  ]);
+  const fields = exitCode === 0 ? stdout.split('\0') : [];
+  const renames = new Map<string, string>();
+
+  for (let index = 0; index + 2 < fields.length; index += 3) {
+    renames.set(fields[index + 1]!, fields[index + 2]!);
+  }
+
+  return renames;
+};
+
+/** Each line's first number in the file, by the line's hash. */
+const lineNumbersByHash = (tree: Tree, path: string): Map<string, number> =>
+  new Map(
+    (tree.lines(path) ?? [])
+      .map((line, index): [string, number] => [hashLines([line]), index + 1])
+      .toReversed()
+  );
+
+const reasonFor = (
+  tree: Tree,
+  row: LedgerRow,
+  nowAt: (path: string) => string
+): RecheckReason | undefined => {
+  if (row.verdict === 'false') return 'false';
+  if (row.verdict === 'unsure') return 'no-evidence';
+  if (row.citations.length + row.searches.length === 0) return 'no-evidence';
+
+  if (
+    row.citations.some(
+      (cited) => !isSpanUnchanged(tree, cited, nowAt(cited.path))
+    )
+  ) {
+    return 'citation';
+  }
+
+  return row.searches.every((search) => isSearchUnchanged(tree, search)) ?
+      undefined
+    : 'search';
+};
+
+/** Splits the ledger into rows that stand and rows to judge again, at `tree`'s commit. */
+export const selectRecheck = ({
+  effects,
+  rows,
+  sampleSize,
+  seed,
+  sha,
+  tree,
+}: {
+  effects: Effects;
+  rows: readonly LedgerRow[];
+  sampleSize: number;
+  seed: number;
+  sha: string;
+  tree: Tree;
+}): {kept: LedgerRow[]; recheck: Recheck[]} => {
+  const renames = new Map(
+    [...new Set(rows.map((row) => row.sha))].map((from) => [
+      from,
+      renamesSince(effects, {from, root: tree.root, to: sha}),
+    ])
+  );
+  const lineNumbers = new Map<string, Map<string, number>>();
+  const skipped: LedgerRow[] = [];
+  const recheck: Recheck[] = [];
+
+  for (const old of rows) {
+    const nowAt = (path: string): string =>
+      renames.get(old.sha)?.get(path) ?? path;
+    const path = nowAt(old.path);
+    const numbers = lineNumbers.get(path) ?? lineNumbersByHash(tree, path);
+
+    lineNumbers.set(path, numbers);
+
+    const line = numbers.get(old.lineHash);
+    const row = {...old, line: line ?? old.line, path};
+    const why = line === undefined ? 'line' : reasonFor(tree, row, nowAt);
+
+    if (why === undefined) skipped.push(row);
+    else recheck.push({row, why});
+  }
+
+  const drawn = new Set(sample(skipped, sampleSize, seededRandom(seed)));
+
+  return {
+    kept: skipped.filter((row) => !drawn.has(row)),
+    recheck: [
+      ...recheck,
+      ...[...drawn].map((row) => ({row, why: 'sample' as const})),
+    ],
+  };
+};
+
+/** The line ranges added or changed between two commits, in the newer file's numbering. */
+export const changedRanges = (
+  effects: Effects,
+  {from, root, to}: {from: string; root: string; to: string}
+): Range[] => {
+  const {exitCode, stderr, stdout} = effects.run('git', [
+    '-C',
+    root,
+    '-c',
+    'core.quotepath=false',
+    'diff',
+    '--no-color',
+    '--no-ext-diff',
+    '-U0',
+    '-M',
+    from,
+    to,
+  ]);
+
+  // An empty diff here would read as "nothing to judge".
+  if (exitCode !== 0) throw new Error(`cannot diff ${from}: ${stderr.trim()}`);
+
+  const ranges: Range[] = [];
+  let path = '';
+  let isInHunk = false;
+
+  for (const line of stdout.split('\n')) {
+    const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line);
+
+    if (line.startsWith('diff --git ')) isInHunk = false;
+
+    if (hunk !== null) {
+      const start = Number(hunk[1]);
+      const length = Number(hunk[2] ?? 1);
+
+      isInHunk = true;
+      if (length > 0) ranges.push({end: start + length - 1, path, start});
+    } else if (!isInHunk && line.startsWith('+++ b/')) {
+      // Git ends a name holding a space with a tab.
+      path = line.slice('+++ b/'.length).replace(/\t$/, '');
+    }
+  }
+
+  return ranges;
+};
