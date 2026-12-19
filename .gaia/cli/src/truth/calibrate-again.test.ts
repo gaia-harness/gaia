@@ -96,12 +96,14 @@ describe("a second check of today's main", () => {
     await expect(calibrate(openWorld(), 'calibrate')).resolves.toBe(0);
   });
 
-  test('is refused while a batch of the other text still owes answers', async () => {
+  test('leaves what the other text still owes to a call without the flag', async () => {
+    const owed = calibrationPath('2/tree');
+
     await calibrate(
       openWorld({
         judge: (rows: readonly Claim[], tree: string) =>
           (
-            tree === calibrationPath('2/tree') &&
+            tree === owed &&
             rows.some(({claim}) => claim === 'Fact 1 is wrong.')
           ) ?
             new Error('boom')
@@ -109,11 +111,17 @@ describe("a second check of today's main", () => {
       })
     );
 
-    const opened = openWorld();
+    const again = openWorld();
 
-    await expect(calibrate(opened, 'calibrate --again-main')).resolves.toBe(2);
-    expect(opened.calls).toHaveLength(0);
-    expect(existsSync(calibrationPath('4-1'))).toBe(false);
+    await expect(calibrate(again, 'calibrate --again-main')).resolves.toBe(0);
+    expect([...new Set(again.calls.map(({root}) => root))]).toStrictEqual([
+      calibrationPath('4/tree'),
+    ]);
+
+    const next = openWorld();
+
+    await expect(calibrate(next, 'calibrate')).resolves.toBe(0);
+    expect(next.calls.map(({root}) => root)).toContain(owed);
   });
 
   test('is not started over while one is unfinished, or with answers to the last one', async () => {

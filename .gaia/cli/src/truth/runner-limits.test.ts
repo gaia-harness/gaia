@@ -102,7 +102,7 @@ test('a measured projection past the limit stops the run, unless it is told to g
   ).toStrictEqual({missing: [], stop: undefined});
 });
 
-test('money settling spent leaves a resumed finding stage on budget, not on the projection', async () => {
+test('money settling spent stops a resumed finding stage for `budget`, not for `projection`', async () => {
   const {context, effects} = world(() => ({}));
 
   recordEvent(effects, RUN, {

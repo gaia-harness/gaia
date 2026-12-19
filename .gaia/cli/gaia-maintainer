@@ -29211,17 +29211,16 @@ var wordingChunks = (effects, runFolder, tree) => [
 var firstRejudgements = (effects, runFolder) => answersById(effects, runFolder, ["rejudge-prose", "rejudge-code"]);
 var REPEAT_STAGES = ["rejudge-late-prose", "rejudge-late-code"];
 var repeatedRejudgements = (effects, runFolder) => answersById(effects, runFolder, REPEAT_STAGES);
+var closedRepeats = (effects, runFolder) => REPEAT_STAGES.flatMap(
+  (stage) => closedRows(effects, runFolder, stage)
+);
 var isCleared = (row) => row?.verdict === "drop" && !row.gone;
 var settledRejudgements = (effects, runFolder) => {
   const first = firstRejudgements(effects, runFolder);
   if (readRun(effects, runFolder).isLookingTwice !== true) return first;
   const repeats = repeatedRejudgements(effects, runFolder);
   const closedWithout = new Set(
-    REPEAT_STAGES.flatMap(
-      (stage) => readPlan(effects, runFolder, stage).flatMap(
-        ({ id }) => readStored(effects, runFolder, id)?.missing ?? []
-      )
-    )
+    closedRepeats(effects, runFolder).map(({ id }) => id)
   );
   return new Map(
     [...first].flatMap(([id, row]) => {
@@ -31597,7 +31596,7 @@ var limitFor = ({ effects, mainRoot }, name, capUsd) => Number(
     CASES.filter((other) => other !== name)
   )).toFixed(2)
 );
-var runCases = async (context, capUsd) => {
+var runCases = async (context, { asked, capUsd }) => {
   const { effects, mainRoot } = context;
   for (const name of CASES) {
     const own2 = prepareCase(context, name, capUsd);
@@ -31617,7 +31616,10 @@ var runCases = async (context, capUsd) => {
         to: own2.runFolder
       });
     }
-    const stop = await runSweep(own2, { isPastProjection: true });
+    const stop = asked.includes(name) ? (
+      // eslint-disable-next-line no-await-in-loop -- each case's limit counts what the one before it spent
+      await runSweep(own2, { isPastProjection: true })
+    ) : void 0;
     if (stop !== void 0) return { ...stop, detail: `${name}: ${stop.detail}` };
   }
   return void 0;
@@ -31690,7 +31692,7 @@ var projectionLines = (stages) => {
     "the doubtful share comes from claims known to be true, so claims that are false today come on top too"
   ];
 };
-var batchesWith = ({ effects, mainRoot }, rowsOf, cases = CASES) => cases.flatMap((name) => {
+var batchesWith = ({ effects, mainRoot }, rowsOf) => CASES.flatMap((name) => {
   const runFolder = caseFolder(mainRoot, name);
   return STAGES.flatMap(
     (stage) => readPlan(effects, runFolder, stage).filter(
@@ -31718,7 +31720,7 @@ var buildCalibrationReport = (context, checks, known) => {
       )
     ],
     [
-      "Batches that still owe answers, asked again by the next call",
+      "Batches that still owe answers, asked again by the next call without --again-main",
       list(batchesWith(context, "left"))
     ],
     [
@@ -31740,19 +31742,6 @@ var buildCalibrationReport = (context, checks, known) => {
     ]
   ];
   return reportText("# Calibration of the truth sweep", sections);
-};
-var setOnlyMainAside = (context) => {
-  const owing = batchesWith(
-    context,
-    "left",
-    CASES.filter((name) => name !== "main")
-  );
-  if (owing.length > 0) {
-    throw new Error(
-      `other cases still owe answers (${owing.join(", ")}); call calibrate without --again-main`
-    );
-  }
-  return setMainAside(context);
 };
 var sayStop = ({ detail, reason }) => {
   say(
@@ -31788,14 +31777,17 @@ var calibrate = async (around, args) => {
       "the findings these answers are to are being set aside; call calibrate without --answers"
     );
   }
-  const aside = finishSettingAside(context) ?? (flags["again-main"] === true ? setOnlyMainAside(context) : void 0);
+  const aside = finishSettingAside(context) ?? (flags["again-main"] === true ? setMainAside(context) : void 0);
   if (aside !== void 0) {
     say(
       `moved the last check of today's main to ${aside}; what it cost no longer counts toward the limit`
     );
   }
   registerLedger(around);
-  const stopped = await runCases(context, capUsd);
+  const stopped = await runCases(context, {
+    asked: aside === void 0 ? CASES : ["main"],
+    capUsd
+  });
   if (stopped !== void 0) return sayStop(stopped);
   if (flags.answers !== void 0) {
     recordMarks(context, path38.resolve(repoRoot, flags.answers));
@@ -32161,6 +32153,7 @@ var unfinishedSection = (context, {
 var catchSection = ({
   closedCount,
   isOpen,
+  unrepeatedCount,
   unsettledCount
 }) => list([
   [
@@ -32172,6 +32165,7 @@ var catchSection = ({
     `claims closed without an answer: ${closedCount}`,
     `claims held false and left unsettled: ${unsettledCount}`
   ].join("; "),
+  `claims whose repeat of the second look was closed without an answer, so the first answer stands: ${unrepeatedCount}`,
   "that rate leaves out every claim no extraction found"
 ]);
 var scriptSection = (confirmed) => {
@@ -32261,6 +32255,7 @@ var buildReport = (context) => {
       "How much of what is false this finds",
       catchSection({
         ...openState(context, { claims, judgments, tree }),
+        unrepeatedCount: closedRepeats(effects, runFolder).length,
         unsettledCount: unsettled.length
       })
     ],

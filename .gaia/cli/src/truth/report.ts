@@ -12,6 +12,7 @@ import {judgedTree, readRun, readStart} from './run-record.js';
 import {readSpend} from './run-store.js';
 import {areaOf, isProse} from './scope.js';
 import {
+  closedRepeats,
   foundWordings,
   openClaims,
   settledWordings,
@@ -128,10 +129,12 @@ const unfinishedSection = (
 const catchSection = ({
   closedCount,
   isOpen,
+  unrepeatedCount,
   unsettledCount,
 }: {
   closedCount: number;
   isOpen: boolean;
+  unrepeatedCount: number;
   unsettledCount: number;
 }): string =>
   list([
@@ -146,6 +149,7 @@ const catchSection = ({
       `claims closed without an answer: ${closedCount}`,
       `claims held false and left unsettled: ${unsettledCount}`,
     ].join('; '),
+    `claims whose repeat of the second look was closed without an answer, so the first answer stands: ${unrepeatedCount}`,
     'that rate leaves out every claim no extraction found',
   ]);
 
@@ -265,6 +269,7 @@ export const buildReport = (context: SweepContext): string => {
       'How much of what is false this finds',
       catchSection({
         ...openState(context, {claims, judgments, tree}),
+        unrepeatedCount: closedRepeats(effects, runFolder).length,
         unsettledCount: unsettled.length,
       }),
     ],

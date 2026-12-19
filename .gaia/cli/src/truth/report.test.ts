@@ -37,7 +37,15 @@ const reportOf = (
     'confirm-prose': 'hold',
     'judge-prose': 'false',
     'rejudge-prose': 'hold',
-    ...(isLookingTwice && {'rejudge-late-prose': 'hold'}),
+    ...(isLookingTwice && {
+      'rejudge-late-code': 'hold',
+      'rejudge-late-prose': 'hold',
+    }),
+  };
+  // Half the claims are repeated as code, so both repeat stages hold some.
+  const planned: Record<string, typeof claims> = {
+    'rejudge-late-code': claims.slice(6),
+    'rejudge-late-prose': claims.slice(0, 6),
   };
 
   writeJson(effects, `${RUN}/run.json`, {
@@ -59,14 +67,15 @@ const reportOf = (
 
   for (const [stage, verdict] of Object.entries(verdicts)) {
     const {answers = {}, missing = [], unanswered = []} = stages[stage] ?? {};
+    const rows = planned[stage] ?? claims;
 
-    writeJson(effects, `${RUN}/plan/${stage}.json`, [claims]);
+    writeJson(effects, `${RUN}/plan/${stage}.json`, [rows]);
     writeAnswer(effects, RUN, {
       batch: `${stage}-001`,
       missing,
-      rows: IDS.filter((id) => ![...missing, ...unanswered].includes(id)).map(
-        (id) => ({...CITED, id, reason: 'r', verdict, ...answers[id]})
-      ),
+      rows: rows
+        .filter(({id}) => ![...missing, ...unanswered].includes(id))
+        .map(({id}) => ({...CITED, id, reason: 'r', verdict, ...answers[id]})),
       unanswered,
     });
   }
@@ -163,6 +172,38 @@ test('a repeat of the second look still owed leaves the run unfinished', () => {
 
   expect(reportOf(stages, [], {isLookingTwice: true})).toContain(OPEN);
 });
+
+test.each([
+  ['answered every claim', [], [], 0],
+  ['was closed without some', [FIRST, SECOND], [IDS[11] ?? ''], 3],
+])(
+  'a repeat of the second look that %s: the report counts them apart from the claims without an answer',
+  (_name, prose, code, count) => {
+    const cleared = [...prose, ...code];
+    const report = reportOf(
+      {
+        // Nothing asks it about a claim the second look cleared.
+        'confirm-prose': {missing: cleared},
+        'rejudge-late-code': {missing: code},
+        'rejudge-late-prose': {missing: prose},
+        'rejudge-prose': {
+          answers: Object.fromEntries(
+            cleared.map((id) => [id, {verdict: 'drop'}])
+          ),
+        },
+      },
+      [],
+      {isLookingTwice: true}
+    );
+
+    expect(report).toContain(
+      'this run is finished; claims closed without an answer: 0;'
+    );
+    expect(report).toContain(
+      `claims whose repeat of the second look was closed without an answer, so the first answer stands: ${count}\n`
+    );
+  }
+);
 
 test('a claim closed at one step and open at the next is still open', () => {
   expect(

@@ -98,7 +98,7 @@ After an early stop, the same command without `--sample` goes on. When it ends:
 2. Have them open the page it names and mark the findings. Give no opinion on any finding: their taste is what the page tests.
 3. Write the lines they paste back to a file, and run `truth calibrate --answers <file>`. Each "cannot tell" brings another finding, so repeat until the last check is no longer `OPEN`. Several "cannot tell" answers are a fault in the page's explanations: say so.
 
-To check only today's main again, and pay for none of the other cases, add `--again-main` to the first call, and leave it out to go on after an early stop. It is refused while a batch of another case still owes answers; a call without it asks for them. The catch rate comes from the other cases, so this does not measure it again:
+To check only today's main again, add `--again-main` to the first call, which then pays for none of the other cases. After an early stop, go on without it; that call also asks for whatever the other cases still owe. The catch rate comes from the other cases, so a check of main does not measure it again:
 
 ```bash
 .gaia/cli/gaia-maintainer truth calibrate --again-main

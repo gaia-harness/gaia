@@ -29,7 +29,8 @@ export const closedAtConfirm = (context: SweepContext): ReadonlySet<unknown> =>
 
 /**
  * Whether the run may still call some claim false, and how many claims it
- * closed without an answer, which no step asks for again.
+ * closed without an answer, which no step asks for again. A claim only the
+ * repeat of the second look was closed without is settled, so it is not one.
  */
 export const openState = (
   context: SweepContext,

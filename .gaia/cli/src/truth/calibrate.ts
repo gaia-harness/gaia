@@ -10,7 +10,6 @@ import {
   readSample,
   removeCaseTrees,
 } from './calibration-cases.js';
-import type {CaseName} from './calibration-cases.js';
 import {
   catchRates,
   gradeCases,
@@ -83,10 +82,9 @@ const projectionLines = (stages: readonly ProjectedStage[]): string[] => {
 /** The batches that still owe rows (`left`), or were closed without some (`missing`). */
 export const batchesWith = (
   {effects, mainRoot}: Pick<SweepContext, 'effects' | 'mainRoot'>,
-  rowsOf: 'left' | 'missing',
-  cases: readonly CaseName[] = CASES
+  rowsOf: 'left' | 'missing'
 ): string[] =>
-  cases.flatMap((name) => {
+  CASES.flatMap((name) => {
     const runFolder = caseFolder(mainRoot, name);
 
     return STAGES.flatMap((stage) =>
@@ -125,7 +123,7 @@ const buildCalibrationReport = (
       ),
     ],
     [
-      'Batches that still owe answers, asked again by the next call',
+      'Batches that still owe answers, asked again by the next call without --again-main',
       list(batchesWith(context, 'left')),
     ],
     [
@@ -149,23 +147,6 @@ const buildCalibrationReport = (
   ];
 
   return reportText('# Calibration of the truth sweep', sections);
-};
-
-/** Refused while another case still owes answers: the run after the move would pay for them too. */
-const setOnlyMainAside = (context: SweepContext): string => {
-  const owing = batchesWith(
-    context,
-    'left',
-    CASES.filter((name) => name !== 'main')
-  );
-
-  if (owing.length > 0) {
-    throw new Error(
-      `other cases still owe answers (${owing.join(', ')}); call calibrate without --again-main`
-    );
-  }
-
-  return setMainAside(context);
 };
 
 const sayStop = ({detail, reason}: Stop): number => {
@@ -216,7 +197,7 @@ export const calibrate = async (
   // A move an earlier call left part done is finished first, flag or not.
   const aside =
     finishSettingAside(context) ??
-    (flags['again-main'] === true ? setOnlyMainAside(context) : undefined);
+    (flags['again-main'] === true ? setMainAside(context) : undefined);
 
   if (aside !== undefined) {
     say(
@@ -227,7 +208,10 @@ export const calibrate = async (
   // On every call, so one that failed here is made good by the next.
   registerLedger(around);
 
-  const stopped = await runCases(context, capUsd);
+  const stopped = await runCases(context, {
+    asked: aside === undefined ? CASES : ['main'],
+    capUsd,
+  });
 
   if (stopped !== undefined) return sayStop(stopped);
 

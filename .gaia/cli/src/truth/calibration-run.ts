@@ -125,10 +125,13 @@ export const limitFor = (
     ).toFixed(2)
   );
 
-/** Runs or resumes every case; the stop says why some are not done. */
+/**
+ * Runs or resumes the `asked` cases, and only makes the others ready to grade;
+ * the stop says why some are not done.
+ */
 export const runCases = async (
   context: SweepContext,
-  capUsd: number
+  {asked, capUsd}: {asked: readonly CaseName[]; capUsd: number}
 ): Promise<Stop | undefined> => {
   const {effects, mainRoot} = context;
 
@@ -156,8 +159,11 @@ export const runCases = async (
     }
 
     // The sample is fixed, so there is nothing to project: the limit holds alone.
-    // eslint-disable-next-line no-await-in-loop -- each case's limit counts what the one before it spent
-    const stop = await runSweep(own, {isPastProjection: true});
+    const stop =
+      asked.includes(name) ?
+        // eslint-disable-next-line no-await-in-loop -- each case's limit counts what the one before it spent
+        await runSweep(own, {isPastProjection: true})
+      : undefined;
 
     if (stop !== undefined) return {...stop, detail: `${name}: ${stop.detail}`};
   }

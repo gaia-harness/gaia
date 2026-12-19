@@ -4,8 +4,8 @@ import {doubtfulClaims, messageLines, rowKey} from './batches.js';
 import type {DoubtfulClaim} from './batches.js';
 import {isCommentLine, QUOTE_REACH} from './gates.js';
 import {readRun, readStart} from './run-record.js';
-import {readAnswer, readStored} from './run-store.js';
-import {answersById, readPlan} from './stage-plan.js';
+import {readAnswer} from './run-store.js';
+import {answersById, closedRows, readPlan} from './stage-plan.js';
 import type {Tree} from './tree.js';
 import type {
   Chunk,
@@ -142,6 +142,12 @@ export const repeatedRejudgements = (
   runFolder: string
 ): Map<string, Rejudgement> => answersById(effects, runFolder, REPEAT_STAGES);
 
+/** The claims whose repeat was closed without an answer, so the first answer stands. */
+export const closedRepeats = (effects: Effects, runFolder: string): Claim[] =>
+  REPEAT_STAGES.flatMap((stage) =>
+    closedRows<Claim>(effects, runFolder, stage)
+  );
+
 /** Dropped, and not as gone, so it is asked about once more. */
 export const isCleared = (row: Rejudgement | undefined): boolean =>
   row?.verdict === 'drop' && !row.gone;
@@ -157,11 +163,7 @@ const settledRejudgements = (
 
   const repeats = repeatedRejudgements(effects, runFolder);
   const closedWithout = new Set(
-    REPEAT_STAGES.flatMap((stage) =>
-      readPlan(effects, runFolder, stage).flatMap(
-        ({id}) => readStored(effects, runFolder, id)?.missing ?? []
-      )
-    )
+    closedRepeats(effects, runFolder).map(({id}) => id)
   );
 
   return new Map(
