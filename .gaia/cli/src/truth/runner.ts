@@ -226,6 +226,7 @@ const settleBatch = (
     accepted,
     batch,
     isEveryCallAnswered,
+    isGated,
     isProgress,
     left,
   }: {
@@ -233,16 +234,31 @@ const settleBatch = (
     batch: Batch;
     /** No call of this run failed. */
     isEveryCallAnswered: boolean;
+    /** The gate took some answer of this run, row by row. */
+    isGated: boolean;
     /** Some call of this run had a row accepted. */
     isProgress: boolean;
     left: readonly unknown[];
   }
 ): void => {
-  if (left.length === 0 || isProgress) progress.failedInARow = 0;
-  else countFailure(progress, batch);
+  // An extraction whose every range was emptied is closed with them unread:
+  // asking again would pay for the same answer on each later run.
+  const isAllEmptied =
+    batch.stage === 'extract' &&
+    accepted.length === 0 &&
+    isEveryCallAnswered &&
+    isGated;
+
+  if (left.length === 0 || isProgress || isAllEmptied) {
+    progress.failedInARow = 0;
+  } else countFailure(progress, batch);
 
   // The stored answer names the rows still owed; with none stored, all are.
-  if (left.length > 0 && (accepted.length === 0 || !isEveryCallAnswered)) {
+  if (
+    left.length > 0 &&
+    !isAllEmptied &&
+    (accepted.length === 0 || !isEveryCallAnswered)
+  ) {
     progress.missing.push(batch.id);
 
     return;
@@ -262,6 +278,7 @@ const runBatch = async (
   const keptBefore = accepted.length;
   let asked = left;
   let isEveryCallAnswered = true;
+  let isGated = false;
 
   for (let number = 1; number <= MOST_ATTEMPTS; number += 1) {
     // eslint-disable-next-line no-await-in-loop -- the retry's reservation must count what the first attempt spent
@@ -292,6 +309,7 @@ const runBatch = async (
     isEveryCallAnswered &&= isAnswered;
 
     if (result.isOk) {
+      isGated = true;
       accepted.push(...result.rows);
       asked = rowsToAskAgain(asked, result);
 
@@ -305,6 +323,7 @@ const runBatch = async (
     accepted,
     batch,
     isEveryCallAnswered,
+    isGated,
     isProgress: accepted.length > keptBefore,
     left: asked,
   });

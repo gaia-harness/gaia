@@ -252,6 +252,37 @@ test('a range that lost every claim twice is named, and left for the next run', 
   ).toMatchObject({notExtracted: ['wiki/concepts/Guide.md']});
 });
 
+test('a batch with every range emptied twice is closed with them unread', async () => {
+  // A range with no claims counts as read, so each one is given a stray claim.
+  const stray = {
+    claim: 'The script exits 1.',
+    kind: 'exit-code',
+    line: 9000,
+    quote: 'Exits 1',
+    surface: 'message',
+  };
+  const {calls, truth} = world({
+    answers: {
+      extract: (rows: readonly Chunk[], tree: string) =>
+        extract(rows, tree).map((row) => ({...row, claims: [stray]})),
+    },
+  });
+
+  await truth('start');
+  await truth('run');
+  await truth('run');
+
+  expect(asked(calls, 'extract')).toHaveLength(2);
+
+  await truth('report');
+
+  const unread = /still not read: (.*)\n/.exec(reportText())?.[1] ?? '';
+
+  expect(unread).toContain('.gaia/scripts/lookup.sh:1-');
+  expect(unread).toContain('wiki/concepts/Guide.md:1-');
+  expect(reportText()).toContain('this run is finished');
+});
+
 test('a range read by a later run leaves the claims judged before it as they were', async () => {
   const cutOff = world({
     answers: {

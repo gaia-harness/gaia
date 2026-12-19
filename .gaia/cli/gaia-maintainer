@@ -30882,12 +30882,15 @@ var settleBatch = (context, progress, {
   accepted,
   batch,
   isEveryCallAnswered,
+  isGated,
   isProgress,
   left
 }) => {
-  if (left.length === 0 || isProgress) progress.failedInARow = 0;
-  else countFailure(progress, batch);
-  if (left.length > 0 && (accepted.length === 0 || !isEveryCallAnswered)) {
+  const isAllEmptied = batch.stage === "extract" && accepted.length === 0 && isEveryCallAnswered && isGated;
+  if (left.length === 0 || isProgress || isAllEmptied) {
+    progress.failedInARow = 0;
+  } else countFailure(progress, batch);
+  if (left.length > 0 && !isAllEmptied && (accepted.length === 0 || !isEveryCallAnswered)) {
     progress.missing.push(batch.id);
     return;
   }
@@ -30899,6 +30902,7 @@ var runBatch = async (context, progress, batch) => {
   const keptBefore = accepted.length;
   let asked = left;
   let isEveryCallAnswered = true;
+  let isGated = false;
   for (let number4 = 1; number4 <= MOST_ATTEMPTS; number4 += 1) {
     const admitted = await admit(context, progress, batch);
     if (typeof admitted !== "number") {
@@ -30917,6 +30921,7 @@ var runBatch = async (context, progress, batch) => {
     const { isAnswered, result } = attempted;
     isEveryCallAnswered &&= isAnswered;
     if (result.isOk) {
+      isGated = true;
       accepted.push(...result.rows);
       asked = rowsToAskAgain(asked, result);
       if (asked.length === 0) break;
@@ -30927,6 +30932,7 @@ var runBatch = async (context, progress, batch) => {
     accepted,
     batch,
     isEveryCallAnswered,
+    isGated,
     isProgress: accepted.length > keptBefore,
     left: asked
   });
