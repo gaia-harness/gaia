@@ -9,6 +9,7 @@ import {readFixes} from './fix-store.js';
 /** What a run found, what it cost and what is left, as Markdown. */
 import {groupBy} from './group-by.js';
 import {unreadFiles} from './ledger-store.js';
+import {list, reportText, usd} from './markdown.js';
 import {leftToFind} from './projection.js';
 import {claimFixes, wordingFixes} from './run-fixes.js';
 import {judgedTree, readRun, readStart} from './run-record.js';
@@ -22,11 +23,6 @@ import {openTree} from './tree.js';
 type Confirmed = SettledClaim & {
   confirmation: NonNullable<SettledClaim['confirmation']>;
 };
-
-const usd = (value: number): string => `$${value.toFixed(2)}`;
-
-const list = (lines: readonly string[]): string =>
-  lines.length === 0 ? 'None.' : lines.map((line) => `- ${line}`).join('\n');
 
 const largestGroups = <Row>(
   rows: readonly Row[],
@@ -251,7 +247,8 @@ export const buildReport = (context: SweepContext): string => {
     ['Fixes', fixSection(effects, runFolder)],
   ];
 
-  return `# Truth sweep ${record.id}\n\nMode ${record.mode}, commit ${record.commit}, cap ${usd(record.capUsd)}.\n\n${sections
-    .map(([title, body]) => `## ${title}\n\n${body}`)
-    .join('\n\n')}\n`;
+  return reportText(
+    `# Truth sweep ${record.id}\n\nMode ${record.mode}, commit ${record.commit}, cap ${usd(record.capUsd)}.`,
+    sections
+  );
 };

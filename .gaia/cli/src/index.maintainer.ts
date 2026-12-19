@@ -23,7 +23,7 @@ Maintainer-only binary. Adopters use 'gaia' (no release namespace).
 
   release preflight|bump|changelog|manifest|scrub|runtime-deps|commit-and-tag|exclude-regex
 
-  truth start|run|report|fix|fixed|charge|finish
+  truth start|run|report|fix|fixed|charge|finish|calibrate
 `;
 
 const SUBCOMMAND_HANDLERS: Readonly<

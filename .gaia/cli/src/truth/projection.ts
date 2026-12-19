@@ -23,7 +23,18 @@ const CLAIMS_PER_THOUSAND_WORDS: Readonly<Record<Text, number>> = {
 };
 
 // Printed messages are a few words on perhaps a third of the code claims' lines.
-const MESSAGE_WORDS_PER_CODE_CLAIM = 5;
+export const MESSAGE_WORDS_PER_CODE_CLAIM = 5;
+
+/** The thousands of words of one kind of text that extraction has answered for. */
+export const extractedWords = (
+  {effects, runFolder}: Pick<SweepContext, 'effects' | 'runFolder'>,
+  text: Text
+): number =>
+  thousandWords(
+    answeredBatches<Chunk>(effects, runFolder, 'extract').flatMap(({rows}) =>
+      rows.filter(isIn(text))
+    )
+  );
 
 /** The claims one kind of text holds, with the unread part guessed from the read part. */
 const expectedClaims = (
@@ -38,11 +49,7 @@ const expectedClaims = (
 
   const asked = extract.filter(isIn(text));
   const found = claims.filter(isIn(text));
-  const read = thousandWords(
-    answeredBatches<Chunk>(effects, runFolder, 'extract').flatMap(({rows}) =>
-      rows.filter(isIn(text))
-    )
-  );
+  const read = extractedWords({effects, runFolder}, text);
   const rate = read > 0 ? found.length / read : CLAIMS_PER_THOUSAND_WORDS[text];
 
   return rechecked + found.length + (thousandWords(asked) - read) * rate;

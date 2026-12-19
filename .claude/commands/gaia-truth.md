@@ -1,0 +1,87 @@
+---
+name: gaia-truth
+description: Maintainer-only. Finds statements in GAIA's own text that the code no longer makes true, and wording that can work better for Claude, then fixes both, one pull request per area. Run before a release.
+disable-model-invocation: true
+---
+
+# /gaia-truth
+
+Maintainer-only. Thin orchestrator over `.gaia/cli/gaia-maintainer truth`, which judges, counts the money and decides when to stop. `truth --help` lists every step and flag.
+
+A run can cost up to its cap, $1,000 unless `--cap` says otherwise. Before `start`, show the maintainer the projection in calibration's report (`report.md` in the truth ledger's `checks` folder) and get their explicit go. With no such report, offer `## Calibrate` first.
+
+## Run
+
+1. Open the run:
+
+   ```bash
+   .gaia/cli/gaia-maintainer truth start
+   ```
+
+   It reads only what changed since the last finished run, and everything when there is none. `--full` forces everything.
+
+2. Run the stages in the background, with the output in a log:
+
+   ```bash
+   .gaia/cli/gaia-maintainer truth run
+   ```
+
+   It waits out a five-hour usage window by itself. Exit 3 means it stopped early; the reason is on stdout:
+
+   - `usage`: run the same command after the time it names.
+   - `signal`: run the same command again.
+   - `budget` or `projection`: run `truth report`, show the maintainer what was judged, what was not and the cost to finish, and ask. Only they choose `--cap <usd>` or `--past-projection`.
+   - `failures` or `tree`: find the cause in the run folder's `events.jsonl` before you run it again.
+
+3. Write the report and give the maintainer its counts by area, its estimate of what is still unseen, and its behavior bugs:
+
+   ```bash
+   .gaia/cli/gaia-maintainer truth report
+   ```
+
+   File each behavior bug as an issue. Never reword a correct sentence to match wrong code.
+
+## Fix
+
+Every confirmed false is fixed, trivial ones included. Propose the split to the maintainer before the first branch: one pull request per area, an area with more than about 60 fixes split again.
+
+In the worktree of each area's branch:
+
+1. Apply and commit the false statements, then the wording, as separate commits:
+
+   ```bash
+   .gaia/cli/gaia-maintainer truth fix --area <area>
+   ```
+
+   ```bash
+   .gaia/cli/gaia-maintainer truth fix --area <area> --wording
+   ```
+
+2. Make each `by-hand` fix yourself, then record it with `truth fixed --ids <id,id>`.
+3. Take the pull request through the normal audit, and count what that cost with `truth charge --usd <n> --for "<pull request>"`.
+
+## Finish
+
+Once every fix pull request is merged, or the maintainer drops the rest:
+
+```bash
+.gaia/cli/gaia-maintainer truth finish
+```
+
+It writes the ledger the next run starts from and removes the run's worktrees.
+
+## Calibrate
+
+Checks the sweep against text whose answers are known, under its own $60 limit, and projects the cost of a full run. It spends money, so it needs the maintainer's explicit go too. Run it in the background:
+
+```bash
+.gaia/cli/gaia-maintainer truth calibrate --sample <file>
+```
+
+After an early stop, the same command without `--sample` goes on. When it ends:
+
+1. Show the maintainer every `FAIL` in the report, and each new find.
+2. Have them open the page it names and mark the findings. Give no opinion on any finding: their taste is what the page tests.
+3. Write the lines they paste back to a file, and run `truth calibrate --answers <file>`. Each "cannot tell" brings another finding, so repeat until the last check is no longer `OPEN`. Several "cannot tell" answers are a fault in the page's explanations: say so.
+
+To calibrate again after changing a brief, first rename the truth ledger's `checks` folder.

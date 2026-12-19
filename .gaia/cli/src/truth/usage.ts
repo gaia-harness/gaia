@@ -49,6 +49,31 @@ export const parseWindows = (text: string): UsageWindow[] =>
       : [];
   });
 
+const baselineFile = (runFolder: string): string =>
+  path.join(runFolder, 'usage.json');
+
+/**
+ * Starts a run's usage count where the one before it stands. The recorded
+ * reading does not move while the tool runs, so a fresh count would forget
+ * what the earlier run spent.
+ */
+export const carryBaseline = (
+  effects: Effects,
+  {from, spentUsd, to}: {from: string; spentUsd: number; to: string}
+): void => {
+  const held = readJson(effects, baselineFile(from)) as
+    undefined | UsageBaseline;
+
+  if (held === undefined || effects.readFile(baselineFile(to)) !== undefined) {
+    return;
+  }
+
+  writeJson(effects, baselineFile(to), {
+    ...held,
+    spentUsd: held.spentUsd - spentUsd,
+  });
+};
+
 /**
  * The reading as this run first saw it, so spend since then can be added to
  * it. Kept on disk: every stage and every resume counts from the same point.
@@ -67,7 +92,7 @@ export const usageBaseline = (
     {cwd: repoRoot}
   ).stdout;
 
-  const file = path.join(runFolder, 'usage.json');
+  const file = baselineFile(runFolder);
   const held = readJson(effects, file) as undefined | UsageBaseline;
 
   if (held?.text === text) return held;

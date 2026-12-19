@@ -5,8 +5,6 @@
  * `.claude/commands/gaia-truth.md`.
  */
 import path from 'node:path';
-import {parseArgs} from 'node:util';
-import type {ParseArgsOptionsConfig} from 'node:util';
 import {realEffects} from '../audit/effects.js';
 import type {Effects} from '../audit/effects.js';
 import {EXIT_CODES} from '../exit.js';
@@ -16,8 +14,9 @@ import {resolveRepoRoot} from '../util/repo-root.js';
 import {createSubcommandRouter} from '../util/router.js';
 import type {SubcommandHandler} from '../util/router.js';
 import {findingStop, settlingStop} from './budget.js';
+import {calibrate} from './calibrate.js';
 import {recordFixes} from './fix-store.js';
-import {ledgerFolder, writeLedger} from './ledger-store.js';
+import {writeLedger} from './ledger-store.js';
 import {buildReport} from './report.js';
 import {claimFixes, fixArea, wordingFixes} from './run-fixes.js';
 import {confirmTree, judgedTree, readRun, writeRun} from './run-record.js';
@@ -26,6 +25,8 @@ import {AREAS} from './scope.js';
 import type {Area} from './scope.js';
 import {runSweep} from './stages.js';
 import {openRun, setOpenRun, startRun} from './start.js';
+import {readFlags, readUsd, registerLedger, say} from './step.js';
+import type {Surroundings} from './step.js';
 import type {SweepContext} from './sweep-context.js';
 import {removeWorktree} from './worktrees.js';
 
@@ -40,38 +41,16 @@ const HELP_TEXT = `Usage: gaia-maintainer truth <step> [args]
                                         Areas: ${AREAS.join(', ')}.
   fixed --ids <id,id>                   Record fixes made by hand.
   charge --usd <n> --for <text>         Count money spent outside the tool, such as an audit.
+  calibrate --sample <file> [--cap <usd>]
+                                        Check the sweep against text with known answers, under
+                                        its own limit. Later calls resume without --sample.
+  calibrate --answers <file>            Take the answers copied from calibration's page.
   finish                                Write the ledger, remove the run's worktrees, close the run.
 
-run exits ${EXIT_CODES.COULD_NOT_RUN} when it stopped before the end; the reason is on stdout.
+run and calibrate exit ${EXIT_CODES.COULD_NOT_RUN} when they stopped before the end; the reason is on stdout.
 `;
 
 const DEFAULT_CAP_USD = 1000;
-
-type Surroundings = {
-  effects: Effects;
-  mainRoot: string;
-  /** The worktree the command runs in. */
-  repoRoot: string;
-};
-
-const say = (text: string): void => {
-  process.stdout.write(`${text}\n`);
-};
-
-const readFlags = <Options extends ParseArgsOptionsConfig>(
-  args: string[],
-  options: Options
-) => parseArgs({args, options, strict: true}).values;
-
-const readUsd = (flag: string, text: string): number => {
-  const value = Number(text);
-
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new Error(`${flag} takes a dollar amount above 0, not ${text}`);
-  }
-
-  return value;
-};
 
 const requireRun = ({effects, mainRoot}: Surroundings): string => {
   const runFolder = openRun(effects, mainRoot);
@@ -88,24 +67,6 @@ const contextOf = (around: Surroundings): SweepContext => ({
   children: new Set(),
   runFolder: requireRun(around),
 });
-
-const registerLedger = ({effects, mainRoot}: Surroundings): void => {
-  const {exitCode, stderr} = effects.run(
-    'bash',
-    [
-      path.join(mainRoot, '.gaia/scripts/notebook/notebook-lib.sh'),
-      'register',
-      'research',
-      path.basename(ledgerFolder(mainRoot)),
-      'active',
-    ],
-    {cwd: mainRoot}
-  );
-
-  if (exitCode !== 0) {
-    throw new Error(`cannot register the ledger folder: ${stderr.trim()}`);
-  }
-};
 
 const start = (around: Surroundings, args: string[]): number => {
   const {cap, full} = readFlags(args, {
@@ -285,7 +246,16 @@ const finish = (around: Surroundings, args: string[]): number => {
   return EXIT_CODES.OK;
 };
 
-const STEPS = {charge, finish, fix, fixed, report, run: runStep, start};
+const STEPS = {
+  calibrate,
+  charge,
+  finish,
+  fix,
+  fixed,
+  report,
+  run: runStep,
+  start,
+};
 
 /** Runs one step, with a refusal printed as one line instead of a stack. */
 const stepHandler =

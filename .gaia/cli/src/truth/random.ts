@@ -17,22 +17,32 @@ export const seededRandom = (seed: number): (() => number) => {
   };
 };
 
+/** The items in a random order. */
+export const shuffled = <Item>(
+  items: readonly Item[],
+  random: () => number
+): Item[] => {
+  const order = [...items];
+
+  for (let index = order.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(random() * (index + 1));
+
+    [order[index], order[other]] = [order[other]!, order[index]!];
+  }
+
+  return order;
+};
+
 /** `count` items drawn without replacement, in their original order. */
 export const sample = <Item>(
   items: readonly Item[],
   count: number,
   random: () => number
-): Item[] => {
-  const indexes = items.map((_item, index) => index);
-
-  for (let index = indexes.length - 1; index > 0; index -= 1) {
-    const other = Math.floor(random() * (index + 1));
-
-    [indexes[index], indexes[other]] = [indexes[other]!, indexes[index]!];
-  }
-
-  return indexes
+): Item[] =>
+  shuffled(
+    items.map((_item, index) => index),
+    random
+  )
     .slice(0, count)
     .toSorted((a, b) => a - b)
     .map((index) => items[index]!);
-};

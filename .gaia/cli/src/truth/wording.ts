@@ -8,12 +8,17 @@ import {
   TOOL_COMMENT,
 } from './gate-rows.js';
 import type {Tree} from './tree.js';
-import {wordingCheckSchema, wordingSchema} from './types.js';
+import {
+  wordingCheckSchema,
+  wordingContextSchema,
+  wordingSchema,
+} from './types.js';
 import type {
   Chunk,
   FoundWording,
   GateResult,
   WordingCheck,
+  WordingContext,
   WordingToCheck,
 } from './types.js';
 
@@ -137,3 +142,10 @@ export const gateWordingChecks = (
     checkProblem(byId.get(row.id), row)
   );
 };
+
+/** One full explanation per rewording. */
+export const gateWordingContexts = (
+  asked: readonly {id: string}[],
+  answer: unknown
+): GateResult<WordingContext> =>
+  parseInOrder(wordingContextSchema, asked, answer);

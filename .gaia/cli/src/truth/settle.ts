@@ -42,7 +42,7 @@ const NO_EVIDENCE: CitedRow = {citations: [], searches: []};
 // How far a judge may put a quote from its line (the extraction gate's window).
 const QUOTE_REACH = 2;
 
-const surfaceOf = (
+export const surfaceOf = (
   tree: Tree,
   {line, path, surface}: Pick<Claim, 'line' | 'path' | 'surface'>
 ): Claim['surface'] => {
@@ -231,3 +231,12 @@ export const settledWordings = (
       : [{...row, check, new: check.new ?? row.new}];
   });
 };
+
+/** The rewordings the meaning check did not reject. */
+export const keptWordings = (
+  effects: Effects,
+  runFolder: string
+): SettledWording[] =>
+  settledWordings(effects, runFolder).filter(
+    ({check}) => check.verdict !== 'reject'
+  );

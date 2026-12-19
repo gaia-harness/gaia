@@ -26,7 +26,11 @@ export type StartOptions = {
 /** Claims the trigger would skip that are judged anyway, to measure what it misses. */
 const SAMPLED_SKIPS = 100;
 
-const SECOND_LOOK_SHARE = 0.2;
+export const SECOND_LOOK_SHARE = 0.2;
+
+/** The id a claim judged again has, by its place in the list. */
+export const recheckId = (index: number): string =>
+  `T000-${String(index + 1).padStart(3, '0')}`;
 
 const openRunFile = (mainRoot: string): string =>
   path.join(ledgerFolder(mainRoot), 'open.json');
@@ -55,7 +59,7 @@ export const setOpenRun = (
 type Reading = {files?: ReadonlySet<string>; ranges: readonly Range[]};
 
 /** The files the sweep reads, whole where `reading` names them and by range otherwise. */
-const chunksOf = (tree: Tree, reading?: Reading): Chunk[] =>
+export const chunksOf = (tree: Tree, reading?: Reading): Chunk[] =>
   chunkFiles(
     tree.files().flatMap((file) => {
       const stratum = stratumOf(file);
@@ -140,7 +144,7 @@ const changesPlan = (
     .map(({row, why}, index) => ({
       claim: {
         claim: row.claim,
-        id: `T000-${String(index + 1).padStart(3, '0')}`,
+        id: recheckId(index),
         kind: row.kind,
         line: row.line,
         path: row.path,

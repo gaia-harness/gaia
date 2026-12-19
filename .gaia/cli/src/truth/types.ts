@@ -18,7 +18,7 @@ export const CLAIM_KINDS = {
   routing: 'which agent, skill, command or hook runs for what, and when',
 } as const;
 
-const claimKindSchema = z.literal(
+export const claimKindSchema = z.literal(
   Object.keys(CLAIM_KINDS) as [keyof typeof CLAIM_KINDS]
 );
 
@@ -162,6 +162,17 @@ export const wordingCheckSchema = z.object({
   verdict: z.literal(['amend', 'keep', 'reject']),
 });
 
+const told = z.string().trim().min(1);
+
+/** A rewording explained to someone who has never opened the file. */
+export const wordingContextSchema = z.object({
+  file_is: told,
+  id: z.string(),
+  kind_means: told,
+  passage_for: told,
+  why_for_claude: told,
+});
+
 /**
  * What a gate says about one answer. A fault of the whole answer refuses it;
  * a fault of one row rejects that row, and only it is asked for again.
@@ -171,5 +182,7 @@ export type GateResult<Row> =
   | {isOk: true; rejected: RejectedRow[]; rows: Row[]};
 
 export type WordingCheck = z.infer<typeof wordingCheckSchema>;
+
+export type WordingContext = z.infer<typeof wordingContextSchema>;
 
 type RejectedRow = {id: string; problem: string};

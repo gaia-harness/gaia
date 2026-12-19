@@ -22,6 +22,8 @@ export const STAGES = [
   'rejudge-code',
   'confirm-code',
   'wording-check',
+  // Calibration only: the findings a person marks, explained to them.
+  'wording-context',
 ] as const;
 
 export type PlannedBatch<Row> = {

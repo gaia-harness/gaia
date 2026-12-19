@@ -6,8 +6,7 @@ import type {FixResult, FixRow} from './fix.js';
 import {judgedTree} from './run-record.js';
 import {areaOf, stratumOf} from './scope.js';
 import type {Area} from './scope.js';
-import {settledWordings, settleRun} from './settle.js';
-import type {SettledWording} from './settle.js';
+import {keptWordings, settleRun} from './settle.js';
 import {openTree} from './tree.js';
 
 const areaOfFile = (file: string): Area | undefined => {
@@ -43,19 +42,15 @@ export const claimFixes = (effects: Effects, runFolder: string): FixRow[] => {
   );
 };
 
-const isKept = ({check}: SettledWording): boolean => check.verdict !== 'reject';
-
 export const wordingFixes = (effects: Effects, runFolder: string): FixRow[] =>
-  settledWordings(effects, runFolder)
-    .filter(isKept)
-    .map(({id, new: next, old, path}) => ({
-      id,
-      new: next,
-      old,
-      path,
-      pins: [],
-      surface: path.endsWith('.md') ? 'doc' : 'message',
-    }));
+  keptWordings(effects, runFolder).map(({id, new: next, old, path}) => ({
+    id,
+    new: next,
+    old,
+    path,
+    pins: [],
+    surface: path.endsWith('.md') ? 'doc' : 'message',
+  }));
 
 /** Applies one area's fixes under `root` and records what became of each. */
 export const fixArea = (

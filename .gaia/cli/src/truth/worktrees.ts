@@ -3,7 +3,11 @@ import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {git as runGit, succeeded} from '../audit/step-helpers.js';
 
-const git = (effects: Effects, root: string, args: readonly string[]): string =>
+export const git = (
+  effects: Effects,
+  root: string,
+  args: readonly string[]
+): string =>
   succeeded(
     `git ${args.join(' ')}`,
     runGit({effects, root}, ...args)
