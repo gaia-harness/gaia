@@ -151,7 +151,7 @@ const buildCalibrationReport = (
   return reportText('# Calibration of the truth sweep', sections);
 };
 
-/** Only today's main is asked again, so another case may owe nothing: the run after the move would pay for it. */
+/** Refused while another case still owes answers: the run after the move would pay for them too. */
 const setOnlyMainAside = (context: SweepContext): string => {
   const owing = batchesWith(
     context,
