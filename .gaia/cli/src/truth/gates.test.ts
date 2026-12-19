@@ -87,6 +87,45 @@ describe('the judge gate', () => {
   });
 });
 
+// Ten claims on ten lines, so one fault can be shown without tripping another.
+const ten = Array.from({length: 10}, (_item, index) =>
+  claim(index, {id: `T${index}`, line: index + 1})
+);
+const SHARED = '.gaia/scripts/a.sh:1 `set -u` decides all of these';
+
+test.each([
+  [
+    'four lines sharing one evidence text',
+    ten,
+    (index: number) => (index < 4 ? {evidence: SHARED} : {}),
+  ],
+  [
+    'one text over every claim of a line',
+    ten.map((row) => ({...row, line: 1})),
+    () => ({evidence: SHARED}),
+  ],
+  [
+    'evidence too short to quote a line',
+    ten,
+    (index: number) => ({evidence: `line ${index}`}),
+  ],
+  ['the last claim missing', [...ten, claim(11)], () => ({})],
+])('the judge gate refuses %s', (_name, asked, over) => {
+  const answer = asked
+    .slice(0, 10)
+    .map((row, index) => verdict(row, over(index)));
+
+  expect(gateVerdicts(asked, answer, script).isOk).toBe(false);
+});
+
+test('an undecided claim needs no citation', () => {
+  const answer = claims.map((row) =>
+    verdict(row, {citations: [], verdict: 'unsure'})
+  );
+
+  expect(isTaken(gateVerdicts(claims, answer, script))).toBe(true);
+});
+
 test('one bad citation rejects its own row and keeps the others', () => {
   const answer = claims.map((row, index) =>
     verdict(row, index === 1 ? {citations: []} : {})
@@ -113,6 +152,11 @@ describe('the re-judge gate', () => {
     ['a reason too short to hold a citation', {reason: 'true'}, false],
     ['a hold without the truth', {verdict: 'hold'}, false],
     ['a drop that cites nothing', {citations: []}, false],
+    [
+      'a hold of what no file can settle',
+      {citations: [], truth: 'so', unverifiable: true, verdict: 'hold'},
+      false,
+    ],
     [
       'a drop of what no file can settle',
       {citations: [], unverifiable: true},
@@ -201,6 +245,37 @@ describe('the confirm gate', () => {
       false,
     ],
     ['old text the file does not hold', comment, {old: '# exits 9'}, false],
+    ['no new text', comment, {new: undefined}, false],
+    [
+      'a fix that changes nothing',
+      comment,
+      {new: '# exits with code 1'},
+      false,
+    ],
+    [
+      'a prose fix that does not say how',
+      claim(1, {surface: 'doc'}),
+      {action: undefined},
+      false,
+    ],
+    [
+      'a true sentence over wrong code, which gets no edit',
+      comment,
+      {behavior_bug: true, new: undefined, old: undefined},
+      true,
+    ],
+    [
+      'a note on whether a script could have caught it',
+      comment,
+      {script_check: 'yes', script_compares: 'the code against line 2'},
+      true,
+    ],
+    [
+      'the same note in a form nobody asked for',
+      comment,
+      {script_check: {is: 'maybe'}, script_compares: 3},
+      true,
+    ],
     [
       'a replacement with an em dash',
       comment,
@@ -252,11 +327,33 @@ describe('the extraction gate', () => {
       found({quote: 'exits with 3 now'}),
       false,
     ],
-    ['a line outside the range', found({line: 9}), false],
+    ['a quote too short to place', found({quote: 'The'}), false],
     ['another range than the one asked for', [], false],
   ])('%s', (_name, answer, isOk) => {
     expect(
       isTaken(gateExtraction([chunk], answer, treeOf({'wiki/a.md': text})))
     ).toBe(isOk);
+  });
+
+  test('a claim outside its range is refused even when its quote is there', () => {
+    const asked = {...chunk, start: 2};
+    const answer = found().map((row) => ({...row, start: 2}));
+
+    expect(
+      gateExtraction([asked], answer, treeOf({'wiki/a.md': text})).isOk
+    ).toBe(false);
+  });
+
+  test('ranges answered out of order are refused', () => {
+    const other = {...chunk, path: 'wiki/b.md'};
+    const answer = [{...other, claims: []}, ...found()];
+
+    expect(
+      gateExtraction(
+        [chunk, other],
+        answer,
+        treeOf({'wiki/a.md': text, 'wiki/b.md': text})
+      ).isOk
+    ).toBe(false);
   });
 });

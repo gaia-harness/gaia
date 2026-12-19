@@ -16,6 +16,7 @@ import {CLAIM_KINDS} from './types.js';
 export type Model = Exclude<ModelFamily, 'fable' | 'unresolved'>;
 
 type CallOutcome = {
+  /** Means nothing when there is a `problem`. */
   answer: unknown;
   costUsd: number;
   isRateLimited: boolean;
@@ -142,8 +143,7 @@ export const callModel = async (
   const isError = exitCode !== 0 || output.is_error === true;
 
   return {
-    answer:
-      isError ? undefined : readJson(effects, path.join(folder, 'out.json')),
+    answer: readJson(effects, path.join(folder, 'out.json')),
     // A killed call reports no cost, so it counts as all it could have spent.
     costUsd: output.total_cost_usd ?? mostUsd,
     isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),

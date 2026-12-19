@@ -1,4 +1,4 @@
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
 import path from 'node:path';
 import {fakeEffects, ok} from '../audit/__tests__/fake-effects.js';
 import type {DetachedSpec} from '../audit/effects.js';
@@ -275,4 +275,75 @@ test('a judged tree that changed stops the run', async () => {
   const result = await runBatches(context, [batch('j-0')]);
 
   expect(result.stop?.reason).toBe('tree');
+});
+
+test('the five-hour window at 90% waits for its reset and goes on', async () => {
+  const {attempts, context, effects} = world(() => ({}), {
+    window: 'five_hour\t95\t1796515300\tlive\t00:01\n',
+  });
+  const notice = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  const running = runBatches(context, [batch('j-0')]);
+
+  await new Promise((resolve) => {
+    setTimeout(resolve, 10);
+  });
+  expect(attempts.size).toBe(0);
+  expect(notice).toHaveBeenCalledWith(expect.stringContaining('00:01'));
+  notice.mockRestore();
+
+  effects.advance(100_000);
+
+  expect(await running).toStrictEqual({missing: [], stop: undefined});
+  expect(attempts.size).toBe(1);
+});
+
+test('three batches in a row that fail twice stop the run', async () => {
+  const {attempts, context} = world(() => ({rows: 'nothing'}));
+  const result = await runBatches(
+    context,
+    ids(12).map((id) => batch(id))
+  );
+
+  expect(result.stop?.reason).toBe('failures');
+  expect(attempts.size).toBeLessThan(7);
+});
+
+test('a signal stops the calls that run and starts no more', async () => {
+  const {attempts, context, effects} = world(() => ({}));
+  const running = runBatches(
+    context,
+    ids(9).map((id) => batch(id))
+  );
+
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+  effects.raise('SIGINT');
+
+  const result = await running;
+
+  expect(result.stop?.reason).toBe('signal');
+  expect(effects.signals).toContainEqual({pid: 100, signal: 'SIGINT'});
+  expect(attempts.size).toBe(3);
+});
+
+test('the answer of a call that ended in an error is never used', async () => {
+  const {context, effects} = world(() => ({
+    error: 'spending limit',
+    rows: [{id: 'a'}],
+  }));
+  const result = await runBatches(context, [batch('j-0')]);
+
+  expect(result.missing).toStrictEqual(['j-0']);
+  expect(effects.files.has(`${RUN}/out/j-0.json`)).toBe(false);
+});
+
+test('a call is held to what it reserved', async () => {
+  const {context, effects} = world(() => ({}));
+
+  await runBatches(context, [batch('j-0')]);
+
+  const args = effects.spawned[0]?.args ?? [];
+
+  expect(args[args.indexOf('--max-budget-usd') + 1]).toBe('3');
 });

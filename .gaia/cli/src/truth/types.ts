@@ -115,6 +115,9 @@ export const confirmationSchema = rejudgementSchema.extend({
   old: z.string().nullish(),
   /** Tests that assert the old text. */
   pins: z.array(z.string()).default([]),
+  /** Whether a script could have found this, for the report alone: no value here rejects a row. */
+  script_check: z.literal(['no', 'yes']).nullish().catch(null),
+  script_compares: z.string().nullish().catch(null),
 });
 
 export type Confirmation = z.infer<typeof confirmationSchema>;

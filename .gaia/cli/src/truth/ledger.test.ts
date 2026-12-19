@@ -185,7 +185,7 @@ describe('which judged claims are judged again', () => {
     expect(recheckAfter(cited, change)).toBe(why);
   });
 
-  test('a claim with no usable evidence, and one last judged false', () => {
+  test('a claim with no usable evidence, one left undecided and one judged false', () => {
     const row = judged(STEP_20);
 
     expect(
@@ -193,6 +193,7 @@ describe('which judged claims are judged again', () => {
         effects: realEffects,
         rows: [
           {...row, citations: []},
+          {...row, verdict: 'unsure'},
           {...row, verdict: 'false'},
         ],
         sampleSize: 0,
@@ -200,7 +201,7 @@ describe('which judged claims are judged again', () => {
         sha: row.sha,
         tree: openTree(realEffects, root),
       }).recheck.map(({why}) => why)
-    ).toStrictEqual(['no-evidence', 'false']);
+    ).toStrictEqual(['no-evidence', 'no-evidence', 'false']);
   });
 
   test('a random few of the skipped claims are judged again, marked as the sample', () => {
@@ -235,12 +236,39 @@ test('new text is read from the changed lines, and a new file whole', () => {
   ]);
 });
 
+test('a commit that cannot be compared is an error, not an empty change', () => {
+  const to = commit();
+
+  expect(() =>
+    changedRanges(realEffects, {from: '0'.repeat(40), root, to})
+  ).toThrow('cannot diff');
+});
+
+test('a citation never reads outside the tree', () => {
+  const outside = `../${path.basename(root)}/wiki/guide.md`;
+
+  expect(openTree(realEffects, root).lines('wiki/guide.md')).toBeDefined();
+  expect(openTree(realEffects, root).lines(outside)).toBeUndefined();
+});
+
 describe('evidence a script can check', () => {
   test.each([
     ['a bare file name', {citations: [{end: 1, path: 'run.sh', start: 1}]}],
     [
       'a range outside the file',
       {citations: [{end: 90, path: '.gaia/scripts/run.sh', start: 90}]},
+    ],
+    [
+      'a range that ends before it starts',
+      {citations: [{end: 3, path: '.gaia/scripts/run.sh', start: 5}]},
+    ],
+    [
+      'a range too long to point at a line',
+      {citations: [{end: 100, path: 'long.md', start: 1}]},
+    ],
+    [
+      'a search that matches too much to mean anything',
+      {searches: [{matches: 210, paths: ['long.md'], pattern: 'row'}]},
     ],
     ['nothing at all', {}],
     [
@@ -256,6 +284,10 @@ describe('evidence a script can check', () => {
       {searches: [{matches: 0, paths: ['.gaia/scripts'], pattern: '('}]},
     ],
   ])('%s is refused', (_name, cited) => {
+    write(
+      'long.md',
+      Array.from({length: 210}, (_item, index) => `row ${index}`)
+    );
     commit();
 
     expect(

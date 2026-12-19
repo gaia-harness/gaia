@@ -6,6 +6,7 @@
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {snapshotTree} from '../audit/model.js';
+import {killLiveChildren} from '../audit/supervise.js';
 import type {ChildRegistry} from '../audit/supervise.js';
 import {admitCall, BATCHES_PER_PROJECTION, projectFinding} from './budget.js';
 import {callModel} from './call.js';
@@ -353,7 +354,7 @@ export const runBatches = async (
   };
   const removeHandler = effects.onSignal((signal) => {
     progress.stop ??= {detail: `stopped by ${signal}`, reason: 'signal'};
-    for (const pid of children) effects.killGroup(pid, signal);
+    killLiveChildren({children, effects}, signal);
   });
 
   const work = async (): Promise<void> => {

@@ -13,6 +13,7 @@ const FILES = {
   '.gaia/scripts/run.sh':
     '#!/usr/bin/env bash\n# Runs the thing.\n# Exits 1 on a failed lookup.\nset -u\nexit 2 # leaves at once\n',
   '.gaia/scripts/tests/run.bats': 'grep "the pinned sentence of the guide"\n',
+  'CHANGELOG.md': 'The script exits 1 on a failed lookup, every time.\n',
   'wiki/guide.md':
     'The script exits 1 on a failed lookup, every time.\n\nthe pinned sentence of the guide\n\ntwice\n\ntwice\n',
   'wiki/other.md': 'Note: The script exits 1 on a failed lookup, every time.\n',
@@ -50,7 +51,7 @@ const apply = (over: Partial<FixRow>) => {
 };
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 
-test('a fix replaces its text and every copy of it', () => {
+test('a fix replaces its text and every copy of it but the changelog', () => {
   expect(apply({})).toMatchObject({
     copies: ['wiki/other.md'],
     status: 'applied',
@@ -78,6 +79,7 @@ test('a deleted comment leaves no empty line', () => {
 
 test.each([
   ['text a test asserts', {old: 'the pinned sentence of the guide'}],
+  ['text the confirm step found a test for', {pins: ['a.test.ts']}],
   ['text that occurs twice', {old: 'twice'}],
   ['text that is gone', {old: 'never there'}],
   [

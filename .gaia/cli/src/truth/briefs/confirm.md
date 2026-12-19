@@ -40,6 +40,10 @@ A comment a tool parses is not commentary. Never change it: `drop` the row and s
 
 Rows with `"surface": "message"`: always `correct`.
 
+## Could a script have caught it?
+
+For `hold` and `amend`, `script_check` is `yes` when a simple script could have found this false statement without a model, else `no`. For `yes`, `script_compares` says in one short sentence what it would compare, such as "the count in the sentence against the members of the list at x.sh:12". This changes neither the verdict nor the fix.
+
 ## Evidence
 
 Every row carries `citations` or `searches`, checked by a script, except an unverifiable one:
@@ -60,7 +64,8 @@ A JSON array, exactly one element per input row, in input order:
   "citations": [{ "path": ".claude/hooks/x.sh", "start": 31, "end": 33 }],
   "searches": [], "behavior_bug": false, "unverifiable": false,
   "action": "correct", "action_reason": "for a comment", "names_checked": "for delete and trim",
-  "old": "# Exits 1 on a failed lookup.", "new": "# Exits 2 on a failed lookup.", "pins": [] }
+  "old": "# Exits 1 on a failed lookup.", "new": "# Exits 2 on a failed lookup.", "pins": [],
+  "script_check": "yes", "script_compares": "the header's exit code against the exit on line 31" }
 ```
 
 Reply with the count of each verdict and action.
