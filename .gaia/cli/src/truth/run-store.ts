@@ -11,7 +11,7 @@ export type Spend = {
   answeredStages: Set<string>;
   /** The answered batches whose cost is known. */
   batchesByStage: Record<string, number>;
-  /** The claims the gate dropped from the answers it took. */
+  /** The claims the gate dropped from the rows it took, and those lost with the rows given up on. */
   droppedClaims: number;
   /** The dearest call of each stage that reported its cost. */
   highestByStage: Record<string, number>;
