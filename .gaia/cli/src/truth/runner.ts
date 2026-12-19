@@ -248,15 +248,14 @@ const settleBatch = (
     left: readonly unknown[];
   }
 ): void => {
-  // Two answers that each kept no row close an extraction, whose ranges stay
-  // unread, and a repeat of the second look, so the first answer stands. Asking
-  // again would pay for the same answer on each later run.
+  // An extraction whose every range was emptied by both answers is closed with
+  // them unread: asking again would pay for the same answer on each later run.
   const isAllEmptied =
-    (batch.stage === 'extract' || batch.stage.startsWith('rejudge-late-')) &&
+    batch.stage === 'extract' &&
     accepted.length === 0 &&
     emptiedAnswers === MOST_ATTEMPTS;
 
-  // An all-emptied batch counts as a failure, though it closes.
+  // An all-emptied extraction counts as a failure, though it closes.
   if (left.length === 0 || isProgress) progress.failedInARow = 0;
   else countFailure(progress, batch);
 

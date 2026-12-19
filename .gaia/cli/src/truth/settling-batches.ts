@@ -91,7 +91,7 @@ const overlaps = (a: Span, b: Span): boolean =>
   a.start <= b.end && b.start <= a.end;
 
 /** The rewordings still worth checking, each with the facts its old text states. */
-const wordingsToCheck = (
+export const wordingsToCheck = (
   {effects, mainRoot, runFolder}: SweepContext,
   tree: Tree,
   current: Tree

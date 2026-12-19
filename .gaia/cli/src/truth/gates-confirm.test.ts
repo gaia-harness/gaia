@@ -204,6 +204,7 @@ describe('the extraction gate', () => {
       false,
     ],
     ['a quote too short to place', found({quote: 'The'}), false],
+    ['a line that is not a whole number', found({line: 1.5}), false],
     ['another range than the one asked for', [], false],
   ])('%s', (_name, answer, isOk) => {
     expect(
@@ -213,14 +214,17 @@ describe('the extraction gate', () => {
 
   const past = {...found()[0]!.claims[0]!, line: 4};
 
-  test('a claim outside its range is dropped and counted, and the others are kept', () => {
-    const [row] = found();
-    const answer = [{...row!, claims: [...row!.claims, past]}];
+  test.each([4, 0, -1])(
+    'a claim on line %i, outside its range, is dropped and counted, and the others are kept',
+    (line) => {
+      const [row] = found();
+      const answer = [{...row!, claims: [...row!.claims, {...past, line}]}];
 
-    expect(
-      gateExtraction([chunk], answer, treeOf({'wiki/a.md': text}))
-    ).toMatchObject({dropped: 1, isOk: true, rejected: [], rows: found()});
-  });
+      expect(
+        gateExtraction([chunk], answer, treeOf({'wiki/a.md': text}))
+      ).toMatchObject({dropped: 1, isOk: true, rejected: [], rows: found()});
+    }
+  );
 
   test('only the range that lost every claim is rejected, not one that had none', () => {
     const emptied = {...chunk, path: 'wiki/b.md'};

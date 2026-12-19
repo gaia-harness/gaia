@@ -25,7 +25,9 @@ export const claimKindSchema = z.literal(
 const extractedClaimSchema = z.object({
   claim: z.string().min(1),
   kind: claimKindSchema,
-  line: z.number().int().positive(),
+  // Not `positive`: the gate drops a claim outside its range, and this would
+  // refuse every other claim of the answer with it.
+  line: z.number().int(),
   quote: z.string().min(1),
   surface: z.literal(SURFACES),
 });

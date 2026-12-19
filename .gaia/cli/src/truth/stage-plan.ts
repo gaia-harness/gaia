@@ -49,6 +49,13 @@ const readRows = <Row>(
 ): Row[][] =>
   (readJson(effects, planFile(runFolder, stage)) as Row[][] | undefined) ?? [];
 
+/** Whether the stage was ever planned, if only with nothing to ask. */
+export const isPlanned = (
+  effects: Effects,
+  runFolder: string,
+  stage: Stage
+): boolean => readJson(effects, planFile(runFolder, stage)) !== undefined;
+
 /** The batches planned so far. */
 export const readPlan = <Row>(
   effects: Effects,

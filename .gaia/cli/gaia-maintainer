@@ -28856,7 +28856,9 @@ var claimKindSchema = external_exports.literal(
 var extractedClaimSchema = external_exports.object({
   claim: external_exports.string().min(1),
   kind: claimKindSchema,
-  line: external_exports.number().int().positive(),
+  // Not `positive`: the gate drops a claim outside its range, and this would
+  // refuse every other claim of the answer with it.
+  line: external_exports.number().int(),
   quote: external_exports.string().min(1),
   surface: external_exports.literal(SURFACES)
 });
@@ -29131,6 +29133,7 @@ var STAGES = [
 ];
 var planFile = (runFolder, stage) => path26.join(runFolder, "plan", `${stage}.json`);
 var readRows = (effects, runFolder, stage) => readJson(effects, planFile(runFolder, stage)) ?? [];
+var isPlanned = (effects, runFolder, stage) => readJson(effects, planFile(runFolder, stage)) !== void 0;
 var readPlan = (effects, runFolder, stage) => readRows(effects, runFolder, stage).map((rows, index) => {
   const number4 = String(index + 1).padStart(3, "0");
   return { id: `${stage}-${number4}`, number: number4, rows };
@@ -30901,7 +30904,7 @@ var settleBatch = (context, progress, {
   isProgress,
   left
 }) => {
-  const isAllEmptied = (batch.stage === "extract" || batch.stage.startsWith("rejudge-late-")) && accepted.length === 0 && emptiedAnswers === MOST_ATTEMPTS;
+  const isAllEmptied = batch.stage === "extract" && accepted.length === 0 && emptiedAnswers === MOST_ATTEMPTS;
   if (left.length === 0 || isProgress) progress.failedInARow = 0;
   else countFailure(progress, batch);
   if (left.length > 0 && !isAllEmptied && (accepted.length === 0 || !isEveryCallAnswered)) {
@@ -31830,6 +31833,22 @@ var closedAtConfirm = (context) => new Set(
     (answer) => answer.missing
   )
 );
+var owesChecks = (context, tree) => {
+  const { effects, runFolder } = context;
+  if (!isPlanned(effects, runFolder, "wording-check")) {
+    return foundWordings(effects, runFolder).length > 0;
+  }
+  const planned = new Set(
+    readPlan(effects, runFolder, "wording-check").flatMap(
+      ({ rows }) => rows.map(({ id }) => id)
+    )
+  );
+  const current = openTree(
+    effects,
+    confirmTree(runFolder, readRun(effects, runFolder))
+  );
+  return answersOf(context, ["wording-check"]).some(({ left }) => left.length > 0) || wordingsToCheck(context, tree, current).some(({ id }) => !planned.has(id));
+};
 var openState = (context, {
   claims,
   judgments,
@@ -31865,7 +31884,7 @@ var openState = (context, {
   return {
     closedCount: byStep.reduce((sum, { closed }) => sum + closed.length, 0),
     isOpen: byStep.some(({ isOpen }) => isOpen) || owesRanges("extract"),
-    owesWording: owesRanges("wording") || answersOf(context, ["wording-check"]).some(({ left }) => left.length > 0)
+    owesWording: owesRanges("wording") || owesChecks(context, tree)
   };
 };
 

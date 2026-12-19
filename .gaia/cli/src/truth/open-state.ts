@@ -2,11 +2,14 @@
 import {answeredSoFar} from './batch-answers.js';
 import {rowKey} from './batches.js';
 import {unreadChunks} from './ledger-store.js';
-import {openClaims} from './settle.js';
+import {confirmTree, readRun} from './run-record.js';
+import {foundWordings, openClaims} from './settle.js';
 import type {Judgments, SettledClaim} from './settle.js';
-import {readPlan} from './stage-plan.js';
+import {wordingsToCheck} from './settling-batches.js';
+import {isPlanned, readPlan} from './stage-plan.js';
 import type {Stage} from './stage-plan.js';
 import type {SweepContext} from './sweep-context.js';
+import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
 
 const answersOf = (
@@ -26,6 +29,30 @@ export const closedAtConfirm = (context: SweepContext): ReadonlySet<unknown> =>
       (answer) => answer.missing
     )
   );
+
+/** Whether a rewording the run found still waits for its check, planned or not. */
+const owesChecks = (context: SweepContext, tree: Tree): boolean => {
+  const {effects, runFolder} = context;
+
+  if (!isPlanned(effects, runFolder, 'wording-check')) {
+    return foundWordings(effects, runFolder).length > 0;
+  }
+
+  const planned = new Set(
+    readPlan<{id: string}>(effects, runFolder, 'wording-check').flatMap(
+      ({rows}) => rows.map(({id}) => id)
+    )
+  );
+  const current = openTree(
+    effects,
+    confirmTree(runFolder, readRun(effects, runFolder))
+  );
+
+  return (
+    answersOf(context, ['wording-check']).some(({left}) => left.length > 0) ||
+    wordingsToCheck(context, tree, current).some(({id}) => !planned.has(id))
+  );
+};
 
 /**
  * Whether the run may still call some claim false, whether it has rewordings
@@ -75,8 +102,6 @@ export const openState = (
   return {
     closedCount: byStep.reduce((sum, {closed}) => sum + closed.length, 0),
     isOpen: byStep.some(({isOpen}) => isOpen) || owesRanges('extract'),
-    owesWording:
-      owesRanges('wording') ||
-      answersOf(context, ['wording-check']).some(({left}) => left.length > 0),
+    owesWording: owesRanges('wording') || owesChecks(context, tree),
   };
 };

@@ -1,7 +1,7 @@
 /**
  * When a judge batch closes, over every pair of call outcomes that leaves it
- * rows short, and that a repeat of the second look closes once two answers keep
- * no row. An extraction with every range emptied twice closes too:
+ * rows short, and that a repeat of the second look stays owed while no row of it
+ * is kept. Only an extraction closes with every row emptied twice:
  * `stages-ends.test.ts`.
  */
 import {expect, test} from 'vitest';
@@ -145,7 +145,7 @@ test.each(CASES)(
   }
 );
 
-test('a repeat of the second look that keeps no row twice is closed', async () => {
+test('a repeat of the second look that keeps no row twice is still owed', async () => {
   const {context, effects} = world(() => ({rows: [{id: 'a', isBad: true}]}));
   const repeat = {
     ...markedRows('rejudge-late-prose-001', ['a']),
@@ -155,6 +155,9 @@ test('a repeat of the second look that keeps no row twice is closed', async () =
   await runBatches(context, [repeat]);
   await runBatches(context, [repeat]);
 
-  expect(effects.spawned).toHaveLength(2);
-  expect(answeredSoFar(context, repeat).missing).toStrictEqual(['a']);
+  expect(effects.spawned).toHaveLength(4);
+  expect(answeredSoFar(context, repeat)).toMatchObject({
+    left: [{id: 'a'}],
+    missing: [],
+  });
 });
