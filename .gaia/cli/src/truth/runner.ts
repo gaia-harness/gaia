@@ -11,15 +11,17 @@ import type {ChildRegistry} from '../audit/supervise.js';
 import {admitCall, BATCHES_PER_PROJECTION, projectFinding} from './budget.js';
 import {callModel} from './call.js';
 import type {Model} from './call.js';
+import {holdForUsage, stopRun} from './progress.js';
+import type {Progress, Stop} from './progress.js';
 import type {Spend} from './run-store.js';
-import {readAnswer, readSpend, recordEvent, writeJson} from './run-store.js';
-import type {GateResult} from './types.js';
 import {
-  estimateWindows,
-  parseWindows,
-  usageBaseline,
-  usageHold,
-} from './usage.js';
+  readAnswer,
+  readSpend,
+  readUnanswered,
+  recordEvent,
+  writeAnswer,
+} from './run-store.js';
+import type {GateResult} from './types.js';
 
 export type Batch = {
   /** The file stem under `briefs/`. */
@@ -51,11 +53,6 @@ export type RunContext = {
 
 export type StagePlan = {id: string; priorRate: number; totalUnits: number};
 
-export type Stop = {
-  detail: string;
-  reason: 'budget' | 'failures' | 'projection' | 'signal' | 'tree' | 'usage';
-};
-
 type RunResult = {missing: string[]; stop?: Stop};
 
 const MOST_CALLS_AT_ONCE = 3;
@@ -65,54 +62,6 @@ const MOST_ATTEMPTS = 2;
 
 // Three batches in a row failing both attempts is a broken setup, not bad luck.
 const MOST_FAILED_IN_A_ROW = 3;
-
-type Progress = {
-  failedInARow: number;
-  missing: string[];
-  reservedUsd: number;
-  stop?: Stop;
-};
-
-const waitUntil = async (effects: Effects, seconds: number): Promise<void> =>
-  new Promise((resolve) => {
-    effects.setTimer(
-      Math.max(0, seconds * 1000 - effects.now().getTime()),
-      resolve
-    );
-  });
-
-/** Holds through a five-hour reset; a full week stops the run instead. */
-const holdForUsage = async (
-  context: RunContext,
-  spentUsd: number
-): Promise<Stop | undefined> => {
-  const {effects} = context;
-  const baseline = usageBaseline(context, spentUsd);
-
-  const held = usageHold(
-    estimateWindows({
-      now: effects.now().getTime() / 1000,
-      reading: parseWindows(baseline.text),
-      spentSinceUsd: spentUsd - baseline.spentUsd,
-    })
-  );
-
-  if (held === undefined) return undefined;
-
-  if (held.name === 'seven_day') {
-    return {
-      detail: `the weekly usage window is at ${held.percent}%; run the same command after ${held.resetsText}`,
-      reason: 'usage',
-    };
-  }
-
-  process.stderr.write(
-    `truth: the five-hour usage window is at ${held.percent}%; waiting until ${held.resetsText}\n`
-  );
-  await waitUntil(effects, held.resetsAt);
-
-  return undefined;
-};
 
 const projectionStop = (
   {isPastProjection, limitUsd, stages}: RunContext,
@@ -149,7 +98,7 @@ const projectionStop = (
     : undefined;
 };
 
-type Attempt = {asked: readonly unknown[]; number: number; reserveUsd: number};
+type Attempt = {asked: readonly unknown[]; reserveUsd: number};
 
 const idOf = (row: unknown): unknown => (row as {id?: unknown}).id;
 
@@ -165,16 +114,34 @@ const rowsToAskAgain = (
   return asked.filter((row) => rejected.has(idOf(row)));
 };
 
+/** A folder no call has used, so an answer left by one that was cut off is never read. */
+const newCallFolder = (
+  {effects, runFolder}: RunContext,
+  id: string
+): string => {
+  const folderOf = (number: number): string =>
+    path.join(runFolder, 'calls', id, `${number}`);
+  let number = 1;
+
+  while (
+    effects.readFile(path.join(folderOf(number), 'in.json')) !== undefined
+  ) {
+    number += 1;
+  }
+
+  return folderOf(number);
+};
+
 const runAttempt = async (
   context: RunContext,
   batch: Batch,
-  {asked, number, reserveUsd}: Attempt
+  {asked, reserveUsd}: Attempt
 ): Promise<GateResult<unknown> | Stop> => {
   const {effects, runFolder} = context;
   const before = snapshotTree(effects, batch.root);
   const outcome = await callModel(context, {
     brief: batch.brief,
-    folder: path.join(runFolder, 'calls', batch.id, `${number}`),
+    folder: newCallFolder(context, batch.id),
     input: asked,
     model: batch.model,
     mostUsd: reserveUsd,
@@ -197,6 +164,7 @@ const runAttempt = async (
     kind: batch.kind,
     stage: batch.stage,
     units: checked.isOk ? (batch.units * answered) / batch.input.length : 0,
+    ...(outcome.isCostAssumed && {isCostAssumed: true}),
     ...(problem !== '' && {problem}),
   });
 
@@ -217,16 +185,16 @@ const admit = async (
   progress: Progress,
   batch: Batch
 ): Promise<number | Stop> => {
-  const before = readSpend(context.effects, context.runFolder);
   const stop =
-    projectionStop(context, before) ??
-    (await holdForUsage(context, before.totalUsd));
+    projectionStop(context, readSpend(context.effects, context.runFolder)) ??
+    (await holdForUsage(context, progress));
 
   if (stop !== undefined) return stop;
 
   // Read again: other calls may have ended while this one waited.
   const spend = readSpend(context.effects, context.runFolder);
   const {isAdmitted, reserveUsd} = admitCall({
+    answeredKinds: spend.answeredKinds,
     highestByKind: spend.highestByKind,
     kind: batch.kind,
     limitUsd: context.limitUsd,
@@ -247,25 +215,52 @@ const settleFailure = (progress: Progress, batch: Batch): void => {
   progress.failedInARow += 1;
 
   if (progress.failedInARow >= MOST_FAILED_IN_A_ROW) {
-    progress.stop ??= {
+    stopRun(progress, {
       detail: `${MOST_FAILED_IN_A_ROW} batches in a row failed twice, last ${batch.id}`,
       reason: 'failures',
-    };
+    });
   }
 };
 
-/** Keeps the accepted rows in input order; a row still rejected is reported, not guessed. */
-const settleAccepted = (
+/** Keeps the accepted rows in input order, and which rows are still to be asked again. */
+const keepAccepted = (
   {effects, runFolder}: RunContext,
   batch: Batch,
-  accepted: readonly unknown[]
+  {
+    accepted,
+    unanswered,
+  }: {accepted: readonly unknown[]; unanswered: readonly unknown[]}
 ): void => {
+  // With nothing accepted, the batch has no answer to keep.
+  if (accepted.length === 0 && unanswered.length > 0) return;
+
   const order = new Map(batch.input.map((row, index) => [idOf(row), index]));
   const rows = accepted.toSorted(
     (a, b) => (order.get(idOf(a)) ?? 0) - (order.get(idOf(b)) ?? 0)
   );
 
-  writeJson(effects, path.join(runFolder, 'out', `${batch.id}.json`), rows);
+  writeAnswer(effects, runFolder, {
+    batch: batch.id,
+    rows,
+    unanswered: unanswered.map((row) => idOf(row)),
+  });
+};
+
+/** A run that stopped between a batch's attempts left part of its answer. */
+const answeredSoFar = (
+  {effects, runFolder}: RunContext,
+  {id, input}: Batch
+): {accepted: unknown[]; left: readonly unknown[]} => {
+  const accepted = readAnswer(effects, runFolder, id) ?? [];
+  const unanswered = new Set(readUnanswered(effects, runFolder, id));
+
+  return {
+    accepted: [...accepted],
+    left:
+      accepted.length === 0 ?
+        input
+      : input.filter((row) => unanswered.has(idOf(row))),
+  };
 };
 
 const runBatch = async (
@@ -273,14 +268,14 @@ const runBatch = async (
   progress: Progress,
   batch: Batch
 ): Promise<void> => {
-  const accepted: unknown[] = [];
-  let asked = batch.input;
+  const {accepted, left} = answeredSoFar(context, batch);
+  let asked = left;
 
   for (let number = 1; number <= MOST_ATTEMPTS; number += 1) {
     // eslint-disable-next-line no-await-in-loop -- the retry's reservation must count what the first attempt spent
     const admitted = await admit(context, progress, batch);
 
-    if (typeof admitted !== 'number') progress.stop ??= admitted;
+    if (typeof admitted !== 'number') stopRun(progress, admitted);
 
     // Read again after the wait: another call may have stopped the run.
     if (progress.stop !== undefined || typeof admitted !== 'number') return;
@@ -290,14 +285,13 @@ const runBatch = async (
     // eslint-disable-next-line no-await-in-loop -- the second attempt asks only for what the first left rejected
     const result = await runAttempt(context, batch, {
       asked,
-      number,
       reserveUsd: admitted,
     });
 
     progress.reservedUsd -= admitted;
 
     if ('reason' in result) {
-      progress.stop ??= result;
+      stopRun(progress, result);
 
       return;
     }
@@ -307,6 +301,8 @@ const runBatch = async (
       asked = rowsToAskAgain(asked, result);
 
       if (asked.length === 0) break;
+
+      keepAccepted(context, batch, {accepted, unanswered: asked});
     }
   }
 
@@ -316,7 +312,8 @@ const runBatch = async (
     return;
   }
 
-  settleAccepted(context, batch, accepted);
+  // A row rejected twice is reported, not asked for a third time.
+  keepAccepted(context, batch, {accepted, unanswered: []});
   progress.failedInARow = 0;
 
   if (asked.length > 0) {
@@ -326,22 +323,25 @@ const runBatch = async (
   }
 };
 
-/** Runs every batch that has no accepted answer yet. */
+/** Runs every batch that has no whole answer yet. */
 export const runBatches = async (
   context: RunContext,
   batches: readonly Batch[]
 ): Promise<RunResult> => {
   const {children, effects, runFolder} = context;
   const waiting = batches.filter(
-    (batch) => readAnswer(effects, runFolder, batch.id) === undefined
+    ({id}) =>
+      readAnswer(effects, runFolder, id) === undefined ||
+      readUnanswered(effects, runFolder, id).length > 0
   );
   const progress: Progress = {
     failedInARow: 0,
     missing: [],
     reservedUsd: 0,
+    waits: new Set(),
   };
   const removeHandler = effects.onSignal((signal) => {
-    progress.stop ??= {detail: `stopped by ${signal}`, reason: 'signal'};
+    stopRun(progress, {detail: `stopped by ${signal}`, reason: 'signal'});
     killLiveChildren({children, effects}, signal);
   });
 

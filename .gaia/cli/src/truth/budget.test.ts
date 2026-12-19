@@ -7,7 +7,12 @@ import {
 } from './budget.js';
 
 describe('the budget stop', () => {
-  const money = {highestByKind: {judge: 0.8}, limitUsd: 750, spentUsd: 0};
+  const money = {
+    answeredKinds: new Set(['judge']),
+    highestByKind: {judge: 0.8},
+    limitUsd: 750,
+    spentUsd: 0,
+  };
 
   test('finding stops at three quarters of the cap, so fixes can still land', () => {
     expect(findingStop(1000)).toBe(750);
@@ -40,6 +45,18 @@ describe('the budget stop', () => {
     expect(
       admitCall({...money, kind: 'judge', reservedUsd, spentUsd}).isAdmitted
     ).toBe(starts);
+  });
+
+  test('a kind only ever refused at no cost still reserves a first call', () => {
+    expect(
+      admitCall({
+        ...money,
+        answeredKinds: new Set(),
+        highestByKind: {judge: 0},
+        kind: 'judge',
+        reservedUsd: 0,
+      }).reserveUsd
+    ).toBe(3);
   });
 
   test('a call may spend at most what it reserved', () => {

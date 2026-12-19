@@ -229,7 +229,7 @@ const plantedClaimChecks = (context: SweepContext): Check[] => {
       name: 'false comments, right action',
     },
     {
-      detail: `its claim is settled as ${toolVerdict ?? 'missing'}, and anything but true means a fix was tried`,
+      detail: `its claim is settled as ${toolVerdict ?? 'missing'}; unsure means a fix was refused or a batch got no answer`,
       isPassed: toolVerdict === 'true',
       name: 'the tool-parsed line is left alone',
     },

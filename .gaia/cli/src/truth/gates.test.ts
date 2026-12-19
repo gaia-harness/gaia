@@ -207,6 +207,18 @@ describe('the confirm gate', () => {
   test.each([
     ['a needed comment is corrected', comment, {}, true],
     [
+      'a page that names a lint tool is corrected',
+      claim(1, {surface: 'doc'}),
+      {new: '# no directive', old: '# shellcheck disable=SC2034'},
+      true,
+    ],
+    [
+      'a statement that is gone, with nothing to cite',
+      comment,
+      {citations: [], gone: true, truth: undefined, verdict: 'drop'},
+      true,
+    ],
+    [
       'an unneeded comment is deleted, its names looked up',
       comment,
       {action: 'delete', names_checked: 'none defined', new: ''},

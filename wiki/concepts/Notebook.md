@@ -20,6 +20,10 @@ The root `.notebook/` holds research folders. It is gitignored and main-anchored
 
 `.notebook/` holds `catalog.json` and `research/<slug>/`. Nothing else lives there.
 
+<!-- gaia:maintainer-only:start -->
+The truth sweep's ledger and run folders are research folders too, under `research/truth-ledger/`: the next run reads them, so its status stays `active`.
+<!-- gaia:maintainer-only:end -->
+
 ## The catalog
 
 One file describes every item. Only the notebook library (`.gaia/scripts/notebook/notebook-lib.sh`) opens it, under its catalog write lock; the row schema and the status enums are stated in that library's header.

@@ -1,6 +1,7 @@
 /** Splits each step's work into the batches one model call takes. */
 import {sample, seededRandom} from './random.js';
 import {isProse} from './scope.js';
+import type {Tree} from './tree.js';
 import type {Chunk, Claim, Verdict} from './types.js';
 
 /** A claim that needs a second look, with what the judges said. */
@@ -27,8 +28,29 @@ type SourceFile = {
 // only past this much more, so one judge reads a file's claims together.
 const OVERSIZE = 1.6;
 
-export const countWords = (text: string): number =>
+const countWords = (text: string): number =>
   text.split(/\s+/).filter((word) => word !== '').length;
+
+/** The lines that print something, once each, as ranges to read for wording. */
+export const messageLines = (
+  claims: readonly Pick<Claim, 'line' | 'path' | 'stratum' | 'surface'>[],
+  tree: Tree
+): Chunk[] => {
+  const chunks = claims
+    .filter(({surface}) => surface === 'message')
+    .map(({line, path, stratum}): [string, Chunk] => [
+      `${path}:${line}`,
+      {
+        end: line,
+        path,
+        start: line,
+        stratum,
+        words: countWords(tree.lines(path)?.[line - 1] ?? ''),
+      },
+    ]);
+
+  return [...new Map(chunks).values()];
+};
 
 // Released entries are history; only the unreleased section states the present.
 const readableRange = ({path, text}: SourceFile): [number, number] => {

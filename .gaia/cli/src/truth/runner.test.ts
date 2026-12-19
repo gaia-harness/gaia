@@ -26,6 +26,23 @@ const batch = (id: string, over: Partial<Batch> = {}): Batch => ({
   ...over,
 });
 
+/** Two rows, of which an answer may leave some marked bad. */
+const twoRows = () =>
+  batch('j-0', {
+    gate: (_asked, answer) => {
+      const rows = answer as {id: string; isBad?: boolean}[];
+
+      return {
+        isOk: true,
+        rejected: rows
+          .filter(({isBad}) => isBad)
+          .map(({id}) => ({id, problem: 'bad'})),
+        rows: rows.filter(({isBad}) => !isBad),
+      };
+    },
+    input: [{id: 'a'}, {id: 'b'}],
+  });
+
 const ids = (count: number) =>
   Array.from({length: count}, (_item, index) => `j-${index}`);
 
@@ -119,25 +136,11 @@ test('a rejected answer is asked for once more, then reported missing', async ()
   expect(effects.files.has(`${RUN}/out/j-1.json`)).toBe(false);
 });
 
-const rowSchema = (answer: unknown) =>
-  answer as {id: string; isBad?: boolean}[];
-
 test('only the rows a gate rejected are asked for again', async () => {
   const {context, effects} = world((_id, attempt) => ({
     rows: attempt === 1 ? [{id: 'a'}, {id: 'b', isBad: true}] : [{id: 'b'}],
   }));
-  const result = await runBatches(context, [
-    batch('j-0', {
-      gate: (_asked, answer) => ({
-        isOk: true,
-        rejected: rowSchema(answer)
-          .filter(({isBad}) => isBad)
-          .map(({id}) => ({id, problem: 'bad'})),
-        rows: rowSchema(answer).filter(({isBad}) => !isBad),
-      }),
-      input: [{id: 'a'}, {id: 'b'}],
-    }),
-  ]);
+  const result = await runBatches(context, [twoRows()]);
 
   expect(effects.files.get(`${RUN}/calls/j-0/2/in.json`)).toBe('[{"id":"b"}]');
   expect(effects.files.get(`${RUN}/out/j-0.json`)).toBe(
@@ -360,4 +363,67 @@ test('a call is held to what it reserved', async () => {
   const args = effects.spawned[0]?.args ?? [];
 
   expect(args[args.indexOf('--max-budget-usd') + 1]).toBe('3');
+});
+
+test('a stop between two attempts keeps what was accepted, and a resume asks for the rest', async () => {
+  const {context, effects} = world((_id, attempt) => ({
+    cost: 3,
+    rows: attempt === 1 ? [{id: 'a'}, {id: 'b', isBad: true}] : [{id: 'b'}],
+  }));
+  const stopped = await runBatches({...context, limitUsd: 5}, [twoRows()]);
+
+  expect(stopped.stop?.reason).toBe('budget');
+  expect(effects.files.get(`${RUN}/out/j-0.json`)).toBe('[{"id":"a"}]');
+
+  const resumed = await runBatches(context, [twoRows()]);
+
+  expect(resumed).toStrictEqual({missing: [], stop: undefined});
+  expect(effects.files.get(`${RUN}/calls/j-0/2/in.json`)).toBe('[{"id":"b"}]');
+  expect(effects.files.get(`${RUN}/out/j-0.json`)).toBe(
+    '[{"id":"a"},{"id":"b"}]'
+  );
+
+  await runBatches(context, [twoRows()]);
+
+  expect(effects.spawned).toHaveLength(2);
+});
+
+test('an answer left by a call that was cut off is never read', async () => {
+  const {context, effects} = world(() => ({rows: [{id: 'new'}]}));
+
+  effects.files.set(`${RUN}/calls/j-0/1/in.json`, '[]');
+  effects.files.set(`${RUN}/calls/j-0/1/out.json`, '[{"id":"old"}]');
+  await runBatches(context, [batch('j-0')]);
+
+  expect(effects.files.get(`${RUN}/calls/j-0/1/out.json`)).toContain('old');
+  expect(effects.files.get(`${RUN}/out/j-0.json`)).toBe('[{"id":"new"}]');
+});
+
+test('a killed call does not raise what the next one reserves', async () => {
+  const {context, effects} = world(() => ({hangs: true}));
+
+  await runBatches(context, [batch('j-0')]);
+
+  expect(
+    effects.spawned.map(({args}) => args[args.indexOf('--max-budget-usd') + 1])
+  ).toStrictEqual(['3', '3']);
+});
+
+test('a signal ends the wait for a usage window', async () => {
+  const {attempts, context, effects} = world(() => ({}), {
+    window: 'five_hour\t95\t1796515300\tlive\t00:01\n',
+  });
+  const notice = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  const running = runBatches(context, [batch('j-0')]);
+
+  await new Promise((resolve) => {
+    setTimeout(resolve, 10);
+  });
+  notice.mockRestore();
+  effects.raise('SIGINT');
+
+  const {stop} = await running;
+
+  expect(stop?.reason).toBe('signal');
+  expect(attempts.size).toBe(0);
 });

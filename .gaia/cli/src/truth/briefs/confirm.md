@@ -6,7 +6,7 @@ ROOT may be newer than the commit the row was judged at. Judge the files under R
 
 ## For each row
 
-1. Open `path` near `line` and find the sentence. If it is no longer there, `drop` it with the reason "gone".
+1. Open `path` near `line` and find the sentence. If it is no longer there, `drop` it with `"gone": true`; `reason` says what you searched for.
 2. Work out from the source whether it is false. Do not trust `rv`. Read the section around it. History is not falsehood: a decision page or a dated passage is false only where it states the present.
 3. Verdict: `hold` when it is false and `rv.truth` is right, `amend` when it is false and the truth needs correcting, `drop` when it is true, is history, reads truly to a reasonable reader, or cannot be settled (`"unverifiable": true`).
 4. When the sentence states the right intent and the code is wrong, set `"behavior_bug": true` and give no fix.
@@ -22,7 +22,7 @@ Give `old` and `new`. The script replaces `old` with `new` exactly, so:
 
 `action` says how it is fixed: `correct` (made true), `point` (replaced by a pointer to the file that owns the fact), `trim` (cut to the part that stays) or `delete`.
 
-`pins`: before you answer, search `.gaia/tests`, `.gaia/scripts/tests` and `*.test.ts` for a distinctive phrase of `old`, and list any test that asserts it.
+`pins`: before you answer, search `*.bats`, `*.test.ts`, `.gaia/tests` and `.gaia/scripts/tests` for a distinctive phrase of `old`, and list any test that asserts it.
 
 ### A false statement in a code comment
 
@@ -46,12 +46,12 @@ For `hold` and `amend`, `script_check` is `yes` when a simple script could have 
 
 ## Evidence
 
-Every row carries `citations` or `searches`, checked by a script, except an unverifiable one:
+Every row carries `citations` or `searches`, checked by a script, except one dropped as `unverifiable` or `gone`:
 
 - `citations`: the lines that decide the row, each `{"path", "start", "end"}` with the full path from ROOT and at most 60 lines.
-- `searches`: `{"pattern", "paths", "matches"}`. The script runs `git grep -P -e <pattern> -- <paths>` over tracked files and compares the number of matching lines with `matches`. Each path must exist.
+- `searches`: `{"pattern", "paths", "matches"}`. The script runs `git grep -P -e <pattern> -- <paths>` over tracked files and compares the number of matching lines with `matches`. Each path must exist. Over 200 matches is refused.
 
-`reason` says in one or two sentences how they decide this row, quoting the line. Each row has its own.
+`reason` says in one or two sentences, at least 25 characters, how they decide this row, quoting the line. Each row has its own: one short or repeated reason refuses the whole batch.
 
 ## Output
 
@@ -62,7 +62,7 @@ A JSON array, exactly one element per input row, in input order:
   "reason": "x.sh:31 `exit 2` contradicts the header's exit 1",
   "truth": "what is so",
   "citations": [{ "path": ".claude/hooks/x.sh", "start": 31, "end": 33 }],
-  "searches": [], "behavior_bug": false, "unverifiable": false,
+  "searches": [], "behavior_bug": false, "unverifiable": false, "gone": false,
   "action": "correct", "action_reason": "for a comment", "names_checked": "for delete and trim",
   "old": "# Exits 1 on a failed lookup.", "new": "# Exits 2 on a failed lookup.", "pins": [],
   "script_check": "yes", "script_compares": "the header's exit code against the exit on line 31" }

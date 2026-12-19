@@ -83,7 +83,8 @@ const problemWith = (
   if (times === 0) return 'the old text is not in the file';
   if (times > 1) return `the old text is in the file ${times} times`;
 
-  // A comment sharing its line with code is placed by hand.
+  // Deleting a comment that shares its line with code, or an edit over several
+  // such lines, is done by hand.
   if (
     row.surface === 'comment' &&
     !row.old.split('\n').every((line) => line === '' || isCommentLine(line)) &&
@@ -100,6 +101,16 @@ const problemWith = (
   return pins.length > 0 ?
       `a test may assert the old text: ${pins.join(', ')}`
     : undefined;
+};
+
+/** Whether the fix stands already; its new text may hold the old one. */
+const isApplied = (text: string, {new: next, old}: FixRow): boolean => {
+  if (next === '' || !text.includes(next)) return false;
+
+  return (
+    !text.includes(old) ||
+    (next.includes(old) && !text.split(next).some((rest) => rest.includes(old)))
+  );
 };
 
 const copiesOf = (worktree: Worktree, row: FixRow): string[] => {
@@ -126,27 +137,35 @@ const applyFix = (worktree: Worktree, row: FixRow): FixResult => {
   const text = effects.readFile(file) ?? '';
   const result = {copies: [], id: row.id, path: row.path};
 
-  if (!text.includes(row.old) && row.new !== '' && text.includes(row.new)) {
-    return {...result, status: 'already'};
-  }
+  if (isApplied(text, row)) return {...result, status: 'already'};
 
-  const problem = problemWith(worktree, row, text);
+  const copies = copiesOf(worktree, row)
+    .map((copy) => ({
+      file: copy,
+      text: effects.readFile(path.join(root, copy)) ?? '',
+    }))
+    .filter((copy) => !isApplied(copy.text, row));
+  const repeated = copies.find((copy) => countIn(copy.text, row.old) > 1);
+  const problem =
+    problemWith(worktree, row, text) ??
+    (repeated &&
+      `${repeated.file} holds the old text ${countIn(repeated.text, row.old)} times`);
 
   if (problem !== undefined)
     return {...result, note: problem, status: 'by-hand'};
 
-  const copies = copiesOf(worktree, row);
-
-  for (const target of [row.path, ...copies]) {
-    const held = effects.readFile(path.join(root, target)) ?? '';
-
+  for (const target of [{file: row.path, text}, ...copies]) {
     effects.writeFile(
-      path.join(root, target),
-      replaceText(held, row.old, row.new)
+      path.join(root, target.file),
+      replaceText(target.text, row.old, row.new)
     );
   }
 
-  return {...result, copies, status: 'applied'};
+  return {
+    ...result,
+    copies: copies.map((copy) => copy.file),
+    status: 'applied',
+  };
 };
 
 /** One result per row, in order; a later row sees what an earlier one changed. */

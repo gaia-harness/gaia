@@ -1,5 +1,5 @@
 /** The calls that find things: extraction, the two judges and the wording read. */
-import {BATCH_WORDS, countWords, groupChunks} from './batches.js';
+import {BATCH_WORDS, groupChunks, messageLines} from './batches.js';
 import {gateExtraction, gateVerdicts} from './gates.js';
 import {readRun, readStart} from './run-record.js';
 import type {Batch} from './runner.js';
@@ -76,46 +76,24 @@ export const secondBatches = (
   );
 };
 
-/** The lines of code files that print something; their comments wait for a later run. */
-const messageChunks = (
-  {effects, runFolder}: SweepContext,
+/** What is read for wording: prose, and the printed lines of code files, never their comments. */
+export const wordingChunks = (
+  {effects, runFolder}: Pick<SweepContext, 'effects' | 'runFolder'>,
   tree: Tree
-): Chunk[] => {
-  const lines = new Map<string, Chunk>();
-
+): Chunk[] => [
+  ...readStart(effects, runFolder).wording,
   // Calibration's known claims are there to be judged, not reworded.
-  if (!readRun(effects, runFolder).isJudgingExtracted) return [];
-
-  for (const {line, path: file, stratum, surface} of extractedClaims(
-    effects,
-    runFolder,
-    tree
-  )) {
-    if (surface === 'message') {
-      const text = tree.lines(file)?.[line - 1] ?? '';
-
-      lines.set(`${file}:${line}`, {
-        end: line,
-        path: file,
-        start: line,
-        stratum,
-        words: countWords(text),
-      });
-    }
-  }
-
-  return [...lines.values()];
-};
+  ...(readRun(effects, runFolder).isJudgingExtracted ?
+    messageLines(extractedClaims(effects, runFolder, tree), tree)
+  : []),
+];
 
 export const wordingBatches = (context: SweepContext, tree: Tree) => {
   const {effects, runFolder} = context;
 
   return toBatches(
     planStage(effects, runFolder, {
-      rows: [
-        ...readStart(effects, runFolder).wording,
-        ...messageChunks(context, tree),
-      ],
+      rows: wordingChunks(context, tree),
       split: splitChunks,
       stage: 'wording',
     }),

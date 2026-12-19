@@ -24,7 +24,7 @@ Every verdict except `unsure` carries at least one of these, and a script checks
 - `citations`: the lines that decide this claim, each `{"path", "start", "end"}`. `path` is the full path from ROOT (`.gaia/scripts/usage.sh`, never `usage.sh`). Cite the few lines that decide it, at most 60, not the whole file. The claim's own file counts only when the claim is about that file.
 - `searches`: for something that does not exist, or exists only where the claim says, `{"pattern", "paths", "matches"}`. The script runs `git grep -P -e <pattern> -- <paths>` over tracked files and compares the number of matching lines with `matches`, so run the Grep tool with the same pattern and paths and count. Each path must exist. Give a narrow pattern: over 200 matches is refused.
 
-`evidence` says in a sentence or two how they decide this claim's own detail, quoting the line. Never paste one text over several claims, unless that line decides each of them.
+`evidence` says in a sentence or two, at least 25 characters, how they decide this claim's own detail, quoting the line. For `unsure` it says what you searched. Give each claim its own: a text pasted over claims on more than 3 lines refuses the whole batch.
 
 For `false`, `truth` says in one sentence what is so.
 
@@ -40,4 +40,4 @@ A JSON array, exactly one element per input row, in input order:
   "truth": "only for false" }
 ```
 
-Rewrite the output file after every 25 or so claims. Before you finish, check its length equals the input's. Reply with the count of each verdict.
+Before you finish, check its length equals the input's. Reply with the count of each verdict.

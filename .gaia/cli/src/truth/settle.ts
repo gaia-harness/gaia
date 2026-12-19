@@ -39,7 +39,7 @@ export type SettledClaim = {
 
 const NO_EVIDENCE: CitedRow = {citations: [], searches: []};
 
-// How far a judge may put a quote from its line (the extraction gate's window).
+// How far the extraction may put a quote from its line: its gate's window.
 const QUOTE_REACH = 2;
 
 export const surfaceOf = (
@@ -148,8 +148,15 @@ const settledVerdict = (
     return {evidence: confirmation, verdict: 'false'};
   }
 
+  // The second look reads the tree the claim came from: no such statement there
+  // means there never was one. The confirm reads a newer tree, where the file may
+  // only have moved, so its claim stays open for the next run.
+  if (dropped?.gone && dropped === rejudgement) {
+    return {evidence: NO_EVIDENCE, verdict: 'gone'};
+  }
+
   if (dropped !== undefined) {
-    return dropped.unverifiable ?
+    return dropped.unverifiable || dropped.gone ?
         {evidence: NO_EVIDENCE, verdict: 'unsure'}
       : {evidence: dropped, verdict: 'true'};
   }
@@ -228,7 +235,13 @@ export const settledWordings = (
 
     return check === undefined ?
         []
-      : [{...row, check, new: check.new ?? row.new}];
+      : [
+          {
+            ...row,
+            check,
+            new: check.verdict === 'amend' ? (check.new ?? row.new) : row.new,
+          },
+        ];
   });
 };
 

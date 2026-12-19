@@ -257,10 +257,10 @@ apps/web/test/mock-url.test.ts
 #
 # .gaia/cli/gaia-maintainer is the second bundle produced by `pnpm bundle`
 # (entry: src/index.maintainer.ts). It carries the maintainer-only
-# `release` namespace and exists only on the GAIA team's clone; adopters
-# never see it. The adopter `gaia` binary's source (src/index.ts) does not
-# import any release code, so esbuild keeps the release surface out of the
-# adopter bundle by construction.
+# namespaces and exists only on the GAIA team's clone; adopters never see it.
+# The adopter `gaia` binary's source (src/index.ts) does not import any
+# maintainer-only code, so esbuild keeps it out of the adopter bundle by
+# construction.
 .gaia/cli/src
 .gaia/cli/test-fixtures
 .gaia/cli/package.json

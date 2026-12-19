@@ -104,3 +104,30 @@ test('a fix already made is not made again', () => {
 
   expect(apply({})?.status).toBe('already');
 });
+
+test('a fix whose new text holds the old one is made once', () => {
+  const over = {
+    new: 'The script exits 1 on a failed lookup, every time it is run.',
+    old: 'The script exits 1 on a failed lookup, every time',
+  };
+
+  apply(over);
+
+  const once = read('wiki/guide.md');
+
+  expect(apply(over)?.status).toBe('already');
+  expect(read('wiki/guide.md')).toBe(once);
+});
+
+test('a copy that holds the old text twice leaves the whole fix to a person', () => {
+  const twice = FILES['wiki/other.md'].repeat(2);
+
+  writeFileSync(path.join(root, 'wiki/other.md'), twice);
+
+  expect(apply({})).toMatchObject({
+    note: 'wiki/other.md holds the old text 2 times',
+    status: 'by-hand',
+  });
+  expect(read('wiki/guide.md')).toBe(FILES['wiki/guide.md']);
+  expect(read('wiki/other.md')).toBe(twice);
+});

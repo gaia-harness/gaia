@@ -8,10 +8,10 @@ import {resolveEvidence} from './evidence.js';
 import {
   EM_DASH,
   failure,
+  holdsToolText,
   parseInOrder,
   parseRows,
   rejectRows,
-  TOOL_COMMENT,
 } from './gate-rows.js';
 import type {Tree} from './tree.js';
 import {
@@ -140,7 +140,7 @@ const reasonProblem = (row: Rejudgement, tree: Tree): string | undefined => {
     return 'is held false without the truth';
   }
 
-  return row.verdict === 'drop' && row.unverifiable ?
+  return row.verdict === 'drop' && (row.unverifiable || row.gone) ?
       undefined
     : citedProblem(tree, row);
 };
@@ -194,7 +194,7 @@ const fixProblem = (
 
   if (row.new.includes(EM_DASH)) return 'puts an em dash in the new text';
   if (row.new === row.old) return 'changes nothing';
-  if (TOOL_COMMENT.test(row.old)) return 'edits a comment a tool parses';
+  if (holdsToolText(claim.surface, row.old)) return 'edits text a tool parses';
   if (claim.surface === 'comment') return commentActionProblem(row);
   if (!row.action) return 'does not say how it is fixed';
 
@@ -221,7 +221,7 @@ export const gateConfirmations = (
 const keyOf = (chunk: {end: number; path: string; start: number}): string =>
   `${chunk.path}:${chunk.start}-${chunk.end}`;
 
-/** Every asked range answered, each claim inside it and quoted from its line. */
+/** Every asked range answered, each claim inside it, and nearly every quote found beside its line. */
 export const gateExtraction = (
   asked: readonly Chunk[],
   answer: unknown,

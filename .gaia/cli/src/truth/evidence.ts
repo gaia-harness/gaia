@@ -80,7 +80,13 @@ const resolveSearch = (tree: Tree, search: Search): Resolved<StoredSearch> => {
     return failure(`gives a search that cannot run: ${search.pattern}`);
   }
 
-  if (found.length !== search.matches || found.length > MOST_SEARCH_MATCHES) {
+  if (found.length > MOST_SEARCH_MATCHES) {
+    return failure(
+      `gives ${search.pattern}, which matches ${found.length} lines, over the ${MOST_SEARCH_MATCHES} allowed`
+    );
+  }
+
+  if (found.length !== search.matches) {
     return failure(
       `says ${search.pattern} matches ${search.matches} lines, and it matches ${found.length}`
     );

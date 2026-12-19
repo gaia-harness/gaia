@@ -198,7 +198,10 @@ const BRIEF_TITLES: readonly (readonly [string, string])[] = [
   ['# Explain rewordings', 'wording-context'],
 ];
 
-/** The real tool over a real repository, with each model call answered here. */
+// A week just begun, so no test comes near its limit.
+const USAGE = 'seven_day\t1\t4102444800\tlive\tFri 00:00\n';
+
+/** `answers` replaces the default model answers, by brief. */
 export const world = ({
   answers = {},
   costUsd = 0.1,
@@ -211,7 +214,11 @@ export const world = ({
     ...realEffects,
     run: (command, args, options) =>
       command === 'bash' ?
-        {exitCode: 0, stderr: '', stdout: ''}
+        {
+          exitCode: 0,
+          stderr: '',
+          stdout: args.includes('windows') ? USAGE : '',
+        }
       : realEffects.run(command, args, options),
     spawnDetached: (spec: DetachedSpec) => {
       const folder = path.dirname(spec.stdoutFile);

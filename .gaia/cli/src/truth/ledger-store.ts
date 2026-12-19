@@ -3,6 +3,7 @@ import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {lines} from '../audit/step-helpers.js';
 import {resolveEvidence} from './evidence.js';
+import {wordingChunks} from './finding-batches.js';
 import {readFixes} from './fix-store.js';
 import type {FixRecord} from './fix-store.js';
 import {toLedgerRow} from './ledger.js';
@@ -14,6 +15,7 @@ import {foundWordings, settledWordings, settleRun} from './settle.js';
 import type {SettledWording} from './settle.js';
 import {answeredBatches, readPlan, STAGES} from './stage-plan.js';
 import {openTree} from './tree.js';
+import type {Tree} from './tree.js';
 import type {Chunk, FoundWording, WordingCheck} from './types.js';
 
 /** Where the last finished run left off. */
@@ -93,13 +95,16 @@ const costByClaim = (
   return costs;
 };
 
-/** The files of every planned batch that has no accepted answer. */
+/** The files that hold a range no accepted answer covers. */
 export const unreadFiles = (
-  effects: Effects,
-  runFolder: string,
+  {effects, runFolder}: {effects: Effects; runFolder: string},
+  tree: Tree,
   stage: 'extract' | 'wording'
 ): string[] => {
-  const chunks = readStart(effects, runFolder)[stage];
+  const chunks =
+    stage === 'extract' ?
+      readStart(effects, runFolder).extract
+    : wordingChunks({effects, runFolder}, tree);
   const answered = new Set(
     answeredBatches<Chunk>(effects, runFolder, stage).flatMap(({rows}) =>
       rows.map((row) => `${row.path}:${row.start}`)
@@ -177,6 +182,7 @@ export const writeLedger = (
   const record = readRun(effects, runFolder);
   const {kept} = readStart(effects, runFolder);
   const settled = settledWordings(effects, runFolder);
+  const tree = openTree(effects, judgedTree(runFolder));
   const fixes = readFixes(effects, runFolder);
   const wordings = new Map(
     [
@@ -187,10 +193,10 @@ export const writeLedger = (
   const isSettled = new Set(settled.map(({id}) => id));
   const head: LedgerHead = {
     commit: record.commit,
-    notExtracted: unreadFiles(effects, runFolder, 'extract'),
+    notExtracted: unreadFiles({effects, runFolder}, tree, 'extract'),
     notReadForWording: [
       ...new Set([
-        ...unreadFiles(effects, runFolder, 'wording'),
+        ...unreadFiles({effects, runFolder}, tree, 'wording'),
         ...foundWordings(effects, runFolder)
           .filter(
             ({id, old, path: file}) =>

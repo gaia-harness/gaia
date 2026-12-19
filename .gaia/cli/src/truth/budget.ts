@@ -4,7 +4,7 @@
  * money reserved never passes the limit.
  */
 
-/** The share of the cap finding may spend; the rest lands the fixes. */
+/** The share of the cap finding may spend; the rest settles what it found and lands the fixes. */
 const FINDING_SHARE = 0.75;
 
 /** The share finding, re-judging and confirming may spend together. */
@@ -13,8 +13,9 @@ const SETTLING_SHARE = 0.85;
 /** Batches before a stage's measured rate replaces its assumed one. */
 export const BATCHES_PER_PROJECTION = 10;
 
-// Before a kind of call has run once, nothing says what it costs. A call that
-// meets this limit fails and is retried once at the next reservation.
+// Until a kind of call has been answered once, a low cost may only be a call
+// that failed early. A call that meets this limit fails and is retried once at
+// the next reservation.
 const FIRST_RESERVE_USD = 3;
 
 // A batch's cost varies with how far its claims lead, so a call may spend
@@ -34,6 +35,7 @@ export type StageProgress = {
 };
 
 type AdmitRequest = {
+  answeredKinds: ReadonlySet<string>;
   highestByKind: Readonly<Record<string, number>>;
   kind: string;
   limitUsd: number;
@@ -53,17 +55,19 @@ export const settlingStop = (capUsd: number): number =>
 
 /** Whether the next call fits under the limit, and the most it may spend. */
 export const admitCall = ({
+  answeredKinds,
   highestByKind,
   kind,
   limitUsd,
   reservedUsd,
   spentUsd,
 }: AdmitRequest): {isAdmitted: boolean; reserveUsd: number} => {
-  const highest = highestByKind[kind];
-  const reserveUsd =
-    highest === undefined ? FIRST_RESERVE_USD : (
-      cents(Math.max(SMALLEST_RESERVE_USD, highest * RESERVE_MULTIPLE))
-    );
+  const reserveUsd = cents(
+    Math.max(
+      answeredKinds.has(kind) ? SMALLEST_RESERVE_USD : FIRST_RESERVE_USD,
+      (highestByKind[kind] ?? 0) * RESERVE_MULTIPLE
+    )
+  );
 
   return {
     isAdmitted: spentUsd + reservedUsd + reserveUsd <= limitUsd,

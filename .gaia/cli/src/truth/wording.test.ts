@@ -8,7 +8,7 @@ const FILES: Readonly<Record<string, string>> = {
   '.gaia/scripts/a.sh':
     'echo "run it once more"\n# shellcheck disable=SC2034\necho "done"',
   'wiki/a.md':
-    'Run the check.\nThen push it.\nThen push it.\nOutside the range.',
+    'Run the check.\nThen push it.\nThen push it.\nOutside the range.\nAn `eslint-disable` gives its reason.\n<!-- gaia:maintainer-only:start -->',
 };
 const tree: Tree = {
   files: () => Object.keys(FILES),
@@ -18,6 +18,7 @@ const tree: Tree = {
 };
 const chunks = [
   {end: 3, path: 'wiki/a.md', start: 1, stratum: 'concepts', words: 9},
+  {end: 6, path: 'wiki/a.md', start: 5, stratum: 'concepts', words: 9},
   {end: 2, path: '.gaia/scripts/a.sh', start: 1, stratum: 'scripts', words: 9},
 ];
 const finding = (over: object = {}) => ({
@@ -41,7 +42,14 @@ describe('the word-choice gate', () => {
     expect(taken(gateWordings(chunks, [finding()], tree))).toBe(1);
   });
 
+  test('a page that names a lint tool can be reworded', () => {
+    const named = finding({old: 'An `eslint-disable` gives its reason.'});
+
+    expect(taken(gateWordings(chunks, [named], tree))).toBe(1);
+  });
+
   test.each([
+    ['a marker in a page', {old: '<!-- gaia:maintainer-only:start -->'}],
     ['old text the file does not hold', {old: 'Run a check.'}],
     ['old text that occurs twice', {old: 'Then push it.'}],
     ['old text outside the range', {old: 'Outside the range.'}],
@@ -49,7 +57,7 @@ describe('the word-choice gate', () => {
     ['an em dash', {new: `Check ${EM_DASH} now.`}],
     ['no change', {new: 'Run the check.'}],
     [
-      'a comment a tool parses',
+      'a comment in a code file',
       {old: '# shellcheck disable=SC2034', path: '.gaia/scripts/a.sh'},
     ],
   ])('%s is set aside and the rest is kept', (_name, over) => {

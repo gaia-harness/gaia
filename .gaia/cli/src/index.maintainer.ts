@@ -17,7 +17,7 @@ import type {SubcommandHandler} from './util/router.js';
 
 const HELP_TEXT = `Usage: gaia-maintainer <subcommand> [args]
 
-Maintainer-only binary. Adopters use 'gaia' (no release namespace).
+Maintainer-only binary. Adopters use 'gaia', which has none of these commands.
 
   labels docs [--repo-root <path>]
 

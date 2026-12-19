@@ -2,11 +2,12 @@
 import {
   EM_DASH,
   failure,
+  holdsToolText,
   parseInOrder,
   parseRows,
   rejectRows,
-  TOOL_COMMENT,
 } from './gate-rows.js';
+import {isCommentLine} from './gates.js';
 import type {Tree} from './tree.js';
 import {
   wordingCheckSchema,
@@ -69,8 +70,14 @@ const wordingProblem = (
     return 'is outside the ranges asked for';
   }
 
-  return TOOL_COMMENT.test(row.old) ?
-      'edits a comment a tool parses'
+  if (!row.path.endsWith('.md')) {
+    return isCommentLine(tree.lines(row.path)?.[start - 1]) ?
+        'edits a comment, and only printed text is read for wording'
+      : newTextProblem(row.old, row.new);
+  }
+
+  return holdsToolText('doc', row.old) ?
+      'edits text a tool parses'
     : newTextProblem(row.old, row.new);
 };
 

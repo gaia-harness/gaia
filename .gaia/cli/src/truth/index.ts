@@ -19,6 +19,7 @@ import {recordFixes} from './fix-store.js';
 import {writeLedger} from './ledger-store.js';
 import {buildReport} from './report.js';
 import {claimFixes, fixArea, wordingFixes} from './run-fixes.js';
+import {alone} from './run-lock.js';
 import {confirmTree, judgedTree, readRun, writeRun} from './run-record.js';
 import {recordEvent} from './run-store.js';
 import {AREAS} from './scope.js';
@@ -114,7 +115,7 @@ const runStep = async (
   });
 
   if (stop === undefined) {
-    say('every stage is done; next: truth report');
+    say('every stage ran; next: truth report, which lists what got no answer');
 
     return EXIT_CODES.OK;
   }
@@ -229,6 +230,12 @@ const finish = (around: Surroundings, args: string[]): number => {
     runFolder
   );
 
+  // Closed first: finishing again with a tree gone would lose its evidence.
+  setOpenRun(effects, mainRoot, null);
+  say(
+    `wrote the ledger; the next run takes ${notExtracted.length} files whole for claims and ${notReadForWording.length} for wording`
+  );
+
   const trees = new Set([
     confirmTree(runFolder, readRun(effects, runFolder)),
     judgedTree(runFolder),
@@ -238,22 +245,17 @@ const finish = (around: Surroundings, args: string[]): number => {
     removeWorktree(effects, {folder, mainRoot});
   }
 
-  setOpenRun(effects, mainRoot, null);
-  say(
-    `wrote the ledger; the next run takes ${notExtracted.length} files whole for claims and ${notReadForWording.length} for wording`
-  );
-
   return EXIT_CODES.OK;
 };
 
 const STEPS = {
-  calibrate,
+  calibrate: alone(calibrate),
   charge,
-  finish,
+  finish: alone(finish),
   fix,
   fixed,
   report,
-  run: runStep,
+  run: alone(runStep),
   start,
 };
 

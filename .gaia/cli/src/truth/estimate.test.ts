@@ -2,7 +2,6 @@ import {describe, expect, test} from 'vitest';
 import {
   bootstrapUnseen,
   estimateStratum,
-  estimateThreeJudges,
   summarizeEstimate,
 } from './estimate.js';
 import type {Capture} from './estimate.js';
@@ -44,23 +43,6 @@ describe('the estimator against the recorded pass', () => {
       total,
       unseen,
     });
-  });
-
-  test('three judges over wiki and other docs, and over agents', () => {
-    expect(
-      estimateThreeJudges([
-        ...repeat([true, true, true], 3),
-        ...repeat([true, false, true], 8),
-        ...repeat([false, false, true], 3),
-        ...repeat([false, true, true], 5),
-      ])
-    ).toMatchObject({isStable: true, total: 19.6, unseen: 0.6});
-    expect(
-      estimateThreeJudges([
-        ...repeat([true, false, true], 2),
-        ...repeat([true, false, false], 2),
-      ])
-    ).toMatchObject({isStable: false, total: 2.67, unseen: 0});
   });
 
   test('the stable strata sum to 9.72, below the bar of 10', () => {

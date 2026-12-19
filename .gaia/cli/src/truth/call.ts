@@ -1,7 +1,7 @@
 /**
  * One model call: a headless `claude -p` in its own process group, its own
  * folder and its own spending limit. It reads the judged tree and writes only
- * its answer file.
+ * in that folder.
  */
 import path from 'node:path';
 import {withTemporaryRoot} from '../audit/effects.js';
@@ -19,6 +19,7 @@ type CallOutcome = {
   /** Means nothing when there is a `problem`. */
   answer: unknown;
   costUsd: number;
+  isCostAssumed: boolean;
   isRateLimited: boolean;
   problem?: string;
 };
@@ -42,6 +43,7 @@ const GIT_READS = ['blame', 'cat-file', 'diff', 'log', 'ls-files', 'show'];
 const BRIEFS = '.gaia/cli/src/truth/briefs';
 
 // `git grep` stays out: its `-O` runs a program, and the Grep tool covers it.
+// `sed` stays out: it can write a file, and the Read tool takes a line range.
 const settingsFor = (folder: string): object => ({
   permissions: {
     allow: [
@@ -49,7 +51,7 @@ const settingsFor = (folder: string): object => ({
       'Grep',
       'Glob',
       `Edit(/${path.join(folder, '**')})`,
-      ...['ls', 'wc', 'jq', 'grep', 'sed -n', 'bash -n'].map(
+      ...['ls', 'wc', 'jq', 'grep', 'bash -n'].map(
         (command) => `Bash(${command}:*)`
       ),
       ...GIT_READS.map((verb) => `Bash(git ${verb}:*)`),
@@ -146,6 +148,7 @@ export const callModel = async (
     answer: readJson(effects, path.join(folder, 'out.json')),
     // A killed call reports no cost, so it counts as all it could have spent.
     costUsd: output.total_cost_usd ?? mostUsd,
+    isCostAssumed: output.total_cost_usd === undefined,
     isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),
     ...(isError && {
       problem:

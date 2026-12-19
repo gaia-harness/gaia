@@ -313,6 +313,21 @@ describe('a later run', () => {
     );
   });
 
+  test('a printed line whose wording was not read is read next time', async () => {
+    const failing = world({answers: {wording: () => 'nothing'}});
+
+    await failing.truth('start');
+    await failing.truth('run');
+    await failing.truth('finish');
+
+    const {calls, truth} = world();
+
+    await truth('start');
+    await truth('run');
+
+    expect(asked(calls, 'wording').flat()).toContain('.gaia/scripts/lookup.sh');
+  });
+
   test('a rewording once rejected is not checked again', async () => {
     const rejecting = world({
       answers: {
@@ -484,4 +499,32 @@ test.each([
   await truth('start');
   await expect(truth(line)).resolves.toBe(2);
   expect(calls).toStrictEqual([]);
+});
+
+test('finish closes the run even when a tree cannot be removed', async () => {
+  const {truth} = world();
+
+  await truth('start');
+  await truth('run');
+  writeFileSync(path.join(runFolder(), 'tree', 'stray.txt'), 'x');
+
+  await expect(truth('finish')).resolves.toBe(2);
+
+  const rows = ledgerRows();
+
+  // A second finish would look the evidence up in a tree that may be gone.
+  await expect(truth('finish')).resolves.toBe(2);
+  expect(ledgerRows()).toStrictEqual(rows);
+  expect(rows.every(({citations}) => citations.length > 0)).toBe(true);
+});
+
+test('too few falses to estimate from is not reported as a pass', async () => {
+  const {truth} = world();
+
+  await truth('start');
+  await truth('run');
+  await truth('report');
+
+  expect(reportText()).toContain('all strata: cannot be estimated');
+  expect(reportText()).not.toContain('below the bar');
 });

@@ -14,17 +14,27 @@ export type UsageWindow = {
   resetsText: string;
 };
 
-type UsageBaseline = {spentUsd: number; text: string};
+/** A window as the run follows it between readings. */
+type FollowedWindow = UsageWindow & {
+  /** The reading it was taken from; another one replaces it. */
+  read: Pick<UsageWindow, 'percent' | 'resetsAt'>;
+  /** What the run had spent when the window stood at `percent`. */
+  spentUsd: number;
+};
+
+type FollowedWindows = Readonly<Record<string, FollowedWindow>>;
 
 /** The run holds at this share of either window. */
 const HOLD_PERCENT = 90;
 
 // Dollars per point, from readings paired with transcript prices over
-// 2026-12-10 to 2026-12-19. The week takes the dearer of its two measured
-// rates' inverse, so the estimate errs high.
-const USD_PER_POINT: Readonly<Record<string, number>> = {
-  five_hour: 1.18,
-  seven_day: 11.24,
+// 2026-12-10 to 2026-12-19. The week takes the lower of its two measured
+// rates, so the estimate errs high.
+const WINDOWS: Readonly<
+  Record<string, {seconds: number; usdPerPoint: number}>
+> = {
+  five_hour: {seconds: 5 * 3600, usdPerPoint: 1.18},
+  seven_day: {seconds: 7 * 24 * 3600, usdPerPoint: 11.24},
 };
 
 /** Reads `rate-limits.sh windows`; a line it cannot read is left out. */
@@ -34,7 +44,7 @@ export const parseWindows = (text: string): UsageWindow[] =>
 
     return (
         name !== undefined &&
-          Object.hasOwn(USD_PER_POINT, name) &&
+          Object.hasOwn(WINDOWS, name) &&
           percent !== undefined &&
           resetsAt !== undefined
       ) ?
@@ -49,80 +59,137 @@ export const parseWindows = (text: string): UsageWindow[] =>
       : [];
   });
 
-const baselineFile = (runFolder: string): string =>
+const windowsFile = (runFolder: string): string =>
   path.join(runFolder, 'usage.json');
+
+const readFollowed = (
+  effects: Effects,
+  runFolder: string
+): FollowedWindows | undefined =>
+  readJson(effects, windowsFile(runFolder)) as FollowedWindows | undefined;
 
 /**
  * Starts a run's usage count where the one before it stands. The recorded
  * reading does not move while the tool runs, so a fresh count would forget
  * what the earlier run spent.
  */
-export const carryBaseline = (
+export const carryWindows = (
   effects: Effects,
   {from, spentUsd, to}: {from: string; spentUsd: number; to: string}
 ): void => {
-  const held = readJson(effects, baselineFile(from)) as
-    undefined | UsageBaseline;
+  const followed = readFollowed(effects, from);
 
-  if (held === undefined || effects.readFile(baselineFile(to)) !== undefined) {
-    return;
-  }
+  if (followed === undefined || readFollowed(effects, to) !== undefined) return;
 
-  writeJson(effects, baselineFile(to), {
-    ...held,
-    spentUsd: held.spentUsd - spentUsd,
-  });
+  writeJson(
+    effects,
+    windowsFile(to),
+    Object.fromEntries(
+      Object.entries(followed).map(([name, window]) => [
+        name,
+        {...window, spentUsd: window.spentUsd - spentUsd},
+      ])
+    )
+  );
 };
 
 /**
- * The reading as this run first saw it, so spend since then can be added to
- * it. Kept on disk: every stage and every resume counts from the same point.
+ * Each window from its newest reading on. One that resets while the reading
+ * stands still starts again from nothing, so spending after it still counts.
  */
-export const usageBaseline = (
+export const followWindows = (
+  followed: FollowedWindows,
+  {
+    now,
+    reading,
+    spentUsd,
+  }: {
+    /** Epoch seconds. */
+    now: number;
+    reading: readonly UsageWindow[];
+    spentUsd: number;
+  }
+): FollowedWindows => {
+  const isNew = ({name, percent, resetsAt}: UsageWindow): boolean => {
+    const last = followed[name]?.read;
+
+    return last?.percent !== percent || last.resetsAt !== resetsAt;
+  };
+  const taken = {
+    ...followed,
+    ...Object.fromEntries(
+      reading
+        .filter((window) => isNew(window))
+        .map((window) => [
+          window.name,
+          {
+            ...window,
+            read: {percent: window.percent, resetsAt: window.resetsAt},
+            spentUsd,
+          },
+        ])
+    ),
+  };
+
+  return Object.fromEntries(
+    Object.entries(taken).map(([name, window]) => {
+      if (now < window.resetsAt) return [name, window];
+
+      const resetsAt = now + (WINDOWS[name]?.seconds ?? 0);
+
+      return [
+        name,
+        {
+          ...window,
+          percent: 0,
+          resetsAt,
+          resetsText: new Date(resetsAt * 1000).toString().slice(0, 21),
+          spentUsd,
+        },
+      ];
+    })
+  );
+};
+
+/** Each window's use now, with the money spent since it was taken added. */
+export const estimateWindows = (
+  followed: FollowedWindows,
+  spentUsd: number
+): UsageWindow[] =>
+  Object.values(followed).map(({name, resetsAt, resetsText, ...window}) => ({
+    name,
+    percent: Math.round(
+      window.percent +
+        (spentUsd - window.spentUsd) / (WINDOWS[name]?.usdPerPoint ?? 1)
+    ),
+    resetsAt,
+    resetsText,
+  }));
+
+/** Follows the windows on disk, so every stage and every resume counts on from the last. */
+export const currentWindows = (
   {
     effects,
     repoRoot,
     runFolder,
   }: {effects: Effects; repoRoot: string; runFolder: string},
   spentUsd: number
-): UsageBaseline => {
+): UsageWindow[] => {
   const text = effects.run(
     'bash',
     [path.join(repoRoot, '.gaia/scripts/rate-limits.sh'), 'windows'],
     {cwd: repoRoot}
   ).stdout;
+  const followed = followWindows(readFollowed(effects, runFolder) ?? {}, {
+    now: effects.now().getTime() / 1000,
+    reading: parseWindows(text),
+    spentUsd,
+  });
 
-  const file = baselineFile(runFolder);
-  const held = readJson(effects, file) as undefined | UsageBaseline;
+  writeJson(effects, windowsFile(runFolder), followed);
 
-  if (held?.text === text) return held;
-
-  const reading = {spentUsd, text};
-
-  writeJson(effects, file, reading);
-
-  return reading;
+  return estimateWindows(followed, spentUsd);
 };
-
-/** Each window as it stands now, `now` in epoch seconds. */
-export const estimateWindows = ({
-  now,
-  reading,
-  spentSinceUsd,
-}: {
-  now: number;
-  reading: readonly UsageWindow[];
-  spentSinceUsd: number;
-}): UsageWindow[] =>
-  reading.map((window) => ({
-    ...window,
-    percent:
-      now >= window.resetsAt ?
-        0
-      : Math.round(
-          window.percent + spentSinceUsd / (USD_PER_POINT[window.name] ?? 1)
-        ),
-  }));
 
 /** The window that holds the run, the week before the five hours. */
 export const usageHold = (

@@ -9,11 +9,12 @@ import {
   secondBatches,
   wordingBatches,
 } from './finding-batches.js';
+import type {Stop} from './progress.js';
 import {findingStages} from './projection.js';
 import {confirmTree, judgedTree, readRun, writeRun} from './run-record.js';
 import type {RunRecord} from './run-record.js';
 import {runBatches} from './runner.js';
-import type {Batch, Stop} from './runner.js';
+import type {Batch} from './runner.js';
 import {
   confirmBatches,
   rejudgeBatches,

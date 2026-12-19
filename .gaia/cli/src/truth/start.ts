@@ -1,8 +1,8 @@
+/** Opens a run: pins a commit and works out what has to be read and judged. */
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
-import {BATCH_WORDS, chunkFiles} from './batches.js';
+import {BATCH_WORDS, chunkFiles, messageLines} from './batches.js';
 import {findingStop, settlingStop} from './budget.js';
-/** Opens a run: pins a commit and works out what has to be read and judged. */
 import {groupBy} from './group-by.js';
 import {ledgerFolder, readClaimLedger, readLedgerHead} from './ledger-store.js';
 import type {LedgerHead} from './ledger-store.js';
@@ -139,33 +139,42 @@ const changesPlan = (
   // Text read again gives its claims again, so their old rows go. A row whose
   // line changed is always such text, or the statement is gone.
   const isReadAgain = holds(extract);
-  const judgedAgain = recheck
-    .filter(({row, why}) => why !== 'line' && !isReadAgain(row))
-    .map(({row, why}, index) => ({
-      claim: {
-        claim: row.claim,
-        id: recheckId(index),
-        kind: row.kind,
-        line: row.line,
-        path: row.path,
-        quote: row.quote,
-        stratum: row.stratum,
-        surface: row.surface,
-      },
-      why,
-    }));
+  const standing = kept.filter((row) => !isReadAgain(row));
+  const again = recheck.filter(
+    ({row, why}) => why !== 'line' && !isReadAgain(row)
+  );
+  const notReworded = renamed(head.notReadForWording);
+  const judgedAgain = again.map(({row, why}, index) => ({
+    claim: {
+      claim: row.claim,
+      id: recheckId(index),
+      kind: row.kind,
+      line: row.line,
+      path: row.path,
+      quote: row.quote,
+      stratum: row.stratum,
+      surface: row.surface,
+    },
+    why,
+  }));
 
   return {
     extract,
-    kept: kept.filter((row) => !isReadAgain(row)),
+    kept: standing,
     recheck: judgedAgain.map(({claim}) => claim),
     sampled: judgedAgain
       .filter(({why}) => why === 'sample')
       .map(({claim}) => claim.id),
-    wording: chunksOf(tree, {
-      files: renamed(head.notReadForWording),
-      ranges,
-    }).filter(isProseChunk),
+    wording: [
+      ...chunksOf(tree, {files: notReworded, ranges}).filter(isProseChunk),
+      // The ledger knows which lines of a code file print something.
+      ...messageLines(
+        [...standing, ...again.map(({row}) => row)].filter(({path: file}) =>
+          notReworded.has(file)
+        ),
+        tree
+      ),
+    ],
   };
 };
 

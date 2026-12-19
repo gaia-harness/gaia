@@ -1,6 +1,6 @@
 import {expect, test} from 'vitest';
 import {fakeEffects} from '../audit/__tests__/fake-effects.js';
-import {extractedClaims, settleClaims} from './settle.js';
+import {extractedClaims, settleClaims, settledWordings} from './settle.js';
 import type {Judgments} from './settle.js';
 import {openTree} from './tree.js';
 import type {Claim, Confirmation, Rejudgement, Verdict} from './types.js';
@@ -28,16 +28,18 @@ const said = (verdict: Verdict['verdict']): Verdict => ({
 
 const again = (
   verdict: Rejudgement['verdict'],
-  unverifiable = false
+  over: Partial<Confirmation> = {}
 ): Confirmation => ({
   behavior_bug: false,
   citations: CITATIONS,
+  gone: false,
   id: 'T1',
   pins: [],
   reason: 'r',
   searches: [],
-  unverifiable,
+  unverifiable: false,
   verdict,
+  ...over,
 });
 
 type Said = {
@@ -82,7 +84,7 @@ test.each<[string, Said, string, number]>([
   ],
   [
     'dropped because nothing can settle it',
-    {first: said('false'), rejudge: again('drop', true)},
+    {first: said('false'), rejudge: again('drop', {unverifiable: true})},
     'unsure',
     0,
   ],
@@ -91,6 +93,22 @@ test.each<[string, Said, string, number]>([
     {confirm: again('drop'), first: said('false'), rejudge: again('hold')},
     'true',
     1,
+  ],
+  [
+    'the second look finds no such statement',
+    {first: said('false'), rejudge: again('drop', {gone: true})},
+    'gone',
+    0,
+  ],
+  [
+    'the confirm no longer finds it in the newer tree',
+    {
+      confirm: again('drop', {gone: true}),
+      first: said('false'),
+      rejudge: again('hold'),
+    },
+    'unsure',
+    0,
   ],
   [
     'confirmed',
@@ -166,4 +184,24 @@ test('a claim watches the line its quote is on, and its surface is read from the
     ['T001-003', 5, 'scripts', 'comment'],
     ['T001-004', 1, 'docs', 'doc'],
   ]);
+});
+
+test.each([
+  ['keep', 'Run it'],
+  ['amend', 'the text of the check'],
+])('a rewording answered %s is applied as "%s"', (verdict, text) => {
+  const effects = fakeEffects();
+
+  effects.files.set('/run/plan/wording.json', '[[{"path":"a.md"}]]');
+  effects.files.set('/run/plan/wording-check.json', '[[{"id":"W001-001"}]]');
+  effects.files.set(
+    '/run/out/wording-001.json',
+    JSON.stringify([{new: 'Run it', old: 'You must run it', path: 'a.md'}])
+  );
+  effects.files.set(
+    '/run/out/wording-check-001.json',
+    JSON.stringify([{id: 'W001-001', new: 'the text of the check', verdict}])
+  );
+
+  expect(settledWordings(effects, '/run')[0]?.new).toBe(text);
 });

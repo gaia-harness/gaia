@@ -1,9 +1,9 @@
-import {z} from 'zod';
 /**
  * Calibration's cases: ordinary runs over text whose answers are known. Two
  * judge claims an older pass settled, at the commits it judged them; one reads
  * today's main; one is planted.
  */
+import {z} from 'zod';
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {BATCH_WORDS, chunkFiles} from './batches.js';

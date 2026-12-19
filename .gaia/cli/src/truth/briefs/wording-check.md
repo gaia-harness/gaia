@@ -11,7 +11,7 @@ Each row has `id`, `path`, `line`, `kind`, `old`, `new`, `why`, and `claims`: fa
 3. Search for the old wording elsewhere: a heading something links to, a label or a string a script or test matches must stay.
 4. Decide:
    - `keep`: every fact is kept, and the new wording works better for Claude.
-   - `amend`: the idea is right and the text is not. Give a corrected `new`, and list `facts` against it.
+   - `amend`: the idea is right and the text is not. Give a corrected `new`, with no em dash, and list `facts` against it.
    - `reject`: a fact is lost, the gain is only taste, or the old wording has to stay.
 
 `loss` says in one plain sentence what the change could lose, or "nothing". `reason` says why you decided as you did.

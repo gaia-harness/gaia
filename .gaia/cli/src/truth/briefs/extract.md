@@ -34,4 +34,4 @@ A JSON array, exactly one element per input row, in input order:
 - `claim` names the detail: the flag, the path, the number, the exit code.
 - `surface` is `comment` for a code comment, `message` for help or printed text in a code file, and `doc` for every other file.
 
-Rewrite the output file after every few rows, so partial work survives. Reply with one line.
+Reply with one line.

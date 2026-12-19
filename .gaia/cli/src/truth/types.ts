@@ -98,6 +98,8 @@ export type Verdict = z.infer<typeof verdictSchema>;
 export const rejudgementSchema = z.object({
   ...evidenced,
   behavior_bug: z.boolean().default(false),
+  /** The file no longer makes the statement, so there is nothing to cite. */
+  gone: z.boolean().default(false),
   reason: z.string(),
   truth: z.string().nullish(),
   /** Nothing in the repository can settle it, so it has no citation. */
@@ -175,7 +177,8 @@ export const wordingContextSchema = z.object({
 
 /**
  * What a gate says about one answer. A fault of the whole answer refuses it;
- * a fault of one row rejects that row, and only it is asked for again.
+ * a fault of one row rejects that row, and only it is asked for again. A
+ * rejected wording finding answers no input row, so it is only set aside.
  */
 export type GateResult<Row> =
   | {isOk: false; problem: string}

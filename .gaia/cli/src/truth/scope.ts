@@ -19,12 +19,12 @@ const AREA_OF: Readonly<Record<Stratum, Area>> = {
   skills: 'skills',
 };
 
-// Workflows are the workflow checklist's to judge, and the vendored
-// playwright skill is upstream's text.
+// The vendored playwright skill is upstream's text.
 const LEFT_OUT =
   /(?:^|\/)(?:__tests__|fixtures|test-fixtures|tests)\/|\.test\.ts$|\.(?:bats|base|canvas|json|jsonl|snap|tsv)$|^wiki\/(?:log\.md|meta\/|\.)|\/playwright-cli\//;
 
-// First match wins, so a narrower prefix comes first.
+// First match wins, so a narrower prefix comes first. Workflows match nothing:
+// the workflow checklist judges them.
 const STRATA: readonly (readonly [RegExp, Stratum])[] = [
   [/^wiki\/concepts\//, 'concepts'],
   [

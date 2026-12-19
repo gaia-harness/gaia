@@ -227,8 +227,28 @@ describe('which judged claims are judged again', () => {
   });
 });
 
+test('of two equal lines, a claim stays on its own', () => {
+  write('wiki/guide.md', [...DOC, DOC[2] ?? '', 'x', DOC[2] ?? '']);
+
+  const row = {...judged(STEP_20), line: 8};
+  const {kept} = selectRecheck({
+    effects: realEffects,
+    from: row.sha,
+    rows: [row],
+    sampleSize: 0,
+    seed: 1,
+    sha: row.sha,
+    tree: openTree(realEffects, root),
+  });
+
+  expect(kept[0]?.line).toBe(8);
+});
+
 test('new text is read from the changed lines, and a new file whole', () => {
   const from = commit();
+
+  // A setting a user may have, which takes the prefixes out of a diff.
+  execGaiaGit(['config', 'diff.noprefix', 'true'], root);
 
   write('wiki/guide.md', DOC.with(4, 'It never retries.'));
   write('wiki/new.md', ['one', 'two']);

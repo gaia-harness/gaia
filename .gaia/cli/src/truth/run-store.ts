@@ -4,7 +4,10 @@ import type {Effects} from '../audit/effects.js';
 import {parseJson} from '../audit/step-helpers.js';
 
 export type Spend = {
+  /** The kinds of call with an accepted answer. */
+  answeredKinds: Set<string>;
   batchesByStage: Record<string, number>;
+  /** The dearest call of each kind that reported its cost. */
   highestByKind: Record<string, number>;
   totalUsd: number;
   unitsByStage: Record<string, number>;
@@ -16,6 +19,8 @@ type CallEvent = {
   at: string;
   batch: string;
   costUsd: number;
+  /** The call reported no cost, so it is charged all it had reserved. */
+  isCostAssumed?: boolean;
   isOk: boolean;
   kind: string;
   /** Why an answer was not accepted. */
@@ -53,6 +58,33 @@ export const readAnswer = <Row>(
   readJson(effects, path.join(runFolder, 'out', `${batch}.json`)) as
     Row[] | undefined;
 
+const unansweredFile = (runFolder: string, batch: string): string =>
+  path.join(runFolder, 'unanswered', `${batch}.json`);
+
+/** The ids of an accepted batch's rows that are still to be asked again. */
+export const readUnanswered = (
+  effects: Effects,
+  runFolder: string,
+  batch: string
+): unknown[] =>
+  (readJson(effects, unansweredFile(runFolder, batch)) as
+    undefined | unknown[]) ?? [];
+
+/** Keeps a batch's accepted rows, and which rows a stopped run still owes. */
+export const writeAnswer = (
+  effects: Effects,
+  runFolder: string,
+  {
+    batch,
+    rows,
+    unanswered,
+  }: {batch: string; rows: readonly unknown[]; unanswered: readonly unknown[]}
+): void => {
+  // First, so a cut-off write never passes a partial answer off as whole.
+  writeJson(effects, unansweredFile(runFolder, batch), unanswered);
+  writeJson(effects, path.join(runFolder, 'out', `${batch}.json`), rows);
+};
+
 export const recordEvent = (
   effects: Effects,
   runFolder: string,
@@ -73,9 +105,37 @@ const addTo = (
   sums[key] = (sums[key] ?? 0) + value;
 };
 
+const addCall = (
+  spend: Spend,
+  counted: Set<string>,
+  {batch, costUsd, isCostAssumed, isOk, kind, stage, units}: CallEvent
+): void => {
+  addTo(spend.usdByBatch, batch, costUsd);
+  addTo(spend.usdByStage, stage, costUsd);
+
+  if (isCostAssumed !== true) {
+    spend.highestByKind[kind] = Math.max(
+      spend.highestByKind[kind] ?? 0,
+      costUsd
+    );
+  }
+
+  if (!isOk) return;
+
+  spend.answeredKinds.add(kind);
+  addTo(spend.unitsByStage, stage, units);
+
+  // A batch whose rejected rows were asked again has two events.
+  if (!counted.has(batch)) {
+    counted.add(batch);
+    addTo(spend.batchesByStage, stage, 1);
+  }
+};
+
 /** What the run has spent, summed from its events so a resume starts from the same figure. */
 export const readSpend = (effects: Effects, runFolder: string): Spend => {
   const spend: Spend = {
+    answeredKinds: new Set(),
     batchesByStage: {},
     highestByKind: {},
     totalUsd: 0,
@@ -83,7 +143,6 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
     usdByBatch: {},
     usdByStage: {},
   };
-
   const counted = new Set<string>();
 
   for (const line of (effects.readFile(eventsFile(runFolder)) ?? '').split(
@@ -94,24 +153,7 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
 
       spend.totalUsd += event.costUsd;
 
-      if ('batch' in event) {
-        addTo(spend.usdByBatch, event.batch, event.costUsd);
-        addTo(spend.usdByStage, event.stage, event.costUsd);
-        spend.highestByKind[event.kind] = Math.max(
-          spend.highestByKind[event.kind] ?? 0,
-          event.costUsd
-        );
-
-        if (event.isOk) {
-          // A batch whose rejected rows were asked again has two events.
-          if (!counted.has(event.batch)) {
-            counted.add(event.batch);
-            addTo(spend.batchesByStage, event.stage, 1);
-          }
-
-          addTo(spend.unitsByStage, event.stage, event.units);
-        }
-      }
+      if ('batch' in event) addCall(spend, counted, event);
     }
   }
 

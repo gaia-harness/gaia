@@ -1,5 +1,5 @@
-import {gateConfirmations, gateRejudgements} from './gates.js';
 /** The calls that settle what was found: the second look, the confirm and the meaning check. */
+import {gateConfirmations, gateRejudgements} from './gates.js';
 import {groupBy} from './group-by.js';
 import {readWordingLedger} from './ledger-store.js';
 import {readStart} from './run-record.js';

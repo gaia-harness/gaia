@@ -1,11 +1,24 @@
 /** What every gate shares: reading an answer's rows, and setting faulty ones aside. */
 import {z} from 'zod';
-import type {GateResult} from './types.js';
+import type {Claim, GateResult} from './types.js';
 
 // What the repository parses out of a comment is data: its wording is an
 // instruction to a tool.
-export const TOOL_COMMENT =
+const TOOL_COMMENT =
   /shellcheck |eslint-|@ts-|prettier-ignore|bats test_tags|@vitest-|gaia:[\w-]+:(?:end|start)|sanctioned copy of|subset of \S+#|#!|yaml-language-server|istanbul|v8 ignore/;
+
+// Documents only name those tools; what is parsed in one is a marker.
+const DOC_MARKER = /<!--\s*(?:gaia:|prettier-ignore)/;
+
+/** Whether an edit to `text` would change something a tool parses. */
+export const holdsToolText = (
+  surface: Claim['surface'],
+  text: string
+): boolean => {
+  if (surface === 'message') return false;
+
+  return (surface === 'comment' ? TOOL_COMMENT : DOC_MARKER).test(text);
+};
 
 export const EM_DASH = '\u2014';
 

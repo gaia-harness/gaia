@@ -282,11 +282,11 @@ describe('a calibration where every answer is right', () => {
         .trim()
         .split('\n')
     ).length;
-    const {spentUsd} = JSON.parse(
+    const {seven_day: week} = JSON.parse(
       readFileSync(calibrationPath('4/usage.json'), 'utf8')
-    ) as {spentUsd: number};
+    ) as {seven_day: {spentUsd: number}};
 
-    expect(spentUsd).toBeCloseTo(-0.1 * spentBefore);
+    expect(week.spentUsd).toBeCloseTo(-0.1 * spentBefore);
     expect(JSON.stringify(opened.calls.map(({rows}) => rows))).not.toContain(
       'expected'
     );
@@ -305,7 +305,7 @@ describe('a calibration where every answer is right', () => {
     await expect(again.truth('report')).resolves.toBe(2);
     expect(
       readdirSync(path.join(repo.root, '.notebook/research/truth-ledger'))
-    ).toStrictEqual(['checks']);
+    ).toStrictEqual(['checks', 'running.pid']);
   });
 });
 

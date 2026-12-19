@@ -1,3 +1,4 @@
+/** What a run found, what it cost and what is left, as Markdown. */
 import type {Effects} from '../audit/effects.js';
 import {
   bootstrapUnseen,
@@ -6,7 +7,6 @@ import {
 } from './estimate.js';
 import type {Capture} from './estimate.js';
 import {readFixes} from './fix-store.js';
-/** What a run found, what it cost and what is left, as Markdown. */
 import {groupBy} from './group-by.js';
 import {unreadFiles} from './ledger-store.js';
 import {list, reportText, usd} from './markdown.js';
@@ -19,6 +19,7 @@ import {doubtful, foundWordings, settledWordings, settleRun} from './settle.js';
 import type {Judgments, SettledClaim, SettledWording} from './settle.js';
 import type {SweepContext} from './sweep-context.js';
 import {openTree} from './tree.js';
+import type {Tree} from './tree.js';
 
 type Confirmed = SettledClaim & {
   confirmation: NonNullable<SettledClaim['confirmation']>;
@@ -57,7 +58,11 @@ const spendSection = (effects: Effects, runFolder: string): string => {
 /** Claims still waiting for a step, so an unfinished run never reads as a clean one. */
 const unfinishedSection = (
   context: SweepContext,
-  {claims, judgments}: {claims: readonly SettledClaim[]; judgments: Judgments},
+  {
+    claims,
+    judgments,
+    tree,
+  }: {claims: readonly SettledClaim[]; judgments: Judgments; tree: Tree},
   wordings: readonly SettledWording[]
 ): string => {
   const {effects, runFolder} = context;
@@ -86,8 +91,8 @@ const unfinishedSection = (
     ({id}) => !settled.has(id)
   );
   const unread = {
-    extract: unreadFiles(effects, runFolder, 'extract'),
-    wording: unreadFiles(effects, runFolder, 'wording'),
+    extract: unreadFiles(context, tree, 'extract'),
+    wording: unreadFiles(context, tree, 'wording'),
   };
 
   return list([
@@ -126,6 +131,7 @@ const estimateSection = (
   const {isBelowBar, unseen, unstable} = summarizeEstimate(
     Object.fromEntries(strata)
   );
+  const isMeasured = strata.some(([, {isStable}]) => isStable);
   const range = bootstrapUnseen(
     largestGroups(captured, ({row}) => row.claim.path).map(([path, rows]) => ({
       captures: rows.map(({capture}) => capture),
@@ -144,7 +150,9 @@ const estimateSection = (
         recall === null ? 'an unknown share' : `${Math.round(recall * 100)}%`,
       ].join('')
     ),
-    `all strata that can be estimated: about ${unseen} unseen, 5th to 95th percentile ${range.p05} to ${range.p95}, ${isBelowBar ? 'below' : 'not below'} the bar`,
+    isMeasured ?
+      `all strata that can be estimated: about ${unseen} unseen, 5th to 95th percentile ${range.p05} to ${range.p95}, ${isBelowBar ? 'below' : 'not below'} the bar`
+    : 'all strata: cannot be estimated, too few falses were caught by both judges',
     `left out of that figure: ${unstable.length === 0 ? 'none' : unstable.join(', ')}`,
     `confirmed false, though neither first-round judge called them false: ${confirmed.length - captured.length}`,
   ]);
@@ -210,7 +218,10 @@ export const buildReport = (context: SweepContext): string => {
   const wordings = settledWordings(effects, runFolder);
   const sections: [string, string][] = [
     ['Spend', spendSection(effects, runFolder)],
-    ['Not finished', unfinishedSection(context, {claims, judgments}, wordings)],
+    [
+      'Not finished',
+      unfinishedSection(context, {claims, judgments, tree}, wordings),
+    ],
     [
       'Cost to finish',
       `Finding has about ${usd(leftToFind(context, tree))} to go at the rates measured so far. Re-judging and confirming what it finds, the fix pull requests and their audits come on top.`,

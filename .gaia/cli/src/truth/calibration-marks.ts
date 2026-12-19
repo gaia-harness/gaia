@@ -5,11 +5,11 @@ import {openCase, percent} from './calibration-grade.js';
 import type {Check} from './calibration-grade.js';
 import {linesAround, MARKS, pickSpread} from './calibration-page.js';
 import type {Finding, Mark} from './calibration-page.js';
+import type {Stop} from './progress.js';
 import {seededRandom, shuffled} from './random.js';
 import {readRun} from './run-record.js';
 import {readJson, writeJson} from './run-store.js';
 import {runBatches} from './runner.js';
-import type {Stop} from './runner.js';
 import {keptWordings} from './settle.js';
 import type {SettledWording} from './settle.js';
 import {bySize, toBatches} from './stage-batches.js';
@@ -86,7 +86,7 @@ export const findingsToShow = (context: SweepContext): Finding[] => {
   });
 };
 
-/** Picks enough for 20 decided answers, and has each new one explained. */
+/** Picks enough for `FINDINGS_TO_MARK` decided answers, and has each new one explained. */
 export const explainFindings = async (
   context: SweepContext,
   limitUsd: number
@@ -182,7 +182,7 @@ export const markCheck = (context: SweepContext): Check => {
   }
 
   return {
-    detail: `${kept} of ${decided.length} kept (${percent(kept, decided.length)}), at least ${LEAST_KEPT * FINDINGS_TO_MARK} of ${FINDINGS_TO_MARK} wanted; ${asides}`,
+    detail: `${kept} of ${decided.length} kept (${percent(kept, decided.length)}), at least ${percent(LEAST_KEPT, 1)} wanted; ${asides}`,
     isPassed: kept >= LEAST_KEPT * decided.length,
     name,
   };

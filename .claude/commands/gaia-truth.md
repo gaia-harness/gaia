@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Maintainer-only. Thin orchestrator over `.gaia/cli/gaia-maintainer truth`, which judges, counts the money and decides when to stop. `truth --help` lists every step and flag.
 
-A run can cost up to its cap, $1,000 unless `--cap` says otherwise. Before `start`, show the maintainer the projection in calibration's report (`report.md` in the truth ledger's `checks` folder) and get their explicit go. With no such report, offer `## Calibrate` first.
+A run can cost up to its cap, $1,000 unless `--cap` says otherwise. Before `start`, show the maintainer the projection in calibration's report (`checks/report.md` in the `truth-ledger` research folder) and get their explicit go. With no such report, offer `## Calibrate` first.
 
 ## Run
 
@@ -28,10 +28,11 @@ A run can cost up to its cap, $1,000 unless `--cap` says otherwise. Before `star
 
    It waits out a five-hour usage window by itself. Exit 3 means it stopped early; the reason is on stdout:
 
-   - `usage`: run the same command after the time it names.
+   - `usage`: run the same command after the time it names, or once the limit resets when it names none.
    - `signal`: run the same command again.
    - `budget` or `projection`: run `truth report`, show the maintainer what was judged, what was not and the cost to finish, and ask. Only they choose `--cap <usd>` or `--past-projection`.
-   - `failures` or `tree`: find the cause in the run folder's `events.jsonl` before you run it again.
+   - `failures`: find the cause in the run folder's `events.jsonl` before you run it again.
+   - `tree`: the output names the tree and the batch. Find what changed with `git -C <tree> status`, and put the tree back before you run it again: the next run takes the tree as it finds it.
 
 3. Write the report and give the maintainer its counts by area, its estimate of what is still unseen, and its behavior bugs:
 
@@ -56,6 +57,8 @@ In the worktree of each area's branch:
    ```bash
    .gaia/cli/gaia-maintainer truth fix --area <area> --wording
    ```
+
+   For an area split over several pull requests, run them in each worktree and restore the files that belong to the others before you commit.
 
 2. Make each `by-hand` fix yourself, then record it with `truth fixed --ids <id,id>`.
 3. Take the pull request through the normal audit, and count what that cost with `truth charge --usd <n> --for "<pull request>"`.

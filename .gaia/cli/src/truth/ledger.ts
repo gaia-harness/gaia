@@ -5,6 +5,7 @@
 import type {Effects} from '../audit/effects.js';
 import {hashLines, isSearchUnchanged, isSpanUnchanged} from './evidence.js';
 import type {StoredEvidence} from './evidence.js';
+import {groupBy} from './group-by.js';
 import {sample, seededRandom} from './random.js';
 import {areaOf} from './scope.js';
 import type {Area} from './scope.js';
@@ -79,13 +80,27 @@ export const renamesSince = (
   return renames;
 };
 
-/** Each line's first number in the file, by the line's hash. */
-const lineNumbersByHash = (tree: Tree, path: string): Map<string, number> =>
-  new Map(
-    (tree.lines(path) ?? [])
-      .map((line, index): [string, number] => [hashLines([line]), index + 1])
-      .toReversed()
+/** The numbers each line of the file stands at, by the line's hash. */
+const lineNumbersByHash = (tree: Tree, path: string): Map<string, number[]> => {
+  const hashes = (tree.lines(path) ?? []).map((line, index) => ({
+    hash: hashLines([line]),
+    number: index + 1,
+  }));
+
+  return new Map(
+    [...groupBy(hashes, ({hash}) => hash)].map(([hash, held]) => [
+      hash,
+      held.map(({number}) => number),
+    ])
   );
+};
+
+/** Where a line stands now: of several equal lines, the one nearest its old place. */
+const nearestTo = (
+  line: number,
+  numbers: readonly number[] = []
+): number | undefined =>
+  numbers.toSorted((a, b) => Math.abs(a - line) - Math.abs(b - line))[0];
 
 const reasonFor = (tree: Tree, row: LedgerRow): RecheckReason | undefined => {
   if (row.verdict === 'false') return 'false';
@@ -122,7 +137,7 @@ export const selectRecheck = ({
 }): {kept: LedgerRow[]; recheck: Recheck[]} => {
   const renames = renamesSince(effects, {from, root: tree.root, to: sha});
   const nowAt = (path: string): string => renames.get(path) ?? path;
-  const lineNumbers = new Map<string, Map<string, number>>();
+  const lineNumbers = new Map<string, Map<string, number[]>>();
   const skipped: LedgerRow[] = [];
   const recheck: Recheck[] = [];
 
@@ -132,7 +147,7 @@ export const selectRecheck = ({
 
     lineNumbers.set(path, numbers);
 
-    const line = numbers.get(old.lineHash);
+    const line = nearestTo(old.line, numbers.get(old.lineHash));
     // Paths move with the row, so the next run needs only the renames since this one.
     const row = {
       ...old,
@@ -173,6 +188,9 @@ export const changedRanges = (
     'diff',
     '--no-color',
     '--no-ext-diff',
+    // The user's git settings can drop or rename these.
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
     '-U0',
     '-M',
     from,

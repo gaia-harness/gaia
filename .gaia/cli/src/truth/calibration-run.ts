@@ -2,12 +2,12 @@
 import type {Effects} from '../audit/effects.js';
 import {caseFolder, CASES, prepareCase} from './calibration-cases.js';
 import type {CaseName} from './calibration-cases.js';
+import type {Stop} from './progress.js';
 import {readRun, writeRun} from './run-record.js';
 import {readSpend} from './run-store.js';
-import type {Stop} from './runner.js';
 import {runSweep} from './stages.js';
 import type {SweepContext} from './sweep-context.js';
-import {carryBaseline} from './usage.js';
+import {carryWindows} from './usage.js';
 
 const spentOn = (
   effects: Effects,
@@ -63,7 +63,7 @@ export const runCases = async (
     if (before !== undefined) {
       const from = caseFolder(mainRoot, before);
 
-      carryBaseline(effects, {
+      carryWindows(effects, {
         from,
         spentUsd: readSpend(effects, from).totalUsd,
         to: own.runFolder,

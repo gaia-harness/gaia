@@ -1,8 +1,7 @@
 /**
  * How many false statements no judge saw: capture-recapture over the falses
- * the confirm step held. Two judges use Chapman's estimator, three use
- * Schnabel's with the +1 correction. A stratum where too few falses were
- * caught twice is unstable: reported, never counted.
+ * the confirm step held, by Chapman's estimator. A stratum where too few
+ * falses were caught twice is unstable: reported, never counted.
  */
 import {seededRandom} from './random.js';
 
@@ -55,40 +54,6 @@ export const estimateStratum = (
     recall: second === 0 ? null : round(rate, 3),
     total: round(chapman + scaled),
     unseen: round(chapman - (first + second - both) + scaled - once),
-  };
-};
-
-/** Schnabel over three judges' capture histories, in the order they judged. */
-export const estimateThreeJudges = (
-  histories: readonly (readonly boolean[])[]
-): {isStable: boolean; total: number; unseen: number} => {
-  const marked = new Set<number>();
-  const catches: number[] = [];
-  let weighted = 0;
-  let recaptures = 0;
-
-  for (const judge of [0, 1, 2]) {
-    const caught = histories.flatMap((history, index) =>
-      history[judge] ? [index] : []
-    );
-
-    catches.push(caught.length);
-
-    if (judge > 0) {
-      weighted += caught.length * marked.size;
-      recaptures += countOf(caught, (index) => marked.has(index));
-    }
-
-    for (const index of caught) marked.add(index);
-  }
-
-  const total = weighted / (recaptures + 1);
-
-  return {
-    isStable:
-      recaptures >= 2 && total >= marked.size && Math.min(...catches) > 0,
-    total: round(total),
-    unseen: round(Math.max(0, total - marked.size)),
   };
 };
 
