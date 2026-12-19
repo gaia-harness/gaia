@@ -61,6 +61,17 @@ test('no call starts that could pass the limit, and the rest is left for a resum
   expect([...attempts.values()].every((count) => count === 1)).toBe(true);
 });
 
+test('calls that start together do not reserve the same money', async () => {
+  const {attempts, context} = world(() => ({cost: 2}));
+  const result = await runBatches(
+    {...context, limitUsd: 4},
+    ids(3).map((id) => batch(id))
+  );
+
+  expect(result.stop?.reason).toBe('budget');
+  expect(attempts.size).toBe(1);
+});
+
 test('a measured projection past the limit stops the run, unless it is told to go on', async () => {
   const dear = world(() => ({cost: 0.5}));
   const result = await runBatches(

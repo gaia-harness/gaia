@@ -125,6 +125,58 @@ const quotePlace = (
     .toSorted((a, b) => Math.abs(a.line - line) - Math.abs(b.line - line))[0];
 };
 
+// A full stop, and what closes around it, before a space. Not after `e.g.`.
+const SENTENCE_END = /(?<!\b(?:e\.g|i\.e|vs|cf))[.!?]["'`)\]*_]*(?=\s|$)/g;
+
+// A wrapped line goes on in lower case. Outside Markdown only comments wrap;
+// other lines are code or listings, each one its own.
+const isWrapped = (path: string, before: string, line: string): boolean => {
+  const marker = path.endsWith('.md') ? /^\s*/ : /^\s*(?:\/\/|#|\*)\s*/;
+  const body = line.replace(marker, '');
+
+  return (
+    marker.test(before) &&
+    marker.test(line) &&
+    /^[(`a-z]/.test(body) &&
+    !/^[\w-]+:/.test(body)
+  );
+};
+
+/** The character offset each sentence of the file starts at. */
+const sentenceStarts = (path: string, lines: readonly string[]): number[] => {
+  const starts: number[] = [];
+  let offset = 0;
+
+  for (const [index, line] of lines.entries()) {
+    if (index === 0 || !isWrapped(path, lines[index - 1]!, line)) {
+      starts.push(offset);
+    }
+
+    const cells = line.startsWith('|') ? [...line.matchAll(/\|/g)] : [];
+
+    for (const {0: found, index: at} of [
+      ...line.matchAll(SENTENCE_END),
+      ...cells,
+    ]) {
+      starts.push(offset + at + found.length);
+    }
+
+    offset += line.length + 1;
+  }
+
+  return starts.toSorted((a, b) => a - b);
+};
+
+/** The whole sentences a quote stands in. */
+const widened = (
+  starts: readonly number[],
+  {end, line, start}: Place
+): Place => ({
+  end: (starts.find((at) => at > end) ?? Number.POSITIVE_INFINITY) - 1,
+  line,
+  start: starts.findLast((at) => at <= start) ?? 0,
+});
+
 const isAmong = (places: readonly Place[], place: Place | undefined): boolean =>
   place !== undefined &&
   places.some(({end, start}) => start <= place.end && place.start <= end);
@@ -148,10 +200,14 @@ const nextRowsOf = (
   path: string,
   {old, settled}: Rows
 ): LedgerRow[] => {
-  const text = (tree.lines(path) ?? []).join('\n');
+  const lines = tree.lines(path) ?? [];
+  const text = lines.join('\n');
+  const starts = sentenceStarts(path, lines);
+  const sentenceOf = (place: Place | undefined): Place | undefined =>
+    place && widened(starts, place);
   const placed = settled.map((held) => ({
     ...held,
-    place: quotePlace(text, held.row),
+    place: sentenceOf(quotePlace(text, held.row)),
   }));
   const judged = placed.filter(({isJudged}) => isJudged);
   const judgedAgain = new Set(
@@ -159,11 +215,11 @@ const nextRowsOf = (
   );
   const readAgain = judged.filter(({isRechecked}) => !isRechecked);
   const judgedPlaces = placesIn(readAgain);
-  const located = old.map(({isFound, row}) => ({
-    isFound,
-    place: quotePlace(text, row),
-    row,
-  }));
+  const located = old.map(({isFound, row}) => {
+    const quoted = quotePlace(text, row);
+
+    return {isFound, place: sentenceOf(quoted), quoted, row};
+  });
   const unchanged = located.filter(({isFound}) => isFound);
   const standing = unchanged.filter(
     ({place, row}) =>
@@ -175,20 +231,22 @@ const nextRowsOf = (
         (held.place === undefined || place === undefined) &&
         held.row.line === row.line
     );
-  // The same words on an unchanged line have their own rows.
-  const takenPlaces = [...judgedPlaces, ...placesIn(unchanged)];
-  const changed = located.flatMap(({isFound, place, row}) =>
-    isFound || place === undefined || isAmong(takenPlaces, place) ?
-      []
-    : [
-        {
-          ...unsure(row),
-          line: place.line,
-          lineHash: lineHashAt(tree, path, place.line),
-        },
-      ]
+  // The same words on an unchanged line have their own rows. Only the words:
+  // another line of a wrapped sentence may hold a row that changed.
+  const takenPlaces = [
+    ...judgedPlaces,
+    ...unchanged.flatMap(({quoted}) => quoted ?? []),
+  ];
+  const moved = located.filter(
+    ({isFound, place}) =>
+      !isFound && place !== undefined && !isAmong(takenPlaces, place)
   );
-  const standingPlaces = placesIn(standing);
+  const changed = moved.map(({place, row}) => ({
+    ...unsure(row),
+    line: place!.line,
+    lineHash: lineHashAt(tree, path, place!.line),
+  }));
+  const oldPlaces = placesIn([...standing, ...moved]);
 
   return [
     ...standing.map((held) => (isUnclear(held) ? unsure(held.row) : held.row)),
@@ -196,8 +254,7 @@ const nextRowsOf = (
     ...placed
       .filter(
         ({isGone, isJudged, isRechecked, place}) =>
-          !isGone &&
-          (isJudged || (!isRechecked && !isAmong(standingPlaces, place)))
+          !isGone && (isJudged || (!isRechecked && !isAmong(oldPlaces, place)))
       )
       .map(({row}) => row),
   ];

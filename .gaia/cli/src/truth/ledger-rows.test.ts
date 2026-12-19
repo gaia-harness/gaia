@@ -85,6 +85,17 @@ const CASES: Case[] = [
     name: 'judged on a quote of other words of the sentence',
   },
   {
+    found: [{isJudged: true, name: 'A reworded', quote: 'with 3 tries'}],
+    kept: ['A reworded false'],
+    name: 'judged on a quote apart from the old one in its sentence',
+  },
+  {
+    found: [{isJudged: false, name: 'A reworded'}],
+    kept: ['A unsure'],
+    name: 'read again, not judged, on a changed line',
+    now: CHANGED,
+  },
+  {
     found: [{isJudged: true, name: 'A'}],
     kept: ['other true', 'A false'],
     name: 'judged beside another sentence on its line',

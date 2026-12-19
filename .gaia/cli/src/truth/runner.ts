@@ -180,6 +180,7 @@ const runAttempt = async (
     : {isAnswered: outcome.problem === undefined, result: checked};
 };
 
+/** An admitted call's money is reserved on return, so the caller releases it. */
 const admit = async (
   context: RunContext,
   progress: Progress,
@@ -190,6 +191,9 @@ const admit = async (
     (await holdForUsage(context, progress));
 
   if (stop !== undefined) return stop;
+
+  // Another call may have stopped the run while this one waited.
+  if (progress.stop !== undefined) return progress.stop;
 
   // Read again: other calls may have ended while this one waited.
   const spend = readSpend(context.effects, context.runFolder);
@@ -202,12 +206,17 @@ const admit = async (
     spentUsd: spend.totalUsd,
   });
 
-  return isAdmitted ? reserveUsd : (
-      {
-        detail: `$${spend.totalUsd.toFixed(2)} is spent and the next call could pass the $${context.limitUsd} limit`,
-        reason: 'budget',
-      }
-    );
+  if (!isAdmitted) {
+    return {
+      detail: `$${spend.totalUsd.toFixed(2)} is spent and the next call could pass the $${context.limitUsd} limit`,
+      reason: 'budget',
+    };
+  }
+
+  // No await since the check, so no other call is admitted on the same money.
+  progress.reservedUsd += reserveUsd;
+
+  return reserveUsd;
 };
 
 const countFailure = (progress: Progress, batch: Batch): void => {
@@ -272,12 +281,11 @@ const runBatch = async (
     // eslint-disable-next-line no-await-in-loop -- the retry's reservation must count what the first attempt spent
     const admitted = await admit(context, progress, batch);
 
-    if (typeof admitted !== 'number') stopRun(progress, admitted);
+    if (typeof admitted !== 'number') {
+      stopRun(progress, admitted);
 
-    // Read again after the wait: another call may have stopped the run.
-    if (progress.stop !== undefined || typeof admitted !== 'number') return;
-
-    progress.reservedUsd += admitted;
+      return;
+    }
 
     // eslint-disable-next-line no-await-in-loop -- the second attempt asks only for what the first left rejected
     const attempted = await runAttempt(context, batch, {

@@ -29391,6 +29391,35 @@ var quotePlace = (text, { line, quote = "" }) => {
     start: index
   })).toSorted((a, b) => Math.abs(a.line - line) - Math.abs(b.line - line))[0];
 };
+var SENTENCE_END = /(?<!\b(?:e\.g|i\.e|vs|cf))[.!?]["'`)\]*_]*(?=\s|$)/g;
+var isWrapped = (path41, before, line) => {
+  const marker = path41.endsWith(".md") ? /^\s*/ : /^\s*(?:\/\/|#|\*)\s*/;
+  const body = line.replace(marker, "");
+  return marker.test(before) && marker.test(line) && /^[(`a-z]/.test(body) && !/^[\w-]+:/.test(body);
+};
+var sentenceStarts = (path41, lines2) => {
+  const starts = [];
+  let offset = 0;
+  for (const [index, line] of lines2.entries()) {
+    if (index === 0 || !isWrapped(path41, lines2[index - 1], line)) {
+      starts.push(offset);
+    }
+    const cells = line.startsWith("|") ? [...line.matchAll(/\|/g)] : [];
+    for (const { 0: found, index: at } of [
+      ...line.matchAll(SENTENCE_END),
+      ...cells
+    ]) {
+      starts.push(offset + at + found.length);
+    }
+    offset += line.length + 1;
+  }
+  return starts.toSorted((a, b) => a - b);
+};
+var widened = (starts, { end, line, start: start2 }) => ({
+  end: (starts.find((at) => at > end) ?? Number.POSITIVE_INFINITY) - 1,
+  line,
+  start: starts.findLast((at) => at <= start2) ?? 0
+});
 var isAmong = (places, place) => place !== void 0 && places.some(({ end, start: start2 }) => start2 <= place.end && place.start <= end);
 var unsure = ({ fix: _fix, ...row }) => ({
   ...row,
@@ -29399,10 +29428,13 @@ var unsure = ({ fix: _fix, ...row }) => ({
 var rowKey = ({ claim: claim2, line, path: path41, quote }) => JSON.stringify([path41, line, quote, claim2]);
 var placesIn = (rows) => rows.flatMap(({ place }) => place ?? []);
 var nextRowsOf = (tree, path41, { old, settled }) => {
-  const text = (tree.lines(path41) ?? []).join("\n");
+  const lines2 = tree.lines(path41) ?? [];
+  const text = lines2.join("\n");
+  const starts = sentenceStarts(path41, lines2);
+  const sentenceOf = (place) => place && widened(starts, place);
   const placed = settled.map((held) => ({
     ...held,
-    place: quotePlace(text, held.row)
+    place: sentenceOf(quotePlace(text, held.row))
   }));
   const judged = placed.filter(({ isJudged }) => isJudged);
   const judgedAgain = new Set(
@@ -29410,11 +29442,10 @@ var nextRowsOf = (tree, path41, { old, settled }) => {
   );
   const readAgain = judged.filter(({ isRechecked }) => !isRechecked);
   const judgedPlaces = placesIn(readAgain);
-  const located = old.map(({ isFound, row }) => ({
-    isFound,
-    place: quotePlace(text, row),
-    row
-  }));
+  const located = old.map(({ isFound, row }) => {
+    const quoted = quotePlace(text, row);
+    return { isFound, place: sentenceOf(quoted), quoted, row };
+  });
   const unchanged = located.filter(({ isFound }) => isFound);
   const standing = unchanged.filter(
     ({ place, row }) => !judgedAgain.has(rowKey(row)) && !isAmong(judgedPlaces, place)
@@ -29422,22 +29453,24 @@ var nextRowsOf = (tree, path41, { old, settled }) => {
   const isUnclear = ({ place, row }) => readAgain.some(
     (held) => (held.place === void 0 || place === void 0) && held.row.line === row.line
   );
-  const takenPlaces = [...judgedPlaces, ...placesIn(unchanged)];
-  const changed = located.flatMap(
-    ({ isFound, place, row }) => isFound || place === void 0 || isAmong(takenPlaces, place) ? [] : [
-      {
-        ...unsure(row),
-        line: place.line,
-        lineHash: lineHashAt(tree, path41, place.line)
-      }
-    ]
+  const takenPlaces = [
+    ...judgedPlaces,
+    ...unchanged.flatMap(({ quoted }) => quoted ?? [])
+  ];
+  const moved = located.filter(
+    ({ isFound, place }) => !isFound && place !== void 0 && !isAmong(takenPlaces, place)
   );
-  const standingPlaces = placesIn(standing);
+  const changed = moved.map(({ place, row }) => ({
+    ...unsure(row),
+    line: place.line,
+    lineHash: lineHashAt(tree, path41, place.line)
+  }));
+  const oldPlaces = placesIn([...standing, ...moved]);
   return [
     ...standing.map((held) => isUnclear(held) ? unsure(held.row) : held.row),
     ...changed,
     ...placed.filter(
-      ({ isGone, isJudged, isRechecked, place }) => !isGone && (isJudged || !isRechecked && !isAmong(standingPlaces, place))
+      ({ isGone, isJudged, isRechecked, place }) => !isGone && (isJudged || !isRechecked && !isAmong(oldPlaces, place))
     ).map(({ row }) => row)
   ];
 };
@@ -30731,6 +30764,7 @@ var runAttempt = async (context, batch, { asked, reserveUsd }) => {
 var admit = async (context, progress, batch) => {
   const stop = projectionStop(context, readSpend(context.effects, context.runFolder)) ?? await holdForUsage(context, progress);
   if (stop !== void 0) return stop;
+  if (progress.stop !== void 0) return progress.stop;
   const spend = readSpend(context.effects, context.runFolder);
   const { isAdmitted, reserveUsd } = admitCall({
     answeredKinds: spend.answeredKinds,
@@ -30740,10 +30774,14 @@ var admit = async (context, progress, batch) => {
     reservedUsd: progress.reservedUsd,
     spentUsd: spend.totalUsd
   });
-  return isAdmitted ? reserveUsd : {
-    detail: `$${spend.totalUsd.toFixed(2)} is spent and the next call could pass the $${context.limitUsd} limit`,
-    reason: "budget"
-  };
+  if (!isAdmitted) {
+    return {
+      detail: `$${spend.totalUsd.toFixed(2)} is spent and the next call could pass the $${context.limitUsd} limit`,
+      reason: "budget"
+    };
+  }
+  progress.reservedUsd += reserveUsd;
+  return reserveUsd;
 };
 var countFailure = (progress, batch) => {
   progress.failedInARow += 1;
@@ -30779,9 +30817,10 @@ var runBatch = async (context, progress, batch) => {
   let isEveryCallAnswered = true;
   for (let number4 = 1; number4 <= MOST_ATTEMPTS; number4 += 1) {
     const admitted = await admit(context, progress, batch);
-    if (typeof admitted !== "number") stopRun(progress, admitted);
-    if (progress.stop !== void 0 || typeof admitted !== "number") return;
-    progress.reservedUsd += admitted;
+    if (typeof admitted !== "number") {
+      stopRun(progress, admitted);
+      return;
+    }
     const attempted = await runAttempt(context, batch, {
       asked,
       reserveUsd: admitted
