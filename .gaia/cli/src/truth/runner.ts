@@ -148,16 +148,17 @@ const runAttempt = async (
     : checked.problem;
   const askedAgain = new Set(rowsToAskAgain(asked, checked));
   const answered = asked.filter((row) => !askedAgain.has(row));
-  // An answer from a tree that moved is thrown away, and so are its drop counts.
+  // An answer from a moved tree is thrown away: its units and drop counts too.
   const isTreeChanged = snapshotTree(effects, batch.root) !== before;
+  const isKept = checked.isOk && !isTreeChanged;
 
   recordEvent(effects, runFolder, {
     batch: batch.id,
     call,
     costUsd: outcome.costUsd,
-    isOk: checked.isOk,
+    isOk: isKept,
     stage: batch.stage,
-    units: checked.isOk ? batch.unitsOf(answered) : 0,
+    units: isKept ? batch.unitsOf(answered) : 0,
     ...(outcome.isCostAssumed && {isCostAssumed: true}),
     ...(problem !== '' && {problem}),
     ...(!isTreeChanged && dropCounts(checked)),

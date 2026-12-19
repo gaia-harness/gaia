@@ -1,9 +1,11 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {
+  answerFile,
   calibrate,
   calibrationPath,
   callsOf,
+  idsOnPage,
   judge,
   lineOf,
   openWorld,
@@ -152,6 +154,34 @@ describe("a second check of today's main", () => {
 
     await expect(calibrate(next, 'calibrate')).resolves.toBe(0);
     expect(next.calls.map(({root}) => root)).toContain(owed);
+  });
+
+  test('takes no answers copied from the page of the first one, before or after its own', async () => {
+    await calibrate(openWorld());
+
+    const stale = answerFile(idsOnPage().map((id) => `${id} keep`));
+
+    // Stops early, with the first one moved and no page yet.
+    await expect(
+      calibrate(openWorld({}, 30), 'calibrate --again-main')
+    ).resolves.toBe(3);
+
+    const early = openWorld();
+
+    await expect(
+      calibrate(early, `calibrate --answers ${stale}`)
+    ).resolves.toBe(2);
+    expect(early.calls).toHaveLength(0);
+
+    await expect(calibrate(openWorld(), 'calibrate --cap 99')).resolves.toBe(0);
+
+    const late = openWorld();
+
+    await expect(calibrate(late, `calibrate --answers ${stale}`)).resolves.toBe(
+      2
+    );
+    expect(late.calls).toHaveLength(0);
+    expect(existsSync(calibrationPath('marks.json'))).toBe(false);
   });
 
   test('is not started over while one is unfinished, or with answers to the last one', async () => {

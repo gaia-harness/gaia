@@ -30396,7 +30396,7 @@ var gradeCases = (context, known) => [
 ];
 
 // src/truth/calibration-marks.ts
-import path35 from "node:path";
+import path36 from "node:path";
 
 // src/truth/word-diff.ts
 var tokensOf = (text) => text.match(/\s+|\S+/g) ?? [];
@@ -30527,12 +30527,12 @@ var SCRIPT = String.raw`const box=document.querySelector('textarea');
 const count=document.querySelector('output');
 const total=document.querySelectorAll('section[data-id]').length;
 const update=()=>{const picked=[...document.querySelectorAll('input:checked')];
-box.value=picked.map((input)=>input.name+' '+input.value).join('\n');
+box.value=[box.dataset.check,...picked.map((input)=>input.name+' '+input.value)].join('\n');
 count.textContent=picked.length+' of '+total+' answered';};
 document.addEventListener('change',update);
 document.querySelector('button').addEventListener('click',()=>{box.select();navigator.clipboard?.writeText(box.value);});
 update();`;
-var buildPage = (findings) => `<!doctype html>
+var buildPage = (findings, checkLine) => `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
@@ -30546,12 +30546,148 @@ ${findings.map((finding, index) => section(finding, index)).join("\n")}
 <section>
 <h2>Your answers</h2>
 <p><output></output></p>
-<textarea readonly></textarea>
+<textarea readonly data-check="${escapeHtml(checkLine)}"></textarea>
 <p><button type="button">Copy the answers</button></p>
 </section>
 <script>${SCRIPT}</script>
 </html>
 `;
+
+// src/truth/calibration-run.ts
+import path35 from "node:path";
+
+// src/truth/stage-batches.ts
+var bySize = (size) => (rows) => batchClaims(rows, size);
+var toBatches = (planned, stage, shape) => {
+  const { unitsOf = (rows) => rows.length, ...rest } = shape;
+  return planned.map(({ id, rows }) => ({
+    ...rest,
+    id,
+    input: rows,
+    stage,
+    unitsOf: (some) => unitsOf(some)
+  }));
+};
+
+// src/truth/sweep-context.ts
+var textOf = ({ stratum }) => isProse(stratum) ? "prose" : "code";
+var isIn = (text) => (row) => textOf(row) === text;
+var thousandWords = (chunks) => chunks.reduce((sum, { words }) => sum + words, 0) / 1e3;
+
+// src/truth/finding-batches.ts
+var BATCH_CLAIMS = 70;
+var splitChunks = (chunks) => groupChunks(chunks, BATCH_WORDS);
+var extractBatches = ({ effects, runFolder }, tree) => toBatches(
+  planStage(effects, runFolder, {
+    rows: readStart(effects, runFolder).extract,
+    split: splitChunks,
+    stage: "extract"
+  }),
+  "extract",
+  {
+    brief: "extract",
+    gate: (asked, answer) => gateExtraction(asked, answer, tree),
+    model: "haiku",
+    root: tree.root,
+    unitsOf: thousandWords
+  }
+);
+var judgeBatches = ({ effects, runFolder }, tree, text) => toBatches(
+  planStage(effects, runFolder, {
+    rows: claimsToJudge(effects, runFolder, tree).filter(isIn(text)),
+    split: bySize(BATCH_CLAIMS),
+    stage: `judge-${text}`
+  }),
+  `judge-${text}`,
+  {
+    brief: "judge",
+    gate: (asked, answer) => gateVerdicts(asked, answer, tree),
+    model: "sonnet",
+    root: tree.root
+  }
+);
+var wordingBatches = (context, tree) => {
+  const { effects, runFolder } = context;
+  return toBatches(
+    planStage(effects, runFolder, {
+      rows: wordingChunks(effects, runFolder, tree),
+      split: splitChunks,
+      stage: "wording"
+    }),
+    "wording",
+    {
+      brief: "wording",
+      gate: (asked, answer) => gateWordings(asked, answer, tree),
+      model: "opus",
+      root: tree.root,
+      unitsOf: thousandWords
+    }
+  );
+};
+
+// src/truth/projection.ts
+var JUDGE_RATE = 0.019;
+var EXTRACT_RATE = 0.017;
+var WORDING_RATE = 0.053;
+var CLAIMS_PER_THOUSAND_WORDS = {
+  code: 18,
+  prose: 36
+};
+var MESSAGE_WORDS_PER_CODE_CLAIM = 5;
+var extractedWords = ({ effects, runFolder }, text) => thousandWords(
+  answeredRows(effects, runFolder, "extract").filter(isIn(text))
+);
+var expectedClaims = ({ effects, runFolder }, claims, text) => {
+  const { extract, recheck } = readStart(effects, runFolder);
+  const rechecked = recheck.filter(isIn(text)).length;
+  if (!readRun(effects, runFolder).isJudgingExtracted) return rechecked;
+  const asked = extract.filter(isIn(text));
+  const found = claims.filter(isIn(text));
+  const read = extractedWords({ effects, runFolder }, text);
+  const closed = closedRows(effects, runFolder, "extract");
+  const unread = thousandWords(asked) - read - thousandWords(closed.filter(isIn(text)));
+  const rate = read > 0 ? found.length / read : CLAIMS_PER_THOUSAND_WORDS[text];
+  return rechecked + found.length + unread * rate;
+};
+var findingStages = (context, tree) => {
+  const { effects, runFolder } = context;
+  const start2 = readStart(effects, runFolder);
+  const claims = extractedClaims(effects, runFolder, tree);
+  const prose = expectedClaims(context, claims, "prose");
+  const code = expectedClaims(context, claims, "code");
+  const unreadCode = code - claims.filter(isIn("code")).length - start2.recheck.filter(isIn("code")).length;
+  const messageWords = start2.extract.length > 0 && start2.wording.length > 0 && readRun(effects, runFolder).isJudgingExtracted ? messageLines(claims, tree).reduce((sum, { words }) => sum + words, 0) + unreadCode * MESSAGE_WORDS_PER_CODE_CLAIM : 0;
+  const unjudged = (text) => closedRows(effects, runFolder, `judge-${text}`).length;
+  return [
+    {
+      id: "extract",
+      priorRate: EXTRACT_RATE,
+      totalUnits: thousandWords(start2.extract) - thousandWords(closedRows(effects, runFolder, "extract"))
+    },
+    {
+      id: "judge-prose",
+      priorRate: JUDGE_RATE,
+      totalUnits: prose - unjudged("prose")
+    },
+    {
+      id: "wording",
+      priorRate: WORDING_RATE,
+      totalUnits: thousandWords(start2.wording) + messageWords / 1e3
+    },
+    {
+      id: "judge-code",
+      priorRate: JUDGE_RATE,
+      totalUnits: code - unjudged("code")
+    }
+  ];
+};
+var leftToFind = (context, tree) => projectFinding({
+  spentUsd: 0,
+  stages: stageProgress(
+    findingStages(context, tree),
+    readSpend(context.effects, context.runFolder)
+  )
+});
 
 // src/truth/runner.ts
 import path34 from "node:path";
@@ -30846,13 +30982,14 @@ var runAttempt = async (context, batch, { asked, reserveUsd }) => {
   const askedAgain = new Set(rowsToAskAgain(asked, checked));
   const answered = asked.filter((row) => !askedAgain.has(row));
   const isTreeChanged = snapshotTree(effects, batch.root) !== before;
+  const isKept = checked.isOk && !isTreeChanged;
   recordEvent(effects, runFolder, {
     batch: batch.id,
     call,
     costUsd: outcome.costUsd,
-    isOk: checked.isOk,
+    isOk: isKept,
     stage: batch.stage,
-    units: checked.isOk ? batch.unitsOf(answered) : 0,
+    units: isKept ? batch.unitsOf(answered) : 0,
     ...outcome.isCostAssumed && { isCostAssumed: true },
     ...problem !== "" && { problem },
     ...!isTreeChanged && dropCounts(checked)
@@ -30995,375 +31132,6 @@ var runBatches = async (context, batches) => {
     removeHandler();
   }
   return { missing: progress.missing, stop: progress.stop };
-};
-
-// src/truth/stage-batches.ts
-var bySize = (size) => (rows) => batchClaims(rows, size);
-var toBatches = (planned, stage, shape) => {
-  const { unitsOf = (rows) => rows.length, ...rest } = shape;
-  return planned.map(({ id, rows }) => ({
-    ...rest,
-    id,
-    input: rows,
-    stage,
-    unitsOf: (some) => unitsOf(some)
-  }));
-};
-
-// src/truth/calibration-marks.ts
-var FINDINGS_TO_MARK = 20;
-var LEAST_KEPT = 0.8;
-var BATCH_FINDINGS = 10;
-var STAGE = "wording-context";
-var marksFile = ({ mainRoot }) => path35.join(checksFolder(mainRoot), "marks.json");
-var readMarks = (context) => readJson(context.effects, marksFile(context)) ?? {};
-var markable = (context) => {
-  const { effects, runFolder } = caseContext(context, "main");
-  return shuffled(
-    keptWordings(effects, runFolder),
-    seededRandom(readRun(effects, runFolder).seed)
-  );
-};
-var readMarking = (context) => {
-  const { effects, runFolder } = caseContext(context, "main");
-  const byId = new Map(markable(context).map((row) => [row.id, row]));
-  const marks = readMarks(context);
-  const picked = readPlan(effects, runFolder, STAGE).flatMap(
-    ({ rows }) => rows.flatMap(({ id }) => {
-      const row = byId.get(id);
-      return row === void 0 ? [] : [row];
-    })
-  );
-  const given = picked.flatMap(({ id }) => marks[id] ?? []);
-  const decided = given.filter((mark) => mark !== "cannot tell");
-  return {
-    decided,
-    picked,
-    unclear: given.length - decided.length,
-    waiting: picked.filter(({ id }) => marks[id] === void 0)
-  };
-};
-var findingsToShow = (context) => {
-  const { effects, runFolder } = caseContext(context, "main");
-  const { tree } = openCase(context, "main");
-  const explained = answersById(effects, runFolder, [STAGE]);
-  return readMarking(context).waiting.flatMap((row) => {
-    const told2 = explained.get(row.id);
-    return told2 === void 0 ? [] : [{ ...linesAround(tree, row), context: told2, row }];
-  });
-};
-var explainFindings = async (context, limitUsd) => {
-  const own2 = caseContext(context, "main");
-  const { effects, runFolder } = own2;
-  const { decided, picked, waiting } = readMarking(context);
-  const pickedIds = new Set(picked.map(({ id }) => id));
-  const added = pickSpread(
-    markable(context).filter(({ id }) => !pickedIds.has(id)),
-    picked,
-    Math.max(0, FINDINGS_TO_MARK - decided.length - waiting.length)
-  );
-  const { tree } = openCase(context, "main");
-  const planned = planStage(effects, runFolder, {
-    rows: [...picked, ...added].map(
-      ({ id, kind, line, new: next, old, path: file2, why }) => ({
-        id,
-        kind,
-        line,
-        new: next,
-        old,
-        path: file2,
-        why
-      })
-    ),
-    split: bySize(BATCH_FINDINGS),
-    stage: STAGE
-  });
-  const { stop } = await runBatches(
-    { ...own2, isPastProjection: true, limitUsd, stages: () => [] },
-    toBatches(planned, STAGE, {
-      brief: STAGE,
-      gate: (asked, answer) => gateWordingContexts(asked, answer),
-      model: "opus",
-      root: tree.root
-    })
-  );
-  return stop;
-};
-var recordMarks = (context, file2) => {
-  const text = context.effects.readFile(file2);
-  if (text === void 0) throw new Error(`cannot read ${file2}`);
-  const known = new Set(readMarking(context).picked.map(({ id }) => id));
-  const given = text.split("\n").map((line) => line.trim()).filter((line) => line !== "").map((line) => {
-    const [id = "", ...rest] = line.split(/\s+/);
-    const mark = MARKS.find((name) => name === rest.join(" "));
-    if (!known.has(id) || mark === void 0) {
-      throw new Error(
-        `"${line}" is not an answer to a finding on the page; each line is an id and one of ${MARKS.join(", ")}`
-      );
-    }
-    return [id, mark];
-  });
-  if (given.length === 0) throw new Error(`${file2} holds no answers`);
-  writeJson(context.effects, marksFile(context), {
-    ...readMarks(context),
-    ...Object.fromEntries(given)
-  });
-};
-var markCheck = (context) => {
-  const { decided, picked, unclear, waiting } = readMarking(context);
-  const kept = decided.filter((mark) => mark === "keep").length;
-  const name = "word choice, real";
-  const asides = [
-    `${unclear} marked cannot tell`,
-    ...picked.length < FINDINGS_TO_MARK ? [`fewer than ${FINDINGS_TO_MARK} findings to mark`] : []
-  ].join(", ");
-  const isUsedUp = markable(context).length === picked.length;
-  if (waiting.length === 0 && decided.length === 0 && isUsedUp) {
-    const reason = picked.length === 0 ? "there were no findings to decide" : "every finding was marked cannot tell";
-    return {
-      detail: `${reason}; ${asides}`,
-      isPassed: false,
-      name
-    };
-  }
-  if (waiting.length > 0 || decided.length === 0) {
-    return {
-      detail: `${waiting.length} findings to mark, ${decided.length} decided; ${asides}`,
-      name
-    };
-  }
-  return {
-    detail: `${kept} of ${decided.length} kept (${percent(kept, decided.length)}), at least ${percent(LEAST_KEPT, 1)} wanted; ${asides}`,
-    isPassed: kept >= LEAST_KEPT * decided.length,
-    name
-  };
-};
-
-// src/truth/sweep-context.ts
-var textOf = ({ stratum }) => isProse(stratum) ? "prose" : "code";
-var isIn = (text) => (row) => textOf(row) === text;
-var thousandWords = (chunks) => chunks.reduce((sum, { words }) => sum + words, 0) / 1e3;
-
-// src/truth/projection.ts
-var JUDGE_RATE = 0.019;
-var EXTRACT_RATE = 0.017;
-var WORDING_RATE = 0.053;
-var CLAIMS_PER_THOUSAND_WORDS = {
-  code: 18,
-  prose: 36
-};
-var MESSAGE_WORDS_PER_CODE_CLAIM = 5;
-var extractedWords = ({ effects, runFolder }, text) => thousandWords(
-  answeredRows(effects, runFolder, "extract").filter(isIn(text))
-);
-var expectedClaims = ({ effects, runFolder }, claims, text) => {
-  const { extract, recheck } = readStart(effects, runFolder);
-  const rechecked = recheck.filter(isIn(text)).length;
-  if (!readRun(effects, runFolder).isJudgingExtracted) return rechecked;
-  const asked = extract.filter(isIn(text));
-  const found = claims.filter(isIn(text));
-  const read = extractedWords({ effects, runFolder }, text);
-  const closed = closedRows(effects, runFolder, "extract");
-  const unread = thousandWords(asked) - read - thousandWords(closed.filter(isIn(text)));
-  const rate = read > 0 ? found.length / read : CLAIMS_PER_THOUSAND_WORDS[text];
-  return rechecked + found.length + unread * rate;
-};
-var findingStages = (context, tree) => {
-  const { effects, runFolder } = context;
-  const start2 = readStart(effects, runFolder);
-  const claims = extractedClaims(effects, runFolder, tree);
-  const prose = expectedClaims(context, claims, "prose");
-  const code = expectedClaims(context, claims, "code");
-  const unreadCode = code - claims.filter(isIn("code")).length - start2.recheck.filter(isIn("code")).length;
-  const messageWords = start2.extract.length > 0 && start2.wording.length > 0 && readRun(effects, runFolder).isJudgingExtracted ? messageLines(claims, tree).reduce((sum, { words }) => sum + words, 0) + unreadCode * MESSAGE_WORDS_PER_CODE_CLAIM : 0;
-  const unjudged = (text) => closedRows(effects, runFolder, `judge-${text}`).length;
-  return [
-    {
-      id: "extract",
-      priorRate: EXTRACT_RATE,
-      totalUnits: thousandWords(start2.extract) - thousandWords(closedRows(effects, runFolder, "extract"))
-    },
-    {
-      id: "judge-prose",
-      priorRate: JUDGE_RATE,
-      totalUnits: prose - unjudged("prose")
-    },
-    {
-      id: "wording",
-      priorRate: WORDING_RATE,
-      totalUnits: thousandWords(start2.wording) + messageWords / 1e3
-    },
-    {
-      id: "judge-code",
-      priorRate: JUDGE_RATE,
-      totalUnits: code - unjudged("code")
-    }
-  ];
-};
-var leftToFind = (context, tree) => projectFinding({
-  spentUsd: 0,
-  stages: stageProgress(
-    findingStages(context, tree),
-    readSpend(context.effects, context.runFolder)
-  )
-});
-
-// src/truth/calibration-rates.ts
-var MEASURED_CASES = [...OLD_CASES, "main"];
-var STARTING_RATES = {
-  "rejudge-late-code": 0.024,
-  "rejudge-late-prose": 0.024
-};
-var REPEATS_PER_HOLD = 38;
-var measuredStages = ({
-  effects,
-  mainRoot
-}) => {
-  const measured = /* @__PURE__ */ new Map();
-  for (const name of MEASURED_CASES) {
-    const { measuredByStage } = readSpend(effects, caseFolder(mainRoot, name));
-    for (const [stage, { units, usd: usd2 }] of Object.entries(measuredByStage)) {
-      const held = measured.get(stage) ?? { units: 0, usd: 0 };
-      measured.set(stage, {
-        units: held.units + units,
-        usd: held.usd + usd2
-      });
-    }
-  }
-  return measured;
-};
-var ratio = (part, whole) => whole === 0 ? 0 : part / whole;
-var doubtShares = (known, text) => {
-  const trues = known.filter(
-    ({ expected, settled }) => expected === "true" && isIn(text)(settled.claim)
-  );
-  const inDoubt = trues.filter(
-    ({ judgments, settled }) => doubtful([settled.claim], judgments).length > 0
-  );
-  const held = inDoubt.filter(({ judgments, settled }) => {
-    const row = judgments.rejudgements.get(settled.claim.id);
-    return row !== void 0 && row.verdict !== "drop";
-  });
-  const looked = inDoubt.filter(({ firstLook }) => firstLook !== void 0);
-  const cleared = looked.filter(({ firstLook }) => isCleared(firstLook));
-  const unrepeated = cleared.filter(({ isRepeated }) => !isRepeated);
-  const rejudged = ratio(inDoubt.length, trues.length);
-  const shareOfLooks = (rows) => rejudged * (looked.length === 0 ? 1 : ratio(rows.length, looked.length));
-  const allowance = shareOfLooks(unrepeated) / REPEATS_PER_HOLD;
-  return {
-    allowance,
-    confirmed: ratio(held.length, trues.length) + allowance,
-    rejudged,
-    repeated: shareOfLooks(cleared)
-  };
-};
-var projectFullRun = (context, known) => {
-  const measured = measuredStages(context);
-  const chunks = chunksOf(openCase(context, "main").tree);
-  const proseWords = thousandWords(chunks.filter(isIn("prose")));
-  const codeWords = thousandWords(chunks.filter(isIn("code")));
-  const claims = {
-    code: codeWords * CLAIMS_PER_THOUSAND_WORDS.code,
-    prose: proseWords * CLAIMS_PER_THOUSAND_WORDS.prose
-  };
-  const shares = {
-    code: doubtShares(known, "code"),
-    prose: doubtShares(known, "prose")
-  };
-  const wordingWords = proseWords + claims.code * MESSAGE_WORDS_PER_CODE_CLAIM / 1e3;
-  const rewordings = ratio(
-    measured.get("wording-check")?.units ?? 0,
-    measured.get("wording")?.units ?? 0
-  );
-  const stage = (name, unit, units) => {
-    const own2 = measured.get(name);
-    const rate = own2 !== void 0 && own2.units > 0 ? own2.usd / own2.units : STARTING_RATES[name];
-    return {
-      stage: name,
-      unit,
-      units,
-      ...rate !== void 0 && { rate }
-    };
-  };
-  return [
-    stage("extract", "thousand words", proseWords + codeWords),
-    stage("judge-prose", "claim", claims.prose),
-    stage("judge-code", "claim", claims.code),
-    ...["prose", "code"].flatMap((text) => [
-      stage(`rejudge-${text}`, "claim", claims[text] * shares[text].rejudged),
-      stage(
-        `rejudge-late-${text}`,
-        "claim",
-        claims[text] * shares[text].repeated
-      ),
-      {
-        ...stage(
-          `confirm-${text}`,
-          "claim",
-          claims[text] * shares[text].confirmed
-        ),
-        ...shares[text].allowance > 0 && {
-          allowance: claims[text] * shares[text].allowance
-        }
-      }
-    ]),
-    stage("wording", "thousand words", wordingWords),
-    stage("wording-check", "rewording", wordingWords * rewordings)
-  ];
-};
-
-// src/truth/calibration-run.ts
-import path36 from "node:path";
-
-// src/truth/finding-batches.ts
-var BATCH_CLAIMS = 70;
-var splitChunks = (chunks) => groupChunks(chunks, BATCH_WORDS);
-var extractBatches = ({ effects, runFolder }, tree) => toBatches(
-  planStage(effects, runFolder, {
-    rows: readStart(effects, runFolder).extract,
-    split: splitChunks,
-    stage: "extract"
-  }),
-  "extract",
-  {
-    brief: "extract",
-    gate: (asked, answer) => gateExtraction(asked, answer, tree),
-    model: "haiku",
-    root: tree.root,
-    unitsOf: thousandWords
-  }
-);
-var judgeBatches = ({ effects, runFolder }, tree, text) => toBatches(
-  planStage(effects, runFolder, {
-    rows: claimsToJudge(effects, runFolder, tree).filter(isIn(text)),
-    split: bySize(BATCH_CLAIMS),
-    stage: `judge-${text}`
-  }),
-  `judge-${text}`,
-  {
-    brief: "judge",
-    gate: (asked, answer) => gateVerdicts(asked, answer, tree),
-    model: "sonnet",
-    root: tree.root
-  }
-);
-var wordingBatches = (context, tree) => {
-  const { effects, runFolder } = context;
-  return toBatches(
-    planStage(effects, runFolder, {
-      rows: wordingChunks(effects, runFolder, tree),
-      split: splitChunks,
-      stage: "wording"
-    }),
-    "wording",
-    {
-      brief: "wording",
-      gate: (asked, answer) => gateWordings(asked, answer, tree),
-      model: "opus",
-      root: tree.root,
-      unitsOf: thousandWords
-    }
-  );
 };
 
 // src/truth/settling-batches.ts
@@ -31551,14 +31319,25 @@ var runSweep = async (context, { isPastProjection }) => {
 // src/truth/calibration-run.ts
 var ASIDE_RECORD = "setting-aside.json";
 var isFile2 = (effects, file2) => effects.readFile(file2) !== void 0;
-var isSettingAside = ({ effects, mainRoot }) => isFile2(effects, path36.join(checksFolder(mainRoot), ASIDE_RECORD));
+var isSettingAside = ({ effects, mainRoot }) => isFile2(effects, path35.join(checksFolder(mainRoot), ASIDE_RECORD));
+var asideNumber = (effects, runFolder) => {
+  let number4 = 1;
+  while (isFile2(effects, path35.join(`${runFolder}-${number4}`, "run.json")))
+    number4 += 1;
+  return number4;
+};
+var checkLineOf = (context) => {
+  const { effects, runFolder } = caseContext(context, "main");
+  const { commit } = readRun(effects, runFolder);
+  return `check ${asideNumber(effects, runFolder)} at ${commit.slice(0, 12)}`;
+};
 var finishSettingAside = (context) => {
   const { effects, mainRoot, runFolder } = caseContext(context, "main");
-  const record2 = path36.join(checksFolder(mainRoot), ASIDE_RECORD);
+  const record2 = path35.join(checksFolder(mainRoot), ASIDE_RECORD);
   const held = readJson(effects, record2);
   if (held === void 0) return void 0;
   const aside = `${runFolder}-${held.number}`;
-  if (!isFile2(effects, path36.join(aside, "run.json"))) {
+  if (!isFile2(effects, path35.join(aside, "run.json"))) {
     succeeded("mv", effects.run("mv", [runFolder, aside]));
   }
   carryWindows(effects, {
@@ -31566,23 +31345,21 @@ var finishSettingAside = (context) => {
     spentUsd: readSpend(effects, aside).totalUsd,
     to: runFolder
   });
-  const answered = ["report.md", "page.html", "marks.json"].map((name) => path36.join(checksFolder(mainRoot), name)).filter((file2) => isFile2(effects, file2));
+  const answered = ["report.md", "page.html", "marks.json"].map((name) => path35.join(checksFolder(mainRoot), name)).filter((file2) => isFile2(effects, file2));
   succeeded("mv", effects.run("mv", [...answered, record2, aside]));
   return aside;
 };
 var setMainAside = (context) => {
   const { effects, mainRoot, runFolder } = caseContext(context, "main");
   const checks = checksFolder(mainRoot);
-  if (!isFile2(effects, path36.join(checks, "report.md"))) {
+  if (!isFile2(effects, path35.join(checks, "report.md"))) {
     throw new Error(
       "calibration has not finished since its last start; call calibrate without --again-main"
     );
   }
-  let number4 = 1;
-  while (isFile2(effects, path36.join(`${runFolder}-${number4}`, "run.json")))
-    number4 += 1;
+  const number4 = asideNumber(effects, runFolder);
   removeWorktree(effects, { folder: judgedTree(runFolder), mainRoot });
-  writeJson(effects, path36.join(checks, ASIDE_RECORD), { number: number4 });
+  writeJson(effects, path35.join(checks, ASIDE_RECORD), { number: number4 });
   return finishSettingAside(context);
 };
 var spentOn = (effects, mainRoot, names) => names.reduce(
@@ -31624,6 +31401,254 @@ var runCases = async (context, { asked, capUsd }) => {
     if (stop !== void 0) return { ...stop, detail: `${name}: ${stop.detail}` };
   }
   return void 0;
+};
+
+// src/truth/calibration-marks.ts
+var FINDINGS_TO_MARK = 20;
+var LEAST_KEPT = 0.8;
+var BATCH_FINDINGS = 10;
+var STAGE = "wording-context";
+var marksFile = ({ mainRoot }) => path36.join(checksFolder(mainRoot), "marks.json");
+var readMarks = (context) => readJson(context.effects, marksFile(context)) ?? {};
+var markable = (context) => {
+  const { effects, runFolder } = caseContext(context, "main");
+  return shuffled(
+    keptWordings(effects, runFolder),
+    seededRandom(readRun(effects, runFolder).seed)
+  );
+};
+var readMarking = (context) => {
+  const { effects, runFolder } = caseContext(context, "main");
+  const byId = new Map(markable(context).map((row) => [row.id, row]));
+  const marks = readMarks(context);
+  const picked = readPlan(effects, runFolder, STAGE).flatMap(
+    ({ rows }) => rows.flatMap(({ id }) => {
+      const row = byId.get(id);
+      return row === void 0 ? [] : [row];
+    })
+  );
+  const given = picked.flatMap(({ id }) => marks[id] ?? []);
+  const decided = given.filter((mark) => mark !== "cannot tell");
+  return {
+    decided,
+    picked,
+    unclear: given.length - decided.length,
+    waiting: picked.filter(({ id }) => marks[id] === void 0)
+  };
+};
+var findingsToShow = (context) => {
+  const { effects, runFolder } = caseContext(context, "main");
+  const { tree } = openCase(context, "main");
+  const explained = answersById(effects, runFolder, [STAGE]);
+  return readMarking(context).waiting.flatMap((row) => {
+    const told2 = explained.get(row.id);
+    return told2 === void 0 ? [] : [{ ...linesAround(tree, row), context: told2, row }];
+  });
+};
+var explainFindings = async (context, limitUsd) => {
+  const own2 = caseContext(context, "main");
+  const { effects, runFolder } = own2;
+  const { decided, picked, waiting } = readMarking(context);
+  const pickedIds = new Set(picked.map(({ id }) => id));
+  const added = pickSpread(
+    markable(context).filter(({ id }) => !pickedIds.has(id)),
+    picked,
+    Math.max(0, FINDINGS_TO_MARK - decided.length - waiting.length)
+  );
+  const { tree } = openCase(context, "main");
+  const planned = planStage(effects, runFolder, {
+    rows: [...picked, ...added].map(
+      ({ id, kind, line, new: next, old, path: file2, why }) => ({
+        id,
+        kind,
+        line,
+        new: next,
+        old,
+        path: file2,
+        why
+      })
+    ),
+    split: bySize(BATCH_FINDINGS),
+    stage: STAGE
+  });
+  const { stop } = await runBatches(
+    { ...own2, isPastProjection: true, limitUsd, stages: () => [] },
+    toBatches(planned, STAGE, {
+      brief: STAGE,
+      gate: (asked, answer) => gateWordingContexts(asked, answer),
+      model: "opus",
+      root: tree.root
+    })
+  );
+  return stop;
+};
+var readAnswers = (context, file2) => {
+  const page = path36.join(checksFolder(context.mainRoot), "page.html");
+  if (context.effects.readFile(page) === void 0) {
+    throw new Error(
+      "this check of today's main has no page to answer yet; call calibrate without --answers"
+    );
+  }
+  const text = context.effects.readFile(file2);
+  if (text === void 0) throw new Error(`cannot read ${file2}`);
+  const [first, ...answers] = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  if (first !== checkLineOf(context)) {
+    throw new Error(
+      `${file2} does not answer the page of this check; copy the answers again from ${page}`
+    );
+  }
+  if (answers.length === 0) throw new Error(`${file2} holds no answers`);
+  return answers;
+};
+var recordMarks = (context, answers) => {
+  const known = new Set(readMarking(context).picked.map(({ id }) => id));
+  const given = answers.map((line) => {
+    const [id = "", ...rest] = line.split(/\s+/);
+    const mark = MARKS.find((name) => name === rest.join(" "));
+    if (!known.has(id) || mark === void 0) {
+      throw new Error(
+        `"${line}" is not an answer to a finding on the page; each line is an id and one of ${MARKS.join(", ")}`
+      );
+    }
+    return [id, mark];
+  });
+  writeJson(context.effects, marksFile(context), {
+    ...readMarks(context),
+    ...Object.fromEntries(given)
+  });
+};
+var markCheck = (context) => {
+  const { decided, picked, unclear, waiting } = readMarking(context);
+  const kept = decided.filter((mark) => mark === "keep").length;
+  const name = "word choice, real";
+  const asides = [
+    `${unclear} marked cannot tell`,
+    ...picked.length < FINDINGS_TO_MARK ? [`fewer than ${FINDINGS_TO_MARK} findings to mark`] : []
+  ].join(", ");
+  const isUsedUp = markable(context).length === picked.length;
+  if (waiting.length === 0 && decided.length === 0 && isUsedUp) {
+    const reason = picked.length === 0 ? "there were no findings to decide" : "every finding was marked cannot tell";
+    return {
+      detail: `${reason}; ${asides}`,
+      isPassed: false,
+      name
+    };
+  }
+  if (waiting.length > 0 || decided.length === 0) {
+    return {
+      detail: `${waiting.length} findings to mark, ${decided.length} decided; ${asides}`,
+      name
+    };
+  }
+  return {
+    detail: `${kept} of ${decided.length} kept (${percent(kept, decided.length)}), at least ${percent(LEAST_KEPT, 1)} wanted; ${asides}`,
+    isPassed: kept >= LEAST_KEPT * decided.length,
+    name
+  };
+};
+
+// src/truth/calibration-rates.ts
+var MEASURED_CASES = [...OLD_CASES, "main"];
+var STARTING_RATES = {
+  "rejudge-late-code": 0.024,
+  "rejudge-late-prose": 0.024
+};
+var REPEATS_PER_HOLD = 38;
+var measuredStages = ({
+  effects,
+  mainRoot
+}) => {
+  const measured = /* @__PURE__ */ new Map();
+  for (const name of MEASURED_CASES) {
+    const { measuredByStage } = readSpend(effects, caseFolder(mainRoot, name));
+    for (const [stage, { units, usd: usd2 }] of Object.entries(measuredByStage)) {
+      const held = measured.get(stage) ?? { units: 0, usd: 0 };
+      measured.set(stage, {
+        units: held.units + units,
+        usd: held.usd + usd2
+      });
+    }
+  }
+  return measured;
+};
+var ratio = (part, whole) => whole === 0 ? 0 : part / whole;
+var doubtShares = (known, text) => {
+  const trues = known.filter(
+    ({ expected, settled }) => expected === "true" && isIn(text)(settled.claim)
+  );
+  const inDoubt = trues.filter(
+    ({ judgments, settled }) => doubtful([settled.claim], judgments).length > 0
+  );
+  const held = inDoubt.filter(({ judgments, settled }) => {
+    const row = judgments.rejudgements.get(settled.claim.id);
+    return row !== void 0 && row.verdict !== "drop";
+  });
+  const looked = inDoubt.filter(({ firstLook }) => firstLook !== void 0);
+  const cleared = looked.filter(({ firstLook }) => isCleared(firstLook));
+  const unrepeated = cleared.filter(({ isRepeated }) => !isRepeated);
+  const rejudged = ratio(inDoubt.length, trues.length);
+  const shareOfLooks = (rows) => rejudged * (looked.length === 0 ? 1 : ratio(rows.length, looked.length));
+  const allowance = shareOfLooks(unrepeated) / REPEATS_PER_HOLD;
+  return {
+    allowance,
+    confirmed: ratio(held.length, trues.length) + allowance,
+    rejudged,
+    repeated: shareOfLooks(cleared)
+  };
+};
+var projectFullRun = (context, known) => {
+  const measured = measuredStages(context);
+  const chunks = chunksOf(openCase(context, "main").tree);
+  const proseWords = thousandWords(chunks.filter(isIn("prose")));
+  const codeWords = thousandWords(chunks.filter(isIn("code")));
+  const claims = {
+    code: codeWords * CLAIMS_PER_THOUSAND_WORDS.code,
+    prose: proseWords * CLAIMS_PER_THOUSAND_WORDS.prose
+  };
+  const shares = {
+    code: doubtShares(known, "code"),
+    prose: doubtShares(known, "prose")
+  };
+  const wordingWords = proseWords + claims.code * MESSAGE_WORDS_PER_CODE_CLAIM / 1e3;
+  const rewordings = ratio(
+    measured.get("wording-check")?.units ?? 0,
+    measured.get("wording")?.units ?? 0
+  );
+  const stage = (name, unit, units) => {
+    const own2 = measured.get(name);
+    const rate = own2 !== void 0 && own2.units > 0 ? own2.usd / own2.units : STARTING_RATES[name];
+    return {
+      stage: name,
+      unit,
+      units,
+      ...rate !== void 0 && { rate }
+    };
+  };
+  return [
+    stage("extract", "thousand words", proseWords + codeWords),
+    stage("judge-prose", "claim", claims.prose),
+    stage("judge-code", "claim", claims.code),
+    ...["prose", "code"].flatMap((text) => [
+      stage(`rejudge-${text}`, "claim", claims[text] * shares[text].rejudged),
+      stage(
+        `rejudge-late-${text}`,
+        "claim",
+        claims[text] * shares[text].repeated
+      ),
+      {
+        ...stage(
+          `confirm-${text}`,
+          "claim",
+          claims[text] * shares[text].confirmed
+        ),
+        ...shares[text].allowance > 0 && {
+          allowance: claims[text] * shares[text].allowance
+        }
+      }
+    ]),
+    stage("wording", "thousand words", wordingWords),
+    stage("wording-check", "rewording", wordingWords * rewordings)
+  ];
 };
 
 // src/truth/markdown.ts
@@ -31778,6 +31803,7 @@ var calibrate = async (around, args) => {
       "the findings these answers are to are being set aside; call calibrate without --answers"
     );
   }
+  const answers = flags.answers === void 0 ? void 0 : readAnswers(context, path38.resolve(repoRoot, flags.answers));
   const aside = finishSettingAside(context) ?? (flags["again-main"] === true ? setMainAside(context) : void 0);
   if (aside !== void 0) {
     say(
@@ -31791,9 +31817,7 @@ var calibrate = async (around, args) => {
     capUsd
   });
   if (stopped !== void 0) return sayStop(stopped);
-  if (flags.answers !== void 0) {
-    recordMarks(context, path38.resolve(repoRoot, flags.answers));
-  }
+  if (answers !== void 0) recordMarks(context, answers);
   const unexplained = await explainFindings(
     context,
     limitFor(context, "main", capUsd)
@@ -31809,7 +31833,10 @@ var calibrate = async (around, args) => {
   const page = path38.join(folder, "page.html");
   const reportFile = path38.join(folder, "report.md");
   effects.writeFile(reportFile, report2);
-  effects.writeFile(page, buildPage(findingsToShow(context)));
+  effects.writeFile(
+    page,
+    buildPage(findingsToShow(context), checkLineOf(context))
+  );
   say(report2);
   if (marking.isPassed === void 0) {
     say(

@@ -21,6 +21,7 @@ import {
   explainFindings,
   findingsToShow,
   markCheck,
+  readAnswers,
   recordMarks,
 } from './calibration-marks.js';
 import {buildPage} from './calibration-page.js';
@@ -28,6 +29,7 @@ import {projectFullRun, REPEATS_PER_HOLD} from './calibration-rates.js';
 import type {ProjectedStage} from './calibration-rates.js';
 import {
   calibrationSpend,
+  checkLineOf,
   finishSettingAside,
   isSettingAside,
   limitFor,
@@ -194,6 +196,11 @@ export const calibrate = async (
     );
   }
 
+  const answers =
+    flags.answers === undefined ?
+      undefined
+    : readAnswers(context, path.resolve(repoRoot, flags.answers));
+
   // A move an earlier call left part done is finished first, flag or not.
   const aside =
     finishSettingAside(context) ??
@@ -216,9 +223,7 @@ export const calibrate = async (
 
   if (stopped !== undefined) return sayStop(stopped);
 
-  if (flags.answers !== undefined) {
-    recordMarks(context, path.resolve(repoRoot, flags.answers));
-  }
+  if (answers !== undefined) recordMarks(context, answers);
 
   const unexplained = await explainFindings(
     context,
@@ -238,7 +243,10 @@ export const calibrate = async (
   const reportFile = path.join(folder, 'report.md');
 
   effects.writeFile(reportFile, report);
-  effects.writeFile(page, buildPage(findingsToShow(context)));
+  effects.writeFile(
+    page,
+    buildPage(findingsToShow(context), checkLineOf(context))
+  );
   say(report);
 
   if (marking.isPassed === undefined) {

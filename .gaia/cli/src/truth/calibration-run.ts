@@ -31,6 +31,27 @@ const isFile = (effects: Effects, file: string): boolean =>
 export const isSettingAside = ({effects, mainRoot}: SweepContext): boolean =>
   isFile(effects, path.join(checksFolder(mainRoot), ASIDE_RECORD));
 
+/** The number the check of today's main takes once it is moved aside. */
+const asideNumber = (effects: Effects, runFolder: string): number => {
+  let number = 1;
+
+  while (isFile(effects, path.join(`${runFolder}-${number}`, 'run.json')))
+    number += 1;
+
+  return number;
+};
+
+/**
+ * Names the check of today's main that the page shows. The number is there
+ * because a second check can read the same commit.
+ */
+export const checkLineOf = (context: SweepContext): string => {
+  const {effects, runFolder} = caseContext(context, 'main');
+  const {commit} = readRun(effects, runFolder);
+
+  return `check ${asideNumber(effects, runFolder)} at ${commit.slice(0, 12)}`;
+};
+
 /**
  * Finishes the move `setMainAside` began, and returns where the case went, or
  * nothing when none is under way. Each step is skipped or harmless once done.
@@ -82,10 +103,7 @@ export const setMainAside = (context: SweepContext): string => {
     );
   }
 
-  let number = 1;
-
-  while (isFile(effects, path.join(`${runFolder}-${number}`, 'run.json')))
-    number += 1;
+  const number = asideNumber(effects, runFolder);
 
   // Git may refuse this, and once the record stands every call retries the move.
   removeWorktree(effects, {folder: judgedTree(runFolder), mainRoot});

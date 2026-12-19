@@ -110,7 +110,7 @@ test('claims dropped with a row are counted though a retry then keeps it', async
   expect(readSpend(effects, RUN).droppedClaims).toBe(5);
 });
 
-test('claims dropped from an answer a changed tree throws away are not counted', async () => {
+test('an answer a changed tree throws away counts no units and no dropped claims', async () => {
   const {context, effects} = world(() => ({rows: [{id: 'j-0'}]}));
   let reads = 0;
 
@@ -127,6 +127,7 @@ test('claims dropped from an answer a changed tree throws away are not counted',
 
   expect(result.stop?.reason).toBe('tree');
   expect(readSpend(effects, RUN).droppedClaims).toBe(0);
+  expect(readSpend(effects, RUN).unitsByStage).toStrictEqual({});
 });
 
 test('a batch that throws stops the run once the others have ended', async () => {

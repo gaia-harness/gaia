@@ -233,10 +233,15 @@ export const pageText = (): string =>
 export const idsOnPage = (): string[] =>
   [...pageText().matchAll(/data-id="([^"]+)"/g)].map(([, id]) => id ?? '');
 
+/** The line the page copies first, naming the check it shows. */
+const checkLine = (): string =>
+  /data-check="([^"]*)"/.exec(pageText())?.[1] ?? '';
+
+/** The answers as the page now up would copy them. */
 export const answerFile = (lines: readonly string[]): string => {
   const file = path.join(repo.root, '.notebook/answers.txt');
 
-  writeFileSync(file, `${lines.join('\n')}\n`);
+  writeFileSync(file, `${[checkLine(), ...lines].join('\n')}\n`);
 
   return file;
 };

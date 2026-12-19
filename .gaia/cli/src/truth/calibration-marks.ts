@@ -5,6 +5,7 @@ import {openCase, percent} from './calibration-grade.js';
 import type {Check} from './calibration-grade.js';
 import {linesAround, MARKS, pickSpread} from './calibration-page.js';
 import type {Finding, Mark} from './calibration-page.js';
+import {checkLineOf} from './calibration-run.js';
 import type {Stop} from './progress.js';
 import {seededRandom, shuffled} from './random.js';
 import {readRun} from './run-record.js';
@@ -130,31 +131,57 @@ export const explainFindings = async (
   return stop;
 };
 
-/** Takes the lines the page copied: an id, then the answer. */
-export const recordMarks = (context: SweepContext, file: string): void => {
+/**
+ * The answer lines the page copied, read before anything is paid for. They are
+ * refused unless they answer the page of the check as it stands now.
+ */
+export const readAnswers = (context: SweepContext, file: string): string[] => {
+  const page = path.join(checksFolder(context.mainRoot), 'page.html');
+
+  if (context.effects.readFile(page) === undefined) {
+    throw new Error(
+      "this check of today's main has no page to answer yet; call calibrate without --answers"
+    );
+  }
+
   const text = context.effects.readFile(file);
 
   if (text === undefined) throw new Error(`cannot read ${file}`);
 
-  const known = new Set(readMarking(context).picked.map(({id}) => id));
-  const given = text
+  const [first, ...answers] = text
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line !== '')
-    .map((line): [string, Mark] => {
-      const [id = '', ...rest] = line.split(/\s+/);
-      const mark = MARKS.find((name) => name === rest.join(' '));
+    .filter((line) => line !== '');
 
-      if (!known.has(id) || mark === undefined) {
-        throw new Error(
-          `"${line}" is not an answer to a finding on the page; each line is an id and one of ${MARKS.join(', ')}`
-        );
-      }
+  if (first !== checkLineOf(context)) {
+    throw new Error(
+      `${file} does not answer the page of this check; copy the answers again from ${page}`
+    );
+  }
 
-      return [id, mark];
-    });
+  if (answers.length === 0) throw new Error(`${file} holds no answers`);
 
-  if (given.length === 0) throw new Error(`${file} holds no answers`);
+  return answers;
+};
+
+/** Takes the lines the page copied: an id, then the answer. */
+export const recordMarks = (
+  context: SweepContext,
+  answers: readonly string[]
+): void => {
+  const known = new Set(readMarking(context).picked.map(({id}) => id));
+  const given = answers.map((line): [string, Mark] => {
+    const [id = '', ...rest] = line.split(/\s+/);
+    const mark = MARKS.find((name) => name === rest.join(' '));
+
+    if (!known.has(id) || mark === undefined) {
+      throw new Error(
+        `"${line}" is not an answer to a finding on the page; each line is an id and one of ${MARKS.join(', ')}`
+      );
+    }
+
+    return [id, mark];
+  });
 
   writeJson(context.effects, marksFile(context), {
     ...readMarks(context),
