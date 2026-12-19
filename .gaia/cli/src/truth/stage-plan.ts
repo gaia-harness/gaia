@@ -83,6 +83,18 @@ export const planStage = <Row extends Keyed>(
   return readPlan(effects, runFolder, stage);
 };
 
+/** The planned rows a batch was closed without: this run does not ask for them again. */
+export const closedRows = <Row extends Keyed>(
+  effects: Effects,
+  runFolder: string,
+  stage: Stage
+): Row[] =>
+  readPlan<Row>(effects, runFolder, stage).flatMap(({id, rows}) => {
+    const missing = new Set(readStored(effects, runFolder, id)?.missing);
+
+    return rows.filter((row) => missing.has(rowKey(row)));
+  });
+
 /** The planned rows that have an accepted answer. */
 export const answeredRows = <Row extends Keyed>(
   effects: Effects,

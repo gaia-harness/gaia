@@ -1,5 +1,11 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {
   calibrate,
@@ -332,6 +338,14 @@ describe("a second check of today's main", () => {
     });
 
     await expect(calibrate(cutOff, 'calibrate --again-main')).resolves.toBe(2);
+
+    // The answers are to the check being moved, so nothing is paid for them.
+    const answering = openWorld();
+
+    await expect(calibrate(answering, 'calibrate --answers x')).resolves.toBe(
+      2
+    );
+    expect(answering.calls).toHaveLength(0);
     await expect(calibrate(openWorld(), 'calibrate')).resolves.toBe(0);
 
     expect(existsSync(calibrationPath('4-1/report.md'))).toBe(true);
@@ -398,6 +412,34 @@ test('an answer about a claim only an earlier second judge doubted does not coun
   expect(reportText()).toContain(
     'known false not confirmed: wiki/concepts/Facts.md:1: Fact 1 is wrong.'
   );
+});
+
+test('the projection says which confirms are an allowance, when no repeat was asked', async () => {
+  const opened = openWorld({
+    judge: (rows: readonly Claim[]) =>
+      judge(rows).map((row, index) =>
+        isWronglyHeld(rows[index]!) ? {...row, verdict: 'false'} : row
+      ),
+    rejudge: (rows: readonly Claim[]) =>
+      rejudge(rows).map((row, index) =>
+        isWronglyHeld(rows[index]!) ? {...row, verdict: 'drop'} : row
+      ),
+  });
+
+  await calibrate(opened);
+  expect(reportText()).not.toContain('an allowance');
+
+  // Cases kept from before the second look was repeated.
+  for (const name of ['2', '3']) {
+    const file = calibrationPath(`${name}/run.json`);
+    const record = JSON.parse(readFileSync(file, 'utf8')) as object;
+
+    writeFileSync(file, JSON.stringify({...record, isLookingTwice: undefined}));
+    rmSync(calibrationPath(`${name}/plan/rejudge-late-prose.json`));
+  }
+
+  await calibrate(opened, 'calibrate');
+  expect(lineOf('an allowance')).toContain('1 in 38');
 });
 
 test('the first call needs the sample', async () => {

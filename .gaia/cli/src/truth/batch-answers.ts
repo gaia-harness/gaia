@@ -61,7 +61,7 @@ export const keepAccepted = (
     recordEvent(effects, runFolder, {dropped, for: batch.id, kind: 'dropped'});
   }
 
-  // With nothing accepted, the batch has no answer to keep.
+  // With nothing accepted and rows still owed, there is no answer to keep.
   if (accepted.length === 0 && unanswered.length > 0) return;
 
   writeAnswer(effects, runFolder, {

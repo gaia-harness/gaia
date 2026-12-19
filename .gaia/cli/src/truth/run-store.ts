@@ -29,7 +29,7 @@ type CallEvent = {
   /** Names the reservation this call's cost replaces. */
   call?: string;
   costUsd: number;
-  /** The claims the gate dropped from the answer. */
+  /** The claims the gate dropped from the rows it took. Those lost with ranges given up on are in a `DroppedEvent`. */
   dropped?: number;
   /** The call reported no cost, so it is charged all it had reserved. */
   isCostAssumed?: boolean;
@@ -222,9 +222,9 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
   const counted = new Set<string>();
 
   for (const event of readEvents(effects, runFolder)) {
-    // A reservation is not spend: the call's own event carries the cost.
     if ('dropped' in event && 'kind' in event) {
       spend.droppedClaims += event.dropped;
+      // A reservation is not spend: the call's own event carries the cost.
     } else if (!('reservedUsd' in event)) {
       spend.totalUsd += event.costUsd;
 

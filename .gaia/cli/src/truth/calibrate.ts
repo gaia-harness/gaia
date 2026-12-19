@@ -24,11 +24,12 @@ import {
   recordMarks,
 } from './calibration-marks.js';
 import {buildPage} from './calibration-page.js';
-import {projectFullRun} from './calibration-rates.js';
+import {projectFullRun, REPEATS_PER_HOLD} from './calibration-rates.js';
 import type {ProjectedStage} from './calibration-rates.js';
 import {
   calibrationSpend,
   finishSettingAside,
+  isSettingAside,
   limitFor,
   runCases,
   setMainAside,
@@ -55,6 +56,7 @@ const projectionLines = (stages: readonly ProjectedStage[]): string[] => {
     0
   );
   const unmeasured = stages.filter(({rate}) => rate === undefined);
+  const allowance = stages.reduce((sum, {allowance: own = 0}) => sum + own, 0);
 
   return [
     ...stages.map(({rate, stage, unit, units}) =>
@@ -67,6 +69,11 @@ const projectionLines = (stages: readonly ProjectedStage[]): string[] => {
         ''
       : `, without ${unmeasured.map(({stage}) => stage).join(', ')}`
     }`,
+    ...(allowance > 0 ?
+      [
+        `${allowance.toFixed(1)} of the units to confirm are an allowance, not measured here: 1 in ${REPEATS_PER_HOLD} of the claims whose second look would be repeated and was not`,
+      ]
+    : []),
     'fix pull requests and their audits come on top',
     'the doubtful share comes from claims known to be true, so claims that are false today come on top too',
   ];
@@ -180,6 +187,12 @@ export const calibrate = async (
   }
 
   readSample(context);
+
+  if (flags.answers !== undefined && isSettingAside(context)) {
+    throw new Error(
+      'the findings these answers are to are being set aside; call calibrate without --answers'
+    );
+  }
 
   // A move an earlier call left part done is finished first, flag or not.
   const aside =

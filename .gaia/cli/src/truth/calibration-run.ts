@@ -1,4 +1,7 @@
-/** Runs calibration's cases one after another, under one dollar limit for them all. */
+/**
+ * Runs calibration's cases one after another, under one dollar limit for them
+ * all, and moves the case on today's main aside.
+ */
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {succeeded} from '../audit/step-helpers.js';
@@ -23,6 +26,10 @@ const ASIDE_RECORD = 'setting-aside.json';
 
 const isFile = (effects: Effects, file: string): boolean =>
   effects.readFile(file) !== undefined;
+
+/** A move an earlier call began was cut off. */
+export const isSettingAside = ({effects, mainRoot}: SweepContext): boolean =>
+  isFile(effects, path.join(checksFolder(mainRoot), ASIDE_RECORD));
 
 /**
  * Finishes the move `setMainAside` began, and returns where the case went, or

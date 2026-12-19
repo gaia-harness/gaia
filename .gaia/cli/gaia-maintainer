@@ -29137,6 +29137,10 @@ var planStage = (effects, runFolder, {
   writeJson(effects, planFile(runFolder, stage), [...planned, ...added]);
   return readPlan(effects, runFolder, stage);
 };
+var closedRows = (effects, runFolder, stage) => readPlan(effects, runFolder, stage).flatMap(({ id, rows }) => {
+  const missing = new Set(readStored(effects, runFolder, id)?.missing);
+  return rows.filter((row) => missing.has(rowKey(row)));
+});
 var answeredRows = (effects, runFolder, stage) => readPlan(effects, runFolder, stage).flatMap(({ id, rows }) => {
   const stored = readStored(effects, runFolder, id);
   if (stored === void 0) return [];
@@ -29195,14 +29199,15 @@ var wordingChunks = (effects, runFolder, tree) => [
   ...readRun(effects, runFolder).isJudgingExtracted ? messageLines(extractedClaims(effects, runFolder, tree), tree) : []
 ];
 var firstRejudgements = (effects, runFolder) => answersById(effects, runFolder, ["rejudge-prose", "rejudge-code"]);
+var REPEAT_STAGES = ["rejudge-late-prose", "rejudge-late-code"];
+var repeatedRejudgements = (effects, runFolder) => answersById(effects, runFolder, REPEAT_STAGES);
 var isCleared = (row) => row?.verdict === "drop" && !row.gone;
 var settledRejudgements = (effects, runFolder) => {
   const first = firstRejudgements(effects, runFolder);
   if (readRun(effects, runFolder).isLookingTwice !== true) return first;
-  const stages = ["rejudge-late-prose", "rejudge-late-code"];
-  const repeats = answersById(effects, runFolder, stages);
+  const repeats = repeatedRejudgements(effects, runFolder);
   const closedWithout = new Set(
-    stages.flatMap(
+    REPEAT_STAGES.flatMap(
       (stage) => readPlan(effects, runFolder, stage).flatMap(
         ({ id }) => readStored(effects, runFolder, id)?.missing ?? []
       )
@@ -30201,15 +30206,22 @@ var knownClaims = (context) => {
   const sample2 = readSample(context);
   return OLD_CASES.flatMap((name) => {
     const { claims, judgments } = settleCase(context, name);
-    const looks = firstRejudgements(
-      context.effects,
-      openCase(context, name).runFolder
-    );
+    const { runFolder } = openCase(context, name);
+    const looks = firstRejudgements(context.effects, runFolder);
+    const repeats = repeatedRejudgements(context.effects, runFolder);
     const byId = new Map(claims.map((row) => [row.claim.id, row]));
     return oldRun(sample2, name).claims.flatMap(({ expected }, index) => {
       const id = recheckId(index);
       const settled = byId.get(id);
-      return settled === void 0 ? [] : [{ expected, firstLook: looks.get(id), judgments, settled }];
+      return settled === void 0 ? [] : [
+        {
+          expected,
+          firstLook: looks.get(id),
+          isRepeated: repeats.has(id),
+          judgments,
+          settled
+        }
+      ];
     });
   });
 };
@@ -31145,8 +31157,10 @@ var expectedClaims = ({ effects, runFolder }, claims, text) => {
   const asked = extract.filter(isIn(text));
   const found = claims.filter(isIn(text));
   const read = extractedWords({ effects, runFolder }, text);
+  const closed = closedRows(effects, runFolder, "extract");
+  const unread = thousandWords(asked) - read - thousandWords(closed.filter(isIn(text)));
   const rate = read > 0 ? found.length / read : CLAIMS_PER_THOUSAND_WORDS[text];
-  return rechecked + found.length + (thousandWords(asked) - read) * rate;
+  return rechecked + found.length + unread * rate;
 };
 var findingStages = (context, tree) => {
   const { effects, runFolder } = context;
@@ -31156,19 +31170,28 @@ var findingStages = (context, tree) => {
   const code = expectedClaims(context, claims, "code");
   const unreadCode = code - claims.filter(isIn("code")).length - start2.recheck.filter(isIn("code")).length;
   const messageWords = start2.extract.length > 0 && start2.wording.length > 0 && readRun(effects, runFolder).isJudgingExtracted ? messageLines(claims, tree).reduce((sum, { words }) => sum + words, 0) + unreadCode * MESSAGE_WORDS_PER_CODE_CLAIM : 0;
+  const unjudged = (text) => closedRows(effects, runFolder, `judge-${text}`).length;
   return [
     {
       id: "extract",
       priorRate: EXTRACT_RATE,
-      totalUnits: thousandWords(start2.extract)
+      totalUnits: thousandWords(start2.extract) - thousandWords(closedRows(effects, runFolder, "extract"))
     },
-    { id: "judge-prose", priorRate: JUDGE_RATE, totalUnits: prose },
+    {
+      id: "judge-prose",
+      priorRate: JUDGE_RATE,
+      totalUnits: prose - unjudged("prose")
+    },
     {
       id: "wording",
       priorRate: WORDING_RATE,
       totalUnits: thousandWords(start2.wording) + messageWords / 1e3
     },
-    { id: "judge-code", priorRate: JUDGE_RATE, totalUnits: code }
+    {
+      id: "judge-code",
+      priorRate: JUDGE_RATE,
+      totalUnits: code - unjudged("code")
+    }
   ];
 };
 var leftToFind = (context, tree) => projectFinding({
@@ -31185,6 +31208,7 @@ var STARTING_RATES = {
   "rejudge-late-code": 0.024,
   "rejudge-late-prose": 0.024
 };
+var REPEATS_PER_HOLD = 38;
 var measuredStages = ({
   effects,
   mainRoot
@@ -31214,13 +31238,17 @@ var doubtShares = (known, text) => {
     const row = judgments.rejudgements.get(settled.claim.id);
     return row !== void 0 && row.verdict !== "drop";
   });
-  const looks = inDoubt.flatMap(({ firstLook }) => firstLook ?? []);
-  const cleared = looks.filter((row) => isCleared(row));
+  const looked = inDoubt.filter(({ firstLook }) => firstLook !== void 0);
+  const cleared = looked.filter(({ firstLook }) => isCleared(firstLook));
+  const unrepeated = cleared.filter(({ isRepeated }) => !isRepeated);
+  const rejudged = ratio(inDoubt.length, trues.length);
+  const shareOfLooks = (rows) => rejudged * (looked.length === 0 ? 1 : ratio(rows.length, looked.length));
+  const allowance = shareOfLooks(unrepeated) / REPEATS_PER_HOLD;
   return {
-    confirmed: ratio(held.length, trues.length),
-    rejudged: ratio(inDoubt.length, trues.length),
-    // With no second look to count, every one is taken to be repeated.
-    repeated: ratio(inDoubt.length, trues.length) * (looks.length === 0 ? 1 : ratio(cleared.length, looks.length))
+    allowance,
+    confirmed: ratio(held.length, trues.length) + allowance,
+    rejudged,
+    repeated: shareOfLooks(cleared)
   };
 };
 var projectFullRun = (context, known) => {
@@ -31262,7 +31290,16 @@ var projectFullRun = (context, known) => {
         "claim",
         claims[text] * shares[text].repeated
       ),
-      stage(`confirm-${text}`, "claim", claims[text] * shares[text].confirmed)
+      {
+        ...stage(
+          `confirm-${text}`,
+          "claim",
+          claims[text] * shares[text].confirmed
+        ),
+        ...shares[text].allowance > 0 && {
+          allowance: claims[text] * shares[text].allowance
+        }
+      }
     ]),
     stage("wording", "thousand words", wordingWords),
     stage("wording-check", "rewording", wordingWords * rewordings)
@@ -31509,6 +31546,7 @@ var runSweep = async (context, { isPastProjection }) => {
 // src/truth/calibration-run.ts
 var ASIDE_RECORD = "setting-aside.json";
 var isFile2 = (effects, file2) => effects.readFile(file2) !== void 0;
+var isSettingAside = ({ effects, mainRoot }) => isFile2(effects, path36.join(checksFolder(mainRoot), ASIDE_RECORD));
 var finishSettingAside = (context) => {
   const { effects, mainRoot, runFolder } = caseContext(context, "main");
   const record2 = path36.join(checksFolder(mainRoot), ASIDE_RECORD);
@@ -31634,11 +31672,15 @@ var projectionLines = (stages) => {
     0
   );
   const unmeasured = stages.filter(({ rate }) => rate === void 0);
+  const allowance = stages.reduce((sum, { allowance: own2 = 0 }) => sum + own2, 0);
   return [
     ...stages.map(
       ({ rate, stage, unit, units }) => rate === void 0 ? `${stage}: not measured` : `${stage}: $${rate.toFixed(4)} a ${unit}, ${units.toFixed(1)} units, ${usd(rate * units)}`
     ),
     `total of the stages with a rate: ${usd(total)}${unmeasured.length === 0 ? "" : `, without ${unmeasured.map(({ stage }) => stage).join(", ")}`}`,
+    ...allowance > 0 ? [
+      `${allowance.toFixed(1)} of the units to confirm are an allowance, not measured here: 1 in ${REPEATS_PER_HOLD} of the claims whose second look would be repeated and was not`
+    ] : [],
     "fix pull requests and their audits come on top",
     "the doubtful share comes from claims known to be true, so claims that are false today come on top too"
   ];
@@ -31723,6 +31765,11 @@ var calibrate = async (around, args) => {
     keepSample(context, path38.resolve(repoRoot, flags.sample));
   }
   readSample(context);
+  if (flags.answers !== void 0 && isSettingAside(context)) {
+    throw new Error(
+      "the findings these answers are to are being set aside; call calibrate without --answers"
+    );
+  }
   const aside = finishSettingAside(context) ?? (flags["again-main"] === true ? setMainAside(context) : void 0);
   if (aside !== void 0) {
     say(

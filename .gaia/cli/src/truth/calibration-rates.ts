@@ -22,7 +22,15 @@ const STARTING_RATES: Readonly<Partial<Record<string, number>>> = {
   'rejudge-late-prose': 0.024,
 };
 
+/**
+ * Of the claims labelled true that a trial asked about once more, 1 in this
+ * many was then held false. Used for each claim whose repeat has no answer.
+ */
+export const REPEATS_PER_HOLD = 38;
+
 export type ProjectedStage = {
+  /** The units that are an allowance, not a count of what calibration held. */
+  allowance?: number;
   /** Dollars a unit, or nothing with neither a measured nor a starting rate. */
   rate?: number;
   stage: string;
@@ -57,13 +65,18 @@ const ratio = (part: number, whole: number): number =>
 
 /**
  * How often a claim needs a second look, how often that look is repeated, and
- * how often it holds the claim false, among the claims known to be true: the
+ * how often either holds the claim false, among the claims known to be true: the
  * known falses were picked, so their share says nothing about real text.
  */
 const doubtShares = (
   known: readonly KnownClaim[],
   text: Text
-): {confirmed: number; rejudged: number; repeated: number} => {
+): {
+  allowance: number;
+  confirmed: number;
+  rejudged: number;
+  repeated: number;
+} => {
   const trues = known.filter(
     ({expected, settled}) => expected === 'true' && isIn(text)(settled.claim)
   );
@@ -76,16 +89,20 @@ const doubtShares = (
     return row !== undefined && row.verdict !== 'drop';
   });
 
-  const looks = inDoubt.flatMap(({firstLook}) => firstLook ?? []);
-  const cleared = looks.filter((row) => isCleared(row));
+  const looked = inDoubt.filter(({firstLook}) => firstLook !== undefined);
+  const cleared = looked.filter(({firstLook}) => isCleared(firstLook));
+  const unrepeated = cleared.filter(({isRepeated}) => !isRepeated);
+  const rejudged = ratio(inDoubt.length, trues.length);
+  // With no second look to count, every one is taken to be repeated.
+  const shareOfLooks = (rows: readonly KnownClaim[]): number =>
+    rejudged * (looked.length === 0 ? 1 : ratio(rows.length, looked.length));
+  const allowance = shareOfLooks(unrepeated) / REPEATS_PER_HOLD;
 
   return {
-    confirmed: ratio(held.length, trues.length),
-    rejudged: ratio(inDoubt.length, trues.length),
-    // With no second look to count, every one is taken to be repeated.
-    repeated:
-      ratio(inDoubt.length, trues.length) *
-      (looks.length === 0 ? 1 : ratio(cleared.length, looks.length)),
+    allowance,
+    confirmed: ratio(held.length, trues.length) + allowance,
+    rejudged,
+    repeated: shareOfLooks(cleared),
   };
 };
 
@@ -143,7 +160,16 @@ export const projectFullRun = (
         'claim',
         claims[text] * shares[text].repeated
       ),
-      stage(`confirm-${text}`, 'claim', claims[text] * shares[text].confirmed),
+      {
+        ...stage(
+          `confirm-${text}`,
+          'claim',
+          claims[text] * shares[text].confirmed
+        ),
+        ...(shares[text].allowance > 0 && {
+          allowance: claims[text] * shares[text].allowance,
+        }),
+      },
     ]),
     stage('wording', 'thousand words', wordingWords),
     stage('wording-check', 'rewording', wordingWords * rewordings),

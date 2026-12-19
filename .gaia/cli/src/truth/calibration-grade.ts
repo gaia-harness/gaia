@@ -16,6 +16,7 @@ import {
   firstRejudgements,
   keptWordings,
   readJudgments,
+  repeatedRejudgements,
   settleClaims,
 } from './settle.js';
 import type {Judgments, SettledClaim} from './settle.js';
@@ -37,6 +38,8 @@ export type KnownClaim = {
   expected: 'false' | 'true';
   /** The second look's first answer, whatever its repeat says. */
   firstLook?: Rejudgement;
+  /** The repeat of the second look has an accepted answer for it. */
+  isRepeated: boolean;
   judgments: Judgments;
   settled: SettledClaim;
 };
@@ -98,10 +101,9 @@ export const knownClaims = (context: SweepContext): KnownClaim[] => {
 
   return OLD_CASES.flatMap((name) => {
     const {claims, judgments} = settleCase(context, name);
-    const looks = firstRejudgements(
-      context.effects,
-      openCase(context, name).runFolder
-    );
+    const {runFolder} = openCase(context, name);
+    const looks = firstRejudgements(context.effects, runFolder);
+    const repeats = repeatedRejudgements(context.effects, runFolder);
     const byId = new Map(claims.map((row) => [row.claim.id, row]));
 
     return oldRun(sample, name).claims.flatMap(({expected}, index) => {
@@ -110,7 +112,15 @@ export const knownClaims = (context: SweepContext): KnownClaim[] => {
 
       return settled === undefined ?
           []
-        : [{expected, firstLook: looks.get(id), judgments, settled}];
+        : [
+            {
+              expected,
+              firstLook: looks.get(id),
+              isRepeated: repeats.has(id),
+              judgments,
+              settled,
+            },
+          ];
     });
   });
 };

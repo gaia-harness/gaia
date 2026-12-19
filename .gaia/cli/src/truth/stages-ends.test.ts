@@ -16,6 +16,7 @@ import {
   extract,
   git,
   GUIDE,
+  judge,
   removeRepo,
   repo,
   setUpRepo,
@@ -90,6 +91,18 @@ test('the next start removes what a killed start left', async () => {
   expect(existsSync(ledgerPath('runs', 'killed'))).toBe(false);
 });
 
+const usdLeftToFind = (): number =>
+  leftToFind(
+    {
+      children: new Set<number>(),
+      effects: realEffects,
+      mainRoot: repo.root,
+      repoRoot: repo.root,
+      runFolder: runFolder(),
+    },
+    openTree(realEffects, path.join(runFolder(), 'tree'))
+  );
+
 test('finding has nothing left to pay for once every stage has run', async () => {
   write('.gaia/scripts/lookup.sh', [
     '#!/usr/bin/env bash',
@@ -105,17 +118,31 @@ test('finding has nothing left to pay for once every stage has run', async () =>
   await truth('start');
   await truth('run');
 
-  const context = {
-    children: new Set<number>(),
-    effects: realEffects,
-    mainRoot: repo.root,
-    repoRoot: repo.root,
-    runFolder: runFolder(),
-  };
+  expect(usdLeftToFind()).toBe(0);
+});
 
-  expect(
-    leftToFind(context, openTree(realEffects, path.join(runFolder(), 'tree')))
-  ).toBe(0);
+test('a claim the judge was closed without is not left to pay for', async () => {
+  const {truth} = world({
+    answers: {
+      judge: (rows: readonly Claim[]) =>
+        judge(rows).map((row, index) =>
+          // The claims beside it are accepted, so its batch closes without it.
+          (
+            rows[index]!.claim.includes('xits 1 ') &&
+            rows[index]!.path.endsWith('lookup.sh')
+          ) ?
+            {...row, citations: [], searches: []}
+          : row
+        ),
+    },
+  });
+
+  await truth('start');
+  await truth('run');
+  await truth('report');
+
+  expect(reportText()).toMatch(/code text: 1 of [2-9] claims not judged/);
+  expect(usdLeftToFind()).toBe(0);
 });
 
 test('a Markdown file in a code folder is read for wording', async () => {
@@ -253,15 +280,39 @@ test('a range that lost every claim twice is named, and left for the next run', 
   ).toMatchObject({notExtracted: ['wiki/concepts/Guide.md']});
 });
 
+// A range with no claims counts as read, so a range to empty is given this one.
+const stray = {
+  claim: 'The script exits 1.',
+  kind: 'exit-code',
+  line: 9000,
+  quote: 'Exits 1',
+  surface: 'message',
+};
+
+test('ranges closed unread are not left to pay for, and cause no projection stop', async () => {
+  write('wiki/concepts/Long.md', Array(20).fill('word '.repeat(1000)));
+  commitToMain();
+
+  const {truth} = world({
+    answers: {
+      extract: (rows: readonly Chunk[], tree: string) =>
+        extract(rows, tree).map((row) =>
+          isIn('Long.md', row) ? {...row, claims: [stray]} : row
+        ),
+    },
+    costUsd: 0.01,
+  });
+
+  // Judging what Long.md was expected to hold would pass this.
+  await truth('start --cap 14');
+  await expect(truth('run')).resolves.toBe(0);
+  await truth('report');
+
+  expect(reportText()).toContain('still not read: wiki/concepts/Long.md:1-');
+  expect(usdLeftToFind()).toBe(0);
+});
+
 test('a batch with every range emptied twice is closed with them unread', async () => {
-  // A range with no claims counts as read, so each one is given a stray claim.
-  const stray = {
-    claim: 'The script exits 1.',
-    kind: 'exit-code',
-    line: 9000,
-    quote: 'Exits 1',
-    surface: 'message',
-  };
   const {calls, truth} = world({
     answers: {
       extract: (rows: readonly Chunk[], tree: string) =>

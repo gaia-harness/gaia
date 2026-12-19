@@ -1,4 +1,8 @@
-/** When a batch closes, over every pair of call outcomes that leaves it rows short. */
+/**
+ * When a judge batch closes, over every pair of call outcomes that leaves it
+ * rows short. An extraction with every range emptied closes too:
+ * `stages-ends.test.ts`.
+ */
 import {expect, test} from 'vitest';
 import {answeredSoFar} from './batch-answers.js';
 import {batchesWith} from './calibrate.js';

@@ -134,6 +134,14 @@ export const firstRejudgements = (
 ): Map<string, Rejudgement> =>
   answersById(effects, runFolder, ['rejudge-prose', 'rejudge-code']);
 
+const REPEAT_STAGES = ['rejudge-late-prose', 'rejudge-late-code'] as const;
+
+/** What the repeat of the second look said. */
+export const repeatedRejudgements = (
+  effects: Effects,
+  runFolder: string
+): Map<string, Rejudgement> => answersById(effects, runFolder, REPEAT_STAGES);
+
 /** Dropped, and not as gone, so it is asked about once more. */
 export const isCleared = (row: Rejudgement | undefined): boolean =>
   row?.verdict === 'drop' && !row.gone;
@@ -147,10 +155,9 @@ const settledRejudgements = (
 
   if (readRun(effects, runFolder).isLookingTwice !== true) return first;
 
-  const stages = ['rejudge-late-prose', 'rejudge-late-code'] as const;
-  const repeats = answersById<Rejudgement>(effects, runFolder, stages);
+  const repeats = repeatedRejudgements(effects, runFolder);
   const closedWithout = new Set(
-    stages.flatMap((stage) =>
+    REPEAT_STAGES.flatMap((stage) =>
       readPlan(effects, runFolder, stage).flatMap(
         ({id}) => readStored(effects, runFolder, id)?.missing ?? []
       )

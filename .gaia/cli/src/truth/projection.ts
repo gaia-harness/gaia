@@ -5,7 +5,7 @@ import {readRun, readStart} from './run-record.js';
 import {readSpend} from './run-store.js';
 import type {StagePlan} from './runner.js';
 import {extractedClaims} from './settle.js';
-import {answeredRows} from './stage-plan.js';
+import {answeredRows, closedRows} from './stage-plan.js';
 import {isIn, thousandWords} from './sweep-context.js';
 import type {SweepContext, Text} from './sweep-context.js';
 import type {Tree} from './tree.js';
@@ -38,7 +38,10 @@ const extractedWords = (
     answeredRows<Chunk>(effects, runFolder, 'extract').filter(isIn(text))
   );
 
-/** The claims one kind of text holds, with the unread part guessed from the read part. */
+/**
+ * The claims one kind of text holds, with the part still to be read guessed
+ * from the read part. A range closed unread adds none: no stage will judge it.
+ */
 const expectedClaims = (
   {effects, runFolder}: SweepContext,
   claims: readonly Claim[],
@@ -52,12 +55,15 @@ const expectedClaims = (
   const asked = extract.filter(isIn(text));
   const found = claims.filter(isIn(text));
   const read = extractedWords({effects, runFolder}, text);
+  const closed = closedRows<Chunk>(effects, runFolder, 'extract');
+  const unread =
+    thousandWords(asked) - read - thousandWords(closed.filter(isIn(text)));
   const rate = read > 0 ? found.length / read : CLAIMS_PER_THOUSAND_WORDS[text];
 
-  return rechecked + found.length + (thousandWords(asked) - read) * rate;
+  return rechecked + found.length + unread * rate;
 };
 
-/** Every finding stage with all the work it will have, for the projection. */
+/** Every finding stage with all the work it will have, less what was closed undone. */
 export const findingStages = (
   context: SweepContext,
   tree: Tree
@@ -83,19 +89,32 @@ export const findingStages = (
       unreadCode * MESSAGE_WORDS_PER_CODE_CLAIM
     : 0;
 
+  const unjudged = (text: Text): number =>
+    closedRows<Claim>(effects, runFolder, `judge-${text}`).length;
+
   return [
     {
       id: 'extract',
       priorRate: EXTRACT_RATE,
-      totalUnits: thousandWords(start.extract),
+      totalUnits:
+        thousandWords(start.extract) -
+        thousandWords(closedRows<Chunk>(effects, runFolder, 'extract')),
     },
-    {id: 'judge-prose', priorRate: JUDGE_RATE, totalUnits: prose},
+    {
+      id: 'judge-prose',
+      priorRate: JUDGE_RATE,
+      totalUnits: prose - unjudged('prose'),
+    },
     {
       id: 'wording',
       priorRate: WORDING_RATE,
       totalUnits: thousandWords(start.wording) + messageWords / 1000,
     },
-    {id: 'judge-code', priorRate: JUDGE_RATE, totalUnits: code},
+    {
+      id: 'judge-code',
+      priorRate: JUDGE_RATE,
+      totalUnits: code - unjudged('code'),
+    },
   ];
 };
 
