@@ -1,5 +1,5 @@
 /** How much work finding has, read and still unread, and what is left to pay for it. */
-import {projectFinding} from './budget.js';
+import {projectFinding, stageProgress} from './budget.js';
 import {readRun, readStart} from './run-record.js';
 import {readSpend} from './run-store.js';
 import type {StagePlan} from './runner.js';
@@ -90,16 +90,11 @@ export const findingStages = (
 };
 
 /** What finding still has to spend at the rates measured so far. */
-export const leftToFind = (context: SweepContext, tree: Tree): number => {
-  const spend = readSpend(context.effects, context.runFolder);
-
-  return projectFinding({
+export const leftToFind = (context: SweepContext, tree: Tree): number =>
+  projectFinding({
     spentUsd: 0,
-    stages: findingStages(context, tree).map((stage) => ({
-      ...stage,
-      batchesDone: spend.batchesByStage[stage.id] ?? 0,
-      doneUnits: spend.unitsByStage[stage.id] ?? 0,
-      spentUsd: spend.usdByStage[stage.id] ?? 0,
-    })),
+    stages: stageProgress(
+      findingStages(context, tree),
+      readSpend(context.effects, context.runFolder)
+    ),
   }).totalUsd;
-};

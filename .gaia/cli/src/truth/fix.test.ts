@@ -62,22 +62,58 @@ test('a fix replaces its text and every copy of it but the changelog', () => {
   );
 });
 
-test.each([
-  ['a deletion', {action: 'delete', new: ''}],
-  ['short text', {new: 'exits 2', old: 'exits 1'}],
-  [
-    'text of several lines',
-    {
-      new: 'The script exits 2 on a failed lookup, every time.\n\nx',
-      old: 'The script exits 1 on a failed lookup, every time.\n\nthe pinned',
-    },
-  ],
-] as const)('a copy of %s is listed to fix by hand', (_name, over) => {
-  const result = apply(over);
+const SEVERAL_LINES = {
+  new: 'The script exits 2 on a failed lookup, every time.\n\nx',
+  old: 'The script exits 1 on a failed lookup, every time.\n\nthe pinned',
+};
 
-  expect(result?.status).toBe('by-hand');
-  expect(result?.note).toContain('wiki/other.md');
+test.each([
+  [
+    'a deletion',
+    'copies to fix by hand: wiki/other.md:1 (not edited by the script)',
+    {action: 'delete', new: ''},
+  ],
+  [
+    'short text',
+    'places to check: wiki/other.md:1',
+    {new: 'exits 2', old: 'exits 1'},
+  ],
+  ['one line of several', 'places to check: wiki/other.md:1', SEVERAL_LINES],
+] as const)('a copy of %s is named, not edited', (_name, note, over) => {
+  expect(apply(over)).toMatchObject({copies: [], note, status: 'by-hand'});
   expect(read('wiki/other.md')).toBe(FILES['wiki/other.md']);
+});
+
+test('a copy of every line of the text is one to fix, not one to check', () => {
+  writeFileSync(
+    path.join(root, 'wiki/other.md'),
+    `Note:\n${FILES['wiki/guide.md']}`
+  );
+
+  expect(apply(SEVERAL_LINES)?.note).toBe(
+    'copies to fix by hand: wiki/other.md:2 (not edited by the script)'
+  );
+});
+
+test('a line the fix keeps is not looked for in other files', () => {
+  const kept = 'This long line of the guide is true and is in two files.';
+
+  for (const file of ['wiki/guide.md', 'wiki/other.md'] as const) {
+    writeFileSync(path.join(root, file), `${kept}\nIt exits 1.\n`);
+  }
+
+  writeFileSync(path.join(root, 'wiki/other.md'), `${kept}\n`);
+
+  expect(
+    apply({new: `${kept}\nIt exits 2.`, old: `${kept}\nIt exits 1.`})
+  ).toMatchObject({status: 'applied'});
+  // A fix that only adds a line changes none that could be looked for.
+  expect(
+    apply({
+      new: `${kept}\nIt waits.\nIt exits 2.`,
+      old: `${kept}\nIt exits 2.`,
+    })
+  ).toMatchObject({status: 'applied'});
 });
 
 test('a copy in another kind of text is listed, not edited', () => {
@@ -165,9 +201,28 @@ test('a copy that holds the old text twice leaves the whole fix to a person', ()
   writeFileSync(path.join(root, 'wiki/other.md'), twice);
 
   expect(apply({})).toMatchObject({
-    note: 'wiki/other.md holds the old text 2 times',
+    note: 'wiki/other.md holds the old text 2 times; copies to fix by hand: wiki/other.md:1, wiki/other.md:2',
     status: 'by-hand',
   });
   expect(read('wiki/guide.md')).toBe(FILES['wiki/guide.md']);
   expect(read('wiki/other.md')).toBe(twice);
+});
+
+test.each([
+  ['a test asserts the text', {pins: ['a.test.ts']}],
+  ['the text is gone from its own file', {path: 'wiki/third.md'}],
+])(
+  'a fix left whole to a person names the copies nobody edited: %s',
+  (_name, over) => {
+    const {note, ...result} = apply(over) ?? {};
+
+    expect(result).toMatchObject({copies: [], status: 'by-hand'});
+    expect(note).toContain('copies to fix by hand: ');
+    expect(note).toContain('wiki/other.md:1');
+    expect(read('wiki/other.md')).toBe(FILES['wiki/other.md']);
+  }
+);
+
+test('text its own file holds twice is named by line', () => {
+  expect(apply({old: 'twice'})?.note).toContain('2 times, at lines 5, 7');
 });

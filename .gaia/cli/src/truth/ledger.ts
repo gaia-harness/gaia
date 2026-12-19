@@ -27,6 +27,13 @@ export type LedgerRow = Omit<Claim, 'id'> &
     verdict: 'false' | 'true' | 'unsure';
   };
 
+/** A row with its place at a later commit. */
+export type LocatedRow = {
+  /** Whether some line of the file is still the claim's own. */
+  isFound: boolean;
+  row: LedgerRow;
+};
+
 export type Range = {end: number; path: string; start: number};
 
 export type Recheck = {row: LedgerRow; why: RecheckReason};
@@ -39,7 +46,7 @@ type JudgedClaim = Pick<
 type RecheckReason =
   'citation' | 'false' | 'line' | 'no-evidence' | 'sample' | 'search';
 
-const lineHashAt = (tree: Tree, path: string, line: number): string =>
+export const lineHashAt = (tree: Tree, path: string, line: number): string =>
   hashLines([tree.lines(path)?.[line - 1] ?? '']);
 
 export const toLedgerRow = (
@@ -134,7 +141,7 @@ export const relocateRows = ({
   rows: readonly LedgerRow[];
   sha: string;
   tree: Tree;
-}): {isFound: boolean; row: LedgerRow}[] => {
+}): LocatedRow[] => {
   const renames = renamesSince(effects, {from, root: tree.root, to: sha});
   const nowAt = (path: string): string => renames.get(path) ?? path;
   const lineNumbers = new Map<string, Map<string, number[]>>();

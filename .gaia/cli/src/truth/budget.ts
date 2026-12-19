@@ -3,6 +3,7 @@
  * starts, and `claude --max-budget-usd` stops it there. Claude Code checks that
  * after each response, so a call can pass its reservation by its last response.
  */
+import type {Measured, Spend} from './run-store.js';
 
 /** The share of the cap finding may spend; the rest settles what it found and lands the fixes. */
 const FINDING_SHARE = 0.75;
@@ -28,9 +29,10 @@ export type StageProgress = {
   batchesDone: number;
   doneUnits: number;
   id: string;
+  /** The units and dollars of the calls whose cost is known. */
+  measured: Measured;
   /** Dollars per unit on past runs, until this run has measured its own. */
   priorRate: number;
-  spentUsd: number;
   totalUnits: number;
 };
 
@@ -75,6 +77,18 @@ export const admitCall = ({
   };
 };
 
+/** Each stage with what the run has done and paid for of it. */
+export const stageProgress = (
+  stages: readonly Pick<StageProgress, 'id' | 'priorRate' | 'totalUnits'>[],
+  {batchesByStage, measuredByStage, unitsByStage}: Spend
+): StageProgress[] =>
+  stages.map((stage) => ({
+    ...stage,
+    batchesDone: batchesByStage[stage.id] ?? 0,
+    doneUnits: unitsByStage[stage.id] ?? 0,
+    measured: measuredByStage[stage.id] ?? {units: 0, usd: 0},
+  }));
+
 /** What finding will have cost once every stage is done. */
 export const projectFinding = ({
   spentUsd,
@@ -84,11 +98,11 @@ export const projectFinding = ({
   stages: readonly StageProgress[];
 }): {isMeasured: boolean; totalUsd: number} => {
   const isMeasuredStage = (stage: StageProgress): boolean =>
-    stage.batchesDone >= BATCHES_PER_PROJECTION && stage.doneUnits > 0;
+    stage.batchesDone >= BATCHES_PER_PROJECTION && stage.measured.units > 0;
   const left = stages.reduce((sum, stage) => {
     const rate =
       isMeasuredStage(stage) ?
-        stage.spentUsd / stage.doneUnits
+        stage.measured.usd / stage.measured.units
       : stage.priorRate;
 
     return sum + Math.max(0, stage.totalUnits - stage.doneUnits) * rate;

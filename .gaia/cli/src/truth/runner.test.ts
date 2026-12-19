@@ -85,7 +85,36 @@ test('a call the process died under is charged what it had reserved', async () =
   const {reservedUsd} = JSON.parse(atSpawn) as {reservedUsd: number};
 
   expect(reservedUsd).toBeGreaterThan(0);
-  expect(readSpend(effects, RUN).totalUsd).toBe(reservedUsd);
+
+  const spend = readSpend(effects, RUN);
+
+  expect(spend.totalUsd).toBe(reservedUsd);
+  expect(spend.usdByStage).toStrictEqual({'judge-prose': reservedUsd});
+  expect(spend.measuredByStage).toStrictEqual({});
+});
+
+test('costs nobody reported move no measured rate', async () => {
+  const {context, effects} = world(() => ({cost: 0.01}));
+  const lost = ids(5).map((id) =>
+    JSON.stringify({
+      batch: id,
+      call: `calls/${id}/1`,
+      kind: 'judge',
+      reservedUsd: 3,
+      stage: 'judge-prose',
+    })
+  );
+
+  effects.files.set(`${RUN}/events.jsonl`, `${lost.join('\n')}\n`);
+
+  // In the rate, the $15 lost would project far past the $100 limit.
+  expect(
+    await runBatches(
+      context,
+      ids(20).map((id) => batch(id))
+    )
+  ).toStrictEqual({missing: [], stop: undefined});
+  expect(readSpend(effects, RUN).totalUsd).toBeCloseTo(15.2);
 });
 
 test('the extraction is told every kind of claim', async () => {

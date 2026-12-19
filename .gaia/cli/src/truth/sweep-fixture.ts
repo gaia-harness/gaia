@@ -79,7 +79,7 @@ const CITED = {
 };
 
 /** What the model says the text claims: every line that names an exit or a count. */
-const extract = (rows: readonly Chunk[], tree: string) =>
+export const extract = (rows: readonly Chunk[], tree: string) =>
   rows.map(({end, path: file, start}) => ({
     claims: readFileSync(path.join(tree, file), 'utf8')
       .split('\n')
@@ -108,7 +108,7 @@ const extract = (rows: readonly Chunk[], tree: string) =>
 
 const isExitOne = ({claim}: Claim): boolean => claim.includes('xits 1 ');
 
-const judge = (rows: readonly Claim[]) =>
+export const judge = (rows: readonly Claim[]) =>
   rows.map((row) => ({
     ...CITED,
     evidence: `${row.id}: lookup.sh:3 says exit 2`,

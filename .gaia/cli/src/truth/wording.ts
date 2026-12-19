@@ -49,7 +49,8 @@ export const findOnce = (
   return {span: {end: start + text.split('\n').length - 1, start}, times: 1};
 };
 
-const COMMENT_MARK = /(?:^|\s)(?:#|\/\/|\/\*)/m;
+// Printed text holds `#1` and `#%s`, so a number sign counts only before a space.
+const COMMENT_MARK = /(?:^|\s)(?:#(?=\s)|\/\/|\/\*)/m;
 
 /** Whether a line of `old` is a comment, or `old` reaches past a comment mark. */
 const touchesComment = (

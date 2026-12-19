@@ -66,6 +66,21 @@ describe('the word-choice gate', () => {
     ).toMatchObject({isOk: true, rejected: [{}], rows: [{line: 1}]});
   });
 
+  test('a number sign in printed text is no comment', () => {
+    const line = 'printf "Opened PR #%s for you" "$1"';
+    const script = {
+      ...tree,
+      lines: (path: string) =>
+        path === '.gaia/scripts/a.sh' ? [line] : tree.lines(path),
+    };
+    const row = finding({
+      old: 'Opened PR #%s for you',
+      path: '.gaia/scripts/a.sh',
+    });
+
+    expect(taken(gateWordings(chunks, [row], script))).toBe(1);
+  });
+
   test.each([
     ['the comment alone', 'wait for the server'],
     ['the code and the comment', 'retry 3 # wait'],

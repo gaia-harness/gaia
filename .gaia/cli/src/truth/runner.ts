@@ -14,7 +14,12 @@ import {
   keepAccepted,
   rowsToAskAgain,
 } from './batch-answers.js';
-import {admitCall, BATCHES_PER_PROJECTION, projectFinding} from './budget.js';
+import {
+  admitCall,
+  BATCHES_PER_PROJECTION,
+  projectFinding,
+  stageProgress,
+} from './budget.js';
 import {callModel} from './call.js';
 import type {Model} from './call.js';
 import {holdForUsage, stopRun} from './progress.js';
@@ -78,12 +83,7 @@ const projectionStop = (
 
   const projection = projectFinding({
     spentUsd: spend.totalUsd,
-    stages: stages.map((stage) => ({
-      ...stage,
-      batchesDone: spend.batchesByStage[stage.id] ?? 0,
-      doneUnits: spend.unitsByStage[stage.id] ?? 0,
-      spentUsd: spend.usdByStage[stage.id] ?? 0,
-    })),
+    stages: stageProgress(stages, spend),
   });
 
   return projection.isMeasured && projection.totalUsd > limitUsd ?

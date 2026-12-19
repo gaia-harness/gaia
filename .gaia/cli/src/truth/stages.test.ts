@@ -12,8 +12,10 @@ import type {LedgerRow} from './ledger.js';
 import {
   checkWording,
   commitToMain,
+  extract,
   git,
   GUIDE,
+  judge,
   rejudge,
   removeRepo,
   repo,
@@ -202,6 +204,10 @@ const finishFirstRun = async (): Promise<void> => {
   await truth('finish');
 };
 
+const SECOND = ' (second)';
+
+const isSecond = ({claim}: {claim: string}): boolean => claim.endsWith(SECOND);
+
 describe('a later run', () => {
   test('reads only changed lines and judges only claims something changed under', async () => {
     await finishFirstRun();
@@ -242,10 +248,10 @@ describe('a later run', () => {
 
     await truth('finish');
     expect(ledgerRows().map(({claim}) => claim)).toStrictEqual([
-      'The script exits 2 when the lookup fails.',
-      'It exits 0 on success.',
       '# Exits 1 when the lookup fails.',
       'echo "The lookup found three results."',
+      'The script exits 2 when the lookup fails.',
+      'It exits 0 on success.',
     ]);
   });
 
@@ -267,6 +273,78 @@ describe('a later run', () => {
       expect(existsSync(path.join(runFolder(), 'tree'))).toBe(false);
     }
   );
+
+  test('a claim read again in other words and not judged keeps its one old row', async () => {
+    await finishFirstRun();
+
+    const before = ledgerRows();
+    const {truth} = world({
+      answers: {
+        extract: (rows: readonly Chunk[], tree: string) =>
+          extract(rows, tree).map((row) => ({
+            ...row,
+            claims: row.claims.map((claim) => ({
+              ...claim,
+              claim: `In other words: ${claim.claim}`,
+            })),
+          })),
+        judge: () => 'nothing',
+      },
+    });
+
+    await truth('start --full');
+    await truth('run');
+    await expect(truth('finish')).resolves.toBe(0);
+
+    expect(ledgerRows()).toStrictEqual(before);
+  });
+
+  test('of two claims of one sentence, only the one judged again is replaced', async () => {
+    const first = world({
+      answers: {
+        extract: (rows: readonly Chunk[], tree: string) =>
+          extract(rows, tree).map((row) => ({
+            ...row,
+            claims: row.claims.flatMap((claim) => [
+              claim,
+              {...claim, claim: `${claim.claim}${SECOND}`},
+            ]),
+          })),
+      },
+    });
+
+    await first.truth('start');
+    await first.truth('run');
+    await first.truth('finish');
+
+    const before = ledgerRows();
+    const {truth} = world({
+      answers: {
+        // The gate rejects a citation past the file's end, so the row stays unjudged.
+        judge: (rows: readonly Claim[]) =>
+          judge(rows).map((row, index) =>
+            isSecond(rows[index]!) ?
+              {
+                ...row,
+                citations: [
+                  {end: 99, path: '.gaia/scripts/lookup.sh', start: 99},
+                ],
+              }
+            : row
+          ),
+      },
+    });
+
+    await truth('start');
+    await truth('run');
+    await truth('finish');
+
+    expect(before.filter(isSecond)).toHaveLength(3);
+    expect(ledgerRows()).toHaveLength(before.length);
+    expect(ledgerRows().filter(isSecond)).toStrictEqual(
+      before.filter(isSecond)
+    );
+  });
 
   test('a statement that is gone is forgotten, not judged', async () => {
     await finishFirstRun();
@@ -552,7 +630,7 @@ test('a fix a test asserts waits for a person, and stays done once recorded', as
   await truth('fix --area wiki', folder);
   await truth('report');
 
-  expect(reportText()).toContain('1 to fix by hand');
+  expect(reportText()).toContain('1 to finish by hand');
 
   const id = /- (T\S+) in wiki\/concepts\/Guide\.md/.exec(reportText())?.[1];
 
@@ -560,7 +638,7 @@ test('a fix a test asserts waits for a person, and stays done once recorded', as
   await truth('fix --area wiki', folder);
   await truth('report');
 
-  expect(reportText()).toContain('1 of 2 done, 0 to fix by hand');
+  expect(reportText()).toContain('1 of 2 done, 0 to finish by hand');
 });
 
 test.each([

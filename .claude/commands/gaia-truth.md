@@ -62,7 +62,10 @@ In the worktree of each area's branch:
 
    For an area split over several pull requests, run them in each worktree and restore the files that belong to the others before you commit.
 
-2. Make each `by-hand` fix yourself, including every copy its line lists after `copies to fix by hand:` and any file it says `holds the old text` more than once (other copies it lists are already fixed), then record it with `truth fixed --ids <id,id>`.
+2. Finish each `by-hand` row yourself, then record it with `truth fixed --ids <id,id>`. Before you record it, do all that its line asks for:
+   - A problem first (the old text is missing or repeated, a test may assert it, another file holds it twice): the script edited nothing, so make the fix in the row's own file too, unless it stands there already.
+   - `copies to fix by hand:` names each copy of the false text nobody has fixed. Fix every one (other copies the line lists are already fixed).
+   - `places to check:` names text that only looks like the false one: it is short, or one line of several. Read each place, and change it only where it states the same false.
 3. Take the pull request through the normal audit, and count what that cost with `truth charge --usd <n> --for "<pull request>"`.
 
 ## Finish
@@ -73,7 +76,7 @@ Once every fix pull request is merged, or the maintainer drops the rest:
 .gaia/cli/gaia-maintainer truth finish
 ```
 
-It writes the ledger the next run starts from and removes the run's worktrees. A claim the run did not judge keeps its old row.
+It writes the ledger the next run starts from and removes the run's worktrees. A sentence the run did not judge keeps its old verdicts while its line is unchanged. When the line changed and the quoted words still stand, the next run judges its claims again.
 
 To drop an open run and keep none of its answers, such as one the maintainer declines at a `projection` stop, close it without writing the ledger:
 

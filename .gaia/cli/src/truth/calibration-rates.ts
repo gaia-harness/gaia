@@ -4,6 +4,7 @@ import {openCase} from './calibration-grade.js';
 import type {KnownClaim} from './calibration-grade.js';
 import {extractedWords, MESSAGE_WORDS_PER_CODE_CLAIM} from './projection.js';
 import {readSpend} from './run-store.js';
+import type {Measured} from './run-store.js';
 import {doubtful, extractedClaims} from './settle.js';
 import {kindOf} from './stage-batches.js';
 import {chunksOf, SECOND_LOOK_SHARE} from './start.js';
@@ -14,14 +15,12 @@ import type {SweepContext, Text} from './sweep-context.js';
 const MEASURED_CASES = [...OLD_CASES, 'main'] as const;
 
 export type ProjectedStage = {
-  /** Dollars a unit, or nothing when calibration ran no such call. */
+  /** Dollars a unit, or nothing when no accepted call reported its cost. */
   rate?: number;
   stage: string;
   unit: 'claim' | 'rewording' | 'thousand words';
   units: number;
 };
-
-type Measured = {units: number; usd: number};
 
 const measuredStages = ({
   effects,
@@ -30,16 +29,13 @@ const measuredStages = ({
   const measured = new Map<string, Measured>();
 
   for (const name of MEASURED_CASES) {
-    const {unitsByStage, usdByStage} = readSpend(
-      effects,
-      caseFolder(mainRoot, name)
-    );
+    const {measuredByStage} = readSpend(effects, caseFolder(mainRoot, name));
 
-    for (const [stage, usd] of Object.entries(usdByStage)) {
+    for (const [stage, {units, usd}] of Object.entries(measuredByStage)) {
       const held = measured.get(kindOf(stage)) ?? {units: 0, usd: 0};
 
       measured.set(kindOf(stage), {
-        units: held.units + (unitsByStage[stage] ?? 0),
+        units: held.units + units,
         usd: held.usd + usd,
       });
     }

@@ -170,7 +170,7 @@ const fix = (around: Surroundings, args: string[]): number => {
   }
 
   say(
-    `${results.length} fixes, ${results.filter(({status}) => status === 'by-hand').length} with something to make by hand`
+    `${results.length} fixes, ${results.filter(({status}) => status === 'by-hand').length} to finish by hand`
   );
 
   return EXIT_CODES.OK;

@@ -69,8 +69,20 @@ describe('the budget stop', () => {
 
 describe('the projection stop', () => {
   const plan = [
-    {batchesDone: 10, doneUnits: 500, id: 'judge', priorRate: 0.01},
-    {batchesDone: 0, doneUnits: 0, id: 'confirm', priorRate: 0.05},
+    {
+      batchesDone: 10,
+      doneUnits: 500,
+      id: 'judge',
+      measured: {units: 400, usd: 16},
+      priorRate: 0.01,
+    },
+    {
+      batchesDone: 0,
+      doneUnits: 0,
+      id: 'confirm',
+      measured: {units: 0, usd: 0},
+      priorRate: 0.05,
+    },
   ];
 
   test('a measured rate replaces the assumed one after 10 batches', () => {
@@ -78,8 +90,8 @@ describe('the projection stop', () => {
       projectFinding({
         spentUsd: 20,
         stages: [
-          {...plan[0]!, spentUsd: 20, totalUnits: 1500},
-          {...plan[1]!, spentUsd: 0, totalUnits: 100},
+          {...plan[0]!, totalUnits: 1500},
+          {...plan[1]!, totalUnits: 100},
         ],
       })
     ).toStrictEqual({isMeasured: true, totalUsd: 65});
@@ -89,7 +101,7 @@ describe('the projection stop', () => {
     expect(
       projectFinding({
         spentUsd: 18,
-        stages: [{...plan[0]!, batchesDone: 9, spentUsd: 18, totalUnits: 1500}],
+        stages: [{...plan[0]!, batchesDone: 9, totalUnits: 1500}],
       }).isMeasured
     ).toBe(false);
   });

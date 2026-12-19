@@ -163,8 +163,9 @@ const changesPlan = (
     sha: commit,
     tree,
   });
-  // Text read again gives its claims again, so their old rows go. A row whose
-  // line changed is always such text, or the statement is gone.
+  // Text read again gives its claims again, so its old rows are not judged
+  // here too; `nextRows` decides which of them stay. A row whose line changed
+  // is always such text, or the statement is gone.
   const isReadAgain = holds(extract);
   const standing = kept.filter((row) => !isReadAgain(row));
   const again = recheck.filter(

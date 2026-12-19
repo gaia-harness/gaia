@@ -5,6 +5,8 @@
  */
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
+import {lineOf} from '../fitness/markdown.js';
+import {escapeRegExp} from '../util/escape-regexp.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {holdsToolText} from './gate-rows.js';
 import {isCommentLine} from './gates.js';
@@ -38,6 +40,9 @@ type Worktree = {effects: Effects; root: string};
 
 const TESTS = ['*.bats', '*.test.ts', '.gaia/tests', '.gaia/scripts/tests'];
 
+const countIn = (text: string, part: string): number =>
+  text.split(part).length - 1;
+
 const holdersOf = (
   {effects, root}: Worktree,
   text: string,
@@ -51,8 +56,11 @@ const holdersOf = (
     ]).stdout
   );
 
-const countIn = (text: string, part: string): number =>
-  text.split(part).length - 1;
+/** The line each occurrence of `part` starts on. */
+const linesOf = (text: string, part: string): number[] =>
+  [...text.matchAll(new RegExp(escapeRegExp(part), 'g'))].map(({index}) =>
+    lineOf(text, index)
+  );
 
 /** Replaces `old`, taking its line ends along when whole lines go. */
 const replaceText = (text: string, old: string, next: string): string => {
@@ -79,10 +87,13 @@ const problemWith = (
   row: FixRow,
   text: string
 ): string | undefined => {
-  const times = countIn(text, row.old);
+  const found = linesOf(text, row.old);
 
-  if (times === 0) return 'the old text is not in the file';
-  if (times > 1) return `the old text is in the file ${times} times`;
+  if (found.length === 0) return 'the old text is not in the file';
+
+  if (found.length > 1) {
+    return `the old text is in the file ${found.length} times, at lines ${found.join(', ')}`;
+  }
 
   // Deleting a comment that shares its line with code, or an edit of several
   // lines that are not all comment lines, is done by hand.
@@ -116,20 +127,40 @@ const isApplied = (text: string, {new: next, old}: FixRow): boolean => {
   );
 };
 
+type Copies = {
+  /** Files that hold all the old text, so the confirmed false stands there too. */
+  toFix: Copy[];
+  /** Files that hold only a line of it, or old text too short to mean one thing. */
+  toRead: Copy[];
+};
+
 type Copy = {file: string; text: string};
 
-/**
- * The other files that hold a confirmed false. A rewording has none. Text of
- * several lines is looked for by its longest, since a copy may wrap or prefix
- * the others differently.
- */
-const copiesOf = (worktree: Worktree, row: FixRow): Copy[] => {
-  if (row.action === undefined) return [];
+/** The lines `part` starts on, as `file:line`. */
+const placesOf = ({file, text}: Copy, part: string): string[] =>
+  linesOf(text, part).map((line) => `${file}:${line}`);
 
-  const sought = row.old.includes('\n') ? longestLine(row.old) : row.old;
+/** What to look for in other files: of several lines, the longest the fix changes. */
+const soughtIn = ({new: next, old}: FixRow): string => {
+  if (!old.includes('\n')) return old;
 
+  const kept = new Set(next.split('\n').map((line) => line.trim()));
+
+  return longestLine(
+    old
+      .split('\n')
+      .filter((line) => !kept.has(line.trim()))
+      .join('\n')
+  );
+};
+
+/** The other files that may hold a confirmed false. A rewording has none. */
+const copiesOf = (worktree: Worktree, row: FixRow): Copies => {
+  if (row.action === undefined) return {toFix: [], toRead: []};
+
+  const changed = soughtIn(row);
   // Released changelog entries are history, so no copy there is touched.
-  return holdersOf(worktree, sought, [])
+  const copies = holdersOf(worktree, changed || longestLine(row.old), [])
     .filter(
       (file) =>
         file !== row.path &&
@@ -141,11 +172,18 @@ const copiesOf = (worktree: Worktree, row: FixRow): Copy[] => {
       text: worktree.effects.readFile(path.join(worktree.root, file)) ?? '',
     }))
     .filter((copy) => !isApplied(copy.text, row));
+  const isWhole = ({text}: Copy): boolean =>
+    row.old.length >= SHORTEST_COPY && text.includes(row.old);
+
+  return {
+    toFix: copies.filter((copy) => isWhole(copy)),
+    toRead: changed === '' ? [] : copies.filter((copy) => !isWhole(copy)),
+  };
 };
 
 /** Whether the script may edit copies of this text at all. */
 const isCopiedByScript = ({action, old}: FixRow): boolean =>
-  action !== 'delete' && !old.includes('\n') && old.length >= SHORTEST_COPY;
+  action !== 'delete' && !old.includes('\n');
 
 const surfaceIn = (
   {file, text}: Copy,
@@ -179,13 +217,35 @@ const copyProblem = (copy: Copy, row: FixRow): string | undefined => {
     : undefined;
 };
 
+/** The note's parts for copies the script did not edit, each by path and line. */
+const copyNotes = (
+  row: FixRow,
+  left: readonly (Copy & {skipped?: string})[],
+  toRead: readonly Copy[]
+): string[] => {
+  const toFix = left.flatMap(({skipped, ...copy}) =>
+    placesOf(copy, row.old).map((place) =>
+      skipped === undefined ? place : `${place} (${skipped})`
+    )
+  );
+  const places = toRead.flatMap((copy) => placesOf(copy, soughtIn(row)));
+
+  return [
+    ...(toFix.length === 0 ?
+      []
+    : [`copies to fix by hand: ${toFix.join(', ')}`]),
+    ...(places.length === 0 ? [] : [`places to check: ${places.join(', ')}`]),
+  ];
+};
+
 const applyFix = (worktree: Worktree, row: FixRow): FixResult => {
   const {effects, root} = worktree;
   const file = path.join(root, row.path);
   const text = effects.readFile(file) ?? '';
   const result = {copies: [], id: row.id, path: row.path};
   const isDone = isApplied(text, row);
-  const found = copiesOf(worktree, row).map((copy) => ({
+  const {toFix, toRead} = copiesOf(worktree, row);
+  const found = toFix.map((copy) => ({
     ...copy,
     skipped:
       isCopiedByScript(row) ?
@@ -193,21 +253,17 @@ const applyFix = (worktree: Worktree, row: FixRow): FixResult => {
       : 'not edited by the script',
   }));
   const copies = found.filter((copy) => copy.skipped === undefined);
-  const byHand = found
-    .filter((copy) => copy.skipped !== undefined)
-    .map((copy) => `${copy.file} (${copy.skipped})`);
-  const leftNote =
-    byHand.length === 0 ? [] : [`copies to fix by hand: ${byHand.join(', ')}`];
   const repeated = copies.find((copy) => countIn(copy.text, row.old) > 1);
   const problem =
     (isDone ? undefined : problemWith(worktree, row, text)) ??
     (repeated &&
       `${repeated.file} holds the old text ${countIn(repeated.text, row.old)} times`);
 
+  // Nothing is edited, so every copy is still to fix.
   if (problem !== undefined) {
     return {
       ...result,
-      note: [problem, ...leftNote].join('; '),
+      note: [problem, ...copyNotes(row, found, toRead)].join('; '),
       status: 'by-hand',
     };
   }
@@ -222,9 +278,14 @@ const applyFix = (worktree: Worktree, row: FixRow): FixResult => {
   }
 
   const done = {...result, copies: copies.map((copy) => copy.file)};
+  const notes = copyNotes(
+    row,
+    found.filter((copy) => copy.skipped !== undefined),
+    toRead
+  );
 
-  if (leftNote.length > 0) {
-    return {...done, note: leftNote[0], status: 'by-hand'};
+  if (notes.length > 0) {
+    return {...done, note: notes.join('; '), status: 'by-hand'};
   }
 
   return {...done, status: targets.length === 0 ? 'already' : 'applied'};

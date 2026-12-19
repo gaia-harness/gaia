@@ -190,7 +190,7 @@ export const currentWindows = (
   // The file written below keeps this to once a run.
   if (held === undefined && Object.keys(followed).length === 0) {
     process.stderr.write(
-      'truth: this session has no usage reading, so the run will not hold at the plan windows\n'
+      'truth: this session has no usage reading yet; the run holds at the plan windows only once it has one\n'
     );
   }
 

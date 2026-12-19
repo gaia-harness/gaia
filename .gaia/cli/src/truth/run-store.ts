@@ -3,12 +3,18 @@ import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {parseJson} from '../audit/step-helpers.js';
 
+/** What some calls did, and what they cost. */
+export type Measured = {units: number; usd: number};
+
 export type Spend = {
   /** The kinds of call with an accepted answer. */
   answeredKinds: Set<string>;
+  /** The answered batches whose cost is known. */
   batchesByStage: Record<string, number>;
   /** The dearest call of each kind that reported its cost. */
   highestByKind: Record<string, number>;
+  /** What the calls that reported a cost did and cost: all a rate is taken from. */
+  measuredByStage: Record<string, Measured>;
   totalUsd: number;
   unitsByStage: Record<string, number>;
   usdByBatch: Record<string, number>;
@@ -131,20 +137,23 @@ const addCall = (
   addTo(spend.usdByBatch, batch, costUsd);
   addTo(spend.usdByStage, stage, costUsd);
 
-  if (isCostAssumed !== true) {
-    spend.highestByKind[kind] = Math.max(
-      spend.highestByKind[kind] ?? 0,
-      costUsd
-    );
+  if (isOk) {
+    spend.answeredKinds.add(kind);
+    addTo(spend.unitsByStage, stage, units);
   }
 
-  if (!isOk) return;
+  if (isCostAssumed === true) return;
 
-  spend.answeredKinds.add(kind);
-  addTo(spend.unitsByStage, stage, units);
+  const measured = spend.measuredByStage[stage] ?? {units: 0, usd: 0};
+
+  spend.highestByKind[kind] = Math.max(spend.highestByKind[kind] ?? 0, costUsd);
+  spend.measuredByStage[stage] = {
+    units: measured.units + (isOk ? units : 0),
+    usd: measured.usd + costUsd,
+  };
 
   // A batch whose rejected rows were asked again has several events.
-  if (!counted.has(batch)) {
+  if (isOk && !counted.has(batch)) {
     counted.add(batch);
     addTo(spend.batchesByStage, stage, 1);
   }
@@ -162,6 +171,7 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
     answeredKinds: new Set(),
     batchesByStage: {},
     highestByKind: {},
+    measuredByStage: {},
     totalUsd: 0,
     unitsByStage: {},
     usdByBatch: {},

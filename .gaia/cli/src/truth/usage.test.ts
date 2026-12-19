@@ -68,7 +68,7 @@ test('a new label on one window does not forget what the other has used', () => 
   });
 });
 
-test('a run with no usage reading says once that nothing is watched', () => {
+test('a run with no usage reading says once that it holds only when it has one', () => {
   const written = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   const context = {
     effects: fakeEffects({onRun: () => ok('')}),
@@ -81,7 +81,7 @@ test('a run with no usage reading says once that nothing is watched', () => {
 
   expect(written).toHaveBeenCalledTimes(1);
   expect(written).toHaveBeenCalledWith(
-    expect.stringContaining('will not hold')
+    expect.stringContaining('holds at the plan windows only once')
   );
   written.mockRestore();
 });

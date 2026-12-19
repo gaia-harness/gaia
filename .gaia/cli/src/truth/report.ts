@@ -10,6 +10,7 @@ import {readFixes} from './fix-store.js';
 import {groupBy} from './group-by.js';
 import {unreadFiles} from './ledger-store.js';
 import {list, reportText, usd} from './markdown.js';
+import {openState} from './open-state.js';
 import {leftToFind} from './projection.js';
 import {claimFixes, wordingFixes} from './run-fixes.js';
 import {judgedTree, readRun, readStart} from './run-record.js';
@@ -22,7 +23,6 @@ import {
   settleRun,
 } from './settle.js';
 import type {Judgments, SettledClaim, SettledWording} from './settle.js';
-import {answeredBatches, readPlan} from './stage-plan.js';
 import type {SweepContext} from './sweep-context.js';
 import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
@@ -59,30 +59,6 @@ const spendSection = (effects: Effects, runFolder: string): string => {
     `charged by hand (fix pull requests and audits): ${usd(totalUsd - called)}`,
     `total: ${usd(totalUsd)}`,
   ]);
-};
-
-/** Whether some claim of the run may still turn out false, so no bar verdict holds. */
-const isUnfinished = (
-  context: SweepContext,
-  {
-    claims,
-    judgments,
-    tree,
-  }: {claims: readonly SettledClaim[]; judgments: Judgments; tree: Tree}
-): boolean => {
-  const {effects, runFolder} = context;
-
-  return (
-    Object.values(openClaims(claims, judgments)).some(
-      (held) => held.length > 0
-    ) ||
-    unreadFiles(context, tree, 'extract').length > 0 ||
-    (['second-prose', 'second-code'] as const).some(
-      (stage) =>
-        answeredBatches(effects, runFolder, stage).length <
-        readPlan(effects, runFolder, stage).length
-    )
-  );
 };
 
 /** Claims still waiting for a step, so an unfinished run never reads as a clean one. */
@@ -136,12 +112,20 @@ const calledFalse = (
 const estimateSection = (
   confirmed: readonly Confirmed[],
   judgments: Judgments,
-  {isOpen, seed}: {isOpen: boolean; seed: number}
+  {
+    closedCount,
+    isOpen,
+    seed,
+  }: {closedCount: number; isOpen: boolean; seed: number}
 ): string => {
   const bar = (isBelowBar: boolean): string => {
     if (isOpen) return 'no verdict on the bar while the run is unfinished';
 
-    return `${isBelowBar ? 'below' : 'not below'} the bar`;
+    const verdict = `${isBelowBar ? 'below' : 'not below'} the bar`;
+
+    return closedCount === 0 ? verdict : (
+        `${verdict}; claims closed without an answer, not in this figure: ${closedCount}`
+      );
   };
   const captured = confirmed
     .map((row) => ({capture: calledFalse(judgments, row), row}))
@@ -213,7 +197,7 @@ const fixSection = (effects: Effects, runFolder: string): string => {
     const byHand = rows.filter(({id}) => fixes[id]?.isDone === false);
 
     return [
-      `${kind}: ${done} of ${rows.length} done, ${byHand.length} to fix by hand`,
+      `${kind}: ${done} of ${rows.length} done, ${byHand.length} to finish by hand`,
       ...byHand.map(
         ({id, path}) => `${id} in ${path}: ${fixes[id]?.note ?? 'no note'}`
       ),
@@ -279,7 +263,7 @@ export const buildReport = (context: SweepContext): string => {
     [
       'Still unseen, by estimate',
       estimateSection(confirmed, judgments, {
-        isOpen: isUnfinished(context, {claims, judgments, tree}),
+        ...openState(context, {claims, judgments, tree}),
         seed: record.seed,
       }),
     ],
