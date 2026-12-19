@@ -18,7 +18,7 @@ import {ledgerFolder} from './ledger-store.js';
 import {seededRandom, shuffled} from './random.js';
 import {judgedTree, readRun, writeRun, writeStart} from './run-record.js';
 import type {StartPlan} from './run-record.js';
-import {readJson, writeJson} from './run-store.js';
+import {readJson, readSpend, writeJson} from './run-store.js';
 import {isProse, stratumOf} from './scope.js';
 import {surfaceOf} from './settle.js';
 import {chunksOf, recheckId} from './start.js';
@@ -27,6 +27,7 @@ import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
 import {claimKindSchema} from './types.js';
 import type {Chunk, Claim} from './types.js';
+import {carryWindows} from './usage.js';
 import {addWorktree, currentMain, git, removeWorktree} from './worktrees.js';
 
 export const OLD_CASES = ['old-e', 'old-f'] as const;
@@ -93,6 +94,9 @@ export const caseFolder = (mainRoot: string, name: CaseName): string =>
 const sampleFile = (mainRoot: string): string =>
   path.join(checksFolder(mainRoot), 'sample.json');
 
+const isFile = (effects: Effects, file: string): boolean =>
+  effects.readFile(file) !== undefined;
+
 export const readSample = ({effects, mainRoot}: Around): Sample => {
   const held = readJson(effects, sampleFile(mainRoot));
 
@@ -105,7 +109,7 @@ export const readSample = ({effects, mainRoot}: Around): Sample => {
 
 /** Keeps a copy, so a later call grades against the sample the cases were made from. */
 export const keepSample = ({effects, mainRoot}: Around, file: string): void => {
-  if (effects.readFile(sampleFile(mainRoot)) !== undefined) {
+  if (isFile(effects, sampleFile(mainRoot))) {
     throw new Error('a sample is already in use; call calibrate without it');
   }
 
@@ -312,8 +316,7 @@ export const prepareCase = (
   const {effects} = context;
   const own = caseContext(context, name);
   const {mainRoot, runFolder} = own;
-  const isMade =
-    effects.readFile(path.join(runFolder, 'run.json')) !== undefined;
+  const isMade = isFile(effects, path.join(runFolder, 'run.json'));
   const commit =
     isMade ? readRun(effects, runFolder).commit : commitOf(context, name);
 
@@ -333,6 +336,7 @@ export const prepareCase = (
       findingUsd: capUsd,
       id: name,
       isJudgingExtracted: name === 'main',
+      isLookingTwice: true,
       mode: 'calibration',
       seed: CALIBRATION_SEED,
       settlingUsd: capUsd,
@@ -349,27 +353,33 @@ export const prepareCase = (
  */
 export const setMainAside = (context: SweepContext): string => {
   const {effects, mainRoot, runFolder} = caseContext(context, 'main');
-  const isFile = (file: string): boolean =>
-    effects.readFile(file) !== undefined;
-  const written = ['report.md', 'page.html', 'marks.json']
-    .map((name) => path.join(checksFolder(mainRoot), name))
-    .filter((file) => isFile(file));
+  const report = path.join(checksFolder(mainRoot), 'report.md');
 
-  if (!isFile(path.join(checksFolder(mainRoot), 'report.md'))) {
+  if (!isFile(effects, report)) {
     throw new Error(
       'calibration has not finished since its last start; call calibrate without --again-main'
     );
   }
 
+  const answered = ['page.html', 'marks.json']
+    .map((name) => path.join(checksFolder(mainRoot), name))
+    .filter((file) => isFile(effects, file));
   let number = 1;
 
-  while (isFile(path.join(`${runFolder}-${number}`, 'run.json'))) number += 1;
+  while (isFile(effects, path.join(`${runFolder}-${number}`, 'run.json')))
+    number += 1;
 
   const aside = `${runFolder}-${number}`;
 
   removeWorktree(effects, {folder: judgedTree(runFolder), mainRoot});
-  succeeded('mv', effects.run('mv', [...written, runFolder]));
+  succeeded('mv', effects.run('mv', [report, ...answered, runFolder]));
   succeeded('mv', effects.run('mv', [runFolder, aside]));
+  // The newest count of the plan's usage is this case's, not the one before it.
+  carryWindows(effects, {
+    from: aside,
+    spentUsd: readSpend(effects, aside).totalUsd,
+    to: runFolder,
+  });
 
   return aside;
 };

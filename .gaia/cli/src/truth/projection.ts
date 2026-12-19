@@ -5,7 +5,7 @@ import {readRun, readStart} from './run-record.js';
 import {readSpend} from './run-store.js';
 import type {StagePlan} from './runner.js';
 import {extractedClaims} from './settle.js';
-import {answeredBatches} from './stage-plan.js';
+import {answeredRows} from './stage-plan.js';
 import {isIn, thousandWords} from './sweep-context.js';
 import type {SweepContext, Text} from './sweep-context.js';
 import type {Tree} from './tree.js';
@@ -35,9 +35,7 @@ const extractedWords = (
   text: Text
 ): number =>
   thousandWords(
-    answeredBatches<Chunk>(effects, runFolder, 'extract').flatMap(({rows}) =>
-      rows.filter(isIn(text))
-    )
+    answeredRows<Chunk>(effects, runFolder, 'extract').filter(isIn(text))
   );
 
 /** The claims one kind of text holds, with the unread part guessed from the read part. */

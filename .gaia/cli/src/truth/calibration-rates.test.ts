@@ -122,7 +122,8 @@ test('a full run is projected from the measured rates and doubtful shares', () =
     addOldCase('old-f', {
       claimCount: 20,
       known: [
-        {expected: 'true', first: {verdict: 'unsure'}, rejudged: 'drop'},
+        // No second look was answered, so each is taken to be repeated.
+        {expected: 'true', first: {verdict: 'unsure'}},
         {expected: 'true', first: {verdict: 'true'}},
       ],
       stratum: 'scripts',
@@ -182,8 +183,11 @@ test('a full run is projected from the measured rates and doubtful shares', () =
     ['judge-prose', 72, 0.2],
     ['judge-code', 18, 0.2],
     ['rejudge-prose', 36, 0.2],
+    // One of the two looked at again was not held false; the rate is the one it starts from.
+    ['rejudge-late-prose', 18, 0.024],
     ['confirm-prose', 18, 0.4],
     ['rejudge-code', 9, 0.1],
+    ['rejudge-late-code', 9, 0.024],
     ['confirm-code', 0, undefined],
     ['wording', 2.09, 0.2],
     ['wording-check', 4.18, 0.05],

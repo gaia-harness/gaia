@@ -5,6 +5,7 @@ import {readWordingLedger} from './ledger-store.js';
 import {readRun, readStart} from './run-record.js';
 import {
   claimsToJudge,
+  claimsToRepeat,
   doubtful,
   foundWordings,
   readJudgments,
@@ -21,21 +22,26 @@ const BATCH_REJUDGEMENTS = 30;
 const BATCH_CONFIRMATIONS = 15;
 const BATCH_WORDING_CHECKS = 20;
 
+/** The second look, or with `isRepeat` the one repeat of it for what it did not hold false. */
 export const rejudgeBatches = (
   {effects, runFolder}: SweepContext,
   tree: Tree,
-  text: Text
-) =>
-  toBatches(
+  {isRepeat, text}: {isRepeat: boolean; text: Text}
+) => {
+  const stage =
+    isRepeat ? (`rejudge-late-${text}` as const) : (`rejudge-${text}` as const);
+  const inDoubt = doubtful(
+    claimsToJudge(effects, runFolder, tree).filter(isIn(text)),
+    readJudgments(effects, runFolder)
+  );
+
+  return toBatches(
     planStage(effects, runFolder, {
-      rows: doubtful(
-        claimsToJudge(effects, runFolder, tree).filter(isIn(text)),
-        readJudgments(effects, runFolder)
-      ),
+      rows: isRepeat ? claimsToRepeat(effects, runFolder, inDoubt) : inDoubt,
       split: bySize(BATCH_REJUDGEMENTS),
-      stage: `rejudge-${text}`,
+      stage,
     }),
-    `rejudge-${text}`,
+    stage,
     {
       brief: 'rejudge',
       gate: (asked, answer) =>
@@ -44,6 +50,7 @@ export const rejudgeBatches = (
       root: tree.root,
     }
   );
+};
 
 type HeldClaim = Claim & {rv: Rejudgement};
 

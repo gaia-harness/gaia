@@ -98,7 +98,7 @@ const verdict = (value: Verdict['verdict'], soft = false): Verdict => ({
 const asMap = (rows: readonly (undefined | Verdict)[]) =>
   new Map(rows.flatMap((row, index) => (row ? [[`T${index}`, row]] : [])));
 
-test('a false, an unsure and a loose true are looked at again', () => {
+test('a false, an unsure, a loose true and a gone are looked at again', () => {
   const claims = Array.from({length: 6}, (_item, index) =>
     claim(index, 'a.sh')
   );
@@ -117,5 +117,6 @@ test('a false, an unsure and a loose true are looked at again', () => {
     ['T0', 'false'],
     ['T2', 'unsure'],
     ['T3', 'soft'],
+    ['T5', 'gone'],
   ]);
 });

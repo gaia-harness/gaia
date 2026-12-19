@@ -1,8 +1,9 @@
 /** What a run found, what it cost and what is left, as Markdown. */
 import type {Effects} from '../audit/effects.js';
+import {rowKey} from './batches.js';
 import {readFixes} from './fix-store.js';
 import {groupBy} from './group-by.js';
-import {unreadFiles} from './ledger-store.js';
+import {unreadChunks, unreadFiles} from './ledger-store.js';
 import {list, reportText, usd} from './markdown.js';
 import {closedAtConfirm, openState} from './open-state.js';
 import {leftToFind} from './projection.js';
@@ -17,9 +18,11 @@ import {
   settleRun,
 } from './settle.js';
 import type {Judgments, SettledClaim, SettledWording} from './settle.js';
+import {readPlan} from './stage-plan.js';
 import type {SweepContext} from './sweep-context.js';
 import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
+import type {Chunk} from './types.js';
 
 /**
  * What calibration measured, leaving out the known falses whose old label was
@@ -78,7 +81,7 @@ const unfinishedSection = (
     const own = claims.filter(({claim}) => isOwn(claim.stratum));
     const {held, unjudged, waiting} = openClaims(own, judgments);
 
-    return `${name}: ${unjudged.length} of ${own.length} claims not judged, ${waiting.length} doubtful ones not judged again, ${held.length} held false and not confirmed`;
+    return `${name}: ${unjudged.length} of ${own.length} claims not judged, ${waiting.length} doubtful ones with a second look still owed, ${held.length} held false and not confirmed`;
   };
   const settled = new Set(wordings.map(({id}) => id));
   const unchecked = foundWordings(effects, runFolder).filter(
@@ -89,11 +92,22 @@ const unfinishedSection = (
     wording: unreadFiles(context, tree, 'wording'),
   };
 
+  const {droppedClaims, usdByBatch} = readSpend(effects, runFolder);
+  const asked = new Set(
+    readPlan<Chunk>(effects, runFolder, 'extract')
+      .filter(({id}) => Object.hasOwn(usdByBatch, id))
+      .flatMap(({rows}) => rows.map((row) => rowKey(row)))
+  );
+  const refused = unreadChunks(context, tree, 'extract')
+    .map((chunk) => rowKey(chunk))
+    .filter((key) => asked.has(key));
+
   return list([
     lineFor('prose', isProse),
     lineFor('code text', (stratum) => !isProse(stratum)),
     `files not fully extracted: ${unread.extract.length}`,
-    `claims dropped, their line outside the range asked for: ${readSpend(effects, runFolder).droppedClaims}`,
+    `ranges asked for and still not read: ${refused.length === 0 ? 'none' : refused.join(', ')}`,
+    `claims dropped, their line outside the range asked for: ${droppedClaims}`,
     `files not read for wording: ${unread.wording.length}`,
     `rewordings found and not checked, some of them set aside because a fix covers them: ${unchecked.length}`,
   ]);
@@ -109,7 +123,7 @@ const catchSection = ({
   unsettledCount: number;
 }): string =>
   list([
-    `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way`,
+    `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way. That was before a claim the second look does not hold false was asked about once more`,
     [
       isOpen ?
         'this run is unfinished, so it may call more claims false'

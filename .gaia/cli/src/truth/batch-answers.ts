@@ -1,5 +1,6 @@
 /** What a batch has kept of its answers, and which rows it still owes. */
 import type {Effects} from '../audit/effects.js';
+import {rowKey} from './batches.js';
 import {readStored, writeAnswer} from './run-store.js';
 import type {GateResult} from './types.js';
 
@@ -7,7 +8,8 @@ type AskedBatch = {id: string; input: readonly unknown[]};
 
 type Store = {effects: Effects; runFolder: string};
 
-export const idOf = (row: unknown): unknown => (row as {id?: unknown}).id;
+export const idOf = (row: unknown): string =>
+  rowKey(row as Parameters<typeof rowKey>[0]);
 
 /** The input rows the gate rejected; a rejected finding names no input row. */
 export const rowsToAskAgain = (
@@ -21,7 +23,7 @@ export const rowsToAskAgain = (
   return asked.filter((row) => rejected.has(idOf(row)));
 };
 
-/** Keeps the accepted rows in input order, and which others are still to be asked again or given up on. */
+/** Keeps the accepted rows, and which others are still to be asked again or given up on. */
 export const keepAccepted = (
   {effects, runFolder}: Store,
   batch: AskedBatch,
@@ -38,15 +40,11 @@ export const keepAccepted = (
   // With nothing accepted, the batch has no answer to keep.
   if (accepted.length === 0 && unanswered.length > 0) return;
 
-  const order = new Map(batch.input.map((row, index) => [idOf(row), index]));
-  const rows = accepted.toSorted(
-    (a, b) => (order.get(idOf(a)) ?? 0) - (order.get(idOf(b)) ?? 0)
-  );
-
   writeAnswer(effects, runFolder, {
     batch: batch.id,
     missing: missing.map((row) => idOf(row)),
-    rows,
+    // As they came: a claim's id is its place here, so a later row goes last.
+    rows: accepted,
     unanswered: unanswered.map((row) => idOf(row)),
   });
 };

@@ -1,6 +1,7 @@
 /** What a run still owes its claims. */
 import {answeredSoFar} from './batch-answers.js';
-import {unreadFiles} from './ledger-store.js';
+import {rowKey} from './batches.js';
+import {unreadChunks} from './ledger-store.js';
 import {openClaims} from './settle.js';
 import type {Judgments, SettledClaim} from './settle.js';
 import {readPlan} from './stage-plan.js';
@@ -27,7 +28,8 @@ export const closedAtConfirm = (context: SweepContext): ReadonlySet<unknown> =>
   );
 
 /**
- * Whether the run may still call some claim false, and how many claims it closed without an answer, which no step asks for again.
+ * Whether the run may still call some claim false, and how many claims it
+ * closed without an answer, which no step asks for again.
  */
 export const openState = (
   context: SweepContext,
@@ -58,10 +60,16 @@ export const openState = (
     return {closed, isOpen: closed.length < rows.length};
   });
 
+  const closedRanges = new Set(
+    answersOf(context, ['extract']).flatMap((answer) => answer.missing)
+  );
+
   return {
     closedCount: byStep.reduce((sum, {closed}) => sum + closed.length, 0),
     isOpen:
       byStep.some(({isOpen}) => isOpen) ||
-      unreadFiles(context, tree, 'extract').length > 0,
+      unreadChunks(context, tree, 'extract').some(
+        (chunk) => !closedRanges.has(rowKey(chunk))
+      ),
   };
 };

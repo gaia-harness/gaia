@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
-import {existsSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {realEffects} from '../audit/effects.js';
 import {leftToFind} from './projection.js';
@@ -209,4 +209,73 @@ test('a claim dropped from an extraction is counted in the report', async () => 
 
   expect(reportText()).toContain('outside the range asked for: 3');
   expect(reportText()).toContain('prose: 0 of 1 claims not judged');
+});
+
+const isIn = (name: string, {path: file}: {path: string}): boolean =>
+  file.endsWith(name);
+
+/** Numbers every claim of one file far past its end. */
+const misplaceIn = (name: string) => (rows: readonly Chunk[], tree: string) =>
+  extract(rows, tree).map((row) => ({
+    ...row,
+    claims: row.claims.map((claim) =>
+      isIn(name, row) ? {...claim, line: claim.line + 1000} : claim
+    ),
+  }));
+
+test('a range that lost every claim twice is named, and left for the next run', async () => {
+  const {calls, truth} = world({answers: {extract: misplaceIn('Guide.md')}});
+
+  await truth('start');
+  await truth('run');
+
+  const [first = [], ...again] = asked(calls, 'extract');
+
+  expect(first.length).toBeGreaterThan(1);
+  expect(again).toStrictEqual([['wiki/concepts/Guide.md']]);
+
+  await truth('report');
+
+  expect(reportText()).toMatch(
+    /asked for and still not read: wiki\/concepts\/Guide\.md:1-\d+\n/
+  );
+  expect(reportText()).toContain('this run is finished');
+
+  await truth('finish');
+
+  expect(ledgerRows().map(({path: file}) => file)).toStrictEqual([
+    '.gaia/scripts/lookup.sh',
+    '.gaia/scripts/lookup.sh',
+  ]);
+  expect(
+    JSON.parse(readFileSync(ledgerPath('ledger.json'), 'utf8'))
+  ).toMatchObject({notExtracted: ['wiki/concepts/Guide.md']});
+});
+
+test('a range read by a later run leaves the claims judged before it as they were', async () => {
+  const cutOff = world({
+    answers: {
+      extract: (rows: readonly Chunk[], tree: string) =>
+        rows.every((row) => isIn('lookup.sh', row)) ?
+          new Error('cut off')
+        : misplaceIn('lookup.sh')(rows, tree),
+    },
+  });
+
+  await cutOff.truth('start');
+  await cutOff.truth('run');
+
+  const {calls, truth} = world();
+
+  await truth('run');
+  await truth('finish');
+
+  expect(asked(calls, 'extract')).toStrictEqual([['.gaia/scripts/lookup.sh']]);
+  expect(
+    ledgerRows().map(({claim, verdict}) => [claim, verdict])
+  ).toStrictEqual([
+    ['The script exits 1 when the lookup fails.', 'false'],
+    ['# Exits 1 when the lookup fails.', 'false'],
+    ['echo "The lookup found three results."', 'true'],
+  ]);
 });

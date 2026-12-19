@@ -4,9 +4,22 @@ import type {Chunk, Claim, Verdict} from './types.js';
 
 /** A claim that needs a second look, with what the judge said. */
 export type DoubtfulClaim = Claim & {
-  v1?: Verdict;
-  why: 'false' | 'soft' | 'unsure';
+  v1: Verdict;
+  why: 'false' | 'gone' | 'soft' | 'unsure';
 };
+
+/** What names a row among those asked for: its id, or a range of text its place. */
+export const rowKey = ({
+  end,
+  id,
+  path,
+  start,
+}: {
+  end?: number;
+  id?: string;
+  path?: string;
+  start?: number;
+}): string => id ?? `${path}:${start}-${end}`;
 
 /** One extraction or wording call reads about this much, and no range is longer. */
 export const BATCH_WORDS = 4000;
@@ -156,24 +169,20 @@ export const batchClaims = <Row extends {path: string}>(
   return batches;
 };
 
-const doubtAbout = (
-  said: undefined | Verdict
-): DoubtfulClaim['why'] | undefined => {
-  if (said?.verdict === 'false' || said?.verdict === 'unsure') {
-    return said.verdict;
-  }
+const doubtAbout = (said: Verdict): DoubtfulClaim['why'] | undefined => {
+  if (said.verdict !== 'true') return said.verdict;
 
-  return said?.soft ? 'soft' : undefined;
+  return said.soft ? 'soft' : undefined;
 };
 
-/** Every claim called false, undecided or true only on a loose reading. */
+/** Every claim called false or gone, undecided, or true only on a loose reading. */
 export const doubtfulClaims = (
   claims: readonly Claim[],
   verdicts: ReadonlyMap<string, Verdict>
 ): DoubtfulClaim[] =>
   claims.flatMap((claim) => {
     const v1 = verdicts.get(claim.id);
-    const why = doubtAbout(v1);
+    const why = v1 && doubtAbout(v1);
 
-    return why === undefined ? [] : [{...claim, v1, why}];
+    return v1 === undefined || why === undefined ? [] : [{...claim, v1, why}];
   });

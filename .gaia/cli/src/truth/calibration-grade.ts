@@ -10,17 +10,20 @@ import type {CaseName} from './calibration-cases.js';
 import {PLANTED_CLAIMS, PLANTED_RULES} from './fixtures/planted.js';
 import {judgedTree} from './run-record.js';
 import {
+  claimsToJudge,
   doubtful,
   extractedClaims,
+  firstRejudgements,
   keptWordings,
+  readJudgments,
   settleClaims,
-  settleRun,
 } from './settle.js';
 import type {Judgments, SettledClaim} from './settle.js';
 import {recheckId} from './start.js';
 import type {SweepContext} from './sweep-context.js';
 import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
+import type {Rejudgement} from './types.js';
 import {findOnce} from './wording.js';
 
 export type Check = {
@@ -32,6 +35,8 @@ export type Check = {
 
 export type KnownClaim = {
   expected: 'false' | 'true';
+  /** The second look's first answer, whatever its repeat says. */
+  firstLook?: Rejudgement;
   judgments: Judgments;
   settled: SettledClaim;
 };
@@ -69,8 +74,8 @@ const settleCase = (
   name: CaseName
 ): {claims: SettledClaim[]; judgments: Judgments; tree: Tree} => {
   const {runFolder, tree} = openCase(context, name);
-  const {claims, judgments} = settleRun(context.effects, runFolder, tree);
-  const asked = claims.map(({claim}) => claim);
+  const judgments = readJudgments(context.effects, runFolder);
+  const asked = claimsToJudge(context.effects, runFolder, tree);
   const inDoubt = new Set(doubtful(asked, judgments).map(({id}) => id));
   const own = <Row>(rows: ReadonlyMap<string, Row>): Map<string, Row> =>
     new Map([...rows].filter(([id]) => inDoubt.has(id)));
@@ -93,12 +98,19 @@ export const knownClaims = (context: SweepContext): KnownClaim[] => {
 
   return OLD_CASES.flatMap((name) => {
     const {claims, judgments} = settleCase(context, name);
+    const looks = firstRejudgements(
+      context.effects,
+      openCase(context, name).runFolder
+    );
     const byId = new Map(claims.map((row) => [row.claim.id, row]));
 
     return oldRun(sample, name).claims.flatMap(({expected}, index) => {
-      const settled = byId.get(recheckId(index));
+      const id = recheckId(index);
+      const settled = byId.get(id);
 
-      return settled === undefined ? [] : [{expected, judgments, settled}];
+      return settled === undefined ?
+          []
+        : [{expected, firstLook: looks.get(id), judgments, settled}];
     });
   });
 };

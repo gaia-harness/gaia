@@ -94,11 +94,11 @@ Checks the sweep against text whose answers are known, under its own $60 limit, 
 
 After an early stop, the same command without `--sample` goes on. When it ends:
 
-1. Show the maintainer every `FAIL` in the report, the catch rate, and each new find. No bar applies to the catch rate. `truth report` states the rate the maintainer accepted, `CATCH_RATE` in `.gaia/cli/src/truth/report.ts`: ask whether to change it when this calibration measured another.
+1. Show the maintainer every `FAIL` in the report, the catch rate, and each new find. No bar applies to the catch rate. `truth report` states the rate the maintainer accepted, `CATCH_RATE` in `.gaia/cli/src/truth/report.ts`. It leaves out the known falses its comment names, and this report counts them, so leave those out before you compare, and ask whether to change it when the two still differ.
 2. Have them open the page it names and mark the findings. Give no opinion on any finding: their taste is what the page tests.
 3. Write the lines they paste back to a file, and run `truth calibrate --answers <file>`. Each "cannot tell" brings another finding, so repeat until the last check is no longer `OPEN`. Several "cannot tell" answers are a fault in the page's explanations: say so.
 
-To check only today's main again, and pay for none of the other cases, add `--again-main` to the first call, and leave it out to go on after an early stop:
+To check only today's main again, and pay for none of the other cases, add `--again-main` to the first call, and leave it out to go on after an early stop. The catch rate comes from the other cases, so this does not measure it again:
 
 ```bash
 .gaia/cli/gaia-maintainer truth calibrate --again-main

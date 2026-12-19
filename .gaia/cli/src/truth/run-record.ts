@@ -16,6 +16,11 @@ export type RunRecord = {
   id: string;
   /** Calibration extracts from some files only to count what it finds. */
   isJudgingExtracted: boolean;
+  /**
+   * What the second look does not hold false is asked once more. Calibration
+   * cases kept from before the tool did this lack it, and are asked nothing new.
+   */
+  isLookingTwice?: boolean;
   mode: 'calibration' | 'changes' | 'full';
   seed: number;
   /** Where re-judging and confirming stop. */

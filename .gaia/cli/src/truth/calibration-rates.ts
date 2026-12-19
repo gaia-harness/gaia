@@ -8,13 +8,19 @@ import {
 } from './projection.js';
 import {readSpend} from './run-store.js';
 import type {Measured} from './run-store.js';
-import {doubtful} from './settle.js';
+import {doubtful, isCleared} from './settle.js';
 import {chunksOf} from './start.js';
 import {isIn, thousandWords} from './sweep-context.js';
 import type {SweepContext, Text} from './sweep-context.js';
 
 // The planted case is left out: its text is far denser in faults than real text.
 const MEASURED_CASES = [...OLD_CASES, 'main'] as const;
+
+// Used until a calibration has asked the repeat of the second look itself.
+const STARTING_RATES: Readonly<Partial<Record<string, number>>> = {
+  'rejudge-late-code': 0.024,
+  'rejudge-late-prose': 0.024,
+};
 
 export type ProjectedStage = {
   /** Dollars a unit, or nothing when no accepted call reported its cost. */
@@ -50,14 +56,14 @@ const ratio = (part: number, whole: number): number =>
   whole === 0 ? 0 : part / whole;
 
 /**
- * How often a claim needs a second look, and how often that holds it false,
- * among the claims known to be true: the known falses were picked, so their
+ * How often a claim needs a second look, how often that look is repeated, and
+ * how often it holds the claim false, among the claims known to be true: the known falses were picked, so their
  * share says nothing about real text.
  */
 const doubtShares = (
   known: readonly KnownClaim[],
   text: Text
-): {confirmed: number; rejudged: number} => {
+): {confirmed: number; rejudged: number; repeated: number} => {
   const trues = known.filter(
     ({expected, settled}) => expected === 'true' && isIn(text)(settled.claim)
   );
@@ -70,9 +76,16 @@ const doubtShares = (
     return row !== undefined && row.verdict !== 'drop';
   });
 
+  const looks = inDoubt.flatMap(({firstLook}) => firstLook ?? []);
+  const cleared = looks.filter((row) => isCleared(row));
+
   return {
     confirmed: ratio(held.length, trues.length),
     rejudged: ratio(inDoubt.length, trues.length),
+    // With no second look to count, every one is taken to be repeated.
+    repeated:
+      ratio(inDoubt.length, trues.length) *
+      (looks.length === 0 ? 1 : ratio(cleared.length, looks.length)),
   };
 };
 
@@ -106,12 +119,16 @@ export const projectFullRun = (
     units: number
   ): ProjectedStage => {
     const own = measured.get(name);
+    const rate =
+      own !== undefined && own.units > 0 ?
+        own.usd / own.units
+      : STARTING_RATES[name];
 
     return {
       stage: name,
       unit,
       units,
-      ...(own !== undefined && own.units > 0 && {rate: own.usd / own.units}),
+      ...(rate !== undefined && {rate}),
     };
   };
 
@@ -121,6 +138,11 @@ export const projectFullRun = (
     stage('judge-code', 'claim', claims.code),
     ...(['prose', 'code'] as const).flatMap((text) => [
       stage(`rejudge-${text}`, 'claim', claims[text] * shares[text].rejudged),
+      stage(
+        `rejudge-late-${text}`,
+        'claim',
+        claims[text] * shares[text].repeated
+      ),
       stage(`confirm-${text}`, 'claim', claims[text] * shares[text].confirmed),
     ]),
     stage('wording', 'thousand words', wordingWords),

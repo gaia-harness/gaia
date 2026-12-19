@@ -67,7 +67,12 @@ test.each<[string, Said, string, number]>([
     'unsure',
     0,
   ],
-  ['the file no longer says it', {judge: said('gone')}, 'gone', 1],
+  [
+    'the judge finds no such statement, and it is not looked at again',
+    {judge: said('gone')},
+    'unsure',
+    0,
+  ],
   ['called false and not looked at again', {judge: said('false')}, 'unsure', 0],
   [
     'held false and not confirmed',

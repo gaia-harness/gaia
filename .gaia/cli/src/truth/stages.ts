@@ -1,6 +1,7 @@
 /**
  * Runs the sweep's stages in order: finding first (extract, judge, reword),
- * most useful text first, then settling (re-judge, confirm, check rewordings).
+ * most useful text first, then settling (re-judge, re-judge
+ * what that cleared, confirm, check rewordings).
  * Running it again picks up where it stopped.
  */
 import {
@@ -119,9 +120,11 @@ export const runSweep = async (
     isPastProjection: true,
     limitUsd: record.settlingUsd,
     plans: [
-      () => rejudgeBatches(context, tree, 'prose'),
+      () => rejudgeBatches(context, tree, {isRepeat: false, text: 'prose'}),
+      () => rejudgeBatches(context, tree, {isRepeat: true, text: 'prose'}),
       () => confirmBatches(context, tree, {current, text: 'prose'}),
-      () => rejudgeBatches(context, tree, 'code'),
+      () => rejudgeBatches(context, tree, {isRepeat: false, text: 'code'}),
+      () => rejudgeBatches(context, tree, {isRepeat: true, text: 'code'}),
       () => confirmBatches(context, tree, {current, text: 'code'}),
       () => wordingCheckBatches(context, tree, current),
     ],

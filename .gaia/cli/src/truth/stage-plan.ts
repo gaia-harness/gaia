@@ -5,17 +5,23 @@
  */
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
-import {readAnswer, readJson, writeJson} from './run-store.js';
+import {rowKey} from './batches.js';
+import {readAnswer, readJson, readStored, writeJson} from './run-store.js';
 
-/** In the order they run. */
+/**
+ * In the order they run. A model sees its stage's name in the paths it is given,
+ * so `rejudge-late` does not say that the claim was looked at before.
+ */
 export const STAGES = [
   'extract',
   'judge-prose',
   'wording',
   'judge-code',
   'rejudge-prose',
+  'rejudge-late-prose',
   'confirm-prose',
   'rejudge-code',
+  'rejudge-late-code',
   'confirm-code',
   'wording-check',
   // Calibration only: the findings a person marks, explained to them.
@@ -32,9 +38,6 @@ export type PlannedBatch<Row> = {
 export type Stage = (typeof STAGES)[number];
 
 type Keyed = {end?: number; id?: string; path: string; start?: number};
-
-const keyOf = ({end, id, path: file, start}: Keyed): string =>
-  id ?? `${file}:${start}-${end}`;
 
 const planFile = (runFolder: string, stage: Stage): string =>
   path.join(runFolder, 'plan', `${stage}.json`);
@@ -72,23 +75,29 @@ export const planStage = <Row extends Keyed>(
   }
 ): PlannedBatch<Row>[] => {
   const planned = readRows<Row>(effects, runFolder, stage);
-  const held = new Set(planned.flat().map((row) => keyOf(row)));
-  const added = split(rows.filter((row) => !held.has(keyOf(row))));
+  const held = new Set(planned.flat().map((row) => rowKey(row)));
+  const added = split(rows.filter((row) => !held.has(rowKey(row))));
 
   writeJson(effects, planFile(runFolder, stage), [...planned, ...added]);
 
   return readPlan(effects, runFolder, stage);
 };
 
-/** The planned batches that have an accepted answer. */
-export const answeredBatches = <Row>(
+/** The planned rows that have an accepted answer. */
+export const answeredRows = <Row extends Keyed>(
   effects: Effects,
   runFolder: string,
   stage: Stage
-): PlannedBatch<Row>[] =>
-  readPlan<Row>(effects, runFolder, stage).filter(
-    ({id}) => readAnswer(effects, runFolder, id) !== undefined
-  );
+): Row[] =>
+  readPlan<Row>(effects, runFolder, stage).flatMap(({id, rows}) => {
+    const stored = readStored(effects, runFolder, id);
+
+    if (stored === undefined) return [];
+
+    const without = new Set([...(stored.missing ?? []), ...stored.unanswered]);
+
+    return rows.filter((row) => !without.has(rowKey(row)));
+  });
 
 /** Every accepted answer of some stages, by the id of the row it answers. */
 export const answersById = <Row extends {id: string}>(

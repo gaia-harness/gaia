@@ -268,6 +268,7 @@ export const startRun = (
     findingUsd: findingStop(capUsd),
     id,
     isJudgingExtracted: true,
+    isLookingTwice: true,
     mode: head === undefined ? 'full' : 'changes',
     seed,
     settlingUsd: settlingStop(capUsd),

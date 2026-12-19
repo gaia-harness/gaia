@@ -32,6 +32,23 @@ beforeEach(setUpCalibration);
 
 afterEach(removeRepo);
 
+const callsOf = (cases: readonly string[]): number =>
+  cases.flatMap((name) =>
+    readFileSync(calibrationPath(`${name}/events.jsonl`), 'utf8')
+      .trim()
+      .split('\n')
+      // Each call also has a reservation line, which carries no cost.
+      .filter((line) => line.includes('"costUsd"'))
+  ).length;
+
+/** Below zero by what was spent since the plan's usage was last read. */
+const weekCountedFrom = (name: string): number =>
+  (
+    JSON.parse(readFileSync(calibrationPath(`${name}/usage.json`), 'utf8')) as {
+      seven_day: {spentUsd: number};
+    }
+  ).seven_day.spentUsd;
+
 describe('a calibration where every answer is right', () => {
   test('passes each check, and hides from the judges what is expected', async () => {
     const opened = openWorld();
@@ -57,18 +74,7 @@ describe('a calibration where every answer is right', () => {
 
     expect(lineOf('the judge called false')).toContain('20 of 20 (100%)');
 
-    const spentBefore = [1, 2, 3].flatMap((name) =>
-      readFileSync(calibrationPath(`${name}/events.jsonl`), 'utf8')
-        .trim()
-        .split('\n')
-        // Each call also has a reservation line, which carries no cost.
-        .filter((line) => line.includes('"costUsd"'))
-    ).length;
-    const {seven_day: week} = JSON.parse(
-      readFileSync(calibrationPath('4/usage.json'), 'utf8')
-    ) as {seven_day: {spentUsd: number}};
-
-    expect(week.spentUsd).toBeCloseTo(-0.1 * spentBefore);
+    expect(weekCountedFrom('4')).toBeCloseTo(-0.1 * callsOf(['1', '2', '3']));
     expect(JSON.stringify(opened.calls.map(({rows}) => rows))).not.toContain(
       'expected'
     );
@@ -303,6 +309,10 @@ describe("a second check of today's main", () => {
     );
     expect(existsSync(calibrationPath('4-1/report.md'))).toBe(true);
     expect(lineOf('known false today')).toContain('PASS');
+    // The plan's usage still counts what the first one cost.
+    expect(weekCountedFrom('4')).toBeCloseTo(
+      -0.1 * callsOf(['1', '2', '3', '4-1'])
+    );
   });
 
   test('is not started over while one is unfinished, or with answers to the last one', async () => {
