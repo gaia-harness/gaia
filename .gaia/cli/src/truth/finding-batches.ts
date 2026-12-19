@@ -1,9 +1,9 @@
 /** The calls that find things: extraction, the two judges and the wording read. */
-import {BATCH_WORDS, groupChunks, messageLines} from './batches.js';
+import {BATCH_WORDS, groupChunks} from './batches.js';
 import {gateExtraction, gateVerdicts} from './gates.js';
 import {readRun, readStart} from './run-record.js';
 import type {Batch} from './runner.js';
-import {claimsToJudge, extractedClaims} from './settle.js';
+import {claimsToJudge, wordingChunks} from './settle.js';
 import {bySize, toBatches} from './stage-batches.js';
 import {planSecondLook, planStage} from './stage-plan.js';
 import {isIn, thousandWords} from './sweep-context.js';
@@ -76,24 +76,12 @@ export const secondBatches = (
   );
 };
 
-/** What is read for wording: prose, and the printed lines of code files, never their comments. */
-export const wordingChunks = (
-  {effects, runFolder}: Pick<SweepContext, 'effects' | 'runFolder'>,
-  tree: Tree
-): Chunk[] => [
-  ...readStart(effects, runFolder).wording,
-  // Calibration's known claims are there to be judged, not reworded.
-  ...(readRun(effects, runFolder).isJudgingExtracted ?
-    messageLines(extractedClaims(effects, runFolder, tree), tree)
-  : []),
-];
-
 export const wordingBatches = (context: SweepContext, tree: Tree) => {
   const {effects, runFolder} = context;
 
   return toBatches(
     planStage(effects, runFolder, {
-      rows: wordingChunks(context, tree),
+      rows: wordingChunks(effects, runFolder, tree),
       split: splitChunks,
       stage: 'wording',
     }),

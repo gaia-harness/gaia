@@ -1,8 +1,8 @@
 /** Joins every stage's answers into what the run says about each claim and rewording. */
 import type {Effects} from '../audit/effects.js';
-import {doubtfulClaims} from './batches.js';
+import {doubtfulClaims, messageLines} from './batches.js';
 import type {DoubtfulClaim} from './batches.js';
-import {isCommentLine} from './gates.js';
+import {isCommentLine, QUOTE_REACH} from './gates.js';
 import {readRun, readStart} from './run-record.js';
 import {readAnswer} from './run-store.js';
 import {answersById, readPlan} from './stage-plan.js';
@@ -38,9 +38,6 @@ export type SettledClaim = {
 };
 
 const NO_EVIDENCE: CitedRow = {citations: [], searches: []};
-
-// How far the extraction may put a quote from its line: its gate's window.
-const QUOTE_REACH = 2;
 
 export const surfaceOf = (
   tree: Tree,
@@ -111,6 +108,19 @@ export const claimsToJudge = (
     extractedClaims(effects, runFolder, tree)
   : []),
   ...readStart(effects, runFolder).recheck,
+];
+
+/** What is read for wording: prose, and the printed lines of code files, never their comments. */
+export const wordingChunks = (
+  effects: Effects,
+  runFolder: string,
+  tree: Tree
+): Chunk[] => [
+  ...readStart(effects, runFolder).wording,
+  // Calibration's known claims are there to be judged, not reworded.
+  ...(readRun(effects, runFolder).isJudgingExtracted ?
+    messageLines(extractedClaims(effects, runFolder, tree), tree)
+  : []),
 ];
 
 export const readJudgments = (

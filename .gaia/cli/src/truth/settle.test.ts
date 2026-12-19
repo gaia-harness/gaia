@@ -1,5 +1,6 @@
 import {expect, test} from 'vitest';
 import {fakeEffects} from '../audit/__tests__/fake-effects.js';
+import {writeAnswer} from './run-store.js';
 import {extractedClaims, settleClaims, settledWordings} from './settle.js';
 import type {Judgments} from './settle.js';
 import {openTree} from './tree.js';
@@ -152,9 +153,9 @@ test('a claim watches the line its quote is on, and its surface is read from the
       ],
     ])
   );
-  effects.files.set(
-    '/run/out/extract-001.json',
-    JSON.stringify([
+  writeAnswer(effects, '/run', {
+    batch: 'extract-001',
+    rows: [
       {
         claims: [
           found(2, 'Exits 2 on failure.'),
@@ -171,8 +172,9 @@ test('a claim watches the line its quote is on, and its surface is read from the
         path: 'a.md',
         start: 1,
       },
-    ])
-  );
+    ],
+    unanswered: [],
+  });
 
   expect(
     extractedClaims(effects, '/run', openTree(effects, '/tree')).map(
@@ -194,14 +196,16 @@ test.each([
 
   effects.files.set('/run/plan/wording.json', '[[{"path":"a.md"}]]');
   effects.files.set('/run/plan/wording-check.json', '[[{"id":"W001-001"}]]');
-  effects.files.set(
-    '/run/out/wording-001.json',
-    JSON.stringify([{new: 'Run it', old: 'You must run it', path: 'a.md'}])
-  );
-  effects.files.set(
-    '/run/out/wording-check-001.json',
-    JSON.stringify([{id: 'W001-001', new: 'the text of the check', verdict}])
-  );
+  writeAnswer(effects, '/run', {
+    batch: 'wording-001',
+    rows: [{new: 'Run it', old: 'You must run it', path: 'a.md'}],
+    unanswered: [],
+  });
+  writeAnswer(effects, '/run', {
+    batch: 'wording-check-001',
+    rows: [{id: 'W001-001', new: 'the text of the check', verdict}],
+    unanswered: [],
+  });
 
   expect(settledWordings(effects, '/run')[0]?.new).toBe(text);
 });

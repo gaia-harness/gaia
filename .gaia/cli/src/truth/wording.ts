@@ -7,7 +7,7 @@ import {
   parseRows,
   rejectRows,
 } from './gate-rows.js';
-import {isCommentLine} from './gates.js';
+import {surfaceOf} from './settle.js';
 import type {Tree} from './tree.js';
 import {
   wordingCheckSchema,
@@ -70,13 +70,17 @@ const wordingProblem = (
     return 'is outside the ranges asked for';
   }
 
-  if (!row.path.endsWith('.md')) {
-    return isCommentLine(tree.lines(row.path)?.[start - 1]) ?
-        'edits a comment, and only printed text is read for wording'
-      : newTextProblem(row.old, row.new);
+  const surface = surfaceOf(tree, {
+    line: start,
+    path: row.path,
+    surface: 'message',
+  });
+
+  if (surface === 'comment') {
+    return 'edits a comment, and only printed text is read for wording';
   }
 
-  return holdsToolText('doc', row.old) ?
+  return holdsToolText(surface, row.old) ?
       'edits text a tool parses'
     : newTextProblem(row.old, row.new);
 };

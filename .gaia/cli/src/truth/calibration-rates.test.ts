@@ -7,7 +7,7 @@ import {caseFolder} from './calibration-cases.js';
 import type {CaseName} from './calibration-cases.js';
 import {knownClaims} from './calibration-grade.js';
 import {projectFullRun} from './calibration-rates.js';
-import {writeJson} from './run-store.js';
+import {writeAnswer, writeJson} from './run-store.js';
 import {removeRepo, repo, setUpRepo, write} from './sweep-fixture.js';
 
 beforeEach(setUpRepo);
@@ -16,6 +16,18 @@ afterEach(removeRepo);
 
 const put = (name: CaseName, file: string, value: unknown): void => {
   writeJson(realEffects, path.join(caseFolder(repo.root, name), file), value);
+};
+
+const answer = (
+  name: CaseName,
+  batch: string,
+  rows: readonly unknown[]
+): void => {
+  writeAnswer(realEffects, caseFolder(repo.root, name), {
+    batch,
+    rows,
+    unanswered: [],
+  });
 };
 
 /** One accepted call of a stage: what it cost and how many units it did. */
@@ -74,16 +86,16 @@ const addOldCase = (
   put(name, 'run.json', {isJudgingExtracted: false});
   put(name, 'start.json', {extract: [chunk], recheck: claims, wording: []});
   put(name, 'plan/extract.json', [[chunk]]);
-  put(name, 'out/extract-001.json', [
+  answer(name, 'extract-001', [
     {
       claims: Array.from({length: claimCount}, () => ({line: 1, quote: 'q'})),
       path: 'a.md',
     },
   ]);
   put(name, `plan/judge-${text}.json`, [claims]);
-  put(name, `out/judge-${text}-001.json`, answers);
+  answer(name, `judge-${text}-001`, answers);
   put(name, `plan/rejudge-${text}.json`, [rejudged]);
-  put(name, `out/rejudge-${text}-001.json`, rejudged);
+  answer(name, `rejudge-${text}-001`, rejudged);
 
   return {claims, commit: 'c', extracted: []};
 };

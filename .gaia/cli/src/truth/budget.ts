@@ -1,7 +1,7 @@
 /**
  * The run's dollar limits. Every call reserves what it may spend before it
- * starts, and `claude --max-budget-usd` holds it to that, so money spent plus
- * money reserved never passes the limit.
+ * starts, and `claude --max-budget-usd` stops it there. Claude Code checks that
+ * after each response, so a call can pass its reservation by its last response.
  */
 
 /** The share of the cap finding may spend; the rest settles what it found and lands the fixes. */

@@ -3,7 +3,6 @@ import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {lines} from '../audit/step-helpers.js';
 import {resolveEvidence} from './evidence.js';
-import {wordingChunks} from './finding-batches.js';
 import {readFixes} from './fix-store.js';
 import type {FixRecord} from './fix-store.js';
 import {toLedgerRow} from './ledger.js';
@@ -11,7 +10,12 @@ import type {LedgerRow} from './ledger.js';
 import {confirmTree, judgedTree, readRun, readStart} from './run-record.js';
 import type {RunRecord} from './run-record.js';
 import {readJson, readSpend, writeJson} from './run-store.js';
-import {foundWordings, settledWordings, settleRun} from './settle.js';
+import {
+  foundWordings,
+  settledWordings,
+  settleRun,
+  wordingChunks,
+} from './settle.js';
 import type {SettledWording} from './settle.js';
 import {answeredBatches, readPlan, STAGES} from './stage-plan.js';
 import {openTree} from './tree.js';
@@ -104,7 +108,7 @@ export const unreadFiles = (
   const chunks =
     stage === 'extract' ?
       readStart(effects, runFolder).extract
-    : wordingChunks({effects, runFolder}, tree);
+    : wordingChunks(effects, runFolder, tree);
   const answered = new Set(
     answeredBatches<Chunk>(effects, runFolder, stage).flatMap(({rows}) =>
       rows.map((row) => `${row.path}:${row.start}`)

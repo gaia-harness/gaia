@@ -28455,251 +28455,7 @@ var isSearchUnchanged = (tree, search) => {
   return found !== void 0 && hashLines(found) === search.resultHash;
 };
 
-// src/truth/types.ts
-var SURFACES = ["comment", "doc", "message"];
-var CLAIM_KINDS = {
-  behavior: "what a script, hook, config key, skill or command does",
-  count: "a number: how many, a size, a duration, a threshold, a version, a price, a date",
-  "exit-code": "what a command exits with, and when",
-  flag: "an option, argument or variable and its effect",
-  guarantee: "always, never, every, only, refuses, blocks, fails closed",
-  list: "a set written as complete: callers, steps, outcomes, paths",
-  owner: "which file holds or defines a fact",
-  path: "that a file or folder exists, or where it is",
-  routing: "which agent, skill, command or hook runs for what, and when"
-};
-var claimKindSchema = external_exports.literal(
-  Object.keys(CLAIM_KINDS)
-);
-var extractedClaimSchema = external_exports.object({
-  claim: external_exports.string().min(1),
-  kind: claimKindSchema,
-  line: external_exports.number().int().positive(),
-  quote: external_exports.string().min(1),
-  surface: external_exports.literal(SURFACES)
-});
-var extractedChunkSchema = external_exports.object({
-  claims: external_exports.array(extractedClaimSchema),
-  end: external_exports.number().int(),
-  path: external_exports.string(),
-  start: external_exports.number().int()
-});
-var citationSchema = external_exports.object({
-  end: external_exports.number().int().positive(),
-  path: external_exports.string().min(1),
-  start: external_exports.number().int().positive()
-});
-var searchSchema = external_exports.object({
-  /** How many lines it matched. */
-  matches: external_exports.number().int().nonnegative(),
-  paths: external_exports.array(external_exports.string().min(1)).min(1),
-  /** A Perl-style pattern, matched line by line. */
-  pattern: external_exports.string().min(1)
-});
-var evidenced = {
-  citations: external_exports.array(citationSchema).default([]),
-  id: external_exports.string(),
-  line_now: external_exports.number().int().nullish(),
-  searches: external_exports.array(searchSchema).default([])
-};
-var verdictSchema = external_exports.object({
-  ...evidenced,
-  evidence: external_exports.string(),
-  soft: external_exports.boolean().default(false),
-  truth: external_exports.string().nullish(),
-  verdict: external_exports.literal(["false", "gone", "true", "unsure"])
-});
-var rejudgementSchema = external_exports.object({
-  ...evidenced,
-  behavior_bug: external_exports.boolean().default(false),
-  /** The file no longer makes the statement, so there is nothing to cite. */
-  gone: external_exports.boolean().default(false),
-  reason: external_exports.string(),
-  truth: external_exports.string().nullish(),
-  /** Nothing in the repository can settle it, so it has no citation. */
-  unverifiable: external_exports.boolean().default(false),
-  verdict: external_exports.literal(["amend", "drop", "hold"])
-});
-var FIX_ACTIONS = ["correct", "delete", "point", "trim"];
-var confirmationSchema = rejudgementSchema.extend({
-  action: external_exports.literal(FIX_ACTIONS).nullish(),
-  action_reason: external_exports.string().nullish(),
-  /** The names a deleted or cut comment defines, and where else the file uses them. */
-  names_checked: external_exports.string().nullish(),
-  new: external_exports.string().nullish(),
-  old: external_exports.string().nullish(),
-  /** Tests that assert the old text. */
-  pins: external_exports.array(external_exports.string()).default([]),
-  /** Whether a script could have found this, for the report alone: no value here rejects a row. */
-  script_check: external_exports.literal(["no", "yes"]).nullish().catch(null),
-  script_compares: external_exports.string().nullish().catch(null)
-});
-var wordingSchema = external_exports.object({
-  kind: external_exports.literal(["leading-word", "misused-word", "shorter"]),
-  line: external_exports.number().int().positive(),
-  new: external_exports.string(),
-  old: external_exports.string().min(1),
-  path: external_exports.string(),
-  why: external_exports.string().min(1)
-});
-var wordingCheckSchema = external_exports.object({
-  /** Each fact the old wording states, and the words that keep it. */
-  facts: external_exports.array(
-    external_exports.object({
-      claim_id: external_exports.string().nullish(),
-      fact: external_exports.string().min(1),
-      kept_by: external_exports.string()
-    })
-  ),
-  id: external_exports.string(),
-  loss: external_exports.string(),
-  new: external_exports.string().nullish(),
-  reason: external_exports.string().min(1),
-  verdict: external_exports.literal(["amend", "keep", "reject"])
-});
-var told = external_exports.string().trim().min(1);
-var wordingContextSchema = external_exports.object({
-  file_is: told,
-  id: external_exports.string(),
-  kind_means: told,
-  passage_for: told,
-  why_for_claude: told
-});
-
-// src/truth/gates.ts
-var SHORTEST_EVIDENCE = 25;
-var MOST_LINES_PER_EVIDENCE = 3;
-var LEAST_DISTINCT_SHARE = 0.45;
-var MOST_SHORT_SHARE = 0.05;
-var LEAST_QUOTE_MATCH_SHARE = 0.9;
-var SHORTEST_QUOTE = 8;
-var squeeze = (text) => text.replaceAll(/\s+/g, " ").trim();
-var evidenceProblem = (asked, evidence, mostShortShare) => {
-  const linesByText = /* @__PURE__ */ new Map();
-  for (const [index, text] of evidence.entries()) {
-    const key = text.trim();
-    const row = asked[index];
-    const lines2 = linesByText.get(key) ?? /* @__PURE__ */ new Set();
-    lines2.add(`${row?.path ?? ""}:${row?.line ?? 0}`);
-    linesByText.set(key, lines2);
-  }
-  const widest = Math.max(
-    0,
-    ...[...linesByText.values()].map((lines2) => lines2.size)
-  );
-  const short = evidence.filter(
-    (text) => text.trim().length < SHORTEST_EVIDENCE
-  ).length;
-  if (widest > MOST_LINES_PER_EVIDENCE) {
-    return `one evidence text covers claims at ${widest} lines`;
-  }
-  if (linesByText.size < LEAST_DISTINCT_SHARE * evidence.length) {
-    return "too many claims share their evidence";
-  }
-  return short > mostShortShare * evidence.length ? `${short} rows have no usable evidence` : void 0;
-};
-var citedProblem = (tree, row) => {
-  const resolved = resolveEvidence(tree, row);
-  return resolved.isOk ? void 0 : resolved.problem;
-};
-var gateVerdicts = (asked, answer, tree) => {
-  const result = parseInOrder(verdictSchema, asked, answer);
-  if (!result.isOk) return result;
-  const problem = evidenceProblem(
-    asked,
-    result.rows.map((row) => row.evidence),
-    MOST_SHORT_SHARE
-  );
-  if (problem !== void 0) return failure2(problem);
-  return rejectRows(result, (row) => {
-    if (row.verdict === "false" && !row.truth)
-      return "is false without the truth";
-    return row.verdict === "unsure" ? void 0 : citedProblem(tree, row);
-  });
-};
-var parseReasons = (schema, asked, answer) => {
-  const result = parseInOrder(schema, asked, answer);
-  if (!result.isOk) return result;
-  const problem = evidenceProblem(
-    asked,
-    result.rows.map((row) => row.reason),
-    0
-  );
-  return problem === void 0 ? result : failure2(problem);
-};
-var reasonProblem = (row, tree) => {
-  if (row.verdict !== "drop" && !row.truth) {
-    return "is held false without the truth";
-  }
-  return row.verdict === "drop" && (row.unverifiable || row.gone) ? void 0 : citedProblem(tree, row);
-};
-var gateRejudgements = (asked, answer, tree) => rejectRows(
-  parseReasons(rejudgementSchema, asked, answer),
-  (row) => reasonProblem(row, tree)
-);
-var isCommentLine = (line) => (
-  // `*)` opens a shell case branch, which often prints a message.
-  /^\s*(?:#|\/\/|\/?\*(?!\)))/.test(line ?? "")
-);
-var commentActionProblem = (row) => {
-  if (!row.action || !row.action_reason?.trim()) {
-    return "does not say whether the comment is deleted, cut or corrected, and why";
-  }
-  if (row.action === "correct" || row.action === "point") return void 0;
-  if (!row.names_checked?.trim()) {
-    return "removes comment text without looking up the names it defines";
-  }
-  return row.action === "delete" && row.new?.trim() ? "deletes a comment but leaves text" : void 0;
-};
-var fixProblem = (claim2, row, tree) => {
-  if (row.verdict === "drop" || row.behavior_bug) return void 0;
-  if (!row.old || row.new === void 0 || row.new === null) {
-    return "has no exact old and new text";
-  }
-  if (!tree.lines(claim2.path)?.join("\n").includes(row.old)) {
-    return "quotes old text the file does not hold";
-  }
-  if (row.new.includes(EM_DASH)) return "puts an em dash in the new text";
-  if (row.new === row.old) return "changes nothing";
-  if (holdsToolText(claim2.surface, row.old)) return "edits text a tool parses";
-  if (claim2.surface === "comment") return commentActionProblem(row);
-  if (!row.action) return "does not say how it is fixed";
-  return claim2.surface === "message" && row.action !== "correct" ? "removes a printed message, which is corrected instead" : void 0;
-};
-var gateConfirmations = (asked, answer, tree) => {
-  const claims = new Map(asked.map((claim2) => [claim2.id, claim2]));
-  return rejectRows(parseReasons(confirmationSchema, asked, answer), (row) => {
-    const claim2 = claims.get(row.id);
-    return reasonProblem(row, tree) ?? (claim2 && fixProblem(claim2, row, tree));
-  });
-};
-var keyOf = (chunk) => `${chunk.path}:${chunk.start}-${chunk.end}`;
-var gateExtraction = (asked, answer, tree) => {
-  const result = parseRows(extractedChunkSchema, answer);
-  if (!result.isOk) return result;
-  if (result.rows.length !== asked.length || result.rows.some((row, index) => keyOf(row) !== keyOf(asked[index]))) {
-    return failure2("the ranges are not the ones asked for, in order");
-  }
-  let claims = 0;
-  let quoted = 0;
-  for (const chunk of result.rows) {
-    const lines2 = tree.lines(chunk.path) ?? [];
-    for (const { line, quote } of chunk.claims) {
-      if (line < chunk.start || line > chunk.end) {
-        return failure2(`${chunk.path}:${line} is outside its range`);
-      }
-      const near = squeeze(
-        lines2.slice(Math.max(0, line - 3), line + 2).join(" ")
-      );
-      const text = squeeze(quote);
-      claims += 1;
-      if (text.length >= SHORTEST_QUOTE && near.includes(text)) quoted += 1;
-    }
-  }
-  return quoted >= LEAST_QUOTE_MATCH_SHARE * claims ? result : failure2(`${claims - quoted} of ${claims} quotes are not on their line`);
-};
-
-// src/truth/run-record.ts
+// src/truth/fix-store.ts
 import path24 from "node:path";
 
 // src/truth/run-store.ts
@@ -28713,16 +28469,13 @@ var writeJson = (effects, file2, value) => {
   effects.mkdir(path23.dirname(file2));
   effects.writeFile(file2, JSON.stringify(value));
 };
-var readAnswer = (effects, runFolder, batch) => readJson(effects, path23.join(runFolder, "out", `${batch}.json`));
-var unansweredFile = (runFolder, batch) => path23.join(runFolder, "unanswered", `${batch}.json`);
-var readUnanswered = (effects, runFolder, batch) => readJson(effects, unansweredFile(runFolder, batch)) ?? [];
-var writeAnswer = (effects, runFolder, {
-  batch,
-  rows,
-  unanswered
-}) => {
-  writeJson(effects, unansweredFile(runFolder, batch), unanswered);
-  writeJson(effects, path23.join(runFolder, "out", `${batch}.json`), rows);
+var answerFile = (runFolder, batch) => path23.join(runFolder, "out", `${batch}.json`);
+var readStored = (effects, runFolder, batch) => readJson(effects, answerFile(runFolder, batch));
+var readAnswer = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.rows;
+var readUnanswered = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.unanswered ?? [];
+var writeAnswer = (effects, runFolder, { batch, rows, unanswered }) => {
+  const answer = { rows, unanswered };
+  writeJson(effects, answerFile(runFolder, batch), answer);
 };
 var recordEvent = (effects, runFolder, event) => {
   effects.mkdir(runFolder);
@@ -28775,367 +28528,8 @@ var readSpend = (effects, runFolder) => {
   return spend;
 };
 
-// src/truth/run-record.ts
-var judgedTree = (runFolder) => path24.join(runFolder, "tree");
-var confirmTree = (runFolder, { commit, confirmCommit = commit }) => confirmCommit === commit ? judgedTree(runFolder) : path24.join(runFolder, "confirm-tree");
-var readRecord = (effects, runFolder, name) => {
-  const row = readJson(effects, path24.join(runFolder, name));
-  if (row === void 0) throw new Error(`cannot read ${runFolder}/${name}`);
-  return row;
-};
-var readRun = (effects, runFolder) => readRecord(effects, runFolder, "run.json");
-var writeRun = (effects, runFolder, record2) => {
-  writeJson(effects, path24.join(runFolder, "run.json"), record2);
-};
-var readStart = (effects, runFolder) => readRecord(effects, runFolder, "start.json");
-var writeStart = (effects, runFolder, plan) => {
-  writeJson(effects, path24.join(runFolder, "start.json"), plan);
-};
-
-// src/truth/stage-plan.ts
-import path25 from "node:path";
-var STAGES = [
-  "extract",
-  "judge-prose",
-  "second-prose",
-  "wording",
-  "judge-code",
-  "second-code",
-  "rejudge-prose",
-  "confirm-prose",
-  "rejudge-code",
-  "confirm-code",
-  "wording-check",
-  // Calibration only: the findings a person marks, explained to them.
-  "wording-context"
-];
-var keyOf2 = ({ end, id, path: file2, start: start2 }) => id ?? `${file2}:${start2}-${end}`;
-var planFile = (runFolder, stage) => path25.join(runFolder, "plan", `${stage}.json`);
-var readRows = (effects, runFolder, stage) => readJson(effects, planFile(runFolder, stage)) ?? [];
-var readPlan = (effects, runFolder, stage) => readRows(effects, runFolder, stage).map((rows, index) => {
-  const number4 = String(index + 1).padStart(3, "0");
-  return { id: `${stage}-${number4}`, number: number4, rows };
-}).filter(({ rows }) => rows.length > 0);
-var planStage = (effects, runFolder, {
-  rows,
-  split,
-  stage
-}) => {
-  const planned = readRows(effects, runFolder, stage);
-  const held = new Set(planned.flat().map((row) => keyOf2(row)));
-  const added = split(rows.filter((row) => !held.has(keyOf2(row))));
-  writeJson(effects, planFile(runFolder, stage), [...planned, ...added]);
-  return readPlan(effects, runFolder, stage);
-};
-var planSecondLook = (effects, runFolder, { seed, share, text }) => {
-  const stage = `second-${text}`;
-  const planned = readRows(effects, runFolder, stage);
-  const fresh = readRows(effects, runFolder, `judge-${text}`).slice(
-    planned.length
-  );
-  const chosen = new Set(
-    secondLookBatches(fresh, { seed: seed + planned.length, share })
-  );
-  writeJson(effects, planFile(runFolder, stage), [
-    ...planned,
-    ...fresh.map((rows) => chosen.has(rows) ? rows : [])
-  ]);
-  return readPlan(effects, runFolder, stage);
-};
-var answeredBatches = (effects, runFolder, stage) => readPlan(effects, runFolder, stage).filter(
-  ({ id }) => readAnswer(effects, runFolder, id) !== void 0
-);
-var answersById = (effects, runFolder, stages) => new Map(
-  stages.flatMap(
-    (stage) => readPlan(effects, runFolder, stage).flatMap(
-      ({ id }) => (readAnswer(effects, runFolder, id) ?? []).map(
-        (row) => [row.id, row]
-      )
-    )
-  )
-);
-
-// src/truth/settle.ts
-var NO_EVIDENCE = { citations: [], searches: [] };
-var QUOTE_REACH = 2;
-var surfaceOf = (tree, { line, path: path41, surface }) => {
-  if (path41.endsWith(".md")) return "doc";
-  return surface === "comment" || isCommentLine(tree.lines(path41)?.[line - 1]) ? "comment" : "message";
-};
-var quotedLine = (tree, path41, { line, quote }) => {
-  const lines2 = tree.lines(path41) ?? [];
-  const near = Array.from(
-    { length: 2 * QUOTE_REACH + 1 },
-    (_item, index) => line - QUOTE_REACH + index
-  ).toSorted((a, b) => Math.abs(a - line) - Math.abs(b - line));
-  return near.find((at) => lines2[at - 1]?.includes(quote.trim()) === true) ?? line;
-};
-var pad = (value, width = 3) => String(value).padStart(width, "0");
-var extractedClaims = (effects, runFolder, tree) => readPlan(effects, runFolder, "extract").flatMap(
-  ({ id, number: number4, rows }) => (readAnswer(effects, runFolder, id) ?? []).flatMap(
-    ({ claims, path: path41 }, index) => claims.map((claim2) => ({
-      ...claim2,
-      path: path41,
-      stratum: rows[index]?.stratum ?? ""
-    }))
-  ).map((claim2, index) => {
-    const line = quotedLine(tree, claim2.path, claim2);
-    return {
-      ...claim2,
-      id: `T${number4}-${pad(index + 1)}`,
-      line,
-      surface: surfaceOf(tree, { ...claim2, line })
-    };
-  })
-);
-var claimsToJudge = (effects, runFolder, tree) => [
-  ...readRun(effects, runFolder).isJudgingExtracted ? extractedClaims(effects, runFolder, tree) : [],
-  ...readStart(effects, runFolder).recheck
-];
-var readJudgments = (effects, runFolder) => ({
-  confirmations: answersById(effects, runFolder, [
-    "confirm-prose",
-    "confirm-code"
-  ]),
-  first: answersById(effects, runFolder, ["judge-prose", "judge-code"]),
-  rejudgements: answersById(effects, runFolder, [
-    "rejudge-prose",
-    "rejudge-code"
-  ]),
-  second: answersById(effects, runFolder, ["second-prose", "second-code"])
-});
-var doubtful = (claims, { first, second }) => doubtfulClaims(claims, first, second);
-var settledVerdict = (claim2, judgments) => {
-  const confirmation = judgments.confirmations.get(claim2.id);
-  const rejudgement = judgments.rejudgements.get(claim2.id);
-  const dropped = [confirmation, rejudgement].find(
-    (row) => row?.verdict === "drop"
-  );
-  if (confirmation !== void 0 && confirmation.verdict !== "drop") {
-    return { evidence: confirmation, verdict: "false" };
-  }
-  if (dropped?.gone && dropped === rejudgement) {
-    return { evidence: NO_EVIDENCE, verdict: "gone" };
-  }
-  if (dropped !== void 0) {
-    return dropped.unverifiable || dropped.gone ? { evidence: NO_EVIDENCE, verdict: "unsure" } : { evidence: dropped, verdict: "true" };
-  }
-  const said = judgments.first.get(claim2.id) ?? judgments.second.get(claim2.id);
-  if (said === void 0 || doubtful([claim2], judgments).length > 0) {
-    return { evidence: NO_EVIDENCE, verdict: "unsure" };
-  }
-  return { evidence: said, verdict: said.verdict };
-};
-var settleClaims = (claims, judgments) => claims.map((claim2) => {
-  const { confirmations, first, rejudgements, second } = judgments;
-  const { evidence, verdict } = settledVerdict(claim2, judgments);
-  return {
-    claim: claim2,
-    confirmation: verdict === "false" ? confirmations.get(claim2.id) : void 0,
-    evidence: { citations: evidence.citations, searches: evidence.searches },
-    judges: Object.entries({
-      confirm: confirmations,
-      first,
-      rejudge: rejudgements,
-      second
-    }).flatMap(([name, rows]) => rows.has(claim2.id) ? [name] : []),
-    verdict
-  };
-});
-var settleRun = (effects, runFolder, tree) => {
-  const judgments = readJudgments(effects, runFolder);
-  return {
-    claims: settleClaims(claimsToJudge(effects, runFolder, tree), judgments),
-    judgments
-  };
-};
-var foundWordings = (effects, runFolder) => readPlan(effects, runFolder, "wording").flatMap(
-  ({ id, number: number4 }) => (readAnswer(effects, runFolder, id) ?? []).map(
-    (row, index) => ({
-      ...row,
-      id: `W${number4}-${pad(index + 1)}`
-    })
-  )
-);
-var settledWordings = (effects, runFolder) => {
-  const checks = answersById(effects, runFolder, [
-    "wording-check"
-  ]);
-  return foundWordings(effects, runFolder).flatMap((row) => {
-    const check2 = checks.get(row.id);
-    return check2 === void 0 ? [] : [
-      {
-        ...row,
-        check: check2,
-        new: check2.verdict === "amend" ? check2.new ?? row.new : row.new
-      }
-    ];
-  });
-};
-var keptWordings = (effects, runFolder) => settledWordings(effects, runFolder).filter(
-  ({ check: check2 }) => check2.verdict !== "reject"
-);
-
-// src/truth/stage-batches.ts
-var bySize = (size) => (rows) => batchClaims(rows, size);
-var kindOf = (stage) => stage.replace(/^second-/, "judge-");
-var toBatches = (planned, stage, shape) => {
-  const { unitsOf = (rows) => rows.length, ...rest } = shape;
-  return planned.map(({ id, rows }) => ({
-    ...rest,
-    id,
-    input: rows,
-    kind: kindOf(stage),
-    stage,
-    units: unitsOf(rows)
-  }));
-};
-
-// src/truth/sweep-context.ts
-var textOf = ({ stratum }) => isProse(stratum) ? "prose" : "code";
-var isIn = (text) => (row) => textOf(row) === text;
-var thousandWords = (chunks) => chunks.reduce((sum, { words }) => sum + words, 0) / 1e3;
-
-// src/truth/wording.ts
-var MOST_FAULTY_SHARE = 0.5;
-var newTextProblem = (old, next) => {
-  if (next.includes(EM_DASH)) return "puts an em dash in the new text";
-  return next === old ? "changes nothing" : void 0;
-};
-var findOnce = (tree, path41, text) => {
-  const parts = (tree.lines(path41) ?? []).join("\n").split(text);
-  if (parts.length !== 2) return { times: parts.length - 1 };
-  const start2 = (parts[0] ?? "").split("\n").length;
-  return { span: { end: start2 + text.split("\n").length - 1, start: start2 }, times: 1 };
-};
-var wordingProblem = (asked, row, tree) => {
-  const { span, times } = findOnce(tree, row.path, row.old);
-  if (span === void 0) {
-    return `quotes old text the file holds ${times} times`;
-  }
-  const { end, start: start2 } = span;
-  if (!asked.some(
-    (chunk) => chunk.path === row.path && start2 >= chunk.start && end <= chunk.end
-  )) {
-    return "is outside the ranges asked for";
-  }
-  if (!row.path.endsWith(".md")) {
-    return isCommentLine(tree.lines(row.path)?.[start2 - 1]) ? "edits a comment, and only printed text is read for wording" : newTextProblem(row.old, row.new);
-  }
-  return holdsToolText("doc", row.old) ? "edits text a tool parses" : newTextProblem(row.old, row.new);
-};
-var gateWordings = (asked, answer, tree) => {
-  const result = parseRows(wordingSchema, answer);
-  if (!result.isOk) return result;
-  const checked = result.rows.map((row) => ({
-    problem: wordingProblem(asked, row, tree),
-    row
-  }));
-  const rejected = checked.flatMap(
-    ({ problem, row }) => problem === void 0 ? [] : [{ id: `${row.path}:${row.line}`, problem }]
-  );
-  return rejected.length > MOST_FAULTY_SHARE * checked.length ? failure2(
-    `${rejected.length} of ${checked.length} findings cannot be used, the first: ${rejected[0]?.problem ?? ""}`
-  ) : {
-    isOk: true,
-    rejected,
-    rows: checked.flatMap(
-      ({ problem, row }) => problem === void 0 ? [row] : []
-    )
-  };
-};
-var checkProblem = (asked, row) => {
-  if (asked === void 0 || row.verdict === "reject") return void 0;
-  const kept = new Set(
-    row.facts.flatMap(
-      ({ claim_id: claimId, kept_by: keptBy }) => keptBy.trim() === "" ? [] : [claimId]
-    )
-  );
-  const lost = asked.claims.find(({ id }) => !kept.has(id));
-  if (lost !== void 0) return `does not show what keeps claim ${lost.id}`;
-  if (row.facts.some(({ kept_by: keptBy }) => keptBy.trim() === "")) {
-    return "keeps a rewording that loses a fact";
-  }
-  if (row.verdict === "keep") return void 0;
-  return typeof row.new === "string" ? newTextProblem(asked.old, row.new) : "corrects a rewording without the corrected text";
-};
-var gateWordingChecks = (asked, answer) => {
-  const byId = new Map(asked.map((row) => [row.id, row]));
-  return rejectRows(
-    parseInOrder(wordingCheckSchema, asked, answer),
-    (row) => checkProblem(byId.get(row.id), row)
-  );
-};
-var gateWordingContexts = (asked, answer) => parseInOrder(wordingContextSchema, asked, answer);
-
-// src/truth/finding-batches.ts
-var BATCH_CLAIMS = 70;
-var splitChunks = (chunks) => groupChunks(chunks, BATCH_WORDS);
-var extractBatches = ({ effects, runFolder }, tree) => toBatches(
-  planStage(effects, runFolder, {
-    rows: readStart(effects, runFolder).extract,
-    split: splitChunks,
-    stage: "extract"
-  }),
-  "extract",
-  {
-    brief: "extract",
-    gate: (asked, answer) => gateExtraction(asked, answer, tree),
-    model: "haiku",
-    root: tree.root,
-    unitsOf: thousandWords
-  }
-);
-var judgeShape = (tree) => ({
-  brief: "judge",
-  gate: (asked, answer) => gateVerdicts(asked, answer, tree),
-  model: "sonnet",
-  root: tree.root
-});
-var judgeBatches = ({ effects, runFolder }, tree, text) => toBatches(
-  planStage(effects, runFolder, {
-    rows: claimsToJudge(effects, runFolder, tree).filter(isIn(text)),
-    split: bySize(BATCH_CLAIMS),
-    stage: `judge-${text}`
-  }),
-  `judge-${text}`,
-  judgeShape(tree)
-);
-var secondBatches = ({ effects, runFolder }, tree, text) => {
-  const { secondShare, seed } = readRun(effects, runFolder);
-  return toBatches(
-    planSecondLook(effects, runFolder, { seed, share: secondShare, text }),
-    `second-${text}`,
-    judgeShape(tree)
-  );
-};
-var wordingChunks = ({ effects, runFolder }, tree) => [
-  ...readStart(effects, runFolder).wording,
-  // Calibration's known claims are there to be judged, not reworded.
-  ...readRun(effects, runFolder).isJudgingExtracted ? messageLines(extractedClaims(effects, runFolder, tree), tree) : []
-];
-var wordingBatches = (context, tree) => {
-  const { effects, runFolder } = context;
-  return toBatches(
-    planStage(effects, runFolder, {
-      rows: wordingChunks(context, tree),
-      split: splitChunks,
-      stage: "wording"
-    }),
-    "wording",
-    {
-      brief: "wording",
-      gate: (asked, answer) => gateWordings(asked, answer, tree),
-      model: "opus",
-      root: tree.root,
-      unitsOf: thousandWords
-    }
-  );
-};
-
 // src/truth/fix-store.ts
-import path26 from "node:path";
-var fixesFile = (runFolder) => path26.join(runFolder, "fixes.json");
+var fixesFile = (runFolder) => path24.join(runFolder, "fixes.json");
 var readFixes = (effects, runFolder) => readJson(effects, fixesFile(runFolder)) ?? {};
 var recordFixes = (effects, runFolder, added) => {
   const held = readFixes(effects, runFolder);
@@ -29275,6 +28669,457 @@ var changedRanges = (effects, { from, root, to }) => {
   return ranges;
 };
 
+// src/truth/run-record.ts
+import path25 from "node:path";
+var judgedTree = (runFolder) => path25.join(runFolder, "tree");
+var confirmTree = (runFolder, { commit, confirmCommit = commit }) => confirmCommit === commit ? judgedTree(runFolder) : path25.join(runFolder, "confirm-tree");
+var readRecord = (effects, runFolder, name) => {
+  const row = readJson(effects, path25.join(runFolder, name));
+  if (row === void 0) throw new Error(`cannot read ${runFolder}/${name}`);
+  return row;
+};
+var readRun = (effects, runFolder) => readRecord(effects, runFolder, "run.json");
+var writeRun = (effects, runFolder, record2) => {
+  writeJson(effects, path25.join(runFolder, "run.json"), record2);
+};
+var readStart = (effects, runFolder) => readRecord(effects, runFolder, "start.json");
+var writeStart = (effects, runFolder, plan) => {
+  writeJson(effects, path25.join(runFolder, "start.json"), plan);
+};
+
+// src/truth/types.ts
+var SURFACES = ["comment", "doc", "message"];
+var CLAIM_KINDS = {
+  behavior: "what a script, hook, config key, skill or command does",
+  count: "a number: how many, a size, a duration, a threshold, a version, a price, a date",
+  "exit-code": "what a command exits with, and when",
+  flag: "an option, argument or variable and its effect",
+  guarantee: "always, never, every, only, refuses, blocks, fails closed",
+  list: "a set written as complete: callers, steps, outcomes, paths",
+  owner: "which file holds or defines a fact",
+  path: "that a file or folder exists, or where it is",
+  routing: "which agent, skill, command or hook runs for what, and when"
+};
+var claimKindSchema = external_exports.literal(
+  Object.keys(CLAIM_KINDS)
+);
+var extractedClaimSchema = external_exports.object({
+  claim: external_exports.string().min(1),
+  kind: claimKindSchema,
+  line: external_exports.number().int().positive(),
+  quote: external_exports.string().min(1),
+  surface: external_exports.literal(SURFACES)
+});
+var extractedChunkSchema = external_exports.object({
+  claims: external_exports.array(extractedClaimSchema),
+  end: external_exports.number().int(),
+  path: external_exports.string(),
+  start: external_exports.number().int()
+});
+var citationSchema = external_exports.object({
+  end: external_exports.number().int().positive(),
+  path: external_exports.string().min(1),
+  start: external_exports.number().int().positive()
+});
+var searchSchema = external_exports.object({
+  /** How many lines it matched. */
+  matches: external_exports.number().int().nonnegative(),
+  paths: external_exports.array(external_exports.string().min(1)).min(1),
+  /** A Perl-style pattern, matched line by line. */
+  pattern: external_exports.string().min(1)
+});
+var evidenced = {
+  citations: external_exports.array(citationSchema).default([]),
+  id: external_exports.string(),
+  line_now: external_exports.number().int().nullish(),
+  searches: external_exports.array(searchSchema).default([])
+};
+var verdictSchema = external_exports.object({
+  ...evidenced,
+  evidence: external_exports.string(),
+  soft: external_exports.boolean().default(false),
+  truth: external_exports.string().nullish(),
+  verdict: external_exports.literal(["false", "gone", "true", "unsure"])
+});
+var rejudgementSchema = external_exports.object({
+  ...evidenced,
+  behavior_bug: external_exports.boolean().default(false),
+  /** The file no longer makes the statement, so there is nothing to cite. */
+  gone: external_exports.boolean().default(false),
+  reason: external_exports.string(),
+  truth: external_exports.string().nullish(),
+  /** Nothing in the repository can settle it, so it has no citation. */
+  unverifiable: external_exports.boolean().default(false),
+  verdict: external_exports.literal(["amend", "drop", "hold"])
+});
+var FIX_ACTIONS = ["correct", "delete", "point", "trim"];
+var confirmationSchema = rejudgementSchema.extend({
+  action: external_exports.literal(FIX_ACTIONS).nullish(),
+  action_reason: external_exports.string().nullish(),
+  /** The names a deleted or cut comment defines, and where else the file uses them. */
+  names_checked: external_exports.string().nullish(),
+  new: external_exports.string().nullish(),
+  old: external_exports.string().nullish(),
+  /** Tests that assert the old text. */
+  pins: external_exports.array(external_exports.string()).default([]),
+  /** Whether a script could have found this, for the report alone: no value here rejects a row. */
+  script_check: external_exports.literal(["no", "yes"]).nullish().catch(null),
+  script_compares: external_exports.string().nullish().catch(null)
+});
+var wordingSchema = external_exports.object({
+  kind: external_exports.literal(["leading-word", "misused-word", "shorter"]),
+  line: external_exports.number().int().positive(),
+  new: external_exports.string(),
+  old: external_exports.string().min(1),
+  path: external_exports.string(),
+  why: external_exports.string().min(1)
+});
+var wordingCheckSchema = external_exports.object({
+  /** Each fact the old wording states, and the words that keep it. */
+  facts: external_exports.array(
+    external_exports.object({
+      claim_id: external_exports.string().nullish(),
+      fact: external_exports.string().min(1),
+      kept_by: external_exports.string()
+    })
+  ),
+  id: external_exports.string(),
+  loss: external_exports.string(),
+  new: external_exports.string().nullish(),
+  reason: external_exports.string().min(1),
+  verdict: external_exports.literal(["amend", "keep", "reject"])
+});
+var told = external_exports.string().trim().min(1);
+var wordingContextSchema = external_exports.object({
+  file_is: told,
+  id: external_exports.string(),
+  kind_means: told,
+  passage_for: told,
+  why_for_claude: told
+});
+
+// src/truth/gates.ts
+var SHORTEST_EVIDENCE = 25;
+var MOST_LINES_PER_EVIDENCE = 3;
+var LEAST_DISTINCT_SHARE = 0.45;
+var MOST_SHORT_SHARE = 0.05;
+var LEAST_QUOTE_MATCH_SHARE = 0.9;
+var QUOTE_REACH = 2;
+var SHORTEST_QUOTE = 8;
+var squeeze = (text) => text.replaceAll(/\s+/g, " ").trim();
+var evidenceProblem = (asked, evidence, mostShortShare) => {
+  const linesByText = /* @__PURE__ */ new Map();
+  for (const [index, text] of evidence.entries()) {
+    const key = text.trim();
+    const row = asked[index];
+    const lines2 = linesByText.get(key) ?? /* @__PURE__ */ new Set();
+    lines2.add(`${row?.path ?? ""}:${row?.line ?? 0}`);
+    linesByText.set(key, lines2);
+  }
+  const widest = Math.max(
+    0,
+    ...[...linesByText.values()].map((lines2) => lines2.size)
+  );
+  const short = evidence.filter(
+    (text) => text.trim().length < SHORTEST_EVIDENCE
+  ).length;
+  if (widest > MOST_LINES_PER_EVIDENCE) {
+    return `one evidence text covers claims at ${widest} lines`;
+  }
+  if (linesByText.size < LEAST_DISTINCT_SHARE * evidence.length) {
+    return "too many claims share their evidence";
+  }
+  return short > mostShortShare * evidence.length ? `${short} rows have no usable evidence` : void 0;
+};
+var citedProblem = (tree, row) => {
+  const resolved = resolveEvidence(tree, row);
+  return resolved.isOk ? void 0 : resolved.problem;
+};
+var gateVerdicts = (asked, answer, tree) => {
+  const result = parseInOrder(verdictSchema, asked, answer);
+  if (!result.isOk) return result;
+  const problem = evidenceProblem(
+    asked,
+    result.rows.map((row) => row.evidence),
+    MOST_SHORT_SHARE
+  );
+  if (problem !== void 0) return failure2(problem);
+  return rejectRows(result, (row) => {
+    if (row.verdict === "false" && !row.truth)
+      return "is false without the truth";
+    return row.verdict === "unsure" ? void 0 : citedProblem(tree, row);
+  });
+};
+var parseReasons = (schema, asked, answer) => {
+  const result = parseInOrder(schema, asked, answer);
+  if (!result.isOk) return result;
+  const problem = evidenceProblem(
+    asked,
+    result.rows.map((row) => row.reason),
+    0
+  );
+  return problem === void 0 ? result : failure2(problem);
+};
+var reasonProblem = (row, tree) => {
+  if (row.verdict !== "drop" && !row.truth) {
+    return "is held false without the truth";
+  }
+  return row.verdict === "drop" && (row.unverifiable || row.gone) ? void 0 : citedProblem(tree, row);
+};
+var gateRejudgements = (asked, answer, tree) => rejectRows(
+  parseReasons(rejudgementSchema, asked, answer),
+  (row) => reasonProblem(row, tree)
+);
+var isCommentLine = (line) => (
+  // `*)` opens a shell case branch, which often prints a message.
+  /^\s*(?:#|\/\/|\/?\*(?!\)))/.test(line ?? "")
+);
+var commentActionProblem = (row) => {
+  if (!row.action || !row.action_reason?.trim()) {
+    return "does not say whether the comment is deleted, cut or corrected, and why";
+  }
+  if (row.action === "correct" || row.action === "point") return void 0;
+  if (!row.names_checked?.trim()) {
+    return "removes comment text without looking up the names it defines";
+  }
+  return row.action === "delete" && row.new?.trim() ? "deletes a comment but leaves text" : void 0;
+};
+var fixProblem = (claim2, row, tree) => {
+  if (row.verdict === "drop" || row.behavior_bug) return void 0;
+  if (!row.old || row.new === void 0 || row.new === null) {
+    return "has no exact old and new text";
+  }
+  if (!tree.lines(claim2.path)?.join("\n").includes(row.old)) {
+    return "quotes old text the file does not hold";
+  }
+  if (row.new.includes(EM_DASH)) return "puts an em dash in the new text";
+  if (row.new === row.old) return "changes nothing";
+  if (holdsToolText(claim2.surface, row.old)) return "edits text a tool parses";
+  if (claim2.surface === "comment") return commentActionProblem(row);
+  if (!row.action) return "does not say how it is fixed";
+  return claim2.surface === "message" && row.action !== "correct" ? "removes a printed message, which is corrected instead" : void 0;
+};
+var gateConfirmations = (asked, answer, tree) => {
+  const claims = new Map(asked.map((claim2) => [claim2.id, claim2]));
+  return rejectRows(parseReasons(confirmationSchema, asked, answer), (row) => {
+    const claim2 = claims.get(row.id);
+    return reasonProblem(row, tree) ?? (claim2 && fixProblem(claim2, row, tree));
+  });
+};
+var keyOf = (chunk) => `${chunk.path}:${chunk.start}-${chunk.end}`;
+var gateExtraction = (asked, answer, tree) => {
+  const result = parseRows(extractedChunkSchema, answer);
+  if (!result.isOk) return result;
+  if (result.rows.length !== asked.length || result.rows.some((row, index) => keyOf(row) !== keyOf(asked[index]))) {
+    return failure2("the ranges are not the ones asked for, in order");
+  }
+  let claims = 0;
+  let quoted = 0;
+  for (const chunk of result.rows) {
+    const lines2 = tree.lines(chunk.path) ?? [];
+    for (const { line, quote } of chunk.claims) {
+      if (line < chunk.start || line > chunk.end) {
+        return failure2(`${chunk.path}:${line} is outside its range`);
+      }
+      const near = squeeze(
+        lines2.slice(Math.max(0, line - 1 - QUOTE_REACH), line + QUOTE_REACH).join(" ")
+      );
+      const text = squeeze(quote);
+      claims += 1;
+      if (text.length >= SHORTEST_QUOTE && near.includes(text)) quoted += 1;
+    }
+  }
+  return quoted >= LEAST_QUOTE_MATCH_SHARE * claims ? result : failure2(`${claims - quoted} of ${claims} quotes are not on their line`);
+};
+
+// src/truth/stage-plan.ts
+import path26 from "node:path";
+var STAGES = [
+  "extract",
+  "judge-prose",
+  "second-prose",
+  "wording",
+  "judge-code",
+  "second-code",
+  "rejudge-prose",
+  "confirm-prose",
+  "rejudge-code",
+  "confirm-code",
+  "wording-check",
+  // Calibration only: the findings a person marks, explained to them.
+  "wording-context"
+];
+var keyOf2 = ({ end, id, path: file2, start: start2 }) => id ?? `${file2}:${start2}-${end}`;
+var planFile = (runFolder, stage) => path26.join(runFolder, "plan", `${stage}.json`);
+var readRows = (effects, runFolder, stage) => readJson(effects, planFile(runFolder, stage)) ?? [];
+var readPlan = (effects, runFolder, stage) => readRows(effects, runFolder, stage).map((rows, index) => {
+  const number4 = String(index + 1).padStart(3, "0");
+  return { id: `${stage}-${number4}`, number: number4, rows };
+}).filter(({ rows }) => rows.length > 0);
+var planStage = (effects, runFolder, {
+  rows,
+  split,
+  stage
+}) => {
+  const planned = readRows(effects, runFolder, stage);
+  const held = new Set(planned.flat().map((row) => keyOf2(row)));
+  const added = split(rows.filter((row) => !held.has(keyOf2(row))));
+  writeJson(effects, planFile(runFolder, stage), [...planned, ...added]);
+  return readPlan(effects, runFolder, stage);
+};
+var planSecondLook = (effects, runFolder, { seed, share, text }) => {
+  const stage = `second-${text}`;
+  const planned = readRows(effects, runFolder, stage);
+  const fresh = readRows(effects, runFolder, `judge-${text}`).slice(
+    planned.length
+  );
+  const chosen = new Set(
+    secondLookBatches(fresh, { seed: seed + planned.length, share })
+  );
+  writeJson(effects, planFile(runFolder, stage), [
+    ...planned,
+    ...fresh.map((rows) => chosen.has(rows) ? rows : [])
+  ]);
+  return readPlan(effects, runFolder, stage);
+};
+var answeredBatches = (effects, runFolder, stage) => readPlan(effects, runFolder, stage).filter(
+  ({ id }) => readAnswer(effects, runFolder, id) !== void 0
+);
+var answersById = (effects, runFolder, stages) => new Map(
+  stages.flatMap(
+    (stage) => readPlan(effects, runFolder, stage).flatMap(
+      ({ id }) => (readAnswer(effects, runFolder, id) ?? []).map(
+        (row) => [row.id, row]
+      )
+    )
+  )
+);
+
+// src/truth/settle.ts
+var NO_EVIDENCE = { citations: [], searches: [] };
+var surfaceOf = (tree, { line, path: path41, surface }) => {
+  if (path41.endsWith(".md")) return "doc";
+  return surface === "comment" || isCommentLine(tree.lines(path41)?.[line - 1]) ? "comment" : "message";
+};
+var quotedLine = (tree, path41, { line, quote }) => {
+  const lines2 = tree.lines(path41) ?? [];
+  const near = Array.from(
+    { length: 2 * QUOTE_REACH + 1 },
+    (_item, index) => line - QUOTE_REACH + index
+  ).toSorted((a, b) => Math.abs(a - line) - Math.abs(b - line));
+  return near.find((at) => lines2[at - 1]?.includes(quote.trim()) === true) ?? line;
+};
+var pad = (value, width = 3) => String(value).padStart(width, "0");
+var extractedClaims = (effects, runFolder, tree) => readPlan(effects, runFolder, "extract").flatMap(
+  ({ id, number: number4, rows }) => (readAnswer(effects, runFolder, id) ?? []).flatMap(
+    ({ claims, path: path41 }, index) => claims.map((claim2) => ({
+      ...claim2,
+      path: path41,
+      stratum: rows[index]?.stratum ?? ""
+    }))
+  ).map((claim2, index) => {
+    const line = quotedLine(tree, claim2.path, claim2);
+    return {
+      ...claim2,
+      id: `T${number4}-${pad(index + 1)}`,
+      line,
+      surface: surfaceOf(tree, { ...claim2, line })
+    };
+  })
+);
+var claimsToJudge = (effects, runFolder, tree) => [
+  ...readRun(effects, runFolder).isJudgingExtracted ? extractedClaims(effects, runFolder, tree) : [],
+  ...readStart(effects, runFolder).recheck
+];
+var wordingChunks = (effects, runFolder, tree) => [
+  ...readStart(effects, runFolder).wording,
+  // Calibration's known claims are there to be judged, not reworded.
+  ...readRun(effects, runFolder).isJudgingExtracted ? messageLines(extractedClaims(effects, runFolder, tree), tree) : []
+];
+var readJudgments = (effects, runFolder) => ({
+  confirmations: answersById(effects, runFolder, [
+    "confirm-prose",
+    "confirm-code"
+  ]),
+  first: answersById(effects, runFolder, ["judge-prose", "judge-code"]),
+  rejudgements: answersById(effects, runFolder, [
+    "rejudge-prose",
+    "rejudge-code"
+  ]),
+  second: answersById(effects, runFolder, ["second-prose", "second-code"])
+});
+var doubtful = (claims, { first, second }) => doubtfulClaims(claims, first, second);
+var settledVerdict = (claim2, judgments) => {
+  const confirmation = judgments.confirmations.get(claim2.id);
+  const rejudgement = judgments.rejudgements.get(claim2.id);
+  const dropped = [confirmation, rejudgement].find(
+    (row) => row?.verdict === "drop"
+  );
+  if (confirmation !== void 0 && confirmation.verdict !== "drop") {
+    return { evidence: confirmation, verdict: "false" };
+  }
+  if (dropped?.gone && dropped === rejudgement) {
+    return { evidence: NO_EVIDENCE, verdict: "gone" };
+  }
+  if (dropped !== void 0) {
+    return dropped.unverifiable || dropped.gone ? { evidence: NO_EVIDENCE, verdict: "unsure" } : { evidence: dropped, verdict: "true" };
+  }
+  const said = judgments.first.get(claim2.id) ?? judgments.second.get(claim2.id);
+  if (said === void 0 || doubtful([claim2], judgments).length > 0) {
+    return { evidence: NO_EVIDENCE, verdict: "unsure" };
+  }
+  return { evidence: said, verdict: said.verdict };
+};
+var settleClaims = (claims, judgments) => claims.map((claim2) => {
+  const { confirmations, first, rejudgements, second } = judgments;
+  const { evidence, verdict } = settledVerdict(claim2, judgments);
+  return {
+    claim: claim2,
+    confirmation: verdict === "false" ? confirmations.get(claim2.id) : void 0,
+    evidence: { citations: evidence.citations, searches: evidence.searches },
+    judges: Object.entries({
+      confirm: confirmations,
+      first,
+      rejudge: rejudgements,
+      second
+    }).flatMap(([name, rows]) => rows.has(claim2.id) ? [name] : []),
+    verdict
+  };
+});
+var settleRun = (effects, runFolder, tree) => {
+  const judgments = readJudgments(effects, runFolder);
+  return {
+    claims: settleClaims(claimsToJudge(effects, runFolder, tree), judgments),
+    judgments
+  };
+};
+var foundWordings = (effects, runFolder) => readPlan(effects, runFolder, "wording").flatMap(
+  ({ id, number: number4 }) => (readAnswer(effects, runFolder, id) ?? []).map(
+    (row, index) => ({
+      ...row,
+      id: `W${number4}-${pad(index + 1)}`
+    })
+  )
+);
+var settledWordings = (effects, runFolder) => {
+  const checks = answersById(effects, runFolder, [
+    "wording-check"
+  ]);
+  return foundWordings(effects, runFolder).flatMap((row) => {
+    const check2 = checks.get(row.id);
+    return check2 === void 0 ? [] : [
+      {
+        ...row,
+        check: check2,
+        new: check2.verdict === "amend" ? check2.new ?? row.new : row.new
+      }
+    ];
+  });
+};
+var keptWordings = (effects, runFolder) => settledWordings(effects, runFolder).filter(
+  ({ check: check2 }) => check2.verdict !== "reject"
+);
+
 // src/truth/tree.ts
 import path27 from "node:path";
 var SEARCH_TIMEOUT_SECONDS = 30;
@@ -29366,7 +29211,7 @@ var costByClaim = (effects, runFolder) => {
   return costs;
 };
 var unreadFiles = ({ effects, runFolder }, tree, stage) => {
-  const chunks = stage === "extract" ? readStart(effects, runFolder).extract : wordingChunks({ effects, runFolder }, tree);
+  const chunks = stage === "extract" ? readStart(effects, runFolder).extract : wordingChunks(effects, runFolder, tree);
   const answered = new Set(
     answeredBatches(effects, runFolder, stage).flatMap(
       ({ rows }) => rows.map((row) => `${row.path}:${row.start}`)
@@ -29848,6 +29693,83 @@ var removeCaseTrees = (context) => {
     removeWorktree(effects, { folder: judgedTree(runFolder), mainRoot });
   }
 };
+
+// src/truth/wording.ts
+var MOST_FAULTY_SHARE = 0.5;
+var newTextProblem = (old, next) => {
+  if (next.includes(EM_DASH)) return "puts an em dash in the new text";
+  return next === old ? "changes nothing" : void 0;
+};
+var findOnce = (tree, path41, text) => {
+  const parts = (tree.lines(path41) ?? []).join("\n").split(text);
+  if (parts.length !== 2) return { times: parts.length - 1 };
+  const start2 = (parts[0] ?? "").split("\n").length;
+  return { span: { end: start2 + text.split("\n").length - 1, start: start2 }, times: 1 };
+};
+var wordingProblem = (asked, row, tree) => {
+  const { span, times } = findOnce(tree, row.path, row.old);
+  if (span === void 0) {
+    return `quotes old text the file holds ${times} times`;
+  }
+  const { end, start: start2 } = span;
+  if (!asked.some(
+    (chunk) => chunk.path === row.path && start2 >= chunk.start && end <= chunk.end
+  )) {
+    return "is outside the ranges asked for";
+  }
+  const surface = surfaceOf(tree, {
+    line: start2,
+    path: row.path,
+    surface: "message"
+  });
+  if (surface === "comment") {
+    return "edits a comment, and only printed text is read for wording";
+  }
+  return holdsToolText(surface, row.old) ? "edits text a tool parses" : newTextProblem(row.old, row.new);
+};
+var gateWordings = (asked, answer, tree) => {
+  const result = parseRows(wordingSchema, answer);
+  if (!result.isOk) return result;
+  const checked = result.rows.map((row) => ({
+    problem: wordingProblem(asked, row, tree),
+    row
+  }));
+  const rejected = checked.flatMap(
+    ({ problem, row }) => problem === void 0 ? [] : [{ id: `${row.path}:${row.line}`, problem }]
+  );
+  return rejected.length > MOST_FAULTY_SHARE * checked.length ? failure2(
+    `${rejected.length} of ${checked.length} findings cannot be used, the first: ${rejected[0]?.problem ?? ""}`
+  ) : {
+    isOk: true,
+    rejected,
+    rows: checked.flatMap(
+      ({ problem, row }) => problem === void 0 ? [row] : []
+    )
+  };
+};
+var checkProblem = (asked, row) => {
+  if (asked === void 0 || row.verdict === "reject") return void 0;
+  const kept = new Set(
+    row.facts.flatMap(
+      ({ claim_id: claimId, kept_by: keptBy }) => keptBy.trim() === "" ? [] : [claimId]
+    )
+  );
+  const lost = asked.claims.find(({ id }) => !kept.has(id));
+  if (lost !== void 0) return `does not show what keeps claim ${lost.id}`;
+  if (row.facts.some(({ kept_by: keptBy }) => keptBy.trim() === "")) {
+    return "keeps a rewording that loses a fact";
+  }
+  if (row.verdict === "keep") return void 0;
+  return typeof row.new === "string" ? newTextProblem(asked.old, row.new) : "corrects a rewording without the corrected text";
+};
+var gateWordingChecks = (asked, answer) => {
+  const byId = new Map(asked.map((row) => [row.id, row]));
+  return rejectRows(
+    parseInOrder(wordingCheckSchema, asked, answer),
+    (row) => checkProblem(byId.get(row.id), row)
+  );
+};
+var gateWordingContexts = (asked, answer) => parseInOrder(wordingContextSchema, asked, answer);
 
 // src/truth/calibration-grade.ts
 var LEAST_FOUND_BY_ONE = 0.65;
@@ -30638,6 +30560,21 @@ var runBatches = async (context, batches) => {
   return { missing: progress.missing, stop: progress.stop };
 };
 
+// src/truth/stage-batches.ts
+var bySize = (size) => (rows) => batchClaims(rows, size);
+var kindOf = (stage) => stage.replace(/^second-/, "judge-");
+var toBatches = (planned, stage, shape) => {
+  const { unitsOf = (rows) => rows.length, ...rest } = shape;
+  return planned.map(({ id, rows }) => ({
+    ...rest,
+    id,
+    input: rows,
+    kind: kindOf(stage),
+    stage,
+    units: unitsOf(rows)
+  }));
+};
+
 // src/truth/calibration-marks.ts
 var FINDINGS_TO_MARK = 20;
 var LEAST_KEPT = 0.8;
@@ -30757,6 +30694,11 @@ var markCheck = (context) => {
     name
   };
 };
+
+// src/truth/sweep-context.ts
+var textOf = ({ stratum }) => isProse(stratum) ? "prose" : "code";
+var isIn = (text) => (row) => textOf(row) === text;
+var thousandWords = (chunks) => chunks.reduce((sum, { words }) => sum + words, 0) / 1e3;
 
 // src/truth/projection.ts
 var JUDGE_RATE = 0.012;
@@ -30912,6 +30854,66 @@ var projectFullRun = (context, known) => {
     stage("wording", "thousand words", wordingWords),
     stage("wording-check", "rewording", wordingWords * rewordings)
   ];
+};
+
+// src/truth/finding-batches.ts
+var BATCH_CLAIMS = 70;
+var splitChunks = (chunks) => groupChunks(chunks, BATCH_WORDS);
+var extractBatches = ({ effects, runFolder }, tree) => toBatches(
+  planStage(effects, runFolder, {
+    rows: readStart(effects, runFolder).extract,
+    split: splitChunks,
+    stage: "extract"
+  }),
+  "extract",
+  {
+    brief: "extract",
+    gate: (asked, answer) => gateExtraction(asked, answer, tree),
+    model: "haiku",
+    root: tree.root,
+    unitsOf: thousandWords
+  }
+);
+var judgeShape = (tree) => ({
+  brief: "judge",
+  gate: (asked, answer) => gateVerdicts(asked, answer, tree),
+  model: "sonnet",
+  root: tree.root
+});
+var judgeBatches = ({ effects, runFolder }, tree, text) => toBatches(
+  planStage(effects, runFolder, {
+    rows: claimsToJudge(effects, runFolder, tree).filter(isIn(text)),
+    split: bySize(BATCH_CLAIMS),
+    stage: `judge-${text}`
+  }),
+  `judge-${text}`,
+  judgeShape(tree)
+);
+var secondBatches = ({ effects, runFolder }, tree, text) => {
+  const { secondShare, seed } = readRun(effects, runFolder);
+  return toBatches(
+    planSecondLook(effects, runFolder, { seed, share: secondShare, text }),
+    `second-${text}`,
+    judgeShape(tree)
+  );
+};
+var wordingBatches = (context, tree) => {
+  const { effects, runFolder } = context;
+  return toBatches(
+    planStage(effects, runFolder, {
+      rows: wordingChunks(effects, runFolder, tree),
+      split: splitChunks,
+      stage: "wording"
+    }),
+    "wording",
+    {
+      brief: "wording",
+      gate: (asked, answer) => gateWordings(asked, answer, tree),
+      model: "opus",
+      root: tree.root,
+      unitsOf: thousandWords
+    }
+  );
 };
 
 // src/truth/settling-batches.ts

@@ -41,6 +41,10 @@ const LEAST_DISTINCT_SHARE = 0.45;
 const MOST_SHORT_SHARE = 0.05;
 
 const LEAST_QUOTE_MATCH_SHARE = 0.9;
+
+/** How many lines from its own a quote may be found. */
+export const QUOTE_REACH = 2;
+
 const SHORTEST_QUOTE = 8;
 
 const squeeze = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
@@ -250,7 +254,9 @@ export const gateExtraction = (
       }
 
       const near = squeeze(
-        lines.slice(Math.max(0, line - 3), line + 2).join(' ')
+        lines
+          .slice(Math.max(0, line - 1 - QUOTE_REACH), line + QUOTE_REACH)
+          .join(' ')
       );
       const text = squeeze(quote);
 

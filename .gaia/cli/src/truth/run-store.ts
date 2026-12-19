@@ -49,40 +49,44 @@ export const writeJson = (
   effects.writeFile(file, JSON.stringify(value));
 };
 
+/** A batch's accepted rows, and the ids of those still to be asked again. */
+type Answer = {rows: readonly unknown[]; unanswered: readonly unknown[]};
+
+const answerFile = (runFolder: string, batch: string): string =>
+  path.join(runFolder, 'out', `${batch}.json`);
+
+const readStored = (
+  effects: Effects,
+  runFolder: string,
+  batch: string
+): Answer | undefined =>
+  readJson(effects, answerFile(runFolder, batch)) as Answer | undefined;
+
 /** An accepted batch's rows, or nothing while it is missing. */
 export const readAnswer = <Row>(
   effects: Effects,
   runFolder: string,
   batch: string
 ): Row[] | undefined =>
-  readJson(effects, path.join(runFolder, 'out', `${batch}.json`)) as
-    Row[] | undefined;
-
-const unansweredFile = (runFolder: string, batch: string): string =>
-  path.join(runFolder, 'unanswered', `${batch}.json`);
+  readStored(effects, runFolder, batch)?.rows as Row[] | undefined;
 
 /** The ids of an accepted batch's rows that are still to be asked again. */
 export const readUnanswered = (
   effects: Effects,
   runFolder: string,
   batch: string
-): unknown[] =>
-  (readJson(effects, unansweredFile(runFolder, batch)) as
-    undefined | unknown[]) ?? [];
+): readonly unknown[] =>
+  readStored(effects, runFolder, batch)?.unanswered ?? [];
 
 /** Keeps a batch's accepted rows, and which rows a stopped run still owes. */
 export const writeAnswer = (
   effects: Effects,
   runFolder: string,
-  {
-    batch,
-    rows,
-    unanswered,
-  }: {batch: string; rows: readonly unknown[]; unanswered: readonly unknown[]}
+  {batch, rows, unanswered}: Answer & {batch: string}
 ): void => {
-  // First, so a cut-off write never passes a partial answer off as whole.
-  writeJson(effects, unansweredFile(runFolder, batch), unanswered);
-  writeJson(effects, path.join(runFolder, 'out', `${batch}.json`), rows);
+  const answer: Answer = {rows, unanswered};
+
+  writeJson(effects, answerFile(runFolder, batch), answer);
 };
 
 export const recordEvent = (

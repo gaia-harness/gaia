@@ -2,7 +2,7 @@ import {expect, test, vi} from 'vitest';
 import path from 'node:path';
 import {fakeEffects, ok} from '../audit/__tests__/fake-effects.js';
 import type {DetachedSpec} from '../audit/effects.js';
-import {readSpend} from './run-store.js';
+import {readAnswer, readSpend} from './run-store.js';
 import {runBatches} from './runner.js';
 import type {Batch, RunContext} from './runner.js';
 
@@ -118,7 +118,7 @@ test('three calls run at a time and each answer is kept', async () => {
 
   expect(result).toStrictEqual({missing: [], stop: undefined});
   expect(live.most).toBe(3);
-  expect(effects.files.get(`${RUN}/out/j-6.json`)).toBe('[{"id":"a"}]');
+  expect(readAnswer(effects, RUN, 'j-6')).toStrictEqual([{id: 'a'}]);
 });
 
 test('a rejected answer is asked for once more, then reported missing', async () => {
@@ -133,7 +133,7 @@ test('a rejected answer is asked for once more, then reported missing', async ()
   expect(attempts.get('j-0')).toBe(2);
   expect(attempts.get('j-1')).toBe(2);
   expect(result.missing).toStrictEqual(['j-1']);
-  expect(effects.files.has(`${RUN}/out/j-1.json`)).toBe(false);
+  expect(readAnswer(effects, RUN, 'j-1')).toBeUndefined();
 });
 
 test('only the rows a gate rejected are asked for again', async () => {
@@ -143,9 +143,7 @@ test('only the rows a gate rejected are asked for again', async () => {
   const result = await runBatches(context, [twoRows()]);
 
   expect(effects.files.get(`${RUN}/calls/j-0/2/in.json`)).toBe('[{"id":"b"}]');
-  expect(effects.files.get(`${RUN}/out/j-0.json`)).toBe(
-    '[{"id":"a"},{"id":"b"}]'
-  );
+  expect(readAnswer(effects, RUN, 'j-0')).toStrictEqual([{id: 'a'}, {id: 'b'}]);
   expect(result.missing).toStrictEqual([]);
 });
 
@@ -352,7 +350,7 @@ test('the answer of a call that ended in an error is never used', async () => {
   const result = await runBatches(context, [batch('j-0')]);
 
   expect(result.missing).toStrictEqual(['j-0']);
-  expect(effects.files.has(`${RUN}/out/j-0.json`)).toBe(false);
+  expect(readAnswer(effects, RUN, 'j-0')).toBeUndefined();
 });
 
 test('a call is held to what it reserved', async () => {
@@ -373,15 +371,13 @@ test('a stop between two attempts keeps what was accepted, and a resume asks for
   const stopped = await runBatches({...context, limitUsd: 5}, [twoRows()]);
 
   expect(stopped.stop?.reason).toBe('budget');
-  expect(effects.files.get(`${RUN}/out/j-0.json`)).toBe('[{"id":"a"}]');
+  expect(readAnswer(effects, RUN, 'j-0')).toStrictEqual([{id: 'a'}]);
 
   const resumed = await runBatches(context, [twoRows()]);
 
   expect(resumed).toStrictEqual({missing: [], stop: undefined});
   expect(effects.files.get(`${RUN}/calls/j-0/2/in.json`)).toBe('[{"id":"b"}]');
-  expect(effects.files.get(`${RUN}/out/j-0.json`)).toBe(
-    '[{"id":"a"},{"id":"b"}]'
-  );
+  expect(readAnswer(effects, RUN, 'j-0')).toStrictEqual([{id: 'a'}, {id: 'b'}]);
 
   await runBatches(context, [twoRows()]);
 
@@ -396,7 +392,7 @@ test('an answer left by a call that was cut off is never read', async () => {
   await runBatches(context, [batch('j-0')]);
 
   expect(effects.files.get(`${RUN}/calls/j-0/1/out.json`)).toContain('old');
-  expect(effects.files.get(`${RUN}/out/j-0.json`)).toBe('[{"id":"new"}]');
+  expect(readAnswer(effects, RUN, 'j-0')).toStrictEqual([{id: 'new'}]);
 });
 
 test('a killed call does not raise what the next one reserves', async () => {
