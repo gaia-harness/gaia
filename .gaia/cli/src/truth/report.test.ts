@@ -1,4 +1,4 @@
-/** When the report gives a verdict on the bar, over a run's stored answers. */
+/** What the report says of a run's stored answers: the verdict on the bar, and the claims held false. */
 import {expect, test} from 'vitest';
 import {fakeEffects} from '../audit/__tests__/fake-effects.js';
 import {buildReport} from './report.js';
@@ -8,7 +8,12 @@ const RUN = '/ledger/runs/r1';
 const CITED = {citations: [], searches: []};
 const IDS = Array.from({length: 12}, (_item, index) => `T001-${index}`);
 
-type Stage = {missing?: string[]; unanswered?: string[]};
+type Stage = {
+  /** Answers unlike the stage's usual one, by claim. */
+  answers?: Record<string, object>;
+  missing?: string[];
+  unanswered?: string[];
+};
 
 /** A finished run whose 12 claims both judges and the confirm step called false. */
 const reportOf = (
@@ -51,14 +56,14 @@ const reportOf = (
   });
 
   for (const [stage, verdict] of Object.entries(verdicts)) {
-    const {missing = [], unanswered = []} = stages[stage] ?? {};
+    const {answers = {}, missing = [], unanswered = []} = stages[stage] ?? {};
 
     writeJson(effects, `${RUN}/plan/${stage}.json`, [claims]);
     writeAnswer(effects, RUN, {
       batch: `${stage}-001`,
       missing,
       rows: IDS.filter((id) => ![...missing, ...unanswered].includes(id)).map(
-        (id) => ({...CITED, id, reason: 'r', verdict})
+        (id) => ({...CITED, id, reason: 'r', verdict, ...answers[id]})
       ),
       unanswered,
     });
@@ -115,6 +120,43 @@ test('a claim closed at one step and open at the next is still open', () => {
       'judge-prose': {missing: [FIRST]},
     })
   ).toContain(OPEN);
+});
+
+test('every claim held false is confirmed, dropped as needing no fix, or named as not settled', () => {
+  const [amended = '', dropped = '', gone = '', unverifiable = ''] = IDS;
+  const [missing = '', unanswered = ''] = IDS.slice(4);
+  const report = reportOf({
+    'confirm-prose': {
+      answers: {
+        [amended]: {verdict: 'amend'},
+        [dropped]: {reason: 'it is true', verdict: 'drop'},
+        [gone]: {gone: true, reason: 'it left the file', verdict: 'drop'},
+        [unverifiable]: {
+          reason: 'nothing settles it',
+          unverifiable: true,
+          verdict: 'drop',
+        },
+      },
+      missing: [missing],
+      unanswered: [unanswered],
+    },
+  });
+  const sectionOf = (heading: string): string[] =>
+    report.split(`## ${heading}\n\n`)[1]?.split('\n\n', 1)[0]?.split('\n') ??
+    [];
+
+  expect(sectionOf('Confirmed false, by kind')).toStrictEqual(['- count: 7']);
+  expect(
+    sectionOf('Held false, then dropped by the confirm step as needing no fix')
+  ).toStrictEqual(['- claims: 1']);
+  expect(
+    sectionOf('Held false, then not settled by the confirm step')
+  ).toStrictEqual([
+    `- wiki/concepts/A.md:3: ${gone} (gone) it left the file`,
+    `- wiki/concepts/A.md:4: ${unverifiable} (unverifiable) nothing settles it`,
+    `- wiki/concepts/A.md:5: ${missing} (no answer)`,
+    `- wiki/concepts/A.md:6: ${unanswered} (no answer)`,
+  ]);
 });
 
 test('a file not read yet leaves the bar without a verdict', () => {

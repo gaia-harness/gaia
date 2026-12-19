@@ -102,7 +102,7 @@ export const rejudgementSchema = z.object({
   gone: z.boolean().default(false),
   reason: z.string(),
   truth: z.string().nullish(),
-  /** Nothing in the repository can settle it, so it has no citation. */
+  /** Nothing in the repository settles it, or its statement is absent and `gone` is refused, so it has no citation. */
   unverifiable: z.boolean().default(false),
   verdict: z.literal(['amend', 'drop', 'hold']),
 });

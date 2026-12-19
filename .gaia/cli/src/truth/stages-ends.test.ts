@@ -128,7 +128,7 @@ test('a Markdown file in a code folder is read for wording', async () => {
   );
 });
 
-test('a claim held false and then called gone by the confirm step is listed', async () => {
+test('a claim held false and then called gone by the confirm step is listed as not settled', async () => {
   const {truth} = world({
     answers: {
       confirm: (rows: readonly Claim[]) =>
@@ -149,7 +149,7 @@ test('a claim held false and then called gone by the confirm step is listed', as
   await truth('report');
 
   expect(reportText()).toMatch(
-    /called gone by the confirm step\n(?:\n?- .*)*\n- wiki\/concepts\/Guide\.md:3/
+    /not settled by the confirm step\n(?:\n?- .*)*\n- wiki\/concepts\/Guide\.md:3/
   );
 });
 

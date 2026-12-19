@@ -28892,7 +28892,7 @@ var rejudgementSchema = external_exports.object({
   gone: external_exports.boolean().default(false),
   reason: external_exports.string(),
   truth: external_exports.string().nullish(),
-  /** Nothing in the repository can settle it, so it has no citation. */
+  /** Nothing in the repository settles it, or its statement is absent and `gone` is refused, so it has no citation. */
   unverifiable: external_exports.boolean().default(false),
   verdict: external_exports.literal(["amend", "drop", "hold"])
 });
@@ -31085,8 +31085,9 @@ var markCheck = (context) => {
   ].join(", ");
   const isUsedUp = markable(context).length === picked.length;
   if (waiting.length === 0 && decided.length === 0 && isUsedUp) {
+    const reason = picked.length === 0 ? "there were no findings to decide" : "every finding was marked cannot tell";
     return {
-      detail: `there were no findings to decide; ${asides}`,
+      detail: `${reason}; ${asides}`,
       isPassed: false,
       name
     };
@@ -32139,6 +32140,12 @@ var fixSection = (effects, runFolder) => {
     ...areaOfRow("rewordings", wordingFixes(effects, runFolder))
   ]);
 };
+var unsettledLine = ({ claim: claim2 }, { confirmations }) => {
+  const place = `${claim2.path}:${claim2.line}: ${claim2.claim}`;
+  const answer = confirmations.get(claim2.id);
+  if (answer === void 0) return `${place} (no answer)`;
+  return `${place} (${answer.gone ? "gone" : "unverifiable"}) ${answer.reason}`;
+};
 var buildReport = (context) => {
   const { effects, runFolder } = context;
   const record2 = readRun(effects, runFolder);
@@ -32159,10 +32166,9 @@ var buildReport = (context) => {
       )
     ).flat().map(({ id }) => id)
   ).size;
-  const goneAtConfirm = claims.filter(({ claim: { id } }) => {
+  const heldFalse = claims.filter(({ claim: { id } }) => {
     const held = judgments.rejudgements.get(id);
-    const confirmation = judgments.confirmations.get(id);
-    return held !== void 0 && held.verdict !== "drop" && confirmation?.verdict === "drop" && confirmation.gone;
+    return held !== void 0 && held.verdict !== "drop";
   });
   const wordings = settledWordings(effects, runFolder);
   const sections = [
@@ -32193,11 +32199,15 @@ var buildReport = (context) => {
       record2.mode === "changes" ? `${missed.length} of ${sampled.length - openSamples} sampled claims it would have skipped are false, and ${openSamples} of the ${sampled.length} sampled are still open. It skipped ${kept.length} more.` : "Not measured: this run judged everything."
     ],
     [
-      "Held false, then called gone by the confirm step",
+      "Held false, then dropped by the confirm step as needing no fix",
+      list([
+        `claims: ${heldFalse.filter(({ verdict }) => verdict === "true").length}`
+      ])
+    ],
+    [
+      "Held false, then not settled by the confirm step",
       list(
-        goneAtConfirm.map(
-          ({ claim: claim2 }) => `${claim2.path}:${claim2.line}: ${claim2.claim}`
-        )
+        heldFalse.filter(({ verdict }) => verdict === "unsure").map((row) => unsettledLine(row, judgments))
       )
     ],
     [

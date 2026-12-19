@@ -176,10 +176,15 @@ export const markCheck = (context: SweepContext): Check => {
 
   const isUsedUp = markable(context).length === picked.length;
 
-  // Nothing left to mark: it fails, since a check of no findings proves nothing.
+  // Nothing left to mark: it fails, since a check with nothing decided proves nothing.
   if (waiting.length === 0 && decided.length === 0 && isUsedUp) {
+    const reason =
+      picked.length === 0 ?
+        'there were no findings to decide'
+      : 'every finding was marked cannot tell';
+
     return {
-      detail: `there were no findings to decide; ${asides}`,
+      detail: `${reason}; ${asides}`,
       isPassed: false,
       name,
     };

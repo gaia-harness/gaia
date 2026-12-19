@@ -21,6 +21,15 @@ beforeEach(setUpCalibration);
 
 afterEach(removeRepo);
 
+/** A world whose meaning check leaves nine findings to mark. */
+const openWithNine = () =>
+  openWorld({
+    'wording-check': (rows: readonly Wording[]) =>
+      checkWording(rows).map((row, index) =>
+        /Flow \d\d/.test(rows[index]!.path) ? {...row, verdict: 'reject'} : row
+      ),
+  });
+
 describe('the page of real findings', () => {
   test('shows 20 of them in context, with nothing unescaped and no advice', async () => {
     await calibrate(openWorld());
@@ -95,15 +104,23 @@ describe('the page of real findings', () => {
     expect(existsSync(calibrationPath('4/tree'))).toBe(false);
   });
 
+  test('findings all marked cannot tell fail the check, and it says so', async () => {
+    const opened = openWithNine();
+
+    await calibrate(opened);
+
+    const file = answerFile(idsOnPage().map((id) => `${id} cannot tell`));
+
+    await calibrate(opened, `calibrate --answers ${file}`);
+
+    expect(lineOf('word choice, real')).toContain('FAIL');
+    expect(lineOf('word choice, real')).toContain(
+      'every finding was marked cannot tell'
+    );
+  });
+
   test('fewer than 20 findings settle the check with what there is, and say so', async () => {
-    const opened = openWorld({
-      'wording-check': (rows: readonly Wording[]) =>
-        checkWording(rows).map((row, index) =>
-          /Flow \d\d/.test(rows[index]!.path) ?
-            {...row, verdict: 'reject'}
-          : row
-        ),
-    });
+    const opened = openWithNine();
 
     await calibrate(opened);
 

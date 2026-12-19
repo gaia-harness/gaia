@@ -210,6 +210,18 @@ const fixSection = (effects: Effects, runFolder: string): string => {
   ]);
 };
 
+const unsettledLine = (
+  {claim}: SettledClaim,
+  {confirmations}: Judgments
+): string => {
+  const place = `${claim.path}:${claim.line}: ${claim.claim}`;
+  const answer = confirmations.get(claim.id);
+
+  if (answer === undefined) return `${place} (no answer)`;
+
+  return `${place} (${answer.gone ? 'gone' : 'unverifiable'}) ${answer.reason}`;
+};
+
 export const buildReport = (context: SweepContext): string => {
   const {effects, runFolder} = context;
   const record = readRun(effects, runFolder);
@@ -232,16 +244,10 @@ export const buildReport = (context: SweepContext): string => {
       .flat()
       .map(({id}) => id)
   ).size;
-  const goneAtConfirm = claims.filter(({claim: {id}}) => {
+  const heldFalse = claims.filter(({claim: {id}}) => {
     const held = judgments.rejudgements.get(id);
-    const confirmation = judgments.confirmations.get(id);
 
-    return (
-      held !== undefined &&
-      held.verdict !== 'drop' &&
-      confirmation?.verdict === 'drop' &&
-      confirmation.gone
-    );
+    return held !== undefined && held.verdict !== 'drop';
   });
   const wordings = settledWordings(effects, runFolder);
   const sections: [string, string][] = [
@@ -274,11 +280,17 @@ export const buildReport = (context: SweepContext): string => {
       : 'Not measured: this run judged everything.',
     ],
     [
-      'Held false, then called gone by the confirm step',
+      'Held false, then dropped by the confirm step as needing no fix',
+      list([
+        `claims: ${heldFalse.filter(({verdict}) => verdict === 'true').length}`,
+      ]),
+    ],
+    [
+      'Held false, then not settled by the confirm step',
       list(
-        goneAtConfirm.map(
-          ({claim}) => `${claim.path}:${claim.line}: ${claim.claim}`
-        )
+        heldFalse
+          .filter(({verdict}) => verdict === 'unsure')
+          .map((row) => unsettledLine(row, judgments))
       ),
     ],
     [
