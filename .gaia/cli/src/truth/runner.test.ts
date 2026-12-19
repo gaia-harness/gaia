@@ -65,6 +65,29 @@ test('a finding set aside is recorded and nothing is asked again', async () => {
   );
 });
 
+test('a call the process died under is charged what it had reserved', async () => {
+  let atSpawn = '';
+  const first = world(() => {
+    atSpawn = first.effects.files.get(`${RUN}/events.jsonl`) ?? '';
+
+    return {rows: []};
+  });
+
+  await runBatches(first.context, [batch('j-0')]);
+
+  // The events as a killed process leaves them: written before the call ended.
+  const {context, effects} = world(() => ({rows: []}));
+
+  effects.files.set(`${RUN}/events.jsonl`, atSpawn);
+  await runBatches(context, []);
+  await runBatches(context, []);
+
+  const {reservedUsd} = JSON.parse(atSpawn) as {reservedUsd: number};
+
+  expect(reservedUsd).toBeGreaterThan(0);
+  expect(readSpend(effects, RUN).totalUsd).toBe(reservedUsd);
+});
+
 test('the extraction is told every kind of claim', async () => {
   const {context, effects} = world(() => ({}));
   let prompt = '';

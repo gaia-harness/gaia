@@ -15,8 +15,14 @@ import {claimFixes, wordingFixes} from './run-fixes.js';
 import {judgedTree, readRun, readStart} from './run-record.js';
 import {readSpend} from './run-store.js';
 import {areaOf, isProse} from './scope.js';
-import {doubtful, foundWordings, settledWordings, settleRun} from './settle.js';
+import {
+  foundWordings,
+  openClaims,
+  settledWordings,
+  settleRun,
+} from './settle.js';
 import type {Judgments, SettledClaim, SettledWording} from './settle.js';
+import {answeredBatches, readPlan} from './stage-plan.js';
 import type {SweepContext} from './sweep-context.js';
 import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
@@ -55,6 +61,30 @@ const spendSection = (effects: Effects, runFolder: string): string => {
   ]);
 };
 
+/** Whether some claim of the run may still turn out false, so no bar verdict holds. */
+const isUnfinished = (
+  context: SweepContext,
+  {
+    claims,
+    judgments,
+    tree,
+  }: {claims: readonly SettledClaim[]; judgments: Judgments; tree: Tree}
+): boolean => {
+  const {effects, runFolder} = context;
+
+  return (
+    Object.values(openClaims(claims, judgments)).some(
+      (held) => held.length > 0
+    ) ||
+    unreadFiles(context, tree, 'extract').length > 0 ||
+    (['second-prose', 'second-code'] as const).some(
+      (stage) =>
+        answeredBatches(effects, runFolder, stage).length <
+        readPlan(effects, runFolder, stage).length
+    )
+  );
+};
+
 /** Claims still waiting for a step, so an unfinished run never reads as a clean one. */
 const unfinishedSection = (
   context: SweepContext,
@@ -69,22 +99,9 @@ const unfinishedSection = (
 
   const lineFor = (name: string, isOwn: (stratum: string) => boolean) => {
     const own = claims.filter(({claim}) => isOwn(claim.stratum));
-    const judged = own.filter(({judges}) => judges.length > 0);
-    const waiting = doubtful(
-      judged.map(({claim}) => claim),
-      judgments
-    ).filter(({id}) => !judgments.rejudgements.has(id));
-    const held = own.filter(({claim: {id}}) => {
-      const row = judgments.rejudgements.get(id);
+    const {held, unjudged, waiting} = openClaims(own, judgments);
 
-      return (
-        row !== undefined &&
-        row.verdict !== 'drop' &&
-        !judgments.confirmations.has(id)
-      );
-    });
-
-    return `${name}: ${own.length - judged.length} of ${own.length} claims not judged, ${waiting.length} doubtful ones not judged again, ${held.length} held false and not confirmed`;
+    return `${name}: ${unjudged.length} of ${own.length} claims not judged, ${waiting.length} doubtful ones not judged again, ${held.length} held false and not confirmed`;
   };
   const settled = new Set(wordings.map(({id}) => id));
   const unchecked = foundWordings(effects, runFolder).filter(
@@ -119,8 +136,13 @@ const calledFalse = (
 const estimateSection = (
   confirmed: readonly Confirmed[],
   judgments: Judgments,
-  seed: number
+  {isOpen, seed}: {isOpen: boolean; seed: number}
 ): string => {
+  const bar = (isBelowBar: boolean): string => {
+    if (isOpen) return 'no verdict on the bar while the run is unfinished';
+
+    return `${isBelowBar ? 'below' : 'not below'} the bar`;
+  };
   const captured = confirmed
     .map((row) => ({capture: calledFalse(judgments, row), row}))
     .filter(({capture}) => capture.includes(true));
@@ -151,10 +173,11 @@ const estimateSection = (
       ].join('')
     ),
     isMeasured ?
-      `all strata that can be estimated: about ${unseen} unseen, 5th to 95th percentile ${range.p05} to ${range.p95}, ${isBelowBar ? 'below' : 'not below'} the bar`
+      `all strata that can be estimated: about ${unseen} unseen, 5th to 95th percentile ${range.p05} to ${range.p95}, ${bar(isBelowBar)}`
     : 'all strata: cannot be estimated, too few falses were caught by both judges',
     `strata with falses but too few caught twice to estimate: ${unstable.length === 0 ? 'none' : unstable.join(', ')}`,
     `confirmed false, though neither first-round judge called them false: ${confirmed.length - captured.length}`,
+    'claims no extraction found are not counted in any figure here',
   ]);
 };
 
@@ -215,6 +238,27 @@ export const buildReport = (context: SweepContext): string => {
   const bugs = confirmed.filter(({confirmation}) => confirmation.behavior_bug);
   const samples = new Set(sampled);
   const missed = confirmed.filter(({claim}) => samples.has(claim.id));
+  const openSamples = new Set(
+    Object.values(
+      openClaims(
+        claims.filter(({claim}) => samples.has(claim.id)),
+        judgments
+      )
+    )
+      .flat()
+      .map(({id}) => id)
+  ).size;
+  const goneAtConfirm = claims.filter(({claim: {id}}) => {
+    const held = judgments.rejudgements.get(id);
+    const confirmation = judgments.confirmations.get(id);
+
+    return (
+      held !== undefined &&
+      held.verdict !== 'drop' &&
+      confirmation?.verdict === 'drop' &&
+      confirmation.gone
+    );
+  });
   const wordings = settledWordings(effects, runFolder);
   const sections: [string, string][] = [
     ['Spend', spendSection(effects, runFolder)],
@@ -234,13 +278,24 @@ export const buildReport = (context: SweepContext): string => {
     ['Falses a script could have caught', scriptSection(confirmed)],
     [
       'Still unseen, by estimate',
-      estimateSection(confirmed, judgments, record.seed),
+      estimateSection(confirmed, judgments, {
+        isOpen: isUnfinished(context, {claims, judgments, tree}),
+        seed: record.seed,
+      }),
     ],
     [
       'What the change trigger misses',
       record.mode === 'changes' ?
-        `${missed.length} of ${sampled.length} sampled claims it would have skipped are false. It skipped ${kept.length} more.`
+        `${missed.length} of ${sampled.length - openSamples} sampled claims it would have skipped are false, and ${openSamples} of the ${sampled.length} sampled are still open. It skipped ${kept.length} more.`
       : 'Not measured: this run judged everything.',
+    ],
+    [
+      'Held false, then called gone by the confirm step',
+      list(
+        goneAtConfirm.map(
+          ({claim}) => `${claim.path}:${claim.line}: ${claim.claim}`
+        )
+      ),
     ],
     [
       'Behavior bugs to file as issues',

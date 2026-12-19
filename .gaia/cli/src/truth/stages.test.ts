@@ -1,5 +1,11 @@
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
-import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {execGaiaGit} from '../util/git-env.js';
 import type {LedgerRow} from './ledger.js';
@@ -19,6 +25,9 @@ import {
 } from './sweep-fixture.js';
 import type {Call} from './sweep-fixture.js';
 import type {Chunk, Claim, WordingToCheck} from './types.js';
+
+// Each sweep builds real repositories and spawns git around every call.
+vi.setConfig({testTimeout: 30_000});
 
 beforeEach(setUpRepo);
 
@@ -347,6 +356,55 @@ describe('a later run', () => {
     expect(asked(calls, 'wording').flat()).toContain('.gaia/scripts/lookup.sh');
   });
 
+  test('an approved rewording nobody applied is read again', async () => {
+    await finishFirstRun();
+
+    const {calls, truth} = world();
+
+    await truth('start');
+    await truth('run');
+
+    expect(asked(calls, 'wording').flat()).toContain('wiki/concepts/Guide.md');
+  });
+
+  test('a changelog claim now under a released heading is not judged again', async () => {
+    const entry = 'It exits 4 on trouble.';
+
+    write('CHANGELOG.md', ['# Changelog', '', '## [Unreleased]', '', entry]);
+    commitToMain();
+    await finishFirstRun();
+    write('CHANGELOG.md', [
+      '# Changelog',
+      '',
+      '## [Unreleased]',
+      '',
+      '## [1.0.0]',
+      '',
+      entry,
+    ]);
+    commitToMain();
+
+    const {calls, truth} = world();
+
+    await truth('start');
+    await truth('run');
+
+    expect(asked(calls, 'judge').flat()).not.toContain(entry);
+  });
+
+  test('finishing after the run tree was cleared keeps the evidence', async () => {
+    const {truth} = world();
+
+    await truth('start');
+    await truth('run');
+    rmSync(path.join(runFolder(), 'tree'), {force: true, recursive: true});
+
+    await expect(truth('finish')).resolves.toBe(0);
+    expect(ledgerRows().every(({citations}) => citations.length > 0)).toBe(
+      true
+    );
+  });
+
   test('a rewording once rejected is not checked again', async () => {
     const rejecting = world({
       answers: {
@@ -535,6 +593,66 @@ test('finish closes the run even when a tree cannot be removed', async () => {
   await expect(truth('finish')).resolves.toBe(2);
   expect(ledgerRows()).toStrictEqual(rows);
   expect(rows.every(({citations}) => citations.length > 0)).toBe(true);
+});
+
+test('a claim held false and then called gone by the confirm step is listed', async () => {
+  const {truth} = world({
+    answers: {
+      confirm: (rows: readonly Claim[]) =>
+        rows.map(({id}) => ({
+          gone: true,
+          id,
+          reason: `${id}: the sentence is not in the confirm tree`,
+          verdict: 'drop',
+        })),
+    },
+  });
+
+  await truth('start');
+  write('wiki/concepts/Guide.md', GUIDE.with(2, 'Nothing here.'));
+  write('.gaia/scripts/lookup.sh', ['#!/usr/bin/env bash', 'lookup || exit 2']);
+  commitToMain();
+  await truth('run');
+  await truth('report');
+
+  expect(reportText()).toMatch(
+    /called gone by the confirm step\n(?:\n?- .*)*\n- wiki\/concepts\/Guide\.md:3/
+  );
+});
+
+test('a stopped run gives no verdict on the bar and counts its open samples', async () => {
+  await finishFirstRun();
+
+  const {truth} = world();
+
+  await truth('start');
+  await truth('report');
+
+  expect(reportText()).toContain('0 of 0 sampled claims');
+  expect(reportText()).toContain('1 of the 1 sampled are still open');
+  expect(reportText()).toContain('claims no extraction found are not counted');
+});
+
+test.each([
+  [
+    'another process holds the run',
+    'ps',
+    {exitCode: 0, stderr: '', stdout: 'gaia-maintainer truth start'},
+  ],
+  [
+    'the ledger folder cannot be registered',
+    'bash',
+    {exitCode: 1, stderr: 'no jq', stdout: ''},
+  ],
+])('start opens no run when %s', async (_name, faked, result) => {
+  write('.notebook/research/truth-ledger/running.pid', ['42']);
+
+  const {truth} = world({
+    onRun: (command) => (command === faked ? result : undefined),
+  });
+
+  await expect(truth('start')).resolves.toBe(2);
+  expect(existsSync(ledgerPath('open.json'))).toBe(false);
 });
 
 test('too few falses to estimate from is not reported as a pass', async () => {

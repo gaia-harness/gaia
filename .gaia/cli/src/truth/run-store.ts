@@ -18,6 +18,8 @@ export type Spend = {
 type CallEvent = {
   at: string;
   batch: string;
+  /** Names the reservation this call's cost replaces. */
+  call?: string;
   costUsd: number;
   /** The call reported no cost, so it is charged all it had reserved. */
   isCostAssumed?: boolean;
@@ -30,6 +32,18 @@ type CallEvent = {
 };
 
 type ChargeEvent = {at: string; costUsd: number; for: string; kind: 'charge'};
+
+/** Written before a call starts, so a killed process still leaves what it may spend. */
+type ReserveEvent = {
+  at: string;
+  batch: string;
+  call: string;
+  kind: string;
+  reservedUsd: number;
+  stage: string;
+};
+
+type RunEvent = CallEvent | ChargeEvent | ReserveEvent;
 
 const eventsFile = (runFolder: string): string =>
   path.join(runFolder, 'events.jsonl');
@@ -91,7 +105,8 @@ export const writeAnswer = (
 export const recordEvent = (
   effects: Effects,
   runFolder: string,
-  event: Omit<CallEvent, 'at'> | Omit<ChargeEvent, 'at'>
+  event:
+    Omit<CallEvent, 'at'> | Omit<ChargeEvent, 'at'> | Omit<ReserveEvent, 'at'>
 ): void => {
   effects.mkdir(runFolder);
   effects.appendFile(
@@ -135,6 +150,12 @@ const addCall = (
   }
 };
 
+const readEvents = (effects: Effects, runFolder: string): RunEvent[] =>
+  (effects.readFile(eventsFile(runFolder)) ?? '')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as RunEvent);
+
 /** What the run has spent, summed from its events so a resume starts from the same figure. */
 export const readSpend = (effects: Effects, runFolder: string): Spend => {
   const spend: Spend = {
@@ -148,12 +169,9 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
   };
   const counted = new Set<string>();
 
-  for (const line of (effects.readFile(eventsFile(runFolder)) ?? '').split(
-    '\n'
-  )) {
-    if (line !== '') {
-      const event = JSON.parse(line) as CallEvent | ChargeEvent;
-
+  for (const event of readEvents(effects, runFolder)) {
+    // A reservation is not spend: the call's own event carries the cost.
+    if (!('reservedUsd' in event)) {
       spend.totalUsd += event.costUsd;
 
       if ('batch' in event) addCall(spend, counted, event);
@@ -161,4 +179,34 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
   }
 
   return spend;
+};
+
+/**
+ * Charges each call that was reserved and never recorded all it had reserved.
+ * For use only while no call of this run is in flight.
+ */
+export const chargeUnfinishedCalls = (
+  effects: Effects,
+  runFolder: string
+): void => {
+  const open = new Map<string, ReserveEvent>();
+
+  for (const event of readEvents(effects, runFolder)) {
+    if ('reservedUsd' in event) open.set(event.call, event);
+    else if ('batch' in event) open.delete(event.call ?? '');
+  }
+
+  for (const {batch, call, kind, reservedUsd, stage} of open.values()) {
+    recordEvent(effects, runFolder, {
+      batch,
+      call,
+      costUsd: reservedUsd,
+      isCostAssumed: true,
+      isOk: false,
+      kind,
+      problem: 'the process ended before the call did',
+      stage,
+      units: 0,
+    });
+  }
 };

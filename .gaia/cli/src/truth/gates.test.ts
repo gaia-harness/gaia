@@ -118,6 +118,25 @@ test.each([
   expect(gateVerdicts(asked, answer, script).isOk).toBe(false);
 });
 
+test('a few claims of one line may share their evidence', () => {
+  const asked = claims.slice(0, 3).map((row) => ({...row, line: 1}));
+  const answer = asked.map((row) => verdict(row, {evidence: SHARED}));
+
+  expect(isTaken(gateVerdicts(asked, answer, script))).toBe(true);
+});
+
+test('one malformed row rejects its own row and keeps the others', () => {
+  const answer = claims.map((row, index) =>
+    verdict(row, index === 1 ? {verdict: 'partly'} : {})
+  );
+
+  expect(gateVerdicts(claims, answer, script)).toMatchObject({
+    isOk: true,
+    rejected: [{id: 'T00002'}],
+    rows: [{id: 'T00001'}, {id: 'T00003'}, {id: 'T00004'}],
+  });
+});
+
 test('an undecided claim needs no citation', () => {
   const answer = claims.map((row) =>
     verdict(row, {citations: [], verdict: 'unsure'})
@@ -244,9 +263,15 @@ describe('the confirm gate', () => {
     ],
     [
       'a statement that is gone, with nothing to cite',
-      comment,
+      claim(1, {quote: 'exits with code 9'}),
       {citations: [], gone: true, truth: undefined, verdict: 'drop'},
       true,
+    ],
+    [
+      'a statement called gone whose quote still stands',
+      comment,
+      {citations: [], gone: true, truth: undefined, verdict: 'drop'},
+      false,
     ],
     [
       'an unneeded comment is deleted, its names looked up',

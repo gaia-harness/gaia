@@ -61,8 +61,8 @@ const projectionLines = (stages: readonly ProjectedStage[]): string[] => {
 };
 
 /** The batches that still owe rows (`left`), or were closed without some (`missing`). */
-const batchesWith = (
-  {effects, mainRoot}: SweepContext,
+export const batchesWith = (
+  {effects, mainRoot}: Pick<SweepContext, 'effects' | 'mainRoot'>,
   rowsOf: 'left' | 'missing'
 ): string[] =>
   CASES.flatMap((name) => {

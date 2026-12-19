@@ -7,6 +7,7 @@ import {
   parseRows,
   rejectRows,
 } from './gate-rows.js';
+import {isCommentLine} from './gates.js';
 import {surfaceOf} from './settle.js';
 import type {Tree} from './tree.js';
 import {
@@ -48,6 +49,23 @@ export const findOnce = (
   return {span: {end: start + text.split('\n').length - 1, start}, times: 1};
 };
 
+const COMMENT_MARK = /(?:^|\s)(?:#|\/\/|\/\*)/m;
+
+/** Whether a line of `old` is a comment, or `old` reaches past a comment mark. */
+const touchesComment = (
+  tree: Tree,
+  {old, path}: FoundWording,
+  {end, start}: {end: number; start: number}
+): boolean => {
+  const covered = (tree.lines(path) ?? []).slice(start - 1, end);
+  const text = covered.join('\n');
+
+  return (
+    covered.some((line) => isCommentLine(line)) ||
+    COMMENT_MARK.test(text.slice(0, text.indexOf(old) + old.length))
+  );
+};
+
 const wordingProblem = (
   asked: readonly Chunk[],
   row: FoundWording,
@@ -76,7 +94,7 @@ const wordingProblem = (
     surface: 'message',
   });
 
-  if (surface === 'comment') {
+  if (surface !== 'doc' && touchesComment(tree, row, {end, start})) {
     return 'edits a comment, and in a code file only printed text is read for wording';
   }
 

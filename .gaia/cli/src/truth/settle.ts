@@ -144,6 +144,35 @@ export const doubtful = (
   {first, second}: Judgments
 ): DoubtfulClaim[] => doubtfulClaims(claims, first, second);
 
+/** The claims still waiting for each step. */
+export const openClaims = (
+  claims: readonly SettledClaim[],
+  judgments: Judgments
+): Record<'held' | 'unjudged' | 'waiting', Claim[]> => {
+  const judged = claims.filter(({judges}) => judges.length > 0);
+
+  return {
+    held: claims
+      .map(({claim}) => claim)
+      .filter(({id}) => {
+        const row = judgments.rejudgements.get(id);
+
+        return (
+          row !== undefined &&
+          row.verdict !== 'drop' &&
+          !judgments.confirmations.has(id)
+        );
+      }),
+    unjudged: claims
+      .filter(({judges}) => judges.length === 0)
+      .map(({claim}) => claim),
+    waiting: doubtful(
+      judged.map(({claim}) => claim),
+      judgments
+    ).filter(({id}) => !judgments.rejudgements.has(id)),
+  };
+};
+
 const settledVerdict = (
   claim: Claim,
   judgments: Judgments

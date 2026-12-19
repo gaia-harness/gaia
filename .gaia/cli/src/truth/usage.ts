@@ -180,11 +180,19 @@ export const currentWindows = (
     [path.join(repoRoot, '.gaia/scripts/rate-limits.sh'), 'windows'],
     {cwd: repoRoot}
   ).stdout;
-  const followed = followWindows(readFollowed(effects, runFolder) ?? {}, {
+  const held = readFollowed(effects, runFolder);
+  const followed = followWindows(held ?? {}, {
     now: effects.now().getTime() / 1000,
     reading: parseWindows(text),
     spentUsd,
   });
+
+  // The file written below keeps this to once a run.
+  if (held === undefined && Object.keys(followed).length === 0) {
+    process.stderr.write(
+      'truth: this session has no usage reading, so the run will not hold at the plan windows\n'
+    );
+  }
 
   writeJson(effects, windowsFile(runFolder), followed);
 

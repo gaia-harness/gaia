@@ -21,6 +21,7 @@ import {answeredBatches, readPlan, STAGES} from './stage-plan.js';
 import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
 import type {Chunk, FoundWording, WordingCheck} from './types.js';
+import {addWorktree} from './worktrees.js';
 
 /** Where the last finished run left off. */
 export type LedgerHead = {
@@ -236,6 +237,19 @@ export const writeLedger = (
 ): LedgerHead => {
   const record = readRun(effects, runFolder);
   const settled = settledWordings(effects, runFolder);
+
+  // Evidence read from a tree that is gone would be empty, so it is put back.
+  addWorktree(effects, {
+    commit: record.commit,
+    folder: judgedTree(runFolder),
+    mainRoot,
+  });
+  addWorktree(effects, {
+    commit: record.confirmCommit ?? record.commit,
+    folder: confirmTree(runFolder, record),
+    mainRoot,
+  });
+
   const tree = openTree(effects, judgedTree(runFolder));
   const fixes = readFixes(effects, runFolder);
   const wordings = new Map(
@@ -255,6 +269,13 @@ export const writeLedger = (
           .filter(
             ({id, old, path: file}) =>
               !isSettled.has(id) && !wordings.has(`${file}\n${old}`)
+          )
+          .map(({path: file}) => file),
+        // An approved rewording nobody applied is proposed again.
+        ...settled
+          .filter(
+            ({check, id}) =>
+              check.verdict !== 'reject' && fixes[id]?.isDone !== true
           )
           .map(({path: file}) => file),
       ]),

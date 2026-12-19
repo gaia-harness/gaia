@@ -76,6 +76,10 @@ const start = (around: Surroundings, args: string[]): number => {
     full: {type: 'boolean'},
   });
   const {effects, mainRoot} = around;
+
+  // Before the run opens, so a failure here leaves none behind.
+  registerLedger(around);
+
   const runFolder = startRun(effects, mainRoot, {
     capUsd: cap === undefined ? DEFAULT_CAP_USD : readUsd('--cap', cap),
     isFull: full === true,
@@ -83,7 +87,6 @@ const start = (around: Surroundings, args: string[]): number => {
   });
   const {commit, mode} = readRun(effects, runFolder);
 
-  registerLedger(around);
   say(`opened ${runFolder}\nmode ${mode}, commit ${commit}`);
 
   return EXIT_CODES.OK;
@@ -273,7 +276,7 @@ const STEPS = {
   fixed,
   report,
   run: alone(runStep),
-  start,
+  start: alone(start),
 };
 
 /** Runs one step, with a refusal printed as one line instead of a stack. */

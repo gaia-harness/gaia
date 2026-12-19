@@ -108,9 +108,11 @@ const problemWith = (
 const isApplied = (text: string, {new: next, old}: FixRow): boolean => {
   if (next === '' || !text.includes(next)) return false;
 
+  // Short new text can stand elsewhere while the old statement was only reworded.
+  if (!text.includes(old)) return next.length >= SHORTEST_COPY;
+
   return (
-    !text.includes(old) ||
-    (next.includes(old) && !text.split(next).some((rest) => rest.includes(old)))
+    next.includes(old) && !text.split(next).some((rest) => rest.includes(old))
   );
 };
 

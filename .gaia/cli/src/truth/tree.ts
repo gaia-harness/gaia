@@ -60,6 +60,9 @@ export const openTree = (effects: Effects, root: string): Tree => {
         'core.quotepath=false',
         'grep',
         '--no-color',
+        // The user's git settings can add these to every line.
+        '--no-line-number',
+        '--no-column',
         '-I',
         '-P',
         '-e',

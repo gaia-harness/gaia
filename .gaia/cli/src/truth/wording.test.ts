@@ -66,6 +66,26 @@ describe('the word-choice gate', () => {
     ).toMatchObject({isOk: true, rejected: [{}], rows: [{line: 1}]});
   });
 
+  test.each([
+    ['the comment alone', 'wait for the server'],
+    ['the code and the comment', 'retry 3 # wait'],
+  ])('a comment after code is set aside: %s', (_name, old) => {
+    const script = {
+      ...tree,
+      lines: (path: string) =>
+        path === '.gaia/scripts/a.sh' ?
+          ['retry 3 # wait for the server', 'echo "done"']
+        : tree.lines(path),
+    };
+    const row = finding({old, path: '.gaia/scripts/a.sh'});
+
+    expect(gateWordings(chunks, [finding(), row], script)).toMatchObject({
+      isOk: true,
+      rejected: [{}],
+      rows: [{line: 1}],
+    });
+  });
+
   test('an answer that is mostly faulty is refused whole', () => {
     expect(
       taken(

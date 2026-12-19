@@ -13,9 +13,19 @@ export const git = (
     runGit({effects, root}, ...args)
   ).stdout.trim();
 
+// A stalled connection would otherwise hold the run and its lock for good.
+const FETCH_TIMEOUT_SECONDS = 120;
+
 /** The commit the remote's main is at now. */
 export const currentMain = (effects: Effects, mainRoot: string): string => {
-  git(effects, mainRoot, ['fetch', '--no-tags', '--quiet', 'origin', 'main']);
+  const fetch = ['fetch', '--no-tags', '--quiet', 'origin', 'main'];
+
+  succeeded(
+    `git ${fetch.join(' ')}`,
+    effects.run('git', ['-C', mainRoot, ...fetch], {
+      timeoutSeconds: FETCH_TIMEOUT_SECONDS,
+    })
+  );
 
   return git(effects, mainRoot, ['rev-parse', 'origin/main']);
 };

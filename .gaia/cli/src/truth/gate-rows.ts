@@ -46,22 +46,51 @@ export const parseRows = <Row>(
   return failure(`${issue?.path.join('.') ?? ''}: ${issue?.message ?? ''}`);
 };
 
+/** One row per input row; with the ids in order, a malformed row costs only itself. */
 export const parseInOrder = <Row extends {id: string}>(
   schema: z.ZodType<Row>,
   asked: readonly {id: string}[],
   answer: unknown
 ): GateResult<Row> => {
-  const result = parseRows(schema, answer);
-
-  if (!result.isOk) return result;
-
   const isInOrder =
-    result.rows.length === asked.length &&
-    result.rows.every((row, index) => row.id === asked[index]?.id);
-
-  return isInOrder ? result : (
-      failure('the rows are not one per input row, in input order')
+    Array.isArray(answer) &&
+    answer.length === asked.length &&
+    answer.every(
+      (row, index) =>
+        (row as null | undefined | {id?: unknown})?.id === asked[index]?.id
     );
+
+  if (!isInOrder) {
+    const whole = parseRows(schema, answer);
+
+    return whole.isOk ?
+        failure('the rows are not one per input row, in input order')
+      : whole;
+  }
+
+  const parsed = (answer as unknown[]).map((row) => schema.safeParse(row));
+
+  // No row that reads is a fault of the whole answer.
+  if (parsed.length > 0 && parsed.every(({success}) => !success)) {
+    return parseRows(schema, answer);
+  }
+
+  return {
+    isOk: true,
+    rejected: parsed.flatMap(({error}, index) => {
+      const issue = error?.issues[0];
+
+      return issue === undefined ?
+          []
+        : [
+            {
+              id: asked[index]!.id,
+              problem: `${issue.path.join('.')}: ${issue.message}`,
+            },
+          ];
+    }),
+    rows: parsed.flatMap(({data, success}) => (success ? [data] : [])),
+  };
 };
 
 /** Sets aside the rows `problemOf` faults, keeping the rest. */
@@ -75,11 +104,14 @@ export const rejectRows = <Row extends {id: string}>(
 
   return {
     isOk: true,
-    rejected: result.rows.flatMap(({id}, index) => {
-      const problem = problems[index];
+    rejected: [
+      ...result.rejected,
+      ...result.rows.flatMap(({id}, index) => {
+        const problem = problems[index];
 
-      return problem === undefined ? [] : [{id, problem}];
-    }),
+        return problem === undefined ? [] : [{id, problem}];
+      }),
+    ],
     rows: result.rows.filter((_row, index) => problems[index] === undefined),
   };
 };

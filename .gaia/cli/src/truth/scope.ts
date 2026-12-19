@@ -38,7 +38,10 @@ const STRATA: readonly (readonly [RegExp, Stratum])[] = [
     'rules',
   ],
   [/^\.claude\/hooks\/|^\.gaia\/cli\/src\//, 'hooks'],
-  [/^\.gaia\/(?:scripts|statusline)\/|^\.githooks\//, 'scripts'],
+  [
+    /^\.gaia\/(?:scripts|statusline)\/|^\.githooks\/|^\.github\/.*\.sh$/,
+    'scripts',
+  ],
 ];
 
 const CODE_STRATA = new Set(['hooks', 'scripts']);

@@ -281,6 +281,8 @@ describe('a calibration where every answer is right', () => {
       readFileSync(calibrationPath(`${name}/events.jsonl`), 'utf8')
         .trim()
         .split('\n')
+        // Each call also has a reservation line, which carries no cost.
+        .filter((line) => line.includes('"costUsd"'))
     ).length;
     const {seven_day: week} = JSON.parse(
       readFileSync(calibrationPath('4/usage.json'), 'utf8')

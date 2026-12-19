@@ -201,25 +201,31 @@ const BRIEF_TITLES: readonly (readonly [string, string])[] = [
 // A week just begun, so no test comes near its limit.
 const USAGE = 'seven_day\t1\t4102444800\tlive\tFri 00:00\n';
 
-/** `answers` replaces the default model answers, by brief; an `Error` fails the call. */
+/**
+ * `answers` replaces the default model answers, by brief; an `Error` fails the
+ * call. `onRun` answers a command in place of the real one.
+ */
 export const world = ({
   answers = {},
   costUsd = 0.1,
+  onRun,
 }: {
   answers?: Partial<typeof ANSWERS>;
   costUsd?: number;
+  onRun?: (command: string) => ReturnType<Effects['run']> | undefined;
 } = {}) => {
   const calls: Call[] = [];
   const effects: Effects = {
     ...realEffects,
     run: (command, args, options) =>
-      command === 'bash' ?
+      onRun?.(command) ??
+      (command === 'bash' ?
         {
           exitCode: 0,
           stderr: '',
           stdout: args.includes('windows') ? USAGE : '',
         }
-      : realEffects.run(command, args, options),
+      : realEffects.run(command, args, options)),
     spawnDetached: (spec: DetachedSpec) => {
       const folder = path.dirname(spec.stdoutFile);
       const rows = JSON.parse(

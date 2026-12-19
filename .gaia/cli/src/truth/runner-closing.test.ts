@@ -1,6 +1,8 @@
 /** When a batch closes, over every pair of call outcomes that leaves it rows short. */
 import {expect, test} from 'vitest';
 import {answeredSoFar} from './batch-answers.js';
+import {batchesWith} from './calibrate.js';
+import {CASES as CALIBRATION_CASES, caseFolder} from './calibration-cases.js';
 import {markedRows, world} from './runner-fixture.js';
 import type {Answer} from './runner-fixture.js';
 import {runBatches} from './runner.js';
@@ -64,6 +66,9 @@ const ENDINGS: readonly [Start, Outcome, readonly Ending[]][] = [
 
 const NAMES = ['a', 'b', 'c', 'd'];
 
+// The id the calibration report reads from a stage's first planned batch.
+const SUBJECT = 'judge-prose-001';
+
 const CASES = ENDINGS.flatMap(([start, first, endings]) =>
   SECOND.map((second, index) => {
     const ending = endings[index] ?? OWED;
@@ -83,7 +88,7 @@ const CASES = ENDINGS.flatMap(([start, first, endings]) =>
       outcomes,
       second,
       start,
-      stoppedBy: ending.endsWith('counted') ? 'subject' : undefined,
+      stoppedBy: ending.endsWith('counted') ? SUBJECT : undefined,
     };
   })
 );
@@ -92,11 +97,19 @@ test.each(CASES)(
   '$start, $first then $second: $ending',
   async ({before, left, missing, outcomes, stoppedBy}) => {
     const {context, effects} = world((id, attempt, asked) =>
-      id === 'subject' ?
+      id === SUBJECT ?
         OUTCOMES[outcomes[attempt - 1] ?? 'failed'](asked)
       : {error: 'timed out'}
     );
-    const subject = markedRows('subject', NAMES);
+    const subject = markedRows(SUBJECT, NAMES);
+    const report = {effects, mainRoot: '/main'};
+    const named = `${CALIBRATION_CASES[0]}: ${SUBJECT}`;
+
+    context.runFolder = caseFolder(report.mainRoot, CALIBRATION_CASES[0]);
+    effects.files.set(
+      `${context.runFolder}/plan/judge-prose.json`,
+      JSON.stringify([subject.input])
+    );
 
     await runBatches(context, before.length > 0 ? [subject] : []);
 
@@ -111,6 +124,12 @@ test.each(CASES)(
 
     expect(stop?.detail.split('last ', 2)[1]).toBe(stoppedBy);
     expect(answeredSoFar(context, subject)).toMatchObject({left, missing});
+    expect(batchesWith(report, 'left')).toStrictEqual(
+      left.length > 0 ? [named] : []
+    );
+    expect(batchesWith(report, 'missing')).toStrictEqual(
+      missing.length > 0 ? [named] : []
+    );
 
     const calls = effects.spawned.length;
 

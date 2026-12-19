@@ -39,6 +39,8 @@ const SHORTEST_EVIDENCE = 25;
 const MOST_LINES_PER_EVIDENCE = 3;
 const LEAST_DISTINCT_SHARE = 0.45;
 const MOST_SHORT_SHARE = 0.05;
+// In a smaller batch, a few claims of one line are enough to miss the share.
+const LEAST_ROWS_FOR_SHARE = 10;
 
 const LEAST_QUOTE_MATCH_SHARE = 0.9;
 
@@ -95,7 +97,10 @@ const evidenceProblem = (
     return `one evidence text covers claims at ${widest} lines`;
   }
 
-  if (linesByText.size < LEAST_DISTINCT_SHARE * evidence.length) {
+  if (
+    evidence.length >= LEAST_ROWS_FOR_SHARE &&
+    linesByText.size < LEAST_DISTINCT_SHARE * evidence.length
+  ) {
     return 'too many claims share their evidence';
   }
 
@@ -110,6 +115,16 @@ const citedProblem = (tree: Tree, row: CitedRow): string | undefined => {
   return resolved.isOk ? undefined : resolved.problem;
 };
 
+/** The claims that have a row left to check, in the rows' order. */
+const answeredBy = (
+  asked: readonly Claim[],
+  rows: readonly {id: string}[]
+): Claim[] => {
+  const ids = new Set(rows.map(({id}) => id));
+
+  return asked.filter(({id}) => ids.has(id));
+};
+
 /** One judge's batch: every claim answered in order, each with its own evidence. */
 export const gateVerdicts = (
   asked: readonly Claim[],
@@ -120,8 +135,9 @@ export const gateVerdicts = (
 
   if (!result.isOk) return result;
 
+  const claims = answeredBy(asked, result.rows);
   const problem = evidenceProblem(
-    asked,
+    claims,
     result.rows.map((row) => row.evidence),
     MOST_SHORT_SHARE
   );
@@ -136,8 +152,9 @@ export const gateVerdicts = (
     if (row.verdict === 'unsure') return undefined;
 
     return (
-      (row.verdict === 'gone' ? goneProblem(tree, asked[index]!) : undefined) ??
-      citedProblem(tree, row)
+      (row.verdict === 'gone' ?
+        goneProblem(tree, claims[index]!)
+      : undefined) ?? citedProblem(tree, row)
     );
   });
 };
@@ -153,7 +170,7 @@ const parseReasons = <Row extends Rejudgement>(
   if (!result.isOk) return result;
 
   const problem = evidenceProblem(
-    asked,
+    answeredBy(asked, result.rows),
     result.rows.map((row) => row.reason),
     0
   );
@@ -176,13 +193,16 @@ export const gateRejudgements = (
   asked: readonly Claim[],
   answer: unknown,
   tree: Tree
-): GateResult<Rejudgement> =>
-  rejectRows(
+): GateResult<Rejudgement> => {
+  const claims = new Map(asked.map((claim) => [claim.id, claim]));
+
+  return rejectRows(
     parseReasons(rejudgementSchema, asked, answer),
-    (row, index) =>
-      (row.gone ? goneProblem(tree, asked[index]!) : undefined) ??
+    (row) =>
+      (row.gone ? goneProblem(tree, claims.get(row.id)!) : undefined) ??
       reasonProblem(row, tree)
   );
+};
 
 /** Whether the line is a comment in a code file, whatever the extraction said. */
 export const isCommentLine = (line: string | undefined): boolean =>
@@ -241,9 +261,13 @@ export const gateConfirmations = (
   const claims = new Map(asked.map((claim) => [claim.id, claim]));
 
   return rejectRows(parseReasons(confirmationSchema, asked, answer), (row) => {
-    const claim = claims.get(row.id);
+    const claim = claims.get(row.id)!;
 
-    return reasonProblem(row, tree) ?? (claim && fixProblem(claim, row, tree));
+    return (
+      (row.gone ? goneProblem(tree, claim) : undefined) ??
+      reasonProblem(row, tree) ??
+      fixProblem(claim, row, tree)
+    );
   });
 };
 

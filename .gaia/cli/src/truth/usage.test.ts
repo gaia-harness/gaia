@@ -1,5 +1,7 @@
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
+import {fakeEffects, ok} from '../audit/__tests__/fake-effects.js';
 import {
+  currentWindows,
   estimateWindows,
   followWindows,
   parseWindows,
@@ -64,6 +66,24 @@ test('a new label on one window does not forget what the other has used', () => 
     name: 'seven_day',
     percent: 90,
   });
+});
+
+test('a run with no usage reading says once that nothing is watched', () => {
+  const written = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  const context = {
+    effects: fakeEffects({onRun: () => ok('')}),
+    repoRoot: '/repo',
+    runFolder: '/run',
+  };
+
+  currentWindows(context, 0);
+  currentWindows(context, 1);
+
+  expect(written).toHaveBeenCalledTimes(1);
+  expect(written).toHaveBeenCalledWith(
+    expect.stringContaining('will not hold')
+  );
+  written.mockRestore();
 });
 
 test('a newer reading replaces the estimate', () => {

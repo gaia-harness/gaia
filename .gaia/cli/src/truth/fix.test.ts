@@ -119,6 +119,10 @@ test.each([
   ['text that occurs twice', {old: 'twice'}],
   ['text that is gone', {old: 'never there'}],
   [
+    'text that is gone, its short new text standing elsewhere',
+    {new: 'twice', old: 'never there'},
+  ],
+  [
     'a comment fix that takes code with it',
     {
       action: 'delete',

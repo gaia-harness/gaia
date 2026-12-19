@@ -267,6 +267,18 @@ test('a commit that cannot be compared is an error, not an empty change', () => 
   ).toThrow('cannot diff');
 });
 
+test('a search result carries no line number the git settings ask for', () => {
+  commit();
+  execGaiaGit(['config', 'grep.lineNumber', 'true'], root);
+
+  const found = openTree(realEffects, root).search({
+    paths: ['wiki'],
+    pattern: 'step 20',
+  });
+
+  expect(found?.[0]).toMatch(/^wiki\/guide\.md:\D/);
+});
+
 test('a citation never reads outside the tree', () => {
   const outside = `../${path.basename(root)}/wiki/guide.md`;
 

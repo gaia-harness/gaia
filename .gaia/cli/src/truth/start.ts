@@ -6,7 +6,12 @@ import {findingStop, settlingStop} from './budget.js';
 import {groupBy} from './group-by.js';
 import {ledgerFolder, readClaimLedger, readLedgerHead} from './ledger-store.js';
 import type {LedgerHead} from './ledger-store.js';
-import {changedRanges, renamesSince, selectRecheck} from './ledger.js';
+import {
+  changedRanges,
+  relocateRows,
+  renamesSince,
+  selectRecheck,
+} from './ledger.js';
 import type {LedgerRow, Range} from './ledger.js';
 import {judgedTree, writeRun, writeStart} from './run-record.js';
 import type {RunRecord, StartPlan} from './run-record.js';
@@ -104,6 +109,28 @@ const holds = (chunks: readonly Chunk[]): ((row: LedgerRow) => boolean) => {
     false;
 };
 
+/** The ledger rows that do not stand under a released changelog heading by now. */
+const stillStated = (
+  effects: Effects,
+  {
+    from,
+    rows,
+    sha,
+    tree,
+  }: {from: string; rows: readonly LedgerRow[]; sha: string; tree: Tree}
+): LedgerRow[] => {
+  const isUnreleased = holds(
+    chunksOf(tree, {files: new Set(['CHANGELOG.md']), ranges: []})
+  );
+  const located = relocateRows({effects, from, rows, sha, tree});
+
+  return rows.filter((_row, index) => {
+    const {isFound, row} = located[index]!;
+
+    return row.path !== 'CHANGELOG.md' || !isFound || isUnreleased(row);
+  });
+};
+
 /** What changed since the ledger: new text to extract, and old claims to judge again. */
 const changesPlan = (
   effects: Effects,
@@ -130,7 +157,7 @@ const changesPlan = (
   const {kept, recheck} = selectRecheck({
     effects,
     from: head.commit,
-    rows,
+    rows: stillStated(effects, {from: head.commit, rows, sha: commit, tree}),
     sampleSize: SAMPLED_SKIPS,
     seed,
     sha: commit,

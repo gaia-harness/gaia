@@ -20,7 +20,7 @@ import type {Model} from './call.js';
 import {holdForUsage, stopRun} from './progress.js';
 import type {Progress, Stop} from './progress.js';
 import type {Spend} from './run-store.js';
-import {readSpend, recordEvent} from './run-store.js';
+import {chargeUnfinishedCalls, readSpend, recordEvent} from './run-store.js';
 import type {GateResult} from './types.js';
 
 export type Batch = {
@@ -127,9 +127,20 @@ const runAttempt = async (
 ): Promise<Attempted | Stop> => {
   const {effects, runFolder} = context;
   const before = snapshotTree(effects, batch.root);
+  const folder = newCallFolder(context, batch.id);
+  const call = path.relative(runFolder, folder);
+
+  recordEvent(effects, runFolder, {
+    batch: batch.id,
+    call,
+    kind: batch.kind,
+    reservedUsd: reserveUsd,
+    stage: batch.stage,
+  });
+
   const outcome = await callModel(context, {
     brief: batch.brief,
-    folder: newCallFolder(context, batch.id),
+    folder,
     input: asked,
     model: batch.model,
     mostUsd: reserveUsd,
@@ -147,6 +158,7 @@ const runAttempt = async (
 
   recordEvent(effects, runFolder, {
     batch: batch.id,
+    call,
     costUsd: outcome.costUsd,
     isOk: checked.isOk,
     kind: batch.kind,
@@ -309,7 +321,11 @@ export const runBatches = async (
   context: RunContext,
   batches: readonly Batch[]
 ): Promise<RunResult> => {
-  const {children, effects} = context;
+  const {children, effects, runFolder} = context;
+
+  // One process works a run at a time, so no call is in flight yet.
+  chargeUnfinishedCalls(effects, runFolder);
+
   const waiting = batches.filter(
     (batch) => answeredSoFar(context, batch).left.length > 0
   );

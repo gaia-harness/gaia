@@ -27901,6 +27901,7 @@ var addCall = (spend, counted, { batch, costUsd, isCostAssumed, isOk, kind, stag
     addTo(spend.batchesByStage, stage, 1);
   }
 };
+var readEvents = (effects, runFolder) => (effects.readFile(eventsFile(runFolder)) ?? "").split("\n").filter((line) => line !== "").map((line) => JSON.parse(line));
 var readSpend = (effects, runFolder) => {
   const spend = {
     answeredKinds: /* @__PURE__ */ new Set(),
@@ -27912,16 +27913,33 @@ var readSpend = (effects, runFolder) => {
     usdByStage: {}
   };
   const counted = /* @__PURE__ */ new Set();
-  for (const line of (effects.readFile(eventsFile(runFolder)) ?? "").split(
-    "\n"
-  )) {
-    if (line !== "") {
-      const event = JSON.parse(line);
+  for (const event of readEvents(effects, runFolder)) {
+    if (!("reservedUsd" in event)) {
       spend.totalUsd += event.costUsd;
       if ("batch" in event) addCall(spend, counted, event);
     }
   }
   return spend;
+};
+var chargeUnfinishedCalls = (effects, runFolder) => {
+  const open2 = /* @__PURE__ */ new Map();
+  for (const event of readEvents(effects, runFolder)) {
+    if ("reservedUsd" in event) open2.set(event.call, event);
+    else if ("batch" in event) open2.delete(event.call ?? "");
+  }
+  for (const { batch, call, kind, reservedUsd, stage } of open2.values()) {
+    recordEvent(effects, runFolder, {
+      batch,
+      call,
+      costUsd: reservedUsd,
+      isCostAssumed: true,
+      isOk: false,
+      kind,
+      problem: "the process ended before the call did",
+      stage,
+      units: 0
+    });
+  }
 };
 
 // src/truth/batch-answers.ts
@@ -28010,7 +28028,10 @@ var STRATA = [
     "rules"
   ],
   [/^\.claude\/hooks\/|^\.gaia\/cli\/src\//, "hooks"],
-  [/^\.gaia\/(?:scripts|statusline)\/|^\.githooks\//, "scripts"]
+  [
+    /^\.gaia\/(?:scripts|statusline)\/|^\.githooks\/|^\.github\/.*\.sh$/,
+    "scripts"
+  ]
 ];
 var CODE_STRATA = /* @__PURE__ */ new Set(["hooks", "scripts"]);
 var stratumOf = (path41) => LEFT_OUT.test(path41) ? void 0 : STRATA.find(([pattern]) => pattern.test(path41))?.[1];
@@ -28435,7 +28456,7 @@ var groupBy = (rows, keyOf3) => {
 };
 
 // src/truth/ledger-store.ts
-import path28 from "node:path";
+import path29 from "node:path";
 
 // src/truth/evidence.ts
 import { createHash as createHash2 } from "node:crypto";
@@ -28461,20 +28482,43 @@ var parseRows = (schema, answer) => {
   return failure2(`${issue2?.path.join(".") ?? ""}: ${issue2?.message ?? ""}`);
 };
 var parseInOrder = (schema, asked, answer) => {
-  const result = parseRows(schema, answer);
-  if (!result.isOk) return result;
-  const isInOrder = result.rows.length === asked.length && result.rows.every((row, index) => row.id === asked[index]?.id);
-  return isInOrder ? result : failure2("the rows are not one per input row, in input order");
+  const isInOrder = Array.isArray(answer) && answer.length === asked.length && answer.every(
+    (row, index) => row?.id === asked[index]?.id
+  );
+  if (!isInOrder) {
+    const whole = parseRows(schema, answer);
+    return whole.isOk ? failure2("the rows are not one per input row, in input order") : whole;
+  }
+  const parsed = answer.map((row) => schema.safeParse(row));
+  if (parsed.length > 0 && parsed.every(({ success: success2 }) => !success2)) {
+    return parseRows(schema, answer);
+  }
+  return {
+    isOk: true,
+    rejected: parsed.flatMap(({ error: error62 }, index) => {
+      const issue2 = error62?.issues[0];
+      return issue2 === void 0 ? [] : [
+        {
+          id: asked[index].id,
+          problem: `${issue2.path.join(".")}: ${issue2.message}`
+        }
+      ];
+    }),
+    rows: parsed.flatMap(({ data, success: success2 }) => success2 ? [data] : [])
+  };
 };
 var rejectRows = (result, problemOf) => {
   if (!result.isOk) return result;
   const problems = result.rows.map((row, index) => problemOf(row, index));
   return {
     isOk: true,
-    rejected: result.rows.flatMap(({ id }, index) => {
-      const problem = problems[index];
-      return problem === void 0 ? [] : [{ id, problem }];
-    }),
+    rejected: [
+      ...result.rejected,
+      ...result.rows.flatMap(({ id }, index) => {
+        const problem = problems[index];
+        return problem === void 0 ? [] : [{ id, problem }];
+      })
+    ],
     rows: result.rows.filter((_row, index) => problems[index] === void 0)
   };
 };
@@ -28858,6 +28902,7 @@ var SHORTEST_EVIDENCE = 25;
 var MOST_LINES_PER_EVIDENCE = 3;
 var LEAST_DISTINCT_SHARE = 0.45;
 var MOST_SHORT_SHARE = 0.05;
+var LEAST_ROWS_FOR_SHARE = 10;
 var LEAST_QUOTE_MATCH_SHARE = 0.9;
 var QUOTE_REACH = 2;
 var SHORTEST_QUOTE = 8;
@@ -28886,7 +28931,7 @@ var evidenceProblem = (asked, evidence, mostShortShare) => {
   if (widest > MOST_LINES_PER_EVIDENCE) {
     return `one evidence text covers claims at ${widest} lines`;
   }
-  if (linesByText.size < LEAST_DISTINCT_SHARE * evidence.length) {
+  if (evidence.length >= LEAST_ROWS_FOR_SHARE && linesByText.size < LEAST_DISTINCT_SHARE * evidence.length) {
     return "too many claims share their evidence";
   }
   return short > mostShortShare * evidence.length ? `${short} rows have no usable evidence` : void 0;
@@ -28895,11 +28940,16 @@ var citedProblem = (tree, row) => {
   const resolved = resolveEvidence(tree, row);
   return resolved.isOk ? void 0 : resolved.problem;
 };
+var answeredBy = (asked, rows) => {
+  const ids = new Set(rows.map(({ id }) => id));
+  return asked.filter(({ id }) => ids.has(id));
+};
 var gateVerdicts = (asked, answer, tree) => {
   const result = parseInOrder(verdictSchema, asked, answer);
   if (!result.isOk) return result;
+  const claims = answeredBy(asked, result.rows);
   const problem = evidenceProblem(
-    asked,
+    claims,
     result.rows.map((row) => row.evidence),
     MOST_SHORT_SHARE
   );
@@ -28908,14 +28958,14 @@ var gateVerdicts = (asked, answer, tree) => {
     if (row.verdict === "false" && !row.truth)
       return "is false without the truth";
     if (row.verdict === "unsure") return void 0;
-    return (row.verdict === "gone" ? goneProblem(tree, asked[index]) : void 0) ?? citedProblem(tree, row);
+    return (row.verdict === "gone" ? goneProblem(tree, claims[index]) : void 0) ?? citedProblem(tree, row);
   });
 };
 var parseReasons = (schema, asked, answer) => {
   const result = parseInOrder(schema, asked, answer);
   if (!result.isOk) return result;
   const problem = evidenceProblem(
-    asked,
+    answeredBy(asked, result.rows),
     result.rows.map((row) => row.reason),
     0
   );
@@ -28927,10 +28977,13 @@ var reasonProblem = (row, tree) => {
   }
   return row.verdict === "drop" && (row.unverifiable || row.gone) ? void 0 : citedProblem(tree, row);
 };
-var gateRejudgements = (asked, answer, tree) => rejectRows(
-  parseReasons(rejudgementSchema, asked, answer),
-  (row, index) => (row.gone ? goneProblem(tree, asked[index]) : void 0) ?? reasonProblem(row, tree)
-);
+var gateRejudgements = (asked, answer, tree) => {
+  const claims = new Map(asked.map((claim2) => [claim2.id, claim2]));
+  return rejectRows(
+    parseReasons(rejudgementSchema, asked, answer),
+    (row) => (row.gone ? goneProblem(tree, claims.get(row.id)) : void 0) ?? reasonProblem(row, tree)
+  );
+};
 var isCommentLine = (line) => (
   // `*)` opens a shell case branch, which often prints a message.
   /^\s*(?:#|\/\/|\/?\*(?!\)))/.test(line ?? "")
@@ -28964,7 +29017,7 @@ var gateConfirmations = (asked, answer, tree) => {
   const claims = new Map(asked.map((claim2) => [claim2.id, claim2]));
   return rejectRows(parseReasons(confirmationSchema, asked, answer), (row) => {
     const claim2 = claims.get(row.id);
-    return reasonProblem(row, tree) ?? (claim2 && fixProblem(claim2, row, tree));
+    return (row.gone ? goneProblem(tree, claim2) : void 0) ?? reasonProblem(row, tree) ?? fixProblem(claim2, row, tree);
   });
 };
 var keyOf = (chunk) => `${chunk.path}:${chunk.start}-${chunk.end}`;
@@ -29110,6 +29163,20 @@ var readJudgments = (effects, runFolder) => ({
   second: answersById(effects, runFolder, ["second-prose", "second-code"])
 });
 var doubtful = (claims, { first, second }) => doubtfulClaims(claims, first, second);
+var openClaims = (claims, judgments) => {
+  const judged = claims.filter(({ judges }) => judges.length > 0);
+  return {
+    held: claims.map(({ claim: claim2 }) => claim2).filter(({ id }) => {
+      const row = judgments.rejudgements.get(id);
+      return row !== void 0 && row.verdict !== "drop" && !judgments.confirmations.has(id);
+    }),
+    unjudged: claims.filter(({ judges }) => judges.length === 0).map(({ claim: claim2 }) => claim2),
+    waiting: doubtful(
+      judged.map(({ claim: claim2 }) => claim2),
+      judgments
+    ).filter(({ id }) => !judgments.rejudgements.has(id))
+  };
+};
 var settledVerdict = (claim2, judgments) => {
   const confirmation = judgments.confirmations.get(claim2.id);
   const rejudgement = judgments.rejudgements.get(claim2.id);
@@ -29217,6 +29284,9 @@ var openTree = (effects, root) => {
         "core.quotepath=false",
         "grep",
         "--no-color",
+        // The user's git settings can add these to every line.
+        "--no-line-number",
+        "--no-column",
         "-I",
         "-P",
         "-e",
@@ -29240,9 +29310,45 @@ var openTree = (effects, root) => {
   };
 };
 
+// src/truth/worktrees.ts
+import path28 from "node:path";
+var git2 = (effects, root, args) => succeeded(
+  `git ${args.join(" ")}`,
+  git({ effects, root }, ...args)
+).stdout.trim();
+var FETCH_TIMEOUT_SECONDS = 120;
+var currentMain = (effects, mainRoot) => {
+  const fetch = ["fetch", "--no-tags", "--quiet", "origin", "main"];
+  succeeded(
+    `git ${fetch.join(" ")}`,
+    effects.run("git", ["-C", mainRoot, ...fetch], {
+      timeoutSeconds: FETCH_TIMEOUT_SECONDS
+    })
+  );
+  return git2(effects, mainRoot, ["rev-parse", "origin/main"]);
+};
+var hasTree = (effects, folder) => effects.readFile(path28.join(folder, ".git")) !== void 0;
+var addWorktree = (effects, { commit, folder, mainRoot }) => {
+  if (hasTree(effects, folder)) return;
+  git2(effects, mainRoot, [
+    "worktree",
+    "add",
+    "--quiet",
+    "--force",
+    "--detach",
+    folder,
+    commit
+  ]);
+};
+var removeWorktree = (effects, { folder, mainRoot }) => {
+  if (hasTree(effects, folder)) {
+    git2(effects, mainRoot, ["worktree", "remove", folder]);
+  }
+};
+
 // src/truth/ledger-store.ts
-var ledgerFolder = (mainRoot) => path28.join(mainRoot, ".notebook/research/truth-ledger");
-var fileIn = (mainRoot, name) => path28.join(ledgerFolder(mainRoot), name);
+var ledgerFolder = (mainRoot) => path29.join(mainRoot, ".notebook/research/truth-ledger");
+var fileIn = (mainRoot, name) => path29.join(ledgerFolder(mainRoot), name);
 var readLines = (effects, file2) => lines(effects.readFile(file2) ?? "").map((line) => JSON.parse(line));
 var writeLines = (effects, file2, rows) => {
   effects.writeFile(
@@ -29360,6 +29466,16 @@ var wordingRows = (settled, fixes, { commit }) => settled.map(({ check: check2, 
 var writeLedger = (effects, mainRoot, runFolder) => {
   const record2 = readRun(effects, runFolder);
   const settled = settledWordings(effects, runFolder);
+  addWorktree(effects, {
+    commit: record2.commit,
+    folder: judgedTree(runFolder),
+    mainRoot
+  });
+  addWorktree(effects, {
+    commit: record2.confirmCommit ?? record2.commit,
+    folder: confirmTree(runFolder, record2),
+    mainRoot
+  });
   const tree = openTree(effects, judgedTree(runFolder));
   const fixes = readFixes(effects, runFolder);
   const wordings = new Map(
@@ -29379,6 +29495,10 @@ ${row.old}`, row])
         ...foundWordings(effects, runFolder).filter(
           ({ id, old, path: file2 }) => !isSettled.has(id) && !wordings.has(`${file2}
 ${old}`)
+        ).map(({ path: file2 }) => file2),
+        // An approved rewording nobody applied is proposed again.
+        ...settled.filter(
+          ({ check: check2, id }) => check2.verdict !== "reject" && fixes[id]?.isDone !== true
         ).map(({ path: file2 }) => file2)
       ])
     ],
@@ -29399,37 +29519,6 @@ ${old}`)
 
 // src/truth/start.ts
 import path30 from "node:path";
-
-// src/truth/worktrees.ts
-import path29 from "node:path";
-var git2 = (effects, root, args) => succeeded(
-  `git ${args.join(" ")}`,
-  git({ effects, root }, ...args)
-).stdout.trim();
-var currentMain = (effects, mainRoot) => {
-  git2(effects, mainRoot, ["fetch", "--no-tags", "--quiet", "origin", "main"]);
-  return git2(effects, mainRoot, ["rev-parse", "origin/main"]);
-};
-var hasTree = (effects, folder) => effects.readFile(path29.join(folder, ".git")) !== void 0;
-var addWorktree = (effects, { commit, folder, mainRoot }) => {
-  if (hasTree(effects, folder)) return;
-  git2(effects, mainRoot, [
-    "worktree",
-    "add",
-    "--quiet",
-    "--force",
-    "--detach",
-    folder,
-    commit
-  ]);
-};
-var removeWorktree = (effects, { folder, mainRoot }) => {
-  if (hasTree(effects, folder)) {
-    git2(effects, mainRoot, ["worktree", "remove", folder]);
-  }
-};
-
-// src/truth/start.ts
 var SAMPLED_SKIPS = 100;
 var SECOND_LOOK_SHARE = 0.2;
 var recheckId = (index) => `T000-${String(index + 1).padStart(3, "0")}`;
@@ -29475,6 +29564,21 @@ var holds = (chunks) => {
   const byPath = groupBy(chunks, (chunk) => chunk.path);
   return ({ line, path: file2 }) => byPath.get(file2)?.some(({ end, start: start2 }) => line >= start2 && line <= end) ?? false;
 };
+var stillStated = (effects, {
+  from,
+  rows,
+  sha,
+  tree
+}) => {
+  const isUnreleased = holds(
+    chunksOf(tree, { files: /* @__PURE__ */ new Set(["CHANGELOG.md"]), ranges: [] })
+  );
+  const located = relocateRows({ effects, from, rows, sha, tree });
+  return rows.filter((_row, index) => {
+    const { isFound, row } = located[index];
+    return row.path !== "CHANGELOG.md" || !isFound || isUnreleased(row);
+  });
+};
 var changesPlan = (effects, {
   commit,
   head,
@@ -29490,7 +29594,7 @@ var changesPlan = (effects, {
   const { kept, recheck } = selectRecheck({
     effects,
     from: head.commit,
-    rows,
+    rows: stillStated(effects, { from: head.commit, rows, sha: commit, tree }),
     sampleSize: SAMPLED_SKIPS,
     seed,
     sha: commit,
@@ -29802,6 +29906,12 @@ var findOnce = (tree, path41, text) => {
   const start2 = (parts[0] ?? "").split("\n").length;
   return { span: { end: start2 + text.split("\n").length - 1, start: start2 }, times: 1 };
 };
+var COMMENT_MARK = /(?:^|\s)(?:#|\/\/|\/\*)/m;
+var touchesComment = (tree, { old, path: path41 }, { end, start: start2 }) => {
+  const covered = (tree.lines(path41) ?? []).slice(start2 - 1, end);
+  const text = covered.join("\n");
+  return covered.some((line) => isCommentLine(line)) || COMMENT_MARK.test(text.slice(0, text.indexOf(old) + old.length));
+};
 var wordingProblem = (asked, row, tree) => {
   const { span, times } = findOnce(tree, row.path, row.old);
   if (span === void 0) {
@@ -29818,7 +29928,7 @@ var wordingProblem = (asked, row, tree) => {
     path: row.path,
     surface: "message"
   });
-  if (surface === "comment") {
+  if (surface !== "doc" && touchesComment(tree, row, { end, start: start2 })) {
     return "edits a comment, and in a code file only printed text is read for wording";
   }
   return holdsToolText(surface, row.old) ? "edits text a tool parses" : newTextProblem(row.old, row.new);
@@ -30420,11 +30530,17 @@ var currentWindows = ({
     [path33.join(repoRoot, ".gaia/scripts/rate-limits.sh"), "windows"],
     { cwd: repoRoot }
   ).stdout;
-  const followed = followWindows(readFollowed(effects, runFolder) ?? {}, {
+  const held = readFollowed(effects, runFolder);
+  const followed = followWindows(held ?? {}, {
     now: effects.now().getTime() / 1e3,
     reading: parseWindows(text),
     spentUsd
   });
+  if (held === void 0 && Object.keys(followed).length === 0) {
+    process.stderr.write(
+      "truth: this session has no usage reading, so the run will not hold at the plan windows\n"
+    );
+  }
   writeJson(effects, windowsFile(runFolder), followed);
   return estimateWindows(followed, spentUsd);
 };
@@ -30504,9 +30620,18 @@ var newCallFolder = ({ effects, runFolder }, id) => {
 var runAttempt = async (context, batch, { asked, reserveUsd }) => {
   const { effects, runFolder } = context;
   const before = snapshotTree(effects, batch.root);
+  const folder = newCallFolder(context, batch.id);
+  const call = path34.relative(runFolder, folder);
+  recordEvent(effects, runFolder, {
+    batch: batch.id,
+    call,
+    kind: batch.kind,
+    reservedUsd: reserveUsd,
+    stage: batch.stage
+  });
   const outcome = await callModel(context, {
     brief: batch.brief,
-    folder: newCallFolder(context, batch.id),
+    folder,
     input: asked,
     model: batch.model,
     mostUsd: reserveUsd,
@@ -30517,6 +30642,7 @@ var runAttempt = async (context, batch, { asked, reserveUsd }) => {
   const answered = asked.length - rowsToAskAgain(asked, checked).length;
   recordEvent(effects, runFolder, {
     batch: batch.id,
+    call,
     costUsd: outcome.costUsd,
     isOk: checked.isOk,
     kind: batch.kind,
@@ -30614,7 +30740,8 @@ var runBatch = async (context, progress, batch) => {
   });
 };
 var runBatches = async (context, batches) => {
-  const { children, effects } = context;
+  const { children, effects, runFolder } = context;
+  chargeUnfinishedCalls(effects, runFolder);
   const waiting = batches.filter(
     (batch) => answeredSoFar(context, batch).left.length > 0
   );
@@ -31463,7 +31590,8 @@ var problemWith = (worktree, row, text) => {
 };
 var isApplied = (text, { new: next, old }) => {
   if (next === "" || !text.includes(next)) return false;
-  return !text.includes(old) || next.includes(old) && !text.split(next).some((rest) => rest.includes(old));
+  if (!text.includes(old)) return next.length >= SHORTEST_COPY;
+  return next.includes(old) && !text.split(next).some((rest) => rest.includes(old));
 };
 var copiesOf = (worktree, row) => {
   if (row.action === void 0) return [];
@@ -31595,6 +31723,18 @@ var spendSection = (effects, runFolder) => {
     `total: ${usd(totalUsd)}`
   ]);
 };
+var isUnfinished = (context, {
+  claims,
+  judgments,
+  tree
+}) => {
+  const { effects, runFolder } = context;
+  return Object.values(openClaims(claims, judgments)).some(
+    (held) => held.length > 0
+  ) || unreadFiles(context, tree, "extract").length > 0 || ["second-prose", "second-code"].some(
+    (stage) => answeredBatches(effects, runFolder, stage).length < readPlan(effects, runFolder, stage).length
+  );
+};
 var unfinishedSection = (context, {
   claims,
   judgments,
@@ -31603,16 +31743,8 @@ var unfinishedSection = (context, {
   const { effects, runFolder } = context;
   const lineFor = (name, isOwn) => {
     const own2 = claims.filter(({ claim: claim2 }) => isOwn(claim2.stratum));
-    const judged = own2.filter(({ judges }) => judges.length > 0);
-    const waiting = doubtful(
-      judged.map(({ claim: claim2 }) => claim2),
-      judgments
-    ).filter(({ id }) => !judgments.rejudgements.has(id));
-    const held = own2.filter(({ claim: { id } }) => {
-      const row = judgments.rejudgements.get(id);
-      return row !== void 0 && row.verdict !== "drop" && !judgments.confirmations.has(id);
-    });
-    return `${name}: ${own2.length - judged.length} of ${own2.length} claims not judged, ${waiting.length} doubtful ones not judged again, ${held.length} held false and not confirmed`;
+    const { held, unjudged, waiting } = openClaims(own2, judgments);
+    return `${name}: ${unjudged.length} of ${own2.length} claims not judged, ${waiting.length} doubtful ones not judged again, ${held.length} held false and not confirmed`;
   };
   const settled = new Set(wordings.map(({ id }) => id));
   const unchecked = foundWordings(effects, runFolder).filter(
@@ -31637,7 +31769,11 @@ var calledFalse = (judgments, { claim: { id } }) => {
     second === void 0 ? null : second.verdict === "false"
   ];
 };
-var estimateSection = (confirmed, judgments, seed) => {
+var estimateSection = (confirmed, judgments, { isOpen, seed }) => {
+  const bar = (isBelowBar2) => {
+    if (isOpen) return "no verdict on the bar while the run is unfinished";
+    return `${isBelowBar2 ? "below" : "not below"} the bar`;
+  };
   const captured = confirmed.map((row) => ({ capture: calledFalse(judgments, row), row })).filter(({ capture }) => capture.includes(true));
   const strata = largestGroups(captured, ({ row }) => row.claim.stratum).map(
     ([stratum, rows]) => [stratum, estimateStratum(rows.map(({ capture }) => capture))]
@@ -31663,9 +31799,10 @@ var estimateSection = (confirmed, judgments, seed) => {
         recall === null ? "an unknown share" : `${Math.round(recall * 100)}%`
       ].join("")
     ),
-    isMeasured ? `all strata that can be estimated: about ${unseen} unseen, 5th to 95th percentile ${range.p05} to ${range.p95}, ${isBelowBar ? "below" : "not below"} the bar` : "all strata: cannot be estimated, too few falses were caught by both judges",
+    isMeasured ? `all strata that can be estimated: about ${unseen} unseen, 5th to 95th percentile ${range.p05} to ${range.p95}, ${bar(isBelowBar)}` : "all strata: cannot be estimated, too few falses were caught by both judges",
     `strata with falses but too few caught twice to estimate: ${unstable.length === 0 ? "none" : unstable.join(", ")}`,
-    `confirmed false, though neither first-round judge called them false: ${confirmed.length - captured.length}`
+    `confirmed false, though neither first-round judge called them false: ${confirmed.length - captured.length}`,
+    "claims no extraction found are not counted in any figure here"
   ]);
 };
 var scriptSection = (confirmed) => {
@@ -31709,6 +31846,19 @@ var buildReport = (context) => {
   const bugs = confirmed.filter(({ confirmation }) => confirmation.behavior_bug);
   const samples = new Set(sampled);
   const missed = confirmed.filter(({ claim: claim2 }) => samples.has(claim2.id));
+  const openSamples = new Set(
+    Object.values(
+      openClaims(
+        claims.filter(({ claim: claim2 }) => samples.has(claim2.id)),
+        judgments
+      )
+    ).flat().map(({ id }) => id)
+  ).size;
+  const goneAtConfirm = claims.filter(({ claim: { id } }) => {
+    const held = judgments.rejudgements.get(id);
+    const confirmation = judgments.confirmations.get(id);
+    return held !== void 0 && held.verdict !== "drop" && confirmation?.verdict === "drop" && confirmation.gone;
+  });
   const wordings = settledWordings(effects, runFolder);
   const sections = [
     ["Spend", spendSection(effects, runFolder)],
@@ -31728,11 +31878,22 @@ var buildReport = (context) => {
     ["Falses a script could have caught", scriptSection(confirmed)],
     [
       "Still unseen, by estimate",
-      estimateSection(confirmed, judgments, record2.seed)
+      estimateSection(confirmed, judgments, {
+        isOpen: isUnfinished(context, { claims, judgments, tree }),
+        seed: record2.seed
+      })
     ],
     [
       "What the change trigger misses",
-      record2.mode === "changes" ? `${missed.length} of ${sampled.length} sampled claims it would have skipped are false. It skipped ${kept.length} more.` : "Not measured: this run judged everything."
+      record2.mode === "changes" ? `${missed.length} of ${sampled.length - openSamples} sampled claims it would have skipped are false, and ${openSamples} of the ${sampled.length} sampled are still open. It skipped ${kept.length} more.` : "Not measured: this run judged everything."
+    ],
+    [
+      "Held false, then called gone by the confirm step",
+      list(
+        goneAtConfirm.map(
+          ({ claim: claim2 }) => `${claim2.path}:${claim2.line}: ${claim2.claim}`
+        )
+      )
     ],
     [
       "Behavior bugs to file as issues",
@@ -31827,13 +31988,13 @@ var start = (around, args) => {
     full: { type: "boolean" }
   });
   const { effects, mainRoot } = around;
+  registerLedger(around);
   const runFolder = startRun(effects, mainRoot, {
     capUsd: cap === void 0 ? DEFAULT_CAP_USD2 : readUsd("--cap", cap),
     isFull: full === true,
     seed: Math.floor(effects.now().getTime() / 1e3)
   });
   const { commit, mode } = readRun(effects, runFolder);
-  registerLedger(around);
   say(`opened ${runFolder}
 mode ${mode}, commit ${commit}`);
   return EXIT_CODES.OK;
@@ -31977,7 +32138,7 @@ var STEPS = {
   fixed,
   report,
   run: alone(runStep),
-  start
+  start: alone(start)
 };
 var stepHandler = (step, effects, cwd) => async (args) => {
   try {

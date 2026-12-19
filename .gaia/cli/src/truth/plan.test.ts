@@ -23,6 +23,8 @@ describe('what the sweep reads', () => {
     ['.gaia/cli/src/audit/run.ts', 'hooks', 'hooks'],
     ['.gaia/scripts/usage.sh', 'scripts', 'scripts'],
     ['.githooks/pre-push', 'scripts', 'scripts'],
+    ['.github/forensics/check-scope.sh', 'scripts', 'scripts'],
+    ['.github/audit/resolve-check-base.sh', 'scripts', 'scripts'],
   ] as const)('%s is in %s', (path, stratum, area) => {
     expect(stratumOf(path)).toBe(stratum);
     expect(areaOf(stratum)).toBe(area);
