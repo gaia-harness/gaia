@@ -1,6 +1,7 @@
 /**
  * When a judge batch closes, over every pair of call outcomes that leaves it
- * rows short. An extraction with every range emptied twice closes too:
+ * rows short, and that a repeat of the second look closes once two answers keep
+ * no row. An extraction with every range emptied twice closes too:
  * `stages-ends.test.ts`.
  */
 import {expect, test} from 'vitest';

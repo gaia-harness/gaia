@@ -1,4 +1,4 @@
-/** What a run still owes its claims. */
+/** What a run still owes its claims and rewordings. */
 import {answeredSoFar} from './batch-answers.js';
 import {rowKey} from './batches.js';
 import {unreadChunks} from './ledger-store.js';
