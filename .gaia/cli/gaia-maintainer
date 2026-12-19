@@ -30475,7 +30475,7 @@ var runAttempt = async (context, batch, { asked, reserveUsd }) => {
   return outcome.isRateLimited ? {
     detail: `the model refused ${batch.id} on a usage limit; run the same command after it resets`,
     reason: "usage"
-  } : checked;
+  } : { isAnswered: outcome.problem === void 0, result: checked };
 };
 var admit = async (context, progress, batch) => {
   const stop = projectionStop(context, readSpend(context.effects, context.runFolder)) ?? await holdForUsage(context, progress);
@@ -30532,16 +30532,17 @@ var runBatch = async (context, progress, batch) => {
     if (typeof admitted !== "number") stopRun(progress, admitted);
     if (progress.stop !== void 0 || typeof admitted !== "number") return;
     progress.reservedUsd += admitted;
-    const result = await runAttempt(context, batch, {
+    const attempted = await runAttempt(context, batch, {
       asked,
       reserveUsd: admitted
     });
     progress.reservedUsd -= admitted;
-    if ("reason" in result) {
-      stopRun(progress, result);
+    if ("reason" in attempted) {
+      stopRun(progress, attempted);
       return;
     }
-    isLastCallAnswered = result.isOk;
+    const { isAnswered, result } = attempted;
+    isLastCallAnswered = isAnswered;
     if (result.isOk) {
       accepted.push(...result.rows);
       asked = rowsToAskAgain(asked, result);

@@ -62,7 +62,7 @@ const readStored = (
 ): Answer | undefined =>
   readJson(effects, answerFile(runFolder, batch)) as Answer | undefined;
 
-/** An accepted batch's rows, or nothing while it is missing. */
+/** The rows a batch has had accepted, or nothing while it has no answer. */
 export const readAnswer = <Row>(
   effects: Effects,
   runFolder: string,

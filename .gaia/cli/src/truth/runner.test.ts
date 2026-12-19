@@ -338,6 +338,32 @@ test('batches whose first call was accepted in part never stop the run', async (
   expect(result.missing).toHaveLength(6);
 });
 
+test('rows whose last answer was refused whole are reported, not asked for again', async () => {
+  const {context, effects} = world((_id, attempt) => ({
+    rows: attempt === 1 ? [{id: 'a'}, {id: 'b', isBad: true}] : 'nothing',
+  }));
+  const batches = ids(6).map((id) => ({
+    ...twoRows(),
+    gate: (asked: readonly unknown[], answer: unknown) =>
+      Array.isArray(answer) ?
+        twoRows().gate(asked, answer)
+      : {isOk: false as const, problem: 'not a list'},
+    id,
+  }));
+  const result = await runBatches(context, batches);
+
+  expect(result.stop).toBeUndefined();
+  expect(new Set(result.missing)).toStrictEqual(
+    new Set(ids(6).map((id) => `${id}:b`))
+  );
+
+  expect(await runBatches(context, batches)).toStrictEqual({
+    missing: [],
+    stop: undefined,
+  });
+  expect(effects.spawned).toHaveLength(12);
+});
+
 test('resumed batches that get nothing more stop the run', async () => {
   const {context} = world((_id, attempt) =>
     attempt === 1 ?

@@ -440,7 +440,7 @@ test('a batch that still owes a row is named too', async () => {
   const answers = {
     judge: (rows: readonly Claim[]) =>
       rows.length === 1 ?
-        'nothing'
+        new Error('signed out')
       : judge(rows).map((row, index) =>
           index === 0 ? {...row, citations: []} : row
         ),

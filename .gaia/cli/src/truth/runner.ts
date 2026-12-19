@@ -100,6 +100,12 @@ const projectionStop = (
 
 type Attempt = {asked: readonly unknown[]; reserveUsd: number};
 
+type Attempted = {
+  /** The call itself did not fail, whatever the gate made of its answer. */
+  isAnswered: boolean;
+  result: GateResult<unknown>;
+};
+
 /** A folder no call has used, so an answer left by one that was cut off is never read. */
 const newCallFolder = (
   {effects, runFolder}: RunContext,
@@ -122,7 +128,7 @@ const runAttempt = async (
   context: RunContext,
   batch: Batch,
   {asked, reserveUsd}: Attempt
-): Promise<GateResult<unknown> | Stop> => {
+): Promise<Attempted | Stop> => {
   const {effects, runFolder} = context;
   const before = snapshotTree(effects, batch.root);
   const outcome = await callModel(context, {
@@ -163,7 +169,7 @@ const runAttempt = async (
         detail: `the model refused ${batch.id} on a usage limit; run the same command after it resets`,
         reason: 'usage',
       }
-    : checked;
+    : {isAnswered: outcome.problem === undefined, result: checked};
 };
 
 const admit = async (
@@ -226,7 +232,7 @@ const settleBatch = (
     left: readonly unknown[];
   }
 ): void => {
-  // What was kept says which rows are still owed, for the next resume.
+  // The stored answer names the rows still owed; with none stored, all are.
   if (left.length > 0 && (accepted.length === 0 || !isLastCallAnswered)) {
     progress.missing.push(batch.id);
     if (isProgress) progress.failedInARow = 0;
@@ -235,7 +241,7 @@ const settleBatch = (
     return;
   }
 
-  // A row the last call's answer left rejected is reported, not asked for again.
+  // A row the last answer left rejected is reported, not asked for again.
   keepAccepted(context, batch, {accepted, unanswered: []});
   progress.failedInARow = 0;
   progress.missing.push(
@@ -265,20 +271,22 @@ const runBatch = async (
     progress.reservedUsd += admitted;
 
     // eslint-disable-next-line no-await-in-loop -- the second attempt asks only for what the first left rejected
-    const result = await runAttempt(context, batch, {
+    const attempted = await runAttempt(context, batch, {
       asked,
       reserveUsd: admitted,
     });
 
     progress.reservedUsd -= admitted;
 
-    if ('reason' in result) {
-      stopRun(progress, result);
+    if ('reason' in attempted) {
+      stopRun(progress, attempted);
 
       return;
     }
 
-    isLastCallAnswered = result.isOk;
+    const {isAnswered, result} = attempted;
+
+    isLastCallAnswered = isAnswered;
 
     if (result.isOk) {
       accepted.push(...result.rows);

@@ -201,7 +201,7 @@ const BRIEF_TITLES: readonly (readonly [string, string])[] = [
 // A week just begun, so no test comes near its limit.
 const USAGE = 'seven_day\t1\t4102444800\tlive\tFri 00:00\n';
 
-/** `answers` replaces the default model answers, by brief. */
+/** `answers` replaces the default model answers, by brief; an `Error` fails the call. */
 export const world = ({
   answers = {},
   costUsd = 0.1,
@@ -228,7 +228,10 @@ export const world = ({
       const prompt = spec.args[1] ?? '';
       const brief =
         BRIEF_TITLES.find(([title]) => prompt.startsWith(title))?.[1] ?? '';
-      const answer = answers[brief] ?? ANSWERS[brief];
+      const answer = (answers[brief] ?? ANSWERS[brief])?.(
+        rows as never,
+        spec.cwd
+      );
 
       calls.push({
         brief,
@@ -237,13 +240,14 @@ export const world = ({
         root: spec.cwd,
         rows,
       });
-      writeFileSync(
-        path.join(folder, 'out.json'),
-        JSON.stringify(answer?.(rows as never, spec.cwd))
-      );
+      writeFileSync(path.join(folder, 'out.json'), JSON.stringify(answer));
       writeFileSync(
         spec.stdoutFile,
-        JSON.stringify({result: 'done', total_cost_usd: costUsd})
+        JSON.stringify({
+          is_error: answer instanceof Error,
+          result: answer instanceof Error ? answer.message : 'done',
+          total_cost_usd: costUsd,
+        })
       );
 
       return {exited: Promise.resolve({code: 0, signal: null}), pid: 1};
