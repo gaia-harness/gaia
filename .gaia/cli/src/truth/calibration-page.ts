@@ -131,18 +131,20 @@ button{font:inherit;padding:.5rem 1rem}
 @media (prefers-color-scheme:dark){body{color:#eee;background:#161616}pre{background:#262626}pre span{color:#aaa}mark{background:#6b5200;color:#fff}}`;
 
 // The text box is always there, because a browser can refuse the clipboard.
+// The first copied line names the check, since ids repeat from one check to the next.
 const SCRIPT = String.raw`const box=document.querySelector('textarea');
 const count=document.querySelector('output');
 const total=document.querySelectorAll('section[data-id]').length;
 const update=()=>{const picked=[...document.querySelectorAll('input:checked')];
-box.value=picked.map((input)=>input.name+' '+input.value).join('\n');
+box.value=[box.dataset.check,...picked.map((input)=>input.name+' '+input.value)].join('\n');
 count.textContent=picked.length+' of '+total+' answered';};
 document.addEventListener('change',update);
 document.querySelector('button').addEventListener('click',()=>{box.select();navigator.clipboard?.writeText(box.value);});
 update();`;
 
 export const buildPage = (
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  checkLine: string
 ): string => `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -157,7 +159,7 @@ ${findings.map((finding, index) => section(finding, index)).join('\n')}
 <section>
 <h2>Your answers</h2>
 <p><output></output></p>
-<textarea readonly></textarea>
+<textarea readonly data-check="${escapeHtml(checkLine)}"></textarea>
 <p><button type="button">Copy the answers</button></p>
 </section>
 <script>${SCRIPT}</script>

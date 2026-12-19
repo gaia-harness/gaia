@@ -45,6 +45,8 @@ const HELP_TEXT = `Usage: gaia-maintainer truth <step> [args]
   calibrate --sample <file> [--cap <usd>]
                                         Check the sweep against text with known answers, under
                                         its own limit. Later calls resume without --sample.
+  calibrate --again-main [--cap <usd>]  Check today's main again, keeping the answers for the
+                                        other text. Later calls resume without --again-main.
   calibrate --answers <file>            Take the answers copied from calibration's page.
   finish                                Write the ledger, close the run, remove its worktrees.
   abandon                               Close the run and remove its worktrees, with no ledger write.

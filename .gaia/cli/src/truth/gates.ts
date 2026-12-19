@@ -4,6 +4,7 @@
  * found". A fault of one row costs only that row's retry.
  */
 import type {z} from 'zod';
+import {rowKey} from './batches.js';
 import {resolveEvidence} from './evidence.js';
 import {
   EM_DASH,
@@ -277,10 +278,12 @@ export const gateConfirmations = (
   });
 };
 
-const keyOf = (chunk: {end: number; path: string; start: number}): string =>
-  `${chunk.path}:${chunk.start}-${chunk.end}`;
-
-/** Every asked range answered, each claim inside it, and nearly every quote found beside its line. */
+/**
+ * Every asked range answered, and nearly every quote found beside its line. A
+ * claim outside its range is dropped, since the other claims are good without
+ * it. A range left with none of its claims was not read, so it alone is asked
+ * for again.
+ */
 export const gateExtraction = (
   asked: readonly Chunk[],
   answer: unknown,
@@ -292,34 +295,49 @@ export const gateExtraction = (
 
   if (
     result.rows.length !== asked.length ||
-    result.rows.some((row, index) => keyOf(row) !== keyOf(asked[index]!))
+    result.rows.some((row, index) => rowKey(row) !== rowKey(asked[index]!))
   ) {
     return failure('the ranges are not the ones asked for, in order');
   }
 
-  let claims = 0;
-  let quoted = 0;
+  const inRange = result.rows.map((chunk) => ({
+    ...chunk,
+    claims: chunk.claims.filter(
+      ({line}) => line >= chunk.start && line <= chunk.end
+    ),
+  }));
+  const isEmptied = (index: number): boolean =>
+    inRange[index]!.claims.length === 0 &&
+    result.rows[index]!.claims.length > 0;
+  const rows = inRange.filter((_chunk, index) => !isEmptied(index));
+  const given = result.rows
+    .filter((_chunk, index) => !isEmptied(index))
+    .flatMap((chunk) => chunk.claims).length;
+  const claims = rows.flatMap((chunk) => chunk.claims).length;
 
-  for (const chunk of result.rows) {
+  const quoted = rows.flatMap((chunk) => {
     const lines = tree.lines(chunk.path) ?? [];
 
-    for (const {line, quote} of chunk.claims) {
-      if (line < chunk.start || line > chunk.end) {
-        return failure(`${chunk.path}:${line} is outside its range`);
-      }
-
-      claims += 1;
-      if (
-        isQuoteIn(
-          lines.slice(Math.max(0, line - 1 - QUOTE_REACH), line + QUOTE_REACH),
-          quote
-        )
+    return chunk.claims.filter(({line, quote}) =>
+      isQuoteIn(
+        lines.slice(Math.max(0, line - 1 - QUOTE_REACH), line + QUOTE_REACH),
+        quote
       )
-        quoted += 1;
-    }
-  }
+    );
+  }).length;
 
   return quoted >= LEAST_QUOTE_MATCH_SHARE * claims ?
-      result
+      {
+        dropped: given - claims,
+        isOk: true,
+        rejected: result.rows
+          .filter((_chunk, index) => isEmptied(index))
+          .map((chunk) => ({
+            dropped: chunk.claims.length,
+            id: rowKey(chunk),
+            problem: `all ${chunk.claims.length} claims are outside the range`,
+          })),
+        rows,
+      }
     : failure(`${claims - quoted} of ${claims} quotes are not on their line`);
 };

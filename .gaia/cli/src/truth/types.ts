@@ -25,7 +25,9 @@ export const claimKindSchema = z.literal(
 const extractedClaimSchema = z.object({
   claim: z.string().min(1),
   kind: claimKindSchema,
-  line: z.number().int().positive(),
+  // Not `positive`: the gate drops a claim outside its range, and this would
+  // refuse every other claim of the answer with it.
+  line: z.number().int(),
   quote: z.string().min(1),
   surface: z.literal(SURFACES),
 });
@@ -181,11 +183,22 @@ export const wordingContextSchema = z.object({
  * rejected wording finding answers no input row, so it is only set aside.
  */
 export type GateResult<Row> =
-  | {isOk: false; problem: string}
-  | {isOk: true; rejected: RejectedRow[]; rows: Row[]};
+  | {
+      /** The claims dropped from the rows kept. Each rejected row carries its own. */
+      dropped?: number;
+      isOk: true;
+      rejected: RejectedRow[];
+      rows: Row[];
+    }
+  | {isOk: false; problem: string};
 
 export type WordingCheck = z.infer<typeof wordingCheckSchema>;
 
 export type WordingContext = z.infer<typeof wordingContextSchema>;
 
-type RejectedRow = {id: string; problem: string};
+type RejectedRow = {
+  /** The claims the row's answer lost with it. */
+  dropped?: number;
+  id: string;
+  problem: string;
+};

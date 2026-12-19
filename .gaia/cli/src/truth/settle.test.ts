@@ -45,59 +45,68 @@ const again = (
 
 type Said = {
   confirm?: Confirmation;
-  first?: Verdict;
+  judge?: Verdict;
   rejudge?: Rejudgement;
-  second?: Verdict;
 };
 
 const mapOf = <Row>(row: Row | undefined): ReadonlyMap<string, Row> =>
   new Map(row === undefined ? [] : [['T1', row]]);
 
-const judgmentsOf = ({confirm, first, rejudge, second}: Said): Judgments => ({
+const judgmentsOf = ({confirm, judge, rejudge}: Said): Judgments => ({
   confirmations: mapOf(confirm),
-  first: mapOf(first),
   rejudgements: mapOf(rejudge),
-  second: mapOf(second),
+  verdicts: mapOf(judge),
 });
 
 test.each<[string, Said, string, number]>([
   ['nobody judged it', {}, 'unsure', 0],
+  ['the judge calls it true', {judge: said('true')}, 'true', 1],
   [
-    'both judges call it true',
-    {first: said('true'), second: said('true')},
-    'true',
-    1,
+    'the judge calls it true on a loose reading, and it is not looked at again',
+    {judge: {...said('true'), soft: true}},
+    'unsure',
+    0,
   ],
-  ['only the second judge answered', {second: said('true')}, 'true', 1],
-  ['the file no longer says it', {first: said('gone')}, 'gone', 1],
-  ['called false and not looked at again', {first: said('false')}, 'unsure', 0],
+  [
+    'the judge finds no such statement, and it is not looked at again',
+    {judge: said('gone')},
+    'unsure',
+    0,
+  ],
+  ['called false and not looked at again', {judge: said('false')}, 'unsure', 0],
   [
     'held false and not confirmed',
-    {first: said('false'), rejudge: again('hold')},
+    {judge: said('false'), rejudge: again('hold')},
+    'unsure',
+    0,
+  ],
+  [
+    'held false by the second look, not confirmed, though the judge calls it true',
+    {judge: said('true'), rejudge: again('hold')},
     'unsure',
     0,
   ],
   [
     'dropped by the second look',
-    {first: said('false'), rejudge: again('drop')},
+    {judge: said('false'), rejudge: again('drop')},
     'true',
     1,
   ],
   [
     'dropped because nothing can settle it',
-    {first: said('false'), rejudge: again('drop', {unverifiable: true})},
+    {judge: said('false'), rejudge: again('drop', {unverifiable: true})},
     'unsure',
     0,
   ],
   [
     'dropped by the confirm after being held',
-    {confirm: again('drop'), first: said('false'), rejudge: again('hold')},
+    {confirm: again('drop'), judge: said('false'), rejudge: again('hold')},
     'true',
     1,
   ],
   [
     'the second look finds no such statement',
-    {first: said('false'), rejudge: again('drop', {gone: true})},
+    {judge: said('false'), rejudge: again('drop', {gone: true})},
     'gone',
     0,
   ],
@@ -105,7 +114,7 @@ test.each<[string, Said, string, number]>([
     'the confirm no longer finds it in the newer tree',
     {
       confirm: again('drop', {gone: true}),
-      first: said('false'),
+      judge: said('false'),
       rejudge: again('hold'),
     },
     'unsure',
@@ -113,7 +122,7 @@ test.each<[string, Said, string, number]>([
   ],
   [
     'confirmed',
-    {confirm: again('amend'), first: said('false'), rejudge: again('hold')},
+    {confirm: again('amend'), judge: said('false'), rejudge: again('hold')},
     'false',
     1,
   ],

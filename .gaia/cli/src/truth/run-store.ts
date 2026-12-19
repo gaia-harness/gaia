@@ -7,12 +7,14 @@ import {parseJson} from '../audit/step-helpers.js';
 export type Measured = {units: number; usd: number};
 
 export type Spend = {
-  /** The kinds of call with an accepted answer. */
-  answeredKinds: Set<string>;
+  /** The stages with an accepted answer. */
+  answeredStages: Set<string>;
   /** The answered batches whose cost is known. */
   batchesByStage: Record<string, number>;
-  /** The dearest call of each kind that reported its cost. */
-  highestByKind: Record<string, number>;
+  /** The claims the gate dropped from the rows it took and the rows it rejected. */
+  droppedClaims: number;
+  /** The dearest call of each stage that reported its cost. */
+  highestByStage: Record<string, number>;
   /** What the calls that reported a cost did and cost: all a rate is taken from. */
   measuredByStage: Record<string, Measured>;
   totalUsd: number;
@@ -27,10 +29,13 @@ type CallEvent = {
   /** Names the reservation this call's cost replaces. */
   call?: string;
   costUsd: number;
+  /** The claims the gate dropped from the rows it took. */
+  dropped?: number;
   /** The call reported no cost, so it is charged all it had reserved. */
   isCostAssumed?: boolean;
   isOk: boolean;
-  kind: string;
+  /** The claims each rejected row lost, by its id. A later answer's count replaces it. */
+  lost?: Record<string, number>;
   /** Why an answer was not accepted. */
   problem?: string;
   stage: string;
@@ -44,7 +49,6 @@ type ReserveEvent = {
   at: string;
   batch: string;
   call: string;
-  kind: string;
   reservedUsd: number;
   stage: string;
 };
@@ -137,13 +141,14 @@ const addTo = (
 const addCall = (
   spend: Spend,
   counted: Set<string>,
-  {batch, costUsd, isCostAssumed, isOk, kind, stage, units}: CallEvent
+  {batch, costUsd, dropped = 0, isCostAssumed, isOk, stage, units}: CallEvent
 ): void => {
   addTo(spend.usdByBatch, batch, costUsd);
   addTo(spend.usdByStage, stage, costUsd);
+  spend.droppedClaims += dropped;
 
   if (isOk) {
-    spend.answeredKinds.add(kind);
+    spend.answeredStages.add(stage);
     addTo(spend.unitsByStage, stage, units);
   }
 
@@ -151,7 +156,10 @@ const addCall = (
 
   const measured = spend.measuredByStage[stage] ?? {units: 0, usd: 0};
 
-  spend.highestByKind[kind] = Math.max(spend.highestByKind[kind] ?? 0, costUsd);
+  spend.highestByStage[stage] = Math.max(
+    spend.highestByStage[stage] ?? 0,
+    costUsd
+  );
   spend.measuredByStage[stage] = {
     units: measured.units + (isOk ? units : 0),
     usd: measured.usd + costUsd,
@@ -197,9 +205,10 @@ const readEvents = (effects: Effects, runFolder: string): RunEvent[] => {
 /** What the run has spent, summed from its events so a resume starts from the same figure. */
 export const readSpend = (effects: Effects, runFolder: string): Spend => {
   const spend: Spend = {
-    answeredKinds: new Set(),
+    answeredStages: new Set(),
     batchesByStage: {},
-    highestByKind: {},
+    droppedClaims: 0,
+    highestByStage: {},
     measuredByStage: {},
     totalUsd: 0,
     unitsByStage: {},
@@ -207,15 +216,25 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
     usdByStage: {},
   };
   const counted = new Set<string>();
+  // Keyed by batch and row, so a row emptied twice counts its claims once.
+  const lost = new Map<string, number>();
 
   for (const event of readEvents(effects, runFolder)) {
     // A reservation is not spend: the call's own event carries the cost.
     if (!('reservedUsd' in event)) {
       spend.totalUsd += event.costUsd;
 
-      if ('batch' in event) addCall(spend, counted, event);
+      if ('batch' in event) {
+        addCall(spend, counted, event);
+
+        for (const [row, claims] of Object.entries(event.lost ?? {})) {
+          lost.set(`${event.batch}\n${row}`, claims);
+        }
+      }
     }
   }
+
+  for (const claims of lost.values()) spend.droppedClaims += claims;
 
   return spend;
 };
@@ -235,14 +254,13 @@ export const chargeUnfinishedCalls = (
     else if ('batch' in event) open.delete(event.call ?? '');
   }
 
-  for (const {batch, call, kind, reservedUsd, stage} of open.values()) {
+  for (const {batch, call, reservedUsd, stage} of open.values()) {
     recordEvent(effects, runFolder, {
       batch,
       call,
       costUsd: reservedUsd,
       isCostAssumed: true,
       isOk: false,
-      kind,
       problem: 'the process ended before the call did',
       stage,
       units: 0,

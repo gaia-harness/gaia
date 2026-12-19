@@ -2,6 +2,7 @@
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {lines} from '../audit/step-helpers.js';
+import {rowKey} from './batches.js';
 import {readFixes} from './fix-store.js';
 import type {FixRecord} from './fix-store.js';
 import {nextRows, settledRows} from './ledger-rows.js';
@@ -12,7 +13,7 @@ import type {RunRecord} from './run-record.js';
 import {readJson, writeJson} from './run-store.js';
 import {foundWordings, settledWordings, wordingChunks} from './settle.js';
 import type {SettledWording} from './settle.js';
-import {answeredBatches} from './stage-plan.js';
+import {answeredRows} from './stage-plan.js';
 import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
 import type {Chunk, FoundWording, WordingCheck} from './types.js';
@@ -87,30 +88,27 @@ export const readWordingLedger = (
   }));
 };
 
-/** The files that hold a range no accepted answer covers. */
-export const unreadFiles = (
+/** The ranges no accepted answer covers. */
+export const unreadChunks = (
   {effects, runFolder}: {effects: Effects; runFolder: string},
   tree: Tree,
   stage: 'extract' | 'wording'
-): string[] => {
+): Chunk[] => {
   const chunks =
     stage === 'extract' ?
       readStart(effects, runFolder).extract
     : wordingChunks(effects, runFolder, tree);
   const answered = new Set(
-    answeredBatches<Chunk>(effects, runFolder, stage).flatMap(({rows}) =>
-      rows.map((row) => `${row.path}:${row.start}`)
-    )
+    answeredRows<Chunk>(effects, runFolder, stage).map((row) => rowKey(row))
   );
 
-  return [
-    ...new Set(
-      chunks
-        .filter((chunk) => !answered.has(`${chunk.path}:${chunk.start}`))
-        .map((chunk) => chunk.path)
-    ),
-  ];
+  return chunks.filter((chunk) => !answered.has(rowKey(chunk)));
 };
+
+/** The files that hold a range no accepted answer covers. */
+export const unreadFiles = (
+  ...asked: Parameters<typeof unreadChunks>
+): string[] => [...new Set(unreadChunks(...asked).map(({path: file}) => file))];
 
 /** The last run's rows as they stand at this run's commit. */
 const oldRows = (

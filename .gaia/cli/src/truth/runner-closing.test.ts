@@ -1,4 +1,9 @@
-/** When a batch closes, over every pair of call outcomes that leaves it rows short. */
+/**
+ * When a judge batch closes, over every pair of call outcomes that leaves it
+ * rows short, and that a repeat of the second look stays owed while no row of it
+ * is kept. Only an extraction closes with every row emptied twice:
+ * `stages-ends.test.ts`.
+ */
 import {expect, test} from 'vitest';
 import {answeredSoFar} from './batch-answers.js';
 import {batchesWith} from './calibrate.js';
@@ -139,3 +144,20 @@ test.each(CASES)(
     expect(effects.spawned).toHaveLength(calls + (left.length > 0 ? 2 : 0));
   }
 );
+
+test('a repeat of the second look that keeps no row twice is still owed', async () => {
+  const {context, effects} = world(() => ({rows: [{id: 'a', isBad: true}]}));
+  const repeat = {
+    ...markedRows('rejudge-late-prose-001', ['a']),
+    stage: 'rejudge-late-prose',
+  };
+
+  await runBatches(context, [repeat]);
+  await runBatches(context, [repeat]);
+
+  expect(effects.spawned).toHaveLength(4);
+  expect(answeredSoFar(context, repeat)).toMatchObject({
+    left: [{id: 'a'}],
+    missing: [],
+  });
+});

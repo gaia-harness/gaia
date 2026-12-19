@@ -8,7 +8,7 @@ import {
   treeOf,
   verdict,
 } from './gates-fixture.js';
-import {gateRejudgements, gateVerdicts} from './gates.js';
+import {gateConfirmations, gateRejudgements, gateVerdicts} from './gates.js';
 import type {Claim} from './types.js';
 
 describe('the judge gate', () => {
@@ -199,4 +199,16 @@ test.each([
 
   expect(isTaken(gateVerdicts(claims, judged, tree))).toBe(isOk);
   expect(isTaken(gateRejudgements(claims, again, tree))).toBe(isOk);
+});
+
+test('a claim called gone is refused when its row has no quote', () => {
+  const asked = claims.map((row) => ({...row, quote: undefined}));
+  const judged = asked.map((row) => verdict(row, {verdict: 'gone'}));
+  const again = asked.map((row) =>
+    rejudgement(row, {citations: [], gone: true})
+  );
+
+  expect(isTaken(gateVerdicts(asked, judged, script))).toBe(false);
+  expect(isTaken(gateRejudgements(asked, again, script))).toBe(false);
+  expect(isTaken(gateConfirmations(asked, again, script))).toBe(false);
 });

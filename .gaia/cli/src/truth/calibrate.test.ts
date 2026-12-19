@@ -1,9 +1,16 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {existsSync, readdirSync, readFileSync} from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {
   calibrate,
   calibrationPath,
+  callsOf,
   checkWording,
   confirm,
   extract,
@@ -20,6 +27,7 @@ import {
   setUpCalibration,
   SHARD_LINES,
   SHARDED,
+  weekCountedFrom,
 } from './calibrate-fixture.js';
 import {PLANTED_RULES} from './fixtures/planted.js';
 import {commitToMain, removeRepo, repo, write} from './sweep-fixture.js';
@@ -44,8 +52,6 @@ describe('a calibration where every answer is right', () => {
         .filter((line) => /^- (?:PASS|FAIL|OPEN)/.test(line))
         .map((line) => line.slice(2, line.indexOf(':')))
     ).toStrictEqual([
-      'PASS one judge catches known falses',
-      'PASS two judges catch known falses',
       'PASS leaves true text alone',
       'PASS finds the claims',
       'PASS known false today',
@@ -57,26 +63,9 @@ describe('a calibration where every answer is right', () => {
       'OPEN word choice, real',
     ]);
 
-    // Both judges read the planted code, where a sweep samples the second.
-    expect(
-      opened.calls.filter(
-        ({brief, rows}) =>
-          brief === 'judge' && (rows as Claim[]).some(plantedOf)
-      )
-    ).toHaveLength(2);
+    expect(lineOf('the judge called false')).toContain('20 of 20 (100%)');
 
-    const spentBefore = [1, 2, 3].flatMap((name) =>
-      readFileSync(calibrationPath(`${name}/events.jsonl`), 'utf8')
-        .trim()
-        .split('\n')
-        // Each call also has a reservation line, which carries no cost.
-        .filter((line) => line.includes('"costUsd"'))
-    ).length;
-    const {seven_day: week} = JSON.parse(
-      readFileSync(calibrationPath('4/usage.json'), 'utf8')
-    ) as {seven_day: {spentUsd: number}};
-
-    expect(week.spentUsd).toBeCloseTo(-0.1 * spentBefore);
+    expect(weekCountedFrom('4')).toBeCloseTo(-0.1 * callsOf(['1', '2', '3']));
     expect(JSON.stringify(opened.calls.map(({rows}) => rows))).not.toContain(
       'expected'
     );
@@ -192,9 +181,8 @@ describe('a check that fails', () => {
       })
     );
 
-    expect(lineOf('one judge catches')).toContain('FAIL');
-    expect(lineOf('one judge catches')).toContain('60%');
-    expect(lineOf('two judges catch')).toContain('FAIL');
+    expect(lineOf('the judge called false')).toContain('12 of 20 (60%)');
+    expect(lineOf('confirmed false in the end')).toContain('12 of 20 (60%)');
     // At the limit, and each one is listed for a person to look at.
     expect(lineOf('leaves true text alone')).toContain('PASS');
     expect(lineOf('leaves true text alone')).toContain('2 of 100');
@@ -286,6 +274,73 @@ test('one limit covers every case together', async () => {
 
   await expect(calibrate(resumed, 'calibrate --cap 60')).resolves.toBe(0);
   expect(resumed.calls.length).toBeGreaterThan(0);
+});
+
+test('an answer about a claim only an earlier second judge doubted does not count', async () => {
+  const opened = openWorld({
+    judge: (rows: readonly Claim[]) =>
+      judge(rows).map((row, index) =>
+        isMissed(rows[index]!) ? {...row, verdict: 'true'} : row
+      ),
+  });
+
+  await calibrate(opened);
+
+  const [{id = ''} = {}] = JSON.parse(
+    readFileSync(calibrationPath('2/start.json'), 'utf8')
+  ).recheck as Claim[];
+
+  // What such a run left on disk: a second look and a confirm of that claim.
+  for (const stage of ['rejudge-prose', 'confirm-prose']) {
+    const plan = calibrationPath(`2/plan/${stage}.json`);
+    const planned = JSON.parse(readFileSync(plan, 'utf8')) as unknown[];
+    const number = String(planned.length + 1).padStart(3, '0');
+
+    writeFileSync(plan, JSON.stringify([...planned, [{id}]]));
+    writeFileSync(
+      calibrationPath(`2/out/${stage}-${number}.json`),
+      JSON.stringify({
+        missing: [],
+        rows: [{citations: [], id, searches: [], verdict: 'hold'}],
+        unanswered: [],
+      })
+    );
+  }
+
+  await calibrate(opened, 'calibrate');
+
+  expect(lineOf('confirmed false in the end')).toContain('12 of 20');
+  expect(reportText()).toContain(
+    'known false not confirmed: wiki/concepts/Facts.md:1: Fact 1 is wrong.'
+  );
+});
+
+test('the projection says which confirms are an allowance, when no repeat was asked', async () => {
+  const opened = openWorld({
+    judge: (rows: readonly Claim[]) =>
+      judge(rows).map((row, index) =>
+        isWronglyHeld(rows[index]!) ? {...row, verdict: 'false'} : row
+      ),
+    rejudge: (rows: readonly Claim[]) =>
+      rejudge(rows).map((row, index) =>
+        isWronglyHeld(rows[index]!) ? {...row, verdict: 'drop'} : row
+      ),
+  });
+
+  await calibrate(opened);
+  expect(reportText()).not.toContain('an allowance');
+
+  // Cases kept from before the second look was repeated.
+  for (const name of ['2', '3']) {
+    const file = calibrationPath(`${name}/run.json`);
+    const record = JSON.parse(readFileSync(file, 'utf8')) as object;
+
+    writeFileSync(file, JSON.stringify({...record, isLookingTwice: undefined}));
+    rmSync(calibrationPath(`${name}/plan/rejudge-late-prose.json`));
+  }
+
+  await calibrate(opened, 'calibrate');
+  expect(lineOf('an allowance')).toContain('1 in 38');
 });
 
 test('the first call needs the sample', async () => {

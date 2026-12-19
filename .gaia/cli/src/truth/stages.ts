@@ -1,12 +1,11 @@
 /**
  * Runs the sweep's stages in order: finding first (extract, judge, reword),
- * most useful text first, then settling (re-judge, confirm, check rewordings).
- * Running it again picks up where it stopped.
+ * most useful text first, then settling (re-judge, re-judge what that cleared,
+ * confirm, check rewordings). Running it again picks up where it stopped.
  */
 import {
   extractBatches,
   judgeBatches,
-  secondBatches,
   wordingBatches,
 } from './finding-batches.js';
 import type {Stop} from './progress.js';
@@ -69,8 +68,7 @@ const runStages = async (
         ...context,
         isPastProjection,
         limitUsd,
-        // Only finding is projected.
-        stages: isPastProjection ? [] : findingStages(context, tree),
+        stages: () => findingStages(context, tree),
       },
       batches
     );
@@ -89,19 +87,25 @@ export const runSweep = async (
   const {effects, runFolder} = context;
   const record = readRun(effects, runFolder);
   const tree = openTree(effects, judgedTree(runFolder));
-  const findingStopped = await runStages(context, {
-    isPastProjection,
+  // Until the text is read, the number of claims is a guess too rough to stop on.
+  const extractingStopped = await runStages(context, {
+    isPastProjection: true,
     limitUsd: record.findingUsd,
-    plans: [
-      () => extractBatches(context, tree),
-      () => judgeBatches(context, tree, 'prose'),
-      () => secondBatches(context, tree, 'prose'),
-      () => wordingBatches(context, tree),
-      () => judgeBatches(context, tree, 'code'),
-      () => secondBatches(context, tree, 'code'),
-    ],
+    plans: [() => extractBatches(context, tree)],
     tree,
   });
+  const findingStopped =
+    extractingStopped ??
+    (await runStages(context, {
+      isPastProjection,
+      limitUsd: record.findingUsd,
+      plans: [
+        () => judgeBatches(context, tree, 'prose'),
+        () => wordingBatches(context, tree),
+        () => judgeBatches(context, tree, 'code'),
+      ],
+      tree,
+    }));
 
   // Out of money for finding, what was found can still be confirmed and fixed.
   if (findingStopped !== undefined && findingStopped.reason !== 'budget') {
@@ -114,9 +118,11 @@ export const runSweep = async (
     isPastProjection: true,
     limitUsd: record.settlingUsd,
     plans: [
-      () => rejudgeBatches(context, tree, 'prose'),
+      () => rejudgeBatches(context, tree, {isRepeat: false, text: 'prose'}),
+      () => rejudgeBatches(context, tree, {isRepeat: true, text: 'prose'}),
       () => confirmBatches(context, tree, {current, text: 'prose'}),
-      () => rejudgeBatches(context, tree, 'code'),
+      () => rejudgeBatches(context, tree, {isRepeat: false, text: 'code'}),
+      () => rejudgeBatches(context, tree, {isRepeat: true, text: 'code'}),
       () => confirmBatches(context, tree, {current, text: 'code'}),
       () => wordingCheckBatches(context, tree, current),
     ],

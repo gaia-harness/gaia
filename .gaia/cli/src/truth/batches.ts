@@ -1,15 +1,25 @@
 /** Splits each step's work into the batches one model call takes. */
-import {sample, seededRandom} from './random.js';
-import {isProse} from './scope.js';
 import type {Tree} from './tree.js';
 import type {Chunk, Claim, Verdict} from './types.js';
 
-/** A claim that needs a second look, with what the judges said. */
+/** A claim that needs a second look, with what the judge said. */
 export type DoubtfulClaim = Claim & {
-  v1?: Verdict;
-  v2?: Verdict;
-  why: 'disagree' | 'false' | 'soft' | 'unsure';
+  v1: Verdict;
+  why: 'false' | 'gone' | 'soft' | 'unsure';
 };
+
+/** What names a row among those asked for: its id, or a range of text its place. */
+export const rowKey = ({
+  end,
+  id,
+  path,
+  start,
+}: {
+  end?: number;
+  id?: string;
+  path?: string;
+  start?: number;
+}): string => id ?? `${path}:${start}-${end}`;
 
 /** One extraction or wording call reads about this much, and no range is longer. */
 export const BATCH_WORDS = 4000;
@@ -159,56 +169,20 @@ export const batchClaims = <Row extends {path: string}>(
   return batches;
 };
 
-/** The batches a second judge reads: all prose, and a random `share` of each code stratum. */
-export const secondLookBatches = (
-  batches: readonly (readonly Claim[])[],
-  {seed, share}: {seed: number; share: number}
-): (readonly Claim[])[] => {
-  const random = seededRandom(seed);
-  const stratumOfBatch = (batch: readonly Claim[]): string =>
-    batch[0]?.stratum ?? '';
-  const chosen = new Set(
-    batches.filter((batch) => isProse(stratumOfBatch(batch)))
-  );
+const doubtAbout = (said: Verdict): DoubtfulClaim['why'] | undefined => {
+  if (said.verdict !== 'true') return said.verdict;
 
-  for (const stratum of new Set(
-    batches.map((batch) => stratumOfBatch(batch))
-  )) {
-    const own = batches.filter((batch) => stratumOfBatch(batch) === stratum);
-
-    if (!isProse(stratum)) {
-      const count = Math.ceil(own.length * share);
-
-      for (const batch of sample(own, count, random)) chosen.add(batch);
-    }
-  }
-
-  return batches.filter((batch) => chosen.has(batch));
+  return said.soft ? 'soft' : undefined;
 };
 
-const doubtAbout = (
-  first: undefined | Verdict,
-  second: undefined | Verdict
-): DoubtfulClaim['why'] | undefined => {
-  const said = [first, second].filter((row) => row !== undefined);
-
-  if (said.some(({verdict}) => verdict === 'false')) return 'false';
-  if (said.some(({verdict}) => verdict === 'unsure')) return 'unsure';
-  if (new Set(said.map(({verdict}) => verdict)).size > 1) return 'disagree';
-
-  return said.some(({soft}) => soft) ? 'soft' : undefined;
-};
-
-/** Every claim called false, disputed, undecided or true only on a loose reading. */
+/** Every claim called false or gone, undecided, or true only on a loose reading. */
 export const doubtfulClaims = (
   claims: readonly Claim[],
-  first: ReadonlyMap<string, Verdict>,
-  second: ReadonlyMap<string, Verdict>
+  verdicts: ReadonlyMap<string, Verdict>
 ): DoubtfulClaim[] =>
   claims.flatMap((claim) => {
-    const v1 = first.get(claim.id);
-    const v2 = second.get(claim.id);
-    const why = doubtAbout(v1, v2);
+    const v1 = verdicts.get(claim.id);
+    const why = v1 && doubtAbout(v1);
 
-    return why === undefined ? [] : [{...claim, v1, v2, why}];
+    return v1 === undefined || why === undefined ? [] : [{...claim, v1, why}];
   });

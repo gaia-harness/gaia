@@ -8,8 +8,8 @@ import {
 
 describe('the budget stop', () => {
   const money = {
-    answeredKinds: new Set(['judge']),
-    highestByKind: {judge: 0.8},
+    answeredStages: new Set(['judge']),
+    highestByStage: {judge: 0.8},
     limitUsd: 750,
     spentUsd: 0,
   };
@@ -43,27 +43,29 @@ describe('the budget stop', () => {
     },
   ])('$name', ({reservedUsd, spentUsd, starts}) => {
     expect(
-      admitCall({...money, kind: 'judge', reservedUsd, spentUsd}).isAdmitted
+      admitCall({...money, reservedUsd, spentUsd, stage: 'judge'}).isAdmitted
     ).toBe(starts);
   });
 
-  test('a kind only ever refused at no cost still reserves a first call', () => {
+  test('a stage only ever refused at no cost still reserves a first call', () => {
     expect(
       admitCall({
         ...money,
-        answeredKinds: new Set(),
-        highestByKind: {judge: 0},
-        kind: 'judge',
+        answeredStages: new Set(),
+        highestByStage: {judge: 0},
         reservedUsd: 0,
+        stage: 'judge',
       }).reserveUsd
     ).toBe(3);
   });
 
   test('a call may spend at most what it reserved', () => {
-    expect(admitCall({...money, kind: 'judge', reservedUsd: 0})).toStrictEqual({
-      isAdmitted: true,
-      reserveUsd: 1.6,
-    });
+    expect(admitCall({...money, reservedUsd: 0, stage: 'judge'})).toStrictEqual(
+      {
+        isAdmitted: true,
+        reserveUsd: 1.6,
+      }
+    );
   });
 });
 
@@ -94,15 +96,15 @@ describe('the projection stop', () => {
           {...plan[1]!, totalUnits: 100},
         ],
       })
-    ).toStrictEqual({isMeasured: true, totalUsd: 65});
+    ).toBe(65);
   });
 
-  test('before 10 batches there is no measured projection to stop on', () => {
+  test('before 10 batches the assumed rate stands', () => {
     expect(
       projectFinding({
         spentUsd: 18,
         stages: [{...plan[0]!, batchesDone: 9, totalUnits: 1500}],
-      }).isMeasured
-    ).toBe(false);
+      })
+    ).toBe(28);
   });
 });

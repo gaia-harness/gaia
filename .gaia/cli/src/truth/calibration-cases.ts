@@ -42,8 +42,11 @@ export const SHARDED_PAGE = 'wiki/decisions/Sharded CI Test Matrix.md';
 
 const CALIBRATION_SEED = 2740;
 
-/** Enough real text to give 20 rewordings to mark. */
-const WORDING_WORDS = 24_000;
+/**
+ * Enough real text to give 20 rewordings to mark: 24,000 words gave 8, and a
+ * finding marked "cannot tell" needs another in its place.
+ */
+const WORDING_WORDS = 90_000;
 
 const COMMENT_RULE = '.claude/rules/code-comments.md';
 
@@ -89,6 +92,9 @@ export const caseFolder = (mainRoot: string, name: CaseName): string =>
 const sampleFile = (mainRoot: string): string =>
   path.join(checksFolder(mainRoot), 'sample.json');
 
+const isFile = (effects: Effects, file: string): boolean =>
+  effects.readFile(file) !== undefined;
+
 export const readSample = ({effects, mainRoot}: Around): Sample => {
   const held = readJson(effects, sampleFile(mainRoot));
 
@@ -101,7 +107,7 @@ export const readSample = ({effects, mainRoot}: Around): Sample => {
 
 /** Keeps a copy, so a later call grades against the sample the cases were made from. */
 export const keepSample = ({effects, mainRoot}: Around, file: string): void => {
-  if (effects.readFile(sampleFile(mainRoot)) !== undefined) {
+  if (isFile(effects, sampleFile(mainRoot))) {
     throw new Error('a sample is already in use; call calibrate without it');
   }
 
@@ -308,8 +314,7 @@ export const prepareCase = (
   const {effects} = context;
   const own = caseContext(context, name);
   const {mainRoot, runFolder} = own;
-  const isMade =
-    effects.readFile(path.join(runFolder, 'run.json')) !== undefined;
+  const isMade = isFile(effects, path.join(runFolder, 'run.json'));
   const commit =
     isMade ? readRun(effects, runFolder).commit : commitOf(context, name);
 
@@ -329,8 +334,8 @@ export const prepareCase = (
       findingUsd: capUsd,
       id: name,
       isJudgingExtracted: name === 'main',
+      isLookingTwice: true,
       mode: 'calibration',
-      secondShare: 1,
       seed: CALIBRATION_SEED,
       settlingUsd: capUsd,
     });

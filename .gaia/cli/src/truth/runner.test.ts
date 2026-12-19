@@ -31,6 +31,105 @@ test('a rejected answer is asked for once more, then reported missing', async ()
   expect(readAnswer(effects, RUN, 'j-1')).toBeUndefined();
 });
 
+test.each([
+  ['refused whole', 'emptied'],
+  ['emptied', 'refused whole'],
+])(
+  'an extraction answered %s then %s stays owed for the next run',
+  async (first, second) => {
+    const answers = {
+      emptied: {
+        rows: [
+          {id: 'a', isBad: true},
+          {id: 'b', isBad: true},
+        ],
+      },
+      'refused whole': {rows: 'nothing'},
+    };
+    const {context, effects} = world(
+      (_id, attempt) =>
+        answers[(attempt % 2 === 1 ? first : second) as keyof typeof answers]
+    );
+    const extraction = {...twoRows(), stage: 'extract'};
+
+    await runBatches(context, [extraction]);
+    await runBatches(context, [extraction]);
+
+    expect(effects.spawned).toHaveLength(4);
+  }
+);
+
+test('claims lost with a row closed by a later run are still counted', async () => {
+  const {context, effects} = world((_id, attempt) => {
+    if (attempt === 1) return {rows: [{id: 'a'}, {id: 'b', isBad: true}]};
+
+    return attempt === 2 ? {error: 'signed out'} : {rows: 'nothing'};
+  });
+  const subject = twoRows();
+  const counting = {
+    ...subject,
+    gate: (asked: readonly unknown[], answer: unknown) => {
+      const result = subject.gate(asked, answer);
+
+      return result.isOk ?
+          {
+            ...result,
+            rejected: result.rejected.map((row) => ({...row, dropped: 5})),
+          }
+        : result;
+    },
+  };
+
+  await runBatches(context, [counting]);
+  await runBatches(context, [counting]);
+
+  expect(readSpend(effects, RUN).droppedClaims).toBe(5);
+});
+
+test('claims dropped with a row are counted though a retry then keeps it', async () => {
+  const {context, effects} = world((_id, attempt) => ({
+    rows: [{id: 'a'}, {id: 'b', isBad: attempt === 1}],
+  }));
+  const subject = twoRows();
+  const counting = {
+    ...subject,
+    gate: (asked: readonly unknown[], answer: unknown) => {
+      const result = subject.gate(asked, answer);
+
+      return result.isOk ?
+          {
+            ...result,
+            rejected: result.rejected.map((row) => ({...row, dropped: 5})),
+          }
+        : result;
+    },
+  };
+
+  await runBatches(context, [counting]);
+
+  expect(readSpend(effects, RUN).droppedClaims).toBe(5);
+});
+
+test('an answer a changed tree throws away counts no units and no dropped claims', async () => {
+  const {context, effects} = world(() => ({rows: [{id: 'j-0'}]}));
+  let reads = 0;
+
+  effects.run = (_command, args) => {
+    if (args.includes('--porcelain')) reads += 1;
+
+    return ok(args.includes('--porcelain') && reads > 1 ? ' M a.sh' : '');
+  };
+
+  const dropping = batch('j-0', {
+    gate: () => ({dropped: 4, isOk: true, rejected: [], rows: [{id: 'j-0'}]}),
+  });
+  const result = await runBatches(context, [dropping]);
+
+  expect(result.stop?.reason).toBe('tree');
+  expect(readSpend(effects, RUN).droppedClaims).toBe(0);
+  expect(readSpend(effects, RUN).unitsByStage).toStrictEqual({});
+});
+
 test('a batch that throws stops the run once the others have ended', async () => {
   const {attempts, context, live} = world(() => ({rows: []}));
   const broken = batch('j-0', {
@@ -103,7 +202,6 @@ test('costs nobody reported move no measured rate', async () => {
     JSON.stringify({
       batch: id,
       call: `calls/${id}/1`,
-      kind: 'judge',
       reservedUsd: 3,
       stage: 'judge-prose',
     })

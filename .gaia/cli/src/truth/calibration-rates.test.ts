@@ -48,6 +48,8 @@ type Known = {
   expected: 'false' | 'true';
   first: {soft?: boolean; verdict: string};
   rejudged?: 'drop' | 'hold';
+  /** What the repeat of the second look said. */
+  repeated?: 'drop' | 'hold';
 };
 
 const addOldCase = (
@@ -76,14 +78,17 @@ const addOldCase = (
     searches: [],
     ...first,
   }));
-  const rejudged = known.flatMap((row, index) =>
-    row.rejudged === undefined ?
-      []
-    : [{id: claims[index]?.id, verdict: row.rejudged}]
-  );
+  const saidOf = (look: 'rejudged' | 'repeated') =>
+    known.flatMap(({[look]: verdict}, index) =>
+      verdict === undefined ? [] : [{id: claims[index]?.id, verdict}]
+    );
+  const repeats = saidOf('repeated');
   const chunk = {end: 9, path: 'a.md', start: 1, stratum, words};
 
-  put(name, 'run.json', {isJudgingExtracted: false});
+  put(name, 'run.json', {
+    isJudgingExtracted: false,
+    ...(repeats.length > 0 && {isLookingTwice: true}),
+  });
   put(name, 'start.json', {extract: [chunk], recheck: claims, wording: []});
   put(name, 'plan/extract.json', [[chunk]]);
   answer(name, 'extract-001', [
@@ -94,13 +99,41 @@ const addOldCase = (
   ]);
   put(name, `plan/judge-${text}.json`, [claims]);
   answer(name, `judge-${text}-001`, answers);
-  put(name, `plan/rejudge-${text}.json`, [rejudged]);
-  answer(name, `rejudge-${text}-001`, rejudged);
+
+  for (const [stage, rows] of [
+    [`rejudge-${text}`, saidOf('rejudged')],
+    [`rejudge-late-${text}`, repeats],
+  ] as const) {
+    put(name, `plan/${stage}.json`, [rows]);
+    answer(name, `${stage}-001`, rows);
+  }
 
   return {claims, commit: 'c', extracted: []};
 };
 
-test('a full run is projected from the measured rates, densities and doubtful shares', () => {
+/** Projects a full run over a tree of 2,000 words of prose and 1,000 of code. */
+const projectOverMain = () => {
+  const tree = path.join(caseFolder(repo.root, 'main'), 'tree');
+  const relative = path.relative(repo.root, tree);
+
+  mkdirSync(tree, {recursive: true});
+  write(path.join(relative, 'wiki/concepts/A.md'), ['word '.repeat(2000)]);
+  write(path.join(relative, '.gaia/scripts/a.sh'), ['word '.repeat(1000)]);
+  execGaiaGit(['init', '-q'], tree);
+  execGaiaGit(['add', '-A'], tree);
+
+  const context = {
+    children: new Set<never>(),
+    effects: realEffects,
+    mainRoot: repo.root,
+    repoRoot: repo.root,
+    runFolder: '',
+  };
+
+  return projectFullRun(context, knownClaims(context));
+};
+
+test('a full run is projected from the measured rates and doubtful shares', () => {
   const runs = [
     addOldCase('old-e', {
       claimCount: 30,
@@ -122,7 +155,8 @@ test('a full run is projected from the measured rates, densities and doubtful sh
     addOldCase('old-f', {
       claimCount: 20,
       known: [
-        {expected: 'true', first: {verdict: 'unsure'}, rejudged: 'drop'},
+        // No second look was answered, so each is taken to be repeated.
+        {expected: 'true', first: {verdict: 'unsure'}},
         {expected: 'true', first: {verdict: 'true'}},
       ],
       stratum: 'scripts',
@@ -138,14 +172,12 @@ test('a full run is projected from the measured rates, densities and doubtful sh
   spend('old-e', [
     ['extract', 0.1, 1],
     ['judge-prose', 1, 5],
-    ['second-prose', 2, 5],
     ['rejudge-prose', 0.6, 3],
     ['confirm-prose', 0.8, 2],
   ]);
   spend('old-f', [
     ['extract', 0.2, 0.5],
     ['judge-code', 0.4, 2],
-    ['second-code', 0.4, 2],
     ['rejudge-code', 0.1, 1],
   ]);
   spend('main', [
@@ -155,23 +187,7 @@ test('a full run is projected from the measured rates, densities and doubtful sh
   // Planted text is no measure of real text.
   spend('planted', [['wording', 99, 1]]);
 
-  const tree = path.join(caseFolder(repo.root, 'main'), 'tree');
-  const relative = path.relative(repo.root, tree);
-
-  mkdirSync(tree, {recursive: true});
-  write(path.join(relative, 'wiki/concepts/A.md'), ['word '.repeat(2000)]);
-  write(path.join(relative, '.gaia/scripts/a.sh'), ['word '.repeat(1000)]);
-  execGaiaGit(['init', '-q'], tree);
-  execGaiaGit(['add', '-A'], tree);
-
-  const context = {
-    children: new Set<never>(),
-    effects: realEffects,
-    mainRoot: repo.root,
-    repoRoot: repo.root,
-    runFolder: '',
-  };
-  const stages = projectFullRun(context, knownClaims(context));
+  const stages = projectOverMain();
 
   expect(
     stages.map(({rate, stage, units}) => [
@@ -181,13 +197,54 @@ test('a full run is projected from the measured rates, densities and doubtful sh
     ])
   ).toStrictEqual([
     ['extract', 3, 0.2],
-    ['judge-prose', 120, 0.3],
-    ['judge-code', 48, 0.2],
-    ['rejudge-prose', 30, 0.2],
-    ['confirm-prose', 15, 0.4],
-    ['rejudge-code', 20, 0.1],
-    ['confirm-code', 0, undefined],
-    ['wording', 2.2, 0.2],
-    ['wording-check', 4.4, 0.05],
+    ['judge-prose', 72, 0.2],
+    ['judge-code', 18, 0.2],
+    ['rejudge-prose', 36, 0.2],
+    // One of the two looked at again was not held false; the rate is the one it starts from.
+    ['rejudge-late-prose', 18, 0.024],
+    // Nothing was repeated, so 1 in 38 of those is added to the one held false.
+    ['confirm-prose', 18.474, 0.4],
+    ['rejudge-code', 9, 0.1],
+    ['rejudge-late-code', 9, 0.024],
+    ['confirm-code', 0.237, undefined],
+    ['wording', 2.09, 0.2],
+    ['wording-check', 4.18, 0.05],
   ]);
+});
+
+test('the share confirmed is counted from the repeats a calibration holds', () => {
+  const known: Known[] = [
+    {
+      expected: 'true',
+      first: {verdict: 'false'},
+      rejudged: 'drop',
+      repeated: 'hold',
+    },
+    {
+      expected: 'true',
+      first: {verdict: 'false'},
+      rejudged: 'drop',
+      repeated: 'drop',
+    },
+    {expected: 'true', first: {verdict: 'true'}},
+    {expected: 'true', first: {verdict: 'true'}},
+  ];
+  const shape = {claimCount: 1, known, stratum: 'concepts', words: 1000};
+
+  writeJson(
+    realEffects,
+    path.join(caseFolder(repo.root, 'main'), '../sample.json'),
+    {runs: [addOldCase('old-e', shape), addOldCase('old-f', shape)]}
+  );
+
+  const confirm = projectOverMain().find(
+    ({stage}) => stage === 'confirm-prose'
+  );
+
+  // One in four of the 72 claims, with no allowance beside it.
+  expect(confirm).toStrictEqual({
+    stage: 'confirm-prose',
+    unit: 'claim',
+    units: 18,
+  });
 });

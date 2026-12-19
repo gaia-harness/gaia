@@ -1,11 +1,11 @@
 /** Joins every stage's answers into what the run says about each claim and rewording. */
 import type {Effects} from '../audit/effects.js';
-import {doubtfulClaims, messageLines} from './batches.js';
+import {doubtfulClaims, messageLines, rowKey} from './batches.js';
 import type {DoubtfulClaim} from './batches.js';
 import {isCommentLine, QUOTE_REACH} from './gates.js';
 import {readRun, readStart} from './run-record.js';
 import {readAnswer} from './run-store.js';
-import {answersById, readPlan} from './stage-plan.js';
+import {answersById, closedRows, readPlan} from './stage-plan.js';
 import type {Tree} from './tree.js';
 import type {
   Chunk,
@@ -23,9 +23,12 @@ import type {
 /** What the stages have said so far. */
 export type Judgments = {
   confirmations: ReadonlyMap<string, Confirmation>;
-  first: ReadonlyMap<string, Verdict>;
+  /**
+   * The second look at each claim, once it is done: one that clears the claim
+   * (`isCleared`) is left out until its repeat is answered or closed.
+   */
   rejudgements: ReadonlyMap<string, Rejudgement>;
-  second: ReadonlyMap<string, Verdict>;
+  verdicts: ReadonlyMap<string, Verdict>;
 };
 
 export type SettledClaim = {
@@ -33,7 +36,7 @@ export type SettledClaim = {
   confirmation?: Confirmation;
   evidence: CitedRow;
   judges: string[];
-  /** `gone`: the judge found no such statement. */
+  /** `gone`: the second look found no such statement. */
   verdict: 'false' | 'gone' | 'true' | 'unsure';
 };
 
@@ -79,11 +82,12 @@ export const extractedClaims = (
 ): Claim[] =>
   readPlan<Chunk>(effects, runFolder, 'extract').flatMap(({id, number, rows}) =>
     (readAnswer<ExtractedChunk>(effects, runFolder, id) ?? [])
-      .flatMap(({claims, path}, index) =>
+      .flatMap(({claims, ...range}) =>
         claims.map((claim) => ({
           ...claim,
-          path,
-          stratum: rows[index]?.stratum ?? '',
+          path: range.path,
+          stratum:
+            rows.find((row) => rowKey(row) === rowKey(range))?.stratum ?? '',
         }))
       )
       .map((claim, index) => {
@@ -123,6 +127,60 @@ export const wordingChunks = (
   : []),
 ];
 
+/** The first answer of the second look, whatever its repeat says. */
+export const firstRejudgements = (
+  effects: Effects,
+  runFolder: string
+): Map<string, Rejudgement> =>
+  answersById(effects, runFolder, ['rejudge-prose', 'rejudge-code']);
+
+const REPEAT_STAGES = ['rejudge-late-prose', 'rejudge-late-code'] as const;
+
+/** What the repeat of the second look said. */
+export const repeatedRejudgements = (
+  effects: Effects,
+  runFolder: string
+): Map<string, Rejudgement> => answersById(effects, runFolder, REPEAT_STAGES);
+
+/** The claims whose repeat was closed without an answer, so the first answer stands. */
+export const closedRepeats = (effects: Effects, runFolder: string): Claim[] =>
+  REPEAT_STAGES.flatMap((stage) =>
+    closedRows<Claim>(effects, runFolder, stage)
+  );
+
+/** Dropped, and not as gone, so it is asked about once more. */
+export const isCleared = (row: Rejudgement | undefined): boolean =>
+  row?.verdict === 'drop' && !row.gone;
+
+/** The repeat can only hold a claim false; otherwise the first answer stands. */
+const settledRejudgements = (
+  effects: Effects,
+  runFolder: string
+): Map<string, Rejudgement> => {
+  const first = firstRejudgements(effects, runFolder);
+
+  if (readRun(effects, runFolder).isLookingTwice !== true) return first;
+
+  const repeats = repeatedRejudgements(effects, runFolder);
+  const closedWithout = new Set(
+    closedRepeats(effects, runFolder).map(({id}) => id)
+  );
+
+  return new Map(
+    [...first].flatMap(([id, row]): [string, Rejudgement][] => {
+      const repeat = repeats.get(id);
+
+      if (!isCleared(row)) return [[id, row]];
+
+      if (repeat !== undefined && repeat.verdict !== 'drop') {
+        return [[id, repeat]];
+      }
+
+      return repeat !== undefined || closedWithout.has(id) ? [[id, row]] : [];
+    })
+  );
+};
+
 export const readJudgments = (
   effects: Effects,
   runFolder: string
@@ -131,47 +189,52 @@ export const readJudgments = (
     'confirm-prose',
     'confirm-code',
   ]),
-  first: answersById(effects, runFolder, ['judge-prose', 'judge-code']),
-  rejudgements: answersById(effects, runFolder, [
-    'rejudge-prose',
-    'rejudge-code',
-  ]),
-  second: answersById(effects, runFolder, ['second-prose', 'second-code']),
+  rejudgements: settledRejudgements(effects, runFolder),
+  verdicts: answersById(effects, runFolder, ['judge-prose', 'judge-code']),
 });
 
 export const doubtful = (
   claims: readonly Claim[],
-  {first, second}: Judgments
-): DoubtfulClaim[] => doubtfulClaims(claims, first, second);
+  {verdicts}: Judgments
+): DoubtfulClaim[] => doubtfulClaims(claims, verdicts);
+
+/** The doubtful claims the second look is asked about once more. */
+export const claimsToRepeat = (
+  effects: Effects,
+  runFolder: string,
+  claims: readonly DoubtfulClaim[]
+): DoubtfulClaim[] => {
+  if (readRun(effects, runFolder).isLookingTwice !== true) return [];
+
+  const first = firstRejudgements(effects, runFolder);
+
+  return claims.filter(({id}) => isCleared(first.get(id)));
+};
 
 /** The claims still waiting for each step. */
 export const openClaims = (
   claims: readonly SettledClaim[],
   judgments: Judgments
-): Record<'held' | 'unjudged' | 'waiting', Claim[]> => {
-  const judged = claims.filter(({judges}) => judges.length > 0);
+): Record<'held' | 'unjudged' | 'waiting', Claim[]> => ({
+  held: claims
+    .map(({claim}) => claim)
+    .filter(({id}) => {
+      const row = judgments.rejudgements.get(id);
 
-  return {
-    held: claims
-      .map(({claim}) => claim)
-      .filter(({id}) => {
-        const row = judgments.rejudgements.get(id);
-
-        return (
-          row !== undefined &&
-          row.verdict !== 'drop' &&
-          !judgments.confirmations.has(id)
-        );
-      }),
-    unjudged: claims
-      .filter(({judges}) => judges.length === 0)
-      .map(({claim}) => claim),
-    waiting: doubtful(
-      judged.map(({claim}) => claim),
-      judgments
-    ).filter(({id}) => !judgments.rejudgements.has(id)),
-  };
-};
+      return (
+        row !== undefined &&
+        row.verdict !== 'drop' &&
+        !judgments.confirmations.has(id)
+      );
+    }),
+  unjudged: claims
+    .filter(({judges}) => judges.length === 0)
+    .map(({claim}) => claim),
+  waiting: doubtful(
+    claims.map(({claim}) => claim),
+    judgments
+  ).filter(({id}) => !judgments.rejudgements.has(id)),
+});
 
 const settledVerdict = (
   claim: Claim,
@@ -200,10 +263,15 @@ const settledVerdict = (
       : {evidence: dropped, verdict: 'true'};
   }
 
-  const said = judgments.first.get(claim.id) ?? judgments.second.get(claim.id);
+  const said = judgments.verdicts.get(claim.id);
 
-  // Held false with no confirmation, or in doubt with no second look.
-  if (said === undefined || doubtful([claim], judgments).length > 0) {
+  // Held false with no confirmation, or in doubt with no finished second look. A
+  // second look that held it can stand beside a `true` judge in an older run.
+  if (
+    rejudgement !== undefined ||
+    said === undefined ||
+    doubtful([claim], judgments).length > 0
+  ) {
     return {evidence: NO_EVIDENCE, verdict: 'unsure'};
   }
 
@@ -215,7 +283,7 @@ export const settleClaims = (
   judgments: Judgments
 ): SettledClaim[] =>
   claims.map((claim) => {
-    const {confirmations, first, rejudgements, second} = judgments;
+    const {confirmations, rejudgements, verdicts} = judgments;
     const {evidence, verdict} = settledVerdict(claim, judgments);
 
     return {
@@ -225,9 +293,8 @@ export const settleClaims = (
       evidence: {citations: evidence.citations, searches: evidence.searches},
       judges: Object.entries({
         confirm: confirmations,
-        first,
+        judge: verdicts,
         rejudge: rejudgements,
-        second,
       }).flatMap(([name, rows]) => (rows.has(claim.id) ? [name] : [])),
       verdict,
     };

@@ -1,8 +1,8 @@
 # Judge doubtful claims again
 
-Earlier judges called each of these claims false, disagreed about it, could not decide it, or found it true only on a loose reading. Judges misread. Your verdict decides whether a sentence gets edited, so be wary of their verdicts, not of the text. Judge the files under ROOT as they are there, never another checkout. Change nothing under ROOT.
+A judge called each of these claims false, did not find its statement, could not decide it, or found it true only on a loose reading. Judges misread. Your verdict decides whether a sentence gets edited, so be wary of the judge's verdict, not of the text. Judge the files under ROOT as they are there, never another checkout. Change nothing under ROOT.
 
-Each input row has `id`, `path`, `line`, `claim`, usually `quote`, `v1` and `v2` (the earlier verdicts; either may be missing) and `why` (`false`, `disagree`, `unsure` or `soft`).
+Each input row has `id`, `path`, `line`, `claim`, usually `quote`, `v1` (the judge's verdict) and `why` (`false`, `gone`, `unsure` or `soft`).
 
 ## For each row
 

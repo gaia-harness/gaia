@@ -10,16 +10,12 @@ import {killLiveChildren} from '../audit/supervise.js';
 import type {ChildRegistry} from '../audit/supervise.js';
 import {
   answeredSoFar,
+  dropCounts,
   idOf,
   keepAccepted,
   rowsToAskAgain,
 } from './batch-answers.js';
-import {
-  admitCall,
-  BATCHES_PER_PROJECTION,
-  projectFinding,
-  stageProgress,
-} from './budget.js';
+import {admitCall, projectRunFinding} from './budget.js';
 import {callModel} from './call.js';
 import type {Model} from './call.js';
 import {holdForUsage, stopRun} from './progress.js';
@@ -34,14 +30,13 @@ export type Batch = {
   gate: (asked: readonly unknown[], answer: unknown) => GateResult<unknown>;
   id: string;
   input: readonly unknown[];
-  /** Batches of one kind cost alike. */
-  kind: string;
   model: Model;
   /** The tree it judges. */
   root: string;
+  /** Batches of one stage cost alike. */
   stage: string;
-  /** What the cost rate counts: claims, or thousands of words. */
-  units: number;
+  /** What the cost rate counts of some input rows: claims, or thousands of words. */
+  unitsOf: (rows: readonly unknown[]) => number;
 };
 
 export type RunContext = {
@@ -52,8 +47,11 @@ export type RunContext = {
   limitUsd: number;
   repoRoot: string;
   runFolder: string;
-  /** Every stage the projection counts, started or not. */
-  stages: readonly StagePlan[];
+  /**
+   * Every stage the projection counts, started or not. Read at each check,
+   * since a batch that closes with rows missing leaves less to pay for.
+   */
+  stages: () => readonly StagePlan[];
 };
 
 export type StagePlan = {id: string; priorRate: number; totalUnits: number};
@@ -72,23 +70,18 @@ const projectionStop = (
   {isPastProjection, limitUsd, stages}: RunContext,
   spend: Spend
 ): Stop | undefined => {
-  const batches = Object.values(spend.batchesByStage).reduce(
-    (sum, count) => sum + count,
-    0
-  );
+  if (isPastProjection) return undefined;
 
-  // Every call past the first measure is checked, so neither a count the calls
-  // in flight moved on nor a second run gets past a stop without the flag.
-  if (isPastProjection || batches < BATCHES_PER_PROJECTION) return undefined;
+  // Asked before every call, so a run started again does not get past a stop
+  // without the flag.
+  // Settling and hand charges stay out: counted here, they would stop a resumed
+  // run short of the settling its own limit still has room for. Admission counts
+  // them, and its `budget` stop goes on to settling.
+  const projectedUsd = projectRunFinding(stages(), spend);
 
-  const projection = projectFinding({
-    spentUsd: spend.totalUsd,
-    stages: stageProgress(stages, spend),
-  });
-
-  return projection.isMeasured && projection.totalUsd > limitUsd ?
+  return projectedUsd > limitUsd ?
       {
-        detail: `at the measured rate this would cost $${projection.totalUsd}, past the $${limitUsd} limit`,
+        detail: `finding would cost $${projectedUsd}, past the $${limitUsd} limit`,
         reason: 'projection',
       }
     : undefined;
@@ -133,7 +126,6 @@ const runAttempt = async (
   recordEvent(effects, runFolder, {
     batch: batch.id,
     call,
-    kind: batch.kind,
     reservedUsd: reserveUsd,
     stage: batch.stage,
   });
@@ -154,21 +146,25 @@ const runAttempt = async (
     checked.isOk ?
       checked.rejected.map((row) => `${row.id} ${row.problem}`).join('; ')
     : checked.problem;
-  const answered = asked.length - rowsToAskAgain(asked, checked).length;
+  const askedAgain = new Set(rowsToAskAgain(asked, checked));
+  const answered = asked.filter((row) => !askedAgain.has(row));
+  // An answer from a moved tree is thrown away: its units and drop counts too.
+  const isTreeChanged = snapshotTree(effects, batch.root) !== before;
+  const isKept = checked.isOk && !isTreeChanged;
 
   recordEvent(effects, runFolder, {
     batch: batch.id,
     call,
     costUsd: outcome.costUsd,
-    isOk: checked.isOk,
-    kind: batch.kind,
+    isOk: isKept,
     stage: batch.stage,
-    units: checked.isOk ? (batch.units * answered) / batch.input.length : 0,
+    units: isKept ? batch.unitsOf(answered) : 0,
     ...(outcome.isCostAssumed && {isCostAssumed: true}),
     ...(problem !== '' && {problem}),
+    ...(!isTreeChanged && dropCounts(checked)),
   });
 
-  if (snapshotTree(effects, batch.root) !== before) {
+  if (isTreeChanged) {
     return {detail: `${batch.root} changed during ${batch.id}`, reason: 'tree'};
   }
 
@@ -198,12 +194,12 @@ const admit = async (
   // Read again: other calls may have ended while this one waited.
   const spend = readSpend(context.effects, context.runFolder);
   const {isAdmitted, reserveUsd} = admitCall({
-    answeredKinds: spend.answeredKinds,
-    highestByKind: spend.highestByKind,
-    kind: batch.kind,
+    answeredStages: spend.answeredStages,
+    highestByStage: spend.highestByStage,
     limitUsd: context.limitUsd,
     reservedUsd: progress.reservedUsd,
     spentUsd: spend.totalUsd,
+    stage: batch.stage,
   });
 
   if (!isAdmitted) {
@@ -237,12 +233,15 @@ const settleBatch = (
   {
     accepted,
     batch,
+    emptiedAnswers,
     isEveryCallAnswered,
     isProgress,
     left,
   }: {
     accepted: readonly unknown[];
     batch: Batch;
+    /** Answers of this run the gate took and kept no row of. */
+    emptiedAnswers: number;
     /** No call of this run failed. */
     isEveryCallAnswered: boolean;
     /** Some call of this run had a row accepted. */
@@ -250,11 +249,23 @@ const settleBatch = (
     left: readonly unknown[];
   }
 ): void => {
+  // An extraction whose every range was emptied by both answers is closed with
+  // them unread: asking again would pay for the same answer on each later run.
+  const isAllEmptied =
+    batch.stage === 'extract' &&
+    accepted.length === 0 &&
+    emptiedAnswers === MOST_ATTEMPTS;
+
+  // An all-emptied extraction counts as a failure, though it closes.
   if (left.length === 0 || isProgress) progress.failedInARow = 0;
   else countFailure(progress, batch);
 
   // The stored answer names the rows still owed; with none stored, all are.
-  if (left.length > 0 && (accepted.length === 0 || !isEveryCallAnswered)) {
+  if (
+    left.length > 0 &&
+    !isAllEmptied &&
+    (accepted.length === 0 || !isEveryCallAnswered)
+  ) {
     progress.missing.push(batch.id);
 
     return;
@@ -262,9 +273,7 @@ const settleBatch = (
 
   // Rows two answers left rejected are reported, not asked for again.
   keepAccepted(context, batch, {accepted, missing: left});
-  progress.missing.push(
-    ...left.map((row) => `${batch.id}:${String(idOf(row))}`)
-  );
+  progress.missing.push(...left.map((row) => `${batch.id}:${idOf(row)}`));
 };
 
 const runBatch = async (
@@ -276,6 +285,7 @@ const runBatch = async (
   const keptBefore = accepted.length;
   let asked = left;
   let isEveryCallAnswered = true;
+  let emptiedAnswers = 0;
 
   for (let number = 1; number <= MOST_ATTEMPTS; number += 1) {
     // eslint-disable-next-line no-await-in-loop -- the retry's reservation must count what the first attempt spent
@@ -306,6 +316,7 @@ const runBatch = async (
     isEveryCallAnswered &&= isAnswered;
 
     if (result.isOk) {
+      if (result.rows.length === 0) emptiedAnswers += 1;
       accepted.push(...result.rows);
       asked = rowsToAskAgain(asked, result);
 
@@ -318,6 +329,7 @@ const runBatch = async (
   settleBatch(context, progress, {
     accepted,
     batch,
+    emptiedAnswers,
     isEveryCallAnswered,
     isProgress: accepted.length > keptBefore,
     left: asked,

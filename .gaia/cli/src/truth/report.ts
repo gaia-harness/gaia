@@ -1,14 +1,9 @@
 /** What a run found, what it cost and what is left, as Markdown. */
 import type {Effects} from '../audit/effects.js';
-import {
-  bootstrapUnseen,
-  estimateStratum,
-  summarizeEstimate,
-} from './estimate.js';
-import type {Capture} from './estimate.js';
+import {rowKey} from './batches.js';
 import {readFixes} from './fix-store.js';
 import {groupBy} from './group-by.js';
-import {unreadFiles} from './ledger-store.js';
+import {unreadChunks, unreadFiles} from './ledger-store.js';
 import {list, reportText, usd} from './markdown.js';
 import {closedAtConfirm, openState} from './open-state.js';
 import {leftToFind} from './projection.js';
@@ -17,15 +12,37 @@ import {judgedTree, readRun, readStart} from './run-record.js';
 import {readSpend} from './run-store.js';
 import {areaOf, isProse} from './scope.js';
 import {
+  closedRepeats,
   foundWordings,
   openClaims,
   settledWordings,
   settleRun,
 } from './settle.js';
 import type {Judgments, SettledClaim, SettledWording} from './settle.js';
+import {readPlan} from './stage-plan.js';
 import type {SweepContext} from './sweep-context.js';
 import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
+import type {Chunk} from './types.js';
+
+/**
+ * What calibration measured, leaving out the known falses whose old label was
+ * wrong or that nothing in the tree could settle. Change it when a later
+ * calibration measures another rate, `caveat` included: it says how this one
+ * differs from the sweep as it now runs.
+ */
+const CATCH_RATE: {
+  caveat?: string;
+  claims: number;
+  percent: number;
+  points: number;
+} = {
+  caveat:
+    'That was before a claim the second look cleared was asked about once more',
+  claims: 50,
+  percent: 71,
+  points: 12,
+};
 
 type Confirmed = SettledClaim & {
   confirmation: NonNullable<SettledClaim['confirmation']>;
@@ -77,7 +94,7 @@ const unfinishedSection = (
     const own = claims.filter(({claim}) => isOwn(claim.stratum));
     const {held, unjudged, waiting} = openClaims(own, judgments);
 
-    return `${name}: ${unjudged.length} of ${own.length} claims not judged, ${waiting.length} doubtful ones not judged again, ${held.length} held false and not confirmed`;
+    return `${name}: ${unjudged.length} of ${own.length} claims not judged, ${waiting.length} doubtful ones without a finished second look, ${held.length} held false and not confirmed`;
   };
   const settled = new Set(wordings.map(({id}) => id));
   const unchecked = foundWordings(effects, runFolder).filter(
@@ -88,82 +105,76 @@ const unfinishedSection = (
     wording: unreadFiles(context, tree, 'wording'),
   };
 
+  const {droppedClaims, usdByBatch} = readSpend(effects, runFolder);
+  const asked = new Set(
+    readPlan<Chunk>(effects, runFolder, 'extract')
+      .filter(({id}) => Object.hasOwn(usdByBatch, id))
+      .flatMap(({rows}) => rows.map((row) => rowKey(row)))
+  );
+  const refused = unreadChunks(context, tree, 'extract')
+    .map((chunk) => rowKey(chunk))
+    .filter((key) => asked.has(key));
+
   return list([
     lineFor('prose', isProse),
     lineFor('code text', (stratum) => !isProse(stratum)),
     `files not fully extracted: ${unread.extract.length}`,
+    `ranges asked for and still not read: ${refused.length === 0 ? 'none' : refused.join(', ')}`,
+    `claims dropped, their line outside the range asked for: ${droppedClaims}`,
     `files not read for wording: ${unread.wording.length}`,
     `rewordings found and not checked, some of them set aside because a fix covers them: ${unchecked.length}`,
   ]);
 };
 
-const calledFalse = (
-  judgments: Judgments,
-  {claim: {id}}: SettledClaim
-): Capture => {
-  const second = judgments.second.get(id);
+const progressOf = ({
+  isOpen,
+  owesWording,
+  uncheckedCount,
+}: {
+  isOpen: boolean;
+  owesWording: boolean;
+  uncheckedCount: number;
+}): string => {
+  if (isOpen) return 'this run is unfinished, so it may call more claims false';
 
-  return [
-    judgments.first.get(id)?.verdict === 'false',
-    second === undefined ? null : second.verdict === 'false',
-  ];
+  if (owesWording) {
+    return 'this run is unfinished, with rewordings still to read or check';
+  }
+
+  return uncheckedCount > 0 ?
+      'this run has nothing left to ask, but some rewordings were never checked'
+    : 'this run is finished';
 };
 
-const estimateSection = (
-  confirmed: readonly Confirmed[],
-  judgments: Judgments,
-  {
-    closedCount,
-    isOpen,
-    seed,
-  }: {closedCount: number; isOpen: boolean; seed: number}
-): string => {
-  const bar = (isBelowBar: boolean): string => {
-    if (isOpen) return 'no verdict on the bar while the run is unfinished';
-
-    const verdict = `${isBelowBar ? 'below' : 'not below'} the bar`;
-
-    return closedCount === 0 ? verdict : (
-        `${verdict}; claims closed without an answer, not in this figure: ${closedCount}`
-      );
-  };
-  const captured = confirmed
-    .map((row) => ({capture: calledFalse(judgments, row), row}))
-    .filter(({capture}) => capture.includes(true));
-  const strata = largestGroups(captured, ({row}) => row.claim.stratum).map(
-    ([stratum, rows]) =>
-      [stratum, estimateStratum(rows.map(({capture}) => capture))] as const
-  );
-  const {isBelowBar, unseen, unstable} = summarizeEstimate(
-    Object.fromEntries(strata)
-  );
-  const isMeasured = strata.some(([, {isStable}]) => isStable);
-  const range = bootstrapUnseen(
-    largestGroups(captured, ({row}) => row.claim.path).map(([path, rows]) => ({
-      captures: rows.map(({capture}) => capture),
-      path,
-      stratum: rows[0]?.row.claim.stratum ?? '',
-    })),
-    {seed}
-  );
-
-  return list([
-    ...strata.map(([stratum, {isStable, recall, unseen: left}]) =>
-      [
-        `${stratum}: `,
-        isStable ? `about ${left} unseen` : 'too few caught twice to estimate',
-        ', one judge catches ',
-        recall === null ? 'an unknown share' : `${Math.round(recall * 100)}%`,
-      ].join('')
-    ),
-    isMeasured ?
-      `all strata that can be estimated: about ${unseen} unseen, 5th to 95th percentile ${range.p05} to ${range.p95}, ${bar(isBelowBar)}`
-    : 'all strata: cannot be estimated, too few falses were caught by both judges',
-    `strata with falses but too few caught twice to estimate: ${unstable.length === 0 ? 'none' : unstable.join(', ')}`,
-    `confirmed false, though neither first-round judge called them false: ${confirmed.length - captured.length}`,
-    'claims no extraction found are not counted in any figure here',
+const catchSection = ({
+  closedCount,
+  isOpen,
+  owesWording,
+  uncheckedCount,
+  unrepeatedCount,
+  unsettledCount,
+}: {
+  closedCount: number;
+  isOpen: boolean;
+  owesWording: boolean;
+  uncheckedCount: number;
+  unrepeatedCount: number;
+  unsettledCount: number;
+}): string =>
+  list([
+    [
+      `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way`,
+      ...(CATCH_RATE.caveat === undefined ? [] : [CATCH_RATE.caveat]),
+    ].join('. '),
+    [
+      progressOf({isOpen, owesWording, uncheckedCount}),
+      `claims closed without an answer: ${closedCount}`,
+      `claims held false and left unsettled: ${unsettledCount}`,
+    ].join('; '),
+    `claims whose repeat of the second look was closed without an answer, so the first answer stands: ${unrepeatedCount}`,
+    `rewordings closed without a check: ${uncheckedCount}`,
+    'that rate leaves out every claim no extraction found',
   ]);
-};
 
 const scriptSection = (confirmed: readonly Confirmed[]): string => {
   const groups = largestGroups(
@@ -258,6 +269,7 @@ export const buildReport = (context: SweepContext): string => {
 
     return held !== undefined && held.verdict !== 'drop';
   });
+  const unsettled = heldFalse.filter(({verdict}) => verdict === 'unsure');
   const closed = closedAtConfirm(context);
   const wordings = settledWordings(effects, runFolder);
   const sections: [string, string][] = [
@@ -268,7 +280,7 @@ export const buildReport = (context: SweepContext): string => {
     ],
     [
       'Cost to finish',
-      `Finding has about ${usd(leftToFind(context, tree))} to go at the rates measured so far. Re-judging and confirming what it finds, the fix pull requests and their audits come on top.`,
+      `Finding has about ${usd(leftToFind(context, tree))} to go, at this run's own rates where it has measured them and at calibration's elsewhere. Re-judging and confirming what it finds, the fix pull requests and their audits come on top.`,
     ],
     ['Confirmed false, by kind', counts(confirmed, ({claim}) => claim.kind)],
     [
@@ -277,16 +289,17 @@ export const buildReport = (context: SweepContext): string => {
     ],
     ['Falses a script could have caught', scriptSection(confirmed)],
     [
-      'Still unseen, by estimate',
-      estimateSection(confirmed, judgments, {
+      'How much of what is false this finds',
+      catchSection({
         ...openState(context, {claims, judgments, tree}),
-        seed: record.seed,
+        unrepeatedCount: closedRepeats(effects, runFolder).length,
+        unsettledCount: unsettled.length,
       }),
     ],
     [
       'What the change trigger misses',
       record.mode === 'changes' ?
-        `${missed.length} of ${sampled.length - openSamples} sampled claims it would have skipped are false, and ${openSamples} of the ${sampled.length} sampled are still open. It skipped ${kept.length} more.`
+        `${missed.length} of ${sampled.length - openSamples} sampled claims it would have skipped are false, and ${openSamples} of the ${sampled.length} sampled are still open. Sampled claims held false and left unsettled, open ones included: ${unsettled.filter(({claim}) => samples.has(claim.id)).length}. It skipped ${kept.length} more.`
       : 'Not measured: this run judged everything.',
     ],
     [
@@ -297,11 +310,7 @@ export const buildReport = (context: SweepContext): string => {
     ],
     [
       'Held false, then not settled by the confirm step',
-      list(
-        heldFalse
-          .filter(({verdict}) => verdict === 'unsure')
-          .map((row) => unsettledLine(row, judgments, closed))
-      ),
+      list(unsettled.map((row) => unsettledLine(row, judgments, closed))),
     ],
     [
       'Behavior bugs to file as issues',

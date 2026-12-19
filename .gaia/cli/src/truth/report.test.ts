@@ -1,8 +1,9 @@
-/** What the report says of a run's stored answers: the verdict on the bar, and the claims held false. */
+/** What the report says of a run's stored answers: how far it got, and the claims held false. */
 import {expect, test} from 'vitest';
 import {fakeEffects} from '../audit/__tests__/fake-effects.js';
 import {buildReport} from './report.js';
 import {writeAnswer, writeJson} from './run-store.js';
+import {STAGES} from './stage-plan.js';
 
 const RUN = '/ledger/runs/r1';
 const CITED = {citations: [], searches: []};
@@ -15,10 +16,11 @@ type Stage = {
   unanswered?: string[];
 };
 
-/** A finished run whose 12 claims both judges and the confirm step called false. */
+/** A finished run whose 12 claims the judge and the confirm step called false. */
 const reportOf = (
   stages: Record<string, Stage>,
-  extract: readonly unknown[] = []
+  extract: readonly unknown[] = [],
+  {isLookingTwice = false}: {isLookingTwice?: boolean} = {}
 ): string => {
   const effects = fakeEffects({});
   const claims = IDS.map((id, index) => ({
@@ -35,7 +37,16 @@ const reportOf = (
     'confirm-prose': 'hold',
     'judge-prose': 'false',
     'rejudge-prose': 'hold',
-    'second-prose': 'false',
+    ...(stages['wording-check'] && {'wording-check': 'keep'}),
+    ...(isLookingTwice && {
+      'rejudge-late-code': 'hold',
+      'rejudge-late-prose': 'hold',
+    }),
+  };
+  // Half the claims are repeated as code, so both repeat stages hold some.
+  const planned: Record<string, typeof claims> = {
+    'rejudge-late-code': claims.slice(6),
+    'rejudge-late-prose': claims.slice(0, 6),
   };
 
   writeJson(effects, `${RUN}/run.json`, {
@@ -43,28 +54,29 @@ const reportOf = (
     commit: 'c',
     id: 'r1',
     isJudgingExtracted: true,
-    mode: 'full',
-    secondShare: 0.2,
+    isLookingTwice,
+    mode: 'changes',
     seed: 1,
   });
   writeJson(effects, `${RUN}/start.json`, {
     extract,
     kept: [],
     recheck: claims,
-    sampled: [],
+    sampled: IDS.slice(0, 2),
     wording: [],
   });
 
   for (const [stage, verdict] of Object.entries(verdicts)) {
     const {answers = {}, missing = [], unanswered = []} = stages[stage] ?? {};
+    const rows = planned[stage] ?? claims;
 
-    writeJson(effects, `${RUN}/plan/${stage}.json`, [claims]);
+    writeJson(effects, `${RUN}/plan/${stage}.json`, [rows]);
     writeAnswer(effects, RUN, {
       batch: `${stage}-001`,
       missing,
-      rows: IDS.filter((id) => ![...missing, ...unanswered].includes(id)).map(
-        (id) => ({...CITED, id, reason: 'r', verdict, ...answers[id]})
-      ),
+      rows: rows
+        .filter(({id}) => ![...missing, ...unanswered].includes(id))
+        .map(({id}) => ({...CITED, id, reason: 'r', verdict, ...answers[id]})),
       unanswered,
     });
   }
@@ -79,19 +91,27 @@ const reportOf = (
 };
 
 const [FIRST = '', SECOND = ''] = IDS;
-const OPEN = 'no verdict on the bar while the run is unfinished';
+const OPEN = 'this run is unfinished';
+
+const CLOSED = {
+  gone: {gone: true, reason: 'it left the file', verdict: 'drop'},
+  unverifiable: {
+    reason: 'nothing settles it',
+    unverifiable: true,
+    verdict: 'drop',
+  },
+};
 
 test.each([
-  ['every claim answered', {}, /below the bar$/m],
+  ['every claim answered', {}, [0, 0, 0]],
   [
-    'claims the judges were closed without',
+    'a claim the judge was closed without',
     {
       'confirm-prose': {missing: [FIRST]},
       'judge-prose': {missing: [FIRST]},
       'rejudge-prose': {missing: [FIRST]},
-      'second-prose': {missing: [FIRST]},
     },
-    /below the bar; claims closed without an answer, not in this figure: 1$/m,
+    [1, 0, 0],
   ],
   [
     'claims closed at two later steps',
@@ -99,19 +119,109 @@ test.each([
       'confirm-prose': {missing: [FIRST, SECOND]},
       'rejudge-prose': {missing: [SECOND]},
     },
-    /below the bar; claims closed without an answer, not in this figure: 2$/m,
+    [2, 1, 1],
   ],
-])('%s: the bar has its verdict', (_name, stages, wanted) => {
-  expect(reportOf(stages)).toMatch(wanted);
-  expect(reportOf(stages)).not.toContain(OPEN);
-});
+  [
+    'claims the confirm step answered and left open, one of them not a sample',
+    {
+      'confirm-prose': {
+        answers: {[FIRST]: CLOSED.gone, [IDS[5] ?? '']: CLOSED.unverifiable},
+      },
+    },
+    [0, 2, 1],
+  ],
+])(
+  '%s: a finished run counts what it left',
+  (_name, stages, [closed, unsettled, sampledUnsettled]) => {
+    const report = reportOf(stages);
 
-test.each(['judge-prose', 'second-prose', 'rejudge-prose', 'confirm-prose'])(
-  'a row %s still owes leaves the bar without a verdict',
-  (stage) => {
-    expect(reportOf({[stage]: {unanswered: [FIRST]}})).toContain(OPEN);
+    expect(report).toContain(
+      `this run is finished; claims closed without an answer: ${closed}; claims held false and left unsettled: ${unsettled}\n`
+    );
+    expect(report).toContain(
+      `Sampled claims held false and left unsettled, open ones included: ${sampledUnsettled}.`
+    );
   }
 );
+
+test('the report states the catch rate, its sample and its margin', () => {
+  expect(reportOf({})).toMatch(
+    /confirmed about 71% .* on 50 claims .* 12 points either way/
+  );
+});
+
+const STEPS = STAGES.filter((name) => name.endsWith('-prose'));
+
+test.each(STEPS.filter((name) => name !== 'rejudge-late-prose'))(
+  'a row %s still owes leaves the run unfinished',
+  (stage) => {
+    // No later step was asked about it either.
+    const owing = STEPS.slice(STEPS.indexOf(stage)).map((name) => [
+      name,
+      {unanswered: [FIRST]},
+    ]);
+
+    expect(reportOf(Object.fromEntries(owing))).toContain(OPEN);
+  }
+);
+
+test('a repeat of the second look still owed leaves the run unfinished', () => {
+  const stages = {
+    'rejudge-late-prose': {unanswered: [FIRST]},
+    'rejudge-prose': {answers: {[FIRST]: {verdict: 'drop'}}},
+  };
+
+  expect(reportOf(stages, [], {isLookingTwice: true})).toContain(OPEN);
+});
+
+test.each([
+  ['answered every claim', [], [], 0],
+  ['was closed without some', [FIRST, SECOND], [IDS[11] ?? ''], 3],
+])(
+  'a repeat of the second look that %s: the report counts them apart from the claims without an answer',
+  (_name, prose, code, count) => {
+    const cleared = [...prose, ...code];
+    const report = reportOf(
+      {
+        // Nothing asks it about a claim the second look cleared.
+        'confirm-prose': {missing: cleared},
+        'rejudge-late-code': {missing: code},
+        'rejudge-late-prose': {missing: prose},
+        'rejudge-prose': {
+          answers: Object.fromEntries(
+            cleared.map((id) => [id, {verdict: 'drop'}])
+          ),
+        },
+      },
+      [],
+      {isLookingTwice: true}
+    );
+
+    expect(report).toContain(
+      'this run is finished; claims closed without an answer: 0;'
+    );
+    expect(report).toContain(
+      `claims whose repeat of the second look was closed without an answer, so the first answer stands: ${count}\n`
+    );
+  }
+);
+
+test('a rewording check still owed leaves the run unfinished', () => {
+  const report = reportOf({'wording-check': {unanswered: [FIRST]}});
+
+  expect(report).toContain(
+    'this run is unfinished, with rewordings still to read or check'
+  );
+  expect(report).not.toContain('this run is finished');
+});
+
+test('a rewording closed without a check is counted and the run is not finished', () => {
+  const report = reportOf({'wording-check': {missing: [FIRST, SECOND]}});
+
+  expect(report).toContain('rewordings closed without a check: 2\n');
+  expect(report).toContain('some rewordings were never checked');
+  expect(report).not.toContain('this run is finished');
+});
 
 test('a claim closed at one step and open at the next is still open', () => {
   expect(
@@ -177,7 +287,7 @@ test('a code bug the confirm step drops the sentence over is still to be filed',
   );
 });
 
-test('a file not read yet leaves the bar without a verdict', () => {
+test('a file not read yet leaves the run unfinished', () => {
   const chunk = {
     end: 9,
     path: 'wiki/concepts/B.md',

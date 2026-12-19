@@ -204,6 +204,7 @@ describe('the extraction gate', () => {
       false,
     ],
     ['a quote too short to place', found({quote: 'The'}), false],
+    ['a line that is not a whole number', found({line: 1.5}), false],
     ['another range than the one asked for', [], false],
   ])('%s', (_name, answer, isOk) => {
     expect(
@@ -211,12 +212,49 @@ describe('the extraction gate', () => {
     ).toBe(isOk);
   });
 
-  test('a claim outside its range is refused even when its quote is there', () => {
-    const asked = {...chunk, start: 2};
-    const answer = found().map((row) => ({...row, start: 2}));
+  const past = {...found()[0]!.claims[0]!, line: 4};
+
+  test.each([4, 0, -1])(
+    'a claim on line %i, outside its range, is dropped and counted, and the others are kept',
+    (line) => {
+      const [row] = found();
+      const answer = [{...row!, claims: [...row!.claims, {...past, line}]}];
+
+      expect(
+        gateExtraction([chunk], answer, treeOf({'wiki/a.md': text}))
+      ).toMatchObject({dropped: 1, isOk: true, rejected: [], rows: found()});
+    }
+  );
+
+  test('only the range that lost every claim is rejected, not one that had none', () => {
+    const emptied = {...chunk, path: 'wiki/b.md'};
+    const silent = {...chunk, path: 'wiki/c.md'};
+    const answer = [
+      ...found(),
+      {...found()[0]!, claims: [past], path: 'wiki/b.md'},
+      {...found()[0]!, claims: [], path: 'wiki/c.md'},
+    ];
 
     expect(
-      gateExtraction([asked], answer, treeOf({'wiki/a.md': text})).isOk
+      gateExtraction(
+        [chunk, emptied, silent],
+        answer,
+        treeOf({'wiki/a.md': text})
+      )
+    ).toMatchObject({
+      dropped: 0,
+      isOk: true,
+      rejected: [{id: 'wiki/b.md:1-3'}],
+      rows: [{path: 'wiki/a.md'}, {path: 'wiki/c.md'}],
+    });
+  });
+
+  test('a claim outside its range does not excuse a bad quote inside it', () => {
+    const bad = found({quote: 'exits with 3 now'})[0]!;
+    const answer = [{...bad, claims: [...bad.claims, past]}];
+
+    expect(
+      gateExtraction([chunk], answer, treeOf({'wiki/a.md': text})).isOk
     ).toBe(false);
   });
 
