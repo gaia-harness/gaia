@@ -63,10 +63,16 @@ const isQuoteIn = (lines: readonly string[], quote: string): boolean => {
 const goneProblem = (
   tree: Tree,
   {path, quote = ''}: Claim
-): string | undefined =>
-  isQuoteIn(tree.lines(path) ?? [], quote) ?
-    'calls a statement gone whose quote is still in the file'
-  : undefined;
+): string | undefined => {
+  const text = squeeze(quote);
+
+  if (text === '') return 'calls a statement gone with no quote to check';
+
+  // Looked for at any length: a short quote is not too short to still be there.
+  return squeeze((tree.lines(path) ?? []).join(' ')).includes(text) ?
+      'calls a statement gone whose quote is still in the file'
+    : undefined;
+};
 
 /** The first fault in a batch's evidence, or nothing. */
 const evidenceProblem = (

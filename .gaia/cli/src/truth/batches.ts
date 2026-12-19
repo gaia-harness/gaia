@@ -53,7 +53,11 @@ export const messageLines = (
 };
 
 // Released entries are history; only the unreleased section states the present.
-const readableRange = ({path, text}: SourceFile): [number, number] => {
+/** The first and last line of the file that state the present. */
+export const readableRange = ({
+  path,
+  text,
+}: Pick<SourceFile, 'path' | 'text'>): [number, number] => {
   const lines = text.split('\n');
   const last = lines.at(-1) === '' ? lines.length - 1 : lines.length;
 

@@ -164,7 +164,7 @@ export const recordMarks = (context: SweepContext, file: string): void => {
 
 /** The one check a person decides, open until enough findings are marked. */
 export const markCheck = (context: SweepContext): Check => {
-  const {decided, unclear, waiting} = readMarking(context);
+  const {decided, picked, unclear, waiting} = readMarking(context);
   const kept = decided.filter((mark) => mark === 'keep').length;
   const name = 'word choice, real';
   const asides = [
@@ -173,6 +173,17 @@ export const markCheck = (context: SweepContext): Check => {
       [`fewer than ${FINDINGS_TO_MARK} findings to mark`]
     : []),
   ].join(', ');
+
+  const isUsedUp = markable(context).length === picked.length;
+
+  // Nothing left to mark: it fails, since a check of no findings proves nothing.
+  if (waiting.length === 0 && decided.length === 0 && isUsedUp) {
+    return {
+      detail: `there were no findings to decide; ${asides}`,
+      isPassed: false,
+      name,
+    };
+  }
 
   if (waiting.length > 0 || decided.length === 0) {
     return {

@@ -1,7 +1,10 @@
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {existsSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {realEffects} from '../audit/effects.js';
+import {leftToFind} from './projection.js';
 import {
+  asked,
   finishFirstRun,
   ledgerPath,
   ledgerRows,
@@ -10,12 +13,15 @@ import {
 } from './stages-fixture.js';
 import {
   commitToMain,
+  git,
   GUIDE,
   removeRepo,
+  repo,
   setUpRepo,
   world,
   write,
 } from './sweep-fixture.js';
+import {openTree} from './tree.js';
 import type {Claim} from './types.js';
 
 // Each sweep builds real repositories and spawns git around every call.
@@ -40,6 +46,86 @@ test('finish closes the run even when a tree cannot be removed', async () => {
   await expect(truth('finish')).resolves.toBe(2);
   expect(ledgerRows()).toStrictEqual(rows);
   expect(rows.every(({citations}) => citations.length > 0)).toBe(true);
+});
+
+test('a refused worktree removal does not stop the other from going', async () => {
+  const {truth} = world();
+
+  await truth('start');
+  write('wiki/concepts/Other.md', ['Nothing to see.']);
+  commitToMain();
+  await truth('run');
+
+  const folder = runFolder();
+
+  writeFileSync(path.join(folder, 'confirm-tree', 'stray.txt'), 'x');
+
+  await expect(truth('abandon')).resolves.toBe(2);
+  expect(existsSync(path.join(folder, 'tree'))).toBe(false);
+});
+
+test('a start that fails while planning leaves no worktree', async () => {
+  write('.notebook/research/truth-ledger/ledger.json', [
+    JSON.stringify({
+      commit: 'f'.repeat(40),
+      notExtracted: [],
+      notReadForWording: [],
+      run: 'r0',
+    }),
+  ]);
+
+  const {truth} = world();
+
+  await expect(truth('start')).resolves.toBe(2);
+  expect(git('worktree', 'list')).not.toContain('truth-ledger');
+});
+
+test('the next start removes what a killed start left', async () => {
+  const left = ledgerPath('runs', 'killed', 'tree');
+
+  git('worktree', 'add', '-q', '--detach', left);
+
+  await expect(world().truth('start')).resolves.toBe(0);
+  expect(existsSync(ledgerPath('runs', 'killed'))).toBe(false);
+});
+
+test('finding has nothing left to pay for once every stage has run', async () => {
+  write('.gaia/scripts/lookup.sh', [
+    '#!/usr/bin/env bash',
+    ...Array.from(
+      {length: 100},
+      (_item, index) => `# Exits 1 when lookup ${index} fails.`
+    ),
+  ]);
+  commitToMain();
+
+  const {truth} = world();
+
+  await truth('start');
+  await truth('run');
+
+  const context = {
+    children: new Set<number>(),
+    effects: realEffects,
+    mainRoot: repo.root,
+    repoRoot: repo.root,
+    runFolder: runFolder(),
+  };
+
+  expect(
+    leftToFind(context, openTree(realEffects, path.join(runFolder(), 'tree')))
+  ).toBe(0);
+});
+
+test('a Markdown file in a code folder is read for wording', async () => {
+  const {calls, truth} = world();
+
+  await truth('start');
+  await truth('run');
+
+  expect(asked(calls, 'wording').flat()).toContain(
+    '.gaia/cli/src/truth/briefs/judge.md'
+  );
 });
 
 test('a claim held false and then called gone by the confirm step is listed', async () => {

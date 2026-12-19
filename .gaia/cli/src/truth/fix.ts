@@ -8,6 +8,7 @@ import type {Effects} from '../audit/effects.js';
 import {lineOf} from '../fitness/markdown.js';
 import {escapeRegExp} from '../util/escape-regexp.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {readableRange} from './batches.js';
 import {holdsToolText} from './gate-rows.js';
 import {isCommentLine} from './gates.js';
 import {stratumOf} from './scope.js';
@@ -43,18 +44,27 @@ const TESTS = ['*.bats', '*.test.ts', '.gaia/tests', '.gaia/scripts/tests'];
 const countIn = (text: string, part: string): number =>
   text.split(part).length - 1;
 
+// `git grep` reports "no match" with exit 1 and anything wrong above it.
+const NO_MATCH_EXIT = 1;
+
 const holdersOf = (
   {effects, root}: Worktree,
   text: string,
   paths: readonly string[]
-): string[] =>
-  splitZStream(
-    effects.run('git', [
-      '-C',
-      root,
-      ...gitZArgs('grep', ['-l', '-F', '-e', text, '--', ...paths]),
-    ]).stdout
-  );
+): string[] => {
+  const {exitCode, stderr, stdout} = effects.run('git', [
+    '-C',
+    root,
+    ...gitZArgs('grep', ['-l', '-F', '-e', text, '--', ...paths]),
+  ]);
+
+  // An empty list here would read as "no test asserts it and there are no copies".
+  if (exitCode > NO_MATCH_EXIT) {
+    throw new Error(`cannot search ${root}: ${stderr.trim()}`);
+  }
+
+  return splitZStream(stdout);
+};
 
 /** The line each occurrence of `part` starts on. */
 const linesOf = (text: string, part: string): number[] =>
@@ -154,23 +164,92 @@ const soughtIn = ({new: next, old}: FixRow): string => {
   );
 };
 
+// A heading's `#` goes too, which is harmless: both sides are read this way.
+const COMMENT_MARK = /^\s*(?:(?:\/\/|#|\*)(?=\s|$))?/;
+
+/** The text's words, comment marks left out, each with the line it is on. */
+const wordsOf = (text: string): {line: number; word: string}[] =>
+  text.split('\n').flatMap((held, index) =>
+    held
+      .replace(COMMENT_MARK, '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => ({line: index + 1, word}))
+  );
+
+/** Empties each occurrence of `part`, keeping every line where it was. */
+const blanked = (text: string, part: string): string =>
+  text.split(part).join(part.replaceAll(/[^\n]/g, ''));
+
+/** The lines `part` starts on when line breaks and comment marks are ignored. */
+const wrappedLinesOf = (text: string, part: string): number[] => {
+  const sought = wordsOf(part)
+    .map(({word}) => word)
+    .join(' ');
+
+  if (sought === '') return [];
+
+  let joined = '';
+  const starts = wordsOf(text).map(({line, word}) => {
+    const at = joined.length;
+
+    joined += `${word} `;
+
+    return {at, line};
+  });
+
+  return [...joined.matchAll(new RegExp(escapeRegExp(sought), 'g'))].map(
+    // Every match starts at or after the first word, so the fallback is unused.
+    ({index}) => starts.findLast(({at}) => at <= index)?.line ?? 1
+  );
+};
+
+/** The file's text where it states the present: released changelog lines are emptied. */
+const presentText = ({effects, root}: Worktree, file: string): string => {
+  const text = effects.readFile(path.join(root, file)) ?? '';
+  const [first, last] = readableRange({path: file, text});
+
+  return text
+    .split('\n')
+    .map((line, index) => (index + 1 >= first && index + 1 <= last ? line : ''))
+    .join('\n');
+};
+
+/**
+ * Places that state the text with other line breaks, which an exact search
+ * cannot see. The file the row edits is among them.
+ */
+const wrappedPlaces = (worktree: Worktree, row: FixRow): string[] => {
+  const sought = soughtIn(row);
+  // A line break never splits a word, so every such file holds the longest one.
+  const longestWord = wordsOf(sought)
+    .map(({word}) => word)
+    .reduce((best, word) => (word.length > best.length ? word : best), '');
+
+  if (longestWord === '') return [];
+
+  return holdersOf(worktree, longestWord, [])
+    .filter((file) => stratumOf(file) !== undefined)
+    .flatMap((file) => {
+      const text = presentText(worktree, file);
+      const fixedAway =
+        row.new.includes(sought) ? blanked(text, row.new) : text;
+
+      return wrappedLinesOf(
+        blanked(blanked(fixedAway, row.old), sought),
+        sought
+      ).map((line) => `${file}:${line}`);
+    });
+};
+
 /** The other files that may hold a confirmed false. A rewording has none. */
 const copiesOf = (worktree: Worktree, row: FixRow): Copies => {
   if (row.action === undefined) return {toFix: [], toRead: []};
 
   const changed = soughtIn(row);
-  // Released changelog entries are history, so no copy there is touched.
   const copies = holdersOf(worktree, changed || longestLine(row.old), [])
-    .filter(
-      (file) =>
-        file !== row.path &&
-        file !== 'CHANGELOG.md' &&
-        stratumOf(file) !== undefined
-    )
-    .map((file) => ({
-      file,
-      text: worktree.effects.readFile(path.join(worktree.root, file)) ?? '',
-    }))
+    .filter((file) => file !== row.path && stratumOf(file) !== undefined)
+    .map((file) => ({file, text: presentText(worktree, file)}))
     .filter((copy) => !isApplied(copy.text, row));
   const isWhole = ({text}: Copy): boolean =>
     row.old.length >= SHORTEST_COPY && text.includes(row.old);
@@ -221,14 +300,20 @@ const copyProblem = (copy: Copy, row: FixRow): string | undefined => {
 const copyNotes = (
   row: FixRow,
   left: readonly (Copy & {skipped?: string})[],
-  toRead: readonly Copy[]
+  {toRead, wrapped}: {toRead: readonly Copy[]; wrapped: readonly string[]}
 ): string[] => {
   const toFix = left.flatMap(({skipped, ...copy}) =>
     placesOf(copy, row.old).map((place) =>
       skipped === undefined ? place : `${place} (${skipped})`
     )
   );
-  const places = toRead.flatMap((copy) => placesOf(copy, soughtIn(row)));
+  // A line already named exactly is found again by the wrapped search.
+  const places = [
+    ...new Set([
+      ...toRead.flatMap((copy) => placesOf(copy, soughtIn(row))),
+      ...wrapped,
+    ]),
+  ];
 
   return [
     ...(toFix.length === 0 ?
@@ -245,10 +330,12 @@ const applyFix = (worktree: Worktree, row: FixRow): FixResult => {
   const result = {copies: [], id: row.id, path: row.path};
   const isDone = isApplied(text, row);
   const {toFix, toRead} = copiesOf(worktree, row);
+  const wrapped = row.action === undefined ? [] : wrappedPlaces(worktree, row);
+  // The changelog's text is masked to its unreleased section, so it is never written.
   const found = toFix.map((copy) => ({
     ...copy,
     skipped:
-      isCopiedByScript(row) ?
+      isCopiedByScript(row) && copy.file !== 'CHANGELOG.md' ?
         copyProblem(copy, row)
       : 'not edited by the script',
   }));
@@ -263,7 +350,7 @@ const applyFix = (worktree: Worktree, row: FixRow): FixResult => {
   if (problem !== undefined) {
     return {
       ...result,
-      note: [problem, ...copyNotes(row, found, toRead)].join('; '),
+      note: [problem, ...copyNotes(row, found, {toRead, wrapped})].join('; '),
       status: 'by-hand',
     };
   }
@@ -281,7 +368,7 @@ const applyFix = (worktree: Worktree, row: FixRow): FixResult => {
   const notes = copyNotes(
     row,
     found.filter((copy) => copy.skipped !== undefined),
-    toRead
+    {toRead, wrapped}
   );
 
   if (notes.length > 0) {

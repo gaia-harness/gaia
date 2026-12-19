@@ -2,7 +2,7 @@
 import {gateConfirmations, gateRejudgements} from './gates.js';
 import {groupBy} from './group-by.js';
 import {readWordingLedger} from './ledger-store.js';
-import {readStart} from './run-record.js';
+import {readRun, readStart} from './run-record.js';
 import {
   claimsToJudge,
   doubtful,
@@ -113,7 +113,10 @@ const wordingsToCheck = (
     ({file}) => file
   );
   const rejected = new Set(
-    readWordingLedger(effects, mainRoot)
+    readWordingLedger(effects, mainRoot, {
+      root: tree.root,
+      sha: readRun(effects, runFolder).commit,
+    })
       .filter(({verdict}) => verdict === 'reject')
       .map((row) => `${row.path}\n${row.old}`)
   );

@@ -14,6 +14,7 @@ import {
   checkWording,
   commitToMain,
   extract,
+  git,
   GUIDE,
   judge,
   removeRepo,
@@ -303,6 +304,28 @@ describe('a later run', () => {
     expect(ledgerRows().every(({citations}) => citations.length > 0)).toBe(
       true
     );
+  });
+
+  test('a rejected rewording stays rejected after its file is renamed', async () => {
+    const rejecting = world({
+      answers: {
+        'wording-check': (rows: readonly WordingToCheck[]) =>
+          checkWording(rows).map((row) => ({...row, verdict: 'reject'})),
+      },
+    });
+
+    await rejecting.truth('start');
+    await rejecting.truth('run');
+    await rejecting.truth('finish');
+    git('mv', 'wiki/concepts/Guide.md', 'wiki/concepts/Old Guide.md');
+    commitToMain();
+
+    const {calls, truth} = world();
+
+    await truth('start --full');
+    await truth('run');
+
+    expect(asked(calls, 'wording-check')).toStrictEqual([]);
   });
 
   test('a rewording once rejected is not checked again', async () => {

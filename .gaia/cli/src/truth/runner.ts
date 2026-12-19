@@ -358,8 +358,25 @@ export const runBatches = async (
     }
   };
 
+  // A worker that throws stops the others, and the run waits for them: a call
+  // left going would spend after the command had given up its lock.
+  const workUntilStopped = async (): Promise<void> => {
+    try {
+      await work();
+    } catch (error: unknown) {
+      stopRun(progress, {detail: 'a batch threw', reason: 'failures'});
+
+      throw error;
+    }
+  };
+
   try {
-    await Promise.all(Array.from({length: MOST_CALLS_AT_ONCE}, work));
+    const ended = await Promise.allSettled(
+      Array.from({length: MOST_CALLS_AT_ONCE}, workUntilStopped)
+    );
+    const failed = ended.find((outcome) => outcome.status === 'rejected');
+
+    if (failed !== undefined) throw failed.reason;
   } finally {
     removeHandler();
   }

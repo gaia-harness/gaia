@@ -21,12 +21,16 @@ export const recordFixes = (
   runFolder: string,
   added: Readonly<Record<string, FixRecord>>
 ): void => {
-  const held = readFixes(effects, runFolder);
+  effects.mkdir(runFolder);
+  // Sessions fixing different areas share the file.
+  effects.exclusively(`${fixesFile(runFolder)}.lock`, () => {
+    const held = readFixes(effects, runFolder);
 
-  writeJson(effects, fixesFile(runFolder), {
-    ...held,
-    ...Object.fromEntries(
-      Object.entries(added).filter(([id]) => held[id]?.isDone !== true)
-    ),
+    writeJson(effects, fixesFile(runFolder), {
+      ...held,
+      ...Object.fromEntries(
+        Object.entries(added).filter(([id]) => held[id]?.isDone !== true)
+      ),
+    });
   });
 };

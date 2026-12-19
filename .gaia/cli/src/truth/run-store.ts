@@ -115,9 +115,14 @@ export const recordEvent = (
     Omit<CallEvent, 'at'> | Omit<ChargeEvent, 'at'> | Omit<ReserveEvent, 'at'>
 ): void => {
   effects.mkdir(runFolder);
+
+  const held = effects.readFile(eventsFile(runFolder)) ?? '';
+  // An append cut off before its newline must not take this line with it.
+  const lineStart = held === '' || held.endsWith('\n') ? '' : '\n';
+
   effects.appendFile(
     eventsFile(runFolder),
-    `${JSON.stringify({at: effects.now().toISOString(), ...event})}\n`
+    `${lineStart}${JSON.stringify({at: effects.now().toISOString(), ...event})}\n`
   );
 };
 
@@ -159,11 +164,35 @@ const addCall = (
   }
 };
 
-const readEvents = (effects: Effects, runFolder: string): RunEvent[] =>
-  (effects.readFile(eventsFile(runFolder)) ?? '')
+// The file is read many times in a run; each bad line is named once.
+const reported = new Set<string>();
+
+/**
+ * A line a full disk or a kill cut off is skipped. The call it recorded keeps
+ * its reservation open, so `chargeUnfinishedCalls` still charges it.
+ */
+const readEvents = (effects: Effects, runFolder: string): RunEvent[] => {
+  const file = eventsFile(runFolder);
+
+  return (effects.readFile(file) ?? '')
     .split('\n')
-    .filter((line) => line !== '')
-    .map((line) => JSON.parse(line) as RunEvent);
+    .flatMap((line, index): RunEvent[] => {
+      if (line === '') return [];
+
+      try {
+        return [JSON.parse(line) as RunEvent];
+      } catch {
+        const place = `${file}:${index + 1}`;
+
+        if (!reported.has(place)) {
+          reported.add(place);
+          process.stderr.write(`truth: skipped an unreadable line, ${place}\n`);
+        }
+
+        return [];
+      }
+    });
+};
 
 /** What the run has spent, summed from its events so a resume starts from the same figure. */
 export const readSpend = (effects: Effects, runFolder: string): Spend => {

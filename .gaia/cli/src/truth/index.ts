@@ -235,8 +235,24 @@ const closeRun = (
     judgedTree(runFolder),
   ]);
 
+  const failures: string[] = [];
+
   for (const folder of trees) {
-    removeWorktree(effects, {folder, mainRoot});
+    try {
+      removeWorktree(effects, {folder, mainRoot});
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error);
+
+      failures.push(
+        `${reason}\nremove it with: git -C ${mainRoot} worktree remove --force ${folder}`
+      );
+    }
+  }
+
+  if (failures.length > 0) {
+    throw new Error(
+      `the run is closed, and these worktrees are left:\n${failures.join('\n')}`
+    );
   }
 };
 

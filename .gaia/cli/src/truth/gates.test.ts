@@ -159,6 +159,18 @@ describe('the re-judge gate', () => {
   });
 });
 
+test('a claim called gone over a short quote still in the file is refused', () => {
+  const asked = [{...claims[0]!, quote: 'exit 2'}];
+  // Long enough for the verdict's citation, so only the quote can refuse it.
+  const tree = treeOf({
+    [asked[0]!.path]: Array(60).fill('lookup || exit 2').join('\n'),
+  });
+
+  expect(
+    isTaken(gateVerdicts(asked, [verdict(asked[0]!, {verdict: 'gone'})], tree))
+  ).toBe(false);
+});
+
 const quoted = treeOf({
   '.gaia/scripts/a.sh': Array.from(
     {length: 60},

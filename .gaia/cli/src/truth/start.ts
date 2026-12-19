@@ -20,7 +20,7 @@ import {isProse, stratumOf} from './scope.js';
 import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
 import type {Chunk} from './types.js';
-import {addWorktree, currentMain} from './worktrees.js';
+import {addWorktree, currentMain, git} from './worktrees.js';
 
 export type StartOptions = {
   capUsd: number;
@@ -87,7 +87,9 @@ export const chunksOf = (tree: Tree, reading?: Reading): Chunk[] =>
     BATCH_WORDS
   );
 
-const isProseChunk = ({stratum}: Chunk): boolean => isProse(stratum);
+// A Markdown file in a code folder is instructions too, not comments or code.
+const isProseChunk = ({path: file, stratum}: Chunk): boolean =>
+  file.endsWith('.md') || isProse(stratum);
 
 const fullPlan = (tree: Tree): StartPlan => {
   const chunks = chunksOf(tree);
@@ -206,6 +208,44 @@ const changesPlan = (
   };
 };
 
+const runsFolder = (mainRoot: string): string =>
+  path.join(ledgerFolder(mainRoot), 'runs');
+
+// No call ever ran in a run that was never recorded, so its tree holds no work.
+const removeUnrecorded = (
+  effects: Effects,
+  mainRoot: string,
+  folder: string
+): void => {
+  git(effects, mainRoot, ['worktree', 'remove', '--force', judgedTree(folder)]);
+  effects.run('rm', ['-rf', folder]);
+};
+
+/** Removes what a start that was killed while planning left behind. */
+const clearUnrecorded = (effects: Effects, mainRoot: string): void => {
+  const listed = git(effects, mainRoot, ['worktree', 'list', '--porcelain']);
+  const runTree = /\/truth-ledger\/runs\/([^/]+)\/[^/]+$/;
+
+  const folders = listed.split('\n').flatMap((line) => {
+    const id =
+      line.startsWith('worktree ') ? runTree.exec(line)?.[1] : undefined;
+
+    if (id === undefined) return [];
+
+    const folder = path.join(runsFolder(mainRoot), id);
+
+    return line.endsWith(`/${path.basename(judgedTree(folder))}`) ?
+        [folder]
+      : [];
+  });
+
+  for (const folder of folders) {
+    if (effects.readFile(path.join(folder, 'run.json')) === undefined) {
+      removeUnrecorded(effects, mainRoot, folder);
+    }
+  }
+};
+
 /** Creates the run folder, its worktree and its plan, and returns the folder. */
 export const startRun = (
   effects: Effects,
@@ -217,6 +257,8 @@ export const startRun = (
   if (open !== undefined) {
     throw new Error(`a run is already open: ${open}`);
   }
+
+  clearUnrecorded(effects, mainRoot);
 
   const commit = currentMain(effects, mainRoot);
   const head = isFull ? undefined : readLedgerHead(effects, mainRoot);
@@ -237,22 +279,29 @@ export const startRun = (
   effects.mkdir(runFolder);
   addWorktree(effects, {commit, folder: judgedTree(runFolder), mainRoot});
 
-  const tree = openTree(effects, judgedTree(runFolder));
+  try {
+    const tree = openTree(effects, judgedTree(runFolder));
 
-  writeStart(
-    effects,
-    runFolder,
-    head === undefined ?
-      fullPlan(tree)
-    : changesPlan(effects, {
-        commit,
-        head,
-        rows: readClaimLedger(effects, mainRoot),
-        seed,
-        tree,
-      })
-  );
-  writeRun(effects, runFolder, record);
+    writeStart(
+      effects,
+      runFolder,
+      head === undefined ?
+        fullPlan(tree)
+      : changesPlan(effects, {
+          commit,
+          head,
+          rows: readClaimLedger(effects, mainRoot),
+          seed,
+          tree,
+        })
+    );
+    writeRun(effects, runFolder, record);
+  } catch (error: unknown) {
+    removeUnrecorded(effects, mainRoot, runFolder);
+
+    throw error;
+  }
+
   setOpenRun(effects, mainRoot, id);
 
   return runFolder;

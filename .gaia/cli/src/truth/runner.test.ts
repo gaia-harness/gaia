@@ -31,6 +31,38 @@ test('a rejected answer is asked for once more, then reported missing', async ()
   expect(readAnswer(effects, RUN, 'j-1')).toBeUndefined();
 });
 
+test('a batch that throws stops the run once the others have ended', async () => {
+  const {attempts, context, live} = world(() => ({rows: []}));
+  const broken = batch('j-0', {
+    gate: () => {
+      throw new Error('too many open files');
+    },
+  });
+
+  await expect(
+    runBatches(context, [
+      broken,
+      ...ids(9)
+        .slice(1)
+        .map((id) => batch(id)),
+    ])
+  ).rejects.toThrow('too many open files');
+  expect(live.now).toBe(0);
+  expect(attempts.size).toBe(3);
+});
+
+test('a cut-off event line is skipped and the run goes on', async () => {
+  const {context, effects} = world(() => ({rows: []}));
+
+  effects.files.set(`${RUN}/events.jsonl`, '{"at":"2026-01-01T00:0');
+
+  await expect(runBatches(context, [batch('j-0')])).resolves.toStrictEqual({
+    missing: [],
+    stop: undefined,
+  });
+  expect(readSpend(effects, RUN).totalUsd).toBeCloseTo(0.1);
+});
+
 test('only the rows a gate rejected are asked for again', async () => {
   const {context, effects} = world((_id, attempt) => ({
     rows: attempt === 1 ? [{id: 'a'}, {id: 'b', isBad: true}] : [{id: 'b'}],

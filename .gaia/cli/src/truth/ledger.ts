@@ -65,7 +65,7 @@ export const renamesSince = (
   effects: Effects,
   {from, root, to}: {from: string; root: string; to: string}
 ): Map<string, string> => {
-  const {exitCode, stdout} = effects.run('git', [
+  const {exitCode, stderr, stdout} = effects.run('git', [
     '-C',
     root,
     'diff',
@@ -77,7 +77,11 @@ export const renamesSince = (
     from,
     to,
   ]);
-  const fields = exitCode === 0 ? stdout.split('\0') : [];
+
+  // "Nothing renamed" would drop the rows of every renamed file.
+  if (exitCode !== 0) throw new Error(`cannot diff ${from}: ${stderr.trim()}`);
+
+  const fields = stdout.split('\0');
   const renames = new Map<string, string>();
 
   for (let index = 0; index + 2 < fields.length; index += 3) {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import {realEffects} from '../audit/effects.js';
 import {execGaiaGit} from '../util/git-env.js';
 import {newMainCheckout} from '../util/main-checkout-fixture.js';
+import {readFixes, recordFixes} from './fix-store.js';
 import {applyFixes} from './fix.js';
 import type {FixRow} from './fix.js';
 
@@ -222,6 +223,66 @@ test.each([
     expect(read('wiki/other.md')).toBe(FILES['wiki/other.md']);
   }
 );
+
+test('a copy wrapped at other columns is named as a place to check', () => {
+  writeFileSync(
+    path.join(root, '.gaia/scripts/say.sh'),
+    '#!/usr/bin/env bash\n# The script exits 1 on a failed\n# lookup, every time.\n'
+  );
+  execGaiaGit(['add', '-A'], root);
+
+  expect(apply({})).toMatchObject({
+    note: 'places to check: .gaia/scripts/say.sh:2',
+    status: 'by-hand',
+  });
+});
+
+test('a copy in the unreleased changelog is named and never edited', () => {
+  const sentence = FILES['CHANGELOG.md'];
+  const changelog = `## [Unreleased]\n\n${sentence}\n## [1.0.0]\n\n${sentence}`;
+
+  writeFileSync(path.join(root, 'CHANGELOG.md'), changelog);
+
+  expect(apply({})?.note).toBe(
+    'copies to fix by hand: CHANGELOG.md:3 (not edited by the script)'
+  );
+  expect(read('CHANGELOG.md')).toBe(changelog);
+});
+
+test('a search git cannot run stops the fix before any edit', () => {
+  const broken = {
+    ...realEffects,
+    run: () => ({exitCode: 128, stderr: 'bad index', stdout: ''}),
+  };
+  const row: FixRow = {
+    action: 'correct',
+    id: 'T1',
+    new: 'The script exits 2 on a failed lookup, every time.',
+    old: FILES['CHANGELOG.md'].trim(),
+    path: 'wiki/guide.md',
+    pins: [],
+    surface: 'doc',
+  };
+
+  expect(() => applyFixes(broken, root, [row])).toThrow('bad index');
+  expect(read('wiki/guide.md')).toBe(FILES['wiki/guide.md']);
+});
+
+test('a record another session writes first is kept', () => {
+  const effects = {
+    ...realEffects,
+    // The other session writes while this one waits for the lock.
+    exclusively: <Result>(_lockFile: string, section: () => Result): Result => {
+      writeFileSync(path.join(root, 'fixes.json'), '{"T9":{"isDone":true}}');
+
+      return section();
+    },
+  };
+
+  recordFixes(effects, root, {T1: {isDone: true}});
+
+  expect(Object.keys(readFixes(realEffects, root))).toStrictEqual(['T9', 'T1']);
+});
 
 test('text its own file holds twice is named by line', () => {
   expect(apply({old: 'twice'})?.note).toContain('2 times, at lines 5, 7');

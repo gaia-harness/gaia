@@ -82,6 +82,19 @@ describe('the page of real findings', () => {
     }
   });
 
+  test('no finding to mark settles the check as failed and clears the cases', async () => {
+    await calibrate(
+      openWorld({
+        'wording-check': (rows: readonly Wording[]) =>
+          checkWording(rows).map((row) => ({...row, verdict: 'reject'})),
+      })
+    );
+
+    expect(lineOf('word choice, real')).toContain('FAIL');
+    expect(lineOf('word choice, real')).toContain('no findings to decide');
+    expect(existsSync(calibrationPath('4/tree'))).toBe(false);
+  });
+
   test('fewer than 20 findings settle the check with what there is, and say so', async () => {
     const opened = openWorld({
       'wording-check': (rows: readonly Wording[]) =>

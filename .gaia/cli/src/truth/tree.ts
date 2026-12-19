@@ -23,14 +23,8 @@ export const openTree = (effects: Effects, root: string): Tree => {
   const held = new Map<string, readonly string[] | undefined>();
   const searched = new Map<string, string[] | undefined>();
 
-  const listed = (paths: readonly string[]): string[] =>
-    splitZStream(
-      effects.run('git', [
-        '-C',
-        root,
-        ...gitZArgs('ls-files', ['--', ...paths]),
-      ]).stdout
-    );
+  const list = (paths: readonly string[]) =>
+    effects.run('git', ['-C', root, ...gitZArgs('ls-files', ['--', ...paths])]);
 
   const lines = (file: string): readonly string[] | undefined => {
     if (!held.has(file)) {
@@ -49,7 +43,8 @@ export const openTree = (effects: Effects, root: string): Tree => {
 
   const runSearch = ({paths, pattern}: Search): string[] | undefined => {
     // Over a path that holds nothing, finding nothing proves nothing.
-    if (paths.some((scope) => listed([scope]).length === 0)) return undefined;
+    // A path git refuses fails the listing, and lists nothing too.
+    if (paths.some((scope) => list([scope]).stdout === '')) return undefined;
 
     const result = effects.run(
       'git',
@@ -79,7 +74,16 @@ export const openTree = (effects: Effects, root: string): Tree => {
   };
 
   return {
-    files: () => listed([]),
+    files: () => {
+      const {exitCode, stderr, stdout} = list([]);
+
+      // An empty list would read as a tree with nothing to judge.
+      if (exitCode !== 0) {
+        throw new Error(`cannot list ${root}: ${stderr.trim()}`);
+      }
+
+      return splitZStream(stdout);
+    },
     lines,
     root,
     search: (search) => {

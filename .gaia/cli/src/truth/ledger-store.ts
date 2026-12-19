@@ -5,7 +5,7 @@ import {lines} from '../audit/step-helpers.js';
 import {readFixes} from './fix-store.js';
 import type {FixRecord} from './fix-store.js';
 import {nextRows, settledRows} from './ledger-rows.js';
-import {relocateRows} from './ledger.js';
+import {relocateRows, renamesSince} from './ledger.js';
 import type {LedgerRow, LocatedRow} from './ledger.js';
 import {confirmTree, judgedTree, readRun, readStart} from './run-record.js';
 import type {RunRecord} from './run-record.js';
@@ -65,10 +65,27 @@ export const readClaimLedger = (
   mainRoot: string
 ): LedgerRow[] => readLines(effects, fileIn(mainRoot, 'claims.jsonl'));
 
+/** The rewording rows, each at the path its file has at `sha`. */
 export const readWordingLedger = (
   effects: Effects,
-  mainRoot: string
-): WordingRow[] => readLines(effects, fileIn(mainRoot, 'wordings.jsonl'));
+  mainRoot: string,
+  {root, sha}: {root: string; sha: string}
+): WordingRow[] => {
+  const head = readLedgerHead(effects, mainRoot);
+  const rows = readLines<WordingRow>(
+    effects,
+    fileIn(mainRoot, 'wordings.jsonl')
+  );
+
+  if (head === undefined) return rows;
+
+  const renames = renamesSince(effects, {from: head.commit, root, to: sha});
+
+  return rows.map((row) => ({
+    ...row,
+    path: renames.get(row.path) ?? row.path,
+  }));
+};
 
 /** The files that hold a range no accepted answer covers. */
 export const unreadFiles = (
@@ -154,7 +171,10 @@ export const writeLedger = (
   const fixes = readFixes(effects, runFolder);
   const wordings = new Map(
     [
-      ...readWordingLedger(effects, mainRoot),
+      ...readWordingLedger(effects, mainRoot, {
+        root: tree.root,
+        sha: record.commit,
+      }),
       ...wordingRows(settled, fixes, record),
     ].map((row) => [`${row.path}\n${row.old}`, row])
   );

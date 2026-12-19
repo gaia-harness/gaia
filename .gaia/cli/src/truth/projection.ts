@@ -1,4 +1,5 @@
 /** How much work finding has, read and still unread, and what is left to pay for it. */
+import {messageLines} from './batches.js';
 import {projectFinding, stageProgress} from './budget.js';
 import {readRun, readStart} from './run-record.js';
 import {readSpend} from './run-store.js';
@@ -66,9 +67,20 @@ export const findingStages = (
   const claims = extractedClaims(effects, runFolder, tree);
   const prose = expectedClaims(context, claims, 'prose');
   const code = expectedClaims(context, claims, 'code');
+  // The printed lines extraction has named are counted; only the unread part is
+  // guessed. Calibration that only counts extraction rewords none of them.
+  const unreadCode =
+    code -
+    claims.filter(isIn('code')).length -
+    start.recheck.filter(isIn('code')).length;
   const messageWords =
-    start.extract.length > 0 && start.wording.length > 0 ?
-      code * MESSAGE_WORDS_PER_CODE_CLAIM
+    (
+      start.extract.length > 0 &&
+      start.wording.length > 0 &&
+      readRun(effects, runFolder).isJudgingExtracted
+    ) ?
+      messageLines(claims, tree).reduce((sum, {words}) => sum + words, 0) +
+      unreadCode * MESSAGE_WORDS_PER_CODE_CLAIM
     : 0;
 
   return [
