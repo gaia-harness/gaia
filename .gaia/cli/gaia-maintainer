@@ -28892,7 +28892,7 @@ var rejudgementSchema = external_exports.object({
   gone: external_exports.boolean().default(false),
   reason: external_exports.string(),
   truth: external_exports.string().nullish(),
-  /** Nothing in the repository settles it, or its statement is absent and `gone` is refused, so it has no citation. */
+  /** Nothing in the repository settles it, or its statement is absent and `gone` is refused, or it is a false comment a tool parses, so it has no citation. */
   unverifiable: external_exports.boolean().default(false),
   verdict: external_exports.literal(["amend", "drop", "hold"])
 });
@@ -32155,7 +32155,10 @@ var buildReport = (context) => {
   const confirmed = claims.filter(
     (row) => row.confirmation !== void 0
   );
-  const bugs = confirmed.filter(({ confirmation }) => confirmation.behavior_bug);
+  const bugs = claims.flatMap(({ claim: claim2 }) => {
+    const confirmation = judgments.confirmations.get(claim2.id);
+    return confirmation?.behavior_bug ? [{ claim: claim2, confirmation }] : [];
+  });
   const samples = new Set(sampled);
   const missed = confirmed.filter(({ claim: claim2 }) => samples.has(claim2.id));
   const openSamples = new Set(

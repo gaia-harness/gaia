@@ -231,7 +231,12 @@ export const buildReport = (context: SweepContext): string => {
   const confirmed = claims.filter(
     (row): row is Confirmed => row.confirmation !== undefined
   );
-  const bugs = confirmed.filter(({confirmation}) => confirmation.behavior_bug);
+  // From the answers, not `confirmed`: the confirm step may drop the sentence of a bug.
+  const bugs = claims.flatMap(({claim}) => {
+    const confirmation = judgments.confirmations.get(claim.id);
+
+    return confirmation?.behavior_bug ? [{claim, confirmation}] : [];
+  });
   const samples = new Set(sampled);
   const missed = confirmed.filter(({claim}) => samples.has(claim.id));
   const openSamples = new Set(

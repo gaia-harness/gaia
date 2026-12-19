@@ -34,7 +34,7 @@ Rows with `"surface": "comment"`. First decide whether the comment is needed at 
 
 Give `action_reason`, saying why by that test. Before a `delete` or `trim`, search the rest of the file for every name the removed text defines, and put what you found in `names_checked` ("none defined", or each name and where it is used). Where another line relies on a removed name, choose a fix that keeps it.
 
-A comment a tool parses is not commentary. Never change it: `drop` the row and say so in `reason`.
+A comment a tool parses is not commentary. Never change it: `drop` the row and say so in `reason`. When what it says is false, also set `"unverifiable": true`, so the report names it as not settled.
 
 ### Help and printed text
 

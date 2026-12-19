@@ -159,6 +159,24 @@ test('every claim held false is confirmed, dropped as needing no fix, or named a
   ]);
 });
 
+test('a code bug the confirm step drops the sentence over is still to be filed', () => {
+  const report = reportOf({
+    'confirm-prose': {
+      answers: {
+        [FIRST]: {
+          behavior_bug: true,
+          reason: 'the code is wrong',
+          verdict: 'drop',
+        },
+      },
+    },
+  });
+
+  expect(report).toContain(
+    `## Behavior bugs to file as issues\n\n- wiki/concepts/A.md:1: ${FIRST} the code is wrong\n`
+  );
+});
+
 test('a file not read yet leaves the bar without a verdict', () => {
   const chunk = {
     end: 9,
