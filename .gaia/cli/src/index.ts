@@ -1,10 +1,9 @@
 /**
  * gaia CLI entrypoint (adopter binary).
  *
- * Top-level subcommand router. Maintainer-only commands (the `release`
- * namespace and `labels docs`) live in `index.maintainer.ts` and bundle to a separate
- * binary (`gaia-maintainer`) excluded from the adopter tarball by
- * `.gaia/release-exclude`. The adopter binary must not import any
+ * Top-level subcommand router. Maintainer-only commands live in
+ * `index.maintainer.ts` and bundle to a separate binary (`gaia-maintainer`)
+ * excluded from the adopter tarball by `.gaia/release-exclude`. The adopter binary must not import any
  * maintainer-only handler, so esbuild tree-shakes their code out of this
  * bundle by construction.
  */

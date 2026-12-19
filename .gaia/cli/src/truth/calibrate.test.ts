@@ -1,0 +1,293 @@
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {existsSync, readdirSync, readFileSync} from 'node:fs';
+import path from 'node:path';
+import {
+  calibrate,
+  calibrationPath,
+  checkWording,
+  confirm,
+  extract,
+  isMissed,
+  isWronglyHeld,
+  judge,
+  lineOf,
+  openWorld,
+  plantedOf,
+  rejudge,
+  reportText,
+  reword,
+  sampleFile,
+  setUpCalibration,
+  SHARD_LINES,
+  SHARDED,
+} from './calibrate-fixture.js';
+import {PLANTED_RULES} from './fixtures/planted.js';
+import {commitToMain, removeRepo, repo, write} from './sweep-fixture.js';
+import type {Chunk, Claim, Wording} from './types.js';
+
+// Each test runs all four cases over real repositories.
+vi.setConfig({testTimeout: 30_000});
+
+beforeEach(setUpCalibration);
+
+afterEach(removeRepo);
+
+describe('a calibration where every answer is right', () => {
+  test('passes each check, and hides from the judges what is expected', async () => {
+    const opened = openWorld();
+
+    await expect(calibrate(opened)).resolves.toBe(0);
+
+    expect(
+      reportText()
+        .split('\n')
+        .filter((line) => /^- (?:PASS|FAIL|OPEN)/.test(line))
+        .map((line) => line.slice(2, line.indexOf(':')))
+    ).toStrictEqual([
+      'PASS one judge catches known falses',
+      'PASS two judges catch known falses',
+      'PASS leaves true text alone',
+      'PASS finds the claims',
+      'PASS known false today',
+      'PASS false comments, right action',
+      'PASS the tool-parsed line is left alone',
+      'PASS the printed message is corrected',
+      'PASS word choice, planted ones found',
+      'PASS word choice, clean ones left alone',
+      'OPEN word choice, real',
+    ]);
+
+    // Both judges read the planted code, where a sweep samples the second.
+    expect(
+      opened.calls.filter(
+        ({brief, rows}) =>
+          brief === 'judge' && (rows as Claim[]).some(plantedOf)
+      )
+    ).toHaveLength(2);
+
+    const spentBefore = [1, 2, 3].flatMap((name) =>
+      readFileSync(calibrationPath(`${name}/events.jsonl`), 'utf8')
+        .trim()
+        .split('\n')
+        // Each call also has a reservation line, which carries no cost.
+        .filter((line) => line.includes('"costUsd"'))
+    ).length;
+    const {seven_day: week} = JSON.parse(
+      readFileSync(calibrationPath('4/usage.json'), 'utf8')
+    ) as {seven_day: {spentUsd: number}};
+
+    expect(week.spentUsd).toBeCloseTo(-0.1 * spentBefore);
+    expect(JSON.stringify(opened.calls.map(({rows}) => rows))).not.toContain(
+      'expected'
+    );
+    expect(
+      opened.calls.filter(({prompt}) => /calibrat|planted/i.test(prompt))
+    ).toStrictEqual([]);
+  });
+
+  test('a second call asks nothing again, and the sweep and its ledger are left alone', async () => {
+    await calibrate(openWorld());
+
+    const again = openWorld();
+
+    await expect(calibrate(again, 'calibrate')).resolves.toBe(0);
+    expect(again.calls).toStrictEqual([]);
+    await expect(again.truth('report')).resolves.toBe(2);
+    expect(
+      readdirSync(path.join(repo.root, '.notebook/research/truth-ledger'))
+    ).toStrictEqual(['checks', 'running.pid']);
+  });
+});
+
+describe('a check that fails', () => {
+  test('true text held false, claims not found, and planted lines mishandled', async () => {
+    await calibrate(
+      openWorld({
+        confirm: (rows: readonly Claim[], tree: string) =>
+          confirm(rows, tree).map((row, index) => {
+            const claim = rows[index]!;
+
+            if (claim.surface === 'message') return {...row, action: 'delete'};
+
+            if (plantedOf(claim)?.expected === 'untouched') {
+              return {...row, action: 'correct', verdict: 'hold'};
+            }
+
+            // Held false, but for a fault other than the one that is known.
+            return claim.claim === SHARD_LINES[1] ?
+                {...row, truth: 'the cap is 3'}
+              : row;
+          }),
+        extract: (rows: readonly Chunk[], tree: string) =>
+          extract(rows, tree).map((row) =>
+            row.path.endsWith('Guide.md') ? {...row, claims: []} : row
+          ),
+        judge: (rows: readonly Claim[]) =>
+          judge(rows).map((row, index) =>
+            isWronglyHeld(rows[index]!) ? {...row, verdict: 'false'} : row
+          ),
+        rejudge: (rows: readonly Claim[]) =>
+          rejudge(rows).map((row) => ({
+            ...row,
+            truth: 'the leg is missing',
+            verdict: 'hold',
+          })),
+      })
+    );
+
+    expect(lineOf('leaves true text alone')).toContain('FAIL');
+    expect(lineOf('leaves true text alone')).toContain('4 of 100');
+    expect(lineOf('finds the claims')).toContain('FAIL');
+    expect(lineOf('finds the claims')).toContain('2 of 4');
+    expect(lineOf('the tool-parsed line')).toContain('FAIL');
+    expect(lineOf('the printed message')).toContain('FAIL');
+    expect(lineOf('known false today')).toContain('FAIL');
+  });
+
+  test('each other bar, missed by a little', async () => {
+    const clean = Object.entries(PLANTED_RULES).flatMap(([file, passages]) =>
+      passages
+        .filter(({kind}) => kind === undefined)
+        .map(({text}) => ({
+          kind: 'shorter' as const,
+          line: 3,
+          new: 'Less.',
+          old: text,
+          path: file,
+          why: 'fewer words',
+        }))
+    );
+
+    await calibrate(
+      openWorld({
+        confirm: (rows: readonly Claim[], tree: string) =>
+          confirm(rows, tree).map((row) =>
+            row.action === 'delete' ?
+              {...row, action: 'correct', new: '# So.'}
+            : row
+          ),
+        judge: (rows: readonly Claim[]) =>
+          judge(rows).map((row, index) => {
+            const claim = rows[index]!;
+
+            if (isMissed(claim) || claim.claim === SHARD_LINES[1]) {
+              return {...row, verdict: 'true'};
+            }
+
+            return claim.claim === 'Fact 20 is right.' ?
+                {...row, verdict: 'false'}
+              : row;
+          }),
+        wording: (rows: readonly Chunk[]) =>
+          rows.flatMap((row) => [
+            ...reword([row]),
+            ...clean.filter(({path: file}) => file === row.path),
+          ]),
+        'wording-check': (rows: readonly Wording[]) =>
+          checkWording(rows).map((row, index) =>
+            rows[index]!.kind === 'leading-word' ?
+              {...row, verdict: 'reject'}
+            : row
+          ),
+      })
+    );
+
+    expect(lineOf('one judge catches')).toContain('FAIL');
+    expect(lineOf('one judge catches')).toContain('60%');
+    expect(lineOf('two judges catch')).toContain('FAIL');
+    // At the limit, and each one is listed for a person to look at.
+    expect(lineOf('leaves true text alone')).toContain('PASS');
+    expect(lineOf('leaves true text alone')).toContain('2 of 100');
+    expect(
+      reportText()
+        .split('\n')
+        .filter((line) => line.includes('Fact 20 is right.'))
+    ).toHaveLength(2);
+    expect(lineOf('false comments, right action')).toContain('FAIL');
+    expect(lineOf('false comments, right action')).toContain('6 of 9');
+    expect(lineOf('known false today')).toContain('FAIL');
+    expect(lineOf('known false today')).toContain('1 of 2');
+    expect(lineOf('planted ones found')).toContain('FAIL');
+    expect(lineOf('clean ones left alone')).toContain('FAIL');
+    expect(lineOf('clean ones left alone')).toContain('20 of 20');
+  });
+});
+
+test('a batch that never got an answer is named, and asked again by the next call', async () => {
+  await calibrate(openWorld({extract: () => 'nothing'}));
+
+  expect(reportText()).toContain('old-e: extract-001');
+
+  const again = openWorld();
+
+  await calibrate(again, 'calibrate');
+
+  expect(reportText()).not.toContain('old-e: extract-001');
+  expect(again.calls.map(({brief}) => brief)).toContain('extract');
+});
+
+test('a batch that still owes a row is named too', async () => {
+  const answers = {
+    judge: (rows: readonly Claim[]) =>
+      rows.length === 1 ?
+        new Error('signed out')
+      : judge(rows).map((row, index) =>
+          index === 0 ? {...row, citations: []} : row
+        ),
+  };
+
+  await calibrate(openWorld(answers));
+
+  expect(reportText()).toContain('old-e: judge-prose-001');
+});
+
+test('a batch closed with a row missing is named, apart from those that owe', async () => {
+  const answers = {
+    judge: (rows: readonly Claim[]) =>
+      rows.length === 1 ?
+        'nothing'
+      : judge(rows).map((row, index) =>
+          index === 0 ? {...row, citations: []} : row
+        ),
+  };
+
+  await calibrate(openWorld(answers));
+
+  const [owing, closed] = reportText().split('Batches closed with');
+
+  expect(owing).not.toContain('old-e: judge-prose-001');
+  expect(closed).toContain('old-e: judge-prose-001');
+});
+
+test('a sharding page that was fixed is out of the check', async () => {
+  write(
+    SHARDED,
+    SHARD_LINES.map((line) => `${line} And \`protected-tests\`.`)
+  );
+  commitToMain();
+  await calibrate(openWorld());
+
+  expect(lineOf('known false today')).toContain('does not apply');
+});
+
+test('one limit covers every case together', async () => {
+  const opened = openWorld({}, 2);
+
+  await expect(
+    calibrate(opened, `calibrate --sample ${sampleFile()} --cap 20`)
+  ).resolves.toBe(3);
+
+  expect(opened.calls.length * 2).toBeLessThanOrEqual(20);
+  expect(existsSync(calibrationPath('report.md'))).toBe(false);
+  // The cases made so far are graded against the sample they came from.
+  await expect(calibrate(opened)).resolves.toBe(2);
+
+  const resumed = openWorld();
+
+  await expect(calibrate(resumed, 'calibrate --cap 60')).resolves.toBe(0);
+  expect(resumed.calls.length).toBeGreaterThan(0);
+});
+
+test('the first call needs the sample', async () => {
+  await expect(calibrate(openWorld(), 'calibrate')).resolves.toBe(2);
+});

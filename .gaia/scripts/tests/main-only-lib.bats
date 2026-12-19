@@ -400,9 +400,13 @@ CALL_SITE_FLOW_NAMES=(
 # output is ephemeral scratch keyed by a fresh run id, so a worktree run
 # collides with no other tree. A refusal would halt a perf pass run from a
 # work branch's worktree.
+#
+# gaia-truth joins them because its CLI finds the main checkout by itself,
+# keeps the run there, and refuses to apply fixes anywhere but a worktree.
 NO_CALL_SITE_FILES=(
   ".claude/commands/distribution-vet.md"
   ".claude/commands/gaia-forensics.md"
+  ".claude/commands/gaia-truth.md"
   ".claude/skills/file-tech-debt/SKILL.md"
   "apps/web/.claude/skills/gaia-react-perf/SKILL.md"
 )

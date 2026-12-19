@@ -1,0 +1,385 @@
+/**
+ * Runs a list of batches, three at a time, in order. It decides before every
+ * call whether the run may go on; Claude never does. Accepted answers stay on
+ * disk, so running the same list again picks up where it stopped.
+ */
+import path from 'node:path';
+import type {Effects} from '../audit/effects.js';
+import {snapshotTree} from '../audit/model.js';
+import {killLiveChildren} from '../audit/supervise.js';
+import type {ChildRegistry} from '../audit/supervise.js';
+import {
+  answeredSoFar,
+  idOf,
+  keepAccepted,
+  rowsToAskAgain,
+} from './batch-answers.js';
+import {
+  admitCall,
+  BATCHES_PER_PROJECTION,
+  projectFinding,
+  stageProgress,
+} from './budget.js';
+import {callModel} from './call.js';
+import type {Model} from './call.js';
+import {holdForUsage, stopRun} from './progress.js';
+import type {Progress, Stop} from './progress.js';
+import type {Spend} from './run-store.js';
+import {chargeUnfinishedCalls, readSpend, recordEvent} from './run-store.js';
+import type {GateResult} from './types.js';
+
+export type Batch = {
+  /** The file stem under `briefs/`. */
+  brief: string;
+  gate: (asked: readonly unknown[], answer: unknown) => GateResult<unknown>;
+  id: string;
+  input: readonly unknown[];
+  /** Batches of one kind cost alike. */
+  kind: string;
+  model: Model;
+  /** The tree it judges. */
+  root: string;
+  stage: string;
+  /** What the cost rate counts: claims, or thousands of words. */
+  units: number;
+};
+
+export type RunContext = {
+  children: ChildRegistry;
+  effects: Effects;
+  /** The maintainer saw the projection and said to go on. */
+  isPastProjection: boolean;
+  limitUsd: number;
+  repoRoot: string;
+  runFolder: string;
+  /** Every stage the projection counts, started or not. */
+  stages: readonly StagePlan[];
+};
+
+export type StagePlan = {id: string; priorRate: number; totalUnits: number};
+
+type RunResult = {missing: string[]; stop?: Stop};
+
+const MOST_CALLS_AT_ONCE = 3;
+
+/** One retry: a second failure is the batch's fault, not chance. */
+const MOST_ATTEMPTS = 2;
+
+// Three batches in a row failing both attempts is a broken setup, not bad luck.
+const MOST_FAILED_IN_A_ROW = 3;
+
+const projectionStop = (
+  {isPastProjection, limitUsd, stages}: RunContext,
+  spend: Spend
+): Stop | undefined => {
+  const batches = Object.values(spend.batchesByStage).reduce(
+    (sum, count) => sum + count,
+    0
+  );
+
+  // Every call past the first measure is checked, so neither a count the calls
+  // in flight moved on nor a second run gets past a stop without the flag.
+  if (isPastProjection || batches < BATCHES_PER_PROJECTION) return undefined;
+
+  const projection = projectFinding({
+    spentUsd: spend.totalUsd,
+    stages: stageProgress(stages, spend),
+  });
+
+  return projection.isMeasured && projection.totalUsd > limitUsd ?
+      {
+        detail: `at the measured rate this would cost $${projection.totalUsd}, past the $${limitUsd} limit`,
+        reason: 'projection',
+      }
+    : undefined;
+};
+
+type Attempt = {asked: readonly unknown[]; reserveUsd: number};
+
+type Attempted = {
+  /** The call itself did not fail, whatever the gate made of its answer. */
+  isAnswered: boolean;
+  result: GateResult<unknown>;
+};
+
+/** A folder no call has used, so an answer left by one that was cut off is never read. */
+const newCallFolder = (
+  {effects, runFolder}: RunContext,
+  id: string
+): string => {
+  const folderOf = (number: number): string =>
+    path.join(runFolder, 'calls', id, `${number}`);
+  let number = 1;
+
+  while (
+    effects.readFile(path.join(folderOf(number), 'in.json')) !== undefined
+  ) {
+    number += 1;
+  }
+
+  return folderOf(number);
+};
+
+const runAttempt = async (
+  context: RunContext,
+  batch: Batch,
+  {asked, reserveUsd}: Attempt
+): Promise<Attempted | Stop> => {
+  const {effects, runFolder} = context;
+  const before = snapshotTree(effects, batch.root);
+  const folder = newCallFolder(context, batch.id);
+  const call = path.relative(runFolder, folder);
+
+  recordEvent(effects, runFolder, {
+    batch: batch.id,
+    call,
+    kind: batch.kind,
+    reservedUsd: reserveUsd,
+    stage: batch.stage,
+  });
+
+  const outcome = await callModel(context, {
+    brief: batch.brief,
+    folder,
+    input: asked,
+    model: batch.model,
+    mostUsd: reserveUsd,
+    root: batch.root,
+  });
+  const checked: GateResult<unknown> =
+    outcome.problem === undefined ?
+      batch.gate(asked, outcome.answer)
+    : {isOk: false, problem: outcome.problem};
+  const problem =
+    checked.isOk ?
+      checked.rejected.map((row) => `${row.id} ${row.problem}`).join('; ')
+    : checked.problem;
+  const answered = asked.length - rowsToAskAgain(asked, checked).length;
+
+  recordEvent(effects, runFolder, {
+    batch: batch.id,
+    call,
+    costUsd: outcome.costUsd,
+    isOk: checked.isOk,
+    kind: batch.kind,
+    stage: batch.stage,
+    units: checked.isOk ? (batch.units * answered) / batch.input.length : 0,
+    ...(outcome.isCostAssumed && {isCostAssumed: true}),
+    ...(problem !== '' && {problem}),
+  });
+
+  if (snapshotTree(effects, batch.root) !== before) {
+    return {detail: `${batch.root} changed during ${batch.id}`, reason: 'tree'};
+  }
+
+  return outcome.isRateLimited ?
+      {
+        detail: `the model refused ${batch.id} on a usage limit; run the same command after it resets`,
+        reason: 'usage',
+      }
+    : {isAnswered: outcome.problem === undefined, result: checked};
+};
+
+/** An admitted call's money is reserved on return, so the caller releases it. */
+const admit = async (
+  context: RunContext,
+  progress: Progress,
+  batch: Batch
+): Promise<number | Stop> => {
+  const stop =
+    projectionStop(context, readSpend(context.effects, context.runFolder)) ??
+    (await holdForUsage(context, progress));
+
+  if (stop !== undefined) return stop;
+
+  // Another call may have stopped the run while this one waited.
+  if (progress.stop !== undefined) return progress.stop;
+
+  // Read again: other calls may have ended while this one waited.
+  const spend = readSpend(context.effects, context.runFolder);
+  const {isAdmitted, reserveUsd} = admitCall({
+    answeredKinds: spend.answeredKinds,
+    highestByKind: spend.highestByKind,
+    kind: batch.kind,
+    limitUsd: context.limitUsd,
+    reservedUsd: progress.reservedUsd,
+    spentUsd: spend.totalUsd,
+  });
+
+  if (!isAdmitted) {
+    return {
+      detail: `$${spend.totalUsd.toFixed(2)} is spent and the next call could pass the $${context.limitUsd} limit`,
+      reason: 'budget',
+    };
+  }
+
+  // No await since the check, so no other call is admitted on the same money.
+  progress.reservedUsd += reserveUsd;
+
+  return reserveUsd;
+};
+
+const countFailure = (progress: Progress, batch: Batch): void => {
+  progress.failedInARow += 1;
+
+  if (progress.failedInARow >= MOST_FAILED_IN_A_ROW) {
+    stopRun(progress, {
+      detail: `${MOST_FAILED_IN_A_ROW} batches in a row failed twice, last ${batch.id}`,
+      reason: 'failures',
+    });
+  }
+};
+
+/** Closes a batch after its last call, or leaves what it still owes for the next run. */
+const settleBatch = (
+  context: RunContext,
+  progress: Progress,
+  {
+    accepted,
+    batch,
+    isEveryCallAnswered,
+    isProgress,
+    left,
+  }: {
+    accepted: readonly unknown[];
+    batch: Batch;
+    /** No call of this run failed. */
+    isEveryCallAnswered: boolean;
+    /** Some call of this run had a row accepted. */
+    isProgress: boolean;
+    left: readonly unknown[];
+  }
+): void => {
+  if (left.length === 0 || isProgress) progress.failedInARow = 0;
+  else countFailure(progress, batch);
+
+  // The stored answer names the rows still owed; with none stored, all are.
+  if (left.length > 0 && (accepted.length === 0 || !isEveryCallAnswered)) {
+    progress.missing.push(batch.id);
+
+    return;
+  }
+
+  // Rows two answers left rejected are reported, not asked for again.
+  keepAccepted(context, batch, {accepted, missing: left});
+  progress.missing.push(
+    ...left.map((row) => `${batch.id}:${String(idOf(row))}`)
+  );
+};
+
+const runBatch = async (
+  context: RunContext,
+  progress: Progress,
+  batch: Batch
+): Promise<void> => {
+  const {accepted, left} = answeredSoFar(context, batch);
+  const keptBefore = accepted.length;
+  let asked = left;
+  let isEveryCallAnswered = true;
+
+  for (let number = 1; number <= MOST_ATTEMPTS; number += 1) {
+    // eslint-disable-next-line no-await-in-loop -- the retry's reservation must count what the first attempt spent
+    const admitted = await admit(context, progress, batch);
+
+    if (typeof admitted !== 'number') {
+      stopRun(progress, admitted);
+
+      return;
+    }
+
+    // eslint-disable-next-line no-await-in-loop -- the second attempt asks only for what the first left rejected
+    const attempted = await runAttempt(context, batch, {
+      asked,
+      reserveUsd: admitted,
+    });
+
+    progress.reservedUsd -= admitted;
+
+    if ('reason' in attempted) {
+      stopRun(progress, attempted);
+
+      return;
+    }
+
+    const {isAnswered, result} = attempted;
+
+    isEveryCallAnswered &&= isAnswered;
+
+    if (result.isOk) {
+      accepted.push(...result.rows);
+      asked = rowsToAskAgain(asked, result);
+
+      if (asked.length === 0) break;
+
+      keepAccepted(context, batch, {accepted, unanswered: asked});
+    }
+  }
+
+  settleBatch(context, progress, {
+    accepted,
+    batch,
+    isEveryCallAnswered,
+    isProgress: accepted.length > keptBefore,
+    left: asked,
+  });
+};
+
+/** Runs every batch that still owes rows. */
+export const runBatches = async (
+  context: RunContext,
+  batches: readonly Batch[]
+): Promise<RunResult> => {
+  const {children, effects, runFolder} = context;
+
+  // One process works a run at a time, so no call is in flight yet.
+  chargeUnfinishedCalls(effects, runFolder);
+
+  const waiting = batches.filter(
+    (batch) => answeredSoFar(context, batch).left.length > 0
+  );
+  const progress: Progress = {
+    failedInARow: 0,
+    missing: [],
+    reservedUsd: 0,
+    waits: new Set(),
+  };
+  const removeHandler = effects.onSignal((signal) => {
+    stopRun(progress, {detail: `stopped by ${signal}`, reason: 'signal'});
+    killLiveChildren({children, effects}, signal);
+  });
+
+  const work = async (): Promise<void> => {
+    let batch = waiting.shift();
+
+    while (batch !== undefined && progress.stop === undefined) {
+      // eslint-disable-next-line no-await-in-loop -- each worker takes its next batch when the last is done, which caps the calls at once
+      await runBatch(context, progress, batch);
+      batch = waiting.shift();
+    }
+  };
+
+  // A worker that throws stops the others, and the run waits for them: a call
+  // left going would spend after the command had given up its lock.
+  const workUntilStopped = async (): Promise<void> => {
+    try {
+      await work();
+    } catch (error: unknown) {
+      stopRun(progress, {detail: 'a batch threw', reason: 'failures'});
+
+      throw error;
+    }
+  };
+
+  try {
+    const ended = await Promise.allSettled(
+      Array.from({length: MOST_CALLS_AT_ONCE}, workUntilStopped)
+    );
+    const failed = ended.find((outcome) => outcome.status === 'rejected');
+
+    if (failed !== undefined) throw failed.reason;
+  } finally {
+    removeHandler();
+  }
+
+  return {missing: progress.missing, stop: progress.stop};
+};

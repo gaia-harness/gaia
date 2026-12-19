@@ -2,7 +2,7 @@
   "name": "@gaia-harness/cli",
   "private": true,
   "type": "module",
-  "description": "GAIA CLI: init/update/wiki/scaffold/setup subcommands. Maintainer source; ships to adopters as a single bundled binary at .gaia/cli/gaia. The maintainer binary at .gaia/cli/gaia-maintainer adds the release namespace and is excluded from the adopter tarball.",
+  "description": "GAIA CLI: init/update/wiki/scaffold/setup subcommands. Maintainer source; ships to adopters as a single bundled binary at .gaia/cli/gaia. The maintainer binary at .gaia/cli/gaia-maintainer carries the maintainer-only namespaces and is excluded from the adopter tarball.",
   "scripts": {
     "bundle": "pnpm bundle:adopter && pnpm bundle:maintainer",
     "bundle:adopter": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --banner:js='import { createRequire as __createRequire } from \"node:module\"; const require = __createRequire(import.meta.url);' --outfile=gaia.tmp && printf '#!/usr/bin/env node\\n' | cat - gaia.tmp > gaia && rm gaia.tmp && chmod +x gaia",

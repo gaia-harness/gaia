@@ -112,8 +112,8 @@ const FIX_DEADLINE_SECONDS = 1800;
 const DEFAULT_DEADLINE_SECONDS = 900;
 const FIX_KINDS = new Set(['fixer', 'security-writer']);
 
-// The one owned pattern for a child that stopped on a rate or usage limit.
-const RATE_LIMIT_PATTERN =
+/** The one owned pattern for a child that stopped on a rate or usage limit. */
+export const RATE_LIMIT_PATTERN =
   /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
 
 /**
@@ -245,7 +245,8 @@ type ChildOutput = {
   total_cost_usd?: number;
 };
 
-const parseChildOutput = (text: string | undefined): ChildOutput => {
+/** A child's `--output-format json` result; unreadable text reads as an empty one. */
+export const parseChildOutput = (text: string | undefined): ChildOutput => {
   try {
     const parsed: unknown = JSON.parse(text ?? '');
 
