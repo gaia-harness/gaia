@@ -1,7 +1,7 @@
 /** What a batch has kept of its answers, and which rows it still owes. */
 import type {Effects} from '../audit/effects.js';
 import {rowKey} from './batches.js';
-import {readStored, writeAnswer} from './run-store.js';
+import {readStored, recordEvent, writeAnswer} from './run-store.js';
 import type {GateResult} from './types.js';
 
 type AskedBatch = {id: string; input: readonly unknown[]};
@@ -23,20 +23,44 @@ export const rowsToAskAgain = (
   return asked.filter((row) => rejected.has(idOf(row)));
 };
 
-/** Keeps the accepted rows, and which others are still to be asked again or given up on. */
+/** The rows an answer had accepted; notes by row id the claims each rejected one lost. */
+export const takeRows = (
+  result: Extract<GateResult<unknown>, {isOk: true}>,
+  lost: Map<string, number>
+): readonly unknown[] => {
+  for (const {dropped = 0, id} of result.rejected) lost.set(id, dropped);
+
+  return result.rows;
+};
+
+/**
+ * Keeps the accepted rows, and which others are still to be asked again or given
+ * up on. The claims lost with a row given up on are counted here.
+ */
 export const keepAccepted = (
   {effects, runFolder}: Store,
   batch: AskedBatch,
   {
     accepted,
+    lost,
     missing = [],
     unanswered = [],
   }: {
     accepted: readonly unknown[];
+    lost?: ReadonlyMap<string, number>;
     missing?: readonly unknown[];
     unanswered?: readonly unknown[];
   }
 ): void => {
+  const dropped = missing.reduce<number>(
+    (sum, row) => sum + (lost?.get(idOf(row)) ?? 0),
+    0
+  );
+
+  if (dropped > 0) {
+    recordEvent(effects, runFolder, {dropped, for: batch.id, kind: 'dropped'});
+  }
+
   // With nothing accepted, the batch has no answer to keep.
   if (accepted.length === 0 && unanswered.length > 0) return;
 

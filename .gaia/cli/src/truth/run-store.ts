@@ -42,6 +42,9 @@ type CallEvent = {
 
 type ChargeEvent = {at: string; costUsd: number; for: string; kind: 'charge'};
 
+/** The claims lost with the rows a batch was closed without. */
+type DroppedEvent = {at: string; dropped: number; for: string; kind: 'dropped'};
+
 /** Written before a call starts, so a killed process still leaves what it may spend. */
 type ReserveEvent = {
   at: string;
@@ -51,7 +54,7 @@ type ReserveEvent = {
   stage: string;
 };
 
-type RunEvent = CallEvent | ChargeEvent | ReserveEvent;
+type RunEvent = CallEvent | ChargeEvent | DroppedEvent | ReserveEvent;
 
 const eventsFile = (runFolder: string): string =>
   path.join(runFolder, 'events.jsonl');
@@ -114,7 +117,10 @@ export const recordEvent = (
   effects: Effects,
   runFolder: string,
   event:
-    Omit<CallEvent, 'at'> | Omit<ChargeEvent, 'at'> | Omit<ReserveEvent, 'at'>
+    | Omit<CallEvent, 'at'>
+    | Omit<ChargeEvent, 'at'>
+    | Omit<DroppedEvent, 'at'>
+    | Omit<ReserveEvent, 'at'>
 ): void => {
   effects.mkdir(runFolder);
 
@@ -217,7 +223,9 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
 
   for (const event of readEvents(effects, runFolder)) {
     // A reservation is not spend: the call's own event carries the cost.
-    if (!('reservedUsd' in event)) {
+    if ('dropped' in event && 'kind' in event) {
+      spend.droppedClaims += event.dropped;
+    } else if (!('reservedUsd' in event)) {
       spend.totalUsd += event.costUsd;
 
       if ('batch' in event) addCall(spend, counted, event);

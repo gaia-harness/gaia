@@ -13,6 +13,7 @@ import {
   idOf,
   keepAccepted,
   rowsToAskAgain,
+  takeRows,
 } from './batch-answers.js';
 import {admitCall, projectFinding, stageProgress} from './budget.js';
 import {callModel} from './call.js';
@@ -229,6 +230,7 @@ const settleBatch = (
     isGated,
     isProgress,
     left,
+    lost,
   }: {
     accepted: readonly unknown[];
     batch: Batch;
@@ -239,6 +241,7 @@ const settleBatch = (
     /** Some call of this run had a row accepted. */
     isProgress: boolean;
     left: readonly unknown[];
+    lost: ReadonlyMap<string, number>;
   }
 ): void => {
   // An extraction whose every range was emptied is closed with them unread:
@@ -265,7 +268,7 @@ const settleBatch = (
   }
 
   // Rows two answers left rejected are reported, not asked for again.
-  keepAccepted(context, batch, {accepted, missing: left});
+  keepAccepted(context, batch, {accepted, lost, missing: left});
   progress.missing.push(...left.map((row) => `${batch.id}:${idOf(row)}`));
 };
 
@@ -279,6 +282,7 @@ const runBatch = async (
   let asked = left;
   let isEveryCallAnswered = true;
   let isGated = false;
+  const lost = new Map<string, number>();
 
   for (let number = 1; number <= MOST_ATTEMPTS; number += 1) {
     // eslint-disable-next-line no-await-in-loop -- the retry's reservation must count what the first attempt spent
@@ -310,7 +314,7 @@ const runBatch = async (
 
     if (result.isOk) {
       isGated = true;
-      accepted.push(...result.rows);
+      accepted.push(...takeRows(result, lost));
       asked = rowsToAskAgain(asked, result);
 
       if (asked.length === 0) break;
@@ -326,6 +330,7 @@ const runBatch = async (
     isGated,
     isProgress: accepted.length > keptBefore,
     left: asked,
+    lost,
   });
 };
 

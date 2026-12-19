@@ -9,7 +9,6 @@ import {
   keepSample,
   readSample,
   removeCaseTrees,
-  setMainAside,
 } from './calibration-cases.js';
 import {
   catchRates,
@@ -27,7 +26,13 @@ import {
 import {buildPage} from './calibration-page.js';
 import {projectFullRun} from './calibration-rates.js';
 import type {ProjectedStage} from './calibration-rates.js';
-import {calibrationSpend, limitFor, runCases} from './calibration-run.js';
+import {
+  calibrationSpend,
+  finishSettingAside,
+  limitFor,
+  runCases,
+  setMainAside,
+} from './calibration-run.js';
 import {list, reportText, usd} from './markdown.js';
 import type {Stop} from './progress.js';
 import {readSpend} from './run-store.js';
@@ -176,9 +181,14 @@ export const calibrate = async (
 
   readSample(context);
 
-  if (flags['again-main'] === true) {
+  // A move an earlier call left part done is finished first, flag or not.
+  const aside =
+    finishSettingAside(context) ??
+    (flags['again-main'] === true ? setMainAside(context) : undefined);
+
+  if (aside !== undefined) {
     say(
-      `moved the last check of today's main to ${setMainAside(context)}; what it cost no longer counts toward the limit`
+      `moved the last check of today's main to ${aside}; what it cost no longer counts toward the limit`
     );
   }
 

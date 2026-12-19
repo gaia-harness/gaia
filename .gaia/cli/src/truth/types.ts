@@ -194,4 +194,9 @@ export type WordingCheck = z.infer<typeof wordingCheckSchema>;
 
 export type WordingContext = z.infer<typeof wordingContextSchema>;
 
-type RejectedRow = {id: string; problem: string};
+type RejectedRow = {
+  /** The claims the row's answer lost, counted if the row is given up on. */
+  dropped?: number;
+  id: string;
+  problem: string;
+};

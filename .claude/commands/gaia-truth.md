@@ -94,7 +94,7 @@ Checks the sweep against text whose answers are known, under its own $60 limit, 
 
 After an early stop, the same command without `--sample` goes on. When it ends:
 
-1. Show the maintainer every `FAIL` in the report, the catch rate, and each new find. No bar applies to the catch rate. `truth report` states the rate the maintainer accepted, `CATCH_RATE` in `.gaia/cli/src/truth/report.ts`. It leaves out the known falses its comment names, and this report counts them, so leave those out before you compare, and ask whether to change it when the two still differ.
+1. Show the maintainer every `FAIL` in the report, the catch rate, and each new find. No bar applies to the catch rate. `truth report` states the rate the maintainer accepted, `CATCH_RATE` in `.gaia/cli/src/truth/report.ts`. That rate leaves out each known false whose old label was wrong or that nothing in the tree could settle, and this report counts them. Before you compare, check each `known false not confirmed` it lists against the tree, take those of the two kinds out of the total, and ask whether to change `CATCH_RATE` when the two still differ.
 2. Have them open the page it names and mark the findings. Give no opinion on any finding: their taste is what the page tests.
 3. Write the lines they paste back to a file, and run `truth calibrate --answers <file>`. Each "cannot tell" brings another finding, so repeat until the last check is no longer `OPEN`. Several "cannot tell" answers are a fault in the page's explanations: say so.
 

@@ -240,6 +240,7 @@ test('a range that lost every claim twice is named, and left for the next run', 
     /asked for and still not read: wiki\/concepts\/Guide\.md:1-\d+\n/
   );
   expect(reportText()).toContain('this run is finished');
+  expect(reportText()).toContain('outside the range asked for: 1');
 
   await truth('finish');
 

@@ -27,9 +27,21 @@ import type {Chunk} from './types.js';
 /**
  * What calibration measured, leaving out the known falses whose old label was
  * wrong or that nothing in the tree could settle. Change it when a later
- * calibration measures another rate.
+ * calibration measures another rate, `caveat` included: it says how this one
+ * differs from the sweep as it now runs.
  */
-const CATCH_RATE = {claims: 50, percent: 71, points: 12};
+const CATCH_RATE: {
+  caveat?: string;
+  claims: number;
+  percent: number;
+  points: number;
+} = {
+  caveat:
+    'That was before a claim the second look cleared was asked about once more',
+  claims: 50,
+  percent: 71,
+  points: 12,
+};
 
 type Confirmed = SettledClaim & {
   confirmation: NonNullable<SettledClaim['confirmation']>;
@@ -123,7 +135,10 @@ const catchSection = ({
   unsettledCount: number;
 }): string =>
   list([
-    `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way. That was before a claim the second look cleared was asked about once more`,
+    [
+      `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way`,
+      ...(CATCH_RATE.caveat === undefined ? [] : [CATCH_RATE.caveat]),
+    ].join('. '),
     [
       isOpen ?
         'this run is unfinished, so it may call more claims false'

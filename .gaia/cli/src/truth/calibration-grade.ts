@@ -128,6 +128,13 @@ export const catchRates = (known: readonly KnownClaim[]): string[] => {
   return [
     `known falses the judge called false: ${shareOf(called, falses.length)}; ${missing} were not judged and count as misses`,
     `known falses confirmed false in the end: ${shareOf(held, falses.length)}`,
+    // Named, so whoever compares the rate can leave out the ones it leaves out.
+    ...falses
+      .filter(({settled}) => settled.verdict !== 'false')
+      .map(
+        ({settled: {claim}}) =>
+          `known false not confirmed: ${claim.path}:${claim.line}: ${claim.claim}`
+      ),
   ];
 };
 

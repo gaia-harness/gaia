@@ -6,7 +6,6 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
-import {succeeded} from '../audit/step-helpers.js';
 import {BATCH_WORDS, chunkFiles} from './batches.js';
 import {
   PLANTED_CLAIMS,
@@ -18,7 +17,7 @@ import {ledgerFolder} from './ledger-store.js';
 import {seededRandom, shuffled} from './random.js';
 import {judgedTree, readRun, writeRun, writeStart} from './run-record.js';
 import type {StartPlan} from './run-record.js';
-import {readJson, readSpend, writeJson} from './run-store.js';
+import {readJson, writeJson} from './run-store.js';
 import {isProse, stratumOf} from './scope.js';
 import {surfaceOf} from './settle.js';
 import {chunksOf, recheckId} from './start.js';
@@ -27,7 +26,6 @@ import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
 import {claimKindSchema} from './types.js';
 import type {Chunk, Claim} from './types.js';
-import {carryWindows} from './usage.js';
 import {addWorktree, currentMain, git, removeWorktree} from './worktrees.js';
 
 export const OLD_CASES = ['old-e', 'old-f'] as const;
@@ -344,44 +342,6 @@ export const prepareCase = (
   }
 
   return own;
-};
-
-/**
- * Moves the case on today's main, and all that was written from it, to a folder
- * of its own beside it, so `prepareCase` makes the case again. The report goes
- * first: without one the case is not finished, and is resumed instead.
- */
-export const setMainAside = (context: SweepContext): string => {
-  const {effects, mainRoot, runFolder} = caseContext(context, 'main');
-  const report = path.join(checksFolder(mainRoot), 'report.md');
-
-  if (!isFile(effects, report)) {
-    throw new Error(
-      'calibration has not finished since its last start; call calibrate without --again-main'
-    );
-  }
-
-  const answered = ['page.html', 'marks.json']
-    .map((name) => path.join(checksFolder(mainRoot), name))
-    .filter((file) => isFile(effects, file));
-  let number = 1;
-
-  while (isFile(effects, path.join(`${runFolder}-${number}`, 'run.json')))
-    number += 1;
-
-  const aside = `${runFolder}-${number}`;
-
-  removeWorktree(effects, {folder: judgedTree(runFolder), mainRoot});
-  succeeded('mv', effects.run('mv', [report, ...answered, runFolder]));
-  succeeded('mv', effects.run('mv', [runFolder, aside]));
-  // The newest count of the plan's usage is this case's, not the one before it.
-  carryWindows(effects, {
-    from: aside,
-    spentUsd: readSpend(effects, aside).totalUsd,
-    to: runFolder,
-  });
-
-  return aside;
 };
 
 export const removeCaseTrees = (context: SweepContext): void => {

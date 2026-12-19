@@ -1,13 +1,90 @@
 /** Runs calibration's cases one after another, under one dollar limit for them all. */
+import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
-import {caseFolder, CASES, prepareCase} from './calibration-cases.js';
+import {succeeded} from '../audit/step-helpers.js';
+import {
+  caseContext,
+  caseFolder,
+  CASES,
+  checksFolder,
+  prepareCase,
+} from './calibration-cases.js';
 import type {CaseName} from './calibration-cases.js';
 import type {Stop} from './progress.js';
-import {readRun, writeRun} from './run-record.js';
-import {readSpend} from './run-store.js';
+import {judgedTree, readRun, writeRun} from './run-record.js';
+import {readJson, readSpend, writeJson} from './run-store.js';
 import {runSweep} from './stages.js';
 import type {SweepContext} from './sweep-context.js';
 import {carryWindows} from './usage.js';
+import {removeWorktree} from './worktrees.js';
+
+/** Held while a case is being moved aside, so a later call can finish the move. */
+const ASIDE_RECORD = 'setting-aside.json';
+
+const isFile = (effects: Effects, file: string): boolean =>
+  effects.readFile(file) !== undefined;
+
+/**
+ * Finishes the move `setMainAside` began, and returns where the case went, or
+ * nothing when none is under way. Each step is skipped or harmless once done.
+ */
+export const finishSettingAside = (
+  context: SweepContext
+): string | undefined => {
+  const {effects, mainRoot, runFolder} = caseContext(context, 'main');
+  const record = path.join(checksFolder(mainRoot), ASIDE_RECORD);
+  const held = readJson(effects, record) as undefined | {number: number};
+
+  if (held === undefined) return undefined;
+
+  const aside = `${runFolder}-${held.number}`;
+
+  if (!isFile(effects, path.join(aside, 'run.json'))) {
+    removeWorktree(effects, {folder: judgedTree(runFolder), mainRoot});
+    succeeded('mv', effects.run('mv', [runFolder, aside]));
+  }
+
+  // The newest count of the plan's usage is this case's, not the one before it.
+  carryWindows(effects, {
+    from: aside,
+    spentUsd: readSpend(effects, aside).totalUsd,
+    to: runFolder,
+  });
+
+  // The record goes last: while it stands, the move is not done.
+  const answered = ['report.md', 'page.html', 'marks.json']
+    .map((name) => path.join(checksFolder(mainRoot), name))
+    .filter((file) => isFile(effects, file));
+
+  succeeded('mv', effects.run('mv', [...answered, record, aside]));
+
+  return aside;
+};
+
+/**
+ * Moves the case on today's main, and all that was written from it, to a folder
+ * of its own beside it, so `prepareCase` makes the case again. Without a report
+ * the case is not finished, and is resumed instead.
+ */
+export const setMainAside = (context: SweepContext): string => {
+  const {effects, mainRoot, runFolder} = caseContext(context, 'main');
+  const checks = checksFolder(mainRoot);
+
+  if (!isFile(effects, path.join(checks, 'report.md'))) {
+    throw new Error(
+      'calibration has not finished since its last start; call calibrate without --again-main'
+    );
+  }
+
+  let number = 1;
+
+  while (isFile(effects, path.join(`${runFolder}-${number}`, 'run.json')))
+    number += 1;
+
+  writeJson(effects, path.join(checks, ASIDE_RECORD), {number});
+
+  return finishSettingAside(context)!;
+};
 
 const spentOn = (
   effects: Effects,

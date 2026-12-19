@@ -22,7 +22,7 @@ import {
   SHARDED,
 } from './calibrate-fixture.js';
 import {PLANTED_RULES} from './fixtures/planted.js';
-import {commitToMain, removeRepo, repo, write} from './sweep-fixture.js';
+import {commitToMain, removeRepo, repo, world, write} from './sweep-fixture.js';
 import type {Chunk, Claim, Wording} from './types.js';
 
 // Each test runs all four cases over real repositories.
@@ -315,6 +315,33 @@ describe("a second check of today's main", () => {
     );
   });
 
+  test('that was cut off while moving the first one is finished by the next call', async () => {
+    await calibrate(openWorld());
+
+    let moves = 0;
+    const cutOff = world({
+      onRun: (command) => {
+        if (command !== 'mv') return undefined;
+
+        moves += 1;
+
+        return moves === 2 ?
+            {exitCode: 1, stderr: 'cut off', stdout: ''}
+          : undefined;
+      },
+    });
+
+    await expect(calibrate(cutOff, 'calibrate --again-main')).resolves.toBe(2);
+    await expect(calibrate(openWorld(), 'calibrate')).resolves.toBe(0);
+
+    expect(existsSync(calibrationPath('4-1/report.md'))).toBe(true);
+    expect(existsSync(calibrationPath('4-1/page.html'))).toBe(true);
+    expect(existsSync(calibrationPath('4-2'))).toBe(false);
+    expect(weekCountedFrom('4')).toBeCloseTo(
+      -0.1 * callsOf(['1', '2', '3', '4-1'])
+    );
+  });
+
   test('is not started over while one is unfinished, or with answers to the last one', async () => {
     await calibrate(openWorld());
 
@@ -368,6 +395,9 @@ test('an answer about a claim only an earlier second judge doubted does not coun
   await calibrate(opened, 'calibrate');
 
   expect(lineOf('confirmed false in the end')).toContain('12 of 20');
+  expect(reportText()).toContain(
+    'known false not confirmed: wiki/concepts/Facts.md:1: Fact 1 is wrong.'
+  );
 });
 
 test('the first call needs the sample', async () => {

@@ -333,6 +333,7 @@ export const gateExtraction = (
         rejected: result.rows
           .filter((_chunk, index) => isEmptied(index))
           .map((chunk) => ({
+            dropped: chunk.claims.length,
             id: rowKey(chunk),
             problem: `all ${chunk.claims.length} claims are outside the range`,
           })),

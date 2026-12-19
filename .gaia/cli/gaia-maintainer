@@ -967,10 +967,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path41) {
-  if (!path41)
+function getElementAtPath(obj, path42) {
+  if (!path42)
     return obj;
-  return path41.reduce((acc, key) => acc?.[key], obj);
+  return path42.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -1310,11 +1310,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path41, issues) {
+function prefixIssues(path42, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path41);
+    iss.path.unshift(path42);
     return iss;
   });
 }
@@ -1776,16 +1776,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path41 = []) => {
+  const processError = (error63, path42 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path41, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path42, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path41, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path42, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path41, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path42, ...issue2.path]);
       } else {
-        const fullpath = [...path41, ...issue2.path];
+        const fullpath = [...path42, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -1824,17 +1824,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path41 = []) => {
+  const processError = (error63, path42 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path41, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path42, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path41, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path42, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path41, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path42, ...issue2.path]);
       } else {
-        const fullpath = [...path41, ...issue2.path];
+        const fullpath = [...path42, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -1873,8 +1873,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path41 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path41) {
+  const path42 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path42) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -19012,13 +19012,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path41 = ref.slice(1).split("/").filter(Boolean);
-  if (path41.length === 0) {
+  const path42 = ref.slice(1).split("/").filter(Boolean);
+  if (path42.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path41[0] === defsKey) {
-    const key = path41[1] === void 0 ? void 0 : decodeJSONPointerSegment(path41[1]);
+  if (path42[0] === defsKey) {
+    const key = path42[1] === void 0 ? void 0 : decodeJSONPointerSegment(path42[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -27389,7 +27389,7 @@ var run13 = async (argv) => {
 };
 
 // src/truth/index.ts
-import path40 from "node:path";
+import path41 from "node:path";
 
 // src/audit/effects.ts
 import { spawn as spawn2 } from "node:child_process";
@@ -27762,43 +27762,43 @@ var projectFinding = ({
 };
 
 // src/truth/calibrate.ts
-import path37 from "node:path";
+import path38 from "node:path";
 
 // src/truth/batches.ts
 var rowKey = ({
   end,
   id,
-  path: path41,
+  path: path42,
   start: start2
-}) => id ?? `${path41}:${start2}-${end}`;
+}) => id ?? `${path42}:${start2}-${end}`;
 var BATCH_WORDS = 4e3;
 var OVERSIZE = 1.6;
 var countWords = (text) => text.split(/\s+/).filter((word) => word !== "").length;
 var messageLines = (claims, tree) => {
-  const chunks = claims.filter(({ surface }) => surface === "message").map(({ line, path: path41, stratum }) => [
-    `${path41}:${line}`,
+  const chunks = claims.filter(({ surface }) => surface === "message").map(({ line, path: path42, stratum }) => [
+    `${path42}:${line}`,
     {
       end: line,
-      path: path41,
+      path: path42,
       start: line,
       stratum,
-      words: countWords(tree.lines(path41)?.[line - 1] ?? "")
+      words: countWords(tree.lines(path42)?.[line - 1] ?? "")
     }
   ]);
   return [...new Map(chunks).values()];
 };
 var readableRange = ({
-  path: path41,
+  path: path42,
   text
 }) => {
   const lines2 = text.split("\n");
   const last = lines2.at(-1) === "" ? lines2.length - 1 : lines2.length;
-  if (path41 !== "CHANGELOG.md") return [1, last];
+  if (path42 !== "CHANGELOG.md") return [1, last];
   const from = lines2.findIndex((line) => line.startsWith("## [Unreleased]"));
   const length = lines2.slice(from + 1).findIndex((line) => line.startsWith("## ["));
   return from === -1 ? [1, 0] : [from + 1, length === -1 ? last : from + 1 + length];
 };
-var splitRange = ({ path: path41, stratum, text }, { end, start: first }, mostWords) => {
+var splitRange = ({ path: path42, stratum, text }, { end, start: first }, mostWords) => {
   const lines2 = text.split("\n");
   const chunks = [];
   let start2 = first;
@@ -27806,13 +27806,13 @@ var splitRange = ({ path: path41, stratum, text }, { end, start: first }, mostWo
   for (let line = first; line <= end; line += 1) {
     const added = countWords(lines2[line - 1] ?? "");
     if (words > 0 && words + added > mostWords) {
-      chunks.push({ end: line - 1, path: path41, start: start2, stratum, words });
+      chunks.push({ end: line - 1, path: path42, start: start2, stratum, words });
       start2 = line;
       words = 0;
     }
     words += added;
   }
-  return words === 0 ? chunks : [...chunks, { end, path: path41, start: start2, stratum, words }];
+  return words === 0 ? chunks : [...chunks, { end, path: path42, start: start2, stratum, words }];
 };
 var chunkFiles = (files, mostWords) => files.flatMap((file2) => {
   const [first, last] = readableRange(file2);
@@ -28039,7 +28039,9 @@ var readSpend = (effects, runFolder) => {
   };
   const counted = /* @__PURE__ */ new Set();
   for (const event of readEvents(effects, runFolder)) {
-    if (!("reservedUsd" in event)) {
+    if ("dropped" in event && "kind" in event) {
+      spend.droppedClaims += event.dropped;
+    } else if (!("reservedUsd" in event)) {
       spend.totalUsd += event.costUsd;
       if ("batch" in event) addCall(spend, counted, event);
     }
@@ -28074,11 +28076,23 @@ var rowsToAskAgain = (asked, result) => {
   );
   return asked.filter((row) => rejected.has(idOf(row)));
 };
+var takeRows = (result, lost) => {
+  for (const { dropped = 0, id } of result.rejected) lost.set(id, dropped);
+  return result.rows;
+};
 var keepAccepted = ({ effects, runFolder }, batch, {
   accepted,
+  lost,
   missing = [],
   unanswered = []
 }) => {
+  const dropped = missing.reduce(
+    (sum, row) => sum + (lost?.get(idOf(row)) ?? 0),
+    0
+  );
+  if (dropped > 0) {
+    recordEvent(effects, runFolder, { dropped, for: batch.id, kind: "dropped" });
+  }
   if (accepted.length === 0 && unanswered.length > 0) return;
   writeAnswer(effects, runFolder, {
     batch: batch.id,
@@ -28099,7 +28113,7 @@ var answeredSoFar = ({ effects, runFolder }, { id, input: input2 }) => {
 };
 
 // src/truth/calibration-cases.ts
-import path32 from "node:path";
+import path31 from "node:path";
 
 // src/truth/fixtures/planted.ts
 var UPLOAD = ".gaia/scripts/upload.sh";
@@ -28517,13 +28531,13 @@ var padded = (lines2) => {
   return [...edge, ...lines2, ...edge];
 };
 var resolveCitation = (tree, citation) => {
-  const { end, path: path41, start: start2 } = citation;
-  const lines2 = tree.lines(path41);
+  const { end, path: path42, start: start2 } = citation;
+  const lines2 = tree.lines(path42);
   if (lines2 === void 0) {
-    return failure2(`cites ${path41}, which is no path in the tree`);
+    return failure2(`cites ${path42}, which is no path in the tree`);
   }
   if (start2 > end || end > lines2.length || end - start2 >= MOST_CITED_LINES) {
-    return failure2(`cites ${path41}:${start2}-${end}, which is no usable range`);
+    return failure2(`cites ${path42}:${start2}-${end}, which is no usable range`);
   }
   return {
     entry: {
@@ -28577,8 +28591,8 @@ var resolveEvidence = (tree, { citations, searches }) => {
     isOk: true
   };
 };
-var isSpanUnchanged = (tree, { end, path: path41, start: start2, windowHash }) => {
-  const lines2 = tree.lines(path41);
+var isSpanUnchanged = (tree, { end, path: path42, start: start2, windowHash }) => {
+  const lines2 = tree.lines(path42);
   if (lines2 === void 0) return false;
   const all = padded(lines2);
   const length = end - start2 + 1 + 2 * CONTEXT_LINES;
@@ -28644,12 +28658,12 @@ var STRATA = [
   ]
 ];
 var CODE_STRATA = /* @__PURE__ */ new Set(["hooks", "scripts"]);
-var stratumOf = (path41) => LEFT_OUT.test(path41) ? void 0 : STRATA.find(([pattern]) => pattern.test(path41))?.[1];
+var stratumOf = (path42) => LEFT_OUT.test(path42) ? void 0 : STRATA.find(([pattern]) => pattern.test(path42))?.[1];
 var areaOf = (stratum) => AREA_OF[stratum];
 var isProse = (stratum) => !CODE_STRATA.has(stratum);
 
 // src/truth/ledger.ts
-var lineHashAt = (tree, path41, line) => hashLines([tree.lines(path41)?.[line - 1] ?? ""]);
+var lineHashAt = (tree, path42, line) => hashLines([tree.lines(path42)?.[line - 1] ?? ""]);
 var toLedgerRow = (tree, { claim: { id: _id, ...claim2 }, evidence, ...judged }) => ({
   ...claim2,
   ...evidence,
@@ -28678,8 +28692,8 @@ var renamesSince = (effects, { from, root, to }) => {
   }
   return renames;
 };
-var lineNumbersByHash = (tree, path41) => {
-  const hashes = (tree.lines(path41) ?? []).map((line, index) => ({
+var lineNumbersByHash = (tree, path42) => {
+  const hashes = (tree.lines(path42) ?? []).map((line, index) => ({
     hash: hashLines([line]),
     number: index + 1
   }));
@@ -28708,12 +28722,12 @@ var relocateRows = ({
   tree
 }) => {
   const renames = renamesSince(effects, { from, root: tree.root, to: sha });
-  const nowAt = (path41) => renames.get(path41) ?? path41;
+  const nowAt = (path42) => renames.get(path42) ?? path42;
   const lineNumbers = /* @__PURE__ */ new Map();
   return rows.map((old) => {
-    const path41 = nowAt(old.path);
-    const numbers = lineNumbers.get(path41) ?? lineNumbersByHash(tree, path41);
-    lineNumbers.set(path41, numbers);
+    const path42 = nowAt(old.path);
+    const numbers = lineNumbers.get(path42) ?? lineNumbersByHash(tree, path42);
+    lineNumbers.set(path42, numbers);
     const line = nearestTo(old.line, numbers.get(old.lineHash));
     return {
       isFound: line !== void 0,
@@ -28724,7 +28738,7 @@ var relocateRows = ({
           path: nowAt(cited.path)
         })),
         line: line ?? old.line,
-        path: path41
+        path: path42
       }
     };
   });
@@ -28779,7 +28793,7 @@ var changedRanges = (effects, { from, root, to }) => {
   ]);
   if (exitCode !== 0) throw new Error(`cannot diff ${from}: ${stderr.trim()}`);
   const ranges = [];
-  let path41 = "";
+  let path42 = "";
   let isInHunk = false;
   for (const line of stdout.split("\n")) {
     const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line);
@@ -28788,9 +28802,9 @@ var changedRanges = (effects, { from, root, to }) => {
       const start2 = Number(hunk[1]);
       const length = Number(hunk[2] ?? 1);
       isInHunk = true;
-      if (length > 0) ranges.push({ end: start2 + length - 1, path: path41, start: start2 });
+      if (length > 0) ranges.push({ end: start2 + length - 1, path: path42, start: start2 });
     } else if (!isInHunk && line.startsWith("+++ b/")) {
-      path41 = line.slice("+++ b/".length).replace(/\t$/, "");
+      path42 = line.slice("+++ b/".length).replace(/\t$/, "");
     }
   }
   return ranges;
@@ -28939,10 +28953,10 @@ var isQuoteIn = (lines2, quote) => {
   const text = squeeze(quote);
   return text.length >= SHORTEST_QUOTE && squeeze(lines2.join(" ")).includes(text);
 };
-var goneProblem = (tree, { path: path41, quote = "" }) => {
+var goneProblem = (tree, { path: path42, quote = "" }) => {
   const text = squeeze(quote);
   if (text === "") return "calls a statement gone with no quote to check";
-  return squeeze((tree.lines(path41) ?? []).join(" ")).includes(text) ? "calls a statement gone whose quote is still in the file" : void 0;
+  return squeeze((tree.lines(path42) ?? []).join(" ")).includes(text) ? "calls a statement gone whose quote is still in the file" : void 0;
 };
 var evidenceProblem = (asked, evidence, mostShortShare) => {
   const linesByText = /* @__PURE__ */ new Map();
@@ -29081,6 +29095,7 @@ var gateExtraction = (asked, answer, tree) => {
     dropped: given - claims,
     isOk: true,
     rejected: result.rows.filter((_chunk, index) => isEmptied(index)).map((chunk) => ({
+      dropped: chunk.claims.length,
       id: rowKey(chunk),
       problem: `all ${chunk.claims.length} claims are outside the range`
     })),
@@ -29140,12 +29155,12 @@ var answersById = (effects, runFolder, stages) => new Map(
 
 // src/truth/settle.ts
 var NO_EVIDENCE = { citations: [], searches: [] };
-var surfaceOf = (tree, { line, path: path41, surface }) => {
-  if (path41.endsWith(".md")) return "doc";
-  return surface === "comment" || isCommentLine(tree.lines(path41)?.[line - 1]) ? "comment" : "message";
+var surfaceOf = (tree, { line, path: path42, surface }) => {
+  if (path42.endsWith(".md")) return "doc";
+  return surface === "comment" || isCommentLine(tree.lines(path42)?.[line - 1]) ? "comment" : "message";
 };
-var quotedLine = (tree, path41, { line, quote }) => {
-  const lines2 = tree.lines(path41) ?? [];
+var quotedLine = (tree, path42, { line, quote }) => {
+  const lines2 = tree.lines(path42) ?? [];
   const near = Array.from(
     { length: 2 * QUOTE_REACH + 1 },
     (_item, index) => line - QUOTE_REACH + index
@@ -29424,16 +29439,16 @@ var quotePlace = (text, { line, quote = "" }) => {
   })).toSorted((a, b) => Math.abs(a.line - line) - Math.abs(b.line - line))[0];
 };
 var SENTENCE_END = /(?<!\b(?:e\.g|i\.e|vs|cf))[.!?]["'`)\]*_]*(?=\s|$)/g;
-var isWrapped = (path41, before, line) => {
-  const marker = path41.endsWith(".md") ? /^\s*/ : /^\s*(?:\/\/|#|\*)\s*/;
+var isWrapped = (path42, before, line) => {
+  const marker = path42.endsWith(".md") ? /^\s*/ : /^\s*(?:\/\/|#|\*)\s*/;
   const body = line.replace(marker, "");
   return marker.test(before) && marker.test(line) && /^[(`a-z]/.test(body) && !/^[\w-]+:/.test(body);
 };
-var sentenceStarts = (path41, lines2) => {
+var sentenceStarts = (path42, lines2) => {
   const starts = [];
   let offset = 0;
   for (const [index, line] of lines2.entries()) {
-    if (index === 0 || !isWrapped(path41, lines2[index - 1], line)) {
+    if (index === 0 || !isWrapped(path42, lines2[index - 1], line)) {
       starts.push(offset);
     }
     const cells = line.startsWith("|") ? [...line.matchAll(/\|/g)] : [];
@@ -29457,12 +29472,12 @@ var unsure = ({ fix: _fix, ...row }) => ({
   ...row,
   verdict: "unsure"
 });
-var rowKey2 = ({ claim: claim2, line, path: path41, quote }) => JSON.stringify([path41, line, quote, claim2]);
+var rowKey2 = ({ claim: claim2, line, path: path42, quote }) => JSON.stringify([path42, line, quote, claim2]);
 var placesIn = (rows) => rows.flatMap(({ place }) => place ?? []);
-var nextRowsOf = (tree, path41, { old, settled }) => {
-  const lines2 = tree.lines(path41) ?? [];
+var nextRowsOf = (tree, path42, { old, settled }) => {
+  const lines2 = tree.lines(path42) ?? [];
   const text = lines2.join("\n");
-  const starts = sentenceStarts(path41, lines2);
+  const starts = sentenceStarts(path42, lines2);
   const sentenceOf = (place) => place && widened(starts, place);
   const placed = settled.map((held) => ({
     ...held,
@@ -29495,7 +29510,7 @@ var nextRowsOf = (tree, path41, { old, settled }) => {
   const changed = moved.map(({ place, row }) => ({
     ...unsure(row),
     line: place.line,
-    lineHash: lineHashAt(tree, path41, place.line)
+    lineHash: lineHashAt(tree, path42, place.line)
   }));
   const oldPlaces = placesIn([...standing, ...moved]);
   return [
@@ -29510,9 +29525,9 @@ var nextRows = (tree, { old, settled }) => {
   const oldByPath = groupBy(old, ({ row }) => row.path);
   const settledByPath = groupBy(settled, ({ row }) => row.path);
   return [.../* @__PURE__ */ new Set([...oldByPath.keys(), ...settledByPath.keys()])].flatMap(
-    (path41) => nextRowsOf(tree, path41, {
-      old: oldByPath.get(path41) ?? [],
-      settled: settledByPath.get(path41) ?? []
+    (path42) => nextRowsOf(tree, path42, {
+      old: oldByPath.get(path42) ?? [],
+      settled: settledByPath.get(path42) ?? []
     })
   );
 };
@@ -29849,113 +29864,6 @@ var startRun = (effects, mainRoot, { capUsd, isFull, seed }) => {
   return runFolder;
 };
 
-// src/truth/usage.ts
-import path31 from "node:path";
-var HOLD_PERCENT = 90;
-var WINDOWS = {
-  five_hour: { seconds: 5 * 3600, usdPerPoint: 1.18 },
-  seven_day: { seconds: 7 * 24 * 3600, usdPerPoint: 11.24 }
-};
-var parseWindows = (text) => text.split("\n").flatMap((line) => {
-  const [name, percent2, resetsAt, , resetsText] = line.split("	");
-  return name !== void 0 && Object.hasOwn(WINDOWS, name) && percent2 !== void 0 && resetsAt !== void 0 ? [
-    {
-      name,
-      percent: Number(percent2),
-      resetsAt: Number(resetsAt),
-      resetsText: resetsText ?? ""
-    }
-  ] : [];
-});
-var windowsFile = (runFolder) => path31.join(runFolder, "usage.json");
-var readFollowed = (effects, runFolder) => readJson(effects, windowsFile(runFolder));
-var carryWindows = (effects, { from, spentUsd, to }) => {
-  const followed = readFollowed(effects, from);
-  if (followed === void 0 || readFollowed(effects, to) !== void 0) return;
-  writeJson(
-    effects,
-    windowsFile(to),
-    Object.fromEntries(
-      Object.entries(followed).map(([name, window]) => [
-        name,
-        { ...window, spentUsd: window.spentUsd - spentUsd }
-      ])
-    )
-  );
-};
-var followWindows = (followed, {
-  now,
-  reading,
-  spentUsd
-}) => {
-  const isNew = ({ name, percent: percent2, resetsAt }) => {
-    const last = followed[name]?.read;
-    return last?.percent !== percent2 || last.resetsAt !== resetsAt;
-  };
-  const taken = {
-    ...followed,
-    ...Object.fromEntries(
-      reading.filter((window) => isNew(window)).map((window) => [
-        window.name,
-        {
-          ...window,
-          read: { percent: window.percent, resetsAt: window.resetsAt },
-          spentUsd
-        }
-      ])
-    )
-  };
-  return Object.fromEntries(
-    Object.entries(taken).map(([name, window]) => {
-      if (now < window.resetsAt) return [name, window];
-      const resetsAt = now + (WINDOWS[name]?.seconds ?? 0);
-      return [
-        name,
-        {
-          ...window,
-          percent: 0,
-          resetsAt,
-          resetsText: new Date(resetsAt * 1e3).toString().slice(0, 21),
-          spentUsd
-        }
-      ];
-    })
-  );
-};
-var estimateWindows = (followed, spentUsd) => Object.values(followed).map(({ name, resetsAt, resetsText, ...window }) => ({
-  name,
-  percent: Math.round(
-    window.percent + (spentUsd - window.spentUsd) / (WINDOWS[name]?.usdPerPoint ?? 1)
-  ),
-  resetsAt,
-  resetsText
-}));
-var currentWindows = ({
-  effects,
-  repoRoot,
-  runFolder
-}, spentUsd) => {
-  const text = effects.run(
-    "bash",
-    [path31.join(repoRoot, ".gaia/scripts/rate-limits.sh"), "windows"],
-    { cwd: repoRoot }
-  ).stdout;
-  const held = readFollowed(effects, runFolder);
-  const followed = followWindows(held ?? {}, {
-    now: effects.now().getTime() / 1e3,
-    reading: parseWindows(text),
-    spentUsd
-  });
-  if (held === void 0 && Object.keys(followed).length === 0) {
-    process.stderr.write(
-      "truth: this session has no usage reading yet; the run holds at the plan windows only once it has one\n"
-    );
-  }
-  writeJson(effects, windowsFile(runFolder), followed);
-  return estimateWindows(followed, spentUsd);
-};
-var usageHold = (windows) => windows.filter(({ percent: percent2 }) => percent2 >= HOLD_PERCENT).toSorted((a, b) => b.name.localeCompare(a.name))[0];
-
 // src/truth/calibration-cases.ts
 var OLD_CASES = ["old-e", "old-f"];
 var CASES = ["planted", ...OLD_CASES, "main"];
@@ -29985,9 +29893,9 @@ var sampleSchema = external_exports.object({
     })
   ).length(OLD_CASES.length)
 });
-var checksFolder = (mainRoot) => path32.join(ledgerFolder(mainRoot), "checks");
-var caseFolder = (mainRoot, name) => path32.join(checksFolder(mainRoot), String(CASES.indexOf(name) + 1));
-var sampleFile = (mainRoot) => path32.join(checksFolder(mainRoot), "sample.json");
+var checksFolder = (mainRoot) => path31.join(ledgerFolder(mainRoot), "checks");
+var caseFolder = (mainRoot, name) => path31.join(checksFolder(mainRoot), String(CASES.indexOf(name) + 1));
+var sampleFile = (mainRoot) => path31.join(checksFolder(mainRoot), "sample.json");
 var isFile = (effects, file2) => effects.readFile(file2) !== void 0;
 var readSample = ({ effects, mainRoot }) => {
   const held = readJson(effects, sampleFile(mainRoot));
@@ -30083,7 +29991,7 @@ var plantedPlan = (tree) => ({
   wording: wholeFiles(tree, new Set(Object.keys(PLANTED_RULES)))
 });
 var plantedFiles = (effects, repoRoot) => {
-  const rule = effects.readFile(path32.join(repoRoot, COMMENT_RULE));
+  const rule = effects.readFile(path31.join(repoRoot, COMMENT_RULE));
   if (rule === void 0) throw new Error(`cannot read ${COMMENT_RULE}`);
   return {
     ...PLANTED_SCRIPTS,
@@ -30101,8 +30009,8 @@ var plantedFiles = (effects, repoRoot) => {
 var makePlantedRepository = ({ effects, repoRoot }, root) => {
   const run16 = (...args) => git2(effects, root, args);
   for (const [file2, text] of Object.entries(plantedFiles(effects, repoRoot))) {
-    const target = path32.join(root, file2);
-    effects.mkdir(path32.dirname(target));
+    const target = path31.join(root, file2);
+    effects.mkdir(path31.dirname(target));
     effects.writeFile(target, text);
   }
   run16("init", "--quiet");
@@ -30125,7 +30033,7 @@ var makePlantedRepository = ({ effects, repoRoot }, root) => {
   );
   return run16("rev-parse", "HEAD");
 };
-var plantedRepository = (mainRoot) => path32.join(caseFolder(mainRoot, "planted"), "repo");
+var plantedRepository = (mainRoot) => path31.join(caseFolder(mainRoot, "planted"), "repo");
 var caseContext = (context, name) => ({
   ...context,
   mainRoot: name === "planted" ? plantedRepository(context.mainRoot) : context.mainRoot,
@@ -30146,7 +30054,7 @@ var prepareCase = (context, name, capUsd) => {
   const { effects } = context;
   const own2 = caseContext(context, name);
   const { mainRoot, runFolder } = own2;
-  const isMade = isFile(effects, path32.join(runFolder, "run.json"));
+  const isMade = isFile(effects, path31.join(runFolder, "run.json"));
   const commit = isMade ? readRun(effects, runFolder).commit : commitOf(context, name);
   effects.mkdir(runFolder);
   addWorktree(effects, { commit, folder: judgedTree(runFolder), mainRoot });
@@ -30169,29 +30077,6 @@ var prepareCase = (context, name, capUsd) => {
   }
   return own2;
 };
-var setMainAside = (context) => {
-  const { effects, mainRoot, runFolder } = caseContext(context, "main");
-  const report2 = path32.join(checksFolder(mainRoot), "report.md");
-  if (!isFile(effects, report2)) {
-    throw new Error(
-      "calibration has not finished since its last start; call calibrate without --again-main"
-    );
-  }
-  const answered = ["page.html", "marks.json"].map((name) => path32.join(checksFolder(mainRoot), name)).filter((file2) => isFile(effects, file2));
-  let number4 = 1;
-  while (isFile(effects, path32.join(`${runFolder}-${number4}`, "run.json")))
-    number4 += 1;
-  const aside = `${runFolder}-${number4}`;
-  removeWorktree(effects, { folder: judgedTree(runFolder), mainRoot });
-  succeeded("mv", effects.run("mv", [report2, ...answered, runFolder]));
-  succeeded("mv", effects.run("mv", [runFolder, aside]));
-  carryWindows(effects, {
-    from: aside,
-    spentUsd: readSpend(effects, aside).totalUsd,
-    to: runFolder
-  });
-  return aside;
-};
 var removeCaseTrees = (context) => {
   for (const name of CASES) {
     const { effects, mainRoot, runFolder } = caseContext(context, name);
@@ -30205,15 +30090,15 @@ var newTextProblem = (old, next) => {
   if (next.includes(EM_DASH)) return "puts an em dash in the new text";
   return next === old ? "changes nothing" : void 0;
 };
-var findOnce = (tree, path41, text) => {
-  const parts = (tree.lines(path41) ?? []).join("\n").split(text);
+var findOnce = (tree, path42, text) => {
+  const parts = (tree.lines(path42) ?? []).join("\n").split(text);
   if (parts.length !== 2) return { times: parts.length - 1 };
   const start2 = (parts[0] ?? "").split("\n").length;
   return { span: { end: start2 + text.split("\n").length - 1, start: start2 }, times: 1 };
 };
 var COMMENT_MARK = /(?:^|\s)(?:#(?=\s)|\/\/|\/\*)/m;
-var touchesComment = (tree, { old, path: path41 }, { end, start: start2 }) => {
-  const covered = (tree.lines(path41) ?? []).slice(start2 - 1, end);
+var touchesComment = (tree, { old, path: path42 }, { end, start: start2 }) => {
+  const covered = (tree.lines(path42) ?? []).slice(start2 - 1, end);
   const text = covered.join("\n");
   return covered.some((line) => isCommentLine(line)) || COMMENT_MARK.test(text.slice(0, text.indexOf(old) + old.length));
 };
@@ -30338,7 +30223,11 @@ var catchRates = (known) => {
   const held = falses.filter(({ settled }) => settled.verdict === "false").length;
   return [
     `known falses the judge called false: ${shareOf(called, falses.length)}; ${missing} were not judged and count as misses`,
-    `known falses confirmed false in the end: ${shareOf(held, falses.length)}`
+    `known falses confirmed false in the end: ${shareOf(held, falses.length)}`,
+    // Named, so whoever compares the rate can leave out the ones it leaves out.
+    ...falses.filter(({ settled }) => settled.verdict !== "false").map(
+      ({ settled: { claim: claim2 } }) => `known false not confirmed: ${claim2.path}:${claim2.line}: ${claim2.claim}`
+    )
   ];
 };
 var newFinds = (known) => known.filter(
@@ -30359,8 +30248,8 @@ var extractionCheck = (context) => {
     const { runFolder, tree } = openCase(context, name);
     const found2 = extractedClaims(context.effects, runFolder, tree);
     return oldRun(sample2, name).extracted.map(
-      ({ line, path: path41 }) => found2.some(
-        (claim2) => claim2.path === path41 && Math.abs(claim2.line - line) <= LINE_REACH
+      ({ line, path: path42 }) => found2.some(
+        (claim2) => claim2.path === path42 && Math.abs(claim2.line - line) <= LINE_REACH
       )
     );
   });
@@ -30442,18 +30331,18 @@ var plantedClaimChecks = (context) => {
 var plantedWordingChecks = (context) => {
   const { runFolder, tree } = openCase(context, "planted");
   const spans = keptWordings(context.effects, runFolder).flatMap(
-    ({ old, path: path41 }) => {
-      const { span } = findOnce(tree, path41, old);
-      return span === void 0 ? [] : [{ ...span, path: path41 }];
+    ({ old, path: path42 }) => {
+      const { span } = findOnce(tree, path42, old);
+      return span === void 0 ? [] : [{ ...span, path: path42 }];
     }
   );
   const passages = Object.entries(PLANTED_RULES).flatMap(
-    ([path41, rows]) => rows.map(({ kind, text }) => {
-      const line = (tree.lines(path41) ?? []).indexOf(text) + 1;
+    ([path42, rows]) => rows.map(({ kind, text }) => {
+      const line = (tree.lines(path42) ?? []).indexOf(text) + 1;
       return {
         isPlanted: kind !== void 0,
         isReworded: spans.some(
-          (span) => span.path === path41 && line >= span.start && line <= span.end
+          (span) => span.path === path42 && line >= span.start && line <= span.end
         )
       };
     })
@@ -30540,9 +30429,9 @@ var diffWords = (oldText, newText) => {
 var MARKS = ["keep", "reject", "cannot tell"];
 var LINES_AROUND = 6;
 var escapeHtml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-var linesAround = (tree, { old, path: path41 }) => {
-  const { span } = findOnce(tree, path41, old);
-  const lines2 = tree.lines(path41) ?? [];
+var linesAround = (tree, { old, path: path42 }) => {
+  const { span } = findOnce(tree, path42, old);
+  const lines2 = tree.lines(path42) ?? [];
   if (span === void 0) return { after: "", before: "" };
   return {
     after: lines2.slice(span.end, span.end + LINES_AROUND).join("\n"),
@@ -30554,10 +30443,10 @@ var pickSpread = (pool, picked, count) => {
   const held = [...picked];
   while (held.length < picked.length + count) {
     const byKind = groupBy(held, ({ kind }) => kind);
-    const byPath = groupBy(held, ({ path: path41 }) => path41);
-    const crowding = ({ kind, path: path41 }) => [
+    const byPath = groupBy(held, ({ path: path42 }) => path42);
+    const crowding = ({ kind, path: path42 }) => [
       byKind.get(kind)?.length ?? 0,
-      byPath.get(path41)?.length ?? 0
+      byPath.get(path42)?.length ?? 0
     ];
     const [next] = left.toSorted((a, b) => {
       const [kindA, pathA] = crowding(a);
@@ -30645,7 +30534,7 @@ ${findings.map((finding, index) => section(finding, index)).join("\n")}
 import path34 from "node:path";
 
 // src/truth/call.ts
-import path33 from "node:path";
+import path32 from "node:path";
 var DEADLINE_SECONDS = 1800;
 var GIT_READS = ["blame", "cat-file", "diff", "log", "ls-files", "show"];
 var BRIEFS = ".gaia/cli/src/truth/briefs";
@@ -30655,7 +30544,7 @@ var settingsFor = (folder) => ({
       "Read",
       "Grep",
       "Glob",
-      `Edit(/${path33.join(folder, "**")})`,
+      `Edit(/${path32.join(folder, "**")})`,
       ...["ls", "wc", "jq", "grep", "bash -n"].map(
         (command) => `Bash(${command}:*)`
       ),
@@ -30670,15 +30559,15 @@ var settingsFor = (folder) => ({
 });
 var KINDS = Object.entries(CLAIM_KINDS).map(([kind, meaning]) => `- \`${kind}\`: ${meaning}`).join("\n");
 var promptFor = (effects, repoRoot, { brief, folder, input: input2, root }) => {
-  const text = effects.readFile(path33.join(repoRoot, BRIEFS, `${brief}.md`));
+  const text = effects.readFile(path32.join(repoRoot, BRIEFS, `${brief}.md`));
   if (text === void 0) throw new Error(`cannot read the ${brief} brief`);
   return `${text.trim().replace("{{KINDS}}", KINDS)}
 
 ## This batch
 
 - ROOT: \`${root}\`. Every path in the input is relative to it.
-- Input: \`${path33.join(folder, "in.json")}\`, a JSON array of ${input2.length} rows.
-- Output: write your JSON array with the Write tool, not a shell command, to \`${path33.join(folder, "out.json")}\`. The file is JSON, not Markdown. Put any helper file in \`${folder}\`.
+- Input: \`${path32.join(folder, "in.json")}\`, a JSON array of ${input2.length} rows.
+- Output: write your JSON array with the Write tool, not a shell command, to \`${path32.join(folder, "out.json")}\`. The file is JSON, not Markdown. Put any helper file in \`${folder}\`.
 `;
 };
 var callModel = async ({
@@ -30688,11 +30577,11 @@ var callModel = async ({
 }, request) => {
   const { folder, input: input2, model, mostUsd, root } = request;
   const prompt = promptFor(effects, repoRoot, request);
-  const temporary = path33.join(folder, "tmp");
-  const stdoutFile = path33.join(folder, "result.json");
-  const settingsFile = path33.join(folder, "settings.json");
+  const temporary = path32.join(folder, "tmp");
+  const stdoutFile = path32.join(folder, "result.json");
+  const settingsFile = path32.join(folder, "settings.json");
   effects.mkdir(temporary);
-  writeJson(effects, path33.join(folder, "in.json"), input2);
+  writeJson(effects, path32.join(folder, "in.json"), input2);
   writeJson(effects, settingsFile, settingsFor(folder));
   const exitCode = await superviseChild(
     { children, effects },
@@ -30722,7 +30611,7 @@ var callModel = async ({
       command: "claude",
       cwd: root,
       env: process.env,
-      stderrFile: path33.join(folder, "stderr.txt"),
+      stderrFile: path32.join(folder, "stderr.txt"),
       stdoutFile
     }),
     DEADLINE_SECONDS
@@ -30730,7 +30619,7 @@ var callModel = async ({
   const output2 = parseChildOutput(effects.readFile(stdoutFile));
   const result = typeof output2.result === "string" ? output2.result : "";
   const isError = exitCode !== 0 || output2.is_error === true;
-  const answer = readJson(effects, path33.join(folder, "out.json"));
+  const answer = readJson(effects, path32.join(folder, "out.json"));
   return {
     answer,
     // A killed call reports no cost, so it counts as all it had reserved.
@@ -30743,6 +30632,113 @@ var callModel = async ({
     ...!isError && answer === void 0 && { problem: "left no readable out.json" }
   };
 };
+
+// src/truth/usage.ts
+import path33 from "node:path";
+var HOLD_PERCENT = 90;
+var WINDOWS = {
+  five_hour: { seconds: 5 * 3600, usdPerPoint: 1.18 },
+  seven_day: { seconds: 7 * 24 * 3600, usdPerPoint: 11.24 }
+};
+var parseWindows = (text) => text.split("\n").flatMap((line) => {
+  const [name, percent2, resetsAt, , resetsText] = line.split("	");
+  return name !== void 0 && Object.hasOwn(WINDOWS, name) && percent2 !== void 0 && resetsAt !== void 0 ? [
+    {
+      name,
+      percent: Number(percent2),
+      resetsAt: Number(resetsAt),
+      resetsText: resetsText ?? ""
+    }
+  ] : [];
+});
+var windowsFile = (runFolder) => path33.join(runFolder, "usage.json");
+var readFollowed = (effects, runFolder) => readJson(effects, windowsFile(runFolder));
+var carryWindows = (effects, { from, spentUsd, to }) => {
+  const followed = readFollowed(effects, from);
+  if (followed === void 0 || readFollowed(effects, to) !== void 0) return;
+  writeJson(
+    effects,
+    windowsFile(to),
+    Object.fromEntries(
+      Object.entries(followed).map(([name, window]) => [
+        name,
+        { ...window, spentUsd: window.spentUsd - spentUsd }
+      ])
+    )
+  );
+};
+var followWindows = (followed, {
+  now,
+  reading,
+  spentUsd
+}) => {
+  const isNew = ({ name, percent: percent2, resetsAt }) => {
+    const last = followed[name]?.read;
+    return last?.percent !== percent2 || last.resetsAt !== resetsAt;
+  };
+  const taken = {
+    ...followed,
+    ...Object.fromEntries(
+      reading.filter((window) => isNew(window)).map((window) => [
+        window.name,
+        {
+          ...window,
+          read: { percent: window.percent, resetsAt: window.resetsAt },
+          spentUsd
+        }
+      ])
+    )
+  };
+  return Object.fromEntries(
+    Object.entries(taken).map(([name, window]) => {
+      if (now < window.resetsAt) return [name, window];
+      const resetsAt = now + (WINDOWS[name]?.seconds ?? 0);
+      return [
+        name,
+        {
+          ...window,
+          percent: 0,
+          resetsAt,
+          resetsText: new Date(resetsAt * 1e3).toString().slice(0, 21),
+          spentUsd
+        }
+      ];
+    })
+  );
+};
+var estimateWindows = (followed, spentUsd) => Object.values(followed).map(({ name, resetsAt, resetsText, ...window }) => ({
+  name,
+  percent: Math.round(
+    window.percent + (spentUsd - window.spentUsd) / (WINDOWS[name]?.usdPerPoint ?? 1)
+  ),
+  resetsAt,
+  resetsText
+}));
+var currentWindows = ({
+  effects,
+  repoRoot,
+  runFolder
+}, spentUsd) => {
+  const text = effects.run(
+    "bash",
+    [path33.join(repoRoot, ".gaia/scripts/rate-limits.sh"), "windows"],
+    { cwd: repoRoot }
+  ).stdout;
+  const held = readFollowed(effects, runFolder);
+  const followed = followWindows(held ?? {}, {
+    now: effects.now().getTime() / 1e3,
+    reading: parseWindows(text),
+    spentUsd
+  });
+  if (held === void 0 && Object.keys(followed).length === 0) {
+    process.stderr.write(
+      "truth: this session has no usage reading yet; the run holds at the plan windows only once it has one\n"
+    );
+  }
+  writeJson(effects, windowsFile(runFolder), followed);
+  return estimateWindows(followed, spentUsd);
+};
+var usageHold = (windows) => windows.filter(({ percent: percent2 }) => percent2 >= HOLD_PERCENT).toSorted((a, b) => b.name.localeCompare(a.name))[0];
 
 // src/truth/progress.ts
 var stopRun = (progress, stop) => {
@@ -30884,7 +30880,8 @@ var settleBatch = (context, progress, {
   isEveryCallAnswered,
   isGated,
   isProgress,
-  left
+  left,
+  lost
 }) => {
   const isAllEmptied = batch.stage === "extract" && accepted.length === 0 && isEveryCallAnswered && isGated;
   if (left.length === 0 || isProgress || isAllEmptied) {
@@ -30894,7 +30891,7 @@ var settleBatch = (context, progress, {
     progress.missing.push(batch.id);
     return;
   }
-  keepAccepted(context, batch, { accepted, missing: left });
+  keepAccepted(context, batch, { accepted, lost, missing: left });
   progress.missing.push(...left.map((row) => `${batch.id}:${idOf(row)}`));
 };
 var runBatch = async (context, progress, batch) => {
@@ -30903,6 +30900,7 @@ var runBatch = async (context, progress, batch) => {
   let asked = left;
   let isEveryCallAnswered = true;
   let isGated = false;
+  const lost = /* @__PURE__ */ new Map();
   for (let number4 = 1; number4 <= MOST_ATTEMPTS; number4 += 1) {
     const admitted = await admit(context, progress, batch);
     if (typeof admitted !== "number") {
@@ -30922,7 +30920,7 @@ var runBatch = async (context, progress, batch) => {
     isEveryCallAnswered &&= isAnswered;
     if (result.isOk) {
       isGated = true;
-      accepted.push(...result.rows);
+      accepted.push(...takeRows(result, lost));
       asked = rowsToAskAgain(asked, result);
       if (asked.length === 0) break;
       keepAccepted(context, batch, { accepted, unanswered: asked });
@@ -30934,7 +30932,8 @@ var runBatch = async (context, progress, batch) => {
     isEveryCallAnswered,
     isGated,
     isProgress: accepted.length > keptBefore,
-    left: asked
+    left: asked,
+    lost
   });
 };
 var runBatches = async (context, batches) => {
@@ -31270,6 +31269,9 @@ var projectFullRun = (context, known) => {
   ];
 };
 
+// src/truth/calibration-run.ts
+import path36 from "node:path";
+
 // src/truth/finding-batches.ts
 var BATCH_CLAIMS = 70;
 var splitChunks = (chunks) => groupChunks(chunks, BATCH_WORDS);
@@ -31505,6 +31507,41 @@ var runSweep = async (context, { isPastProjection }) => {
 };
 
 // src/truth/calibration-run.ts
+var ASIDE_RECORD = "setting-aside.json";
+var isFile2 = (effects, file2) => effects.readFile(file2) !== void 0;
+var finishSettingAside = (context) => {
+  const { effects, mainRoot, runFolder } = caseContext(context, "main");
+  const record2 = path36.join(checksFolder(mainRoot), ASIDE_RECORD);
+  const held = readJson(effects, record2);
+  if (held === void 0) return void 0;
+  const aside = `${runFolder}-${held.number}`;
+  if (!isFile2(effects, path36.join(aside, "run.json"))) {
+    removeWorktree(effects, { folder: judgedTree(runFolder), mainRoot });
+    succeeded("mv", effects.run("mv", [runFolder, aside]));
+  }
+  carryWindows(effects, {
+    from: aside,
+    spentUsd: readSpend(effects, aside).totalUsd,
+    to: runFolder
+  });
+  const answered = ["report.md", "page.html", "marks.json"].map((name) => path36.join(checksFolder(mainRoot), name)).filter((file2) => isFile2(effects, file2));
+  succeeded("mv", effects.run("mv", [...answered, record2, aside]));
+  return aside;
+};
+var setMainAside = (context) => {
+  const { effects, mainRoot, runFolder } = caseContext(context, "main");
+  const checks = checksFolder(mainRoot);
+  if (!isFile2(effects, path36.join(checks, "report.md"))) {
+    throw new Error(
+      "calibration has not finished since its last start; call calibrate without --again-main"
+    );
+  }
+  let number4 = 1;
+  while (isFile2(effects, path36.join(`${runFolder}-${number4}`, "run.json")))
+    number4 += 1;
+  writeJson(effects, path36.join(checks, ASIDE_RECORD), { number: number4 });
+  return finishSettingAside(context);
+};
 var spentOn = (effects, mainRoot, names) => names.reduce(
   (sum, name) => sum + readSpend(effects, caseFolder(mainRoot, name)).totalUsd,
   0
@@ -31554,7 +31591,7 @@ ${body}`).join("\n\n")}
 `;
 
 // src/truth/step.ts
-import path36 from "node:path";
+import path37 from "node:path";
 import { parseArgs as parseArgs3 } from "node:util";
 var say = (text) => {
   process.stdout.write(`${text}
@@ -31572,10 +31609,10 @@ var registerLedger = ({ effects, mainRoot }) => {
   const { exitCode, stderr } = effects.run(
     "bash",
     [
-      path36.join(mainRoot, ".gaia/scripts/notebook/notebook-lib.sh"),
+      path37.join(mainRoot, ".gaia/scripts/notebook/notebook-lib.sh"),
       "register",
       "research",
-      path36.basename(ledgerFolder(mainRoot)),
+      path37.basename(ledgerFolder(mainRoot)),
       "active"
     ],
     { cwd: mainRoot }
@@ -31683,19 +31720,20 @@ var calibrate = async (around, args) => {
     throw new Error("--again-main and --answers go in separate calls");
   }
   if (flags.sample !== void 0) {
-    keepSample(context, path37.resolve(repoRoot, flags.sample));
+    keepSample(context, path38.resolve(repoRoot, flags.sample));
   }
   readSample(context);
-  if (flags["again-main"] === true) {
+  const aside = finishSettingAside(context) ?? (flags["again-main"] === true ? setMainAside(context) : void 0);
+  if (aside !== void 0) {
     say(
-      `moved the last check of today's main to ${setMainAside(context)}; what it cost no longer counts toward the limit`
+      `moved the last check of today's main to ${aside}; what it cost no longer counts toward the limit`
     );
   }
   registerLedger(around);
   const stopped = await runCases(context, capUsd);
   if (stopped !== void 0) return sayStop(stopped);
   if (flags.answers !== void 0) {
-    recordMarks(context, path37.resolve(repoRoot, flags.answers));
+    recordMarks(context, path38.resolve(repoRoot, flags.answers));
   }
   const unexplained = await explainFindings(
     context,
@@ -31709,8 +31747,8 @@ var calibrate = async (around, args) => {
     [...gradeCases(context, known), marking],
     known
   );
-  const page = path37.join(folder, "page.html");
-  const reportFile = path37.join(folder, "report.md");
+  const page = path38.join(folder, "page.html");
+  const reportFile = path38.join(folder, "report.md");
   effects.writeFile(reportFile, report2);
   effects.writeFile(page, buildPage(findingsToShow(context)));
   say(report2);
@@ -31772,7 +31810,7 @@ var openState = (context, {
 };
 
 // src/truth/fix.ts
-import path38 from "node:path";
+import path39 from "node:path";
 var SHORTEST_COPY = 40;
 var SHORTEST_PIN = 20;
 var TESTS = ["*.bats", "*.test.ts", ".gaia/tests", ".gaia/scripts/tests"];
@@ -31846,7 +31884,7 @@ var wrappedLinesOf = (text, part) => {
   );
 };
 var presentText = ({ effects, root }, file2) => {
-  const text = effects.readFile(path38.join(root, file2)) ?? "";
+  const text = effects.readFile(path39.join(root, file2)) ?? "";
   const [first, last] = readableRange({ path: file2, text });
   return text.split("\n").map((line, index) => index + 1 >= first && index + 1 <= last ? line : "").join("\n");
 };
@@ -31908,7 +31946,7 @@ var copyNotes = (row, left, { toRead, wrapped }) => {
 };
 var applyFix = (worktree, row) => {
   const { effects, root } = worktree;
-  const file2 = path38.join(root, row.path);
+  const file2 = path39.join(root, row.path);
   const text = effects.readFile(file2) ?? "";
   const result = { copies: [], id: row.id, path: row.path };
   const isDone = isApplied(text, row);
@@ -31931,7 +31969,7 @@ var applyFix = (worktree, row) => {
   const targets = [...isDone ? [] : [{ file: row.path, text }], ...copies];
   for (const target of targets) {
     effects.writeFile(
-      path38.join(root, target.file),
+      path39.join(root, target.file),
       replaceText(target.text, row.old, row.new)
     );
   }
@@ -31969,19 +32007,19 @@ var claimFixes = (effects, runFolder) => {
     ]
   );
 };
-var wordingFixes = (effects, runFolder) => keptWordings(effects, runFolder).map(({ id, new: next, old, path: path41 }) => ({
+var wordingFixes = (effects, runFolder) => keptWordings(effects, runFolder).map(({ id, new: next, old, path: path42 }) => ({
   id,
   new: next,
   old,
-  path: path41,
+  path: path42,
   pins: [],
-  surface: path41.endsWith(".md") ? "doc" : "message"
+  surface: path42.endsWith(".md") ? "doc" : "message"
 }));
 var fixArea = (effects, runFolder, { area, isWording, root }) => {
   const rows = (isWording ? wordingFixes : claimFixes)(
     effects,
     runFolder
-  ).filter(({ path: path41 }) => areaOfFile(path41) === area);
+  ).filter(({ path: path42 }) => areaOfFile(path42) === area);
   const results = applyFixes(effects, root, rows);
   recordFixes(
     effects,
@@ -31997,7 +32035,12 @@ var fixArea = (effects, runFolder, { area, isWording, root }) => {
 };
 
 // src/truth/report.ts
-var CATCH_RATE = { claims: 50, percent: 71, points: 12 };
+var CATCH_RATE = {
+  caveat: "That was before a claim the second look cleared was asked about once more",
+  claims: 50,
+  percent: 71,
+  points: 12
+};
 var largestGroups = (rows, keyOf) => {
   const entries = [...groupBy(rows, keyOf)];
   return entries.toSorted((a, b) => b[1].length - a[1].length);
@@ -32055,7 +32098,10 @@ var catchSection = ({
   isOpen,
   unsettledCount
 }) => list([
-  `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way. That was before a claim the second look cleared was asked about once more`,
+  [
+    `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way`,
+    ...CATCH_RATE.caveat === void 0 ? [] : [CATCH_RATE.caveat]
+  ].join(". "),
   [
     isOpen ? "this run is unfinished, so it may call more claims false" : "this run is finished",
     `claims closed without an answer: ${closedCount}`,
@@ -32083,7 +32129,7 @@ var fixSection = (effects, runFolder) => {
     return [
       `${kind}: ${done} of ${rows.length} done, ${byHand.length} to finish by hand`,
       ...byHand.map(
-        ({ id, path: path41 }) => `${id} in ${path41}: ${fixes[id]?.note ?? "no note"}`
+        ({ id, path: path42 }) => `${id} in ${path42}: ${fixes[id]?.note ?? "no note"}`
       )
     ];
   };
@@ -32190,7 +32236,7 @@ Mode ${record2.mode}, commit ${record2.commit}, cap ${usd(record2.capUsd)}.`,
 };
 
 // src/truth/run-lock.ts
-import path39 from "node:path";
+import path40 from "node:path";
 var isRunning = (effects, pid) => {
   const { exitCode, stdout } = effects.run("ps", [
     "-ww",
@@ -32204,7 +32250,7 @@ var isRunning = (effects, pid) => {
 var alone = (step, ownPid = String(process.pid)) => async (around, args) => {
   const { effects, mainRoot } = around;
   const folder = ledgerFolder(mainRoot);
-  const file2 = path39.join(folder, "running.pid");
+  const file2 = path40.join(folder, "running.pid");
   effects.mkdir(folder);
   effects.exclusively(`${file2}.lock`, () => {
     const pid = effects.readFile(file2) ?? "";
@@ -32303,7 +32349,7 @@ var report = (around, args) => {
   readFlags(args, {});
   const context = contextOf(around);
   const text = buildReport(context);
-  around.effects.writeFile(path40.join(context.runFolder, "report.md"), text);
+  around.effects.writeFile(path41.join(context.runFolder, "report.md"), text);
   say(text);
   return EXIT_CODES.OK;
 };
