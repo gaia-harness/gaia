@@ -31507,7 +31507,7 @@ var recordMarks = (context, answers) => {
     const mark = MARKS.find((name) => name === rest.join(" "));
     if (!known.has(id) || mark === void 0) {
       throw new Error(
-        `"${line}" is not an answer to a finding on the page; each line is an id and one of ${MARKS.join(", ")}`
+        `"${line}" is not an answer to a finding on the page; each line after the first is an id and one of ${MARKS.join(", ")}`
       );
     }
     return [id, mark];

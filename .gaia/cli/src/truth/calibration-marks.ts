@@ -133,7 +133,7 @@ export const explainFindings = async (
 
 /**
  * The answer lines the page copied, read before anything is paid for. They are
- * refused unless they answer the page of the check as it stands now.
+ * refused unless they come from a page of the current check of today's main.
  */
 export const readAnswers = (context: SweepContext, file: string): string[] => {
   const page = path.join(checksFolder(context.mainRoot), 'page.html');
@@ -164,7 +164,7 @@ export const readAnswers = (context: SweepContext, file: string): string[] => {
   return answers;
 };
 
-/** Takes the lines the page copied: an id, then the answer. */
+/** Keeps the answers `readAnswers` returned, each line an id, then the answer. */
 export const recordMarks = (
   context: SweepContext,
   answers: readonly string[]
@@ -176,7 +176,7 @@ export const recordMarks = (
 
     if (!known.has(id) || mark === undefined) {
       throw new Error(
-        `"${line}" is not an answer to a finding on the page; each line is an id and one of ${MARKS.join(', ')}`
+        `"${line}" is not an answer to a finding on the page; each line after the first is an id and one of ${MARKS.join(', ')}`
       );
     }
 
