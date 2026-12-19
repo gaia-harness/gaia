@@ -329,6 +329,14 @@ jobs:
               # read by the suites that name them.
               - '.github/**'
               - '.gaia/audit/path-classes.json'
+              # The residue dismissal store and the codify decline store. The
+              # whole-tree text searches read every tracked file, these two
+              # included. A dismissal record quotes source lines, so a
+              # store-only change can turn one of those searches red; a decline
+              # file quotes nothing and is listed because the same searches
+              # read it.
+              - '.gaia/audit-residual-dismissals.jsonl'
+              - '.gaia/codify-declines/**'
               # doc-threat-model-source.bats (.gaia/tests/lib/) reads the
               # commands these prompts tell the audit children to run.
               - '.gaia/audit/prompts/**'

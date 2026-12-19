@@ -38,6 +38,9 @@
 #   - `CHANGELOG.md`: a historical record, exempt
 #     from the present-tense prose rules generally, and a past ending recorded
 #     there is not a claim about current behaviour.
+#   - `.gaia/audit-residual-dismissals.jsonl`: the residue dismissal store. Each
+#     record quotes the source line its finding cited, so a rule line quoted
+#     there is data, not a surface anyone reads for instructions.
 #
 # Honest limit: this pins what the surfaces SAY, never what a caller does when
 # an agent no-ops twice. There is no oracle for the second thing.
@@ -88,7 +91,7 @@ derive_surfaces() {
   # gaia-lint-ignore whole-tree-mark-guard: every test that reaches this search carries the per-test mark
   raw="$(set -o pipefail; git -C "$ROOT" grep -lEI -z -- "$TERMINAL_REGEX" -- \
     ':!.gaia/tests/*' ':!.gaia/local/*' \
-    ':!CHANGELOG.md' | tr '\0' '\n')" || exit_status=$?
+    ':!CHANGELOG.md' ':!.gaia/audit-residual-dismissals.jsonl' | tr '\0' '\n')" || exit_status=$?
   if [ "$exit_status" -gt 1 ]; then
     return 2
   fi
