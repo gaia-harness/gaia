@@ -33,7 +33,7 @@ A run can cost about its cap, $1,000 unless `--cap` says otherwise. Before `star
    - `usage`: run the same command after the time it names, or once the limit resets when it names none.
    - `signal`: run the same command again.
    - `budget` or `projection`: a `projection` stop comes once the text is extracted, when finding (extraction, judging and the wording read) would pass its share of the cap, the limit the output names. Run `truth report`, show the maintainer what was judged, what was not and the cost to finish, and ask. Only they choose `--cap <usd>` or `--past-projection`.
-   - `failures`: find the cause in the run folder's `events.jsonl` before you run it again.
+   - `failures`: find the cause in the run folder's `events.jsonl` before you run it again. It may not ask again for ranges whose claims were all `outside the range`: the report names them as still not read, and the next `truth start` after `truth finish` takes them up.
    - `tree`: the output names the tree and the batch. Find what changed with `git -C <tree> status`, and put the tree back before you run it again: the next run takes the tree as it finds it.
 
 3. Write the report and give the maintainer its counts by area, the catch rate it states, the claims it left unsettled, and its behavior bugs:
