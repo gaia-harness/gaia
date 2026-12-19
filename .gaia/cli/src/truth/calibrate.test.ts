@@ -451,6 +451,24 @@ test('a batch that still owes a row is named too', async () => {
   expect(reportText()).toContain('old-e: judge-prose-001');
 });
 
+test('a batch closed with a row missing is named, apart from those that owe', async () => {
+  const answers = {
+    judge: (rows: readonly Claim[]) =>
+      rows.length === 1 ?
+        'nothing'
+      : judge(rows).map((row, index) =>
+          index === 0 ? {...row, citations: []} : row
+        ),
+  };
+
+  await calibrate(openWorld(answers));
+
+  const [owing, closed] = reportText().split('Batches closed with');
+
+  expect(owing).not.toContain('old-e: judge-prose-001');
+  expect(closed).toContain('old-e: judge-prose-001');
+});
+
 test('a sharding page that was fixed is out of the check', async () => {
   write(
     SHARDED,

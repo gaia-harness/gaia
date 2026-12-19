@@ -60,7 +60,11 @@ const projectionLines = (stages: readonly ProjectedStage[]): string[] => {
   ];
 };
 
-const owingBatches = ({effects, mainRoot}: SweepContext): string[] =>
+/** The batches that still owe rows (`left`), or were closed without some (`missing`). */
+const batchesWith = (
+  {effects, mainRoot}: SweepContext,
+  rowsOf: 'left' | 'missing'
+): string[] =>
   CASES.flatMap((name) => {
     const runFolder = caseFolder(mainRoot, name);
 
@@ -68,8 +72,8 @@ const owingBatches = ({effects, mainRoot}: SweepContext): string[] =>
       readPlan(effects, runFolder, stage)
         .filter(
           ({id, rows}) =>
-            answeredSoFar({effects, runFolder}, {id, input: rows}).left.length >
-            0
+            answeredSoFar({effects, runFolder}, {id, input: rows})[rowsOf]
+              .length > 0
         )
         .map(({id}) => `${name}: ${id}`)
     );
@@ -99,8 +103,12 @@ const buildCalibrationReport = (
       ),
     ],
     [
-      'Batches that still owe answers, graded as misses until a later call gives them',
-      list(owingBatches(context)),
+      'Batches that still owe answers, asked again by the next call',
+      list(batchesWith(context, 'left')),
+    ],
+    [
+      'Batches closed with rows missing, not asked again',
+      list(batchesWith(context, 'missing')),
     ],
     ['Spend', `${usd(calibrationSpend(context))} over every case.`],
     [

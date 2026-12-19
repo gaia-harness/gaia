@@ -220,30 +220,31 @@ const settleBatch = (
   {
     accepted,
     batch,
-    isLastCallAnswered,
+    isEveryCallAnswered,
     isProgress,
     left,
   }: {
     accepted: readonly unknown[];
     batch: Batch;
-    isLastCallAnswered: boolean;
+    /** No call of this run failed. */
+    isEveryCallAnswered: boolean;
     /** Some call of this run had a row accepted. */
     isProgress: boolean;
     left: readonly unknown[];
   }
 ): void => {
+  if (left.length === 0 || isProgress) progress.failedInARow = 0;
+  else countFailure(progress, batch);
+
   // The stored answer names the rows still owed; with none stored, all are.
-  if (left.length > 0 && (accepted.length === 0 || !isLastCallAnswered)) {
+  if (left.length > 0 && (accepted.length === 0 || !isEveryCallAnswered)) {
     progress.missing.push(batch.id);
-    if (isProgress) progress.failedInARow = 0;
-    else countFailure(progress, batch);
 
     return;
   }
 
-  // A row the last answer left rejected is reported, not asked for again.
-  keepAccepted(context, batch, {accepted, unanswered: []});
-  progress.failedInARow = 0;
+  // Rows two answers left rejected are reported, not asked for again.
+  keepAccepted(context, batch, {accepted, missing: left});
   progress.missing.push(
     ...left.map((row) => `${batch.id}:${String(idOf(row))}`)
   );
@@ -257,7 +258,7 @@ const runBatch = async (
   const {accepted, left} = answeredSoFar(context, batch);
   const keptBefore = accepted.length;
   let asked = left;
-  let isLastCallAnswered = false;
+  let isEveryCallAnswered = true;
 
   for (let number = 1; number <= MOST_ATTEMPTS; number += 1) {
     // eslint-disable-next-line no-await-in-loop -- the retry's reservation must count what the first attempt spent
@@ -286,7 +287,7 @@ const runBatch = async (
 
     const {isAnswered, result} = attempted;
 
-    isLastCallAnswered = isAnswered;
+    isEveryCallAnswered &&= isAnswered;
 
     if (result.isOk) {
       accepted.push(...result.rows);
@@ -301,7 +302,7 @@ const runBatch = async (
   settleBatch(context, progress, {
     accepted,
     batch,
-    isLastCallAnswered,
+    isEveryCallAnswered,
     isProgress: accepted.length > keptBefore,
     left: asked,
   });

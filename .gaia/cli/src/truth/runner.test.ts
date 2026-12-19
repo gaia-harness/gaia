@@ -1,113 +1,8 @@
 import {expect, test, vi} from 'vitest';
-import path from 'node:path';
-import {fakeEffects, ok} from '../audit/__tests__/fake-effects.js';
-import type {DetachedSpec} from '../audit/effects.js';
+import {ok} from '../audit/__tests__/fake-effects.js';
 import {readAnswer, readSpend} from './run-store.js';
+import {batch, ids, RUN, twoRows, world} from './runner-fixture.js';
 import {runBatches} from './runner.js';
-import type {Batch, RunContext} from './runner.js';
-
-const RUN = '/ledger/runs/r1';
-
-type Answer = {cost?: number; error?: string; hangs?: boolean; rows?: unknown};
-
-const batch = (id: string, over: Partial<Batch> = {}): Batch => ({
-  brief: 'judge',
-  gate: (_asked, answer) =>
-    Array.isArray(answer) ?
-      {isOk: true, rejected: [], rows: answer}
-    : {isOk: false, problem: 'not a list'},
-  id,
-  input: [{id}],
-  kind: 'judge',
-  model: 'sonnet',
-  root: '/tree',
-  stage: 'judge-prose',
-  units: 1,
-  ...over,
-});
-
-/** Two rows, of which an answer may leave some marked bad. */
-const twoRows = () =>
-  batch('j-0', {
-    gate: (_asked, answer) => {
-      const rows = answer as {id: string; isBad?: boolean}[];
-
-      return {
-        isOk: true,
-        rejected: rows
-          .filter(({isBad}) => isBad)
-          .map(({id}) => ({id, problem: 'bad'})),
-        rows: rows.filter(({isBad}) => !isBad),
-      };
-    },
-    input: [{id: 'a'}, {id: 'b'}],
-  });
-
-const ids = (count: number) =>
-  Array.from({length: count}, (_item, index) => `j-${index}`);
-
-/** A world where each call writes `answers(id, attempt)` and exits. */
-const world = (
-  answers: (id: string, attempt: number) => Answer,
-  {window = ''}: {window?: string} = {}
-) => {
-  const attempts = new Map<string, number>();
-  const live = {most: 0, now: 0};
-  const effects = fakeEffects({
-    onRun: ({args}) => (args.includes('windows') ? ok(window) : undefined),
-    onSpawn: (spec: DetachedSpec, fake) => {
-      const folder = path.dirname(spec.stdoutFile);
-      const id = path.basename(path.dirname(folder));
-      const attempt = (attempts.get(id) ?? 0) + 1;
-      const {cost = 0.1, error, hangs, rows = []} = answers(id, attempt);
-
-      attempts.set(id, attempt);
-      live.now += 1;
-      live.most = Math.max(live.most, live.now);
-
-      return {
-        exited: new Promise((resolve) => {
-          setTimeout(() => {
-            live.now -= 1;
-
-            if (hangs) {
-              fake.advance(3_600_000);
-              resolve({code: null, signal: 'SIGTERM'});
-
-              return;
-            }
-
-            fake.files.set(
-              spec.stdoutFile,
-              JSON.stringify({
-                is_error: error !== undefined,
-                result: error ?? 'done',
-                total_cost_usd: cost,
-              })
-            );
-            fake.files.set(path.join(folder, 'out.json'), JSON.stringify(rows));
-            resolve({code: error === undefined ? 0 : 1, signal: null});
-          }, 1);
-        }),
-        pid: 100,
-      };
-    },
-  });
-
-  effects.files.set('/repo/.gaia/cli/src/truth/briefs/judge.md', 'Judge.');
-
-  const context: RunContext = {
-    children: new Set(),
-    effects,
-    isPastProjection: false,
-    limitUsd: 100,
-    repoRoot: '/repo',
-    runFolder: RUN,
-    stages: [{id: 'judge-prose', priorRate: 0.1, totalUnits: 1000}],
-  };
-
-  return {attempts, context, effects, live};
-};
 
 test('three calls run at a time and each answer is kept', async () => {
   const {context, effects, live} = world(() => ({rows: [{id: 'a'}]}));
@@ -323,78 +218,27 @@ test('three batches in a row that fail twice stop the run', async () => {
   expect(attempts.size).toBeLessThan(7);
 });
 
-test('batches whose first call was accepted in part never stop the run', async () => {
-  const {context} = world((_id, attempt) =>
-    attempt === 1 ?
-      {rows: [{id: 'a'}, {id: 'b', isBad: true}]}
-    : {error: 'spending limit'}
-  );
-  const result = await runBatches(
-    context,
-    ids(6).map((id) => ({...twoRows(), id}))
-  );
+test('a resume stopped by batches it closed goes past them the next time', async () => {
+  const {context, effects} = world((_id, attempt) => {
+    if (attempt === 1) return {rows: [{id: 'a'}, {id: 'b', isBad: true}]};
 
-  expect(result.stop).toBeUndefined();
-  expect(result.missing).toHaveLength(6);
-});
-
-test('rows whose last answer was refused whole are reported, not asked for again', async () => {
-  const {context, effects} = world((_id, attempt) => ({
-    rows: attempt === 1 ? [{id: 'a'}, {id: 'b', isBad: true}] : 'nothing',
-  }));
-  const batches = ids(6).map((id) => ({
-    ...twoRows(),
-    gate: (asked: readonly unknown[], answer: unknown) =>
-      Array.isArray(answer) ?
-        twoRows().gate(asked, answer)
-      : {isOk: false as const, problem: 'not a list'},
-    id,
-  }));
-  const result = await runBatches(context, batches);
-
-  expect(result.stop).toBeUndefined();
-  expect(new Set(result.missing)).toStrictEqual(
-    new Set(ids(6).map((id) => `${id}:b`))
-  );
-
-  expect(await runBatches(context, batches)).toStrictEqual({
-    missing: [],
-    stop: undefined,
+    return attempt === 2 ? {error: 'signed out'} : {rows: 'nothing'};
   });
-  expect(effects.spawned).toHaveLength(12);
-});
-
-test('resumed batches that get nothing more stop the run', async () => {
-  const {context} = world((_id, attempt) =>
-    attempt === 1 ?
-      {rows: [{id: 'a'}, {id: 'b', isBad: true}]}
-    : {error: 'signed out'}
-  );
-  const batches = ids(6).map((id) => ({...twoRows(), id}));
+  const batches = ids(3).map((id) => ({...twoRows(), id}));
 
   await runBatches(context, batches);
 
   const resumed = await runBatches(context, batches);
 
   expect(resumed.stop?.reason).toBe('failures');
-});
 
-test('resumed batches whose last row stays rejected never stop the run', async () => {
-  const {context} = world((_id, attempt) => {
-    if (attempt === 1) return {rows: [{id: 'a'}, {id: 'b', isBad: true}]};
+  const calls = effects.spawned.length;
 
-    return attempt === 2 ?
-        {error: 'spending limit'}
-      : {rows: [{id: 'b', isBad: true}]};
+  expect(await runBatches(context, batches)).toStrictEqual({
+    missing: [],
+    stop: undefined,
   });
-  const batches = ids(6).map((id) => ({...twoRows(), id}));
-
-  await runBatches(context, batches);
-
-  const resumed = await runBatches(context, batches);
-
-  expect(resumed.stop).toBeUndefined();
-  expect(resumed.missing).toContain('j-0:b');
+  expect(effects.spawned).toHaveLength(calls);
 });
 
 test('a signal stops the calls that run and starts no more', async () => {

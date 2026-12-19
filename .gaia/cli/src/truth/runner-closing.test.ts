@@ -1,0 +1,122 @@
+/** When a batch closes, over every pair of call outcomes that leaves it rows short. */
+import {expect, test} from 'vitest';
+import {answeredSoFar} from './batch-answers.js';
+import {markedRows, world} from './runner-fixture.js';
+import type {Answer} from './runner-fixture.js';
+import {runBatches} from './runner.js';
+
+type Asked = readonly {id: string}[];
+
+const OUTCOMES = {
+  failed: () => ({error: 'timed out'}),
+  partial: (asked: Asked) => ({
+    rows: asked.map(({id}, index) => ({id, isBad: index > 0})),
+  }),
+  refused: () => ({rows: 'nothing'}),
+  rejected: (asked: Asked) => ({
+    rows: asked.map(({id}) => ({id, isBad: true})),
+  }),
+  unwritten: () => ({isUnwritten: true}),
+} satisfies Record<string, (asked: Asked) => Answer>;
+
+// Whether the batch closes, and what it does to the count of failures in a row.
+type Ending =
+  'closed, counted' | 'closed, reset' | 'owed, counted' | 'owed, reset';
+
+type Outcome = keyof typeof OUTCOMES;
+
+type Start = 'fresh' | 'resumed';
+
+// Each row is a first call; its endings are by second call, in this order.
+const SECOND = [
+  'failed',
+  'unwritten',
+  'refused',
+  'rejected',
+  'partial',
+] as const;
+
+const OWED = 'owed, counted';
+const SHUT = 'closed, counted';
+const OWED_RESET = 'owed, reset';
+const SHUT_RESET = 'closed, reset';
+
+const ENDINGS: readonly [Start, Outcome, readonly Ending[]][] = [
+  ['fresh', 'failed', [OWED, OWED, OWED, OWED, OWED_RESET]],
+  ['fresh', 'unwritten', [OWED, OWED, OWED, OWED, OWED_RESET]],
+  ['fresh', 'refused', [OWED, OWED, OWED, OWED, SHUT_RESET]],
+  ['fresh', 'rejected', [OWED, OWED, OWED, OWED, SHUT_RESET]],
+  [
+    'fresh',
+    'partial',
+    [OWED_RESET, OWED_RESET, SHUT_RESET, SHUT_RESET, SHUT_RESET],
+  ],
+  ['resumed', 'failed', [OWED, OWED, OWED, OWED, OWED_RESET]],
+  ['resumed', 'unwritten', [OWED, OWED, OWED, OWED, OWED_RESET]],
+  ['resumed', 'refused', [OWED, OWED, SHUT, SHUT, SHUT_RESET]],
+  ['resumed', 'rejected', [OWED, OWED, SHUT, SHUT, SHUT_RESET]],
+  [
+    'resumed',
+    'partial',
+    [OWED_RESET, OWED_RESET, SHUT_RESET, SHUT_RESET, SHUT_RESET],
+  ],
+];
+
+const NAMES = ['a', 'b', 'c', 'd'];
+
+const CASES = ENDINGS.flatMap(([start, first, endings]) =>
+  SECOND.map((second, index) => {
+    const ending = endings[index] ?? OWED;
+    const before: Outcome[] = start === 'resumed' ? ['partial', 'failed'] : [];
+    const outcomes = [...before, first, second];
+    const rest = NAMES.slice(
+      outcomes.filter((outcome) => outcome === 'partial').length
+    );
+    const isClosed = ending.startsWith('closed');
+
+    return {
+      before,
+      ending,
+      first,
+      left: isClosed ? [] : rest.map((id) => ({id})),
+      missing: isClosed ? rest : [],
+      outcomes,
+      second,
+      start,
+      stoppedBy: ending.endsWith('counted') ? 'subject' : undefined,
+    };
+  })
+);
+
+test.each(CASES)(
+  '$start, $first then $second: $ending',
+  async ({before, left, missing, outcomes, stoppedBy}) => {
+    const {context, effects} = world((id, attempt, asked) =>
+      id === 'subject' ?
+        OUTCOMES[outcomes[attempt - 1] ?? 'failed'](asked)
+      : {error: 'timed out'}
+    );
+    const subject = markedRows('subject', NAMES);
+
+    await runBatches(context, before.length > 0 ? [subject] : []);
+
+    // Two failures, the subject, one more: a subject that counts stops the run
+    // as the third in a row, and one that resets the count lets it finish.
+    const {stop} = await runBatches(context, [
+      markedRows('before-1', NAMES),
+      markedRows('before-2', NAMES),
+      subject,
+      markedRows('after', NAMES),
+    ]);
+
+    expect(stop?.detail.split('last ', 2)[1]).toBe(stoppedBy);
+    expect(answeredSoFar(context, subject)).toMatchObject({left, missing});
+
+    const calls = effects.spawned.length;
+
+    await runBatches(context, [subject]);
+
+    // Two calls for a batch that is still owed, none for a closed one.
+    expect(effects.spawned).toHaveLength(calls + (left.length > 0 ? 2 : 0));
+  }
+);

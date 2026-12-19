@@ -1,6 +1,6 @@
 /** What a batch has kept of its answers, and which rows it still owes. */
 import type {Effects} from '../audit/effects.js';
-import {readAnswer, readUnanswered, writeAnswer} from './run-store.js';
+import {readStored, writeAnswer} from './run-store.js';
 import type {GateResult} from './types.js';
 
 type AskedBatch = {id: string; input: readonly unknown[]};
@@ -21,14 +21,19 @@ export const rowsToAskAgain = (
   return asked.filter((row) => rejected.has(idOf(row)));
 };
 
-/** Keeps the accepted rows in input order, and which rows are still to be asked again. */
+/** Keeps the accepted rows in input order, and which others are still to be asked again or given up on. */
 export const keepAccepted = (
   {effects, runFolder}: Store,
   batch: AskedBatch,
   {
     accepted,
-    unanswered,
-  }: {accepted: readonly unknown[]; unanswered: readonly unknown[]}
+    missing = [],
+    unanswered = [],
+  }: {
+    accepted: readonly unknown[];
+    missing?: readonly unknown[];
+    unanswered?: readonly unknown[];
+  }
 ): void => {
   // With nothing accepted, the batch has no answer to keep.
   if (accepted.length === 0 && unanswered.length > 0) return;
@@ -40,24 +45,30 @@ export const keepAccepted = (
 
   writeAnswer(effects, runFolder, {
     batch: batch.id,
+    missing: missing.map((row) => idOf(row)),
     rows,
     unanswered: unanswered.map((row) => idOf(row)),
   });
 };
 
-/** A batch whose last call was cut off, failed or never started keeps part of its answer. */
+/** What a batch has accepted, what it still owes, and the ids of the rows it was closed without. */
 export const answeredSoFar = (
   {effects, runFolder}: Store,
   {id, input}: AskedBatch
-): {accepted: unknown[]; left: readonly unknown[]} => {
-  const stored = readAnswer(effects, runFolder, id);
-  const unanswered = new Set(readUnanswered(effects, runFolder, id));
+): {
+  accepted: unknown[];
+  left: readonly unknown[];
+  missing: readonly unknown[];
+} => {
+  const stored = readStored(effects, runFolder, id);
+  const unanswered = new Set(stored?.unanswered);
 
   return {
-    accepted: [...(stored ?? [])],
+    accepted: [...(stored?.rows ?? [])],
     left:
       stored === undefined ? input : (
         input.filter((row) => unanswered.has(idOf(row)))
       ),
+    missing: stored?.missing ?? [],
   };
 };

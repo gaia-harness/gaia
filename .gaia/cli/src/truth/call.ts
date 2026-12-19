@@ -143,9 +143,10 @@ export const callModel = async (
   const output = parseChildOutput(effects.readFile(stdoutFile));
   const result = typeof output.result === 'string' ? output.result : '';
   const isError = exitCode !== 0 || output.is_error === true;
+  const answer = readJson(effects, path.join(folder, 'out.json'));
 
   return {
-    answer: readJson(effects, path.join(folder, 'out.json')),
+    answer,
     // A killed call reports no cost, so it counts as all it had reserved.
     costUsd: output.total_cost_usd ?? mostUsd,
     isCostAssumed: output.total_cost_usd === undefined,
@@ -156,5 +157,7 @@ export const callModel = async (
           `stopped after ${DEADLINE_SECONDS / 60} minutes`
         : result || `claude exited ${exitCode}`,
     }),
+    ...(!isError &&
+      answer === undefined && {problem: 'left no readable out.json'}),
   };
 };

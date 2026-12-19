@@ -49,13 +49,20 @@ export const writeJson = (
   effects.writeFile(file, JSON.stringify(value));
 };
 
-/** A batch's accepted rows, and the ids of those still to be asked again. */
-type Answer = {rows: readonly unknown[]; unanswered: readonly unknown[]};
+type Answer = {
+  /** The ids of rows given up on when the batch closed. */
+  missing?: readonly unknown[];
+  /** The accepted rows. */
+  rows: readonly unknown[];
+  /** The ids of rows still to be asked again. */
+  unanswered: readonly unknown[];
+};
 
 const answerFile = (runFolder: string, batch: string): string =>
   path.join(runFolder, 'out', `${batch}.json`);
 
-const readStored = (
+/** All a batch has stored, or nothing while it has no answer. */
+export const readStored = (
   effects: Effects,
   runFolder: string,
   batch: string
@@ -70,21 +77,13 @@ export const readAnswer = <Row>(
 ): Row[] | undefined =>
   readStored(effects, runFolder, batch)?.rows as Row[] | undefined;
 
-/** The ids of an accepted batch's rows that are still to be asked again. */
-export const readUnanswered = (
-  effects: Effects,
-  runFolder: string,
-  batch: string
-): readonly unknown[] =>
-  readStored(effects, runFolder, batch)?.unanswered ?? [];
-
-/** Keeps a batch's accepted rows, and which rows it still owes. */
+/** Keeps a batch's accepted rows, which it still owes, and which it closed without. */
 export const writeAnswer = (
   effects: Effects,
   runFolder: string,
-  {batch, rows, unanswered}: Answer & {batch: string}
+  {batch, missing = [], rows, unanswered}: Answer & {batch: string}
 ): void => {
-  const answer: Answer = {rows, unanswered};
+  const answer: Answer = {missing, rows, unanswered};
 
   writeJson(effects, answerFile(runFolder, batch), answer);
 };

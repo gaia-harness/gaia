@@ -27869,9 +27869,8 @@ var writeJson = (effects, file2, value) => {
 var answerFile = (runFolder, batch) => path23.join(runFolder, "out", `${batch}.json`);
 var readStored = (effects, runFolder, batch) => readJson(effects, answerFile(runFolder, batch));
 var readAnswer = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.rows;
-var readUnanswered = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.unanswered ?? [];
-var writeAnswer = (effects, runFolder, { batch, rows, unanswered }) => {
-  const answer = { rows, unanswered };
+var writeAnswer = (effects, runFolder, { batch, missing = [], rows, unanswered }) => {
+  const answer = { missing, rows, unanswered };
   writeJson(effects, answerFile(runFolder, batch), answer);
 };
 var recordEvent = (effects, runFolder, event) => {
@@ -27935,7 +27934,8 @@ var rowsToAskAgain = (asked, result) => {
 };
 var keepAccepted = ({ effects, runFolder }, batch, {
   accepted,
-  unanswered
+  missing = [],
+  unanswered = []
 }) => {
   if (accepted.length === 0 && unanswered.length > 0) return;
   const order = new Map(batch.input.map((row, index) => [idOf(row), index]));
@@ -27944,16 +27944,18 @@ var keepAccepted = ({ effects, runFolder }, batch, {
   );
   writeAnswer(effects, runFolder, {
     batch: batch.id,
+    missing: missing.map((row) => idOf(row)),
     rows,
     unanswered: unanswered.map((row) => idOf(row))
   });
 };
 var answeredSoFar = ({ effects, runFolder }, { id, input: input2 }) => {
-  const stored = readAnswer(effects, runFolder, id);
-  const unanswered = new Set(readUnanswered(effects, runFolder, id));
+  const stored = readStored(effects, runFolder, id);
+  const unanswered = new Set(stored?.unanswered);
   return {
-    accepted: [...stored ?? []],
-    left: stored === void 0 ? input2 : input2.filter((row) => unanswered.has(idOf(row)))
+    accepted: [...stored?.rows ?? []],
+    left: stored === void 0 ? input2 : input2.filter((row) => unanswered.has(idOf(row))),
+    missing: stored?.missing ?? []
   };
 };
 
@@ -30259,15 +30261,17 @@ var callModel = async ({
   const output2 = parseChildOutput(effects.readFile(stdoutFile));
   const result = typeof output2.result === "string" ? output2.result : "";
   const isError = exitCode !== 0 || output2.is_error === true;
+  const answer = readJson(effects, path32.join(folder, "out.json"));
   return {
-    answer: readJson(effects, path32.join(folder, "out.json")),
+    answer,
     // A killed call reports no cost, so it counts as all it had reserved.
     costUsd: output2.total_cost_usd ?? mostUsd,
     isCostAssumed: output2.total_cost_usd === void 0,
     isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),
     ...isError && {
       problem: exitCode === DEADLINE_EXIT_CODE ? `stopped after ${DEADLINE_SECONDS / 60} minutes` : result || `claude exited ${exitCode}`
-    }
+    },
+    ...!isError && answer === void 0 && { problem: "left no readable out.json" }
   };
 };
 
@@ -30506,18 +30510,17 @@ var countFailure = (progress, batch) => {
 var settleBatch = (context, progress, {
   accepted,
   batch,
-  isLastCallAnswered,
+  isEveryCallAnswered,
   isProgress,
   left
 }) => {
-  if (left.length > 0 && (accepted.length === 0 || !isLastCallAnswered)) {
+  if (left.length === 0 || isProgress) progress.failedInARow = 0;
+  else countFailure(progress, batch);
+  if (left.length > 0 && (accepted.length === 0 || !isEveryCallAnswered)) {
     progress.missing.push(batch.id);
-    if (isProgress) progress.failedInARow = 0;
-    else countFailure(progress, batch);
     return;
   }
-  keepAccepted(context, batch, { accepted, unanswered: [] });
-  progress.failedInARow = 0;
+  keepAccepted(context, batch, { accepted, missing: left });
   progress.missing.push(
     ...left.map((row) => `${batch.id}:${String(idOf(row))}`)
   );
@@ -30526,7 +30529,7 @@ var runBatch = async (context, progress, batch) => {
   const { accepted, left } = answeredSoFar(context, batch);
   const keptBefore = accepted.length;
   let asked = left;
-  let isLastCallAnswered = false;
+  let isEveryCallAnswered = true;
   for (let number4 = 1; number4 <= MOST_ATTEMPTS; number4 += 1) {
     const admitted = await admit(context, progress, batch);
     if (typeof admitted !== "number") stopRun(progress, admitted);
@@ -30542,7 +30545,7 @@ var runBatch = async (context, progress, batch) => {
       return;
     }
     const { isAnswered, result } = attempted;
-    isLastCallAnswered = isAnswered;
+    isEveryCallAnswered &&= isAnswered;
     if (result.isOk) {
       accepted.push(...result.rows);
       asked = rowsToAskAgain(asked, result);
@@ -30553,7 +30556,7 @@ var runBatch = async (context, progress, batch) => {
   settleBatch(context, progress, {
     accepted,
     batch,
-    isLastCallAnswered,
+    isEveryCallAnswered,
     isProgress: accepted.length > keptBefore,
     left: asked
   });
@@ -31217,11 +31220,11 @@ var projectionLines = (stages) => {
     "the doubtful share comes from claims known to be true, so claims that are false today come on top too"
   ];
 };
-var owingBatches = ({ effects, mainRoot }) => CASES.flatMap((name) => {
+var batchesWith = ({ effects, mainRoot }, rowsOf) => CASES.flatMap((name) => {
   const runFolder = caseFolder(mainRoot, name);
   return STAGES.flatMap(
     (stage) => readPlan(effects, runFolder, stage).filter(
-      ({ id, rows }) => answeredSoFar({ effects, runFolder }, { id, input: rows }).left.length > 0
+      ({ id, rows }) => answeredSoFar({ effects, runFolder }, { id, input: rows })[rowsOf].length > 0
     ).map(({ id }) => `${name}: ${id}`)
   );
 });
@@ -31244,8 +31247,12 @@ var buildCalibrationReport = (context, checks, known) => {
       )
     ],
     [
-      "Batches that still owe answers, graded as misses until a later call gives them",
-      list(owingBatches(context))
+      "Batches that still owe answers, asked again by the next call",
+      list(batchesWith(context, "left"))
+    ],
+    [
+      "Batches closed with rows missing, not asked again",
+      list(batchesWith(context, "missing"))
     ],
     ["Spend", `${usd(calibrationSpend(context))} over every case.`],
     [
