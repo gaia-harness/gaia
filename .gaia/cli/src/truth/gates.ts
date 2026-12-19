@@ -49,6 +49,23 @@ const SHORTEST_QUOTE = 8;
 
 const squeeze = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
 
+const isQuoteIn = (lines: readonly string[], quote: string): boolean => {
+  const text = squeeze(quote);
+
+  return (
+    text.length >= SHORTEST_QUOTE && squeeze(lines.join(' ')).includes(text)
+  );
+};
+
+// A claim called gone leaves the ledger, so a misread must not pass.
+const goneProblem = (
+  tree: Tree,
+  {path, quote = ''}: Claim
+): string | undefined =>
+  isQuoteIn(tree.lines(path) ?? [], quote) ?
+    'calls a statement gone whose quote is still in the file'
+  : undefined;
+
 /** The first fault in a batch's evidence, or nothing. */
 const evidenceProblem = (
   asked: readonly Claim[],
@@ -111,12 +128,17 @@ export const gateVerdicts = (
 
   if (problem !== undefined) return failure(problem);
 
-  return rejectRows(result, (row) => {
+  return rejectRows(result, (row, index) => {
     if (row.verdict === 'false' && !row.truth)
       return 'is false without the truth';
 
     // Undecided is an answer: the second look takes it up.
-    return row.verdict === 'unsure' ? undefined : citedProblem(tree, row);
+    if (row.verdict === 'unsure') return undefined;
+
+    return (
+      (row.verdict === 'gone' ? goneProblem(tree, asked[index]!) : undefined) ??
+      citedProblem(tree, row)
+    );
   });
 };
 
@@ -155,8 +177,11 @@ export const gateRejudgements = (
   answer: unknown,
   tree: Tree
 ): GateResult<Rejudgement> =>
-  rejectRows(parseReasons(rejudgementSchema, asked, answer), (row) =>
-    reasonProblem(row, tree)
+  rejectRows(
+    parseReasons(rejudgementSchema, asked, answer),
+    (row, index) =>
+      (row.gone ? goneProblem(tree, asked[index]!) : undefined) ??
+      reasonProblem(row, tree)
   );
 
 /** Whether the line is a comment in a code file, whatever the extraction said. */
@@ -253,15 +278,14 @@ export const gateExtraction = (
         return failure(`${chunk.path}:${line} is outside its range`);
       }
 
-      const near = squeeze(
-        lines
-          .slice(Math.max(0, line - 1 - QUOTE_REACH), line + QUOTE_REACH)
-          .join(' ')
-      );
-      const text = squeeze(quote);
-
       claims += 1;
-      if (text.length >= SHORTEST_QUOTE && near.includes(text)) quoted += 1;
+      if (
+        isQuoteIn(
+          lines.slice(Math.max(0, line - 1 - QUOTE_REACH), line + QUOTE_REACH),
+          quote
+        )
+      )
+        quoted += 1;
     }
   }
 

@@ -27761,6 +27761,202 @@ var projectFinding = ({
 // src/truth/calibrate.ts
 import path37 from "node:path";
 
+// src/truth/run-store.ts
+import path23 from "node:path";
+
+// src/audit/state.ts
+var auditRoutes = ["default", "light", "loop", "specialist"];
+var recordRoutes = [...auditRoutes, "none"];
+var requirementSchema = external_exports.object({
+  id: external_exports.string(),
+  source: external_exports.string(),
+  text: external_exports.string()
+});
+
+// src/audit/supervise.ts
+var DEADLINE_EXIT_CODE = 124;
+var KILL_GRACE_MILLISECONDS = 5e3;
+var superviseChild = async (context, spawn3, deadlineSeconds) => {
+  const { children, effects } = context;
+  const child = spawn3();
+  const deadline = {
+    hasPassed: false
+  };
+  children.add(child.pid);
+  const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, () => {
+    deadline.hasPassed = true;
+    effects.killGroup(child.pid, "SIGTERM");
+    deadline.cancelKill = effects.setTimer(KILL_GRACE_MILLISECONDS, () => {
+      effects.killGroup(child.pid, "SIGKILL");
+    });
+  });
+  const exit = await child.exited;
+  cancelDeadline();
+  deadline.cancelKill?.();
+  children.delete(child.pid);
+  if (deadline.hasPassed) return DEADLINE_EXIT_CODE;
+  return exit.code ?? 1;
+};
+var killLiveChildren = (context, signal) => {
+  for (const pid of context.children) context.effects.killGroup(pid, signal);
+};
+
+// src/audit/model.ts
+var RATE_LIMIT_PATTERN = /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
+var parseChildOutput = (text) => {
+  try {
+    const parsed = JSON.parse(text ?? "");
+    return parsed !== null && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+var snapshotTree = (effects, root, untracked = "all") => [
+  ["branch", "--show-current"],
+  ["rev-parse", "HEAD"],
+  ["rev-parse", "HEAD^{tree}"],
+  ["status", "--porcelain", `--untracked-files=${untracked}`]
+].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
+
+// src/audit/repo-relative.ts
+var nameRestPattern = (extension) => new RegExp(
+  String.raw`^(?:\s+(?!(?:(?:and|also|are|as|at|but|by|for|from|has|in|is|lines?|near|nor|of|on|or|per|see|than|then|to|versus|via|vs|with)(?![\p{L}\p{N}])|[&+|=<>]|->))[^\s./:;,()[\]@#]+)+\.${extension}(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))`,
+  "u"
+);
+var QUOTED_NAME_REST = nameRestPattern(String.raw`\p{L}[\p{L}\p{N}]*`);
+var BARE_NAME_REST = nameRestPattern("mdx?");
+var PLAIN_NAME = String.raw`[\p{L}\p{M}\p{N}_~$+-]`;
+var NAME = String.raw`(?:${PLAIN_NAME}|@(?!L?\d))`;
+var FOLDER_PATH = String.raw`(?:\.?${NAME}*\/)+${NAME}+`;
+var FILE_SHAPED = String.raw`(?:${FOLDER_PATH}|\p{Lu}[\p{L}\p{N}_-]*file|LICENSE|CODEOWNERS|VERSION)`;
+var NOTE = String.raw`$|[:#@]L?\d|\s+L\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
+var FILE_NOTE = String.raw`(?::|\s+-)\s|\s+\p{Ll}+(?![\p{L}\p{M}\p{N}._/$~+-])`;
+var WORD_NOTE = String.raw`(?::|\s+-)\s+(?!${NAME}*[./])`;
+var BARE_FIRST_NAME = new RegExp(
+  `^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|${PLAIN_NAME}+(?=${NOTE}|${WORD_NOTE}))`,
+  "u"
+);
+
+// src/audit/step-helpers.ts
+var parseJson = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return void 0;
+  }
+};
+var git = (context, ...args) => context.effects.run("git", ["-C", context.root, ...args]);
+var succeeded = (label, result, cause) => {
+  if (result.exitCode !== 0) {
+    const stderr = result.stderr.trim();
+    const reason = stderr === "" ? `exit ${result.exitCode}` : stderr;
+    throw new Error(`${label} failed: ${reason}`, { cause });
+  }
+  return result;
+};
+var lines = (text) => text.split("\n").filter((line) => line !== "");
+
+// src/truth/run-store.ts
+var eventsFile = (runFolder) => path23.join(runFolder, "events.jsonl");
+var readJson = (effects, file2) => {
+  const text = effects.readFile(file2);
+  return text === void 0 ? void 0 : parseJson(text);
+};
+var writeJson = (effects, file2, value) => {
+  effects.mkdir(path23.dirname(file2));
+  effects.writeFile(file2, JSON.stringify(value));
+};
+var answerFile = (runFolder, batch) => path23.join(runFolder, "out", `${batch}.json`);
+var readStored = (effects, runFolder, batch) => readJson(effects, answerFile(runFolder, batch));
+var readAnswer = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.rows;
+var readUnanswered = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.unanswered ?? [];
+var writeAnswer = (effects, runFolder, { batch, rows, unanswered }) => {
+  const answer = { rows, unanswered };
+  writeJson(effects, answerFile(runFolder, batch), answer);
+};
+var recordEvent = (effects, runFolder, event) => {
+  effects.mkdir(runFolder);
+  effects.appendFile(
+    eventsFile(runFolder),
+    `${JSON.stringify({ at: effects.now().toISOString(), ...event })}
+`
+  );
+};
+var addTo = (sums, key, value) => {
+  sums[key] = (sums[key] ?? 0) + value;
+};
+var addCall = (spend, counted, { batch, costUsd, isCostAssumed, isOk, kind, stage, units }) => {
+  addTo(spend.usdByBatch, batch, costUsd);
+  addTo(spend.usdByStage, stage, costUsd);
+  if (isCostAssumed !== true) {
+    spend.highestByKind[kind] = Math.max(
+      spend.highestByKind[kind] ?? 0,
+      costUsd
+    );
+  }
+  if (!isOk) return;
+  spend.answeredKinds.add(kind);
+  addTo(spend.unitsByStage, stage, units);
+  if (!counted.has(batch)) {
+    counted.add(batch);
+    addTo(spend.batchesByStage, stage, 1);
+  }
+};
+var readSpend = (effects, runFolder) => {
+  const spend = {
+    answeredKinds: /* @__PURE__ */ new Set(),
+    batchesByStage: {},
+    highestByKind: {},
+    totalUsd: 0,
+    unitsByStage: {},
+    usdByBatch: {},
+    usdByStage: {}
+  };
+  const counted = /* @__PURE__ */ new Set();
+  for (const line of (effects.readFile(eventsFile(runFolder)) ?? "").split(
+    "\n"
+  )) {
+    if (line !== "") {
+      const event = JSON.parse(line);
+      spend.totalUsd += event.costUsd;
+      if ("batch" in event) addCall(spend, counted, event);
+    }
+  }
+  return spend;
+};
+
+// src/truth/batch-answers.ts
+var idOf = (row) => row.id;
+var rowsToAskAgain = (asked, result) => {
+  const rejected = new Set(
+    result.isOk ? result.rejected.map(({ id }) => id) : []
+  );
+  return asked.filter((row) => rejected.has(idOf(row)));
+};
+var keepAccepted = ({ effects, runFolder }, batch, {
+  accepted,
+  unanswered
+}) => {
+  if (accepted.length === 0 && unanswered.length > 0) return;
+  const order = new Map(batch.input.map((row, index) => [idOf(row), index]));
+  const rows = accepted.toSorted(
+    (a, b) => (order.get(idOf(a)) ?? 0) - (order.get(idOf(b)) ?? 0)
+  );
+  writeAnswer(effects, runFolder, {
+    batch: batch.id,
+    rows,
+    unanswered: unanswered.map((row) => idOf(row))
+  });
+};
+var answeredSoFar = ({ effects, runFolder }, { id, input: input2 }) => {
+  const stored = readAnswer(effects, runFolder, id);
+  const unanswered = new Set(readUnanswered(effects, runFolder, id));
+  return {
+    accepted: [...stored ?? []],
+    left: stored === void 0 ? input2 : input2.filter((row) => unanswered.has(idOf(row)))
+  };
+};
+
 // src/truth/calibration-cases.ts
 import path31 from "node:path";
 
@@ -28239,107 +28435,17 @@ var groupBy = (rows, keyOf3) => {
 // src/truth/ledger-store.ts
 import path28 from "node:path";
 
-// src/audit/state.ts
-var auditRoutes = ["default", "light", "loop", "specialist"];
-var recordRoutes = [...auditRoutes, "none"];
-var requirementSchema = external_exports.object({
-  id: external_exports.string(),
-  source: external_exports.string(),
-  text: external_exports.string()
-});
-
-// src/audit/supervise.ts
-var DEADLINE_EXIT_CODE = 124;
-var KILL_GRACE_MILLISECONDS = 5e3;
-var superviseChild = async (context, spawn3, deadlineSeconds) => {
-  const { children, effects } = context;
-  const child = spawn3();
-  const deadline = {
-    hasPassed: false
-  };
-  children.add(child.pid);
-  const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, () => {
-    deadline.hasPassed = true;
-    effects.killGroup(child.pid, "SIGTERM");
-    deadline.cancelKill = effects.setTimer(KILL_GRACE_MILLISECONDS, () => {
-      effects.killGroup(child.pid, "SIGKILL");
-    });
-  });
-  const exit = await child.exited;
-  cancelDeadline();
-  deadline.cancelKill?.();
-  children.delete(child.pid);
-  if (deadline.hasPassed) return DEADLINE_EXIT_CODE;
-  return exit.code ?? 1;
-};
-var killLiveChildren = (context, signal) => {
-  for (const pid of context.children) context.effects.killGroup(pid, signal);
-};
-
-// src/audit/model.ts
-var RATE_LIMIT_PATTERN = /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
-var parseChildOutput = (text) => {
-  try {
-    const parsed = JSON.parse(text ?? "");
-    return parsed !== null && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-};
-var snapshotTree = (effects, root, untracked = "all") => [
-  ["branch", "--show-current"],
-  ["rev-parse", "HEAD"],
-  ["rev-parse", "HEAD^{tree}"],
-  ["status", "--porcelain", `--untracked-files=${untracked}`]
-].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
-
-// src/audit/repo-relative.ts
-var nameRestPattern = (extension) => new RegExp(
-  String.raw`^(?:\s+(?!(?:(?:and|also|are|as|at|but|by|for|from|has|in|is|lines?|near|nor|of|on|or|per|see|than|then|to|versus|via|vs|with)(?![\p{L}\p{N}])|[&+|=<>]|->))[^\s./:;,()[\]@#]+)+\.${extension}(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))`,
-  "u"
-);
-var QUOTED_NAME_REST = nameRestPattern(String.raw`\p{L}[\p{L}\p{N}]*`);
-var BARE_NAME_REST = nameRestPattern("mdx?");
-var PLAIN_NAME = String.raw`[\p{L}\p{M}\p{N}_~$+-]`;
-var NAME = String.raw`(?:${PLAIN_NAME}|@(?!L?\d))`;
-var FOLDER_PATH = String.raw`(?:\.?${NAME}*\/)+${NAME}+`;
-var FILE_SHAPED = String.raw`(?:${FOLDER_PATH}|\p{Lu}[\p{L}\p{N}_-]*file|LICENSE|CODEOWNERS|VERSION)`;
-var NOTE = String.raw`$|[:#@]L?\d|\s+L\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
-var FILE_NOTE = String.raw`(?::|\s+-)\s|\s+\p{Ll}+(?![\p{L}\p{M}\p{N}._/$~+-])`;
-var WORD_NOTE = String.raw`(?::|\s+-)\s+(?!${NAME}*[./])`;
-var BARE_FIRST_NAME = new RegExp(
-  `^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|${PLAIN_NAME}+(?=${NOTE}|${WORD_NOTE}))`,
-  "u"
-);
-
-// src/audit/step-helpers.ts
-var parseJson = (text) => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return void 0;
-  }
-};
-var git = (context, ...args) => context.effects.run("git", ["-C", context.root, ...args]);
-var succeeded = (label, result, cause) => {
-  if (result.exitCode !== 0) {
-    const stderr = result.stderr.trim();
-    const reason = stderr === "" ? `exit ${result.exitCode}` : stderr;
-    throw new Error(`${label} failed: ${reason}`, { cause });
-  }
-  return result;
-};
-var lines = (text) => text.split("\n").filter((line) => line !== "");
-
 // src/truth/evidence.ts
 import { createHash as createHash2 } from "node:crypto";
 
 // src/truth/gate-rows.ts
 var TOOL_COMMENT = /shellcheck |eslint-|@ts-|prettier-ignore|bats test_tags|@vitest-|gaia:[\w-]+:(?:end|start)|sanctioned copy of|subset of \S+#|#!|yaml-language-server|istanbul|v8 ignore/;
 var DOC_MARKER = /<!--\s*(?:gaia:|prettier-ignore)/;
+var COMMENT_PART = /(?:^|\s)(?:#|\/\/|\/\*).*/gm;
 var holdsToolText = (surface, text) => {
-  if (surface === "message") return false;
-  return (surface === "comment" ? TOOL_COMMENT : DOC_MARKER).test(text);
+  if (surface === "doc") return DOC_MARKER.test(text);
+  const parsed = surface === "comment" ? text : (text.match(COMMENT_PART) ?? []).join("\n");
+  return TOOL_COMMENT.test(parsed);
 };
 var EM_DASH = "\u2014";
 var failure2 = (problem) => ({
@@ -28457,78 +28563,6 @@ var isSearchUnchanged = (tree, search) => {
 
 // src/truth/fix-store.ts
 import path24 from "node:path";
-
-// src/truth/run-store.ts
-import path23 from "node:path";
-var eventsFile = (runFolder) => path23.join(runFolder, "events.jsonl");
-var readJson = (effects, file2) => {
-  const text = effects.readFile(file2);
-  return text === void 0 ? void 0 : parseJson(text);
-};
-var writeJson = (effects, file2, value) => {
-  effects.mkdir(path23.dirname(file2));
-  effects.writeFile(file2, JSON.stringify(value));
-};
-var answerFile = (runFolder, batch) => path23.join(runFolder, "out", `${batch}.json`);
-var readStored = (effects, runFolder, batch) => readJson(effects, answerFile(runFolder, batch));
-var readAnswer = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.rows;
-var readUnanswered = (effects, runFolder, batch) => readStored(effects, runFolder, batch)?.unanswered ?? [];
-var writeAnswer = (effects, runFolder, { batch, rows, unanswered }) => {
-  const answer = { rows, unanswered };
-  writeJson(effects, answerFile(runFolder, batch), answer);
-};
-var recordEvent = (effects, runFolder, event) => {
-  effects.mkdir(runFolder);
-  effects.appendFile(
-    eventsFile(runFolder),
-    `${JSON.stringify({ at: effects.now().toISOString(), ...event })}
-`
-  );
-};
-var addTo = (sums, key, value) => {
-  sums[key] = (sums[key] ?? 0) + value;
-};
-var addCall = (spend, counted, { batch, costUsd, isCostAssumed, isOk, kind, stage, units }) => {
-  addTo(spend.usdByBatch, batch, costUsd);
-  addTo(spend.usdByStage, stage, costUsd);
-  if (isCostAssumed !== true) {
-    spend.highestByKind[kind] = Math.max(
-      spend.highestByKind[kind] ?? 0,
-      costUsd
-    );
-  }
-  if (!isOk) return;
-  spend.answeredKinds.add(kind);
-  addTo(spend.unitsByStage, stage, units);
-  if (!counted.has(batch)) {
-    counted.add(batch);
-    addTo(spend.batchesByStage, stage, 1);
-  }
-};
-var readSpend = (effects, runFolder) => {
-  const spend = {
-    answeredKinds: /* @__PURE__ */ new Set(),
-    batchesByStage: {},
-    highestByKind: {},
-    totalUsd: 0,
-    unitsByStage: {},
-    usdByBatch: {},
-    usdByStage: {}
-  };
-  const counted = /* @__PURE__ */ new Set();
-  for (const line of (effects.readFile(eventsFile(runFolder)) ?? "").split(
-    "\n"
-  )) {
-    if (line !== "") {
-      const event = JSON.parse(line);
-      spend.totalUsd += event.costUsd;
-      if ("batch" in event) addCall(spend, counted, event);
-    }
-  }
-  return spend;
-};
-
-// src/truth/fix-store.ts
 var fixesFile = (runFolder) => path24.join(runFolder, "fixes.json");
 var readFixes = (effects, runFolder) => readJson(effects, fixesFile(runFolder)) ?? {};
 var recordFixes = (effects, runFolder, added) => {
@@ -28744,7 +28778,7 @@ var verdictSchema = external_exports.object({
 var rejudgementSchema = external_exports.object({
   ...evidenced,
   behavior_bug: external_exports.boolean().default(false),
-  /** The file no longer makes the statement, so there is nothing to cite. */
+  /** The file does not make the statement, so there is nothing to cite. */
   gone: external_exports.boolean().default(false),
   reason: external_exports.string(),
   truth: external_exports.string().nullish(),
@@ -28807,6 +28841,11 @@ var LEAST_QUOTE_MATCH_SHARE = 0.9;
 var QUOTE_REACH = 2;
 var SHORTEST_QUOTE = 8;
 var squeeze = (text) => text.replaceAll(/\s+/g, " ").trim();
+var isQuoteIn = (lines2, quote) => {
+  const text = squeeze(quote);
+  return text.length >= SHORTEST_QUOTE && squeeze(lines2.join(" ")).includes(text);
+};
+var goneProblem = (tree, { path: path41, quote = "" }) => isQuoteIn(tree.lines(path41) ?? [], quote) ? "calls a statement gone whose quote is still in the file" : void 0;
 var evidenceProblem = (asked, evidence, mostShortShare) => {
   const linesByText = /* @__PURE__ */ new Map();
   for (const [index, text] of evidence.entries()) {
@@ -28844,10 +28883,11 @@ var gateVerdicts = (asked, answer, tree) => {
     MOST_SHORT_SHARE
   );
   if (problem !== void 0) return failure2(problem);
-  return rejectRows(result, (row) => {
+  return rejectRows(result, (row, index) => {
     if (row.verdict === "false" && !row.truth)
       return "is false without the truth";
-    return row.verdict === "unsure" ? void 0 : citedProblem(tree, row);
+    if (row.verdict === "unsure") return void 0;
+    return (row.verdict === "gone" ? goneProblem(tree, asked[index]) : void 0) ?? citedProblem(tree, row);
   });
 };
 var parseReasons = (schema, asked, answer) => {
@@ -28868,7 +28908,7 @@ var reasonProblem = (row, tree) => {
 };
 var gateRejudgements = (asked, answer, tree) => rejectRows(
   parseReasons(rejudgementSchema, asked, answer),
-  (row) => reasonProblem(row, tree)
+  (row, index) => (row.gone ? goneProblem(tree, asked[index]) : void 0) ?? reasonProblem(row, tree)
 );
 var isCommentLine = (line) => (
   // `*)` opens a shell case branch, which often prints a message.
@@ -28921,12 +28961,12 @@ var gateExtraction = (asked, answer, tree) => {
       if (line < chunk.start || line > chunk.end) {
         return failure2(`${chunk.path}:${line} is outside its range`);
       }
-      const near = squeeze(
-        lines2.slice(Math.max(0, line - 1 - QUOTE_REACH), line + QUOTE_REACH).join(" ")
-      );
-      const text = squeeze(quote);
       claims += 1;
-      if (text.length >= SHORTEST_QUOTE && near.includes(text)) quoted += 1;
+      if (isQuoteIn(
+        lines2.slice(Math.max(0, line - 1 - QUOTE_REACH), line + QUOTE_REACH),
+        quote
+      ))
+        quoted += 1;
     }
   }
   return quoted >= LEAST_QUOTE_MATCH_SHARE * claims ? result : failure2(`${claims - quoted} of ${claims} quotes are not on their line`);
@@ -29033,7 +29073,7 @@ var claimsToJudge = (effects, runFolder, tree) => [
 ];
 var wordingChunks = (effects, runFolder, tree) => [
   ...readStart(effects, runFolder).wording,
-  // Calibration's known claims are there to be judged, not reworded.
+  // Where calibration extracts only to count, nothing it finds is reworded.
   ...readRun(effects, runFolder).isJudgingExtracted ? messageLines(extractedClaims(effects, runFolder, tree), tree) : []
 ];
 var readJudgments = (effects, runFolder) => ({
@@ -29723,7 +29763,7 @@ var wordingProblem = (asked, row, tree) => {
     surface: "message"
   });
   if (surface === "comment") {
-    return "edits a comment, and only printed text is read for wording";
+    return "edits a comment, and in a code file only printed text is read for wording";
   }
   return holdsToolText(surface, row.old) ? "edits text a tool parses" : newTextProblem(row.old, row.new);
 };
@@ -29916,7 +29956,7 @@ var plantedClaimChecks = (context) => {
       name: "false comments, right action"
     },
     {
-      detail: `its claim is settled as ${toolVerdict ?? "missing"}; unsure means a fix was refused or a batch got no answer`,
+      detail: `its claim is settled as ${toolVerdict ?? "missing"}, true wanted`,
       isPassed: toolVerdict === "true",
       name: "the tool-parsed line is left alone"
     },
@@ -30221,7 +30261,7 @@ var callModel = async ({
   const isError = exitCode !== 0 || output2.is_error === true;
   return {
     answer: readJson(effects, path32.join(folder, "out.json")),
-    // A killed call reports no cost, so it counts as all it could have spent.
+    // A killed call reports no cost, so it counts as all it had reserved.
     costUsd: output2.total_cost_usd ?? mostUsd,
     isCostAssumed: output2.total_cost_usd === void 0,
     isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),
@@ -30397,13 +30437,6 @@ var projectionStop = ({ isPastProjection, limitUsd, stages }, spend) => {
     reason: "projection"
   } : void 0;
 };
-var idOf = (row) => row.id;
-var rowsToAskAgain = (asked, result) => {
-  const rejected = new Set(
-    result.isOk ? result.rejected.map(({ id }) => id) : []
-  );
-  return asked.filter((row) => rejected.has(idOf(row)));
-};
 var newCallFolder = ({ effects, runFolder }, id) => {
   const folderOf = (number5) => path34.join(runFolder, "calls", id, `${number5}`);
   let number4 = 1;
@@ -30461,8 +30494,7 @@ var admit = async (context, progress, batch) => {
     reason: "budget"
   };
 };
-var settleFailure = (progress, batch) => {
-  progress.missing.push(batch.id);
+var countFailure = (progress, batch) => {
   progress.failedInARow += 1;
   if (progress.failedInARow >= MOST_FAILED_IN_A_ROW) {
     stopRun(progress, {
@@ -30471,32 +30503,30 @@ var settleFailure = (progress, batch) => {
     });
   }
 };
-var keepAccepted = ({ effects, runFolder }, batch, {
+var settleBatch = (context, progress, {
   accepted,
-  unanswered
+  batch,
+  isLastCallAnswered,
+  isProgress,
+  left
 }) => {
-  if (accepted.length === 0 && unanswered.length > 0) return;
-  const order = new Map(batch.input.map((row, index) => [idOf(row), index]));
-  const rows = accepted.toSorted(
-    (a, b) => (order.get(idOf(a)) ?? 0) - (order.get(idOf(b)) ?? 0)
+  if (left.length > 0 && (accepted.length === 0 || !isLastCallAnswered)) {
+    progress.missing.push(batch.id);
+    if (isProgress) progress.failedInARow = 0;
+    else countFailure(progress, batch);
+    return;
+  }
+  keepAccepted(context, batch, { accepted, unanswered: [] });
+  progress.failedInARow = 0;
+  progress.missing.push(
+    ...left.map((row) => `${batch.id}:${String(idOf(row))}`)
   );
-  writeAnswer(effects, runFolder, {
-    batch: batch.id,
-    rows,
-    unanswered: unanswered.map((row) => idOf(row))
-  });
-};
-var answeredSoFar = ({ effects, runFolder }, { id, input: input2 }) => {
-  const accepted = readAnswer(effects, runFolder, id) ?? [];
-  const unanswered = new Set(readUnanswered(effects, runFolder, id));
-  return {
-    accepted: [...accepted],
-    left: accepted.length === 0 ? input2 : input2.filter((row) => unanswered.has(idOf(row)))
-  };
 };
 var runBatch = async (context, progress, batch) => {
   const { accepted, left } = answeredSoFar(context, batch);
+  const keptBefore = accepted.length;
   let asked = left;
+  let isLastCallAnswered = false;
   for (let number4 = 1; number4 <= MOST_ATTEMPTS; number4 += 1) {
     const admitted = await admit(context, progress, batch);
     if (typeof admitted !== "number") stopRun(progress, admitted);
@@ -30511,6 +30541,7 @@ var runBatch = async (context, progress, batch) => {
       stopRun(progress, result);
       return;
     }
+    isLastCallAnswered = result.isOk;
     if (result.isOk) {
       accepted.push(...result.rows);
       asked = rowsToAskAgain(asked, result);
@@ -30518,22 +30549,18 @@ var runBatch = async (context, progress, batch) => {
       keepAccepted(context, batch, { accepted, unanswered: asked });
     }
   }
-  if (accepted.length === 0 && asked.length > 0) {
-    settleFailure(progress, batch);
-    return;
-  }
-  keepAccepted(context, batch, { accepted, unanswered: [] });
-  progress.failedInARow = 0;
-  if (asked.length > 0) {
-    progress.missing.push(
-      ...asked.map((row) => `${batch.id}:${String(idOf(row))}`)
-    );
-  }
+  settleBatch(context, progress, {
+    accepted,
+    batch,
+    isLastCallAnswered,
+    isProgress: accepted.length > keptBefore,
+    left: asked
+  });
 };
 var runBatches = async (context, batches) => {
-  const { children, effects, runFolder } = context;
+  const { children, effects } = context;
   const waiting = batches.filter(
-    ({ id }) => readAnswer(effects, runFolder, id) === void 0 || readUnanswered(effects, runFolder, id).length > 0
+    (batch) => answeredSoFar(context, batch).left.length > 0
   );
   const progress = {
     failedInARow: 0,
@@ -31189,10 +31216,12 @@ var projectionLines = (stages) => {
     "the doubtful share comes from claims known to be true, so claims that are false today come on top too"
   ];
 };
-var unansweredBatches = ({ effects, mainRoot }) => CASES.flatMap((name) => {
+var owingBatches = ({ effects, mainRoot }) => CASES.flatMap((name) => {
   const runFolder = caseFolder(mainRoot, name);
   return STAGES.flatMap(
-    (stage) => readPlan(effects, runFolder, stage).filter(({ id }) => readAnswer(effects, runFolder, id) === void 0).map(({ id }) => `${name}: ${id}`)
+    (stage) => readPlan(effects, runFolder, stage).filter(
+      ({ id, rows }) => answeredSoFar({ effects, runFolder }, { id, input: rows }).left.length > 0
+    ).map(({ id }) => `${name}: ${id}`)
   );
 });
 var buildCalibrationReport = (context, checks, known) => {
@@ -31214,8 +31243,8 @@ var buildCalibrationReport = (context, checks, known) => {
       )
     ],
     [
-      "Batches with no answer, graded as misses until a later call fills them",
-      list(unansweredBatches(context))
+      "Batches that still owe answers, graded as misses until a later call gives them",
+      list(owingBatches(context))
     ],
     ["Spend", `${usd(calibrationSpend(context))} over every case.`],
     [
@@ -31546,7 +31575,7 @@ var estimateSection = (confirmed, judgments, seed) => {
       ].join("")
     ),
     isMeasured ? `all strata that can be estimated: about ${unseen} unseen, 5th to 95th percentile ${range.p05} to ${range.p95}, ${isBelowBar ? "below" : "not below"} the bar` : "all strata: cannot be estimated, too few falses were caught by both judges",
-    `left out of that figure: ${unstable.length === 0 ? "none" : unstable.join(", ")}`,
+    `strata with falses but too few caught twice to estimate: ${unstable.length === 0 ? "none" : unstable.join(", ")}`,
     `confirmed false, though neither first-round judge called them false: ${confirmed.length - captured.length}`
   ]);
 };
@@ -31679,7 +31708,7 @@ var HELP_TEXT13 = `Usage: gaia-maintainer truth <step> [args]
                                         Check the sweep against text with known answers, under
                                         its own limit. Later calls resume without --sample.
   calibrate --answers <file>            Take the answers copied from calibration's page.
-  finish                                Write the ledger, remove the run's worktrees, close the run.
+  finish                                Write the ledger, close the run, remove its worktrees.
 
 run and calibrate exit ${EXIT_CODES.COULD_NOT_RUN} when they stopped before the end; the reason is on stdout.
 `;
@@ -31733,7 +31762,7 @@ var runStep = async (around, args) => {
     isPastProjection: flags["past-projection"] === true
   });
   if (stop === void 0) {
-    say("every stage ran; next: truth report, which lists what got no answer");
+    say("every stage ran; next: truth report, which counts what got no answer");
     return EXIT_CODES.OK;
   }
   say(`stopped (${stop.reason}): ${stop.detail}`);
@@ -31823,7 +31852,7 @@ var finish = (around, args) => {
   );
   setOpenRun(effects, mainRoot, null);
   say(
-    `wrote the ledger; the next run takes ${notExtracted.length} files whole for claims and ${notReadForWording.length} for wording`
+    `wrote the ledger; the next run takes ${notExtracted.length} files whole for claims and reads ${notReadForWording.length} for wording`
   );
   const trees = /* @__PURE__ */ new Set([
     confirmTree(runFolder, readRun(effects, runFolder)),

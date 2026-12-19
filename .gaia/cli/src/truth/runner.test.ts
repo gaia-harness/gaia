@@ -323,6 +323,54 @@ test('three batches in a row that fail twice stop the run', async () => {
   expect(attempts.size).toBeLessThan(7);
 });
 
+test('batches whose first call was accepted in part never stop the run', async () => {
+  const {context} = world((_id, attempt) =>
+    attempt === 1 ?
+      {rows: [{id: 'a'}, {id: 'b', isBad: true}]}
+    : {error: 'spending limit'}
+  );
+  const result = await runBatches(
+    context,
+    ids(6).map((id) => ({...twoRows(), id}))
+  );
+
+  expect(result.stop).toBeUndefined();
+  expect(result.missing).toHaveLength(6);
+});
+
+test('resumed batches that get nothing more stop the run', async () => {
+  const {context} = world((_id, attempt) =>
+    attempt === 1 ?
+      {rows: [{id: 'a'}, {id: 'b', isBad: true}]}
+    : {error: 'signed out'}
+  );
+  const batches = ids(6).map((id) => ({...twoRows(), id}));
+
+  await runBatches(context, batches);
+
+  const resumed = await runBatches(context, batches);
+
+  expect(resumed.stop?.reason).toBe('failures');
+});
+
+test('resumed batches whose last row stays rejected never stop the run', async () => {
+  const {context} = world((_id, attempt) => {
+    if (attempt === 1) return {rows: [{id: 'a'}, {id: 'b', isBad: true}]};
+
+    return attempt === 2 ?
+        {error: 'spending limit'}
+      : {rows: [{id: 'b', isBad: true}]};
+  });
+  const batches = ids(6).map((id) => ({...twoRows(), id}));
+
+  await runBatches(context, batches);
+
+  const resumed = await runBatches(context, batches);
+
+  expect(resumed.stop).toBeUndefined();
+  expect(resumed.missing).toContain('j-0:b');
+});
+
 test('a signal stops the calls that run and starts no more', async () => {
   const {attempts, context, effects} = world(() => ({}));
   const running = runBatches(
@@ -382,6 +430,44 @@ test('a stop between two attempts keeps what was accepted, and a resume asks for
   await runBatches(context, [twoRows()]);
 
   expect(effects.spawned).toHaveLength(2);
+});
+
+test('a signal during the second call leaves its rows for the resume', async () => {
+  const {context, effects} = world((_id, attempt) => {
+    if (attempt === 2) effects.raise('SIGINT');
+
+    return attempt === 1 ?
+        {rows: [{id: 'a'}, {id: 'b', isBad: true}]}
+      : {rows: [{id: 'b'}], ...(attempt === 2 && {error: 'killed'})};
+  });
+  const stopped = await runBatches(context, [twoRows()]);
+
+  expect(stopped.stop?.reason).toBe('signal');
+
+  const resumed = await runBatches(context, [twoRows()]);
+
+  expect(resumed).toStrictEqual({missing: [], stop: undefined});
+  expect(readAnswer(effects, RUN, 'j-0')).toStrictEqual([{id: 'a'}, {id: 'b'}]);
+});
+
+test('rows whose last call failed outright are still owed', async () => {
+  const {context, effects} = world((_id, attempt) => {
+    if (attempt === 1) return {rows: [{id: 'a'}, {id: 'b', isBad: true}]};
+
+    return attempt < 5 ? {error: 'signed out'} : {rows: [{id: 'b'}]};
+  });
+
+  for (let run = 1; run <= 2; run += 1) {
+    const {missing} = await runBatches(context, [twoRows()]);
+
+    expect(missing).toStrictEqual(['j-0']);
+  }
+
+  expect(await runBatches(context, [twoRows()])).toStrictEqual({
+    missing: [],
+    stop: undefined,
+  });
+  expect(readAnswer(effects, RUN, 'j-0')).toStrictEqual([{id: 'a'}, {id: 'b'}]);
 });
 
 test('an answer left by a call that was cut off is never read', async () => {

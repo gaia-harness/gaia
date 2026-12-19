@@ -153,7 +153,7 @@ const estimateSection = (
     isMeasured ?
       `all strata that can be estimated: about ${unseen} unseen, 5th to 95th percentile ${range.p05} to ${range.p95}, ${isBelowBar ? 'below' : 'not below'} the bar`
     : 'all strata: cannot be estimated, too few falses were caught by both judges',
-    `left out of that figure: ${unstable.length === 0 ? 'none' : unstable.join(', ')}`,
+    `strata with falses but too few caught twice to estimate: ${unstable.length === 0 ? 'none' : unstable.join(', ')}`,
     `confirmed false, though neither first-round judge called them false: ${confirmed.length - captured.length}`,
   ]);
 };

@@ -436,6 +436,21 @@ test('a batch that never got an answer is named, and asked again by the next cal
   expect(again.calls.map(({brief}) => brief)).toContain('extract');
 });
 
+test('a batch that still owes a row is named too', async () => {
+  const answers = {
+    judge: (rows: readonly Claim[]) =>
+      rows.length === 1 ?
+        'nothing'
+      : judge(rows).map((row, index) =>
+          index === 0 ? {...row, citations: []} : row
+        ),
+  };
+
+  await calibrate(openWorld(answers));
+
+  expect(reportText()).toContain('old-e: judge-prose-001');
+});
+
 test('a sharding page that was fixed is out of the check', async () => {
   write(
     SHARDED,

@@ -1,6 +1,7 @@
 /** `truth calibrate`: checks the sweep against text whose answers are known. */
 import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
+import {answeredSoFar} from './batch-answers.js';
 import {
   caseFolder,
   CASES,
@@ -23,7 +24,6 @@ import type {ProjectedStage} from './calibration-rates.js';
 import {calibrationSpend, limitFor, runCases} from './calibration-run.js';
 import {list, reportText, usd} from './markdown.js';
 import type {Stop} from './progress.js';
-import {readAnswer} from './run-store.js';
 import {readPlan, STAGES} from './stage-plan.js';
 import {readFlags, readUsd, registerLedger, say} from './step.js';
 import type {Surroundings} from './step.js';
@@ -60,13 +60,17 @@ const projectionLines = (stages: readonly ProjectedStage[]): string[] => {
   ];
 };
 
-const unansweredBatches = ({effects, mainRoot}: SweepContext): string[] =>
+const owingBatches = ({effects, mainRoot}: SweepContext): string[] =>
   CASES.flatMap((name) => {
     const runFolder = caseFolder(mainRoot, name);
 
     return STAGES.flatMap((stage) =>
       readPlan(effects, runFolder, stage)
-        .filter(({id}) => readAnswer(effects, runFolder, id) === undefined)
+        .filter(
+          ({id, rows}) =>
+            answeredSoFar({effects, runFolder}, {id, input: rows}).left.length >
+            0
+        )
         .map(({id}) => `${name}: ${id}`)
     );
   });
@@ -95,8 +99,8 @@ const buildCalibrationReport = (
       ),
     ],
     [
-      'Batches with no answer, graded as misses until a later call fills them',
-      list(unansweredBatches(context)),
+      'Batches that still owe answers, graded as misses until a later call gives them',
+      list(owingBatches(context)),
     ],
     ['Spend', `${usd(calibrationSpend(context))} over every case.`],
     [

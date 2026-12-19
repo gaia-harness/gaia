@@ -175,10 +175,40 @@ describe('the re-judge gate', () => {
   });
 });
 
+const quoted = treeOf({
+  '.gaia/scripts/a.sh': Array.from(
+    {length: 60},
+    (_item, index) => `# exits with code ${(index + 1) / 10}`
+  ).join('\n'),
+});
+
+test.each([
+  ['a quote that still stands', quoted, false],
+  [
+    'a quote that stands far from its line',
+    treeOf({
+      '.gaia/scripts/a.sh': [
+        ...Array(50).fill('exit 0'),
+        ...claims.map(({quote}) => `# ${quote}`),
+      ].join('\n'),
+    }),
+    false,
+  ],
+  ['a quote the file no longer holds', script, true],
+])('a claim called gone over %s', (_name, tree, isOk) => {
+  const judged = claims.map((row) => verdict(row, {verdict: 'gone'}));
+  const again = claims.map((row) =>
+    rejudgement(row, {citations: [], gone: true})
+  );
+
+  expect(isTaken(gateVerdicts(claims, judged, tree))).toBe(isOk);
+  expect(isTaken(gateRejudgements(claims, again, tree))).toBe(isOk);
+});
+
 describe('the confirm gate', () => {
   const tree = treeOf({
     '.gaia/scripts/a.sh':
-      '# exits with code 1\nexit 2\n# shellcheck disable=SC2034\necho "exits with code 1 today"\n',
+      '# exits with code 1\nexit 2\n# shellcheck disable=SC2034\necho "exits with code 1 today"\necho "exits 1" # shellcheck disable=SC2086\necho "add an eslint-disable"\n',
   });
   const gate = (item: Claim, over: object) =>
     isTaken(
@@ -255,6 +285,30 @@ describe('the confirm gate', () => {
       comment,
       {new: '# shellcheck', old: '# shellcheck disable=SC2034'},
       false,
+    ],
+    [
+      'a message corrected along with the directive above it',
+      message,
+      {
+        new: 'echo "exits with code 2 today"',
+        old: '# shellcheck disable=SC2034\necho "exits with code 1 today"',
+      },
+      false,
+    ],
+    [
+      'a message corrected along with the directive after it',
+      message,
+      {
+        new: 'echo "exits 2"',
+        old: 'echo "exits 1" # shellcheck disable=SC2086',
+      },
+      false,
+    ],
+    [
+      'a message that names a lint tool is corrected',
+      message,
+      {new: 'echo "fix the code"', old: 'echo "add an eslint-disable"'},
+      true,
     ],
     ['old text the file does not hold', comment, {old: '# exits 9'}, false],
     ['no new text', comment, {new: undefined}, false],

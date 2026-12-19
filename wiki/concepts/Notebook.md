@@ -21,7 +21,7 @@ The root `.notebook/` holds research folders. It is gitignored and main-anchored
 `.notebook/` holds `catalog.json` and `research/<slug>/`. Nothing else lives there.
 
 <!-- gaia:maintainer-only:start -->
-The truth sweep's ledger and run folders are research folders too, under `research/truth-ledger/`: the next run reads them, so its status stays `active`.
+The truth sweep keeps its ledger and runs in one research folder, `research/truth-ledger/`: the next run reads it, so its status stays `active`.
 <!-- gaia:maintainer-only:end -->
 
 ## The catalog

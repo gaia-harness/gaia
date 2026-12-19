@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Maintainer-only. Thin orchestrator over `.gaia/cli/gaia-maintainer truth`, which judges, counts the money and decides when to stop. `truth --help` lists every step and flag.
 
-A run can cost up to its cap, $1,000 unless `--cap` says otherwise. Before `start`, show the maintainer the projection in calibration's report (`checks/report.md` in the `truth-ledger` research folder) and get their explicit go. With no such report, offer `## Calibrate` first.
+A run can cost about its cap, $1,000 unless `--cap` says otherwise. Before `start`, show the maintainer the projection in calibration's report (`checks/report.md` in the `truth-ledger` research folder) and get their explicit go. With no such report, offer `## Calibrate` first.
 
 ## Run
 

@@ -117,7 +117,7 @@ export const wordingChunks = (
   tree: Tree
 ): Chunk[] => [
   ...readStart(effects, runFolder).wording,
-  // Calibration's known claims are there to be judged, not reworded.
+  // Where calibration extracts only to count, nothing it finds is reworded.
   ...(readRun(effects, runFolder).isJudgingExtracted ?
     messageLines(extractedClaims(effects, runFolder, tree), tree)
   : []),
@@ -159,7 +159,7 @@ const settledVerdict = (
   }
 
   // The second look reads the tree the claim came from: no such statement there
-  // means there never was one. The confirm reads a newer tree, where the file may
+  // means there never was one. The confirm may read a newer tree, where the file may
   // only have moved, so its claim stays open for the next run.
   if (dropped?.gone && dropped === rejudgement) {
     return {evidence: NO_EVIDENCE, verdict: 'gone'};

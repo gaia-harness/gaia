@@ -98,7 +98,7 @@ export type Verdict = z.infer<typeof verdictSchema>;
 export const rejudgementSchema = z.object({
   ...evidenced,
   behavior_bug: z.boolean().default(false),
-  /** The file no longer makes the statement, so there is nothing to cite. */
+  /** The file does not make the statement, so there is nothing to cite. */
   gone: z.boolean().default(false),
   reason: z.string(),
   truth: z.string().nullish(),

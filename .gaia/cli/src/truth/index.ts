@@ -46,7 +46,7 @@ const HELP_TEXT = `Usage: gaia-maintainer truth <step> [args]
                                         Check the sweep against text with known answers, under
                                         its own limit. Later calls resume without --sample.
   calibrate --answers <file>            Take the answers copied from calibration's page.
-  finish                                Write the ledger, remove the run's worktrees, close the run.
+  finish                                Write the ledger, close the run, remove its worktrees.
 
 run and calibrate exit ${EXIT_CODES.COULD_NOT_RUN} when they stopped before the end; the reason is on stdout.
 `;
@@ -115,7 +115,7 @@ const runStep = async (
   });
 
   if (stop === undefined) {
-    say('every stage ran; next: truth report, which lists what got no answer');
+    say('every stage ran; next: truth report, which counts what got no answer');
 
     return EXIT_CODES.OK;
   }
@@ -233,7 +233,7 @@ const finish = (around: Surroundings, args: string[]): number => {
   // Closed first: finishing again with a tree gone would lose its evidence.
   setOpenRun(effects, mainRoot, null);
   say(
-    `wrote the ledger; the next run takes ${notExtracted.length} files whole for claims and ${notReadForWording.length} for wording`
+    `wrote the ledger; the next run takes ${notExtracted.length} files whole for claims and reads ${notReadForWording.length} for wording`
   );
 
   const trees = new Set([

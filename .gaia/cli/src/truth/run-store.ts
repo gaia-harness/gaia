@@ -78,7 +78,7 @@ export const readUnanswered = (
 ): readonly unknown[] =>
   readStored(effects, runFolder, batch)?.unanswered ?? [];
 
-/** Keeps a batch's accepted rows, and which rows a stopped run still owes. */
+/** Keeps a batch's accepted rows, and which rows it still owes. */
 export const writeAnswer = (
   effects: Effects,
   runFolder: string,
@@ -129,7 +129,7 @@ const addCall = (
   spend.answeredKinds.add(kind);
   addTo(spend.unitsByStage, stage, units);
 
-  // A batch whose rejected rows were asked again has two events.
+  // A batch whose rejected rows were asked again has several events.
   if (!counted.has(batch)) {
     counted.add(batch);
     addTo(spend.batchesByStage, stage, 1);

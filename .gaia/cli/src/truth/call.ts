@@ -146,7 +146,7 @@ export const callModel = async (
 
   return {
     answer: readJson(effects, path.join(folder, 'out.json')),
-    // A killed call reports no cost, so it counts as all it could have spent.
+    // A killed call reports no cost, so it counts as all it had reserved.
     costUsd: output.total_cost_usd ?? mostUsd,
     isCostAssumed: output.total_cost_usd === undefined,
     isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),

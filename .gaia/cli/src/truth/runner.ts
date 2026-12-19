@@ -8,19 +8,19 @@ import type {Effects} from '../audit/effects.js';
 import {snapshotTree} from '../audit/model.js';
 import {killLiveChildren} from '../audit/supervise.js';
 import type {ChildRegistry} from '../audit/supervise.js';
+import {
+  answeredSoFar,
+  idOf,
+  keepAccepted,
+  rowsToAskAgain,
+} from './batch-answers.js';
 import {admitCall, BATCHES_PER_PROJECTION, projectFinding} from './budget.js';
 import {callModel} from './call.js';
 import type {Model} from './call.js';
 import {holdForUsage, stopRun} from './progress.js';
 import type {Progress, Stop} from './progress.js';
 import type {Spend} from './run-store.js';
-import {
-  readAnswer,
-  readSpend,
-  readUnanswered,
-  recordEvent,
-  writeAnswer,
-} from './run-store.js';
+import {readSpend, recordEvent} from './run-store.js';
 import type {GateResult} from './types.js';
 
 export type Batch = {
@@ -99,20 +99,6 @@ const projectionStop = (
 };
 
 type Attempt = {asked: readonly unknown[]; reserveUsd: number};
-
-const idOf = (row: unknown): unknown => (row as {id?: unknown}).id;
-
-/** The input rows the gate rejected; a rejected finding names no input row. */
-const rowsToAskAgain = (
-  asked: readonly unknown[],
-  result: GateResult<unknown>
-): readonly unknown[] => {
-  const rejected = new Set<unknown>(
-    result.isOk ? result.rejected.map(({id}) => id) : []
-  );
-
-  return asked.filter((row) => rejected.has(idOf(row)));
-};
 
 /** A folder no call has used, so an answer left by one that was cut off is never read. */
 const newCallFolder = (
@@ -210,8 +196,7 @@ const admit = async (
     );
 };
 
-const settleFailure = (progress: Progress, batch: Batch): void => {
-  progress.missing.push(batch.id);
+const countFailure = (progress: Progress, batch: Batch): void => {
   progress.failedInARow += 1;
 
   if (progress.failedInARow >= MOST_FAILED_IN_A_ROW) {
@@ -222,45 +207,40 @@ const settleFailure = (progress: Progress, batch: Batch): void => {
   }
 };
 
-/** Keeps the accepted rows in input order, and which rows are still to be asked again. */
-const keepAccepted = (
-  {effects, runFolder}: RunContext,
-  batch: Batch,
+/** Closes a batch after its last call, or leaves what it still owes for the next run. */
+const settleBatch = (
+  context: RunContext,
+  progress: Progress,
   {
     accepted,
-    unanswered,
-  }: {accepted: readonly unknown[]; unanswered: readonly unknown[]}
+    batch,
+    isLastCallAnswered,
+    isProgress,
+    left,
+  }: {
+    accepted: readonly unknown[];
+    batch: Batch;
+    isLastCallAnswered: boolean;
+    /** Some call of this run had a row accepted. */
+    isProgress: boolean;
+    left: readonly unknown[];
+  }
 ): void => {
-  // With nothing accepted, the batch has no answer to keep.
-  if (accepted.length === 0 && unanswered.length > 0) return;
+  // What was kept says which rows are still owed, for the next resume.
+  if (left.length > 0 && (accepted.length === 0 || !isLastCallAnswered)) {
+    progress.missing.push(batch.id);
+    if (isProgress) progress.failedInARow = 0;
+    else countFailure(progress, batch);
 
-  const order = new Map(batch.input.map((row, index) => [idOf(row), index]));
-  const rows = accepted.toSorted(
-    (a, b) => (order.get(idOf(a)) ?? 0) - (order.get(idOf(b)) ?? 0)
+    return;
+  }
+
+  // A row the last call's answer left rejected is reported, not asked for again.
+  keepAccepted(context, batch, {accepted, unanswered: []});
+  progress.failedInARow = 0;
+  progress.missing.push(
+    ...left.map((row) => `${batch.id}:${String(idOf(row))}`)
   );
-
-  writeAnswer(effects, runFolder, {
-    batch: batch.id,
-    rows,
-    unanswered: unanswered.map((row) => idOf(row)),
-  });
-};
-
-/** A run that stopped between a batch's attempts left part of its answer. */
-const answeredSoFar = (
-  {effects, runFolder}: RunContext,
-  {id, input}: Batch
-): {accepted: unknown[]; left: readonly unknown[]} => {
-  const accepted = readAnswer(effects, runFolder, id) ?? [];
-  const unanswered = new Set(readUnanswered(effects, runFolder, id));
-
-  return {
-    accepted: [...accepted],
-    left:
-      accepted.length === 0 ?
-        input
-      : input.filter((row) => unanswered.has(idOf(row))),
-  };
 };
 
 const runBatch = async (
@@ -269,7 +249,9 @@ const runBatch = async (
   batch: Batch
 ): Promise<void> => {
   const {accepted, left} = answeredSoFar(context, batch);
+  const keptBefore = accepted.length;
   let asked = left;
+  let isLastCallAnswered = false;
 
   for (let number = 1; number <= MOST_ATTEMPTS; number += 1) {
     // eslint-disable-next-line no-await-in-loop -- the retry's reservation must count what the first attempt spent
@@ -296,6 +278,8 @@ const runBatch = async (
       return;
     }
 
+    isLastCallAnswered = result.isOk;
+
     if (result.isOk) {
       accepted.push(...result.rows);
       asked = rowsToAskAgain(asked, result);
@@ -306,33 +290,23 @@ const runBatch = async (
     }
   }
 
-  if (accepted.length === 0 && asked.length > 0) {
-    settleFailure(progress, batch);
-
-    return;
-  }
-
-  // A row rejected twice is reported, not asked for a third time.
-  keepAccepted(context, batch, {accepted, unanswered: []});
-  progress.failedInARow = 0;
-
-  if (asked.length > 0) {
-    progress.missing.push(
-      ...asked.map((row) => `${batch.id}:${String(idOf(row))}`)
-    );
-  }
+  settleBatch(context, progress, {
+    accepted,
+    batch,
+    isLastCallAnswered,
+    isProgress: accepted.length > keptBefore,
+    left: asked,
+  });
 };
 
-/** Runs every batch that has no whole answer yet. */
+/** Runs every batch that still owes rows. */
 export const runBatches = async (
   context: RunContext,
   batches: readonly Batch[]
 ): Promise<RunResult> => {
-  const {children, effects, runFolder} = context;
+  const {children, effects} = context;
   const waiting = batches.filter(
-    ({id}) =>
-      readAnswer(effects, runFolder, id) === undefined ||
-      readUnanswered(effects, runFolder, id).length > 0
+    (batch) => answeredSoFar(context, batch).left.length > 0
   );
   const progress: Progress = {
     failedInARow: 0,

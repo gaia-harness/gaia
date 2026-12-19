@@ -69,9 +69,9 @@ const readFollowed = (
   readJson(effects, windowsFile(runFolder)) as FollowedWindows | undefined;
 
 /**
- * Starts a run's usage count where the one before it stands. The recorded
- * reading does not move while the tool runs, so a fresh count would forget
- * what the earlier run spent.
+ * Starts a run's usage count where the one before it stands. The tool's own
+ * calls do not move the recorded reading, so a fresh count would forget what
+ * the earlier run spent.
  */
 export const carryWindows = (
   effects: Effects,

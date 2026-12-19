@@ -38,7 +38,7 @@ A comment a tool parses is not commentary. Never change it: `drop` the row and s
 
 ### Help and printed text
 
-Rows with `"surface": "message"`: always `correct`.
+Rows with `"surface": "message"`: always `correct`. Keep any comment a tool parses, such as `# shellcheck`, out of `old`: the script refuses the row otherwise.
 
 ## Could a script have caught it?
 
@@ -51,7 +51,7 @@ Every row carries `citations` or `searches`, checked by a script, except one dro
 - `citations`: the lines that decide the row, each `{"path", "start", "end"}` with the full path from ROOT and at most 60 lines.
 - `searches`: `{"pattern", "paths", "matches"}`. The script runs `git grep -P -e <pattern> -- <paths>` over tracked files and compares the number of matching lines with `matches`. Each path must exist. Over 200 matches is refused.
 
-`reason` says in one or two sentences, at least 25 characters, how they decide this row, quoting the line. Each row has its own: one short or repeated reason refuses the whole batch.
+`reason` says in one or two sentences, at least 25 characters, how they decide this row, quoting the line. Each row has its own: one short reason, or one text pasted over rows on more than 3 lines, refuses the whole batch.
 
 ## Output
 

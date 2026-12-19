@@ -10,14 +10,20 @@ const TOOL_COMMENT =
 // Documents only name those tools; what is parsed in one is a marker.
 const DOC_MARKER = /<!--\s*(?:gaia:|prettier-ignore)/;
 
+const COMMENT_PART = /(?:^|\s)(?:#|\/\/|\/\*).*/gm;
+
 /** Whether an edit to `text` would change something a tool parses. */
 export const holdsToolText = (
   surface: Claim['surface'],
   text: string
 ): boolean => {
-  if (surface === 'message') return false;
+  if (surface === 'doc') return DOC_MARKER.test(text);
 
-  return (surface === 'comment' ? TOOL_COMMENT : DOC_MARKER).test(text);
+  // A message may name those tools; only a comment beside it is parsed.
+  const parsed =
+    surface === 'comment' ? text : (text.match(COMMENT_PART) ?? []).join('\n');
+
+  return TOOL_COMMENT.test(parsed);
 };
 
 export const EM_DASH = '\u2014';

@@ -77,7 +77,7 @@ const wordingProblem = (
   });
 
   if (surface === 'comment') {
-    return 'edits a comment, and only printed text is read for wording';
+    return 'edits a comment, and in a code file only printed text is read for wording';
   }
 
   return holdsToolText(surface, row.old) ?

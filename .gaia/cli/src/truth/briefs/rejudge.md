@@ -6,7 +6,7 @@ Each input row has `id`, `path`, `line`, `claim`, usually `quote`, `v1` and `v2`
 
 ## For each row
 
-1. Open `path` near `line` and find the sentence. If the file does not make the statement, `drop` it with `"gone": true`; `reason` says what you searched for.
+1. Open `path` near `line` and find the sentence. If the file does not make the statement, `drop` it with `"gone": true`; `reason` says what you searched for. Where `claim` misstates a sentence that is there, judge the sentence.
 2. Read the section around it: a nearby qualifier may make it true.
 3. Open the thing the sentence is about yourself. Do not trust the earlier evidence; work it out again. Follow one hop: `.gaia/cli/gaia <subcommand>` does its work in `.gaia/cli/src/<subcommand>/`, and a hook that sources a library does its work there. "No such thing" and "only X" hold only after your own search across `.gaia/cli/src`, `.gaia/scripts` and `.claude/hooks`, and `.github` where relevant.
 4. In a code file only comments, help text and printed text are claims.
@@ -27,7 +27,7 @@ Every row carries `citations` or `searches`, checked by a script, except one dro
 - `citations`: the lines that decide the row, each `{"path", "start", "end"}` with the full path from ROOT and at most 60 lines.
 - `searches`: `{"pattern", "paths", "matches"}`. The script runs `git grep -P -e <pattern> -- <paths>` over tracked files and compares the number of matching lines with `matches`. Each path must exist. Over 200 matches is refused.
 
-`reason` says in one or two sentences, at least 25 characters, how they decide this row, quoting the line. Each row has its own: one short or repeated reason refuses the whole batch.
+`reason` says in one or two sentences, at least 25 characters, how they decide this row, quoting the line. Each row has its own: one short reason, or one text pasted over rows on more than 3 lines, refuses the whole batch.
 
 ## Output
 

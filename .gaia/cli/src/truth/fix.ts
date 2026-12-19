@@ -83,8 +83,8 @@ const problemWith = (
   if (times === 0) return 'the old text is not in the file';
   if (times > 1) return `the old text is in the file ${times} times`;
 
-  // Deleting a comment that shares its line with code, or an edit over several
-  // such lines, is done by hand.
+  // Deleting a comment that shares its line with code, or an edit of several
+  // lines that are not all comment lines, is done by hand.
   if (
     row.surface === 'comment' &&
     !row.old.split('\n').every((line) => line === '' || isCommentLine(line)) &&
