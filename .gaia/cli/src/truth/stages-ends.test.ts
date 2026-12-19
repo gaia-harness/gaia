@@ -289,8 +289,17 @@ const stray = {
   surface: 'message',
 };
 
+const emptyEveryRange = (rows: readonly Chunk[], tree: string) =>
+  extract(rows, tree).map((row) => ({...row, claims: [stray]}));
+
 test('ranges closed unread are not left to pay for, and cause no projection stop', async () => {
-  write('wiki/concepts/Long.md', Array(20).fill('word '.repeat(1000)));
+  // Two batches: a third emptied in a row would stop the run.
+  write('wiki/concepts/Long.md', Array(8).fill('word '.repeat(1000)));
+  // Dense in claims: Long.md is expected to hold them at the same rate.
+  write(
+    'wiki/concepts/Dense.md',
+    Array.from({length: 200}, (_item, index) => `Lookup ${index} exits.`)
+  );
   commitToMain();
 
   const {truth} = world({
@@ -314,10 +323,7 @@ test('ranges closed unread are not left to pay for, and cause no projection stop
 
 test('a batch with every range emptied twice is closed with them unread', async () => {
   const {calls, truth} = world({
-    answers: {
-      extract: (rows: readonly Chunk[], tree: string) =>
-        extract(rows, tree).map((row) => ({...row, claims: [stray]})),
-    },
+    answers: {extract: emptyEveryRange},
   });
 
   await truth('start');
@@ -333,6 +339,36 @@ test('a batch with every range emptied twice is closed with them unread', async 
   expect(unread).toContain('.gaia/scripts/lookup.sh:1-');
   expect(unread).toContain('wiki/concepts/Guide.md:1-');
   expect(reportText()).toContain('this run is finished');
+});
+
+test('a small range closed unread beside larger ones leaves nothing to pay for', async () => {
+  write('wiki/concepts/Long.md', Array(10).fill('word '.repeat(1000)));
+  commitToMain();
+
+  const {truth} = world({
+    answers: {extract: misplaceIn('lookup.sh')},
+  });
+
+  await truth('start');
+  await truth('run');
+  await truth('report');
+
+  expect(reportText()).toContain('still not read: .gaia/scripts/lookup.sh:1-');
+  expect(usdLeftToFind()).toBe(0);
+});
+
+test('three batches in a row with every range emptied stop the run', async () => {
+  write('wiki/concepts/Long.md', Array(16).fill('word '.repeat(1000)));
+  commitToMain();
+
+  const {calls, truth} = world({
+    answers: {extract: emptyEveryRange},
+  });
+
+  await truth('start');
+  await expect(truth('run')).resolves.toBe(3);
+
+  expect(asked(calls, 'judge')).toHaveLength(0);
 });
 
 test('a range read by a later run leaves the claims judged before it as they were', async () => {

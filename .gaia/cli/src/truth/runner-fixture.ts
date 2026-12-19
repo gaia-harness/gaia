@@ -26,7 +26,7 @@ export const batch = (id: string, over: Partial<Batch> = {}): Batch => ({
   model: 'sonnet',
   root: '/tree',
   stage: 'judge-prose',
-  units: 1,
+  unitsOf: (rows) => rows.length,
   ...over,
 });
 

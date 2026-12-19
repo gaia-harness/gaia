@@ -47,7 +47,6 @@ export const finishSettingAside = (
   const aside = `${runFolder}-${held.number}`;
 
   if (!isFile(effects, path.join(aside, 'run.json'))) {
-    removeWorktree(effects, {folder: judgedTree(runFolder), mainRoot});
     succeeded('mv', effects.run('mv', [runFolder, aside]));
   }
 
@@ -88,6 +87,8 @@ export const setMainAside = (context: SweepContext): string => {
   while (isFile(effects, path.join(`${runFolder}-${number}`, 'run.json')))
     number += 1;
 
+  // Git may refuse this, and once the record stands every call retries the move.
+  removeWorktree(effects, {folder: judgedTree(runFolder), mainRoot});
   writeJson(effects, path.join(checks, ASIDE_RECORD), {number});
 
   return finishSettingAside(context)!;

@@ -30835,14 +30835,15 @@ var runAttempt = async (context, batch, { asked, reserveUsd }) => {
   });
   const checked = outcome.problem === void 0 ? batch.gate(asked, outcome.answer) : { isOk: false, problem: outcome.problem };
   const problem = checked.isOk ? checked.rejected.map((row) => `${row.id} ${row.problem}`).join("; ") : checked.problem;
-  const answered = asked.length - rowsToAskAgain(asked, checked).length;
+  const askedAgain = new Set(rowsToAskAgain(asked, checked));
+  const answered = asked.filter((row) => !askedAgain.has(row));
   recordEvent(effects, runFolder, {
     batch: batch.id,
     call,
     costUsd: outcome.costUsd,
     isOk: checked.isOk,
     stage: batch.stage,
-    units: checked.isOk ? batch.units * answered / batch.input.length : 0,
+    units: checked.isOk ? batch.unitsOf(answered) : 0,
     ...outcome.isCostAssumed && { isCostAssumed: true },
     ...problem !== "" && { problem },
     ...checked.isOk && !!checked.dropped && { dropped: checked.dropped }
@@ -30896,9 +30897,8 @@ var settleBatch = (context, progress, {
   lost
 }) => {
   const isAllEmptied = batch.stage === "extract" && accepted.length === 0 && isEveryCallAnswered && isGated;
-  if (left.length === 0 || isProgress || isAllEmptied) {
-    progress.failedInARow = 0;
-  } else countFailure(progress, batch);
+  if (left.length === 0 || isProgress) progress.failedInARow = 0;
+  else countFailure(progress, batch);
   if (left.length > 0 && !isAllEmptied && (accepted.length === 0 || !isEveryCallAnswered)) {
     progress.missing.push(batch.id);
     return;
@@ -31000,7 +31000,7 @@ var toBatches = (planned, stage, shape) => {
     id,
     input: rows,
     stage,
-    units: unitsOf(rows)
+    unitsOf: (some) => unitsOf(some)
   }));
 };
 
@@ -31554,7 +31554,6 @@ var finishSettingAside = (context) => {
   if (held === void 0) return void 0;
   const aside = `${runFolder}-${held.number}`;
   if (!isFile2(effects, path36.join(aside, "run.json"))) {
-    removeWorktree(effects, { folder: judgedTree(runFolder), mainRoot });
     succeeded("mv", effects.run("mv", [runFolder, aside]));
   }
   carryWindows(effects, {
@@ -31577,6 +31576,7 @@ var setMainAside = (context) => {
   let number4 = 1;
   while (isFile2(effects, path36.join(`${runFolder}-${number4}`, "run.json")))
     number4 += 1;
+  removeWorktree(effects, { folder: judgedTree(runFolder), mainRoot });
   writeJson(effects, path36.join(checks, ASIDE_RECORD), { number: number4 });
   return finishSettingAside(context);
 };

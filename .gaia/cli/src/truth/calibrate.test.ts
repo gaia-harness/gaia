@@ -356,6 +356,17 @@ describe("a second check of today's main", () => {
     );
   });
 
+  test('moves nothing when git will not remove the tree of the first one, which can go on', async () => {
+    await calibrate(openWorld());
+    writeFileSync(calibrationPath('4/tree/stray.txt'), 'x');
+
+    await expect(
+      calibrate(openWorld(), 'calibrate --again-main')
+    ).resolves.toBe(2);
+    expect(existsSync(calibrationPath('4-1'))).toBe(false);
+    await expect(calibrate(openWorld(), 'calibrate')).resolves.toBe(0);
+  });
+
   test('is not started over while one is unfinished, or with answers to the last one', async () => {
     await calibrate(openWorld());
 

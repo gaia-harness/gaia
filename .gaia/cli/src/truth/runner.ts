@@ -35,8 +35,8 @@ export type Batch = {
   root: string;
   /** Batches of one stage cost alike. */
   stage: string;
-  /** What the cost rate counts: claims, or thousands of words. */
-  units: number;
+  /** What the cost rate counts of some input rows: claims, or thousands of words. */
+  unitsOf: (rows: readonly unknown[]) => number;
 };
 
 export type RunContext = {
@@ -143,7 +143,8 @@ const runAttempt = async (
     checked.isOk ?
       checked.rejected.map((row) => `${row.id} ${row.problem}`).join('; ')
     : checked.problem;
-  const answered = asked.length - rowsToAskAgain(asked, checked).length;
+  const askedAgain = new Set(rowsToAskAgain(asked, checked));
+  const answered = asked.filter((row) => !askedAgain.has(row));
 
   recordEvent(effects, runFolder, {
     batch: batch.id,
@@ -151,7 +152,7 @@ const runAttempt = async (
     costUsd: outcome.costUsd,
     isOk: checked.isOk,
     stage: batch.stage,
-    units: checked.isOk ? (batch.units * answered) / batch.input.length : 0,
+    units: checked.isOk ? batch.unitsOf(answered) : 0,
     ...(outcome.isCostAssumed && {isCostAssumed: true}),
     ...(problem !== '' && {problem}),
     ...(checked.isOk && !!checked.dropped && {dropped: checked.dropped}),
@@ -252,9 +253,9 @@ const settleBatch = (
     isEveryCallAnswered &&
     isGated;
 
-  if (left.length === 0 || isProgress || isAllEmptied) {
-    progress.failedInARow = 0;
-  } else countFailure(progress, batch);
+  // An all-emptied extraction counts as a failure, though it closes.
+  if (left.length === 0 || isProgress) progress.failedInARow = 0;
+  else countFailure(progress, batch);
 
   // The stored answer names the rows still owed; with none stored, all are.
   if (

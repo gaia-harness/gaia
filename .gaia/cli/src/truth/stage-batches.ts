@@ -22,6 +22,6 @@ export const toBatches = <Row>(
     id,
     input: rows,
     stage,
-    units: unitsOf(rows),
+    unitsOf: (some) => unitsOf(some as readonly Row[]),
   }));
 };
