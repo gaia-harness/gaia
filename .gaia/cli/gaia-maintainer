@@ -28628,6 +28628,35 @@ var reasonFor = (tree, row) => {
   }
   return row.searches.every((search) => isSearchUnchanged(tree, search)) ? void 0 : "search";
 };
+var relocateRows = ({
+  effects,
+  from,
+  rows,
+  sha,
+  tree
+}) => {
+  const renames = renamesSince(effects, { from, root: tree.root, to: sha });
+  const nowAt = (path41) => renames.get(path41) ?? path41;
+  const lineNumbers = /* @__PURE__ */ new Map();
+  return rows.map((old) => {
+    const path41 = nowAt(old.path);
+    const numbers = lineNumbers.get(path41) ?? lineNumbersByHash(tree, path41);
+    lineNumbers.set(path41, numbers);
+    const line = nearestTo(old.line, numbers.get(old.lineHash));
+    return {
+      isFound: line !== void 0,
+      row: {
+        ...old,
+        citations: old.citations.map((cited) => ({
+          ...cited,
+          path: nowAt(cited.path)
+        })),
+        line: line ?? old.line,
+        path: path41
+      }
+    };
+  });
+};
 var selectRecheck = ({
   effects,
   from,
@@ -28637,26 +28666,16 @@ var selectRecheck = ({
   sha,
   tree
 }) => {
-  const renames = renamesSince(effects, { from, root: tree.root, to: sha });
-  const nowAt = (path41) => renames.get(path41) ?? path41;
-  const lineNumbers = /* @__PURE__ */ new Map();
   const skipped = [];
   const recheck = [];
-  for (const old of rows) {
-    const path41 = nowAt(old.path);
-    const numbers = lineNumbers.get(path41) ?? lineNumbersByHash(tree, path41);
-    lineNumbers.set(path41, numbers);
-    const line = nearestTo(old.line, numbers.get(old.lineHash));
-    const row = {
-      ...old,
-      citations: old.citations.map((cited) => ({
-        ...cited,
-        path: nowAt(cited.path)
-      })),
-      line: line ?? old.line,
-      path: path41
-    };
-    const why = line === void 0 ? "line" : reasonFor(tree, row);
+  for (const { isFound, row } of relocateRows({
+    effects,
+    from,
+    rows,
+    sha,
+    tree
+  })) {
+    const why = isFound ? reasonFor(tree, row) : "line";
     if (why === void 0) skipped.push(row);
     else recheck.push({ row, why });
   }
@@ -29265,34 +29284,69 @@ var unreadFiles = ({ effects, runFolder }, tree, stage) => {
     )
   ];
 };
-var claimRows = (effects, runFolder, {
+var lineKey = ({
+  lineHash,
+  path: file2
+}) => `${file2}
+${lineHash}`;
+var claimKey = (row) => `${lineKey(row)}
+${row.claim}`;
+var oldRows = (effects, mainRoot, { sha, tree }) => {
+  const head = readLedgerHead(effects, mainRoot);
+  if (head === void 0) return [];
+  return relocateRows({
+    effects,
+    from: head.commit,
+    rows: readClaimLedger(effects, mainRoot),
+    sha,
+    tree
+  }).filter(({ isFound }) => isFound).map(({ row }) => row);
+};
+var claimRows = (effects, { mainRoot, runFolder }, {
   fixes,
   record: record2
 }) => {
   const tree = openTree(effects, judgedTree(runFolder));
   const current = openTree(effects, confirmTree(runFolder, record2));
   const costs = costByClaim(effects, runFolder);
-  return settleRun(effects, runFolder, tree).claims.flatMap(
+  const { kept } = readStart(effects, runFolder);
+  const settled = settleRun(effects, runFolder, tree).claims.map(
     ({ claim: claim2, confirmation, evidence, judges, verdict }) => {
-      if (verdict === "gone") return [];
       const resolved = resolveEvidence(
         judges.includes("confirm") ? current : tree,
         evidence
       );
       const isFixed = fixes[claim2.id]?.isDone === true;
-      return [
-        toLedgerRow(tree, {
-          claim: claim2,
-          costUsd: Number((costs.get(claim2.id) ?? 0).toFixed(4)),
-          evidence: resolved.isOk ? resolved.evidence : { citations: [], searches: [] },
-          judges,
-          sha: record2.commit,
-          verdict,
-          ...isFixed && confirmation?.action && { fix: confirmation.action }
-        })
-      ];
+      const row = toLedgerRow(tree, {
+        claim: claim2,
+        costUsd: Number((costs.get(claim2.id) ?? 0).toFixed(4)),
+        evidence: resolved.isOk ? resolved.evidence : { citations: [], searches: [] },
+        judges,
+        sha: record2.commit,
+        verdict: verdict === "gone" ? "unsure" : verdict,
+        ...isFixed && confirmation?.action && { fix: confirmation.action }
+      });
+      return { isGone: verdict === "gone", isJudged: judges.length > 0, row };
     }
   );
+  const judgedLines = new Set(
+    settled.filter(({ isJudged }) => isJudged).map(({ row }) => lineKey(row))
+  );
+  const isKept = new Set(kept.map(claimKey));
+  const standing = oldRows(effects, mainRoot, {
+    sha: record2.commit,
+    tree
+  }).filter(
+    (row) => !judgedLines.has(lineKey(row)) && !isKept.has(claimKey(row))
+  );
+  const isStanding = new Set(standing.map(claimKey));
+  return [
+    ...kept,
+    ...standing,
+    ...settled.filter(
+      ({ isGone, isJudged, row }) => !isGone && (isJudged || !isStanding.has(claimKey(row)))
+    ).map(({ row }) => row)
+  ];
 };
 var wordingRows = (settled, fixes, { commit }) => settled.map(({ check: check2, id, kind, new: next, old, path: file2 }) => ({
   isApplied: fixes[id]?.isDone === true,
@@ -29305,7 +29359,6 @@ var wordingRows = (settled, fixes, { commit }) => settled.map(({ check: check2, 
 }));
 var writeLedger = (effects, mainRoot, runFolder) => {
   const record2 = readRun(effects, runFolder);
-  const { kept } = readStart(effects, runFolder);
   const settled = settledWordings(effects, runFolder);
   const tree = openTree(effects, judgedTree(runFolder));
   const fixes = readFixes(effects, runFolder);
@@ -29332,10 +29385,11 @@ ${old}`)
     run: record2.id
   };
   effects.mkdir(ledgerFolder(mainRoot));
-  writeLines(effects, fileIn(mainRoot, "claims.jsonl"), [
-    ...kept,
-    ...claimRows(effects, runFolder, { fixes, record: record2 })
-  ]);
+  writeLines(
+    effects,
+    fileIn(mainRoot, "claims.jsonl"),
+    claimRows(effects, { mainRoot, runFolder }, { fixes, record: record2 })
+  );
   writeLines(effects, fileIn(mainRoot, "wordings.jsonl"), [
     ...wordings.values()
   ]);
@@ -30424,9 +30478,7 @@ var projectionStop = ({ isPastProjection, limitUsd, stages }, spend) => {
     (sum, count) => sum + count,
     0
   );
-  if (isPastProjection || batches === 0 || batches % BATCHES_PER_PROJECTION > 0) {
-    return void 0;
-  }
+  if (isPastProjection || batches < BATCHES_PER_PROJECTION) return void 0;
   const projection = projectFinding({
     spentUsd: spend.totalUsd,
     stages: stages.map((stage) => ({
@@ -31414,36 +31466,65 @@ var isApplied = (text, { new: next, old }) => {
   return !text.includes(old) || next.includes(old) && !text.split(next).some((rest) => rest.includes(old));
 };
 var copiesOf = (worktree, row) => {
-  const isCopied = row.action !== void 0 && row.action !== "delete" && !row.old.includes("\n") && row.old.length >= SHORTEST_COPY;
-  return isCopied ? holdersOf(worktree, row.old, []).filter(
+  if (row.action === void 0) return [];
+  const sought = row.old.includes("\n") ? longestLine(row.old) : row.old;
+  return holdersOf(worktree, sought, []).filter(
     (file2) => file2 !== row.path && file2 !== "CHANGELOG.md" && stratumOf(file2) !== void 0
-  ) : [];
+  ).map((file2) => ({
+    file: file2,
+    text: worktree.effects.readFile(path38.join(worktree.root, file2)) ?? ""
+  })).filter((copy) => !isApplied(copy.text, row));
+};
+var isCopiedByScript = ({ action, old }) => action !== "delete" && !old.includes("\n") && old.length >= SHORTEST_COPY;
+var surfaceIn = ({ file: file2, text }, old) => {
+  if (file2.endsWith(".md")) return "doc";
+  const line = text.split("\n").find((held) => held.includes(old));
+  if (line === void 0) return void 0;
+  return isCommentLine(line) ? "comment" : "message";
+};
+var copyProblem = (copy, row) => {
+  const surface = surfaceIn(copy, row.old);
+  if (surface !== row.surface) return "another kind of text";
+  if (holdsToolText(surface, row.old)) return "text a tool parses";
+  if (surface === "message" && row.action !== "correct") {
+    return "a printed message, which is only corrected";
+  }
+  return surface === "comment" && row.action === "trim" ? "a comment whose names were not looked up" : void 0;
 };
 var applyFix = (worktree, row) => {
   const { effects, root } = worktree;
   const file2 = path38.join(root, row.path);
   const text = effects.readFile(file2) ?? "";
   const result = { copies: [], id: row.id, path: row.path };
-  if (isApplied(text, row)) return { ...result, status: "already" };
-  const copies = copiesOf(worktree, row).map((copy) => ({
-    file: copy,
-    text: effects.readFile(path38.join(root, copy)) ?? ""
-  })).filter((copy) => !isApplied(copy.text, row));
+  const isDone = isApplied(text, row);
+  const found = copiesOf(worktree, row).map((copy) => ({
+    ...copy,
+    skipped: isCopiedByScript(row) ? copyProblem(copy, row) : "not edited by the script"
+  }));
+  const copies = found.filter((copy) => copy.skipped === void 0);
+  const byHand = found.filter((copy) => copy.skipped !== void 0).map((copy) => `${copy.file} (${copy.skipped})`);
+  const leftNote = byHand.length === 0 ? [] : [`copies to fix by hand: ${byHand.join(", ")}`];
   const repeated = copies.find((copy) => countIn(copy.text, row.old) > 1);
-  const problem = problemWith(worktree, row, text) ?? (repeated && `${repeated.file} holds the old text ${countIn(repeated.text, row.old)} times`);
-  if (problem !== void 0)
-    return { ...result, note: problem, status: "by-hand" };
-  for (const target of [{ file: row.path, text }, ...copies]) {
+  const problem = (isDone ? void 0 : problemWith(worktree, row, text)) ?? (repeated && `${repeated.file} holds the old text ${countIn(repeated.text, row.old)} times`);
+  if (problem !== void 0) {
+    return {
+      ...result,
+      note: [problem, ...leftNote].join("; "),
+      status: "by-hand"
+    };
+  }
+  const targets = [...isDone ? [] : [{ file: row.path, text }], ...copies];
+  for (const target of targets) {
     effects.writeFile(
       path38.join(root, target.file),
       replaceText(target.text, row.old, row.new)
     );
   }
-  return {
-    ...result,
-    copies: copies.map((copy) => copy.file),
-    status: "applied"
-  };
+  const done = { ...result, copies: copies.map((copy) => copy.file) };
+  if (leftNote.length > 0) {
+    return { ...done, note: leftNote[0], status: "by-hand" };
+  }
+  return { ...done, status: targets.length === 0 ? "already" : "applied" };
 };
 var applyFixes = (effects, root, rows) => rows.map((row) => applyFix({ effects, root }, row));
 
@@ -31678,7 +31759,13 @@ Mode ${record2.mode}, commit ${record2.commit}, cap ${usd(record2.capUsd)}.`,
 // src/truth/run-lock.ts
 import path39 from "node:path";
 var isRunning = (effects, pid) => {
-  const { exitCode, stdout } = effects.run("ps", ["-p", pid, "-o", "command="]);
+  const { exitCode, stdout } = effects.run("ps", [
+    "-ww",
+    "-p",
+    pid,
+    "-o",
+    "command="
+  ]);
   return exitCode === 0 && stdout.includes("truth");
 };
 var alone = (step, ownPid = String(process.pid)) => async (around, args) => {
@@ -31717,6 +31804,7 @@ var HELP_TEXT13 = `Usage: gaia-maintainer truth <step> [args]
                                         its own limit. Later calls resume without --sample.
   calibrate --answers <file>            Take the answers copied from calibration's page.
   finish                                Write the ledger, close the run, remove its worktrees.
+  abandon                               Close the run and remove its worktrees, with no ledger write.
 
 run and calibrate exit ${EXIT_CODES.COULD_NOT_RUN} when they stopped before the end; the reason is on stdout.
 `;
@@ -31806,7 +31894,7 @@ var fix = (around, args) => {
     say([status, id, file2, extra].join("	").trimEnd());
   }
   say(
-    `${results.length} fixes, ${results.filter(({ status }) => status === "by-hand").length} to make by hand`
+    `${results.length} fixes, ${results.filter(({ status }) => status === "by-hand").length} with something to make by hand`
   );
   return EXIT_CODES.OK;
 };
@@ -31849,6 +31937,16 @@ var charge = (around, args) => {
   });
   return EXIT_CODES.OK;
 };
+var closeRun = ({ effects, mainRoot }, runFolder) => {
+  setOpenRun(effects, mainRoot, null);
+  const trees = /* @__PURE__ */ new Set([
+    confirmTree(runFolder, readRun(effects, runFolder)),
+    judgedTree(runFolder)
+  ]);
+  for (const folder of trees) {
+    removeWorktree(effects, { folder, mainRoot });
+  }
+};
 var finish = (around, args) => {
   readFlags(args, {});
   const { effects, mainRoot } = around;
@@ -31858,20 +31956,20 @@ var finish = (around, args) => {
     mainRoot,
     runFolder
   );
-  setOpenRun(effects, mainRoot, null);
+  closeRun(around, runFolder);
   say(
     `wrote the ledger; the next run takes ${notExtracted.length} files whole for claims and reads ${notReadForWording.length} for wording`
   );
-  const trees = /* @__PURE__ */ new Set([
-    confirmTree(runFolder, readRun(effects, runFolder)),
-    judgedTree(runFolder)
-  ]);
-  for (const folder of trees) {
-    removeWorktree(effects, { folder, mainRoot });
-  }
+  return EXIT_CODES.OK;
+};
+var abandon = (around, args) => {
+  readFlags(args, {});
+  closeRun(around, requireRun(around));
+  say("closed the run; the ledger is unchanged");
   return EXIT_CODES.OK;
 };
 var STEPS = {
+  abandon: alone(abandon),
   calibrate: alone(calibrate),
   charge,
   finish: alone(finish),

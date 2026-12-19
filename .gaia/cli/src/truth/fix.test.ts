@@ -62,6 +62,42 @@ test('a fix replaces its text and every copy of it but the changelog', () => {
   );
 });
 
+test.each([
+  ['a deletion', {action: 'delete', new: ''}],
+  ['short text', {new: 'exits 2', old: 'exits 1'}],
+  [
+    'text of several lines',
+    {
+      new: 'The script exits 2 on a failed lookup, every time.\n\nx',
+      old: 'The script exits 1 on a failed lookup, every time.\n\nthe pinned',
+    },
+  ],
+] as const)('a copy of %s is listed to fix by hand', (_name, over) => {
+  const result = apply(over);
+
+  expect(result?.status).toBe('by-hand');
+  expect(result?.note).toContain('wiki/other.md');
+  expect(read('wiki/other.md')).toBe(FILES['wiki/other.md']);
+});
+
+test('a copy in another kind of text is listed, not edited', () => {
+  const script = `echo "${FILES['CHANGELOG.md'].trim()}"\n`;
+
+  writeFileSync(path.join(root, '.gaia/scripts/say.sh'), script);
+  execGaiaGit(['add', '-A'], root);
+
+  const result = apply({});
+
+  expect(result).toMatchObject({
+    copies: ['wiki/other.md'],
+    status: 'by-hand',
+  });
+  expect(result?.note).toContain('.gaia/scripts/say.sh');
+  expect(read('.gaia/scripts/say.sh')).toBe(script);
+  // Run again with the file itself fixed, the copy is still named.
+  expect(apply({})?.note).toContain('.gaia/scripts/say.sh');
+});
+
 test('a deleted comment leaves no empty line', () => {
   expect(
     apply({

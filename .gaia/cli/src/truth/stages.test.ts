@@ -240,6 +240,25 @@ describe('a later run', () => {
     ]);
   });
 
+  test.each([
+    ['finished', 'finish'],
+    ['abandoned', 'abandon'],
+  ])(
+    'a claim a %s run did not judge keeps its verdict and evidence',
+    async (_name, close) => {
+      await finishFirstRun();
+
+      const before = ledgerRows();
+      const {truth} = world();
+
+      await truth('start --full');
+      await expect(truth(close)).resolves.toBe(0);
+
+      expect(ledgerRows()).toStrictEqual(before);
+      expect(existsSync(path.join(runFolder(), 'tree'))).toBe(false);
+    }
+  );
+
   test('a statement that is gone is forgotten, not judged', async () => {
     await finishFirstRun();
     write('wiki/concepts/Guide.md', GUIDE.toSpliced(2, 2));

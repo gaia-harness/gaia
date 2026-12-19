@@ -72,13 +72,9 @@ const projectionStop = (
     0
   );
 
-  if (
-    isPastProjection ||
-    batches === 0 ||
-    batches % BATCHES_PER_PROJECTION > 0
-  ) {
-    return undefined;
-  }
+  // Every call past the first measure is checked, so neither a count the calls
+  // in flight moved on nor a second run gets past a stop without the flag.
+  if (isPastProjection || batches < BATCHES_PER_PROJECTION) return undefined;
 
   const projection = projectFinding({
     spentUsd: spend.totalUsd,

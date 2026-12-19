@@ -11,7 +11,14 @@ type Step = (around: Surroundings, args: string[]) => number | Promise<number>;
 
 // A killed process leaves its number behind, and another program may get it.
 const isRunning = (effects: Effects, pid: string): boolean => {
-  const {exitCode, stdout} = effects.run('ps', ['-p', pid, '-o', 'command=']);
+  // `-ww`: with no terminal, `ps` cuts the line before a long path ends.
+  const {exitCode, stdout} = effects.run('ps', [
+    '-ww',
+    '-p',
+    pid,
+    '-o',
+    'command=',
+  ]);
 
   return exitCode === 0 && stdout.includes('truth');
 };

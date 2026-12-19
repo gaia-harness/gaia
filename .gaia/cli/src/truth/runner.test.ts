@@ -125,6 +125,16 @@ test('a measured projection past the limit stops the run, unless it is told to g
   expect(result.stop?.reason).toBe('projection');
   expect(dear.attempts.size).toBeLessThan(15);
 
+  // Running again without the flag does not get past it.
+  const stoppedAt = dear.attempts.size;
+  const again = await runBatches(
+    dear.context,
+    ids(30).map((id) => batch(id))
+  );
+
+  expect(again.stop?.reason).toBe('projection');
+  expect(dear.attempts.size).toBe(stoppedAt);
+
   const allowed = world(() => ({cost: 0.5}));
 
   expect(

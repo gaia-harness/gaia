@@ -23,6 +23,21 @@ test('a step is refused while another process is in one', async () => {
   expect(context.effects.files.get(PID_FILE)).toBe('42');
 });
 
+test('a live process started by a long path is still seen', async () => {
+  const command = `node /Users/someone/Development/${'a-long-folder-name/'.repeat(4)}.gaia/cli/gaia-maintainer truth run`;
+  const effects = fakeEffects({
+    // `ps` cuts its line unless asked for all of it.
+    onRun: ({args}) =>
+      ok(args.includes('-ww') ? command : command.slice(0, 79)),
+  });
+
+  effects.files.set(PID_FILE, '42');
+
+  await expect(
+    alone(() => 0, '7')({effects, mainRoot: '/main', repoRoot: '/main'}, [])
+  ).rejects.toThrow('process 42');
+});
+
 test.each([
   ['a process that has ended', undefined],
   ['another program that got its number', '/usr/bin/vim'],

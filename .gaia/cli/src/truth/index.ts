@@ -47,6 +47,7 @@ const HELP_TEXT = `Usage: gaia-maintainer truth <step> [args]
                                         its own limit. Later calls resume without --sample.
   calibrate --answers <file>            Take the answers copied from calibration's page.
   finish                                Write the ledger, close the run, remove its worktrees.
+  abandon                               Close the run and remove its worktrees, with no ledger write.
 
 run and calibrate exit ${EXIT_CODES.COULD_NOT_RUN} when they stopped before the end; the reason is on stdout.
 `;
@@ -166,7 +167,7 @@ const fix = (around: Surroundings, args: string[]): number => {
   }
 
   say(
-    `${results.length} fixes, ${results.filter(({status}) => status === 'by-hand').length} to make by hand`
+    `${results.length} fixes, ${results.filter(({status}) => status === 'by-hand').length} with something to make by hand`
   );
 
   return EXIT_CODES.OK;
@@ -219,6 +220,23 @@ const charge = (around: Surroundings, args: string[]): number => {
   return EXIT_CODES.OK;
 };
 
+const closeRun = (
+  {effects, mainRoot}: Surroundings,
+  runFolder: string
+): void => {
+  // Closed first: finishing again with a tree gone would lose its evidence.
+  setOpenRun(effects, mainRoot, null);
+
+  const trees = new Set([
+    confirmTree(runFolder, readRun(effects, runFolder)),
+    judgedTree(runFolder),
+  ]);
+
+  for (const folder of trees) {
+    removeWorktree(effects, {folder, mainRoot});
+  }
+};
+
 const finish = (around: Surroundings, args: string[]): number => {
   readFlags(args, {});
 
@@ -230,25 +248,24 @@ const finish = (around: Surroundings, args: string[]): number => {
     runFolder
   );
 
-  // Closed first: finishing again with a tree gone would lose its evidence.
-  setOpenRun(effects, mainRoot, null);
+  closeRun(around, runFolder);
   say(
     `wrote the ledger; the next run takes ${notExtracted.length} files whole for claims and reads ${notReadForWording.length} for wording`
   );
 
-  const trees = new Set([
-    confirmTree(runFolder, readRun(effects, runFolder)),
-    judgedTree(runFolder),
-  ]);
+  return EXIT_CODES.OK;
+};
 
-  for (const folder of trees) {
-    removeWorktree(effects, {folder, mainRoot});
-  }
+const abandon = (around: Surroundings, args: string[]): number => {
+  readFlags(args, {});
+  closeRun(around, requireRun(around));
+  say('closed the run; the ledger is unchanged');
 
   return EXIT_CODES.OK;
 };
 
 const STEPS = {
+  abandon: alone(abandon),
   calibrate: alone(calibrate),
   charge,
   finish: alone(finish),

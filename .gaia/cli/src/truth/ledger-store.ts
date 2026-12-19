@@ -5,7 +5,7 @@ import {lines} from '../audit/step-helpers.js';
 import {resolveEvidence} from './evidence.js';
 import {readFixes} from './fix-store.js';
 import type {FixRecord} from './fix-store.js';
-import {toLedgerRow} from './ledger.js';
+import {relocateRows, toLedgerRow} from './ledger.js';
 import type {LedgerRow} from './ledger.js';
 import {confirmTree, judgedTree, readRun, readStart} from './run-record.js';
 import type {RunRecord} from './run-record.js';
@@ -124,9 +124,41 @@ export const unreadFiles = (
   ];
 };
 
+const lineKey = ({
+  lineHash,
+  path: file,
+}: Pick<LedgerRow, 'lineHash' | 'path'>): string => `${file}\n${lineHash}`;
+
+const claimKey = (row: LedgerRow): string => `${lineKey(row)}\n${row.claim}`;
+
+/** The last run's rows as they stand at this run's commit. */
+const oldRows = (
+  effects: Effects,
+  mainRoot: string,
+  {sha, tree}: {sha: string; tree: Tree}
+): LedgerRow[] => {
+  const head = readLedgerHead(effects, mainRoot);
+
+  if (head === undefined) return [];
+
+  return relocateRows({
+    effects,
+    from: head.commit,
+    rows: readClaimLedger(effects, mainRoot),
+    sha,
+    tree,
+  })
+    .filter(({isFound}) => isFound)
+    .map(({row}) => row);
+};
+
+/**
+ * The next ledger's claims: the rows the run kept, those it judged, and the old
+ * row of every claim it did not judge, whose verdict and evidence still hold.
+ */
 const claimRows = (
   effects: Effects,
-  runFolder: string,
+  {mainRoot, runFolder}: {mainRoot: string; runFolder: string},
   {
     fixes,
     record,
@@ -135,31 +167,50 @@ const claimRows = (
   const tree = openTree(effects, judgedTree(runFolder));
   const current = openTree(effects, confirmTree(runFolder, record));
   const costs = costByClaim(effects, runFolder);
-
-  return settleRun(effects, runFolder, tree).claims.flatMap(
+  const {kept} = readStart(effects, runFolder);
+  const settled = settleRun(effects, runFolder, tree).claims.map(
     ({claim, confirmation, evidence, judges, verdict}) => {
-      if (verdict === 'gone') return [];
-
       const resolved = resolveEvidence(
         judges.includes('confirm') ? current : tree,
         evidence
       );
       const isFixed = fixes[claim.id]?.isDone === true;
+      const row = toLedgerRow(tree, {
+        claim,
+        costUsd: Number((costs.get(claim.id) ?? 0).toFixed(4)),
+        evidence:
+          resolved.isOk ? resolved.evidence : {citations: [], searches: []},
+        judges,
+        sha: record.commit,
+        verdict: verdict === 'gone' ? 'unsure' : verdict,
+        ...(isFixed && confirmation?.action && {fix: confirmation.action}),
+      });
 
-      return [
-        toLedgerRow(tree, {
-          claim,
-          costUsd: Number((costs.get(claim.id) ?? 0).toFixed(4)),
-          evidence:
-            resolved.isOk ? resolved.evidence : {citations: [], searches: []},
-          judges,
-          sha: record.commit,
-          verdict,
-          ...(isFixed && confirmation?.action && {fix: confirmation.action}),
-        }),
-      ];
+      return {isGone: verdict === 'gone', isJudged: judges.length > 0, row};
     }
   );
+  const judgedLines = new Set(
+    settled.filter(({isJudged}) => isJudged).map(({row}) => lineKey(row))
+  );
+  const isKept = new Set(kept.map(claimKey));
+  const standing = oldRows(effects, mainRoot, {
+    sha: record.commit,
+    tree,
+  }).filter(
+    (row) => !judgedLines.has(lineKey(row)) && !isKept.has(claimKey(row))
+  );
+  const isStanding = new Set(standing.map(claimKey));
+
+  return [
+    ...kept,
+    ...standing,
+    ...settled
+      .filter(
+        ({isGone, isJudged, row}) =>
+          !isGone && (isJudged || !isStanding.has(claimKey(row)))
+      )
+      .map(({row}) => row),
+  ];
 };
 
 const wordingRows = (
@@ -184,7 +235,6 @@ export const writeLedger = (
   runFolder: string
 ): LedgerHead => {
   const record = readRun(effects, runFolder);
-  const {kept} = readStart(effects, runFolder);
   const settled = settledWordings(effects, runFolder);
   const tree = openTree(effects, judgedTree(runFolder));
   const fixes = readFixes(effects, runFolder);
@@ -213,10 +263,11 @@ export const writeLedger = (
   };
 
   effects.mkdir(ledgerFolder(mainRoot));
-  writeLines(effects, fileIn(mainRoot, 'claims.jsonl'), [
-    ...kept,
-    ...claimRows(effects, runFolder, {fixes, record}),
-  ]);
+  writeLines(
+    effects,
+    fileIn(mainRoot, 'claims.jsonl'),
+    claimRows(effects, {mainRoot, runFolder}, {fixes, record})
+  );
   writeLines(effects, fileIn(mainRoot, 'wordings.jsonl'), [
     ...wordings.values(),
   ]);

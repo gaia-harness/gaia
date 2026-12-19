@@ -8,6 +8,8 @@ disable-model-invocation: true
 
 Maintainer-only. Thin orchestrator over `.gaia/cli/gaia-maintainer truth`, which judges, counts the money and decides when to stop. `truth --help` lists every step and flag.
 
+It covers statements the code no longer makes true, and word choice. `/gaia-fitness` owns structural lint, and `/gaia-cleanse` owns duplication and contradiction with the wiki: a true statement repeated across files is left to `/gaia-cleanse --cross-file`.
+
 A run can cost about its cap, $1,000 unless `--cap` says otherwise. Before `start`, show the maintainer the projection in calibration's report (`checks/report.md` in the `truth-ledger` research folder) and get their explicit go. With no such report, offer `## Calibrate` first.
 
 ## Run
@@ -60,7 +62,7 @@ In the worktree of each area's branch:
 
    For an area split over several pull requests, run them in each worktree and restore the files that belong to the others before you commit.
 
-2. Make each `by-hand` fix yourself, then record it with `truth fixed --ids <id,id>`.
+2. Make each `by-hand` fix yourself, including every copy its line names, then record it with `truth fixed --ids <id,id>`.
 3. Take the pull request through the normal audit, and count what that cost with `truth charge --usd <n> --for "<pull request>"`.
 
 ## Finish
@@ -71,7 +73,13 @@ Once every fix pull request is merged, or the maintainer drops the rest:
 .gaia/cli/gaia-maintainer truth finish
 ```
 
-It writes the ledger the next run starts from and removes the run's worktrees.
+It writes the ledger the next run starts from and removes the run's worktrees. A claim the run did not judge keeps its old row.
+
+To drop a run that was never carried out, such as one the maintainer declines at the projection, close it without writing the ledger:
+
+```bash
+.gaia/cli/gaia-maintainer truth abandon
+```
 
 ## Calibrate
 

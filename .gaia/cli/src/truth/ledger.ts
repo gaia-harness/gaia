@@ -116,6 +116,52 @@ const reasonFor = (tree: Tree, row: LedgerRow): RecheckReason | undefined => {
     : 'search';
 };
 
+/**
+ * Each row at the paths and line it has at `tree`'s commit, so the next run
+ * needs only the renames since that one. `isFound` is false when no line of the
+ * file is the claim's own any more.
+ */
+export const relocateRows = ({
+  effects,
+  from,
+  rows,
+  sha,
+  tree,
+}: {
+  effects: Effects;
+  /** The commit the ledger was last written at, where every row's paths hold. */
+  from: string;
+  rows: readonly LedgerRow[];
+  sha: string;
+  tree: Tree;
+}): {isFound: boolean; row: LedgerRow}[] => {
+  const renames = renamesSince(effects, {from, root: tree.root, to: sha});
+  const nowAt = (path: string): string => renames.get(path) ?? path;
+  const lineNumbers = new Map<string, Map<string, number[]>>();
+
+  return rows.map((old) => {
+    const path = nowAt(old.path);
+    const numbers = lineNumbers.get(path) ?? lineNumbersByHash(tree, path);
+
+    lineNumbers.set(path, numbers);
+
+    const line = nearestTo(old.line, numbers.get(old.lineHash));
+
+    return {
+      isFound: line !== undefined,
+      row: {
+        ...old,
+        citations: old.citations.map((cited) => ({
+          ...cited,
+          path: nowAt(cited.path),
+        })),
+        line: line ?? old.line,
+        path,
+      },
+    };
+  });
+};
+
 /** Splits the ledger into rows that stand and rows to judge again, at `tree`'s commit. */
 export const selectRecheck = ({
   effects,
@@ -135,30 +181,17 @@ export const selectRecheck = ({
   sha: string;
   tree: Tree;
 }): {kept: LedgerRow[]; recheck: Recheck[]} => {
-  const renames = renamesSince(effects, {from, root: tree.root, to: sha});
-  const nowAt = (path: string): string => renames.get(path) ?? path;
-  const lineNumbers = new Map<string, Map<string, number[]>>();
   const skipped: LedgerRow[] = [];
   const recheck: Recheck[] = [];
 
-  for (const old of rows) {
-    const path = nowAt(old.path);
-    const numbers = lineNumbers.get(path) ?? lineNumbersByHash(tree, path);
-
-    lineNumbers.set(path, numbers);
-
-    const line = nearestTo(old.line, numbers.get(old.lineHash));
-    // Paths move with the row, so the next run needs only the renames since this one.
-    const row = {
-      ...old,
-      citations: old.citations.map((cited) => ({
-        ...cited,
-        path: nowAt(cited.path),
-      })),
-      line: line ?? old.line,
-      path,
-    };
-    const why = line === undefined ? 'line' : reasonFor(tree, row);
+  for (const {isFound, row} of relocateRows({
+    effects,
+    from,
+    rows,
+    sha,
+    tree,
+  })) {
+    const why = isFound ? reasonFor(tree, row) : 'line';
 
     if (why === undefined) skipped.push(row);
     else recheck.push({row, why});

@@ -6,6 +6,7 @@
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {holdsToolText} from './gate-rows.js';
 import {isCommentLine} from './gates.js';
 import {stratumOf} from './scope.js';
 import type {Claim, FixAction} from './types.js';
@@ -113,22 +114,67 @@ const isApplied = (text: string, {new: next, old}: FixRow): boolean => {
   );
 };
 
-const copiesOf = (worktree: Worktree, row: FixRow): string[] => {
-  const isCopied =
-    row.action !== undefined &&
-    row.action !== 'delete' &&
-    !row.old.includes('\n') &&
-    row.old.length >= SHORTEST_COPY;
+type Copy = {file: string; text: string};
+
+/**
+ * The other files that hold a confirmed false. A rewording has none. Text of
+ * several lines is looked for by its longest, since a copy may wrap or prefix
+ * the others differently.
+ */
+const copiesOf = (worktree: Worktree, row: FixRow): Copy[] => {
+  if (row.action === undefined) return [];
+
+  const sought = row.old.includes('\n') ? longestLine(row.old) : row.old;
 
   // Released changelog entries are history, so no copy there is touched.
-  return isCopied ?
-      holdersOf(worktree, row.old, []).filter(
-        (file) =>
-          file !== row.path &&
-          file !== 'CHANGELOG.md' &&
-          stratumOf(file) !== undefined
-      )
-    : [];
+  return holdersOf(worktree, sought, [])
+    .filter(
+      (file) =>
+        file !== row.path &&
+        file !== 'CHANGELOG.md' &&
+        stratumOf(file) !== undefined
+    )
+    .map((file) => ({
+      file,
+      text: worktree.effects.readFile(path.join(worktree.root, file)) ?? '',
+    }))
+    .filter((copy) => !isApplied(copy.text, row));
+};
+
+/** Whether the script may edit copies of this text at all. */
+const isCopiedByScript = ({action, old}: FixRow): boolean =>
+  action !== 'delete' && !old.includes('\n') && old.length >= SHORTEST_COPY;
+
+const surfaceIn = (
+  {file, text}: Copy,
+  old: string
+): FixRow['surface'] | undefined => {
+  if (file.endsWith('.md')) return 'doc';
+
+  const line = text.split('\n').find((held) => held.includes(old));
+
+  if (line === undefined) return undefined;
+
+  return isCommentLine(line) ? 'comment' : 'message';
+};
+
+/**
+ * Why a copy may not take the row's new text: it was confirmed for one kind of
+ * text, so another kind gets it from a person.
+ */
+const copyProblem = (copy: Copy, row: FixRow): string | undefined => {
+  const surface = surfaceIn(copy, row.old);
+
+  if (surface !== row.surface) return 'another kind of text';
+  if (holdsToolText(surface, row.old)) return 'text a tool parses';
+
+  if (surface === 'message' && row.action !== 'correct') {
+    return 'a printed message, which is only corrected';
+  }
+
+  return surface === 'comment' && row.action === 'trim' ?
+      'a comment whose names were not looked up'
+    : undefined;
 };
 
 const applyFix = (worktree: Worktree, row: FixRow): FixResult => {
@@ -136,36 +182,50 @@ const applyFix = (worktree: Worktree, row: FixRow): FixResult => {
   const file = path.join(root, row.path);
   const text = effects.readFile(file) ?? '';
   const result = {copies: [], id: row.id, path: row.path};
-
-  if (isApplied(text, row)) return {...result, status: 'already'};
-
-  const copies = copiesOf(worktree, row)
-    .map((copy) => ({
-      file: copy,
-      text: effects.readFile(path.join(root, copy)) ?? '',
-    }))
-    .filter((copy) => !isApplied(copy.text, row));
+  const isDone = isApplied(text, row);
+  const found = copiesOf(worktree, row).map((copy) => ({
+    ...copy,
+    skipped:
+      isCopiedByScript(row) ?
+        copyProblem(copy, row)
+      : 'not edited by the script',
+  }));
+  const copies = found.filter((copy) => copy.skipped === undefined);
+  const byHand = found
+    .filter((copy) => copy.skipped !== undefined)
+    .map((copy) => `${copy.file} (${copy.skipped})`);
+  const leftNote =
+    byHand.length === 0 ? [] : [`copies to fix by hand: ${byHand.join(', ')}`];
   const repeated = copies.find((copy) => countIn(copy.text, row.old) > 1);
   const problem =
-    problemWith(worktree, row, text) ??
+    (isDone ? undefined : problemWith(worktree, row, text)) ??
     (repeated &&
       `${repeated.file} holds the old text ${countIn(repeated.text, row.old)} times`);
 
-  if (problem !== undefined)
-    return {...result, note: problem, status: 'by-hand'};
+  if (problem !== undefined) {
+    return {
+      ...result,
+      note: [problem, ...leftNote].join('; '),
+      status: 'by-hand',
+    };
+  }
 
-  for (const target of [{file: row.path, text}, ...copies]) {
+  const targets = [...(isDone ? [] : [{file: row.path, text}]), ...copies];
+
+  for (const target of targets) {
     effects.writeFile(
       path.join(root, target.file),
       replaceText(target.text, row.old, row.new)
     );
   }
 
-  return {
-    ...result,
-    copies: copies.map((copy) => copy.file),
-    status: 'applied',
-  };
+  const done = {...result, copies: copies.map((copy) => copy.file)};
+
+  if (leftNote.length > 0) {
+    return {...done, note: leftNote[0], status: 'by-hand'};
+  }
+
+  return {...done, status: targets.length === 0 ? 'already' : 'applied'};
 };
 
 /** One result per row, in order; a later row sees what an earlier one changed. */
