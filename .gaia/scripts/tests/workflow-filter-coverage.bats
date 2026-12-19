@@ -1196,17 +1196,17 @@ instantiate_glob() {
   [ -z "$gaps" ] || { printf '%s' "$gaps" >&2; return 1; }
 }
 
-@test "audit workflow filter outputs: frontend-only change arms nothing, install inputs arm commitlint, harness docs, hooks, CLI source and wiki pages arm scoped and not code" {
+@test "audit workflow filter outputs: frontend-only change arms nothing, install inputs arm commitlint, harness docs, hooks, CLI source, wiki pages and the dismissal and decline stores arm scoped and not code" {
   require_yaml_parser
   echo "case: a frontend-only change arms no leg"
   [ "$(filter_coverage filtermatch "$REPO_ROOT/$AUDIT_WORKFLOW_RELATIVE" code,scoped,sandbox,commitlint,protected-tests apps/web/app/root.tsx)" = "no-match" ]
 
-  echo "case: install inputs arm commitlint; skills, commands, agents, hooks, CLI source and wiki pages arm scoped and not code"
+  echo "case: install inputs arm commitlint; skills, commands, agents, hooks, CLI source, wiki pages and the dismissal and decline stores arm scoped and not code"
   local workflow="$REPO_ROOT/$AUDIT_WORKFLOW_RELATIVE" path gaps=""
   for path in pnpm-lock.yaml apps/web/package.json; do
     [ "$(filter_coverage filtermatch "$workflow" commitlint "$path")" = "match" ] || gaps="${gaps}  ${path} does not match commitlint"$'\n'
   done
-  for path in .claude/skills/x/SKILL.md .claude/commands/x.md .claude/agents/x.md .claude/hooks/x.sh .gaia/cli/src/x.ts wiki/x.md; do
+  for path in .claude/skills/x/SKILL.md .claude/commands/x.md .claude/agents/x.md .claude/hooks/x.sh .gaia/cli/src/x.ts wiki/x.md .gaia/audit-residual-dismissals.jsonl .gaia/codify-declines/x.json; do
     [ "$(filter_coverage filtermatch "$workflow" scoped "$path")" = "match" ] || gaps="${gaps}  ${path} does not match scoped"$'\n'
     [ "$(filter_coverage filtermatch "$workflow" code "$path")" = "no-match" ] || gaps="${gaps}  ${path} matches code, which runs every leg whole"$'\n'
   done
