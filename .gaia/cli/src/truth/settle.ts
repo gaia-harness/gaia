@@ -265,8 +265,13 @@ const settledVerdict = (
 
   const said = judgments.verdicts.get(claim.id);
 
-  // Held false with no confirmation, or in doubt with no finished second look.
-  if (said === undefined || doubtful([claim], judgments).length > 0) {
+  // Held false with no confirmation, or in doubt with no finished second look. A
+  // second look that held it can stand beside a `true` judge in an older run.
+  if (
+    rejudgement !== undefined ||
+    said === undefined ||
+    doubtful([claim], judgments).length > 0
+  ) {
     return {evidence: NO_EVIDENCE, verdict: 'unsure'};
   }
 

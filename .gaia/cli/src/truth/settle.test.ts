@@ -81,6 +81,12 @@ test.each<[string, Said, string, number]>([
     0,
   ],
   [
+    'held false by the second look, not confirmed, though the judge calls it true',
+    {judge: said('true'), rejudge: again('hold')},
+    'unsure',
+    0,
+  ],
+  [
     'dropped by the second look',
     {judge: said('false'), rejudge: again('drop')},
     'true',

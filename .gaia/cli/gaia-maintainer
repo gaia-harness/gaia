@@ -29274,7 +29274,7 @@ var settledVerdict = (claim2, judgments) => {
     return dropped.unverifiable || dropped.gone ? { evidence: NO_EVIDENCE, verdict: "unsure" } : { evidence: dropped, verdict: "true" };
   }
   const said = judgments.verdicts.get(claim2.id);
-  if (said === void 0 || doubtful([claim2], judgments).length > 0) {
+  if (rejudgement !== void 0 || said === void 0 || doubtful([claim2], judgments).length > 0) {
     return { evidence: NO_EVIDENCE, verdict: "unsure" };
   }
   return { evidence: said, verdict: said.verdict };
