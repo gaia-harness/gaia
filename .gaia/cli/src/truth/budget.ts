@@ -7,6 +7,9 @@
 /** The share of the cap finding may spend; the rest lands the fixes. */
 const FINDING_SHARE = 0.75;
 
+/** The share finding, re-judging and confirming may spend together. */
+const SETTLING_SHARE = 0.85;
+
 /** Batches before a stage's measured rate replaces its assumed one. */
 export const BATCHES_PER_PROJECTION = 10;
 
@@ -43,6 +46,10 @@ const cents = (value: number): number => Number(value.toFixed(2));
 /** Where finding stops under a run's cap. */
 export const findingStop = (capUsd: number): number =>
   cents(capUsd * FINDING_SHARE);
+
+/** Where re-judging and confirming stop under a run's cap. */
+export const settlingStop = (capUsd: number): number =>
+  cents(capUsd * SETTLING_SHARE);
 
 /** Whether the next call fits under the limit, and the most it may spend. */
 export const admitCall = ({

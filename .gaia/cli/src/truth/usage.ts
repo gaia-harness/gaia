@@ -3,6 +3,9 @@
  * not refresh the recorded reading, so the money spent since that reading is
  * converted to points and added.
  */
+import path from 'node:path';
+import type {Effects} from '../audit/effects.js';
+import {readJson, writeJson} from './run-store.js';
 
 export type UsageWindow = {
   name: string;
@@ -10,6 +13,8 @@ export type UsageWindow = {
   resetsAt: number;
   resetsText: string;
 };
+
+type UsageBaseline = {spentUsd: number; text: string};
 
 /** The run holds at this share of either window. */
 const HOLD_PERCENT = 90;
@@ -43,6 +48,36 @@ export const parseWindows = (text: string): UsageWindow[] =>
         ]
       : [];
   });
+
+/**
+ * The reading as this run first saw it, so spend since then can be added to
+ * it. Kept on disk: every stage and every resume counts from the same point.
+ */
+export const usageBaseline = (
+  {
+    effects,
+    repoRoot,
+    runFolder,
+  }: {effects: Effects; repoRoot: string; runFolder: string},
+  spentUsd: number
+): UsageBaseline => {
+  const text = effects.run(
+    'bash',
+    [path.join(repoRoot, '.gaia/scripts/rate-limits.sh'), 'windows'],
+    {cwd: repoRoot}
+  ).stdout;
+
+  const file = path.join(runFolder, 'usage.json');
+  const held = readJson(effects, file) as undefined | UsageBaseline;
+
+  if (held?.text === text) return held;
+
+  const reading = {spentUsd, text};
+
+  writeJson(effects, file, reading);
+
+  return reading;
+};
 
 /** Each window as it stands now, `now` in epoch seconds. */
 export const estimateWindows = ({

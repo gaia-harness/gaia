@@ -1,7 +1,8 @@
 /**
  * gaia-maintainer CLI entrypoint (maintainer-only binary).
  *
- * Carries the `release` namespace and the maintainer `labels docs` command.
+ * Carries the `release` and `truth` namespaces and the maintainer
+ * `labels docs` command.
  * Bundles to `.gaia/cli/gaia-maintainer`, which
  * `.gaia/release-exclude` strips from the adopter tarball. Adopters never
  * see this binary or any of its commands; only GAIA's own
@@ -10,6 +11,7 @@
 
 import {run as runLabels} from './labels/maintainer.js';
 import {run as runRelease} from './release/index.js';
+import {run as runTruth} from './truth/index.js';
 import {createSubcommandRouter, runWhenInvokedDirectly} from './util/router.js';
 import type {SubcommandHandler} from './util/router.js';
 
@@ -20,6 +22,8 @@ Maintainer-only binary. Adopters use 'gaia' (no release namespace).
   labels docs [--repo-root <path>]
 
   release preflight|bump|changelog|manifest|scrub|runtime-deps|commit-and-tag|exclude-regex
+
+  truth start|run|report|fix|fixed|charge|finish
 `;
 
 const SUBCOMMAND_HANDLERS: Readonly<
@@ -27,6 +31,7 @@ const SUBCOMMAND_HANDLERS: Readonly<
 > = {
   labels: runLabels,
   release: runRelease,
+  truth: runTruth,
 };
 
 export const run = createSubcommandRouter({

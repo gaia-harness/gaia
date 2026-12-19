@@ -318,7 +318,13 @@ const found = (over: object = {}) => [
 ];
 
 describe('the extraction gate', () => {
-  const chunk = {end: 3, path: 'wiki/a.md', start: 1, stratum: 'concepts'};
+  const chunk = {
+    end: 3,
+    path: 'wiki/a.md',
+    start: 1,
+    stratum: 'concepts',
+    words: 12,
+  };
   const text = 'The hook exits with code 2.\nIt runs on every push.\nEnd.\n';
   test.each([
     ['a verbatim quote on its line', found(), true],

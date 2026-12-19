@@ -59,14 +59,14 @@ var createSubcommandRouter = (options) => async (argv) => {
   structuredError({ code: "unknown_subcommand", subcommand });
   return EXIT_CODES.UNKNOWN_SUBCOMMAND;
 };
-var runWhenInvokedDirectly = async (importMetaUrl, run14) => {
+var runWhenInvokedDirectly = async (importMetaUrl, run16) => {
   const invokedPath = process.argv[1];
   const isDirectRun = invokedPath !== void 0 && importMetaUrl === pathToFileURL(realpathSync(invokedPath)).href;
   if (!isDirectRun) {
     return;
   }
   try {
-    process.exitCode = await run14(process.argv.slice(2));
+    process.exitCode = await run16(process.argv.slice(2));
   } catch (error62) {
     structuredError({
       code: "cli_internal_error",
@@ -860,9 +860,9 @@ function nullish(input2) {
   return input2 === null || input2 === void 0;
 }
 function cleanRegex(source) {
-  const start = source.startsWith("^") ? 1 : 0;
+  const start2 = source.startsWith("^") ? 1 : 0;
   const end = source.endsWith("$") ? source.length - 1 : source.length;
-  return source.slice(start, end);
+  return source.slice(start2, end);
 }
 function floatSafeRemainder(val, step) {
   const ratio = val / step;
@@ -967,10 +967,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path22) {
-  if (!path22)
+function getElementAtPath(obj, path36) {
+  if (!path36)
     return obj;
-  return path22.reduce((acc, key) => acc?.[key], obj);
+  return path36.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -1310,11 +1310,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path22, issues) {
+function prefixIssues(path36, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path22);
+    iss.path.unshift(path36);
     return iss;
   });
 }
@@ -1333,9 +1333,9 @@ function sizeCaps(defChecks) {
   }
   return caps;
 }
-function attachSchema(issues, start, inst) {
+function attachSchema(issues, start2, inst) {
   var _a3;
-  for (let i = start; i < issues.length; i++) {
+  for (let i = start2; i < issues.length; i++) {
     (_a3 = issues[i]).schema ?? (_a3.schema = inst);
   }
 }
@@ -1776,16 +1776,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path22 = []) => {
+  const processError = (error63, path36 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path22, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path36, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path36, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path36, ...issue2.path]);
       } else {
-        const fullpath = [...path22, ...issue2.path];
+        const fullpath = [...path36, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -1824,17 +1824,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path22 = []) => {
+  const processError = (error63, path36 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path22, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path36, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path36, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path36, ...issue2.path]);
       } else {
-        const fullpath = [...path22, ...issue2.path];
+        const fullpath = [...path36, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -1873,8 +1873,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path22 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path22) {
+  const path36 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path36) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -1890,14 +1890,14 @@ function toDotPath(_path) {
   return segs.join("");
 }
 function prettifyError(error62) {
-  const lines = [];
+  const lines2 = [];
   const issues = [...error62.issues].sort((a, b) => (a.path ?? []).length - (b.path ?? []).length);
   for (const issue2 of issues) {
-    lines.push(`\u2716 ${issue2.message}`);
+    lines2.push(`\u2716 ${issue2.message}`);
     if (issue2.path?.length)
-      lines.push(`  \u2192 at ${toDotPath(issue2.path)}`);
+      lines2.push(`  \u2192 at ${toDotPath(issue2.path)}`);
   }
-  return lines.join("\n");
+  return lines2.join("\n");
 }
 
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/parse.js
@@ -2732,9 +2732,9 @@ var Doc = class {
       return;
     }
     const content = arg;
-    const lines = content.split("\n").filter((x) => x);
-    const minIndent = Math.min(...lines.map((x) => x.length - x.trimStart().length));
-    const dedented = lines.map((x) => x.slice(minIndent)).map((x) => " ".repeat(this.indent * 2) + x);
+    const lines2 = content.split("\n").filter((x) => x);
+    const minIndent = Math.min(...lines2.map((x) => x.length - x.trimStart().length));
+    const dedented = lines2.map((x) => x.slice(minIndent)).map((x) => " ".repeat(this.indent * 2) + x);
     for (const line of dedented) {
       this.content.push(line);
     }
@@ -3193,8 +3193,8 @@ function isValidBase64URL(data) {
   if (!base64urlCharset.test(data))
     return false;
   const base643 = data.replace(/[-_]/g, (c) => c === "-" ? "+" : "/");
-  const padded = base643.padEnd(Math.ceil(base643.length / 4) * 4, "=");
-  return isValidBase64(padded);
+  const padded2 = base643.padEnd(Math.ceil(base643.length / 4) * 4, "=");
+  return isValidBase64(padded2);
 }
 var $ZodBase64URL = /* @__PURE__ */ $constructor("$ZodBase64URL", (inst, def) => {
   def.pattern ?? (def.pattern = base64urlCharset);
@@ -3520,10 +3520,10 @@ function capSize(inst, size) {
     if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
       for (const [max, ch] of sizeCaps(inst._zod.def.checks)) {
         if (n > max && ch._zod.def.when(payload)) {
-          const start = payload.issues.length;
+          const start2 = payload.issues.length;
           ch._zod.check(payload);
-          payload.issues[start].continue = false;
-          attachSchema(payload.issues, start, inst);
+          payload.issues[start2].continue = false;
+          attachSchema(payload.issues, start2, inst);
           return payload;
         }
       }
@@ -16355,8 +16355,8 @@ var contributors = {
 function aggregateChecks(schema) {
   const agg = {};
   const def = schema._zod.def;
-  const list = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
-  for (const ch of list)
+  const list2 = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
+  for (const ch of list2)
     contributors[ch._zod.def.check]?.(agg, ch._zod.def);
   const bag = schema._zod.bag;
   if (bag.minimum !== void 0)
@@ -19012,13 +19012,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path22 = ref.slice(1).split("/").filter(Boolean);
-  if (path22.length === 0) {
+  const path36 = ref.slice(1).split("/").filter(Boolean);
+  if (path36.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path22[0] === defsKey) {
-    const key = path22[1] === void 0 ? void 0 : decodeJSONPointerSegment(path22[1]);
+  if (path36[0] === defsKey) {
+    const key = path36[1] === void 0 ? void 0 : decodeJSONPointerSegment(path36[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -19653,7 +19653,7 @@ function visit(schema, fnOrHandlers) {
     return h ? h(node2, rewritten) : node2;
   };
   const cache = /* @__PURE__ */ new Map();
-  function run14(s) {
+  function run16(s) {
     const cached2 = cache.get(s);
     if (cached2 === RESOLVING) {
       return new $ZodLazy({
@@ -19679,21 +19679,21 @@ function visit(schema, fnOrHandlers) {
         let changed = false;
         const newShape = {};
         for (const k of keys) {
-          const mapped = run14(oldShape[k]);
+          const mapped = run16(oldShape[k]);
           if (mapped !== oldShape[k])
             changed = true;
           newShape[k] = mapped;
         }
         let newCatchall = def.catchall;
         if (def.catchall) {
-          newCatchall = run14(def.catchall);
+          newCatchall = run16(def.catchall);
           if (newCatchall !== def.catchall)
             changed = true;
         }
         return changed ? clone(s, { ...def, shape: newShape, catchall: newCatchall }) : s;
       }
       case "array": {
-        const mapped = run14(def.element);
+        const mapped = run16(def.element);
         return mapped === def.element ? s : clone(s, { ...def, element: mapped });
       }
       case "tuple": {
@@ -19701,14 +19701,14 @@ function visit(schema, fnOrHandlers) {
         let changed = false;
         const newItems = [];
         for (const item of oldItems) {
-          const mapped = run14(item);
+          const mapped = run16(item);
           if (mapped !== item)
             changed = true;
           newItems.push(mapped);
         }
         let newRest = def.rest;
         if (def.rest) {
-          newRest = run14(def.rest);
+          newRest = run16(def.rest);
           if (newRest !== def.rest)
             changed = true;
         }
@@ -19716,12 +19716,12 @@ function visit(schema, fnOrHandlers) {
       }
       case "record":
       case "map": {
-        const newKey = run14(def.keyType);
-        const newVal = run14(def.valueType);
+        const newKey = run16(def.keyType);
+        const newVal = run16(def.valueType);
         return newKey === def.keyType && newVal === def.valueType ? s : clone(s, { ...def, keyType: newKey, valueType: newVal });
       }
       case "set": {
-        const newVal = run14(def.valueType);
+        const newVal = run16(def.valueType);
         return newVal === def.valueType ? s : clone(s, { ...def, valueType: newVal });
       }
       case "union": {
@@ -19729,7 +19729,7 @@ function visit(schema, fnOrHandlers) {
         let changed = false;
         const newOptions = [];
         for (const opt of oldOptions) {
-          const mapped = run14(opt);
+          const mapped = run16(opt);
           if (mapped !== opt)
             changed = true;
           newOptions.push(mapped);
@@ -19737,8 +19737,8 @@ function visit(schema, fnOrHandlers) {
         return changed ? clone(s, { ...def, options: newOptions }) : s;
       }
       case "intersection": {
-        const newLeft = run14(def.left);
-        const newRight = run14(def.right);
+        const newLeft = run16(def.left);
+        const newRight = run16(def.right);
         return newLeft === def.left && newRight === def.right ? s : clone(s, { ...def, left: newLeft, right: newRight });
       }
       case "optional":
@@ -19750,23 +19750,23 @@ function visit(schema, fnOrHandlers) {
       case "nonoptional":
       case "promise":
       case "success": {
-        const newInner = run14(def.innerType);
+        const newInner = run16(def.innerType);
         return newInner === def.innerType ? s : clone(s, { ...def, innerType: newInner });
       }
       case "pipe": {
-        const newIn2 = run14(def.in);
-        const newOut = run14(def.out);
+        const newIn2 = run16(def.in);
+        const newOut = run16(def.out);
         return newIn2 === def.in && newOut === def.out ? s : clone(s, { ...def, in: newIn2, out: newOut });
       }
       case "function": {
-        const newInput = run14(def.input);
-        const newOutput = run14(def.output);
+        const newInput = run16(def.input);
+        const newOutput = run16(def.output);
         return newInput === def.input && newOutput === def.output ? s : clone(s, { ...def, input: newInput, output: newOutput });
       }
       case "lazy": {
         const original = def.getter;
         const { _cachedInner, ...rest } = def;
-        return clone(s, { ...rest, getter: () => run14(original()) });
+        return clone(s, { ...rest, getter: () => run16(original()) });
       }
       // A leaf by choice: `parts` are regex fragments, not data positions.
       case "template_literal":
@@ -19797,7 +19797,7 @@ function visit(schema, fnOrHandlers) {
       }
     }
   }
-  return run14(schema);
+  return run16(schema);
 }
 
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/deep-partial.js
@@ -19985,11 +19985,11 @@ var LabelRegistrySchema = external_exports.object({
 
 // src/schemas/zod-error.ts
 var summarizeZodError = (filePath, error62) => {
-  const lines = error62.issues.map((issue2) => {
+  const lines2 = error62.issues.map((issue2) => {
     const pathString = issue2.path.length === 0 ? "<root>" : issue2.path.join(".");
     return `${pathString}: ${issue2.message}`;
   });
-  return `${filePath}: ${lines.join("; ")}`;
+  return `${filePath}: ${lines2.join("; ")}`;
 };
 
 // src/labels/registry.ts
@@ -20080,7 +20080,7 @@ var renderGeneratedSpan = (registry2) => {
   const maintainer = documented.filter(
     (entry) => entry.audience === "maintainer"
   );
-  const lines = [
+  const lines2 = [
     "",
     "## GAIA labels",
     "",
@@ -20091,7 +20091,7 @@ var renderGeneratedSpan = (registry2) => {
     ""
   ];
   if (maintainer.length > 0) {
-    lines.push(
+    lines2.push(
       MAINTAINER_START_MARKER,
       "",
       "## Maintainer-only labels",
@@ -20102,7 +20102,7 @@ var renderGeneratedSpan = (registry2) => {
       MAINTAINER_END_MARKER
     );
   }
-  lines.push(
+  lines2.push(
     "## Deliberately absent",
     "",
     "| Label | Reason |",
@@ -20110,29 +20110,29 @@ var renderGeneratedSpan = (registry2) => {
     ...registry2.labels.filter((entry) => entry.blocked).map((entry) => `| \`${entry.name}\` | ${entry.reason ?? ""} |`),
     ""
   );
-  return lines.join("\n");
+  return lines2.join("\n");
 };
-var markerLines = (lines, marker) => lines.flatMap((line, index) => line === marker ? [index] : []);
+var markerLines = (lines2, marker) => lines2.flatMap((line, index) => line === marker ? [index] : []);
 var spliceGeneratedSpan = (pageText, span) => {
-  const lines = pageText.split("\n");
-  const starts = markerLines(lines, GENERATED_START_MARKER);
-  const ends = markerLines(lines, GENERATED_END_MARKER);
+  const lines2 = pageText.split("\n");
+  const starts = markerLines(lines2, GENERATED_START_MARKER);
+  const ends = markerLines(lines2, GENERATED_END_MARKER);
   if (starts.length !== 1 || ends.length !== 1) {
     throw new Error(
       `expected exactly one ${GENERATED_START_MARKER} line and one ${GENERATED_END_MARKER} line, found ${starts.length} and ${ends.length}`
     );
   }
-  const start = starts[0] ?? 0;
+  const start2 = starts[0] ?? 0;
   const end = ends[0] ?? 0;
-  if (start >= end) {
+  if (start2 >= end) {
     throw new Error(
-      `${GENERATED_END_MARKER} appears at line ${end + 1}, at or above its start marker at line ${start + 1}`
+      `${GENERATED_END_MARKER} appears at line ${end + 1}, at or above its start marker at line ${start2 + 1}`
     );
   }
   return [
-    ...lines.slice(0, start + 1),
+    ...lines2.slice(0, start2 + 1),
     ...span.split("\n"),
-    ...lines.slice(end)
+    ...lines2.slice(end)
   ].join("\n");
 };
 var parseArgs = (argv) => {
@@ -20235,12 +20235,44 @@ import path3 from "node:path";
 
 // src/util/run-process.ts
 import { spawn, spawnSync } from "node:child_process";
+var TIMED_OUT_EXIT = 124;
 var defaultRunner = (command, args, options) => spawnSync(command, args, {
   cwd: options.cwd,
   encoding: "utf8",
   maxBuffer: MAX_GIT_BUFFER_BYTES,
   stdio: ["ignore", "pipe", "pipe"]
 });
+var run3 = (command, args, options = {}) => {
+  const result = spawnSync(command, args, {
+    cwd: options.cwd ?? process.cwd(),
+    encoding: "utf8",
+    env: options.env ?? process.env,
+    input: options.input,
+    // Node's 1 MiB default kills the child on overflow, which reads here as a
+    // plain exit 1. `codify-tally`'s 90-day `gh pr list --json comments`
+    // window runs past 1 MiB, so the default reads it as a gh failure.
+    maxBuffer: MAX_GIT_BUFFER_BYTES,
+    stdio: [options.input === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
+    timeout: options.timeoutSeconds === void 0 ? void 0 : options.timeoutSeconds * 1e3
+  });
+  const spawnError = result.error;
+  if (options.timeoutSeconds !== void 0 && spawnError?.code === "ETIMEDOUT") {
+    return {
+      exitCode: TIMED_OUT_EXIT,
+      stderr: `timed out after ${options.timeoutSeconds}s`,
+      // A timed-out child did spawn, so its partial stdout is set.
+      stdout: result.stdout
+    };
+  }
+  const exitCode = result.status ?? 1;
+  const stdout = result.stdout;
+  const stderr = result.stderr;
+  return {
+    exitCode,
+    stderr: stderr ?? result.error?.message ?? "",
+    stdout: stdout ?? ""
+  };
+};
 
 // src/util/conventional-commit.ts
 var COMMIT_TYPES = [
@@ -20385,9 +20417,9 @@ var collectCommits = (cwd, runner, range) => {
   for (const chunk of out.split(RECORD_SEPARATOR)) {
     const trimmed = chunk.trim();
     if (trimmed !== "") {
-      const lines = trimmed.split("\n");
-      const subject = lines[0] ?? "";
-      const body = lines.slice(1).join("\n");
+      const lines2 = trimmed.split("\n");
+      const subject = lines2[0] ?? "";
+      const body = lines2.slice(1).join("\n");
       commits.push({ body, subject });
     }
   }
@@ -20493,7 +20525,7 @@ var tryWriteVersionOrReport = (pkg, cwd, nextVersion) => {
     return false;
   }
 };
-var run3 = (argv, options = {}) => {
+var run4 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS3.has(firstArgument)) {
     process.stdout.write(HELP_TEXT3);
@@ -20571,9 +20603,9 @@ var collectCommits2 = (cwd, runner, range) => {
   for (const chunk of out.split(RECORD_SEPARATOR2)) {
     const trimmed = chunk.trim();
     if (trimmed !== "") {
-      const lines = trimmed.split("\n");
-      const subject = lines[0] ?? "";
-      const body = lines.slice(1).join("\n");
+      const lines2 = trimmed.split("\n");
+      const subject = lines2[0] ?? "";
+      const body = lines2.slice(1).join("\n");
       commits.push({ body, subject });
     }
   }
@@ -20602,30 +20634,30 @@ var GRADUATE_REFUSALS = {
 };
 var UNRELEASED_REF_PREFIX = "[Unreleased]:";
 var updateLinkReferences = (body, newVersion) => {
-  const lines = body.split("\n");
-  const refIndex = lines.findIndex(
+  const lines2 = body.split("\n");
+  const refIndex = lines2.findIndex(
     (line) => line.startsWith(UNRELEASED_REF_PREFIX)
   );
   if (refIndex === -1) {
     return body;
   }
-  const target = (lines[refIndex] ?? "").slice(UNRELEASED_REF_PREFIX.length).trim();
+  const target = (lines2[refIndex] ?? "").slice(UNRELEASED_REF_PREFIX.length).trim();
   const compareIndex = target.indexOf("/compare/");
   if (compareIndex === -1) {
     return body;
   }
   const baseUrl = target.slice(0, compareIndex);
-  lines.splice(
+  lines2.splice(
     refIndex,
     1,
     `${UNRELEASED_REF_PREFIX} ${baseUrl}/compare/v${newVersion}...HEAD`,
     `[${newVersion}]: ${baseUrl}/releases/tag/v${newVersion}`
   );
-  return lines.join("\n");
+  return lines2.join("\n");
 };
 var LINK_DEFINITION = /^\[[^\]]+\]:/u;
-var hasUnreleasedEntries = (lines, unreleasedIndex) => {
-  for (const line of lines.slice(unreleasedIndex + 1)) {
+var hasUnreleasedEntries = (lines2, unreleasedIndex) => {
+  for (const line of lines2.slice(unreleasedIndex + 1)) {
     if (line.startsWith("## ") || LINK_DEFINITION.test(line)) return false;
     if (line.trim() !== "") return true;
   }
@@ -20640,18 +20672,18 @@ var graduateChangelog = ({
   if (current.includes(`## [${newVersion}]`)) {
     return { kind: "duplicate" };
   }
-  const lines = current.split("\n");
-  const unreleasedIndex = lines.findIndex(
+  const lines2 = current.split("\n");
+  const unreleasedIndex = lines2.findIndex(
     (line) => line.trim() === UNRELEASED_HEADING
   );
   if (unreleasedIndex === -1) {
     return { kind: "no-unreleased" };
   }
-  if (!hasUnreleasedEntries(lines, unreleasedIndex)) {
+  if (!hasUnreleasedEntries(lines2, unreleasedIndex)) {
     return { kind: "empty-unreleased" };
   }
-  lines.splice(unreleasedIndex, 1, UNRELEASED_HEADING, "", versionHeading);
-  const updated = updateLinkReferences(lines.join("\n"), newVersion);
+  lines2.splice(unreleasedIndex, 1, UNRELEASED_HEADING, "", versionHeading);
+  const updated = updateLinkReferences(lines2.join("\n"), newVersion);
   return { kind: "ok", updated };
 };
 
@@ -20729,16 +20761,16 @@ var todayUtc = (now = /* @__PURE__ */ new Date()) => {
   return `${year}-${month}-${day}`;
 };
 var renderBlock = (sections) => {
-  const lines = [];
+  const lines2 = [];
   for (const section of SECTION_ORDER) {
     const items = sections[section];
     if (items.length > 0) {
-      lines.push(`### ${section}`, "");
-      for (const item of items) lines.push(`- ${item}`);
-      lines.push("");
+      lines2.push(`### ${section}`, "");
+      for (const item of items) lines2.push(`- ${item}`);
+      lines2.push("");
     }
   }
-  let joined = lines.join("\n");
+  let joined = lines2.join("\n");
   while (joined.endsWith("\n\n")) joined = joined.slice(0, -1);
   return joined;
 };
@@ -20777,7 +20809,7 @@ var tryCollectCommitsOrReport2 = (cwd, runner, range) => {
     return null;
   }
 };
-var run4 = (argv, options = {}) => {
+var run5 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS4.has(firstArgument)) {
     process.stdout.write(HELP_TEXT4);
@@ -21104,7 +21136,7 @@ var runCommitMode = (ctx) => {
   );
   return EXIT_CODES.OK;
 };
-var run5 = (argv, options = {}) => {
+var run6 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS5.has(firstArgument)) {
     process.stdout.write(HELP_TEXT5);
@@ -21193,7 +21225,7 @@ var findDuplicates = (paths) => {
 };
 var isRejectedWithholdPath = (withholdPath) => withholdPath.length === 0 || withholdPath.startsWith("#") || withholdPath.startsWith("/") || withholdPath.endsWith("/") || withholdPath !== withholdPath.trim() || hasControlCharacter(withholdPath) || hasRejectedExcludeMetacharacter(withholdPath);
 var isRejectedReason = (reason) => reason.trim().length === 0 || reason.includes("\n") || reason.includes("\r");
-var parseCategoryLines = (lines) => lines.flatMap((line, headerLineIndex) => {
+var parseCategoryLines = (lines2) => lines2.flatMap((line, headerLineIndex) => {
   const match = CATEGORY_HEADER.exec(line);
   if (match === null) return [];
   const [, numberText, title] = match;
@@ -21284,34 +21316,34 @@ var validateAnswers = (answers, snapshot, categories) => {
   }
   return errors;
 };
-var findBlockEnd = (lines, category) => {
-  for (let index = category.headerLineIndex + 1; index < lines.length; index += 1) {
-    const line = lines[index];
+var findBlockEnd = (lines2, category) => {
+  for (let index = category.headerLineIndex + 1; index < lines2.length; index += 1) {
+    const line = lines2[index];
     if (line !== void 0 && CATEGORY_HEADER.test(line)) return index;
   }
-  return lines.length;
+  return lines2.length;
 };
-var findLastNonBlankLine = (lines, start, end) => {
-  let last = start;
-  for (let index = start; index < end; index += 1) {
-    const line = lines[index];
+var findLastNonBlankLine = (lines2, start2, end) => {
+  let last = start2;
+  for (let index = start2; index < end; index += 1) {
+    const line = lines2[index];
     if (line !== void 0 && line.trim().length > 0) last = index;
   }
   return last;
 };
 var applyWithholds = (excludeText, withholds) => {
-  const lines = excludeText.split("\n");
+  const lines2 = excludeText.split("\n");
   for (const withhold of withholds) {
-    const category = parseCategoryLines(lines).find(
+    const category = parseCategoryLines(lines2).find(
       (candidate) => candidate.number === withhold.category
     );
     if (category !== void 0) {
       const insertAt = findLastNonBlankLine(
-        lines,
+        lines2,
         category.headerLineIndex,
-        findBlockEnd(lines, category)
+        findBlockEnd(lines2, category)
       );
-      lines.splice(
+      lines2.splice(
         insertAt + 1,
         0,
         `# ${withhold.reason.trim()}`,
@@ -21319,7 +21351,7 @@ var applyWithholds = (excludeText, withholds) => {
       );
     }
   }
-  return lines.join("\n");
+  return lines2.join("\n");
 };
 
 // src/release/region-scan.ts
@@ -21589,7 +21621,7 @@ var parseArgs2 = (argv) => {
   }
   return { excludeFile, ok: true };
 };
-var run6 = (argv, options = {}) => {
+var run7 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS6.has(firstArgument)) {
     process.stdout.write(HELP_TEXT6);
@@ -22136,17 +22168,17 @@ var tryWriteExcludeOrReport = (target, excludeText) => {
   }
 };
 var reportSummary = (manifest, cwd, target) => {
-  const counts = {
+  const counts2 = {
     owned: 0,
     shared: 0,
     "wiki-owned": 0
   };
   for (const manifestClass of Object.values(manifest.files)) {
-    counts[manifestClass] += 1;
+    counts2[manifestClass] += 1;
   }
   const total = Object.keys(manifest.files).length;
   process.stdout.write(
-    `release manifest: wrote ${total} files (owned=${counts.owned}, shared=${counts.shared}, wiki-owned=${counts["wiki-owned"]}) \u2192 ${path9.relative(cwd, target) || target}
+    `release manifest: wrote ${total} files (owned=${counts2.owned}, shared=${counts2.shared}, wiki-owned=${counts2["wiki-owned"]}) \u2192 ${path9.relative(cwd, target) || target}
 `
   );
 };
@@ -22183,7 +22215,7 @@ var applyAnswersAndEmit = (options) => {
   reportSummary(manifest, cwd, target);
   return EXIT_CODES.OK;
 };
-var run7 = (argv, options = {}) => {
+var run8 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS7.has(firstArgument)) {
     process.stdout.write(HELP_TEXT7);
@@ -22346,11 +22378,11 @@ var recentCommits = (sinceSha, cwd, limit = 5) => {
     { cwd }
   );
   if (result === null) return [];
-  const lines = result.split("\n").flatMap((line) => {
+  const lines2 = result.split("\n").flatMap((line) => {
     const trimmed = line.trim();
     return trimmed.length > 0 ? [trimmed] : [];
   });
-  return lines.slice(-limit).map((line) => {
+  return lines2.slice(-limit).map((line) => {
     const tabIndex = line.indexOf("	");
     const sha = tabIndex === -1 ? line : line.slice(0, tabIndex);
     const subject = tabIndex === -1 ? "" : line.slice(tabIndex + 1);
@@ -22373,11 +22405,11 @@ var DOMAIN_DIRS2 = DOMAIN_DIRS.toSorted(
   (a, b) => a.localeCompare(b)
 );
 var countDomainPages = (wikiRoot) => {
-  const counts = {};
+  const counts2 = {};
   for (const domain2 of DOMAIN_DIRS2) {
     const domainDir = path10.join(wikiRoot, domain2);
     if (!existsSync8(domainDir) || !statSync(domainDir).isDirectory()) {
-      counts[domain2] = 0;
+      counts2[domain2] = 0;
     } else {
       const entries = readdirSync(domainDir, { withFileTypes: true });
       let count = 0;
@@ -22386,10 +22418,10 @@ var countDomainPages = (wikiRoot) => {
           count += 1;
         }
       }
-      counts[domain2] = count;
+      counts2[domain2] = count;
     }
   }
-  return counts;
+  return counts2;
 };
 var readStateFile = (statePath) => {
   if (!existsSync8(statePath)) return null;
@@ -22401,7 +22433,7 @@ var readStateFile = (statePath) => {
   }
 };
 var printHuman = (state, write) => {
-  const lines = [
+  const lines2 = [
     "Wiki state",
     `  HEAD:           ${state.head_short}`,
     `  Last evaluated: ${state.state_sha}`,
@@ -22409,19 +22441,19 @@ var printHuman = (state, write) => {
     `  Drift:          ${state.drift_count} commits (${classifySeverity(state.drift_count)})`
   ];
   if (state.suggested_base !== "") {
-    lines.push(`  Recovery base:  ${state.suggested_base}`);
+    lines2.push(`  Recovery base:  ${state.suggested_base}`);
   }
   if (state.recent_commits.length > 0) {
-    lines.push("  Recent unsynced:");
+    lines2.push("  Recent unsynced:");
     for (const commit of state.recent_commits) {
-      lines.push(`    - ${commit.sha} ${commit.subject}`);
+      lines2.push(`    - ${commit.sha} ${commit.subject}`);
     }
   }
-  lines.push("  Per-domain pages:");
+  lines2.push("  Per-domain pages:");
   for (const [domain2, count] of Object.entries(state.per_domain_page_counts)) {
-    lines.push(`    ${domain2}: ${count}`);
+    lines2.push(`    ${domain2}: ${count}`);
   }
-  write(`${lines.join("\n")}
+  write(`${lines2.join("\n")}
 `);
 };
 var computeWikiState = (repoRoot) => {
@@ -22437,7 +22469,7 @@ var computeWikiState = (repoRoot) => {
   const ahead = reachable ? countDriftCommits(stateSha, repoRoot) : 0;
   const recent = stateSha === "" || !reachable ? [] : recentCommits(stateSha, repoRoot, 5);
   const severity = classifySeverity(ahead);
-  const counts = countDomainPages(wikiRoot);
+  const counts2 = countDomainPages(wikiRoot);
   const suggestedFull = !reachable && stateAt !== "" ? ancestorBefore(stateAt, repoRoot) : "";
   const suggestedBase = suggestedFull === "" ? "" : shortSha(suggestedFull, repoRoot);
   const orphanPresent = !reachable && stateSha !== "" && stateSha !== ALL_ZERO_SHA && hasCommitObject(stateSha, repoRoot);
@@ -22447,7 +22479,7 @@ var computeWikiState = (repoRoot) => {
     drift_count: driftCount,
     drift_severity: severity,
     head_short: headShort,
-    per_domain_page_counts: counts,
+    per_domain_page_counts: counts2,
     reachable,
     recent_commits: recent,
     state_sha: stateShort,
@@ -22474,7 +22506,7 @@ var parseStateArgs = (argv, write) => {
   }
   return { json: json2, ok: true };
 };
-var run8 = (argv, options = {}) => {
+var run9 = (argv, options = {}) => {
   const write = options.write ?? ((chunk) => {
     process.stdout.write(chunk);
   });
@@ -22556,7 +22588,7 @@ var refuse = (message) => {
 };
 var runWikiStateJson = (cwd) => {
   const chunks = [];
-  const exit = run8(["--json"], {
+  const exit = run9(["--json"], {
     cwd,
     write: (chunk) => {
       chunks.push(chunk);
@@ -22644,7 +22676,7 @@ var isDriftBenign = (runner, cwd, driftBase) => {
   // benign one.
   driftSubjects.length > 0 && driftSubjects.every((subject) => subject.startsWith("wiki:"));
 };
-var run9 = (argv, options = {}) => {
+var run10 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS9.has(firstArgument)) {
     process.stdout.write(HELP_TEXT9);
@@ -22725,13 +22757,13 @@ var textBesideMarkers = (line, lineNumber, bounds) => {
   return isBare ? [] : [{ line: lineNumber, reason: "marker_line_has_text" }];
 };
 var stripMarkerBlocks = (source, startMarker, endMarker) => {
-  const lines = source.split("\n");
+  const lines2 = source.split("\n");
   const out = [];
   const unbalanced = [];
   let inBlock = false;
   let blockStartLine = 0;
   let blocks = 0;
-  for (const [index, line] of lines.entries()) {
+  for (const [index, line] of lines2.entries()) {
     const lineNumber = index + 1;
     const hasStart = line.includes(startMarker);
     const hasEnd = line.includes(endMarker);
@@ -22817,12 +22849,12 @@ var stripCommentSuffix = (line) => {
   if (/^\s*#/.test(line)) return "";
   return line;
 };
-var expandPath = (line, start) => {
-  let end = start;
+var expandPath = (line, start2) => {
+  let end = start2;
   while (end < line.length && PATH_BODY_CHAR.test(line.charAt(end))) {
     end += 1;
   }
-  const value = line.slice(start, end);
+  const value = line.slice(start2, end);
   return {
     truncated: end < line.length && PATH_TRUNCATING_METACHAR.test(line.charAt(end)) && !value.endsWith("/"),
     value
@@ -23039,16 +23071,16 @@ var parseFlags6 = (argv) => {
   }
   return { flags: { json: json2, manifestPath, stagingDir }, ok: true };
 };
-var renderReport = (report, jsonMode) => {
-  if (jsonMode) return `${JSON.stringify(report, null, 2)}
+var renderReport = (report2, jsonMode) => {
+  if (jsonMode) return `${JSON.stringify(report2, null, 2)}
 `;
-  const scope = report.scan_scope === "manifest-backed" ? "manifest-backed script(s) (bare mode; --staging is the authoritative scan)" : "script(s)";
+  const scope = report2.scan_scope === "manifest-backed" ? "manifest-backed script(s) (bare mode; --staging is the authoritative scan)" : "script(s)";
   const out = [
-    `release runtime-deps: scanned ${report.scanned_files.length} ${scope}`
+    `release runtime-deps: scanned ${report2.scanned_files.length} ${scope}`
   ];
-  if (report.leaks.length > 0) {
-    out.push("", `runtime-dependency leaks (${report.leaks.length}):`);
-    for (const leak of report.leaks) {
+  if (report2.leaks.length > 0) {
+    out.push("", `runtime-dependency leaks (${report2.leaks.length}):`);
+    for (const leak of report2.leaks) {
       out.push(`  ${leak.file}:${leak.line}  ${leak.path}`);
     }
   } else {
@@ -23116,7 +23148,7 @@ var collectLeaks = (root, scriptFiles, manifest) => {
   }
   return leaks;
 };
-var run10 = (argv, options = {}) => {
+var run11 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS10.has(firstArgument)) {
     process.stdout.write(HELP_TEXT10);
@@ -23153,12 +23185,12 @@ var run10 = (argv, options = {}) => {
   const isBareMode = parsed.flags.stagingDir === void 0;
   const scannedFiles = isBareMode ? scriptFiles.filter((scriptPath) => manifest.has(scriptPath)) : scriptFiles;
   const leaks = collectLeaks(root, scannedFiles, manifest);
-  const report = {
+  const report2 = {
     leaks,
     scan_scope: isBareMode ? "manifest-backed" : "tarball",
     scanned_files: scannedFiles
   };
-  process.stdout.write(renderReport(report, parsed.flags.json));
+  process.stdout.write(renderReport(report2, parsed.flags.json));
   return leaks.length > 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
 };
 
@@ -24281,11 +24313,11 @@ function foldedBreaks(count) {
   if (count === 1) return " ";
   return "\n".repeat(count - 1);
 }
-function getPlainValue(input2, start, end) {
+function getPlainValue(input2, start2, end) {
   let result = "";
-  let position = start;
-  let captureStart = start;
-  let captureEnd = start;
+  let position = start2;
+  let captureStart = start2;
+  let captureEnd = start2;
   while (position < end) {
     const ch = input2.charCodeAt(position);
     if (ch === 10 || ch === 13) {
@@ -24300,11 +24332,11 @@ function getPlainValue(input2, start, end) {
   }
   return result + input2.slice(captureStart, captureEnd);
 }
-function getSingleQuotedValue(input2, start, end) {
+function getSingleQuotedValue(input2, start2, end) {
   let result = "";
-  let position = start;
-  let captureStart = start;
-  let captureEnd = start;
+  let position = start2;
+  let captureStart = start2;
+  let captureEnd = start2;
   while (position < end) {
     const ch = input2.charCodeAt(position);
     if (ch === 39) {
@@ -24323,11 +24355,11 @@ function getSingleQuotedValue(input2, start, end) {
   }
   return result + input2.slice(captureStart, end);
 }
-function getDoubleQuotedValue(input2, start, end) {
+function getDoubleQuotedValue(input2, start2, end) {
   let result = "";
-  let position = start;
-  let captureStart = start;
-  let captureEnd = start;
+  let position = start2;
+  let captureStart = start2;
+  let captureEnd = start2;
   while (position < end) {
     const ch = input2.charCodeAt(position);
     if (ch === 92) {
@@ -24362,15 +24394,15 @@ function getDoubleQuotedValue(input2, start, end) {
   }
   return result + input2.slice(captureStart, end);
 }
-function getBlockValue(input2, start, end, indent, chomping, folded) {
+function getBlockValue(input2, start2, end, indent, chomping, folded) {
   const textIndent = indent < 0 ? 0 : indent;
-  const region = input2.slice(start, end).replace(/\r\n?/g, "\n");
-  const lines = region === "" ? [] : (region.endsWith("\n") ? region.slice(0, -1) : region).split("\n");
+  const region = input2.slice(start2, end).replace(/\r\n?/g, "\n");
+  const lines2 = region === "" ? [] : (region.endsWith("\n") ? region.slice(0, -1) : region).split("\n");
   let result = "";
   let didReadContent = false;
   let emptyLines = 0;
   let atMoreIndented = false;
-  for (const line of lines) {
+  for (const line of lines2) {
     let column = 0;
     while (column < textIndent && line.charCodeAt(column) === 32) column++;
     if (indent < 0 || column >= line.length) {
@@ -24726,10 +24758,10 @@ function addDocumentEvent(state, explicitStart, explicitEnd) {
     directives: state.directives
   });
 }
-function addSequenceEvent(state, start, anchorStart, anchorEnd, tagStart, tagEnd, style) {
+function addSequenceEvent(state, start2, anchorStart, anchorEnd, tagStart, tagEnd, style) {
   state.events.push({
     type: EVENT_ID.SEQUENCE,
-    start,
+    start: start2,
     anchorStart,
     anchorEnd,
     tagStart,
@@ -24737,10 +24769,10 @@ function addSequenceEvent(state, start, anchorStart, anchorEnd, tagStart, tagEnd
     style
   });
 }
-function addMappingEvent(state, start, anchorStart, anchorEnd, tagStart, tagEnd, style) {
+function addMappingEvent(state, start2, anchorStart, anchorEnd, tagStart, tagEnd, style) {
   state.events.push({
     type: EVENT_ID.MAPPING,
-    start,
+    start: start2,
     anchorStart,
     anchorEnd,
     tagStart,
@@ -24915,17 +24947,17 @@ function skipUntilLineEnd(state) {
   let ch = state.input.charCodeAt(state.position);
   while (ch !== 0 && !isEol(ch)) ch = state.input.charCodeAt(++state.position);
 }
-function checkPrintable(state, start, end) {
-  const match = PATTERN_NON_PRINTABLE.exec(state.input.slice(start, end));
+function checkPrintable(state, start2, end) {
+  const match = PATTERN_NON_PRINTABLE.exec(state.input.slice(start2, end));
   if (match !== null) {
-    state.position = start + match.index + match[0].length - 1;
+    state.position = start2 + match.index + match[0].length - 1;
     throwError(state, "the stream contains non-printable characters");
   }
 }
 function readTagProperty(state, props, inFlow) {
   if (state.input.charCodeAt(state.position) !== 33) return false;
   if (props.tagStart !== NO_RANGE$1) throwError(state, "duplication of a tag property");
-  const start = state.position;
+  const start2 = state.position;
   let isVerbatim = false;
   let isNamed = false;
   let tagHandle = "!";
@@ -24962,7 +24994,7 @@ function readTagProperty(state, props, inFlow) {
   }
   if (tagName && !(isVerbatim ? PATTERN_TAG_URI.test(tagName) : PATTERN_TAG_SUFFIX.test(tagName))) throwError(state, `tag name cannot contain such characters: ${tagName}`);
   if (!isVerbatim && tagHandle !== "!" && tagHandle !== "!!" && !HAS_OWN.call(state.tagHandlers, tagHandle)) throwError(state, `undeclared tag handle "${tagHandle}"`);
-  props.tagStart = start;
+  props.tagStart = start2;
   props.tagEnd = state.position;
   return true;
 }
@@ -24970,10 +25002,10 @@ function readAnchorProperty(state, props) {
   if (state.input.charCodeAt(state.position) !== 38) return false;
   if (props.anchorStart !== NO_RANGE$1) throwError(state, "duplication of an anchor property");
   state.position++;
-  const start = state.position;
+  const start2 = state.position;
   while (state.input.charCodeAt(state.position) !== 0 && !isWsOrEol(state.input.charCodeAt(state.position)) && !isFlowIndicator(state.input.charCodeAt(state.position))) state.position++;
-  if (state.position === start) throwError(state, "name of an anchor node must contain at least one character");
-  props.anchorStart = start;
+  if (state.position === start2) throwError(state, "name of an anchor node must contain at least one character");
+  props.anchorStart = start2;
   props.anchorEnd = state.position;
   return true;
 }
@@ -24981,10 +25013,10 @@ function readAlias(state, props) {
   if (state.input.charCodeAt(state.position) !== 42) return false;
   if (props.anchorStart !== NO_RANGE$1 || props.tagStart !== NO_RANGE$1) throwError(state, "alias node should not have any properties");
   state.position++;
-  const start = state.position;
+  const start2 = state.position;
   while (state.input.charCodeAt(state.position) !== 0 && !isWsOrEol(state.input.charCodeAt(state.position)) && !isFlowIndicator(state.input.charCodeAt(state.position))) state.position++;
-  if (state.position === start) throwError(state, "name of an alias node must contain at least one character");
-  addAliasEvent(state, start, state.position);
+  if (state.position === start2) throwError(state, "name of an alias node must contain at least one character");
+  addAliasEvent(state, start2, state.position);
   return true;
 }
 function readFlowScalarBreak(state, nodeIndent) {
@@ -24994,7 +25026,7 @@ function readFlowScalarBreak(state, nodeIndent) {
 function readSingleQuotedScalar(state, nodeIndent, props) {
   if (state.input.charCodeAt(state.position) !== 39) return false;
   state.position++;
-  const start = state.position;
+  const start2 = state.position;
   let simple = true;
   while (state.input.charCodeAt(state.position) !== 0) {
     const ch = state.input.charCodeAt(state.position);
@@ -25006,7 +25038,7 @@ function readSingleQuotedScalar(state, nodeIndent, props) {
       }
       const end = state.position;
       state.position++;
-      addScalarEvent(state, start, end, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, SCALAR_STYLE.SINGLE_QUOTED, CHOMPING_MODE.CLIP, -1, simple);
+      addScalarEvent(state, start2, end, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, SCALAR_STYLE.SINGLE_QUOTED, CHOMPING_MODE.CLIP, -1, simple);
       return true;
     }
     if (isEol(ch)) {
@@ -25021,14 +25053,14 @@ function readSingleQuotedScalar(state, nodeIndent, props) {
 function readDoubleQuotedScalar(state, nodeIndent, props) {
   if (state.input.charCodeAt(state.position) !== 34) return false;
   state.position++;
-  const start = state.position;
+  const start2 = state.position;
   let simple = true;
   while (state.input.charCodeAt(state.position) !== 0) {
     const ch = state.input.charCodeAt(state.position);
     if (ch === 34) {
       const end = state.position;
       state.position++;
-      addScalarEvent(state, start, end, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, SCALAR_STYLE.DOUBLE_QUOTED, CHOMPING_MODE.CLIP, -1, simple);
+      addScalarEvent(state, start2, end, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, SCALAR_STYLE.DOUBLE_QUOTED, CHOMPING_MODE.CLIP, -1, simple);
       return true;
     }
     if (ch === 92) {
@@ -25147,7 +25179,7 @@ function canStartPlainScalar(state, nodeContext) {
 }
 function readPlainScalar(state, nodeIndent, nodeContext, props) {
   if (!canStartPlainScalar(state, nodeContext)) return false;
-  const start = state.position;
+  const start2 = state.position;
   let end = state.position;
   let ch = state.input.charCodeAt(state.position);
   const inFlow = nodeContext === CONTEXT_FLOW_IN;
@@ -25180,9 +25212,9 @@ function readPlainScalar(state, nodeIndent, nodeContext, props) {
     if (!isWhiteSpace(ch)) end = state.position + 1;
     ch = state.input.charCodeAt(++state.position);
   }
-  if (end === start) return false;
-  checkPrintable(state, start, end);
-  addScalarEvent(state, start, end, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, SCALAR_STYLE.PLAIN, CHOMPING_MODE.CLIP, -1, !multiline);
+  if (end === start2) return false;
+  checkPrintable(state, start2, end);
+  addScalarEvent(state, start2, end, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, SCALAR_STYLE.PLAIN, CHOMPING_MODE.CLIP, -1, !multiline);
   return true;
 }
 function skipFlowSeparationSpace(state, nodeIndent) {
@@ -25193,12 +25225,12 @@ function skipFlowSeparationSpace(state, nodeIndent) {
 function readFlowCollection(state, nodeIndent, props) {
   const ch = state.input.charCodeAt(state.position);
   const isMapping = ch === 123;
-  const start = state.position;
+  const start2 = state.position;
   let readNext = true;
   if (ch !== 91 && ch !== 123) return false;
   const terminator = isMapping ? 125 : 93;
-  if (isMapping) addMappingEvent(state, start, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, COLLECTION_STYLE.FLOW);
-  else addSequenceEvent(state, start, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, COLLECTION_STYLE.FLOW);
+  if (isMapping) addMappingEvent(state, start2, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, COLLECTION_STYLE.FLOW);
+  else addSequenceEvent(state, start2, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, COLLECTION_STYLE.FLOW);
   state.position++;
   while (state.input.charCodeAt(state.position) !== 0) {
     skipFlowSeparationSpace(state, nodeIndent);
@@ -25445,9 +25477,9 @@ function readDirective(state) {
   while (state.input.charCodeAt(state.position) !== 0 && !isEol(state.input.charCodeAt(state.position))) {
     while (isWhiteSpace(state.input.charCodeAt(state.position))) state.position++;
     if (state.input.charCodeAt(state.position) === 35 || isEol(state.input.charCodeAt(state.position)) || state.input.charCodeAt(state.position) === 0) break;
-    const start = state.position;
+    const start2 = state.position;
     while (state.input.charCodeAt(state.position) !== 0 && !isWsOrEol(state.input.charCodeAt(state.position))) state.position++;
-    args.push(state.input.slice(start, state.position));
+    args.push(state.input.slice(start2, state.position));
   }
   if (isEol(state.input.charCodeAt(state.position))) consumeLineBreak(state);
   if (name === "YAML") {
@@ -25766,8 +25798,8 @@ var SNAPSHOT_DEPENDENCY_FIELDS = [
 ];
 var ALIAS_VALUE = /^(?:@[^@/]+\/)?[^@/:]+@/;
 var splitLockfile = (lockfile) => {
-  const lines = lockfile.split("\n");
-  const starts = lines.flatMap(
+  const lines2 = lockfile.split("\n");
+  const starts = lines2.flatMap(
     (line, index) => line === DOCUMENT_START ? [index] : []
   );
   const [first, second] = starts;
@@ -25779,9 +25811,9 @@ var splitLockfile = (lockfile) => {
     );
   }
   return {
-    dependencyDocument: lines.slice(second + 1).join("\n"),
-    packageManagerDocument: lines.slice(1, second).join("\n"),
-    prefix: `${lines.slice(0, second + 1).join("\n")}
+    dependencyDocument: lines2.slice(second + 1).join("\n"),
+    packageManagerDocument: lines2.slice(1, second).join("\n"),
+    prefix: `${lines2.slice(0, second + 1).join("\n")}
 `
   };
 };
@@ -25977,13 +26009,13 @@ var assertSpansMatchDocument = (spans, document) => {
     }
   }
 };
-var locateEntries = (lines, document) => {
+var locateEntries = (lines2, document) => {
   const spans = new Map(
     ENTRY_SECTIONS.map((section2) => [section2, /* @__PURE__ */ new Map()])
   );
   let section = null;
   let current = null;
-  for (const [index, line] of lines.entries()) {
+  for (const [index, line] of lines2.entries()) {
     if (line !== "") {
       if (TOP_LEVEL_LINE.test(line)) {
         current = null;
@@ -25991,7 +26023,7 @@ var locateEntries = (lines, document) => {
       } else if (ENTRY_LINE.test(line) && section !== null && spans.has(section)) {
         const key = parseEntryKey(line, index);
         const sectionSpans = spans.get(section);
-        if (sectionSpans.has(key) || lines[index - 1] !== "") {
+        if (sectionSpans.has(key) || lines2[index - 1] !== "") {
           refuse2(
             "lockfile",
             "unparseable",
@@ -26009,8 +26041,8 @@ var locateEntries = (lines, document) => {
   return spans;
 };
 var removeEntries = (dependencyDocument, document, removals) => {
-  const lines = dependencyDocument.split("\n");
-  const spans = locateEntries(lines, document);
+  const lines2 = dependencyDocument.split("\n");
+  const spans = locateEntries(lines2, document);
   const dropped = /* @__PURE__ */ new Set();
   for (const [section, keys] of removals) {
     const sectionSpans = spans.get(section);
@@ -26028,7 +26060,7 @@ var removeEntries = (dependencyDocument, document, removals) => {
       }
     }
   }
-  return lines.filter((_, index) => !dropped.has(index)).join("\n");
+  return lines2.filter((_, index) => !dropped.has(index)).join("\n");
 };
 var readWorkspacePackages = (workspace) => {
   let parsed;
@@ -26056,8 +26088,8 @@ var parseItemValue = (text) => {
   }
 };
 var removeWorkspaceMember = (workspace, member) => {
-  const lines = workspace.split("\n");
-  const headers = lines.flatMap(
+  const lines2 = workspace.split("\n");
+  const headers = lines2.flatMap(
     (line, index) => WORKSPACE_PACKAGES_HEADER.test(line) ? [index] : []
   );
   const [header] = headers;
@@ -26069,8 +26101,8 @@ var removeWorkspaceMember = (workspace, member) => {
     );
   }
   const matches = [];
-  for (let index = header + 1; index < lines.length; index += 1) {
-    const line = lines[index];
+  for (let index = header + 1; index < lines2.length; index += 1) {
+    const line = lines2[index];
     if (WORKSPACE_BLOCK_END.test(line)) break;
     const item = line.trimStart();
     if (item.startsWith(WORKSPACE_ITEM_MARKER) && parseItemValue(item.slice(WORKSPACE_ITEM_MARKER.length)) === member) {
@@ -26084,7 +26116,7 @@ var removeWorkspaceMember = (workspace, member) => {
       `found ${matches.length} packages item lines for ${member}, expected exactly one`
     );
   }
-  return lines.filter((_, index) => index !== matches[0]).join("\n");
+  return lines2.filter((_, index) => index !== matches[0]).join("\n");
 };
 
 // src/release/pnpm-member-strip-check.ts
@@ -26382,8 +26414,8 @@ var isCodeFile = (file2, isExecutable) => {
   return extension === "" ? isExecutable(file2) : CODE_EXTENSIONS.has(extension);
 };
 var sortTokens = (tokens) => {
-  const list = [...tokens];
-  return list.toSorted((left, right) => left.localeCompare(right));
+  const list2 = [...tokens];
+  return list2.toSorted((left, right) => left.localeCompare(right));
 };
 var deriveExcludedRefTokens = ({
   excludeLines,
@@ -26557,14 +26589,14 @@ var addSlugsForExcludeLine = (line, cwd, addSlug) => {
   }
 };
 var buildExcludedSlugSet = (cwd) => {
-  const lines = parseExcludeLines(
+  const lines2 = parseExcludeLines(
     readFileSync15(path16.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
   );
   const slugs = /* @__PURE__ */ new Set();
   const addSlug = (value) => {
     slugs.add(value.toLowerCase());
   };
-  for (const line of lines) {
+  for (const line of lines2) {
     addSlugsForExcludeLine(line, cwd, addSlug);
   }
   return slugs;
@@ -26589,11 +26621,11 @@ var runDerivedWikilinkCheck = ({
   );
 };
 var buildNeverPresentWorkflowSet = (cwd) => {
-  const lines = parseExcludeLines(
+  const lines2 = parseExcludeLines(
     readFileSync15(path16.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
   );
   const paths = /* @__PURE__ */ new Set();
-  for (const line of lines) {
+  for (const line of lines2) {
     if (line.startsWith(`${WORKFLOWS_DIR}/`) && line.endsWith(".yml")) {
       paths.add(line);
     }
@@ -26889,11 +26921,11 @@ var addTitlesForExcludeLine = (line, cwd, addTitle) => {
   }
 };
 var buildExcludedTitleSet = (cwd) => {
-  const lines = parseExcludeLines(
+  const lines2 = parseExcludeLines(
     readFileSync18(path19.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
   );
   const titles = /* @__PURE__ */ new Set();
-  for (const line of lines) {
+  for (const line of lines2) {
     addTitlesForExcludeLine(line, cwd, (value) => titles.add(value));
   }
   return titles;
@@ -27150,35 +27182,35 @@ var parseFlags7 = (argv) => {
   }
   return { flags: { configPath, json: json2, stagingDir }, ok: true };
 };
-var renderHumanReport = (report, jsonMode) => {
-  if (jsonMode) return `${JSON.stringify(report, null, 2)}
+var renderHumanReport = (report2, jsonMode) => {
+  if (jsonMode) return `${JSON.stringify(report2, null, 2)}
 `;
   const out = [
-    `release scrub: stripped ${report.marker_strip.blocks_stripped} marker block(s) across ${report.marker_strip.files_touched.length} file(s)`,
-    `release scrub: removed ${report.json_strip.keys_removed} json key(s) from ${report.json_strip.files_touched.length} file(s)`,
-    `release scrub: removed ${report.json_strip_array_element.elements_removed} json array element(s) from ${report.json_strip_array_element.files_touched.length} file(s)`,
-    `release scrub: removed ${report.pnpm_member_strip.importers_removed} pnpm importer(s), ${report.pnpm_member_strip.packages_removed} package(s), ${report.pnpm_member_strip.snapshots_removed} snapshot(s)`
+    `release scrub: stripped ${report2.marker_strip.blocks_stripped} marker block(s) across ${report2.marker_strip.files_touched.length} file(s)`,
+    `release scrub: removed ${report2.json_strip.keys_removed} json key(s) from ${report2.json_strip.files_touched.length} file(s)`,
+    `release scrub: removed ${report2.json_strip_array_element.elements_removed} json array element(s) from ${report2.json_strip_array_element.files_touched.length} file(s)`,
+    `release scrub: removed ${report2.pnpm_member_strip.importers_removed} pnpm importer(s), ${report2.pnpm_member_strip.packages_removed} package(s), ${report2.pnpm_member_strip.snapshots_removed} snapshot(s)`
   ];
-  if (report.unbalanced_markers.length > 0) {
-    out.push("", `unbalanced markers (${report.unbalanced_markers.length}):`);
-    for (const issue2 of report.unbalanced_markers) {
+  if (report2.unbalanced_markers.length > 0) {
+    out.push("", `unbalanced markers (${report2.unbalanced_markers.length}):`);
+    for (const issue2 of report2.unbalanced_markers) {
       out.push(`  ${issue2.file}:${issue2.line}  ${issue2.reason}`);
     }
   }
-  if (report.leaks.length > 0) {
-    out.push("", `leaks (${report.leaks.length}):`);
-    for (const leak of report.leaks) {
+  if (report2.leaks.length > 0) {
+    out.push("", `leaks (${report2.leaks.length}):`);
+    for (const leak of report2.leaks) {
       out.push(`  [${leak.check}] ${leak.file}:${leak.line}  ${leak.match}`);
     }
   } else {
     out.push("leaks: none");
   }
-  if (report.unused_allowlist.length > 0) {
+  if (report2.unused_allowlist.length > 0) {
     out.push(
       "",
-      `unused allowlist entries (${report.unused_allowlist.length}, warning only):`
+      `unused allowlist entries (${report2.unused_allowlist.length}, warning only):`
     );
-    for (const warning of report.unused_allowlist) {
+    for (const warning of report2.unused_allowlist) {
       out.push(`  [${warning.check}] ${warning.kind}: ${warning.entry}`);
     }
   }
@@ -27219,7 +27251,7 @@ var tryWalkFilesOrReport = (stagingDir) => {
     return null;
   }
 };
-var run11 = (argv, options = {}) => {
+var run12 = (argv, options = {}) => {
   const [firstArgument] = argv;
   if (firstArgument !== void 0 && HELP_TOKENS11.has(firstArgument)) {
     process.stdout.write(HELP_TEXT11);
@@ -27276,7 +27308,7 @@ var run11 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const report = {
+  const report2 = {
     json_strip: {
       files_touched: results.jsonStripFiles,
       keys_removed: results.jsonStripKeysRemoved
@@ -27299,7 +27331,7 @@ var run11 = (argv, options = {}) => {
     unbalanced_markers: results.unbalanced,
     unused_allowlist: results.warnings
   };
-  process.stdout.write(renderHumanReport(report, parsed.flags.json));
+  process.stdout.write(renderHumanReport(report2, parsed.flags.json));
   if (results.unbalanced.length > 0 || results.leaks.length > 0) {
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
@@ -27327,16 +27359,16 @@ var HELP_TEXT12 = `Usage: gaia-maintainer release <subcommand> [args]
 `;
 var HELP_TOKENS12 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS2 = {
-  bump: run3,
-  changelog: run4,
-  "commit-and-tag": run5,
-  "exclude-regex": run6,
-  manifest: run7,
-  preflight: run9,
-  "runtime-deps": run10,
-  scrub: run11
+  bump: run4,
+  changelog: run5,
+  "commit-and-tag": run6,
+  "exclude-regex": run7,
+  manifest: run8,
+  preflight: run10,
+  "runtime-deps": run11,
+  scrub: run12
 };
-var run12 = async (argv) => {
+var run13 = async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
   if (subcommand === void 0 || HELP_TOKENS12.has(subcommand)) {
@@ -27356,26 +27388,3022 @@ var run12 = async (argv) => {
   return EXIT_CODES.UNKNOWN_SUBCOMMAND;
 };
 
+// src/truth/index.ts
+import path35 from "node:path";
+import { parseArgs as parseArgs3 } from "node:util";
+
+// src/audit/effects.ts
+import { spawn as spawn2 } from "node:child_process";
+import {
+  appendFileSync,
+  closeSync as closeSync2,
+  mkdirSync,
+  openSync as openSync2,
+  readFileSync as readFileSync21
+} from "node:fs";
+
+// src/util/exclusive-file-lock.ts
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { readFileSync as readFileSync20, rmSync, statSync as statSync6, writeFileSync as writeFileSync2 } from "node:fs";
+
+// src/util/sleep-sync.ts
+var sleepSync = (milliseconds) => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+};
+
+// src/util/exclusive-file-lock.ts
+var STALE_MS = 1e4;
+var POLL_MS = 25;
+var TIMEOUT_MS = 6e4;
+var isCode = (error62, code) => error62 instanceof Error && "code" in error62 && error62.code === code;
+var take = (lockFile, token) => {
+  try {
+    writeFileSync2(lockFile, token, { flag: "wx" });
+    return true;
+  } catch (error62) {
+    if (isCode(error62, "EEXIST")) return false;
+    throw error62;
+  }
+};
+var isStale = (lockFile) => {
+  const seen = statSync6(lockFile, { throwIfNoEntry: false });
+  return seen !== void 0 && Date.now() - seen.mtimeMs >= STALE_MS;
+};
+var release = (lockFile, token) => {
+  try {
+    if (readFileSync20(lockFile, "utf8") !== token) return;
+  } catch (error62) {
+    if (isCode(error62, "ENOENT")) return;
+    throw error62;
+  }
+  rmSync(lockFile, { force: true });
+};
+var removeStale = (lockFile, token) => {
+  if (!isStale(lockFile)) return;
+  const takeover = `${lockFile}.takeover`;
+  if (!take(takeover, token)) {
+    if (isStale(takeover)) rmSync(takeover, { force: true });
+    return;
+  }
+  try {
+    if (isStale(lockFile)) rmSync(lockFile, { force: true });
+  } finally {
+    release(takeover, token);
+  }
+};
+var withExclusiveFileLock = (lockFile, section) => {
+  const deadline = Date.now() + TIMEOUT_MS;
+  const token = randomBytes2(8).toString("hex");
+  while (!take(lockFile, token)) {
+    if (Date.now() > deadline) {
+      throw new Error(`could not take the lock ${lockFile}`);
+    }
+    removeStale(lockFile, token);
+    sleepSync(POLL_MS);
+  }
+  try {
+    return section();
+  } finally {
+    release(lockFile, token);
+  }
+};
+
+// src/audit/effects.ts
+var withTemporaryRoot = (effects, directory) => {
+  const withRoot = (env) => ({
+    ...env ?? process.env,
+    CLAUDE_CODE_TMPDIR: directory,
+    TMPDIR: directory
+  });
+  return {
+    ...effects,
+    run: (command, args, options) => effects.run(command, args, { ...options, env: withRoot(options?.env) }),
+    runAsync: async (command, args, options) => effects.runAsync(command, args, {
+      ...options,
+      env: withRoot(options?.env)
+    }),
+    spawnDetached: (spec) => effects.spawnDetached({ ...spec, env: withRoot(spec.env) })
+  };
+};
+var spawnDetachedReal = (spec) => {
+  const stdoutDescriptor = openSync2(spec.stdoutFile, "w");
+  const stderrDescriptor = openSync2(spec.stderrFile, "w");
+  const child = spawn2(spec.command, [...spec.args], {
+    cwd: spec.cwd,
+    detached: true,
+    env: spec.env,
+    stdio: ["ignore", stdoutDescriptor, stderrDescriptor]
+  });
+  closeSync2(stdoutDescriptor);
+  closeSync2(stderrDescriptor);
+  const exited = new Promise((resolve) => {
+    child.on("error", () => {
+      resolve({ code: 127, signal: null });
+    });
+    child.on("exit", (code, signal) => {
+      resolve({ code, signal });
+    });
+  });
+  return { exited, pid: child.pid ?? -1 };
+};
+var killGroupReal = (pid, signal) => {
+  if (pid <= 1) return;
+  try {
+    process.kill(-pid, signal);
+  } catch {
+  }
+};
+var TIMED_OUT_EXIT2 = 124;
+var GROUP_KILL_GRACE_MILLISECONDS = 5e3;
+var GROUP_POLL_MILLISECONDS = 100;
+var MAXIMUM_GROUP_POLLS = (GROUP_KILL_GRACE_MILLISECONDS + 1e3) / GROUP_POLL_MILLISECONDS;
+var isGroupAlive = (pid) => {
+  if (pid <= 1) return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var runAsyncReal = async (command, args, options = {}) => new Promise((resolve) => {
+  const child = spawn2(command, [...args], {
+    cwd: options.cwd ?? process.cwd(),
+    detached: true,
+    env: options.env ?? process.env,
+    stdio: [options.input === void 0 ? "ignore" : "pipe", "pipe", "pipe"]
+  });
+  const pid = child.pid ?? -1;
+  const output2 = { stderr: "", stdout: "" };
+  const step = { hasOverflowed: false, hasTimedOut: false, isSettled: false };
+  const timers = [];
+  const stopGroup = () => {
+    killGroupReal(pid, "SIGTERM");
+    timers.push(
+      setTimeout(() => {
+        killGroupReal(pid, "SIGKILL");
+      }, GROUP_KILL_GRACE_MILLISECONDS)
+    );
+  };
+  const settle2 = (result) => {
+    if (step.isSettled) return;
+    step.isSettled = true;
+    clearTimeout(step.deadline);
+    for (const timer of timers) clearTimeout(timer);
+    options.children?.delete(pid);
+    resolve(result);
+  };
+  const whenGroupGone = (done, polls = 0) => {
+    if (!isGroupAlive(pid) || polls >= MAXIMUM_GROUP_POLLS) {
+      done();
+      return;
+    }
+    timers.push(
+      setTimeout(() => {
+        whenGroupGone(done, polls + 1);
+      }, GROUP_POLL_MILLISECONDS)
+    );
+  };
+  if (pid > 1) options.children?.add(pid);
+  if (options.timeoutSeconds !== void 0) {
+    step.deadline = setTimeout(() => {
+      step.hasTimedOut = true;
+      stopGroup();
+    }, options.timeoutSeconds * 1e3);
+  }
+  const held = { stderr: 0, stdout: 0 };
+  const collect = (stream) => (chunk) => {
+    held[stream] += Buffer.byteLength(chunk);
+    if (held[stream] <= MAX_GIT_BUFFER_BYTES) {
+      output2[stream] += chunk;
+    } else if (!step.hasOverflowed) {
+      step.hasOverflowed = true;
+      stopGroup();
+    }
+  };
+  child.stdout?.setEncoding("utf8").on("data", collect("stdout"));
+  child.stderr?.setEncoding("utf8").on("data", collect("stderr"));
+  child.on("error", (error62) => {
+    settle2({ exitCode: 127, stderr: error62.message, stdout: "" });
+  });
+  child.on("exit", (code) => {
+    clearTimeout(step.deadline);
+    step.exitCode = code ?? 1;
+    stopGroup();
+  });
+  const settleClosed = () => {
+    if (step.hasTimedOut) {
+      settle2({
+        exitCode: TIMED_OUT_EXIT2,
+        stderr: `${output2.stderr}timed out after ${options.timeoutSeconds}s
+`,
+        stdout: output2.stdout
+      });
+      return;
+    }
+    if (step.hasOverflowed) {
+      settle2({
+        exitCode: 1,
+        stderr: `${output2.stderr}output passed ${MAX_GIT_BUFFER_BYTES} bytes
+`,
+        stdout: output2.stdout
+      });
+      return;
+    }
+    settle2({ exitCode: step.exitCode ?? 1, ...output2 });
+  };
+  child.on("close", () => {
+    whenGroupGone(settleClosed);
+  });
+  child.stdin?.on("error", () => {
+  });
+  child.stdin?.end(options.input);
+});
+var onSignalReal = (handler) => {
+  const onInterrupt = () => {
+    handler("SIGINT");
+  };
+  const onTerminate = () => {
+    handler("SIGTERM");
+  };
+  process.on("SIGINT", onInterrupt);
+  process.on("SIGTERM", onTerminate);
+  return () => {
+    process.off("SIGINT", onInterrupt);
+    process.off("SIGTERM", onTerminate);
+  };
+};
+var realEffects = {
+  appendFile: (filePath, text) => {
+    appendFileSync(filePath, text);
+  },
+  exclusively: withExclusiveFileLock,
+  killGroup: killGroupReal,
+  mkdir: (directory) => {
+    mkdirSync(directory, { recursive: true });
+  },
+  now: () => /* @__PURE__ */ new Date(),
+  onSignal: onSignalReal,
+  readFile: (filePath) => {
+    try {
+      return readFileSync21(filePath, "utf8");
+    } catch {
+      return void 0;
+    }
+  },
+  run: run3,
+  runAsync: runAsyncReal,
+  setTimer: (ms, callback) => {
+    const timer = setTimeout(callback, ms);
+    return () => {
+      clearTimeout(timer);
+    };
+  },
+  spawnDetached: spawnDetachedReal,
+  writeFile: (filePath, text, mode) => {
+    atomicWriteFileSync(
+      filePath,
+      text,
+      mode === void 0 ? void 0 : { mode }
+    );
+  }
+};
+
+// src/util/main-root.ts
+import { realpathSync as realpathSync2 } from "node:fs";
+import path22 from "node:path";
+var sameRealPath = (a, b) => {
+  try {
+    return realpathSync2(a) === realpathSync2(b);
+  } catch {
+    return false;
+  }
+};
+var validateMainRootCandidate = (candidate, expectedCommonDir) => {
+  let output2;
+  try {
+    output2 = execGaiaGit(
+      ["rev-parse", "--show-toplevel", "--git-common-dir"],
+      candidate
+    );
+  } catch {
+    throw new Error(
+      `resolveMainWorktreeRoot: candidate main root is not a git working tree: ${candidate}`
+    );
+  }
+  const [toplevel, commonDirRaw] = output2.split(/\r?\n/);
+  if (toplevel === void 0 || commonDirRaw === void 0) {
+    throw new Error(`malformed git rev-parse output: ${output2}`);
+  }
+  if (!sameRealPath(toplevel, candidate)) {
+    throw new Error(
+      `resolveMainWorktreeRoot: candidate main root is not its own working-tree toplevel (git reports '${toplevel}'): ${candidate}`
+    );
+  }
+  const commonDirAbs = path22.isAbsolute(commonDirRaw) ? commonDirRaw : path22.resolve(candidate, commonDirRaw);
+  if (!sameRealPath(commonDirAbs, expectedCommonDir)) {
+    throw new Error(
+      `resolveMainWorktreeRoot: candidate main root's git-common-dir ('${commonDirAbs}') does not match the resolution's own common directory ('${expectedCommonDir}'): ${candidate}`
+    );
+  }
+};
+var resolveMainWorktreeRoot = (cwd) => {
+  const commonDir = execGaiaGit(["rev-parse", "--git-common-dir"], cwd);
+  const absoluteCommonDir = path22.isAbsolute(commonDir) ? commonDir : path22.resolve(cwd, commonDir);
+  const candidate = path22.dirname(absoluteCommonDir);
+  validateMainRootCandidate(candidate, absoluteCommonDir);
+  return candidate;
+};
+
+// src/truth/budget.ts
+var FINDING_SHARE = 0.75;
+var SETTLING_SHARE = 0.85;
+var BATCHES_PER_PROJECTION = 10;
+var FIRST_RESERVE_USD = 3;
+var RESERVE_MULTIPLE = 2;
+var SMALLEST_RESERVE_USD = 0.5;
+var cents = (value) => Number(value.toFixed(2));
+var findingStop = (capUsd) => cents(capUsd * FINDING_SHARE);
+var settlingStop = (capUsd) => cents(capUsd * SETTLING_SHARE);
+var admitCall = ({
+  highestByKind,
+  kind,
+  limitUsd,
+  reservedUsd,
+  spentUsd
+}) => {
+  const highest = highestByKind[kind];
+  const reserveUsd = highest === void 0 ? FIRST_RESERVE_USD : cents(Math.max(SMALLEST_RESERVE_USD, highest * RESERVE_MULTIPLE));
+  return {
+    isAdmitted: spentUsd + reservedUsd + reserveUsd <= limitUsd,
+    reserveUsd
+  };
+};
+var projectFinding = ({
+  spentUsd,
+  stages
+}) => {
+  const isMeasuredStage = (stage) => stage.batchesDone >= BATCHES_PER_PROJECTION && stage.doneUnits > 0;
+  const left = stages.reduce((sum, stage) => {
+    const rate = isMeasuredStage(stage) ? stage.spentUsd / stage.doneUnits : stage.priorRate;
+    return sum + Math.max(0, stage.totalUnits - stage.doneUnits) * rate;
+  }, 0);
+  return {
+    isMeasured: stages.some((stage) => isMeasuredStage(stage)),
+    totalUsd: cents(spentUsd + left)
+  };
+};
+
+// src/truth/fix-store.ts
+import path24 from "node:path";
+
+// src/truth/run-store.ts
+import path23 from "node:path";
+
+// src/audit/state.ts
+var auditRoutes = ["default", "light", "loop", "specialist"];
+var recordRoutes = [...auditRoutes, "none"];
+var requirementSchema = external_exports.object({
+  id: external_exports.string(),
+  source: external_exports.string(),
+  text: external_exports.string()
+});
+
+// src/audit/supervise.ts
+var DEADLINE_EXIT_CODE = 124;
+var KILL_GRACE_MILLISECONDS = 5e3;
+var superviseChild = async (context, spawn3, deadlineSeconds) => {
+  const { children, effects } = context;
+  const child = spawn3();
+  const deadline = {
+    hasPassed: false
+  };
+  children.add(child.pid);
+  const cancelDeadline = effects.setTimer(deadlineSeconds * 1e3, () => {
+    deadline.hasPassed = true;
+    effects.killGroup(child.pid, "SIGTERM");
+    deadline.cancelKill = effects.setTimer(KILL_GRACE_MILLISECONDS, () => {
+      effects.killGroup(child.pid, "SIGKILL");
+    });
+  });
+  const exit = await child.exited;
+  cancelDeadline();
+  deadline.cancelKill?.();
+  children.delete(child.pid);
+  if (deadline.hasPassed) return DEADLINE_EXIT_CODE;
+  return exit.code ?? 1;
+};
+var killLiveChildren = (context, signal) => {
+  for (const pid of context.children) context.effects.killGroup(pid, signal);
+};
+
+// src/audit/model.ts
+var RATE_LIMIT_PATTERN = /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
+var parseChildOutput = (text) => {
+  try {
+    const parsed = JSON.parse(text ?? "");
+    return parsed !== null && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+var snapshotTree = (effects, root, untracked = "all") => [
+  ["branch", "--show-current"],
+  ["rev-parse", "HEAD"],
+  ["rev-parse", "HEAD^{tree}"],
+  ["status", "--porcelain", `--untracked-files=${untracked}`]
+].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
+
+// src/audit/repo-relative.ts
+var nameRestPattern = (extension) => new RegExp(
+  String.raw`^(?:\s+(?!(?:(?:and|also|are|as|at|but|by|for|from|has|in|is|lines?|near|nor|of|on|or|per|see|than|then|to|versus|via|vs|with)(?![\p{L}\p{N}])|[&+|=<>]|->))[^\s./:;,()[\]@#]+)+\.${extension}(?=$|[^\p{L}\p{M}\p{N}._/$~+-]|\.(?![\p{L}\p{N}]))`,
+  "u"
+);
+var QUOTED_NAME_REST = nameRestPattern(String.raw`\p{L}[\p{L}\p{N}]*`);
+var BARE_NAME_REST = nameRestPattern("mdx?");
+var PLAIN_NAME = String.raw`[\p{L}\p{M}\p{N}_~$+-]`;
+var NAME = String.raw`(?:${PLAIN_NAME}|@(?!L?\d))`;
+var FOLDER_PATH = String.raw`(?:\.?${NAME}*\/)+${NAME}+`;
+var FILE_SHAPED = String.raw`(?:${FOLDER_PATH}|\p{Lu}[\p{L}\p{N}_-]*file|LICENSE|CODEOWNERS|VERSION)`;
+var NOTE = String.raw`$|[:#@]L?\d|\s+L\d|\s*[,;]|\s+(?:[—–]|lines?\s+\d|\((?![^()]*\)(?:\/|\.[\p{L}\p{N}_$([])))`;
+var FILE_NOTE = String.raw`(?::|\s+-)\s|\s+\p{Ll}+(?![\p{L}\p{M}\p{N}._/$~+-])`;
+var WORD_NOTE = String.raw`(?::|\s+-)\s+(?!${NAME}*[./])`;
+var BARE_FIRST_NAME = new RegExp(
+  `^(?:${FILE_SHAPED}(?=${NOTE}|${FILE_NOTE})|${PLAIN_NAME}+(?=${NOTE}|${WORD_NOTE}))`,
+  "u"
+);
+
+// src/audit/step-helpers.ts
+var parseJson = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return void 0;
+  }
+};
+var git = (context, ...args) => context.effects.run("git", ["-C", context.root, ...args]);
+var succeeded = (label, result, cause) => {
+  if (result.exitCode !== 0) {
+    const stderr = result.stderr.trim();
+    const reason = stderr === "" ? `exit ${result.exitCode}` : stderr;
+    throw new Error(`${label} failed: ${reason}`, { cause });
+  }
+  return result;
+};
+var lines = (text) => text.split("\n").filter((line) => line !== "");
+
+// src/truth/run-store.ts
+var eventsFile = (runFolder) => path23.join(runFolder, "events.jsonl");
+var readJson = (effects, file2) => {
+  const text = effects.readFile(file2);
+  return text === void 0 ? void 0 : parseJson(text);
+};
+var writeJson = (effects, file2, value) => {
+  effects.mkdir(path23.dirname(file2));
+  effects.writeFile(file2, JSON.stringify(value));
+};
+var readAnswer = (effects, runFolder, batch) => readJson(effects, path23.join(runFolder, "out", `${batch}.json`));
+var recordEvent = (effects, runFolder, event) => {
+  effects.mkdir(runFolder);
+  effects.appendFile(
+    eventsFile(runFolder),
+    `${JSON.stringify({ at: effects.now().toISOString(), ...event })}
+`
+  );
+};
+var addTo = (sums, key, value) => {
+  sums[key] = (sums[key] ?? 0) + value;
+};
+var readSpend = (effects, runFolder) => {
+  const spend = {
+    batchesByStage: {},
+    highestByKind: {},
+    totalUsd: 0,
+    unitsByStage: {},
+    usdByBatch: {},
+    usdByStage: {}
+  };
+  const counted = /* @__PURE__ */ new Set();
+  for (const line of (effects.readFile(eventsFile(runFolder)) ?? "").split(
+    "\n"
+  )) {
+    if (line !== "") {
+      const event = JSON.parse(line);
+      spend.totalUsd += event.costUsd;
+      if ("batch" in event) {
+        addTo(spend.usdByBatch, event.batch, event.costUsd);
+        addTo(spend.usdByStage, event.stage, event.costUsd);
+        spend.highestByKind[event.kind] = Math.max(
+          spend.highestByKind[event.kind] ?? 0,
+          event.costUsd
+        );
+        if (event.isOk) {
+          if (!counted.has(event.batch)) {
+            counted.add(event.batch);
+            addTo(spend.batchesByStage, event.stage, 1);
+          }
+          addTo(spend.unitsByStage, event.stage, event.units);
+        }
+      }
+    }
+  }
+  return spend;
+};
+
+// src/truth/fix-store.ts
+var fixesFile = (runFolder) => path24.join(runFolder, "fixes.json");
+var readFixes = (effects, runFolder) => readJson(effects, fixesFile(runFolder)) ?? {};
+var recordFixes = (effects, runFolder, added) => {
+  const held = readFixes(effects, runFolder);
+  writeJson(effects, fixesFile(runFolder), {
+    ...held,
+    ...Object.fromEntries(
+      Object.entries(added).filter(([id]) => held[id]?.isDone !== true)
+    )
+  });
+};
+
+// src/truth/ledger-store.ts
+import path28 from "node:path";
+
+// src/truth/evidence.ts
+import { createHash } from "node:crypto";
+
+// src/truth/gate-rows.ts
+var TOOL_COMMENT = /shellcheck |eslint-|@ts-|prettier-ignore|bats test_tags|@vitest-|gaia:[\w-]+:(?:end|start)|sanctioned copy of|subset of \S+#|#!|yaml-language-server|istanbul|v8 ignore/;
+var EM_DASH = "\u2014";
+var failure2 = (problem) => ({
+  isOk: false,
+  problem
+});
+var parseRows = (schema, answer) => {
+  const parsed = external_exports.array(schema).safeParse(answer);
+  if (parsed.success) return { isOk: true, rejected: [], rows: parsed.data };
+  const issue2 = parsed.error.issues[0];
+  return failure2(`${issue2?.path.join(".") ?? ""}: ${issue2?.message ?? ""}`);
+};
+var parseInOrder = (schema, asked, answer) => {
+  const result = parseRows(schema, answer);
+  if (!result.isOk) return result;
+  const isInOrder = result.rows.length === asked.length && result.rows.every((row, index) => row.id === asked[index]?.id);
+  return isInOrder ? result : failure2("the rows are not one per input row, in input order");
+};
+var rejectRows = (result, problemOf) => {
+  if (!result.isOk) return result;
+  const problems = result.rows.map((row, index) => problemOf(row, index));
+  return {
+    isOk: true,
+    rejected: result.rows.flatMap(({ id }, index) => {
+      const problem = problems[index];
+      return problem === void 0 ? [] : [{ id, problem }];
+    }),
+    rows: result.rows.filter((_row, index) => problems[index] === void 0)
+  };
+};
+
+// src/truth/evidence.ts
+var CONTEXT_LINES = 3;
+var MOST_CITED_LINES = 60;
+var MOST_SEARCH_MATCHES = 200;
+var EDGE = "\0edge";
+var hashLines = (lines2) => createHash("sha256").update(lines2.join("\n")).digest("hex").slice(0, 16);
+var padded = (lines2) => {
+  const edge = Array.from({ length: CONTEXT_LINES }, () => EDGE);
+  return [...edge, ...lines2, ...edge];
+};
+var resolveCitation = (tree, citation) => {
+  const { end, path: path36, start: start2 } = citation;
+  const lines2 = tree.lines(path36);
+  if (lines2 === void 0) {
+    return failure2(`cites ${path36}, which is no path in the tree`);
+  }
+  if (start2 > end || end > lines2.length || end - start2 >= MOST_CITED_LINES) {
+    return failure2(`cites ${path36}:${start2}-${end}, which is no usable range`);
+  }
+  return {
+    entry: {
+      ...citation,
+      hash: hashLines(lines2.slice(start2 - 1, end)),
+      windowHash: hashLines(
+        padded(lines2).slice(start2 - 1, end + 2 * CONTEXT_LINES)
+      )
+    },
+    isOk: true
+  };
+};
+var resolveSearch = (tree, search) => {
+  const found = tree.search(search);
+  if (found === void 0) {
+    return failure2(`gives a search that cannot run: ${search.pattern}`);
+  }
+  if (found.length !== search.matches || found.length > MOST_SEARCH_MATCHES) {
+    return failure2(
+      `says ${search.pattern} matches ${search.matches} lines, and it matches ${found.length}`
+    );
+  }
+  return { entry: { ...search, resultHash: hashLines(found) }, isOk: true };
+};
+var resolveEvidence = (tree, { citations, searches }) => {
+  const resolved = {
+    citations: citations.map((citation) => resolveCitation(tree, citation)),
+    searches: searches.map((search) => resolveSearch(tree, search))
+  };
+  const faulty = [...resolved.citations, ...resolved.searches].find(
+    (result) => !result.isOk
+  );
+  if (faulty !== void 0) return faulty;
+  if (citations.length + searches.length === 0) {
+    return failure2("cites no line and gives no search");
+  }
+  return {
+    evidence: {
+      citations: resolved.citations.flatMap(
+        (result) => result.isOk ? [result.entry] : []
+      ),
+      searches: resolved.searches.flatMap(
+        (result) => result.isOk ? [result.entry] : []
+      )
+    },
+    isOk: true
+  };
+};
+var isSpanUnchanged = (tree, { end, path: path36, start: start2, windowHash }) => {
+  const lines2 = tree.lines(path36);
+  if (lines2 === void 0) return false;
+  const all = padded(lines2);
+  const length = end - start2 + 1 + 2 * CONTEXT_LINES;
+  const isWindowAt = (index) => index + length <= all.length && hashLines(all.slice(index, index + length)) === windowHash;
+  return isWindowAt(start2 - 1) || all.some((_line, index) => isWindowAt(index));
+};
+var isSearchUnchanged = (tree, search) => {
+  const found = tree.search(search);
+  return found !== void 0 && hashLines(found) === search.resultHash;
+};
+
+// src/truth/random.ts
+import { createHash as createHash2 } from "node:crypto";
+var RANGE = 2 ** 32;
+var seededRandom = (seed) => {
+  let calls = 0;
+  return () => {
+    calls += 1;
+    return createHash2("sha256").update(`${seed}:${calls}`).digest().readUInt32BE() / RANGE;
+  };
+};
+var sample = (items, count, random) => {
+  const indexes = items.map((_item, index) => index);
+  for (let index = indexes.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(random() * (index + 1));
+    [indexes[index], indexes[other]] = [indexes[other], indexes[index]];
+  }
+  return indexes.slice(0, count).toSorted((a, b) => a - b).map((index) => items[index]);
+};
+
+// src/truth/scope.ts
+var AREAS = ["hooks", "rules", "scripts", "skills", "wiki"];
+var AREA_OF = {
+  agents: "rules",
+  concepts: "wiki",
+  docs: "wiki",
+  hooks: "hooks",
+  rules: "rules",
+  scripts: "scripts",
+  skills: "skills"
+};
+var LEFT_OUT = /(?:^|\/)(?:__tests__|fixtures|test-fixtures|tests)\/|\.test\.ts$|\.(?:bats|base|canvas|json|jsonl|snap|tsv)$|^wiki\/(?:log\.md|meta\/|\.)|\/playwright-cli\//;
+var STRATA = [
+  [/^wiki\/concepts\//, "concepts"],
+  [
+    /^wiki\/|^(?:CHANGELOG|CONTRIBUTING|README)\.md$|^\.github\/forensics\/.*\.md$|^\.gaia\/(?:templates|cli\/health)\/.*\.md$/,
+    "docs"
+  ],
+  [/^(?:apps\/[^/]+\/)?\.claude\/skills\/|^\.claude\/commands\//, "skills"],
+  [/^\.claude\/agents\/|^\.gaia\/audit\/(?:checklists|prompts)\//, "agents"],
+  [
+    /^(?:apps\/[^/]+\/)?(?:CLAUDE\.md|\.claude\/(?:doctrine|instructions|maintainers|rules)\/)|^\.claude\/loop\.md$/,
+    "rules"
+  ],
+  [/^\.claude\/hooks\/|^\.gaia\/cli\/src\//, "hooks"],
+  [/^\.gaia\/(?:scripts|statusline)\/|^\.githooks\//, "scripts"]
+];
+var CODE_STRATA = /* @__PURE__ */ new Set(["hooks", "scripts"]);
+var stratumOf = (path36) => LEFT_OUT.test(path36) ? void 0 : STRATA.find(([pattern]) => pattern.test(path36))?.[1];
+var areaOf = (stratum) => AREA_OF[stratum];
+var isProse = (stratum) => !CODE_STRATA.has(stratum);
+
+// src/truth/ledger.ts
+var lineHashAt = (tree, path36, line) => hashLines([tree.lines(path36)?.[line - 1] ?? ""]);
+var toLedgerRow = (tree, { claim: { id: _id, ...claim2 }, evidence, ...judged }) => ({
+  ...claim2,
+  ...evidence,
+  ...judged,
+  area: areaOf(claim2.stratum),
+  lineHash: lineHashAt(tree, claim2.path, claim2.line)
+});
+var renamesSince = (effects, { from, root, to }) => {
+  const { exitCode, stdout } = effects.run("git", [
+    "-C",
+    root,
+    "diff",
+    "--no-ext-diff",
+    "--name-status",
+    "-z",
+    "-M",
+    "--diff-filter=R",
+    from,
+    to
+  ]);
+  const fields = exitCode === 0 ? stdout.split("\0") : [];
+  const renames = /* @__PURE__ */ new Map();
+  for (let index = 0; index + 2 < fields.length; index += 3) {
+    renames.set(fields[index + 1], fields[index + 2]);
+  }
+  return renames;
+};
+var lineNumbersByHash = (tree, path36) => new Map(
+  (tree.lines(path36) ?? []).map((line, index) => [hashLines([line]), index + 1]).toReversed()
+);
+var reasonFor = (tree, row) => {
+  if (row.verdict === "false") return "false";
+  if (row.verdict === "unsure") return "no-evidence";
+  if (row.citations.length + row.searches.length === 0) return "no-evidence";
+  if (row.citations.some((cited) => !isSpanUnchanged(tree, cited))) {
+    return "citation";
+  }
+  return row.searches.every((search) => isSearchUnchanged(tree, search)) ? void 0 : "search";
+};
+var selectRecheck = ({
+  effects,
+  from,
+  rows,
+  sampleSize,
+  seed,
+  sha,
+  tree
+}) => {
+  const renames = renamesSince(effects, { from, root: tree.root, to: sha });
+  const nowAt = (path36) => renames.get(path36) ?? path36;
+  const lineNumbers = /* @__PURE__ */ new Map();
+  const skipped = [];
+  const recheck = [];
+  for (const old of rows) {
+    const path36 = nowAt(old.path);
+    const numbers = lineNumbers.get(path36) ?? lineNumbersByHash(tree, path36);
+    lineNumbers.set(path36, numbers);
+    const line = numbers.get(old.lineHash);
+    const row = {
+      ...old,
+      citations: old.citations.map((cited) => ({
+        ...cited,
+        path: nowAt(cited.path)
+      })),
+      line: line ?? old.line,
+      path: path36
+    };
+    const why = line === void 0 ? "line" : reasonFor(tree, row);
+    if (why === void 0) skipped.push(row);
+    else recheck.push({ row, why });
+  }
+  const drawn = new Set(sample(skipped, sampleSize, seededRandom(seed)));
+  return {
+    kept: skipped.filter((row) => !drawn.has(row)),
+    recheck: [
+      ...recheck,
+      ...[...drawn].map((row) => ({ row, why: "sample" }))
+    ]
+  };
+};
+var changedRanges = (effects, { from, root, to }) => {
+  const { exitCode, stderr, stdout } = effects.run("git", [
+    "-C",
+    root,
+    "-c",
+    "core.quotepath=false",
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "-U0",
+    "-M",
+    from,
+    to
+  ]);
+  if (exitCode !== 0) throw new Error(`cannot diff ${from}: ${stderr.trim()}`);
+  const ranges = [];
+  let path36 = "";
+  let isInHunk = false;
+  for (const line of stdout.split("\n")) {
+    const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (line.startsWith("diff --git ")) isInHunk = false;
+    if (hunk !== null) {
+      const start2 = Number(hunk[1]);
+      const length = Number(hunk[2] ?? 1);
+      isInHunk = true;
+      if (length > 0) ranges.push({ end: start2 + length - 1, path: path36, start: start2 });
+    } else if (!isInHunk && line.startsWith("+++ b/")) {
+      path36 = line.slice("+++ b/".length).replace(/\t$/, "");
+    }
+  }
+  return ranges;
+};
+
+// src/truth/run-record.ts
+import path25 from "node:path";
+var judgedTree = (runFolder) => path25.join(runFolder, "tree");
+var confirmTree = (runFolder, { commit, confirmCommit = commit }) => confirmCommit === commit ? judgedTree(runFolder) : path25.join(runFolder, "confirm-tree");
+var readRecord = (effects, runFolder, name) => {
+  const row = readJson(effects, path25.join(runFolder, name));
+  if (row === void 0) throw new Error(`cannot read ${runFolder}/${name}`);
+  return row;
+};
+var readRun = (effects, runFolder) => readRecord(effects, runFolder, "run.json");
+var writeRun = (effects, runFolder, record2) => {
+  writeJson(effects, path25.join(runFolder, "run.json"), record2);
+};
+var readStart = (effects, runFolder) => readRecord(effects, runFolder, "start.json");
+var writeStart = (effects, runFolder, plan) => {
+  writeJson(effects, path25.join(runFolder, "start.json"), plan);
+};
+
+// src/truth/batches.ts
+var BATCH_WORDS = 4e3;
+var OVERSIZE = 1.6;
+var countWords = (text) => text.split(/\s+/).filter((word) => word !== "").length;
+var readableRange = ({ path: path36, text }) => {
+  const lines2 = text.split("\n");
+  const last = lines2.at(-1) === "" ? lines2.length - 1 : lines2.length;
+  if (path36 !== "CHANGELOG.md") return [1, last];
+  const from = lines2.findIndex((line) => line.startsWith("## [Unreleased]"));
+  const length = lines2.slice(from + 1).findIndex((line) => line.startsWith("## ["));
+  return from === -1 ? [1, 0] : [from + 1, length === -1 ? last : from + 1 + length];
+};
+var splitRange = ({ path: path36, stratum, text }, { end, start: first }, mostWords) => {
+  const lines2 = text.split("\n");
+  const chunks = [];
+  let start2 = first;
+  let words = 0;
+  for (let line = first; line <= end; line += 1) {
+    const added = countWords(lines2[line - 1] ?? "");
+    if (words > 0 && words + added > mostWords) {
+      chunks.push({ end: line - 1, path: path36, start: start2, stratum, words });
+      start2 = line;
+      words = 0;
+    }
+    words += added;
+  }
+  return words === 0 ? chunks : [...chunks, { end, path: path36, start: start2, stratum, words }];
+};
+var chunkFiles = (files, mostWords) => files.flatMap((file2) => {
+  const [first, last] = readableRange(file2);
+  return (file2.ranges ?? [{ end: last, start: first }]).flatMap(
+    (range) => splitRange(
+      file2,
+      { end: Math.min(range.end, last), start: Math.max(range.start, first) },
+      mostWords
+    )
+  );
+});
+var groupChunks = (chunks, mostWords) => {
+  const batches = [];
+  let size = 0;
+  for (const chunk of chunks) {
+    const open2 = batches.at(-1);
+    if (open2 === void 0 || size + chunk.words > mostWords) {
+      batches.push([chunk]);
+      size = chunk.words;
+    } else {
+      open2.push(chunk);
+      size += chunk.words;
+    }
+  }
+  return batches;
+};
+var batchClaims = (claims, size) => {
+  const batches = [];
+  for (const claim2 of claims) {
+    const open2 = batches.at(-1);
+    const isFull = open2 === void 0 || open2.length >= size && open2.at(-1)?.path !== claim2.path || open2.length >= size * OVERSIZE;
+    if (isFull) batches.push([claim2]);
+    else open2.push(claim2);
+  }
+  return batches;
+};
+var secondLookBatches = (batches, { seed, share }) => {
+  const random = seededRandom(seed);
+  const stratumOfBatch = (batch) => batch[0]?.stratum ?? "";
+  const chosen = new Set(
+    batches.filter((batch) => isProse(stratumOfBatch(batch)))
+  );
+  for (const stratum of new Set(
+    batches.map((batch) => stratumOfBatch(batch))
+  )) {
+    const own2 = batches.filter((batch) => stratumOfBatch(batch) === stratum);
+    if (!isProse(stratum)) {
+      const count = Math.ceil(own2.length * share);
+      for (const batch of sample(own2, count, random)) chosen.add(batch);
+    }
+  }
+  return batches.filter((batch) => chosen.has(batch));
+};
+var doubtAbout = (first, second) => {
+  const said = [first, second].filter((row) => row !== void 0);
+  if (said.some(({ verdict }) => verdict === "false")) return "false";
+  if (said.some(({ verdict }) => verdict === "unsure")) return "unsure";
+  if (new Set(said.map(({ verdict }) => verdict)).size > 1) return "disagree";
+  return said.some(({ soft }) => soft) ? "soft" : void 0;
+};
+var doubtfulClaims = (claims, first, second) => claims.flatMap((claim2) => {
+  const v1 = first.get(claim2.id);
+  const v2 = second.get(claim2.id);
+  const why = doubtAbout(v1, v2);
+  return why === void 0 ? [] : [{ ...claim2, v1, v2, why }];
+});
+
+// src/truth/types.ts
+var SURFACES = ["comment", "doc", "message"];
+var CLAIM_KINDS = {
+  behavior: "what a script, hook, config key, skill or command does",
+  count: "a number: how many, a size, a duration, a threshold, a version, a price, a date",
+  "exit-code": "what a command exits with, and when",
+  flag: "an option, argument or variable and its effect",
+  guarantee: "always, never, every, only, refuses, blocks, fails closed",
+  list: "a set written as complete: callers, steps, outcomes, paths",
+  owner: "which file holds or defines a fact",
+  path: "that a file or folder exists, or where it is",
+  routing: "which agent, skill, command or hook runs for what, and when"
+};
+var claimKindSchema = external_exports.literal(
+  Object.keys(CLAIM_KINDS)
+);
+var extractedClaimSchema = external_exports.object({
+  claim: external_exports.string().min(1),
+  kind: claimKindSchema,
+  line: external_exports.number().int().positive(),
+  quote: external_exports.string().min(1),
+  surface: external_exports.literal(SURFACES)
+});
+var extractedChunkSchema = external_exports.object({
+  claims: external_exports.array(extractedClaimSchema),
+  end: external_exports.number().int(),
+  path: external_exports.string(),
+  start: external_exports.number().int()
+});
+var citationSchema = external_exports.object({
+  end: external_exports.number().int().positive(),
+  path: external_exports.string().min(1),
+  start: external_exports.number().int().positive()
+});
+var searchSchema = external_exports.object({
+  /** How many lines it matched. */
+  matches: external_exports.number().int().nonnegative(),
+  paths: external_exports.array(external_exports.string().min(1)).min(1),
+  /** A Perl-style pattern, matched line by line. */
+  pattern: external_exports.string().min(1)
+});
+var evidenced = {
+  citations: external_exports.array(citationSchema).default([]),
+  id: external_exports.string(),
+  line_now: external_exports.number().int().nullish(),
+  searches: external_exports.array(searchSchema).default([])
+};
+var verdictSchema = external_exports.object({
+  ...evidenced,
+  evidence: external_exports.string(),
+  soft: external_exports.boolean().default(false),
+  truth: external_exports.string().nullish(),
+  verdict: external_exports.literal(["false", "gone", "true", "unsure"])
+});
+var rejudgementSchema = external_exports.object({
+  ...evidenced,
+  behavior_bug: external_exports.boolean().default(false),
+  reason: external_exports.string(),
+  truth: external_exports.string().nullish(),
+  /** Nothing in the repository can settle it, so it has no citation. */
+  unverifiable: external_exports.boolean().default(false),
+  verdict: external_exports.literal(["amend", "drop", "hold"])
+});
+var FIX_ACTIONS = ["correct", "delete", "point", "trim"];
+var confirmationSchema = rejudgementSchema.extend({
+  action: external_exports.literal(FIX_ACTIONS).nullish(),
+  action_reason: external_exports.string().nullish(),
+  /** The names a deleted or cut comment defines, and where else the file uses them. */
+  names_checked: external_exports.string().nullish(),
+  new: external_exports.string().nullish(),
+  old: external_exports.string().nullish(),
+  /** Tests that assert the old text. */
+  pins: external_exports.array(external_exports.string()).default([]),
+  /** Whether a script could have found this, for the report alone: no value here rejects a row. */
+  script_check: external_exports.literal(["no", "yes"]).nullish().catch(null),
+  script_compares: external_exports.string().nullish().catch(null)
+});
+var wordingSchema = external_exports.object({
+  kind: external_exports.literal(["leading-word", "misused-word", "shorter"]),
+  line: external_exports.number().int().positive(),
+  new: external_exports.string(),
+  old: external_exports.string().min(1),
+  path: external_exports.string(),
+  why: external_exports.string().min(1)
+});
+var wordingCheckSchema = external_exports.object({
+  /** Each fact the old wording states, and the words that keep it. */
+  facts: external_exports.array(
+    external_exports.object({
+      claim_id: external_exports.string().nullish(),
+      fact: external_exports.string().min(1),
+      kept_by: external_exports.string()
+    })
+  ),
+  id: external_exports.string(),
+  loss: external_exports.string(),
+  new: external_exports.string().nullish(),
+  reason: external_exports.string().min(1),
+  verdict: external_exports.literal(["amend", "keep", "reject"])
+});
+
+// src/truth/gates.ts
+var SHORTEST_EVIDENCE = 25;
+var MOST_LINES_PER_EVIDENCE = 3;
+var LEAST_DISTINCT_SHARE = 0.45;
+var MOST_SHORT_SHARE = 0.05;
+var LEAST_QUOTE_MATCH_SHARE = 0.9;
+var SHORTEST_QUOTE = 8;
+var squeeze = (text) => text.replaceAll(/\s+/g, " ").trim();
+var evidenceProblem = (asked, evidence, mostShortShare) => {
+  const linesByText = /* @__PURE__ */ new Map();
+  for (const [index, text] of evidence.entries()) {
+    const key = text.trim();
+    const row = asked[index];
+    const lines2 = linesByText.get(key) ?? /* @__PURE__ */ new Set();
+    lines2.add(`${row?.path ?? ""}:${row?.line ?? 0}`);
+    linesByText.set(key, lines2);
+  }
+  const widest = Math.max(
+    0,
+    ...[...linesByText.values()].map((lines2) => lines2.size)
+  );
+  const short = evidence.filter(
+    (text) => text.trim().length < SHORTEST_EVIDENCE
+  ).length;
+  if (widest > MOST_LINES_PER_EVIDENCE) {
+    return `one evidence text covers claims at ${widest} lines`;
+  }
+  if (linesByText.size < LEAST_DISTINCT_SHARE * evidence.length) {
+    return "too many claims share their evidence";
+  }
+  return short > mostShortShare * evidence.length ? `${short} rows have no usable evidence` : void 0;
+};
+var citedProblem = (tree, row) => {
+  const resolved = resolveEvidence(tree, row);
+  return resolved.isOk ? void 0 : resolved.problem;
+};
+var gateVerdicts = (asked, answer, tree) => {
+  const result = parseInOrder(verdictSchema, asked, answer);
+  if (!result.isOk) return result;
+  const problem = evidenceProblem(
+    asked,
+    result.rows.map((row) => row.evidence),
+    MOST_SHORT_SHARE
+  );
+  if (problem !== void 0) return failure2(problem);
+  return rejectRows(result, (row) => {
+    if (row.verdict === "false" && !row.truth)
+      return "is false without the truth";
+    return row.verdict === "unsure" ? void 0 : citedProblem(tree, row);
+  });
+};
+var parseReasons = (schema, asked, answer) => {
+  const result = parseInOrder(schema, asked, answer);
+  if (!result.isOk) return result;
+  const problem = evidenceProblem(
+    asked,
+    result.rows.map((row) => row.reason),
+    0
+  );
+  return problem === void 0 ? result : failure2(problem);
+};
+var reasonProblem = (row, tree) => {
+  if (row.verdict !== "drop" && !row.truth) {
+    return "is held false without the truth";
+  }
+  return row.verdict === "drop" && row.unverifiable ? void 0 : citedProblem(tree, row);
+};
+var gateRejudgements = (asked, answer, tree) => rejectRows(
+  parseReasons(rejudgementSchema, asked, answer),
+  (row) => reasonProblem(row, tree)
+);
+var isCommentLine = (line) => (
+  // `*)` opens a shell case branch, which often prints a message.
+  /^\s*(?:#|\/\/|\/?\*(?!\)))/.test(line ?? "")
+);
+var commentActionProblem = (row) => {
+  if (!row.action || !row.action_reason?.trim()) {
+    return "does not say whether the comment is deleted, cut or corrected, and why";
+  }
+  if (row.action === "correct" || row.action === "point") return void 0;
+  if (!row.names_checked?.trim()) {
+    return "removes comment text without looking up the names it defines";
+  }
+  return row.action === "delete" && row.new?.trim() ? "deletes a comment but leaves text" : void 0;
+};
+var fixProblem = (claim2, row, tree) => {
+  if (row.verdict === "drop" || row.behavior_bug) return void 0;
+  if (!row.old || row.new === void 0 || row.new === null) {
+    return "has no exact old and new text";
+  }
+  if (!tree.lines(claim2.path)?.join("\n").includes(row.old)) {
+    return "quotes old text the file does not hold";
+  }
+  if (row.new.includes(EM_DASH)) return "puts an em dash in the new text";
+  if (row.new === row.old) return "changes nothing";
+  if (TOOL_COMMENT.test(row.old)) return "edits a comment a tool parses";
+  if (claim2.surface === "comment") return commentActionProblem(row);
+  if (!row.action) return "does not say how it is fixed";
+  return claim2.surface === "message" && row.action !== "correct" ? "removes a printed message, which is corrected instead" : void 0;
+};
+var gateConfirmations = (asked, answer, tree) => {
+  const claims = new Map(asked.map((claim2) => [claim2.id, claim2]));
+  return rejectRows(parseReasons(confirmationSchema, asked, answer), (row) => {
+    const claim2 = claims.get(row.id);
+    return reasonProblem(row, tree) ?? (claim2 && fixProblem(claim2, row, tree));
+  });
+};
+var keyOf = (chunk) => `${chunk.path}:${chunk.start}-${chunk.end}`;
+var gateExtraction = (asked, answer, tree) => {
+  const result = parseRows(extractedChunkSchema, answer);
+  if (!result.isOk) return result;
+  if (result.rows.length !== asked.length || result.rows.some((row, index) => keyOf(row) !== keyOf(asked[index]))) {
+    return failure2("the ranges are not the ones asked for, in order");
+  }
+  let claims = 0;
+  let quoted = 0;
+  for (const chunk of result.rows) {
+    const lines2 = tree.lines(chunk.path) ?? [];
+    for (const { line, quote } of chunk.claims) {
+      if (line < chunk.start || line > chunk.end) {
+        return failure2(`${chunk.path}:${line} is outside its range`);
+      }
+      const near = squeeze(
+        lines2.slice(Math.max(0, line - 3), line + 2).join(" ")
+      );
+      const text = squeeze(quote);
+      claims += 1;
+      if (text.length >= SHORTEST_QUOTE && near.includes(text)) quoted += 1;
+    }
+  }
+  return quoted >= LEAST_QUOTE_MATCH_SHARE * claims ? result : failure2(`${claims - quoted} of ${claims} quotes are not on their line`);
+};
+
+// src/truth/stage-plan.ts
+import path26 from "node:path";
+var STAGES = [
+  "extract",
+  "judge-prose",
+  "second-prose",
+  "wording",
+  "judge-code",
+  "second-code",
+  "rejudge-prose",
+  "confirm-prose",
+  "rejudge-code",
+  "confirm-code",
+  "wording-check"
+];
+var keyOf2 = ({ end, id, path: file2, start: start2 }) => id ?? `${file2}:${start2}-${end}`;
+var planFile = (runFolder, stage) => path26.join(runFolder, "plan", `${stage}.json`);
+var readRows = (effects, runFolder, stage) => readJson(effects, planFile(runFolder, stage)) ?? [];
+var readPlan = (effects, runFolder, stage) => readRows(effects, runFolder, stage).map((rows, index) => {
+  const number4 = String(index + 1).padStart(3, "0");
+  return { id: `${stage}-${number4}`, number: number4, rows };
+}).filter(({ rows }) => rows.length > 0);
+var planStage = (effects, runFolder, {
+  rows,
+  split,
+  stage
+}) => {
+  const planned = readRows(effects, runFolder, stage);
+  const held = new Set(planned.flat().map((row) => keyOf2(row)));
+  const added = split(rows.filter((row) => !held.has(keyOf2(row))));
+  writeJson(effects, planFile(runFolder, stage), [...planned, ...added]);
+  return readPlan(effects, runFolder, stage);
+};
+var planSecondLook = (effects, runFolder, { seed, share, text }) => {
+  const stage = `second-${text}`;
+  const planned = readRows(effects, runFolder, stage);
+  const fresh = readRows(effects, runFolder, `judge-${text}`).slice(
+    planned.length
+  );
+  const chosen = new Set(
+    secondLookBatches(fresh, { seed: seed + planned.length, share })
+  );
+  writeJson(effects, planFile(runFolder, stage), [
+    ...planned,
+    ...fresh.map((rows) => chosen.has(rows) ? rows : [])
+  ]);
+  return readPlan(effects, runFolder, stage);
+};
+var answeredBatches = (effects, runFolder, stage) => readPlan(effects, runFolder, stage).filter(
+  ({ id }) => readAnswer(effects, runFolder, id) !== void 0
+);
+var answersById = (effects, runFolder, stages) => new Map(
+  stages.flatMap(
+    (stage) => readPlan(effects, runFolder, stage).flatMap(
+      ({ id }) => (readAnswer(effects, runFolder, id) ?? []).map(
+        (row) => [row.id, row]
+      )
+    )
+  )
+);
+
+// src/truth/settle.ts
+var NO_EVIDENCE = { citations: [], searches: [] };
+var QUOTE_REACH = 2;
+var surfaceOf = (tree, { line, path: path36, surface }) => {
+  if (path36.endsWith(".md")) return "doc";
+  return surface === "comment" || isCommentLine(tree.lines(path36)?.[line - 1]) ? "comment" : "message";
+};
+var quotedLine = (tree, path36, { line, quote }) => {
+  const lines2 = tree.lines(path36) ?? [];
+  const near = Array.from(
+    { length: 2 * QUOTE_REACH + 1 },
+    (_item, index) => line - QUOTE_REACH + index
+  ).toSorted((a, b) => Math.abs(a - line) - Math.abs(b - line));
+  return near.find((at) => lines2[at - 1]?.includes(quote.trim()) === true) ?? line;
+};
+var pad = (value, width = 3) => String(value).padStart(width, "0");
+var extractedClaims = (effects, runFolder, tree) => readPlan(effects, runFolder, "extract").flatMap(
+  ({ id, number: number4, rows }) => (readAnswer(effects, runFolder, id) ?? []).flatMap(
+    ({ claims, path: path36 }, index) => claims.map((claim2) => ({
+      ...claim2,
+      path: path36,
+      stratum: rows[index]?.stratum ?? ""
+    }))
+  ).map((claim2, index) => {
+    const line = quotedLine(tree, claim2.path, claim2);
+    return {
+      ...claim2,
+      id: `T${number4}-${pad(index + 1)}`,
+      line,
+      surface: surfaceOf(tree, { ...claim2, line })
+    };
+  })
+);
+var claimsToJudge = (effects, runFolder, tree) => [
+  ...readRun(effects, runFolder).isJudgingExtracted ? extractedClaims(effects, runFolder, tree) : [],
+  ...readStart(effects, runFolder).recheck
+];
+var readJudgments = (effects, runFolder) => ({
+  confirmations: answersById(effects, runFolder, [
+    "confirm-prose",
+    "confirm-code"
+  ]),
+  first: answersById(effects, runFolder, ["judge-prose", "judge-code"]),
+  rejudgements: answersById(effects, runFolder, [
+    "rejudge-prose",
+    "rejudge-code"
+  ]),
+  second: answersById(effects, runFolder, ["second-prose", "second-code"])
+});
+var doubtful = (claims, { first, second }) => doubtfulClaims(claims, first, second);
+var settledVerdict = (claim2, judgments) => {
+  const confirmation = judgments.confirmations.get(claim2.id);
+  const rejudgement = judgments.rejudgements.get(claim2.id);
+  const dropped = [confirmation, rejudgement].find(
+    (row) => row?.verdict === "drop"
+  );
+  if (confirmation !== void 0 && confirmation.verdict !== "drop") {
+    return { evidence: confirmation, verdict: "false" };
+  }
+  if (dropped !== void 0) {
+    return dropped.unverifiable ? { evidence: NO_EVIDENCE, verdict: "unsure" } : { evidence: dropped, verdict: "true" };
+  }
+  const said = judgments.first.get(claim2.id) ?? judgments.second.get(claim2.id);
+  if (said === void 0 || doubtful([claim2], judgments).length > 0) {
+    return { evidence: NO_EVIDENCE, verdict: "unsure" };
+  }
+  return { evidence: said, verdict: said.verdict };
+};
+var settleClaims = (claims, judgments) => claims.map((claim2) => {
+  const { confirmations, first, rejudgements, second } = judgments;
+  const { evidence, verdict } = settledVerdict(claim2, judgments);
+  return {
+    claim: claim2,
+    confirmation: verdict === "false" ? confirmations.get(claim2.id) : void 0,
+    evidence: { citations: evidence.citations, searches: evidence.searches },
+    judges: Object.entries({
+      confirm: confirmations,
+      first,
+      rejudge: rejudgements,
+      second
+    }).flatMap(([name, rows]) => rows.has(claim2.id) ? [name] : []),
+    verdict
+  };
+});
+var settleRun = (effects, runFolder, tree) => {
+  const judgments = readJudgments(effects, runFolder);
+  return {
+    claims: settleClaims(claimsToJudge(effects, runFolder, tree), judgments),
+    judgments
+  };
+};
+var foundWordings = (effects, runFolder) => readPlan(effects, runFolder, "wording").flatMap(
+  ({ id, number: number4 }) => (readAnswer(effects, runFolder, id) ?? []).map(
+    (row, index) => ({
+      ...row,
+      id: `W${number4}-${pad(index + 1)}`
+    })
+  )
+);
+var settledWordings = (effects, runFolder) => {
+  const checks = answersById(effects, runFolder, [
+    "wording-check"
+  ]);
+  return foundWordings(effects, runFolder).flatMap((row) => {
+    const check2 = checks.get(row.id);
+    return check2 === void 0 ? [] : [{ ...row, check: check2, new: check2.new ?? row.new }];
+  });
+};
+
+// src/truth/tree.ts
+import path27 from "node:path";
+var SEARCH_TIMEOUT_SECONDS = 30;
+var NO_MATCH_EXIT = 1;
+var openTree = (effects, root) => {
+  const held = /* @__PURE__ */ new Map();
+  const searched = /* @__PURE__ */ new Map();
+  const listed = (paths) => splitZStream(
+    effects.run("git", [
+      "-C",
+      root,
+      ...gitZArgs("ls-files", ["--", ...paths])
+    ]).stdout
+  );
+  const lines2 = (file2) => {
+    if (!held.has(file2)) {
+      const text = (
+        // A citation is a model's text: only a path inside the tree is read.
+        path27.isAbsolute(file2) || path27.normalize(file2).startsWith("..") ? void 0 : effects.readFile(path27.join(root, file2))
+      );
+      const split = text?.split("\n");
+      held.set(file2, split?.at(-1) === "" ? split.slice(0, -1) : split);
+    }
+    return held.get(file2);
+  };
+  const runSearch = ({ paths, pattern }) => {
+    if (paths.some((scope) => listed([scope]).length === 0)) return void 0;
+    const result = effects.run(
+      "git",
+      [
+        "-C",
+        root,
+        "-c",
+        "core.quotepath=false",
+        "grep",
+        "--no-color",
+        "-I",
+        "-P",
+        "-e",
+        pattern,
+        "--",
+        ...paths
+      ],
+      { timeoutSeconds: SEARCH_TIMEOUT_SECONDS }
+    );
+    return result.exitCode > NO_MATCH_EXIT ? void 0 : result.stdout.split("\n").filter((line) => line !== "");
+  };
+  return {
+    files: () => listed([]),
+    lines: lines2,
+    root,
+    search: (search) => {
+      const key = JSON.stringify([search.pattern, search.paths]);
+      if (!searched.has(key)) searched.set(key, runSearch(search));
+      return searched.get(key);
+    }
+  };
+};
+
+// src/truth/ledger-store.ts
+var ledgerFolder = (mainRoot) => path28.join(mainRoot, ".notebook/research/truth-ledger");
+var fileIn = (mainRoot, name) => path28.join(ledgerFolder(mainRoot), name);
+var readLines = (effects, file2) => lines(effects.readFile(file2) ?? "").map((line) => JSON.parse(line));
+var writeLines = (effects, file2, rows) => {
+  effects.writeFile(
+    file2,
+    rows.map((row) => `${JSON.stringify(row)}
+`).join("")
+  );
+};
+var readLedgerHead = (effects, mainRoot) => readJson(effects, fileIn(mainRoot, "ledger.json"));
+var readClaimLedger = (effects, mainRoot) => readLines(effects, fileIn(mainRoot, "claims.jsonl"));
+var readWordingLedger = (effects, mainRoot) => readLines(effects, fileIn(mainRoot, "wordings.jsonl"));
+var costByClaim = (effects, runFolder) => {
+  const { usdByBatch } = readSpend(effects, runFolder);
+  const costs = /* @__PURE__ */ new Map();
+  for (const { id, rows } of STAGES.flatMap(
+    (stage) => readPlan(effects, runFolder, stage)
+  )) {
+    for (const row of rows) {
+      if (row.id !== void 0) {
+        costs.set(
+          row.id,
+          (costs.get(row.id) ?? 0) + (usdByBatch[id] ?? 0) / rows.length
+        );
+      }
+    }
+  }
+  return costs;
+};
+var unreadFiles = (effects, runFolder, stage) => {
+  const chunks = readStart(effects, runFolder)[stage];
+  const answered = new Set(
+    answeredBatches(effects, runFolder, stage).flatMap(
+      ({ rows }) => rows.map((row) => `${row.path}:${row.start}`)
+    )
+  );
+  return [
+    ...new Set(
+      chunks.filter((chunk) => !answered.has(`${chunk.path}:${chunk.start}`)).map((chunk) => chunk.path)
+    )
+  ];
+};
+var claimRows = (effects, runFolder, {
+  fixes,
+  record: record2
+}) => {
+  const tree = openTree(effects, judgedTree(runFolder));
+  const current = openTree(effects, confirmTree(runFolder, record2));
+  const costs = costByClaim(effects, runFolder);
+  return settleRun(effects, runFolder, tree).claims.flatMap(
+    ({ claim: claim2, confirmation, evidence, judges, verdict }) => {
+      if (verdict === "gone") return [];
+      const resolved = resolveEvidence(
+        judges.includes("confirm") ? current : tree,
+        evidence
+      );
+      const isFixed = fixes[claim2.id]?.isDone === true;
+      return [
+        toLedgerRow(tree, {
+          claim: claim2,
+          costUsd: Number((costs.get(claim2.id) ?? 0).toFixed(4)),
+          evidence: resolved.isOk ? resolved.evidence : { citations: [], searches: [] },
+          judges,
+          sha: record2.commit,
+          verdict,
+          ...isFixed && confirmation?.action && { fix: confirmation.action }
+        })
+      ];
+    }
+  );
+};
+var wordingRows = (settled, fixes, { commit }) => settled.map(({ check: check2, id, kind, new: next, old, path: file2 }) => ({
+  isApplied: fixes[id]?.isDone === true,
+  kind,
+  new: next,
+  old,
+  path: file2,
+  sha: commit,
+  verdict: check2.verdict
+}));
+var writeLedger = (effects, mainRoot, runFolder) => {
+  const record2 = readRun(effects, runFolder);
+  const { kept } = readStart(effects, runFolder);
+  const settled = settledWordings(effects, runFolder);
+  const fixes = readFixes(effects, runFolder);
+  const wordings = new Map(
+    [
+      ...readWordingLedger(effects, mainRoot),
+      ...wordingRows(settled, fixes, record2)
+    ].map((row) => [`${row.path}
+${row.old}`, row])
+  );
+  const isSettled = new Set(settled.map(({ id }) => id));
+  const head = {
+    commit: record2.commit,
+    notExtracted: unreadFiles(effects, runFolder, "extract"),
+    notReadForWording: [
+      .../* @__PURE__ */ new Set([
+        ...unreadFiles(effects, runFolder, "wording"),
+        ...foundWordings(effects, runFolder).filter(
+          ({ id, old, path: file2 }) => !isSettled.has(id) && !wordings.has(`${file2}
+${old}`)
+        ).map(({ path: file2 }) => file2)
+      ])
+    ],
+    run: record2.id
+  };
+  effects.mkdir(ledgerFolder(mainRoot));
+  writeLines(effects, fileIn(mainRoot, "claims.jsonl"), [
+    ...kept,
+    ...claimRows(effects, runFolder, { fixes, record: record2 })
+  ]);
+  writeLines(effects, fileIn(mainRoot, "wordings.jsonl"), [
+    ...wordings.values()
+  ]);
+  writeJson(effects, fileIn(mainRoot, "ledger.json"), head);
+  return head;
+};
+
+// src/truth/estimate.ts
+var UNSEEN_BAR = 10;
+var round = (value, digits = 2) => Number(value.toFixed(digits));
+var countOf = (items, matches) => items.filter((item) => matches(item)).length;
+var estimateStratum = (captures) => {
+  const twice = captures.filter(([, second2]) => second2 !== null);
+  const first = countOf(twice, ([caught]) => caught);
+  const second = countOf(twice, ([, caught]) => caught === true);
+  const both = countOf(twice, ([a, b]) => a && b === true);
+  const once = countOf(captures, ([caught, other]) => caught && other === null);
+  const chapman = (first + 1) * (second + 1) / (both + 1) - 1;
+  const rate = (both + 1) / (second + 1);
+  const scaled = once / rate;
+  return {
+    isStable: both >= 2,
+    recall: second === 0 ? null : round(rate, 3),
+    total: round(chapman + scaled),
+    unseen: round(chapman - (first + second - both) + scaled - once)
+  };
+};
+var summarizeEstimate = (strata) => {
+  const entries = Object.entries(strata);
+  const unseen = round(
+    entries.reduce((sum, [, row]) => sum + (row.isStable ? row.unseen : 0), 0)
+  );
+  return {
+    isBelowBar: unseen < UNSEEN_BAR,
+    unseen,
+    unstable: entries.filter(([, row]) => !row.isStable).map(([name]) => name)
+  };
+};
+var groupByStratum = (files) => {
+  const groups = /* @__PURE__ */ new Map();
+  for (const file2 of files) {
+    groups.set(file2.stratum, [...groups.get(file2.stratum) ?? [], file2]);
+  }
+  return groups;
+};
+var bootstrapUnseen = (files, { draws = 5e3, seed = 1 } = {}) => {
+  const random = seededRandom(seed);
+  const strata = [...groupByStratum(files).values()].filter(
+    (group) => estimateStratum(group.flatMap(({ captures }) => captures)).isStable
+  );
+  const sums = Array.from(
+    { length: draws },
+    () => strata.reduce((sum, group) => {
+      const drawn = group.flatMap(
+        () => group[Math.floor(random() * group.length)]?.captures ?? []
+      );
+      return sum + estimateStratum(drawn).unseen;
+    }, 0)
+  ).toSorted((a, b) => a - b);
+  const at = (quantile) => round(sums[Math.floor(quantile * (draws - 1))] ?? 0, 1);
+  return { p05: at(0.05), p50: at(0.5), p95: at(0.95) };
+};
+
+// src/truth/group-by.ts
+var groupBy = (rows, keyOf3) => {
+  const groups = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const key = keyOf3(row);
+    const held = groups.get(key);
+    if (held === void 0) groups.set(key, [row]);
+    else held.push(row);
+  }
+  return groups;
+};
+
+// src/truth/sweep-context.ts
+var textOf = ({ stratum }) => isProse(stratum) ? "prose" : "code";
+var isIn = (text) => (row) => textOf(row) === text;
+var thousandWords = (chunks) => chunks.reduce((sum, { words }) => sum + words, 0) / 1e3;
+
+// src/truth/projection.ts
+var JUDGE_RATE = 0.012;
+var EXTRACT_RATE = 0.033;
+var WORDING_RATE = 0.2;
+var CLAIMS_PER_THOUSAND_WORDS = {
+  code: 18,
+  prose: 25
+};
+var MESSAGE_WORDS_PER_CODE_CLAIM = 5;
+var expectedClaims = ({ effects, runFolder }, claims, text) => {
+  const { extract, recheck } = readStart(effects, runFolder);
+  const rechecked = recheck.filter(isIn(text)).length;
+  if (!readRun(effects, runFolder).isJudgingExtracted) return rechecked;
+  const asked = extract.filter(isIn(text));
+  const found = claims.filter(isIn(text));
+  const read = thousandWords(
+    answeredBatches(effects, runFolder, "extract").flatMap(
+      ({ rows }) => rows.filter(isIn(text))
+    )
+  );
+  const rate = read > 0 ? found.length / read : CLAIMS_PER_THOUSAND_WORDS[text];
+  return rechecked + found.length + (thousandWords(asked) - read) * rate;
+};
+var findingStages = (context, tree) => {
+  const { effects, runFolder } = context;
+  const { secondShare } = readRun(effects, runFolder);
+  const start2 = readStart(effects, runFolder);
+  const claims = extractedClaims(effects, runFolder, tree);
+  const prose = expectedClaims(context, claims, "prose");
+  const code = expectedClaims(context, claims, "code");
+  const messageWords = start2.extract.length > 0 && start2.wording.length > 0 ? code * MESSAGE_WORDS_PER_CODE_CLAIM : 0;
+  return [
+    {
+      id: "extract",
+      priorRate: EXTRACT_RATE,
+      totalUnits: thousandWords(start2.extract)
+    },
+    { id: "judge-prose", priorRate: JUDGE_RATE, totalUnits: prose },
+    { id: "second-prose", priorRate: JUDGE_RATE, totalUnits: prose },
+    {
+      id: "wording",
+      priorRate: WORDING_RATE,
+      totalUnits: thousandWords(start2.wording) + messageWords / 1e3
+    },
+    { id: "judge-code", priorRate: JUDGE_RATE, totalUnits: code },
+    { id: "second-code", priorRate: JUDGE_RATE, totalUnits: code * secondShare }
+  ];
+};
+var leftToFind = (context, tree) => {
+  const spend = readSpend(context.effects, context.runFolder);
+  return projectFinding({
+    spentUsd: 0,
+    stages: findingStages(context, tree).map((stage) => ({
+      ...stage,
+      batchesDone: spend.batchesByStage[stage.id] ?? 0,
+      doneUnits: spend.unitsByStage[stage.id] ?? 0,
+      spentUsd: spend.usdByStage[stage.id] ?? 0
+    }))
+  }).totalUsd;
+};
+
+// src/truth/fix.ts
+import path29 from "node:path";
+var SHORTEST_COPY = 40;
+var SHORTEST_PIN = 20;
+var TESTS = ["*.bats", "*.test.ts", ".gaia/tests", ".gaia/scripts/tests"];
+var holdersOf = ({ effects, root }, text, paths) => splitZStream(
+  effects.run("git", [
+    "-C",
+    root,
+    ...gitZArgs("grep", ["-l", "-F", "-e", text, "--", ...paths])
+  ]).stdout
+);
+var countIn = (text, part) => text.split(part).length - 1;
+var replaceText = (text, old, next) => {
+  const at = text.indexOf(old);
+  const end = at + old.length;
+  const isWholeLines = (at === 0 || text[at - 1] === "\n") && text[end] === "\n";
+  return text.slice(0, at) + next + text.slice(next === "" && isWholeLines ? end + 1 : end);
+};
+var longestLine = (text) => text.split("\n").map((line) => line.trim()).reduce((best, line) => line.length > best.length ? line : best, "");
+var problemWith = (worktree, row, text) => {
+  const times = countIn(text, row.old);
+  if (times === 0) return "the old text is not in the file";
+  if (times > 1) return `the old text is in the file ${times} times`;
+  if (row.surface === "comment" && !row.old.split("\n").every((line2) => line2 === "" || isCommentLine(line2)) && (row.action === "delete" || row.old.includes("\n"))) {
+    return "the old text holds more than comment lines";
+  }
+  const line = longestLine(row.old);
+  const asserted = line.length >= SHORTEST_PIN ? holdersOf(worktree, line, TESTS) : [];
+  const pins = [.../* @__PURE__ */ new Set([...row.pins, ...asserted])];
+  return pins.length > 0 ? `a test may assert the old text: ${pins.join(", ")}` : void 0;
+};
+var copiesOf = (worktree, row) => {
+  const isCopied = row.action !== void 0 && row.action !== "delete" && !row.old.includes("\n") && row.old.length >= SHORTEST_COPY;
+  return isCopied ? holdersOf(worktree, row.old, []).filter(
+    (file2) => file2 !== row.path && file2 !== "CHANGELOG.md" && stratumOf(file2) !== void 0
+  ) : [];
+};
+var applyFix = (worktree, row) => {
+  const { effects, root } = worktree;
+  const file2 = path29.join(root, row.path);
+  const text = effects.readFile(file2) ?? "";
+  const result = { copies: [], id: row.id, path: row.path };
+  if (!text.includes(row.old) && row.new !== "" && text.includes(row.new)) {
+    return { ...result, status: "already" };
+  }
+  const problem = problemWith(worktree, row, text);
+  if (problem !== void 0)
+    return { ...result, note: problem, status: "by-hand" };
+  const copies = copiesOf(worktree, row);
+  for (const target of [row.path, ...copies]) {
+    const held = effects.readFile(path29.join(root, target)) ?? "";
+    effects.writeFile(
+      path29.join(root, target),
+      replaceText(held, row.old, row.new)
+    );
+  }
+  return { ...result, copies, status: "applied" };
+};
+var applyFixes = (effects, root, rows) => rows.map((row) => applyFix({ effects, root }, row));
+
+// src/truth/run-fixes.ts
+var areaOfFile = (file2) => {
+  const stratum = stratumOf(file2);
+  return stratum === void 0 ? void 0 : areaOf(stratum);
+};
+var claimFixes = (effects, runFolder) => {
+  const tree = openTree(effects, judgedTree(runFolder));
+  return settleRun(effects, runFolder, tree).claims.flatMap(
+    ({ claim: claim2, confirmation }) => confirmation === void 0 || confirmation.behavior_bug || !confirmation.action || !confirmation.old ? [] : [
+      {
+        action: confirmation.action,
+        id: claim2.id,
+        new: confirmation.new ?? "",
+        old: confirmation.old,
+        path: claim2.path,
+        pins: confirmation.pins,
+        surface: claim2.surface
+      }
+    ]
+  );
+};
+var isKept = ({ check: check2 }) => check2.verdict !== "reject";
+var wordingFixes = (effects, runFolder) => settledWordings(effects, runFolder).filter(isKept).map(({ id, new: next, old, path: path36 }) => ({
+  id,
+  new: next,
+  old,
+  path: path36,
+  pins: [],
+  surface: path36.endsWith(".md") ? "doc" : "message"
+}));
+var fixArea = (effects, runFolder, { area, isWording, root }) => {
+  const rows = (isWording ? wordingFixes : claimFixes)(
+    effects,
+    runFolder
+  ).filter(({ path: path36 }) => areaOfFile(path36) === area);
+  const results = applyFixes(effects, root, rows);
+  recordFixes(
+    effects,
+    runFolder,
+    Object.fromEntries(
+      results.map(({ id, note, status }) => [
+        id,
+        { isDone: status !== "by-hand", ...note !== void 0 && { note } }
+      ])
+    )
+  );
+  return results;
+};
+
+// src/truth/report.ts
+var usd = (value) => `$${value.toFixed(2)}`;
+var list = (lines2) => lines2.length === 0 ? "None." : lines2.map((line) => `- ${line}`).join("\n");
+var largestGroups = (rows, keyOf3) => {
+  const entries = [...groupBy(rows, keyOf3)];
+  return entries.toSorted((a, b) => b[1].length - a[1].length);
+};
+var counts = (rows, keyOf3) => list(
+  largestGroups(rows, keyOf3).map(([key, held]) => `${key}: ${held.length}`)
+);
+var spendSection = (effects, runFolder) => {
+  const { totalUsd, usdByStage } = readSpend(effects, runFolder);
+  const called = Object.values(usdByStage).reduce((sum, cost) => sum + cost, 0);
+  return list([
+    ...Object.entries(usdByStage).map(
+      ([stage, cost]) => `${stage}: ${usd(cost)}`
+    ),
+    `charged by hand (fix pull requests and audits): ${usd(totalUsd - called)}`,
+    `total: ${usd(totalUsd)}`
+  ]);
+};
+var unfinishedSection = (context, { claims, judgments }, wordings) => {
+  const { effects, runFolder } = context;
+  const lineFor = (name, isOwn) => {
+    const own2 = claims.filter(({ claim: claim2 }) => isOwn(claim2.stratum));
+    const judged = own2.filter(({ judges }) => judges.length > 0);
+    const waiting = doubtful(
+      judged.map(({ claim: claim2 }) => claim2),
+      judgments
+    ).filter(({ id }) => !judgments.rejudgements.has(id));
+    const held = own2.filter(({ claim: { id } }) => {
+      const row = judgments.rejudgements.get(id);
+      return row !== void 0 && row.verdict !== "drop" && !judgments.confirmations.has(id);
+    });
+    return `${name}: ${own2.length - judged.length} of ${own2.length} claims not judged, ${waiting.length} doubtful ones not judged again, ${held.length} held false and not confirmed`;
+  };
+  const settled = new Set(wordings.map(({ id }) => id));
+  const unchecked = foundWordings(effects, runFolder).filter(
+    ({ id }) => !settled.has(id)
+  );
+  const unread = {
+    extract: unreadFiles(effects, runFolder, "extract"),
+    wording: unreadFiles(effects, runFolder, "wording")
+  };
+  return list([
+    lineFor("prose", isProse),
+    lineFor("code text", (stratum) => !isProse(stratum)),
+    `files not fully extracted: ${unread.extract.length}`,
+    `files not read for wording: ${unread.wording.length}`,
+    `rewordings found and not checked, some of them set aside because a fix covers them: ${unchecked.length}`
+  ]);
+};
+var calledFalse = (judgments, { claim: { id } }) => {
+  const second = judgments.second.get(id);
+  return [
+    judgments.first.get(id)?.verdict === "false",
+    second === void 0 ? null : second.verdict === "false"
+  ];
+};
+var estimateSection = (confirmed, judgments, seed) => {
+  const captured = confirmed.map((row) => ({ capture: calledFalse(judgments, row), row })).filter(({ capture }) => capture.includes(true));
+  const strata = largestGroups(captured, ({ row }) => row.claim.stratum).map(
+    ([stratum, rows]) => [stratum, estimateStratum(rows.map(({ capture }) => capture))]
+  );
+  const { isBelowBar, unseen, unstable } = summarizeEstimate(
+    Object.fromEntries(strata)
+  );
+  const range = bootstrapUnseen(
+    largestGroups(captured, ({ row }) => row.claim.path).map(([path36, rows]) => ({
+      captures: rows.map(({ capture }) => capture),
+      path: path36,
+      stratum: rows[0]?.row.claim.stratum ?? ""
+    })),
+    { seed }
+  );
+  return list([
+    ...strata.map(
+      ([stratum, { isStable, recall, unseen: left }]) => [
+        `${stratum}: `,
+        isStable ? `about ${left} unseen` : "too few caught twice to estimate",
+        ", one judge catches ",
+        recall === null ? "an unknown share" : `${Math.round(recall * 100)}%`
+      ].join("")
+    ),
+    `all strata that can be estimated: about ${unseen} unseen, 5th to 95th percentile ${range.p05} to ${range.p95}, ${isBelowBar ? "below" : "not below"} the bar`,
+    `left out of that figure: ${unstable.length === 0 ? "none" : unstable.join(", ")}`,
+    `confirmed false, though neither first-round judge called them false: ${confirmed.length - captured.length}`
+  ]);
+};
+var scriptSection = (confirmed) => {
+  const groups = largestGroups(
+    confirmed.filter(({ confirmation }) => confirmation.script_check === "yes"),
+    ({ claim: claim2 }) => claim2.kind
+  );
+  return groups.length === 0 ? "None." : groups.map(
+    ([kind, rows]) => `- ${kind}: ${rows.length}
+${rows.map(
+      ({ claim: claim2, confirmation }) => `  - ${claim2.path}:${claim2.line}: ${confirmation.script_compares ?? "it does not say what to compare"}`
+    ).join("\n")}`
+  ).join("\n");
+};
+var fixSection = (effects, runFolder) => {
+  const fixes = readFixes(effects, runFolder);
+  const areaOfRow = (kind, rows) => {
+    const done = rows.filter(({ id }) => fixes[id]?.isDone === true).length;
+    const byHand = rows.filter(({ id }) => fixes[id]?.isDone === false);
+    return [
+      `${kind}: ${done} of ${rows.length} done, ${byHand.length} to fix by hand`,
+      ...byHand.map(
+        ({ id, path: path36 }) => `${id} in ${path36}: ${fixes[id]?.note ?? "no note"}`
+      )
+    ];
+  };
+  return list([
+    ...areaOfRow("false statements", claimFixes(effects, runFolder)),
+    ...areaOfRow("rewordings", wordingFixes(effects, runFolder))
+  ]);
+};
+var buildReport = (context) => {
+  const { effects, runFolder } = context;
+  const record2 = readRun(effects, runFolder);
+  const { kept, sampled } = readStart(effects, runFolder);
+  const tree = openTree(effects, judgedTree(runFolder));
+  const { claims, judgments } = settleRun(effects, runFolder, tree);
+  const confirmed = claims.filter(
+    (row) => row.confirmation !== void 0
+  );
+  const bugs = confirmed.filter(({ confirmation }) => confirmation.behavior_bug);
+  const samples = new Set(sampled);
+  const missed = confirmed.filter(({ claim: claim2 }) => samples.has(claim2.id));
+  const wordings = settledWordings(effects, runFolder);
+  const sections = [
+    ["Spend", spendSection(effects, runFolder)],
+    ["Not finished", unfinishedSection(context, { claims, judgments }, wordings)],
+    [
+      "Cost to finish",
+      `Finding has about ${usd(leftToFind(context, tree))} to go at the rates measured so far. Re-judging and confirming what it finds, the fix pull requests and their audits come on top.`
+    ],
+    ["Confirmed false, by kind", counts(confirmed, ({ claim: claim2 }) => claim2.kind)],
+    [
+      "Confirmed false, by area",
+      counts(confirmed, ({ claim: claim2 }) => areaOf(claim2.stratum))
+    ],
+    ["Falses a script could have caught", scriptSection(confirmed)],
+    [
+      "Still unseen, by estimate",
+      estimateSection(confirmed, judgments, record2.seed)
+    ],
+    [
+      "What the change trigger misses",
+      record2.mode === "changes" ? `${missed.length} of ${sampled.length} sampled claims it would have skipped are false. It skipped ${kept.length} more.` : "Not measured: this run judged everything."
+    ],
+    [
+      "Behavior bugs to file as issues",
+      list(
+        bugs.map(
+          ({ claim: claim2, confirmation }) => `${claim2.path}:${claim2.line}: ${claim2.claim} ${confirmation.reason}`
+        )
+      )
+    ],
+    [
+      "Rewordings, by the meaning check",
+      counts(wordings, ({ check: check2, kind }) => `${kind}, ${check2.verdict}`)
+    ],
+    ["Fixes", fixSection(effects, runFolder)]
+  ];
+  return `# Truth sweep ${record2.id}
+
+Mode ${record2.mode}, commit ${record2.commit}, cap ${usd(record2.capUsd)}.
+
+${sections.map(([title, body]) => `## ${title}
+
+${body}`).join("\n\n")}
+`;
+};
+
+// src/truth/stage-batches.ts
+var bySize = (size) => (rows) => batchClaims(rows, size);
+var toBatches = (planned, stage, shape) => {
+  const { unitsOf = (rows) => rows.length, ...rest } = shape;
+  return planned.map(({ id, rows }) => ({
+    ...rest,
+    id,
+    input: rows,
+    kind: stage.startsWith("second-") ? stage.replace("second", "judge") : stage,
+    stage,
+    units: unitsOf(rows)
+  }));
+};
+
+// src/truth/wording.ts
+var MOST_FAULTY_SHARE = 0.5;
+var newTextProblem = (old, next) => {
+  if (next.includes(EM_DASH)) return "puts an em dash in the new text";
+  return next === old ? "changes nothing" : void 0;
+};
+var findOnce = (tree, path36, text) => {
+  const parts = (tree.lines(path36) ?? []).join("\n").split(text);
+  if (parts.length !== 2) return { times: parts.length - 1 };
+  const start2 = (parts[0] ?? "").split("\n").length;
+  return { span: { end: start2 + text.split("\n").length - 1, start: start2 }, times: 1 };
+};
+var wordingProblem = (asked, row, tree) => {
+  const { span, times } = findOnce(tree, row.path, row.old);
+  if (span === void 0) {
+    return `quotes old text the file holds ${times} times`;
+  }
+  const { end, start: start2 } = span;
+  if (!asked.some(
+    (chunk) => chunk.path === row.path && start2 >= chunk.start && end <= chunk.end
+  )) {
+    return "is outside the ranges asked for";
+  }
+  return TOOL_COMMENT.test(row.old) ? "edits a comment a tool parses" : newTextProblem(row.old, row.new);
+};
+var gateWordings = (asked, answer, tree) => {
+  const result = parseRows(wordingSchema, answer);
+  if (!result.isOk) return result;
+  const checked = result.rows.map((row) => ({
+    problem: wordingProblem(asked, row, tree),
+    row
+  }));
+  const rejected = checked.flatMap(
+    ({ problem, row }) => problem === void 0 ? [] : [{ id: `${row.path}:${row.line}`, problem }]
+  );
+  return rejected.length > MOST_FAULTY_SHARE * checked.length ? failure2(
+    `${rejected.length} of ${checked.length} findings cannot be used, the first: ${rejected[0]?.problem ?? ""}`
+  ) : {
+    isOk: true,
+    rejected,
+    rows: checked.flatMap(
+      ({ problem, row }) => problem === void 0 ? [row] : []
+    )
+  };
+};
+var checkProblem = (asked, row) => {
+  if (asked === void 0 || row.verdict === "reject") return void 0;
+  const kept = new Set(
+    row.facts.flatMap(
+      ({ claim_id: claimId, kept_by: keptBy }) => keptBy.trim() === "" ? [] : [claimId]
+    )
+  );
+  const lost = asked.claims.find(({ id }) => !kept.has(id));
+  if (lost !== void 0) return `does not show what keeps claim ${lost.id}`;
+  if (row.facts.some(({ kept_by: keptBy }) => keptBy.trim() === "")) {
+    return "keeps a rewording that loses a fact";
+  }
+  if (row.verdict === "keep") return void 0;
+  return typeof row.new === "string" ? newTextProblem(asked.old, row.new) : "corrects a rewording without the corrected text";
+};
+var gateWordingChecks = (asked, answer) => {
+  const byId = new Map(asked.map((row) => [row.id, row]));
+  return rejectRows(
+    parseInOrder(wordingCheckSchema, asked, answer),
+    (row) => checkProblem(byId.get(row.id), row)
+  );
+};
+
+// src/truth/finding-batches.ts
+var BATCH_CLAIMS = 70;
+var splitChunks = (chunks) => groupChunks(chunks, BATCH_WORDS);
+var extractBatches = ({ effects, runFolder }, tree) => toBatches(
+  planStage(effects, runFolder, {
+    rows: readStart(effects, runFolder).extract,
+    split: splitChunks,
+    stage: "extract"
+  }),
+  "extract",
+  {
+    brief: "extract",
+    gate: (asked, answer) => gateExtraction(asked, answer, tree),
+    model: "haiku",
+    root: tree.root,
+    unitsOf: thousandWords
+  }
+);
+var judgeShape = (tree) => ({
+  brief: "judge",
+  gate: (asked, answer) => gateVerdicts(asked, answer, tree),
+  model: "sonnet",
+  root: tree.root
+});
+var judgeBatches = ({ effects, runFolder }, tree, text) => toBatches(
+  planStage(effects, runFolder, {
+    rows: claimsToJudge(effects, runFolder, tree).filter(isIn(text)),
+    split: bySize(BATCH_CLAIMS),
+    stage: `judge-${text}`
+  }),
+  `judge-${text}`,
+  judgeShape(tree)
+);
+var secondBatches = ({ effects, runFolder }, tree, text) => {
+  const { secondShare, seed } = readRun(effects, runFolder);
+  return toBatches(
+    planSecondLook(effects, runFolder, { seed, share: secondShare, text }),
+    `second-${text}`,
+    judgeShape(tree)
+  );
+};
+var messageChunks = ({ effects, runFolder }, tree) => {
+  const lines2 = /* @__PURE__ */ new Map();
+  if (!readRun(effects, runFolder).isJudgingExtracted) return [];
+  for (const { line, path: file2, stratum, surface } of extractedClaims(
+    effects,
+    runFolder,
+    tree
+  )) {
+    if (surface === "message") {
+      const text = tree.lines(file2)?.[line - 1] ?? "";
+      lines2.set(`${file2}:${line}`, {
+        end: line,
+        path: file2,
+        start: line,
+        stratum,
+        words: countWords(text)
+      });
+    }
+  }
+  return [...lines2.values()];
+};
+var wordingBatches = (context, tree) => {
+  const { effects, runFolder } = context;
+  return toBatches(
+    planStage(effects, runFolder, {
+      rows: [
+        ...readStart(effects, runFolder).wording,
+        ...messageChunks(context, tree)
+      ],
+      split: splitChunks,
+      stage: "wording"
+    }),
+    "wording",
+    {
+      brief: "wording",
+      gate: (asked, answer) => gateWordings(asked, answer, tree),
+      model: "opus",
+      root: tree.root,
+      unitsOf: thousandWords
+    }
+  );
+};
+
+// src/truth/runner.ts
+import path32 from "node:path";
+
+// src/truth/call.ts
+import path30 from "node:path";
+var DEADLINE_SECONDS = 1800;
+var GIT_READS = ["blame", "cat-file", "diff", "log", "ls-files", "show"];
+var BRIEFS = ".gaia/cli/src/truth/briefs";
+var settingsFor = (folder) => ({
+  permissions: {
+    allow: [
+      "Read",
+      "Grep",
+      "Glob",
+      `Edit(/${path30.join(folder, "**")})`,
+      ...["ls", "wc", "jq", "grep", "sed -n", "bash -n"].map(
+        (command) => `Bash(${command}:*)`
+      ),
+      ...GIT_READS.map((verb) => `Bash(git ${verb}:*)`)
+    ],
+    deny: [
+      "Bash(git * --output*)",
+      "Bash(git * --ext-diff*)",
+      "Bash(git -c *)"
+    ]
+  }
+});
+var KINDS = Object.entries(CLAIM_KINDS).map(([kind, meaning]) => `- \`${kind}\`: ${meaning}`).join("\n");
+var promptFor = (effects, repoRoot, { brief, folder, input: input2, root }) => {
+  const text = effects.readFile(path30.join(repoRoot, BRIEFS, `${brief}.md`));
+  if (text === void 0) throw new Error(`cannot read the ${brief} brief`);
+  return `${text.trim().replace("{{KINDS}}", KINDS)}
+
+## This batch
+
+- ROOT: \`${root}\`. Every path in the input is relative to it.
+- Input: \`${path30.join(folder, "in.json")}\`, a JSON array of ${input2.length} rows.
+- Output: write your JSON array with the Write tool, not a shell command, to \`${path30.join(folder, "out.json")}\`. The file is JSON, not Markdown. Put any helper file in \`${folder}\`.
+`;
+};
+var callModel = async ({
+  children,
+  effects,
+  repoRoot
+}, request) => {
+  const { folder, input: input2, model, mostUsd, root } = request;
+  const prompt = promptFor(effects, repoRoot, request);
+  const temporary = path30.join(folder, "tmp");
+  const stdoutFile = path30.join(folder, "result.json");
+  const settingsFile = path30.join(folder, "settings.json");
+  effects.mkdir(temporary);
+  writeJson(effects, path30.join(folder, "in.json"), input2);
+  writeJson(effects, settingsFile, settingsFor(folder));
+  const exitCode = await superviseChild(
+    { children, effects },
+    () => withTemporaryRoot(effects, temporary).spawnDetached({
+      args: [
+        "-p",
+        prompt,
+        "--output-format",
+        "json",
+        "--model",
+        model,
+        "--max-budget-usd",
+        String(mostUsd),
+        "--setting-sources",
+        "user",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "dontAsk",
+        "--restricted",
+        "--tools",
+        "Read,Grep,Glob,Bash,Write,Edit",
+        "--add-dir",
+        folder,
+        "--settings",
+        settingsFile
+      ],
+      command: "claude",
+      cwd: root,
+      env: process.env,
+      stderrFile: path30.join(folder, "stderr.txt"),
+      stdoutFile
+    }),
+    DEADLINE_SECONDS
+  );
+  const output2 = parseChildOutput(effects.readFile(stdoutFile));
+  const result = typeof output2.result === "string" ? output2.result : "";
+  const isError = exitCode !== 0 || output2.is_error === true;
+  return {
+    answer: readJson(effects, path30.join(folder, "out.json")),
+    // A killed call reports no cost, so it counts as all it could have spent.
+    costUsd: output2.total_cost_usd ?? mostUsd,
+    isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),
+    ...isError && {
+      problem: exitCode === DEADLINE_EXIT_CODE ? `stopped after ${DEADLINE_SECONDS / 60} minutes` : result || `claude exited ${exitCode}`
+    }
+  };
+};
+
+// src/truth/usage.ts
+import path31 from "node:path";
+var HOLD_PERCENT = 90;
+var USD_PER_POINT = {
+  five_hour: 1.18,
+  seven_day: 11.24
+};
+var parseWindows = (text) => text.split("\n").flatMap((line) => {
+  const [name, percent, resetsAt, , resetsText] = line.split("	");
+  return name !== void 0 && Object.hasOwn(USD_PER_POINT, name) && percent !== void 0 && resetsAt !== void 0 ? [
+    {
+      name,
+      percent: Number(percent),
+      resetsAt: Number(resetsAt),
+      resetsText: resetsText ?? ""
+    }
+  ] : [];
+});
+var usageBaseline = ({
+  effects,
+  repoRoot,
+  runFolder
+}, spentUsd) => {
+  const text = effects.run(
+    "bash",
+    [path31.join(repoRoot, ".gaia/scripts/rate-limits.sh"), "windows"],
+    { cwd: repoRoot }
+  ).stdout;
+  const file2 = path31.join(runFolder, "usage.json");
+  const held = readJson(effects, file2);
+  if (held?.text === text) return held;
+  const reading = { spentUsd, text };
+  writeJson(effects, file2, reading);
+  return reading;
+};
+var estimateWindows = ({
+  now,
+  reading,
+  spentSinceUsd
+}) => reading.map((window) => ({
+  ...window,
+  percent: now >= window.resetsAt ? 0 : Math.round(
+    window.percent + spentSinceUsd / (USD_PER_POINT[window.name] ?? 1)
+  )
+}));
+var usageHold = (windows) => windows.filter(({ percent }) => percent >= HOLD_PERCENT).toSorted((a, b) => b.name.localeCompare(a.name))[0];
+
+// src/truth/runner.ts
+var MOST_CALLS_AT_ONCE = 3;
+var MOST_ATTEMPTS = 2;
+var MOST_FAILED_IN_A_ROW = 3;
+var waitUntil = async (effects, seconds) => new Promise((resolve) => {
+  effects.setTimer(
+    Math.max(0, seconds * 1e3 - effects.now().getTime()),
+    resolve
+  );
+});
+var holdForUsage = async (context, spentUsd) => {
+  const { effects } = context;
+  const baseline = usageBaseline(context, spentUsd);
+  const held = usageHold(
+    estimateWindows({
+      now: effects.now().getTime() / 1e3,
+      reading: parseWindows(baseline.text),
+      spentSinceUsd: spentUsd - baseline.spentUsd
+    })
+  );
+  if (held === void 0) return void 0;
+  if (held.name === "seven_day") {
+    return {
+      detail: `the weekly usage window is at ${held.percent}%; run the same command after ${held.resetsText}`,
+      reason: "usage"
+    };
+  }
+  process.stderr.write(
+    `truth: the five-hour usage window is at ${held.percent}%; waiting until ${held.resetsText}
+`
+  );
+  await waitUntil(effects, held.resetsAt);
+  return void 0;
+};
+var projectionStop = ({ isPastProjection, limitUsd, stages }, spend) => {
+  const batches = Object.values(spend.batchesByStage).reduce(
+    (sum, count) => sum + count,
+    0
+  );
+  if (isPastProjection || batches === 0 || batches % BATCHES_PER_PROJECTION > 0) {
+    return void 0;
+  }
+  const projection = projectFinding({
+    spentUsd: spend.totalUsd,
+    stages: stages.map((stage) => ({
+      ...stage,
+      batchesDone: spend.batchesByStage[stage.id] ?? 0,
+      doneUnits: spend.unitsByStage[stage.id] ?? 0,
+      spentUsd: spend.usdByStage[stage.id] ?? 0
+    }))
+  });
+  return projection.isMeasured && projection.totalUsd > limitUsd ? {
+    detail: `at the measured rate this would cost $${projection.totalUsd}, past the $${limitUsd} limit`,
+    reason: "projection"
+  } : void 0;
+};
+var idOf = (row) => row.id;
+var rowsToAskAgain = (asked, result) => {
+  const rejected = new Set(
+    result.isOk ? result.rejected.map(({ id }) => id) : []
+  );
+  return asked.filter((row) => rejected.has(idOf(row)));
+};
+var runAttempt = async (context, batch, { asked, number: number4, reserveUsd }) => {
+  const { effects, runFolder } = context;
+  const before = snapshotTree(effects, batch.root);
+  const outcome = await callModel(context, {
+    brief: batch.brief,
+    folder: path32.join(runFolder, "calls", batch.id, `${number4}`),
+    input: asked,
+    model: batch.model,
+    mostUsd: reserveUsd,
+    root: batch.root
+  });
+  const checked = outcome.problem === void 0 ? batch.gate(asked, outcome.answer) : { isOk: false, problem: outcome.problem };
+  const problem = checked.isOk ? checked.rejected.map((row) => `${row.id} ${row.problem}`).join("; ") : checked.problem;
+  const answered = asked.length - rowsToAskAgain(asked, checked).length;
+  recordEvent(effects, runFolder, {
+    batch: batch.id,
+    costUsd: outcome.costUsd,
+    isOk: checked.isOk,
+    kind: batch.kind,
+    stage: batch.stage,
+    units: checked.isOk ? batch.units * answered / batch.input.length : 0,
+    ...problem !== "" && { problem }
+  });
+  if (snapshotTree(effects, batch.root) !== before) {
+    return { detail: `${batch.root} changed during ${batch.id}`, reason: "tree" };
+  }
+  return outcome.isRateLimited ? {
+    detail: `the model refused ${batch.id} on a usage limit; run the same command after it resets`,
+    reason: "usage"
+  } : checked;
+};
+var admit = async (context, progress, batch) => {
+  const before = readSpend(context.effects, context.runFolder);
+  const stop = projectionStop(context, before) ?? await holdForUsage(context, before.totalUsd);
+  if (stop !== void 0) return stop;
+  const spend = readSpend(context.effects, context.runFolder);
+  const { isAdmitted, reserveUsd } = admitCall({
+    highestByKind: spend.highestByKind,
+    kind: batch.kind,
+    limitUsd: context.limitUsd,
+    reservedUsd: progress.reservedUsd,
+    spentUsd: spend.totalUsd
+  });
+  return isAdmitted ? reserveUsd : {
+    detail: `$${spend.totalUsd.toFixed(2)} is spent and the next call could pass the $${context.limitUsd} limit`,
+    reason: "budget"
+  };
+};
+var settleFailure = (progress, batch) => {
+  progress.missing.push(batch.id);
+  progress.failedInARow += 1;
+  if (progress.failedInARow >= MOST_FAILED_IN_A_ROW) {
+    progress.stop ??= {
+      detail: `${MOST_FAILED_IN_A_ROW} batches in a row failed twice, last ${batch.id}`,
+      reason: "failures"
+    };
+  }
+};
+var settleAccepted = ({ effects, runFolder }, batch, accepted) => {
+  const order = new Map(batch.input.map((row, index) => [idOf(row), index]));
+  const rows = accepted.toSorted(
+    (a, b) => (order.get(idOf(a)) ?? 0) - (order.get(idOf(b)) ?? 0)
+  );
+  writeJson(effects, path32.join(runFolder, "out", `${batch.id}.json`), rows);
+};
+var runBatch = async (context, progress, batch) => {
+  const accepted = [];
+  let asked = batch.input;
+  for (let number4 = 1; number4 <= MOST_ATTEMPTS; number4 += 1) {
+    const admitted = await admit(context, progress, batch);
+    if (typeof admitted !== "number") progress.stop ??= admitted;
+    if (progress.stop !== void 0 || typeof admitted !== "number") return;
+    progress.reservedUsd += admitted;
+    const result = await runAttempt(context, batch, {
+      asked,
+      number: number4,
+      reserveUsd: admitted
+    });
+    progress.reservedUsd -= admitted;
+    if ("reason" in result) {
+      progress.stop ??= result;
+      return;
+    }
+    if (result.isOk) {
+      accepted.push(...result.rows);
+      asked = rowsToAskAgain(asked, result);
+      if (asked.length === 0) break;
+    }
+  }
+  if (accepted.length === 0 && asked.length > 0) {
+    settleFailure(progress, batch);
+    return;
+  }
+  settleAccepted(context, batch, accepted);
+  progress.failedInARow = 0;
+  if (asked.length > 0) {
+    progress.missing.push(
+      ...asked.map((row) => `${batch.id}:${String(idOf(row))}`)
+    );
+  }
+};
+var runBatches = async (context, batches) => {
+  const { children, effects, runFolder } = context;
+  const waiting = batches.filter(
+    (batch) => readAnswer(effects, runFolder, batch.id) === void 0
+  );
+  const progress = {
+    failedInARow: 0,
+    missing: [],
+    reservedUsd: 0
+  };
+  const removeHandler = effects.onSignal((signal) => {
+    progress.stop ??= { detail: `stopped by ${signal}`, reason: "signal" };
+    killLiveChildren({ children, effects }, signal);
+  });
+  const work = async () => {
+    let batch = waiting.shift();
+    while (batch !== void 0 && progress.stop === void 0) {
+      await runBatch(context, progress, batch);
+      batch = waiting.shift();
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: MOST_CALLS_AT_ONCE }, work));
+  } finally {
+    removeHandler();
+  }
+  return { missing: progress.missing, stop: progress.stop };
+};
+
+// src/truth/settling-batches.ts
+var BATCH_REJUDGEMENTS = 30;
+var BATCH_CONFIRMATIONS = 15;
+var BATCH_WORDING_CHECKS = 20;
+var rejudgeBatches = ({ effects, runFolder }, tree, text) => toBatches(
+  planStage(effects, runFolder, {
+    rows: doubtful(
+      claimsToJudge(effects, runFolder, tree).filter(isIn(text)),
+      readJudgments(effects, runFolder)
+    ),
+    split: bySize(BATCH_REJUDGEMENTS),
+    stage: `rejudge-${text}`
+  }),
+  `rejudge-${text}`,
+  {
+    brief: "rejudge",
+    gate: (asked, answer) => gateRejudgements(asked, answer, tree),
+    model: "sonnet",
+    root: tree.root
+  }
+);
+var confirmBatches = ({ effects, runFolder }, tree, { current, text }) => {
+  const { rejudgements } = readJudgments(effects, runFolder);
+  const rows = claimsToJudge(effects, runFolder, tree).filter(isIn(text)).flatMap((claim2) => {
+    const rv = rejudgements.get(claim2.id);
+    return rv === void 0 || rv.verdict === "drop" ? [] : [{ ...claim2, rv }];
+  });
+  return toBatches(
+    planStage(effects, runFolder, {
+      rows,
+      split: bySize(BATCH_CONFIRMATIONS),
+      stage: `confirm-${text}`
+    }),
+    `confirm-${text}`,
+    {
+      brief: "confirm",
+      gate: (asked, answer) => gateConfirmations(asked, answer, current),
+      model: "opus",
+      root: current.root
+    }
+  );
+};
+var overlaps = (a, b) => a.start <= b.end && b.start <= a.end;
+var wordingsToCheck = ({ effects, mainRoot, runFolder }, tree, current) => {
+  const fixes = [
+    ...readJudgments(effects, runFolder).confirmations.entries()
+  ].flatMap(
+    ([id, { old, verdict }]) => verdict === "drop" || !old ? [] : [{ id, old }]
+  );
+  const claims = [
+    ...claimsToJudge(effects, runFolder, tree),
+    ...readStart(effects, runFolder).kept.map((row, index) => ({
+      ...row,
+      id: `K${index + 1}`
+    }))
+  ];
+  const claimsByPath = groupBy(claims, (claim2) => claim2.path);
+  const pathOf = new Map(claims.map((claim2) => [claim2.id, claim2.path]));
+  const fixedSpans = groupBy(
+    fixes.flatMap(({ id, old }) => {
+      const file2 = pathOf.get(id) ?? "";
+      const { span } = findOnce(current, file2, old);
+      return span === void 0 ? [] : [{ ...span, file: file2 }];
+    }),
+    ({ file: file2 }) => file2
+  );
+  const rejected = new Set(
+    readWordingLedger(effects, mainRoot).filter(({ verdict }) => verdict === "reject").map((row) => `${row.path}
+${row.old}`)
+  );
+  return foundWordings(effects, runFolder).flatMap((row) => {
+    const { span } = findOnce(current, row.path, row.old);
+    const judged = findOnce(tree, row.path, row.old).span;
+    if (span === void 0 || rejected.has(`${row.path}
+${row.old}`) || fixedSpans.get(row.path)?.some((fixed2) => overlaps(span, fixed2))) {
+      return [];
+    }
+    return [
+      {
+        ...row,
+        claims: (claimsByPath.get(row.path) ?? []).filter(
+          (claim2) => judged !== void 0 && claim2.line >= judged.start && claim2.line <= judged.end
+        ).map(({ claim: claim2, id }) => ({ claim: claim2, id }))
+      }
+    ];
+  });
+};
+var wordingCheckBatches = (context, tree, current) => toBatches(
+  planStage(context.effects, context.runFolder, {
+    rows: wordingsToCheck(context, tree, current),
+    split: bySize(BATCH_WORDING_CHECKS),
+    stage: "wording-check"
+  }),
+  "wording-check",
+  {
+    brief: "wording-check",
+    gate: (asked, answer) => gateWordingChecks(asked, answer),
+    model: "opus",
+    root: current.root
+  }
+);
+
+// src/truth/worktrees.ts
+import path33 from "node:path";
+var git2 = (effects, root, args) => succeeded(
+  `git ${args.join(" ")}`,
+  git({ effects, root }, ...args)
+).stdout.trim();
+var currentMain = (effects, mainRoot) => {
+  git2(effects, mainRoot, ["fetch", "--no-tags", "--quiet", "origin", "main"]);
+  return git2(effects, mainRoot, ["rev-parse", "origin/main"]);
+};
+var hasTree = (effects, folder) => effects.readFile(path33.join(folder, ".git")) !== void 0;
+var addWorktree = (effects, { commit, folder, mainRoot }) => {
+  if (hasTree(effects, folder)) return;
+  git2(effects, mainRoot, [
+    "worktree",
+    "add",
+    "--quiet",
+    "--force",
+    "--detach",
+    folder,
+    commit
+  ]);
+};
+var removeWorktree = (effects, { folder, mainRoot }) => {
+  if (hasTree(effects, folder)) {
+    git2(effects, mainRoot, ["worktree", "remove", folder]);
+  }
+};
+
+// src/truth/stages.ts
+var openConfirmTree = ({ effects, mainRoot, runFolder }, record2) => {
+  const confirmCommit = record2.confirmCommit ?? currentMain(effects, mainRoot);
+  if (record2.confirmCommit === void 0) {
+    writeRun(effects, runFolder, { ...record2, confirmCommit });
+  }
+  const folder = confirmTree(runFolder, { ...record2, confirmCommit });
+  addWorktree(effects, { commit: confirmCommit, folder, mainRoot });
+  return openTree(effects, folder);
+};
+var runStages = async (context, {
+  isPastProjection,
+  limitUsd,
+  plans,
+  tree
+}) => {
+  for (const plan of plans) {
+    const batches = plan();
+    const { stop } = await runBatches(
+      {
+        ...context,
+        isPastProjection,
+        limitUsd,
+        // Only finding is projected.
+        stages: isPastProjection ? [] : findingStages(context, tree)
+      },
+      batches
+    );
+    if (stop !== void 0) return stop;
+  }
+  return void 0;
+};
+var runSweep = async (context, { isPastProjection }) => {
+  const { effects, runFolder } = context;
+  const record2 = readRun(effects, runFolder);
+  const tree = openTree(effects, judgedTree(runFolder));
+  const findingStopped = await runStages(context, {
+    isPastProjection,
+    limitUsd: record2.findingUsd,
+    plans: [
+      () => extractBatches(context, tree),
+      () => judgeBatches(context, tree, "prose"),
+      () => secondBatches(context, tree, "prose"),
+      () => wordingBatches(context, tree),
+      () => judgeBatches(context, tree, "code"),
+      () => secondBatches(context, tree, "code")
+    ],
+    tree
+  });
+  if (findingStopped !== void 0 && findingStopped.reason !== "budget") {
+    return findingStopped;
+  }
+  const current = openConfirmTree(context, record2);
+  const settlingStopped = await runStages(context, {
+    // The projection covers finding, which is over.
+    isPastProjection: true,
+    limitUsd: record2.settlingUsd,
+    plans: [
+      () => rejudgeBatches(context, tree, "prose"),
+      () => confirmBatches(context, tree, { current, text: "prose" }),
+      () => rejudgeBatches(context, tree, "code"),
+      () => confirmBatches(context, tree, { current, text: "code" }),
+      () => wordingCheckBatches(context, tree, current)
+    ],
+    tree
+  });
+  return settlingStopped ?? findingStopped;
+};
+
+// src/truth/start.ts
+import path34 from "node:path";
+var SAMPLED_SKIPS = 100;
+var SECOND_LOOK_SHARE = 0.2;
+var openRunFile = (mainRoot) => path34.join(ledgerFolder(mainRoot), "open.json");
+var openRun = (effects, mainRoot) => {
+  const open2 = readJson(effects, openRunFile(mainRoot));
+  return open2?.id ? path34.join(ledgerFolder(mainRoot), "runs", open2.id) : void 0;
+};
+var setOpenRun = (effects, mainRoot, id) => {
+  writeJson(effects, openRunFile(mainRoot), { id });
+};
+var chunksOf = (tree, reading) => chunkFiles(
+  tree.files().flatMap((file2) => {
+    const stratum = stratumOf(file2);
+    const ranges = reading?.ranges.filter((range) => range.path === file2);
+    const isWhole = reading === void 0 || reading.files?.has(file2);
+    if (stratum === void 0 || !isWhole && ranges?.length === 0) {
+      return [];
+    }
+    return [
+      {
+        path: file2,
+        stratum,
+        text: (tree.lines(file2) ?? []).join("\n"),
+        ...!isWhole && { ranges }
+      }
+    ];
+  }),
+  BATCH_WORDS
+);
+var isProseChunk = ({ stratum }) => isProse(stratum);
+var fullPlan = (tree) => {
+  const chunks = chunksOf(tree);
+  return {
+    extract: chunks,
+    kept: [],
+    recheck: [],
+    sampled: [],
+    wording: chunks.filter(isProseChunk)
+  };
+};
+var holds = (chunks) => {
+  const byPath = groupBy(chunks, (chunk) => chunk.path);
+  return ({ line, path: file2 }) => byPath.get(file2)?.some(({ end, start: start2 }) => line >= start2 && line <= end) ?? false;
+};
+var changesPlan = (effects, {
+  commit,
+  head,
+  rows,
+  seed,
+  tree
+}) => {
+  const span = { from: head.commit, root: tree.root, to: commit };
+  const ranges = changedRanges(effects, span);
+  const renames = renamesSince(effects, span);
+  const renamed = (files) => new Set(files.map((file2) => renames.get(file2) ?? file2));
+  const extract = chunksOf(tree, { files: renamed(head.notExtracted), ranges });
+  const { kept, recheck } = selectRecheck({
+    effects,
+    from: head.commit,
+    rows,
+    sampleSize: SAMPLED_SKIPS,
+    seed,
+    sha: commit,
+    tree
+  });
+  const isReadAgain = holds(extract);
+  const judgedAgain = recheck.filter(({ row, why }) => why !== "line" && !isReadAgain(row)).map(({ row, why }, index) => ({
+    claim: {
+      claim: row.claim,
+      id: `T000-${String(index + 1).padStart(3, "0")}`,
+      kind: row.kind,
+      line: row.line,
+      path: row.path,
+      quote: row.quote,
+      stratum: row.stratum,
+      surface: row.surface
+    },
+    why
+  }));
+  return {
+    extract,
+    kept: kept.filter((row) => !isReadAgain(row)),
+    recheck: judgedAgain.map(({ claim: claim2 }) => claim2),
+    sampled: judgedAgain.filter(({ why }) => why === "sample").map(({ claim: claim2 }) => claim2.id),
+    wording: chunksOf(tree, {
+      files: renamed(head.notReadForWording),
+      ranges
+    }).filter(isProseChunk)
+  };
+};
+var startRun = (effects, mainRoot, { capUsd, isFull, seed }) => {
+  const open2 = openRun(effects, mainRoot);
+  if (open2 !== void 0) {
+    throw new Error(`a run is already open: ${open2}`);
+  }
+  const commit = currentMain(effects, mainRoot);
+  const head = isFull ? void 0 : readLedgerHead(effects, mainRoot);
+  const id = effects.now().toISOString().slice(0, 23).replaceAll(":", "");
+  const runFolder = path34.join(ledgerFolder(mainRoot), "runs", id);
+  const record2 = {
+    capUsd,
+    commit,
+    findingUsd: findingStop(capUsd),
+    id,
+    isJudgingExtracted: true,
+    mode: head === void 0 ? "full" : "changes",
+    secondShare: SECOND_LOOK_SHARE,
+    seed,
+    settlingUsd: settlingStop(capUsd)
+  };
+  effects.mkdir(runFolder);
+  addWorktree(effects, { commit, folder: judgedTree(runFolder), mainRoot });
+  const tree = openTree(effects, judgedTree(runFolder));
+  writeStart(
+    effects,
+    runFolder,
+    head === void 0 ? fullPlan(tree) : changesPlan(effects, {
+      commit,
+      head,
+      rows: readClaimLedger(effects, mainRoot),
+      seed,
+      tree
+    })
+  );
+  writeRun(effects, runFolder, record2);
+  setOpenRun(effects, mainRoot, id);
+  return runFolder;
+};
+
+// src/truth/index.ts
+var HELP_TEXT13 = `Usage: gaia-maintainer truth <step> [args]
+
+  start [--full] [--cap <usd>]          Open a run: pin a commit, list what to read and judge.
+                                        Without --full, only what changed since the last run.
+  run [--past-projection] [--cap <usd>] Run or resume every stage. --past-projection goes on
+                                        after a projection stop; --cap changes the run's cap.
+  report                                Write and print what the run found, cost and left.
+  fix --area <area> [--wording]         Apply one area's fixes to the current worktree.
+                                        Areas: ${AREAS.join(", ")}.
+  fixed --ids <id,id>                   Record fixes made by hand.
+  charge --usd <n> --for <text>         Count money spent outside the tool, such as an audit.
+  finish                                Write the ledger, remove the run's worktrees, close the run.
+
+run exits ${EXIT_CODES.COULD_NOT_RUN} when it stopped before the end; the reason is on stdout.
+`;
+var DEFAULT_CAP_USD = 1e3;
+var say = (text) => {
+  process.stdout.write(`${text}
+`);
+};
+var readFlags = (args, options) => parseArgs3({ args, options, strict: true }).values;
+var readUsd = (flag, text) => {
+  const value = Number(text);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`${flag} takes a dollar amount above 0, not ${text}`);
+  }
+  return value;
+};
+var requireRun = ({ effects, mainRoot }) => {
+  const runFolder = openRun(effects, mainRoot);
+  if (runFolder === void 0) {
+    throw new Error("no run is open; start one with: truth start");
+  }
+  return runFolder;
+};
+var contextOf = (around) => ({
+  ...around,
+  children: /* @__PURE__ */ new Set(),
+  runFolder: requireRun(around)
+});
+var registerLedger = ({ effects, mainRoot }) => {
+  const { exitCode, stderr } = effects.run(
+    "bash",
+    [
+      path35.join(mainRoot, ".gaia/scripts/notebook/notebook-lib.sh"),
+      "register",
+      "research",
+      path35.basename(ledgerFolder(mainRoot)),
+      "active"
+    ],
+    { cwd: mainRoot }
+  );
+  if (exitCode !== 0) {
+    throw new Error(`cannot register the ledger folder: ${stderr.trim()}`);
+  }
+};
+var start = (around, args) => {
+  const { cap, full } = readFlags(args, {
+    cap: { type: "string" },
+    full: { type: "boolean" }
+  });
+  const { effects, mainRoot } = around;
+  const runFolder = startRun(effects, mainRoot, {
+    capUsd: cap === void 0 ? DEFAULT_CAP_USD : readUsd("--cap", cap),
+    isFull: full === true,
+    seed: Math.floor(effects.now().getTime() / 1e3)
+  });
+  const { commit, mode } = readRun(effects, runFolder);
+  registerLedger(around);
+  say(`opened ${runFolder}
+mode ${mode}, commit ${commit}`);
+  return EXIT_CODES.OK;
+};
+var runStep = async (around, args) => {
+  const flags = readFlags(args, {
+    cap: { type: "string" },
+    "past-projection": { type: "boolean" }
+  });
+  const context = contextOf(around);
+  const { effects, runFolder } = context;
+  if (flags.cap !== void 0) {
+    const capUsd = readUsd("--cap", flags.cap);
+    writeRun(effects, runFolder, {
+      ...readRun(effects, runFolder),
+      capUsd,
+      findingUsd: findingStop(capUsd),
+      settlingUsd: settlingStop(capUsd)
+    });
+  }
+  const stop = await runSweep(context, {
+    isPastProjection: flags["past-projection"] === true
+  });
+  if (stop === void 0) {
+    say("every stage is done; next: truth report");
+    return EXIT_CODES.OK;
+  }
+  say(`stopped (${stop.reason}): ${stop.detail}`);
+  return EXIT_CODES.COULD_NOT_RUN;
+};
+var report = (around, args) => {
+  readFlags(args, {});
+  const context = contextOf(around);
+  const text = buildReport(context);
+  around.effects.writeFile(path35.join(context.runFolder, "report.md"), text);
+  say(text);
+  return EXIT_CODES.OK;
+};
+var fix = (around, args) => {
+  const { area, wording } = readFlags(args, {
+    area: { type: "string" },
+    wording: { type: "boolean" }
+  });
+  const { effects, mainRoot, repoRoot } = around;
+  if (!AREAS.includes(area)) {
+    throw new Error(`--area takes one of ${AREAS.join(", ")}`);
+  }
+  if (repoRoot === mainRoot) {
+    throw new Error("run this in the worktree of the fix branch");
+  }
+  const results = fixArea(effects, requireRun(around), {
+    area,
+    isWording: wording === true,
+    root: repoRoot
+  });
+  for (const { copies, id, note, path: file2, status } of results) {
+    const extra = [...copies, ...note === void 0 ? [] : [note]].join(", ");
+    say([status, id, file2, extra].join("	").trimEnd());
+  }
+  say(
+    `${results.length} fixes, ${results.filter(({ status }) => status === "by-hand").length} to make by hand`
+  );
+  return EXIT_CODES.OK;
+};
+var fixed = (around, args) => {
+  const { ids = "" } = readFlags(args, { ids: { type: "string" } });
+  const { effects } = around;
+  const runFolder = requireRun(around);
+  const known = new Set(
+    [
+      ...claimFixes(effects, runFolder),
+      ...wordingFixes(effects, runFolder)
+    ].map(({ id }) => id)
+  );
+  const asked = ids.split(",").filter((id) => id !== "");
+  const unknown2 = asked.filter((id) => !known.has(id));
+  if (asked.length === 0 || unknown2.length > 0) {
+    throw new Error(
+      `--ids takes the ids of this run's fixes; not one: ${unknown2.join(", ") || "none given"}`
+    );
+  }
+  recordFixes(
+    effects,
+    runFolder,
+    Object.fromEntries(asked.map((id) => [id, { isDone: true }]))
+  );
+  return EXIT_CODES.OK;
+};
+var charge = (around, args) => {
+  const flags = readFlags(args, {
+    for: { type: "string" },
+    usd: { type: "string" }
+  });
+  if (flags.usd === void 0 || flags.for === void 0) {
+    throw new Error("charge takes --usd <n> and --for <text>");
+  }
+  recordEvent(around.effects, requireRun(around), {
+    costUsd: readUsd("--usd", flags.usd),
+    for: flags.for,
+    kind: "charge"
+  });
+  return EXIT_CODES.OK;
+};
+var finish = (around, args) => {
+  readFlags(args, {});
+  const { effects, mainRoot } = around;
+  const runFolder = requireRun(around);
+  const { notExtracted, notReadForWording } = writeLedger(
+    effects,
+    mainRoot,
+    runFolder
+  );
+  const trees = /* @__PURE__ */ new Set([
+    confirmTree(runFolder, readRun(effects, runFolder)),
+    judgedTree(runFolder)
+  ]);
+  for (const folder of trees) {
+    removeWorktree(effects, { folder, mainRoot });
+  }
+  setOpenRun(effects, mainRoot, null);
+  say(
+    `wrote the ledger; the next run takes ${notExtracted.length} files whole for claims and ${notReadForWording.length} for wording`
+  );
+  return EXIT_CODES.OK;
+};
+var STEPS = { charge, finish, fix, fixed, report, run: runStep, start };
+var stepHandler = (step, effects, cwd) => async (args) => {
+  try {
+    const repoRoot = resolveRepoRoot(cwd());
+    return await step(
+      { effects, mainRoot: resolveMainWorktreeRoot(repoRoot), repoRoot },
+      args
+    );
+  } catch (error62) {
+    structuredError({
+      code: "truth_step_refused",
+      message: error62 instanceof Error ? error62.message : String(error62)
+    });
+    return EXIT_CODES.INVALID_ARGUMENTS;
+  }
+};
+var createTruthCommand = (effects, cwd = () => process.cwd()) => createSubcommandRouter({
+  handlers: Object.fromEntries(
+    Object.entries(STEPS).map(([name, step]) => [
+      name,
+      stepHandler(step, effects, cwd)
+    ])
+  ),
+  helpText: HELP_TEXT13
+});
+var run14 = createTruthCommand(realEffects);
+
 // src/index.maintainer.ts
-var HELP_TEXT13 = `Usage: gaia-maintainer <subcommand> [args]
+var HELP_TEXT14 = `Usage: gaia-maintainer <subcommand> [args]
 
 Maintainer-only binary. Adopters use 'gaia' (no release namespace).
 
   labels docs [--repo-root <path>]
 
   release preflight|bump|changelog|manifest|scrub|runtime-deps|commit-and-tag|exclude-regex
+
+  truth start|run|report|fix|fixed|charge|finish
 `;
 var SUBCOMMAND_HANDLERS3 = {
   labels: run2,
-  release: run12
+  release: run13,
+  truth: run14
 };
-var run13 = createSubcommandRouter({
+var run15 = createSubcommandRouter({
   handlers: SUBCOMMAND_HANDLERS3,
-  helpText: HELP_TEXT13
+  helpText: HELP_TEXT14
 });
-await runWhenInvokedDirectly(import.meta.url, run13);
+await runWhenInvokedDirectly(import.meta.url, run15);
 export {
-  run13 as run
+  run15 as run
 };
 /*! Bundled license information:
 

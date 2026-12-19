@@ -11,10 +11,15 @@ import type {ChildRegistry} from '../audit/supervise.js';
 import {admitCall, BATCHES_PER_PROJECTION, projectFinding} from './budget.js';
 import {callModel} from './call.js';
 import type {Model} from './call.js';
+import type {Spend} from './run-store.js';
 import {readAnswer, readSpend, recordEvent, writeJson} from './run-store.js';
 import type {GateResult} from './types.js';
-import {estimateWindows, parseWindows, usageHold} from './usage.js';
-import type {UsageWindow} from './usage.js';
+import {
+  estimateWindows,
+  parseWindows,
+  usageBaseline,
+  usageHold,
+} from './usage.js';
 
 export type Batch = {
   /** The file stem under `briefs/`. */
@@ -44,14 +49,14 @@ export type RunContext = {
   stages: readonly StagePlan[];
 };
 
-type RunResult = {missing: string[]; stop?: Stop};
+export type StagePlan = {id: string; priorRate: number; totalUnits: number};
 
-type StagePlan = {id: string; priorRate: number; totalUnits: number};
-
-type Stop = {
+export type Stop = {
   detail: string;
   reason: 'budget' | 'failures' | 'projection' | 'signal' | 'tree' | 'usage';
 };
+
+type RunResult = {missing: string[]; stop?: Stop};
 
 const MOST_CALLS_AT_ONCE = 3;
 
@@ -64,26 +69,8 @@ const MOST_FAILED_IN_A_ROW = 3;
 type Progress = {
   failedInARow: number;
   missing: string[];
-  reading: {spentUsd: number; text: string; windows: UsageWindow[]};
   reservedUsd: number;
   stop?: Stop;
-};
-
-/** The reading as it was first seen, so spend since then can be added to it. */
-const refreshReading = (
-  {effects, repoRoot}: RunContext,
-  progress: Progress,
-  spentUsd: number
-): void => {
-  const text = effects.run(
-    'bash',
-    [path.join(repoRoot, '.gaia/scripts/rate-limits.sh'), 'windows'],
-    {cwd: repoRoot}
-  ).stdout;
-
-  if (text !== progress.reading.text) {
-    progress.reading = {spentUsd, text, windows: parseWindows(text)};
-  }
 };
 
 const waitUntil = async (effects: Effects, seconds: number): Promise<void> =>
@@ -97,18 +84,16 @@ const waitUntil = async (effects: Effects, seconds: number): Promise<void> =>
 /** Holds through a five-hour reset; a full week stops the run instead. */
 const holdForUsage = async (
   context: RunContext,
-  progress: Progress
+  spentUsd: number
 ): Promise<Stop | undefined> => {
-  const {effects, runFolder} = context;
-  const spentUsd = readSpend(effects, runFolder).totalUsd;
-
-  refreshReading(context, progress, spentUsd);
+  const {effects} = context;
+  const baseline = usageBaseline(context, spentUsd);
 
   const held = usageHold(
     estimateWindows({
       now: effects.now().getTime() / 1000,
-      reading: progress.reading.windows,
-      spentSinceUsd: spentUsd - progress.reading.spentUsd,
+      reading: parseWindows(baseline.text),
+      spentSinceUsd: spentUsd - baseline.spentUsd,
     })
   );
 
@@ -129,9 +114,10 @@ const holdForUsage = async (
   return undefined;
 };
 
-const projectionStop = (context: RunContext): Stop | undefined => {
-  const {effects, isPastProjection, limitUsd, runFolder, stages} = context;
-  const spend = readSpend(effects, runFolder);
+const projectionStop = (
+  {isPastProjection, limitUsd, stages}: RunContext,
+  spend: Spend
+): Stop | undefined => {
   const batches = Object.values(spend.batchesByStage).reduce(
     (sum, count) => sum + count,
     0
@@ -231,11 +217,14 @@ const admit = async (
   progress: Progress,
   batch: Batch
 ): Promise<number | Stop> => {
+  const before = readSpend(context.effects, context.runFolder);
   const stop =
-    projectionStop(context) ?? (await holdForUsage(context, progress));
+    projectionStop(context, before) ??
+    (await holdForUsage(context, before.totalUsd));
 
   if (stop !== undefined) return stop;
 
+  // Read again: other calls may have ended while this one waited.
   const spend = readSpend(context.effects, context.runFolder);
   const {isAdmitted, reserveUsd} = admitCall({
     highestByKind: spend.highestByKind,
@@ -349,7 +338,6 @@ export const runBatches = async (
   const progress: Progress = {
     failedInARow: 0,
     missing: [],
-    reading: {spentUsd: 0, text: '', windows: []},
     reservedUsd: 0,
   };
   const removeHandler = effects.onSignal((signal) => {

@@ -124,8 +124,7 @@ export const resolveEvidence = (
 /** Whether the cited lines and their context stand anywhere in the file now. */
 export const isSpanUnchanged = (
   tree: Tree,
-  {end, start, windowHash}: StoredCitation,
-  path: string
+  {end, path, start, windowHash}: StoredCitation
 ): boolean => {
   const lines = tree.lines(path);
 

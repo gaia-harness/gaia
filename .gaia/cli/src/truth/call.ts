@@ -82,7 +82,7 @@ const promptFor = (
 
 - ROOT: \`${root}\`. Every path in the input is relative to it.
 - Input: \`${path.join(folder, 'in.json')}\`, a JSON array of ${input.length} rows.
-- Output: write your JSON array to \`${path.join(folder, 'out.json')}\`. The file is JSON, not Markdown. Put any helper file in \`${folder}\`.
+- Output: write your JSON array with the Write tool, not a shell command, to \`${path.join(folder, 'out.json')}\`. The file is JSON, not Markdown. Put any helper file in \`${folder}\`.
 `;
 };
 

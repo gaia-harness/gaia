@@ -26,14 +26,14 @@ export type LedgerRow = Omit<Claim, 'id'> &
     verdict: 'false' | 'true' | 'unsure';
   };
 
+export type Range = {end: number; path: string; start: number};
+
 export type Recheck = {row: LedgerRow; why: RecheckReason};
 
 type JudgedClaim = Pick<
   LedgerRow,
   'costUsd' | 'fix' | 'judges' | 'sha' | 'verdict'
 > & {claim: Claim; evidence: StoredEvidence};
-
-type Range = {end: number; path: string; start: number};
 
 type RecheckReason =
   'citation' | 'false' | 'line' | 'no-evidence' | 'sample' | 'search';
@@ -53,7 +53,7 @@ export const toLedgerRow = (
 });
 
 /** Where each renamed file went between two commits. */
-const renamesSince = (
+export const renamesSince = (
   effects: Effects,
   {from, root, to}: {from: string; root: string; to: string}
 ): Map<string, string> => {
@@ -87,20 +87,12 @@ const lineNumbersByHash = (tree: Tree, path: string): Map<string, number> =>
       .toReversed()
   );
 
-const reasonFor = (
-  tree: Tree,
-  row: LedgerRow,
-  nowAt: (path: string) => string
-): RecheckReason | undefined => {
+const reasonFor = (tree: Tree, row: LedgerRow): RecheckReason | undefined => {
   if (row.verdict === 'false') return 'false';
   if (row.verdict === 'unsure') return 'no-evidence';
   if (row.citations.length + row.searches.length === 0) return 'no-evidence';
 
-  if (
-    row.citations.some(
-      (cited) => !isSpanUnchanged(tree, cited, nowAt(cited.path))
-    )
-  ) {
+  if (row.citations.some((cited) => !isSpanUnchanged(tree, cited))) {
     return 'citation';
   }
 
@@ -112,6 +104,7 @@ const reasonFor = (
 /** Splits the ledger into rows that stand and rows to judge again, at `tree`'s commit. */
 export const selectRecheck = ({
   effects,
+  from,
   rows,
   sampleSize,
   seed,
@@ -119,33 +112,38 @@ export const selectRecheck = ({
   tree,
 }: {
   effects: Effects;
+  /** The commit the ledger was last written at, where every row's paths hold. */
+  from: string;
   rows: readonly LedgerRow[];
   sampleSize: number;
   seed: number;
   sha: string;
   tree: Tree;
 }): {kept: LedgerRow[]; recheck: Recheck[]} => {
-  const renames = new Map(
-    [...new Set(rows.map((row) => row.sha))].map((from) => [
-      from,
-      renamesSince(effects, {from, root: tree.root, to: sha}),
-    ])
-  );
+  const renames = renamesSince(effects, {from, root: tree.root, to: sha});
+  const nowAt = (path: string): string => renames.get(path) ?? path;
   const lineNumbers = new Map<string, Map<string, number>>();
   const skipped: LedgerRow[] = [];
   const recheck: Recheck[] = [];
 
   for (const old of rows) {
-    const nowAt = (path: string): string =>
-      renames.get(old.sha)?.get(path) ?? path;
     const path = nowAt(old.path);
     const numbers = lineNumbers.get(path) ?? lineNumbersByHash(tree, path);
 
     lineNumbers.set(path, numbers);
 
     const line = numbers.get(old.lineHash);
-    const row = {...old, line: line ?? old.line, path};
-    const why = line === undefined ? 'line' : reasonFor(tree, row, nowAt);
+    // Paths move with the row, so the next run needs only the renames since this one.
+    const row = {
+      ...old,
+      citations: old.citations.map((cited) => ({
+        ...cited,
+        path: nowAt(cited.path),
+      })),
+      line: line ?? old.line,
+      path,
+    };
+    const why = line === undefined ? 'line' : reasonFor(tree, row);
 
     if (why === undefined) skipped.push(row);
     else recheck.push({row, why});

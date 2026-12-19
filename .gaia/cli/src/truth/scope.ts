@@ -1,7 +1,9 @@
 /** Which files the sweep reads, and which pull request fixes each. */
 
 /** One fix pull request each. */
-export type Area = 'hooks' | 'rules' | 'scripts' | 'skills' | 'wiki';
+export const AREAS = ['hooks', 'rules', 'scripts', 'skills', 'wiki'] as const;
+
+export type Area = (typeof AREAS)[number];
 
 /** Each stratum is estimated on its own; judges miss at different rates in each. */
 type Stratum =

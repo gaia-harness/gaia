@@ -1,11 +1,20 @@
 import {describe, expect, test} from 'vitest';
-import {admitCall, findingStop, projectFinding} from './budget.js';
+import {
+  admitCall,
+  findingStop,
+  projectFinding,
+  settlingStop,
+} from './budget.js';
 
 describe('the budget stop', () => {
   const money = {highestByKind: {judge: 0.8}, limitUsd: 750, spentUsd: 0};
 
   test('finding stops at three quarters of the cap, so fixes can still land', () => {
     expect(findingStop(1000)).toBe(750);
+  });
+
+  test('the last 15% of the cap is never spent on calls', () => {
+    expect(settlingStop(1000)).toBe(850);
   });
 
   test.each([

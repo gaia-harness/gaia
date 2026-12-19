@@ -8,6 +8,7 @@ export type Spend = {
   highestByKind: Record<string, number>;
   totalUsd: number;
   unitsByStage: Record<string, number>;
+  usdByBatch: Record<string, number>;
   usdByStage: Record<string, number>;
 };
 
@@ -79,6 +80,7 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
     highestByKind: {},
     totalUsd: 0,
     unitsByStage: {},
+    usdByBatch: {},
     usdByStage: {},
   };
 
@@ -93,6 +95,7 @@ export const readSpend = (effects: Effects, runFolder: string): Spend => {
       spend.totalUsd += event.costUsd;
 
       if ('batch' in event) {
+        addTo(spend.usdByBatch, event.batch, event.costUsd);
         addTo(spend.usdByStage, event.stage, event.costUsd);
         spend.highestByKind[event.kind] = Math.max(
           spend.highestByKind[event.kind] ?? 0,

@@ -262,6 +262,20 @@ test('a weekly window at 90% stops the run before the next call', async () => {
   expect(attempts.size).toBe(0);
 });
 
+test('money spent in an earlier stage still counts toward the usage window', async () => {
+  const {attempts, context} = world(() => ({cost: 60}), {
+    window: 'seven_day\t86\t1797900000\tlive\tWed 08:00\n',
+  });
+  const dearRun = {...context, limitUsd: 1000};
+
+  await runBatches(dearRun, [batch('j-0')]);
+
+  const result = await runBatches(dearRun, [batch('w-0')]);
+
+  expect(result.stop?.reason).toBe('usage');
+  expect(attempts.has('w-0')).toBe(false);
+});
+
 test('a judged tree that changed stops the run', async () => {
   const {context, effects} = world(() => ({}));
   let reads = 0;

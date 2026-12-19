@@ -27,19 +27,33 @@ const newTextProblem = (old: string, next: string): string | undefined => {
   return next === old ? 'changes nothing' : undefined;
 };
 
+/** The lines `text` covers where the file holds it exactly once. */
+export const findOnce = (
+  tree: Tree,
+  path: string,
+  text: string
+): {span?: {end: number; start: number}; times: number} => {
+  const parts = (tree.lines(path) ?? []).join('\n').split(text);
+
+  if (parts.length !== 2) return {times: parts.length - 1};
+
+  const start = (parts[0] ?? '').split('\n').length;
+
+  return {span: {end: start + text.split('\n').length - 1, start}, times: 1};
+};
+
 const wordingProblem = (
   asked: readonly Chunk[],
   row: FoundWording,
   tree: Tree
 ): string | undefined => {
-  const parts = (tree.lines(row.path) ?? []).join('\n').split(row.old);
+  const {span, times} = findOnce(tree, row.path, row.old);
 
-  if (parts.length !== 2) {
-    return `quotes old text the file holds ${parts.length - 1} times`;
+  if (span === undefined) {
+    return `quotes old text the file holds ${times} times`;
   }
 
-  const start = (parts[0] ?? '').split('\n').length;
-  const end = start + row.old.split('\n').length - 1;
+  const {end, start} = span;
 
   if (
     !asked.some(

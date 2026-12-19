@@ -157,7 +157,8 @@ export const gateRejudgements = (
 
 /** Whether the line is a comment in a code file, whatever the extraction said. */
 export const isCommentLine = (line: string | undefined): boolean =>
-  /^\s*(?:#|\/\/|\/?\*)/.test(line ?? '');
+  // `*)` opens a shell case branch, which often prints a message.
+  /^\s*(?:#|\/\/|\/?\*(?!\)))/.test(line ?? '');
 
 const commentActionProblem = (row: Confirmation): string | undefined => {
   if (!row.action || !row.action_reason?.trim()) {

@@ -10,16 +10,24 @@ export type DoubtfulClaim = Claim & {
   why: 'disagree' | 'false' | 'soft' | 'unsure';
 };
 
-type SourceFile = {path: string; stratum: string; text: string};
+/** One extraction or wording call reads about this much, and no range is longer. */
+export const BATCH_WORDS = 4000;
 
-/** The share of code-text batches a second judge reads. */
-const SECOND_LOOK_SHARE = 0.2;
+type Range = {end: number; start: number};
+
+type SourceFile = {
+  path: string;
+  /** The lines to read; without it, the whole file. */
+  ranges?: readonly Range[];
+  stratum: string;
+  text: string;
+};
 
 // A batch closes at a file's end once it holds its size, and inside a file
 // only past this much more, so one judge reads a file's claims together.
 const OVERSIZE = 1.6;
 
-const countWords = (text: string): number =>
+export const countWords = (text: string): number =>
   text.split(/\s+/).filter((word) => word !== '').length;
 
 // Released entries are history; only the unreleased section states the present.
@@ -39,22 +47,21 @@ const readableRange = ({path, text}: SourceFile): [number, number] => {
     : [from + 1, length === -1 ? last : from + 1 + length];
 };
 
-const splitFile = (
-  file: SourceFile,
+const splitRange = (
+  {path, stratum, text}: SourceFile,
+  {end, start: first}: Range,
   mostWords: number
-): {chunk: Chunk; words: number}[] => {
-  const lines = file.text.split('\n');
-  const [first, last] = readableRange(file);
-  const chunks: {chunk: Chunk; words: number}[] = [];
-  const {path, stratum} = file;
+): Chunk[] => {
+  const lines = text.split('\n');
+  const chunks: Chunk[] = [];
   let start = first;
   let words = 0;
 
-  for (let line = first; line <= last; line += 1) {
+  for (let line = first; line <= end; line += 1) {
     const added = countWords(lines[line - 1] ?? '');
 
     if (words > 0 && words + added > mostWords) {
-      chunks.push({chunk: {end: line - 1, path, start, stratum}, words});
+      chunks.push({end: line - 1, path, start, stratum, words});
       start = line;
       words = 0;
     }
@@ -62,30 +69,43 @@ const splitFile = (
     words += added;
   }
 
-  return words === 0 ? chunks : (
-      [...chunks, {chunk: {end: last, path, start, stratum}, words}]
-    );
+  return words === 0 ? chunks : [...chunks, {end, path, start, stratum, words}];
 };
 
-/** Whole files, split at `mostWords`, gathered into batches of about that many words. */
+/** The ranges to read, each split at `mostWords`. */
 export const chunkFiles = (
   files: readonly SourceFile[],
+  mostWords: number
+): Chunk[] =>
+  files.flatMap((file) => {
+    const [first, last] = readableRange(file);
+
+    return (file.ranges ?? [{end: last, start: first}]).flatMap((range) =>
+      splitRange(
+        file,
+        {end: Math.min(range.end, last), start: Math.max(range.start, first)},
+        mostWords
+      )
+    );
+  });
+
+/** Chunks gathered in order into batches of at most `mostWords`. */
+export const groupChunks = (
+  chunks: readonly Chunk[],
   mostWords: number
 ): Chunk[][] => {
   const batches: Chunk[][] = [];
   let size = 0;
 
-  for (const {chunk, words} of files.flatMap((file) =>
-    splitFile(file, mostWords)
-  )) {
+  for (const chunk of chunks) {
     const open = batches.at(-1);
 
-    if (open === undefined || size + words > mostWords) {
+    if (open === undefined || size + chunk.words > mostWords) {
       batches.push([chunk]);
-      size = words;
+      size = chunk.words;
     } else {
       open.push(chunk);
-      size += words;
+      size += chunk.words;
     }
   }
 
@@ -113,10 +133,10 @@ export const batchClaims = <Row extends {path: string}>(
   return batches;
 };
 
-/** The batches a second judge reads: all prose, and a random share of each code stratum. */
+/** The batches a second judge reads: all prose, and a random `share` of each code stratum. */
 export const secondLookBatches = (
   batches: readonly (readonly Claim[])[],
-  seed: number
+  {seed, share}: {seed: number; share: number}
 ): (readonly Claim[])[] => {
   const random = seededRandom(seed);
   const stratumOfBatch = (batch: readonly Claim[]): string =>
@@ -131,7 +151,7 @@ export const secondLookBatches = (
     const own = batches.filter((batch) => stratumOfBatch(batch) === stratum);
 
     if (!isProse(stratum)) {
-      const count = Math.ceil(own.length * SECOND_LOOK_SHARE);
+      const count = Math.ceil(own.length * share);
 
       for (const batch of sample(own, count, random)) chosen.add(batch);
     }

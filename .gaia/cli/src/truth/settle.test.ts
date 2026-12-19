@@ -1,0 +1,169 @@
+import {expect, test} from 'vitest';
+import {fakeEffects} from '../audit/__tests__/fake-effects.js';
+import {extractedClaims, settleClaims} from './settle.js';
+import type {Judgments} from './settle.js';
+import {openTree} from './tree.js';
+import type {Claim, Confirmation, Rejudgement, Verdict} from './types.js';
+
+const CITATIONS = [{end: 1, path: 'a.sh', start: 1}];
+
+const claim: Claim = {
+  claim: 'it exits 1',
+  id: 'T1',
+  kind: 'exit-code',
+  line: 1,
+  path: 'wiki/a.md',
+  stratum: 'docs',
+  surface: 'doc',
+};
+
+const said = (verdict: Verdict['verdict']): Verdict => ({
+  citations: CITATIONS,
+  evidence: 'e',
+  id: 'T1',
+  searches: [],
+  soft: false,
+  verdict,
+});
+
+const again = (
+  verdict: Rejudgement['verdict'],
+  unverifiable = false
+): Confirmation => ({
+  behavior_bug: false,
+  citations: CITATIONS,
+  id: 'T1',
+  pins: [],
+  reason: 'r',
+  searches: [],
+  unverifiable,
+  verdict,
+});
+
+type Said = {
+  confirm?: Confirmation;
+  first?: Verdict;
+  rejudge?: Rejudgement;
+  second?: Verdict;
+};
+
+const mapOf = <Row>(row: Row | undefined): ReadonlyMap<string, Row> =>
+  new Map(row === undefined ? [] : [['T1', row]]);
+
+const judgmentsOf = ({confirm, first, rejudge, second}: Said): Judgments => ({
+  confirmations: mapOf(confirm),
+  first: mapOf(first),
+  rejudgements: mapOf(rejudge),
+  second: mapOf(second),
+});
+
+test.each<[string, Said, string, number]>([
+  ['nobody judged it', {}, 'unsure', 0],
+  [
+    'both judges call it true',
+    {first: said('true'), second: said('true')},
+    'true',
+    1,
+  ],
+  ['only the second judge answered', {second: said('true')}, 'true', 1],
+  ['the file no longer says it', {first: said('gone')}, 'gone', 1],
+  ['called false and not looked at again', {first: said('false')}, 'unsure', 0],
+  [
+    'held false and not confirmed',
+    {first: said('false'), rejudge: again('hold')},
+    'unsure',
+    0,
+  ],
+  [
+    'dropped by the second look',
+    {first: said('false'), rejudge: again('drop')},
+    'true',
+    1,
+  ],
+  [
+    'dropped because nothing can settle it',
+    {first: said('false'), rejudge: again('drop', true)},
+    'unsure',
+    0,
+  ],
+  [
+    'dropped by the confirm after being held',
+    {confirm: again('drop'), first: said('false'), rejudge: again('hold')},
+    'true',
+    1,
+  ],
+  [
+    'confirmed',
+    {confirm: again('amend'), first: said('false'), rejudge: again('hold')},
+    'false',
+    1,
+  ],
+])('%s', (_name, rows, verdict, citations) => {
+  const [settled] = settleClaims([claim], judgmentsOf(rows));
+
+  expect(settled?.verdict).toBe(verdict);
+  expect(settled?.evidence.citations).toHaveLength(citations);
+  expect(settled?.confirmation !== undefined).toBe(verdict === 'false');
+});
+
+const found = (line: number, quote: string, surface = 'message') => ({
+  claim: quote,
+  kind: 'behavior',
+  line,
+  quote,
+  surface,
+});
+
+test('a claim watches the line its quote is on, and its surface is read from the file', () => {
+  const effects = fakeEffects();
+  const script = [
+    '# Exits 2 on failure.',
+    'case "$1" in',
+    '  *) echo "unknown step given" ;;',
+    'esac',
+    'run # skipped while offline',
+  ];
+  effects.files.set('/tree/a.sh', script.join('\n'));
+  effects.files.set('/tree/a.md', '# A heading that is text');
+  effects.files.set(
+    '/run/plan/extract.json',
+    JSON.stringify([
+      [
+        {end: 5, path: 'a.sh', start: 1, stratum: 'scripts', words: 20},
+        {end: 1, path: 'a.md', start: 1, stratum: 'docs', words: 6},
+      ],
+    ])
+  );
+  effects.files.set(
+    '/run/out/extract-001.json',
+    JSON.stringify([
+      {
+        claims: [
+          found(2, 'Exits 2 on failure.'),
+          found(3, 'unknown step given'),
+          found(5, 'skipped while offline', 'comment'),
+        ],
+        end: 5,
+        path: 'a.sh',
+        start: 1,
+      },
+      {
+        claims: [found(1, 'A heading that is text')],
+        end: 1,
+        path: 'a.md',
+        start: 1,
+      },
+    ])
+  );
+
+  expect(
+    extractedClaims(effects, '/run', openTree(effects, '/tree')).map(
+      ({id, line, stratum, surface}) => [id, line, stratum, surface]
+    )
+  ).toStrictEqual([
+    ['T001-001', 1, 'scripts', 'comment'],
+    ['T001-002', 3, 'scripts', 'message'],
+    ['T001-003', 5, 'scripts', 'comment'],
+    ['T001-004', 1, 'docs', 'doc'],
+  ]);
+});

@@ -38,7 +38,13 @@ export const extractedChunkSchema = z.object({
 });
 
 /** A range of lines one extraction covers. */
-export type Chunk = {end: number; path: string; start: number; stratum: string};
+export type Chunk = {
+  end: number;
+  path: string;
+  start: number;
+  stratum: string;
+  words: number;
+};
 
 /** A checkable statement. An older pass's claim carries no quote. */
 export type Claim = Omit<z.infer<typeof extractedClaimSchema>, 'quote'> & {
@@ -134,11 +140,11 @@ export const wordingSchema = z.object({
 /** A rewording as the model gives it. */
 export type FoundWording = z.infer<typeof wordingSchema>;
 
+/** A proposed rewording, numbered by the script. */
+export type Wording = FoundWording & {id: string};
+
 /** What the meaning check is given: a rewording and the claims its old text makes. */
 export type WordingToCheck = Wording & {claims: {claim: string; id: string}[]};
-
-/** A proposed rewording, numbered by the script. */
-type Wording = FoundWording & {id: string};
 
 export const wordingCheckSchema = z.object({
   /** Each fact the old wording states, and the words that keep it. */

@@ -89,6 +89,7 @@ const recheckAfter = (
 
   return selectRecheck({
     effects: realEffects,
+    from: row.sha,
     rows: [row],
     sampleSize: 0,
     seed: 1,
@@ -191,6 +192,7 @@ describe('which judged claims are judged again', () => {
     expect(
       selectRecheck({
         effects: realEffects,
+        from: row.sha,
         rows: [
           {...row, citations: []},
           {...row, verdict: 'unsure'},
@@ -208,6 +210,7 @@ describe('which judged claims are judged again', () => {
     const row = judged(STEP_20);
     const result = selectRecheck({
       effects: realEffects,
+      from: row.sha,
       rows: Array.from({length: 10}, () => row),
       sampleSize: 3,
       seed: 1,

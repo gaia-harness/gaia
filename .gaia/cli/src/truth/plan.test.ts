@@ -54,7 +54,7 @@ const claim = (index: number, path: string, stratum = 'scripts'): Claim => ({
 
 test('a long file is split and every line is read exactly once', () => {
   const line = 'four words are here';
-  const batches = chunkFiles(
+  const chunks = chunkFiles(
     [
       {path: 'a.md', stratum: 'docs', text: Array(5).fill(line).join('\n')},
       {path: 'b.md', stratum: 'docs', text: line},
@@ -63,7 +63,7 @@ test('a long file is split and every line is read exactly once', () => {
   );
 
   expect(
-    batches.flat().map(({end, path, start}) => `${path}:${start}-${end}`)
+    chunks.map(({end, path, start}) => `${path}:${start}-${end}`)
   ).toStrictEqual(['a.md:1-2', 'a.md:3-4', 'a.md:5-5', 'b.md:1-1']);
 });
 
@@ -71,7 +71,7 @@ test('only the unreleased part of the changelog is read', () => {
   const text = '# Changelog\n\n## [Unreleased]\n\n- new\n\n## [1.0.0]\n\n- old';
 
   expect(
-    chunkFiles([{path: 'CHANGELOG.md', stratum: 'docs', text}], 100).flat()
+    chunkFiles([{path: 'CHANGELOG.md', stratum: 'docs', text}], 100)
   ).toMatchObject([{end: 6, start: 3}]);
 });
 
@@ -94,7 +94,7 @@ const batchesOf = (stratum: string, count: number) =>
 test('every prose batch gets a second judge and one code batch in five', () => {
   const chosen = secondLookBatches(
     [...batchesOf('concepts', 10), ...batchesOf('scripts', 20)],
-    7
+    {seed: 7, share: 0.2}
   ).flat();
 
   expect(chosen.filter(({stratum}) => stratum === 'concepts')).toHaveLength(10);

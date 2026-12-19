@@ -17,8 +17,8 @@ const tree: Tree = {
   search: () => [],
 };
 const chunks = [
-  {end: 3, path: 'wiki/a.md', start: 1, stratum: 'concepts'},
-  {end: 2, path: '.gaia/scripts/a.sh', start: 1, stratum: 'scripts'},
+  {end: 3, path: 'wiki/a.md', start: 1, stratum: 'concepts', words: 9},
+  {end: 2, path: '.gaia/scripts/a.sh', start: 1, stratum: 'scripts', words: 9},
 ];
 const finding = (over: object = {}) => ({
   kind: 'shorter',
