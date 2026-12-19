@@ -21,6 +21,15 @@ beforeEach(setUpCalibration);
 
 afterEach(removeRepo);
 
+/** A world whose meaning check leaves nine findings to mark. */
+const openWithNine = () =>
+  openWorld({
+    'wording-check': (rows: readonly Wording[]) =>
+      checkWording(rows).map((row, index) =>
+        /Flow \d\d/.test(rows[index]!.path) ? {...row, verdict: 'reject'} : row
+      ),
+  });
+
 describe('the page of real findings', () => {
   test('shows 20 of them in context, with nothing unescaped and no advice', async () => {
     await calibrate(openWorld());
@@ -95,15 +104,42 @@ describe('the page of real findings', () => {
     expect(existsSync(calibrationPath('4/tree'))).toBe(false);
   });
 
+  test('findings all marked cannot tell fail the check, and it says so', async () => {
+    const opened = openWithNine();
+
+    await calibrate(opened);
+
+    const file = answerFile(idsOnPage().map((id) => `${id} cannot tell`));
+
+    await calibrate(opened, `calibrate --answers ${file}`);
+
+    expect(lineOf('word choice, real')).toContain('FAIL');
+    expect(lineOf('word choice, real')).toContain(
+      'every finding was marked cannot tell'
+    );
+  });
+
+  test('20 or more findings all marked cannot tell are not called fewer than 20', async () => {
+    const opened = openWorld();
+    let marked = 0;
+
+    await calibrate(opened);
+
+    while (lineOf('word choice, real').includes('OPEN')) {
+      const ids = idsOnPage();
+      const file = answerFile(ids.map((id) => `${id} cannot tell`));
+
+      marked += ids.length;
+      await calibrate(opened, `calibrate --answers ${file}`);
+    }
+
+    expect(marked).toBeGreaterThanOrEqual(20);
+    expect(lineOf('word choice, real')).toContain('FAIL');
+    expect(lineOf('word choice, real')).not.toContain('fewer than 20');
+  });
+
   test('fewer than 20 findings settle the check with what there is, and say so', async () => {
-    const opened = openWorld({
-      'wording-check': (rows: readonly Wording[]) =>
-        checkWording(rows).map((row, index) =>
-          /Flow \d\d/.test(rows[index]!.path) ?
-            {...row, verdict: 'reject'}
-          : row
-        ),
-    });
+    const opened = openWithNine();
 
     await calibrate(opened);
 

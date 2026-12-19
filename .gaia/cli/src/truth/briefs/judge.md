@@ -6,7 +6,7 @@ Each input row has `id`, `path`, `line`, `kind`, `claim` (a paraphrase of what t
 
 ## For each claim
 
-1. **Locate it.** Open `path` near `line`. If the statement is not there, search the file for its distinctive words. If the file no longer makes it anywhere, the verdict is `gone`. Where `claim` misstates a sentence that is there, judge the sentence. Record `line_now`.
+1. **Locate it.** Open `path` near `line`. If the statement is not there, search the file for its distinctive words. Where `claim` misstates a sentence that is there, judge the sentence. If the file no longer makes the statement anywhere, the verdict is `gone`, but the script refuses `gone` when the row has no `quote` or its words still stand anywhere in the file: then it is `unsure`. Record `line_now`.
 2. **Decide it** from the thing the claim is about: the script, hook, CLI source (`.gaia/cli/src/<subcommand>/` for `.gaia/cli/gaia <subcommand>`), configuration, workflow, or the other page it names. Follow one hop: a hook that sources a library does its work there. Read the section around the claim, since a nearby qualifier may make it true.
    - "No such thing" and "only X does Y" hold only after your own search, across `.gaia/cli/src`, `.gaia/scripts` and `.claude/hooks`, and `.github` where relevant.
    - For a path, list it. For a number or a list, count the source yourself.

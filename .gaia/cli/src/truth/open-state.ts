@@ -18,6 +18,14 @@ const answersOf = (
     )
   );
 
+/** The ids of claims the confirm step closed without an answer and will not ask about again. */
+export const closedAtConfirm = (context: SweepContext): ReadonlySet<unknown> =>
+  new Set(
+    answersOf(context, ['confirm-prose', 'confirm-code']).flatMap(
+      (answer) => answer.missing
+    )
+  );
+
 /**
  * Whether the run may still call some claim false, so no bar verdict holds,
  * and how many claims it closed without an answer, which no step asks for again.

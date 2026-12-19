@@ -10,7 +10,7 @@ import {readFixes} from './fix-store.js';
 import {groupBy} from './group-by.js';
 import {unreadFiles} from './ledger-store.js';
 import {list, reportText, usd} from './markdown.js';
-import {openState} from './open-state.js';
+import {closedAtConfirm, openState} from './open-state.js';
 import {leftToFind} from './projection.js';
 import {claimFixes, wordingFixes} from './run-fixes.js';
 import {judgedTree, readRun, readStart} from './run-record.js';
@@ -210,6 +210,21 @@ const fixSection = (effects: Effects, runFolder: string): string => {
   ]);
 };
 
+const unsettledLine = (
+  {claim}: SettledClaim,
+  {confirmations}: Judgments,
+  closed: ReadonlySet<unknown>
+): string => {
+  const place = `${claim.path}:${claim.line}: ${claim.claim}`;
+  const answer = confirmations.get(claim.id);
+
+  if (answer === undefined) {
+    return `${place} (${closed.has(claim.id) ? 'closed without an answer' : 'no answer yet'})`;
+  }
+
+  return `${place} (${answer.gone ? 'gone' : 'unverifiable'}) ${answer.reason}`;
+};
+
 export const buildReport = (context: SweepContext): string => {
   const {effects, runFolder} = context;
   const record = readRun(effects, runFolder);
@@ -219,7 +234,13 @@ export const buildReport = (context: SweepContext): string => {
   const confirmed = claims.filter(
     (row): row is Confirmed => row.confirmation !== undefined
   );
-  const bugs = confirmed.filter(({confirmation}) => confirmation.behavior_bug);
+  // From the answers, not `confirmed`: the confirm step may answer `drop` for a
+  // claim and still flag a bug.
+  const bugs = claims.flatMap(({claim}) => {
+    const confirmation = judgments.confirmations.get(claim.id);
+
+    return confirmation?.behavior_bug ? [{claim, confirmation}] : [];
+  });
   const samples = new Set(sampled);
   const missed = confirmed.filter(({claim}) => samples.has(claim.id));
   const openSamples = new Set(
@@ -232,17 +253,12 @@ export const buildReport = (context: SweepContext): string => {
       .flat()
       .map(({id}) => id)
   ).size;
-  const goneAtConfirm = claims.filter(({claim: {id}}) => {
+  const heldFalse = claims.filter(({claim: {id}}) => {
     const held = judgments.rejudgements.get(id);
-    const confirmation = judgments.confirmations.get(id);
 
-    return (
-      held !== undefined &&
-      held.verdict !== 'drop' &&
-      confirmation?.verdict === 'drop' &&
-      confirmation.gone
-    );
+    return held !== undefined && held.verdict !== 'drop';
   });
+  const closed = closedAtConfirm(context);
   const wordings = settledWordings(effects, runFolder);
   const sections: [string, string][] = [
     ['Spend', spendSection(effects, runFolder)],
@@ -274,11 +290,17 @@ export const buildReport = (context: SweepContext): string => {
       : 'Not measured: this run judged everything.',
     ],
     [
-      'Held false, then called gone by the confirm step',
+      'Held false, then dropped by the confirm step as needing no fix',
+      list([
+        `claims: ${heldFalse.filter(({verdict}) => verdict === 'true').length}`,
+      ]),
+    ],
+    [
+      'Held false, then not settled by the confirm step',
       list(
-        goneAtConfirm.map(
-          ({claim}) => `${claim.path}:${claim.line}: ${claim.claim}`
-        )
+        heldFalse
+          .filter(({verdict}) => verdict === 'unsure')
+          .map((row) => unsettledLine(row, judgments, closed))
       ),
     ],
     [

@@ -28892,7 +28892,7 @@ var rejudgementSchema = external_exports.object({
   gone: external_exports.boolean().default(false),
   reason: external_exports.string(),
   truth: external_exports.string().nullish(),
-  /** Nothing in the repository can settle it, so it has no citation. */
+  /** Nothing in the repository settles it, or its statement is absent and `gone` is refused, or it is a false comment a tool parses, so it has no citation. */
   unverifiable: external_exports.boolean().default(false),
   verdict: external_exports.literal(["amend", "drop", "hold"])
 });
@@ -31081,12 +31081,13 @@ var markCheck = (context) => {
   const name = "word choice, real";
   const asides = [
     `${unclear} marked cannot tell`,
-    ...decided.length + waiting.length < FINDINGS_TO_MARK ? [`fewer than ${FINDINGS_TO_MARK} findings to mark`] : []
+    ...picked.length < FINDINGS_TO_MARK ? [`fewer than ${FINDINGS_TO_MARK} findings to mark`] : []
   ].join(", ");
   const isUsedUp = markable(context).length === picked.length;
   if (waiting.length === 0 && decided.length === 0 && isUsedUp) {
+    const reason = picked.length === 0 ? "there were no findings to decide" : "every finding was marked cannot tell";
     return {
-      detail: `there were no findings to decide; ${asides}`,
+      detail: `${reason}; ${asides}`,
       isPassed: false,
       name
     };
@@ -31757,6 +31758,11 @@ var answersOf = ({ effects, runFolder }, stages) => stages.flatMap(
     ({ id, rows }) => answeredSoFar({ effects, runFolder }, { id, input: rows })
   )
 );
+var closedAtConfirm = (context) => new Set(
+  answersOf(context, ["confirm-prose", "confirm-code"]).flatMap(
+    (answer) => answer.missing
+  )
+);
 var openState = (context, {
   claims,
   judgments,
@@ -32139,6 +32145,14 @@ var fixSection = (effects, runFolder) => {
     ...areaOfRow("rewordings", wordingFixes(effects, runFolder))
   ]);
 };
+var unsettledLine = ({ claim: claim2 }, { confirmations }, closed) => {
+  const place = `${claim2.path}:${claim2.line}: ${claim2.claim}`;
+  const answer = confirmations.get(claim2.id);
+  if (answer === void 0) {
+    return `${place} (${closed.has(claim2.id) ? "closed without an answer" : "no answer yet"})`;
+  }
+  return `${place} (${answer.gone ? "gone" : "unverifiable"}) ${answer.reason}`;
+};
 var buildReport = (context) => {
   const { effects, runFolder } = context;
   const record2 = readRun(effects, runFolder);
@@ -32148,7 +32162,10 @@ var buildReport = (context) => {
   const confirmed = claims.filter(
     (row) => row.confirmation !== void 0
   );
-  const bugs = confirmed.filter(({ confirmation }) => confirmation.behavior_bug);
+  const bugs = claims.flatMap(({ claim: claim2 }) => {
+    const confirmation = judgments.confirmations.get(claim2.id);
+    return confirmation?.behavior_bug ? [{ claim: claim2, confirmation }] : [];
+  });
   const samples = new Set(sampled);
   const missed = confirmed.filter(({ claim: claim2 }) => samples.has(claim2.id));
   const openSamples = new Set(
@@ -32159,11 +32176,11 @@ var buildReport = (context) => {
       )
     ).flat().map(({ id }) => id)
   ).size;
-  const goneAtConfirm = claims.filter(({ claim: { id } }) => {
+  const heldFalse = claims.filter(({ claim: { id } }) => {
     const held = judgments.rejudgements.get(id);
-    const confirmation = judgments.confirmations.get(id);
-    return held !== void 0 && held.verdict !== "drop" && confirmation?.verdict === "drop" && confirmation.gone;
+    return held !== void 0 && held.verdict !== "drop";
   });
+  const closed = closedAtConfirm(context);
   const wordings = settledWordings(effects, runFolder);
   const sections = [
     ["Spend", spendSection(effects, runFolder)],
@@ -32193,11 +32210,15 @@ var buildReport = (context) => {
       record2.mode === "changes" ? `${missed.length} of ${sampled.length - openSamples} sampled claims it would have skipped are false, and ${openSamples} of the ${sampled.length} sampled are still open. It skipped ${kept.length} more.` : "Not measured: this run judged everything."
     ],
     [
-      "Held false, then called gone by the confirm step",
+      "Held false, then dropped by the confirm step as needing no fix",
+      list([
+        `claims: ${heldFalse.filter(({ verdict }) => verdict === "true").length}`
+      ])
+    ],
+    [
+      "Held false, then not settled by the confirm step",
       list(
-        goneAtConfirm.map(
-          ({ claim: claim2 }) => `${claim2.path}:${claim2.line}: ${claim2.claim}`
-        )
+        heldFalse.filter(({ verdict }) => verdict === "unsure").map((row) => unsettledLine(row, judgments, closed))
       )
     ],
     [

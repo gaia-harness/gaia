@@ -6,7 +6,7 @@ ROOT may be newer than the commit the row was judged at. Judge the files under R
 
 ## For each row
 
-1. Open `path` near `line` and find the sentence. If it is no longer there, `drop` it with `"gone": true`; `reason` says what you searched for.
+1. Open `path` near `line` and find the sentence. If it is not there, search the file and judge it where it now stands. Where `claim` misstates a sentence that is there, judge the sentence. If the file no longer makes the statement, `drop` it with `"gone": true`, but the script refuses `gone` when the row has no `quote` or its words still stand anywhere in the file: then set `"unverifiable": true` instead. `reason` says what you searched for.
 2. Work out from the source whether it is false. Do not trust `rv`. Read the section around it. History is not falsehood: a decision page or a dated passage is false only where it states the present.
 3. Verdict: `hold` when it is false and `rv.truth` is right, `amend` when it is false and the truth needs correcting, `drop` when it is true, is history, reads truly to a reasonable reader, or cannot be settled (`"unverifiable": true`).
 4. When the sentence states the right intent and the code is wrong, set `"behavior_bug": true` and give no fix.
@@ -34,7 +34,7 @@ Rows with `"surface": "comment"`. First decide whether the comment is needed at 
 
 Give `action_reason`, saying why by that test. Before a `delete` or `trim`, search the rest of the file for every name the removed text defines, and put what you found in `names_checked` ("none defined", or each name and where it is used). Where another line relies on a removed name, choose a fix that keeps it.
 
-A comment a tool parses is not commentary. Never change it: `drop` the row and say so in `reason`.
+A comment a tool parses is not commentary. Never change it: `drop` the row and say so in `reason`. When what it says is false, also set `"unverifiable": true`, so the report names it as not settled.
 
 ### Help and printed text
 
