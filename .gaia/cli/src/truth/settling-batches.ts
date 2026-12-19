@@ -22,7 +22,7 @@ const BATCH_REJUDGEMENTS = 30;
 const BATCH_CONFIRMATIONS = 15;
 const BATCH_WORDING_CHECKS = 20;
 
-/** The second look, or with `isRepeat` the one repeat of it for what it did not hold false. */
+/** The second look, or with `isRepeat` the one repeat of it for what it cleared. */
 export const rejudgeBatches = (
   {effects, runFolder}: SweepContext,
   tree: Tree,

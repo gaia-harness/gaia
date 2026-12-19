@@ -348,7 +348,7 @@ export const prepareCase = (
 
 /**
  * Moves the case on today's main, and all that was written from it, to a folder
- * of its own beside it, so the next call makes the case again. The report goes
+ * of its own beside it, so `prepareCase` makes the case again. The report goes
  * first: without one the case is not finished, and is resumed instead.
  */
 export const setMainAside = (context: SweepContext): string => {

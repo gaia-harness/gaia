@@ -1,4 +1,4 @@
-/** What the second look does not hold false is asked once more, and only a hold changes the answer. */
+/** What the second look clears is asked once more, and only a hold changes the answer. */
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
@@ -157,7 +157,7 @@ test('a run stopped between the two looks is unfinished, and pays only for the r
 
   expect(reportText()).toContain('this run is unfinished');
   expect(reportText()).toContain(
-    '1 doubtful ones with a second look still owed'
+    '1 doubtful ones without a finished second look'
   );
   expect(asked(first.calls, 'confirm')).toStrictEqual([[SENTENCE]]);
 

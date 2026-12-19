@@ -24,8 +24,8 @@ import type {
 export type Judgments = {
   confirmations: ReadonlyMap<string, Confirmation>;
   /**
-   * The second look at each claim, once it is done: one that does not hold the
-   * claim false is left out until its repeat is answered too.
+   * The second look at each claim, once it is done: one that clears the claim
+   * (`isCleared`) is left out until its repeat is answered or closed.
    */
   rejudgements: ReadonlyMap<string, Rejudgement>;
   verdicts: ReadonlyMap<string, Verdict>;
@@ -36,7 +36,7 @@ export type SettledClaim = {
   confirmation?: Confirmation;
   evidence: CitedRow;
   judges: string[];
-  /** `gone`: the second look found no such statement either. */
+  /** `gone`: the second look found no such statement. */
   verdict: 'false' | 'gone' | 'true' | 'unsure';
 };
 
@@ -134,7 +134,7 @@ export const firstRejudgements = (
 ): Map<string, Rejudgement> =>
   answersById(effects, runFolder, ['rejudge-prose', 'rejudge-code']);
 
-/** Not held false, so it is asked about once more. */
+/** Dropped, and not as gone, so it is asked about once more. */
 export const isCleared = (row: Rejudgement | undefined): boolean =>
   row?.verdict === 'drop' && !row.gone;
 
@@ -256,7 +256,7 @@ const settledVerdict = (
 
   const said = judgments.verdicts.get(claim.id);
 
-  // Held false with no confirmation, or in doubt with no second look.
+  // Held false with no confirmation, or in doubt with no finished second look.
   if (said === undefined || doubtful([claim], judgments).length > 0) {
     return {evidence: NO_EVIDENCE, verdict: 'unsure'};
   }

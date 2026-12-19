@@ -1,8 +1,7 @@
 /**
  * Runs the sweep's stages in order: finding first (extract, judge, reword),
- * most useful text first, then settling (re-judge, re-judge
- * what that cleared, confirm, check rewordings).
- * Running it again picks up where it stopped.
+ * most useful text first, then settling (re-judge, re-judge what that cleared,
+ * confirm, check rewordings). Running it again picks up where it stopped.
  */
 import {
   extractBatches,

@@ -81,7 +81,7 @@ const unfinishedSection = (
     const own = claims.filter(({claim}) => isOwn(claim.stratum));
     const {held, unjudged, waiting} = openClaims(own, judgments);
 
-    return `${name}: ${unjudged.length} of ${own.length} claims not judged, ${waiting.length} doubtful ones with a second look still owed, ${held.length} held false and not confirmed`;
+    return `${name}: ${unjudged.length} of ${own.length} claims not judged, ${waiting.length} doubtful ones without a finished second look, ${held.length} held false and not confirmed`;
   };
   const settled = new Set(wordings.map(({id}) => id));
   const unchecked = foundWordings(effects, runFolder).filter(
@@ -123,7 +123,7 @@ const catchSection = ({
   unsettledCount: number;
 }): string =>
   list([
-    `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way. That was before a claim the second look does not hold false was asked about once more`,
+    `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way. That was before a claim the second look cleared was asked about once more`,
     [
       isOpen ?
         'this run is unfinished, so it may call more claims false'
@@ -238,7 +238,7 @@ export const buildReport = (context: SweepContext): string => {
     ],
     [
       'Cost to finish',
-      `Finding has about ${usd(leftToFind(context, tree))} to go at the rates measured so far. Re-judging and confirming what it finds, the fix pull requests and their audits come on top.`,
+      `Finding has about ${usd(leftToFind(context, tree))} to go, at this run's own rates where it has measured them and at calibration's elsewhere. Re-judging and confirming what it finds, the fix pull requests and their audits come on top.`,
     ],
     ['Confirmed false, by kind', counts(confirmed, ({claim}) => claim.kind)],
     [

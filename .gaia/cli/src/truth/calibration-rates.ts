@@ -23,7 +23,7 @@ const STARTING_RATES: Readonly<Partial<Record<string, number>>> = {
 };
 
 export type ProjectedStage = {
-  /** Dollars a unit, or nothing when no accepted call reported its cost. */
+  /** Dollars a unit, or nothing with neither a measured nor a starting rate. */
   rate?: number;
   stage: string;
   unit: 'claim' | 'rewording' | 'thousand words';
@@ -57,8 +57,8 @@ const ratio = (part: number, whole: number): number =>
 
 /**
  * How often a claim needs a second look, how often that look is repeated, and
- * how often it holds the claim false, among the claims known to be true: the known falses were picked, so their
- * share says nothing about real text.
+ * how often it holds the claim false, among the claims known to be true: the
+ * known falses were picked, so their share says nothing about real text.
  */
 const doubtShares = (
   known: readonly KnownClaim[],

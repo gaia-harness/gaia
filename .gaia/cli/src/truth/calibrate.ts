@@ -57,7 +57,7 @@ const projectionLines = (stages: readonly ProjectedStage[]): string[] => {
         `${stage}: not measured`
       : `${stage}: $${rate.toFixed(4)} a ${unit}, ${units.toFixed(1)} units, ${usd(rate * units)}`
     ),
-    `total of the measured stages: ${usd(total)}${
+    `total of the stages with a rate: ${usd(total)}${
       unmeasured.length === 0 ?
         ''
       : `, without ${unmeasured.map(({stage}) => stage).join(', ')}`

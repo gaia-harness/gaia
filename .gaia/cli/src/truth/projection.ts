@@ -99,7 +99,7 @@ export const findingStages = (
   ];
 };
 
-/** What finding still has to spend at the rates measured so far. */
+/** What finding still has to spend, at prior rates where the run has not measured its own. */
 export const leftToFind = (context: SweepContext, tree: Tree): number =>
   projectFinding({
     spentUsd: 0,

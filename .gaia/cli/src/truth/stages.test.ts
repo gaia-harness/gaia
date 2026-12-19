@@ -133,7 +133,7 @@ describe('a run that does not get to the end', () => {
     await truth('start --cap 10');
     await expect(truth('run')).resolves.toBe(3);
 
-    // $6 is spent, and the first re-judging call would reserve $3.
+    // $6 is spent, and the first call to re-judge code would reserve $3.
     expect(calls).toHaveLength(6);
 
     // Raising the cap is what lets it go on.
@@ -171,7 +171,7 @@ describe('a run that does not get to the end', () => {
 
     const {truth} = world({costUsd: 0.01});
 
-    // At the expected 36 claims per 1,000 words, judging alone would cost $13.
+    // At the expected 36 claims per 1,000 words, judging alone would cost $13.68.
     await truth('start --cap 14');
     await expect(truth('run')).resolves.toBe(0);
   });

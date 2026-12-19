@@ -31597,7 +31597,7 @@ var projectionLines = (stages) => {
     ...stages.map(
       ({ rate, stage, unit, units }) => rate === void 0 ? `${stage}: not measured` : `${stage}: $${rate.toFixed(4)} a ${unit}, ${units.toFixed(1)} units, ${usd(rate * units)}`
     ),
-    `total of the measured stages: ${usd(total)}${unmeasured.length === 0 ? "" : `, without ${unmeasured.map(({ stage }) => stage).join(", ")}`}`,
+    `total of the stages with a rate: ${usd(total)}${unmeasured.length === 0 ? "" : `, without ${unmeasured.map(({ stage }) => stage).join(", ")}`}`,
     "fix pull requests and their audits come on top",
     "the doubtful share comes from claims known to be true, so claims that are false today come on top too"
   ];
@@ -32021,7 +32021,7 @@ var unfinishedSection = (context, {
   const lineFor = (name, isOwn) => {
     const own2 = claims.filter(({ claim: claim2 }) => isOwn(claim2.stratum));
     const { held, unjudged, waiting } = openClaims(own2, judgments);
-    return `${name}: ${unjudged.length} of ${own2.length} claims not judged, ${waiting.length} doubtful ones with a second look still owed, ${held.length} held false and not confirmed`;
+    return `${name}: ${unjudged.length} of ${own2.length} claims not judged, ${waiting.length} doubtful ones without a finished second look, ${held.length} held false and not confirmed`;
   };
   const settled = new Set(wordings.map(({ id }) => id));
   const unchecked = foundWordings(effects, runFolder).filter(
@@ -32051,7 +32051,7 @@ var catchSection = ({
   isOpen,
   unsettledCount
 }) => list([
-  `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way. That was before a claim the second look does not hold false was asked about once more`,
+  `in calibration, a sweep confirmed about ${CATCH_RATE.percent}% of the statements known to be false, measured on ${CATCH_RATE.claims} claims and good to about ${CATCH_RATE.points} points either way. That was before a claim the second look cleared was asked about once more`,
   [
     isOpen ? "this run is unfinished, so it may call more claims false" : "this run is finished",
     `claims closed without an answer: ${closedCount}`,
@@ -32134,7 +32134,7 @@ var buildReport = (context) => {
     ],
     [
       "Cost to finish",
-      `Finding has about ${usd(leftToFind(context, tree))} to go at the rates measured so far. Re-judging and confirming what it finds, the fix pull requests and their audits come on top.`
+      `Finding has about ${usd(leftToFind(context, tree))} to go, at this run's own rates where it has measured them and at calibration's elsewhere. Re-judging and confirming what it finds, the fix pull requests and their audits come on top.`
     ],
     ["Confirmed false, by kind", counts(confirmed, ({ claim: claim2 }) => claim2.kind)],
     [

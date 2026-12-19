@@ -10,7 +10,7 @@ import {readAnswer, readJson, readStored, writeJson} from './run-store.js';
 
 /**
  * In the order they run. A model sees its stage's name in the paths it is given,
- * so `rejudge-late` does not say that the claim was looked at before.
+ * so `rejudge-late` does not say that it repeats the second look.
  */
 export const STAGES = [
   'extract',

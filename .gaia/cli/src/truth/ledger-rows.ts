@@ -20,7 +20,7 @@ import {openTree} from './tree.js';
 import type {Tree} from './tree.js';
 
 export type SettledRow = {
-  /** The judge found no such statement. */
+  /** The second look found no such statement. */
   isGone: boolean;
   isJudged: boolean;
   /** It came from the ledger, not from reading the text. */
