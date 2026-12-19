@@ -1,4 +1,4 @@
-/** A run's files: batches in, accepted answers out, and one event line per call. */
+/** A run's files: batches in, accepted answers out, and an event line before and after each call. */
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {parseJson} from '../audit/step-helpers.js';

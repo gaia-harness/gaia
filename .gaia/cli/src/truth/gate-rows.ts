@@ -70,7 +70,7 @@ export const parseInOrder = <Row extends {id: string}>(
 
   const parsed = (answer as unknown[]).map((row) => schema.safeParse(row));
 
-  // No row that reads is a fault of the whole answer.
+  // When every row is malformed, the whole answer is at fault.
   if (parsed.length > 0 && parsed.every(({success}) => !success)) {
     return parseRows(schema, answer);
   }

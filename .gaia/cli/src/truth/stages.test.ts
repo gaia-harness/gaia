@@ -589,7 +589,7 @@ test('finish closes the run even when a tree cannot be removed', async () => {
 
   const rows = ledgerRows();
 
-  // A second finish would look the evidence up in a tree that may be gone.
+  // The run is closed already, so a second finish is refused and writes nothing.
   await expect(truth('finish')).resolves.toBe(2);
   expect(ledgerRows()).toStrictEqual(rows);
   expect(rows.every(({citations}) => citations.length > 0)).toBe(true);

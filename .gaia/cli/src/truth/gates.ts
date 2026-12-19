@@ -59,7 +59,7 @@ const isQuoteIn = (lines: readonly string[], quote: string): boolean => {
   );
 };
 
-// A claim called gone leaves the ledger, so a misread must not pass.
+// A claim called gone leaves the ledger, or at the confirm step gets no fix, so a misread must not pass.
 const goneProblem = (
   tree: Tree,
   {path, quote = ''}: Claim

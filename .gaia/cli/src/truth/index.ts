@@ -227,7 +227,7 @@ const closeRun = (
   {effects, mainRoot}: Surroundings,
   runFolder: string
 ): void => {
-  // Closed first: finishing again with a tree gone would lose its evidence.
+  // Closed first, so a tree git refuses to remove does not leave the run open.
   setOpenRun(effects, mainRoot, null);
 
   const trees = new Set([

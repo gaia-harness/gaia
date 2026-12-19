@@ -62,7 +62,7 @@ In the worktree of each area's branch:
 
    For an area split over several pull requests, run them in each worktree and restore the files that belong to the others before you commit.
 
-2. Make each `by-hand` fix yourself, including every copy its line names, then record it with `truth fixed --ids <id,id>`.
+2. Make each `by-hand` fix yourself, including every copy its line lists after `copies to fix by hand:` (copies listed before that are already fixed), then record it with `truth fixed --ids <id,id>`.
 3. Take the pull request through the normal audit, and count what that cost with `truth charge --usd <n> --for "<pull request>"`.
 
 ## Finish
@@ -75,7 +75,7 @@ Once every fix pull request is merged, or the maintainer drops the rest:
 
 It writes the ledger the next run starts from and removes the run's worktrees. A claim the run did not judge keeps its old row.
 
-To drop a run that was never carried out, such as one the maintainer declines at the projection, close it without writing the ledger:
+To drop an open run and keep none of its answers, such as one the maintainer declines at a `projection` stop, close it without writing the ledger:
 
 ```bash
 .gaia/cli/gaia-maintainer truth abandon

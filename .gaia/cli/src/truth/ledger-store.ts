@@ -154,8 +154,10 @@ const oldRows = (
 };
 
 /**
- * The next ledger's claims: the rows the run kept, those it judged, and the old
- * row of every claim it did not judge, whose verdict and evidence still hold.
+ * The next ledger's claims: the rows the run kept, its own rows, and the old
+ * row of a claim it did not judge while the claim's line still stands. An old
+ * row keeps the evidence it was judged on, so the next run still sees what
+ * changed since.
  */
 const claimRows = (
   effects: Effects,
