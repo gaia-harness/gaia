@@ -1,4 +1,4 @@
-/** What a run still owes its claims, for the verdict on the bar. */
+/** What a run still owes its claims. */
 import {answeredSoFar} from './batch-answers.js';
 import {unreadFiles} from './ledger-store.js';
 import {openClaims} from './settle.js';
@@ -27,8 +27,7 @@ export const closedAtConfirm = (context: SweepContext): ReadonlySet<unknown> =>
   );
 
 /**
- * Whether the run may still call some claim false, so no bar verdict holds,
- * and how many claims it closed without an answer, which no step asks for again.
+ * Whether the run may still call some claim false, and how many claims it closed without an answer, which no step asks for again.
  */
 export const openState = (
   context: SweepContext,
@@ -39,14 +38,11 @@ export const openState = (
   }: {claims: readonly SettledClaim[]; judgments: Judgments; tree: Tree}
 ): {closedCount: number; isOpen: boolean} => {
   const {held, unjudged, waiting} = openClaims(claims, judgments);
-  const judging = answersOf(context, [
-    'judge-prose',
-    'second-prose',
-    'judge-code',
-    'second-code',
-  ]);
   const byStep = [
-    {answers: judging, rows: unjudged},
+    {
+      answers: answersOf(context, ['judge-prose', 'judge-code']),
+      rows: unjudged,
+    },
     {
       answers: answersOf(context, ['rejudge-prose', 'rejudge-code']),
       rows: waiting,
@@ -66,8 +62,6 @@ export const openState = (
     closedCount: byStep.reduce((sum, {closed}) => sum + closed.length, 0),
     isOpen:
       byStep.some(({isOpen}) => isOpen) ||
-      // One judge's answer leaves the other's rows still to come.
-      judging.some(({left}) => left.length > 0) ||
       unreadFiles(context, tree, 'extract').length > 0,
   };
 };

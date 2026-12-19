@@ -23,9 +23,8 @@ import type {
 /** What the stages have said so far. */
 export type Judgments = {
   confirmations: ReadonlyMap<string, Confirmation>;
-  first: ReadonlyMap<string, Verdict>;
   rejudgements: ReadonlyMap<string, Rejudgement>;
-  second: ReadonlyMap<string, Verdict>;
+  verdicts: ReadonlyMap<string, Verdict>;
 };
 
 export type SettledClaim = {
@@ -131,18 +130,17 @@ export const readJudgments = (
     'confirm-prose',
     'confirm-code',
   ]),
-  first: answersById(effects, runFolder, ['judge-prose', 'judge-code']),
   rejudgements: answersById(effects, runFolder, [
     'rejudge-prose',
     'rejudge-code',
   ]),
-  second: answersById(effects, runFolder, ['second-prose', 'second-code']),
+  verdicts: answersById(effects, runFolder, ['judge-prose', 'judge-code']),
 });
 
 export const doubtful = (
   claims: readonly Claim[],
-  {first, second}: Judgments
-): DoubtfulClaim[] => doubtfulClaims(claims, first, second);
+  {verdicts}: Judgments
+): DoubtfulClaim[] => doubtfulClaims(claims, verdicts);
 
 /** The claims still waiting for each step. */
 export const openClaims = (
@@ -200,7 +198,7 @@ const settledVerdict = (
       : {evidence: dropped, verdict: 'true'};
   }
 
-  const said = judgments.first.get(claim.id) ?? judgments.second.get(claim.id);
+  const said = judgments.verdicts.get(claim.id);
 
   // Held false with no confirmation, or in doubt with no second look.
   if (said === undefined || doubtful([claim], judgments).length > 0) {
@@ -215,7 +213,7 @@ export const settleClaims = (
   judgments: Judgments
 ): SettledClaim[] =>
   claims.map((claim) => {
-    const {confirmations, first, rejudgements, second} = judgments;
+    const {confirmations, rejudgements, verdicts} = judgments;
     const {evidence, verdict} = settledVerdict(claim, judgments);
 
     return {
@@ -225,9 +223,8 @@ export const settleClaims = (
       evidence: {citations: evidence.citations, searches: evidence.searches},
       judges: Object.entries({
         confirm: confirmations,
-        first,
+        judge: verdicts,
         rejudge: rejudgements,
-        second,
       }).flatMap(([name, rows]) => (rows.has(claim.id) ? [name] : [])),
       verdict,
     };

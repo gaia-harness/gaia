@@ -5,18 +5,14 @@
  */
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
-import {secondLookBatches} from './batches.js';
 import {readAnswer, readJson, writeJson} from './run-store.js';
-import type {Claim} from './types.js';
 
 /** In the order they run. */
 export const STAGES = [
   'extract',
   'judge-prose',
-  'second-prose',
   'wording',
   'judge-code',
-  'second-code',
   'rejudge-prose',
   'confirm-prose',
   'rejudge-code',
@@ -50,19 +46,17 @@ const readRows = <Row>(
 ): Row[][] =>
   (readJson(effects, planFile(runFolder, stage)) as Row[][] | undefined) ?? [];
 
-/** The batches planned so far. One a second judge skips is not listed. */
+/** The batches planned so far. */
 export const readPlan = <Row>(
   effects: Effects,
   runFolder: string,
   stage: Stage
 ): PlannedBatch<Row>[] =>
-  readRows<Row>(effects, runFolder, stage)
-    .map((rows, index) => {
-      const number = String(index + 1).padStart(3, '0');
+  readRows<Row>(effects, runFolder, stage).map((rows, index) => {
+    const number = String(index + 1).padStart(3, '0');
 
-      return {id: `${stage}-${number}`, number, rows};
-    })
-    .filter(({rows}) => rows.length > 0);
+    return {id: `${stage}-${number}`, number, rows};
+  });
 
 export const planStage = <Row extends Keyed>(
   effects: Effects,
@@ -82,33 +76,6 @@ export const planStage = <Row extends Keyed>(
   const added = split(rows.filter((row) => !held.has(keyOf(row))));
 
   writeJson(effects, planFile(runFolder, stage), [...planned, ...added]);
-
-  return readPlan(effects, runFolder, stage);
-};
-
-/**
- * The second judge's batches, in step with the first's: each is the same rows,
- * or empty when the draw skipped it. Only batches new since the last plan are
- * drawn from.
- */
-export const planSecondLook = (
-  effects: Effects,
-  runFolder: string,
-  {seed, share, text}: {seed: number; share: number; text: 'code' | 'prose'}
-): PlannedBatch<Claim>[] => {
-  const stage = `second-${text}` as const;
-  const planned = readRows<Claim>(effects, runFolder, stage);
-  const fresh = readRows<Claim>(effects, runFolder, `judge-${text}`).slice(
-    planned.length
-  );
-  const chosen = new Set(
-    secondLookBatches(fresh, {seed: seed + planned.length, share})
-  );
-
-  writeJson(effects, planFile(runFolder, stage), [
-    ...planned,
-    ...fresh.map((rows) => (chosen.has(rows) ? rows : [])),
-  ]);
 
   return readPlan(effects, runFolder, stage);
 };

@@ -327,7 +327,13 @@ describe('liveProvider.blobAt, fetch-before-show and the git-env chokepoint', ()
 
     expect(liveProvider('/repo').blobAt('sha', 'app/x.ts', 7)).toBe(expected);
     expect(runProcess.runGh).toHaveBeenCalledWith(
-      expect.arrayContaining(['api', 'repos/{owner}/{repo}/contents/app/x.ts']),
+      // Without the method, `gh api` sends the `-f` field in a POST, which fails.
+      expect.arrayContaining([
+        'api',
+        '--method',
+        'GET',
+        'repos/{owner}/{repo}/contents/app/x.ts',
+      ]),
       expect.anything()
     );
   });

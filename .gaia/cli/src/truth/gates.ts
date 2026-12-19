@@ -280,7 +280,10 @@ export const gateConfirmations = (
 const keyOf = (chunk: {end: number; path: string; start: number}): string =>
   `${chunk.path}:${chunk.start}-${chunk.end}`;
 
-/** Every asked range answered, each claim inside it, and nearly every quote found beside its line. */
+/**
+ * Every asked range answered, and nearly every quote found beside its line. A
+ * claim outside its range is dropped, since the other claims are good without it.
+ */
 export const gateExtraction = (
   asked: readonly Chunk[],
   answer: unknown,
@@ -297,29 +300,31 @@ export const gateExtraction = (
     return failure('the ranges are not the ones asked for, in order');
   }
 
-  let claims = 0;
-  let quoted = 0;
+  const rows = result.rows.map((chunk) => ({
+    ...chunk,
+    claims: chunk.claims.filter(
+      ({line}) => line >= chunk.start && line <= chunk.end
+    ),
+  }));
+  const given = result.rows.flatMap((chunk) => chunk.claims).length;
+  const claims = rows.flatMap((chunk) => chunk.claims).length;
 
-  for (const chunk of result.rows) {
-    const lines = tree.lines(chunk.path) ?? [];
-
-    for (const {line, quote} of chunk.claims) {
-      if (line < chunk.start || line > chunk.end) {
-        return failure(`${chunk.path}:${line} is outside its range`);
-      }
-
-      claims += 1;
-      if (
-        isQuoteIn(
-          lines.slice(Math.max(0, line - 1 - QUOTE_REACH), line + QUOTE_REACH),
-          quote
-        )
-      )
-        quoted += 1;
-    }
+  if (given > 0 && claims === 0) {
+    return failure(`all ${given} claims are outside their ranges`);
   }
 
+  const quoted = rows.flatMap((chunk) => {
+    const lines = tree.lines(chunk.path) ?? [];
+
+    return chunk.claims.filter(({line, quote}) =>
+      isQuoteIn(
+        lines.slice(Math.max(0, line - 1 - QUOTE_REACH), line + QUOTE_REACH),
+        quote
+      )
+    );
+  }).length;
+
   return quoted >= LEAST_QUOTE_MATCH_SHARE * claims ?
-      result
+      {...result, dropped: given - claims, rows}
     : failure(`${claims - quoted} of ${claims} quotes are not on their line`);
 };

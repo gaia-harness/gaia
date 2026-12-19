@@ -157,8 +157,8 @@ describe('the page of real findings', () => {
   });
 });
 
-test('reads about 24,000 words of prose for wording, and no more', async () => {
-  for (let index = 1; index <= 10; index += 1) {
+test('reads about 90,000 words of prose for wording, and no more', async () => {
+  for (let index = 1; index <= 30; index += 1) {
     write(`wiki/flows/Long ${index}.md`, ['word '.repeat(3900)]);
   }
 
@@ -174,6 +174,6 @@ test('reads about 24,000 words of prose for wording, and no more', async () => {
     .filter(({path: file}) => file.startsWith('wiki/'))
     .reduce((sum, chunk) => sum + chunk.words, 0);
 
-  expect(words).toBeGreaterThanOrEqual(24_000);
-  expect(words).toBeLessThan(28_000);
+  expect(words).toBeGreaterThanOrEqual(90_000);
+  expect(words).toBeLessThan(94_000);
 });

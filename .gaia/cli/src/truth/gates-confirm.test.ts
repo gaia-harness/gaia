@@ -211,12 +211,28 @@ describe('the extraction gate', () => {
     ).toBe(isOk);
   });
 
-  test('a claim outside its range is refused even when its quote is there', () => {
-    const asked = {...chunk, start: 2};
-    const answer = found().map((row) => ({...row, start: 2}));
+  const past = {...found()[0]!.claims[0]!, line: 4};
+
+  test.each([
+    ['dropped and counted, and the others are kept', found()[0]!.claims, 1],
+    ['refused with the answer when no claim is left', [], undefined],
+  ])('a claim outside its range is %s', (_name, inRange, dropped) => {
+    const answer = [{...found()[0]!, claims: [...inRange, past]}];
+    const result = gateExtraction([chunk], answer, treeOf({'wiki/a.md': text}));
+
+    expect(result).toMatchObject(
+      dropped === undefined ?
+        {isOk: false}
+      : {dropped, isOk: true, rows: [{claims: inRange}]}
+    );
+  });
+
+  test('a claim outside its range does not excuse a bad quote inside it', () => {
+    const bad = found({quote: 'exits with 3 now'})[0]!;
+    const answer = [{...bad, claims: [...bad.claims, past]}];
 
     expect(
-      gateExtraction([asked], answer, treeOf({'wiki/a.md': text})).isOk
+      gateExtraction([chunk], answer, treeOf({'wiki/a.md': text})).isOk
     ).toBe(false);
   });
 

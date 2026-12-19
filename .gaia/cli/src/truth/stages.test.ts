@@ -40,9 +40,7 @@ describe('a full run', () => {
     expect(calls.map(({brief, model}) => `${brief} ${model}`)).toStrictEqual([
       'extract haiku',
       'judge sonnet',
-      'judge sonnet',
       'wording opus',
-      'judge sonnet',
       'judge sonnet',
       'rejudge sonnet',
       'confirm opus',
@@ -99,8 +97,6 @@ describe('a run that does not get to the end', () => {
     expect(calls.map(({brief}) => brief)).toStrictEqual([
       'judge',
       'judge',
-      'judge',
-      'judge',
       'rejudge',
       'confirm',
       'rejudge',
@@ -124,9 +120,10 @@ describe('a run that does not get to the end', () => {
     expect(calls.map(({brief}) => brief)).toStrictEqual([
       'extract',
       'judge',
-      'judge',
+      'wording',
       'rejudge',
       'confirm',
+      'wording-check',
     ]);
   });
 
@@ -142,6 +139,41 @@ describe('a run that does not get to the end', () => {
     // Raising the cap is what lets it go on.
     await expect(truth('run --cap 100')).resolves.toBe(0);
     expect(calls.length).toBeGreaterThan(6);
+  });
+
+  test('a projection over the budget stops the run once the text is extracted', async () => {
+    write(
+      'wiki/concepts/List.md',
+      Array.from({length: 700}, (_item, index) => `Item ${index} has results.`)
+    );
+    commitToMain();
+
+    const {calls, truth} = world();
+
+    // 700 claims at $0.019 each pass the $7.50 finding may spend.
+    await truth('start --cap 10');
+    await expect(truth('run')).resolves.toBe(3);
+    expect(new Set(calls.map(({brief}) => brief))).toStrictEqual(
+      new Set(['extract'])
+    );
+
+    const extracted = calls.length;
+
+    // Asking again does not get past it; a cap with room for it does.
+    await expect(truth('run')).resolves.toBe(3);
+    expect(calls).toHaveLength(extracted);
+    await expect(truth('run --cap 40')).resolves.toBe(0);
+  });
+
+  test('text expected to hold too many claims is extracted, and goes on when it holds few', async () => {
+    write('wiki/concepts/Long.md', Array(20).fill('word '.repeat(1000)));
+    commitToMain();
+
+    const {truth} = world({costUsd: 0.01});
+
+    // At the expected 36 claims per 1,000 words, judging alone would cost $13.
+    await truth('start --cap 14');
+    await expect(truth('run')).resolves.toBe(0);
   });
 
   test('money spent elsewhere counts against the cap', async () => {
@@ -171,7 +203,6 @@ test('a changed tree stops the run before anything is confirmed', async () => {
 
   expect(calls.map(({brief}) => brief)).toStrictEqual([
     'extract',
-    'judge',
     'judge',
     'wording',
   ]);

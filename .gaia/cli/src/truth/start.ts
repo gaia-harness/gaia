@@ -31,8 +31,6 @@ export type StartOptions = {
 /** Claims the trigger would skip that are judged anyway, to measure what it misses. */
 const SAMPLED_SKIPS = 100;
 
-export const SECOND_LOOK_SHARE = 0.2;
-
 /** The id a claim judged again has, by its place in the list. */
 export const recheckId = (index: number): string =>
   `T000-${String(index + 1).padStart(3, '0')}`;
@@ -271,7 +269,6 @@ export const startRun = (
     id,
     isJudgingExtracted: true,
     mode: head === undefined ? 'full' : 'changes',
-    secondShare: SECOND_LOOK_SHARE,
     seed,
     settlingUsd: settlingStop(capUsd),
   };

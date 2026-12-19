@@ -17,8 +17,6 @@ export type RunRecord = {
   /** Calibration extracts from some files only to count what it finds. */
   isJudgingExtracted: boolean;
   mode: 'calibration' | 'changes' | 'full';
-  /** The share of code batches a second judge reads. */
-  secondShare: number;
   seed: number;
   /** Where re-judging and confirming stop. */
   settlingUsd: number;

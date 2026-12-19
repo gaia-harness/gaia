@@ -100,7 +100,7 @@ const addOldCase = (
   return {claims, commit: 'c', extracted: []};
 };
 
-test('a full run is projected from the measured rates, densities and doubtful shares', () => {
+test('a full run is projected from the measured rates and doubtful shares', () => {
   const runs = [
     addOldCase('old-e', {
       claimCount: 30,
@@ -138,14 +138,12 @@ test('a full run is projected from the measured rates, densities and doubtful sh
   spend('old-e', [
     ['extract', 0.1, 1],
     ['judge-prose', 1, 5],
-    ['second-prose', 2, 5],
     ['rejudge-prose', 0.6, 3],
     ['confirm-prose', 0.8, 2],
   ]);
   spend('old-f', [
     ['extract', 0.2, 0.5],
     ['judge-code', 0.4, 2],
-    ['second-code', 0.4, 2],
     ['rejudge-code', 0.1, 1],
   ]);
   spend('main', [
@@ -181,13 +179,13 @@ test('a full run is projected from the measured rates, densities and doubtful sh
     ])
   ).toStrictEqual([
     ['extract', 3, 0.2],
-    ['judge-prose', 120, 0.3],
-    ['judge-code', 48, 0.2],
-    ['rejudge-prose', 30, 0.2],
-    ['confirm-prose', 15, 0.4],
-    ['rejudge-code', 20, 0.1],
+    ['judge-prose', 72, 0.2],
+    ['judge-code', 18, 0.2],
+    ['rejudge-prose', 36, 0.2],
+    ['confirm-prose', 18, 0.4],
+    ['rejudge-code', 9, 0.1],
     ['confirm-code', 0, undefined],
-    ['wording', 2.2, 0.2],
-    ['wording-check', 4.4, 0.05],
+    ['wording', 2.09, 0.2],
+    ['wording-check', 4.18, 0.05],
   ]);
 });

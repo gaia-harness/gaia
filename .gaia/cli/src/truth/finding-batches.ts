@@ -1,11 +1,10 @@
-/** The calls that find things: extraction, the two judges and the wording read. */
+/** The calls that find things: extraction, the judge and the wording read. */
 import {BATCH_WORDS, groupChunks} from './batches.js';
 import {gateExtraction, gateVerdicts} from './gates.js';
-import {readRun, readStart} from './run-record.js';
-import type {Batch} from './runner.js';
+import {readStart} from './run-record.js';
 import {claimsToJudge, wordingChunks} from './settle.js';
 import {bySize, toBatches} from './stage-batches.js';
-import {planSecondLook, planStage} from './stage-plan.js';
+import {planStage} from './stage-plan.js';
 import {isIn, thousandWords} from './sweep-context.js';
 import type {SweepContext, Text} from './sweep-context.js';
 import type {Tree} from './tree.js';
@@ -38,15 +37,6 @@ export const extractBatches = (
     }
   );
 
-const judgeShape = (tree: Tree) =>
-  ({
-    brief: 'judge',
-    gate: (asked, answer) =>
-      gateVerdicts(asked as readonly Claim[], answer, tree),
-    model: 'sonnet',
-    root: tree.root,
-  }) satisfies Pick<Batch, 'brief' | 'gate' | 'model' | 'root'>;
-
 export const judgeBatches = (
   {effects, runFolder}: SweepContext,
   tree: Tree,
@@ -59,22 +49,14 @@ export const judgeBatches = (
       stage: `judge-${text}`,
     }),
     `judge-${text}`,
-    judgeShape(tree)
+    {
+      brief: 'judge',
+      gate: (asked, answer) =>
+        gateVerdicts(asked as readonly Claim[], answer, tree),
+      model: 'sonnet',
+      root: tree.root,
+    }
   );
-
-export const secondBatches = (
-  {effects, runFolder}: SweepContext,
-  tree: Tree,
-  text: Text
-) => {
-  const {secondShare, seed} = readRun(effects, runFolder);
-
-  return toBatches(
-    planSecondLook(effects, runFolder, {seed, share: secondShare, text}),
-    `second-${text}`,
-    judgeShape(tree)
-  );
-};
 
 export const wordingBatches = (context: SweepContext, tree: Tree) => {
   const {effects, runFolder} = context;

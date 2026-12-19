@@ -217,6 +217,9 @@ const blobAtLive = ({
   const apiResult = runGh(
     [
       'api',
+      // `gh api` sends a POST once `-f` is given, unless told otherwise.
+      '--method',
+      'GET',
       `repos/{owner}/{repo}/contents/${filePath}`,
       '-f',
       `ref=${sha}`,

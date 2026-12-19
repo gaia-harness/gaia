@@ -23,7 +23,6 @@ export const batch = (id: string, over: Partial<Batch> = {}): Batch => ({
     : {isOk: false, problem: 'not a list'},
   id,
   input: [{id}],
-  kind: 'judge',
   model: 'sonnet',
   root: '/tree',
   stage: 'judge-prose',
@@ -134,7 +133,7 @@ export const world = (
     limitUsd: 100,
     repoRoot: '/repo',
     runFolder: RUN,
-    stages: [{id: 'judge-prose', priorRate: 0.1, totalUnits: 1000}],
+    stages: [{id: 'judge-prose', priorRate: 0.001, totalUnits: 1000}],
   };
 
   return {attempts, context, effects, live};

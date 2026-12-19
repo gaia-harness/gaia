@@ -1,10 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {
-  batchClaims,
-  chunkFiles,
-  doubtfulClaims,
-  secondLookBatches,
-} from './batches.js';
+import {batchClaims, chunkFiles, doubtfulClaims} from './batches.js';
 import {areaOf, stratumOf} from './scope.js';
 import type {Claim, Verdict} from './types.js';
 
@@ -91,21 +86,6 @@ test('claims of one file stay in one batch until it is too large', () => {
   ]);
 });
 
-const batchesOf = (stratum: string, count: number) =>
-  Array.from({length: count}, (_item, index) => [
-    claim(index, `${stratum}-${index}`, stratum),
-  ]);
-
-test('every prose batch gets a second judge and one code batch in five', () => {
-  const chosen = secondLookBatches(
-    [...batchesOf('concepts', 10), ...batchesOf('scripts', 20)],
-    {seed: 7, share: 0.2}
-  ).flat();
-
-  expect(chosen.filter(({stratum}) => stratum === 'concepts')).toHaveLength(10);
-  expect(chosen.filter(({stratum}) => stratum === 'scripts')).toHaveLength(4);
-});
-
 const verdict = (value: Verdict['verdict'], soft = false): Verdict => ({
   citations: [],
   evidence: 'e',
@@ -118,33 +98,23 @@ const verdict = (value: Verdict['verdict'], soft = false): Verdict => ({
 const asMap = (rows: readonly (undefined | Verdict)[]) =>
   new Map(rows.flatMap((row, index) => (row ? [[`T${index}`, row]] : [])));
 
-test('a false, a disagreement, an unsure and a loose true are looked at again', () => {
+test('a false, an unsure and a loose true are looked at again', () => {
   const claims = Array.from({length: 6}, (_item, index) =>
     claim(index, 'a.sh')
   );
-  const first = [
+  const said = [
     verdict('false'),
-    verdict('true'),
+    undefined,
     verdict('unsure'),
     verdict('true', true),
     verdict('true'),
     verdict('gone'),
   ];
-  const second = [
-    undefined,
-    verdict('gone'),
-    undefined,
-    undefined,
-    verdict('true'),
-  ];
+
   expect(
-    doubtfulClaims(claims, asMap(first), asMap(second)).map(({id, why}) => [
-      id,
-      why,
-    ])
+    doubtfulClaims(claims, asMap(said)).map(({id, why}) => [id, why])
   ).toStrictEqual([
     ['T0', 'false'],
-    ['T1', 'disagree'],
     ['T2', 'unsure'],
     ['T3', 'soft'],
   ]);

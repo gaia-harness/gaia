@@ -14,12 +14,7 @@ import {
   keepAccepted,
   rowsToAskAgain,
 } from './batch-answers.js';
-import {
-  admitCall,
-  BATCHES_PER_PROJECTION,
-  projectFinding,
-  stageProgress,
-} from './budget.js';
+import {admitCall, projectFinding, stageProgress} from './budget.js';
 import {callModel} from './call.js';
 import type {Model} from './call.js';
 import {holdForUsage, stopRun} from './progress.js';
@@ -34,11 +29,10 @@ export type Batch = {
   gate: (asked: readonly unknown[], answer: unknown) => GateResult<unknown>;
   id: string;
   input: readonly unknown[];
-  /** Batches of one kind cost alike. */
-  kind: string;
   model: Model;
   /** The tree it judges. */
   root: string;
+  /** Batches of one stage cost alike. */
   stage: string;
   /** What the cost rate counts: claims, or thousands of words. */
   units: number;
@@ -72,23 +66,18 @@ const projectionStop = (
   {isPastProjection, limitUsd, stages}: RunContext,
   spend: Spend
 ): Stop | undefined => {
-  const batches = Object.values(spend.batchesByStage).reduce(
-    (sum, count) => sum + count,
-    0
-  );
+  if (isPastProjection) return undefined;
 
-  // Every call past the first measure is checked, so neither a count the calls
-  // in flight moved on nor a second run gets past a stop without the flag.
-  if (isPastProjection || batches < BATCHES_PER_PROJECTION) return undefined;
-
-  const projection = projectFinding({
+  // Asked before every call, so a run started again does not get past a stop
+  // without the flag.
+  const projectedUsd = projectFinding({
     spentUsd: spend.totalUsd,
     stages: stageProgress(stages, spend),
   });
 
-  return projection.isMeasured && projection.totalUsd > limitUsd ?
+  return projectedUsd > limitUsd ?
       {
-        detail: `at the measured rate this would cost $${projection.totalUsd}, past the $${limitUsd} limit`,
+        detail: `finding would cost $${projectedUsd}, past the $${limitUsd} limit`,
         reason: 'projection',
       }
     : undefined;
@@ -133,7 +122,6 @@ const runAttempt = async (
   recordEvent(effects, runFolder, {
     batch: batch.id,
     call,
-    kind: batch.kind,
     reservedUsd: reserveUsd,
     stage: batch.stage,
   });
@@ -161,11 +149,11 @@ const runAttempt = async (
     call,
     costUsd: outcome.costUsd,
     isOk: checked.isOk,
-    kind: batch.kind,
     stage: batch.stage,
     units: checked.isOk ? (batch.units * answered) / batch.input.length : 0,
     ...(outcome.isCostAssumed && {isCostAssumed: true}),
     ...(problem !== '' && {problem}),
+    ...(checked.isOk && !!checked.dropped && {dropped: checked.dropped}),
   });
 
   if (snapshotTree(effects, batch.root) !== before) {
@@ -198,12 +186,12 @@ const admit = async (
   // Read again: other calls may have ended while this one waited.
   const spend = readSpend(context.effects, context.runFolder);
   const {isAdmitted, reserveUsd} = admitCall({
-    answeredKinds: spend.answeredKinds,
-    highestByKind: spend.highestByKind,
-    kind: batch.kind,
+    answeredStages: spend.answeredStages,
+    highestByStage: spend.highestByStage,
     limitUsd: context.limitUsd,
     reservedUsd: progress.reservedUsd,
     spentUsd: spend.totalUsd,
+    stage: batch.stage,
   });
 
   if (!isAdmitted) {

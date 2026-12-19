@@ -11,23 +11,26 @@ import type {SweepContext, Text} from './sweep-context.js';
 import type {Tree} from './tree.js';
 import type {Chunk, Claim} from './types.js';
 
-// Dollars per claim, or per 1,000 words, from the earlier passes. Nothing has
-// measured the wording rate. Each gives way to this run's own rate.
-const JUDGE_RATE = 0.012;
-const EXTRACT_RATE = 0.033;
-const WORDING_RATE = 0.2;
+// Dollars per claim, or per 1,000 words, as calibration measured them. Each
+// gives way to this run's own rate.
+const JUDGE_RATE = 0.019;
+const EXTRACT_RATE = 0.017;
+const WORDING_RATE = 0.053;
 
-// What the earlier passes found, used until this run has extracted some text.
-const CLAIMS_PER_THOUSAND_WORDS: Readonly<Record<Text, number>> = {
+/**
+ * What to expect of text nobody has extracted. Calibration's own count is no
+ * guide: its files were chosen for holding many claims.
+ */
+export const CLAIMS_PER_THOUSAND_WORDS: Readonly<Record<Text, number>> = {
   code: 18,
-  prose: 25,
+  prose: 36,
 };
 
 // Printed messages are a few words on perhaps a third of the code claims' lines.
 export const MESSAGE_WORDS_PER_CODE_CLAIM = 5;
 
 /** The thousands of words of one kind of text that extraction has answered for. */
-export const extractedWords = (
+const extractedWords = (
   {effects, runFolder}: Pick<SweepContext, 'effects' | 'runFolder'>,
   text: Text
 ): number =>
@@ -62,7 +65,6 @@ export const findingStages = (
   tree: Tree
 ): StagePlan[] => {
   const {effects, runFolder} = context;
-  const {secondShare} = readRun(effects, runFolder);
   const start = readStart(effects, runFolder);
   const claims = extractedClaims(effects, runFolder, tree);
   const prose = expectedClaims(context, claims, 'prose');
@@ -90,14 +92,12 @@ export const findingStages = (
       totalUnits: thousandWords(start.extract),
     },
     {id: 'judge-prose', priorRate: JUDGE_RATE, totalUnits: prose},
-    {id: 'second-prose', priorRate: JUDGE_RATE, totalUnits: prose},
     {
       id: 'wording',
       priorRate: WORDING_RATE,
       totalUnits: thousandWords(start.wording) + messageWords / 1000,
     },
     {id: 'judge-code', priorRate: JUDGE_RATE, totalUnits: code},
-    {id: 'second-code', priorRate: JUDGE_RATE, totalUnits: code * secondShare},
   ];
 };
 
@@ -109,4 +109,4 @@ export const leftToFind = (context: SweepContext, tree: Tree): number =>
       findingStages(context, tree),
       readSpend(context.effects, context.runFolder)
     ),
-  }).totalUsd;
+  });

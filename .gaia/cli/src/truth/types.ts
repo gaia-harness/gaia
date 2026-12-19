@@ -181,8 +181,14 @@ export const wordingContextSchema = z.object({
  * rejected wording finding answers no input row, so it is only set aside.
  */
 export type GateResult<Row> =
-  | {isOk: false; problem: string}
-  | {isOk: true; rejected: RejectedRow[]; rows: Row[]};
+  | {
+      /** The claims left out of `rows` for good: nothing asks for them again. */
+      dropped?: number;
+      isOk: true;
+      rejected: RejectedRow[];
+      rows: Row[];
+    }
+  | {isOk: false; problem: string};
 
 export type WordingCheck = z.infer<typeof wordingCheckSchema>;
 

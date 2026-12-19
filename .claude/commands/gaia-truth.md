@@ -32,11 +32,11 @@ A run can cost about its cap, $1,000 unless `--cap` says otherwise. Before `star
 
    - `usage`: run the same command after the time it names, or once the limit resets when it names none.
    - `signal`: run the same command again.
-   - `budget` or `projection`: run `truth report`, show the maintainer what was judged, what was not and the cost to finish, and ask. Only they choose `--cap <usd>` or `--past-projection`.
+   - `budget` or `projection`: a `projection` stop comes once the text is extracted, when judging it would pass the budget. Run `truth report`, show the maintainer what was judged, what was not and the cost to finish, and ask. Only they choose `--cap <usd>` or `--past-projection`.
    - `failures`: find the cause in the run folder's `events.jsonl` before you run it again.
    - `tree`: the output names the tree and the batch. Find what changed with `git -C <tree> status`, and put the tree back before you run it again: the next run takes the tree as it finds it.
 
-3. Write the report and give the maintainer its counts by area, its estimate of what is still unseen, and its behavior bugs:
+3. Write the report and give the maintainer its counts by area, the catch rate it states, the claims it left unsettled, and its behavior bugs:
 
    ```bash
    .gaia/cli/gaia-maintainer truth report
@@ -94,8 +94,14 @@ Checks the sweep against text whose answers are known, under its own $60 limit, 
 
 After an early stop, the same command without `--sample` goes on. When it ends:
 
-1. Show the maintainer every `FAIL` in the report, and each new find.
+1. Show the maintainer every `FAIL` in the report, the catch rate, and each new find. No bar applies to the catch rate. `truth report` states the rate the maintainer accepted, `CATCH_RATE` in `.gaia/cli/src/truth/report.ts`: ask whether to change it when this calibration measured another.
 2. Have them open the page it names and mark the findings. Give no opinion on any finding: their taste is what the page tests.
 3. Write the lines they paste back to a file, and run `truth calibrate --answers <file>`. Each "cannot tell" brings another finding, so repeat until the last check is no longer `OPEN`. Several "cannot tell" answers are a fault in the page's explanations: say so.
 
-To calibrate again after changing a brief, first rename the truth ledger's `checks` folder.
+To check only today's main again, and pay for none of the other cases, add `--again-main` to the first call, and leave it out to go on after an early stop:
+
+```bash
+.gaia/cli/gaia-maintainer truth calibrate --again-main
+```
+
+To calibrate all of it again after changing a brief, first rename the truth ledger's `checks` folder.

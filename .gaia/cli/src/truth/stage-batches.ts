@@ -8,10 +8,6 @@ export const bySize =
   <Row extends {path: string}>(rows: readonly Row[]): Row[][] =>
     batchClaims(rows, size);
 
-/** Both judges do the same work, so their calls are of one kind and cost alike. */
-export const kindOf = (stage: string): string =>
-  stage.replace(/^second-/, 'judge-');
-
 export const toBatches = <Row>(
   planned: readonly PlannedBatch<Row>[],
   stage: Stage,
@@ -25,7 +21,6 @@ export const toBatches = <Row>(
     ...rest,
     id,
     input: rows,
-    kind: kindOf(stage),
     stage,
     units: unitsOf(rows),
   }));

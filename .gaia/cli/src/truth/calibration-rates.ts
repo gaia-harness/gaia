@@ -2,12 +2,14 @@
 import {caseFolder, OLD_CASES} from './calibration-cases.js';
 import {openCase} from './calibration-grade.js';
 import type {KnownClaim} from './calibration-grade.js';
-import {extractedWords, MESSAGE_WORDS_PER_CODE_CLAIM} from './projection.js';
+import {
+  CLAIMS_PER_THOUSAND_WORDS,
+  MESSAGE_WORDS_PER_CODE_CLAIM,
+} from './projection.js';
 import {readSpend} from './run-store.js';
 import type {Measured} from './run-store.js';
-import {doubtful, extractedClaims} from './settle.js';
-import {kindOf} from './stage-batches.js';
-import {chunksOf, SECOND_LOOK_SHARE} from './start.js';
+import {doubtful} from './settle.js';
+import {chunksOf} from './start.js';
 import {isIn, thousandWords} from './sweep-context.js';
 import type {SweepContext, Text} from './sweep-context.js';
 
@@ -32,9 +34,9 @@ const measuredStages = ({
     const {measuredByStage} = readSpend(effects, caseFolder(mainRoot, name));
 
     for (const [stage, {units, usd}] of Object.entries(measuredByStage)) {
-      const held = measured.get(kindOf(stage)) ?? {units: 0, usd: 0};
+      const held = measured.get(stage) ?? {units: 0, usd: 0};
 
-      measured.set(kindOf(stage), {
+      measured.set(stage, {
         units: held.units + units,
         usd: held.usd + usd,
       });
@@ -46,25 +48,6 @@ const measuredStages = ({
 
 const ratio = (part: number, whole: number): number =>
   whole === 0 ? 0 : part / whole;
-
-/** How many claims a thousand words held, over every file extracted. */
-const claimDensity = (context: SweepContext, text: Text): number => {
-  const read = MEASURED_CASES.map((name) => {
-    const {runFolder, tree} = openCase(context, name);
-
-    return {
-      claims: extractedClaims(context.effects, runFolder, tree).filter(
-        isIn(text)
-      ).length,
-      words: extractedWords({...context, runFolder}, text),
-    };
-  });
-
-  return ratio(
-    read.reduce((sum, {claims}) => sum + claims, 0),
-    read.reduce((sum, {words}) => sum + words, 0)
-  );
-};
 
 /**
  * How often a claim needs a second look, and how often that holds it false,
@@ -103,8 +86,8 @@ export const projectFullRun = (
   const proseWords = thousandWords(chunks.filter(isIn('prose')));
   const codeWords = thousandWords(chunks.filter(isIn('code')));
   const claims = {
-    code: codeWords * claimDensity(context, 'code'),
-    prose: proseWords * claimDensity(context, 'prose'),
+    code: codeWords * CLAIMS_PER_THOUSAND_WORDS.code,
+    prose: proseWords * CLAIMS_PER_THOUSAND_WORDS.prose,
   };
   const shares = {
     code: doubtShares(known, 'code'),
@@ -134,8 +117,8 @@ export const projectFullRun = (
 
   return [
     stage('extract', 'thousand words', proseWords + codeWords),
-    stage('judge-prose', 'claim', claims.prose * 2),
-    stage('judge-code', 'claim', claims.code * (1 + SECOND_LOOK_SHARE)),
+    stage('judge-prose', 'claim', claims.prose),
+    stage('judge-code', 'claim', claims.code),
     ...(['prose', 'code'] as const).flatMap((text) => [
       stage(`rejudge-${text}`, 'claim', claims[text] * shares[text].rejudged),
       stage(`confirm-${text}`, 'claim', claims[text] * shares[text].confirmed),

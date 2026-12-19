@@ -55,11 +55,6 @@ describe('a later run', () => {
     // The code claims: the false one again, and the true one as the sample.
     expect(asked(calls, 'judge')).toStrictEqual([
       ['The script exits 2 when the lookup fails.', 'It exits 0 on success.'],
-      ['The script exits 2 when the lookup fails.', 'It exits 0 on success.'],
-      [
-        '# Exits 1 when the lookup fails.',
-        'echo "The lookup found three results."',
-      ],
       [
         '# Exits 1 when the lookup fails.',
         'echo "The lookup found three results."',
@@ -217,11 +212,11 @@ describe('a later run', () => {
     const timesJudged = (text: string | undefined): number =>
       judged.filter((claim) => claim === text).length;
 
-    // Once by each judge, and the false one stands in two files.
+    // The false one stands in two files.
     expect(new Set(moved.map((text) => timesJudged(text)))).toStrictEqual(
-      new Set([2])
+      new Set([1])
     );
-    expect(timesJudged(GUIDE[2])).toBe(4);
+    expect(timesJudged(GUIDE[2])).toBe(2);
     expect(ledgerRows()).toHaveLength(before);
   });
 

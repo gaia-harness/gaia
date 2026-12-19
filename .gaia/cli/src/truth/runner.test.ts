@@ -103,7 +103,6 @@ test('costs nobody reported move no measured rate', async () => {
     JSON.stringify({
       batch: id,
       call: `calls/${id}/1`,
-      kind: 'judge',
       reservedUsd: 3,
       stage: 'judge-prose',
     })

@@ -6,7 +6,6 @@
 import {
   extractBatches,
   judgeBatches,
-  secondBatches,
   wordingBatches,
 } from './finding-batches.js';
 import type {Stop} from './progress.js';
@@ -89,19 +88,25 @@ export const runSweep = async (
   const {effects, runFolder} = context;
   const record = readRun(effects, runFolder);
   const tree = openTree(effects, judgedTree(runFolder));
-  const findingStopped = await runStages(context, {
-    isPastProjection,
+  // Until the text is read, the number of claims is a guess too rough to stop on.
+  const extractingStopped = await runStages(context, {
+    isPastProjection: true,
     limitUsd: record.findingUsd,
-    plans: [
-      () => extractBatches(context, tree),
-      () => judgeBatches(context, tree, 'prose'),
-      () => secondBatches(context, tree, 'prose'),
-      () => wordingBatches(context, tree),
-      () => judgeBatches(context, tree, 'code'),
-      () => secondBatches(context, tree, 'code'),
-    ],
+    plans: [() => extractBatches(context, tree)],
     tree,
   });
+  const findingStopped =
+    extractingStopped ??
+    (await runStages(context, {
+      isPastProjection,
+      limitUsd: record.findingUsd,
+      plans: [
+        () => judgeBatches(context, tree, 'prose'),
+        () => wordingBatches(context, tree),
+        () => judgeBatches(context, tree, 'code'),
+      ],
+      tree,
+    }));
 
   // Out of money for finding, what was found can still be confirmed and fixed.
   if (findingStopped !== undefined && findingStopped.reason !== 'budget') {

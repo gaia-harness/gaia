@@ -39,7 +39,7 @@ const rowAt = (
     },
     costUsd: 0,
     evidence: {citations: [], searches: []},
-    judges: ['first'],
+    judges: ['judge'],
     sha: 'old',
     verdict,
   });

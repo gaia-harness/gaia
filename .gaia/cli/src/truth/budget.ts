@@ -12,9 +12,9 @@ const FINDING_SHARE = 0.75;
 const SETTLING_SHARE = 0.85;
 
 /** Batches before a stage's measured rate replaces its assumed one. */
-export const BATCHES_PER_PROJECTION = 10;
+const BATCHES_PER_PROJECTION = 10;
 
-// Until a kind of call has been answered once, a low cost may only be a call
+// Until a stage has had a call answered, a low cost may only be a call
 // that failed early. A call that meets this limit fails and is retried once at
 // the next reservation.
 const FIRST_RESERVE_USD = 3;
@@ -37,12 +37,12 @@ export type StageProgress = {
 };
 
 type AdmitRequest = {
-  answeredKinds: ReadonlySet<string>;
-  highestByKind: Readonly<Record<string, number>>;
-  kind: string;
+  answeredStages: ReadonlySet<string>;
+  highestByStage: Readonly<Record<string, number>>;
   limitUsd: number;
   reservedUsd: number;
   spentUsd: number;
+  stage: string;
 };
 
 const cents = (value: number): number => Number(value.toFixed(2));
@@ -57,17 +57,17 @@ export const settlingStop = (capUsd: number): number =>
 
 /** Whether the next call fits under the limit, and the most it may spend. */
 export const admitCall = ({
-  answeredKinds,
-  highestByKind,
-  kind,
+  answeredStages,
+  highestByStage,
   limitUsd,
   reservedUsd,
   spentUsd,
+  stage,
 }: AdmitRequest): {isAdmitted: boolean; reserveUsd: number} => {
   const reserveUsd = cents(
     Math.max(
-      answeredKinds.has(kind) ? SMALLEST_RESERVE_USD : FIRST_RESERVE_USD,
-      (highestByKind[kind] ?? 0) * RESERVE_MULTIPLE
+      answeredStages.has(stage) ? SMALLEST_RESERVE_USD : FIRST_RESERVE_USD,
+      (highestByStage[stage] ?? 0) * RESERVE_MULTIPLE
     )
   );
 
@@ -96,7 +96,7 @@ export const projectFinding = ({
 }: {
   spentUsd: number;
   stages: readonly StageProgress[];
-}): {isMeasured: boolean; totalUsd: number} => {
+}): number => {
   const isMeasuredStage = (stage: StageProgress): boolean =>
     stage.batchesDone >= BATCHES_PER_PROJECTION && stage.measured.units > 0;
   const left = stages.reduce((sum, stage) => {
@@ -108,8 +108,5 @@ export const projectFinding = ({
     return sum + Math.max(0, stage.totalUnits - stage.doneUnits) * rate;
   }, 0);
 
-  return {
-    isMeasured: stages.some((stage) => isMeasuredStage(stage)),
-    totalUsd: cents(spentUsd + left),
-  };
+  return cents(spentUsd + left);
 };

@@ -5,7 +5,7 @@ export const AREAS = ['hooks', 'rules', 'scripts', 'skills', 'wiki'] as const;
 
 export type Area = (typeof AREAS)[number];
 
-/** Each stratum is estimated on its own; judges miss at different rates in each. */
+/** The kind of text a file holds: it decides the file's area, and whether it counts as prose or code. */
 type Stratum =
   'agents' | 'concepts' | 'docs' | 'hooks' | 'rules' | 'scripts' | 'skills';
 

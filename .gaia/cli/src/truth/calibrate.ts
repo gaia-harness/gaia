@@ -9,8 +9,14 @@ import {
   keepSample,
   readSample,
   removeCaseTrees,
+  setMainAside,
 } from './calibration-cases.js';
-import {gradeCases, knownClaims, newFinds} from './calibration-grade.js';
+import {
+  catchRates,
+  gradeCases,
+  knownClaims,
+  newFinds,
+} from './calibration-grade.js';
 import type {Check, KnownClaim} from './calibration-grade.js';
 import {
   explainFindings,
@@ -24,6 +30,7 @@ import type {ProjectedStage} from './calibration-rates.js';
 import {calibrationSpend, limitFor, runCases} from './calibration-run.js';
 import {list, reportText, usd} from './markdown.js';
 import type {Stop} from './progress.js';
+import {readSpend} from './run-store.js';
 import {readPlan, STAGES} from './stage-plan.js';
 import {readFlags, readUsd, registerLedger, say} from './step.js';
 import type {Surroundings} from './step.js';
@@ -93,6 +100,7 @@ const buildCalibrationReport = (
         )
       ),
     ],
+    ['Catch rate, measured and not graded', list(catchRates(known))],
     [
       'New finds',
       list(
@@ -109,6 +117,15 @@ const buildCalibrationReport = (
     [
       'Batches closed with rows missing, not asked again',
       list(batchesWith(context, 'missing')),
+    ],
+    [
+      'Claims dropped, their line outside the range asked for',
+      list(
+        CASES.map(
+          (name) =>
+            `${name}: ${readSpend(context.effects, caseFolder(context.mainRoot, name)).droppedClaims}`
+        )
+      ),
     ],
     ['Spend', `${usd(calibrationSpend(context))} over every case.`],
     [
@@ -133,6 +150,7 @@ export const calibrate = async (
   args: string[]
 ): Promise<number> => {
   const flags = readFlags(args, {
+    'again-main': {type: 'boolean'},
     answers: {type: 'string'},
     cap: {type: 'string'},
     sample: {type: 'string'},
@@ -147,11 +165,23 @@ export const calibrate = async (
   const capUsd =
     flags.cap === undefined ? DEFAULT_CAP_USD : readUsd('--cap', flags.cap);
 
+  // The answers belong to the findings that the flag sets aside.
+  if (flags['again-main'] === true && flags.answers !== undefined) {
+    throw new Error('--again-main and --answers go in separate calls');
+  }
+
   if (flags.sample !== undefined) {
     keepSample(context, path.resolve(repoRoot, flags.sample));
   }
 
   readSample(context);
+
+  if (flags['again-main'] === true) {
+    say(
+      `moved the last check of today's main to ${setMainAside(context)}; what it cost no longer counts toward the limit`
+    );
+  }
+
   // On every call, so one that failed here is made good by the next.
   registerLedger(around);
 

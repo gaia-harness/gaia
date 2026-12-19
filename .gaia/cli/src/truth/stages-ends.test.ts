@@ -13,6 +13,7 @@ import {
 } from './stages-fixture.js';
 import {
   commitToMain,
+  extract,
   git,
   GUIDE,
   removeRepo,
@@ -22,7 +23,7 @@ import {
   write,
 } from './sweep-fixture.js';
 import {openTree} from './tree.js';
-import type {Claim} from './types.js';
+import type {Chunk, Claim} from './types.js';
 
 // Each sweep builds real repositories and spawns git around every call.
 vi.setConfig({testTimeout: 30_000});
@@ -153,7 +154,7 @@ test('a claim held false and then called gone by the confirm step is listed as n
   );
 });
 
-test('a stopped run gives no verdict on the bar and counts its open samples', async () => {
+test('a stopped run says it is unfinished and counts its open samples', async () => {
   await finishFirstRun();
 
   const {truth} = world();
@@ -163,7 +164,7 @@ test('a stopped run gives no verdict on the bar and counts its open samples', as
 
   expect(reportText()).toContain('0 of 0 sampled claims');
   expect(reportText()).toContain('1 of the 1 sampled are still open');
-  expect(reportText()).toContain('claims no extraction found are not counted');
+  expect(reportText()).toContain('this run is unfinished');
 });
 
 test.each([
@@ -188,13 +189,24 @@ test.each([
   expect(existsSync(ledgerPath('open.json'))).toBe(false);
 });
 
-test('too few falses to estimate from is not reported as a pass', async () => {
-  const {truth} = world();
+test('a claim dropped from an extraction is counted in the report', async () => {
+  const {truth} = world({
+    answers: {
+      extract: (rows: readonly Chunk[], tree: string) =>
+        extract(rows, tree).map((row) => ({
+          ...row,
+          claims: row.claims.flatMap((claim) => [
+            claim,
+            {...claim, line: row.end + 1},
+          ]),
+        })),
+    },
+  });
 
   await truth('start');
   await truth('run');
   await truth('report');
 
-  expect(reportText()).toContain('all strata: cannot be estimated');
-  expect(reportText()).not.toContain('below the bar');
+  expect(reportText()).toContain('outside the range asked for: 3');
+  expect(reportText()).toContain('prose: 0 of 1 claims not judged');
 });

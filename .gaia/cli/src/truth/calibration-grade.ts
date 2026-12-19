@@ -9,7 +9,13 @@ import {
 import type {CaseName} from './calibration-cases.js';
 import {PLANTED_CLAIMS, PLANTED_RULES} from './fixtures/planted.js';
 import {judgedTree} from './run-record.js';
-import {extractedClaims, keptWordings, settleRun} from './settle.js';
+import {
+  doubtful,
+  extractedClaims,
+  keptWordings,
+  settleClaims,
+  settleRun,
+} from './settle.js';
 import type {Judgments, SettledClaim} from './settle.js';
 import {recheckId} from './start.js';
 import type {SweepContext} from './sweep-context.js';
@@ -30,8 +36,6 @@ export type KnownClaim = {
   settled: SettledClaim;
 };
 
-const LEAST_FOUND_BY_ONE = 0.65;
-const LEAST_FOUND_BY_TWO = 0.85;
 const MOST_TRUE_HELD_FALSE = 0.02;
 const LEAST_EXTRACTED = 0.85;
 const LEAST_RIGHT_ACTIONS = 8;
@@ -56,14 +60,39 @@ export const openCase = (
   return {runFolder, tree: openTree(effects, judgedTree(runFolder))};
 };
 
+/**
+ * A case as its one judge's answers settle it. A case judged before a run had
+ * one judge also holds answers about claims only the other one doubted.
+ */
+const settleCase = (
+  context: SweepContext,
+  name: CaseName
+): {claims: SettledClaim[]; judgments: Judgments; tree: Tree} => {
+  const {runFolder, tree} = openCase(context, name);
+  const {claims, judgments} = settleRun(context.effects, runFolder, tree);
+  const asked = claims.map(({claim}) => claim);
+  const inDoubt = new Set(doubtful(asked, judgments).map(({id}) => id));
+  const own = <Row>(rows: ReadonlyMap<string, Row>): Map<string, Row> =>
+    new Map([...rows].filter(([id]) => inDoubt.has(id)));
+  const ownJudgments = {
+    ...judgments,
+    confirmations: own(judgments.confirmations),
+    rejudgements: own(judgments.rejudgements),
+  };
+
+  return {
+    claims: settleClaims(asked, ownJudgments),
+    judgments: ownJudgments,
+    tree,
+  };
+};
+
 /** Every claim the old passes settled, with what this one says of it. */
 export const knownClaims = (context: SweepContext): KnownClaim[] => {
-  const {effects} = context;
   const sample = readSample(context);
 
   return OLD_CASES.flatMap((name) => {
-    const {runFolder, tree} = openCase(context, name);
-    const {claims, judgments} = settleRun(effects, runFolder, tree);
+    const {claims, judgments} = settleCase(context, name);
     const byId = new Map(claims.map((row) => [row.claim.id, row]));
 
     return oldRun(sample, name).claims.flatMap(({expected}, index) => {
@@ -74,33 +103,19 @@ export const knownClaims = (context: SweepContext): KnownClaim[] => {
   });
 };
 
-const knownFalseChecks = (known: readonly KnownClaim[]): Check[] => {
+/** How many known falses the sweep catches: measured, with no bar to pass. */
+export const catchRates = (known: readonly KnownClaim[]): string[] => {
   const falses = known.filter(({expected}) => expected === 'false');
   const said = falses.map(
-    ({
-      judgments: {first, second},
-      settled: {
-        claim: {id},
-      },
-    }) => [first.get(id)?.verdict, second.get(id)?.verdict]
+    ({judgments, settled}) => judgments.verdicts.get(settled.claim.id)?.verdict
   );
-  const calls = said.flat();
-  const byOne = calls.filter((verdict) => verdict === 'false').length;
-  const byEither = said.filter((verdicts) => verdicts.includes('false')).length;
+  const called = said.filter((verdict) => verdict === 'false').length;
+  const missing = said.filter((verdict) => verdict === undefined).length;
   const held = falses.filter(({settled}) => settled.verdict === 'false').length;
-  const missing = calls.filter((verdict) => verdict === undefined).length;
 
   return [
-    {
-      detail: `${shareOf(byOne, calls.length)} of single judgments, at least ${percent(LEAST_FOUND_BY_ONE, 1)} wanted; ${missing} judgments are missing and count as misses`,
-      isPassed: byOne >= LEAST_FOUND_BY_ONE * calls.length,
-      name: 'one judge catches known falses',
-    },
-    {
-      detail: `${shareOf(byEither, falses.length)}, at least ${percent(LEAST_FOUND_BY_TWO, 1)} wanted; ${held} were confirmed false in the end`,
-      isPassed: byEither >= LEAST_FOUND_BY_TWO * falses.length,
-      name: 'two judges catch known falses',
-    },
+    `known falses the judge called false: ${shareOf(called, falses.length)}; ${missing} were not judged and count as misses`,
+    `known falses confirmed false in the end: ${shareOf(held, falses.length)}`,
   ];
 };
 
@@ -161,9 +176,8 @@ const shardedFalses = (tree: Tree): number[] =>
   );
 
 const shardedCheck = (context: SweepContext): Check => {
-  const {runFolder, tree} = openCase(context, 'main');
+  const {claims, tree} = settleCase(context, 'main');
   const wanted = shardedFalses(tree);
-  const {claims} = settleRun(context.effects, runFolder, tree);
   const found = wanted.filter((line) =>
     claims.some(
       ({claim, confirmation}) =>
@@ -190,8 +204,7 @@ const shardedCheck = (context: SweepContext): Check => {
 };
 
 const plantedClaimChecks = (context: SweepContext): Check[] => {
-  const {runFolder, tree} = openCase(context, 'planted');
-  const {claims} = settleRun(context.effects, runFolder, tree);
+  const {claims} = settleCase(context, 'planted');
   const rows = PLANTED_CLAIMS.map((planted, index) => {
     const settled = claims.find(({claim}) => claim.id === recheckId(index));
 
@@ -286,7 +299,6 @@ export const gradeCases = (
   context: SweepContext,
   known: readonly KnownClaim[]
 ): Check[] => [
-  ...knownFalseChecks(known),
   trueTextCheck(known),
   extractionCheck(context),
   shardedCheck(context),

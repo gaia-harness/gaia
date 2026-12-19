@@ -6,6 +6,7 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
+import {succeeded} from '../audit/step-helpers.js';
 import {BATCH_WORDS, chunkFiles} from './batches.js';
 import {
   PLANTED_CLAIMS,
@@ -42,8 +43,11 @@ export const SHARDED_PAGE = 'wiki/decisions/Sharded CI Test Matrix.md';
 
 const CALIBRATION_SEED = 2740;
 
-/** Enough real text to give 20 rewordings to mark. */
-const WORDING_WORDS = 24_000;
+/**
+ * Enough real text to give 20 rewordings to mark: 24,000 words gave 8, and a
+ * finding marked "cannot tell" needs another in its place.
+ */
+const WORDING_WORDS = 90_000;
 
 const COMMENT_RULE = '.claude/rules/code-comments.md';
 
@@ -330,13 +334,44 @@ export const prepareCase = (
       id: name,
       isJudgingExtracted: name === 'main',
       mode: 'calibration',
-      secondShare: 1,
       seed: CALIBRATION_SEED,
       settlingUsd: capUsd,
     });
   }
 
   return own;
+};
+
+/**
+ * Moves the case on today's main, and all that was written from it, to a folder
+ * of its own beside it, so the next call makes the case again. The report goes
+ * first: without one the case is not finished, and is resumed instead.
+ */
+export const setMainAside = (context: SweepContext): string => {
+  const {effects, mainRoot, runFolder} = caseContext(context, 'main');
+  const isFile = (file: string): boolean =>
+    effects.readFile(file) !== undefined;
+  const written = ['report.md', 'page.html', 'marks.json']
+    .map((name) => path.join(checksFolder(mainRoot), name))
+    .filter((file) => isFile(file));
+
+  if (!isFile(path.join(checksFolder(mainRoot), 'report.md'))) {
+    throw new Error(
+      'calibration has not finished since its last start; call calibrate without --again-main'
+    );
+  }
+
+  let number = 1;
+
+  while (isFile(path.join(`${runFolder}-${number}`, 'run.json'))) number += 1;
+
+  const aside = `${runFolder}-${number}`;
+
+  removeWorktree(effects, {folder: judgedTree(runFolder), mainRoot});
+  succeeded('mv', effects.run('mv', [...written, runFolder]));
+  succeeded('mv', effects.run('mv', [runFolder, aside]));
+
+  return aside;
 };
 
 export const removeCaseTrees = (context: SweepContext): void => {
