@@ -30892,9 +30892,7 @@ var settleBatch = (context, progress, {
     return;
   }
   keepAccepted(context, batch, { accepted, missing: left });
-  progress.missing.push(
-    ...left.map((row) => `${batch.id}:${String(idOf(row))}`)
-  );
+  progress.missing.push(...left.map((row) => `${batch.id}:${idOf(row)}`));
 };
 var runBatch = async (context, progress, batch) => {
   const { accepted, left } = answeredSoFar(context, batch);

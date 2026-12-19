@@ -250,9 +250,7 @@ const settleBatch = (
 
   // Rows two answers left rejected are reported, not asked for again.
   keepAccepted(context, batch, {accepted, missing: left});
-  progress.missing.push(
-    ...left.map((row) => `${batch.id}:${String(idOf(row))}`)
-  );
+  progress.missing.push(...left.map((row) => `${batch.id}:${idOf(row)}`));
 };
 
 const runBatch = async (
