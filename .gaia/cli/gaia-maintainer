@@ -27907,11 +27907,8 @@ var killLiveChildren = (context, signal) => {
 };
 
 // src/audit/model.ts
-var RATE_LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b|overloaded_error/i;
-var RATE_LIMIT_ERROR_TYPES = /* @__PURE__ */ new Set([
-  "overloaded_error",
-  "rate_limit_error"
-]);
+var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
+var OVERLOAD_ERROR = "overloaded_error";
 var parseChildOutput = (text) => {
   try {
     const parsed = JSON.parse(text ?? "");
@@ -27920,16 +27917,20 @@ var parseChildOutput = (text) => {
     return {};
   }
 };
-var isRateLimitOutput = ({
+var refusalOf = ({
   api_error: error62,
   api_error_status: status,
   api_error_type: type,
   result
 }) => {
-  if ([error62, status, type].some((field) => (field ?? null) !== null)) {
-    return status === 429 || error62 === "usage_limit_reached" || RATE_LIMIT_ERROR_TYPES.has(type);
+  const hasFields = [error62, status, type].some(
+    (field) => (field ?? null) !== null
+  );
+  const text = !hasFields && typeof result === "string" ? result : "";
+  if (type === OVERLOAD_ERROR || text.includes(OVERLOAD_ERROR)) {
+    return "overload";
   }
-  return typeof result === "string" && RATE_LIMIT_PATTERN.test(result);
+  return status === 429 || type === "rate_limit_error" || error62 === "usage_limit_reached" || LIMIT_PATTERN.test(text) ? "limit" : void 0;
 };
 var snapshotTree = (effects, root, untracked = "all") => [
   ["branch", "--show-current"],
@@ -29104,7 +29105,7 @@ var gateExtraction = (asked, answer, tree) => {
   const result = parseRows(extractedChunkSchema, answer);
   if (!result.isOk) return result;
   if (result.rows.length !== asked.length || result.rows.some(
-    ({ path: path42, start: start2 }, index) => path42 !== asked[index].path || start2 !== asked[index].start
+    ({ end, path: path42, start: start2 }, index) => path42 !== asked[index].path || start2 !== asked[index].start || end < asked[index].end
   )) {
     return failure2("the ranges are not the ones asked for, in order");
   }
@@ -30722,110 +30723,10 @@ var leftToFind = (context, tree) => projectFinding({
 import path34 from "node:path";
 
 // src/truth/call.ts
-import path32 from "node:path";
-var DEADLINE_SECONDS = 1800;
-var GIT_READS = ["blame", "cat-file", "diff", "log", "ls-files", "show"];
-var BRIEFS = ".gaia/cli/src/truth/briefs";
-var settingsFor = (folder) => ({
-  permissions: {
-    allow: [
-      "Read",
-      "Grep",
-      "Glob",
-      `Edit(/${path32.join(folder, "**")})`,
-      ...["ls", "wc", "jq", "grep", "bash -n"].map(
-        (command) => `Bash(${command}:*)`
-      ),
-      ...GIT_READS.map((verb) => `Bash(git ${verb}:*)`)
-    ],
-    deny: [
-      "Bash(git * --output*)",
-      "Bash(git * --ext-diff*)",
-      "Bash(git -c *)"
-    ]
-  }
-});
-var KINDS = Object.entries(CLAIM_KINDS).map(([kind, meaning]) => `- \`${kind}\`: ${meaning}`).join("\n");
-var promptFor = (effects, repoRoot, { brief, folder, input: input2, root }) => {
-  const text = effects.readFile(path32.join(repoRoot, BRIEFS, `${brief}.md`));
-  if (text === void 0) throw new Error(`cannot read the ${brief} brief`);
-  return `${text.trim().replace("{{KINDS}}", KINDS)}
-
-## This batch
-
-- ROOT: \`${root}\`. Every path in the input is relative to it.
-- Input: \`${path32.join(folder, "in.json")}\`, a JSON array of ${input2.length} rows.
-- Output: write your JSON array with the Write tool, not a shell command, to \`${path32.join(folder, "out.json")}\`. The file is JSON, not Markdown. Put any helper file in \`${folder}\`.
-`;
-};
-var callModel = async ({
-  children,
-  effects,
-  repoRoot
-}, request) => {
-  const { folder, input: input2, model, mostUsd, root } = request;
-  const prompt = promptFor(effects, repoRoot, request);
-  const temporary = path32.join(folder, "tmp");
-  const stdoutFile = path32.join(folder, "result.json");
-  const settingsFile = path32.join(folder, "settings.json");
-  effects.mkdir(temporary);
-  writeJson(effects, path32.join(folder, "in.json"), input2);
-  writeJson(effects, settingsFile, settingsFor(folder));
-  const exitCode = await superviseChild(
-    { children, effects },
-    () => withTemporaryRoot(effects, temporary).spawnDetached({
-      args: [
-        "-p",
-        prompt,
-        "--output-format",
-        "json",
-        "--model",
-        model,
-        "--max-budget-usd",
-        String(mostUsd),
-        "--setting-sources",
-        "user",
-        "--strict-mcp-config",
-        "--permission-mode",
-        "dontAsk",
-        "--restricted",
-        "--tools",
-        "Read,Grep,Glob,Bash,Write,Edit",
-        "--add-dir",
-        folder,
-        "--settings",
-        settingsFile
-      ],
-      command: "claude",
-      cwd: root,
-      env: process.env,
-      stderrFile: path32.join(folder, "stderr.txt"),
-      stdoutFile
-    }),
-    DEADLINE_SECONDS
-  );
-  const output2 = parseChildOutput(effects.readFile(stdoutFile));
-  const result = typeof output2.result === "string" ? output2.result : "";
-  const isError = exitCode !== 0 || output2.is_error === true;
-  const isRateLimited = isError && isRateLimitOutput(output2);
-  const answer = readJson(effects, path32.join(folder, "out.json"));
-  return {
-    answer,
-    // A killed call reports no cost, so it counts as all it had reserved.
-    costUsd: output2.total_cost_usd ?? mostUsd,
-    isCostAssumed: output2.total_cost_usd === void 0,
-    // Only the text says which limit it was.
-    isFiveHourLimit: isRateLimited && /\b5-hour limit\b/i.test(result),
-    isRateLimited,
-    ...isError && {
-      problem: exitCode === DEADLINE_EXIT_CODE ? `stopped after ${DEADLINE_SECONDS / 60} minutes` : result || `claude exited ${exitCode}`
-    },
-    ...!isError && answer === void 0 && { problem: "left no readable out.json" }
-  };
-};
+import path33 from "node:path";
 
 // src/truth/usage.ts
-import path33 from "node:path";
+import path32 from "node:path";
 var WINDOWS = {
   five_hour: { holdPercent: 90, seconds: 5 * 3600, usdPerPoint: 1.18 },
   seven_day: { holdPercent: 99, seconds: 7 * 24 * 3600, usdPerPoint: 11.24 }
@@ -30841,7 +30742,7 @@ var parseWindows = (text) => text.split("\n").flatMap((line) => {
     }
   ] : [];
 });
-var windowsFile = (runFolder) => path33.join(runFolder, "usage.json");
+var windowsFile = (runFolder) => path32.join(runFolder, "usage.json");
 var readFollowed = (effects, runFolder) => readJson(effects, windowsFile(runFolder));
 var carryWindows = (effects, { from, spentUsd, to }) => {
   const followed = readFollowed(effects, from);
@@ -30911,7 +30812,7 @@ var currentWindows = ({
 }, spentUsd) => {
   const text = effects.run(
     "bash",
-    [path33.join(repoRoot, ".gaia/scripts/rate-limits.sh"), "windows"],
+    [path32.join(repoRoot, ".gaia/scripts/rate-limits.sh"), "windows"],
     { cwd: repoRoot }
   ).stdout;
   const held = readFollowed(effects, runFolder);
@@ -30928,17 +30829,141 @@ var currentWindows = ({
   writeJson(effects, windowsFile(runFolder), followed);
   return estimateWindows(followed, spentUsd);
 };
-var fillFiveHourWindow = (effects, runFolder) => {
+var minutesOfDay = (now, timeZone) => {
+  try {
+    const [hour, minute] = new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      hourCycle: "h23",
+      minute: "2-digit",
+      timeZone
+    }).format(now).split(":");
+    return Number(hour) * 60 + Number(minute);
+  } catch {
+    return void 0;
+  }
+};
+var fiveHourReset = (text, now) => {
+  const named = /5-hour limit.*resets (?<at>(?<hour>\d{1,2})(?::(?<minute>\d{2}))?(?<half>[ap])m \((?<zone>[^)]+)\))/i.exec(
+    text
+  )?.groups;
+  if (named === void 0) return void 0;
+  const { at = "", half, hour, minute = "0", zone = "" } = named;
+  const from = minutesOfDay(now, zone);
+  if (from === void 0) return void 0;
+  const until = (Number(hour) % 12 + (half?.toLowerCase() === "p" ? 12 : 0)) * 60 + Number(minute);
+  const minutes = (until - from + 24 * 60) % (24 * 60) + 1;
+  return minutes > 5 * 60 ? void 0 : { resetsAt: now.getTime() / 1e3 + minutes * 60, resetsText: at };
+};
+var fillFiveHourWindow = ({ effects, runFolder }, reset) => {
   const followed = readFollowed(effects, runFolder);
-  const window = followed?.five_hour;
-  if (window === void 0) return false;
+  const full = { name: "five_hour", percent: 100, ...reset };
   writeJson(effects, windowsFile(runFolder), {
     ...followed,
-    five_hour: { ...window, percent: 100 }
+    five_hour: { read: full, spentUsd: 0, ...followed?.five_hour, ...full }
   });
-  return true;
 };
 var usageHold = (windows) => windows.filter(({ name, percent: percent2 }) => percent2 >= (WINDOWS[name]?.holdPercent ?? 100)).toSorted((a, b) => b.name.localeCompare(a.name))[0];
+
+// src/truth/call.ts
+var DEADLINE_SECONDS = 1800;
+var GIT_READS = ["blame", "cat-file", "diff", "log", "ls-files", "show"];
+var BRIEFS = ".gaia/cli/src/truth/briefs";
+var settingsFor = (folder) => ({
+  permissions: {
+    allow: [
+      "Read",
+      "Grep",
+      "Glob",
+      `Edit(/${path33.join(folder, "**")})`,
+      ...["ls", "wc", "jq", "grep", "bash -n"].map(
+        (command) => `Bash(${command}:*)`
+      ),
+      ...GIT_READS.map((verb) => `Bash(git ${verb}:*)`)
+    ],
+    deny: [
+      "Bash(git * --output*)",
+      "Bash(git * --ext-diff*)",
+      "Bash(git -c *)"
+    ]
+  }
+});
+var KINDS = Object.entries(CLAIM_KINDS).map(([kind, meaning]) => `- \`${kind}\`: ${meaning}`).join("\n");
+var promptFor = (effects, repoRoot, { brief, folder, input: input2, root }) => {
+  const text = effects.readFile(path33.join(repoRoot, BRIEFS, `${brief}.md`));
+  if (text === void 0) throw new Error(`cannot read the ${brief} brief`);
+  return `${text.trim().replace("{{KINDS}}", KINDS)}
+
+## This batch
+
+- ROOT: \`${root}\`. Every path in the input is relative to it.
+- Input: \`${path33.join(folder, "in.json")}\`, a JSON array of ${input2.length} rows.
+- Output: write your JSON array with the Write tool, not a shell command, to \`${path33.join(folder, "out.json")}\`. The file is JSON, not Markdown. Put any helper file in \`${folder}\`.
+`;
+};
+var callModel = async ({
+  children,
+  effects,
+  repoRoot
+}, request) => {
+  const { folder, input: input2, model, mostUsd, root } = request;
+  const prompt = promptFor(effects, repoRoot, request);
+  const temporary = path33.join(folder, "tmp");
+  const stdoutFile = path33.join(folder, "result.json");
+  const settingsFile = path33.join(folder, "settings.json");
+  effects.mkdir(temporary);
+  writeJson(effects, path33.join(folder, "in.json"), input2);
+  writeJson(effects, settingsFile, settingsFor(folder));
+  const exitCode = await superviseChild(
+    { children, effects },
+    () => withTemporaryRoot(effects, temporary).spawnDetached({
+      args: [
+        "-p",
+        prompt,
+        "--output-format",
+        "json",
+        "--model",
+        model,
+        "--max-budget-usd",
+        String(mostUsd),
+        "--setting-sources",
+        "user",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "dontAsk",
+        "--restricted",
+        "--tools",
+        "Read,Grep,Glob,Bash,Write,Edit",
+        "--add-dir",
+        folder,
+        "--settings",
+        settingsFile
+      ],
+      command: "claude",
+      cwd: root,
+      env: process.env,
+      stderrFile: path33.join(folder, "stderr.txt"),
+      stdoutFile
+    }),
+    DEADLINE_SECONDS
+  );
+  const output2 = parseChildOutput(effects.readFile(stdoutFile));
+  const result = typeof output2.result === "string" ? output2.result : "";
+  const isError = exitCode !== 0 || output2.is_error === true;
+  const isRateLimited = isError && refusalOf(output2) === "limit";
+  const answer = readJson(effects, path33.join(folder, "out.json"));
+  return {
+    answer,
+    // A killed call reports no cost, so it counts as all it had reserved.
+    costUsd: output2.total_cost_usd ?? mostUsd,
+    fiveHourReset: isRateLimited ? fiveHourReset(result, effects.now()) : void 0,
+    isCostAssumed: output2.total_cost_usd === void 0,
+    isRateLimited,
+    ...isError && {
+      problem: exitCode === DEADLINE_EXIT_CODE ? `stopped after ${DEADLINE_SECONDS / 60} minutes` : result || `claude exited ${exitCode}`
+    },
+    ...!isError && answer === void 0 && { problem: "left no readable out.json" }
+  };
+};
 
 // src/truth/progress.ts
 var refusedStop = (batchId) => ({
@@ -31034,9 +31059,9 @@ var runAttempt = async (context, batch, { asked, reserveUsd }) => {
   if (isTreeChanged) {
     return { detail: `${batch.root} changed during ${batch.id}`, reason: "tree" };
   }
-  return outcome.isRateLimited && !outcome.isFiveHourLimit ? refusedStop(batch.id) : {
+  return outcome.isRateLimited && outcome.fiveHourReset === void 0 ? refusedStop(batch.id) : {
+    fiveHourReset: outcome.fiveHourReset,
     isAnswered: outcome.problem === void 0,
-    isFiveHourLimit: outcome.isFiveHourLimit,
     result: checked
   };
 };
@@ -31071,8 +31096,12 @@ var callOnce = async (context, progress, {
   if (typeof reserveUsd !== "number") return reserveUsd;
   const attempted = await runAttempt(context, batch, { asked, reserveUsd });
   progress.reservedUsd -= reserveUsd;
-  if ("reason" in attempted || !attempted.isFiveHourLimit) return attempted;
-  return !hasWaited && fillFiveHourWindow(context.effects, context.runFolder) ? callOnce(context, progress, { asked, batch, hasWaited: true }) : refusedStop(batch.id);
+  if ("reason" in attempted || attempted.fiveHourReset === void 0) {
+    return attempted;
+  }
+  if (hasWaited) return refusedStop(batch.id);
+  fillFiveHourWindow(context, attempted.fiveHourReset);
+  return callOnce(context, progress, { asked, batch, hasWaited: true });
 };
 var countFailure = (progress, batch) => {
   progress.failedInARow += 1;

@@ -3,6 +3,7 @@ import {fakeEffects, ok} from '../audit/__tests__/fake-effects.js';
 import {
   currentWindows,
   estimateWindows,
+  fiveHourReset,
   followWindows,
   parseWindows,
   usageHold,
@@ -40,6 +41,35 @@ test.each([
     usageHold([{name, percent, resetsAt: FIVE_HOUR_RESET, resetsText: ''}])
       ?.name
   ).toBe(held);
+});
+
+// 11:20 in Tokyo is 02:20 UTC.
+const LIMIT_TEXT = "You've hit your 5-hour limit · resets 11:20am (Asia/Tokyo)";
+
+test.each([
+  ['later that day', LIMIT_TEXT, '2026-12-20T00:00:30Z', 141],
+  ['in the minute it names', LIMIT_TEXT, '2026-12-20T02:20:10Z', 1],
+  [
+    'on the hour, past midnight',
+    LIMIT_TEXT.replace('11:20am', '12am'),
+    '2026-12-20T14:00:00Z',
+    61,
+  ],
+])('a refusal read %s', (_name, text, at, minutes) => {
+  const now = new Date(at);
+
+  expect(fiveHourReset(text, now)?.resetsAt).toBe(
+    now.getTime() / 1000 + minutes * 60
+  );
+});
+
+test.each([
+  ['another limit', LIMIT_TEXT.replace('5-hour', 'weekly')],
+  ['an unknown time zone', LIMIT_TEXT.replace('Asia/Tokyo', 'Nowhere/None')],
+  ['a time already past', LIMIT_TEXT.replace('11:20am', '8:59am')],
+  ['no time', "You've hit your 5-hour limit"],
+])('a refusal naming %s gives no reset', (_name, text) => {
+  expect(fiveHourReset(text, new Date('2026-12-20T00:00:00Z'))).toBeUndefined();
 });
 
 test('a window that resets starts from nothing and counts what is spent after', () => {

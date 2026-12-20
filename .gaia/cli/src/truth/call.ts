@@ -6,12 +6,14 @@
 import path from 'node:path';
 import {withTemporaryRoot} from '../audit/effects.js';
 import type {Effects} from '../audit/effects.js';
-import {isRateLimitOutput, parseChildOutput} from '../audit/model.js';
+import {parseChildOutput, refusalOf} from '../audit/model.js';
 import {DEADLINE_EXIT_CODE, superviseChild} from '../audit/supervise.js';
 import type {ChildRegistry} from '../audit/supervise.js';
 import type {ModelFamily} from '../fitness/types.js';
 import {readJson, writeJson} from './run-store.js';
 import {CLAIM_KINDS} from './types.js';
+import {fiveHourReset} from './usage.js';
+import type {WindowReset} from './usage.js';
 
 export type Model = Exclude<ModelFamily, 'fable' | 'unresolved'>;
 
@@ -19,9 +21,9 @@ type CallOutcome = {
   /** Means nothing when there is a `problem`. */
   answer: unknown;
   costUsd: number;
+  /** When the five-hour limit that refused the call resets. */
+  fiveHourReset?: WindowReset;
   isCostAssumed: boolean;
-  /** The limit that refused the call is the five-hour one. */
-  isFiveHourLimit: boolean;
   isRateLimited: boolean;
   problem?: string;
 };
@@ -145,16 +147,16 @@ export const callModel = async (
   const output = parseChildOutput(effects.readFile(stdoutFile));
   const result = typeof output.result === 'string' ? output.result : '';
   const isError = exitCode !== 0 || output.is_error === true;
-  const isRateLimited = isError && isRateLimitOutput(output);
+  const isRateLimited = isError && refusalOf(output) === 'limit';
   const answer = readJson(effects, path.join(folder, 'out.json'));
 
   return {
     answer,
     // A killed call reports no cost, so it counts as all it had reserved.
     costUsd: output.total_cost_usd ?? mostUsd,
+    fiveHourReset:
+      isRateLimited ? fiveHourReset(result, effects.now()) : undefined,
     isCostAssumed: output.total_cost_usd === undefined,
-    // Only the text says which limit it was.
-    isFiveHourLimit: isRateLimited && /\b5-hour limit\b/i.test(result),
     isRateLimited,
     ...(isError && {
       problem:

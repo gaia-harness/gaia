@@ -29,6 +29,7 @@ import {
 } from './run-store.js';
 import type {GateResult} from './types.js';
 import {fillFiveHourWindow} from './usage.js';
+import type {WindowReset} from './usage.js';
 
 export type Batch = {
   /** The file stem under `briefs/`. */
@@ -96,10 +97,10 @@ const projectionStop = (
 type Attempt = {asked: readonly unknown[]; reserveUsd: number};
 
 type Attempted = {
+  /** Set when the five-hour limit refused the call, which is no fault of the batch. */
+  fiveHourReset?: WindowReset;
   /** The call itself did not fail, whatever the gate made of its answer. */
   isAnswered: boolean;
-  /** Refused on the five-hour limit, which is no fault of the batch. */
-  isFiveHourLimit: boolean;
   result: GateResult<unknown>;
 };
 
@@ -158,11 +159,11 @@ const runAttempt = async (
     return {detail: `${batch.root} changed during ${batch.id}`, reason: 'tree'};
   }
 
-  return outcome.isRateLimited && !outcome.isFiveHourLimit ?
+  return outcome.isRateLimited && outcome.fiveHourReset === undefined ?
       refusedStop(batch.id)
     : {
+        fiveHourReset: outcome.fiveHourReset,
         isAnswered: outcome.problem === undefined,
-        isFiveHourLimit: outcome.isFiveHourLimit,
         result: checked,
       };
 };
@@ -227,11 +228,15 @@ const callOnce = async (
 
   progress.reservedUsd -= reserveUsd;
 
-  if ('reason' in attempted || !attempted.isFiveHourLimit) return attempted;
+  if ('reason' in attempted || attempted.fiveHourReset === undefined) {
+    return attempted;
+  }
 
-  return !hasWaited && fillFiveHourWindow(context.effects, context.runFolder) ?
-      callOnce(context, progress, {asked, batch, hasWaited: true})
-    : refusedStop(batch.id);
+  if (hasWaited) return refusedStop(batch.id);
+
+  fillFiveHourWindow(context, attempted.fiveHourReset);
+
+  return callOnce(context, progress, {asked, batch, hasWaited: true});
 };
 
 const countFailure = (progress: Progress, batch: Batch): void => {

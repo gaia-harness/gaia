@@ -14,6 +14,8 @@ export type UsageWindow = {
   resetsText: string;
 };
 
+export type WindowReset = Pick<UsageWindow, 'resetsAt' | 'resetsText'>;
+
 /** A window as the run follows it between readings. */
 type FollowedWindow = UsageWindow & {
   /** The reading it was taken from; another one replaces it. */
@@ -204,25 +206,69 @@ export const currentWindows = (
   return estimateWindows(followed, spentUsd);
 };
 
-/**
- * Counts the five-hour window as used up, after a call was refused on it, so
- * the run holds until it resets. False when its reset time is not known.
- */
-export const fillFiveHourWindow = (
-  effects: Effects,
-  runFolder: string
-): boolean => {
-  const followed = readFollowed(effects, runFolder);
-  const window = followed?.five_hour;
+const minutesOfDay = (now: Date, timeZone: string): number | undefined => {
+  try {
+    const [hour, minute] = new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      hourCycle: 'h23',
+      minute: '2-digit',
+      timeZone,
+    })
+      .format(now)
+      .split(':');
 
-  if (window === undefined) return false;
+    return Number(hour) * 60 + Number(minute);
+  } catch {
+    // A time zone this Node does not know.
+    return undefined;
+  }
+};
+
+/**
+ * The reset a refused call names, as in `You've hit your 5-hour limit · resets
+ * 11:20am (Asia/Tokyo)`. Nothing for another limit, or with no time still to come
+ * that it can read.
+ */
+export const fiveHourReset = (
+  text: string,
+  now: Date
+): undefined | WindowReset => {
+  const named =
+    /5-hour limit.*resets (?<at>(?<hour>\d{1,2})(?::(?<minute>\d{2}))?(?<half>[ap])m \((?<zone>[^)]+)\))/i.exec(
+      text
+    )?.groups;
+
+  if (named === undefined) return undefined;
+
+  const {at = '', half, hour, minute = '0', zone = ''} = named;
+  const from = minutesOfDay(now, zone);
+
+  if (from === undefined) return undefined;
+
+  const until =
+    ((Number(hour) % 12) + (half?.toLowerCase() === 'p' ? 12 : 0)) * 60 +
+    Number(minute);
+  // The text gives no seconds, so the run waits out the minute it names.
+  const minutes = ((until - from + 24 * 60) % (24 * 60)) + 1;
+
+  // Further off than a whole window, the time named has passed.
+  return minutes > 5 * 60 ?
+      undefined
+    : {resetsAt: now.getTime() / 1000 + minutes * 60, resetsText: at};
+};
+
+/** Counts the five-hour window as used up until `reset`, so the run holds until then. */
+export const fillFiveHourWindow = (
+  {effects, runFolder}: {effects: Effects; runFolder: string},
+  reset: WindowReset
+): void => {
+  const followed = readFollowed(effects, runFolder);
+  const full = {name: 'five_hour', percent: 100, ...reset};
 
   writeJson(effects, windowsFile(runFolder), {
     ...followed,
-    five_hour: {...window, percent: 100},
+    five_hour: {read: full, spentUsd: 0, ...followed?.five_hour, ...full},
   });
-
-  return true;
 };
 
 /** The window that holds the run, the week before the five hours. */

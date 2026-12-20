@@ -132,41 +132,40 @@ test('a rate limit stops the run without spending the batch attempt', async () =
 });
 
 const FIVE_HOUR_REFUSAL = {
-  error: "You've hit your 5-hour limit · resets 00:01 (Asia/Tokyo)",
+  error: "You've hit your 5-hour limit · resets 9:10am (Asia/Tokyo)",
   isRefused: true,
 };
 
 test('a call refused on the five-hour limit waits for the reset and is asked again', async () => {
   const {attempts, context, effects} = world(
     (_id, attempt) => (attempt === 1 ? FIVE_HOUR_REFUSAL : {}),
-    {window: 'five_hour\t40\t1796515300\tlive\t00:01\n'}
+    // The clock starts at 9:00 in Tokyo. The stored reading's later reset is not the one to wait for.
+    {window: 'five_hour\t40\t1796533200\tlive\t14:00\n'}
   );
   const notice = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   const running = runBatches(context, [batch('j-0')]);
 
   await vi.waitFor(() => {
-    expect(notice).toHaveBeenCalledWith(expect.stringContaining('00:01'));
+    expect(notice).toHaveBeenCalledWith(expect.stringContaining('9:10am'));
   });
   expect(attempts.get('j-0')).toBe(1);
   notice.mockRestore();
 
-  effects.advance(100_000);
+  effects.advance(11 * 60_000);
 
   expect(await running).toStrictEqual({missing: [], stop: undefined});
   expect(attempts.get('j-0')).toBe(2);
 });
 
 test('a call still refused after the reset stops the run instead of waiting again', async () => {
-  const {attempts, context, effects} = world(() => FIVE_HOUR_REFUSAL, {
-    window: 'five_hour\t40\t1796515300\tlive\t00:01\n',
-  });
+  const {attempts, context, effects} = world(() => FIVE_HOUR_REFUSAL);
   const notice = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   const running = runBatches(context, [batch('j-0')]);
 
   await vi.waitFor(() => {
-    expect(notice).toHaveBeenCalledWith(expect.stringContaining('00:01'));
+    expect(notice).toHaveBeenCalledWith(expect.stringContaining('9:10am'));
   });
-  effects.advance(100_000);
+  effects.advance(11 * 60_000);
 
   const {stop} = await running;
 
@@ -176,14 +175,19 @@ test('a call still refused after the reset stops the run instead of waiting agai
 });
 
 test.each([
-  ['the five-hour limit with no reset time known', FIVE_HOUR_REFUSAL, ''],
+  [
+    'the five-hour limit with no reset time named',
+    {...FIVE_HOUR_REFUSAL, error: "You've hit your 5-hour limit"},
+  ],
   [
     'the weekly limit',
-    {...FIVE_HOUR_REFUSAL, error: "You've hit your weekly limit"},
-    'five_hour\t40\t1796515300\tlive\t00:01\n',
+    {
+      ...FIVE_HOUR_REFUSAL,
+      error: "You've hit your weekly limit · resets 9:10am (Asia/Tokyo)",
+    },
   ],
-])('a call refused on %s stops the run', async (_name, answer, window) => {
-  const {attempts, context} = world(() => answer, {window});
+])('a call refused on %s stops the run', async (_name, answer) => {
+  const {attempts, context} = world(() => answer);
   const notice = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   const {missing, stop} = await runBatches(context, [batch('j-0')]);
 
@@ -191,6 +195,18 @@ test.each([
   expect(stop?.reason).toBe('usage');
   expect(missing).toStrictEqual([]);
   expect(attempts.get('j-0')).toBe(1);
+});
+
+test('an overloaded API costs the batch an attempt and does not stop the run', async () => {
+  const {attempts, context} = world((_id, attempt) =>
+    attempt === 1 ? {error: 'overloaded_error'} : {}
+  );
+
+  expect(await runBatches(context, [batch('j-0')])).toStrictEqual({
+    missing: [],
+    stop: undefined,
+  });
+  expect(attempts.get('j-0')).toBe(2);
 });
 
 test('a weekly window at 99% stops the run before the next call', async () => {

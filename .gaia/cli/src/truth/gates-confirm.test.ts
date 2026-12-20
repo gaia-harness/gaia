@@ -207,6 +207,7 @@ describe('the extraction gate', () => {
     ['a line that is not a whole number', found({line: 1.5}), false],
     ['a missing range', [], false],
     ['a range asked for once and given twice', [...found(), ...found()], false],
+    ['a range read only in part', [{...found()[0]!, end: 2}], false],
     ['another start', [{...found()[0]!, start: 2}], false],
   ])('%s', (_name, answer, isOk) => {
     expect(

@@ -112,13 +112,9 @@ const FIX_DEADLINE_SECONDS = 1800;
 const DEFAULT_DEADLINE_SECONDS = 900;
 const FIX_KINDS = new Set(['fixer', 'security-writer']);
 
-const RATE_LIMIT_PATTERN =
-  /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b|overloaded_error/i;
-
-const RATE_LIMIT_ERROR_TYPES: ReadonlySet<unknown> = new Set([
-  'overloaded_error',
-  'rate_limit_error',
-]);
+const LIMIT_PATTERN =
+  /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
+const OVERLOAD_ERROR = 'overloaded_error';
 
 /**
  * The review child's deadline: twice the longer of the 271 second
@@ -264,25 +260,33 @@ export const parseChildOutput = (text: string | undefined): ChildOutput => {
 };
 
 /**
- * Whether a failed child stopped on a rate or usage limit. The API error
- * fields decide when the output has any; its text decides only without them,
- * since another error's text can mention a limit.
+ * What refused a failed child: a rate or usage limit, an overloaded API, or
+ * neither. The API error fields decide when the output has any; its text
+ * decides only without them, since another error's text can mention a limit.
  */
-export const isRateLimitOutput = ({
+export const refusalOf = ({
   api_error: error,
   api_error_status: status,
   api_error_type: type,
   result,
-}: ChildOutput): boolean => {
-  if ([error, status, type].some((field) => (field ?? null) !== null)) {
-    return (
-      status === 429 ||
-      error === 'usage_limit_reached' ||
-      RATE_LIMIT_ERROR_TYPES.has(type)
-    );
+}: ChildOutput): 'limit' | 'overload' | undefined => {
+  const hasFields = [error, status, type].some(
+    (field) => (field ?? null) !== null
+  );
+  const text = !hasFields && typeof result === 'string' ? result : '';
+
+  if (type === OVERLOAD_ERROR || text.includes(OVERLOAD_ERROR)) {
+    return 'overload';
   }
 
-  return typeof result === 'string' && RATE_LIMIT_PATTERN.test(result);
+  return (
+      status === 429 ||
+        type === 'rate_limit_error' ||
+        error === 'usage_limit_reached' ||
+        LIMIT_PATTERN.test(text)
+    ) ?
+      'limit'
+    : undefined;
 };
 
 /**
@@ -377,7 +381,7 @@ export const callModel = async (
 
   return {
     isOk: !isError,
-    isRateLimited: isError && isRateLimitOutput(output),
+    isRateLimited: isError && refusalOf(output) !== undefined,
     record,
     result,
     structured: output.structured_output,

@@ -280,10 +280,10 @@ export const gateConfirmations = (
 
 /**
  * Every asked range answered, and nearly every quote found beside its line. A
- * range is known by its path and first line; the last line asked for replaces
- * the answer's. A claim outside its range is dropped, since the other claims
- * are good without it. A range left with none of its claims was not read, so it
- * alone is asked for again.
+ * range is known by its path and first line. A last line past the one asked for
+ * is replaced by it; an earlier one means the range was not all read. A claim
+ * outside its range is dropped, since the other claims are good without it. A
+ * range left with none of its claims was not read, so it alone is asked for again.
  */
 export const gateExtraction = (
   asked: readonly Chunk[],
@@ -297,8 +297,10 @@ export const gateExtraction = (
   if (
     result.rows.length !== asked.length ||
     result.rows.some(
-      ({path, start}, index) =>
-        path !== asked[index]!.path || start !== asked[index]!.start
+      ({end, path, start}, index) =>
+        path !== asked[index]!.path ||
+        start !== asked[index]!.start ||
+        end < asked[index]!.end
     )
   ) {
     return failure('the ranges are not the ones asked for, in order');

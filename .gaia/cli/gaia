@@ -28428,11 +28428,8 @@ var explainedPark = (reason, stopping) => Object.assign(new AuditStop("parked", 
 var FIX_DEADLINE_SECONDS = 1800;
 var DEFAULT_DEADLINE_SECONDS = 900;
 var FIX_KINDS = /* @__PURE__ */ new Set(["fixer", "security-writer"]);
-var RATE_LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b|overloaded_error/i;
-var RATE_LIMIT_ERROR_TYPES = /* @__PURE__ */ new Set([
-  "overloaded_error",
-  "rate_limit_error"
-]);
+var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
+var OVERLOAD_ERROR = "overloaded_error";
 var REVIEW_TIMEOUT_SECONDS = 1080;
 var CLAUDE_VERSION_FLOOR = "2.1.296";
 var deadlineSecondsFor = (kind) => {
@@ -28513,16 +28510,20 @@ var parseChildOutput = (text) => {
     return {};
   }
 };
-var isRateLimitOutput = ({
+var refusalOf = ({
   api_error: error62,
   api_error_status: status,
   api_error_type: type,
   result
 }) => {
-  if ([error62, status, type].some((field2) => (field2 ?? null) !== null)) {
-    return status === 429 || error62 === "usage_limit_reached" || RATE_LIMIT_ERROR_TYPES.has(type);
+  const hasFields = [error62, status, type].some(
+    (field2) => (field2 ?? null) !== null
+  );
+  const text = !hasFields && typeof result === "string" ? result : "";
+  if (type === OVERLOAD_ERROR || text.includes(OVERLOAD_ERROR)) {
+    return "overload";
   }
-  return typeof result === "string" && RATE_LIMIT_PATTERN.test(result);
+  return status === 429 || type === "rate_limit_error" || error62 === "usage_limit_reached" || LIMIT_PATTERN.test(text) ? "limit" : void 0;
 };
 var snapshotTree = (effects, root, untracked = "all") => [
   ["branch", "--show-current"],
@@ -28590,7 +28591,7 @@ var callModel = async (context, spec) => {
   const isError = exitCode !== 0 || output2.is_error === true;
   return {
     isOk: !isError,
-    isRateLimited: isError && isRateLimitOutput(output2),
+    isRateLimited: isError && refusalOf(output2) !== void 0,
     record: record2,
     result,
     structured: output2.structured_output
