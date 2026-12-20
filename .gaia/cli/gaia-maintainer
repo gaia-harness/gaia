@@ -27907,7 +27907,11 @@ var killLiveChildren = (context, signal) => {
 };
 
 // src/audit/model.ts
-var RATE_LIMIT_PATTERN = /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
+var RATE_LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b|overloaded_error/i;
+var RATE_LIMIT_ERROR_TYPES = /* @__PURE__ */ new Set([
+  "overloaded_error",
+  "rate_limit_error"
+]);
 var parseChildOutput = (text) => {
   try {
     const parsed = JSON.parse(text ?? "");
@@ -27915,6 +27919,17 @@ var parseChildOutput = (text) => {
   } catch {
     return {};
   }
+};
+var isRateLimitOutput = ({
+  api_error: error62,
+  api_error_status: status,
+  api_error_type: type,
+  result
+}) => {
+  if ([error62, status, type].some((field) => (field ?? null) !== null)) {
+    return status === 429 || error62 === "usage_limit_reached" || RATE_LIMIT_ERROR_TYPES.has(type);
+  }
+  return typeof result === "string" && RATE_LIMIT_PATTERN.test(result);
 };
 var snapshotTree = (effects, root, untracked = "all") => [
   ["branch", "--show-current"],
@@ -28079,6 +28094,14 @@ var chargeUnfinishedCalls = (effects, runFolder) => {
       units: 0
     });
   }
+};
+var newCallFolder = ({ effects, runFolder }, id) => {
+  const folderOf = (number5) => path23.join(runFolder, "calls", id, `${number5}`);
+  let number4 = 1;
+  while (effects.readFile(path23.join(folderOf(number4), "in.json")) !== void 0) {
+    number4 += 1;
+  }
+  return folderOf(number4);
 };
 
 // src/truth/batch-answers.ts
@@ -29080,18 +29103,24 @@ var gateConfirmations = (asked, answer, tree) => {
 var gateExtraction = (asked, answer, tree) => {
   const result = parseRows(extractedChunkSchema, answer);
   if (!result.isOk) return result;
-  if (result.rows.length !== asked.length || result.rows.some((row, index) => rowKey(row) !== rowKey(asked[index]))) {
+  if (result.rows.length !== asked.length || result.rows.some(
+    ({ path: path42, start: start2 }, index) => path42 !== asked[index].path || start2 !== asked[index].start
+  )) {
     return failure2("the ranges are not the ones asked for, in order");
   }
-  const inRange = result.rows.map((chunk) => ({
+  const answered = result.rows.map((chunk, index) => ({
+    ...chunk,
+    end: asked[index].end
+  }));
+  const inRange = answered.map((chunk) => ({
     ...chunk,
     claims: chunk.claims.filter(
       ({ line }) => line >= chunk.start && line <= chunk.end
     )
   }));
-  const isEmptied = (index) => inRange[index].claims.length === 0 && result.rows[index].claims.length > 0;
+  const isEmptied = (index) => inRange[index].claims.length === 0 && answered[index].claims.length > 0;
   const rows = inRange.filter((_chunk, index) => !isEmptied(index));
-  const given = result.rows.filter((_chunk, index) => !isEmptied(index)).flatMap((chunk) => chunk.claims).length;
+  const given = answered.filter((_chunk, index) => !isEmptied(index)).flatMap((chunk) => chunk.claims).length;
   const claims = rows.flatMap((chunk) => chunk.claims).length;
   const quoted = rows.flatMap((chunk) => {
     const lines2 = tree.lines(chunk.path) ?? [];
@@ -29105,7 +29134,7 @@ var gateExtraction = (asked, answer, tree) => {
   return quoted >= LEAST_QUOTE_MATCH_SHARE * claims ? {
     dropped: given - claims,
     isOk: true,
-    rejected: result.rows.filter((_chunk, index) => isEmptied(index)).map((chunk) => ({
+    rejected: answered.filter((_chunk, index) => isEmptied(index)).map((chunk) => ({
       dropped: chunk.claims.length,
       id: rowKey(chunk),
       problem: `all ${chunk.claims.length} claims are outside the range`
@@ -30778,13 +30807,16 @@ var callModel = async ({
   const output2 = parseChildOutput(effects.readFile(stdoutFile));
   const result = typeof output2.result === "string" ? output2.result : "";
   const isError = exitCode !== 0 || output2.is_error === true;
+  const isRateLimited = isError && isRateLimitOutput(output2);
   const answer = readJson(effects, path32.join(folder, "out.json"));
   return {
     answer,
     // A killed call reports no cost, so it counts as all it had reserved.
     costUsd: output2.total_cost_usd ?? mostUsd,
     isCostAssumed: output2.total_cost_usd === void 0,
-    isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),
+    // Only the text says which limit it was.
+    isFiveHourLimit: isRateLimited && /\b5-hour limit\b/i.test(result),
+    isRateLimited,
     ...isError && {
       problem: exitCode === DEADLINE_EXIT_CODE ? `stopped after ${DEADLINE_SECONDS / 60} minutes` : result || `claude exited ${exitCode}`
     },
@@ -30794,10 +30826,9 @@ var callModel = async ({
 
 // src/truth/usage.ts
 import path33 from "node:path";
-var HOLD_PERCENT = 90;
 var WINDOWS = {
-  five_hour: { seconds: 5 * 3600, usdPerPoint: 1.18 },
-  seven_day: { seconds: 7 * 24 * 3600, usdPerPoint: 11.24 }
+  five_hour: { holdPercent: 90, seconds: 5 * 3600, usdPerPoint: 1.18 },
+  seven_day: { holdPercent: 99, seconds: 7 * 24 * 3600, usdPerPoint: 11.24 }
 };
 var parseWindows = (text) => text.split("\n").flatMap((line) => {
   const [name, percent2, resetsAt, , resetsText] = line.split("	");
@@ -30897,9 +30928,23 @@ var currentWindows = ({
   writeJson(effects, windowsFile(runFolder), followed);
   return estimateWindows(followed, spentUsd);
 };
-var usageHold = (windows) => windows.filter(({ percent: percent2 }) => percent2 >= HOLD_PERCENT).toSorted((a, b) => b.name.localeCompare(a.name))[0];
+var fillFiveHourWindow = (effects, runFolder) => {
+  const followed = readFollowed(effects, runFolder);
+  const window = followed?.five_hour;
+  if (window === void 0) return false;
+  writeJson(effects, windowsFile(runFolder), {
+    ...followed,
+    five_hour: { ...window, percent: 100 }
+  });
+  return true;
+};
+var usageHold = (windows) => windows.filter(({ name, percent: percent2 }) => percent2 >= (WINDOWS[name]?.holdPercent ?? 100)).toSorted((a, b) => b.name.localeCompare(a.name))[0];
 
 // src/truth/progress.ts
+var refusedStop = (batchId) => ({
+  detail: `the model refused ${batchId} on a usage limit; run the same command after it resets`,
+  reason: "usage"
+});
 var stopRun = (progress, stop) => {
   progress.stop ??= stop;
   for (const endWait of progress.waits) endWait();
@@ -30950,14 +30995,6 @@ var projectionStop = ({ isPastProjection, limitUsd, stages }, spend) => {
     reason: "projection"
   } : void 0;
 };
-var newCallFolder = ({ effects, runFolder }, id) => {
-  const folderOf = (number5) => path34.join(runFolder, "calls", id, `${number5}`);
-  let number4 = 1;
-  while (effects.readFile(path34.join(folderOf(number4), "in.json")) !== void 0) {
-    number4 += 1;
-  }
-  return folderOf(number4);
-};
 var runAttempt = async (context, batch, { asked, reserveUsd }) => {
   const { effects, runFolder } = context;
   const before = snapshotTree(effects, batch.root);
@@ -30997,10 +31034,11 @@ var runAttempt = async (context, batch, { asked, reserveUsd }) => {
   if (isTreeChanged) {
     return { detail: `${batch.root} changed during ${batch.id}`, reason: "tree" };
   }
-  return outcome.isRateLimited ? {
-    detail: `the model refused ${batch.id} on a usage limit; run the same command after it resets`,
-    reason: "usage"
-  } : { isAnswered: outcome.problem === void 0, result: checked };
+  return outcome.isRateLimited && !outcome.isFiveHourLimit ? refusedStop(batch.id) : {
+    isAnswered: outcome.problem === void 0,
+    isFiveHourLimit: outcome.isFiveHourLimit,
+    result: checked
+  };
 };
 var admit = async (context, progress, batch) => {
   const stop = projectionStop(context, readSpend(context.effects, context.runFolder)) ?? await holdForUsage(context, progress);
@@ -31023,6 +31061,18 @@ var admit = async (context, progress, batch) => {
   }
   progress.reservedUsd += reserveUsd;
   return reserveUsd;
+};
+var callOnce = async (context, progress, {
+  asked,
+  batch,
+  hasWaited = false
+}) => {
+  const reserveUsd = await admit(context, progress, batch);
+  if (typeof reserveUsd !== "number") return reserveUsd;
+  const attempted = await runAttempt(context, batch, { asked, reserveUsd });
+  progress.reservedUsd -= reserveUsd;
+  if ("reason" in attempted || !attempted.isFiveHourLimit) return attempted;
+  return !hasWaited && fillFiveHourWindow(context.effects, context.runFolder) ? callOnce(context, progress, { asked, batch, hasWaited: true }) : refusedStop(batch.id);
 };
 var countFailure = (progress, batch) => {
   progress.failedInARow += 1;
@@ -31058,16 +31108,7 @@ var runBatch = async (context, progress, batch) => {
   let isEveryCallAnswered = true;
   let emptiedAnswers = 0;
   for (let number4 = 1; number4 <= MOST_ATTEMPTS; number4 += 1) {
-    const admitted = await admit(context, progress, batch);
-    if (typeof admitted !== "number") {
-      stopRun(progress, admitted);
-      return;
-    }
-    const attempted = await runAttempt(context, batch, {
-      asked,
-      reserveUsd: admitted
-    });
-    progress.reservedUsd -= admitted;
+    const attempted = await callOnce(context, progress, { asked, batch });
     if ("reason" in attempted) {
       stopRun(progress, attempted);
       return;

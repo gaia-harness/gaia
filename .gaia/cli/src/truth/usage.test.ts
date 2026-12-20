@@ -30,6 +30,18 @@ test.each([
   expect(usageHold(estimateWindows(atStart, spentUsd))?.name).toBe(held);
 });
 
+test.each([
+  ['five_hour', 89, undefined],
+  ['five_hour', 90, 'five_hour'],
+  ['seven_day', 98, undefined],
+  ['seven_day', 99, 'seven_day'],
+])('%s at %i percent holds %s', (name, percent, held) => {
+  expect(
+    usageHold([{name, percent, resetsAt: FIVE_HOUR_RESET, resetsText: ''}])
+      ?.name
+  ).toBe(held);
+});
+
 test('a window that resets starts from nothing and counts what is spent after', () => {
   const reset = followWindows(atStart, {
     now: FIVE_HOUR_RESET,
@@ -59,12 +71,12 @@ test('a new label on one window does not forget what the other has used', () => 
     reading: parseWindows(
       `${FIVE_HOUR.replace('live', 'reset')}\n${SEVEN_DAY.replace('Wed ', '')}`
     ),
-    spentUsd: 600,
+    spentUsd: 700,
   });
 
-  expect(usageHold(estimateWindows(relabeled, 600))).toMatchObject({
+  expect(usageHold(estimateWindows(relabeled, 700))).toMatchObject({
     name: 'seven_day',
-    percent: 90,
+    percent: 99,
   });
 });
 

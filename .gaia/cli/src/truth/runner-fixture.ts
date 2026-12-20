@@ -10,6 +10,8 @@ export type Answer = {
   cost?: number;
   error?: string;
   hangs?: boolean;
+  /** The API refused the call on a usage limit, worded as `error`. */
+  isRefused?: boolean;
   /** The call exits cleanly and leaves no `out.json`. */
   isUnwritten?: boolean;
   rows?: unknown;
@@ -80,6 +82,7 @@ export const world = (
         cost = 0.1,
         error,
         hangs,
+        isRefused,
         isUnwritten,
         rows = [],
       } = answers(id, attempt, asked);
@@ -105,6 +108,11 @@ export const world = (
               JSON.stringify({
                 is_error: error !== undefined,
                 result: error ?? 'done',
+                ...(isRefused && {
+                  api_error: 'usage_limit_reached',
+                  api_error_status: 429,
+                  api_error_type: 'rate_limit_error',
+                }),
                 total_cost_usd: cost,
               })
             );

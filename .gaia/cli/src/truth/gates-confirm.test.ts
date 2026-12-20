@@ -205,7 +205,9 @@ describe('the extraction gate', () => {
     ],
     ['a quote too short to place', found({quote: 'The'}), false],
     ['a line that is not a whole number', found({line: 1.5}), false],
-    ['another range than the one asked for', [], false],
+    ['a missing range', [], false],
+    ['a range asked for once and given twice', [...found(), ...found()], false],
+    ['another start', [{...found()[0]!, start: 2}], false],
   ])('%s', (_name, answer, isOk) => {
     expect(
       isTaken(gateExtraction([chunk], answer, treeOf({'wiki/a.md': text})))
@@ -225,6 +227,27 @@ describe('the extraction gate', () => {
       ).toMatchObject({dropped: 1, isOk: true, rejected: [], rows: found()});
     }
   );
+
+  test('an end line the answer got wrong is replaced by the one asked for', () => {
+    const [row] = found();
+    const answer = [
+      {...row!, claims: [...row!.claims, {...past, line: 4}], end: 4},
+    ];
+
+    expect(
+      gateExtraction([chunk], answer, treeOf({'wiki/a.md': text}))
+    ).toMatchObject({dropped: 1, isOk: true, rejected: [], rows: found()});
+  });
+
+  test('a range emptied under a wrong end line is asked again by the range asked for', () => {
+    expect(
+      gateExtraction(
+        [chunk],
+        [{...found()[0]!, claims: [past], end: 4}],
+        treeOf({'wiki/a.md': text})
+      )
+    ).toMatchObject({isOk: true, rejected: [{id: 'wiki/a.md:1-3'}], rows: []});
+  });
 
   test('only the range that lost every claim is rejected, not one that had none', () => {
     const emptied = {...chunk, path: 'wiki/b.md'};

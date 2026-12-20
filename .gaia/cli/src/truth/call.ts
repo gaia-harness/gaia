@@ -6,7 +6,7 @@
 import path from 'node:path';
 import {withTemporaryRoot} from '../audit/effects.js';
 import type {Effects} from '../audit/effects.js';
-import {parseChildOutput, RATE_LIMIT_PATTERN} from '../audit/model.js';
+import {isRateLimitOutput, parseChildOutput} from '../audit/model.js';
 import {DEADLINE_EXIT_CODE, superviseChild} from '../audit/supervise.js';
 import type {ChildRegistry} from '../audit/supervise.js';
 import type {ModelFamily} from '../fitness/types.js';
@@ -20,6 +20,8 @@ type CallOutcome = {
   answer: unknown;
   costUsd: number;
   isCostAssumed: boolean;
+  /** The limit that refused the call is the five-hour one. */
+  isFiveHourLimit: boolean;
   isRateLimited: boolean;
   problem?: string;
 };
@@ -143,6 +145,7 @@ export const callModel = async (
   const output = parseChildOutput(effects.readFile(stdoutFile));
   const result = typeof output.result === 'string' ? output.result : '';
   const isError = exitCode !== 0 || output.is_error === true;
+  const isRateLimited = isError && isRateLimitOutput(output);
   const answer = readJson(effects, path.join(folder, 'out.json'));
 
   return {
@@ -150,7 +153,9 @@ export const callModel = async (
     // A killed call reports no cost, so it counts as all it had reserved.
     costUsd: output.total_cost_usd ?? mostUsd,
     isCostAssumed: output.total_cost_usd === undefined,
-    isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),
+    // Only the text says which limit it was.
+    isFiveHourLimit: isRateLimited && /\b5-hour limit\b/i.test(result),
+    isRateLimited,
     ...(isError && {
       problem:
         exitCode === DEADLINE_EXIT_CODE ?

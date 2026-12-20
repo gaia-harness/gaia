@@ -112,9 +112,13 @@ const FIX_DEADLINE_SECONDS = 1800;
 const DEFAULT_DEADLINE_SECONDS = 900;
 const FIX_KINDS = new Set(['fixer', 'security-writer']);
 
-/** The one owned pattern for a child that stopped on a rate or usage limit. */
-export const RATE_LIMIT_PATTERN =
-  /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
+const RATE_LIMIT_PATTERN =
+  /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b|overloaded_error/i;
+
+const RATE_LIMIT_ERROR_TYPES: ReadonlySet<unknown> = new Set([
+  'overloaded_error',
+  'rate_limit_error',
+]);
 
 /**
  * The review child's deadline: twice the longer of the 271 second
@@ -237,6 +241,9 @@ export const shapeArguments = (spec: CallSpec, files: ChildFiles): string[] => {
 };
 
 type ChildOutput = {
+  api_error?: unknown;
+  api_error_status?: unknown;
+  api_error_type?: unknown;
   is_error?: boolean;
   modelUsage?: unknown;
   result?: unknown;
@@ -254,6 +261,28 @@ export const parseChildOutput = (text: string | undefined): ChildOutput => {
   } catch {
     return {};
   }
+};
+
+/**
+ * Whether a failed child stopped on a rate or usage limit. The API error
+ * fields decide when the output has any; its text decides only without them,
+ * since another error's text can mention a limit.
+ */
+export const isRateLimitOutput = ({
+  api_error: error,
+  api_error_status: status,
+  api_error_type: type,
+  result,
+}: ChildOutput): boolean => {
+  if ([error, status, type].some((field) => (field ?? null) !== null)) {
+    return (
+      status === 429 ||
+      error === 'usage_limit_reached' ||
+      RATE_LIMIT_ERROR_TYPES.has(type)
+    );
+  }
+
+  return typeof result === 'string' && RATE_LIMIT_PATTERN.test(result);
 };
 
 /**
@@ -348,7 +377,7 @@ export const callModel = async (
 
   return {
     isOk: !isError,
-    isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),
+    isRateLimited: isError && isRateLimitOutput(output),
     record,
     result,
     structured: output.structured_output,

@@ -24,17 +24,22 @@ type FollowedWindow = UsageWindow & {
 
 type FollowedWindows = Readonly<Record<string, FollowedWindow>>;
 
-/** The run holds at this share of either window. */
-const HOLD_PERCENT = 90;
-
 // Dollars per point, from readings paired with transcript prices over
 // 2026-12-10 to 2026-12-19. The week takes the lower of its two measured
 // rates, so the estimate errs high.
 const WINDOWS: Readonly<
-  Record<string, {seconds: number; usdPerPoint: number}>
+  Record<
+    string,
+    {
+      /** The run holds at this share. */
+      holdPercent: number;
+      seconds: number;
+      usdPerPoint: number;
+    }
+  >
 > = {
-  five_hour: {seconds: 5 * 3600, usdPerPoint: 1.18},
-  seven_day: {seconds: 7 * 24 * 3600, usdPerPoint: 11.24},
+  five_hour: {holdPercent: 90, seconds: 5 * 3600, usdPerPoint: 1.18},
+  seven_day: {holdPercent: 99, seconds: 7 * 24 * 3600, usdPerPoint: 11.24},
 };
 
 /** Reads `rate-limits.sh windows`; a line it cannot read is left out. */
@@ -199,10 +204,31 @@ export const currentWindows = (
   return estimateWindows(followed, spentUsd);
 };
 
+/**
+ * Counts the five-hour window as used up, after a call was refused on it, so
+ * the run holds until it resets. False when its reset time is not known.
+ */
+export const fillFiveHourWindow = (
+  effects: Effects,
+  runFolder: string
+): boolean => {
+  const followed = readFollowed(effects, runFolder);
+  const window = followed?.five_hour;
+
+  if (window === undefined) return false;
+
+  writeJson(effects, windowsFile(runFolder), {
+    ...followed,
+    five_hour: {...window, percent: 100},
+  });
+
+  return true;
+};
+
 /** The window that holds the run, the week before the five hours. */
 export const usageHold = (
   windows: readonly UsageWindow[]
 ): undefined | UsageWindow =>
   windows
-    .filter(({percent}) => percent >= HOLD_PERCENT)
+    .filter(({name, percent}) => percent >= (WINDOWS[name]?.holdPercent ?? 100))
     .toSorted((a, b) => b.name.localeCompare(a.name))[0];

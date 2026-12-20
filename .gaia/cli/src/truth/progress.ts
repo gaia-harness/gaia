@@ -17,6 +17,11 @@ export type Stop = {
   reason: 'budget' | 'failures' | 'projection' | 'signal' | 'tree' | 'usage';
 };
 
+export const refusedStop = (batchId: string): Stop => ({
+  detail: `the model refused ${batchId} on a usage limit; run the same command after it resets`,
+  reason: 'usage',
+});
+
 /** The first stop counts, and no wait outlasts it. */
 export const stopRun = (progress: Progress, stop: Stop): void => {
   progress.stop ??= stop;

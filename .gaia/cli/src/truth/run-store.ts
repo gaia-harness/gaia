@@ -267,3 +267,21 @@ export const chargeUnfinishedCalls = (
     });
   }
 };
+
+/** A folder no call has used, so an answer left by one that was cut off is never read. */
+export const newCallFolder = (
+  {effects, runFolder}: {effects: Effects; runFolder: string},
+  id: string
+): string => {
+  const folderOf = (number: number): string =>
+    path.join(runFolder, 'calls', id, `${number}`);
+  let number = 1;
+
+  while (
+    effects.readFile(path.join(folderOf(number), 'in.json')) !== undefined
+  ) {
+    number += 1;
+  }
+
+  return folderOf(number);
+};

@@ -18,11 +18,17 @@ import {
 import {admitCall, projectRunFinding} from './budget.js';
 import {callModel} from './call.js';
 import type {Model} from './call.js';
-import {holdForUsage, stopRun} from './progress.js';
+import {holdForUsage, refusedStop, stopRun} from './progress.js';
 import type {Progress, Stop} from './progress.js';
 import type {Spend} from './run-store.js';
-import {chargeUnfinishedCalls, readSpend, recordEvent} from './run-store.js';
+import {
+  chargeUnfinishedCalls,
+  newCallFolder,
+  readSpend,
+  recordEvent,
+} from './run-store.js';
 import type {GateResult} from './types.js';
+import {fillFiveHourWindow} from './usage.js';
 
 export type Batch = {
   /** The file stem under `briefs/`. */
@@ -92,25 +98,9 @@ type Attempt = {asked: readonly unknown[]; reserveUsd: number};
 type Attempted = {
   /** The call itself did not fail, whatever the gate made of its answer. */
   isAnswered: boolean;
+  /** Refused on the five-hour limit, which is no fault of the batch. */
+  isFiveHourLimit: boolean;
   result: GateResult<unknown>;
-};
-
-/** A folder no call has used, so an answer left by one that was cut off is never read. */
-const newCallFolder = (
-  {effects, runFolder}: RunContext,
-  id: string
-): string => {
-  const folderOf = (number: number): string =>
-    path.join(runFolder, 'calls', id, `${number}`);
-  let number = 1;
-
-  while (
-    effects.readFile(path.join(folderOf(number), 'in.json')) !== undefined
-  ) {
-    number += 1;
-  }
-
-  return folderOf(number);
 };
 
 const runAttempt = async (
@@ -168,12 +158,13 @@ const runAttempt = async (
     return {detail: `${batch.root} changed during ${batch.id}`, reason: 'tree'};
   }
 
-  return outcome.isRateLimited ?
-      {
-        detail: `the model refused ${batch.id} on a usage limit; run the same command after it resets`,
-        reason: 'usage',
-      }
-    : {isAnswered: outcome.problem === undefined, result: checked};
+  return outcome.isRateLimited && !outcome.isFiveHourLimit ?
+      refusedStop(batch.id)
+    : {
+        isAnswered: outcome.problem === undefined,
+        isFiveHourLimit: outcome.isFiveHourLimit,
+        result: checked,
+      };
 };
 
 /** An admitted call's money is reserved on return, so the caller releases it. */
@@ -213,6 +204,34 @@ const admit = async (
   progress.reservedUsd += reserveUsd;
 
   return reserveUsd;
+};
+
+/**
+ * One admitted call. Refused on the five-hour limit, it waits for the reset and
+ * asks once more; a second refusal means the reset did not help, so the run stops.
+ */
+const callOnce = async (
+  context: RunContext,
+  progress: Progress,
+  {
+    asked,
+    batch,
+    hasWaited = false,
+  }: {asked: readonly unknown[]; batch: Batch; hasWaited?: boolean}
+): Promise<Attempted | Stop> => {
+  const reserveUsd = await admit(context, progress, batch);
+
+  if (typeof reserveUsd !== 'number') return reserveUsd;
+
+  const attempted = await runAttempt(context, batch, {asked, reserveUsd});
+
+  progress.reservedUsd -= reserveUsd;
+
+  if ('reason' in attempted || !attempted.isFiveHourLimit) return attempted;
+
+  return !hasWaited && fillFiveHourWindow(context.effects, context.runFolder) ?
+      callOnce(context, progress, {asked, batch, hasWaited: true})
+    : refusedStop(batch.id);
 };
 
 const countFailure = (progress: Progress, batch: Batch): void => {
@@ -288,22 +307,8 @@ const runBatch = async (
   let emptiedAnswers = 0;
 
   for (let number = 1; number <= MOST_ATTEMPTS; number += 1) {
-    // eslint-disable-next-line no-await-in-loop -- the retry's reservation must count what the first attempt spent
-    const admitted = await admit(context, progress, batch);
-
-    if (typeof admitted !== 'number') {
-      stopRun(progress, admitted);
-
-      return;
-    }
-
-    // eslint-disable-next-line no-await-in-loop -- the second attempt asks only for what the first left rejected
-    const attempted = await runAttempt(context, batch, {
-      asked,
-      reserveUsd: admitted,
-    });
-
-    progress.reservedUsd -= admitted;
+    // eslint-disable-next-line no-await-in-loop -- the retry's reservation counts what the first attempt spent, and it asks only for what that one left rejected
+    const attempted = await callOnce(context, progress, {asked, batch});
 
     if ('reason' in attempted) {
       stopRun(progress, attempted);
