@@ -30764,8 +30764,11 @@ var followWindows = (followed, {
   spentUsd
 }) => {
   const isNew = ({ name, percent: percent2, resetsAt }) => {
-    const last = followed[name]?.read;
-    return last?.percent !== percent2 || last.resetsAt !== resetsAt;
+    const held = followed[name];
+    if (held !== void 0 && held.percent >= 100 && now < held.resetsAt) {
+      return false;
+    }
+    return held?.read.percent !== percent2 || held.read.resetsAt !== resetsAt;
   };
   const taken = {
     ...followed,

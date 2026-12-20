@@ -3,6 +3,7 @@ import {fakeEffects, ok} from '../audit/__tests__/fake-effects.js';
 import {
   currentWindows,
   estimateWindows,
+  fillFiveHourWindow,
   fiveHourReset,
   followWindows,
   parseWindows,
@@ -127,6 +128,24 @@ test('a run with no usage reading says once that it holds only when it has one',
     expect.stringContaining('holds at the plan windows only once')
   );
   written.mockRestore();
+});
+
+test('a refused window stays full until its reset when the reading changes', () => {
+  let percent = '70';
+  const effects = fakeEffects({
+    onRun: () => ok(FIVE_HOUR.replace('40', percent)),
+  });
+  const context = {effects, repoRoot: '/repo', runFolder: '/run'};
+  const resetsAt = effects.now().getTime() / 1000 + 600;
+
+  currentWindows(context, 0);
+  percent = '82';
+  fillFiveHourWindow(context, {resetsAt, resetsText: '9:10am'});
+
+  expect(usageHold(currentWindows(context, 0))).toMatchObject({
+    name: 'five_hour',
+    resetsAt,
+  });
 });
 
 test('a newer reading replaces the estimate', () => {

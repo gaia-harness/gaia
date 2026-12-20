@@ -18,7 +18,7 @@ export type WindowReset = Pick<UsageWindow, 'resetsAt' | 'resetsText'>;
 
 /** A window as the run follows it between readings. */
 type FollowedWindow = UsageWindow & {
-  /** The reading it was taken from; another one replaces it. */
+  /** The reading it was taken from; another one replaces it, unless it is used up. */
   read: Pick<UsageWindow, 'percent' | 'resetsAt'>;
   /** What the run had spent when the window stood at `percent`. */
   spentUsd: number;
@@ -118,9 +118,15 @@ export const followWindows = (
   }
 ): FollowedWindows => {
   const isNew = ({name, percent, resetsAt}: UsageWindow): boolean => {
-    const last = followed[name]?.read;
+    const held = followed[name];
 
-    return last?.percent !== percent || last.resetsAt !== resetsAt;
+    // A used-up window stays so until it resets: a reading taken before a
+    // refused call ended can still show less.
+    if (held !== undefined && held.percent >= 100 && now < held.resetsAt) {
+      return false;
+    }
+
+    return held?.read.percent !== percent || held.read.resetsAt !== resetsAt;
   };
   const taken = {
     ...followed,
