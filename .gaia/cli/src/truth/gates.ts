@@ -280,9 +280,10 @@ export const gateConfirmations = (
 
 /**
  * Every asked range answered, and nearly every quote found beside its line. A
- * claim outside its range is dropped, since the other claims are good without
- * it. A range left with none of its claims was not read, so it alone is asked
- * for again.
+ * range is known by its path and first line. A last line past the one asked for
+ * is replaced by it; an earlier one means the range was not all read. A claim
+ * outside its range is dropped, since the other claims are good without it. A
+ * range left with none of its claims was not read, so it alone is asked for again.
  */
 export const gateExtraction = (
   asked: readonly Chunk[],
@@ -295,22 +296,30 @@ export const gateExtraction = (
 
   if (
     result.rows.length !== asked.length ||
-    result.rows.some((row, index) => rowKey(row) !== rowKey(asked[index]!))
+    result.rows.some(
+      ({end, path, start}, index) =>
+        path !== asked[index]!.path ||
+        start !== asked[index]!.start ||
+        end < asked[index]!.end
+    )
   ) {
     return failure('the ranges are not the ones asked for, in order');
   }
 
-  const inRange = result.rows.map((chunk) => ({
+  const answered = result.rows.map((chunk, index) => ({
+    ...chunk,
+    end: asked[index]!.end,
+  }));
+  const inRange = answered.map((chunk) => ({
     ...chunk,
     claims: chunk.claims.filter(
       ({line}) => line >= chunk.start && line <= chunk.end
     ),
   }));
   const isEmptied = (index: number): boolean =>
-    inRange[index]!.claims.length === 0 &&
-    result.rows[index]!.claims.length > 0;
+    inRange[index]!.claims.length === 0 && answered[index]!.claims.length > 0;
   const rows = inRange.filter((_chunk, index) => !isEmptied(index));
-  const given = result.rows
+  const given = answered
     .filter((_chunk, index) => !isEmptied(index))
     .flatMap((chunk) => chunk.claims).length;
   const claims = rows.flatMap((chunk) => chunk.claims).length;
@@ -330,7 +339,7 @@ export const gateExtraction = (
       {
         dropped: given - claims,
         isOk: true,
-        rejected: result.rows
+        rejected: answered
           .filter((_chunk, index) => isEmptied(index))
           .map((chunk) => ({
             dropped: chunk.claims.length,

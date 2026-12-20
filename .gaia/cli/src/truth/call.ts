@@ -4,14 +4,16 @@
  * in that folder.
  */
 import path from 'node:path';
+import {parseChildOutput, refusalOf} from '../audit/child-output.js';
 import {withTemporaryRoot} from '../audit/effects.js';
 import type {Effects} from '../audit/effects.js';
-import {parseChildOutput, RATE_LIMIT_PATTERN} from '../audit/model.js';
 import {DEADLINE_EXIT_CODE, superviseChild} from '../audit/supervise.js';
 import type {ChildRegistry} from '../audit/supervise.js';
 import type {ModelFamily} from '../fitness/types.js';
 import {readJson, writeJson} from './run-store.js';
 import {CLAIM_KINDS} from './types.js';
+import {fiveHourReset} from './usage.js';
+import type {WindowReset} from './usage.js';
 
 export type Model = Exclude<ModelFamily, 'fable' | 'unresolved'>;
 
@@ -19,6 +21,8 @@ type CallOutcome = {
   /** Means nothing when there is a `problem`. */
   answer: unknown;
   costUsd: number;
+  /** When the five-hour limit that refused the call resets. */
+  fiveHourReset?: WindowReset;
   isCostAssumed: boolean;
   isRateLimited: boolean;
   problem?: string;
@@ -143,14 +147,17 @@ export const callModel = async (
   const output = parseChildOutput(effects.readFile(stdoutFile));
   const result = typeof output.result === 'string' ? output.result : '';
   const isError = exitCode !== 0 || output.is_error === true;
+  const isRateLimited = isError && refusalOf(output) === 'limit';
   const answer = readJson(effects, path.join(folder, 'out.json'));
 
   return {
     answer,
     // A killed call reports no cost, so it counts as all it had reserved.
     costUsd: output.total_cost_usd ?? mostUsd,
+    fiveHourReset:
+      isRateLimited ? fiveHourReset(result, effects.now()) : undefined,
     isCostAssumed: output.total_cost_usd === undefined,
-    isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),
+    isRateLimited,
     ...(isError && {
       problem:
         exitCode === DEADLINE_EXIT_CODE ?

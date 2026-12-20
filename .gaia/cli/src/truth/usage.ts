@@ -14,8 +14,12 @@ export type UsageWindow = {
   resetsText: string;
 };
 
+export type WindowReset = Pick<UsageWindow, 'resetsAt' | 'resetsText'>;
+
 /** A window as the run follows it between readings. */
 type FollowedWindow = UsageWindow & {
+  /** A call was refused on it, so only a reading of another live window replaces it before it resets. */
+  isRefused?: boolean;
   /** The reading it was taken from; another one replaces it. */
   read: Pick<UsageWindow, 'percent' | 'resetsAt'>;
   /** What the run had spent when the window stood at `percent`. */
@@ -24,18 +28,27 @@ type FollowedWindow = UsageWindow & {
 
 type FollowedWindows = Readonly<Record<string, FollowedWindow>>;
 
-/** The run holds at this share of either window. */
-const HOLD_PERCENT = 90;
-
 // Dollars per point, from readings paired with transcript prices over
 // 2026-12-10 to 2026-12-19. The week takes the lower of its two measured
 // rates, so the estimate errs high.
 const WINDOWS: Readonly<
-  Record<string, {seconds: number; usdPerPoint: number}>
+  Record<
+    string,
+    {
+      /** The run holds at this share. */
+      holdPercent: number;
+      seconds: number;
+      usdPerPoint: number;
+    }
+  >
 > = {
-  five_hour: {seconds: 5 * 3600, usdPerPoint: 1.18},
-  seven_day: {seconds: 7 * 24 * 3600, usdPerPoint: 11.24},
+  five_hour: {holdPercent: 90, seconds: 5 * 3600, usdPerPoint: 1.18},
+  seven_day: {holdPercent: 99, seconds: 7 * 24 * 3600, usdPerPoint: 11.24},
 };
+
+// The drift `GAIA_RATE_LIMITS_SAME_WINDOW_SECONDS` in `.gaia/scripts/rate-limits-lib.sh`
+// allows one window's reset, and the two minutes `fiveHourReset` can add.
+const SAME_RESET_SECONDS = 600 + 120;
 
 /** Reads `rate-limits.sh windows`; a line it cannot read is left out. */
 export const parseWindows = (text: string): UsageWindow[] =>
@@ -94,8 +107,9 @@ export const carryWindows = (
 };
 
 /**
- * Each window from its newest reading on. One that resets while the reading
- * stands still starts again from nothing, so spending after it still counts.
+ * Each window from its newest reading on, except that until it resets a refused
+ * one takes only a reading of another live window. One that resets while the
+ * reading stands still starts again from nothing, so spending after it still counts.
  */
 export const followWindows = (
   followed: FollowedWindows,
@@ -111,9 +125,21 @@ export const followWindows = (
   }
 ): FollowedWindows => {
   const isNew = ({name, percent, resetsAt}: UsageWindow): boolean => {
-    const last = followed[name]?.read;
+    const held = followed[name];
 
-    return last?.percent !== percent || last.resetsAt !== resetsAt;
+    // A reading of the same window, taken before the refused call ended, can
+    // still show less, and one of an expired window says nothing about this
+    // one. Another account's window resets at another time.
+    if (
+      held?.isRefused &&
+      now < held.resetsAt &&
+      (resetsAt <= now ||
+        Math.abs(resetsAt - held.resetsAt) <= SAME_RESET_SECONDS)
+    ) {
+      return false;
+    }
+
+    return held?.read.percent !== percent || held.read.resetsAt !== resetsAt;
   };
   const taken = {
     ...followed,
@@ -141,6 +167,7 @@ export const followWindows = (
         name,
         {
           ...window,
+          isRefused: false,
           percent: 0,
           resetsAt,
           resetsText: new Date(resetsAt * 1000).toString().slice(0, 21),
@@ -158,9 +185,12 @@ export const estimateWindows = (
 ): UsageWindow[] =>
   Object.values(followed).map(({name, resetsAt, resetsText, ...window}) => ({
     name,
-    percent: Math.round(
-      window.percent +
-        (spentUsd - window.spentUsd) / (WINDOWS[name]?.usdPerPoint ?? 1)
+    percent: Math.min(
+      100,
+      Math.round(
+        window.percent +
+          (spentUsd - window.spentUsd) / (WINDOWS[name]?.usdPerPoint ?? 1)
+      )
     ),
     resetsAt,
     resetsText,
@@ -199,10 +229,75 @@ export const currentWindows = (
   return estimateWindows(followed, spentUsd);
 };
 
+const minutesOfDay = (now: Date, timeZone: string): number | undefined => {
+  try {
+    const [hour, minute] = new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      hourCycle: 'h23',
+      minute: '2-digit',
+      timeZone,
+    })
+      .format(now)
+      .split(':');
+
+    return Number(hour) * 60 + Number(minute);
+  } catch {
+    // A time zone this Node does not know.
+    return undefined;
+  }
+};
+
+/**
+ * The reset a refused call names, as in `You've hit your 5-hour limit · resets
+ * 11:20am (Asia/Tokyo)`. Nothing for another limit, or with no time still to come
+ * that it can read.
+ */
+export const fiveHourReset = (
+  text: string,
+  now: Date
+): undefined | WindowReset => {
+  const named =
+    /5-hour limit.*resets (?<at>(?<hour>\d{1,2})(?::(?<minute>\d{2}))?(?<half>[ap])m \((?<zone>[^)]+)\))/i.exec(
+      text
+    )?.groups;
+
+  if (named === undefined) return undefined;
+
+  const {at = '', half, hour, minute = '0', zone = ''} = named;
+  const from = minutesOfDay(now, zone);
+
+  if (from === undefined) return undefined;
+
+  const until =
+    ((Number(hour) % 12) + (half?.toLowerCase() === 'p' ? 12 : 0)) * 60 +
+    Number(minute);
+  // The text gives no seconds, so the run waits out the minute it names.
+  const minutes = ((until - from + 24 * 60) % (24 * 60)) + 1;
+
+  // Further off than a whole window, the time named has passed.
+  return minutes > 5 * 60 ?
+      undefined
+    : {resetsAt: now.getTime() / 1000 + minutes * 60, resetsText: at};
+};
+
+/** Counts the five-hour window as used up until `reset`, so the run holds until then. */
+export const fillFiveHourWindow = (
+  {effects, runFolder}: {effects: Effects; runFolder: string},
+  reset: WindowReset
+): void => {
+  const followed = readFollowed(effects, runFolder);
+  const full = {isRefused: true, name: 'five_hour', percent: 100, ...reset};
+
+  writeJson(effects, windowsFile(runFolder), {
+    ...followed,
+    five_hour: {read: full, spentUsd: 0, ...followed?.five_hour, ...full},
+  });
+};
+
 /** The window that holds the run, the week before the five hours. */
 export const usageHold = (
   windows: readonly UsageWindow[]
 ): undefined | UsageWindow =>
   windows
-    .filter(({percent}) => percent >= HOLD_PERCENT)
+    .filter(({name, percent}) => percent >= (WINDOWS[name]?.holdPercent ?? 100))
     .toSorted((a, b) => b.name.localeCompare(a.name))[0];

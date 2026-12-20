@@ -6,6 +6,7 @@
  * driver's environment.
  */
 import path from 'node:path';
+import {parseChildOutput, refusalOf} from './child-output.js';
 import type {Effects} from './effects.js';
 import {agentDefinitionArgument} from './machinery.js';
 import {usageBuckets} from './model-usage.js';
@@ -111,10 +112,6 @@ export const explainedPark = (
 const FIX_DEADLINE_SECONDS = 1800;
 const DEFAULT_DEADLINE_SECONDS = 900;
 const FIX_KINDS = new Set(['fixer', 'security-writer']);
-
-/** The one owned pattern for a child that stopped on a rate or usage limit. */
-export const RATE_LIMIT_PATTERN =
-  /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
 
 /**
  * The review child's deadline: twice the longer of the 271 second
@@ -236,26 +233,6 @@ export const shapeArguments = (spec: CallSpec, files: ChildFiles): string[] => {
   return argv;
 };
 
-type ChildOutput = {
-  is_error?: boolean;
-  modelUsage?: unknown;
-  result?: unknown;
-  session_id?: string;
-  structured_output?: unknown;
-  total_cost_usd?: number;
-};
-
-/** A child's `--output-format json` result; unreadable text reads as an empty one. */
-export const parseChildOutput = (text: string | undefined): ChildOutput => {
-  try {
-    const parsed: unknown = JSON.parse(text ?? '');
-
-    return parsed !== null && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-};
-
 /**
  * Branch, HEAD, tree and porcelain: a read-only call must leave all four.
  * `untracked: 'no'` leaves out untracked files, for a call allowed to run
@@ -348,7 +325,7 @@ export const callModel = async (
 
   return {
     isOk: !isError,
-    isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),
+    isRateLimited: isError && refusalOf(output) !== undefined,
     record,
     result,
     structured: output.structured_output,

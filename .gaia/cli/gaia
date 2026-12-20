@@ -27794,6 +27794,35 @@ import path13 from "node:path";
 // src/audit/model.ts
 import path11 from "node:path";
 
+// src/audit/child-output.ts
+var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
+var OVERLOAD_ERROR = "overloaded_error";
+var parseChildOutput = (text) => {
+  try {
+    const parsed = JSON.parse(text ?? "");
+    return parsed !== null && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+var refusalOf = ({
+  api_error: error62,
+  api_error_status: status,
+  api_error_type: type,
+  result
+}) => {
+  const hasFields = [error62, status, type].some(
+    (field2) => (field2 ?? null) !== null
+  );
+  const printed = typeof result === "string" ? result : "";
+  const text = hasFields ? "" : printed;
+  const overloadText = status === 529 ? printed : text;
+  if (type === OVERLOAD_ERROR || overloadText.includes(OVERLOAD_ERROR)) {
+    return "overload";
+  }
+  return status === 429 || type === "rate_limit_error" || error62 === "usage_limit_reached" || LIMIT_PATTERN.test(text) ? "limit" : void 0;
+};
+
 // src/audit/machinery.ts
 import path10 from "node:path";
 
@@ -28428,7 +28457,6 @@ var explainedPark = (reason, stopping) => Object.assign(new AuditStop("parked", 
 var FIX_DEADLINE_SECONDS = 1800;
 var DEFAULT_DEADLINE_SECONDS = 900;
 var FIX_KINDS = /* @__PURE__ */ new Set(["fixer", "security-writer"]);
-var RATE_LIMIT_PATTERN = /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
 var REVIEW_TIMEOUT_SECONDS = 1080;
 var CLAUDE_VERSION_FLOOR = "2.1.296";
 var deadlineSecondsFor = (kind) => {
@@ -28501,14 +28529,6 @@ var shapeArguments = (spec, files) => {
   if (spec.tools !== void 0) argv.push("--tools", spec.tools);
   return argv;
 };
-var parseChildOutput = (text) => {
-  try {
-    const parsed = JSON.parse(text ?? "");
-    return parsed !== null && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-};
 var snapshotTree = (effects, root, untracked = "all") => [
   ["branch", "--show-current"],
   ["rev-parse", "HEAD"],
@@ -28575,7 +28595,7 @@ var callModel = async (context, spec) => {
   const isError = exitCode !== 0 || output2.is_error === true;
   return {
     isOk: !isError,
-    isRateLimited: isError && RATE_LIMIT_PATTERN.test(result),
+    isRateLimited: isError && refusalOf(output2) !== void 0,
     record: record2,
     result,
     structured: output2.structured_output

@@ -247,6 +247,66 @@ describe('callModel', () => {
     expect(result).toMatchObject({isOk: false, isRateLimited: true});
   });
 
+  test.each([
+    [
+      'a usage limit its text does not name',
+      {
+        api_error: 'usage_limit_reached',
+        api_error_status: 429,
+        api_error_type: 'rate_limit_error',
+        result: 'Try again later',
+      },
+      true,
+    ],
+    [
+      'an overloaded API',
+      {
+        api_error_status: 529,
+        api_error_type: 'overloaded_error',
+        result: 'Try again later',
+      },
+      true,
+    ],
+    [
+      'a 529 with no error type, whose text names the overload',
+      {
+        api_error_status: 529,
+        api_error_type: null,
+        result:
+          'API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}',
+      },
+      true,
+    ],
+    [
+      'another API error whose text mentions a limit',
+      {
+        api_error_status: 400,
+        api_error_type: 'invalid_request_error',
+        result: 'the usage limit test failed with 429 lines',
+      },
+      false,
+    ],
+    [
+      'the five-hour limit, from its text when the fields are empty',
+      {
+        api_error: null,
+        api_error_status: null,
+        api_error_type: null,
+        result: "You've hit your 5-hour limit · resets 11:20am (Asia/Tokyo)",
+      },
+      true,
+    ],
+  ])('a failed child reporting %s', async (_name, output, isRateLimited) => {
+    const effects = fakeEffects({
+      onSpawn: childWriting({is_error: true, ...output}, 1),
+    });
+
+    expect(await callModel(contextFor(effects), spec())).toMatchObject({
+      isOk: false,
+      isRateLimited,
+    });
+  });
+
   test('a failed child with any other error is not rate-limited', async () => {
     const effects = fakeEffects({
       onSpawn: childWriting({is_error: true, result: 'tool failed'}, 1),
