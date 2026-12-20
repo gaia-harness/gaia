@@ -107,9 +107,9 @@ export const carryWindows = (
 };
 
 /**
- * Each window from its newest reading on, except that a refused one ignores its
- * own new readings until it resets. One that resets while the reading stands still
- * starts again from nothing, so spending after it still counts.
+ * Each window from its newest reading on, except that until it resets a refused
+ * one takes only a reading of another live window. One that resets while the
+ * reading stands still starts again from nothing, so spending after it still counts.
  */
 export const followWindows = (
   followed: FollowedWindows,
