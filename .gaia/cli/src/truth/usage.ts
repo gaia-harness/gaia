@@ -18,7 +18,7 @@ export type WindowReset = Pick<UsageWindow, 'resetsAt' | 'resetsText'>;
 
 /** A window as the run follows it between readings. */
 type FollowedWindow = UsageWindow & {
-  /** The reading it was taken from; another one replaces it, unless it is used up. */
+  /** The reading it was taken from; another one replaces it, unless the window is used up and has not reset. */
   read: Pick<UsageWindow, 'percent' | 'resetsAt'>;
   /** What the run had spent when the window stood at `percent`. */
   spentUsd: number;
@@ -101,8 +101,9 @@ export const carryWindows = (
 };
 
 /**
- * Each window from its newest reading on. One that resets while the reading
- * stands still starts again from nothing, so spending after it still counts.
+ * Each window from its newest reading on, except that a used-up one ignores new
+ * readings until it resets. One that resets while the reading stands still
+ * starts again from nothing, so spending after it still counts.
  */
 export const followWindows = (
   followed: FollowedWindows,
