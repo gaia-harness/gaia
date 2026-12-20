@@ -130,22 +130,63 @@ test('a run with no usage reading says once that it holds only when it has one',
   written.mockRestore();
 });
 
-test('a refused window stays full until its reset when the reading changes', () => {
-  let percent = '70';
-  const effects = fakeEffects({
-    onRun: () => ok(FIVE_HOUR.replace('40', percent)),
-  });
+/** A run whose five-hour window, at 70% of a reading, refused a call; `show` changes the reading. */
+const refusedWorld = () => {
+  let text = '';
+  const effects = fakeEffects({onRun: () => ok(text)});
   const context = {effects, repoRoot: '/repo', runFolder: '/run'};
-  const resetsAt = effects.now().getTime() / 1000 + 600;
+  const now = effects.now().getTime() / 1000;
 
+  const show = (fiveHour: string, sevenDay: string) => {
+    text = `five_hour\t${fiveHour}\tlive\t\nseven_day\t${sevenDay}\tlive\t`;
+  };
+
+  show(`70\t${now + 540}`, `99\t${now + 200_000}`);
   currentWindows(context, 0);
-  percent = '82';
-  fillFiveHourWindow(context, {resetsAt, resetsText: '9:10am'});
+  fillFiveHourWindow(context, {resetsAt: now + 600, resetsText: '9:10am'});
+
+  return {context, now, show};
+};
+
+test('a refused window stays full until its reset when its reading changes', () => {
+  const {context, now, show} = refusedWorld();
+
+  show(`82\t${now + 540}`, `50\t${now + 200_000}`);
 
   expect(usageHold(currentWindows(context, 0))).toMatchObject({
     name: 'five_hour',
-    resetsAt,
+    resetsAt: now + 600,
   });
+});
+
+test("another account's reading replaces a full week and a refused five-hour window at once", () => {
+  const {context, now, show} = refusedWorld();
+
+  show(`3\t${now + 9000}`, `5\t${now + 500_000}`);
+
+  const windows = currentWindows(context, 0);
+
+  expect(windows).toMatchObject([{percent: 3}, {percent: 5}]);
+  expect(usageHold(windows)).toBeUndefined();
+});
+
+test('a lower reading replaces a full window no call was refused on', () => {
+  const full = followWindows(
+    {},
+    {
+      now: NOW,
+      reading: parseWindows(SEVEN_DAY.replace('37', '100')),
+      spentUsd: 0,
+    }
+  );
+  const lower = followWindows(full, {
+    now: NOW + 60,
+    reading: parseWindows(SEVEN_DAY.replace('37', '5')),
+    spentUsd: 0,
+  });
+
+  expect(usageHold(estimateWindows(full, 0))?.name).toBe('seven_day');
+  expect(usageHold(estimateWindows(lower, 0))).toBeUndefined();
 });
 
 test('a newer reading replaces the estimate', () => {

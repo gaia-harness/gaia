@@ -4,9 +4,9 @@
  * in that folder.
  */
 import path from 'node:path';
+import {parseChildOutput, refusalOf} from '../audit/child-output.js';
 import {withTemporaryRoot} from '../audit/effects.js';
 import type {Effects} from '../audit/effects.js';
-import {parseChildOutput, refusalOf} from '../audit/model.js';
 import {DEADLINE_EXIT_CODE, superviseChild} from '../audit/supervise.js';
 import type {ChildRegistry} from '../audit/supervise.js';
 import type {ModelFamily} from '../fitness/types.js';

@@ -27869,6 +27869,35 @@ var doubtfulClaims = (claims, verdicts) => claims.flatMap((claim2) => {
 // src/truth/run-store.ts
 import path23 from "node:path";
 
+// src/audit/child-output.ts
+var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
+var OVERLOAD_ERROR = "overloaded_error";
+var parseChildOutput = (text) => {
+  try {
+    const parsed = JSON.parse(text ?? "");
+    return parsed !== null && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+var refusalOf = ({
+  api_error: error62,
+  api_error_status: status,
+  api_error_type: type,
+  result
+}) => {
+  const hasFields = [error62, status, type].some(
+    (field) => (field ?? null) !== null
+  );
+  const printed = typeof result === "string" ? result : "";
+  const text = hasFields ? "" : printed;
+  const overloadText = status === 529 ? printed : text;
+  if (type === OVERLOAD_ERROR || overloadText.includes(OVERLOAD_ERROR)) {
+    return "overload";
+  }
+  return status === 429 || type === "rate_limit_error" || error62 === "usage_limit_reached" || LIMIT_PATTERN.test(text) ? "limit" : void 0;
+};
+
 // src/audit/state.ts
 var auditRoutes = ["default", "light", "loop", "specialist"];
 var recordRoutes = [...auditRoutes, "none"];
@@ -27907,31 +27936,6 @@ var killLiveChildren = (context, signal) => {
 };
 
 // src/audit/model.ts
-var LIMIT_PATTERN = /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
-var OVERLOAD_ERROR = "overloaded_error";
-var parseChildOutput = (text) => {
-  try {
-    const parsed = JSON.parse(text ?? "");
-    return parsed !== null && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-};
-var refusalOf = ({
-  api_error: error62,
-  api_error_status: status,
-  api_error_type: type,
-  result
-}) => {
-  const hasFields = [error62, status, type].some(
-    (field) => (field ?? null) !== null
-  );
-  const text = !hasFields && typeof result === "string" ? result : "";
-  if (type === OVERLOAD_ERROR || text.includes(OVERLOAD_ERROR)) {
-    return "overload";
-  }
-  return status === 429 || type === "rate_limit_error" || error62 === "usage_limit_reached" || LIMIT_PATTERN.test(text) ? "limit" : void 0;
-};
 var snapshotTree = (effects, root, untracked = "all") => [
   ["branch", "--show-current"],
   ["rev-parse", "HEAD"],
@@ -30731,6 +30735,7 @@ var WINDOWS = {
   five_hour: { holdPercent: 90, seconds: 5 * 3600, usdPerPoint: 1.18 },
   seven_day: { holdPercent: 99, seconds: 7 * 24 * 3600, usdPerPoint: 11.24 }
 };
+var SAME_RESET_SECONDS = 300;
 var parseWindows = (text) => text.split("\n").flatMap((line) => {
   const [name, percent2, resetsAt, , resetsText] = line.split("	");
   return name !== void 0 && Object.hasOwn(WINDOWS, name) && percent2 !== void 0 && resetsAt !== void 0 ? [
@@ -30765,7 +30770,7 @@ var followWindows = (followed, {
 }) => {
   const isNew = ({ name, percent: percent2, resetsAt }) => {
     const held = followed[name];
-    if (held !== void 0 && held.percent >= 100 && now < held.resetsAt) {
+    if (held?.isRefused && now < held.resetsAt && Math.abs(resetsAt - held.resetsAt) <= SAME_RESET_SECONDS) {
       return false;
     }
     return held?.read.percent !== percent2 || held.read.resetsAt !== resetsAt;
@@ -30791,6 +30796,7 @@ var followWindows = (followed, {
         name,
         {
           ...window,
+          isRefused: false,
           percent: 0,
           resetsAt,
           resetsText: new Date(resetsAt * 1e3).toString().slice(0, 21),
@@ -30862,7 +30868,7 @@ var fiveHourReset = (text, now) => {
 };
 var fillFiveHourWindow = ({ effects, runFolder }, reset) => {
   const followed = readFollowed(effects, runFolder);
-  const full = { name: "five_hour", percent: 100, ...reset };
+  const full = { isRefused: true, name: "five_hour", percent: 100, ...reset };
   writeJson(effects, windowsFile(runFolder), {
     ...followed,
     five_hour: { read: full, spentUsd: 0, ...followed?.five_hour, ...full }

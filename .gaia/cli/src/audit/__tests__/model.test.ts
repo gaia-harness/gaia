@@ -268,6 +268,16 @@ describe('callModel', () => {
       true,
     ],
     [
+      'a 529 with no error type, whose text names the overload',
+      {
+        api_error_status: 529,
+        api_error_type: null,
+        result:
+          'API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}',
+      },
+      true,
+    ],
+    [
       'another API error whose text mentions a limit',
       {
         api_error_status: 400,

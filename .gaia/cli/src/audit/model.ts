@@ -6,6 +6,7 @@
  * driver's environment.
  */
 import path from 'node:path';
+import {parseChildOutput, refusalOf} from './child-output.js';
 import type {Effects} from './effects.js';
 import {agentDefinitionArgument} from './machinery.js';
 import {usageBuckets} from './model-usage.js';
@@ -111,10 +112,6 @@ export const explainedPark = (
 const FIX_DEADLINE_SECONDS = 1800;
 const DEFAULT_DEADLINE_SECONDS = 900;
 const FIX_KINDS = new Set(['fixer', 'security-writer']);
-
-const LIMIT_PATTERN =
-  /rate[ _-]?limit|usage limit|hit your (?:[\w-]+ )?limit|\b429\b/i;
-const OVERLOAD_ERROR = 'overloaded_error';
 
 /**
  * The review child's deadline: twice the longer of the 271 second
@@ -234,59 +231,6 @@ export const shapeArguments = (spec: CallSpec, files: ChildFiles): string[] => {
   if (spec.tools !== undefined) argv.push('--tools', spec.tools);
 
   return argv;
-};
-
-type ChildOutput = {
-  api_error?: unknown;
-  api_error_status?: unknown;
-  api_error_type?: unknown;
-  is_error?: boolean;
-  modelUsage?: unknown;
-  result?: unknown;
-  session_id?: string;
-  structured_output?: unknown;
-  total_cost_usd?: number;
-};
-
-/** A child's `--output-format json` result; unreadable text reads as an empty one. */
-export const parseChildOutput = (text: string | undefined): ChildOutput => {
-  try {
-    const parsed: unknown = JSON.parse(text ?? '');
-
-    return parsed !== null && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-};
-
-/**
- * What refused a failed child: a rate or usage limit, an overloaded API, or
- * neither. The API error fields decide when the output has any; its text
- * decides only without them, since another error's text can mention a limit.
- */
-export const refusalOf = ({
-  api_error: error,
-  api_error_status: status,
-  api_error_type: type,
-  result,
-}: ChildOutput): 'limit' | 'overload' | undefined => {
-  const hasFields = [error, status, type].some(
-    (field) => (field ?? null) !== null
-  );
-  const text = !hasFields && typeof result === 'string' ? result : '';
-
-  if (type === OVERLOAD_ERROR || text.includes(OVERLOAD_ERROR)) {
-    return 'overload';
-  }
-
-  return (
-      status === 429 ||
-        type === 'rate_limit_error' ||
-        error === 'usage_limit_reached' ||
-        LIMIT_PATTERN.test(text)
-    ) ?
-      'limit'
-    : undefined;
 };
 
 /**
