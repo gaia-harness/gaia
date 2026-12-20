@@ -30735,7 +30735,7 @@ var WINDOWS = {
   five_hour: { holdPercent: 90, seconds: 5 * 3600, usdPerPoint: 1.18 },
   seven_day: { holdPercent: 99, seconds: 7 * 24 * 3600, usdPerPoint: 11.24 }
 };
-var SAME_RESET_SECONDS = 300;
+var SAME_RESET_SECONDS = 600 + 120;
 var parseWindows = (text) => text.split("\n").flatMap((line) => {
   const [name, percent2, resetsAt, , resetsText] = line.split("	");
   return name !== void 0 && Object.hasOwn(WINDOWS, name) && percent2 !== void 0 && resetsAt !== void 0 ? [
@@ -30770,7 +30770,7 @@ var followWindows = (followed, {
 }) => {
   const isNew = ({ name, percent: percent2, resetsAt }) => {
     const held = followed[name];
-    if (held?.isRefused && now < held.resetsAt && Math.abs(resetsAt - held.resetsAt) <= SAME_RESET_SECONDS) {
+    if (held?.isRefused && now < held.resetsAt && (resetsAt <= now || Math.abs(resetsAt - held.resetsAt) <= SAME_RESET_SECONDS)) {
       return false;
     }
     return held?.read.percent !== percent2 || held.read.resetsAt !== resetsAt;

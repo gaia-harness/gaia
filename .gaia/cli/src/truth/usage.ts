@@ -18,7 +18,7 @@ export type WindowReset = Pick<UsageWindow, 'resetsAt' | 'resetsText'>;
 
 /** A window as the run follows it between readings. */
 type FollowedWindow = UsageWindow & {
-  /** A call was refused on it, so only a reading of another window replaces it before it resets. */
+  /** A call was refused on it, so only a reading of another live window replaces it before it resets. */
   isRefused?: boolean;
   /** The reading it was taken from; another one replaces it. */
   read: Pick<UsageWindow, 'percent' | 'resetsAt'>;
@@ -46,8 +46,9 @@ const WINDOWS: Readonly<
   seven_day: {holdPercent: 99, seconds: 7 * 24 * 3600, usdPerPoint: 11.24},
 };
 
-// A refusal names its reset to the minute, so it differs a little from the reading's.
-const SAME_RESET_SECONDS = 300;
+// The drift `GAIA_RATE_LIMITS_SAME_WINDOW_SECONDS` in `.gaia/scripts/rate-limits-lib.sh`
+// allows one window's reset, and the two minutes `fiveHourReset` can add.
+const SAME_RESET_SECONDS = 600 + 120;
 
 /** Reads `rate-limits.sh windows`; a line it cannot read is left out. */
 export const parseWindows = (text: string): UsageWindow[] =>
@@ -127,11 +128,13 @@ export const followWindows = (
     const held = followed[name];
 
     // A reading of the same window, taken before the refused call ended, can
-    // still show less. Another account's window resets at another time.
+    // still show less, and one of an expired window says nothing about this
+    // one. Another account's window resets at another time.
     if (
       held?.isRefused &&
       now < held.resetsAt &&
-      Math.abs(resetsAt - held.resetsAt) <= SAME_RESET_SECONDS
+      (resetsAt <= now ||
+        Math.abs(resetsAt - held.resetsAt) <= SAME_RESET_SECONDS)
     ) {
       return false;
     }

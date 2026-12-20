@@ -130,7 +130,7 @@ test('a run with no usage reading says once that it holds only when it has one',
   written.mockRestore();
 });
 
-/** A run whose five-hour window, at 70% of a reading, refused a call; `show` changes the reading. */
+/** A run refused a call on its five-hour window while the reading showed 70%; `show` sets the next reading of both windows. */
 const refusedWorld = () => {
   let text = '';
   const effects = fakeEffects({onRun: () => ok(text)});
@@ -141,21 +141,25 @@ const refusedWorld = () => {
     text = `five_hour\t${fiveHour}\tlive\t\nseven_day\t${sevenDay}\tlive\t`;
   };
 
-  show(`70\t${now + 540}`, `99\t${now + 200_000}`);
+  show(`70\t${now + 1740}`, `99\t${now + 200_000}`);
   currentWindows(context, 0);
-  fillFiveHourWindow(context, {resetsAt: now + 600, resetsText: '9:10am'});
+  fillFiveHourWindow(context, {resetsAt: now + 1800, resetsText: '9:30am'});
 
   return {context, now, show};
 };
 
-test('a refused window stays full until its reset when its reading changes', () => {
+test.each([
+  ['its own reading changes', 1740],
+  ['its own reading moves its reset by 10 minutes', 1140],
+  ['a reading of an expired window appears', -3600],
+])('a refused window stays full until its reset when %s', (_name, seconds) => {
   const {context, now, show} = refusedWorld();
 
-  show(`82\t${now + 540}`, `50\t${now + 200_000}`);
+  show(`82\t${now + seconds}`, `50\t${now + 200_000}`);
 
   expect(usageHold(currentWindows(context, 0))).toMatchObject({
     name: 'five_hour',
-    resetsAt: now + 600,
+    resetsAt: now + 1800,
   });
 });
 
