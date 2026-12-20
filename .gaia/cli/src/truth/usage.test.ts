@@ -22,6 +22,7 @@ test('money spent since the last reading is added to it', () => {
     {percent: 90},
     {percent: 42},
   ]);
+  expect(estimateWindows(atStart, 590)[0]?.percent).toBe(100);
 });
 
 test.each([

@@ -165,9 +165,12 @@ export const estimateWindows = (
 ): UsageWindow[] =>
   Object.values(followed).map(({name, resetsAt, resetsText, ...window}) => ({
     name,
-    percent: Math.round(
-      window.percent +
-        (spentUsd - window.spentUsd) / (WINDOWS[name]?.usdPerPoint ?? 1)
+    percent: Math.min(
+      100,
+      Math.round(
+        window.percent +
+          (spentUsd - window.spentUsd) / (WINDOWS[name]?.usdPerPoint ?? 1)
+      )
     ),
     resetsAt,
     resetsText,
