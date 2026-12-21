@@ -2,7 +2,7 @@
 
 The shared branch-vs-worktree decision. Every shipped GAIA flow that writes its own work onto a branch of its own reads this
 file and applies it before its first write to the working tree: ad-hoc work (through
-`.claude/skills/gaia/references/work-lifecycle.md`) and each command that publishes its own pull request. This is the only definition of the decision order, the prompt, and the worktree-creation call.
+`.claude/skills/gaia/references/work-lifecycle.md`) and each command that publishes its own pull request, except `/update-deps` and `/update-gaia`, which decide and create their worktrees by their own steps and use parts of this file, such as the branch rename. For every caller that applies it, this is the only definition of the decision order, the prompt, and the worktree-creation call.
 No caller restates any of it, and no caller keeps an "on any other branch, write in place" arm of its own: off
 `main`/`master` the answer is always a worktree.
 
@@ -242,7 +242,7 @@ feature-branch answer could not be honoured (no branch or worktree exists, and t
 | `feature-branch` | the branch is cut from HEAD and the caller works in the current checkout |
 | `worktree` | the caller works inside a linked worktree under `.claude/worktrees/` |
 
-Every arm above sets it, including the two that never prompt, so it is always defined by the time the caller
+Every arm above sets it, including those that never prompt, so it is always defined by the time the caller
 resumes. A caller that has no use for it ignores it.
 
 `RESOLVED_ROOT` is the absolute path of the working copy the resolved arm left the session in: the current

@@ -14,7 +14,7 @@ Violations come from addon-a11y, which axe-checks every story under Vitest (conf
 
 1. Fix one violation with the pattern below; for a rule id not listed here, use the violation's `help` and `failureSummary` from the axe output.
 2. Re-run the reporter that flagged it: Vitest `pnpm test --run --project storybook <story-file>` (`--project storybook-dark` for a dark-theme violation), Playwright `pnpm pw <spec-file>`.
-3. Some rules are not checked by the story run. addon-a11y runs the WCAG 2.0/2.1 A and AA tags and disables `region` (a story renders a fragment outside the page landmarks), so `landmark-one-main` and `page-has-heading-one` never fire there: assert the page landmark and heading in a `.test()` on the page story instead (exactly one `main`, one level-1 heading; `wiki/decisions/Stories as Tests.md`).
+3. Some rules are not checked by the story run. addon-a11y runs the WCAG 2.0/2.1 A and AA tags and disables `region` (a story renders a fragment outside the page landmarks), so `landmark-one-main` and `page-has-heading-one` never fire there: assert the page landmark and heading in a `.test()` on the page story instead (exactly one `main`, one level-1 heading; `wiki/concepts/Accessibility.md`).
 4. Repeat until the reporter shows no violations.
 
 ## color-contrast
@@ -49,7 +49,7 @@ Form inputs need an associated label. Put the control in `ConformField` rather t
 
 ## label-title-only
 
-`title` attributes are not labels, screen readers and mobile devices ignore them. Use `aria-label` or a real `<label>`.
+`title` attributes are not reliable labels: screen readers use one only as a fallback name, and touch devices never show it. Use `aria-label` or a real `<label>`.
 
 ```tsx
 // BAD, title is not an accessible name
@@ -143,7 +143,7 @@ One `<h1>` per page. Levels do not skip, `h2 → h4` is a violation.
 
 ## aria-allowed-attr
 
-ARIA attributes are role-scoped. Look up the role; only attrs in its allowed list are valid. Common case: `aria-checked` only on `role="checkbox"`, `role="radio"`, `role="menuitemcheckbox"`, `role="menuitemradio"`, `role="switch"`, `role="treeitem"`.
+ARIA attributes are role-scoped. Look up the role; only attrs in its allowed list are valid. Common case: `aria-checked` only on `role="checkbox"`, `role="radio"`, `role="menuitemcheckbox"`, `role="menuitemradio"`, `role="option"`, `role="switch"`, `role="treeitem"`.
 
 ```tsx
 // BAD, aria-checked is not allowed on a button

@@ -327,5 +327,5 @@ Then print each line below whose condition holds, on its own line, as the prefix
 
 ## Notes
 
-- This workflow does not write `wiki/.state.json`. The writers are named in the sync.md Playbook.
+- This workflow does not write `wiki/.state.json`. The writers are named in `wiki/concepts/Wiki Sync.md` (The pieces).
 - Drift count semantics: missing state file or unreachable SHA are surfaced as advisories, not silent zeroes. See [[Wiki Sync]] for the full design.

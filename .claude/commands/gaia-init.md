@@ -255,7 +255,7 @@ Map the answer to `QUERY`: `No` is `false`, `Yes` is `true`.
 
 ## Step 3: Run the init CLI
 
-The deterministic surface lives behind `gaia init`. Each subcommand is idempotent and records its own state in `.gaia/init-state.json`, so a failed step can be resumed via `gaia init resume`.
+The deterministic surface lives behind `gaia init`. Each subcommand is idempotent and records its own state in `.gaia/init-state.json`, with its arguments once it succeeds, so `gaia init resume` skips the steps already complete.
 
 `STRIP_I18N` and `LOCALES` were resolved in Step 2: `STRIP_I18N` is `true` only when the user chose "remove i18n entirely", otherwise `false`.
 
@@ -417,7 +417,7 @@ If any `gaia init <step>` invocation exits non-zero, the structured-error JSON o
 
 1. Name the cause from the error. When Claude can fix it within the project, fix it and go to item 3.
 2. Otherwise say what the user needs to change, and ask with `AskUserQuestion` (header `Init failed`) whether it is fixed: `Fixed, resume (Recommended)` and `Stop here`. On `Stop here`, end the run and say that asking Claude to resume `/gaia-init` later continues from the failed step.
-3. Resume. A failed `gaia init <step>` is replayed by the resume itself:
+3. Resume. A failed `gaia init <step>` that takes flags has no saved arguments, so re-run it with its flags first; the resume replays one that takes none:
 
 ```bash
 .gaia/cli/gaia init resume
@@ -425,6 +425,6 @@ If any `gaia init <step>` invocation exits non-zero, the structured-error JSON o
 
 When it fails again, return to item 1 with its new error.
 
-Resume reads `.gaia/init-state.json`, skips already-complete steps, and replays remaining steps using the saved arguments. Use `--from-step <N>` to force restart from a specific step (1-indexed: 1=strip-branding, 2=configure-i18n, 3=configure-data-layer, 4=rename, 5=wire-statusline, 6=write-project-config, 7=finalize).
+Resume reads `.gaia/init-state.json`, skips already-complete steps, and replays the rest: a step that takes no flags runs as is, and one that takes flags stops the resume with `missing_step_args`, since a step's arguments are saved only when it succeeds. Use `--from-step <N>` to start from a specific step, still skipping completed ones (1-indexed: 1=strip-branding, 2=configure-i18n, 3=configure-data-layer, 4=rename, 5=wire-statusline, 6=write-project-config, 7=finalize).
 
 After the resume, the run continues with the remaining steps through Step 10, which hands off to `/setup-gaia` as on a first run. This section covers Steps 0 to 10 up to the handoff; once Step 10 hands off, a halt follows `.claude/commands/setup-gaia.md` `## On failure: re-run`.

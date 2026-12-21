@@ -77,8 +77,6 @@ Pattern:  \bsk-ant-[A-Za-z0-9_-]{20,}\b
 Replace:  <redacted>
 ```
 
-Must precede the OpenAI pattern below because `sk-ant-` begins with `sk-`.
-
 ### 3. OpenAI API key
 
 ```
@@ -86,7 +84,7 @@ Pattern:  \bsk-[A-Za-z0-9]{20,}\b
 Replace:  <redacted>
 ```
 
-Matches only after the `sk-ant-` pattern has already consumed Anthropic keys.
+It never matches an `sk-ant-` key: the hyphen after `ant` is outside its character class.
 
 ### 4. GitLab personal access token
 

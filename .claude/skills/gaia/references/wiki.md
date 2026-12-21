@@ -28,7 +28,7 @@ The run lands as **one commit on one branch and one PR**. The stages commit noth
    bash .gaia/scripts/branch-name-lib.sh name wiki
    ```
 
-   Read `.claude/skills/gaia/references/isolation.md` and apply it now, with `{{SUBJECT}}` = "this wiki run", `{{WORKER}}` = "the run", `{{OWNER}}` = "this wiki run", `{{SIBLING}}` = "another task", passing `<WIKI_BRANCH>` as the branch name. Off `main`/`master` it always creates a worktree, so the run never lands on a branch someone else's work is on. Carry `RESOLVED_MODE`, `RESOLVED_ROOT` and `<WIKI_BRANCH>` to steps 7 and 8; every stage below runs in `RESOLVED_ROOT`. Then run `.gaia/cli/gaia wiki chain begin`, which refuses `main`/`master`, so a run whose isolation did not take stops before any stage edits. If `chain begin` exits non-zero, stop the run: run no stage, make no commit, and surface its error output to the user.
+   Read `.claude/skills/gaia/references/isolation.md` and apply it now, with `{{SUBJECT}}` = "this wiki run", `{{WORKER}}` = "the run", `{{OWNER}}` = "this wiki run", `{{SIBLING}}` = "another task", passing `<WIKI_BRANCH>` as the branch name. Carry `RESOLVED_MODE`, `RESOLVED_ROOT` and `<WIKI_BRANCH>` to steps 7 and 8; every stage below runs in `RESOLVED_ROOT`. Then run `.gaia/cli/gaia wiki chain begin`, which refuses `main`/`master`, so a run whose isolation did not take stops before any stage edits. If `chain begin` exits non-zero, stop the run: run no stage, make no commit, and surface its error output to the user.
 
 2. **Sync.** Run the "Sync" section below. Capture the final summary. Sync's edits, including the advanced `wiki/.state.json`, stay uncommitted for step 6.
 

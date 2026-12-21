@@ -149,14 +149,14 @@ What the step guarantees, and what it does not:
 
 ## Step 7e: Regenerate package settings
 
-**Runs after Step 7d and before Step 8**, so the root `.claude/settings.json` the walk just merged is the input and an interrupted run stays resumable. A registered package's `<path>/.claude/settings.json` (`apps/web/.claude/settings.json` in a stock tree) is **generated** from the root settings plus the package's `settings.overlay.json`, never merged: it is not in the release manifest, so a root hook, deny rule, or permission this release changed reaches the package only through this step. A session launched inside `apps/web/` reads that file and never the root one, so skipping the step leaves a guard silently absent there.
+**Runs after Step 7d and before Step 8**, so the root `.claude/settings.json` the walk just merged is the input and an interrupted run stays resumable. A registered package's `<path>/.claude/settings.json` (`apps/web/.claude/settings.json` in a stock tree) is **generated** from the root settings plus the package's `settings.overlay.json` (a web-stack or opted-in package; any other gets a stub), never merged: it is not in the release manifest, so a root hook, deny rule, or permission this release changed reaches the package only through this step. A session launched inside `apps/web/` reads that file and never the root one, so skipping the step leaves a guard silently absent there.
 
 ```bash
 ./.gaia/cli/gaia packages sync-settings \
   && bash .gaia/scripts/check-settings-drift.sh
 ```
 
-By now the walk has replaced `.gaia/cli/gaia` and `.gaia/scripts/check-settings-drift.sh` with the release's copies, so the acting tree's commands are the right ones here (unlike the region subcommands, which resolve from `$LATEST_DIR` because the walk has not run yet at their call sites).
+By now the walk has replaced `.gaia/cli/gaia` and `.gaia/scripts/check-settings-drift.sh` with the release's copies, so the acting tree's commands are the right ones here (unlike the region subcommands, which resolve from `$LATEST_DIR` under **Command resolution** rule 1).
 
 Record the report's `settings` object:
 

@@ -1,6 +1,6 @@
 # /gaia-debt: named numbers
 
-The named-number procedures of `/gaia-debt`. `debt.md` routes here on every `numbers` result of its `## Argument parsing`, after its backlog read; every step after the pick returns to `debt.md`.
+The named-number procedures of `/gaia-debt`. `debt.md` routes here on every `numbers` result of its `## Argument parsing`, after its backlog read, except a single number with a stuck fix, which goes to `debt/resume.md`; every step after the pick returns to `debt.md`.
 
 Contents: Validate named numbers; Fix a specific issue (direct-number path); Fix a named set (two or more numbers).
 

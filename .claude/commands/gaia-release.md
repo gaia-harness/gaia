@@ -122,7 +122,7 @@ Writes `.gaia/manifest.json`, sorted alphabetically. Walks `git ls-files`, subtr
 pnpm --filter @gaia-harness/cli bundle
 ```
 
-Rebuilds both `.gaia/cli/gaia` (adopter binary) and `.gaia/cli/gaia-maintainer` (maintainer binary, excluded from the tarball). Skip only when no `.gaia/cli/src/` files changed since the last release; when in doubt, rebuild, the script is fast and idempotent. The release tarball ships the committed `gaia` binary as-is, so a stale bundle ships a stale CLI.
+Rebuilds both `.gaia/cli/gaia` (adopter binary) and `.gaia/cli/gaia-maintainer` (maintainer binary, excluded from the tarball). Skip only when no `.gaia/cli/src/` files changed since the last release; when in doubt, rebuild, the script is fast and idempotent. The release tarball ships the committed `gaia` binary as-is, and the release workflow refuses to publish when it is stale, so a stale bundle fails the release.
 
 ### 7. Commit on the release branch
 
@@ -225,7 +225,7 @@ Commit on a branch, open + merge a PR, then tag. The PR-merge and main-push guar
 >
 > 1. **Names the sibling by its literal absolute path on every git command**, the path the discovery step printed (e.g. `git -C /abs/path/to/create-gaia commit …`), never `$CG`, `$WEB` or `$DOCS`. An unexpanded variable resolves nowhere and is read as this checkout.
 > 2. **Holds no other git command**: none with a variable path, and none on this repository (a bare `git …`, or `git rev-parse --show-toplevel`). Either one turns the whole call home.
-> 3. **Gives each git command one `-C`.** Several literal-path git commands may chain in one call; a second `-C` on one command is read as ambiguous and refused.
+> 3. **Gives each git command one `-C`.** Several literal-path git commands may chain in one call; a second `-C` on one command is read as ambiguous, which turns the whole call home, and the command is then judged against the branch of its last `-C` checkout.
 >
 > A Bash call that neither commits nor pushes (add, fetch, checkout, pull, tag) may keep the variable and combine freely. A `git -C "$CG" checkout -b …` is allowed on its own; chained with a `git -C "$CG" commit` in one call, the commit is refused.
 

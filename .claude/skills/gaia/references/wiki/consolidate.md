@@ -172,7 +172,7 @@ Process findings in this order: **supersession → reversed → near-collision �
 
 ### Keep both
 
-Append the comparison page's slug to the canonical page's `consolidation_ack` frontmatter array. Create the field if absent. No other changes. `Keep both` is the only answer that suppresses a finding on later runs.
+Append the comparison page's slug to the canonical page's `consolidation_ack` frontmatter array. Create the field if absent. No other changes. `Keep both`, and `Confirm relevant` on a subject-orphan, are the answers that suppress a finding on later runs.
 
 ### Skip
 
@@ -207,5 +207,5 @@ If any HIGH-severity supersession or reversed-decision was applied, prefix the s
 - **Boundary with lint.** Lint finds and fixes broken things (dead repo paths, orphan pages, missing frontmatter, empty sections, broken wikilinks (#17)). Consolidate finds redundant things (two pages with competing claims). `/gaia-wiki` runs lint after consolidate, so lint's checks see the pages consolidate moved, renamed, or archived, and check #17 catches any link the apply actions above leave dangling.
 - **`wiki/_archived/`** is excluded from the index and from future consolidation candidacy. Pages there remain readable but are out of the live spec.
 - **Idempotence.** Re-running consolidate on the same wiki state surfaces the same findings, minus those acknowledged via `consolidation_ack`. Apply actions are not idempotent (they mutate); the apply guard is "did the user already say apply", implicit in "the older page is no longer in its original domain," which the page index would reflect on the next run.
-- **Runs every time.** Consolidate runs on every `/gaia-wiki` run whose sync completes normally. A `Skip`ped finding resurfaces on the next `/gaia-wiki` run, and `Keep both` is the only permanent dismissal.
+- **Runs every time.** Consolidate runs on every `/gaia-wiki` run whose sync completes normally. A `Skip`ped finding resurfaces on the next `/gaia-wiki` run, while `Keep both`, and `Confirm relevant` on a subject-orphan, dismiss a finding for good.
 - **Shared state file.** Do not delete `wiki/.state.json`: sync and consolidate both write it, and the statusline and lint read it.

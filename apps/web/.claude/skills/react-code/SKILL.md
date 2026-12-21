@@ -103,7 +103,7 @@ For render-or-nothing, a boolean-guarded `&&` is the idiom; it replaces the old 
 | `useOptimistic`                        | fetcher-based optimism (`useOptimisticThemeMode` in `use-theme.ts`)                           |
 | `use(promise)` for route data          | the route's data-loading variant (`## Data Loading`); `use(promise)` only for non-route promises inside `<Suspense>` |
 
-Metadata is the mirror case: render `<title>`/`<meta>` as JSX (React 19 hoisting), not a React Router route `meta`/`links` export. Keep it that way; adding a route `meta` export to a page that already renders `<title>` in JSX produces duplicate tags.
+Metadata is the mirror case: render `<title>`/`<meta>` as JSX (React 19 hoisting), not a React Router route `meta`/`links` export. Keep it that way: the document renders no React Router `<Meta />`, so a route `meta` export emits no tags.
 
 When you do reach for React Router's API, read it from the version-matched docs shipped at `apps/web/node_modules/react-router/docs`, not the web.
 
@@ -177,7 +177,7 @@ Thin shell only:
 - Zod schemas for the action
 - One-line default export: `const MyRoute = () => <MyPage />;`
 
-**No UI code, hooks, state, or sub-components in route files.**
+**No UI code, hooks, state, or sub-components in route files**, except a route that reads `useLoaderData` to render its own `<title>`/`<meta>`, as the index route does.
 
 ### Page components (`app/pages/`)
 

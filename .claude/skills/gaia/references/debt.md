@@ -165,7 +165,7 @@ gh label list --json name --jq '.[].name' 2>/dev/null | grep -qx 'in-progress' \
   || gh label create 'in-progress' 2>/dev/null || true
 ```
 
-The fallback create covers every case the sync leaves the label uncreated: a CLI predating the `labels` command, a token without label-write scope, and a resolved audience or feature set that does not reach the entry. A label that already exists is not an error. The registry is what makes the label gaia-owned, not a name prefix, so this **registry reconcile** never deletes a label a human created by hand: `labels sync` deletes only a deprecated entry under `--prune-deprecated` or one the registry blocks. That is a different operation from the **stale-claim reconcile** at `## Reconcile stale claims`, which does strip; no promise made about either one carries to the other.
+The fallback create covers a sync that leaves the label uncreated because of a CLI predating the `labels` command or a resolved audience or feature set that does not reach the entry; a token without label-write scope fails both. A label that already exists is not an error. The registry is what makes the label gaia-owned, not a name prefix, so this **registry reconcile** never deletes a label a human created by hand: `labels sync` deletes only a deprecated entry under `--prune-deprecated` or one the registry blocks. That is a different operation from the **stale-claim reconcile** at `## Reconcile stale claims`, which does strip; no promise made about either one carries to the other.
 
 Then, for a single issue or **every member of a confirmed batch**:
 

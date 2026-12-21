@@ -93,7 +93,7 @@ Reuse an existing string (check `app/languages/en/common.ts` first) through a na
 ### Where shared labels belong
 
 - **Enum display labels** → `common` namespace, snake_case keys matching DB values (enables ``t(`key.${dbValue}`, {ns: 'common'})``)
-- **Generic UI actions** (Save, Cancel, Edit, etc.) → already in `common`
+- **Generic UI actions** (Save, Cancel, Edit, etc.) → `common` namespace
 - **Page-specific content** → page's namespace
 
 ## Plurals

@@ -84,7 +84,7 @@ Use this to re-apply an existing report after fixing drift, or to retry without 
 
 ### Isolate before Stage 2
 
-Stage 2 writes the report's in-repo edits, so a Stage 2 spawned on a report holding at least one action isolates first, so those edits land on this run's own branch and never on whatever branch the checkout holds. A 0-action Stage 2 writes no in-repo file and does not isolate.
+Stage 2 writes the report's in-repo edits, so a Stage 2 spawned on a report holding at least one action isolates first, so those edits land on this run's own branch and never on whatever branch the main checkout holds. A 0-action Stage 2 writes no in-repo file and does not isolate.
 
 Mint the name and carry it as a literal, `<CLEANSE_BRANCH>`, into every later call:
 

@@ -6,7 +6,7 @@ Contents: File set; Run the candidates; Shard and dispatch (judge brief); Except
 
 ## File set
 
-`.gaia/scripts/cleanse/cross-file-candidates.mjs` decides which instruction files are compared, how each splits into blocks, and which shared literals pair two blocks; its header comment is the authority for all three. A model never reads the whole set: the script clusters blocks from different files that share enough distinctive literals, and a judge reads only each cluster's member excerpts.
+`.gaia/scripts/cleanse/cross-file-candidates.mjs` decides which instruction files are compared and how many shared literals pair two blocks, and `.gaia/scripts/cleanse/cross-file-blocks.mjs` how each file splits into blocks and what counts as a literal; each one's header comment is the authority for its part. A model never reads the whole set: the script clusters blocks from different files that share enough distinctive literals, and a judge reads only each cluster's member excerpts.
 
 ## Run the candidates
 

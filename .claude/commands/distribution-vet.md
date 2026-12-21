@@ -64,7 +64,7 @@ The categories are **exclusion** categories, so a match is a withhold and a ship
 
 **A path in that third arm is recorded as a withhold**, and surfaced in 3b. It is never shipped on a silent default. The asymmetry is the whole reason:
 
-- A wrong **ship** is corrected by an upstream deletion, and the Update Workflow's deletion table prompts the adopter rather than auto-deleting. One prompt on every adopter's next update, forever after it is noticed.
+- A wrong **ship** is corrected by an upstream deletion, and the Update Workflow backs up and deletes the file where the adopter never edited it and asks the adopter where they did. One more change on every adopter's next update, forever after it is noticed.
 - A wrong **withhold** costs nothing. Ship it next release; it lands as an ordinary addition.
 
 **Supply the classification, never the answer.** The withhold default settles the classification only: a file whose question goes unanswered stays unanswered, and Step 4 cannot proceed for it. Every file gets a citation and a reason from this command; every answer comes from the maintainer, so state no answer the maintainer has not given.
@@ -136,7 +136,7 @@ Once every path in `missing` has an answer, hand the whole set to the CLI in a s
 
 `--ship <path>` repeats for each shipped answer. `--withhold <path>` opens a record that must be immediately closed by exactly one `--category <N>` and exactly one `--reason <text>` before the next `--withhold` or the end of the command. In the bookkeeping-only branch of Step 2, once the maintainer agreed to regenerate, call the same command with no `--ship` / `--withhold` flags at all.
 
-A re-audit of the ledger can reverse an earlier ship: a file that already ships, and that the maintainer answered "Keep internal" for, is withdrawn with `--withdraw <path> --category <N> --reason "<one-line reason>"`, closed the same way as a `--withhold`. `--withdraw` accepts only a path the committed manifest lists, and `--withhold` still accepts only a path in `missing`, so neither can stand in for the other. The CLI writes a withdrawal into `.gaia/release-exclude` exactly as it writes a withhold, and every adopter who has the file gets a deletion prompt on their next `/update-gaia`. A "Keep internal" with no fitting category is not withdrawn; it stays shipped and becomes its own issue to extend the categories.
+A re-audit of the ledger can reverse an earlier ship: a file that already ships, and that the maintainer answered "Keep internal" for, is withdrawn with `--withdraw <path> --category <N> --reason "<one-line reason>"`, closed the same way as a `--withhold`. `--withdraw` accepts only a path the committed manifest lists, and `--withhold` still accepts only a path in `missing`, so neither can stand in for the other. The CLI writes a withdrawal into `.gaia/release-exclude` exactly as it writes a withhold, and on their next `/update-gaia` every adopter who has the file has it backed up and deleted, or is asked first when they edited it. A "Keep internal" with no fitting category is not withdrawn; it stays shipped and becomes its own issue to extend the categories.
 
 The CLI snapshots the unanswered set once, validates the whole answer set against that snapshot, and only then writes: it appends the withheld entries to `.gaia/release-exclude` itself and regenerates the manifest. If it exits non-zero, surface its stderr verbatim and stop, do not retry with a different flag shape, and do not work around it by any other means.
 

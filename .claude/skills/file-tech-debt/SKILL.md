@@ -69,7 +69,7 @@ The script's header owns the matching rules: path plus line with `class=` ignore
 
 ## 3. Idempotency: skip if a match exists
 
-If step 2 found a matching open issue, or a declined-closed one, stop, do not file. The finding already has a disposition; re-filing would create a duplicate. For an open match, the caller records the matched issue's number and its existing inner key (both returned by step 2) in its own bookkeeping, not a freshly-built key that may carry a different `class=`. For a declined-closed match, the caller adds no bookkeeping entry, exactly as an unmatched-skip is today.
+If step 2 found a matching open issue, or a declined-closed one, stop, do not file. The finding already has a disposition; re-filing would create a duplicate. For an open match, the caller records the matched issue's number and its existing inner key (both returned by step 2) in its own bookkeeping, not a freshly-built key that may carry a different `class=`. The filing script returns a declined-closed match as outcome `matched` with its number, as it does an open match, so its caller records it the same way.
 
 ## 4. Otherwise, file the issue
 
@@ -77,7 +77,7 @@ If no match exists (the script performs this step; the commands below are its re
 
 1. Create the labels idempotently first (step 6), a pre-existing label is not an error.
 2. Build the full issue body (step 5) in a gitignored body-file, not inline. Give the file a per-run-unique name under `.gaia/local/audit/` (for example `.gaia/local/audit/issue-body-<something-unique>.md`). The name must be unique because the create-and-cleanup sub-step below deletes it: two runs sharing one fixed name (CI plus a local run, the same pair sub-step 3 below guards against) would race, and one run's cleanup would delete the other's in-flight body out from under it.
-3. Re-run the step 2 script call immediately before creating, with the same exit mapping (a match or an exit of 2 or 3 means do not create). This shrinks the race window where a concurrent run (CI plus a local run, for instance) files the same finding twice, and a reclassification that lands between your first check and now still resolves to the already-open issue. Prefer a search-or-update path over a blind create when your environment supports it.
+3. The step 2 script call runs once, a few calls before creating, with the same exit mapping (a match or an exit of 2 or 3 means do not create). It is not re-run, so a concurrent run (CI plus a local run, for instance) that files the same finding in between can still file it twice. Prefer a search-or-update path over a blind create when your environment supports it.
 4. **Check the metadata before creating, and do not create on a finding.** Pass the exact label set the create call is about to carry, comma-separated, together with the body file built in sub-step 2:
 
    ```bash

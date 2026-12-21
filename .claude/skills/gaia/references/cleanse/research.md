@@ -117,7 +117,7 @@ For each over-budget file, propose one of: inline facts → wiki, consolidate du
 
 ## Step 4, Report
 
-Write `$PROJECT_ROOT/.gaia/local/cleanse/KNOWLEDGE-{YYYY-MM-DD-HHMM}.md`. Create `$PROJECT_ROOT/.gaia/local/cleanse/` if missing. Also snapshot `git status --short` into the report's frontmatter so Stage 2 can detect drift.
+Write `$PROJECT_ROOT/.gaia/local/cleanse/KNOWLEDGE-{YYYY-MM-DD-HHMM}.md`. Create `$PROJECT_ROOT/.gaia/local/cleanse/` if missing. Also snapshot `git status --short` into the report's frontmatter.
 
 Take the timestamp from the shell: `date '+%Y-%m-%d-%H%M'` for the `{YYYY-MM-DD-HHMM}` filename, `date '+%Y-%m-%d %H:%M'` for the `generated:` field.
 

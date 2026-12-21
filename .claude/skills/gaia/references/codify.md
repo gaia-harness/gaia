@@ -80,7 +80,7 @@ Name every reported path to the human in this run's output, with its reason; nev
 }
 ```
 
-- `audited_pr_count`: the window's audited-PR denominator, the count decline and snapshot records bind as `--audited-pr-count`.
+- `audited_pr_count`: the window's audited-PR denominator, the count a decline record binds as `--audited-pr-count`.
 - `tally_schema_version`: the tally's counting-semantics version; a mismatch against the review snapshot is the `schema_change` trigger.
 - `class_inventory`: every non-fallback class counted at least once in the window that no promoted rule covers and no decline suppresses, below-threshold included.
 - `team_declined`: classes at or above the recurrence threshold that a decline suppresses (a committed decline file, or the clone's legacy ledger). Same entry shape as `candidates`. They are never candidates and never count toward `candidate_count`, `class_inventory` or `triggers`.
@@ -195,7 +195,7 @@ Under **Change some**, the human may also pick team-declined rows. A picked row'
 
 ## Per-form action handling
 
-**Isolate before the first working-tree write**, once per run: before the first approve handler that writes a file (new prose rule, edit existing prose rule, enforcement edit), the first decline file, or the unclassified suppression file, so every change lands on this run's own branch and never on whatever branch the checkout holds. A decline file and the suppression file are working-tree writes, so a run that declines or records the suppression isolates exactly as an approval run does. Mint the name and carry it as a literal, `<CODIFY_BRANCH>`, into every later call, since shell variables do not persist between calls:
+**Isolate before the first working-tree write**, once per run: before the first approve handler that writes a file (new prose rule, edit existing prose rule, enforcement edit), the first decline file, or the unclassified suppression file, so every change lands on this run's own branch, or on the linked worktree's branch when the session already runs inside one, and never on whatever branch the main checkout holds. A decline file and the suppression file are working-tree writes, so a run that declines or records the suppression isolates exactly as an approval run does. Mint the name and carry it as a literal, `<CODIFY_BRANCH>`, into every later call, since shell variables do not persist between calls:
 
 ```bash
 bash .gaia/scripts/branch-name-lib.sh name codify
@@ -354,7 +354,7 @@ Runs once, after `## Record the review (end of run)`. It exists so an engineer w
 
 **Precondition.** While applying the dispositions, track whether the run (a) approved a candidate through a handler that writes to the working tree: **new prose rule**, **edit existing prose rule**, or **enforcement edit**, (b) recorded any decline, or (c) recorded the unclassified suppression. The scaffold-only handlers (deterministic-check sketch, skill scaffold) write no file and never count, and a defer produces no change. If none of (a) to (c) happened, there is nothing to publish: say so briefly and stop. (Run ends here; see `## Cost record (run end)`.)
 
-Publish runs from `RESOLVED_ROOT`, on `<CODIFY_BRANCH>` (`## Per-form action handling`, or the unclassified section, isolated it), whichever branch the main checkout holds.
+Publish runs from `RESOLVED_ROOT`, on the branch the isolation left it on (`## Per-form action handling`, or the unclassified section, isolated it): `<CODIFY_BRANCH>`, or the linked worktree's own branch when the session was already inside one, whichever branch the main checkout holds.
 
 **Confirm there are real changes.** Before committing, verify the working tree actually carries the edits:
 
@@ -437,4 +437,4 @@ Apply the shared record recipe in `.claude/skills/gaia/references/cost-record.md
 
 - Never `git add`, `git commit`, or `git push` while dispositions are collected and applied. The single end-of-run publish step (`## Publish the run's changes (end of run)`) is the only writer to git, and it merges only on the human's answer to its merge prompt, never automatically.
 - This loop keys only on `finding_class` recurrence from the PR window.
-- The `unclassified` signal is never a draftable candidate and is never auto-drafted: it carries no approve/decline/defer/redirect action and authors no artifact. It carries a suppression instead, on the terms `## Unclassified recurrence signal (seed-a-class-or-investigate)` states, including its lapse once its file is older than the tally window. Seeding provably cannot shrink the cluster it answers. The review snapshot spares the developer the nudge on the same trigger terms as every other candidate; the suppression removes the unclassified section from a review until the signal rises materially, so a review that has already seen it is not asked to re-litigate an unchanged cluster.
+- The `unclassified` signal is never a draftable candidate and is never auto-drafted: it carries no approve/decline/defer/redirect action and authors no artifact. It carries a suppression instead, on the terms `## Unclassified recurrence signal (seed-a-class-or-investigate)` states, including its lapse once its file is older than the tally window. The review snapshot spares the developer the nudge on the same trigger terms as every other candidate; the suppression removes the unclassified section from a review until the signal rises materially, so a review that has already seen it is not asked to re-litigate an unchanged cluster.

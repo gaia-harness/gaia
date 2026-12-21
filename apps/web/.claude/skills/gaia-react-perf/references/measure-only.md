@@ -118,10 +118,11 @@ The `ReducedSummary` has these fields (read these, cite them by name):
 
 **Under the React Compiler.** With the compiler on, compiled components count
 as memoized: the capture treats a component carrying a compiler memo cache as
-memo (`isMemo: true`). A `memoDefeated` record on a compiled component therefore
-means its inputs arrive unstable from code the compiler does not compile (an
-escape-case boundary such as a third-party component or a `"use no memo"` file),
-not that a manual memo is missing. Compiler gains are read by comparing
+memo (`isMemo: true`). A `memoDefeated` record on a compiled component means
+every input that changed is a new object or function reference, not that a
+manual memo is missing. It can come from code the compiler does not compile (an
+escape-case boundary such as a third-party component or a `"use no memo"` file)
+or from a real change to the component's own state or context. Compiler gains are read by comparing
 update-phase render counts (`renderCount`, `totals.updates`) between captures
 taken with the shared compiler switch off and on.
 
