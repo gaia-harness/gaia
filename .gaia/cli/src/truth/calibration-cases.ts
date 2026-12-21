@@ -338,6 +338,7 @@ export const prepareCase = (
       mode: 'calibration',
       seed: CALIBRATION_SEED,
       settlingUsd: capUsd,
+      startedAt: effects.now().toISOString(),
     });
   }
 
