@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# The reader of the autonomy switch, <main>/.gaia/local/protected/autonomy.json.
-# Every unattended behaviour sources this library; the gate, sweep and
-# session-start hooks also read the file, to exit early. Only a human writes it, from their own terminal; block-audit-loop-write.sh
+# The one reader of the autonomy switch, <main>/.gaia/local/protected/autonomy.json.
+# Every unattended behaviour sources this library; nothing else parses the
+# file. Only a human writes it, from their own terminal; block-audit-loop-write.sh
 # denies Claude's writes to the protected folder. The file's fields and the
 # writer command: wiki/concepts/Autonomy Switch.md.
 #
