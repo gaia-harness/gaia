@@ -292,6 +292,16 @@ describe('classify-determinism', () => {
       },
       {
         classification: 'emergent',
+        file: 'apps/web/app/utils/go-home.ts',
+        name: 'classifies a hook exported only by export default EMERGENT',
+        reasons: [/useNavigate/],
+        source:
+          "import {useNavigate} from 'react-router';\n" +
+          'const useGoHome = () => {\n  const navigate = useNavigate();\n  return navigate;\n};\n' +
+          'export default useGoHome;\n',
+      },
+      {
+        classification: 'emergent',
         file: 'apps/web/app/hooks/useSize.ts',
         name: 'classifies a hook calling a DOM-layout API EMERGENT',
         source:

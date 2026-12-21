@@ -253,6 +253,8 @@ const exportsHook = () => {
           if (isUseName(el.name.text)) found = true;
         }
       }
+    } else if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)) {
+      if (isUseName(node.expression.text)) found = true;
     }
 
     if (!found) ts.forEachChild(node, visit);
