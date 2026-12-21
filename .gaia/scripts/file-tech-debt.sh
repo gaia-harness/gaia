@@ -784,10 +784,30 @@ cmd_file() {
     repo_is_private "$repo" || finish_diverted "$security_trigger"
   fi
 
-  local wanted_label
+  local wanted_label uncreated_labels="" wanted_labels
+  wanted_labels="$(printf '%s' "$labels_csv" | tr ',' '\n')"
   while IFS= read -r wanted_label; do
-    printf '%s\n' "$present_labels" | grep -qx -e "$wanted_label" || gh label create "$wanted_label" --repo "$repo" >/dev/null 2>&1 || true
-  done <<<"$(printf '%s' "$labels_csv" | tr ',' '\n')"
+    printf '%s\n' "$present_labels" | grep -qx -e "$wanted_label" \
+      || gh label create "$wanted_label" --repo "$repo" >/dev/null 2>&1 \
+      || uncreated_labels="$uncreated_labels$wanted_label"$'\n'
+  done <<<"$wanted_labels"
+
+  # `gh issue create` rejects a label the repository lacks, which would lose the
+  # finding. A create also fails when a concurrent run made the label first, so
+  # read the labels again before dropping any.
+  if [ -n "$uncreated_labels" ]; then
+    run_gh label list --repo "$repo" --limit 200 --json name --jq '.[].name'
+    [ "$gh_status" -ne 0 ] || present_labels="$gh_output"
+    label_arguments=()
+    while IFS= read -r wanted_label; do
+      if printf '%s' "$uncreated_labels" | grep -qx -e "$wanted_label" \
+        && ! printf '%s\n' "$present_labels" | grep -qx -e "$wanted_label"; then
+        printf 'label %s could not be created; filing without it\n' "$wanted_label" >&2
+      else
+        label_arguments+=(--label "$wanted_label")
+      fi
+    done <<<"$wanted_labels"
+  fi
 
   local created_url
   if ! created_url="$(gh issue create --repo "$repo" --title "$title" ${label_arguments[@]+"${label_arguments[@]}"} --body-file "$body_file" 2>"$work_directory/create-error")"; then

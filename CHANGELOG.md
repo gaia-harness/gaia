@@ -141,6 +141,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **A label that cannot be created no longer loses a tech-debt finding:** when a token cannot create a missing label, the filing now files the issue without it and says which label it left off, instead of failing (#4367).
+- **Skill and command instructions match the code:** statements in skills, commands and their references that the code no longer made true are corrected, and unclear wording is rewritten.
 - **The audit checks a judge's repair direction before a fixer follows it:** a direction that breaks a requirement now parks the run with that reason before a fix is paid for. So does a Critical or Major whose direction needs an edit the fixer may not make, which you can accept; a Minor's, one only past the fix's scope budget, or, in an unattended run, a Critical's barred only by a protected path still goes to the fixer. A finding the run records instead of fixing is not checked (#4302, #4321, #4324).
 - **`/gaia-residue` no longer reports nothing open after an interrupted sweep:** it starts the list over when open entries remain behind its saved position (#4315).
 - **`/gaia-residue` can show the code for an entry whose commit git cannot read:** such an entry always came back as unresolvable, with no line of code to judge it by (#4347).

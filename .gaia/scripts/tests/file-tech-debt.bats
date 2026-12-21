@@ -102,6 +102,12 @@ case "$args" in
     ;;
   "issue create"*)
     [ -f "$stub/create-fail" ] && exit 1
+    # With label-create-fail set, reject a label the repository does not have.
+    if [ -f "$stub/label-create-fail" ]; then
+      while IFS= read -r label; do
+        [ -z "$label" ] || grep -qx -F "$label" "$stub/labels" || exit 1
+      done <<<"$(printf '%s\n' "$@" | sed -n '/^--label$/{n;p;}')"
+    fi
     body_file="$(printf '%s\n' "$@" | sed -n '/^--body-file$/{n;p;}')"
     count=0
     [ -f "$stub/open.json" ] && count="$(jq 'length' "$stub/open.json")"
@@ -131,7 +137,14 @@ case "$args" in
       jq -c --argjson number "$number" '.[] | select(.number == $number) | {body}' "$stub/created.json" 2>/dev/null
     fi
     ;;
+  "label create"*)
+    [ -f "$stub/label-create-fail" ] || exit 0
+    # A concurrent run made the label first: the create fails, the label exists.
+    [ -f "$stub/label-create-raced" ] && printf '%s\n' "$3" >>"$stub/labels"
+    exit 1
+    ;;
   "label list"*)
+    [ -f "$stub/label-reread-fail" ] && [ "$(grep -c '^label list' "$stub/log")" -gt 1 ] && exit 1
     cat "$stub/labels" 2>/dev/null || printf 'tech-debt\nseverity:major\nseverity:minor\nseverity:critical\naudience:adopter\n'
     ;;
   *) ;;
@@ -784,6 +797,45 @@ assert_class_diverts() {
   [ "$status" -eq 0 ]
   [ "$output" = "filed 101" ]
   grep -q -e '--label difficulty:hard' "$STUB/log"
+}
+
+# default_labels: the repository's labels, which lack difficulty:easy.
+default_labels() {
+  printf 'tech-debt\nseverity:major\naudience:adopter\n' >"$STUB/labels"
+}
+
+@test "a label that cannot be created is left off and the finding still files" {
+  make_finding '.grade = "easy"'
+  default_labels
+  : >"$STUB/label-create-fail"
+  run_file_split
+  [ "$status" -eq 0 ]
+  [ "$output" = "filed 101" ]
+  [[ "$stderr" == *"difficulty:easy"* ]] || return 1
+  grep -q -e '^issue create .*--label tech-debt --label severity:major --label audience:adopter' "$STUB/log"
+  ! grep -q -e '^issue create .*difficulty:easy' "$STUB/log" || return 1
+}
+
+@test "a label a concurrent run created first is still applied" {
+  make_finding '.grade = "easy"'
+  default_labels
+  : >"$STUB/label-create-fail"
+  : >"$STUB/label-create-raced"
+  run_file
+  [ "$status" -eq 0 ]
+  [ "$output" = "filed 101" ]
+  grep -q -e '^issue create .*--label difficulty:easy' "$STUB/log"
+}
+
+@test "an uncreatable label is left off when the second label read fails" {
+  make_finding '.grade = "easy"'
+  default_labels
+  : >"$STUB/label-create-fail"
+  : >"$STUB/label-reread-fail"
+  run_file_split
+  [ "$status" -eq 0 ]
+  [ "$output" = "filed 101" ]
+  ! grep -q -e '^issue create .*difficulty:easy' "$STUB/log" || return 1
 }
 
 # --- severity:investigate ------------------------------------------------------
