@@ -34,10 +34,10 @@ cp .gaia/cli/gaia-maintainer "${work_directory}/gaia-maintainer-committed"
 pnpm -C .gaia/cli bundle
 
 if ! cmp -s "${work_directory}/gaia-committed" .gaia/cli/gaia; then
-  echo "::error::.gaia/cli/gaia is stale: rebuilding from src (pnpm -C .gaia/cli bundle) produces a different binary. Run the bundle and commit the result." >&2
+  echo "::error::.gaia/cli/gaia is stale against src. Run pnpm -C .gaia/cli bundle and commit the result." >&2
   exit 1
 fi
 if ! cmp -s "${work_directory}/gaia-maintainer-committed" .gaia/cli/gaia-maintainer; then
-  echo "::error::.gaia/cli/gaia-maintainer is stale: rebuilding from src (pnpm -C .gaia/cli bundle) produces a different binary. Run the bundle and commit the result." >&2
+  echo "::error::.gaia/cli/gaia-maintainer is stale against src. Run pnpm -C .gaia/cli bundle and commit the result." >&2
   exit 1
 fi

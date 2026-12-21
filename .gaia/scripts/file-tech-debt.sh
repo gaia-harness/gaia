@@ -152,7 +152,7 @@ die_input() {
   exit 3
 }
 
-command -v jq >/dev/null 2>&1 || die_input "jq is not installed; refusing to continue (never a silent pass)"
+command -v jq >/dev/null 2>&1 || die_input "jq is not installed; refusing to continue"
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || die_input "cannot resolve the script directory"
 # shellcheck source=/dev/null
