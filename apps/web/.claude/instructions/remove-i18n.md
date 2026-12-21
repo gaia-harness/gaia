@@ -1,6 +1,6 @@
 ---
 name: remove-i18n
-description: Deterministic runbook that strips the entire i18next stack from a GAIA-derived project, packages, source wiring, audit checks, hooks, manifest entries, and wiki pages.
+description: Deterministic runbook that strips the entire i18next stack from a GAIA-derived project, packages, source wiring, tooling config, skill and rule text, manifest entries, and wiki pages.
 ---
 
 # Remove i18n
@@ -338,7 +338,7 @@ The spec the property gated is deleted in Section C.
 
 ### D5. Tooling config that still names the i18n stack
 
-Each file below still references a package Section E removes or a path Section C deletes. Leaving any of them breaks Storybook, the Vitest storybook projects, or `pnpm knip`.
+Each file below still references a package Section E removes or a path Section C deletes.
 
 `apps/web/.storybook/main.ts`: remove the addon from `addons`:
 
