@@ -28936,7 +28936,11 @@ var rejudgementSchema = external_exports.object({
 });
 var FIX_ACTIONS = ["correct", "delete", "point", "trim"];
 var confirmationSchema = rejudgementSchema.extend({
-  action: external_exports.literal(FIX_ACTIONS).nullish(),
+  /** Empty on a row that carries no fix; the gate asks for one where a fix is due. */
+  action: external_exports.union([
+    external_exports.literal(FIX_ACTIONS).nullish(),
+    external_exports.literal("").transform(() => void 0)
+  ]),
   action_reason: external_exports.string().nullish(),
   /** The names a deleted or cut comment defines, and where else the file uses them. */
   names_checked: external_exports.string().nullish(),
