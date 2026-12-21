@@ -13,8 +13,8 @@
 # LC_ALL=C, so a byte is a character on every awk). Never `cd`. Reads no
 # environment variable to decide anything.
 #
-# This header owns the lists below. Wiki pages and the reviewer definition point
-# here and never copy them.
+# This header owns the lists below. Point a wiki page or a reviewer definition
+# here; never copy them.
 #
 # Path classes (quick_path_class; path shape only). `apps/web/` below stands for
 # the path of whichever web-stack member owns the path, read from the package
@@ -104,11 +104,11 @@
 #   quick-unclassified  a changed line matching no allowed shape
 # quick-signals:end
 #
-# Allowed line shapes (everything else is a deep signal): a blank line; a line
+# Allowed line shapes include: a blank line; a line
 # wholly inside static JSX text (never the children of script, style,
 # noscript, iframe, object or template, which the browser reads as code or
-# markup); an intrinsic tag line whose only change is a
-# swap among div, span and p and a className token change; a className static
+# markup); an intrinsic tag line changing only its static text, its tag
+# among div, span and p, or its className tokens; a className static
 # token change on an intrinsic element, on the className attribute line of an
 # existing capitalized element whose element line is unchanged, or inside a
 # string-literal argument of an existing cn() call whose arguments are all
@@ -143,7 +143,7 @@
 # strings, comments, template literals, regex literals, brackets and JSX
 # nesting, and when that tracking goes inconsistent anywhere in an image it
 # gives up on the whole image (every changed line in it is deep). A JSX `<`
-# is recognized only after an operator, an opening bracket or `return`, so a
+# is recognized from what surrounds it, not from a parse, so a
 # generic arrow function written `<T,>(` reads as JSX and fails the image
 # closed. A div wrapper added around text is a tag addition (deep), not a swap.
 # A className added or removed whole on a capitalized element can replace a

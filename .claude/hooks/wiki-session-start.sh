@@ -8,8 +8,8 @@
 # Then prints the kept-worktree reminder (.gaia/scripts/kept-worktrees.sh):
 # each orphaned worktree (merged, no live Claude session in it) with its
 # removal commands, at every start until the tree is removed. The session's
-# own tree is passed so it is never listed to itself. Nothing when none is
-# orphaned. Local reads only: no fetch.
+# own tree is passed so it is never listed to itself. When none is
+# orphaned it prints at most a count of held trees. Local reads only: no fetch.
 #
 # Fail-open: no ERR trap and no `set -e`, so a library that fails to parse
 # costs the main-root lookup, never the print.

@@ -19,7 +19,7 @@ export type StrayMarker = {line: number; path: string; text: string};
 export type ValueSet = {
   language: SetLanguage;
   line: number; // 1-based: the line holding the declaration's name, or the arm's pattern
-  markers: readonly MarkerComment[]; // zero, one or more; markers.ts judges conflicts and form
+  markers: readonly MarkerComment[]; // zero, one or more; verify-markers.ts judges conflicts, markers.ts form
   name: null | string; // the bound identifier; null for a case arm and an unbound set
   origin: SetOrigin;
   path: string; // repo-relative, forward slashes

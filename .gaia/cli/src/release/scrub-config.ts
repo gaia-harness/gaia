@@ -26,8 +26,8 @@ const leakCheckBaseShape = {
 //     alternation can blanket because some workflows ship and some do not.
 //   - `excluded-titles`: the release-excluded wiki page-title set, matched as
 //     bare Title-Case prose (the leak the checks above each miss).
-//   - `excluded-refs`: excluded paths, slash commands, agent names, and code
-//     file names referenced anywhere in the shipped tree (`excluded-refs.ts`).
+//   - `excluded-refs`: excluded paths, slash commands and agent names, plus code
+//     file names in Markdown only (`excluded-refs.ts`).
 //
 // Every member of the check union parses strictly, so an unknown key is rejected
 // rather than silently stripped. This matters most for `title-opt-out` and
@@ -110,8 +110,6 @@ const JsonStripArrayElementSchema = z.object({
   type: z.literal('json-strip-array-element'),
 });
 
-// Strict like the leak checks: a misspelled key here would otherwise be
-// stripped and the transform would run against a default it never had.
 const PnpmMemberStripSchema = z.strictObject({
   lockfile: z.string().min(1),
   member: z.string().min(1),

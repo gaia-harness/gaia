@@ -51,8 +51,9 @@
 # checkout and its linked worktrees share one reading folder and one marker
 # folder.
 #
-# Fail open: every path exits 0, writes nothing to stderr, and any read or parse
-# failure emits nothing and records no marker.
+# Fail open: every path exits 0 and writes nothing to stderr. An own reading that
+# cannot be read or parsed emits nothing and records no marker; a marker that
+# cannot be read or parsed counts as empty, and a profile as the standard set.
 
 set -uo pipefail
 trap 'exit 0' ERR

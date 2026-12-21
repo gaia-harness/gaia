@@ -8,7 +8,8 @@
  *
  * v1 keys coverage on that marker alone: a class with a marker present is
  * already enforced, so the tally drops it. Reading rule bodies is cheap and the
- * marker is a single line, so this scans every `*.md` under the rules dir.
+ * marker is a single line, so this scans every `*.md` directly in the rules
+ * dir. It does not read subfolders.
  */
 import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';

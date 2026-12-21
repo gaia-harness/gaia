@@ -57,8 +57,8 @@ hop_moves_head() {
   local target="$1" operand="" operand_count=0 argument skip_next=0 head_reference operand_reference
   # The two subcommands spell their branch-creating flags differently, and the
   # difference is why they are read apart rather than together: `-c`/`-C` create
-  # a branch for `switch` and mean something else entirely for `checkout`, where
-  # `-C` is commit's reuse-message option. Past this point the operand analysis
+  # a branch for `switch`, while `checkout` has neither option and spells its own
+  # `-b`/`-B`. Past this point the operand analysis
   # is shared, so a switch naming the branch HEAD already holds reaches the same
   # no-op carve-out a checkout naming it does.
   case "$git_subcommand" in

@@ -133,9 +133,9 @@ export const runLint = (
 };
 
 /**
- * A story file is judged by its own suite status in the Storybook Vitest
- * report, never by assertion counts: a file that failed to import has no
- * assertions at all, so every remaining assertion can pass around it.
+ * A story file is judged by its own assertions in the Storybook Vitest
+ * report, and one with none counts as not loaded: a file that failed to import
+ * has no assertions at all, so every remaining assertion can pass around it.
  */
 export const judgeStoryFile = (
   repoRelativePath: string,

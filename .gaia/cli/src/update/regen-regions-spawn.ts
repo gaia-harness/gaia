@@ -129,8 +129,7 @@ export const spawnFailureCause = (code: unknown): KilledCause => {
  * Runaway guards on the regeneration program, not a performance budget.
  * Without them the spawn inherits Node's 1 MiB output buffer and no time
  * limit, so a program that merely talks a lot is killed mid-run, and one
- * that hangs hangs the whole update. The one shipped regeneration command is
- * nearly silent and fast; these bounds exist for adopter-authored ones.
+ * that hangs hangs the whole update.
  */
 const SPAWN_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 const SPAWN_TIMEOUT_MS = 5 * 60 * 1000;

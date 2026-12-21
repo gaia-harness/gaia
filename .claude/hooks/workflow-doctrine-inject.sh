@@ -30,15 +30,15 @@
 # nothing. The backstop fires on every such call, outside the doctrine dedupe,
 # and a default-branch session in the main checkout still receives it; it rides
 # ahead of the key line and doctrine in the one JSON value. The payload budget
-# in workflow-doctrine-sources.bats covers the key line and doctrine only; the
+# in workflow-doctrine-inject.bats covers the key line and doctrine only; the
 # backstop sits on top of it, bounded by the path and branch lengths.
 #
 # Cost order, because it runs after every `git *` and `gh pr checkout *`
 # Bash call: CI and jq gates, one payload parse, the arming check before any git process, then one git call. Branch,
 # worktree kind, and origin/HEAD are read from the git directory's files after
 # that call, falling back to git where the layout is not the plain files
-# format. The marker's main root, the doctrine, and the libraries are only
-# touched on paths that inject or that must clear a marker. The inject path
+# format. The marker's main root and the doctrine are read only once those
+# reads call for an injection or a marker must be cleared. The inject path
 # spends no second jq: the output is encoded in bash when the text is plain
 # printable ASCII, and only other text goes through jq.
 #

@@ -1,7 +1,7 @@
 /**
  * The path-safe spelling this CLI builds its git *listing* commands from.
  *
- * Not every path it reads out of git comes through here: the
+ * Not every path it reads out of git comes through here: some of the
  * `status --porcelain` readers behind `porcelainZPaths` build their own argv,
  * and are safe without this because `-z` alone suffices for `status`, which
  * that docblock states as their half of the contract. So this is the one

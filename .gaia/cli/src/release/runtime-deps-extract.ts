@@ -20,9 +20,8 @@ const PATH_BODY_CHAR = /[\w./-]/;
  * looks incomplete, so a whole path abutting one of these with no separator
  * (prose ending in a question mark, an unescaped regex end-anchor) reduces to
  * its directory too. That direction loses a leak rather than inventing one,
- * which is why the set stays this narrow; no occurrence of the shape exists in
- * the shipped corpus. Narrowing it further means demanding the fragment's last
- * segment carry no recognized file extension.
+ * which is why the set stays this narrow. Narrowing it further means demanding
+ * the fragment's last segment carry no recognized file extension.
  */
 const PATH_TRUNCATING_METACHAR = /[$*?[{]/;
 

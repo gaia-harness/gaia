@@ -7,8 +7,8 @@ import {ADOPTER_OWNED_SENTINELS as RUNTIME_CREATED_SENTINELS} from '../wiki/dead
 import {ADOPTER_OWNED_SENTINELS as GIT_TRACKED_SENTINELS} from './manifest.js';
 
 /**
- * Sentinels that ship in the tarball but are intentionally absent from
- * `.gaia/manifest.json` because adopters take ownership at first install.
+ * Sentinels that are valid paths on an adopter's machine but intentionally
+ * absent from `.gaia/manifest.json` because adopters own them.
  *
  * The git-tracked subset is the single canonical set exported by
  * `manifest.ts` (`classifyPath` maps those to `null`); the runtime-created

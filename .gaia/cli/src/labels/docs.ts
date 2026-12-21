@@ -66,9 +66,7 @@ export const GENERATED_END_MARKER = '<!-- gaia:labels:generated-end -->';
  * which a literal would satisfy too.
  *
  * The span emits the marker block on a runtime registry condition, not a
- * compile-time one, so esbuild has nothing to tree-shake here: the
- * interpolation stays as the backstop even though only the maintainer binary
- * imports this module.
+ * compile-time one, so esbuild has nothing to tree-shake here.
  */
 const maintainerMarker = (edge: 'end' | 'start'): string =>
   `<!-- gaia:maintainer-only:${edge} -->`;

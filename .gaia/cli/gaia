@@ -49166,7 +49166,7 @@ var HELP_TEXT11 = `Usage: gaia init finalize
   file so init cannot be run a second time, then delete
   .gaia/init-state.json once every earlier step is recorded complete.
   While a step is still incomplete the state file stays, so
-  \`gaia init resume\` can finish the run.
+  \`gaia init resume\` can skip the steps already done.
 
   Exit codes:
     0  success (no stdout)

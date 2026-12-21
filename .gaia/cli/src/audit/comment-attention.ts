@@ -214,8 +214,7 @@ export const descriptionFindings = (
 /**
  * The section listing `descriptionFindings`. No fix stage edits the
  * description and the merge leaves them in no code, so the residuals list
- * skips them, but a person still has to read them before the description becomes
- * the squash message.
+ * skips them, but a person still has to read them before merging.
  */
 export const descriptionSection = (
   summary: AuditSummary,

@@ -3,7 +3,8 @@
  * [--specialist | --loop] [--progress] [--keep-temp]`: the pre-merge audit as one command, the
  * default audit unless `--specialist`, or the full review-and-fix loop with `--loop`; `--progress` prints each stage to
  * stderr; `--keep-temp` keeps the run's temp root. Once a flow runs, the last stdout line is
- * `audit <verdict> head <sha>`; after a default audit the line before it is
+ * `audit <verdict> head <sha>`; after a default audit that read the
+ * specialist-audit signal, the line before it is
  * `specialist audit offered: <reasons>` or `specialist audit not offered`.
  *
  * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage or a refused preflight, 1

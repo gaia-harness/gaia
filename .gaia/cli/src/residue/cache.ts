@@ -7,7 +7,9 @@
  * Both files are machine-local derived state under the gitignored
  * `.gaia/local/cache/` tree and degrade to empty on any read failure
  * (missing, unparseable, wrong shape): a cold cache reproduces the same
- * candidate list, more slowly, so neither is ever required for correctness.
+ * candidate list, more slowly. `residue-record` also reads the attribution
+ * cache, and stores an empty class and cited line when it holds no entry for
+ * the pull request.
  * A merged pull request's body stays editable after the gate ran, and editing
  * it is the natural repair for a key the tally reports in `malformed[]`. That
  * edit changes no SHA, so the head SHA cannot detect it: the attribution cache

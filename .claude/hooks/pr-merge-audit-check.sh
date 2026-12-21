@@ -20,10 +20,10 @@
 # (pr-merge-audit-check-unattended.sh).
 #
 #   1. Fork refusal. A cross-repository pull request is denied outright, before
-#      anything the acting tree carries is read or run: once a fork head is
-#      checked out, that tree is the fork's. When gh cannot say whether the
-#      pull request is a fork, the gate denies as well
-#      (.claude/hooks/lib/cross-repo-refusal.sh).
+#      the checks below: once a fork head is checked out, the acting tree is the
+#      fork's. This hook and the libraries it loads have already run by then.
+#      When gh cannot say whether the pull request is a fork, the gate denies as
+#      well (.claude/hooks/lib/cross-repo-refusal.sh).
 #
 #   2. Out-of-scope bypass: the label resolver
 #      (.gaia/scripts/resolve-audit-members.sh) gives the diff no label, and

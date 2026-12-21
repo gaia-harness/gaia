@@ -6,7 +6,7 @@ The severity tiers and the holistic finding classes a review finding is written 
 
 The three tiers mean:
 
-- **Critical:** wrong, or will produce broken work; must be fixed before the gate.
+- **Critical:** wrong, or will produce broken work; must be fixed before the gate, unless a person accepts it as by design.
 - **Major:** a significant gap or defect; fix, or a human decides (acknowledge).
 - **Minor:** real but small; never ignorable.
 

@@ -9,10 +9,10 @@ import path from 'node:path';
 import {execGaiaGit} from './git-env.js';
 
 /**
- * `realpathSync`-canonicalized equality, used only to compare candidates
- * during validation, never to decide what `resolveMainWorktreeRoot`
- * returns. Two spellings of the same directory (a symlinked temp dir, a
- * relative vs. absolute path) must not read as a validation failure.
+ * `realpathSync`-canonicalized equality, never used to decide what path
+ * `resolveMainWorktreeRoot` returns. Two spellings of the same directory (a
+ * symlinked temp dir, a relative vs. absolute path) must not read as
+ * different directories.
  */
 /** True when both paths resolve to the same real path; false when either cannot be resolved. */
 export const sameRealPath = (a: string, b: string): boolean => {
@@ -61,8 +61,7 @@ const validateMainRootCandidate = (
   // Split on CRLF as well as LF. execGaiaGit only trims the whole string,
   // so a CR on the first line would survive into `toplevel`, make
   // sameRealPath throw, and reject a valid main root with the misleading
-  // "is not its own working-tree toplevel" error. This is the one
-  // chokepoint both resolvers route through, so it absorbs the cost.
+  // "is not its own working-tree toplevel" error.
   const [toplevel, commonDirRaw] = output.split(/\r?\n/);
 
   if (toplevel === undefined || commonDirRaw === undefined) {

@@ -1,6 +1,7 @@
 /**
- * The worthiness pass: one pass after the audit's last commit, over the tests
- * the audit's own change touched. Verdicts are recorded only. A `fix` or
+ * The worthiness pass: one pass after the final gate and before the CI wait,
+ * over the tests in scope in the test files the pull request changed. Verdicts
+ * are recorded only. A `fix` or
  * `delete` becomes a leftover for `/gaia-residue`, never an edit, and the
  * merge-time presence check stays the independent second gate.
  */

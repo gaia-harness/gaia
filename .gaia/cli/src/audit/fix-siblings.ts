@@ -29,7 +29,7 @@ export const changedByBranch = (
       `${context.base}...${context.preAuditHead}`,
     ])
   );
-  // A merge lists only what its conflict resolution changed.
+  // A merge lists only the files that differ from all of its parents.
   const authored = git(
     context,
     ...gitZArgs('log', [

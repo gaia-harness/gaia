@@ -15,7 +15,7 @@
 # subshell, `env` or `VAR=` prefix, `$( )`, backticks, `bash -c`, `xargs`) is
 # a shape this walk does not model, so it is home. A heredoc body's lines reach
 # here as commands and are classified like any other: a body line reading as a
-# foreign `gh -R` counts as foreign, one naming git or gh any other way
+# command on another repository counts as foreign, any other naming git or gh
 # enforces, and one starting `cd` moves nothing, because the heredoc left the
 # walk opaque.
 _gaia_repo_scope_segment() {

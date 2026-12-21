@@ -35,15 +35,15 @@
 # after an env-var prefix), a real `git commit` / `git push` INVOCATION.
 # Command TEXT that merely contains the words (a grep pattern, an echo string,
 # a path, an argument to another program such as `grep -n -e git commit file`)
-# is not an invocation and never fires.
+# is not an invocation and does not fire, unless a separator or newline inside
+# the text puts `git` in command position (next paragraph).
 #
-# Two shapes of text are an exception, because the walk splits on separators
-# without modelling quoting. Text whose own segment begins with a `cd` this
-# guard cannot read, carrying a `git commit` or `git push` word after it; and
-# text whose own segment begins with the `git` word itself carrying a `-C`
-# this guard cannot read. Either reads as an invocation, and the ambiguity arm
-# makes it deny from any checkout. The branch-dir block below records what that
-# costs and what to do about it.
+# Text where a separator or newline puts `git` in command position is an
+# exception: the walk splits on separators without modelling quoting, so it reads
+# as an invocation. When a `cd` ahead of it, or its own `-C`, names a directory
+# this guard cannot read, the ambiguity arm also tests the main checkout's
+# branch, so it can be denied from a feature branch too. The branch-dir block
+# below records what that costs and what to do about it.
 #
 # Policy: wiki/concepts/Git Workflow.md; the hop guard enforces the main-checkout
 # precondition in wiki/concepts/PR Merge Workflow.md.
@@ -135,7 +135,8 @@ set +e
 [ -n "$_hook_root" ] && [ -f "$_repo_scope_library" ] && . "$_repo_scope_library" 2>/dev/null
 set -e
 #
-# A verdict for the commit and push rules only, never for the hop guard below.
+# This verdict stands down every rule below except the command-config rule and
+# the hop guard.
 # The helper answers "same repository", and every linked worktree of THIS
 # repository is the same repository. The hop guard asks a narrower question,
 # whether the target is the main checkout itself, so it makes its own test.
@@ -168,11 +169,11 @@ if command -v gaia_resolve_main_root >/dev/null 2>&1; then
 fi
 [ -n "$main_root" ] || main_root="$PWD"
 
-# Setup standdown: while /setup-gaia provisions a greenfield repo it lands
-# GAIA's own known-safe CI-install commit directly on main (main is not yet a
-# collaboration surface and the commit has nothing to audit), and /gaia-init
+# Setup standdown: on a new repo or an existing one, /setup-gaia lands
+# its own configuration commits (.gaia/project.json, the CODEOWNERS owner)
+# directly on main, with no code in them to audit, and /gaia-init
 # lands its init output the same way before any remote exists. Each creates
-# this machine-local sentinel around that single commit (and push) and
+# this machine-local sentinel around each such commit (and its push, if any) and
 # removes it right after, suspending the PR-only policy only for that window.
 # The sentinel lives in .gaia/local/ (gitignored), so it never rides along in a
 # teammate's clone: a fresh checkout always has this hook fully enforcing. The

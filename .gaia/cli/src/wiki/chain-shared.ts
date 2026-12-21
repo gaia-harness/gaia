@@ -13,10 +13,9 @@ import {
 import type {PassthroughFailureOptions} from './util/land.js';
 
 // The full shape `.gaia/scripts/branch-name-lib.sh name wiki` mints (UTC date
-// and minute, the timestamp every GAIA maintenance branch carries). `finish`
-// and `commit` match this, not the bare prefix, so a hand-named `wiki/<slug>`
-// branch stays in place; the groups carry the branch's timestamp into the
-// commit subject and PR title.
+// and minute). `finish` and `commit` match this, not the bare prefix, so a
+// hand-named `wiki/<slug>` branch stays in place; the groups carry the
+// branch's timestamp into the commit subject and PR title.
 const WIKI_CHAIN_BRANCH_PATTERN = /^wiki\/(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})$/u;
 
 export type Timestamp = {date: string; hours: string; minutes: string};

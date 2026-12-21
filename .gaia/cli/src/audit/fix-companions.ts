@@ -14,8 +14,8 @@ import {git, isRecord, showAt} from './step-helpers.js';
 const CHANGELOG = 'CHANGELOG.md';
 
 /**
- * The release manifest lists every shipped path, so it names each of them
- * without calling any: only the companion rule or a finding opens it.
+ * The release manifest lists shipped paths, so it names many files without
+ * calling any: only the companion rule or a finding opens it.
  */
 export const MANIFEST = '.gaia/manifest.json';
 

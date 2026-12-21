@@ -512,7 +512,6 @@ main() {
   fi
 
   # 2. Catastrophic targets.
-  #    Match an rm token followed (after flags) by one of: /, ~, ~/, \$HOME, ., *, .git, node_modules
   #    We scan every whitespace-separated token after `rm`.
   # Extract the rm-segments: each runs from an `rm` to the next `;`/`&&`/`||`/`|`
   # or end-of-line. EVERY segment is inspected, not just the first: a chained
@@ -548,7 +547,7 @@ main() {
   # never a hand-maintained copy of the set the registry now owns.
   # Both loads are bracketed in `set +e` because the errexit above sits in a
   # FUNCTION, not a subshell, so an abort here is the hook's exit -- and exit 2 is
-  # the deny code, refusing every Bash tool call rather than the rm footguns alone.
+  # the deny code, refusing every flagged rm, the allowed targets included.
   # The `|| true` arms do not cover it: on stock bash 3.2 an unparseable lib
   # abandons the shell before the arm on that line runs. The command -v gate below
   # is what degrades, exactly as it already did for an absent lib.
@@ -726,7 +725,7 @@ main() {
       # first slash.
       first_segment=${token%%/*}
       if [[ "$first_segment" == .* && "$first_segment" == *[*?\[]* ]]; then
-        deny "BLOCKED: ${rm_label} of a dotfile glob ('$token') is forbidden, it removes .git and .claude."
+        deny "BLOCKED: ${rm_label} of a dotfile glob ('$token') is forbidden. A dotfile glob in the first path segment can match .git and .claude, and this check does not tell a narrow glob from a broad one."
       fi
 
       # `{.,}*` expands to `.* *`, the dotfile glob and the unscoped glob at once,
@@ -736,7 +735,7 @@ main() {
       # `dist/{a,b}` allowed, and anchoring on the first segment keeps the brace
       # group that reaches the cwd distinct from one nested under a named dir.
       if [[ "$first_segment" == *'{'*','*'}'* && "$token" == *'*'* ]]; then
-        deny "BLOCKED: ${rm_label} of an unscoped brace glob ('$token') is forbidden, it removes .git and .claude."
+        deny "BLOCKED: ${rm_label} of an unscoped brace glob ('$token') is forbidden. A brace group in the first path segment can expand to match .git and .claude, and this check does not read what the group holds."
       fi
 
       # Traversal escapes resolve somewhere the spelling does not name, so they can

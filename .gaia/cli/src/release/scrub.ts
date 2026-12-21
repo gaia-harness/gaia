@@ -13,7 +13,7 @@
  *     using dot-notation paths (e.g. "scripts.test:forensics"). Dots are
  *     path separators; key names must not contain literal dots.
  *
- *   - json-strip-array-element: remove a single array element by predicate
+ *   - json-strip-array-element: remove array elements by predicate
  *     from a structured JSON file (e.g. a maintainer-only hook registration
  *     inside `.claude/settings.json`), the shape json-strip cannot express.
  *

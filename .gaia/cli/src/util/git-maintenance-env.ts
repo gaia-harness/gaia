@@ -69,8 +69,8 @@
  * environment already supplied is dropped for this run. The case that would
  * bite is a containerized runner exporting `safe.directory` this way: every git
  * command in the suite would then fail on ownership. Nothing in this repository
- * or its CI sets `GIT_CONFIG_*`, and the failure would be loud rather than a
- * silent behaviour change.
+ * or its CI sets `GIT_CONFIG_*` around this vitest run, and the failure would be
+ * loud rather than a silent behaviour change.
  *
  * Appending at the ambient count is the alternative and it does work. It does
  * not compound across the suite, because vitest evaluates a setup file once per

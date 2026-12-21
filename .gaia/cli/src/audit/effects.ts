@@ -1,10 +1,10 @@
 /**
- * The audit driver's one seam to the outside world: processes, files, the
- * clock, timers and signals. Every audit module that touches the outside
- * world takes an `Effects`, so vitest drives each branch with a fake. The
- * shipped bundle builds only `realEffects`, and nothing in it reads an
- * environment variable that swaps a model call, the gate or GitHub for a
- * stub: a seam a session could set would let it forge a clean record.
+ * The audit driver's seam to the outside world: processes, files, the clock,
+ * timers and signals. A module that reaches it through an `Effects` can be
+ * driven by vitest with a fake; a few direct filesystem and output calls
+ * bypass it. The shipped bundle builds only `realEffects`, and nothing in it
+ * reads an environment variable that swaps a model call, the gate or GitHub
+ * for a stub: a seam a session could set would let it forge a clean record.
  */
 import {spawn} from 'node:child_process';
 import {
@@ -129,8 +129,8 @@ const spawnDetachedReal = (spec: DetachedSpec): DetachedChild => {
 };
 
 const killGroupReal = (pid: number, signal: GroupSignal): void => {
-  // A pid that never spawned is -1; a negative pid of it would signal every
-  // process this user may signal.
+  // A child that never spawned has pid -1, which negates to process 1 rather
+  // than a group; pid 1 negates to -1, every process this user may signal.
   if (pid <= 1) return;
 
   try {

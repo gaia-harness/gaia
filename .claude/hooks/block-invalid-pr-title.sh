@@ -90,7 +90,7 @@ fi
 commitlint_binary="$repository_root/node_modules/.bin/commitlint"
 [ -x "$commitlint_binary" ] || exit 0
 
-# The scanner lives in repo-scope.sh, which verb-arming.sh loads lazily; load
+# The scanner comes with repo-scope.sh, which verb-arming.sh loads lazily; load
 # it here in case the arming decision never needed it.
 if ! type gaia_scan_first_command >/dev/null 2>&1; then
   # shellcheck source=/dev/null

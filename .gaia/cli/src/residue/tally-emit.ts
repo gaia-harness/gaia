@@ -47,7 +47,7 @@ export const printEmit = (emit: TallyEmit): void => {
 
 // The shared shape of the two `gh_ok: false` arms: a failed window read (no
 // corpus at all) and a failed issue read (attribution succeeded, but nothing
-// can be safely suppressed). Callers vary only `total_keyed_count`.
+// can be safely suppressed).
 export const buildFailureEmit = (params: {
   cap: number;
   countOnly: boolean;

@@ -1,7 +1,7 @@
 /**
- * The audit's one PR comment, rendered from what the run recorded. Nothing in
+ * The audit's summary comment, rendered from what the run recorded. Nothing in
  * it gates; the local record holds the verdict. Diverted security findings
- * appear only as a count.
+ * appear without their details.
  */
 import path from 'node:path';
 import type {RowLinks} from '../residue/left-row.js';
@@ -189,8 +189,7 @@ const lineBlock = (line: string | undefined): string[] =>
  * built from counts, what a person must read, the residuals list, `steps`
  * (what a person can do about an unattended park whose park comment was
  * withheld), then the cost line and the hidden findings span. How the audit
- * ran stays in its folder and record. A clean run lists no finding that was
- * fixed or closed as not a defect.
+ * ran stays in its folder and record.
  */
 export const renderComment = (
   summary: AuditSummary,

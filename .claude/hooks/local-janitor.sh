@@ -12,7 +12,7 @@
 # so a session left on the landing branch is reconciled from the first
 # session started after checking out base):
 #   a. an existence gate. Steps (b) and (c) run only when a local wiki
-#      landing branch of one of those three shapes is present at all; (d)
+#      landing branch of that shape is present at all; (d)
 #      also runs for an owed catch-up with none present.
 #   b. a bounded, rate-limited `git fetch --prune` of origin. Bounded by
 #      GAIA_WIKI_FETCH_TIMEOUT_SECONDS (default 5, floor 1, ceiling 30;
@@ -164,7 +164,7 @@ wiki_catchup_state_unset() {
 }
 
 # --- Half A: merged-and-gone wiki sync branches ---------------------------
-# A wiki landing branch is `wiki/<YYYY-MM-DD-HHMM>` (what the CLI cuts),
+# A wiki landing branch is `wiki/<YYYY-MM-DD-HHMM>`,
 # matched with its full timestamp, so a hand-named `wiki/<slug>` branch is
 # never a candidate.
 # Git-scoped: independent of .gaia/local, so a fresh clone carrying an

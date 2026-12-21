@@ -21,8 +21,8 @@
 # first-command scan, so a redirection ahead of the merge is not a shape
 # it has to model: any prefix at all means the first command is not the merge,
 # and it declines. `pushd`, a subshell `(cd ...`, and a `cd` to a path that does
-# not resolve are each foreign here for that one reason, and so is a `-R`
-# belonging to a later command in the same tool call.
+# not resolve are each foreign here for that one reason. A `-R` belonging to a
+# later command in the same tool call is not read, so it decides nothing.
 #
 # Comparison. gh identifies a repository as [HOST/]OWNER/REPO, so this compares
 # the WHOLE value against one `gh repo view --json nameWithOwner,url` call,

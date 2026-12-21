@@ -820,7 +820,7 @@ class_pin() {
   case "$1" in
     state) printf '%s' '<main>/.gaia/local/protected/audit-loop/ sits in the protected folder' ;;
     override) printf '%s' 'only a human edits the override' ;;
-    folder) printf '%s' 'only hooks or a human write <main>/.gaia/local/protected/' ;;
+    folder) printf '%s' 'audit driver or a human write <main>/.gaia/local/protected/' ;;
     context) printf '%s' 'the context readings (<main>/.gaia/local/cache/shared/context/)' ;;
     recorder) printf '%s' 'runs only as a hook' ;;
     reaper) printf '%s' 'the local-state reaper scripts' ;;

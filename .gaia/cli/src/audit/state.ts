@@ -40,10 +40,7 @@ type ChallengerVerdict =
   | 'requirement-conflict'
   | 'stands';
 
-/**
- * What can happen to a finding by the end of the audit, in the order the PR
- * comment tallies them.
- */
+/** What can happen to a finding by the end of the audit. */
 export const findingOutcomes = [
   'fixed',
   'refuted',

@@ -1,10 +1,10 @@
 /**
  * `gaia-maintainer release runtime-deps` handler.
  *
- * Catches the class of leak that the bundle-time scrub cannot see:
- * runtime references in shipped scripts that resolve to release-excluded
- * paths. Lexical scrubbing strips marker-delimited prose, but a hook that
- * spawns `bash .gaia/scripts/foo.sh` keeps working in the maintainer's
+ * Catches runtime references in shipped scripts to paths that do not ship,
+ * including forms the bundle-time scrub's `excluded-refs` check misses, such
+ * as a path behind a `$VAR/` prefix. Lexical scrubbing strips
+ * marker-delimited prose, but a hook that spawns `bash .gaia/scripts/foo.sh` keeps working in the maintainer's
  * tree and silently breaks on adopter clones if `.gaia/scripts/` is
  * release-excluded.
  *

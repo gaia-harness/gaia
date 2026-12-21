@@ -114,7 +114,7 @@ export const relocateCodifyState = (
 /**
  * The repository root for `cwd`, after the one-time state move. Throws only
  * when `cwd` is not inside a repository; a failed move is reported on stderr
- * and the caller reads whichever state directory exists.
+ * and the caller still reads only `.gaia/local/codify/`.
  */
 export const resolveCodifyRoot = (cwd: string): string => {
   const repoRoot = resolveRepoRoot(cwd);

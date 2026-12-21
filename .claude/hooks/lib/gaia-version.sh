@@ -6,14 +6,8 @@
 # workflow's tag-equality gate calls it as well, because "what version does this
 # file declare" has one answer regardless of what the caller compares it to.
 #
-# The literal this produces is the first field of the GAIA-Audit commit-status
-# description, and every reader compares it for
-# EQUALITY to decide whether a standing clearance still applies. Producers and
-# readers live in three trees (.github/audit, .gaia/scripts, .claude/hooks), so
-# the normalization has to be one function rather than one idiom: correct a
-# producer without correcting a reader and the two disagree forever, the audit
-# re-runs on every push, and no component reports an error because each is
-# behaving exactly as written.
+# The normalization is one function rather than one idiom: two copies that
+# drift apart give one version file two readings, and neither reports an error.
 #
 # The absent-file policy belongs to the CALLER, deliberately. The call sites
 # disagree on what a missing file means -- some treat it as empty and let a

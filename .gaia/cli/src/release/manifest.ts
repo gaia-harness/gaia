@@ -26,9 +26,8 @@ import {scanRegionDeclarations} from './region-scan.js';
 // writes a fresh CODEOWNERS for the adopter, so GAIA's must not ship.
 //
 // Canonical source of the git-tracked adopter-owned sentinels. `release
-// runtime-deps` imports this set and extends it with its own runtime-only
-// sentinels (paths created on the adopter side that are never git-tracked,
-// so they can't appear here). Keeping one shared base prevents the two
+// runtime-deps` imports this set and adds the runtime-created sentinels, which
+// `wiki/dead-paths.ts` owns. Keeping one shared base prevents the two
 // allowlists silently drifting apart.
 export const ADOPTER_OWNED_SENTINELS: ReadonlySet<string> = new Set([
   // The project finding-class vocabulary ships empty and is the adopter's to

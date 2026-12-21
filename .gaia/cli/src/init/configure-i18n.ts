@@ -5,19 +5,18 @@
  *
  *   --strip false   Keep the i18n scaffolding wired up. Drops every
  *                   locale registered in `app/languages/index.ts` that the
- *                   requested list does not name, and updates
+ *                   requested list does not name (none when no requested
+ *                   locale is registered yet), and updates
  *                   `app/i18n.ts`'s `fallbackLng` to the first locale. It
  *                   never registers a locale: the add-locale instruction's
  *                   Step 2 does that right after it creates the locale's
  *                   language tree, so the index never imports a tree that
  *                   does not exist yet.
  *
- *   --strip true    Removes everything i18n-related: deletes
- *                   `app/languages/`, `app/i18n.ts`, the locale-specific
- *                   route segments, and clears any hooks that depend on
- *                   them. NOTE: only the locale list is recorded in state;
- *                   the prose `remove-i18n.md` instruction is invoked by
- *                   the orchestrator skill when full removal is needed.
+ *   --strip true    Removes nothing itself: it records the locale list and
+ *                   the strip flag in state. The prose `remove-i18n.md`
+ *                   instruction, invoked by the orchestrator skill, does
+ *                   the removal.
  *
  * Both paths are idempotent; re-running with the same args is a no-op.
  *

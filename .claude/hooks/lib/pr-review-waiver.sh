@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # The one predicate for "this pull request needs no PR review record because it
-# is a GAIA release". Sourced by the merge hook and the GAIA-Audit status
-# poster, which both require a complete review record and both exempt a release
-# through this function, so they cannot disagree. Defines a function only.
+# is a GAIA release". Sourced by the merge hook, which asks it before it
+# requires a review record. Defines a function only.
 #
 # A release pull request bumps version strings, graduates the CHANGELOG and
 # rewrites the wiki state, over a tree main already verified; there is no code

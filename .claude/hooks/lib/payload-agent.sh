@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # the GAIA_PAYLOAD_AGENT_* globals are this library's output, read by the sourcing hook
 #
-# payload-agent.sh: the one reader of which agent made a hook call. Sourced,
+# payload-agent.sh: reads which agent made a hook call. Sourced,
 # never executed; defines one function and does no work at source time. Bash 3.2
 # compatible, bash only (no jq, no subprocess), so a hook every tool call pays can
 # afford it.

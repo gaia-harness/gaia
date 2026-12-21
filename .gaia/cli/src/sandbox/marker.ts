@@ -58,8 +58,7 @@ export const readSandboxMarker = (repoRoot: string): null | SandboxMarker => {
     !(SANDBOX_OUTCOMES as readonly string[]).includes(parsed.outcome) ||
     !(CAPABILITIES as readonly string[]).includes(parsed.capability)
   ) {
-    // Present but off-vocabulary (e.g. a hand-edited marker): fail loud,
-    // matching the enum validation the project-config reader gets from Zod.
+    // Present but off-vocabulary (e.g. a hand-edited marker): fail loud.
     throw new TypeError('sandbox.json has an unknown outcome or capability');
   }
 

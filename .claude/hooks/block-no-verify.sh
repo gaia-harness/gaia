@@ -19,10 +19,11 @@
 # a pipeline segment (start of command, after a `| & ; ( )` separator, or after
 # an env-var prefix like `GIT_AUTHOR_DATE=...`). Command TEXT that merely mentions the words
 # (a grep pattern, an echo string, a path, an argument to another program such
-# as `grep -n -e git commit file`) is not an invocation and never fires. Without
-# this anchor the matcher fired on free-floating substrings: any command whose
-# text contained `commit` plus a `-n` flag tripped, even when `git` was not the
-# program being run.
+# as `grep -n -e git commit file`) is not an invocation and does not fire, unless
+# a separator or newline inside quoted or heredoc text puts `git` in command
+# position. Without this anchor the matcher fired on free-floating substrings:
+# any command whose text contained `commit` plus a `-n` flag tripped, even when
+# `git` was not the program being run.
 #
 # No carve-out is needed for a GAIA script that passes --no-verify inside
 # itself: this guard reads only the command the agent typed, never what an
@@ -30,8 +31,8 @@
 # carve-out, there is no bug.
 #
 # Residual fail-closed edge: a bypass token written literally INSIDE a commit
-# message (e.g. `git commit -m "use --no-verify"`) still over-blocks. That is
-# the safe direction; rephrase the message. The unambiguous tokens
+# message (e.g. `git commit -m "use --no-verify now"`) can still over-block.
+# That is the safe direction; rephrase the message. The unambiguous tokens
 # (--no-verify, core.hooksPath=) also get a whole-command
 # fail-closed safety net so segment-splitting on a shell metacharacter inside a
 # message can never let a real bypass slip. Policy: wiki/decisions/Quality Gate.md

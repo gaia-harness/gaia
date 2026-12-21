@@ -68,8 +68,8 @@ case "$source" in
   startup | resume)
     if gaia_server_cleanup_needed "$state"; then
       if gaia_ports_lock "$state"; then
-        # Reclaim answers 1 for "nothing to do" as well as for a failed git
-        # listing; neither may end the hook. Its stdout names removed entries
+        # Reclaim answers 1 for a failed git listing or a failed ledger
+        # write; neither may end the hook. Its stdout names removed entries
         # that the tombstone reap below reports, so it is discarded here.
         gaia_ports_reclaim "$state" "$main_root" >/dev/null 2>&1 || true
         gaia_ports_unlock "$state"

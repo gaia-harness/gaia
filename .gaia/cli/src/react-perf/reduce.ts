@@ -34,10 +34,9 @@ import {isFrameworkComponent} from './framework-denylist.js';
 import {DEFAULT_FRAME_BUDGET_MS, parseArgs} from './reduce-args.js';
 
 const UNKNOWN_NAME = 'Unknown';
-// An alien dump (e.g. the react-scan shape) fails one issue per record, so an
-// uncapped summary balloons stderr to hundreds of KB. The first few issues
-// (the missing `meta`, the divergent record shape) already make the rejection
-// unambiguous.
+// An alien dump (e.g. the react-scan shape) fails several issues per record, so
+// an uncapped summary balloons stderr to hundreds of KB. The first few issues,
+// all from the divergent record shape, already make the rejection unambiguous.
 const MAX_ERROR_ISSUES = 6;
 
 const HELP_TEXT = `Usage: gaia react-perf reduce <raw.json> [--frame-budget-ms <n>]
