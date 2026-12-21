@@ -30,7 +30,8 @@ stays satisfied with no external check stamping.
 Incremental skipping applies to the expensive check, `Vitest and Playwright`
 (`.github/workflows/tests.yml`). The audit is not a CI job: it runs locally
 as `gaia audit run` ([[Audit Driver]]), which reviews the branch's range
-from its merge base.
+from its merge base, or on a rerun only the changes since an earlier
+reviewed head.
 
 `Run Chromatic` is not gated on the delta since its last green run (TurboSnap
 `onlyChanged` already skips unchanged snapshots). It skips its build and upload on

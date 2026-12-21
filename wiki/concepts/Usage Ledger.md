@@ -139,7 +139,7 @@ Every close row `record` writes, the recording session's and each bound session'
 
 **Recovery.** A session with no start of its own, joined or not, refuses a bare `record`. The refusal names both ways on: run the join line the continuation prompt carries, then record again, or rerun with `--start <iso>`, `<iso>` being the UTC time the run began. `--start` writes a start binding at `<iso>` and a close carrying `start_ts`, under one lock. Unless that start is an origin other sessions joined, the figure covers only the current session, and a `Note:` line under the Cost line says only this session is counted. A second call with the same `--start` reports already recorded.
 
-**Cost of asking.** `record` waits at most the flush cap plus the render cap. A cold readout on a 14.5 MB ledger takes about 3.0 s, and the ledger grows about 0.38 MB a day.
+**Cost of asking.** `record` waits at most the flush cap, the ledger lock timeout and the render cap. A cold readout on a 14.5 MB ledger takes about 3.0 s, and the ledger grows about 0.38 MB a day.
 
 `bash .gaia/scripts/usage.sh represented <ref> --workflow <w>` asks whether a run is recorded. It exits 0 when `usage.jsonl` holds a close with that ref and workflow (a `command:<workflow>` ref matches any of that workflow's run refs), 1 when it does not, and 2 on a usage error, `jq` absent, or a missing or unreadable ledger. It prints nothing, reads only close rows, and builds no keys, branch map, or memo.
 
@@ -172,10 +172,10 @@ The merge hook bounds itself. `GAIA_USAGE_MERGE_CAP_SECONDS` caps the flush and 
 
 ## Privacy
 
-No usage data leaves the machine, and pricing opens no network connection. The only network reach is the one `gh pr view` read at merge.
+No usage data leaves the machine except the build-cost block the audit writes into the pull request body ([[Audit Driver]]), and pricing opens no network connection. The only network reach is the one `gh pr view` read at merge.
 
 ## Pairs with
 
 - [[Token Cost Readout]]: the rate table, the local override, and the Cost line the readouts and `record` print.
 - [[Claude Hooks]]: `usage-capture.sh`, the merge hook, and the PR-create hook.
-- [[Local Working State]]: where the stores and the research directory sit under `.gaia/local/`.
+- [[Local Working State]]: where the stores sit under `.gaia/local/`.

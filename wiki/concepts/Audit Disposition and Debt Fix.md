@@ -10,7 +10,7 @@ tags: [concept, claude, review]
 
 A finding outside the change at hand is filed as a `tech-debt` issue rather than fixed in place, since repairing it would breach surgical changes; `/gaia-debt` fixes the filed backlog. Every filing passes through one door, `.gaia/scripts/file-tech-debt.sh`, which the `file-tech-debt` skill (`.claude/skills/file-tech-debt/SKILL.md`) tells every caller to run: `/gaia-debt`, `/gaia-residue`, the worthiness step, the PR review of a bypassed pull request, `/gaia-cleanse` and wiki lint among them. The pre-merge audit files nothing itself: `gaia audit run` records what it leaves open as leftovers for `/gaia-residue` and its diverted security findings in a local record ([[Audit Driver#The verdict]]).
 
-The system **fails open**. A definitively-absent issue backend makes filing inert. A transient backend failure never silently drops a finding and never blocks a workflow.
+The system **fails open**. A definitively-absent issue backend makes filing inert. A transient backend failure before the issue is created never silently drops a finding and never blocks a workflow; one at the create or its verify read records `failed`.
 
 ## Filing a tech-debt issue
 
@@ -76,7 +76,7 @@ A security-class finding's detail never reaches a public or internal issue or a 
 - `refused-authored`: the finding's site is code this branch wrote, so no issue is created; [[#Findings on lines the branch wrote]] disposes of it.
 - `absent`: the backend is definitively absent; nothing is filed.
 - `transient`: a transient `gh` failure; the finding is retained under the run folder's `filing-retry/` for a later retry, which dedup makes safe.
-- `failed`: a definitive filing failure on a present, writable backend; the finding has no disposition on record.
+- `failed`: the filing could not complete (a refused or unavailable check, a failed create, or a failed verify read, after which the issue may exist); the finding has no disposition on record.
 
 Only `failed` is a block, for the caller to resolve and re-run; absent, transient and diverted outcomes fail open.
 
@@ -129,7 +129,7 @@ The threat model is [[Machinery Threat Model]], which covers GAIA's machinery on
 
 **The security screen is a backstop.** The filing screen never files a security-class finding as an issue on a public or internal repo, so every machine-filed issue in a public backlog is non-security by construction. The fix-time screen exists for exactly two cases: a human-filed security-sensitive issue, and a repo that flipped private to public with security issues already in its backlog. It reads content, never the key's `class=`, because the fallback class is the expected class for most out-of-scope findings; a screen keyed on it would peel the whole backlog on a public repo and leave the skill unable to fix anything. Opening a closing PR for a security issue on a public repo completes the disclosure failure the screen exists to prevent.
 
-**Screens run before implementation, in a fixed order.** A member peeled before any commit exists has nothing to rewrite, so the peel is complete once its claim is stripped; moving a screen after the commit step would put every peel on the drop path and owe each one a commit-message rewrite. The staleness screen runs first because every later step that reads the cited code, the design pass included, would otherwise judge the wrong code.
+**Screens run before implementation, in a fixed order.** A member peeled before any commit exists has nothing to rewrite, so the peel is complete once its claim is stripped; moving a screen after the commit step would put every peel on the drop path and owe each one a commit-message rewrite. The staleness screen runs after the security screen and before every later step that reads the cited code, because those steps, the design pass included, would otherwise judge the wrong code.
 
 **The staleness screen blocks.** The failure it prevents is a fix that faithfully implements an issue describing a tree that no longer exists, and the drainer is the same agent that would read its own advisory and rationalize past it. On a mismatch the choice between correcting the issue and correcting the code belongs to the operator, so the screen never repairs the issue in place and never proceeds on a re-derived premise.
 
@@ -141,7 +141,7 @@ The threat model is [[Machinery Threat Model]], which covers GAIA's machinery on
 
 **The post-merge check is scoped to members dropped after their commits.** A member peeled before isolation or dropped at claim time never reached the PR body, so no trailer of that run can close it and there is nothing for the check to catch. Either is legitimately closable by something else while the PR is open, a released member by a peer session. For those, a closed issue is the success case, and reopening it would undo a real fix. The check exists because a wrongly-closed issue is otherwise indistinguishable from a fixed one.
 
-**The claim's close-out is a courtesy.** The closing keyword already drops the issue from the open count independent of the label, so clearing the claim on merge is not a dependency. Anything left dangling after an ungraceful session death is recovered by the next fix-start reconcile rather than a dedicated cleanup step.
+**The claim's close-out is a courtesy.** The closing keyword already drops the issue from the open count independent of the label, so clearing the claim on merge is not a dependency. A claim left dangling after an ungraceful session death is recovered by the next fix-start reconcile, once no branch or open pull request names its issue and the grace window has passed, rather than by a dedicated cleanup step.
 
 **Isolation is the shared machinery.** See [[Worktrees#Choosing isolation]]. Work already on a branch must not tangle with a second branch's work in one checkout, which is why a worktree is forced off the default branch under every policy value.
 

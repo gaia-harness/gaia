@@ -11,8 +11,8 @@ tags: [decision, shell, lint, bats, awk-lib]
 # Shell Guard Fixture Discrimination
 
 GAIA's shell guards each scan the tree for a class of shell defect, such as an
-unquoted path-listing call or an unguarded status read under errexit. Each guard reads tracked shell scripts, git hooks, workflow YAML, and
-the fenced code blocks of tracked markdown, and until now none of them read `*.bats`
+unquoted path-listing call or an unguarded status read under errexit. Each guard reads its own subset of tracked shell scripts, git hooks, workflow YAML,
+and the fenced code blocks of tracked markdown, and until now none of them read `*.bats`
 at all. The exclusion existed because a bats suite is exactly where the defect class
 gets demonstrated on purpose: a suite proves a guard's own claim by writing a
 deliberately broken fixture and asserting the guard catches it, and a scanner reading
@@ -26,7 +26,7 @@ lines. A bats test body is shell, and bats runs every test body under errexit; s
 suites also hold interior lines that are not fixture data at all but a call the test
 actually executes, including a variable-held shell body run through `bash -c`. A
 guard that skips `*.bats` wholesale misses the second job entirely, on the same
-surface it was built to police everywhere else. The guards now read `*.bats`, and a
+surface it was built to police everywhere else. The path-quoting and errexit guards now read `*.bats`, and a
 shared library carries the discrimination that makes that safe: it tells a scanned
 line apart as fixture data or executed shell, and it reads a suppression pragma that
 lets a suite keep a deliberately broken line without the guard reporting it as a
@@ -34,8 +34,8 @@ defect.
 
 None of these guards reads TypeScript. The path-listing class does reach the CLI's
 TypeScript source, but a git call there is an argv array rather than a line of
-shell, so nothing on this page applies to it. The CLI routes a git listing call
-through `gitZArgs` in `.gaia/cli/src/util/git-z.ts` instead.
+shell, so nothing on this page applies to it. The CLI's path-safe spelling for a
+git listing call is `gitZArgs` in `.gaia/cli/src/util/git-z.ts`.
 
 ## Why the suppression is bats-only
 

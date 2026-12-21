@@ -10,7 +10,7 @@ tags: [concept, worktree, claude, hooks, state]
 
 A git worktree is a second (third, fourth) working directory for one repository, each on its own branch, all sharing one `.git` underneath. Instead of stashing to switch branches, you keep several folders open and move between them. In GAIA a worktree is the default unit of work: you run several at once, as a matter of routine, and **GAIA behaves identically in every one.**
 
-"Behaves identically" is the whole claim. Creating a worktree is one command and it works immediately, with no repair step and no knowledge of where GAIA keeps its files. Nothing done in one folder can corrupt, block, silently satisfy, or be misattributed to another. Every notification, status indicator, and maintenance flow works the same inside one. The main folder holds no privileged working state, only what is genuinely global.
+"Behaves identically" is the whole claim. Creating a worktree is one command and it works immediately, with no repair step and no knowledge of where GAIA keeps its files. Nothing done in one folder can corrupt, block, silently satisfy, or be misattributed to another. Every notification, status indicator, and maintenance flow works the same inside one, except that the statusline shows its maintenance nudges only in the main checkout, which owns that queue. The main folder holds no privileged working state, only what is genuinely global.
 
 Two facts make that hard, and everything below exists to handle them: GAIA must know **which tree an action belongs to**, and it must know **where the main checkout is**, and both answers have to be the same everywhere, in every checkout shape.
 
@@ -74,7 +74,7 @@ Almost everything GAIA does needs one path: the root of the project's main worki
 GAIA maintainers: a CI check scans tracked source outside the two resolvers for the ingredients of a hand-rolled derivation (`--git-common-dir`, a worktree-suffix path trim, a first-record read of `git worktree list --porcelain`) and fails the build on a match. It runs from the release-excluded suites, so it guards maintainer changes.
 <!-- gaia:maintainer-only:end -->
 
-The naive idiom ("the main checkout is the parent of git's common directory") is wrong outside an ordinary clone. In a submodule, git's directory lives in the superproject, so the idiom hands back a path inside `.git`. In a `--separate-git-dir` checkout it does the same. Nothing errors, because the paths are guarded by silent presence checks, so the wrongness is invisible until GAIA writes a ledger or links shared state into git's own storage. The resolver answers correctly in every shape git can describe:
+The naive idiom ("the main checkout is the parent of git's common directory") is wrong outside an ordinary clone. In a submodule, git's directory lives in the superproject, so the idiom hands back a path inside `.git`. In a `--separate-git-dir` checkout it hands back the parent of wherever the git directory was placed, which is not the checkout. Nothing errors, because the paths are guarded by silent presence checks, so the wrongness is invisible until GAIA writes a ledger or links shared state into git's own storage. The resolver answers correctly in every shape git can describe:
 
 1. **Am I in a linked worktree?** Compare the absolute git directory against the absolute common directory (both physically resolved). They differ only inside a linked worktree. Correct in every shape, including submodules, unlike the `dirname(common) != toplevel` test, which reads a plain submodule checkout as a worktree.
 2. **Not in one** → the working tree that owns the target directory (correct for ordinary clone, submodule, and separate-git-dir alike).
@@ -118,7 +118,7 @@ GAIA maintainers: because the directory is gitignored and empty on a fresh CI ch
 
 ### Keys and guards
 
-One coupling follows from the single symlink and is worth an author's attention: **the write-guard does not see per-tree stale writes.** A checkout-boundary guard catches a stale pre-switch path writing one tree's state into another's only while per-tree entries are non-exempt. Once the whole directory legitimately resolves to main, the guard cannot tell a correct per-tree write from a stale one. The per-tree isolation boundary sits inside `.gaia/local`, at the tree key, where a checkout-boundary guard structurally cannot reach. Under this model **the key is the isolation.**
+One coupling follows from the single symlink and is worth an author's attention: **the write-guard checks per-tree writes by key, not by checkout.** Once the whole directory legitimately resolves to main, a checkout-boundary test cannot tell a correct per-tree write from a stale one. So inside a linked worktree the guard denies an Edit, Write, or MultiEdit to a per-tree entry whose path does not carry the acting tree's key. The per-tree isolation boundary sits inside `.gaia/local`, at the tree key. Under this model **the key is the isolation.**
 
 The checkout-root `.env` / `.env.*` secret files are symlinked into each worktree separately; they sit outside `.gaia/local` and are not part of this model, but the linking survives it.
 
@@ -213,7 +213,7 @@ Repo-root tooling is a separate hazard from anything the registry governs: a com
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: two enforcement mechanisms persist in this repo against re-creating the problem in the next cross-cutting feature.
 
-1. The derivation scan: a hand-rolled main-checkout derivation in tracked source fails the build (`check-main-root-derivation.bats`).
+1. The derivation scan: an ingredient of a hand-rolled main-checkout derivation in tracked source fails the build (`check-main-root-derivation.bats`).
 2. The concurrency meter runs in CI (`meter-gate.sh`): two trees off the same base drive audit, PR, and merge cycles concurrently, some scenarios directly and some simulated, and nothing from one leaks into the other.
 
 Both run from release-excluded suites, so they guard maintainer changes. The registry rule has no CI check; the path-mismatch hook above is its only enforcement.

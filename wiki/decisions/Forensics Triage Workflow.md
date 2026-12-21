@@ -124,7 +124,7 @@ There is no retry loop. One fix attempt per issue; failure is terminal in autono
 The auto-fix allowlist and the canonical denylist are part of the workflow's immutable contract. Both lists live in three places that must stay synchronized:
 
 1. The path policy on this page.
-2. The classifier prompt at `.github/forensics/prompt.md` (rendered into the `{{ALLOWLIST}}` and `{{DENYLIST}}` placeholders by the workflow YAML).
+2. The classifier prompt at `.github/forensics/prompt.md` (rendered into the `{{ALLOWLIST}}` and `{{DENYLIST}}` placeholders by `.github/forensics/steps/render-classifier-prompt.sh`, which holds both lists).
 3. The deterministic check at `.github/forensics/check-scope.sh`.
 
 Amending either list starts with the path policy on this page, which is the source of truth; the prompt and the check are derivations, so adding a path to either of them alone is not an authorized path.
@@ -184,7 +184,7 @@ GitHub Actions logs apply `::add-mask::` automatically: any masked value renders
 
 ### Inspect a fix attempt without merging
 
-Draft PRs the workflow opens are normal PRs in every other respect. Review the diff on GitHub first, then check out the branch (`gh pr checkout <pr-num>`) and run the [[Quality Gate]] locally: a local checkout runs the branch's hooks and statusline in your session, and reading first keeps the path policy from being the only guard on them. Branch protection blocks merge until human approval; nothing the workflow does forecloses on rejecting the fix and closing the PR.
+Draft PRs the workflow opens are normal PRs in every other respect. Review the diff on GitHub first, then check out the branch (`gh pr checkout <pr-num>`) and run the [[Quality Gate]] locally: a local checkout runs the branch's hooks and statusline in your session, and reading first keeps the path policy from being the only guard on them. The PR stays a draft until a human marks it ready, since the workflow never runs `gh pr ready` or `gh pr merge`; nothing the workflow does forecloses on rejecting the fix and closing the PR.
 
 ## See also
 

@@ -28,7 +28,7 @@ The wiki is critical infrastructure; it decays when drift between code and docum
 
 **`gaia wiki near-collisions`**: Groups pages per domain (decisions, concepts, modules, etc.) and finds near-duplicate titles using Levenshtein distance. Used by the consolidate stage of `/gaia-wiki` to surface redundancy.
 
-**`gaia wiki dead-paths`**: Lists backticked repo paths in `wiki/` body prose that don't exist on disk. Used by the lint stage of `/gaia-wiki` to catch zombie filename references after merges and renames. The scanner owns its exemptions; any absent path outside them is reported, including one absent by design, such as a gitignored machine-local file.
+**`gaia wiki dead-paths`**: Lists backticked repo paths in `wiki/` body prose that don't exist on disk. Used by the lint stage of `/gaia-wiki` to catch zombie filename references after merges and renames. The scanner checks only the prefixes its help text names and owns its exemptions; any absent path it checks outside them is reported, including one absent by design, such as a gitignored machine-local file.
 
 **`gaia wiki broken-links`**: Lists wikilinks whose target page does not exist, with file and line (`--json` for a machine-readable list). A target resolves by slug or H1 title against every page outside `wiki/_archived/`. Used by the lint stage of `/gaia-wiki` for check #17.
 
@@ -72,7 +72,7 @@ Two stages own disjoint subsets:
 - the sync stage of `/gaia-wiki` owns `last_evaluated_sha` and `last_evaluated_at`
 - the consolidate stage owns `last_consolidated_sha` and `last_consolidated_at`
 
-Each writer uses `state-bump` to preserve the other's fields. Hooks and other commands are read-only consumers.
+Each stage uses `state-bump` to preserve the other's fields. The release commit step (`.gaia/cli/src/release/commit-and-tag.ts`) also sets `last_evaluated_sha` and `last_evaluated_at` to the release commit. Hooks and other commands are read-only consumers.
 
 ## See also
 

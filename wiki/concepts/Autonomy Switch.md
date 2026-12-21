@@ -49,7 +49,7 @@ No hook, script or CLI verb writes the file, and nothing counts it down.
 
 ## How it reads
 
-`.gaia/scripts/autonomy-lib.sh` is the only reader. Every unattended behaviour sources it, and nothing else parses the file.
+`.gaia/scripts/autonomy-lib.sh` is the reader every unattended behaviour sources. The gate, sweep and session-start hooks also read the file themselves, to exit early when the switch cannot be live.
 
 - `autonomy_active [directory]` returns 0 when the switch is live for the checkout holding `directory`.
 - `autonomy_field <name> [directory]` prints one validated field of a live switch, and nothing, with status 1, when it is off.

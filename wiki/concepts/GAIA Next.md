@@ -62,4 +62,4 @@ An unattended run ([[Autonomy Switch]]) still meets prompts: the git classifier 
 claude --permission-mode auto
 ```
 
-A classifier then approves or blocks each such call instead of prompting, and deny rules and GAIA's PreToolUse hooks, the question gate among them, still apply. Auto mode goes back to prompting after 3 blocks in a row or 20 in total, which stalls the run, so a run that keeps hitting blocks needs a human. `dontAsk` never prompts but denies every call the allow list does not name, so the run fails at its first test command. `bypassPermissions` approves every call with no check beyond the deny rules and hooks.
+A classifier then approves or blocks each such call instead of prompting, and deny rules and GAIA's PreToolUse hooks, the question gate among them, still apply. Auto mode goes back to prompting after 3 blocks in a row or 20 in total, which stalls the run, so a run that keeps hitting blocks needs a human. `dontAsk` never prompts but denies every call the allow list does not name, so the run fails at its first test command. `bypassPermissions` approves every call with no check beyond the deny rules, the ask rules and hooks.

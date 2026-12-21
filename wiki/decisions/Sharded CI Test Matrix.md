@@ -37,10 +37,11 @@ Every job declares an integer-literal `timeout-minutes` cap, and every `run:` st
 
 ## Measuring this workflow
 
-Two traps make naive measurement useless:
+One trap makes naive measurement useless:
 
 - **Event mixes the baseline.** A push-to-`main` run (other than a release fast path, which runs no leg) and a dispatch run every leg whole, while a pull request usually runs a change-scoped share, so a duration is comparable only within one event and one scope. Push runs are the clean whole-matrix baseline (`gh run list --branch main --event push`); read a pull-request duration against the scope of its change.
-- **`Per-suite results:` reports exit codes, not counts.** The `0 in Ns` figure is the suite's exit status plus elapsed seconds. Assertion counts come from the TAP plan lines (`1..N`) that follow each `##[group]` header, or by counting `ok ` lines per job.
+
+Assertion counts come from the TAP plan lines (`1..N`) in each leg's log, or from counting `ok ` lines per job.
 
 A useful reconciliation is the sum of per-shard TAP plans against the pre-existing per-directory totals: a partition change that loses a file shows up as a count drop, where every check still greens.
 

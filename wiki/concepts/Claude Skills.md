@@ -72,7 +72,7 @@ Every session carries a listing of the skills and commands Claude may start on i
 - A `model:` pin follows the model table in [[Workflow Doctrine]].
 
 Vendored and installer-managed skills keep their upstream frontmatter.
-`gaia fitness check` (the `frontmatter` rules) checks the `name` and `description` limits over every skill and command the project owns.
+`gaia fitness check` (the `frontmatter` rules) checks the `description` limits over every skill and command the project owns, and the `name` limits over every skill.
 
 ## Skill references convention
 

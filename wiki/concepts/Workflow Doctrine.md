@@ -85,7 +85,7 @@ The injection hook decides from the session's own tree. Two spellings therefore 
 
 ## Initiative linking
 
-A branch's spend is tied to the initiative it serves with `bash .gaia/scripts/usage.sh link branch:<normalized> research:<date>-<topic>`, or with `issue:<n>` when an issue is the anchor. The link is made once per branch. Issue edges the branch name already derives need no link: `debt/<n>` and the `(fix|feat|chore|docs|refactor)/<n>-` forms. The key line the hook injects carries the concrete command for the current key. See [[Usage Ledger]].
+A branch's spend is tied to the initiative it serves with `bash .gaia/scripts/usage.sh link branch:<normalized> research:<date>-<topic>`, or with `issue:<n>` when an issue is the anchor. The link is made once per branch. Issue edges the branch name already derives need no link: `debt/<n>` and the `<type>/<n>-` forms, `<type>` being any type in `.gaia/conventional-commits.json`. The key line the hook injects carries the concrete command for the current key. See [[Usage Ledger]].
 
 ## Research attribution
 
@@ -109,12 +109,13 @@ A dispatched agent can return a harness-reminder echo, or nothing, instead of do
 
 On a no-op the caller re-clears the path and re-dispatches that agent exactly once, with a retry prefix that makes a Read of the concrete target its first action. What follows a **second** consecutive no-op is the terminal action, and this section owns the general rule: **inline fallback wherever the caller may legitimately do the work itself**, applying the recovered result exactly as if the agent had returned it and recording the unit as degraded rather than clean or empty. A surface states its own preamble only where it is site-specific (what to restore or snapshot before the one retry).
 
-Two surfaces depart from that ending, on purpose:
+These surfaces depart from that ending, on purpose:
 
 - The worthiness step (`.claude/skills/gaia/references/worthiness-step.md`) halts: its caller wrote the code under judgment, and an absent verdict is not a keep.
 - The audit driver's security-test writer (`gaia audit run`) has no inline fallback, because a security test is never written by the code's own author: a writer that leaves no report is recorded as a security test that could not be written, among the summary comment's tests needing attention.
+- The PR review dispatch (`.claude/skills/gaia/references/pr-review.md`) records the review not run and stops `needs-human`: a review written by the main thread would be anchored on the audit ledger.
 
-A surface named in neither place takes the inline ending.
+A surface not named here takes the inline ending.
 
 <!-- gaia:maintainer-only:start -->
 

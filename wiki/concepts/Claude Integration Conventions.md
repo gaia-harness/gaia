@@ -69,7 +69,7 @@ paths:
 ---
 ```
 
-Examples of path-scoped rules: `i18n.md` (pages + components + languages), `routes.md` (routes + pages), `state-pattern.md` (state directory). Always-load rules: `quality-gate.md`, `coding-guidelines.md`.
+Examples of path-scoped rules: `i18n.md` (pages + components + languages), `routes.md` (routes + pages), `state-pattern.md` (state directory). Examples of always-load rules: `quality-gate.md`, `coding-guidelines.md`.
 
 A new or re-scoped rule closes with `.gaia/cli/gaia fitness check --json`, which reports a `paths:` entry that does not compile and a path the rule names that does not exist.
 
@@ -103,7 +103,7 @@ When adding an external service (Supabase, Firebase, Stripe, Auth0, etc.):
 
 Multiple gates coexist via path scoping:
 
-- `.claude/rules/quality-gate.md`: shared/default gate (always loaded; not stack-neutral, since its gate's package steps check only `apps/web/`)
+- `.claude/rules/quality-gate.md`: shared/default gate (always loaded; not stack-neutral, since its gate's steps 6 to 8 check only `apps/web/`)
 - `.claude/rules/quality-gate-{stack}.md`: stack-specific gate with `paths:` frontmatter
 
 **How the two coexist.** The stack gate adds to the shared gate and replaces none of it. It loads when a `{PKG}` file is in scope and owns that package's checks; the shared gate stays loaded and keeps its own skip check, which reads file extensions rather than packages, so a commit staging TypeScript under `{PKG}` selects both and runs both. The stack gate never restates the shared steps (simplify, localization, the stop-and-report step); it points at them. A stack gate is new and adopter-owned, so `/update-gaia` never touches it, while the shared gate is `owned`: change it only by adding a stack gate.

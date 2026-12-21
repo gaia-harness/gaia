@@ -17,7 +17,7 @@ How `/update-gaia` pulls a newer GAIA release into an initialized project withou
 | --------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `.gaia/VERSION`       | Adopter's current baseline: which GAIA version `my-app/` was scaffolded from (or last `/update-gaia`d to).          |
 | `.gaia/manifest.json` | Ships with every release. Maps each file in the release to a class.                                                 |
-| `.gaia/local/cache/shared/update-gaia/` | Gitignored, shared across worktrees. Holds the verified baseline and target bundles for the 3-way comparison: per tag, the release tarball, its `.sha256`, and a `tree/` extracted again from the verified tarball on every run, plus, for the target tag, the CHANGELOG range the confirm step fetched, which the execution agent's adopter-action suggestions read because the bundle withholds `CHANGELOG.md`. The prune at the start of each confirmed update keeps both tags and removes every other cached tag dir (`update-check.json` lives one level up at `.gaia/local/cache/shared/`, outside it). |
+| `.gaia/local/cache/shared/update-gaia/` | Gitignored, shared across worktrees. Holds the verified baseline and target bundles for the 3-way comparison: per tag, the release tarball, its `.sha256`, and a `tree/` extracted again from the verified tarball on every run, plus, for the target tag, the CHANGELOG range the confirm step fetched, which the execution agent's adopter-action suggestions read because the bundle withholds `CHANGELOG.md`. The prune at the start of each confirmed update keeps both tags and each deferred baseline tag the merge still reads, and removes every other entry (`update-check.json` lives one level up at `.gaia/local/cache/shared/`, outside it). |
 | `.gaia/update-decisions.json` | Committed and adopter-owned. The decision log: one entry per path (or per path and key, for a field-aware file) recording the answer to a conflict question, including Decide later. A `deferred` entry is merged on the next update against the baseline it was deferred from, and a teammate who pulls the file sees the same decisions. An entry whose file or key is back in line with GAIA's copy is dropped. |
 | `.gaia-backup/`       | Gitignored, in the same tree. Per-timestamp backups of every file the walk overwrites. Prior runs' backups are pruned at the start of each confirmed update, except on a resumed run, whose backups are the only copy of what the interrupted merge overwrote; once an update is committed git history is the durable recovery. It never stops the worktree cleanup. A branch left by an earlier in-place run keeps its backups in the main checkout's `.gaia-backup/`, which a resumed run names and leaves in place. |
 
@@ -34,7 +34,7 @@ The manifest assigns each shipped file exactly one class. Anything **not** in th
 
 **Drift handling is identical across all three classes**: a drifted file the release also changed is three-way merged, and any part the merge cannot settle becomes a question asked during the run. The class decides two other things: which summary bucket a clean overwrite reports under (`owned` → overwritten, `shared` / `wiki-owned` → merged), and what happens when the release newly owns a path the adopter already has, where `owned` backs the file up and overwrites it while the other two fall through to the ordinary rows.
 
-Sentinel paths (always adopter-owned regardless of what GAIA ships): `CHANGELOG.md`, `.gaia/VERSION`, `.gaia/manifest.json`, `.gaia/packages.json`, `.gaia/finding-classes.json`.
+Sentinel paths (always adopter-owned regardless of what GAIA ships): `CHANGELOG.md`, `.gaia/VERSION`, `.gaia/VERSION-dev`, `.gaia/manifest.json`, `.gaia/packages.json`, `.gaia/finding-classes.json`, `.gaia/update-decisions.json`.
 
 A package's generated `<path>/.claude/settings.json` (`apps/web/.claude/settings.json`) ships in the tarball but has no manifest class: it is regenerated from the root settings and the package's `settings.overlay.json` after the merge, never three-way merged. The overlay, `apps/web/gaia.package.json`, `apps/web/package.json`, and `apps/web/CLAUDE.md` are `shared`.
 
@@ -72,7 +72,7 @@ Two teammates never update at once: an update run claims its release with a draf
 - **Own claims route, they do not duplicate.** A claim by the current GitHub user for the latest release's tag is resumed (the branch is fetched first when only origin has it). One for an older tag is reported, and the run offers to close that PR and delete its remote branch before starting fresh. A run never opens a second PR while its own claim is open.
 - **The claim follows the provisioning wait.** On a default-branch run, after Proceed and the worktree's provisioning wait, the run makes one empty claim commit, pushes it (never forced) and opens a draft PR for the update branch. The claim commit is not the update, so the adopter's commit confirm still gates the update commit.
 - **A tie-break leaves one PR.** The run re-lists after opening its PR. When a claim with a lower PR number exists, it closes only its own PR and remote branch, removes its own worktree and local branch, and stops, naming the other claim.
-- **Every gh failure fails open.** A missing or unauthenticated gh, a failed list, a refused claim commit, a rejected push or a failed create warns, skips the claim and continues the update.
+- **Claim gh failures fail open.** A missing or unauthenticated gh, a failed list, a refused claim commit, a rejected push or a failed create warns, skips the claim and continues the update. A failed fetch or close of the user's own earlier claim stops the run.
 - **Step 11 pushes into the existing PR.** The update commit goes onto the claim's branch and fills in the same draft PR rather than opening another.
 - **The statusline shows it.** A teammate's claim renders as an in-progress nudge, the user's own as a resume nudge; see [[Claude Integration]] (`### Statusline (no hook)`).
 
@@ -226,7 +226,7 @@ After a new GAIA release is announced (watch releases on `gaia-harness/gaia`). C
 
 ## See also
 
-- [[Quality Gate]]: run the gate after the `update-gaia` skill finishes and before committing.
+- [[Quality Gate]]: the gate the `update-gaia` skill runs before its review point and commit.
 - [[Migration Notes]]: the authoring guide for the notes a release ships in its bundle.
 - [[Setup Features]]: the setup feature list and decision records the drift step compares.
 - [[PR Merge Workflow]]: the cleanup an update worktree goes through.

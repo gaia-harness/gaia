@@ -26,7 +26,7 @@ Reports unused files, exports, types, and dependencies across the codebase. Devt
 
 ## Template-aware config
 
-GAIA ships as a template, so `apps/web/app/` carries components, hooks, utilities, services, and types that the template itself does not consume yet. `apps/web/knip.config.ts` lists those folders as `entry` globs, alongside the test and tooling roots, so a fresh project does not open with a wall of unused-export findings for scaffolding it has not reached. The cost is a blind spot: knip never reports an unused export from an entry file, including one your app used and then dropped. Once your app consumes a folder, remove its glob from `entry` so knip reports that folder's dead exports again. Bundled deps used via Tailwind, Storybook, MSW, or runtime resolution are listed in `ignoreDependencies`.
+GAIA ships as a template, so `apps/web/app/` carries components, hooks, utilities, services, and types that the template itself does not consume yet. `apps/web/knip.config.ts` lists those folders as `entry` globs, alongside the test and tooling roots, so a fresh project does not open with a wall of unused-export findings for scaffolding it has not reached. The cost is a blind spot: knip never reports an unused export from an entry file, including one your app used and then dropped. Once your app consumes a folder, remove its glob from `entry` so knip reports that folder's dead exports again. Deps knip cannot trace from code, the stylelint presets and the CSS-only Tailwind packages, are listed in `ignoreDependencies`.
 
 ## When to run
 

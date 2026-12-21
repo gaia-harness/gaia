@@ -54,4 +54,4 @@ Consolidate runs on every `/gaia-wiki` chain whose sync completes normally. A fi
 
 ## Pairs with
 
-- [[Wiki Sync]]: drives the commit and owns the parallel sync-state fields.
+- [[Wiki Sync]]: owns the parallel sync-state fields.

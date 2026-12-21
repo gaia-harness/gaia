@@ -25,8 +25,8 @@ single-threaded and CPU-bound. Splitting each pass's file list across a
 bounded pool of workers costs roughly the longest chunk instead of the whole
 list on one core.
 
-The gate's folded guards (`.gaia/scripts/lint-*.sh`) run one after another
-in the order the gate declares. Together they cost a few seconds more than
+The gate's folded guards run one after another in the order the gate
+declares. Together they cost a few seconds more than
 their slowest member, too little to justify a second pool with its own
 stream capture and replay.
 
@@ -48,15 +48,18 @@ never need either, since none of the files that use them ship.
 
 `mawk` measurably outperforms the platform-default `awk` on the specific
 guards that tokenize shell source, and `.gaia/scripts/awk-interp-lib.sh`
-resolves an interpreter for exactly that closure: itself and the guards that
-source it through `.gaia/scripts/guard-awk-lib.sh`. `gawk` is rejected as a
+resolves an interpreter for the guards that source it through
+`.gaia/scripts/guard-awk-lib.sh`, and for
+`.gaia/tests/installed-dependencies-mark-guard.sh`, which sources it directly.
+`gawk` is rejected as a
 candidate on the same measurement basis, not on the usual expectation about
 it: it is slower than the platform default on this workload, so it is never
 resolved automatically and is not offered as a fallback.
 
-The resolver governs that closure and nothing wider. Further command-position
-awk sites exist elsewhere in `.gaia/scripts/` and `.gaia/tests/`, in files
-that do not source `guard-awk-lib.sh`, and a meaningful share of those files
+The resolver governs the files that source it and nothing wider. Further
+command-position awk sites exist elsewhere in `.gaia/scripts/` and
+`.gaia/tests/`, in files that source neither the resolver nor
+`guard-awk-lib.sh`, and a meaningful share of those files
 ship to adopters, where a maintainer-only resolver cannot exist at all.
 Widening the resolver to reach them is a materially larger conversion than it
 currently is, and the divergence closed here was measured on the tokenizer
@@ -88,10 +91,6 @@ The runner does not reopen this: its modes are branch, round and push, and
 none of them runs bats, so the non-goal stands. Required CI runs the bats
 suites; the `whole-tree` mark syntax lives in
 `.claude/rules/bats-assertions.md`.
-
-One consequence worth carrying forward: the shard-partition suite itself
-forks under `--jobs`, so running it and a full corpus run at the same time
-contends for cores. Don't run them concurrently.
 
 ## Related
 
