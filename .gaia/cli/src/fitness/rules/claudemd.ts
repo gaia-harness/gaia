@@ -181,7 +181,7 @@ export const createClaudemdRules = (
     category: 'claudemd',
     check: budgetCheck(budgets),
     detection:
-      'The root CLAUDE.md is over its word budget, a nested CLAUDE.md is over its word budget, or a rule file is over its line budget; the numbers come from the budgets module.',
+      'The root or a nested CLAUDE.md is over its own word budget, or a rule file is over its line budget; the numbers come from the budgets module.',
     ruleId: 'claudemd.budget',
     severity: 'warning',
   },

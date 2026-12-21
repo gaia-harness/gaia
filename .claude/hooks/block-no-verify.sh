@@ -144,7 +144,7 @@ floor_message() {
   # The over-block workaround applies to commit only: push carries no -m text
   # a bypass token could be merely mentioned inside.
   if [ "$sub" = "commit" ]; then
-    message="$message If this token appears only inside your commit message text, not as a real flag, that is this hook's documented over-block: rephrase the message, the gate was not bypassed. A shell reserved word inside that quoted text ('then', 'do', 'if', an open brace) can put the words after it in command position for this check, so quoted prose describing a bypass reaches the over-block more readily than the flag alone would."
+    message="$message If this token appears only inside your commit message text, not as a real flag, that is this hook's documented over-block: rephrase the message, the gate was not bypassed. A shell reserved word inside that quoted text ('then', 'do', 'if', an open brace) makes the over-block more likely, because this check can read the words after it as a command."
   fi
   echo "$message"
 }
