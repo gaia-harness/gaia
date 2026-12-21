@@ -210,6 +210,40 @@ arm_branch_history() {
   [[ "$output" == 'PR review changed audit state: '*'audit/t1/calls/pr-review-2.out.json' ]]
 }
 
+@test "snapshot and compare run on either hash tool and exit 2 with neither" {
+  # shellcheck source=.gaia/tests/helpers/path.sh
+  . "$REPO_ROOT/.gaia/tests/helpers/path.sh"
+  local tool tools bash_path
+  local -a guard_tools=(bash cat cut dirname env find gh git grep jq mktemp paste rm sort)
+  # The host may ship only one of the two: a fake stands in for the other.
+  bash_path="$(command -v bash)"
+  for tool in sha256sum shasum; do
+    command -v "$tool" >/dev/null 2>&1 && continue
+    printf '#!%s\nprintf "%%064d  %%s\\n" 0 "${!#}"\n' "$bash_path" >"$BATS_TEST_TMPDIR/bin/$tool"
+    chmod +x "$BATS_TEST_TMPDIR/bin/$tool"
+  done
+
+  for tool in sha256sum shasum; do
+    echo "case: only $tool"
+    tools="$(path_allowlist "${guard_tools[@]}" "$tool")"
+    PATH="$tools" run take_snapshot
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(jq '[.state[] | test("^[0-9a-f]{64}$")] | length > 0 and all' "$SNAPSHOT")" = true ]
+    PATH="$tools" run compare_after
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  done
+
+  echo "case: neither"
+  tools="$(path_allowlist "${guard_tools[@]}")"
+  PATH="$tools" run compare_after
+  [ "$status" -eq 2 ] || { echo "$output"; return 1; }
+  [[ "$output" == *'no sha256sum or shasum on PATH'* ]]
+  rm "$SNAPSHOT"
+  PATH="$tools" run take_snapshot
+  [ "$status" -eq 2 ] || { echo "$output"; return 1; }
+  [ ! -e "$SNAPSHOT" ]
+}
+
 @test "snapshot passes a run-folder listing past Linux's 128 KiB per-argument cap without putting it on jq's command line" {
   # macOS has no per-argument cap, so a shim stands in for Linux's
   # MAX_ARG_STRLEN: any single argument over 128 KiB fails as exec would.
