@@ -31527,7 +31527,13 @@ var readResult = (session) => {
     revertedPaths: strings(raw.reverted_paths),
     securityBehaviors: (Array.isArray(raw.security_behaviors) ? raw.security_behaviors : []).filter(isRecord).map((entry) => ({
       behavior: stringOrEmpty(entry.behavior),
-      kind: stringOrEmpty(entry.kind)
+      kind: stringOrEmpty(entry.kind),
+      ...isRecord(entry.sibling_test) && {
+        sibling: {
+          file: stringOrEmpty(entry.sibling_test.file),
+          title: stringOrEmpty(entry.sibling_test.title)
+        }
+      }
     })).filter((entry) => entry.behavior !== "")
   };
 };
@@ -34969,6 +34975,16 @@ var runWrittenTest = async (session, test, snapshot) => {
   }
   holdOutRedTest(session, test, { preRed, snapshot });
 };
+var siblingLine = ({ context }, { kind, sibling }) => {
+  if (kind !== "forgery" || !sibling?.title) return "";
+  const file2 = spelled(context, sibling.file);
+  if (path45.isAbsolute(file2) || file2.startsWith("..") || file2.includes(".stories.")) {
+    return "";
+  }
+  const text = context.effects.readFile(path45.join(context.root, file2));
+  return text?.includes(sibling.title) ? `
+Sibling: ${file2} \u203A ${sibling.title}` : "";
+};
 var writeOne = async (session, behavior, index) => {
   const snapshot = workingTreeId(session, `writer-${index}`);
   const report2 = path45.join(session.scratch, `security-${index}.json`);
@@ -34977,7 +34993,8 @@ var writeOne = async (session, behavior, index) => {
     BEHAVIOR: behavior.behavior,
     KIND: behavior.kind,
     REPORT: report2,
-    ROOT: session.context.root
+    ROOT: session.context.root,
+    SIBLING: siblingLine(session, behavior)
   };
   const label = `Security tests ${index}`;
   const writer = {

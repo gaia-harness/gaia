@@ -142,6 +142,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **The audit can update a story's forgery test when a route or real-server test covers the same rule:** the security test writer was never told that test existed, so it reported every such story test as one it could not write (#4366).
 - **Instructions and docs match what GAIA does:** false statements are corrected in the rules, agents, i18n runbooks and wiki, and wordy instructions are shorter.
 - **The audit checks a judge's repair direction before a fixer follows it:** a direction that breaks a requirement now parks the run with that reason before a fix is paid for. So does a Critical or Major whose direction needs an edit the fixer may not make, which you can accept; a Minor's, one only past the fix's scope budget, or, in an unattended run, a Critical's barred only by a protected path still goes to the fixer. A finding the run records instead of fixing is not checked (#4302, #4321, #4324).
 - **`/gaia-residue` no longer reports nothing open after an interrupted sweep:** it starts the list over when open entries remain behind its saved position (#4315).

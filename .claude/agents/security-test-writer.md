@@ -14,7 +14,7 @@ Read `.claude/doctrine/testing.md` first, `## Guards and security rows` above al
 
 ## Input
 
-The dispatch gives you the working root, the report path (a JSON file) and one entry of the audit fixer's `security_behaviors` field: one sentence stating the rule and its security kind (access, forgery or secret). The file, title and layer are yours to choose, by `.claude/doctrine/testing.md`. A forgery test on a story is followed by a line `Sibling: <file> › <title>` (`›` is U+203A with one space each side), present only when a `route` or `real-server` forgery test of the same behavior exists.
+The dispatch gives you the working root, the report path (a JSON file) and one entry of the audit fixer's `security_behaviors` field: one sentence stating the rule and its security kind (access, forgery or secret). The file, title and layer are yours to choose, by `.claude/doctrine/testing.md`. A forgery rule is followed by a line `Sibling: <file> › <title>` (`›` is U+203A with one space each side), present only when a `route` or `real-server` forgery test of the same behavior exists.
 
 ## How you write
 

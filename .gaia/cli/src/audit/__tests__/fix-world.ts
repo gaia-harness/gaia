@@ -646,7 +646,11 @@ export const fixer =
     world: World,
     effects: FakeEffects,
     options: {
-      behaviors?: {behavior: string; kind: string}[];
+      behaviors?: {
+        behavior: string;
+        kind: string;
+        sibling_test?: {file: string; title: string};
+      }[];
       changes?: string[];
       /** The top-level `changed_paths`, when it lists less than `changes`. */
       declared?: string[];

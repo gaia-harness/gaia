@@ -77,7 +77,12 @@ export type FixSession = {
   writers: Map<string, {snapshot: string; writer: Writer}>;
 };
 
-export type SecurityBehavior = {behavior: string; kind: string};
+export type SecurityBehavior = {
+  behavior: string;
+  kind: string;
+  /** The route or real-server test the fixer says already forges the same thing. */
+  sibling?: {file: string; title: string};
+};
 
 /** The tracked files that differ from HEAD; undefined when git cannot list them. */
 export const listTrackedChanges = (
@@ -264,6 +269,12 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
       .map((entry) => ({
         behavior: stringOrEmpty(entry.behavior),
         kind: stringOrEmpty(entry.kind),
+        ...(isRecord(entry.sibling_test) && {
+          sibling: {
+            file: stringOrEmpty(entry.sibling_test.file),
+            title: stringOrEmpty(entry.sibling_test.title),
+          },
+        }),
       }))
       .filter((entry) => entry.behavior !== ''),
   };
