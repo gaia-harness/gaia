@@ -417,6 +417,38 @@ opener_pair() {
   assert_not_armed
 }
 
+# The body's owner decides whether the body is data; the matcher that can close
+# the substitution early reads every body alike. The opener after the
+# substitution sits in single quotes, so it arms only when the scan abstains.
+@test "a body that could close its substitution early makes the scan abstain, whoever reads the body" {
+  local owner opening closing body quoted_after="; echo '\$($MERGE_INVOCATION)'"
+  for owner in cat tee bash 'sort -u' ''; do
+    for opening in "echo \$(" "echo \$(echo \$("; do
+      closing=')'
+      [ "$opening" = "echo \$(" ] || closing='))'
+      # An unmatched paren, one hidden from balance by quotes, and an
+      # apostrophe the later quoted text can pair with.
+      for body in 'x )' "a '(' b )" "It's"; do
+        echo "abstains: owner=[$owner] opening=[$opening] body=[$body]"
+        arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "$opening$owner <<'EOF'$NEWLINE$body${NEWLINE}EOF$NEWLINE$closing$quoted_after"
+        assert_armed || return 1
+      done
+      # A nested substitution leaves the outer one's parens unbalanced at the
+      # body, so the scan abstains there whatever the body holds.
+      [ "$closing" = ')' ] || continue
+      # No paren, a balanced pair, and a quote nothing later closes.
+      for body in 'x' '(x)' 'a " b'; do
+        echo "scans: owner=[$owner] opening=[$opening] body=[$body]"
+        arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "$opening$owner <<'EOF'$NEWLINE$body${NEWLINE}EOF$NEWLINE$closing$quoted_after"
+        assert_not_armed || return 1
+      done
+    done
+  done
+  # Outside a substitution no paren in a body closes anything.
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "bash <<'EOF'${NEWLINE}x )${NEWLINE}EOF${NEWLINE}echo '\$($MERGE_INVOCATION)'"
+  assert_not_armed
+}
+
 @test "a hash after a subshell's closing parenthesis opens a comment the scan honours" {
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "(true)#it's${NEWLINE}x=\$(gh pr merge 1) # it's"
   assert_armed || return 1
