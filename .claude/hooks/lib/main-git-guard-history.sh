@@ -168,7 +168,10 @@ _history_symbolic_ref_writes_main() {
   local argument operand_count=0 first=""
   for argument in ${git_args[@]+"${git_args[@]}"}; do
     case "$argument" in
-      -d | --delete) _history_names_main && return 0 ;;
+      --*) _history_option_is "$argument" --delete && _history_names_main && return 0 ;;
+      # -q is the only other flag that can precede -d in a bundle: -m takes the
+      # rest of the word as its value.
+      -d* | -qd*) _history_names_main && return 0 ;;
       -*) ;;
       *)
         operand_count=$((operand_count + 1))

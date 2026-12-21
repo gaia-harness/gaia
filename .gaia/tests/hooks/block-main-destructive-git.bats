@@ -856,6 +856,45 @@ degrade_staged_library() {
   done
 }
 
+# git runs an unambiguous prefix as the full option.
+# bats test_tags=protected
+@test "a long option is read as git reads it, for each command that moves or deletes a branch" {
+  local row
+  local rows=(
+    'deny|feature|||git symbolic-ref -d refs/heads/main'
+    'deny|feature|||git symbolic-ref -d refs/heads/master'
+    'deny|feature|||git symbolic-ref -qd refs/heads/main'
+    'deny|feature|||git symbolic-ref --delete refs/heads/main'
+    'deny|feature|||git symbolic-ref --del refs/heads/main'
+    'deny|feature|||git symbolic-ref --d refs/heads/main'
+    'deny|feature|||git symbolic-ref --del refs/heads/master'
+    'allow|feature|||git symbolic-ref --del refs/remotes/origin/HEAD'
+    'allow|feature|||git symbolic-ref -d refs/remotes/origin/HEAD'
+    'allow|feature|||git symbolic-ref refs/heads/main'
+    'allow|feature|||git symbolic-ref --short refs/heads/main'
+    'allow|feature|||git symbolic-ref -mdelete refs/heads/feature refs/heads/main'
+    'deny|feature|||git switch --force-create main'
+    'deny|feature|||git switch --force-c main'
+    'deny|feature|||git switch --force- main'
+    'deny|feature|||git switch --force-create=main'
+    'deny|feature|||git switch --force --force-create main'
+    'allow|feature|||git switch -f main'
+    'allow|feature|||git switch --discard-changes main'
+    'allow|feature|||git switch --force-create feature-two main'
+    'allow|feature|||git checkout --force main'
+    'deny|feature|||git checkout --force -B main'
+    'deny|feature|||git branch --force main HEAD'
+    'deny|feature|||git branch --forc main HEAD'
+    'deny|feature|||git branch --delete main'
+    'deny|feature|||git branch --del main'
+    'allow|feature|||git branch --force feature-two main~0'
+  )
+  for row in "${rows[@]}"; do
+    echo "case: $row"
+    run_row "$row"
+  done
+}
+
 @test "history rules allow the everyday forms beside each rule" {
   local row
   local rows=(
