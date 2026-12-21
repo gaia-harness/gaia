@@ -53,7 +53,7 @@ An adopter who needs a price the distributed table lacks or gets wrong writes `.
 
 ## The shared pricing lib
 
-`.gaia/scripts/token-pricing-lib.sh` sources no other file and has no side effect at source time. `gaia_rates_load` builds the table in force (distributed plus override) and reports the override's status; the `rate_window` and `priced_row` definitions do the per-bucket arithmetic. `usage.sh`, the libraries it loads and the audit's `.gaia/cli/src/audit/price-calls.ts` call it, so the per-PR block, the initiative readouts, `record` and the audit's call costs price through identical logic.
+`.gaia/scripts/token-pricing-lib.sh` sources no other file and has no side effect at source time. `gaia_rates_load` builds the table in force (distributed plus override) and reports the override's status; the `rate_window` and `priced_row` definitions do the per-bucket arithmetic. `usage.sh`, the libraries it loads and the audit's call pricing call it, so the per-PR block, the initiative readouts, `record` and the audit's call costs price through identical logic.
 
 ## The Cost line and the cost box
 

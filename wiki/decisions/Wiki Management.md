@@ -72,7 +72,11 @@ Two stages own disjoint subsets:
 - the sync stage of `/gaia-wiki` owns `last_evaluated_sha` and `last_evaluated_at`
 - the consolidate stage owns `last_consolidated_sha` and `last_consolidated_at`
 
-Each stage uses `state-bump` to preserve the other's fields. The release commit step (`.gaia/cli/src/release/commit-and-tag.ts`) also sets `last_evaluated_sha` and `last_evaluated_at` to the release commit. Hooks and other commands are read-only consumers.
+Each stage uses `state-bump` to preserve the other's fields. Hooks and other commands are read-only consumers.
+
+<!-- gaia:maintainer-only:start -->
+The release commit step (`.gaia/cli/src/release/commit-and-tag.ts`) is the exception: it also sets `last_evaluated_sha` and `last_evaluated_at` to the release commit.
+<!-- gaia:maintainer-only:end -->
 
 ## See also
 
