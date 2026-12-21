@@ -84,5 +84,5 @@ export const writeSandboxMarker = (
 
   const contents = `${JSON.stringify(marker, null, 2)}\n`;
 
-  atomicWriteFileSync(filePath, contents, {mode: 0o644});
+  atomicWriteFileSync(filePath, contents);
 };

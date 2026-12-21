@@ -7154,17 +7154,21 @@ import path5 from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   closeSync,
+  fchmodSync,
   fsyncSync,
   openSync,
   renameSync,
+  statSync as statSync2,
   unlinkSync,
   writeFileSync
 } from "node:fs";
 var temporaryPath = (filePath) => `${filePath}.tmp.${randomBytes(8).toString("hex")}`;
 var atomicWriteFileSync = (filePath, data, options) => {
   const tmp = temporaryPath(filePath);
+  const replaced = options?.mode === void 0 ? statSync2(filePath, { throwIfNoEntry: false }) : void 0;
   const fd = openSync(tmp, "w", options?.mode ?? 420);
   try {
+    if (replaced !== void 0) fchmodSync(fd, replaced.mode % 512);
     writeFileSync(fd, data);
     fsyncSync(fd);
   } finally {
@@ -27838,7 +27842,7 @@ import {
 
 // src/util/exclusive-file-lock.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { readFileSync as readFileSync4, rmSync, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { readFileSync as readFileSync4, rmSync, statSync as statSync3, writeFileSync as writeFileSync2 } from "node:fs";
 
 // src/util/sleep-sync.ts
 var sleepSync = (milliseconds) => {
@@ -27860,7 +27864,7 @@ var take = (lockFile, token) => {
   }
 };
 var isStale = (lockFile) => {
-  const seen = statSync2(lockFile, { throwIfNoEntry: false });
+  const seen = statSync3(lockFile, { throwIfNoEntry: false });
   return seen !== void 0 && Date.now() - seen.mtimeMs >= STALE_MS;
 };
 var release = (lockFile, token) => {
@@ -43571,7 +43575,7 @@ var run4 = (argv, options = {}) => {
 
 // src/fitness/apply.ts
 import { createHash as createHash5 } from "node:crypto";
-import { lstatSync as lstatSync4, mkdirSync as mkdirSync6, readFileSync as readFileSync24, statSync as statSync9 } from "node:fs";
+import { lstatSync as lstatSync4, mkdirSync as mkdirSync6, readFileSync as readFileSync24, statSync as statSync10 } from "node:fs";
 import path95 from "node:path";
 
 // src/fitness/apply-target.ts
@@ -43656,7 +43660,7 @@ var findSymlinkProblem = (root, target) => {
 import path94 from "node:path";
 
 // src/fitness/check-applicability.ts
-import { statSync as statSync3 } from "node:fs";
+import { statSync as statSync4 } from "node:fs";
 import path82 from "node:path";
 var hasHookEntry = (parsed) => {
   if (parsed === null || typeof parsed !== "object") return false;
@@ -43672,7 +43676,7 @@ var hasHookEntry = (parsed) => {
 };
 var isDirectory2 = (target) => {
   try {
-    return statSync3(target).isDirectory();
+    return statSync4(target).isDirectory();
   } catch {
     return false;
   }
@@ -43906,7 +43910,7 @@ var applySuppressions = (findings, entries, canonical2) => {
 };
 
 // src/fitness/discover.ts
-import { readdirSync as readdirSync5, readFileSync as readFileSync18, realpathSync as realpathSync8, statSync as statSync4 } from "node:fs";
+import { readdirSync as readdirSync5, readFileSync as readFileSync18, realpathSync as realpathSync8, statSync as statSync5 } from "node:fs";
 import path84 from "node:path";
 var MAX_CLAUDE_MD_SEGMENTS = 3;
 var SETTINGS_LOCAL_PATH = ".claude/settings.local.json";
@@ -43986,7 +43990,7 @@ var isRegularFileInside = (root, realRoot, relative) => {
   const absolute = path84.join(root, relative);
   try {
     const real = realpathSync8(absolute);
-    if (!statSync4(real).isFile()) return false;
+    if (!statSync5(real).isFile()) return false;
     return isInsideRoot(realRoot, real);
   } catch {
     return false;
@@ -46180,11 +46184,11 @@ var SETTINGS_RULES = [
 ];
 
 // src/fitness/rules/wiki.ts
-import { statSync as statSync8 } from "node:fs";
+import { statSync as statSync9 } from "node:fs";
 import path92 from "node:path";
 
 // src/wiki/dead-paths.ts
-import { readFileSync as readFileSync21, statSync as statSync6 } from "node:fs";
+import { readFileSync as readFileSync21, statSync as statSync7 } from "node:fs";
 import path90 from "node:path";
 
 // src/util/packages.ts
@@ -46412,7 +46416,7 @@ var repoRegExps = (packages, key) => packages.flatMap(
 );
 
 // src/wiki/util/markdown-corpus.ts
-import { statSync as statSync5 } from "node:fs";
+import { statSync as statSync6 } from "node:fs";
 import path89 from "node:path";
 
 // src/util/tree-walk.ts
@@ -46439,7 +46443,7 @@ var isWikiScanExempt = (relativePath) => WIKI_SCAN_EXEMPT_PREFIXES.some((prefix)
 var collectWikiMarkdown = (cwd) => {
   const wikiDir = path89.join(cwd, WIKI_DIR);
   try {
-    statSync5(wikiDir);
+    statSync6(wikiDir);
   } catch {
     return [];
   }
@@ -46508,7 +46512,7 @@ var isTrackedPath = (token, prefixes) => {
 var shouldSkipFile = (relPath) => isWikiScanExempt(relPath) || relPath.startsWith(LOCAL_EXEMPT_PREFIX);
 var pathExists = (root, candidate2) => {
   try {
-    statSync6(path90.join(root, candidate2));
+    statSync7(path90.join(root, candidate2));
     return true;
   } catch {
     return false;
@@ -46582,7 +46586,7 @@ var run5 = (argv, options = {}) => {
 };
 
 // src/wiki/page-index.ts
-import { existsSync as existsSync10, readdirSync as readdirSync7, readFileSync as readFileSync22, statSync as statSync7 } from "node:fs";
+import { existsSync as existsSync10, readdirSync as readdirSync7, readFileSync as readFileSync22, statSync as statSync8 } from "node:fs";
 import path91 from "node:path";
 
 // src/wiki/util/frontmatter.ts
@@ -46733,7 +46737,7 @@ var readPageRecord = (domainDir, domain2, entry) => {
 };
 var collectDomainPages = (wikiRoot, domain2) => {
   const domainDir = path91.join(wikiRoot, domain2);
-  if (!existsSync10(domainDir) || !statSync7(domainDir).isDirectory()) return [];
+  if (!existsSync10(domainDir) || !statSync8(domainDir).isDirectory()) return [];
   const entries = readdirSync7(domainDir, { withFileTypes: true });
   return entries.filter((entry) => isIndexablePage(entry)).map((entry) => readPageRecord(domainDir, domain2, entry));
 };
@@ -46902,7 +46906,7 @@ var run7 = (argv, options = {}) => {
 var WIKI_DIRECTORY = "wiki";
 var hasWikiDirectory = (context) => {
   try {
-    return statSync8(
+    return statSync9(
       path92.join(context.rootDirectory, WIKI_DIRECTORY)
     ).isDirectory();
   } catch {
@@ -47252,7 +47256,6 @@ var run8 = (args) => {
 
 // src/fitness/apply.ts
 var EXIT_REFUSED = 1;
-var PERMISSION_MODULUS = 512;
 var ABSENT = "absent";
 var SHA256_HEX = /^[\da-f]{64}$/;
 var sha256Of = (bytes) => createHash5("sha256").update(bytes).digest("hex");
@@ -47264,11 +47267,10 @@ var readBase = (absolute) => {
     return { exists: false };
   }
   try {
-    const followed = statSync9(absolute);
-    if (!followed.isFile()) return { error: "target is not a regular file" };
+    if (!statSync10(absolute).isFile())
+      return { error: "target is not a regular file" };
     return {
       exists: true,
-      mode: followed.mode % PERMISSION_MODULUS,
       sha256: sha256Of(readFileSync24(absolute))
     };
   } catch {
@@ -47298,7 +47300,7 @@ var validateOptions = (options) => {
   }
   const root = path95.resolve(options.root);
   try {
-    if (statSync9(root).isDirectory()) return { root, target };
+    if (statSync10(root).isDirectory()) return { root, target };
   } catch {
   }
   return { kind: "could-not-run", reason: "the root is not a directory" };
@@ -47356,11 +47358,7 @@ var applyProposal = (options) => {
   }
   try {
     mkdirSync6(path95.dirname(absolute), { recursive: true });
-    atomicWriteFileSync(
-      absolute,
-      proposal,
-      base.exists ? { mode: base.mode } : void 0
-    );
+    atomicWriteFileSync(absolute, proposal);
   } catch (error62) {
     return couldNotRun(error62);
   }
@@ -47443,12 +47441,12 @@ var run9 = (args) => {
 };
 
 // src/fitness/builtins.ts
-import { realpathSync as realpathSync9, statSync as statSync11 } from "node:fs";
+import { realpathSync as realpathSync9, statSync as statSync12 } from "node:fs";
 import path97 from "node:path";
 
 // src/fitness/builtins-spawn.ts
 import { spawn as spawn3 } from "node:child_process";
-import { accessSync, constants, statSync as statSync10 } from "node:fs";
+import { accessSync, constants, statSync as statSync11 } from "node:fs";
 import path96 from "node:path";
 var MAX_CAPTURE_BYTES = 256 * 1024;
 var DEFAULT_TIMEOUT_MS = 6e4;
@@ -47465,7 +47463,7 @@ var findOnPath = (name, searchPath) => {
     if (directory !== "") {
       const candidate2 = path96.join(directory, name);
       try {
-        if (statSync10(candidate2).isFile()) {
+        if (statSync11(candidate2).isFile()) {
           accessSync(candidate2, constants.X_OK);
           return candidate2;
         }
@@ -47566,7 +47564,7 @@ var UNKNOWN_FLAG_PATTERN = /unknown (?:command|option|subcommand)|unrecognized (
 var TARGET_DIRECTORY = /^(.*\/)?\.claude\/(?:agents|commands|skills)\//;
 var isDirectory3 = (candidate2) => {
   try {
-    return statSync11(candidate2).isDirectory();
+    return statSync12(candidate2).isDirectory();
   } catch {
     return false;
   }
@@ -47751,7 +47749,7 @@ var run10 = async (args) => {
 };
 
 // src/fitness/inventory.ts
-import { readFileSync as readFileSync25, statSync as statSync12 } from "node:fs";
+import { readFileSync as readFileSync25, statSync as statSync13 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import path99 from "node:path";
 
@@ -47881,7 +47879,7 @@ var describeFile = (location2, relative) => {
     return {
       file: {
         lines: text.split("\n").length - 1,
-        mtime: Math.floor(statSync12(absolute).mtimeMs / 1e3),
+        mtime: Math.floor(statSync13(absolute).mtimeMs / 1e3),
         path: `${location2.label}${relative}`,
         words: (text.match(/\S+/g) ?? []).length
       },
@@ -47905,7 +47903,7 @@ var toRepoPath = (token) => {
 };
 var pathExists2 = (root, relative) => {
   try {
-    statSync12(path99.join(root, relative));
+    statSync13(path99.join(root, relative));
     return true;
   } catch {
     return false;
@@ -47962,7 +47960,7 @@ var run11 = (args) => {
   }
   const root = path99.resolve(parsed.root ?? defaultRoot());
   try {
-    if (!statSync12(root).isDirectory()) throw new Error("not a directory");
+    if (!statSync13(root).isDirectory()) throw new Error("not a directory");
   } catch {
     structuredError({
       code: "could_not_run",
@@ -48358,7 +48356,7 @@ var writeAndRecord = (absPath, contents, result) => {
 };
 
 // src/scaffold/layer.ts
-import { existsSync as existsSync12, readdirSync as readdirSync9, readFileSync as readFileSync27, statSync as statSync13 } from "node:fs";
+import { existsSync as existsSync12, readdirSync as readdirSync9, readFileSync as readFileSync27, statSync as statSync14 } from "node:fs";
 import path101 from "node:path";
 var listSubdirectories = (dir) => existsSync12(dir) ? readdirSync9(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).toSorted((a, b) => a.localeCompare(b)) : [];
 var SNAKE_CASE_FLAG = /isSnakeCaseEnabled\s*:\s*([^,}\s]+)/u;
@@ -48370,7 +48368,7 @@ var resolveLayer = (packageDir, requested) => {
   const servicesDir2 = path101.join(packageDir, "app", "services");
   if (requested !== void 0) {
     const requestedDir = path101.join(servicesDir2, requested);
-    return existsSync12(requestedDir) && statSync13(requestedDir).isDirectory() ? { layer: requested } : { error: `--layer folder not found: app/services/${requested}/` };
+    return existsSync12(requestedDir) && statSync14(requestedDir).isDirectory() ? { layer: requested } : { error: `--layer folder not found: app/services/${requested}/` };
   }
   const candidates = listSubdirectories(servicesDir2).filter(
     (name) => name !== "api"
@@ -49336,7 +49334,7 @@ var renameLanguageFiles = (packageDir, title) => {
 };
 
 // src/init/rename-service-layer.ts
-import { existsSync as existsSync18, readFileSync as readFileSync33, renameSync as renameSync3, statSync as statSync14 } from "node:fs";
+import { existsSync as existsSync18, readFileSync as readFileSync33, renameSync as renameSync3, statSync as statSync15 } from "node:fs";
 import path110 from "node:path";
 var API_WRAPPER = "api";
 var SOURCE_ROOTS = ["app", "test", ".storybook", ".playwright"];
@@ -49352,7 +49350,7 @@ var SOURCE_EXTENSIONS2 = /* @__PURE__ */ new Set([
   ".tsx"
 ]);
 var servicesDir = (packageDir) => path110.join(packageDir, "app", "services");
-var isDirectory4 = (target) => existsSync18(target) && statSync14(target).isDirectory();
+var isDirectory4 = (target) => existsSync18(target) && statSync15(target).isDirectory();
 var planServiceLayerMove = (packageDir, kebab, previousKebab) => {
   const discovered = listSubdirectories(servicesDir(packageDir)).filter(
     (name) => name !== API_WRAPPER && name !== kebab
@@ -54437,7 +54435,7 @@ import {
   openSync as openSync3,
   readFileSync as readFileSync51,
   readSync,
-  statSync as statSync15
+  statSync as statSync16
 } from "node:fs";
 import path131 from "node:path";
 var STORE_RELATIVE_PATH = ".gaia/audit-residual-dismissals.jsonl";
@@ -54516,7 +54514,7 @@ var storeNewlinePrefix = (filePath) => {
   if (!existsSync34(filePath)) return "";
   let handle;
   try {
-    const { size } = statSync15(filePath);
+    const { size } = statSync16(filePath);
     if (size === 0) return "";
     const lastByte = Buffer.alloc(1);
     handle = openSync3(filePath, "r");
@@ -55340,7 +55338,7 @@ var writeSandboxMarker = (repoRoot, marker) => {
   }
   const contents = `${JSON.stringify(marker, null, 2)}
 `;
-  atomicWriteFileSync(filePath, contents, { mode: 420 });
+  atomicWriteFileSync(filePath, contents);
 };
 
 // src/sandbox/seed.ts
@@ -55463,9 +55461,7 @@ var runApply = (argv, options = {}) => {
     mkdirSync16(parent, { mode: 493, recursive: true });
   }
   atomicWriteFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}
-`, {
-    mode: 420
-  });
+`);
   warnIfNotGitignored(settingsPath, cwd);
   let repoRoot;
   try {
@@ -55731,7 +55727,7 @@ var run35 = (argv, options = {}) => {
 };
 
 // src/scaffold/component.ts
-import { existsSync as existsSync37, statSync as statSync16 } from "node:fs";
+import { existsSync as existsSync37, statSync as statSync17 } from "node:fs";
 import path134 from "node:path";
 
 // src/scaffold/component-flags.ts
@@ -56008,7 +56004,7 @@ var checkParent = (rawParent) => {
   }
   return { ok: true, parent };
 };
-var defaultIsDirectory = (absPath) => existsSync37(absPath) && statSync16(absPath).isDirectory();
+var defaultIsDirectory = (absPath) => existsSync37(absPath) && statSync17(absPath).isDirectory();
 var printHumanResult = (result, componentName) => {
   const lines2 = [`Scaffolded component ${componentName}.`];
   if (result.written.length > 0) {
@@ -67172,7 +67168,7 @@ import { existsSync as existsSync57, readFileSync as readFileSync86 } from "node
 import path178 from "node:path";
 
 // src/wiki/state.ts
-import { existsSync as existsSync56, readdirSync as readdirSync13, readFileSync as readFileSync85, statSync as statSync17 } from "node:fs";
+import { existsSync as existsSync56, readdirSync as readdirSync13, readFileSync as readFileSync85, statSync as statSync18 } from "node:fs";
 import path177 from "node:path";
 
 // src/wiki/util/git.ts
@@ -67372,7 +67368,7 @@ var countDomainPages = (wikiRoot) => {
   const counts = {};
   for (const domain2 of DOMAIN_DIRS2) {
     const domainDir = path177.join(wikiRoot, domain2);
-    if (!existsSync56(domainDir) || !statSync17(domainDir).isDirectory()) {
+    if (!existsSync56(domainDir) || !statSync18(domainDir).isDirectory()) {
       counts[domain2] = 0;
     } else {
       const entries = readdirSync13(domainDir, { withFileTypes: true });
@@ -68286,7 +68282,7 @@ var run78 = (argv, options = {}) => {
 };
 
 // src/wiki/near-collisions.ts
-import { existsSync as existsSync59, readdirSync as readdirSync14, statSync as statSync18 } from "node:fs";
+import { existsSync as existsSync59, readdirSync as readdirSync14, statSync as statSync19 } from "node:fs";
 import path182 from "node:path";
 var HELP_TEXT72 = `Usage: gaia wiki near-collisions [--max-distance 3]
 
@@ -68326,7 +68322,7 @@ var levenshtein = (a, b) => {
 var isCollectibleSlugFile = (entry) => entry.isFile() && entry.name.endsWith(".md") && !SKIPPED_FILES2.has(entry.name) && !entry.name.startsWith("_");
 var collectDomainSlugs = (wikiRoot) => DOMAIN_DIRS3.flatMap((domain2) => {
   const domainDir = path182.join(wikiRoot, domain2);
-  if (!existsSync59(domainDir) || !statSync18(domainDir).isDirectory()) {
+  if (!existsSync59(domainDir) || !statSync19(domainDir).isDirectory()) {
     return [];
   }
   const entries = readdirSync14(domainDir, { withFileTypes: true });

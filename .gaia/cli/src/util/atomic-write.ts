@@ -9,9 +9,11 @@
 import {randomBytes} from 'node:crypto';
 import {
   closeSync,
+  fchmodSync,
   fsyncSync,
   openSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -22,15 +24,23 @@ import {
 const temporaryPath = (filePath: string): string =>
   `${filePath}.tmp.${randomBytes(8).toString('hex')}`;
 
+/** Writes `filePath` whole. Without a `mode`, a replaced file keeps its own and a new one gets 0o644. */
 export const atomicWriteFileSync = (
   filePath: string,
   data: Buffer | string,
   options?: {mode?: number}
 ): void => {
   const tmp = temporaryPath(filePath);
+  const replaced =
+    options?.mode === undefined ?
+      statSync(filePath, {throwIfNoEntry: false})
+    : undefined;
   const fd = openSync(tmp, 'w', options?.mode ?? 0o644);
 
   try {
+    // Set on the open file: the umask cuts a mode passed to `openSync`.
+    if (replaced !== undefined) fchmodSync(fd, replaced.mode % 0o1000);
+
     writeFileSync(fd, data);
     fsyncSync(fd);
   } finally {

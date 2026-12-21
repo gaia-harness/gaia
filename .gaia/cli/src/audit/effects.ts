@@ -64,7 +64,7 @@ export type Effects = {
   setTimer: (ms: number, callback: () => void) => () => void;
   /** Starts `command` as the leader of its own process group, stdin closed. */
   spawnDetached: (spec: DetachedSpec) => DetachedChild;
-  /** `mode` is the file's permission bits; unset leaves the default 0o644. */
+  /** `mode` is the file's permission bits; unset keeps a replaced file's own, and gives a new one 0o644. */
   writeFile: (filePath: string, text: string, mode?: number) => void;
 };
 

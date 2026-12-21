@@ -14,8 +14,6 @@ import type {RuleDefinition} from './types.js';
 
 /** Shares the value of the router's unknown-subcommand exit; callers tell them apart by stderr (`refuse:` prefix). */
 const EXIT_REFUSED = 1;
-/** Keeps the nine permission bits of a mode and drops the file-type bits. */
-const PERMISSION_MODULUS = 0o1000;
 const ABSENT = 'absent';
 const SHA256_HEX = /^[\da-f]{64}$/;
 
@@ -41,10 +39,7 @@ const sha256Of = (bytes: Buffer): string =>
 
 const readBase = (
   absolute: string
-):
-  | {error: string}
-  | {exists: false}
-  | {exists: true; mode: number; sha256: string} => {
+): {error: string} | {exists: false} | {exists: true; sha256: string} => {
   let stat;
 
   try {
@@ -54,13 +49,11 @@ const readBase = (
   }
 
   try {
-    const followed = statSync(absolute);
-
-    if (!followed.isFile()) return {error: 'target is not a regular file'};
+    if (!statSync(absolute).isFile())
+      return {error: 'target is not a regular file'};
 
     return {
       exists: true,
-      mode: followed.mode % PERMISSION_MODULUS,
       sha256: sha256Of(readFileSync(absolute)),
     };
   } catch {
@@ -200,11 +193,7 @@ export const applyProposal = (options: ApplyOptions): ApplyResult => {
 
   try {
     mkdirSync(path.dirname(absolute), {recursive: true});
-    atomicWriteFileSync(
-      absolute,
-      proposal,
-      base.exists ? {mode: base.mode} : undefined
-    );
+    atomicWriteFileSync(absolute, proposal);
   } catch (error: unknown) {
     return couldNotRun(error);
   }

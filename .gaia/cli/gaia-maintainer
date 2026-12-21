@@ -84,17 +84,21 @@ import path2 from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   closeSync,
+  fchmodSync,
   fsyncSync,
   openSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync
 } from "node:fs";
 var temporaryPath = (filePath) => `${filePath}.tmp.${randomBytes(8).toString("hex")}`;
 var atomicWriteFileSync = (filePath, data, options) => {
   const tmp = temporaryPath(filePath);
+  const replaced = options?.mode === void 0 ? statSync(filePath, { throwIfNoEntry: false }) : void 0;
   const fd = openSync(tmp, "w", options?.mode ?? 420);
   try {
+    if (replaced !== void 0) fchmodSync(fd, replaced.mode % 512);
     writeFileSync(fd, data);
     fsyncSync(fd);
   } finally {
@@ -22272,7 +22276,7 @@ var run8 = (argv, options = {}) => {
 };
 
 // src/wiki/state.ts
-import { existsSync as existsSync8, readdirSync, readFileSync as readFileSync11, statSync } from "node:fs";
+import { existsSync as existsSync8, readdirSync, readFileSync as readFileSync11, statSync as statSync2 } from "node:fs";
 import path10 from "node:path";
 
 // src/wiki/util/wikilinks.ts
@@ -22408,7 +22412,7 @@ var countDomainPages = (wikiRoot) => {
   const counts2 = {};
   for (const domain2 of DOMAIN_DIRS2) {
     const domainDir = path10.join(wikiRoot, domain2);
-    if (!existsSync8(domainDir) || !statSync(domainDir).isDirectory()) {
+    if (!existsSync8(domainDir) || !statSync2(domainDir).isDirectory()) {
       counts2[domain2] = 0;
     } else {
       const entries = readdirSync(domainDir, { withFileTypes: true });
@@ -22731,7 +22735,7 @@ var run10 = (argv, options = {}) => {
 };
 
 // src/release/runtime-deps.ts
-import { readFileSync as readFileSync12, statSync as statSync2 } from "node:fs";
+import { readFileSync as readFileSync12, statSync as statSync3 } from "node:fs";
 import path13 from "node:path";
 
 // src/util/tree-walk.ts
@@ -23025,7 +23029,7 @@ var walkScripts = (root) => {
     const absolute = path13.join(root, sub);
     let exists = true;
     try {
-      statSync2(absolute);
+      statSync3(absolute);
     } catch {
       exists = false;
     }
@@ -23095,7 +23099,7 @@ var resolvePathFlag = (cwd, fallback, flag) => {
 };
 var tryVerifyRootExists = (root) => {
   try {
-    statSync2(root);
+    statSync3(root);
     return true;
   } catch {
     return false;
@@ -26391,11 +26395,11 @@ var loadConfig = (configPath) => {
 };
 
 // src/release/scrub-transforms.ts
-import { readFileSync as readFileSync19, statSync as statSync4 } from "node:fs";
+import { readFileSync as readFileSync19 } from "node:fs";
 import path20 from "node:path";
 
 // src/release/scrub-derived-checks.ts
-import { readFileSync as readFileSync15, statSync as statSync3 } from "node:fs";
+import { readFileSync as readFileSync15, statSync as statSync4 } from "node:fs";
 import path16 from "node:path";
 
 // src/release/excluded-refs.ts
@@ -26570,7 +26574,7 @@ var isDerivedCheck = (check2) => "derive" in check2;
 var slugFromPath = (filePath) => path16.basename(filePath, ".md");
 var isDirectory = (absolutePath) => {
   try {
-    return statSync3(absolutePath).isDirectory();
+    return statSync4(absolutePath).isDirectory();
   } catch {
     return false;
   }
@@ -26654,7 +26658,7 @@ var runDerivedWorkflowCheck = ({
 };
 var isExecutableIn = (cwd) => (relativePath) => {
   try {
-    return (statSync3(path16.join(cwd, relativePath)).mode & 73) !== 0;
+    return (statSync4(path16.join(cwd, relativePath)).mode & 73) !== 0;
   } catch {
     return false;
   }
@@ -27012,9 +27016,7 @@ var applyMarkerStrip = (stagingRoot, files, transform2) => {
           });
         }
         if (result.blocks > 0) {
-          atomicWriteFileSync(absolutePath, result.output, {
-            mode: statSync4(absolutePath).mode % 512
-          });
+          atomicWriteFileSync(absolutePath, result.output);
           filesTouched.push(relativePath);
           blocksStripped += result.blocks;
         }

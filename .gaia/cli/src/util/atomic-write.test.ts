@@ -2,6 +2,7 @@
    is the standard idiom for masking off the permission bits. */
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -57,6 +58,19 @@ describe('atomic-write', () => {
 
     expect(statSync(target).mode & 0o777).toBe(0o600);
   });
+
+  test.each([0o755, 0o600, 0o666])(
+    'atomicWriteFileSync keeps the mode %o a replaced file had',
+    (mode) => {
+      const target = path.join(dir, 'script.sh');
+      writeFileSync(target, 'old', 'utf8');
+      chmodSync(target, mode);
+
+      atomicWriteFileSync(target, 'new');
+
+      expect(statSync(target).mode & 0o777).toBe(mode);
+    }
+  );
 
   test('atomicWriteFileSync removes the temp file when rename fails', () => {
     // An existing directory at the target path makes renameSync fail after
