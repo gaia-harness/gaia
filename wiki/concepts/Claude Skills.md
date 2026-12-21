@@ -76,7 +76,7 @@ Vendored and installer-managed skills keep their upstream frontmatter.
 
 ## Skill references convention
 
-`SKILL.md` auto-loads into context, so it must stay short.
+`SKILL.md` loads into context whole when the skill activates, so it must stay short.
 
 Deep-dive content lives in `references/{topic}.md` inside the skill directory, read on demand where the skill names it. Vendored third-party skills are the exception: they ship as the upstream wrote them, and [[Vendored Third-Party Skills]] owns that rule.
 

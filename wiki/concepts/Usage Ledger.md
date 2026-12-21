@@ -171,7 +171,7 @@ The merge hook bounds itself. `GAIA_USAGE_MERGE_CAP_SECONDS` caps the flush and 
 
 ## Privacy
 
-No usage data leaves the machine except what the audit publishes to the pull request: the build-cost block in its body and the audit's own cost in its comment ([[Audit Driver]]). Pricing opens no network connection; the ledger's only network reach is the one `gh pr view` read at merge.
+No usage data leaves the machine except what the audit publishes to the pull request: the build-cost block in its body and the audit's own cost in its comment and its `GAIA-Audit progress` status ([[Audit Driver]]). Pricing opens no network connection; the ledger's only network reach is the one `gh pr view` read at merge.
 
 ## Pairs with
 
