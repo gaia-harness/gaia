@@ -30738,6 +30738,7 @@ var WINDOWS = {
   seven_day: { holdPercent: 99, seconds: 7 * 24 * 3600, usdPerPoint: 11.24 }
 };
 var SAME_RESET_SECONDS = 600 + 120;
+var isSameReset = (one, other) => Math.abs(one - other) <= SAME_RESET_SECONDS;
 var parseWindows = (text) => text.split("\n").flatMap((line) => {
   const [name, percent2, resetsAt, , resetsText] = line.split("	");
   return name !== void 0 && Object.hasOwn(WINDOWS, name) && percent2 !== void 0 && resetsAt !== void 0 ? [
@@ -30765,14 +30766,19 @@ var carryWindows = (effects, { from, spentUsd, to }) => {
     )
   );
 };
-var followWindows = (followed, {
+var isAnotherAccount = (followed, reading, now) => reading.some(({ name, resetsAt }) => {
+  const read = followed[name]?.read;
+  return read !== void 0 && now < read.resetsAt && now < resetsAt && !isSameReset(resetsAt, read.resetsAt);
+});
+var followWindows = (earlier, {
   now,
   reading,
   spentUsd
 }) => {
+  const followed = isAnotherAccount(earlier, reading, now) ? {} : earlier;
   const isNew = ({ name, percent: percent2, resetsAt }) => {
     const held = followed[name];
-    if (held?.isRefused && now < held.resetsAt && (resetsAt <= now || Math.abs(resetsAt - held.resetsAt) <= SAME_RESET_SECONDS)) {
+    if (held?.isRefused && now < held.resetsAt && (resetsAt <= now || isSameReset(resetsAt, held.resetsAt))) {
       return false;
     }
     return held?.read.percent !== percent2 || held.read.resetsAt !== resetsAt;
@@ -30791,19 +30797,24 @@ var followWindows = (followed, {
     )
   };
   return Object.fromEntries(
-    Object.entries(taken).map(([name, window]) => {
-      if (now < window.resetsAt) return [name, window];
+    Object.entries(taken).flatMap(([name, window]) => {
+      if (now < window.resetsAt) return [[name, window]];
+      if (reading.length > 0 && !reading.some((read) => read.name === name)) {
+        return [];
+      }
       const resetsAt = now + (WINDOWS[name]?.seconds ?? 0);
       return [
-        name,
-        {
-          ...window,
-          isRefused: false,
-          percent: 0,
-          resetsAt,
-          resetsText: new Date(resetsAt * 1e3).toString().slice(0, 21),
-          spentUsd
-        }
+        [
+          name,
+          {
+            ...window,
+            isRefused: false,
+            percent: 0,
+            resetsAt,
+            resetsText: new Date(resetsAt * 1e3).toString().slice(0, 21),
+            spentUsd
+          }
+        ]
       ];
     })
   );
