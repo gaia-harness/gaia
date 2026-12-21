@@ -45,8 +45,10 @@ _history_is_main_ref() {
 
 # _history_option_is <argument> <--long...>: 0 when <argument>, any `=value`
 # dropped, is one of the long options or a prefix of one. git's option parser
-# runs an unambiguous prefix as the full option, and rejects an ambiguous one,
-# so a prefix match never denies a command git would run as something else.
+# runs an unambiguous prefix as the full option and rejects an ambiguous one.
+# It runs a complete option as itself even when a longer one starts with it, so
+# `--force` never counts as a prefix (`git switch` also has `--force-create`).
+# Among the options callers pass, only that one pair needs the exception.
 _history_option_is() {
   local option="${1%%=*}" long
   shift
@@ -55,6 +57,8 @@ _history_option_is() {
     *) return 1 ;;
   esac
   for long in "$@"; do
+    [ "$option" = "$long" ] && return 0
+    [ "$option" = --force ] && continue
     case "$long" in "$option"*) return 0 ;; esac
   done
   return 1

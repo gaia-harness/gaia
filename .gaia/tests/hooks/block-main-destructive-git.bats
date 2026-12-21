@@ -856,7 +856,8 @@ degrade_staged_library() {
   done
 }
 
-# git runs an unambiguous prefix as the full option.
+# git runs an unambiguous prefix as the full option, and a complete option as
+# itself even when a longer one starts with it (`switch --force`).
 # bats test_tags=protected
 @test "a long option is read as git reads it, for each command that moves or deletes a branch" {
   local row
@@ -878,6 +879,7 @@ degrade_staged_library() {
     'deny|feature|||git switch --force- main'
     'deny|feature|||git switch --force-create=main'
     'deny|feature|||git switch --force --force-create main'
+    'allow|feature|||git switch --force main'
     'allow|feature|||git switch -f main'
     'allow|feature|||git switch --discard-changes main'
     'allow|feature|||git switch --force-create feature-two main'
