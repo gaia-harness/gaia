@@ -97,7 +97,7 @@ Read `.claude/skills/gaia/references/worthiness-step.md` and run it, with the dr
 
 Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit`, not a remembered version of it, to a `clean` verdict. An ad-hoc PR takes the same audit. Before starting a run that waits, such as the audit, write the resume point that page's `#### Run it` describes. A clean audit marks the draft ready for review, so the session runs no `gh pr ready`.
 
-In an interactive session whose verdict's summary comment offers a `Fix these first` row, ask the interactive merge question in `### 4. Merge` of that page now, whether or not the request asked to merge, and follow its answer. An unattended session never asks it. Otherwise, when the request did not ask to merge, stop here. Report the PR URL as ready to merge, and leave the branch, the worktree and the PR in place. Merging a PR the request did not ask to merge waits for the user to ask; a later message asking to merge counts.
+In an interactive session whose verdict's summary comment offers a `Fix these first` row, ask the interactive merge question in `### 4. Merge` of that page now, whether or not the request asked to merge, and follow its answer. An unattended session never asks it. Otherwise, when the request did not ask to merge, stop here. Report the PR URL as ready to merge, and leave the branch, the worktree and the PR in place. Merge only once the user asks; a later message asking counts.
 
 ## 7. Merge (when asked)
 

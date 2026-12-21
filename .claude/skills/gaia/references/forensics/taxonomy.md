@@ -19,7 +19,7 @@ State files are advisory pointers to class-specific evidence. For per-class capt
 
 ## Classification heuristic
 
-The agent is the classifier. The table above is the contract; the procedure below shapes the agent's application of it.
+You are the classifier: apply the table above, which is the contract, with this procedure.
 
 1. Tokenize the user's problem description (and any prior-turn context if the user invoked the skill with no argument and answered the single clarifying question).
 2. For each class in the table's declared order, `init`, `update`, `wiki-sync`, `quality-gate`, `hook`, `scaffold`, `dev-server`, `other`, check whether any signal phrase appears. Match is case-insensitive substring; no regex engine required.

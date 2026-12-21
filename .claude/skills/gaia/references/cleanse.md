@@ -8,7 +8,7 @@ Contents: Execution model; Sub-references; Path resolution; Branch on `$ARGUMENT
 
 **Do not execute the playbook yourself in the current conversation.** Dispatch the Stage 1 and Stage 2 subagents via the `Agent` tool, each in isolated context. The one exception is the **decision gate** between them: it MUST run in the current conversation because only that layer can `AskUserQuestion`.
 
-The default researches, then gates: Stage 1 writes a report, a recommended **classification-verification round** runs here to harden its classifications against ground truth, then this conversation summarizes the hardened report and asks one Apply / Discuss / Decline question, and only Apply runs Stage 2. **Exception: a clean audit (0 actions) skips both the round and the gate and auto-applies, once a deterministic recount confirms Stage 1 covered every store.** "Applying" only finalizes the report's `status`, files any out-of-scope findings, and clears the statusline nudge, so a clean report that was truncated or narrowed must not reach it unseen; leaving a verified 0-action report parked at the gate is the path that strands a `draft` that nudges indefinitely.
+The default researches, then gates: Stage 1 writes a report, a recommended **classification-verification round** runs here to harden its classifications against ground truth, then this conversation summarizes the hardened report and asks one Apply / Discuss / Decline question, and only Apply runs Stage 2. **Exception: a clean audit (0 actions) skips both the round and the gate and auto-applies, once a deterministic recount confirms Stage 1 covered every store.** "Applying" only finalizes the report's `status`, files any out-of-scope findings, and clears the statusline nudge, so a clean report that was truncated or narrowed must not reach it unseen; a verified 0-action report left at the gate stays a `draft` that nudges indefinitely.
 
 **No action ever edits a committed instruction file (a CLAUDE.md file, rule, skill, command or agent) on conflict grounds.** A conflict that involves one is a report-only, out-of-scope finding.
 
@@ -66,7 +66,7 @@ Every path below referenced as `$PROJECT_ROOT/...`, `$MEMORY_DIR/...`, or `$AGEN
 1. Read `.claude/skills/gaia/references/cleanse/cross-file.md` now and run its `## Run the candidates`, passing each repo path the hint names as `--focus`; its could-not-run stop ends the run (`## Cost record (run end)`).
 2. Shard the clusters and dispatch the Cross-file judge subagents below, per its `## Shard and dispatch`.
 3. Spawn the Stage 1 (cross-file) subagent below with the candidates file, every REAL verdict file, the shard count and the hint. Wait for it to return.
-4. Continue at step 2 of the default path. Its step 3 `verify` refuses a scoped report, so even a 0-action cross-file report falls through to the decision gate, which is intended: a cross-file report always gates.
+4. Continue at step 2 of the default path. Its step 3 `verify` refuses a scoped report by design, so a cross-file report always goes to the decision gate, even with 0 actions.
 
 `/gaia-cleanse --apply` re-applies a cross-file draft exactly as any other report.
 
@@ -84,7 +84,7 @@ Use this to re-apply an existing report after fixing drift, or to retry without 
 
 ### Isolate before Stage 2
 
-Stage 2 writes the report's in-repo edits, so a Stage 2 spawned on a report holding at least one action isolates first, so those edits land on this run's own branch and never on whatever branch the main checkout holds. A 0-action Stage 2 writes no in-repo file and does not isolate.
+Before spawning Stage 2 on a report holding at least one action, isolate, so the in-repo edits Stage 2 writes land on this run's own branch and never on whatever branch the main checkout holds. A 0-action Stage 2 writes no in-repo file: do not isolate for it.
 
 Mint the name and carry it as a literal, `<CLEANSE_BRANCH>`, into every later call:
 
@@ -200,7 +200,7 @@ Run `bash .gaia/scripts/notebook/research-reaper.sh list`. Its header owns the o
 
 ## Cost record (run end)
 
-Every path that ends a `/gaia-cleanse` run first runs `### Closing pass: research reap`, then appends exactly one cost record, the run-ending paths above and in `cleanse/publish.md`:
+Every path that ends a `/gaia-cleanse` run first runs `### Closing pass: research reap`, then appends exactly one cost record. The run-ending paths, above and in `cleanse/publish.md`, are:
 
 - The cross-file candidates script exiting 2 or 3.
 - Stage 1 failure (no report path), the `Stage 1 (cross-file)` assembler's included.

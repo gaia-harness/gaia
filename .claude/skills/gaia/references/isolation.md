@@ -60,8 +60,8 @@ every arm below.
 ### HEAD is not on `main`/`master`
 
 Forced worktree. Work already sitting on a branch must not get tangled with a second branch's work in one
-checkout, so this is a correctness rule, not a preference. Do not offer the feature-branch-in-place option
-and do not prompt: this arm never asks the user anything. State the reason to the user in one line, set
+checkout, so this is a correctness rule, not a preference. Do not prompt the user,
+and do not offer the feature-branch-in-place option. State the reason to the user in one line, set
 `RESOLVED_MODE=worktree`, and go straight to **Worktree creation** below.
 
 ### Policy read

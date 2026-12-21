@@ -28,7 +28,7 @@ Ask it as a plain prose question: the answer is an open-ended problem descriptio
 
 Read `.claude/skills/gaia/references/forensics/capture.md` and apply it now.
 
-Execute every command in the **Universal capture** table. Then, for the provisionally detected class (the class you expect based on the problem description, you will confirm in step 3), execute the corresponding **Class-specific state files** table. If the class is ambiguous at this point, capture the universal envelope and defer class-specific reads until after step 3.
+Execute every command in the **Universal capture** table. Then, for the class the problem description suggests (step 3 confirms it), execute the corresponding **Class-specific state files** table. If the class is ambiguous at this point, capture the universal envelope and defer class-specific reads until after step 3.
 
 Apply the exclusion rules in `capture.md` before assembling the snapshot.
 

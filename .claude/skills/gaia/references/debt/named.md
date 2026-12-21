@@ -6,7 +6,7 @@ Contents: Validate named numbers; Fix a specific issue (direct-number path); Fix
 
 ## Validate named numbers
 
-Runs for every `numbers` result of `## Argument parsing` in `debt.md`, one number or several, after the backlog read in `debt.md` and before anything else the named flow does. Validation of every named number precedes the security pre-filter, the design pre-filter, the branch-name dry-run, and the score in `## Fix a named set (two or more numbers)` below, and precedes the cluster offer in `## Fix a specific issue (direct-number path)` below. So a run naming a closed number alongside a `footprint:unknown` or security-class member prints only the validation reasons.
+Runs for every `numbers` result of `## Argument parsing` in `debt.md`, one number or several, after the backlog read in `debt.md` and before anything else the named flow does: validate every named number before any step of either section below. So a run naming a closed number alongside a `footprint:unknown` or security-class member prints only the validation reasons.
 
 Look each number up in the ordered backlog already fetched. A number present there is open and `tech-debt`-labeled by construction, so only the label rows of the table below can apply to it, read from its emitted `labels`. For a number absent from the backlog, make exactly one targeted call:
 
@@ -77,7 +77,7 @@ surviving members proceed.
 
 ## Fix a named set (two or more numbers)
 
-Runs only when `## Argument parsing` in `debt.md` resolved two or more issue numbers (`numbers <N1> <N2> ...`): a batch the operator chose. It replaces the no-argument offer and its clustering for this invocation; the named set is the batch, and no issue the operator did not name joins it. `## Validate named numbers` above has already run on every named number, and this section runs only when nothing failed validation. Its steps run in this order, and a step that stops the run stops it before every later step:
+Runs only when `## Argument parsing` in `debt.md` resolved two or more issue numbers (`numbers <N1> <N2> ...`): a batch the operator chose. It replaces the no-argument offer and its clustering for this invocation; the named set is the batch, and no issue the operator did not name joins it. Every named number has already passed `## Validate named numbers` above. Run these steps in order; when one stops the run, run none of the later ones:
 
 1. **Security pre-filter.** Read `gh repo view --json visibility` once. Anything but a confirmed `PRIVATE` (`PUBLIC`, `INTERNAL`, or a failed read) is non-private.
    - On a **confirmed-PRIVATE** repo nothing is filtered: a security-class member passes and batches normally.

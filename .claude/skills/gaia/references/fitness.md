@@ -227,7 +227,7 @@ gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>
 
 ## Cost record (run end)
 
-Every path that ends the run appends exactly one cost record immediately before its final printed line. Every run-ending path records here:
+Every path that ends the run appends exactly one cost record immediately before its final printed line:
 
 - Step 1, triage-only (unsafe state) STOP.
 - Step 3, a failed CLI run STOP.

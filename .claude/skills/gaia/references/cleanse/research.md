@@ -185,7 +185,7 @@ Each action is a fenced YAML block prefixed with a checkbox line. Stage 2 flips 
 
 ### Delete-entry (remove a specific block from a multi-entry file, e.g. a heading section in MEMORY.md)
 
-Set `depends_on` when this delete-entry removes an index/pointer line for a file that a `promote` or `delete` action removes (e.g. a `MEMORY.md` line pointing at a promoted or deleted memory file). It names that action's id; Stage 2 removes the pointer only if the referenced action landed (`[x]`), so a `promote`/`delete` that skips on drift never strands the source file with its index line already gone. Omit `depends_on` for a standalone delete-entry that removes content in its own right (nothing else removes a file the entry points at).
+Set `depends_on` when this delete-entry removes an index/pointer line for a file that a `promote` or `delete` action removes (e.g. a `MEMORY.md` line pointing at a promoted or deleted memory file). It names that action's id; Stage 2 removes the pointer only if the referenced action landed (`[x]`), so a `promote`/`delete` that skips on drift never strands the source file with its index line already gone. Omit `depends_on` for a standalone delete-entry, one where no other action removes a file the entry points at.
 
 - [ ] `delete-entry-{nnn}`
   ```yaml
@@ -266,7 +266,7 @@ audience: {adopter | maintainer, against the rubric in .claude/skills/file-tech-
 
 ## Ordering
 
-Stage 2 must apply actions in this order: `shrink` → `promote` → `delete` → `delete-entry`. Rationale: shrinks never reference content that later gets touched; promotes run before the deletes that remove their sources; and index-pointer removals (`delete-entry`) come last so a `delete-entry` carrying `depends_on` is gated on its referenced `promote`/`delete` having already landed. Removing a pointer only after its target is confirmed gone means a `promote`/`delete` that skips on drift never strands a source file with its index line already deleted.
+Stage 2 must apply actions in this order: `shrink` → `promote` → `delete` → `delete-entry`. Rationale: shrinks never reference content that later gets touched; promotes run before the deletes that remove their sources; and index-pointer removals (`delete-entry`) come last so a `delete-entry` carrying `depends_on` runs only after its referenced `promote`/`delete` has landed: a `promote`/`delete` that skips on drift then never strands a source file with its index line already deleted.
 
 Wiki-internal redundancy and broken links belong to `/gaia-wiki`, so there are no `merge` or `fix-link` action types: record each in `## Out-of-scope findings` with a suggested fix naming `/gaia-wiki`.
 

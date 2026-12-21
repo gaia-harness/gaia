@@ -9,7 +9,7 @@ It runs only when Stage 1 reported ≥1 action; a 0-action report has no classif
 **The round's deliberate design choices; keep them:**
 
 - **Asymmetric disposition, biased toward DROPPING flagged deletes.** Wrongly keeping an entry is trivial clutter; wrongly executing a memory delete is permanent. So when a lens flags a `delete` / `shrink` as mis-classified, the safe disposition is to DROP or correct that action, not to keep it. There is deliberately NO refuter that defaults to "refuted" and pushes surviving findings back toward executing the action: the conservative default here is to drop.
-- **Refutation is CF-only and deep-tier.** Only judgment-heavy CONFLICT (CF) findings get a second-adjudication pass. CL and ES findings are checkable and binary (the cited fact resolves or it does not; the load-bearing content survives or it does not), so they route to disposition directly with no refuter.
+- **Second adjudication is CF-only and deep-tier.** Only judgment-heavy CONFLICT (CF) findings get a second-adjudication pass. CL and ES findings are checkable and binary (the cited fact resolves or it does not; the load-bearing content survives or it does not), so they route to disposition directly with no refuter.
 - **Skip is a legitimate recommendation.** This round keeps an interactive gate whose recommendation is dynamic (Run vs. Skip-eligible per the recommendation below).
 
 ## The recommendation
@@ -80,7 +80,7 @@ Findings schema (each agent returns exactly this object; `location` is the offen
 
 ## CF-only second adjudication (deep-tier)
 
-Collect the CF findings ONLY. CL and ES findings are checkable and binary, so they route to disposition directly with no refuter. For each CF finding, a cross-store conflict, dispatch ONE additional `general-purpose` Agent that independently re-adjudicates the conflict: re-pick the authoritative source from ground truth and decide whether a genuine cross-store contradiction exists.
+Collect the CF findings ONLY; CL and ES findings, being checkable and binary, route directly to disposition. For each CF finding, a cross-store conflict, dispatch ONE additional `general-purpose` Agent that independently re-adjudicates the conflict: re-pick the authoritative source from ground truth and decide whether a genuine cross-store contradiction exists.
 
 This is NOT a "default to refuted" refuter; it is a second opinion whose DISPOSITION is conservative in the safe direction:
 

@@ -476,7 +476,7 @@ The orchestrating session commits, pushes, and, on a worktree run (one that crea
 
 ## Cost record (run end)
 
-Every path that ends the run appends exactly one cost record immediately before its final printed line. Every run-ending path records here:
+Every path that ends the run appends exactly one cost record immediately before its final printed line:
 
 - `## Flags and run modes`, the `--security` and `--scope` refusal.
 - `## Pre-flight: Branch check`, the stop on an update worktree a run left behind, and a pull gate that ends the run.

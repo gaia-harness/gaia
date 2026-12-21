@@ -30,7 +30,7 @@ After:  app/i18n.ts
 (project root is <home>/Development/my-project)
 ```
 
-**Rule B, outside project root (machine-leak fallback).** Any remaining absolute path that begins with `/Users/<name>/`, `/home/<name>/`, or `/root/` (and did NOT match Rule A) is collapsed to its trailing component only, the filename, preserving no directory structure. Then a **bare** home dir with no trailing component (`/Users/<name>`, `/home/<name>`, or `/root` alone) is collapsed to the literal `<home>`, so the OS username never leaks even when no file path follows it.
+**Rule B, outside project root (machine-leak fallback).** Any remaining absolute path that begins with `/Users/<name>/`, `/home/<name>/`, or `/root/` (and did NOT match Rule A) is collapsed to its trailing component (basename). Then a **bare** home dir with no trailing component (`/Users/<name>`, `/home/<name>`, or `/root` alone) is collapsed to the literal `<home>`, so the OS username never leaks even when no file path follows it.
 
 ```
 Before: <home>/.config/some-other-tool.json
@@ -176,7 +176,7 @@ Before: ANTHROPIC_API_KEY=<value-shaped-string>
 After:  ANTHROPIC_API_KEY=<redacted>
 ```
 
-This rule runs as step 3 (after path conversion and token patterns) as belt-and-suspenders: even if an env-var value was not caught by a token pattern, the env-var policy scrubs it. The capture step never reads `.env` files; this rule covers env-var blocks included via shell `env` or `printenv` output.
+This rule runs as step 3 (after path conversion and token patterns) as a backstop for env-var values no token pattern caught. The capture step never reads `.env` files; this rule covers env-var blocks included via shell `env` or `printenv` output.
 
 **Env-var value regex:**
 

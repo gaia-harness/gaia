@@ -442,7 +442,7 @@ The commit includes `.gaia/update-decisions.json` and `.gaia/project.json` when 
 
 ## Step 11 (orchestrator, after the review-point commit)
 
-The execution agent's work ends at Step 9, with its report; the orchestrator runs everything after it. Step 11 runs in the **orchestrator** right after the review-point commit lands.
+The execution agent's work ends at Step 9, with its report; the **orchestrator** runs everything after it, Step 11 right after the review-point commit lands.
 
 ### Step 11: Open a pull request
 
@@ -475,7 +475,7 @@ Run no cleanup here: its sweep resolves the registry at the main checkout, which
 
 ## Cost record (run end)
 
-Every path that ends the run appends exactly one cost record immediately before its final printed line. Every run-ending path records here:
+Every path that ends the run appends exactly one cost record immediately before its final printed line:
 
 - Step 1, a missing `.gaia/VERSION`; Step 2, no resolvable release.
 - Step 3: up to date, an uncommitted bump, a baseline ahead of the latest release, an `APPLIED_UNCOMMITTED` or `COMMITTED` report, and a mode 1 worktree on an older release.

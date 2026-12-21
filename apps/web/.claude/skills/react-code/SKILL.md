@@ -63,7 +63,7 @@ See `references/conform-forms.md` for full Conform + Zod wiring. Beyond the impo
 
 **Before writing ANY user-visible string in JSX:**
 
-Every string a user can see or hear, including `aria-label`, `alt`, `title` and placeholder attributes, must come from a `t()` call. Lint (`i18next/no-literal-string`) reports raw JSX text but not attributes, so `aria-label`, `alt`, `title`, and placeholders are yours to check. This applies to new components, new UI sections, and modifications that add visible text. The only exceptions are punctuation-only strings, single-character symbols, developer-facing content (console.log, comments, test assertions), and approximate skeleton-loader placeholder text standing in for a dynamic runtime value. Skeleton text that mirrors static `t()` content must still use `t()` (see the skeleton-loaders skill).
+Every string a user can see or hear, including `aria-label`, `alt`, `title` and placeholder attributes, must come from a `t()` call. Lint (`i18next/no-literal-string`) reports raw JSX text but not attributes, so check those yourself, in new and modified code alike. The only exceptions are punctuation-only strings, single-character symbols, developer-facing content (console.log, comments, test assertions), and approximate skeleton-loader placeholder text standing in for a dynamic runtime value. Skeleton text that mirrors static `t()` content must still use `t()` (see the skeleton-loaders skill).
 
 1. Add the translation key to the appropriate namespace file in `app/languages/en/` (and any other locale folders present, copying the English string verbatim as a placeholder)
 2. Use `t('key')` in the component, never a string literal
@@ -77,11 +77,11 @@ See `references/translation-patterns.md` for edge cases (keyPrefix, Trans compon
 
 ### Gate 4: React 19 Idiom Check
 
-Write React 19 idioms. The work here is to not regress to pre-19 habits, and to not pull in React's framework-level form APIs that React Router already owns.
+Write React 19 idioms, not pre-19 ones. The one exception is React's framework-level form APIs: do not use them, because React Router already owns forms.
 
 **`forwardRef`:** lint (`@eslint-react/no-forward-ref`) reports it. In React 19 `ref` is an ordinary prop, so destructure it from props. Type it as `Ref<T>`, or use `ComponentProps<'input'>`, which already carries `ref`.
 
-**Before writing `&&` in JSX, make the left operand a real boolean.** `&&` returns its left operand when falsy. `false`/`null`/`undefined` render nothing, but a numeric **`0`** is a renderable value and leaks the literal "0" into the DOM. Lint catches both forms in real time: `no-restricted-syntax` reports `.length && <JSX/>`, and the type-aware `sonarjs/jsx-no-leaked-render` reports the general `count && <X/>` case. Coerce as you write: `count > 0`, `count !== 0`, or `!!count`.
+**Before writing `&&` in JSX, make the left operand a real boolean.** A falsy left operand is what renders: `false`/`null`/`undefined` show nothing, but a numeric **`0`** shows "0". Lint catches both forms in real time: `no-restricted-syntax` reports `.length && <JSX/>`, and the type-aware `sonarjs/jsx-no-leaked-render` reports the general `count && <X/>` case. Coerce as you write: `count > 0`, `count !== 0`, or `!!count`.
 
 ```tsx
 // BAD, renders "0" when the list is empty

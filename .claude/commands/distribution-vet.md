@@ -18,7 +18,7 @@ Contents: Step 1. Find the unanswered files; Step 2. Decide which path applies; 
 .gaia/cli/gaia-maintainer release manifest --check --json
 ```
 
-`--check` is read-only. It exits non-zero whenever it finds any of five conditions, so capture stdout and parse it as JSON regardless of the exit code; a non-zero exit here is not a failure, it is the normal signal that something needs attention. The payload shape is:
+`--check` is read-only. It exits non-zero whenever it finds any of five conditions. That is not a failure, only the normal signal that something needs attention: capture stdout and parse it as JSON whatever the exit code. The payload shape is:
 
 ```json
 {"missing": [{"expected": "owned", "file": ".gaia/statusline/example.sh"}], "extra": [], "drift": [], "regionDrift": []}
@@ -83,7 +83,7 @@ When a maintainer answers "keep internal" for a file that matched **no** categor
 
 ### 3c. How every question is written
 
-**Option order is fixed here, once, rather than chosen per question.** `AskUserQuestion`'s own contract assigns meaning to the first position: a recommended option goes first and carries `(Recommended)`. A prohibition on recommending that says nothing about order leaks through order, and a consistently-first "ship" reads as advice to any reasonable person. So, in every ship-or-keep question (header `Ship or keep`):
+**Option order is fixed here, once, rather than chosen per question.** `AskUserQuestion`'s own contract assigns meaning to the first position: a recommended option goes first and carries `(Recommended)`. Order alone can recommend: a consistently-first "ship" reads as advice even with no label. So, in every ship-or-keep question (header `Ship or keep`):
 
 - `Keep internal` is always the first option.
 - `Ship to adopters` is always the second.

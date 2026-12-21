@@ -10,7 +10,7 @@ Run this once after `/gaia-init`, and re-run it any time. `/setup-gaia` is the s
 - **GitHub repository provisioning** (create / adopt / manual, private by default), plus branch protection, the `GAIA-Audit` required-check registration, the `Vitest and Playwright`, `Shellcheck and bats` and `Value sets` required checks (Phase 5), and squash-only merge settings when the runner is a repo admin.
 - **Team settings** in `.gaia/project.json`: the git isolation policy and the sandbox recommendation. Both ship with a default (worktrees always, sandbox not recommended), so a plain run records the default and asks nothing; a repo admin changes either with `--reconfigure`, where the admin's own sandbox answer sets the recommendation.
 
-It is safe for **any developer** to run at any time. A phase is owed when its own gate says so, or when the shipped setup feature list (`.gaia/setup-features.json`) holds its feature with no recorded decision; each decision it makes is recorded. A plain (no-flag) re-run on a provisioned project whose decisions are all recorded prints the already-provisioned line and mutates nothing: it never re-provisions the repo or changes branch protection. The one exception is a repo admin re-running it on a repo whose required checks still lack `GAIA-Audit` (or still carry the stale `code-review-audit` context): that run owes the registration and makes it. Pass `--reconfigure` to re-ask the sandbox decision (Phase 2), whose answer from a repo admin also sets the team sandbox recommendation, the team git isolation policy (Phase 3.5), the squash-only-merge offer (Phase 3.7), and the statusline left-side choice (Phase 4.6).
+It is safe for **any developer** to run at any time. A phase is owed when its own gate says so, or when the shipped setup feature list (`.gaia/setup-features.json`) holds its feature with no recorded decision; each decision it makes is recorded. A plain (no-flag) re-run on a provisioned project whose decisions are all recorded prints the already-provisioned line and mutates nothing: it never re-provisions the repo or changes branch protection. The one exception is a repo admin re-running it on a repo whose required checks still lack `GAIA-Audit` (or still carry the stale `code-review-audit` context): that run owes the registration and makes it. Pass `--reconfigure` to re-ask the settled decisions that Argument parse lists.
 
 Contents: Pre-flight: Worktree check; Argument parse; Phase 0: Prerequisites (toolchain floors first); Phase 1: Detect situation; Phase 2: Per-machine setup; Phase 3: GitHub repository; Phase 3.5: Team settings; Phase 3.7: Squash-only merges; Phase 4.5: Label sync; Phase 4.6: Statusline left side; Phase 5: Owed setup features; Phase 5.5: Land setup decisions; Phase 6: Finalize; Idempotence / re-run safety; On failure: re-run.
 
@@ -316,8 +316,6 @@ Fail closed, silently (skip the question, no error, no output), on any of:
 - `admin` is not `true`;
 - `auth_status` is not `"ok"`.
 
-A developer who is not a repo admin is never asked for the team policy and sees no error.
-
 ### The question
 
 Tell the user (in their language, detected from earlier context): "Let's set your team's default git isolation policy."
@@ -354,7 +352,7 @@ GAIA lints pull request titles as Conventional Commits because a squash merge la
 ### Gate 1: whether the question is owed
 
 - `squash-only` is owed (the owed check), or `RECONFIGURE` is set → owed. Continue to Gate 2.
-- Otherwise → **skip silently**. A decided `squash-only`, a Skip included, is never re-asked on a plain run, whatever the repo's current settings are; a Skip stays a Skip until someone passes `--reconfigure`.
+- Otherwise → **skip silently**. A decided `squash-only`, a Skip included, is re-asked only under `--reconfigure`, whatever the repo's current settings are.
 
 ### Gate 2: `check-admin` probe (fail closed)
 
@@ -429,7 +427,7 @@ When `MAY_RECORD_PROJECT` is not `none`, Read `.claude/skills/gaia/references/se
 
 ## Phase 6: Finalize
 
-Stamp per-machine setup-state as complete, then report. `setup finalize` refuses to finalize while any step is pending (it returns non-zero without stamping `completed_at`), and a first adopter reaches here with `completed_at` null and the per-machine steps Phase 2 recorded, so the plain finalize below stamps it; this phase must both **short-circuit when already finalized** and **pass `--force` when any other run still has a step pending**.
+Stamp per-machine setup-state as complete, then report. While any step is pending, `setup finalize` returns non-zero without stamping `completed_at`. A first adopter reaches here with `completed_at` null and the per-machine steps Phase 2 recorded, so the plain finalize below stamps it. **Short-circuit when already finalized**; **pass `--force` when any other run still has a step pending**.
 
 First, defensively clear the setup sentinel, unconditionally and before the short-circuit below, so a Phase 3.5 commit that aborted between creating and removing it cannot leave main-branch protection suspended on this machine:
 

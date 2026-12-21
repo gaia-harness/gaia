@@ -179,7 +179,7 @@ A dismissed question counts as `defer`.
 | `removal`, nothing references the file | `remove` | `remove, keep, defer` |
 | `removal`, a tracked file references it | `keep` | `keep, remove, defer` |
 
-Every version-valued key conflict is kind `version-pin`; `higher` is offered only when the CLI found a strictly higher side. A re-pin whose sides have equal lower bounds or a non-semver spec is asked without a "higher" option, since no ordering exists to recommend.
+Every version-valued key conflict is kind `version-pin`; `higher` is offered only when the CLI found a strictly higher side, since equal lower bounds or a non-semver spec leave no ordering to recommend.
 
 ## Candidates
 
