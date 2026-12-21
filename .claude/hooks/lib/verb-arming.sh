@@ -375,6 +375,7 @@ gaia_verb_armed() {
             GAIA_VERB_ARM_KIND=sep
             GAIA_VERB_ARM_MATCH=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
             GAIA_VERB_ARM_VIEW="$GAIA_VERB_ARM_LIVE"
+            GAIA_VERB_ARM_SUPPRESSED=0
             # shellcheck disable=SC2034
             [ "$GAIA_VERB_ARM_VIEW" = "$text" ] || GAIA_VERB_ARM_SUPPRESSED=1
             return 0

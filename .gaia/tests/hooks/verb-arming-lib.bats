@@ -875,7 +875,16 @@ opener_pair() {
   assert_suppressed 0 || return 1
   # No heredoc at all.
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "echo x && $MERGE_INVOCATION"
-  assert_suppressed 0
+  assert_suppressed 0 || return 1
+  # The data view differs, but a live opener decides through the liveness view,
+  # which equals the text.
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "cat > /tmp/f <<'EOF'$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF${NEWLINE}echo \$($MERGE_INVOCATION)"
+  assert_armed || return 1
+  assert_suppressed 0 || return 1
+  # The same with a dead opener ahead: the liveness view differs too.
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "cat > /tmp/f <<'EOF'$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF${NEWLINE}echo '\$(x)' \$($MERGE_INVOCATION)"
+  assert_armed || return 1
+  assert_suppressed 1
 }
 
 @test "the match array is empty when the tokenizer decides and when nothing arms" {
