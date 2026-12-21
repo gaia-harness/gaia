@@ -373,13 +373,11 @@ const RENDERS_NOTHING_BY_DESIGN = new Set([
 ]);
 ```
 
-is deleted, and the line
+Delete the `rendered no content` message's mention of `RENDERS_NOTHING_BY_DESIGN`, and this line in `expectStoryHasContent`:
 
 ```ts
   if (RENDERS_NOTHING_BY_DESIGN.has(id)) return;
 ```
-
-in `expectStoryHasContent` is deleted with it, and so is the `rendered no content` message's mention of `RENDERS_NOTHING_BY_DESIGN`.
 
 ---
 
@@ -474,7 +472,7 @@ Discovery sweep, confirm no leftover entries:
 grep -nE "i18n|languages/|LanguageSelect|set-language|language-switch-a11y|check-i18n|react-i18next|translation-patterns|Language Flow" .gaia/manifest.json
 ```
 
-The only expected match is this runbook's own entry, `apps/web/.claude/instructions/remove-i18n.md`, it matches the sweep's broad `i18n` substring but is not an i18n content file and is not pruned here (the runbook self-deletes at the end of this process). Every i18n content key from the pattern list above is gone; that entry alone surviving is a pass.
+The sweep passes when its only match is this runbook's own entry, `apps/web/.claude/instructions/remove-i18n.md`. That entry matches the broad `i18n` substring but is not an i18n content file. Do not prune it here: the runbook self-deletes at the end of this process.
 
 ---
 

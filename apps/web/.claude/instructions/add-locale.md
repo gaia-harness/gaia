@@ -116,8 +116,6 @@ Verify that `apps/web/app/root.tsx` already uses `i18n.dir(i18n.language)` for t
 
 No additional work is needed for the four standard ISO 639-1 RTL codes that i18next recognizes natively: `ar`, `he`, `fa`, `ur`.
 
-**If `{{IS_RTL}}` is `false`, skip this step entirely.**
-
 ---
 
 ## Step 6, Playwright spec
@@ -143,7 +141,7 @@ Check whether `apps/web/.playwright/e2e/language-switch-a11y.spec.ts` exists.
 
 ## Step 7, Manifest (no change needed)
 
-`.gaia/manifest.json` is release-generated and lists only files GAIA ships. New-locale files are adopter-owned, so **do not add them to the manifest**, a path absent from the manifest is adopter-owned and invisible to `/update-gaia`. No manifest edit is needed here.
+`.gaia/manifest.json` is release-generated and lists only files GAIA ships. **Do not add new-locale files to it**: a path absent from the manifest is adopter-owned and invisible to `/update-gaia`.
 
 ---
 

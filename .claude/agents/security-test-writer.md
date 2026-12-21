@@ -36,7 +36,7 @@ Before you report a TypeScript or JavaScript test `written`, run its package's t
 
 ## What you never touch
 
-You edit only the test file you write the test in. Never edit a non-test file, and never weaken, skip or loosen a test to make it pass. You do not run a test as a way to make it green; running one only to confirm it is syntactically sound is fine.
+You edit only the test file you write the test in. Never edit a non-test file, and never weaken, skip or loosen a test to make it pass. Run a test only to confirm it is syntactically sound, never to make it green.
 
 ## Output
 
