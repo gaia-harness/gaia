@@ -141,6 +141,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **The determinism classifier catches two kinds of file it called deterministic:** a hook exported only by `export default`, and an async function that calls a Ky client under another name, such as `api = ky.create(...)`, now get the review meant for code that depends on a router, the browser or the network.
+- **GAIA's script comments match what the scripts do:** a sweep corrected or removed the false statements it confirmed. Two scripts now keep the promise their comments made: the pull request review guard refuses to run without a hash tool, and a failed `/update-gaia --local` copy leaves no cache entry to block the next run.
 - **The audit checks a judge's repair direction before a fixer follows it:** a direction that breaks a requirement now parks the run with that reason before a fix is paid for. So does a Critical or Major whose direction needs an edit the fixer may not make, which you can accept; a Minor's, one only past the fix's scope budget, or, in an unattended run, a Critical's barred only by a protected path still goes to the fixer. A finding the run records instead of fixing is not checked (#4302, #4321, #4324).
 - **`/gaia-residue` no longer reports nothing open after an interrupted sweep:** it starts the list over when open entries remain behind its saved position (#4315).
 - **`/gaia-residue` can show the code for an entry whose commit git cannot read:** such an entry always came back as unresolvable, with no line of code to judge it by (#4347).
