@@ -22,7 +22,7 @@ A shipped file carrying a region's marker pair that the declared regeneration co
 
 ## The marker contract
 
-A marker is a literal string matched by whole-line equality: a line matches only when the entire line equals the marker, so a marker mentioned inside a sentence, a fenced example, or a table cell that carries other text never matches. A region-bearing file carries exactly one start marker and exactly one end marker, start strictly before end; any other count, or an end marker preceding its start, is malformed.
+A marker is a literal string matched by whole-line equality, so a marker mentioned inside a sentence, a fenced example, or a table cell that carries other text never matches. A region-bearing file carries exactly one start marker and exactly one end marker, start strictly before end; any other count, or an end marker preceding its start, is malformed.
 
 A declared marker pair is stable across releases. A region that needs different markers is a new declaration with a new id, never an edited one, because the id is what a re-invocation's follow-up commands and skip lists key against.
 
@@ -31,7 +31,7 @@ A declared marker pair is stable across releases. A region that needs different 
 `gaia update merge-region` computes the three-way verdict over the masked sides. Two rules apply, deliberately different from each other:
 
 - **A side with no marker pair is compared unmasked, on its own.** The other sides are still masked. A file that has not yet picked up the region (an adopter who has not run an update since the region was first declared, for instance) is not penalized for it.
-- **A malformed side bails the whole comparison.** If any side's markers are missing one of the pair, duplicated, or reversed, no side is masked at all: every side compares as its raw, unmodified content, which is the same answer the walk reaches without region awareness. A partially normalized comparison would be worse than no normalization, since it would hide a real divergence behind a mask built from a malformed read.
+- **A malformed side bails the whole comparison.** If any side's markers are missing one of the pair, duplicated, or reversed, every side compares raw, which is the same answer the walk reaches without region awareness. A partially normalized comparison would be worse than no normalization, since it would hide a real divergence behind a mask built from a malformed read.
 
 The verdict itself, `no-upstream-change` / `no-adopter-drift` / `already-latest` / `conflict`, follows the same resolution order as the merge walk's other field-aware oracles, computed over the normalized (or, on a bail, raw) three sides.
 

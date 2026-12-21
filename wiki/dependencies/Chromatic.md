@@ -51,7 +51,7 @@ Do not list `package.json` under `untraced` to suppress those full builds: it al
 
 ## Preview publishes no environment values
 
-Before uploading, the workflow builds Storybook once with sentinel values standing in for every key `apps/web/app/env.server.ts`'s `schema` declares except `NODE_ENV` (which needs its real value for the build itself), then fails if any sentinel survives into `storybook-static/`. The published preview is a static Vite artifact with no build-time `define` substitution wired to it, so this step asserts that fact directly rather than trusting it never regresses: a substitution re-added to any Storybook config or plugin that inlined an env value would fail the build instead of silently shipping a secret- or deployment-value-carrying preview.
+Before uploading, the workflow builds Storybook once with sentinel values standing in for every key `apps/web/app/env.server.ts`'s `schema` declares except `NODE_ENV` (which needs its real value for the build itself), then fails if any sentinel survives into `storybook-static/`. The published preview is a static Vite artifact with no build-time `define` substitution wired to it, and this step guards against a regression: a substitution re-added to any Storybook config or plugin that inlines an env value fails the build instead of silently shipping a secret or deployment value in the preview.
 
 ## Opt-out
 

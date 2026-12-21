@@ -22,6 +22,6 @@ The rules below are the ones whose fix isn't obvious from the rule name. Trivial
 
 ## Story test patterns
 
-Component tests are `.test()` calls attached to stories (see [[Stories as Tests]] and [[Component Testing]]); the Storybook and jest-dom rules apply to the `storybook/test` interactions and matchers a test uses. The full pattern is in the `eslint-fixes` skill; the concept-level point is that the awaited-interaction and jest-dom matcher preferences fire on every interact-and-assert cycle, so wire them into muscle memory rather than fighting the lint each time.
+Component tests are `.test()` calls attached to stories (see [[Stories as Tests]] and [[Component Testing]]); the Storybook and jest-dom rules apply to the `storybook/test` interactions and matchers a test uses. The full pattern is in the `eslint-fixes` skill; the concept-level point is that the awaited-interaction and jest-dom matcher preferences fire on every interact-and-assert cycle, so follow them when first writing the test.
 
 See [[Zod]], [[Stories as Tests]], [[gaia-lint]].

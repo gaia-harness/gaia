@@ -63,7 +63,7 @@ Anything else is a runtime-dependency leak, a shipped caller pointing at a relea
 
 ## Marker discipline
 
-Single-developer marker discipline is acceptable for now. The maintainer wraps maintainer-only blocks; the maintainer wraps consistently. If the project grows multiple maintainers, the cost is an additional convention to enforce in review, flagged as a future revisit, not a present blocker.
+Relying on the single maintainer to wrap maintainer-only blocks consistently is acceptable for now. If the project grows multiple maintainers, revisit this: review must then enforce the convention.
 
 The markers are HTML comments to keep them invisible in rendered Markdown (Obsidian, GitHub previews) while remaining trivially line-grep-able.
 
@@ -71,7 +71,7 @@ In a `#`-comment file the paragraph separator is a bare `#` line, and a block pl
 
 ## What it does NOT catch
 
-The scrub is lexical. It does not understand semantics. Things outside its reach:
+The scrub is lexical. Outside its reach:
 
 - **Runtime dependency chains**: caught by `runtime-deps`, not scrub.
 - **Behaviorally maintainer-only logic**: code that calls a release-excluded source path through dynamic require / variable string concatenation. The bundle architecture (esbuild bundles `.gaia/cli/src/` into the shipped binary; nothing else imports from `src/`) makes this unlikely in practice but is not prevented by the scrub.

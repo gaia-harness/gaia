@@ -34,10 +34,9 @@ stream capture and replay.
 
 `shell-lint.sh` forks its own shellcheck passes, bounded by its own `JOBS`;
 its folded guards run serially and need no such bound. The `JOBS` bound is a
-resolver with a documented default and floor, not a literal kept here: the
-script's own header carries the reasoning for its cap. This page does not
-restate it, because a second copy is a second thing to keep current and the
-runner's own header is what cannot go stale.
+resolver with a documented default and floor, not a literal. The script's own
+header carries the reasoning for its cap; this page does not restate it,
+because a second copy can go stale.
 
 The guards source an alternate awk interpreter when one is available, and
 `.gaia/scripts/bats5.sh` uses a bats parallel backend when one is installed.
@@ -72,8 +71,7 @@ Running every `.bats` suite in the repository, sharded across the available
 cores, is CPU-saturated: the shards are reasonably well balanced, and the
 worst-case shard's own wall clock sits at almost exactly the whole run's wall
 clock, which is what a well-packed partition looks like. Forking `--jobs`
-inside a shard on top of that only redistributes the same CPU across more
-processes; it does not add capacity the host does not have. The parallel
+inside a shard only spreads the same CPU across more processes. The parallel
 efficiency across the available cores lands around 6x, well short of the
 core count, and the per-test cost implied by the total (dividing wall-clock
 CPU-seconds by the number of tests run) is a fraction of a CPU-second, which

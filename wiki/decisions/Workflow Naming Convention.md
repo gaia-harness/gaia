@@ -22,7 +22,7 @@ Every in-tree workflow's file name, workflow `name:`, and job names follow one c
 
 ## How rule 5 is decided
 
-Blocking means the job's `name:` is a required status check in the `main` branch ruleset. A job that only feeds a required aggregator (a matrix job whose aggregator reports the required context) is not tagged. A job outside rule 5's domain (tag push, `issues`, `schedule`) takes no tag either, for a different reason: nothing can wait on it.
+Blocking means the job's `name:` is a required status check in the `main` branch ruleset. A job that only feeds a required aggregator (a matrix job whose aggregator reports the required context) is not tagged.
 
 Making a job required renames its context (the ` (advisory)` tag comes off), so the ruleset and the job `name:` change together.
 

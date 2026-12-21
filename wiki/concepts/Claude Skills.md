@@ -96,4 +96,4 @@ GAIA uses the `playwright-cli` skill (Bash-invoked CLI) rather than the Playwrig
 
 **How to apply:** Do not recommend the Playwright MCP server for GAIA. When browser automation is needed, point at the existing `playwright-cli` skill.
 
-**Scope:** This is a Playwright-specific decision, not a blanket "CLI over MCP" policy. Other MCPs (context7) are evaluated on their own merits. Each MCP candidate is assessed individually.
+**Scope:** This is a Playwright-specific decision, not a blanket "CLI over MCP" policy. Other MCPs (context7) are each evaluated on their own merits.

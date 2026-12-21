@@ -106,10 +106,9 @@ it, because it is the one guard reading every surface a pragma can appear on; a
 pragma with no reason after the colon is malformed for the same reason and reported
 by the same one guard.
 
-A pragma's reason may wrap onto a following comment line, and a wrapped reason is
-textually just an ordinary comment line, which is exactly why an ordinary comment
-cannot interrupt a block: nothing distinguishes "wrapped reason" from "unrelated
-comment" from inside the block. A following comment line that itself starts with
+A pragma's reason may wrap onto a following comment line. Nothing distinguishes a
+wrapped reason from an unrelated comment, so an ordinary comment cannot interrupt a
+block. A following comment line that itself starts with
 `gaia-lint-ignore` opens a second, stacked pragma, and both apply to the same
 target. A blank line terminates the block outright; a pragma above a blank line
 targets nothing beneath it and is reported as unused rather than silently reaching
@@ -122,11 +121,9 @@ Each guard's own header states, in detail, what that guard's scan actually reach
 and where it still fails open: an unbalanced fence, an indented code block a
 delimiter-based scanner never enters, an option spelling its own detector does not
 recognize, and so on, each guard's list is particular to what it scans and how.
-This page does not restate any of it, on purpose. The header sits beside the code an
+This page does not restate any of it, on purpose: the header sits beside the code an
 editor is already reading when they change a guard or add to a surface it scans, and
-that is the moment the blind spots are relevant; a reader arriving here first, before
-opening any guard, has no participating file in front of them yet for the blind
-spots to be about.
+the blind spots are relevant only then, not to a reader who has yet to open a guard.
 
 ## Adopting the convention in a new guard
 
@@ -147,6 +144,5 @@ the second pass, and a small set of accessors that answer whether the line just 
 is fixture data, is covered by an honored suppression, or carries a pragma at all.
 A final call at end of file emits every unused or malformed pragma the library
 tracked. The adopting guard writes none of its own fixture-region discrimination or
-pragma parsing; every guard sharing the library shares one answer to "is this line
-data" and one answer to "is this suppression honored here", rather than each guard
-re-deriving its own.
+pragma parsing, so every guard sharing the library gives the same answer to "is this
+line data" and "is this suppression honored here".

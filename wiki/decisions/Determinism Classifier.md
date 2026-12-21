@@ -66,7 +66,7 @@ A path matching `app/route-tests/<feature>/tests/<file>.test.ts` classifies `rou
 
 ## File-granularity limitation
 
-The classifier is **file-granular**: it labels a whole file STRICT or EMERGENT and **cannot split a pure export from an impure module constant in the same file.** A file with even one module-reachable non-deterministic constant classifies EMERGENT in full; its otherwise-pure exports cannot be independently labeled strict without first refactoring that constant behind a function. This is an honest limitation of the mechanism, not a verdict that those exports are untestable.
+The classifier is **file-granular**: it labels a whole file STRICT or EMERGENT. **Even one module-reachable non-deterministic constant classifies the whole file EMERGENT**, and its otherwise-pure exports cannot be labeled STRICT without first refactoring that constant behind a function. This is a limitation of the mechanism, not a verdict that those exports are untestable.
 
 ## Infrastructure
 

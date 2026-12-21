@@ -73,7 +73,7 @@ Deny matches on file names and exact files compare case-insensitively, because a
 | `.claude/hooks/`, `.gaia/statusline/`, `.githooks/`, `.claude/settings.json`, `.claude/settings.local.json`, `.gaia/cli/gaia`, `.gaia/cli/gaia-maintainer` | Run on their own once a branch is checked out locally (Claude Code hooks and the settings that register them, the statusline, git hooks, and the CLI bundles they call). The workflow pushes a fix branch before anyone reads it, so it never edits them. |
 | `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.npmrc`, `.pnpmfile.cjs`, `.pnpmfile.mjs` | Matched by file name at any depth, even under an allowlisted directory: pnpm runs lifecycle scripts from every workspace member's manifest and reads hooks and settings from the rest. |
 
-Everything else, including `.github/forensics/` (the triage harness itself) and the rest of `.github/`, is denied by the path policy's own default: a candidate matching neither list resolves to `default-deny-unenumerated` rather than needing its own explicit denylist row.
+Everything else, including `.github/forensics/` (the triage harness itself) and the rest of `.github/`, is denied by default as `default-deny-unenumerated` and needs no denylist row.
 
 ## Label vocabulary
 
@@ -121,7 +121,7 @@ There is no retry loop. One fix attempt per issue; failure is terminal in autono
 
 ## Amendment process
 
-The auto-fix allowlist and the canonical denylist are part of the workflow's immutable contract. Both lists live in three places that must stay synchronized:
+The auto-fix allowlist and the canonical denylist are part of the workflow's contract. Both lists live in three places that must stay synchronized:
 
 1. The path policy on this page.
 2. The classifier prompt at `.github/forensics/prompt.md` (rendered into the `{{ALLOWLIST}}` and `{{DENYLIST}}` placeholders by `.github/forensics/steps/render-classifier-prompt.sh`, which holds both lists).
@@ -139,7 +139,7 @@ Adding a new label to the vocabulary:
 
 No check compares the labels code uses against the registry (its tests pin only the registry file), so this procedure is remembered, not enforced.
 
-Modifying the workflow YAML or any `.github/forensics/` script is a normal PR; except those paths are themselves on the workflow's denylist, so the changes ship through human-authored PRs only, never through autonomous triage.
+Changes to the workflow YAML or any `.github/forensics/` script ship through normal human-authored PRs only, never through autonomous triage, because the path policy denies those paths.
 
 ## Signals to revisit
 
@@ -147,7 +147,7 @@ The default-deny path policy and the no-cross-issue-learning posture are deliber
 
 ### Allowlist expansion
 
-`needs-human` comments name the rejected paths in their `reason: out-of-scope` body. When a single unenumerated path recurs across five or more distinct issues, it is a candidate for the auto-fix allowlist. Adding the path is a change to the path policy, not a one-off edit, because the allowlist is part of the workflow's immutable contract.
+`needs-human` comments name the rejected paths in their `reason: out-of-scope` body. When a single unenumerated path recurs across five or more distinct issues, it is a candidate for the auto-fix allowlist. Adding the path is a change to the path policy, not a one-off edit, because the allowlist is part of the workflow's contract.
 
 ### Cross-issue learning
 

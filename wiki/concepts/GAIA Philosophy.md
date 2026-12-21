@@ -29,4 +29,4 @@ GAIA ships a component layer you own: shadcn components vendored into your proje
 
 GAIA is **a harness for Claude Code, not a template**: the harness governs the whole monorepo, and React is the frontend it ships with. Calling it a "template" undersells the scope. Lead with "harness"; "workflow", "system" and "Claude-first" stay fine as secondary framing.
 
-The frontend GAIA ships is React, built on [[React Router]], with React-specific tooling for that frontend. There is no multi-framework roadmap: React is the only frontend GAIA ships and supports.
+React, built on [[React Router]] with React-specific tooling, is the only frontend GAIA ships and supports. There is no multi-framework roadmap.

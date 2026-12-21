@@ -60,10 +60,10 @@ lints staged files and CI is the backstop. A change to a lint input (the ESLint
 or Prettier config, a tsconfig, a manifest or the lockfile) can turn an
 untouched file red, so it lints everything instead.
 
-When no green ancestor exists (the first run on a PR, every prior run
-failed/cancelled (those leave no green signal), or the Checks API is unreachable (fork PRs run with a token that the
-helper falls back from)), the helper emits the branch the PR merges into and
-the diff covers the full PR scope. That branch is `GITHUB_BASE_REF`, read under
+When no green ancestor exists (the first run on a PR, or every prior run failed
+or was cancelled, leaving no green signal) or the Checks API is unreachable (as
+on a fork PR, whose token the helper falls back from), the helper emits the
+branch the PR merges into and the diff covers the full PR scope. That branch is `GITHUB_BASE_REF`, read under
 Actions only, where the event sets it rather than the caller: a value that
 resolves near HEAD would shrink what a check reads, so the helpers take it
 only where it is trustworthy. A PR stacked on a branch other than `main`

@@ -32,7 +32,7 @@ The pin is not in `package.json`, so pnpm discovery never sees it; `gaia update-
 
 ## Single config, highest precedence
 
-react-doctor resolves config in extension-precedence order (`.ts > .mts > .cts > .js > .mjs > .cjs > .json > .jsonc`) and uses the first file it finds, silently ignoring the rest. Two config files means the lower-precedence one is shadowed with no warning.
+react-doctor resolves config in extension-precedence order (`.ts > .mts > .cts > .js > .mjs > .cjs > .json > .jsonc`) and uses the first file it finds, silently ignoring the rest.
 
 The canonical config is `apps/web/doctor.config.ts`:
 

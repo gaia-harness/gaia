@@ -54,7 +54,7 @@ The fix: both the service request functions and the handlers import the same per
 
 **Ask Claude to scaffold it via `/new-service`.** The skill creates the full mock layer alongside the service so the two stay in sync; request functions and matching handlers drop in together, URLs share the domain's `{NAME}_URLS` constants, and the database factory registers the new resource.
 
-If you're editing an existing mock by hand instead of scaffolding, the invariants you must preserve:
+When editing an existing mock by hand, preserve these invariants:
 
 - Handlers use `url({NAME}_URLS.key)`, never a hardcoded string
 - Mock data keeps the server's wire shape: camelCase by default, snake_case when the layer's `create()` sets `isSnakeCaseEnabled: true` (the service layer then converts to camelCase)

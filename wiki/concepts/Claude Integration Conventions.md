@@ -53,7 +53,7 @@ Cross-link: [[Claude Skills]] § Rules vs. Skills: decision criteria.
 
 ## 3. Skill references convention
 
-`SKILL.md` is stack-agnostic lazy philosophy; it auto-loads into context, so it must stay concise. Vendored third-party skills are the exception: they ship as the upstream wrote them, and [[Vendored Third-Party Skills]] owns that rule.
+`SKILL.md` holds stack-agnostic principles and auto-loads into context, so it must stay concise. Vendored third-party skills are the exception: they ship as the upstream wrote them, and [[Vendored Third-Party Skills]] owns that rule.
 
 Cross-link: [[Claude Skills]].
 
