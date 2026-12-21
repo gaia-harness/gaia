@@ -1064,6 +1064,41 @@ printf "%s" "$a" | grep -q needle'
 
 # --- the defaults: refusal --------------------------------------------------
 
+@test "a column-1 mustache section tag does not end a run: block" {
+  # The tag renders as a blank line, so the deeper `defaults:` after it is still
+  # script text, not a workflow default.
+  fixture_repo
+  fixture_file .github/workflows/probe.yml 'jobs:
+  j:
+    steps:
+      - name: probe
+        run: |
+          echo one
+{{#section}}
+          defaults:
+          echo two
+{{/section}}'
+  run_linter
+  [ "$status" -eq 0 ] || { echo "status $status, output: $output"; return 1; }
+
+  # A real key after the tagged block still closes it.
+  fixture_file .github/workflows/probe.yml 'jobs:
+  j:
+    steps:
+      - name: probe
+        run: |
+          echo one
+{{#section}}
+          echo two
+{{/section}}
+defaults:
+  run:
+    shell: bash'
+  run_linter
+  [ "$status" -eq 4 ] || { echo "status $status, output: $output"; return 1; }
+  grep -qF -- ".github/workflows/probe.yml:10" <<<"$output"
+}
+
 @test "a defaults: key is refused rather than resolved" {
   fixture_repo
   fixture_file .github/workflows/probe.yml 'defaults:
