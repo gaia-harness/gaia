@@ -383,12 +383,14 @@ _gaia_va_mask_repository_flag_pass() {
 # file's own directory so a worktree loads its own copies. A sibling that is
 # missing or does not parse leaves its entry point undefined, which the loader
 # in lib/verb-arming.sh reads as no walker (or no scan) and answers with the
-# identity view, the same degrade an absent walker gets.
+# identity view, the same degrade an absent walker gets. The scan's entry point
+# reads the helpers' constants, so it loads only after them.
 _gaia_va_walk_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gaia_va_walk_directory" != "${BASH_SOURCE[0]}" ] || _gaia_va_walk_directory=.
 # shellcheck source=/dev/null
 . "$_gaia_va_walk_directory/verb-arming-view.sh"
 # shellcheck source=/dev/null
-. "$_gaia_va_walk_directory/verb-arming-live-helpers.sh"
-# shellcheck source=/dev/null
-. "$_gaia_va_walk_directory/verb-arming-live-view.sh"
+if . "$_gaia_va_walk_directory/verb-arming-live-helpers.sh"; then
+  # shellcheck source=/dev/null
+  . "$_gaia_va_walk_directory/verb-arming-live-view.sh"
+fi

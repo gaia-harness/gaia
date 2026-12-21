@@ -905,6 +905,35 @@ opener_pair() {
   assert_kind sep
 }
 
+# The siblings are read from the walker, so a new one joins the loop.
+@test "a missing or unparseable walker sibling gives the identity view under nounset, never an abort" {
+  local sibling siblings state stage text="echo '\$($MERGE_INVOCATION)'"
+  siblings=$(sed -n 's|^ *\(if \)\{0,1\}\. "\$_gaia_va_walk_directory/\(verb-arming-[a-z-]*\.sh\)".*|\2|p' "$WALK")
+  [ "$(grep -c . <<<"$siblings")" -eq "$(grep -cF '"$_gaia_va_walk_directory/' "$WALK")" ] || return 1
+  [ -n "$siblings" ] || return 1
+  # Control: with every sibling there, the quoted opener is masked.
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "$text"
+  assert_not_armed || return 1
+  for sibling in $siblings; do
+    for state in missing unparseable; do
+      echo "case: $sibling $state"
+      stage="$BATS_TEST_TMPDIR/$state-${sibling%.sh}"
+      mkdir -p "$stage"
+      cp -R "$REPO_ROOT/.claude/hooks/lib" "$stage/lib"
+      if [ "$state" = missing ]; then rm "$stage/lib/$sibling"; else printf 'if then\n' >"$stage/lib/$sibling"; fi
+      run bash -c '
+        set -u
+        . "$1" || exit 9
+        if gaia_verb_armed "$2" "$3" "$4"; then verdict=armed; else verdict=not-armed; fi
+        [ "$GAIA_VERB_ARM_VIEW" = "$4" ] && view=identity || view=changed
+        printf "%s %s sup=%s\n" "$verdict" "$view" "$GAIA_VERB_ARM_SUPPRESSED"
+      ' _ "$stage/lib/verb-arming.sh" "$MERGE_FRAGMENT" "$MERGE_WORDS" "$text"
+      [ "$status" -eq 0 ] || return 1
+      [ "$output" = "armed identity sup=0" ] || { echo "got: $output"; return 1; }
+    done
+  done
+}
+
 @test "the walker is sourceable on its own under nounset and defaults the bound" {
   run bash -c '
     set -u
