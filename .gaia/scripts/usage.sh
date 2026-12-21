@@ -2,8 +2,9 @@
 # GAIA usage ledger: record lineage and bindings, and read attributed spend.
 #
 # Exit codes: readouts (pr, pr-branch, initiative, reconcile) exit 0 always,
-# a bad argument included: the error goes to stderr and the readout prints
-# nothing else. Writes exit 0 written (or nothing owed), 1 refused (a cycle, or
+# a bad argument included. An error that a readout reports goes to stderr, with
+# nothing on stdout; for a missing or malformed PR number `pr-branch` reports
+# none. Writes exit 0 written (or nothing owed), 1 refused (a cycle, or
 # no ledger mutex available), 2 usage or grammar error, 75 lock timeout; every
 # non-zero write leaves both stores untouched. With jq absent every subcommand
 # prints the inactive line and exits 0 before touching any file, except `record`,
@@ -13,8 +14,9 @@
 # file.
 #
 # The merge hook and the PR-create hook call `pr`, `pr-branch`, and `link`;
-# they pass raw branch spellings through --branch and never normalize or key a
-# branch themselves, and read edge liveness only through `pr-branch`.
+# they pass raw branch spellings through --branch and read edge liveness only
+# through `pr-branch`. The merge hook normalizes and keys a branch itself only
+# for the rerun hint it prints when a readout times out.
 #
 # No `set -e`: a readout degrades to a marked figure rather than aborting.
 
@@ -116,8 +118,7 @@ _parse() {
         --merge | --pr | --branch | --key | --merged-at | --at | --workflow | --issue | --start | \
         --exclude-sessions)
         [ $# -ge 2 ] || { _error "$flag needs a value"; return 2; }
-        # WORKFLOW, ISSUE_NUMBER and START_ISO are read by usage-record-lib.sh, which shell-lint's
-        # chunked lint pass follows only when both files land in one chunk.
+        # WORKFLOW, ISSUE_NUMBER and START_ISO are read by usage-record-lib.sh.
         # shellcheck disable=SC2034
         case "$flag" in
           --main-root) MAIN_ROOT="$2" ;; --telemetry-dir) TELEMETRY_DIRECTORY="$2" ;;
@@ -428,8 +429,8 @@ subcommand_initiative() {
 
 subcommand_reconcile() { _readout 'usage_view_reconcile_of($usage_records; $links; $memo_keys)' 'usage_view_reconcile' usage_render_reconcile; }
 
-# _pre <write 0|1> [args...]: the shared preamble of every subcommand. Exits
-# on an inactive install or a bad argument; a readout exits 0 either way.
+# _pre <write 0|1> [args...]: exits on an inactive install or a bad argument; a
+# readout exits 0 either way.
 _pre() {
   local write="$1" exit_status=0
   shift

@@ -7,7 +7,7 @@
 #
 # Why it exists: only the statusline receives the main session's context
 # reading (stdin session_id and context_window), so it writes the per-session
-# file the audit-loop bound hook reads. The path, file shape and atomic write
+# file the context checkpoint hook reads. The path, file shape and atomic write
 # live in the shared threshold lib (scripts/context-checkpoint-lib.sh); this
 # file only normalizes the stdin values into the shape the lib accepts and
 # calls it.

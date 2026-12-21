@@ -115,13 +115,15 @@
 
 # Sibling-location idiom matched from main-root-lib.sh's own callers
 # (.gaia/scripts/link-worktree.sh): resolve this file's own directory via
-# BASH_SOURCE, never cwd. Guarded so a consumer that already sourced
-# main-root-lib.sh itself needs no second, redundant source.
+# BASH_SOURCE first, then the fallback candidates described below. Guarded so a
+# consumer that already sourced main-root-lib.sh itself needs no second,
+# redundant source.
 #
 # Both statements below are written for the shell that actually sources this
-# file. Unlike a hook, which settings.json invokes as `bash <script>`, the
-# flow call sites are markdown blocks an agent runs through its shell tool,
-# so the sourcing shell is that machine's login shell -- zsh on a stock Mac.
+# file. Unlike a hook, which settings.json runs by path so its shebang picks
+# bash, the flow call sites are markdown blocks an agent runs through its shell
+# tool, so the sourcing shell is that machine's login shell -- zsh on a stock
+# Mac.
 # Under zsh BASH_SOURCE is unset, and `declare -F` declares a float and
 # succeeds rather than answering whether a function exists, so the resolver
 # was never sourced and every refusal returned 0: the flow continued, from a

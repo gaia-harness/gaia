@@ -158,9 +158,10 @@ if (diagnostics.length > 0) {
 //
 // The strict/emergent split for DOM APIs is an enumerable allowlist, not an
 // inferable property. matchMedia and timers (deterministic behind fake timers)
-// are STRICT; layout / observer / router-runtime APIs are EMERGENT. An unknown
-// DOM API classifies EMERGENT until the allowlist is updated. The version marker
-// bumps whenever an entry is added or moved between buckets, so a consumer can
+// are STRICT; layout / observer / router-runtime APIs are EMERGENT. In a hook
+// file, an unlisted method called on one of the DOM_HOST_GLOBALS classifies
+// EMERGENT until the allowlist is updated; an unlisted bare call, or one on any
+// other receiver, is not flagged. The version marker bumps whenever an entry is added or moved between buckets, so a consumer can
 // pin against a known allowlist.
 const DOM_ALLOWLIST_VERSION = 1;
 

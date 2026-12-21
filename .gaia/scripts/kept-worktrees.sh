@@ -63,7 +63,8 @@
 # Cost, paid at every session start: one `git worktree list --porcelain`, one
 # `git for-each-ref`, one ledger read and one awk. Only when a candidate
 # exists: an occupancy read and a `ps` per occupying session, an ancestry test
-# per [gone] candidate, and one `git log` and one check call per listed tree.
+# per [gone] candidate, one `git log` per listed tree, and one check call per
+# listed ledger tree.
 # No fetch and no network on this path, no per-tree `git status`, no jq.
 #
 # Bash 3.2 compatible. Never `cd`, except in the detached lookup's subshell:

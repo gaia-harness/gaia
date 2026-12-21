@@ -23,8 +23,7 @@
 #
 # Enforced by the sibling bats suite
 # .gaia/scripts/tests/lint-errexit-status-read.bats, which the `Audit CI Tests`
-# CI job runs, and folded into .gaia/tests/shell-lint.sh so every shell-lint
-# caller enforces the class. Also runnable directly:
+# CI job runs, and folded into .gaia/tests/shell-lint.sh. Also runnable directly:
 # `bats .gaia/scripts/tests/lint-errexit-status-read.bats`.
 # gaia:maintainer-only:end
 #
@@ -404,10 +403,6 @@ for scanned_file in ${sh_files[@]+"${sh_files[@]}"}; do
     "$GAIA_GUARD_AWK$CORE_AWK$SHELL_AWK" "$scanned_file")"
   [ -z "$hits" ] || report+="$hits"$'\n'
 done
-# The githooks set is allowed to be empty and is simply skipped, mirroring the way
-# .gaia/tests/shell-lint.sh treats its own *.bats set: an adopter clone may
-# legitimately carry no hooks, while every real tree carries tracked *.sh, which
-# is why only that set and the workflows are hard preconditions above.
 for scanned_file in ${githook_files[@]+"${githook_files[@]}"}; do
   [ -f "$scanned_file" ] || continue
   hits="$("$GAIA_AWK" -v file="$scanned_file" -v armed_init=0 -v is_bats=0 -v scripts_directory="$_gaia_guard_library_directory" \

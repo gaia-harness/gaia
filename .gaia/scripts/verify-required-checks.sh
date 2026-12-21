@@ -40,7 +40,7 @@ REQUIRED_CONTEXTS=(
   "Vitest (.gaia/cli)"                # .github/workflows/cli-tests.yml; its
                                       # reproducibility step is the only
                                       # PRE-MERGE gate on the committed CLI
-                                      # bundles and templates. release.yml
+                                      # bundles. release.yml
                                       # repeats it at tag push, too late to stop
                                       # the merge, and a stale bundle silently
                                       # disarms /gaia-release until then

@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Branch authorship: is a finding's site a line this branch wrote? Sourced by
-# the audit loop, the tech-debt filer and the worthiness step. Runs nothing at
-# source time. Bash 3.2 compatible. Never `cd`s.
+# Branch authorship: is a finding's site a line this branch wrote? Runs nothing
+# at source time. Bash 3.2 compatible. Never `cd`s.
 #
-# Self-contained on purpose: the filer and the worthiness step source it
+# Self-contained on purpose: the tech-debt filer and the worthiness step source it
 # without the audit state library, so it carries private helpers rather than
 # borrowing the state library's.
 #

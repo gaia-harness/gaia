@@ -36,8 +36,7 @@
 #   GAIA_LEDGER_LOCK_FORCE_FALLBACK  =1 forces the fallback    (unset)
 #
 # Diagnostics go to stderr only; the helper writes nothing to stdout itself.
-# On acquisition timeout it returns 75 (EX_TEMPFAIL); callers map this onto
-# their own write-failure exit code.
+# On acquisition timeout it returns 75 (EX_TEMPFAIL).
 #
 # This file is sourced, not run: it only defines the function and reads no env
 # until the function is called.

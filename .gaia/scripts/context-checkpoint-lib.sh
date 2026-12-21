@@ -2,7 +2,7 @@
 #
 # Shared context threshold lib. The ONE tracked place the context checkpoint
 # line, the statusline bands and the unit round count are defined; the
-# statusline and the audit-loop bound hook / evaluator both source it, so the
+# statusline and the checkpoint hooks both source it, so the
 # bar color and the checkpoint can never disagree.
 #
 # Owns: the compaction point (where Claude Code auto-compacts the session),

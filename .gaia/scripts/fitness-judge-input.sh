@@ -81,8 +81,6 @@ require_count() {
   [ "$2" -gt 0 ] || usage_error "$1 must be a positive integer"
 }
 
-# The dispatch filter: a linted skill, command or agent, or a path-scoped
-# rule, that the project owns or GAIA ships. No match means nothing to judge.
 DISPATCH_FILTER='[.inventory[] | select(.ownership == "adopter" or .ownership == "gaia-shipped" or .ownership == "unknown") | select(any(.kinds[]; . == "skill" or . == "command" or . == "agent") or (any(.kinds[]; . == "rule") and .path_scoped))] | .[].path'
 
 judged_paths() {

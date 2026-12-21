@@ -218,8 +218,8 @@ fi
 
 # ---------- Rate-limit reading (written on every render) ----------
 # The usage windows are written to this session's own reading file under the
-# main checkout, and the display shows whichever session's figure changed most
-# recently. Like the context reading, the write comes before left-side
+# main checkout; rate-limits-lib.sh owns the choice of which session's figure
+# the display shows. Like the context reading, the write comes before left-side
 # resolution and happens whatever draws the left side, so a user-command left
 # side still produces it. The writer's display records come back as the four
 # values GAIA's left side draws. With the library absent nothing is set and no

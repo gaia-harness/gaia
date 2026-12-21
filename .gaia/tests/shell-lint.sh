@@ -562,7 +562,7 @@ run_guard() {
 # Fold in the hook array-guard: shellcheck cannot model the bash-3.2.57
 # empty-array abort -- a bare "${arr[@]}" over an EMPTY array aborts under
 # `set -u`, exiting a hook before it can emit its deny JSON. Running it here
-# means every shell-lint caller -- plan per-phase gates, the
+# means every full shell-lint caller -- plan per-phase gates, the
 # verify-harness.sh (branch and round), CI shell-lint.yml, and manual runs --
 # enforces the class locally, not only the Audit CI Tests job. Run from
 # the repo root so its cwd-relative .claude/hooks/*.sh scan resolves.

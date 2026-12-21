@@ -4,9 +4,9 @@
 #
 # Runs the frontend Code Audit Team member's three deterministic oracles
 # concurrently, gated by what the branch changed, and prints one Markdown
-# table. The member issues this script as ONE Bash call: every turn a member
-# takes replays its whole prefix, so three separate calls plus the prose spent
-# parsing their raw output cost more than one call that returns a table.
+# table. The audit driver runs it (`runOracles` in .gaia/cli/src/audit/gate.ts)
+# and keeps the table in the audit folder; the table is advisory and never
+# gates.
 #
 # Oracles (each runs with <root> as its working directory, in its own subshell;
 # this script never changes the parent shell's directory):

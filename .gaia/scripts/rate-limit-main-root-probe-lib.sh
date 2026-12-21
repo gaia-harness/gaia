@@ -3,9 +3,7 @@
 #
 # Only .claude/hooks/rate-limit-checkpoint-inject.sh sources this file; no
 # audit-loop, merge-gate or audit-scope script does, so it sits outside
-# main-root-lib.sh's global audit tier. Its name keeps it outside the
-# main-root-*-lib.sh split-sibling pattern the audit-rules guard derives from
-# disk.
+# main-root-lib.sh's global audit tier.
 #
 # gaia_resolve_main_root_fast [directory]
 #   A bash-only read of the layout off disk, for that hook's silent-path

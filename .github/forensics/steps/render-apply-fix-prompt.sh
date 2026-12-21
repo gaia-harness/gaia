@@ -10,8 +10,7 @@ capture="$(jq -r '.sections.capture' "$PARSED_FILE")"
 repro="$(jq -r '.sections.reproduction_context' "$PARSED_FILE")"
 reasoning="$(jq -r '.reasoning' "$VERDICT_FILE")"
 
-# Each proposed path on its own line (the prompt fences the
-# block; content is read-back-into-position via a single gsub).
+# Each proposed path on its own line; the prompt fences the block.
 paths_block="$(jq -r '.proposed_paths[]' "$VERDICT_FILE")"
 
 # SEC-2: neutralize the untrusted issue sections (backtick runs +

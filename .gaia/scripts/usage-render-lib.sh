@@ -472,9 +472,7 @@ usage_render_initiative() {
   done
 }
 
-# usage_render_initiative_line <view-json> <hooks_ok> <unflushed> <json 0|1>:
-# the full-cycle Cost line (or its JSON) and nothing else, bar the override
-# marker every readout owes.
+# usage_render_initiative_line <view-json> <hooks_ok> <unflushed> <json 0|1>
 usage_render_initiative_line() {
   local view_json="$1" as_json="$4" tokens dollars elapsed unpriced_count active active_lower_bound
   if [ "$as_json" = 1 ]; then

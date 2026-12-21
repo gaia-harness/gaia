@@ -20,8 +20,7 @@
 # gaia:maintainer-only:start
 #
 # Enforced by the sibling bats suite .gaia/scripts/tests/lint-jq-as-binding.bats,
-# which the `Audit CI Tests` CI job runs, and folded into .gaia/tests/shell-lint.sh
-# so every shell-lint caller enforces the class.
+# which the `Audit CI Tests` CI job runs, and folded into .gaia/tests/shell-lint.sh.
 # gaia:maintainer-only:end
 #
 # Why: jq 1.8 changed how far left an `as` binding reaches. jq 1.7 binds only

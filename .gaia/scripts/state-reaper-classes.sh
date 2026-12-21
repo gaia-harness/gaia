@@ -10,9 +10,9 @@
 # (gaia_reaper_snapshot) first: a candidate is processed only when the loaded
 # registry classifies it to the row being reaped, so with no registry loaded
 # nothing is a candidate, and with no snapshot every liveness-dependent class
-# reads disabled. Every function returns 0 and prints `removed <path>`,
-# `refused <path>: <reason>` and `skipped <row-id>: <reason>` lines; paths are
-# relative to .gaia/local.
+# reads disabled. The entry points gaia_reaper_reap_row and gaia_reaper_reap_key
+# return 0 and print `removed <path>`, `refused <path>: <reason>` and
+# `skipped <row-id>: <reason>` lines; paths are relative to .gaia/local.
 
 _gaia_reaper_classes_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gaia_reaper_classes_directory" = "${BASH_SOURCE[0]}" ] && _gaia_reaper_classes_directory="."

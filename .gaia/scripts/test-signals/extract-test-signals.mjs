@@ -32,7 +32,7 @@
 // Bats mode: a path ending `.bats` goes to runBatsSignalsCli in
 // ./extract-bats-signals.mjs (its header owns the fullName and signal rules)
 // before "typescript" is resolved, so a bats file needs no TypeScript. Exit 6
-// there is an unterminated `@test` block.
+// there is an unterminated `@test` block, or an `@test` line the pattern misses.
 //
 // Exit codes (each failure writes one stderr line and nothing to stdout):
 //   0  success, including zero tests or stories found (emits nothing)
@@ -62,7 +62,7 @@
 // to a single space. Stable under pure reformatting and under a comment
 // reword; any change to what the test executes still rotates it. The
 // guarantee covers a comment's TEXT: deleting a comment that sits with no
-// adjacent whitespace on one side leaves the separating space behind and does
+// adjacent whitespace on either side leaves the separating space behind and does
 // rotate the signal, the accepted price of never fusing the two tokens the
 // comment sat between.
 //
@@ -521,9 +521,9 @@ if (/\.stories\.tsx?$/.test(filePath)) {
   visit(sourceFile, [], false);
 }
 
-// The stdout-exit idiom every .gaia/scripts Node helper follows: install this
-// guard, write, then set process.exitCode. Never process.exit() after a stdout
-// write. Both halves are load-bearing and they fail in opposite directions.
+// The stdout-exit idiom: install this guard, write, then set process.exitCode.
+// Never process.exit() after a stdout write. Both halves are load-bearing and
+// they fail in opposite directions.
 //
 // Exiting explicitly truncates. A pipe-backed stdout is asynchronous on macOS,
 // so process.exit() discards whatever has not flushed past the 64KB pipe

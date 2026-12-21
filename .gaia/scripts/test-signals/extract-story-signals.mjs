@@ -47,8 +47,8 @@
 // every `.extend` story inheriting it; an edit to one test rotates that test;
 // an edit to a sibling story rotates nothing of this one.
 //
-// Refusal (StoryShapeRefusal, the first offending export in source order; the
-// meta and the file report as `default`): a play bound to an import or a
+// Refusal (StoryShapeRefusal, the first one any check raises; the file format
+// and the meta's own shape report as `default`): a play bound to an import or a
 // mutable binding, a play the extractor cannot read, an `export {…}` clause or
 // `export *`, a `.test()` whose name is not a string literal or whose story is
 // not an exported story declared before it, a top-level assignment to a story

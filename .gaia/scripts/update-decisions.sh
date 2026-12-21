@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# update-decisions.sh: the one reader and writer of the adopter-owned decision
-# log (.gaia/update-decisions.json), so the /update-gaia skill never hand-edits
-# the JSON.
+# update-decisions.sh: reads and writes the adopter-owned decision log
+# (.gaia/update-decisions.json), so the /update-gaia skill never hand-edits the
+# JSON.
 #
 #   bash .gaia/scripts/update-decisions.sh check|deferred|deferred-tags|record|reconcile|context ...
 #
@@ -13,7 +13,8 @@
 # download commands, so the validation insists on semver tags. The file is
 # outside the manifest, so the merge walk never touches it.
 #
-# Output tokens are machine lines; the skill formats any sentence itself.
+# Output tokens are machine lines, except the `Next step:` sentence printed after
+# DECISIONS_INVALID, which the skill relays as it stands.
 # Exit 0 ok, 1 invalid file, refused record, or file that could not be written, 2 usage error or missing jq.
 #
 # reconcile ends a deferred entry that a run resolved without a question: it

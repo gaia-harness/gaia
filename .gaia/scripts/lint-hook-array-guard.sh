@@ -6,16 +6,11 @@
 # it directly from the repo root: `bash .gaia/scripts/lint-hook-array-guard.sh`.
 # gaia:maintainer-only:start
 #
-# Enforced twice. The sibling bats suite
+# Checked two ways. The sibling bats suite
 # .gaia/scripts/tests/lint-hook-array-guard.bats runs in the `Audit CI Tests`
-# scripts shard, a declared-required context; it fails when this scan finds a
-# hit and self-tests the detector against a known-bad fixture. That job's `code`
-# filter is what arms it, so EVERY root the scan below walks has to be named
-# there, by a glob broad enough to cover the whole root; a path the scan reads
-# and the filter misses reports green having run this assertion zero times,
-# which is the failure this gate exists to prevent, one level up. Adding a root
-# to the scan below is therefore always two edits, here and in that filter.
-# `GAIA: Shell Lint` runs the same scan a second way, on any tracked *.sh, through
+# scripts shard, a declared-required context; it self-tests the detector against
+# fixtures and never scans the real tree.
+# `GAIA: Shell Lint` scans the real tree, on any tracked *.sh, through
 # .gaia/tests/shell-lint.sh, in the `Shellcheck (tracked *.sh + *.bats)` check,
 # which blocks a merge once the main ruleset lists it. Also runnable directly:
 # `bats .gaia/scripts/tests/lint-hook-array-guard.bats`.
@@ -36,11 +31,10 @@
 
 set -euo pipefail
 
-# Scan surface: every script under each scan root (recursive). All of them run
-# under `set -u` and expand arrays, so the empty-array abort class is identical
-# in each; the guard catches it wherever the bash lives. `find` (not a `**`
-# glob) keeps the recursive walk portable to bash 3.2, which has no globstar.
-# Collected into one array with a read loop rather than mapfile (bash 4+).
+# Scan surface: every script under each scan root (recursive). `find` (not a
+# `**` glob) keeps the recursive walk portable to bash 3.2, which has no
+# globstar. Collected into one array with a read loop rather than mapfile
+# (bash 4+).
 # Paths stay cwd-relative so the printed file:line is repo-relative when the
 # linter runs from the repo root.
 #
@@ -85,11 +79,9 @@ done < <(find ${scan_roots[@]+"${scan_roots[@]}"} -type f -name '*.sh' 2>/dev/nu
 # The rule, then: everything under .claude/hooks/lib/ is treated as running
 # under `set -u`, unconditionally. Resolving it instead from the hooks that
 # source each module would be exact where this is an assumption, and it buys
-# nothing: a module loaded by a hook that does NOT set `set -u` is the shape
-# the assumption gets wrong, and no hook in this tree is written that way
-# because a hook that skips it fails open on its own account. The assumption
-# errs toward scanning, so the cost of it being wrong is a false positive a
-# reader resolves with the offset-guard form, not a miss.
+# little: the assumption is wrong only for a module whose every caller runs
+# without `set -u`. It errs toward scanning, so the cost of it being wrong is a
+# false positive a reader resolves with the offset-guard form, not a miss.
 inherits_set_u() {
   case "$1" in
     .claude/hooks/lib/*) return 0 ;;

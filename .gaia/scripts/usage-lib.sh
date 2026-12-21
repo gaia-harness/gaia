@@ -244,7 +244,8 @@ _gaia_usage_append_write() {
 }
 
 # Appends <rows_file> to a ledger under the shared cost mutex. Never appends
-# unlocked: rc 75 means nothing was written, rc 1 means no mutex was available.
+# unlocked: rc 75 means the lock timed out and nothing was written, rc 1 means
+# the setup or the append itself failed, rc 2 means a bad target or rows file.
 gaia_usage_append() {
   local telemetry_directory="$1" target="$2" rows="$3" exit_status=0
   case "$target" in usage.jsonl | links.jsonl) ;; *) return 2 ;; esac
