@@ -106,7 +106,7 @@ Each verdict appends one line to an append-only ledger, per tree:
 
 - `.claude/agents/worthiness-evaluator.md`: the committed, versioned reviewer
   prompt. Reads the changed in-scope test files, their sibling suites and the
-  other tests and source it needs to judge them, judges both axes, returns `{keep, fix, delete}` per test, edits no files. The
+  other tests and source it needs to judge them, judges both axes, writes `{keep, fix, delete}` per test to the verdict file the dispatch names, edits no test or source file. The
   human-facing encoding of the same contract is
   `.claude/doctrine/testing-react.md` (the discriminator, composition,
   and platform rules).

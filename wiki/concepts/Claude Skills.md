@@ -8,7 +8,7 @@ tags: [concept, claude, skills]
 
 # Claude Skills
 
-`.claude/skills/` holds project-local skills. Each has a `SKILL.md` with YAML frontmatter (`name`, `description`, optional `allowed-tools`) defining when it activates. Skills apply by context/intent (description match); rules apply by file path. Skills that serve only the React app live in `apps/web/.claude/skills/` and surface when work touches files under `apps/web/`; the harness and stack-neutral skills stay in `.claude/skills/`.
+`.claude/skills/` holds project-local skills. Each has a `SKILL.md` with YAML frontmatter (`name`, `description`, optional `allowed-tools`) defining when it activates. Skills apply by context/intent (description match); rules load always or by file path. Skills that serve only the React app live in `apps/web/.claude/skills/` and surface when work touches files under `apps/web/`; the harness and stack-neutral skills stay in `.claude/skills/`.
 
 See [[Claude Integration|the modules page]] for the full skills inventory inside `.claude/`.
 
@@ -72,7 +72,7 @@ Every session carries a listing of the skills and commands Claude may start on i
 - A `model:` pin follows the model table in [[Workflow Doctrine]].
 
 Vendored and installer-managed skills keep their upstream frontmatter.
-`gaia fitness check` (the `frontmatter` rules) checks the `description` limits over every skill and command the project owns, and the `name` limits over every skill.
+`gaia fitness check` (the `frontmatter` rules) checks the `name` limits of skills and agents and the `description` limits of skills and commands, and lists a finding on a GAIA-shipped file as upstream.
 
 ## Skill references convention
 

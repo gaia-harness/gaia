@@ -212,7 +212,7 @@ It prints one verdict token on stdout and exits on it: `MERGED` (0), `CONFLICTIN
 `/gaia-release`'s `create-gaia` lockstep wait uses `--repo`.
 <!-- gaia:maintainer-only:end -->
 
-**Exit 2 is a refusal rather than a verdict, and a caller must not read it as "still pending".** It covers a usage error, a `gh` that is not on PATH, and a `gh` that is present but never answered across the whole bound: expired auth, a rate limit, a network outage, or a pull-request number that does not exist. A `gh` that cannot answer returns the same blank state a live pending merge does, so without this exit the wait would report `TIMEOUT` and assert that a pull request it never read is still open. A refusal prints no verdict token on stdout. One transient failure still keeps waiting; the refusal needs every read in the bound to have failed.
+**Exit 2 is a refusal rather than a verdict, and a caller must not read it as "still pending".** It covers a usage error, a `gh` that is not on PATH, and a `gh` that is present but never answered across the whole bound: expired auth, a rate limit, a network outage, or a pull-request number that does not exist. A `gh` that cannot answer returns a blank state, which the loop waits on like a pending merge, so without this exit the wait would report `TIMEOUT` and assert that a pull request it never read is still open. A refusal prints no verdict token on stdout. One transient failure still keeps waiting; the refusal needs every read in the bound to have failed.
 
 The script issues no `gh pr merge` of its own, which is what lets the same invocation serve a caller that queued its merge with `--squash`, one that queued it with `--squash --auto`, and one resuming the wait after a conflict repair, where re-merging would be wrong.
 

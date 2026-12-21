@@ -140,14 +140,14 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Design System]]
 - [[Component Testing]]
 - [[Per-session Rate-limit Reading And Dispatch Checkpoint|Per-session rate-limit reading and dispatch checkpoint]]
-- [[Autonomy Switch]]: the human-written file that turns a checkout unattended until it expires, its fields, the one reader, the question gate, and the guard's accepted residuals
+- [[Autonomy Switch]]: the human-written file that turns a checkout unattended until it expires, its fields, the reader library, the question gate, and the guard's accepted residuals
 - [[GAIA Next]]: `/gaia-next` and `.claude/loop.md`: the one-job-per-run queue a `/loop` drives, its skips under autonomy, untrusted review comments, how the loop ends, and the permission mode an unattended run needs
 - [[Shell Testing and CI]]: the audit's shell checklist, the bats stack (`pnpm test:shell`), and the default-on `Shellcheck and bats` CI job for a project's own shell
 - [[API Service Pattern]]
 - [[Data Loading]]: server loader vs `clientLoader` vs `clientLoader` + TanStack Query, the service and QueryClient wiring, security and cost gaps, and turning Query on later.
 - [[Accessibility]]
 - [[ESLint Fixes]]
-- [[Forensics]]: read-only bug-report bridge with redaction and classification
+- [[Forensics]]: bug-report bridge with redaction and classification
 - [[Pre-commit Hooks]]: the native commit hooks: per-package gate, generated-settings and retired-path guards, and the machine-local reference scan on staged lines and commit messages
 - [[Git Workflow]]
 - [[PR Merge Workflow]]: the main-thread merge runbook: fork-PR refusal, pre-audit verification, running `gaia audit run` and acting on its verdict, the bypass stamp and the gate's accepted limits, the merge and the post-merge cleanup.

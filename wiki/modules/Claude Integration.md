@@ -23,7 +23,7 @@ GAIA ships with [Claude Code](https://claude.ai/) support out of the box. Everyt
 - `commands/`: slash commands
 - `hooks/`: bash hooks invoked by `settings.json`
 - `apps/web/.claude/instructions/`: parameterized runbooks dispatched by commands like `/gaia-init` or by a plain request, kept for reuse
-- `rules/`: auto-attached guidance, file-path scoped
+- `rules/`: auto-attached guidance, path-scoped or always loaded
 - `skills/`: user-invokable workflows, context-triggered guidance (the scaffolders are in `apps/web/.claude/skills/`)
 
 ## Commands vs. skills
@@ -77,7 +77,7 @@ The pre-merge audit is `gaia audit run` ([[Audit Driver]]), run before a PR merg
 
 ## Skills
 
-`.claude/skills/` holds workflow, context-triggered, and maintainer-only skills, and `apps/web/.claude/skills/` holds the scaffolders; see [[Claude Skills]] for the full grouped table, or list the folder directly for the current inventory.
+`.claude/skills/` holds workflow and context-triggered skills, and `apps/web/.claude/skills/` holds the scaffolders; see [[Claude Skills]] for the full grouped table, or list the folder directly for the current inventory.
 
 Workflow and scaffolder skills are user-invoked. Context-triggered skills activate automatically when their `description:` matches the user's intent (`a11y-fixes` resolves axe-core accessibility violations from Vitest / Playwright).
 

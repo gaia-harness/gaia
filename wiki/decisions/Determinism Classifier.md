@@ -28,15 +28,9 @@ The file path matches the owning package's `strictCandidates` globs, which the p
 
 A file that exports a `use*` symbol is a hook (even under a utilities folder the descriptor lists) and is judged by condition 3. Non-hook files skip condition 3.
 
-### Condition 2: no module-reachable non-determinism
+### Condition 2: no non-determinism in the file
 
-No `new Date()` / `Date.now()` / `Math.random()` / `crypto` usage and no top-level `await` reachable without an argument. "Module-reachable" is not limited to the module top level. It includes:
-
-- **module top-level statements** (e.g. `const X = new Date()` at file scope),
-- **default-parameter initializers** (e.g. `formatMY(d = new Date())`), and
-- **class-field initializers** (e.g. `field = Math.random()`).
-
-A default-parameter or class-field initializer evaluates per call or per instantiation when the caller supplies no argument, so it is as clock- or entropy-dependent as a top-level statement even though it sits syntactically inside a function signature or class body. Any of the three forms fails condition 2 and classifies the file EMERGENT. A `new Date(arg)` with an argument is deterministic and does not fail.
+No `new Date()` / `Date.now()` / `Math.random()` / `crypto` use anywhere in the file, function bodies, default-parameter initializers and class-field initializers included, and no top-level `await`. Any hit fails condition 2 and classifies the file EMERGENT. A `new Date(arg)` with an argument is deterministic and does not fail.
 
 ### Condition 3: hook call-surface rule (applies only to `use*` files)
 
@@ -66,7 +60,7 @@ A path matching `app/route-tests/<feature>/tests/<file>.test.ts` classifies `rou
 
 ## File-granularity limitation
 
-The classifier is **file-granular**: it labels a whole file STRICT or EMERGENT. **Even one module-reachable non-deterministic constant classifies the whole file EMERGENT**, and its otherwise-pure exports cannot be labeled STRICT without first refactoring that constant behind a function. This is a limitation of the mechanism, not a verdict that those exports are untestable.
+The classifier is **file-granular**: it labels a whole file STRICT or EMERGENT. **Even one `new Date()`, `Date.now()`, `Math.random()` or `crypto` use anywhere in the file classifies the whole file EMERGENT**, and its otherwise-pure exports cannot be labeled STRICT until that use moves to another file. This is a limitation of the mechanism, not a verdict that those exports are untestable.
 
 ## Infrastructure
 

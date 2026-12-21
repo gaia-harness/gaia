@@ -85,7 +85,7 @@ The injection hook decides from the session's own tree. Two spellings therefore 
 
 ## Initiative linking
 
-A branch's spend is tied to the initiative it serves with `bash .gaia/scripts/usage.sh link branch:<normalized> research:<date>-<topic>`, or with `issue:<n>` when an issue is the anchor. The link is made once per branch. Issue edges the branch name already derives need no link: `debt/<n>` and the `<type>/<n>-` forms, `<type>` being any type in `.gaia/conventional-commits.json`. The key line the hook injects carries the concrete command for the current key. See [[Usage Ledger]].
+A branch's spend is tied to the initiative it serves with `bash .gaia/scripts/usage.sh link branch:<normalized> research:<date>-<topic>`, or with `issue:<n>` when an issue is the anchor. The link is made once per branch. Issue edges the branch name already derives need no link: `debt/<n>` and the `<type>/<n>-` forms, `<type>` being a type the shipped `.gaia/conventional-commits.json` lists; a type added there derives no edge. The key line the hook injects carries the concrete command for the current key. See [[Usage Ledger]].
 
 ## Research attribution
 

@@ -53,7 +53,7 @@ Cross-link: [[Claude Skills]] § Rules vs. Skills: decision criteria.
 
 ## 3. Skill references convention
 
-`SKILL.md` holds stack-agnostic principles and auto-loads into context, so it must stay concise. Vendored third-party skills are the exception: they ship as the upstream wrote them, and [[Vendored Third-Party Skills]] owns that rule.
+`SKILL.md` holds the skill's core guidance and loads into context whole when the skill activates, so it must stay concise. Vendored third-party skills are the exception: they ship as the upstream wrote them, and [[Vendored Third-Party Skills]] owns that rule.
 
 Cross-link: [[Claude Skills]].
 
@@ -69,7 +69,7 @@ paths:
 ---
 ```
 
-Examples of path-scoped rules: `i18n.md` (pages + components + languages), `routes.md` (routes + pages), `state-pattern.md` (state directory). Examples of always-load rules: `quality-gate.md`, `coding-guidelines.md`.
+Examples of path-scoped rules: `i18n.md` (routes + pages + components + languages), `routes.md` (routes + pages + route-tests), `state-pattern.md` (state directory). Examples of always-load rules: `quality-gate.md`, `coding-guidelines.md`.
 
 A new or re-scoped rule closes with `.gaia/cli/gaia fitness check --json`, which reports a `paths:` entry that does not compile and a path the rule names that does not exist.
 

@@ -9,7 +9,7 @@ tags: [concept, cli]
 
 # GAIA CLI
 
-GAIA ships a single bundled CLI binary that hooks and slash commands invoke, plus a fire-and-forget adoption ping that reports coarse setup usage back to the GAIA team. The ping is the only unattended call GAIA makes to a GAIA-operated service. The only other unattended GAIA network calls are the session-start janitor's git fetch of the repository's own configured `origin` (see below), the statusline's background update check (`.gaia/scripts/check-updates.sh`), which queries GitHub and the package registry, and its background debt-count refresh (`.gaia/scripts/debt-count-refresh.sh`), which lists issues through `gh`; none of them reaches a GAIA-operated service. Cost pricing opens no network connection.
+GAIA ships a single bundled CLI binary that hooks and slash commands invoke, plus a fire-and-forget adoption ping that reports coarse setup usage back to the GAIA team. The ping is the only unattended call GAIA makes to a GAIA-operated service. Other unattended GAIA network calls go to your own `origin`, GitHub or the package registry, never to a GAIA-operated service: for example the session-start janitor's git fetch of the repository's own configured `origin` (see below), the statusline's background update check (`.gaia/scripts/check-updates.sh`) and debt-count refresh (`.gaia/scripts/debt-count-refresh.sh`), and the dependency install a linked worktree runs on entry (`.claude/hooks/provision-worktree.sh`). Cost pricing opens no network connection.
 
 ## CLI workspace
 
