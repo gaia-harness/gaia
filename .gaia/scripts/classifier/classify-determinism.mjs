@@ -444,6 +444,46 @@ const isDomApiCandidate = (propAccess) => {
 
 const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 
+// The names this file binds to a Ky client: `ky`, the default import of 'ky'
+// under any name, and a variable holding `<client>.create(...)`,
+// `<client>.extend(...)` or another client. A client imported from another
+// module cannot be resolved from one file.
+const kyClientNames = () => {
+  const names = new Set(['ky']);
+
+  const isClient = (expression) => {
+    if (ts.isIdentifier(expression)) return names.has(expression.text);
+    return (
+      ts.isCallExpression(expression) &&
+      ts.isPropertyAccessExpression(expression.expression) &&
+      ['create', 'extend'].includes(expression.expression.name.text) &&
+      isClient(expression.expression.expression)
+    );
+  };
+
+  const visit = (node) => {
+    if (
+      ts.isImportDeclaration(node) &&
+      node.moduleSpecifier.text === 'ky' &&
+      node.importClause?.name
+    ) {
+      names.add(node.importClause.name.text);
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      isClient(node.initializer)
+    ) {
+      names.add(node.name.text);
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return names;
+};
+
 // --- Condition 4: no public async I/O export ----------------------------------
 //
 // A public (exported) async function/arrow whose body reaches a real I/O
@@ -454,6 +494,7 @@ const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 // I/O, which a public async sleep export does.
 
 const checkAsyncIoExport = () => {
+  const kyClients = kyClientNames();
   let emergent = false;
 
   const flag = (reason) => {
@@ -477,10 +518,8 @@ const checkAsyncIoExport = () => {
         const root = ts.isPropertyAccessExpression(callee)
           ? rootIdentifierName(callee)
           : null;
-        // Ky client: ky.get(...), ky(...), api.post(...) where root is a ky-like
-        // identifier. We recognize the literal `ky` import name.
-        if (root === 'ky') io = 'ky';
-        if (ts.isIdentifier(callee) && callee.text === 'ky') io = 'ky';
+        if (kyClients.has(root)) io = 'ky';
+        if (ts.isIdentifier(callee) && kyClients.has(callee.text)) io = 'ky';
       }
       ts.forEachChild(n, scan);
     };

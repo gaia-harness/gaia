@@ -371,6 +371,36 @@ describe('classify-determinism', () => {
           'export const sleep = async (ms: number): Promise<void> =>\n' +
           '  new Promise((resolve) => setTimeout(resolve, ms));\n',
       },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a call on a ky.create() client EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import ky from 'ky';\n" +
+          "const api = ky.create({prefixUrl: '/x'});\n" +
+          "export const load = async () => api.post('a').json();\n",
+      },
+      {
+        classification: 'emergent',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'classifies a call on a client extended from another client EMERGENT',
+        reasons: [/\(ky\)/],
+        source:
+          "import http from 'ky';\n" +
+          "const api = http.create({prefixUrl: '/x'});\n" +
+          'const admin = api.extend({retry: 0});\n' +
+          "export const load = async () => admin('a').json();\n",
+      },
+      {
+        classification: 'strict',
+        file: 'apps/web/app/utils/load.ts',
+        name: 'keeps a create() result from anything but Ky STRICT',
+        source:
+          "import {registry} from './registry';\n" +
+          'const api = registry.create({});\n' +
+          "export const load = async () => api.post('a');\n",
+      },
     ]);
   });
 
