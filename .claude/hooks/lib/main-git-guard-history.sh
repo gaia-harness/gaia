@@ -168,21 +168,26 @@ _history_update_ref_names_head() {
 # re-points main or master: `-d` or `--delete` with a main operand, or a main
 # name as the first operand when a target follows it. A read (`symbolic-ref
 # refs/heads/main`) and `symbolic-ref HEAD refs/heads/main` (a switch) pass.
+# The value of `-m <reason>` is never an operand.
 _history_symbolic_ref_writes_main() {
-  local argument operand_count=0 first=""
+  local argument skip_next=0 operand_count=0 first="" deletes=0 names_main=0
   for argument in ${git_args[@]+"${git_args[@]}"}; do
+    if [ "$skip_next" -eq 1 ]; then skip_next=0; continue; fi
     case "$argument" in
-      --*) _history_option_is "$argument" --delete && _history_names_main && return 0 ;;
-      # -q is the only other flag that can precede -d in a bundle: -m takes the
-      # rest of the word as its value.
-      -d* | -qd*) _history_names_main && return 0 ;;
+      --*) _history_option_is "$argument" --delete && deletes=1 ;;
+      # -q is the only other flag that can precede -d or -m in a bundle: -m
+      # takes the rest of the word as its value, or the next word when none is left.
+      -d* | -qd*) deletes=1 ;;
+      -m | -qm) skip_next=1 ;;
       -*) ;;
       *)
         operand_count=$((operand_count + 1))
         [ "$operand_count" -eq 1 ] && first="$argument"
+        _history_is_main_ref "$argument" && names_main=1
         ;;
     esac
   done
+  [ "$deletes" -eq 1 ] && [ "$names_main" -eq 1 ] && return 0
   [ "$operand_count" -ge 2 ] && _history_is_main_ref "$first"
 }
 
