@@ -57903,7 +57903,7 @@ var unconfirmedError = (name, cause, registration) => {
   const { importLine, importName } = registration;
   const addImport2 = importLine === void 0 ? "" : `add \`${importLine}\` and `;
   return new Error(
-    `Could not confirm that test/mocks/index.ts registers the ${name} handlers: ${cause}. Nothing was written. If the file already registers them, it needs no change. To let this command go on, ${addImport2}put \`...${importName}\` first in the default-exported \`handlers\` array, declared with \`const handlers\` or \`export const handlers\` at the start of a line, then run it again.`
+    `Could not confirm that test/mocks/index.ts registers the ${name} handlers: ${cause}. Nothing was written. If the file already registers them, it needs no change. To let this command go on, ${addImport2}put \`...${importName}\` first in the default-exported \`handlers\` array, declared with \`const handlers\` or \`export const handlers\` at the start of a line and exported with \`export default handlers;\`, then run it again.`
   );
 };
 var planHandlerList = (repoRoot, derived2) => {
