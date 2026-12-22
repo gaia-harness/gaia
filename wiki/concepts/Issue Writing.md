@@ -14,7 +14,7 @@ How Claude writes the body of any GitHub issue it files: tech-debt, enhancement,
 
 Two readers, in priority order:
 
-1. **An agent with a fresh context** that has to act on the issue from its body alone. It has not seen the session that filed it, the files that were open, or the conversation that led to it.
+1. **An agent with a fresh context** that has to act on the issue from its body alone.
 2. **A human** deciding at a glance what the issue is, whether it matters, and what doing it involves.
 
 A body that serves the first reader usually serves the second, as long as it is shaped for reading. A complete body that reads as one paragraph fails the human, and a tidy body that leaves out the evidence fails the agent.

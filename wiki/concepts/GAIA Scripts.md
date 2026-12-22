@@ -10,15 +10,15 @@ tags: [concept, gaia, scripts]
 
 `.gaia/scripts/` is GAIA's shell layer: the shared libraries its hooks and skills source, the deterministic checks its gates run, and the small command-line helpers its workflows shell out to. It is flat by design, one level of files at the root plus a handful of single-purpose subdirectories, so a script is added beside its siblings rather than filed under a new folder.
 
-The directory carries one structure, the name prefix, and the prefix tracks what a script is for. This page describes each family at that level and names no individual file, so adding a script to a family cannot make it false. Two other sources answer the per-file questions:
+The directory carries one structure, the name prefix, and the prefix tracks what a script is for. This page describes each family at that level, and its family tables name no individual file, so adding a script to a family cannot make them false. Two other sources answer the per-file questions:
 
-- **What a file is.** Its own header comment states what it does, who invokes it, and its exit contract. Read the header, not a table.
+- **What a file is.** Its own header comment states what it does. Read the header, not a table.
 - **Whether it ships.** `.gaia/manifest.json` lists every shipped file. A family below that reads "mostly ships" or "mixed" has members on both sides of the release boundary.
 <!-- gaia:maintainer-only:start -->
   In GAIA's source, `.gaia/release-exclude` owns the withheld side, and its comment above each withheld entry says why. See [[Bundle-time Scrub]] and [[Release Workflow]].
 <!-- gaia:maintainer-only:end -->
 
-A `*-lib` file is sourced for its functions; some also run as commands when executed directly. Everything else is run as a command by whatever the family's invoker is.
+A `*-lib` file is sourced for its functions; some also run as commands when executed directly. A few files without the suffix are sourced too, by the script that loads them; everything else is run as a command by whatever the family's invoker is.
 
 ## Root families
 
@@ -29,11 +29,11 @@ A `*-lib` file is sourced for its functions; some also run as commands when exec
 | `lint-` | Guard lints over GAIA's own shell and workflow YAML for classes shellcheck cannot model. | The shell lint runner and CI | Maintainer-only |
 | `debt-` | The tech-debt backlog: ordering and clustering, batch budgeting, dedup, argument parsing, path probing, stale-claim detection, and the statusline count. | `/gaia-debt`, the file-tech-debt skill, the statusline | Ships |
 | `usage-` and `token-` | The usage ledger and its readouts: recording, merging, rendering, and the pricing definitions and rate card the readouts share. | Hooks, the statusline, workflows that record or read cost | Ships |
-| `verify-` | Drift checks of a repository state against an external authority: the committed CLI bundles, the required-checks ruleset, vendored skills. | Run by hand, CI, release preflight | Mixed, mostly withheld |
+| `verify-` | Drift checks of a repository state against an external authority: the committed CLI bundles, the required-checks ruleset, vendored skills. | Run by hand, CI, release preflight | Maintainer-only |
 | Dev-server plumbing (no shared prefix) | Per-worktree port allocation, background server lifecycle, Storybook launch, a smoke check, and the package prerequisite step. | Skills, the pre-commit hook, the quality gate | Ships |
 | `*-lib` shared libraries | The one definition of a cross-cutting rule: main-checkout resolution, branch naming, the state registry, the context checkpoint, the GitHub artifact breadcrumb, the awk interpreter and guard scaffolding. Each is read through whatever sources it. | Sourced by hooks and scripts | Mixed |
 | Workflow helpers (no shared prefix) | Single-purpose commands a skill or workflow shells out to: the merge wait, audit label resolution, findings posting, fitness ownership and publish, the knowledge inventory, worktree linking, and the chore(deps) predicate. | Skills, slash commands, the merge workflow, hooks | Mostly ships |
-| Release and test tooling (no shared prefix) | Release leak assertion, release-body composition, CLI auto-bundle, vendoring, bats runners, and the changed-file to bats-suite mapping. | `release.yml`, pre-commit, the bats runners, the audit gate | Maintainer-only |
+| Release and test tooling (no shared prefix) | Release leak assertion, release-body composition, CLI auto-bundle, vendoring, bats runners, and the changed-file to bats-suite mapping. | `release.yml`, pre-commit, the bats runners, the audit gate | Mixed |
 
 ## Subdirectories
 
@@ -57,7 +57,7 @@ Lock directories are taken through one helper, `exclusive-lock-lib.sh`, never by
 
 A new root file takes the family prefix that matches what it does, and `*-lib` for a file that is sourced rather than run. A script that fits no family takes a plain descriptive name. Its header comment is its documentation; this page needs no edit unless the script opens a new family.
 
-**Do not reorganize the directory into subfolders.** The single-level layout is not a hazard to be tidied away: each member of a family is named across dozens of files, so relocating one family is a several-hundred-file rename for no functional gain.
+**Do not reorganize the directory into subfolders.** The single-level layout is not a hazard to be tidied away: each member of a family is named in the scripts, tests and docs that use it, so relocating one family is a rename across every file that names a member for no functional gain.
 
 <!-- gaia:maintainer-only:start -->
 This directory has already paid for a location change once, recorded in GAIA's own release health taxonomy: moving it across the release boundary added it as a manifest-owned tree without adding it as a scan target to either distribution-boundary primitive, and the repair covered the one file its finding named rather than the tree it had un-excluded.

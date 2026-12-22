@@ -11,7 +11,7 @@ tags: [concept, cost, usage, data-contract]
 
 The usage ledger records every assistant usage message in the repo's Claude Code transcripts (the main checkout and every worktree; sessions, sub-agent sidecars, and workflow sidecars) so what an idea cost, from first research to merged pull request, can be read back later. Transcripts are pruned after 30 days, so capture is incremental: spend is recorded while the transcript still exists, and the ledger outlives it.
 
-It is the only cost store: every figure GAIA prints for a workflow run, a pull request, or an initiative is read from it. A retired `cost.jsonl` may remain on disk from an earlier release; nothing reads or writes it. `.gaia/scripts/usage-flush.sh` and `.gaia/scripts/usage.sh` are the source of truth for what is written and read; this page documents what they do, and where the two disagree the scripts win.
+It is the only cost store: every figure GAIA prints for a workflow run, a pull request, or an initiative is read from it, except an audit run's own cost, which the audit prices from its own model calls ([[Audit Driver#The verdict]]). A retired `cost.jsonl` may remain on disk from an earlier release; nothing reads or writes it. `.gaia/scripts/usage-flush.sh` and `.gaia/scripts/usage.sh` are the source of truth for what is written and read; this page documents what they do, and where the two disagree the scripts win.
 
 ## Stores
 
@@ -51,7 +51,7 @@ Row shapes, abridged:
 
 A segment's `by_model` is the five-bucket shape the pricing lib reprices (`fresh_input`, `cache_write_5m`, `cache_write_1h`, `cache_read`, `output`). A `segment` carries raw facts only: no attribution is stored on it. A `cursor` row records how far a transcript file has been read and is appended in the same write as the rows it accounts for.
 
-**Activity facts.** The `act` field on a `segment` or `cursor` row holds the raw facts the active-time figure is read from ([[Token Cost Readout]], "Active time"). A main transcript range that holds facts writes them once, on the range's first segment row, or on its cursor row when the range writes no segment; every other segment row of the range, and every sidecar segment, carries `"act":0`. The key's presence, with an object or `0`, marks the segment as covered. A reader builds the busy windows from the facts at read time, attributes them to rows through the same resolve as spend, and clips them to each row's span. Facts are raw and idempotent at read: duplicates across rows collapse by value or id, so a re-read never counts twice. The object's keys, all optional except `b`:
+**Activity facts.** The `act` field on a `segment` or `cursor` row holds the raw facts the active-time figure is read from ([[Token Cost Readout]], "Active time"). A main transcript range that holds facts writes them once, on the range's first segment row, or on its cursor row when the range writes no segment; every other segment row of the range, and every sidecar segment, carries `"act":0`. The key's presence, with an object or `0`, marks the segment as covered. A reader builds the busy windows from the facts at read time, attributes them to rows through the same resolve as spend, and clips them to each row's span. Readers dedupe facts across rows by value or id, so a re-read never counts twice. The object's keys, all optional except `b`:
 
 - `b`: the earliest fact timestamp of the range, in epoch milliseconds. Every other time is a whole-second offset from it.
 - `e`: the entrypoint of the first line carrying one (`cli`, `sdk-cli`); `sdk-cli` marks a headless run, and a missing or unknown value reads as interactive.
@@ -65,9 +65,8 @@ A segment is covered when it carries `act`, or when an `activity` row of the sam
 
 **Agent fields.** Every segment carries `agent_type`: `main` for the main transcript, the `agentType` string of the `agent-<id>.meta.json` beside a sub-agent sidecar, or `unknown` when that file is missing or lacks it. A sidecar's segment also carries `agent_id`, the `<id>` of its `agent-<id>.jsonl` file name. A segment written before these fields existed has no `agent_type`; nothing backfills older segments.
 
-**Evolution and writers.** The stores are append-only and never reaped. A row is never rewritten or deleted, and a later link never changes an earlier row; attribution is recomputed on every read. A new field is additive and never bumps `schema_version`; a change that removes or repurposes a field bumps it and is confirmed first, because external readers depend on the shape. A reader skips rows whose `schema_version` it does not know rather than failing. Every writer appends under the one ledger lock keyed on the main checkout's telemetry directory, so parallel worktree sessions never lose a row.
+**Evolution and writers.** The stores are append-only and never reaped; attribution is recomputed on every read. A new field is additive and never bumps `schema_version`; a change that removes or repurposes a field bumps it and is confirmed first, because external readers depend on the shape. A reader skips rows whose `schema_version` it does not know rather than failing. Every writer appends under the one ledger lock keyed on the main checkout's telemetry directory, so parallel worktree sessions never lose a row.
 
-**Retention.** The ledger outlives everything that feeds it: transcripts are pruned after 30 days, so the ledger is where a run's cost is read back from afterward.
 
 ## How capture works
 
@@ -139,7 +138,7 @@ Every close row `record` writes, the recording session's and each bound session'
 
 **Recovery.** A session with no start of its own, joined or not, refuses a bare `record`. The refusal names both ways on: run the join line the continuation prompt carries, then record again, or rerun with `--start <iso>`, `<iso>` being the UTC time the run began. `--start` writes a start binding at `<iso>` and a close carrying `start_ts`, under one lock. Unless that start is an origin other sessions joined, the figure covers only the current session, and a `Note:` line under the Cost line says only this session is counted. A second call with the same `--start` reports already recorded.
 
-**Cost of asking.** `record` waits at most the flush cap plus the render cap. A cold readout on a 14.5 MB ledger takes about 3.0 s, and the ledger grows about 0.38 MB a day.
+**Cost of asking.** `record` waits at most the flush cap, the ledger lock timeout and the render cap. A cold readout on a 14.5 MB ledger takes about 3.0 s, and the ledger grows about 0.38 MB a day.
 
 `bash .gaia/scripts/usage.sh represented <ref> --workflow <w>` asks whether a run is recorded. It exits 0 when `usage.jsonl` holds a close with that ref and workflow (a `command:<workflow>` ref matches any of that workflow's run refs), 1 when it does not, and 2 on a usage error, `jq` absent, or a missing or unreadable ledger. It prints nothing, reads only close rows, and builds no keys, branch map, or memo.
 
@@ -172,10 +171,10 @@ The merge hook bounds itself. `GAIA_USAGE_MERGE_CAP_SECONDS` caps the flush and 
 
 ## Privacy
 
-No usage data leaves the machine, and pricing opens no network connection. The only network reach is the one `gh pr view` read at merge.
+No usage data leaves the machine except what the audit publishes to the pull request: the build-cost block in its body and the audit's own cost in its comment and its `GAIA-Audit progress` status ([[Audit Driver]]). Pricing opens no network connection; the ledger's only network reach is the one `gh pr view` read at merge.
 
 ## Pairs with
 
 - [[Token Cost Readout]]: the rate table, the local override, and the Cost line the readouts and `record` print.
 - [[Claude Hooks]]: `usage-capture.sh`, the merge hook, and the PR-create hook.
-- [[Local Working State]]: where the stores and the research directory sit under `.gaia/local/`.
+- [[Local Working State]]: where the stores sit under `.gaia/local/`.

@@ -15,11 +15,11 @@ Global custom hooks live in `apps/web/app/hooks/`. Component-specific hooks live
 
 ## Lift rule
 
-A hook starts in the component that needs it. When a second component needs the same logic, lift it to the lowest shared ancestor's `hooks/` folder. Only lift to `apps/web/app/hooks/` when the hook is genuinely cross-cutting (breakpoint, viewport, timing primitives).
+A hook starts in the component that needs it. When a second component needs the same logic, lift it to `apps/web/app/hooks/`, per the layout rule in `apps/web/.claude/rules/coding-guidelines-react.md`.
 
 ## Conventions
 
-Named export, `use` prefix, one hook per file, tests in `apps/web/app/hooks/tests/`. Use `/new-hook` to scaffold. File names and the layout are owned by `apps/web/.claude/rules/coding-guidelines-react.md`; see [[Coding Guidelines]] for the general naming rules.
+Named export, `use` prefix, tests in `apps/web/app/hooks/tests/`. Use `/new-hook` to scaffold. File names and the layout are owned by `apps/web/.claude/rules/coding-guidelines-react.md`; see [[Coding Guidelines]] for the general naming rules.
 
 For the current bundled inventory and signatures, list `apps/web/app/hooks/`.
 

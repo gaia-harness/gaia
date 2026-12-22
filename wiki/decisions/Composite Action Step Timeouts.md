@@ -18,7 +18,7 @@ A Node-provisioning step, whether it `uses:` the composite or calls `actions/set
 
 A workflow may still give a provisioning step its own cap, set strictly under its job's so it fires first and names the install. That is a per-workflow choice, not a rule, and no check enforces it.
 
-`tests.yml` and `chromatic.yml` are shipped, adopter-facing workflows that bound their install through the job cap alone, so an adopter whose install is larger than the measured baseline may need to raise that job's cap.
+`tests.yml` and `chromatic.yml` are shipped, adopter-facing workflows that give their install no step-level cap, only the job cap and the composite's per-attempt bound, so an adopter whose install is larger than the measured baseline may need to raise that job's cap.
 
 ## Provisioning attribution vs. recovery
 
@@ -28,7 +28,7 @@ The install step carries a third instrument: a wall-clock bound per attempt. The
 
 The per-fetch bound is a different instrument. npm waits 300000 ms for a registry response by default, so one hung tarball fetch in the bootstrap's `npm ci` costs five minutes before npm's own retry runs; `60000` ms, pnpm's own default, hands a hung fetch to that retry in one minute. It bounds one request's wait for a response and any idle gap mid-download, not a provisioning leg, so it neither retries a failed install nor cuts off a download that is slow but still receiving bytes. A download that goes idle mid-body fails with `EIDLETIMEOUT` rather than retrying, so that mode reds in one minute instead of five. In `forensics-triage.yml` the bound also keeps npm's default from equalling that step's five-minute cap, which would red the step before npm retried.
 
-Wherever provisioning newly routes through the composite, that routing reaches an already-installed adopter's own CI through `/update-gaia` as a `shared` file merge (a drifted copy gets a sidecar patch).
+Wherever provisioning newly routes through the composite, that routing reaches an already-installed adopter's own CI through `/update-gaia` as a `shared` file merge (a drifted copy is three-way merged and judged).
 
 This decision reopens on either a second recorded stall event, or a base rate established from raw job logs. Absence of recorded stalls is not a measured base rate: zero events across the unbiased sample bounds the per-run rate no tighter than roughly thirteen percent.
 

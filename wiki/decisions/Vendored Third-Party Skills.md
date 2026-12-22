@@ -28,7 +28,7 @@ A maintainer-only offline check recomputes every file's sha256 against its marke
 
 ## Why
 
-Upstream rewrites drift every release, so a patched copy makes each upgrade a hand merge. Keeping GAIA's text out of upstream's files makes an upgrade mechanical: replace the folder, rewrite the marker, and the diff shows exactly what upstream changed. The marker and the offline check make drift visible instead of silent, and the integrity check means a re-vendored copy is the package's published bytes, not whatever a mirror served.
+Keeping GAIA's text out of upstream's files makes an upgrade mechanical: replace the folder, rewrite the marker, and the diff shows exactly what upstream changed. The marker and the offline check make drift visible instead of silent, and the integrity check means a re-vendored copy is the package's published bytes, not whatever a mirror served.
 
 ## Related
 
