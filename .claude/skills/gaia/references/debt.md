@@ -2,7 +2,7 @@
 
 Fixes one **fix unit** of the open `tech-debt` backlog per run, on its own branch, through the audit and the merge. A unit is one issue, a related batch the user confirmed, a budget batch the user picked, or the numbers the user named. Never go on to an issue the user did not choose.
 
-Do the work yourself in this conversation and run to the merge without stopping. Ask only what this playbook or a file it sends you to asks; stop only where one says so. `wiki/concepts/Workflow Doctrine.md` applies where this file does not say otherwise.
+Do the work yourself in this conversation and run to the merge without stopping. Ask only what this playbook or a file it sends you to asks; stop only where one says so. `.claude/doctrine/execution.md` and `.claude/doctrine/context-checkpoint.md` apply where this file does not say otherwise.
 
 Contents: Argument parsing; Backend probe; Read and order the backlog; Claim the fix unit; Fix-time security, staleness and design screens; Pre-flight isolation; Resolve the selected unit; Drive the PR to merge; Cost record.
 
