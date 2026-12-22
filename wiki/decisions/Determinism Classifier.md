@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-06-23
 created: 2026-06-23
-updated: 2026-11-08
+updated: 2026-12-23
 tags: [decision, hooks, quality, classifier]
 ---
 
@@ -58,7 +58,7 @@ A path ending `.stories.tsx` or `.stories.ts` classifies EMERGENT before any pat
 
 ## Route tests
 
-A path matching `app/route-tests/<feature>/tests/<file>.test.ts` classifies `route`, a third verdict, before any path scoping or AST check. A route test calls a route module's `loader` or `action` in process, so it is deterministic; the `route` verdict keeps it apart from a strict unit test. `.claude/doctrine/testing.md` (`## Layers`) places the route surface among the layers, and [[Test Layering]] keeps the reasons.
+A path matching `app/route-tests/<feature>/tests/<file>.test.ts` classifies `route`, a third verdict, before any path scoping or AST check. A route test calls a route module's `loader` or `action` in process, so it is deterministic; the `route` verdict keeps it apart from a strict unit test. `.claude/doctrine/testing-react.md` (`## Layers`) places the route surface among the layers, and [[Test Layering]] keeps the reasons.
 
 ## File-granularity limitation
 

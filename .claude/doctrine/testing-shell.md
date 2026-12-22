@@ -1,6 +1,14 @@
 # Shell Stack (bats)
 
-Tests for the bash scripts your own skills and hooks run, using the pinned npm `bats` package (bats-core). No system install is needed. Which test to write and at which layer is `.claude/doctrine/testing.md`; this file is how to write and run a shell test.
+Tests for the bash scripts your own skills and hooks run, using the pinned npm `bats` package (bats-core). No system install is needed. Read `.claude/doctrine/testing.md` first: it owns which test to write. This file owns the shell layer and how to write and run a shell test.
+
+## Layer
+
+The one layer, and so the default, is the shell test:
+
+- **Shell test**: a bats suite driving a script or hook through its public interface.
+
+A script's behavior is a shell test, and a `.bats` file is on this layer.
 
 ## Where suites live
 

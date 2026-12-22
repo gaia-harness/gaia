@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-03
-updated: 2026-12-19
+updated: 2026-12-23
 tags: [concept, monorepo, guards, claude]
 ---
 
@@ -66,6 +66,7 @@ Design tokens shared by two web apps follow the same route through `packages/des
 
 ### Things a new member must also settle
 
+- **Tests in a new stack.** A member that is neither the web app's stack nor shell needs its own stack file before its first test: `.claude/doctrine/testing.md` (`## Layers`, **Stack file.**).
 - **Audit scope.** A member under `apps/` or `packages/` takes the `app` label. A member outside both is reviewed as `audited`, since a path no class names is never skipped; to give it the `app` label, add its globs to the `app` class of `.gaia/audit/path-classes.json` ([[Code Audit Team#Path classes]]).
 - **Build output.** The root `.gitignore` has no rule for a member's build output. Give the member its own `.gitignore`.
 - **Libraries.** A library exports its source, or builds before the consumer's typecheck runs. Pick one; a library whose `main` points at output nobody built breaks the first typecheck.

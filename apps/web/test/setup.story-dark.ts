@@ -1,21 +1,18 @@
 /* eslint-disable no-console -- the setup wraps console.error to fail a story that logs one */
 import {afterEach, beforeEach, expect} from 'vitest';
+import type {StoryScan} from '../.storybook/story-scan';
+import {hasRendered, isPending} from '../.storybook/story-scan';
 
 // The checks the dark story project adds to each story's own play, tests and
 // axe scan: no console or page error while it ran, the dark theme really
-// applied, and (for a base story) something rendered, since an empty story
-// scans as a clean page.
+// applied, and (for a base story) something rendered with no undeclared busy
+// region left, since an empty story scans as a clean page and a busy one hides
+// its loaded content from the scan.
 
 type StoryUnderTest = {
   id: string;
   parameters: {
-    storyScan?: {
-      rendersDocument?: boolean;
-      /** The story renders nothing by design, so its content goes unchecked. */
-      rendersNothing?: boolean;
-      /** The story shows a toast, held to a visible toast instead of canvas content. */
-      rendersToast?: boolean;
-    };
+    storyScan?: StoryScan;
   };
   tags: string[];
 };
@@ -42,15 +39,6 @@ const recordPageError = (event: ErrorEvent) => {
   problems.push(`pageerror: ${event.message}`);
 };
 
-const hasContent = (root: Element): boolean =>
-  root.textContent.trim() !== '' ||
-  root.querySelector(
-    'svg, img, input, select, textarea, button, canvas, video, hr, [role]'
-  ) !== null;
-
-const isVisible = (element: Element): boolean =>
-  element.checkVisibility({opacityProperty: true, visibilityProperty: true});
-
 // The story's canvas is the first element its run appends to the body: the
 // story runner creates it before anything renders, so it precedes any portal.
 const findCanvas = (): Element | undefined =>
@@ -58,24 +46,27 @@ const findCanvas = (): Element | undefined =>
     (child) => !bodyChildrenBeforeStory.has(child)
   );
 
-const expectStoryHasContent = ({id, parameters}: StoryUnderTest) => {
-  const {rendersNothing, rendersToast} = parameters.storyScan ?? {};
+// The preview's `waitForContent` has already waited for a slow loader.
+const expectStoryHasContent = ({
+  id,
+  parameters: {storyScan},
+}: StoryUnderTest) => {
+  const canvas = findCanvas();
+  const isRendered = hasRendered(canvas, storyScan);
 
-  // A toast renders into a portal on the body, outside the canvas.
-  if (rendersToast) {
-    const toasts = [...document.querySelectorAll('[data-slot="toast"]')];
+  expect(
+    isPending(canvas, storyScan),
+    `story ${id} still shows an \`aria-busy="true"\` region, so its loaded content was not scanned. If it is busy by design, set \`storyScan: {rendersBusy: true}\` in its parameters`
+  ).toBe(false);
 
-    expect(toasts.some(isVisible), `story ${id} shows a toast`).toBe(true);
+  if (storyScan?.rendersToast) {
+    expect(isRendered, `story ${id} shows a toast`).toBe(true);
 
     return;
   }
 
-  if (rendersNothing) return;
-
-  const canvas = findCanvas();
-
   expect(
-    canvas !== undefined && hasContent(canvas),
+    isRendered,
     `story ${id} rendered no content. If it shows only a toast, set \`storyScan: {rendersToast: true}\` in its parameters; if it renders nothing by design, set \`storyScan: {rendersNothing: true}\``
   ).toBe(true);
 };

@@ -12,13 +12,10 @@ paths:
 
 # Guards Must Be Able to Fail
 
-A guard (test assertion, lint script, CI condition, hook precondition) is only evidence a construct holds when red is reachable. Before relying on one:
+Before relying on a test assertion, lint script, CI condition or hook check:
 
-- **Prove it can fail.** Break the construct, run the guard, confirm red; restore, confirm green. Commit an awkward-to-hand-break case only as the guard's real deny-case input, never as a mutant of the guard or its checker.
-- **Assert the input set is non-empty and the expected size**, derived from the same source the rule binds to.
-- **Stage a new guard and its sibling suite before the run that validates them** (or confirm their paths appear in the discovery output): both are untracked at the moment they are first run, which is exactly when a discovery over tracked files cannot see them, and that first-run "clean" is indistinguishable from a real one.
+- Break what it guards and see it fail, then restore it and see it pass. Commit that case only as the guard's real deny-case input, never as a mutant of the guard or its checker.
+- Make it fail when the list it examines is empty or shorter than its source.
+- `git add` a new guard and its suite before the run that proves them: a guard that lists tracked files cannot see them until then.
 
-Full anti-pattern (the three independent stages a guard can lose its power to fail at: discovery, arming, match region) and worked correct-pattern detail: `wiki/concepts/GAIA Scripts.md` ("Why a guard must be able to fail").
-<!-- gaia:maintainer-only:start -->
-Mechanism-level `.bats` cases: `.claude/rules/bats-assertions.md`.
-<!-- gaia:maintainer-only:end -->
+The three stages where a guard loses its power to fail (discovery, arming, match region): `wiki/concepts/GAIA Scripts.md` ("Why a guard must be able to fail").

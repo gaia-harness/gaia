@@ -12,7 +12,7 @@ The `new-component` skill scaffolds the canonical story shape. This rule covers 
 
 ## Stories are the tests
 
-This section covers how to write a story and its `.test()`s; the reasoning is in `wiki/decisions/Stories as Tests.md`. `@storybook/addon-vitest` runs every story in headless Chromium (run `pnpm install:browsers` once), and addon-a11y axe-checks each render, so a violation fails with no extra test. Import `expect`, `fn`, `userEvent`, `waitFor`, `within` (and `fireEvent` when a native event has no `userEvent` equivalent) from `storybook/test`; it re-exports the jest-dom matchers and user-event. Inside a `.test()` the context also hands you `canvas`, `args` and `userEvent`.
+This rule owns how to write a story and its `.test()`s; the reasoning is in `wiki/decisions/Stories as Tests.md`. `@storybook/addon-vitest` runs every story in headless Chromium (run `pnpm install:browsers` once), and addon-a11y axe-checks each render, so a violation fails with no extra test. Import `expect`, `fn`, `waitFor`, `within` (and `fireEvent` when a native event has no `userEvent` equivalent) from `storybook/test`; it re-exports the jest-dom matchers. A `.test()` and a `play` also receive `canvas`, `canvasElement`, `args` and `userEvent` in their context.
 
 ```tsx
 import {expect, fn} from 'storybook/test';
@@ -30,21 +30,42 @@ Default.test('fires onClick once', async ({args, canvas, userEvent}) => {
 });
 ```
 
-Every story is a direct `meta.story({...})` export; never build exports with a factory function, because the indexer cannot attach `.test()` to one. A story with any `.test()` becomes a group: its own render and play run as `base story`, and each test is a separate run that repeats the play first.
+- Write every story as a direct `meta.story({...})` or `.extend({...})` export, never through a factory function: the indexer cannot attach `.test()` to one.
+- Select by ARIA role, accessible name or visible text, not by class or test id, and `await` every `userEvent` call and every `expect`.
+- A story with any `.test()` becomes a group: its own render and play run as `base story`, and each test is a separate run that repeats the play first. Put a step in `play` only when it builds the state every test and the snapshot need. Every story in the file inherits a `play` set on the meta.
+- A story's display name comes from its export name (`WithError` is "With Error"); a string `name` overrides it.
+
+### Driving input
+
+- Pointer: `await userEvent.click(...)`, `await userEvent.selectOptions(select, 'ja')`.
+- Keyboard: `await userEvent.keyboard('{Enter}')`, `await userEvent.tab()`; focus an element first with `element.focus()` when the path needs it. How a closed native `<select>` moves on an arrow key depends on the platform in Chromium, so drive it as `fireEvent.keyDown(select, {key: 'ArrowDown'})` followed by the `fireEvent.change` it causes.
+- Settling: assert an asynchronous result with a `findBy*` query or `await waitFor(async () => { await expect(...)... })`. Assert that something did not happen only after a short delay, long enough for a stray call to arrive.
+
+### Spying on a callback
+
+Declare the spy in `args` (`args: {onChange: fn()}`) and read it in the test through `args`. A story with its own `render` must accept `args` and spread `{...args}` onto the component **last**, after any hardcoded prop. Otherwise the spy never reaches the component, and `not.toHaveBeenCalled()` passes even when the behavior it guards is broken.
+
+```tsx
+// GOOD: args is spread last, so the spy reaches the component
+render: (args) => <Toggle label="Notifications" onChange={() => {}} {...args} />,
+
+// BAD: the hardcoded callback replaces the spy
+render: (args) => <Toggle label="Notifications" {...args} onChange={() => {}} />,
+```
 
 ## When to write a story
 
-Which stories and `.test()`s a component or page needs, including keyboard and focus code, render-only stories and the page landmark check: `.claude/doctrine/testing.md` (`## Components, pages and stories`). Name each `.test()` for the behavior (`'submits on Enter'`, not `'test 1'`). A render-only story still runs and passes axe.
+Which stories and `.test()`s a component or page needs, including keyboard and focus code, render-only stories and the page landmark check: `.claude/doctrine/testing-react.md` (`## Components, pages and stories`). Name each `.test()` for the behavior (`'submits on Enter'`, not `'test 1'`). A story with no `.test()` still runs and is axe-checked, but an axe pass says nothing about focus order, keyboard operation or the accessible state of controls a user drives. When a keyboard or focus test is owed, assert the keyboard path (Tab, Enter, Escape, arrows as the widget requires) and the focus outcome (where focus lands, or that it returns to the trigger).
 
-Configure a story through props and args (for example `LanguageSelect`'s `languages` prop), not by mutating shared constants.
+Configure a story through props and args (for example `LanguageSelect`'s `languages` prop, which its stories set to `['en', 'ja']`), not by mutating shared constants.
 
 ## Accessibility
 
-addon-a11y runs on every story with the WCAG 2.0/2.1 A and AA tags and fails on a violation of any impact; only the `region` rule is off, because a story renders a fragment outside the page landmarks. The config is `.storybook/a11y.ts`, which `.storybook/preview.ts` sets as `parameters.a11y`. The check runs for the base story and again for each attached `.test()`, in the current light theme in the `storybook` project and again in dark in the `storybook-dark` project. Do not opt a story out (`parameters.a11y.test: 'todo'` or `'off'`, `parameters.a11y.disable`, the `a11y.manual` global, the `!test` tag, or any per-story `parameters.a11y.context`, `config` or `options` that differs from the shared config); fix the markup instead. `test/story-a11y-opt-out.test.tsx` fails on any story carrying one of those opt-outs, unless its id and a reason are recorded there.
+addon-a11y runs on every story with the WCAG 2.0/2.1 A and AA tags and fails on a violation of any impact; only the `region` rule is off, because a story renders a fragment outside the page landmarks. The config is `.storybook/a11y.ts`, which `.storybook/preview.ts` sets as `parameters.a11y`. Before a story's own check, the preview waits up to 10 seconds for it to render, so the check covers content from a slow route loader. An `aria-busy="true"` region in the canvas counts as not yet rendered, so a route's `HydrateFallback` is waited out only when it carries one; a story that shows a busy region on purpose sets `storyScan: {rendersBusy: true}` and skips that wait. The check runs again for each attached `.test()`, without that wait. Both run in the current light theme in the `storybook` project and again in dark in the `storybook-dark` project. Do not opt a story out (`parameters.a11y.test: 'todo'` or `'off'`, `parameters.a11y.disable`, the `a11y.manual` global, the `!test` tag, or any per-story `parameters.a11y.context`, `config` or `options` that differs from the shared config); fix the markup instead. `test/story-a11y-opt-out.test.tsx` fails on any story carrying one of those opt-outs, unless its id and a reason are recorded there.
 
 ## Vitest and Chromatic
 
-The `theme` global (`light` or `dark`) puts the `dark` class on `<html>`: the toolbar, a Chromatic mode and the `storybook-dark` Vitest project each set it. Vitest renders each story and runs the play, then each attached `.test()` as its own run (play first, loaders and axe included), once in the current theme (`storybook`) and once in dark (`storybook-dark`, whose setup file `test/setup.story-dark.ts` also fails a story that logs a console or page error, renders no content, or lacks the dark class; a story that renders a whole Document sets the parameter `storyScan: {rendersDocument: true}`, one that shows only a toast `{rendersToast: true}`, one that renders nothing by design `{rendersNothing: true}`). Chromatic snapshots each story once per mode (light, then dark), running the play in each.
+The `theme` global (`light` or `dark`) puts the `dark` class on `<html>`: the toolbar, a Chromatic mode and the `storybook-dark` Vitest project each set it. Vitest renders each story and runs the play, then each attached `.test()` as its own run (play first, loaders and axe included), once in the current theme (`storybook`) and once in dark (`storybook-dark`, whose setup file `test/setup.story-dark.ts` also fails a story that logs a console or page error, renders no content, still shows an undeclared `aria-busy="true"` region, or lacks the dark class; a story that renders a whole Document sets the parameter `storyScan: {rendersDocument: true}`, one that shows only a toast `{rendersToast: true}`, one that renders nothing by design `{rendersNothing: true}`). Chromatic snapshots each story once per mode (light, then dark), running the play in each.
 
 ## File location
 
@@ -60,9 +81,9 @@ Slash-separated PascalCase display segments of the path under `app/`, with no la
 
 ## Decorator order
 
-Apply stubs outermost → innermost: `state` then `reactRouter`. The global Query decorator (present only after Query is on) sits outside both, so each story gets a fresh client. Only include stubs the component actually needs (`stubs.state()` only when the component reads from `~/state`). Import from `test/stubs`.
+Apply stubs as `[stubs.reactRouter(), stubs.state()]`: a later decorator wraps the earlier ones, so `state` is outermost. The global Query decorator (present only after Query is on) wraps both, so each story gets a fresh client. Only include stubs the component actually needs (`stubs.state()` only when the component reads from `~/state`). Import from `test/stubs`.
 
-`stubs.reactRouter()` options: `path` (default `/`), `initialEntry` (the URL the stub starts at, defaults to `path`; a param route uses `path: '/items/:id'` with `initialEntry: '/items/1'`), `route` (`{action, clientAction, clientLoader, HydrateFallback, loader}`; the stub maps the client functions onto the stub route and refuses a server and client function of the same kind), `loader`, `id` (the main route's id; `id: 'root'` with a `loader` feeds `useRouteLoaderData('root')`), `action` (an `ActionFunction`), `actions` (`Record<path, ActionFunction>`, a per-path action that overrides the no-op entry for that path) and `destinations` (`string[]`, each path renders `Navigated to <path>` in a `main` so a `.test()` can assert arrival by text). Pass a function of the story context (`stubs.reactRouter(({args}) => ({...}))`) to read `fn()` spies from args. `actions` keys must differ from `path`: the main route matches first, so an action keyed to it never fires; observe a form posting to its own route through `action`.
+`stubs.reactRouter()` options: `path` (default `/`), `initialEntry` (the URL the stub starts at, defaults to `path`; a param route uses `path: '/items/:id'` with `initialEntry: '/items/1'`), `route` (`{action, clientAction, clientLoader, HydrateFallback, loader}`; the stub maps the client functions onto the stub route and refuses a server and client function of the same kind), `loader`, `id` (the main route's id; `id: 'root'` with a `loader` feeds `useRouteLoaderData('root')`), `action` (an `ActionFunction`), `actions` (`Record<path, ActionFunction>`, a per-path action that overrides the no-op entry for that path; it receives the real `request`, so assert the submitted `FormData` through an `fn()` spy it calls) and `destinations` (`string[]`, each path renders `Navigated to <path>` in a `main` so a `.test()` can assert arrival with `findByText('Navigated to /done')`). Pass a function of the story context (`stubs.reactRouter(({args}) => ({...}))`) to read `fn()` spies from args. `actions` keys must differ from `path`: the main route matches first, so an action keyed to it never fires; observe a form posting to its own route through `action`.
 
 A story file has exactly one `stubs.reactRouter` decorator, at meta level, because a nested Router throws. Vary the router per story through the function form, never a second decorator.
 
