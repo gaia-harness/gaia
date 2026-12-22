@@ -1,6 +1,6 @@
 # Setup decisions
 
-`.gaia/setup-features.json` lists each setup feature by id. Its decision is `applied`, `declined` or `not-applicable`, and only `.gaia/cli/gaia setup record <id> <value>` writes one: a project-scope id to the committed `.gaia/project.json`, a machine-scope id to `.gaia/local/setup-state.json`.
+`.gaia/setup-features.json` lists each setup feature by id. Its decision is `applied`, `declined` or `not-applicable`, and only `.gaia/cli/gaia setup record <id> <value>` writes one: a project-scope id to the committed `.gaia/project.json`, a machine-scope id to `.gaia/local/setup-state.json`. Only the block in `## Who records project decisions` removes one.
 
 ## The owed check
 
@@ -46,6 +46,12 @@ if [ -n "$DEFAULT_BRANCH" ] && [ "$CURRENT_BRANCH" = "$DEFAULT_BRANCH" ]; then
   elif [ "$ADMIN" = true ] && [ "$AUTH_STATUS" = ok ]; then
     MAY_RECORD_PROJECT=admin
   fi
+fi
+# `github-repository` is recorded `not-applicable` only for an origin read as
+# another host, as an SSH alias for GitHub once was, so drop those records.
+if [ "$MAY_RECORD_PROJECT" = admin ] && jq -e '.setup_decisions["github-repository"] == "not-applicable"' .gaia/project.json >/dev/null 2>&1; then
+  jq '.setup_decisions |= with_entries(select(.value != "not-applicable"))' .gaia/project.json >.gaia/project.json.tmp \
+    && mv .gaia/project.json.tmp .gaia/project.json
 fi
 printf 'DEFAULT_BRANCH=%s\nMAY_RECORD_PROJECT=%s\n' "$DEFAULT_BRANCH" "$MAY_RECORD_PROJECT"
 ```

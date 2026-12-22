@@ -136,6 +136,35 @@ check_isolation_reference() {
   check_isolation_reference "$ISOLATION_REFERENCE"
 }
 
+# records_after_who_records <host> <admin> <github-repository record>: run the
+# `## Who records project decisions` block of setup-decisions.md on the default
+# branch of a throwaway repository, then print the recorded ids.
+records_after_who_records() {
+  local repo="${BATS_TEST_TMPDIR}/records-$1-$2-$3" block
+  block="$(awk '/^## / { seen = ($0 == "## Who records project decisions") }
+    seen && /^```$/ { exit }
+    seen && inside { print }
+    seen && /^```bash$/ { inside = 1 }' "${REFERENCES_DIRECTORY}/setup-decisions.md")"
+  [ -n "$block" ] || return 1
+  git init -q -b main "$repo"
+  mkdir "${repo}/.gaia"
+  jq -n --arg repository "$3" '{setup_decisions: {
+    "github-repository": $repository,
+    "squash-only": "not-applicable",
+    "auto-merge": "not-applicable",
+    "isolation-policy": "applied"}}' >"${repo}/.gaia/project.json"
+  (cd "$repo" && FOUND=true HOST="$1" ADMIN="$2" AUTH_STATUS=ok DEFAULT_BRANCH=main \
+    bash -c "$block" >/dev/null) || return 1
+  jq -r '.setup_decisions | keys | join(" ")' "${repo}/.gaia/project.json"
+}
+
+@test "an admin on GitHub drops the not-applicable records made while the origin read as another host" {
+  local every='auto-merge github-repository isolation-policy squash-only'
+  [ "$(records_after_who_records github.com true not-applicable)" = isolation-policy ]
+  [ "$(records_after_who_records github.com true applied)" = "$every" ]
+  [ "$(records_after_who_records github.com false not-applicable)" = "$every" ]
+}
+
 # ---------------------------------------------------------------------------
 # The isolation question recommends always using worktrees
 # ---------------------------------------------------------------------------

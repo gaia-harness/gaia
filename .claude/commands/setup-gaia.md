@@ -92,7 +92,7 @@ gh api "repos/<owner>/<repo>/branches/<default-branch>/protection/required_statu
 
 **The registration is owed** when that fails, lacks `GAIA-Audit`, or lists `code-review-audit`. A runner who is not an admin owes nothing on GitHub.
 
-Read `.claude/skills/gaia/references/setup/setup-decisions.md` now and run its `## The owed check` and `## Who records project decisions`. Remember `OWED_AT_START`, `DEFAULT_BRANCH` and `MAY_RECORD_PROJECT`.
+Read `.claude/skills/gaia/references/setup/setup-decisions.md` now and run its `## Who records project decisions`, then `## The owed check`. Remember `OWED_AT_START`, `DEFAULT_BRANCH` and `MAY_RECORD_PROJECT`.
 
 `SITUATION` is the first that matches:
 
